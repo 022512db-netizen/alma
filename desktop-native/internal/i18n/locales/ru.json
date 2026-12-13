@@ -6436,6 +6436,7 @@
         "route": {
             "notConnected": "Нет подключения",
             "direct": "Локальная сеть",
+            "tailscale": "Напрямую через Tailscale",
             "relay": "Через ретранслятор",
             "connecting": "Подключение…",
             "relayReconnecting": "Переподключение · через ретранслятор",

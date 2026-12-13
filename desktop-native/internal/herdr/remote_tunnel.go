@@ -414,17 +414,22 @@ func (t *RemoteTunnel) OnStatus(fn func(TunnelStatus)) (off func()) {
 
 func (t *RemoteTunnel) setStatus(state string, route Route, errMsg string, repair bool) {
 	t.mu.Lock()
-	if state != t.status.State || route != t.status.Route {
+	tailnet := route == "direct" && t.onTailnet
+	if state != t.status.State || route != t.status.Route || tailnet != t.status.Tailnet {
 		line := "status: " + state
 		if route != "" {
-			line += " (" + string(route) + ")"
+			line += " (" + string(route)
+			if tailnet {
+				line += ", tailnet"
+			}
+			line += ")"
 		}
 		if errMsg != "" {
 			line += ": " + errMsg
 		}
 		defer t.log(line)
 	}
-	t.status = TunnelStatus{State: state, Route: route, Error: errMsg, Repair: repair}
+	t.status = TunnelStatus{State: state, Route: route, Tailnet: tailnet, Error: errMsg, Repair: repair}
 	s := t.statusLocked()
 	fns := make([]func(TunnelStatus), 0, len(t.listeners))
 	for _, fn := range t.listeners {

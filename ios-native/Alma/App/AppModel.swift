@@ -53,6 +53,9 @@ final class AppModel {
     private(set) var status: ConnectionStatus = .unpaired
     /// Which road a relay pairing's tunnel is on right now: straight to the
     /// Mac on this network, or through the relay. Nil while not connected.
+    /// Which direct road (the LAN, Tailscale, the internet); nil on the
+    /// relay or while not connected.
+    private(set) var road: DirectRoad?
     private(set) var route: TunnelRoute? {
         didSet {
             guard let route else { return }
@@ -428,11 +431,16 @@ final class AppModel {
             : DirectBackend(base: pairing.link.target, identity: identity)
         backend = b
         route = nil
+        road = nil
         lastRoute = nil
         if let relay = b as? RelayBackend {
-            let onRoute: @Sendable (TunnelRoute?) -> Void = { [weak self] r in
+            let onRoute: @Sendable (TunnelRoute?, DirectRoad?) -> Void = { [weak self] r, d in
                 guard let model = self else { return }
-                Task { @MainActor in if model.backend === relay { model.route = r } }
+                Task { @MainActor in
+                    guard model.backend === relay else { return }
+                    model.road = d
+                    if model.route != r { model.route = r }
+                }
             }
             Task { _ = await relay.tunnel.observeRoute(onRoute) }
         }
@@ -594,7 +602,7 @@ final class AppModel {
             peerAgents[p.id] = model
             if let relay = b as? RelayBackend {
                 // Back, or moved between the relay and the LAN: dial now.
-                let onRoute: @Sendable (TunnelRoute?) -> Void = { [weak model] r in
+                let onRoute: @Sendable (TunnelRoute?, DirectRoad?) -> Void = { [weak model] r, _ in
                     guard r != nil else { return }
                     Task { @MainActor in model?.redialNow() }
                 }
@@ -657,6 +665,7 @@ final class AppModel {
         pendingApprovals = []
         backend = nil
         route = nil
+        road = nil
         api = nil
         threadModels = [:]
     }

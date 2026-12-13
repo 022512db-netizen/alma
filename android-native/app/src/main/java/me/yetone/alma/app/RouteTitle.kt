@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.design.*
+import me.yetone.alma.relay.DirectRoad
 import me.yetone.alma.relay.TunnelRoute
 
 @Composable
@@ -46,8 +47,8 @@ fun RouteTitle(
             T(title, IosFont.headline, Theme.Text.primary, Modifier.layoutId("title"), maxLines = 1)
             if (chevron) Sym("chevron.down", 9.dp, Sys.secondaryLabel, Modifier.layoutId("chevron"))
             AnimatedVisibility(route != null, Modifier.layoutId("route"), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-                Sym(if (route == TunnelRoute.Direct) "wifi" else "globe", 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
-                    contentDescription = if (route == TunnelRoute.Direct) "Local network" else "Via relay")
+                Sym(routeSymbol(route, app.shownRoad), 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
+                    contentDescription = routeSpoken(route, app.shownRoad))
             }
         },
     ) { ms, c ->
@@ -89,6 +90,37 @@ val AppModel.shownRoute: TunnelRoute?
         return if (status.isOnline) route else null
     }
 
+/** Which direct road while the Mac is reached directly. Screenshot runs pin
+ *  it with ALMA_DEV_ROAD=lan | tailscale | internet beside ALMA_DEV_ROUTE=direct. */
+val AppModel.shownRoad: DirectRoad?
+    get() {
+        if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_ROUTE") == "direct") {
+            return when (me.yetone.alma.support.DevFlags.env("ALMA_DEV_ROAD")) {
+                "lan" -> DirectRoad.Lan
+                "tailscale" -> DirectRoad.Tailscale
+                "internet" -> DirectRoad.Internet
+                else -> null
+            }
+        }
+        return if (shownRoute == TunnelRoute.Direct) road else null
+    }
+
+/** The title's glyph for the road: Wi-Fi on the LAN, linked nodes straight
+ *  across the internet (Tailscale, a public address, a WebRTC hole), a globe
+ *  through the relay. Port of `TunnelRoute.symbol`. */
+internal fun routeSymbol(route: TunnelRoute?, road: DirectRoad?): String = when {
+    route != TunnelRoute.Direct -> "globe"
+    road == DirectRoad.Tailscale || road == DirectRoad.Internet -> "point.3.connected.trianglepath.dotted"
+    else -> "wifi"
+}
+
+internal fun routeSpoken(route: TunnelRoute?, road: DirectRoad?): String = when {
+    route != TunnelRoute.Direct -> "Via relay"
+    road == DirectRoad.Tailscale -> "Direct over Tailscale"
+    road == DirectRoad.Internet -> "Direct over the internet"
+    else -> "Local network"
+}
+
 /**
  * The road as a badge on the computer's own button: shown on the
  * computer's screen, centred in it, one glyph rather than a sticker pressed
@@ -102,8 +134,8 @@ fun RouteBadge(app: AppModel, content: @Composable () -> Unit) {
         content()
         AnimatedVisibility(route != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy()),
             modifier = Modifier.offset(y = (-1.5).dp)) {
-            Sym(if (route == TunnelRoute.Direct) "wifi" else "globe", 7.dp, Sys.secondaryLabel,
-                contentDescription = if (route == TunnelRoute.Direct) "Local network" else "Via relay")
+            Sym(routeSymbol(route, app.shownRoad), 7.dp, Sys.secondaryLabel,
+                contentDescription = routeSpoken(route, app.shownRoad))
         }
     }
 }

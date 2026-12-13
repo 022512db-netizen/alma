@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.Row
 import me.yetone.alma.pairing.PairingView
 import me.yetone.alma.pairing.PairingPresence
 import me.yetone.alma.pairing.PairingPresenceProbe
+import me.yetone.alma.relay.DirectRoad
 import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.DevFlags
@@ -443,7 +444,12 @@ private fun PresenceDot(color: Color) {
 private fun StatusText(app: AppModel) {
     val (text, color) = when (val s = app.status) {
         ConnectionStatus.Online -> when (app.route) {
-            TunnelRoute.Direct -> "Connected · Direct" to Theme.accent
+            TunnelRoute.Direct -> when (app.road) {
+                DirectRoad.Lan -> "Connected · Local network"
+                DirectRoad.Tailscale -> "Connected · Direct over Tailscale"
+                DirectRoad.Internet -> "Connected · Direct over the internet"
+                null -> "Connected · Direct"
+            } to Theme.accent
             TunnelRoute.Relay -> "Connected · Via relay" to Theme.accent
             null -> "Connected" to Theme.accent
         }

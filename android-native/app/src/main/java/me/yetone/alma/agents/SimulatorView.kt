@@ -125,6 +125,7 @@ import me.yetone.alma.design.floatingChrome
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
+import me.yetone.alma.relay.DirectRoad
 import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
@@ -514,7 +515,11 @@ private fun Panel(
     val context = LocalContext.current
     val android = live.device.android
     val routeWord = when (app.route) {
-        TunnelRoute.Direct -> "Local network"
+        TunnelRoute.Direct -> when (app.road) {
+            DirectRoad.Tailscale -> "Tailscale"
+            DirectRoad.Internet -> "Direct over the internet"
+            else -> "Local network"
+        }
         TunnelRoute.Relay -> "Relay"
         null -> "Offline"
     }

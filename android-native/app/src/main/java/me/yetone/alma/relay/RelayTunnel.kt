@@ -149,7 +149,10 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     var route: TunnelRoute? = null
         private set
-    private val routeObservers = mutableMapOf<UUID, (TunnelRoute?) -> Unit>()
+    /** Which direct road (null on the relay or while not ready). */
+    var road: DirectRoad? = null
+        private set
+    private val routeObservers = mutableMapOf<UUID, (TunnelRoute?, DirectRoad?) -> Unit>()
     private val network by lazy { NetworkWatch() }
     private var watchingNetwork = false
     private var lastNetwork: NetworkSnapshot? = null
@@ -430,10 +433,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
 
     suspend fun removeObserver(id: UUID) = withContext(actor) { stateObservers.remove(id); Unit }
 
-    suspend fun observeRoute(handler: (TunnelRoute?) -> Unit): UUID = withContext(actor) {
+    /** [handler] gets the route now and on every change, with which direct road when it is direct. */
+    suspend fun observeRoute(handler: (TunnelRoute?, DirectRoad?) -> Unit): UUID = withContext(actor) {
         val id = UUID.randomUUID()
         routeObservers[id] = handler
-        handler(route)
+        handler(route, road)
         id
     }
 
@@ -459,10 +463,12 @@ class RelayTunnel(private val origin: URI, private val code: String) {
         is TunnelState.Closed -> "closed(\"${s.reason}\")"
     }
 
-    private fun setRoute(r: TunnelRoute?) {
-        if (route == r) return
+    private fun setRoute(r: TunnelRoute?, d: DirectRoad? = null) {
+        val road = if (r == TunnelRoute.Direct) d else null
+        if (route == r && this.road == road) return
         route = r
-        routeObservers.values.toList().forEach { it(r) }
+        this.road = road
+        routeObservers.values.toList().forEach { it(r, road) }
     }
 
     // MARK: Connect
@@ -1395,7 +1401,11 @@ class RelayTunnel(private val origin: URI, private val code: String) {
                 fail(closed, if (bg) LinkDropCause.Suspended else LinkDropCause.SocketError, "the socket's stream ended")
             }
         }
-        setRoute(l.route)
+        setRoute(l.route, when {
+            onRtc || (onTailnet && !onTailscale) -> DirectRoad.Internet
+            onTailscale -> DirectRoad.Tailscale
+            else -> DirectRoad.Lan
+        })
         setState(TunnelState.Ready)
         startHeartbeat()
         scope.launch { afterReady(myEpoch) }

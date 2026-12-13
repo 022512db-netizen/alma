@@ -39,6 +39,10 @@ import java.util.concurrent.atomic.AtomicLong
 /** Which road the tunnel is on. */
 enum class TunnelRoute { Direct, Relay }
 
+/** Which kind of direct road: the Mac's LAN address, its Tailscale address,
+ *  or across the open internet (its public address, or a WebRTC hole). */
+enum class DirectRoad { Lan, Tailscale, Internet }
+
 /** Where the Mac's LAN server listens: `<hostname>.local` first, then its
  *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
  *  [hosts] entry answers (a proxy app answers TCP for any address, so mixed

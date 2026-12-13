@@ -6373,6 +6373,7 @@
         "route": {
             "notConnected": "未连接",
             "direct": "局域网直连",
+            "tailscale": "Tailscale 直连",
             "relay": "经由 Relay",
             "connecting": "正在连接…",
             "relayReconnecting": "正在重连 · 经由 Relay",

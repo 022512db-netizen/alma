@@ -110,7 +110,7 @@ struct ConnectionLogView: View {
     private var header: String {
         let status: String
         switch app.status {
-        case .online: status = app.route.map { "connected (\($0.rawValue))" } ?? "connected"
+        case .online: status = app.route.map { "connected (\($0.rawValue)\(app.road.map { ", \($0.rawValue)" } ?? ""))" } ?? "connected"
         case .connecting: status = "connecting"
         case .offline(let m): status = "offline: \(m)"
         case .unpaired: status = "unpaired"

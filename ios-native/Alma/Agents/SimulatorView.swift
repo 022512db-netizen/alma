@@ -311,7 +311,12 @@ struct SimulatorFullView: View {
 
     private var routeWord: String {
         switch app.shownRoute {
-        case .direct: return String(localized: "Local network")
+        case .direct:
+            switch app.shownRoad {
+            case .tailscale?: return String(localized: "Tailscale")
+            case .internet?: return String(localized: "Direct over the internet")
+            default: return String(localized: "Local network")
+            }
         case .relay: return String(localized: "Relay")
         case nil: return String(localized: "Offline")
         }

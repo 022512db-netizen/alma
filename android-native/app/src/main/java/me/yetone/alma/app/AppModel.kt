@@ -46,6 +46,7 @@ import me.yetone.alma.pairing.PairingLink
 import me.yetone.alma.pairing.PairingStore
 import me.yetone.alma.relay.RelayError
 import me.yetone.alma.relay.RelayTunnel
+import me.yetone.alma.relay.DirectRoad
 import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.chat.SendOutbox
 import me.yetone.alma.support.Defaults
@@ -119,7 +120,11 @@ class AppModel {
 
     private var lastRoute: TunnelRoute? = null
     var route by mutableStateOf<TunnelRoute?>(null); private set
-    private fun applyRoute(r: TunnelRoute?) {
+    /** Which direct road (the LAN, Tailscale, the internet); null on the relay or while not connected. */
+    var road by mutableStateOf<DirectRoad?>(null); private set
+    private fun applyRoute(r: TunnelRoute?, d: DirectRoad?) {
+        road = d
+        if (r == route) return
         route = r
         if (r == null) return
         if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay) movedToLocal = Instant.now()
@@ -529,10 +534,11 @@ class AppModel {
         backend = b
         me.yetone.alma.chat.LiveTranslator.attach(b)
         route = null
+        road = null
         lastRoute = null
         if (b is RelayBackend) {
             scope.launch {
-                b.tunnel.observeRoute { r -> scope.launch { if (backend === b) applyRoute(r) } }
+                b.tunnel.observeRoute { r, d -> scope.launch { if (backend === b) applyRoute(r, d) } }
             }
         }
         val api = AlmaApi(b, pairing.id)
@@ -669,7 +675,7 @@ class AppModel {
             next[p.id] = model
             if (b is RelayBackend) {
                 // Back, or moved between the relay and the LAN: dial now.
-                scope.launch { b.tunnel.observeRoute { r -> if (r != null) scope.launch { model.redialNow() } } }
+                scope.launch { b.tunnel.observeRoute { r, _ -> if (r != null) scope.launch { model.redialNow() } } }
             }
             model.start()
             registerPushOn(b, p.link)
@@ -738,6 +744,7 @@ class AppModel {
         backend = null
         me.yetone.alma.chat.LiveTranslator.attach(null)
         route = null
+        road = null
         api = null
         // The conversations stay with their computer: what was still on its
         // way there is held in its outbox and goes out when it is back on

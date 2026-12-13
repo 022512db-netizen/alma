@@ -6323,6 +6323,7 @@
         "route": {
             "notConnected": "未接続",
             "direct": "ローカルネットワーク",
+            "tailscale": "Tailscale で直接接続",
             "relay": "Relay 経由",
             "connecting": "接続中…",
             "relayReconnecting": "再接続中 · Relay 経由",

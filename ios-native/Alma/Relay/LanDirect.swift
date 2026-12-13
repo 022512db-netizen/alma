@@ -20,6 +20,17 @@ enum TunnelRoute: String, Sendable {
     case relay
 }
 
+/// Which kind of direct road: what Settings and the title glyph name.
+enum DirectRoad: String, Sendable {
+    /// The Mac's own address on the local network.
+    case lan
+    /// The Mac's Tailscale address.
+    case tailscale
+    /// Across the open internet: the Mac's public address, or a WebRTC
+    /// hole punched through both NATs.
+    case internet
+}
+
 /// Which roads the user lets the tunnel take (Settings → Advanced →
 /// Connection). Automatic tries the LAN, then Tailscale, then the relay.
 /// Away from home a tailnet that reaches the Mac only through a far DERP

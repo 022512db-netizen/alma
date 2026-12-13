@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Route is how a tunnel reaches a remembered computer: "direct" (LAN) or
-// "relay".
+// Route is how a tunnel reaches a remembered computer: "direct" (the LAN,
+// or its Tailscale address: see TunnelStatus.Tailnet) or "relay".
 type Route string
 
 // The tunnel states (HostTunnelStatus.state).
@@ -20,8 +20,11 @@ const (
 
 // TunnelStatus is the tunnel to a remembered computer.
 type TunnelStatus struct {
-	State     string `json:"state"`
-	Route     Route  `json:"route"`
+	State string `json:"state"`
+	Route Route  `json:"route"`
+	// Tailnet: the direct road runs to the computer's Tailscale address,
+	// not across the local network.
+	Tailnet   bool   `json:"tailnet,omitempty"`
 	Error     string `json:"error,omitempty"`
 	Switching bool   `json:"switching"`
 	// Repair: the computer replaced this pairing code; pair again.

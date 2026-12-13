@@ -43,3 +43,20 @@ func TestHdsHeadRouteIconLikeAlmaSide(t *testing.T) {
 		}
 	}
 }
+
+// A direct road to a computer's Tailscale address says so; it isn't the
+// local network.
+func TestHdsRouteLookTailnet(t *testing.T) {
+	look := func(st herdr.TunnelStatus) *hdsRouteLook {
+		return hdsLookOf(&herdr.Host{ID: "hq", Label: "hq", Remote: true, Status: &st})
+	}
+	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "direct"}); l.icon != hdsRWifi || l.text != "Local network" {
+		t.Fatalf("LAN: %+v", l)
+	}
+	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "direct", Tailnet: true}); l.icon != hdsRNetwork || l.text != "Direct over Tailscale" {
+		t.Fatalf("tailnet: %+v", l)
+	}
+	if l := look(herdr.TunnelStatus{State: herdr.TunnelReady, Route: "relay", Tailnet: true}); l.icon != hdsRCloud {
+		t.Fatalf("relay: %+v", l)
+	}
+}

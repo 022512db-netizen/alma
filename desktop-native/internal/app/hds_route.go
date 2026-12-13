@@ -255,6 +255,9 @@ func hdsHostName(h *herdr.Host) string {
 	return h.Label
 }
 
+// hdsRNetwork is lucide's network: a direct road over Tailscale.
+var hdsRNetwork = lucideStroke(`<rect x="16" y="16" width="6" height="6" rx="1"></rect><rect x="2" y="16" width="6" height="6" rx="1"></rect><rect x="9" y="2" width="6" height="6" rx="1"></rect><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"></path><path d="M12 12V8"></path>`, "2.2")
+
 type hdsRouteLook struct {
 	icon *ui.SVG
 	text string
@@ -272,6 +275,9 @@ func hdsLookOf(h *herdr.Host) *hdsRouteLook {
 	case s == nil || s.State == herdr.TunnelIdle:
 		return &hdsRouteLook{icon: hdsRWifiOff, text: i18n.T("herdr.route.notConnected", "Not connected")}
 	case s.State == herdr.TunnelReady:
+		if s.Route == "direct" && s.Tailnet {
+			return &hdsRouteLook{icon: hdsRNetwork, text: i18n.T("herdr.route.tailscale", "Direct over Tailscale")}
+		}
 		if s.Route == "direct" {
 			return &hdsRouteLook{icon: hdsRWifi, text: i18n.T("herdr.route.direct", "Local network")}
 		}

@@ -86,10 +86,10 @@ private struct RouteTitle<MenuContent: View>: ViewModifier {
             }
             .animation(Motion.snappy, value: headingGone)
         } else if menuShown {
-            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, mark: mark, maxWidth: room, subtitle: subtitle) }
+            Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: route, road: app.shownRoad, mark: mark, maxWidth: room, subtitle: subtitle) }
                 .buttonStyle(.plain)
         } else {
-            RouteTitleLabel(title: title, chevron: false, route: route, mark: mark, maxWidth: room, subtitle: subtitle)
+            RouteTitleLabel(title: title, chevron: false, route: route, road: app.shownRoad, mark: mark, maxWidth: room, subtitle: subtitle)
         }
     }
 
@@ -111,6 +111,7 @@ private struct RouteTitleLabel: View {
     let title: String
     let chevron: Bool
     let route: TunnelRoute?
+    var road: DirectRoad?
     var large = false
     var mark: String?
     /// The most the label may take; the name truncates to fit.
@@ -149,12 +150,12 @@ private struct RouteTitleLabel: View {
                 Image(systemName: "chevron.down").font(.system(size: large ? 12 : 9, weight: .bold)).foregroundStyle(.secondary)
             }
             if let route {
-                Image(systemName: route == .direct ? "wifi" : "globe")
+                Image(systemName: route.symbol(road))
                     .font(.system(size: large ? 13 : 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .padding(.leading, 2)
                     .transition(.opacity)
-                    .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
+                    .accessibilityLabel(route.spoken(road))
             }
         }
         .foregroundStyle(Theme.Text.primary)
@@ -190,7 +191,7 @@ struct RouteTitleMenu<MenuContent: View>: View {
     }
 
     private func label(chevron: Bool) -> some View {
-        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
+        RouteTitleLabel(title: title, chevron: chevron, route: app.shownRoute, road: app.shownRoad, mark: mark, maxWidth: maxWidth, subtitle: subtitle)
     }
 }
 
@@ -447,12 +448,12 @@ struct RouteBadge: ViewModifier {
                 // not a sticker pressed against the frame. The screen's
                 // middle is 1.5pt above the "display" glyph's, its stand
                 // taking the bottom.
-                Image(systemName: route == .direct ? "wifi" : "globe")
+                Image(systemName: route.symbol(app.shownRoad))
                     .font(.system(size: 7, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .offset(y: -1.5)
                     .transition(.opacity)
-                    .accessibilityLabel(route == .direct ? "Local network" : "Via relay")
+                    .accessibilityLabel(route.spoken(app.shownRoad))
             }
         }
         .animation(Motion.snappy, value: app.shownRoute)
@@ -471,10 +472,10 @@ struct RouteHeading<MenuContent: View>: View {
     var body: some View {
         Group {
             if menuShown {
-                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, large: true, mark: mark) }
+                Menu { menu() } label: { RouteTitleLabel(title: title, chevron: true, route: app.shownRoute, road: app.shownRoad, large: true, mark: mark) }
                     .buttonStyle(.plain)
             } else {
-                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, large: true, mark: mark)
+                RouteTitleLabel(title: title, chevron: false, route: app.shownRoute, road: app.shownRoad, large: true, mark: mark)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -490,6 +491,39 @@ extension AppModel {
         if let dev = ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE"] { return TunnelRoute(rawValue: dev) }
         #endif
         return status.isOnline ? route : nil
+    }
+
+    /// Which direct road while the Mac is reached directly.
+    var shownRoad: DirectRoad? {
+        #if DEBUG
+        // ALMA_DEV_ROAD=lan | tailscale | internet, beside ALMA_DEV_ROUTE=direct.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE"] != nil {
+            return ProcessInfo.processInfo.environment["ALMA_DEV_ROAD"].flatMap(DirectRoad.init(rawValue:))
+        }
+        #endif
+        return shownRoute == .direct ? road : nil
+    }
+}
+
+extension TunnelRoute {
+    /// The title's glyph for this road: Wi-Fi on the LAN, linked nodes
+    /// straight across the internet (Tailscale, a public address, a
+    /// WebRTC hole), a globe through the relay.
+    func symbol(_ road: DirectRoad?) -> String {
+        switch (self, road) {
+        case (.relay, _): return "globe"
+        case (.direct, .tailscale?), (.direct, .internet?): return "point.3.connected.trianglepath.dotted"
+        case (.direct, _): return "wifi"
+        }
+    }
+
+    func spoken(_ road: DirectRoad?) -> LocalizedStringKey {
+        switch (self, road) {
+        case (.relay, _): return "Via relay"
+        case (.direct, .tailscale?): return "Direct over Tailscale"
+        case (.direct, .internet?): return "Direct over the internet"
+        case (.direct, _): return "Local network"
+        }
     }
 }
 

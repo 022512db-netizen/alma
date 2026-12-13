@@ -138,6 +138,9 @@
 "Connect Alma to this computer?" = "要把 Alma 连接到这台电脑吗？";
 "Connected" = "已连接";
 "Connected · Direct" = "已连接 · 直连";
+"Connected · Local network" = "已连接 · 局域网直连";
+"Connected · Direct over Tailscale" = "已连接 · Tailscale 直连";
+"Connected · Direct over the internet" = "已连接 · 外网直连";
 "Connected · Via relay" = "已连接 · 经中继";
 "Connecting to your Mac…" = "正在连接你的 Mac…";
 "Connecting to your computer…" = "正在连接你的电脑…";
@@ -286,6 +289,8 @@
 "Loading windows" = "正在加载窗口";
 "Loading…" = "正在加载…";
 "Local network" = "局域网";
+"Direct over Tailscale" = "Tailscale 直连";
+"Direct over the internet" = "外网直连";
 "Lock" = "锁定";
 "Lock computer" = "锁定电脑";
 "Locked" = "已锁定";

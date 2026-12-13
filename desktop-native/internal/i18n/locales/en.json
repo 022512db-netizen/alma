@@ -6386,6 +6386,7 @@
         "route": {
             "notConnected": "Not connected",
             "direct": "Local network",
+            "tailscale": "Direct over Tailscale",
             "relay": "Via relay",
             "connecting": "Connecting…",
             "relayReconnecting": "Reconnecting · via relay",

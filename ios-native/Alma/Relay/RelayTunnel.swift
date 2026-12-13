@@ -258,7 +258,9 @@ actor RelayTunnel {
     // Route
     /// The road the ready tunnel is on; nil while it isn't ready.
     private(set) var route: TunnelRoute?
-    private var routeObservers: [UUID: @Sendable (TunnelRoute?) -> Void] = [:]
+    /// Which direct road (nil on the relay or while not ready).
+    private(set) var road: DirectRoad?
+    private var routeObservers: [UUID: @Sendable (TunnelRoute?, DirectRoad?) -> Void] = [:]
     private let network = NetworkWatch()
     private var watchingNetwork = false
     private var lastNetwork: NetworkSnapshot?
@@ -380,11 +382,11 @@ actor RelayTunnel {
     func removeObserver(_ id: UUID) { stateObservers[id] = nil }
 
     /// Called with the current route now and on every change (nil while
-    /// the tunnel isn't ready).
-    func observeRoute(_ handler: @escaping @Sendable (TunnelRoute?) -> Void) -> UUID {
+    /// the tunnel isn't ready), with which direct road when it is direct.
+    func observeRoute(_ handler: @escaping @Sendable (TunnelRoute?, DirectRoad?) -> Void) -> UUID {
         let id = UUID()
         routeObservers[id] = handler
-        handler(route)
+        handler(route, road)
         return id
     }
 
@@ -401,10 +403,12 @@ actor RelayTunnel {
         }
     }
 
-    private func setRoute(_ r: TunnelRoute?) {
-        guard route != r else { return }
+    private func setRoute(_ r: TunnelRoute?, road d: DirectRoad? = nil) {
+        let d = r == .direct ? d : nil
+        guard route != r || road != d else { return }
         route = r
-        for h in routeObservers.values { h(r) }
+        road = d
+        for h in routeObservers.values { h(r, d) }
     }
 
     // MARK: Connect
@@ -1429,7 +1433,7 @@ actor RelayTunnel {
                 }
             }
         }
-        setRoute(link.route)
+        setRoute(link.route, road: onRTC || (onTailnet && !onTailscale) ? .internet : onTailscale ? .tailscale : .lan)
         setState(.ready)
         startHeartbeat()
         Task(priority: .utility) { [weak self] in await self?.afterReady(epoch: myEpoch) }

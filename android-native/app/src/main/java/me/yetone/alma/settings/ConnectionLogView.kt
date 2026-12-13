@@ -71,7 +71,7 @@ fun ConnectionLogView(app: AppModel) {
 
     fun header(): String {
         val status = when (val s = app.status) {
-            ConnectionStatus.Online -> app.route?.let { "connected (${it.name.lowercase()})" } ?: "connected"
+            ConnectionStatus.Online -> app.route?.let { "connected (${it.name.lowercase()}${app.road?.let { d -> ", ${d.name.lowercase()}" } ?: ""})" } ?: "connected"
             ConnectionStatus.Connecting -> "connecting"
             is ConnectionStatus.Offline -> "offline: ${s.reason}"
             ConnectionStatus.Unpaired -> "unpaired"
