@@ -23,6 +23,48 @@ import (
 // hdsKidIndent puts a child's mark under its lead's title.
 const hdsKidIndent = 19
 
+// A hairline ties each child to its lead, so the indent reads as nesting
+// and not as a row out of line: it drops from under the lead's mark and
+// bends into the child's (├ for a child with more below it, └ for the
+// last).
+const (
+	hdsLinkX    = 8 + 11/2  // the lead's mark's middle: the row's padding, half the mark
+	hdsLinkMark = 15 + 11/2 // how far below a row's top its mark ends
+	hdsLinkGap  = 3         // the room left either side of a mark
+)
+
+// hdsKidLink draws a child's piece of the line, inside its indented
+// wrapper. above is how far it reaches up past the wrapper's top: under
+// the first child, to just below the lead's mark; under the rest, none (the
+// one above carried it down).
+func hdsKidLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
+	ink := p.Foreground.Alpha(0.16)
+	mid := w3Num(mgRowH, 32) / 2 // the child's mark's middle
+	w := float32(hdsKidIndent + 8 - hdsLinkX - hdsLinkGap)
+	if last { // └: down from above and round into the mark
+		ui.Box(c.Key("link")).Absolute().Left(hdsLinkX).Top(-above).Height(above+mid+.5).Width(w).
+			BorderWidth(0, 0, 1, 1).BorderColor(ink).Radius(0, 0, 0, 6).PassThrough()
+		return
+	}
+	// ├: the trunk runs straight on to the next child, a branch off it to
+	// this one (one line each, so no stretch of it is drawn twice, darker).
+	ui.Box(c.Key("link-on")).Absolute().Left(hdsLinkX).Top(-above).Bottom(0).Width(1).Background(ink).PassThrough()
+	ui.Box(c.Key("link")).Absolute().Left(hdsLinkX + 1).Top(mid - .5).Height(1).Width(w - 1).Background(ink).PassThrough()
+}
+
+// hdsLinkAbove is how far the first child's line reaches up into its
+// lead's row: from the row's bottom to just under its mark.
+func hdsLinkAbove(lead ui.Element) float32 {
+	h := float32(0)
+	if lead.Valid() {
+		h = lead.LayoutBounds().H // last frame's
+	}
+	if h <= 0 {
+		h = w3Num(mgRowH, 32)
+	}
+	return max(0, h-hdsLinkMark-hdsLinkGap)
+}
+
 // hdsUnit is a row of the list and the further agents nested under it.
 type hdsUnit struct {
 	Lead herdr.Conversation
@@ -185,9 +227,15 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		return row
 	}
 	lead := one(u.Lead)
-	for _, k := range u.Kids {
+	for i, k := range u.Kids {
 		k := k
+		above := float32(0)
+		if i == 0 {
+			above = hdsLinkAbove(lead)
+		}
+		last := i == len(u.Kids)-1
 		ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+			hdsKidLink(c, p, above, last)
 			one(k)
 		})
 	}

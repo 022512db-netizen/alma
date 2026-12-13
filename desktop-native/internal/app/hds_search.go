@@ -145,7 +145,9 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 		// A further agent found with its lead sits under it (hds_nest.go).
 		units := hdsUnits(found)
 		for _, u := range units {
-			for i, cv := range u.rows() {
+			rows := u.rows()
+			var lead ui.Element
+			for i, cv := range rows {
 				cv := cv
 				id := cv.RowID()
 				el := ui.Column(c.Key("found:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
@@ -153,6 +155,13 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 					el.Padding(0, 0, 0, hdsKidIndent)
 				}
 				el.Children(func() {
+					if i > 0 {
+						above := float32(0)
+						if i == 1 {
+							above = hdsLinkAbove(lead)
+						}
+						hdsKidLink(c, p, above, i == len(rows)-1)
+					}
 					muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
 					label := ""
 					if ws := snap.FindWorkspace(cv.Tab.WorkspaceID); ws != nil {
@@ -161,7 +170,10 @@ func (a *App) hdsFound(c *ui.Context, p *theme.Palette, sel hdsSel, q string, pi
 					if sn, ok := snips[id]; ok {
 						a.hds.snip = hdsSnip{text: sn, q: cq}
 					}
-					a.hdsRow(c, p, sel, cv, label, showProject, id == activeTab, muted, now)
+					row := a.hdsRow(c, p, sel, cv, label, showProject, id == activeTab, muted, now)
+					if i == 0 {
+						lead = row
+					}
 					a.hds.snip = hdsSnip{}
 				})
 			}
