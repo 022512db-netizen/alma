@@ -402,6 +402,9 @@ let liveSockets = 0;
 // computer-use Capture.swift).
 const PRIVACY_SCREEN = process.platform === 'win32' || process.platform === 'darwin';
 const privacyScreen = new PrivacyScreen(nativeScreenPrivacy);
+/** Before the Dock is brought onto the phone's display: macOS may make a new display the main one a second or two after it comes. */
+const PHONE_DOCK_AFTER_MS = 2_500;
+
 // The menu bar and Dock the phone hid (screen-mac-chrome.ts): put back a
 // moment after the last phone leaves, so one stepping out to the home
 // screen and straight back doesn't make the Mac's bars jump.
@@ -2029,6 +2032,22 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (!prev || prev.id !== info.id || prev.width !== info.width || prev.height !== info.height) {
                     console.log(`[screen-live] phone display ${info.id}: ${info.width}×${info.height} for a ${size.w}×${size.h} phone`);
                     moveVideo();
+                }
+                // The Dock stays on the main display otherwise, and Fit to
+                // phone showed a desktop with no Dock (Discord: EC). A moment
+                // first: macOS may make a new display main a second or two
+                // after it comes. It goes back by itself with the display.
+                if (!prev || prev.id !== info.id) {
+                    const id = info.id;
+                    setTimeout(() => {
+                        if (closed || phoneShown?.id !== id || !helper || ownGrabs || process.platform !== 'darwin') return;
+                        inputQueue = inputQueue
+                            .then(() => computerUseManager.remoteDock(id))
+                            .then(
+                                () => undefined,
+                                e => console.warn(`[screen-live] phone display ${id}: Dock not moved:`, e instanceof Error ? e.message : e)
+                            );
+                    }, PHONE_DOCK_AFTER_MS);
                 }
                 schedule(0);
             })

@@ -168,7 +168,37 @@ func (s *Session) phoneOp(size *Size) {
 			jsonx.FormatNumber(info.Width), jsonx.FormatNumber(info.Height), jsonx.FormatNumber(size.W), jsonx.FormatNumber(size.H))
 		s.moveVideoLocked()
 	}
+	if prev == nil || prev.ID != info.ID {
+		s.dockToPhoneLocked(info.ID)
+	}
 	s.scheduleLocked(0)
+}
+
+// phoneDockAfter: macOS may make a new display the main one a second or
+// two after it comes, and the display is put back beside the main one.
+const phoneDockAfter = 2500 * time.Millisecond
+
+// dockToPhoneLocked brings the Mac's Dock onto the phone's display (the
+// helper's remote_dock): it stays on the main display otherwise, and Fit
+// to phone showed a desktop with no Dock (Discord: EC). It goes back to
+// the main display by itself when the phone's display goes.
+func (s *Session) dockToPhoneLocked(id int64) {
+	if !s.macHelper() || s.d.DryRun || s.d.AfterFunc == nil {
+		return
+	}
+	s.d.AfterFunc(phoneDockAfter, func() {
+		s.mu.Lock()
+		ok := !s.closed && s.phoneShown != nil && s.phoneShown.ID == id
+		s.mu.Unlock()
+		if !ok {
+			return
+		}
+		a := jsonx.NewObject()
+		a.Set("display_id", id)
+		if _, err := s.inputCall("remote_dock", a, 5*time.Second); err != nil {
+			s.d.Logf("[screen-live] phone display %d: Dock not moved: %s", id, errMessage(err))
+		}
+	})
 }
 
 // fitWindowLocked: the window shown alone, at the phone's shape (the

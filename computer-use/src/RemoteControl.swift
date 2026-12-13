@@ -553,6 +553,48 @@ enum RemoteControl {
         }
     }
 
+    // MARK: - Dock
+
+    /// Brings the Dock onto display `d` the way a hand does: the pointer
+    /// pushes against the display's edge on the Dock's side for a moment
+    /// (macOS moves the Dock to the display whose edge it is, with
+    /// "Displays have separate Spaces" on, the default). Then the pointer
+    /// goes to the display's middle, so a hidden Dock slides away again.
+    /// False: the Dock is on the right, an edge the phone's display (left
+    /// of the main one) shares with it, or `d` is no display.
+    static func dock(to d: Display) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard heldButton == nil, d.bounds.width > 40, d.bounds.height > 40 else { return false }
+        guard let src = CGEventSource(stateID: .combinedSessionState) else {
+            throw CUError.internalError("CGEventSource creation failed")
+        }
+        let side = UserDefaults(suiteName: "com.apple.dock")?.string(forKey: "orientation") ?? "bottom"
+        let edge: CGPoint
+        let push: (dx: Int64, dy: Int64)
+        switch side {
+        case "left":
+            edge = CGPoint(x: d.bounds.minX, y: d.bounds.midY)
+            push = (-6, 0)
+        case "bottom":
+            edge = CGPoint(x: d.bounds.midX, y: d.bounds.maxY - 1)
+            push = (0, 6)
+        default:
+            return false
+        }
+        // Long enough for the Dock to take it as a push, not a pass.
+        for _ in 0..<30 {
+            guard let ev = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: edge, mouseButton: .left)
+            else { throw CUError.internalError("CGEvent creation failed (dock)") }
+            ev.flags = []
+            ev.setIntegerValueField(.mouseEventDeltaX, value: push.dx)
+            ev.setIntegerValueField(.mouseEventDeltaY, value: push.dy)
+            post(ev)
+            usleep(25_000)
+        }
+        try move(src, to: CGPoint(x: d.bounds.midX, y: d.bounds.midY))
+        return true
+    }
+
     private static func post(_ event: CGEvent) {
         event.setIntegerValueField(.eventSourceUserData, value: AlmaSyntheticEventSentinel)
         event.post(tap: .cghidEventTap)

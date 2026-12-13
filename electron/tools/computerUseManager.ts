@@ -539,6 +539,11 @@ class ComputerUseManager {
         return this.call('remote_focus', {}, 3000) as Promise<{ editable: boolean; secure: boolean }>;
     }
 
+    /** The Dock onto the phone's display (Fit to phone), as a push against its edge would bring it. */
+    async remoteDock(displayId: number): Promise<{ ok: boolean; moved?: boolean }> {
+        return this.call('remote_dock', { display_id: displayId }, 5000) as Promise<{ ok: boolean; moved?: boolean }>;
+    }
+
     /** Every ordinary on-screen window, front to back, for the phone's window picker. */
     async screenWindows(args: { icons?: boolean; thumb_width?: number } = {}): Promise<{ windows: ScreenWindowRow[] }> {
         return this.call('screen_windows', args, 8000) as Promise<{ windows: ScreenWindowRow[] }>;

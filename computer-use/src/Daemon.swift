@@ -1346,6 +1346,18 @@ final class Daemon {
             if let png = shape.png { out["png"] = png.base64EncodedString() }
             return out
 
+        case "remote_dock":
+            // The phone's own display (Fit to phone): the Dock comes onto
+            // it, as it does when a person pushes the pointer against
+            // that display's edge. It stays on the Mac's main display
+            // otherwise, and the phone showed a desktop with no Dock
+            // (Discord: EC).
+            guard let id = req.args.int("display_id") else {
+                throw CUError.invalidArg("remote_dock requires display_id")
+            }
+            let moved = try RemoteControl.dock(to: RemoteControl.display(id))
+            return ["ok": true, "moved": moved]
+
         case "remote_focus":
             // Whether the keyboard focus takes text: the phone raises or
             // lowers its keyboard by it.
