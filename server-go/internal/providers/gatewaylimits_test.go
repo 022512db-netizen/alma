@@ -174,3 +174,45 @@ func TestCustomAPIFormat(t *testing.T) {
 		}
 	}
 }
+
+// Magpie's provider follows Magpie's list: a model Magpie stopped listing
+// leaves Alma's list too, one added by hand stays, and another gateway's
+// models are left as they are (Discord: xiaoyumuxi).
+func TestGatewayLimitsMagpieDropsGoneModels(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/gw/models":
+			w.Write([]byte(`{"data":[{"id":"m1"}]}`))
+		case "/none/models":
+			w.Write([]byte(`{"data":[]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	models := `[{"id":"m1","name":"M1"},{"id":"gone","name":"Gone"},{"id":"mine","name":"Mine","isManual":true}]`
+	r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/gw", "availableModels": models})
+	r.insert(t, map[string]any{"id": "other", "type": "custom", "baseURL": r.url + "/gw", "availableModels": models})
+	r.insert(t, map[string]any{"id": "mp2", "type": "custom", "baseURL": r.url + "/none", "apiKey": "sk-magpie-x", "availableModels": models})
+	(&GatewayLimits{Service: r.svc}).refresh(context.Background(), true)
+	read := func(id string) string {
+		var s string
+		if err := r.db.QueryRow(`select available_models from providers where id = ?`, id).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if got, want := read("magpie"), `[{"id":"m1","name":"M1"},{"id":"mine","name":"Mine","isManual":true}]`; got != want {
+		t.Fatalf("magpie models %s, want %s", got, want)
+	}
+	if got := read("other"); got != models {
+		t.Fatalf("another gateway's models changed: %s", got)
+	}
+	if got := read("mp2"); got != models {
+		t.Fatalf("an empty list dropped models: %s", got)
+	}
+	if reqs := r.up.take(); len(reqs) != 2 {
+		t.Fatalf("magpieOnly fetched %d lists, want Magpie's two", len(reqs))
+	}
+}

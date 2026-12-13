@@ -34,7 +34,10 @@ func GatewayLimitsInGo() bool { return os.Getenv("ALMA_NODE_GEN_GATEWAY_LIMITS")
 const (
 	gatewayLimitsFirst = 20 * time.Second
 	gatewayLimitsEvery = 3 * time.Hour
-	gatewayFetchLimit  = 15 * time.Second
+	// magpieModelsEvery: Magpie's list is read more often, so a provider
+	// changed in Magpie shows in Alma's model list soon after.
+	magpieModelsEvery = 10 * time.Minute
+	gatewayFetchLimit = 15 * time.Second
 )
 
 // applyGatewayLimits is applyGatewayLimits: stored with the gateway's
@@ -127,6 +130,39 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 	return next
 }
 
+// dropGoneMagpieModels is dropGoneMagpieModels: stored without the models
+// Magpie no longer lists, or nil when every one is still there. A provider
+// removed or changed in Magpie left its models in Alma's list, and each had
+// to be switched off by hand (Discord: xiaoyumuxi). A model added by hand
+// stays, and an empty list proves nothing (Magpie starting, or not signed
+// in), so it drops nothing.
+func dropGoneMagpieModels(stored []any, items []any) []any {
+	listed := map[string]bool{}
+	for _, it := range items {
+		if o, ok := jsonx.AsObject(it); ok {
+			if id, ok := o.Val("id").(string); ok {
+				listed[id] = true
+			}
+		}
+	}
+	if len(listed) == 0 {
+		return nil
+	}
+	next := make([]any, 0, len(stored))
+	for _, m := range stored {
+		if model, ok := jsonx.AsObject(m); ok && model.Val("isManual") != true {
+			if id, ok := model.Val("id").(string); ok && !listed[id] {
+				continue
+			}
+		}
+		next = append(next, m)
+	}
+	if len(next) == len(stored) || len(next) == 0 {
+		return nil
+	}
+	return next
+}
+
 // gatewayModelsURLs is gatewayModelsUrls: the /models URLs to try.
 func gatewayModelsURLs(typ, baseURL string) []string {
 	base := trailingSlashes.ReplaceAllString(jsonx.TrimJS(baseURL), "")
@@ -146,14 +182,18 @@ type GatewayLimits struct {
 	// ResolveSystemProxy answers network.proxy type "system"; nil skips a
 	// gateway behind it this round.
 	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
-	// First and Every override the 20 s / 3 h schedule (tests).
-	First, Every time.Duration
+	// First, Every and MagpieEvery override the 20 s / 3 h / 10 min
+	// schedule (tests).
+	First, Every, MagpieEvery time.Duration
 }
 
 // Run is startGatewayLimitsRefresh: once after First, then every Every,
 // until ctx ends. ready gates the first round (the database is open).
 func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context) error) {
-	first, every := g.First, g.Every
+	first, every, magpieEvery := g.First, g.Every, g.MagpieEvery
+	if magpieEvery == 0 {
+		magpieEvery = magpieModelsEvery
+	}
 	if first == 0 {
 		first = gatewayLimitsFirst
 	}
@@ -173,19 +213,26 @@ func (g *GatewayLimits) Run(ctx context.Context, ready func(ctx context.Context)
 	g.Refresh(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	magpie := time.NewTicker(magpieEvery)
+	defer magpie.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			g.Refresh(ctx)
+		case <-magpie.C:
+			g.refresh(ctx, true)
 		}
 	}
 }
 
 // Refresh is refreshGatewayLimits: every enabled OpenAI-style provider
 // with its own base URL.
-func (g *GatewayLimits) Refresh(ctx context.Context) {
+func (g *GatewayLimits) Refresh(ctx context.Context) { g.refresh(ctx, false) }
+
+// refresh is Refresh, over Magpie's providers alone when magpieOnly.
+func (g *GatewayLimits) refresh(ctx context.Context, magpieOnly bool) {
 	s := g.Service
 	db, err := s.db()
 	if err != nil {
@@ -199,7 +246,7 @@ func (g *GatewayLimits) Refresh(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if p.Val("enabled") == false {
+		if p.Val("enabled") == false || (magpieOnly && !IsMagpieProviderRow(p)) {
 			continue
 		}
 		typ, _ := p.Val("type").(string)
@@ -241,7 +288,7 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		if !ok {
 			continue // offline, not ok, or not JSON: the next URL
 		}
-		if g.store(ctx, db, id, items, typ == "custom") {
+		if g.store(ctx, db, id, items, typ == "custom", IsMagpieProviderRow(p)) {
 			log.Printf("[GatewayLimits] %s: limits updated from %s", id, u)
 		}
 		return
@@ -276,7 +323,7 @@ func (g *GatewayLimits) fetchItems(ctx context.Context, f *netFetcher, u string,
 // them (updateProviderAvailableModels) when something changed. It reads
 // the row again inside the write, so a model list changed while the
 // gateway answered is kept.
-func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any, apiFormats bool) bool {
+func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items []any, apiFormats, magpie bool) bool {
 	s := g.Service
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -291,6 +338,15 @@ func (g *GatewayLimits) store(ctx context.Context, db *sql.DB, id string, items 
 	}
 	stored, _ := cur.Val("availableModels").([]any)
 	next := applyGatewayLimits(stored, items, apiFormats)
+	if magpie {
+		base := next
+		if base == nil {
+			base = stored
+		}
+		if kept := dropGoneMagpieModels(base, items); kept != nil {
+			next = kept
+		}
+	}
 	if next == nil {
 		return false
 	}

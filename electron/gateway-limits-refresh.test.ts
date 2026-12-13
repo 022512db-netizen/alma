@@ -4,7 +4,7 @@ vi.mock('./database-sqlite', () => ({ databaseService: {} }));
 vi.mock('./network', () => ({ networkFetch: vi.fn() }));
 
 import type { StoredProviderModel } from './database-schema';
-import { applyGatewayLimits, gatewayModelsUrls } from './gateway-limits-refresh';
+import { applyGatewayLimits, dropGoneMagpieModels, gatewayModelsUrls } from './gateway-limits-refresh';
 
 describe('applyGatewayLimits', () => {
     it('moves a stored window to what the gateway reports now', () => {
@@ -87,5 +87,22 @@ describe('gatewayModelsUrls', () => {
         ]);
         expect(gatewayModelsUrls({ type: 'openai', baseURL: 'http://127.0.0.1:3425/v1' })).toEqual(['http://127.0.0.1:3425/v1/models']);
         expect(gatewayModelsUrls({ type: 'openai', baseURL: '' })).toEqual([]);
+    });
+});
+
+describe('dropGoneMagpieModels', () => {
+    const stored = [
+        { id: 'm1', name: 'M1' },
+        { id: 'gone', name: 'Gone' },
+        { id: 'mine', name: 'Mine', isManual: true },
+    ] as StoredProviderModel[];
+
+    it('drops the models Magpie stopped listing, keeping those added by hand (Discord: xiaoyumuxi)', () => {
+        expect(dropGoneMagpieModels(stored, [{ id: 'm1' }])?.map(m => m.id)).toEqual(['m1', 'mine']);
+    });
+
+    it('drops nothing on an empty list, or when every model is still listed', () => {
+        expect(dropGoneMagpieModels(stored, [])).toBeNull();
+        expect(dropGoneMagpieModels(stored, [{ id: 'm1' }, { id: 'gone' }])).toBeNull();
     });
 });

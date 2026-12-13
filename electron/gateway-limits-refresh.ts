@@ -18,7 +18,7 @@
  */
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
-import { gatewayModelApiFormat, tiersOf } from './gateway-model-hints';
+import { gatewayModelApiFormat, isMagpieProvider, tiersOf } from './gateway-model-hints';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -79,6 +79,24 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
     return changed ? next : null;
 }
 
+/**
+ * The stored models without those Magpie no longer lists, or null when every
+ * one is still there. A provider removed or changed in Magpie left its models
+ * in Alma's list, and each had to be switched off by hand (Discord:
+ * xiaoyumuxi). A model added by hand stays, and an empty list proves nothing
+ * (Magpie starting, or not signed in), so it drops nothing.
+ */
+export function dropGoneMagpieModels(stored: StoredProviderModel[], items: unknown[]): StoredProviderModel[] | null {
+    const listed = new Set<string>();
+    for (const item of items) {
+        const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+        if (typeof id === 'string') listed.add(id);
+    }
+    if (listed.size === 0) return null;
+    const next = stored.filter(m => !m || m.isManual === true || typeof m.id !== 'string' || listed.has(m.id));
+    return next.length === stored.length || next.length === 0 ? null : next;
+}
+
 type ProviderRow = {
     id: string;
     type: string;
@@ -119,7 +137,8 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
             if (!response.ok) continue;
             const data = (await response.json()) as { data?: unknown };
             const items = Array.isArray(data?.data) ? data.data : [];
-            const next = applyGatewayLimits(stored, items, provider.type === 'custom');
+            let next = applyGatewayLimits(stored, items, provider.type === 'custom');
+            if (isMagpieProvider(provider)) next = dropGoneMagpieModels(next ?? stored, items) ?? next;
             if (next) {
                 databaseService.updateProviderAvailableModels(provider.id, next);
                 console.log(`[GatewayLimits] ${provider.id}: limits updated from ${url}`);
@@ -134,7 +153,7 @@ async function refreshProvider(provider: ProviderRow): Promise<void> {
 }
 
 /** Every enabled OpenAI-style provider with its own base URL (a gateway, not api.openai.com). */
-export async function refreshGatewayLimits(): Promise<void> {
+export async function refreshGatewayLimits(magpieOnly = false): Promise<void> {
     let providers: ProviderRow[];
     try {
         providers = databaseService.getAllProviders() as unknown as ProviderRow[];
@@ -142,7 +161,7 @@ export async function refreshGatewayLimits(): Promise<void> {
         return;
     }
     for (const provider of providers) {
-        if (provider.enabled === false) continue;
+        if (provider.enabled === false || (magpieOnly && !isMagpieProvider(provider))) continue;
         const openAIStyle = provider.type === 'openai' || (provider.type === 'custom' && provider.apiFormat !== 'anthropic');
         if (!openAIStyle || !provider.baseURL) continue;
         await refreshProvider(provider);
@@ -150,6 +169,8 @@ export async function refreshGatewayLimits(): Promise<void> {
 }
 
 const REFRESH_EVERY_MS = 3 * 60 * 60 * 1000;
+/** Magpie's list is read more often, so a provider changed in Magpie shows in Alma soon after. */
+const MAGPIE_EVERY_MS = 10 * 60 * 1000;
 let started = false;
 
 /** At startup (after a short delay, off the launch path) and every three hours. */
@@ -161,4 +182,7 @@ export function startGatewayLimitsRefresh(): void {
     };
     setTimeout(run, 20_000).unref?.();
     setInterval(run, REFRESH_EVERY_MS).unref?.();
+    setInterval(() => {
+        refreshGatewayLimits(true).catch(error => console.error('[GatewayLimits] Magpie refresh failed:', error));
+    }, MAGPIE_EVERY_MS).unref?.();
 }
