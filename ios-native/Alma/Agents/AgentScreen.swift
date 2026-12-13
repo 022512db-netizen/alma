@@ -1706,6 +1706,18 @@ final class AgentScreenFeed {
     /// (`pendingHistory`) for it to come to rest.
     @ObservationIgnored private var held = false
     @ObservationIgnored private var pendingHistory: (text: String, lines: Int, full: Bool)?
+    /// The scroll moves, under the reader's finger or from their fling.
+    var scrolling: Bool { held }
+
+    /// The live screen as it was when the reader scrolled up off its end:
+    /// shown in its place until they are back at the end or send a key, as
+    /// a terminal's scrollback stays put under a reader paging back. The
+    /// live screen slides up a line for every line an agent prints, and it
+    /// went on sliding under the reader — Antigravity's output moved the
+    /// page they were reading (X: @Orz_C).
+    private(set) var paused: (text: String, cursor: TerminalCursor?)?
+    /// The page shows the live screen and keeps its end in view.
+    var following: Bool { paused == nil && history == nil }
 
     /// The program scrolls itself: a full-screen agent (Claude Code) keeps
     /// no lines above the screen for the phone to read back, and moves its
@@ -1851,10 +1863,26 @@ final class AgentScreenFeed {
     func dropHistory() {
         historyEpoch += 1
         pendingHistory = nil
-        history = nil
+        if history != nil { history = nil }
         historyLines = 0
         historyFull = false
     }
+
+    /// The reader scrolled up off the end: the screen holds still under them.
+    func leave() {
+        guard paused == nil, history == nil else { return }
+        paused = (text, cursor)
+    }
+
+    /// Back at the end, or a key sent: the live screen, followed again.
+    func resume() {
+        dropHistory()
+        if paused != nil { paused = nil }
+    }
+
+    /// The text on the page: the history, the screen held for a reader
+    /// scrolled up, or the live screen.
+    var shownText: String { history ?? paused?.text ?? text }
 
     private enum FollowEnd { case gone, dropped, unsupported }
 
@@ -2004,7 +2032,8 @@ final class AgentScreenFeed {
     func styled(paneColumns: Int, phoneColumns: Int?, font: UIFont, scheme: TerminalScheme) -> [AttributedString] {
         // The cursor on the live screen only: history has scrolled it out
         // of place.
-        let text = history ?? cursor.map { $0.marking(self.text) } ?? self.text
+        let text = history ?? paused.map { p in p.cursor.map { $0.marking(p.text) } ?? p.text }
+            ?? cursor.map { $0.marking(self.text) } ?? self.text
         let key = RenderKey(text: text, paneColumns: paneColumns, phoneColumns: phoneColumns, font: font.fontName, size: font.pointSize, scheme: scheme.id)
         if key == renderKey { return rendered }
         let raw = phoneColumns.map { TerminalReflow.reflow(text, paneColumns: paneColumns, to: $0) } ?? text
@@ -2024,7 +2053,7 @@ final class AgentScreenFeed {
     @ObservationIgnored private var renderKey: RenderKey?
     @ObservationIgnored private var rendered: [AttributedString] = []
 
-    private func apply(_ raw: String, cursor: TerminalCursor?) {
+    func apply(_ raw: String, cursor: TerminalCursor?) {
         // Trimming only the end keeps the rows the cursor counts from.
         let trimmed = raw.trimmingTrailingBlankLines()
         guard trimmed != text || cursor != self.cursor else { return }
@@ -2187,8 +2216,10 @@ struct AgentScreenView: View {
             .scrollDisabled(arrowing || (feed.wheel && !pansSideways))
             .simultaneousGesture(wheelDrag, including: feed.wheel ? .all : .subviews)
             .simultaneousGesture(arrowDrag, including: stripShown ? .all : .subviews)
+            // New lines are followed only by a reader at the end; one
+            // scrolled up stays where they are (X: @Orz_C).
             .onChange(of: feed.lineCount) { _, _ in
-                if feed.history == nil { proxy.scrollTo("end", anchor: .bottomLeading) }
+                if feed.following { proxy.scrollTo("end", anchor: .bottomLeading) }
             }
             .modifier(HistoryOnTop(feed: feed, agents: agents, paneID: pane.id))
             .softScrollEdges()
@@ -2419,7 +2450,7 @@ struct AgentScreenView: View {
             keyboardUp = true
         }
         .onChange(of: selectRequest) { _, _ in
-            selectingText = ANSIText.strip(feed.history ?? feed.text).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+            selectingText = ANSIText.strip(feed.shownText).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
         }
         .sheet(isPresented: Binding(get: { selectingText != nil }, set: { if !$0 { selectingText = nil } })) {
             SelectTextSheet(text: selectingText ?? "")
@@ -2470,8 +2501,8 @@ struct AgentScreenView: View {
         pumpQueued = false
         mirrored = ""
         line = ""
-        // What was sent is answered on the live screen.
-        if keys.contains("enter") { feed.dropHistory() }
+        // What was sent is answered on the live screen, at its end.
+        feed.resume()
         type {
             await retype(from: from, to: to)
             try? await agents.sendKeys(pane, keys)
@@ -2491,6 +2522,7 @@ struct AgentScreenView: View {
 
     /// The phone's clipboard, typed into the pane as it is.
     private func paste(_ text: String) {
+        feed.resume()
         let from = mirrored, to = line
         epoch += 1
         pumpQueued = false
@@ -2515,6 +2547,8 @@ struct AgentScreenView: View {
     /// answers joins the one catch-up waiting, which sends the difference
     /// in one call when its turn comes.
     private func mirror() {
+        // Typing shows on the live screen, at its end, as in a terminal.
+        feed.resume()
         guard !pumpQueued else { return }
         pumpQueued = true
         let queuedAt = epoch
@@ -2951,59 +2985,143 @@ private extension View {
 /// Scrolled to the top of the screen: read the lines above it, then more at
 /// the top of those; back at the bottom, the live screen again. The bottom
 /// anchor keeps the reader where they were as the lines above arrive.
+///
+/// Only the reader's own scroll leaves the end. It used to be a latch: one
+/// drag anywhere, and from then on any layout that rested the page at its
+/// top read history as if the reader had scrolled there — the keyboard
+/// going down gives the pane its rows back, the taller screen came in at
+/// offset 0, and the history read then covered the live screen. It never
+/// moved again (an agent's thinking animation stood still) until Return
+/// dropped it (X: @Orz_C). A layout that takes the end out of sight while
+/// the page follows scrolls back to it instead.
 private struct HistoryOnTop: ViewModifier {
     let feed: AgentScreenFeed
     let agents: AgentsModel
     let paneID: String
-    @State private var away = false
-    /// The reader has dragged the screen: only their own scroll to the top
-    /// reads history, not a layout that starts there (the screen filling
-    /// in, the keyboard coming up over a full screen).
-    @State private var dragged = false
-    @State private var edge = Edge.fits
-
-    private enum Edge: Equatable { case top, middle, bottom, fits }
-
-    private func readHistory() {
-        away = true
-        Task { await feed.loadHistory(agents, paneID: paneID) }
-    }
 
     func body(content: Content) -> some View {
         if #available(iOS 18, *) {
-            content.modifier(KeepPlaceAboveHistory(feed: feed))
-            .onScrollPhaseChange { _, phase in
-                feed.hold(phase != .idle)
-                guard phase == .interacting else { return }
-                dragged = true
-                // Already at the top when the drag began: no edge change
-                // would come to read.
-                if edge == .top { readHistory() }
-            }
-            .onScrollGeometryChange(for: Edge.self) { g in
-                let y = g.contentOffset.y + g.contentInsets.top
-                let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
-                if g.contentSize.height <= visible + 1 { return .fits }
-                if y <= 1 { return .top }
-                if y + visible >= g.contentSize.height - 4 { return .bottom }
-                return .middle
-            } action: { _, now in
-                edge = now
-                switch now {
-                case .top:
-                    if dragged { readHistory() }
-                case .middle:
-                    away = true
-                case .bottom:
-                    // Also a read still out: it lands on the live screen no more.
-                    if away { feed.dropHistory() }
-                    away = false
-                case .fits:
-                    break
-                }
-            }
+            content.modifier(FollowTheEnd(feed: feed, agents: agents, paneID: paneID))
         } else {
             content
+        }
+    }
+}
+
+/// `HistoryOnTop` from iOS 18 on, where the scroll's phase and geometry are
+/// watched. The page is taken to its end through the `ScrollPosition` the
+/// scroll view is bound to (`KeepPlaceAboveHistory`): a proxy's
+/// `scrollTo("end")` beside that binding left a screen that never changed
+/// height (a full pane sliding up a line at a time) at offset 0, its newest
+/// lines below the fold, and the next touch there read history.
+@available(iOS 18, *)
+private struct FollowTheEnd: ViewModifier {
+    let feed: AgentScreenFeed
+    let agents: AgentsModel
+    let paneID: String
+    @State private var position = ScrollPosition()
+    /// The reader's finger moves the page, or the fling it threw does.
+    @State private var reading = false
+    @State private var edge = TerminalFollow.Edge.fits
+
+    private func readHistory() {
+        Task { await feed.loadHistory(agents, paneID: paneID) }
+    }
+
+    private func toEnd() {
+        position.scrollTo(edge: .bottom)
+    }
+
+    private func act(_ act: TerminalFollow.Act) {
+        switch act {
+        case .none:
+            break
+        case .leave:
+            feed.leave()
+        case .leaveAndRead:
+            feed.leave()
+            readHistory()
+        case .resume:
+            // Also a read still out: it lands on the live screen no more.
+            feed.resume()
+        case .toEnd:
+            // Never scroll from inside a scroll callback (PastEndWatch).
+            Task { @MainActor in
+                if TerminalFollow.act(edge: edge, reading: reading, following: feed.following) == .toEnd { toEnd() }
+            }
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content.modifier(KeepPlaceAboveHistory(feed: feed, position: $position))
+            .onScrollPhaseChange { _, phase in
+                feed.hold(phase != .idle)
+                // A finger on the glass counts from its touch: the first
+                // move off the end can come before the phase says so.
+                reading = phase == .tracking || phase == .interacting || phase == .decelerating
+                // The edge only reports a change: what it asks is asked
+                // again now that the reader's hand is known. Already at the
+                // top when the drag began, no edge change would come to read.
+                if phase == .interacting, edge == .top { act(.leaveAndRead) }
+                else if phase != .idle || edge == .bottom || edge == .fits {
+                    act(TerminalFollow.act(edge: edge, reading: reading, following: feed.following))
+                }
+            }
+            .onScrollGeometryChange(for: TerminalFollow.Edge.self) { g in
+                // `containerSize` is already the height between the bars:
+                // taking the insets off it again put the end out of reach,
+                // and a reader back at it was never followed again.
+                TerminalFollow.edge(offset: g.contentOffset.y + g.contentInsets.top,
+                                    visible: g.containerSize.height,
+                                    content: g.contentSize.height)
+            } action: { _, now in
+                edge = now
+                act(TerminalFollow.act(edge: now, reading: reading, following: feed.following))
+            }
+            // Followed again: a key sent, or the reader back at the end. Not
+            // under the finger: that reader is there.
+            .onChange(of: feed.following) { _, now in
+                if now, !feed.scrolling { toEnd() }
+            }
+    }
+}
+
+/// Where a terminal's page stands, and what that asks of it.
+enum TerminalFollow {
+    enum Edge: Equatable { case top, middle, bottom, fits }
+
+    enum Act: Equatable {
+        case none
+        /// The reader scrolled up off the end: hold the screen still.
+        case leave
+        /// …and up to the top: read the lines above it too.
+        case leaveAndRead
+        /// At the end: the live screen, followed.
+        case resume
+        /// A layout took the end out of sight while the page follows.
+        case toEnd
+    }
+
+    /// `offset` from the content's top (below the top bar), `visible` the
+    /// height between the bars.
+    static func edge(offset y: CGFloat, visible: CGFloat, content: CGFloat) -> Edge {
+        if content <= visible + 1 { return .fits }
+        if y <= 1 { return .top }
+        if y + visible >= content - 4 { return .bottom }
+        return .middle
+    }
+
+    /// `reading`: the reader's finger or fling moves the page, not a layout.
+    static func act(edge: Edge, reading: Bool, following: Bool) -> Act {
+        switch edge {
+        case .bottom, .fits:
+            return following ? .none : .resume
+        case .top:
+            if reading { return .leaveAndRead }
+            return following ? .toEnd : .none
+        case .middle:
+            if reading { return following ? .leave : .none }
+            return following ? .toEnd : .none
         }
     }
 }
@@ -3021,7 +3139,7 @@ private struct HistoryOnTop: ViewModifier {
 @available(iOS 18, *)
 private struct KeepPlaceAboveHistory: ViewModifier {
     let feed: AgentScreenFeed
-    @State private var position = ScrollPosition()
+    @Binding var position: ScrollPosition
     /// The read last kept to.
     @State private var kept = 0
 

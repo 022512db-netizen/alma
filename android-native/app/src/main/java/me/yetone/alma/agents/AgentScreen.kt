@@ -1819,6 +1819,27 @@ class AgentScreenFeed {
         historyFull = false
     }
 
+    /** The live screen as it was when the reader scrolled up off its end,
+     *  shown in its place until they are back at the end or send a key, as
+     *  a terminal's scrollback stays put under a reader paging back. The
+     *  live screen slides up a line for every line an agent prints, and the
+     *  page was taken to its end on every frame — Antigravity's output moved
+     *  the page they were reading (X: @Orz_C). */
+    var paused by mutableStateOf<String?>(null); private set
+    /** The page shows the live screen and keeps its end in view. */
+    val following: Boolean get() = paused == null && history == null
+
+    /** The reader scrolled up off the end: the screen holds still under them. */
+    fun leave() {
+        if (paused == null && history == null) paused = cursor?.marking(text) ?: text
+    }
+
+    /** Back at the end, or a key sent: the live screen, followed again. */
+    fun resume() {
+        dropHistory()
+        paused = null
+    }
+
     companion object {
         /** What the pane is asked to be: never wider or taller than it was
          *  (`own`); null when that is its own size. */
@@ -2044,7 +2065,7 @@ class AgentScreenFeed {
         if (rows != null && rows.toInt() != this.rows) this.rows = rows.toInt()
     }
 
-    private fun apply(raw: String, cursor: TerminalCursor?) {
+    internal fun apply(raw: String, cursor: TerminalCursor?) {
         // Trimming only the end keeps the rows the cursor counts from.
         val trimmed = trimmingTrailingBlankLines(raw)
         if (trimmed == text && cursor == this.cursor) return
@@ -2056,9 +2077,10 @@ class AgentScreenFeed {
         widest = maxOf(lines.maxOfOrNull { TerminalCells.widthOfLine(it) } ?: 0, cursor?.let { it.col + 1 } ?: 0)
     }
 
-    /** What to draw: the pane's history while it is open, else the live
-     *  screen with its cursor (history has scrolled the cursor out of place). */
-    val shown: String get() = history ?: cursor?.marking(text) ?: text
+    /** What to draw: the pane's history while it is open, the screen held
+     *  for a reader scrolled up, else the live screen with its cursor
+     *  (history has scrolled the cursor out of place). */
+    val shown: String get() = history ?: paused ?: cursor?.marking(text) ?: text
 }
 
 /** `.transition(.floatUp)`: rises from below with a fade and a slight scale. */
@@ -2206,6 +2228,8 @@ fun AgentScreenView(
      *  answers joins the one catch-up waiting, which sends the difference
      *  in one call when its turn comes. */
     fun mirror() {
+        // Typing shows on the live screen, at its end, as in a terminal.
+        feed.resume()
         if (pumpQueued) return
         pumpQueued = true
         val queuedAt = epoch
@@ -2238,8 +2262,8 @@ fun AgentScreenView(
         pumpQueued = false
         mirrored = ""
         resetField()
-        // What was sent is answered on the live screen.
-        if ("enter" in keys) feed.dropHistory()
+        // What was sent is answered on the live screen, at its end.
+        feed.resume()
         type {
             retype(from, to)
             agents.sendKeys(pane, keys)
@@ -2248,6 +2272,7 @@ fun AgentScreenView(
 
     /** The phone's clipboard, typed into the pane as it is. */
     fun paste(text: String) {
+        feed.resume()
         val from = mirrored
         val to = line
         epoch++
@@ -2372,12 +2397,13 @@ fun AgentScreenView(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val vScroll = rememberScrollState()
             val hScroll = rememberScrollState()
-            // `.defaultScrollAnchor(.bottomLeading)` and following new lines;
-            // while the history shows, the reader stays where they were.
+            // `.defaultScrollAnchor(.bottomLeading)` and following new lines
+            // while the reader is at the end; scrolled up, they stay where
+            // they were (X: @Orz_C).
             var fromBottom by remember { mutableIntStateOf(0) }
-            LaunchedEffect(feed.lineCount, vScroll.maxValue, feed.history) {
-                if (feed.history == null) vScroll.scrollTo(vScroll.maxValue)
-                else vScroll.scrollTo(max(0, vScroll.maxValue - fromBottom))
+            LaunchedEffect(feed.lineCount, vScroll.maxValue, feed.history, feed.following) {
+                if (feed.following) vScroll.scrollTo(vScroll.maxValue)
+                else if (feed.history != null) vScroll.scrollTo(max(0, vScroll.maxValue - fromBottom))
             }
             // Scrolled to the top: read the lines above, then more at the top
             // of those. Back at the bottom: the live screen again.
@@ -2387,6 +2413,7 @@ fun AgentScreenView(
                 snapshotFlow { Triple(vScroll.value, vScroll.maxValue, vScroll.isScrollInProgress) }.collect { (v, m, moving) ->
                     val grew = m != lastMax
                     lastMax = m
+                    if (feed.following) wasAway = false
                     // Lines read from above went in above the reader: they stay
                     // as far from the bottom as they were. The read lands while
                     // the finger that reached the top is still down or the fling
@@ -2409,9 +2436,9 @@ fun AgentScreenView(
                     // history again from a fresh read — the page jumped in
                     // chunks instead of following the finger (X: @Orz_C).
                     if (!moving) {
-                        if (feed.history != null && wasAway && m - v <= 4) {
+                        if (!feed.following && wasAway && m - v <= 4) {
                             wasAway = false
-                            feed.dropHistory()
+                            feed.resume()
                         }
                         return@collect
                     }
@@ -2419,7 +2446,12 @@ fun AgentScreenView(
                         fromBottom = m - v
                         launch { feed.loadHistory(agents, pane.id) }
                     }
-                    if (feed.history != null && m - v > 4) wasAway = true
+                    // Scrolled up off the end by the reader: the screen holds
+                    // still under them until they are back (X: @Orz_C).
+                    if (m - v > 4) {
+                        wasAway = true
+                        feed.leave()
+                    }
                 }
             }
             Box(

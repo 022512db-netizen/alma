@@ -29,6 +29,10 @@ import SwiftUI
 /// on), read with source "recent" as the Mac's scrollback.
 /// ALMA_DEV_HERDR_TICK=1: p1's screen gains a line that changes every read,
 /// an agent at work.
+/// ALMA_DEV_HERDR_TICK=scroll: p1 prints a numbered line ("out 0000" on)
+/// four times a second, and its screen is the last rows of them, pushed
+/// over /ws/herdr/screen: 60 rows, or the rows the phone asks for while its
+/// keyboard is up, as a Mac's pane resized (DevScrollingPane).
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
 /// a reply follows 2.5s later and the pane is done.
@@ -1460,6 +1464,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // ALMA_DEV_HERDR_LONG: p4's terminal keeps printing, a line every half second.
             let longScreen: String? = paneID == "p4" && ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LONG"] != nil
                 ? { let t = Int(Date().timeIntervalSince1970 * 2); return (0..<37).map { "  ⏺ Bash(step \(t - 36 + $0)) ⎿ ok · \(String(repeating: "▪", count: (t + $0) % 40))" }.joined(separator: "\n") }() : nil
+            if paneID == "p1", DevScrollingPane.on, method == "pane.read" || method == "pane.layout" {
+                if method == "pane.layout" {
+                    json = ["result": ["layout": ["panes": [["pane_id": "p1", "rect": ["width": 80, "height": .number(Double(DevScrollingPane.rows))]]]]]]
+                } else {
+                    let recent = params?["source"]?.string == "recent"
+                    let text = recent ? DevScrollingPane.recent(Int(params?["lines"]?.double ?? 500)) : DevScrollingPane.screen()
+                    json = ["result": ["read": ["text": .string(text)]]]
+                }
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+            }
             var screen = longScreen ?? (paneID == "p9" ? DevHerdrFixture.agyScreen : paneID == "p1" ? (given ?? (trust ? DevHerdrFixture.trustScreen : edit ? DevHerdrFixture.editScreen : DevHerdrFixture.screen)) : "")
             // What the phone typed, echoed as a shell would: a line per
             // Enter, then the input line ("❯ "), so a UI test reads it back.
@@ -1564,6 +1578,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let text = "Found it. The list jumped because **every row** rebuilt its height on each tick, so the end slid under the composer.\n\n- Rows keep their measured height now\n- The tail follows only while you are at the bottom\n\nTests pass on both machines."
             let reply: JSONValue = ["type": "items", "end": 4100, "items": [["id": "live-reply", "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": .string(text)]]]
             return FakeSocket(first: nil, later: String(decoding: reply.encoded(), as: UTF8.self))
+        }
+        if path.hasPrefix("/ws/herdr/screen"), DevScrollingPane.on {
+            return DevScrollingPane.socket()
         }
         if path.hasPrefix("/ws/terminal/") {
             // A shell in the chat's folder, as the dock's Terminal shows it.
@@ -1691,12 +1708,67 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     func shutdown() async {}
 }
 
+/// ALMA_DEV_HERDR_TICK=scroll: p1, an agent printing a line four times a
+/// second. Its screen is the last `rows` lines printed; the phone's `size`
+/// asks for fewer rows while its keyboard is up and `release` gives the 60
+/// back — the screen grows by the lines above it again, as a Mac's does.
+enum DevScrollingPane {
+    static let on = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_TICK"] == "scroll"
+    private static let start = Date()
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var askedRows: Int?
+    static var rows: Int { lock.withLock { askedRows } ?? 60 }
+
+    private static func lines(_ last: Int) -> String {
+        let n = 80 + Int(Date().timeIntervalSince(start) * 4)
+        return (max(0, n - last)..<n).map { String(format: "out %04d ", $0) + String(repeating: "·", count: $0 % 20) }
+            .joined(separator: "\n")
+    }
+
+    static func screen() -> String { lines(rows) }
+    static func recent(_ want: Int) -> String { lines(want) }
+
+    /// The phone's size (`{"type":"size","rows":n}`) or `release`.
+    fileprivate static func heard(_ text: String) {
+        guard let j = JSONValue.parse(text) else { return }
+        lock.withLock {
+            switch j["type"]?.string {
+            case "size": askedRows = j["rows"]?.double.map { Int($0) }
+            case "release": askedRows = nil
+            default: break
+            }
+        }
+    }
+
+    /// A screen push every quarter second, at the rows asked.
+    static func socket() -> any BackendSocket {
+        let socket = FakeSocket(first: nil, onSend: heard)
+        Task {
+            var seq = 0
+            while !socket.closed {
+                seq += 1
+                let msg: JSONValue = ["type": "screen", "seq": .number(Double(seq)), "cols": 80, "rows": .number(Double(rows)),
+                                      "read": ["text": .string(screen())]]
+                socket.push(String(decoding: msg.encoded(), as: UTF8.self))
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        return socket
+    }
+}
+
 /// Says one thing, then stays open and quiet.
 private final class FakeSocket: BackendSocket, @unchecked Sendable {
     let messages: AsyncStream<SocketMessage>
     private let cont: AsyncStream<SocketMessage>.Continuation
 
-    init(first: String?, later: String? = nil) {
+    private let onSend: ((String) -> Void)?
+    private let closedLock = NSLock()
+    private var isClosed = false
+    var closed: Bool { closedLock.withLock { isClosed } }
+
+    init(first: String?, later: String? = nil, onSend: ((String) -> Void)? = nil) {
+        self.onSend = onSend
         (messages, cont) = AsyncStream.makeStream()
         if let first { cont.yield(.text(first)) }
         if let later {
@@ -1711,7 +1783,10 @@ private final class FakeSocket: BackendSocket, @unchecked Sendable {
     /// Says something more, as the Mac does when its state changes.
     func push(_ text: String) { cont.yield(.text(text)) }
 
-    func send(text: String) async throws {}
-    func close() async { cont.finish() }
+    func send(text: String) async throws { onSend?(text) }
+    func close() async {
+        closedLock.withLock { isClosed = true }
+        cont.finish()
+    }
 }
 #endif
