@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HerdrRpcError } from './client';
-import { coreFirst, findWorkspace, homeWorkspace, listWorkspaces, sendTask, taskLine, trustYes, type TaskDeps } from './task';
+import { coreFirst, findWorkspace, homeWorkspace, listWorkspaces, sendTask, taskLine, trustYes, skipPermissionsOn, withSkipPermissions, type TaskDeps } from './task';
 
 function snapshot() {
     return {
@@ -433,5 +433,31 @@ describe('coreFirst / homeWorkspace', () => {
         expect(homeWorkspace(snap, 'hc:spA', undefined)?.workspace_id).toBe('hc:spA');
         // Only on the old herdr: it stays there.
         expect(homeWorkspace(snap, 'w5', undefined)?.workspace_id).toBe('w5');
+    });
+});
+
+describe('withSkipPermissions (Discord: 毛丁)', () => {
+    it('adds the bypass flag for Claude Code and Codex', () => {
+        expect(withSkipPermissions('claude', undefined)).toEqual(['--dangerously-skip-permissions']);
+        expect(withSkipPermissions('claude', ['--model', 'opus'])).toEqual(['--dangerously-skip-permissions', '--model', 'opus']);
+        expect(withSkipPermissions('codex', ['--no-daemon'])).toEqual(['--dangerously-bypass-approvals-and-sandbox', '--no-daemon']);
+    });
+
+    it('leaves args that already say how to ask, and other agents', () => {
+        expect(withSkipPermissions('claude', ['--permission-mode', 'plan'])).toEqual(['--permission-mode', 'plan']);
+        expect(withSkipPermissions('codex', ['--yolo'])).toEqual(['--yolo']);
+        expect(withSkipPermissions('codex', ['--full-auto'])).toEqual(['--full-auto']);
+        expect(withSkipPermissions('codex', ['--sandbox=read-only'])).toEqual(['--sandbox=read-only']);
+        expect(withSkipPermissions('codex', ['-a', 'never'])).toEqual(['-a', 'never']);
+        expect(withSkipPermissions('pi', ['--model', 'x'])).toEqual(['--model', 'x']);
+    });
+});
+
+describe('skipPermissionsOn', () => {
+    it('is on only for general.herdrSkipPermissions === true', () => {
+        expect(skipPermissionsOn({ general: { herdrSkipPermissions: true } })).toBe(true);
+        expect(skipPermissionsOn({ general: { herdrSkipPermissions: 'yes' } })).toBe(false);
+        expect(skipPermissionsOn({ general: {} })).toBe(false);
+        expect(skipPermissionsOn(null)).toBe(false);
     });
 });

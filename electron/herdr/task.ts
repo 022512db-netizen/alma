@@ -26,6 +26,8 @@ export interface TaskDeps {
     opened?(workspaceId: string): void;
     /** Whether this Mac's codex takes --no-daemon (swarm.ts probeCodexNoDaemon); left out, it isn't passed. */
     codexNoDaemon?(): Promise<boolean>;
+    /** Settings → General: start Claude Code and Codex without permission prompts (withSkipPermissions); left out, off. */
+    skipPermissions?(): boolean;
     /** Whether a folder is there; left out, any is taken. */
     isDir?(path: string): boolean;
     /**
@@ -351,9 +353,37 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
     }
 }
 
+/**
+ * args with the flag Settings → General's "Start Claude Code and Codex
+ * without permission prompts" (general.herdrSkipPermissions) adds. Desktop's
+ * own new tabs had it, but an agent the server starts (a legion or swarm
+ * member, a lead's worker, `alma herdr new`) went without and stopped at its
+ * first approval (Discord: 毛丁). Args that already say how to ask are left
+ * as they are: codex refuses its bypass flag beside --full-auto, -a or -s.
+ */
+export function withSkipPermissions(agent: string, args: string[] | undefined): string[] | undefined {
+    const [flag, asks]: [string | null, string[]] =
+        agent === 'claude'
+            ? ['--dangerously-skip-permissions', ['--dangerously-skip-permissions', '--permission-mode']]
+            : agent === 'codex'
+              ? [
+                    '--dangerously-bypass-approvals-and-sandbox',
+                    ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '--full-auto', '-a', '--ask-for-approval', '-s', '--sandbox'],
+                ]
+              : [null, []];
+    if (!flag || args?.some(a => asks.some(k => a === k || a.startsWith(`${k}=`)))) return args;
+    return [flag, ...(args ?? [])];
+}
+
+/** Settings → General's general.herdrSkipPermissions: on only when set to true. */
+export function skipPermissionsOn(settings: unknown): boolean {
+    return (settings as { general?: { herdrSkipPermissions?: unknown } } | null | undefined)?.general?.herdrSkipPermissions === true;
+}
+
 /** Opens an agent in a fresh pane; returns the name herdr knows it by, if it started it. */
 async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?: string[]): Promise<string | null> {
     const name = `${agent}-${Math.random().toString(16).slice(2, 10)}`;
+    if (deps.skipPermissions?.()) args = withSkipPermissions(agent, args);
     // Codex 0.172+ runs in a shared app-server daemon unless told not to:
     // its commands then run outside the pane, and herdr misses its turns
     // (herdr's own docs say Codex must run with --no-daemon; Discord: lzyleo.).

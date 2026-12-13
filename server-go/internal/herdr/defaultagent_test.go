@@ -143,3 +143,50 @@ func TestHerdrAgentForAcpCommand(t *testing.T) {
 		}
 	}
 }
+
+// Settings → General's "Start Claude Code and Codex without permission
+// prompts" reaches the agents the server starts too (Discord: 毛丁).
+func TestSkipPermissions(t *testing.T) {
+	db := routetest.DB(t, defaultAgentSchema)
+	s := &Service{DB: func() *sql.DB { return db }}
+	ctx := context.Background()
+	if s.skipPermissions(ctx) {
+		t.Fatal("no settings row: on")
+	}
+	for _, c := range []struct {
+		data string
+		want bool
+	}{
+		{`{}`, false},
+		{`{"general":{}}`, false},
+		{`{"general":{"herdrSkipPermissions":"yes"}}`, false},
+		{`{"general":{"herdrSkipPermissions":false}}`, false},
+		{`{"general":{"herdrSkipPermissions":true}}`, true},
+	} {
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, c.data); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.skipPermissions(ctx); got != c.want {
+			t.Errorf("%s: %v, want %v", c.data, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		agent      string
+		args, want []string
+	}{
+		{"claude", nil, []string{"--dangerously-skip-permissions"}},
+		{"claude", []string{"--model", "opus"}, []string{"--dangerously-skip-permissions", "--model", "opus"}},
+		{"claude", []string{"--permission-mode", "plan"}, []string{"--permission-mode", "plan"}},
+		{"claude", []string{"--dangerously-skip-permissions"}, []string{"--dangerously-skip-permissions"}},
+		{"codex", []string{"--no-daemon"}, []string{"--dangerously-bypass-approvals-and-sandbox", "--no-daemon"}},
+		{"codex", []string{"--yolo"}, []string{"--yolo"}},
+		{"codex", []string{"--full-auto"}, []string{"--full-auto"}},
+		{"codex", []string{"--sandbox=read-only"}, []string{"--sandbox=read-only"}},
+		{"codex", []string{"-a", "never"}, []string{"-a", "never"}},
+		{"pi", []string{"--model", "x"}, []string{"--model", "x"}},
+	} {
+		if got := withSkipPermissions(c.agent, c.args); !slices.Equal(got, c.want) {
+			t.Errorf("%s %v: %v, want %v", c.agent, c.args, got, c.want)
+		}
+	}
+}

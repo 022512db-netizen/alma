@@ -443,6 +443,8 @@ export interface HerdrOptions {
     defaultAgent?: () => TaskAgent;
     /** Settings → General: Alma writes its skills into the coding agents' folders (send-skill.ts) unless this says no. */
     agentSkills?: () => boolean;
+    /** Settings → General: agents the server starts skip permission prompts (task.ts withSkipPermissions). */
+    skipPermissions?: () => boolean;
     /** Settings → General → Use Herdr: off, Herdr Core is not started with Alma (Discord: OverStep). */
     herdrEnabled?: () => boolean;
     /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
@@ -3730,6 +3732,7 @@ async function startHerdrTask(
                 }),
             opened: id => markOpened(openedFile, id),
             codexNoDaemon: probeCodexNoDaemon,
+            skipPermissions: () => options.skipPermissions?.() ?? false,
             isDir: p => {
                 try {
                     return fs.statSync(p).isDirectory();
@@ -4022,6 +4025,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                         }),
                     opened: wid => markOpened(openedFile, wid),
                     codexNoDaemon: probeCodexNoDaemon,
+                    skipPermissions: () => options.skipPermissions?.() ?? false,
                     hostDir: wslFolderHere,
                 },
                 {

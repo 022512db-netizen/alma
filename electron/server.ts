@@ -141,6 +141,7 @@ import {
     type HerdrAgentAlert,
 } from './herdr';
 import { agentSkillsOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
+import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
@@ -9580,6 +9581,8 @@ export class APIServer {
                 ),
             // Settings → General: Alma's skills in the coding agents' folders (send-skill.ts).
             agentSkills: () => agentSkillsOn(parseStoredSettings(databaseService.getSettings())),
+            // Settings → General → "Start Claude Code and Codex without permission prompts", for the agents the server starts too.
+            skipPermissions: () => skipPermissionsOn(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
             herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),

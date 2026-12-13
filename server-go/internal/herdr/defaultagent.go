@@ -244,3 +244,30 @@ func versionBins(root string) []string {
 	}
 	return out
 }
+
+// skipPermissions is Settings → General's "Start Claude Code and Codex
+// without permission prompts" (general.herdrSkipPermissions), off when it
+// can't be read.
+func (s *Service) skipPermissions(ctx context.Context) bool {
+	if s.DB == nil || s.DB() == nil {
+		return false
+	}
+	var raw string
+	if err := s.DB().QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(raw))
+	if err != nil {
+		return false
+	}
+	settings, _ := jsonx.AsObject(v)
+	if settings == nil {
+		return false
+	}
+	general, _ := jsonx.AsObject(settings.Val("general"))
+	if general == nil {
+		return false
+	}
+	on, _ := general.Val("herdrSkipPermissions").(bool)
+	return on
+}

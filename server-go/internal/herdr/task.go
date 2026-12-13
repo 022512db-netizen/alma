@@ -680,10 +680,41 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 	}
 }
 
+// withSkipPermissions is args with the flag Settings → General's "Start
+// Claude Code and Codex without permission prompts"
+// (general.herdrSkipPermissions) adds. Desktop's own new tabs had it, but an
+// agent the server starts (a legion or swarm member, a lead's worker,
+// `alma herdr new`) went without and stopped at its first approval
+// (Discord: 毛丁). Args that already say how to ask are left as they are:
+// codex refuses its bypass flag beside --full-auto, -a or -s.
+func withSkipPermissions(agent string, args []string) []string {
+	var flag string
+	var asks []string
+	switch agent {
+	case "claude":
+		flag, asks = "--dangerously-skip-permissions", []string{"--dangerously-skip-permissions", "--permission-mode"}
+	case "codex":
+		flag, asks = "--dangerously-bypass-approvals-and-sandbox", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "-a", "--ask-for-approval", "-s", "--sandbox"}
+	default:
+		return args
+	}
+	for _, a := range args {
+		for _, k := range asks {
+			if a == k || strings.HasPrefix(a, k+"=") {
+				return args
+			}
+		}
+	}
+	return append([]string{flag}, args...)
+}
+
 // startAgent opens an agent in a fresh pane with args; the name herdr knows
 // it by, "" when it typed the command instead.
 func (h *hubSession) startAgent(pane, agent string, args []string) (string, error) {
 	name := agent + "-" + h.s.randHex()
+	if h.s.skipPermissions(h.ctx) {
+		args = withSkipPermissions(agent, args)
+	}
 	// Codex 0.172+ runs in a shared app-server daemon unless told not to,
 	// and herdr then misses its turns (Discord: lzyleo.).
 	if agent == "codex" && !slices.Contains(args, "--no-daemon") && codexNoDaemon() {
