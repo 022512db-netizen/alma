@@ -12,11 +12,13 @@ package app
 // main chat and once beside it).
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -207,7 +209,55 @@ func hdsWithLeads(scope, found []herdr.Conversation) []herdr.Conversation {
 	return out
 }
 
-// hdsUnitRows draws a unit: its lead's row, then each child's, indented.
+// hdsKidDone is whether a child is an agent another started (a swarm's
+// worker, a lead's thread, a helper `hc run --bg` started) that has
+// finished: not at work, not asking, and not the chat on screen. Finished
+// ones fold under one row beneath their lead (hdsKidFold), so a lead that
+// started many does not fill the list with them (X: C2hhh1992761). Nothing
+// is closed or archived: the tab stays, the lead can still send it more
+// (postmortem/356), and it unfolds by itself when it works again.
+func hdsKidDone(cv herdr.Conversation, activeTab string) bool {
+	if cv.Under == "" && cv.Pane.Parent == "" {
+		return false // an agent a person opened beside another
+	}
+	if cv.RowID() == activeTab {
+		return false
+	}
+	switch cv.Pane.AgentStatus {
+	case herdr.StatusWorking, herdr.StatusBlocked:
+		return false
+	}
+	return true
+}
+
+// hdsKidFoldMin: fewer finished children than this stay rows of their own,
+// as one fold row in place of one row would save nothing.
+const hdsKidFoldMin = 2
+
+// hdsKidsShown is the children drawn as rows, and how many finished ones
+// fold under the lead (0 when none do). open: the fold is open.
+func hdsKidsShown(kids []herdr.Conversation, activeTab string, open bool) (shown []herdr.Conversation, folded int) {
+	for _, k := range kids {
+		if hdsKidDone(k, activeTab) {
+			folded++
+		}
+	}
+	if folded < hdsKidFoldMin {
+		return kids, 0
+	}
+	if open {
+		return kids, folded
+	}
+	for _, k := range kids {
+		if !hdsKidDone(k, activeTab) {
+			shown = append(shown, k)
+		}
+	}
+	return shown, folded
+}
+
+// hdsUnitRows draws a unit: its lead's row, then each child's, indented,
+// and the finished children folded into one row under them.
 // dim fades the rows neither open nor hovered (Working). It gives the
 // lead's row.
 func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit, space string, showProject bool, activeTab string, now int64, dim bool) ui.Element {
@@ -227,17 +277,70 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		return row
 	}
 	lead := one(u.Lead)
-	for i, k := range u.Kids {
+	foldKey := u.Lead.RowID()
+	open := a.hds.kidsOpen[foldKey]
+	kids, folded := hdsKidsShown(u.Kids, activeTab, open)
+	n := len(kids)
+	if folded > 0 {
+		n++ // the fold row is the last
+	}
+	for i, k := range kids {
 		k := k
 		above := float32(0)
 		if i == 0 {
 			above = hdsLinkAbove(lead)
 		}
-		last := i == len(u.Kids)-1
+		last := i == n-1
 		ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
 			hdsKidLink(c, p, above, last)
 			one(k)
 		})
 	}
+	if folded > 0 {
+		above := float32(0)
+		if len(kids) == 0 {
+			above = hdsLinkAbove(lead)
+		}
+		ui.Column(c.Key("kid-fold:"+foldKey)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+			hdsKidLink(c, p, above, true)
+			if a.hdsKidFold(c, p, folded, open) {
+				if a.hds.kidsOpen == nil {
+					a.hds.kidsOpen = map[string]bool{}
+				}
+				if open {
+					delete(a.hds.kidsOpen, foldKey)
+				} else {
+					a.hds.kidsOpen[foldKey] = true
+				}
+			}
+		})
+	}
 	return lead
+}
+
+// hdsKidFold is the row the finished children fold into: "N finished",
+// and a chevron that turns as it opens. It reports a click.
+func (a *App) hdsKidFold(c *ui.Context, p *theme.Palette, n int, open bool) bool {
+	label := i18n.T("herdr.kids.finished", "{{count}} finished", "count", strconv.Itoa(n))
+	b := ui.ButtonBase(c.Key("btn")).FillWidth().Shrink(0).Gap(w3Num(9, 8)).Radius(mgRowRadius).Padding(0, 8).
+		Height(w3Num(mgRowH, 32)).AlignItems(ui.Center).Label(label)
+	hov := b.Hovered() && a.hds.ctxMenu == nil
+	fg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
+	if hov {
+		fg = hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.7))
+	}
+	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+	b.Children(func() {
+		rot := float32(-90)
+		if open {
+			rot = 0
+		}
+		sz := w3Num(11, 12)
+		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg)
+		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
+			ic.Rotate(rot)
+		}
+		ui.Text(c, label).FontSize(hdsSubFs()).LineHeight(17.0 / 11.5).FontFeatures("tnum").TextColor(fg).Grow(1).MaxLines(1)
+	})
+	return b.Clicked()
 }

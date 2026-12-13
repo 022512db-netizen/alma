@@ -6179,6 +6179,9 @@
         }
     },
     "herdr": {
+        "kids": {
+            "finished": "{{count}} 个已完成"
+        },
         "ongoing": {
             "title": "目标与循环",
             "goal": "目标",

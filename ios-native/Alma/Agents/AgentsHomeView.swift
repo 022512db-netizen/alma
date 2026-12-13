@@ -185,6 +185,9 @@ struct AgentsHomeView: View {
     /// The tab open beside an iPad's sidebar stays in the section it was
     /// opened from until another is opened: it never moves under you.
     @State private var pin: (tab: String, working: Bool)?
+    /// The leads whose finished agents are unfolded (agentRows).
+    @State private var kidsOpen: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var creatingWorkspace = false
     @State private var simulatorsShown = false
     /// More → Games: the games, any time, not only while an agent works.
@@ -1333,13 +1336,30 @@ struct AgentsHomeView: View {
     /// under their tab's row, which they go with into every section: flush
     /// with it they read as chats of their own beside it, each listed twice
     /// with the tab's own page (X: Miaouqb5l).
+    ///
+    /// The finished agents another started fold into one row after them
+    /// (AgentAttention.kidsShown), which opens them in place.
+    @ViewBuilder
     private func agentRows(_ tab: HerdrTab, snapshot: HerdrSnapshot, dimmed: Bool = false) -> some View {
         let open = sidebarSelection?.wrappedValue
-        return ForEach(AgentAttention.furtherAgents(tab, snapshot, under: swarmNest(snapshot))) { pane in
+        let nest = swarmNest(snapshot)
+        let unfolded = kidsOpen.contains(tab.id)
+        let kids = AgentAttention.kidsShown(AgentAttention.furtherAgents(tab, snapshot, under: nest), under: nest, open: open, unfolded: unfolded)
+        ForEach(kids.shown) { pane in
             let route = AgentRoute.pane(pane.id)
             pick(route) { AgentPaneRow(pane: pane, status: fleet?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
                 .listRowBackground(rowBackground(route))
                 .opacity(dimmed && route != open ? 0.55 : 1)
+        }
+        if kids.folded > 0 {
+            KidFoldRow(count: kids.folded, open: unfolded) {
+                withAnimation(reduceMotion ? nil : Motion.enter) {
+                    if unfolded { kidsOpen.remove(tab.id) } else { kidsOpen.insert(tab.id) }
+                }
+            }
+            .padding(.horizontal, rowInset)
+            .listRowBackground(Color.clear)
+            .id("kid-fold:" + tab.id)
         }
     }
 
@@ -1955,6 +1975,38 @@ enum AgentAttention {
         return out
     }
 
+    /// Whether a row under a tab's is an agent another started (a swarm's
+    /// worker, a lead's thread, a helper `hc run --bg` started) that has
+    /// finished: not at work, not asking, and not the chat open. Finished
+    /// ones fold into one row under their lead's (kidsShown), so a lead
+    /// that started many does not fill the list with them (X: C2hhh1992761).
+    /// Nothing is closed or archived: the lead can still send it more
+    /// (postmortem/356), and it comes back by itself when it works again.
+    /// An agent a person opened beside another never folds.
+    static func kidDone(_ pane: HerdrPane, under: [String: String], open: String?) -> Bool {
+        let worker = under[pane.tabID] != nil
+        guard worker || pane.parentPaneID != nil else { return false }
+        if let open, open == AgentRoute.pane(pane.id) || (worker && open == AgentRoute.tab(pane.tabID)) { return false }
+        switch pane.agentStatus {
+        case .working, .blocked: return false
+        default: return true
+        }
+    }
+
+    /// Fewer finished agents than this stay rows of their own: one fold row
+    /// in place of one row saves nothing.
+    static let kidFoldMin = 2
+
+    /// The rows under a tab's shown, and how many finished ones fold into
+    /// the row after them (0 when none do). unfolded: that row is open.
+    static func kidsShown(_ kids: [HerdrPane], under: [String: String], open: String?, unfolded: Bool) -> (shown: [HerdrPane], folded: Int) {
+        let done = kids.map { kidDone($0, under: under, open: open) }
+        let folded = done.filter { $0 }.count
+        guard folded >= kidFoldMin else { return (kids, 0) }
+        if unfolded { return (kids, folded) }
+        return (zip(kids, done).filter { !$0.1 }.map(\.0), folded)
+    }
+
     /// An agent at work, read from the panes as the desktop does: a plain
     /// shell's busy prompt is not one, and the tab's own status is the
     /// Mac's roll-up, which an older herdr leaves out.
@@ -2252,6 +2304,38 @@ private struct AgentPaneRow: View {
         }
         .padding(.leading, Self.indent)
         .animation(Motion.snappy, value: status)
+    }
+}
+
+/// The row the finished agents another started fold into, under their
+/// lead's: "3 finished", and a chevron that turns as it opens.
+private struct KidFoldRow: View {
+    let count: Int
+    let open: Bool
+    let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(open ? 0 : -90))
+                    .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: open)
+                Text("\(count) finished")
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.footnote)
+            .foregroundStyle(Theme.Text.secondary)
+            .padding(.leading, AgentPaneRow.indent)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("agentsKidFold")
     }
 }
 

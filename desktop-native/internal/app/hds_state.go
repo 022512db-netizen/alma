@@ -71,6 +71,8 @@ type hdsDrag struct {
 }
 
 type hdsState struct {
+	// kidsOpen: the leads whose finished children are unfolded (hds_nest.go).
+	kidsOpen map[string]bool
 	// merge is the herdr agents listed in Alma's sidebar (hds_merge.go).
 	merge hdsMergeState
 	// inMerge: the rows being drawn are Alma's sidebar's (hds_merge.go);

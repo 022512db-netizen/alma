@@ -147,6 +147,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// The Herdr Core that terminal lives on, by its permanent id
     /// (electron/herdr/core-ids.ts). An older Mac doesn't say.
     var machineID: String?
+    /// The pane of the agent that started this one (parent_pane_id: Herdr
+    /// Core's `hc run --bg` helpers); nil for one a person opened.
+    var parentPaneID: String?
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -169,6 +172,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         sleeping = j["sleeping"]?.bool ?? false
         terminalID = j["terminal_id"]?.string
         machineID = j["machine_id"]?.string
+        parentPaneID = j["parent_pane_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The terminal as one key across computers (its core and its address

@@ -136,6 +136,9 @@ data class HerdrPane(
     /** The name someone gave the pane in herdr (Herdr.app's pane rename, the
      *  old herdr's `pane rename`); null when nobody did. */
     val label: String? = null,
+    /** The pane of the agent that started this one (`parent_pane_id`:
+     *  Herdr Core's `hc run --bg` helpers); null for one a person opened. */
+    val parentPaneID: String? = null,
 ) {
     /** The terminal as one key across computers (its core and its address
      *  there), and whether it lives on the computer listing it; null where
@@ -241,6 +244,7 @@ data class HerdrPane(
                 sleeping = j["sleeping"]?.bool == true,
                 terminalID = j["terminal_id"]?.string,
                 machineID = j["machine_id"]?.string,
+                parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
             )
         }
     }

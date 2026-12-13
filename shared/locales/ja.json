@@ -6129,6 +6129,9 @@
         }
     },
     "herdr": {
+        "kids": {
+            "finished": "完了 {{count}} 件"
+        },
         "ongoing": {
             "title": "目標とループ",
             "goal": "目標",

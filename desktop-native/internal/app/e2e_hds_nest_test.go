@@ -5,7 +5,10 @@ package app
 // A main chat whose agent opened three more in its tab, and a swarm's
 // coordinator whose three workers are tabs of their own: each of the six is
 // listed once, indented under its main chat, in both layouts (X: Miaouqb5l
-// saw each twice, under its main chat and beside it).
+// saw each twice, under its main chat and beside it). The swarm's two
+// finished workers fold under one "2 finished" row, which opens them (X:
+// C2hhh1992761: finished subagents filled the list); the agents a person
+// opened in the main chat's tab never fold.
 
 import (
 	"encoding/json"
@@ -157,13 +160,29 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 			t.Fatalf("%s: another chat between %q and its agents", layout, main)
 		}
 	}
-	check := func(layout string) {
+	check := func(layout string, open bool) {
 		t.Helper()
 		nest(layout, "Plan the release", "Check the docs", "Run the tests", "Write the notes")
-		nest(layout, "Lead the swarm", "Port the server", "Port the client", "Port the docs")
+		if open {
+			nest(layout, "Lead the swarm", "Port the server", "Port the client", "Port the docs", "2 finished")
+			return
+		}
+		nest(layout, "Lead the swarm", "Port the client", "2 finished")
+		for _, done := range []string{"Port the server", "Port the docs"} {
+			if n := count(done); n != 0 {
+				t.Fatalf("%s: finished %q still listed: %q", layout, done, tt.Texts())
+			}
+		}
+	}
+	toggle := func() {
+		t.Helper()
+		if err := tt.Click("2 finished"); err != nil {
+			t.Fatal(err)
+		}
+		hdtSettle(p, tt, 700*time.Millisecond)
 	}
 	// One agent of each works: both main chats are in Working.
-	check("attention")
+	check("attention", false)
 	wk, _ := tt.Find("Working")
 	st, _ := tt.Find("Settled")
 	for _, main := range []string{"Plan the release", "Lead the swarm"} {
@@ -172,10 +191,15 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 		}
 	}
 	shot(t, tt, "hds-nested-attention")
+	toggle()
+	check("attention", true)
+	shot(t, tt, "hds-nested-attention-open")
 
 	a.hds.byWorkspace = true
 	hdtSettle(p, tt, 700*time.Millisecond)
-	check("by workspace")
+	check("by workspace", true)
+	toggle()
+	check("by workspace", false)
 	shot(t, tt, "hds-nested-byworkspace")
 }
 

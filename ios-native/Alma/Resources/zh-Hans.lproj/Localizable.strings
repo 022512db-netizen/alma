@@ -24,6 +24,7 @@
 "%lld changes" = "%lld 处改动";
 "%lld chats" = "%lld 个对话";
 "%lld in progress" = "%lld 个进行中";
+"%lld finished" = "%lld 个已完成";
 "%lld item%@" = "%1$lld 项";
 "%lld need input" = "%lld 个需要输入";
 "%lld of %lld" = "第 %1$lld 个，共 %2$lld 个";

@@ -182,4 +182,46 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(AgentSwarmTeam.leadTeams(leads), [AgentSwarmTeam(lead: "pc", panes: ["p1", "p2"])])
         XCTAssertEqual(AgentSwarmTeam.leadTeams(nil), [])
     }
+
+    /// X: C2hhh1992761 — a lead that started many agents filled the list
+    /// with them after they finished. Finished ones fold into one row; the
+    /// open chat, one at work or asking, and agents a person opened stay rows.
+    func testFinishedAgentsAnotherStartedFold() {
+        func pane(_ id: String, tab: String, _ status: String, parent: String? = nil) -> JSONValue {
+            var p: [String: JSONValue] = ["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent": "claude", "agent_status": .string(status)]
+            if let parent { p["parent_pane_id"] = .string(parent) }
+            return .object(p)
+        }
+        let tabs = ["lead", "w1", "w2", "w3", "w4", "w5"]
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+            "tabs": .array(tabs.map { .object(["tab_id": .string($0), "workspace_id": "w1"]) }),
+            "panes": .array([
+                pane("pl", tab: "lead", "working"),
+                pane("h1", tab: "lead", "done", parent: "pl"), // hc run --bg helper
+                pane("s1", tab: "lead", "idle"),                // a split a person opened
+                pane("p1", tab: "w1", "done"),
+                pane("p2", tab: "w2", "working"),
+                pane("p3", tab: "w3", "idle"),
+                pane("p4", tab: "w4", "blocked"),
+                pane("p5", tab: "w5", "done"),                  // the open chat
+            ]),
+        ]))
+        var under: [String: String] = [:]
+        for w in tabs.dropFirst() { under[w] = "lead" }
+        let kids = AgentAttention.furtherAgents(snap.tab("lead")!, snap, under: under)
+        let open = AgentRoute.pane("p5")
+        let folded = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: false)
+        XCTAssertEqual(folded.folded, 3)
+        XCTAssertEqual(folded.shown.map(\.id), ["s1", "p2", "p4", "p5"])
+        let all = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: true)
+        XCTAssertEqual(all.folded, 3)
+        XCTAssertEqual(all.shown.count, kids.count)
+        // A worker's tab open is the worker's chat open.
+        XCTAssertFalse(AgentAttention.kidDone(snap.pane("p1")!, under: under, open: AgentRoute.tab("w1")))
+        // One finished stays a row: a fold row would save nothing.
+        let one = AgentAttention.kidsShown(kids.filter { ["p1", "p2"].contains($0.id) }, under: under, open: nil, unfolded: false)
+        XCTAssertEqual(one.folded, 0)
+        XCTAssertEqual(one.shown.count, 2)
+    }
 }

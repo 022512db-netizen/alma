@@ -6238,6 +6238,9 @@
         }
     },
     "herdr": {
+        "kids": {
+            "finished": "Завершено: {{count}}"
+        },
         "ongoing": {
             "title": "Цель и цикл",
             "goal": "Цель",

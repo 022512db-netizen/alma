@@ -6192,6 +6192,9 @@
         }
     },
     "herdr": {
+        "kids": {
+            "finished": "{{count}} finished"
+        },
         "ongoing": {
             "title": "Goal and loop",
             "goal": "Goal",

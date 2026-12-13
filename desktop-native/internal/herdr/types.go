@@ -134,6 +134,9 @@ type Pane struct {
 	// Sleeping: Alma quit the idle agent and keeps the tab (the server's
 	// herdr/sleep.ts); the first message wakes it on the same session.
 	Sleeping bool
+	// Parent is the pane of the agent that started this one (parent_pane_id:
+	// Herdr Core's `hc run --bg` helpers), "" for one a person opened.
+	Parent string
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -247,6 +250,7 @@ func ParseSnapshot(v any) Snapshot {
 			TurnTitle: jstr(p, "turn_title"), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
 			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
+			Parent: jstr(p, "parent_pane_id"),
 		})
 	}
 	return s

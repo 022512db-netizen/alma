@@ -361,6 +361,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  under their coordinator's row: not when either was put off until
      *  later, which lists it on its own. */
     val nest: Map<String, String> = agents?.swarmUnder.orEmpty().filter { (w, c) -> later[w] == null && later[c] == null }
+    /** The leads whose finished children are unfolded (AgentKidFold);
+     *  in memory only. */
+    val kidsOpen = remember { mutableStateMapOf<String, Boolean>() }
     var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest) } }
 
@@ -1071,14 +1074,25 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
 
         /** A chat's row and, indented under it, its swarm's workers' rows:
-         *  their tabs are listed there only, never again beside it. */
+         *  their tabs are listed there only, never again beside it. The
+         *  finished ones fold into one row after them (AgentKidFold). */
         @Composable
         fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false) {
-            val workers = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
-            tabRow(tab, separator = separator || workers.isNotEmpty(), route = route, time = time)
+            val all = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
+            val open = kidsOpen[tab.id] == true
+            val openTab = AgentKidFold.openTab(openRoute, snapshot)
+            val (workers, folded) = AgentKidFold.shown(all, { AgentKidFold.done(it, snapshot, nest, openTab) }, open)
+            tabRow(tab, separator = separator || workers.isNotEmpty() || folded > 0, route = route, time = time)
             workers.forEachIndexed { j, w ->
                 key(w.id) {
-                    Box(Modifier.padding(start = WorkerIndent)) { tabRow(w, separator = separator || j < workers.lastIndex, time = time) }
+                    Box(Modifier.padding(start = WorkerIndent)) { tabRow(w, separator = separator || j < workers.lastIndex || folded > 0, time = time) }
+                }
+            }
+            if (folded > 0) {
+                key("kid-fold:" + tab.id) {
+                    Box(Modifier.padding(start = WorkerIndent)) {
+                        KidFoldRow(folded, open, separator) { if (open) kidsOpen.remove(tab.id) else kidsOpen[tab.id] = true }
+                    }
                 }
             }
         }
@@ -2536,6 +2550,28 @@ private fun HomeSection(header: String?, modifier: Modifier = Modifier, content:
 @Composable
 private fun HomeSeparator(modifier: Modifier = Modifier) =
     ListSeparator(modifier.padding(start = HomeMargin))
+
+/** The row a lead's finished children fold into (AgentKidFold): "N
+ *  finished" and a chevron that turns as it opens. Quiet, under the rows. */
+@Composable
+private fun KidFoldRow(n: Int, open: Boolean, separator: Boolean, toggle: () -> Unit) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(
+        if (open) 0f else -90f, tween(200, easing = Motion.enter), label = "kid-fold",
+    )
+    Box(Modifier.background(Theme.Surface.background)) {
+        IosRow(
+            onClick = { Haptics.selection(); toggle() },
+            modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 10.dp, bottom = 10.dp),
+        ) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.graphicsLayer { rotationZ = turn })
+                T(AgentKidFold.label(n), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary, maxLines = 1)
+            }
+        }
+        if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+    }
+}
 
 /** Stops or restarts notifications from a space's agents; nothing on a
  *  computer whose Alma can't (2bdb622a). */
