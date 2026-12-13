@@ -349,6 +349,15 @@ const SELF_APPROVAL_RE = /\balma\s+personal\s+(approve|deny|settings|main)\b|\/a
 const GRANT_TTL_MS = 30 * 60_000;
 const APPROVAL_TTL_MS = 24 * 3600_000;
 const INBOUND_PER_HOUR = 30;
+
+/** ~/.config/alma/USER.md, which triage reads to know what matters to the user. */
+function readUserProfile(): string {
+    try {
+        return fs.readFileSync(path.join(os.homedir(), '.config', 'alma', 'USER.md'), 'utf8');
+    } catch {
+        return '';
+    }
+}
 const PROGRESS_EVERY_MS = 15_000;
 /** Milestones of one run told to the user: at most this many, this far apart. */
 const MILESTONES_PER_RUN = 3;
@@ -1390,7 +1399,7 @@ export class PersonalAgent implements PersonalAgentApi {
             decision.reason = flooded ? 'too many messages this hour' : 'daily budget reached';
             if (decision.action !== 'ignore') decision.action = 'notify';
         } else {
-            const { system, prompt } = buildTriagePrompt(msg, candidates, s.routing.autoHandle);
+            const { system, prompt } = buildTriagePrompt(msg, candidates, s.routing.autoHandle, readUserProfile());
             decision = parseTriage(await host.smallText(system, prompt), candidates, s.routing.autoHandle) ?? fallbackTriage(msg);
         }
         // The same conversation keeps going in the same thread.

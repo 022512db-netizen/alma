@@ -84,4 +84,18 @@ describe('triage prompt', () => {
         expect(prompt).toContain("To: the user (me@example.com). Anything me@example.com wrote, quoted below, is the user's own words");
         expect(buildTriagePrompt({ source: 'telegram', text: 'hi' }, [], true).prompt).not.toContain('To: the user');
     });
+
+    it("triage reads the user's USER.md (Discord: Aice)", async () => {
+        const { buildTriagePrompt } = await import('../personal/policy');
+        const { system, prompt } = buildTriagePrompt(
+            { source: 'email', from: 'bank@example.com', text: 'Your statement is ready' },
+            [],
+            true,
+            '  Statements from my bank matter.\n'
+        );
+        expect(prompt).toContain('About the user (USER.md):\nStatements from my bank matter.');
+        expect(system).toContain('outranks these defaults');
+        const bare = buildTriagePrompt({ source: 'email', text: 'hi' }, [], true, ' ');
+        expect(bare.prompt + bare.system).not.toContain('USER.md');
+    });
 });

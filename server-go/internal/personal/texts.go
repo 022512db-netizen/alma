@@ -1,6 +1,8 @@
 package personal
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -232,14 +234,21 @@ var commitmentRE = regexp.MustCompile(`(?i)^[^A-Za-z0-9_]*yes\b`)
 // IsCommitment is isCommitment.
 func IsCommitment(answer string) bool { return commitmentRE.MatchString(jsonx.TrimJS(answer)) }
 
-// BuildTriagePrompt is buildTriagePrompt.
-func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandle bool) (system, prompt string) {
+// BuildTriagePrompt is buildTriagePrompt. about is the user's USER.md: who
+// they are and what matters to them, which the same rules for everyone could
+// not know — mail that needs no reply but matters to this user was ignored
+// (Discord: Aice).
+func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandle bool, about string) (system, prompt string) {
 	sys := []string{
 		"You are the triage step of a personal agent. An external message just arrived for the user.",
 		"Decide, for the user, whether it is worth interrupting them now and where it goes.",
 		"Actions:",
 		`- "ignore": newsletters, promotions, automated notices with nothing to do.`,
-		`- "notify": worth the user knowing, but there is nothing for the agent to work on.`,
+		`- "notify": worth the user knowing, but there is nothing for the agent to work on. A message that needs no reply but still matters to the user (a bill or statement, an account or security notice, a letter from an official body, news from someone they know) is notify, not ignore.`,
+	}
+	about = strings.TrimSpace(about)
+	if about != "" {
+		sys = append(sys, "The user's own notes about themselves (USER.md) come after the message. What they say matters to them, or how they want messages handled, outranks these defaults.")
 	}
 	if autoHandle {
 		sys = append(sys, "- \"new_thread\": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- \"existing_thread\": it continues one of the listed conversations; give its id.")
@@ -281,5 +290,24 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 		}
 		lines = append(lines, "- "+c.ID+": "+c.Title)
 	}
+	if about != "" {
+		lines = append(lines, "", "About the user (USER.md):", Clip(about, TriageAboutLimit))
+	}
 	return strings.Join(sys, "\n"), strings.Join(lines, "\n")
+}
+
+// TriageAboutLimit is how much of USER.md triage reads.
+const TriageAboutLimit = 3000
+
+// UserProfile is ~/.config/alma/USER.md, or "" (USER_PROFILE_PATH).
+var UserProfile = func() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".config", "alma", "USER.md"))
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }

@@ -1393,7 +1393,7 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 			d.Action = "notify"
 		}
 	} else {
-		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle)
+		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle, UserProfile())
 		a.mu.Unlock()
 		out := host.SmallText(ctx, system, prompt, "")
 		a.mu.Lock()

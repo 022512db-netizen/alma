@@ -639,13 +639,25 @@ export function inboundKey(m: InboundMessage): string {
     return `${m.source}:${(m.from ?? '').toLowerCase()}:${normalizeSubject(m.subject)}`;
 }
 
-export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate[], autoHandle: boolean): { system: string; prompt: string } {
+/** How much of USER.md triage reads. */
+export const TRIAGE_ABOUT_LIMIT = 3000;
+
+/**
+ * `about` is the user's USER.md: who they are and what matters to them, which
+ * the same rules for everyone could not know — mail that needs no reply but
+ * matters to this user was ignored (Discord: Aice).
+ */
+export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate[], autoHandle: boolean, about = ''): { system: string; prompt: string } {
+    about = about.trim();
     const system = [
         'You are the triage step of a personal agent. An external message just arrived for the user.',
         'Decide, for the user, whether it is worth interrupting them now and where it goes.',
         'Actions:',
         '- "ignore": newsletters, promotions, automated notices with nothing to do.',
-        '- "notify": worth the user knowing, but there is nothing for the agent to work on.',
+        '- "notify": worth the user knowing, but there is nothing for the agent to work on. A message that needs no reply but still matters to the user (a bill or statement, an account or security notice, a letter from an official body, news from someone they know) is notify, not ignore.',
+        about
+            ? "The user's own notes about themselves (USER.md) come after the message. What they say matters to them, or how they want messages handled, outranks these defaults."
+            : '',
         autoHandle
             ? '- "new_thread": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- "existing_thread": it continues one of the listed conversations; give its id.'
             : '- (Starting work is switched off: use only ignore or notify.)',
@@ -667,6 +679,7 @@ export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate
         '',
         candidates.length ? 'Open conversations:' : 'No open conversations.',
         ...candidates.slice(0, 20).map(c => `- ${c.id}: ${c.title}`),
+        ...(about ? ['', 'About the user (USER.md):', clip(about, TRIAGE_ABOUT_LIMIT)] : []),
     ];
     return { system, prompt: lines.filter((l, i) => l !== '' || i > 0).join('\n') };
 }
