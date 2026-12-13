@@ -51,6 +51,12 @@ type settingsWindow struct {
 	sel      map[string]*selectState // open Select dropdowns, by id
 	navHover string
 
+	// The computer menu over the section list (rc_settings_pick.go), and
+	// the other computer's Settings window this one opens in place of.
+	hostMenu bool
+	hostPres presence
+	replaces *mygo.Window
+
 	// The sidebar's More fold (settings_search.go): open, read from the
 	// prefs yet, the tab it last saw, and a row to bring into view.
 	foldOpen, foldInit bool
@@ -334,6 +340,10 @@ func (a *App) openSettingsWindow() {
 		}
 		w := mygo.NewWindow(opts)
 		a.sw.win = w
+		if prev := a.sw.replaces; prev != nil { // a computer switched (rc_settings_pick.go)
+			a.sw.replaces = nil
+			prev.Close()
+		}
 		// An edit still waiting out its debounce is written before the
 		// window goes.
 		w.OnClose(func(*mygo.CloseEvent) { a.saveSettings() })
@@ -658,11 +668,8 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		// Under a retro theme the title band spans the window over it, so
 		// the column starts under the band (Discord: Alex).
 		drag := ui.Row(c).Height(w3Num(topBarH, w3SettingsBandH()+sgStep10)).Shrink(0).DragWindow().Justify(ui.End).AlignItems(ui.Center).Padding(0, sgStep12, 0, 0)
-		if a.rcRemote() { // whose settings these are (rc_settings.go)
-			drag.Children(func() {
-				ui.Text(c, a.rcHostName()).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-					TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").MaxWidth(swSidebarW - 90).PassThrough()
-			})
+		if a.swHostShown() { // whose settings these are, and a switch (rc_settings_pick.go)
+			drag.Children(func() { a.swHostPick(c, p) })
 		}
 		// Magpie's .sess-filter over the section list: a white field with a
 		// hairline edge, the accent edge and a soft ring while typing.

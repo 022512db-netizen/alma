@@ -417,6 +417,9 @@ func (a *App) rcConnect(base string) {
 		a.update(func() {
 			a.connected = true
 			a.refreshAll()
+			if a.sw.win != nil || a.sw.opening {
+				go a.rcLoadSettings() // its Settings opened before the computer answered
+			}
 		})
 		go a.loadModels(client)
 		go a.rcLoadChatSettings(client)
