@@ -115,8 +115,10 @@ var hardcodedCapabilities = []hardcoded{
 }
 
 // AcpCatalogModelID is acpCatalogModelId: the catalog id of the model
-// behind an ACP agent's model entry.
-func AcpCatalogModelID(modelID, description string) string {
+// behind an ACP agent's model entry. The family and version come from the
+// description, else the name (Claude Code 2.1.3xx: `haiku` · "Haiku 5.5",
+// the description only a tagline; Discord: Kotori0629).
+func AcpCatalogModelID(modelID, description, name string) string {
 	id := trimJS(modelID)
 	if strings.HasSuffix(asciiLower(id), "[1m]") {
 		id = id[:len(id)-len("[1m]")]
@@ -124,11 +126,15 @@ func AcpCatalogModelID(modelID, description string) string {
 	if loc := acpEffortSuffix.FindStringIndex(asciiLower(id)); loc != nil {
 		id = id[:loc[0]]
 	}
-	d := trimJS(description)
-	if m := claudeFamily.FindStringSubmatchIndex(asciiLower(d)); m != nil && !strings.HasPrefix(asciiLower(id), "claude-") {
-		family := jsLower(d[m[2]:m[3]])
-		ver := strings.Replace(d[m[4]:m[5]], ".", "-", 1)
-		return "claude-" + family + "-" + ver
+	if strings.HasPrefix(asciiLower(id), "claude-") {
+		return id
+	}
+	for _, d := range []string{trimJS(description), trimJS(name)} {
+		if m := claudeFamily.FindStringSubmatchIndex(asciiLower(d)); m != nil {
+			family := jsLower(d[m[2]:m[3]])
+			ver := strings.Replace(d[m[4]:m[5]], ".", "-", 1)
+			return "claude-" + family + "-" + ver
+		}
 	}
 	return id
 }

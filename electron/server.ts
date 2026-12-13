@@ -13182,7 +13182,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     name: modelName,
                                     ...(modelDescription ? { description: modelDescription } : {}),
                                     capabilities: {
-                                        ...acpCatalogCapabilities(modelId, modelDescription),
+                                        ...acpCatalogCapabilities(modelId, modelDescription, modelName),
                                         streaming: true,
                                         functionCalling: true,
                                         ...(modelId === currentAcpModel ? currentAcpEffortCaps : {}),

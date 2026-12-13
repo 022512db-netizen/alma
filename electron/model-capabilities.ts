@@ -911,15 +911,18 @@ function isAcpProviderType(providerType: string | undefined): boolean {
  * The catalog id of the model behind an ACP agent's model entry. Agents list
  * models under their own ids: Codex bakes the effort in (`gpt-5.2/high`),
  * Claude Code tags long context (`opus[1m]`) or only names the family and puts
- * the version in the description (`default` · "Opus 4.8 with 1M context").
+ * the version in the description (`default` · "Opus 4.8 with 1M context") or,
+ * from Claude Code 2.1.3xx, in the name (`haiku` · "Haiku 5.5", with the
+ * description only "Fastest for quick answers"; Discord: Kotori0629).
  */
-export function acpCatalogModelId(modelId: string, description?: string): string {
+export function acpCatalogModelId(modelId: string, description?: string, name?: string): string {
     const id = modelId
         .trim()
         .replace(/\[1m\]$/i, '')
         .replace(ACP_EFFORT_SUFFIX, '');
-    const family = description?.trim().match(CLAUDE_FAMILY_IN_DESCRIPTION);
-    if (family && !/^claude-/i.test(id)) return `claude-${family[1].toLowerCase()}-${family[2].replace('.', '-')}`;
+    if (/^claude-/i.test(id)) return id;
+    const family = description?.trim().match(CLAUDE_FAMILY_IN_DESCRIPTION) ?? name?.trim().match(CLAUDE_FAMILY_IN_DESCRIPTION);
+    if (family) return `claude-${family[1].toLowerCase()}-${family[2].replace('.', '-')}`;
     return id;
 }
 
@@ -930,10 +933,13 @@ export function acpCatalogModelId(modelId: string, description?: string): string
  * the agent decides billing (no pricing) and how it is called (no imageOutput,
  * which would send the chat down the image-generation path).
  */
-export function acpCatalogCapabilities(modelId: string, description?: string): ModelCapabilities {
+export function acpCatalogCapabilities(modelId: string, description?: string, name?: string): ModelCapabilities {
     // A malformed stored row must not take down every caller (GET /api/providers maps all models at once).
     if (typeof modelId !== 'string') return {};
-    const catalog = readCacheEntry(capabilitiesCache, acpCatalogModelId(modelId, description));
+    const catalog = readCacheEntry(
+        capabilitiesCache,
+        acpCatalogModelId(modelId, typeof description === 'string' ? description : undefined, typeof name === 'string' ? name : undefined)
+    );
     if (!catalog) return {};
     const facts: ModelCapabilities = {};
     if (catalog.vision !== undefined) facts.vision = catalog.vision;

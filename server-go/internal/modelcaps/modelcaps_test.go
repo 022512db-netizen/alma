@@ -148,8 +148,20 @@ func TestAcpCatalogModelID(t *testing.T) {
 		{"sonnet[1M]", "Sonnet 4.5 with 1M context", "claude-sonnet-4-5"},
 		{"m", "Haiku 4.5.1", "claude-haiku-4-5"},
 	} {
-		if got := AcpCatalogModelID(c[0], c[1]); got != c[2] {
+		if got := AcpCatalogModelID(c[0], c[1], ""); got != c[2] {
 			t.Errorf("AcpCatalogModelID(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+	// Claude Code 2.1.3xx: the version is in the name, the description a tagline.
+	for _, c := range [][4]string{
+		{"haiku", "Fastest for quick answers", "Haiku 5.5", "claude-haiku-5-5"},
+		{"opus", "For complex work and everyday tasks", "Opus 5.5", "claude-opus-5-5"},
+		{"default", "Opus 5.5 · Best for everyday, complex tasks", "Default (recommended)", "claude-opus-5-5"},
+		{"claude-opus-4-7", "Best for everyday, complex tasks", "Opus 4.7", "claude-opus-4-7"},
+		{"x", "", "Some agent model", "x"},
+	} {
+		if got := AcpCatalogModelID(c[0], c[1], c[2]); got != c[3] {
+			t.Errorf("AcpCatalogModelID(%q, %q, %q) = %q, want %q", c[0], c[1], c[2], got, c[3])
 		}
 	}
 }

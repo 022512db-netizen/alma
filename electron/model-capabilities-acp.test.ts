@@ -27,6 +27,11 @@ describe('ACP model capabilities from the catalog', () => {
         expect(acpCatalogModelId('default', 'Opus 4.8 with 1M context · Best for complex work')).toBe('claude-opus-4-8');
         expect(acpCatalogModelId('claude-fable-5[1m]', 'Fable 5')).toBe('claude-fable-5');
         expect(acpCatalogModelId('haiku', 'Haiku 4.5')).toBe('claude-haiku-4-5');
+        // Claude Code 2.1.3xx: the version is in the name, the description is a tagline.
+        expect(acpCatalogModelId('haiku', 'Fastest for quick answers', 'Haiku 5.5')).toBe('claude-haiku-5-5');
+        expect(acpCatalogModelId('opus', 'For complex work and everyday tasks', 'Opus 5.5')).toBe('claude-opus-5-5');
+        expect(acpCatalogModelId('default', 'Opus 5.5 · Best for everyday, complex tasks', 'Default (recommended)')).toBe('claude-opus-5-5');
+        expect(acpCatalogModelId('claude-opus-4-7', 'Best for everyday, complex tasks', 'Opus 4.7')).toBe('claude-opus-4-7');
     });
 
     it('fills a legacy stored entry, keeping what it carries and taking no pricing', async () => {

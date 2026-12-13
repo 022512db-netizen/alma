@@ -131,7 +131,7 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 	}
 	caps, _ := jsonx.AsObject(res[0])
 	if strings.ToLower(jsonx.TrimJS(pt)) == "acp" {
-		return s.acpCaps(row, stored, providerID, modelID, caps)
+		return s.acpCaps(ctx, row, stored, providerID, modelID, caps)
 	}
 	return caps, ""
 }
@@ -139,7 +139,7 @@ func (s *Server) turnCaps(ctx context.Context, db *sql.DB, providerID, modelID s
 // acpCaps is withAcpContextWindow (G279c): an ACP model's window is the
 // user's override, the one its agent reported, Claude Code's long-context
 // marker, the declared one, or Claude Code's configured one.
-func (s *Server) acpCaps(row, stored *jsonx.Object, providerID, modelID string, caps *jsonx.Object) (*jsonx.Object, string) {
+func (s *Server) acpCaps(ctx context.Context, row, stored *jsonx.Object, providerID, modelID string, caps *jsonx.Object) (*jsonx.Object, string) {
 	in := acpsession.ContextWindowInput{ProviderID: providerID, ModelID: modelID}
 	acpCommand, _ := row.Val("acpCommand").(string)
 	var args []string
@@ -169,8 +169,24 @@ func (s *Server) acpCaps(row, stored *jsonx.Object, providerID, modelID string, 
 			return nil, why
 		}
 	}
+	capsWindow := in.Declared
 	if stored != nil {
 		in.Description, _ = stored.Val("description").(string)
+		// The stored window is what the catalog said when the list was
+		// fetched, for the model the alias meant then: `haiku` was Haiku 4.5
+		// (200K) under the adapter's bundled Claude Code and is Haiku 5.5 (1M)
+		// under the user's own (Discord: Kotori0629). The row's current name
+		// and description say which.
+		if in.IsClaudeCode && s.Caps != nil {
+			name, _ := stored.Val("name").(string)
+			if res, err := s.Caps.Run(ctx, false, []modelcaps.Op{{Fn: "acpCatalog", ModelID: modelID, Description: in.Description, Name: name}}); err == nil && len(res) == 1 {
+				if cat, ok := jsonx.AsObject(res[0]); ok {
+					if w, why := num(cat.Val("contextWindow")); why == "" && w > 0 {
+						in.Declared = w
+					}
+				}
+			}
+		}
 		if o, ok := jsonx.AsObject(stored.Val("capabilityOverrides")); ok {
 			if in.UserOverride, why = num(o.Val("contextWindow")); why != "" {
 				return nil, why
@@ -178,7 +194,7 @@ func (s *Server) acpCaps(row, stored *jsonx.Object, providerID, modelID string, 
 		}
 	}
 	w, ok := acpsession.ResolveContextWindow(in, acpsession.ReportedWindows(s.cfg.DataDir))
-	if !ok || w == in.Declared {
+	if !ok || w == capsWindow {
 		return caps, ""
 	}
 	out := jsonx.NewObject()

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchedAt = new Date().toISOString();
 const catalog = {
     'claude-opus-4-8': { vision: true, reasoning: true, contextWindow: 200_000, maxOutputTokens: 64_000 },
+    'claude-haiku-4-5': { vision: true, reasoning: true, contextWindow: 200_000 },
+    'claude-haiku-5-5': { vision: true, reasoning: true, contextWindow: 1_000_000 },
 };
 
 const providers: Record<string, unknown> = {};
@@ -178,5 +180,30 @@ describe('resolveModelCapabilities for a Claude Code ACP provider', () => {
             availableModels: [{ id: 'opus[1m]', name: 'Opus (1M context)', capabilities: { streaming: true, contextWindow: 200_000 } }],
         };
         expect((await resolveModelCapabilities('cc', 'opus[1m]')).contextWindow).toBe(1_000_000);
+    });
+
+    // Discord (Kotori0629): `haiku` was stored with Haiku 4.5's 200K from a list
+    // fetched under the adapter's bundled Claude Code; the user's own Claude Code
+    // names it "Haiku 5.5" (1M) and leaves the version out of the description.
+    it('takes the window of the model the row names now, not the stale stored one', async () => {
+        providers.cc = {
+            id: 'cc',
+            type: 'acp',
+            acpCommand: 'claude-code-acp',
+            availableModels: [{ id: 'haiku', name: 'Haiku 5.5', description: 'Fastest for quick answers', capabilities: { streaming: true, contextWindow: 200_000 } }],
+        };
+        expect((await resolveModelCapabilities('cc', 'haiku')).contextWindow).toBe(1_000_000);
+        recordReportedContextWindow(acpContextWindowKey('cc', 'haiku'), 200_000);
+        expect((await resolveModelCapabilities('cc', 'haiku')).contextWindow).toBe(200_000);
+    });
+
+    it('keeps the stored window for another agent', async () => {
+        providers.cx = {
+            id: 'cx',
+            type: 'acp',
+            acpCommand: 'codex-acp',
+            availableModels: [{ id: 'haiku', name: 'Haiku 5.5', capabilities: { streaming: true, contextWindow: 200_000 } }],
+        };
+        expect((await resolveModelCapabilities('cx', 'haiku')).contextWindow).toBe(200_000);
     });
 });

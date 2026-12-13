@@ -30,6 +30,7 @@ import { isMagpieProvider } from './gateway-model-hints';
 import { getModelById, type StoredProviderModel } from './database-schema';
 import { providerRegistry } from './plugins/providerRegistry';
 import {
+    acpCatalogCapabilities,
     getModelCapabilities,
     getModelCapabilitiesForApi,
     getModelCapabilitiesForApiSync,
@@ -121,12 +122,18 @@ function withAcpContextWindow(
     capabilities: ModelCapabilities
 ): ModelCapabilities {
     if (provider?.type?.trim().toLowerCase() !== 'acp') return capabilities;
+    const isClaudeCode = isClaudeCodeAcp(provider.acpCommand, provider.acpArgs);
+    // The stored window is what the catalog said when the list was fetched, for
+    // the model the alias meant then: `haiku` was Haiku 4.5 (200K) under the
+    // adapter's bundled Claude Code and is Haiku 5.5 (1M) under the user's own
+    // (Discord: Kotori0629). The row's current name and description say which.
+    const declared = (isClaudeCode && acpCatalogCapabilities(modelId, storedModel?.description, storedModel?.name).contextWindow) || capabilities.contextWindow;
     const contextWindow = resolveAcpContextWindow({
         providerId,
         modelId,
         description: storedModel?.description,
-        isClaudeCode: isClaudeCodeAcp(provider.acpCommand, provider.acpArgs),
-        declared: capabilities.contextWindow,
+        isClaudeCode,
+        declared,
         userOverride: storedModel?.capabilityOverrides?.contextWindow,
     });
     return contextWindow && contextWindow !== capabilities.contextWindow ? { ...capabilities, contextWindow } : capabilities;

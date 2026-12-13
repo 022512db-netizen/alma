@@ -849,12 +849,12 @@ func withInferredFunctionCalling(id string, caps any) (any, error) {
 func isType(pt, want string) bool { return jsLower(trimJS(pt)) == want }
 
 // acpCatalog is acpCatalogCapabilities; c.mu is held.
-func (c *Catalog) acpCatalog(id, description string) *object {
+func (c *Catalog) acpCatalog(id, description, name string) *object {
 	facts := newObject()
 	if !c.hasCache() {
 		return facts
 	}
-	v, ok := c.memo(AcpCatalogModelID(id, description))
+	v, ok := c.memo(AcpCatalogModelID(id, description, name))
 	if !ok {
 		return facts
 	}
@@ -879,7 +879,7 @@ func (c *Catalog) acpCatalog(id, description string) *object {
 
 func (c *Catalog) withAcp(id string, caps any) (any, error) {
 	c.mu.Lock()
-	facts := c.acpCatalog(id, "")
+	facts := c.acpCatalog(id, "", "")
 	c.mu.Unlock()
 	return spread(facts, caps)
 }
@@ -1164,6 +1164,7 @@ type Op struct {
 	ProviderType string
 	Options      *jsonx.Object
 	Description  string
+	Name         string
 }
 
 // Run runs ops in order; warm first loads the cache when it is not ready
@@ -1190,7 +1191,7 @@ func (c *Catalog) Run(ctx context.Context, warm bool, ops []Op) ([]any, error) {
 			v, err = c.Pricing(ctx, op.ModelID, op.ProviderType)
 		case "acpCatalog": // G442: the memory cache only, as Node's
 			c.mu.Lock()
-			v = c.acpCatalog(op.ModelID, op.Description)
+			v = c.acpCatalog(op.ModelID, op.Description, op.Name)
 			c.mu.Unlock()
 		default:
 			err = fmt.Errorf("unknown op %s", op.Fn)

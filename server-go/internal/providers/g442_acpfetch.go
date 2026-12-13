@@ -385,7 +385,8 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 
 	ops := make([]modelcaps.Op, len(entries))
 	for i, e := range entries {
-		ops[i] = modelcaps.Op{Fn: "acpCatalog", ModelID: e.id, Description: e.description}
+		name, _ := e.name.(string)
+		ops[i] = modelcaps.Op{Fn: "acpCatalog", ModelID: e.id, Description: e.description, Name: name}
 	}
 	facts, err := s.caps(ctx, false, ops)
 	if err != nil {
