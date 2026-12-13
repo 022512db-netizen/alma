@@ -508,7 +508,7 @@ import { isHarnessRunning } from './tools/missionHarness';
 import { shouldAttemptSteerFold } from './generation-routing';
 import { SendDedupe, SEND_DEDUPE_TTL_MS, sendOptimisticId } from './send-dedupe';
 import { picksNewAutoSelection } from './autoSelectionOrder';
-import { analysisWaitMs, capAnalysis, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
+import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
@@ -21483,6 +21483,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     reasoning: analysisResult.reasoning,
                     metrics: {
                         totalTimeMs: Math.round(totalTime),
+                        // How long a reply waits for the tool pick: a model that passes
+                        // here slower than this never picks a turn's tools.
+                        interactiveBudgetMs: ANALYSIS_HEAD_START_MS,
                         promptTokens: analysisResult.usage?.promptTokens,
                         completionTokens: analysisResult.usage?.completionTokens,
                         totalTokens: analysisResult.usage?.totalTokens,
@@ -21501,6 +21504,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 reasoning: analysisResult.reasoning,
                 metrics: {
                     totalTimeMs: Math.round(totalTime),
+                    // How long a reply waits for the tool pick: a model that passes
+                    // here slower than this never picks a turn's tools.
+                    interactiveBudgetMs: ANALYSIS_HEAD_START_MS,
                     promptTokens: analysisResult.usage?.promptTokens,
                     completionTokens: analysisResult.usage?.completionTokens,
                     totalTokens: analysisResult.usage?.totalTokens,

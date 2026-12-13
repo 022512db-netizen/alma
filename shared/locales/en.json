@@ -1452,6 +1452,7 @@
             "testSlow": "Model Too Slow - Consider choosing a faster model",
             "testUnusable": "Model Unusable - Response time is too long, please choose another model",
             "testExpensive": "Model Too Expensive - High pricing will add up quickly, consider a cheaper model",
+            "testOverBudget": "Replies wait {{seconds}}s for the tool pick; slower than that, they go on with the everyday tools.",
             "generatedTitle": "Generated title",
             "selectedTools": "Selected tools",
             "totalTime": "Total time",

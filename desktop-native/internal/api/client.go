@@ -438,6 +438,9 @@ type ToolModelTest struct {
 	Error         string   `json:"error,omitempty"`
 	Metrics       struct {
 		TotalTimeMs float64 `json:"totalTimeMs"`
+		// InteractiveBudgetMs is how long a reply waits for the tool pick
+		// (ANALYSIS_HEAD_START_MS); 0 from a server that does not say.
+		InteractiveBudgetMs float64 `json:"interactiveBudgetMs"`
 	} `json:"metrics"`
 	Pricing *struct {
 		Input  *float64 `json:"input,omitempty"`

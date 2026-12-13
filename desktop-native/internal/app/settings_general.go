@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -828,15 +829,24 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 	if r != nil && r.Pricing != nil {
 		inPrice, outPrice = r.Pricing.Input, r.Pricing.Output
 	}
+	// A reply waits only budget for the tool pick, then goes on with the
+	// everyday tools: a model slower than that passes the test yet never
+	// picks a turn's tools (Discord: Serg).
+	budget := 2000.0
+	overBudget := false
+	if r != nil && r.Metrics.InteractiveBudgetMs > 0 {
+		budget = r.Metrics.InteractiveBudgetMs
+	}
 	if r != nil && r.Success {
 		total := r.Metrics.TotalTimeMs
+		overBudget = total > budget
 		expensive := (inPrice != nil && *inPrice > 0.8) || (outPrice != nil && *outPrice > 4)
 		switch {
 		case total > 5000:
 			title = T("settings.toolModel.testUnusable", "Too slow")
 		case expensive:
 			icon, iconC, title, titleC = siTriangleAlert, amberIcon, T("settings.toolModel.testExpensive", "Expensive"), amberText
-		case total > 2500:
+		case overBudget:
 			icon, iconC, title, titleC = siTriangleAlert, amberIcon, T("settings.toolModel.testSlow", "Slow"), amberText
 		default:
 			icon, iconC, title, titleC = siCircleCheck, greenIcon, T("settings.toolModel.testSuccess", "Test passed"), greenText
@@ -855,6 +865,9 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 				return
 			}
 			sDesc(c, p, T("settings.toolModel.selectedTools", "Selected tools")+": "+strings.Join(r.SelectedTools, ", "), 0).Margin(sgTight, 0, 0, 0)
+			if overBudget {
+				sDesc(c, p, strings.ReplaceAll(T("settings.toolModel.testOverBudget", "Replies wait {{seconds}}s for the tool pick; slower than that, they go on with the everyday tools."), "{{seconds}}", strconv.FormatFloat(budget/1000, 'f', -1, 64)), 0).Margin(sgTight, 0, 0, 0)
+			}
 			ui.Row(c).Wrap().GapY(sgTight).GapX(sgStackY).Margin(sgIconX, 0, 0, 0).Children(func() {
 				sDesc(c, p, fmt.Sprintf("%s: %dms", T("settings.toolModel.totalTime", "Total time"), int(r.Metrics.TotalTimeMs)), 0)
 				if inPrice != nil {

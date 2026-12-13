@@ -1451,6 +1451,7 @@
             "testSlow": "模型太慢 - 建议选择更快的模型",
             "testUnusable": "模型不可用 - 响应时间过长，请选择其他模型",
             "testExpensive": "模型太贵 - 高定价会快速累积成本，建议选择更便宜的模型",
+            "testOverBudget": "回复只等工具选择 {{seconds}} 秒；比这慢时，本轮直接用常用工具。",
             "generatedTitle": "生成的标题",
             "selectedTools": "选择的工具",
             "totalTime": "总耗时",

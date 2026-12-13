@@ -23,6 +23,10 @@ import (
 // TestTimeout is testToolModel's race against a request that never settles.
 const TestTimeout = 90 * time.Second
 
+// InteractiveBudgetMs is ANALYSIS_HEAD_START_MS (electron/pre-turn-analysis.ts,
+// internal/threads analysisHeadStart): how long a reply waits for the pick.
+const InteractiveBudgetMs = 2000.0
+
 const (
 	testMessage  = "~/Downloads 下有多少文件夹"
 	expectedTool = "Bash or Glob"
@@ -257,6 +261,9 @@ func (rt *Route) test(w http.ResponseWriter, r *http.Request, body []byte, over 
 	}
 	m := jsonx.NewObject()
 	m.Set("totalTimeMs", elapsed())
+	// How long a reply waits for the tool pick (ANALYSIS_HEAD_START_MS): a
+	// model that passes here slower than this never picks a turn's tools.
+	m.Set("interactiveBudgetMs", InteractiveBudgetMs)
 	if res.Usage != nil {
 		m.Set("promptTokens", res.Usage.PromptTokens)
 		m.Set("completionTokens", res.Usage.CompletionTokens)
