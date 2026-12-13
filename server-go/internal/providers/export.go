@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -276,4 +279,42 @@ func (g SystemGlobalTransport) RoundTrip(req *http.Request) (*http.Response, err
 		return envTransport.RoundTrip(req)
 	}
 	return tr.RoundTrip(req)
+}
+
+// ChildProxyURL is Settings → Network's proxy as the HTTP(S)_PROXY value a
+// process Alma starts is given, "" when it is off: its host and port with
+// the sign-in, or for "system" what resolve answers for target (nil: none).
+// A stdio MCP server inherited only HOME, PATH and the like, so npx and uvx
+// fetched its package around the proxy (Discord: xinmm).
+func ChildProxyURL(ctx context.Context, db func() *sql.DB, resolve func(ctx context.Context, target string) (string, error), target string) string {
+	if db == nil {
+		return ""
+	}
+	d := db()
+	if d == nil {
+		return ""
+	}
+	p := loadNetSettings(ctx, d).Proxy
+	if !p.Enabled {
+		return ""
+	}
+	if p.Type == "system" {
+		if resolve == nil {
+			return ""
+		}
+		u, err := resolve(ctx, target)
+		if err != nil {
+			return ""
+		}
+		return u
+	}
+	host := strings.TrimSpace(p.Host)
+	if host == "" || p.Port <= 0 {
+		return ""
+	}
+	u := url.URL{Scheme: p.Type, Host: net.JoinHostPort(host, strconv.Itoa(p.Port))}
+	if p.Username != "" {
+		u.User = url.UserPassword(p.Username, p.Password)
+	}
+	return u.String()
 }

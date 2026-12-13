@@ -647,7 +647,7 @@ import {
     stripImagesForNonVisionModel,
 } from './visionImagePolicy';
 import { imageOffloadAt, offloadOldImages } from './imageOffload';
-import { mcpClientManager, buildMCPToolId, toDnsFormat } from './mcp-client';
+import { mcpClientManager, buildMCPToolId, toDnsFormat, mcpProxyEnv } from './mcp-client';
 import { mcpOAuthManager, captureNextAuthorizationUrl, setOAuthServerPort } from './mcp-oauth-service';
 
 // HTTP-driven MCP OAuth flows (native app): the last flow's outcome per server.
@@ -3594,6 +3594,7 @@ const GO_BRIDGE_SECRET = process.env.ALMA_GO_BRIDGE_SECRET || '';
 delete process.env.ALMA_GO_BRIDGE_SECRET;
 // go-bridge(mcp): the Go server owns the MCP connections when it says so.
 if (GO_BRIDGE_SECRET && process.env.ALMA_GO_MCP_URL) mcpClientManager.useGoServer(process.env.ALMA_GO_MCP_URL, GO_BRIDGE_SECRET);
+mcpClientManager.proxyEnv = () => mcpProxyEnv(parseStoredSettings(databaseService.getSettings())?.network?.proxy);
 delete process.env.ALMA_GO_MCP_URL;
 // go-bridge(cron): the Go server owns the cron scheduler and the heartbeat
 // timer when it says so (server-go/PLAN.md "B12"); this process then starts

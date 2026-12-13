@@ -117,6 +117,9 @@ type Manager struct {
 	Publish func(ctx context.Context, state *jsonx.Object) error
 	// Emit hands Node a resources_changed / resource_updated event.
 	Emit func(ctx context.Context, typ string, data *jsonx.Object) error
+	// ProxyEnv is Settings → Network's proxy for a stdio server's
+	// HTTP(S)_PROXY ("" or nil: none); its own env still wins.
+	ProxyEnv func() string
 
 	opMu        sync.Mutex // initialize / refresh / reconnect / stop
 	initialized bool
@@ -661,8 +664,12 @@ func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing, secs float64
 		}
 	}
 	env, _ := jsonx.AsObject(cfg.Val("env"))
+	proxy := ""
+	if m.ProxyEnv != nil {
+		proxy = m.ProxyEnv()
+	}
 	conn := newRPC()
-	t := &stdioTransport{command: command, args: args, env: stdioEnv(env), h: conn.handlers(), onStderr: ring.push}
+	t := &stdioTransport{command: command, args: args, env: stdioEnv(env, proxy), h: conn.handlers(), onStderr: ring.push}
 	conn.t = t
 	caps, err := m.connect(conn, secs)
 	if err != nil {

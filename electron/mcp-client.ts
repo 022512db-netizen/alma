@@ -292,8 +292,29 @@ function resolveMCPToolMetadata(
     };
 }
 
+/**
+ * Settings → Network's proxy (network.proxy) as the env a stdio MCP server
+ * starts with, so npx, uvx and the server itself go through it; {} when it
+ * is off or "system" (Discord: xinmm). The server's own env still wins.
+ */
+export function mcpProxyEnv(proxy: unknown): Record<string, string> {
+    const p = (proxy && typeof proxy === 'object' ? proxy : {}) as Record<string, unknown>;
+    const host = typeof p.host === 'string' ? p.host.trim() : '';
+    const port = Number(p.port);
+    if (!p.enabled || p.type === 'system' || !host || !Number.isInteger(port) || port < 1 || port > 65535) return {};
+    const scheme = p.type === 'https' || p.type === 'socks5' ? p.type : 'http';
+    const auth = typeof p.username === 'string' && p.username ? `${encodeURIComponent(p.username)}:${encodeURIComponent(typeof p.password === 'string' ? p.password : '')}@` : '';
+    const url = `${scheme}://${auth}${host.includes(':') ? `[${host}]` : host}:${port}`;
+    const env: Record<string, string> = { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url };
+    if (scheme === 'socks5') env.ALL_PROXY = env.all_proxy = url;
+    env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
+    return env;
+}
+
 class MCPClientManager extends EventEmitter {
     private servers: Map<string, MCPServerInstance> = new Map();
+    /** The stdio servers' proxy env (mcpProxyEnv), set by the server. */
+    proxyEnv: () => Record<string, string> = () => ({});
     private configPath: string;
     private initialized = false;
     private stderrBuffers: Map<string, string[]> = new Map();
@@ -655,7 +676,7 @@ class MCPClientManager extends EventEmitter {
         const transport = new StdioClientTransport({
             command: config.command,
             args: config.args,
-            env: config.env,
+            env: { ...this.proxyEnv(), ...config.env },
             stderr: 'pipe',
         });
 

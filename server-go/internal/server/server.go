@@ -2033,6 +2033,11 @@ func New(cfg Config) *Server {
 			NodeIdle: func() bool { return s.idleFor("OAUTH_CALLBACK") }} // G463
 		oauthRows := mcpOAuthRows{node: nodebridge.MCPOAuth{C: s.Bridge}, db: s.DB, now: time.Now, mgr: oauthMgr} // G58, G163
 		s.MCP = &mcpclient.Manager{HTTP: providers.GlobalClient(s.DB), OAuth: oauthRows, Poppy: s.Poppy, Publish: s.Bridge.MCPState, Emit: s.mcpEvent}
+		s.MCP.ProxyEnv = func() string {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return providers.ChildProxyURL(ctx, s.DB, s.systemProxy, "https://registry.npmjs.org/")
+		}
 		mcpclient.Register(r, s.MCP)
 		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: oauthRows.migrateOAuth(s.Bridge.MCPMigrateOAuth)})
 		// B74: the reconnect after sign-in needs Go to own the connections.

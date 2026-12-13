@@ -26,9 +26,11 @@ func defaultInheritedEnv() []string {
 	return []string{"HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"}
 }
 
-// stdioEnv is { ...getDefaultEnvironment(), ...config.env } as an ordered
-// list of pairs (a later key replaces an earlier one).
-func stdioEnv(extra *jsonx.Object) []string {
+// stdioEnv is { ...getDefaultEnvironment(), ...proxy, ...config.env } as an
+// ordered list of pairs (a later key replaces an earlier one). proxy is
+// Settings → Network's (ChildProxyURL, "" for none), so npx, uvx and the
+// server itself go through it, local addresses aside (Discord: xinmm).
+func stdioEnv(extra *jsonx.Object, proxy string) []string {
 	type kv struct{ k, v string }
 	var list []kv
 	set := func(k, v string) {
@@ -46,6 +48,17 @@ func stdioEnv(extra *jsonx.Object) []string {
 			continue
 		}
 		set(k, v)
+	}
+	if proxy != "" {
+		for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+			set(k, proxy)
+		}
+		if strings.HasPrefix(proxy, "socks") {
+			set("ALL_PROXY", proxy)
+			set("all_proxy", proxy)
+		}
+		set("NO_PROXY", "localhost,127.0.0.1,::1")
+		set("no_proxy", "localhost,127.0.0.1,::1")
 	}
 	if extra != nil {
 		for _, k := range extra.Keys() {
