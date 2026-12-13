@@ -62,6 +62,20 @@ func templateTurn(env *TaskTemplateEnv) *turn {
 	return tr
 }
 
+// herdr is offered to the chat but not to a Task subagent: it was handed its
+// task already (skillsManager.subagentSplit; Discord: Okamitimo233).
+func TestGoTaskTemplateLeavesHandoffSkillsOut(t *testing.T) {
+	env := &TaskTemplateEnv{MaxSteps: 1, Offered: func(string) (bool, bool) { return true, true }}
+	tpl, why := templateTurn(env).goTaskTemplate(context.Background())
+	if why != "" {
+		t.Fatalf("not built: %s", why)
+	}
+	sk := tpl["skills"].(map[string]any)
+	if !reflect.DeepEqual(sk["enabled"], []string{"a"}) || !reflect.DeepEqual(sk["unoffered"], []string{"h"}) {
+		t.Errorf("skills %v", sk)
+	}
+}
+
 func TestGoTaskTemplate(t *testing.T) {
 	env := &TaskTemplateEnv{PTC: false, MaxSteps: 42, Offered: func(name string) (bool, bool) {
 		if name == "herdr" {

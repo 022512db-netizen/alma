@@ -84,6 +84,24 @@ describe('offer gates', () => {
     });
 });
 
+describe('skills offered to a Task subagent', () => {
+    it('leaves out the skills that hand work to other agents', async () => {
+        skillsManager.setOfferGate('herdr', () => true);
+        skillsManager.setOfferGate('board', () => true);
+        skillsManager.setDisabledFoldersSource(() => []);
+        await skillsManager.loadSkills();
+        const name = (id: string) => skillsManager.getAllSkills().find(s => s.id === id)?.name;
+        const chat = skillsManager.offerSplit().enabled.map(name);
+        expect(chat).toContain('herdr');
+        const split = skillsManager.subagentSplit();
+        const sub = split.enabled.map(name);
+        for (const n of ['herdr', 'lead', 'legion', 'board']) expect(sub).not.toContain(n);
+        expect(split.unoffered.map(name)).toContain('herdr');
+        expect(sub.length).toBe(chat.filter(n => !['herdr', 'lead', 'legion', 'board'].includes(n!)).length);
+        expect(skillsManager.buildSkillsContext(split.enabled)).not.toMatch(/^- "herdr":/m);
+    });
+});
+
 describe('skills context for agents without a Skill tool', () => {
     it('lists each SKILL.md absolute path only when asked', async () => {
         skillsManager.setDisabledFoldersSource(() => []);

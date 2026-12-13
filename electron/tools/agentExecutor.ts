@@ -1839,14 +1839,14 @@ async function executeAgentRun(
 
         // Node's skills cache as this prompt read it, for Go's own build of
         // the same prompt (go-bridge(subagent prompt)).
-        const skillsSplit = skillsManager.offerSplit();
+        // Without the skills that hand work off (subagentSplit).
+        const skillsSplit = skillsManager.subagentSplit();
 
         // Inject available skills context for skill-capable subagents
         const toolKeys = SUBAGENT_TOOL_SETS[task.subagentType] || [];
         if (toolKeys.includes('Skill')) {
-            const enabledSkills = skillsManager.getEnabledSkills();
-            if (enabledSkills.length > 0) {
-                const skillsContext = skillsManager.buildSkillsContext();
+            if (skillsSplit.enabled.length > 0) {
+                const skillsContext = skillsManager.buildSkillsContext(skillsSplit.enabled);
                 if (skillsContext) {
                     systemPrompt += `\n\n<available_skills>\n${skillsContext}\n</available_skills>`;
                     systemPrompt += `\n\nWhen you need extended capabilities (web search, web fetch, etc.), use the Skill tool to invoke the appropriate skill from <available_skills>. Follow skill instructions exactly.`;

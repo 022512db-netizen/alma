@@ -141,6 +141,9 @@ export function platformSkillOffered(platform: string, arch: string): Record<str
     return { screenshot: mac, 'computer-use': mac, voice: mac && arch === 'arm64' };
 }
 
+/** Skills that hand the work to other agents; a Task subagent is not offered them (subagentSplit). */
+export const HANDOFF_SKILLS: ReadonlySet<string> = new Set(['herdr', 'lead', 'legion', 'board']);
+
 class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
@@ -693,6 +696,23 @@ class SkillsManager {
         const out = { enabled: [] as string[], unoffered: [] as string[] };
         for (const s of this.getAllSkills()) if (s.enabled) (this.offered(s) ? out.enabled : out.unoffered).push(s.id);
         return out;
+    }
+
+    /**
+     * offerSplit() for a Task subagent: the skills that hand work to other
+     * agents (HANDOFF_SKILLS) go with the unoffered ones. The subagent was
+     * handed its task already; offered herdr ("use whenever the user asks for
+     * a coding task"), a coder subagent loads it first and hands the same task
+     * off again (Discord: Okamitimo233). Mirrored in Go's task_template.go.
+     */
+    subagentSplit(): { enabled: string[]; unoffered: string[] } {
+        const split = this.offerSplit();
+        const enabled: string[] = [];
+        for (const id of split.enabled) {
+            const name = this.skills.get(id)?.name.toLowerCase().trim() ?? '';
+            (HANDOFF_SKILLS.has(name) ? split.unoffered : enabled).push(id);
+        }
+        return { enabled, unoffered: split.unoffered };
     }
 
     /**

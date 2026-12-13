@@ -179,14 +179,15 @@ func (t *turn) goTaskTemplate(ctx context.Context) (map[string]any, string) {
 		tokens[typ] = n
 	}
 
-	// skillsManager.offerSplit(): the enabled skills, offered or gated off.
+	// skillsManager.subagentSplit(): the enabled skills, offered or gated
+	// off; the ones that hand work to other agents go with the gated off.
 	enabled, unoffered := []string{}, []string{}
 	for _, s := range nt.Skills.List {
 		if !s.Enabled {
 			continue
 		}
-		offered := true
-		if env.Offered != nil {
+		offered := !handoffSkills[strings.ToLower(strings.TrimSpace(s.Name))]
+		if offered && env.Offered != nil {
 			offered, _ = env.Offered(s.Name)
 		}
 		if offered {
@@ -354,3 +355,8 @@ func (t *turn) compareTaskTemplate(ctx context.Context, nodeRaw json.RawMessage)
 		log.Printf("[GoTaskSetup] thread %s: template agrees with Node's", tid)
 	})
 }
+
+// handoffSkills is skillsManager.ts HANDOFF_SKILLS: a Task subagent was
+// handed its task already, and offered herdr it hands the task off again
+// (Discord: Okamitimo233).
+var handoffSkills = map[string]bool{"herdr": true, "lead": true, "legion": true, "board": true}
