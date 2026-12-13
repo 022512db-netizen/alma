@@ -807,7 +807,8 @@ Usage:
   alma model set <provider:model>      Set default model
 
   alma threads [limit|--all] [--project id] [--cron] [--json]  List visible thread metadata (source discovery only); --cron adds the hidden cron-run threads, marked cron
-  alma thread create <title> [--project <id>]  Create a new thread (optionally in a project)
+  alma thread create <title> [--project <id>]  Create a new thread (in this thread's project unless --project)
+  alma thread info [id] [--json]        Show a thread's title, project and model
   alma thread delete <id>...          Delete threads (several ids at once)
   alma thread archive <id>...         Archive threads, as the sidebar's Archive does (unarchive <id>... brings them back)
   alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
@@ -1711,24 +1712,65 @@ Environment:
         const subcmd = args[1];
 
         if (subcmd === 'create') {
-            // Extract --project <id> flag if present
             const createArgs = args.slice(2);
-            let workspaceId;
-            const projIdx = createArgs.indexOf('--project');
-            if (projIdx !== -1) {
-                workspaceId = createArgs[projIdx + 1];
-                if (!workspaceId) {
-                    console.error('Usage: alma thread create <title> [--project <id>]');
+            const take = name => {
+                const i = createArgs.indexOf(name);
+                if (i === -1) return undefined;
+                const v = createArgs[i + 1];
+                if (!v || v.startsWith('--')) {
+                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName]');
                     process.exit(1);
                 }
-                createArgs.splice(projIdx, 2);
+                createArgs.splice(i, 2);
+                return v;
+            };
+            let workspaceId = take('--project');
+            const model = take('--model');
+            // Same project as the calling thread unless --project says otherwise,
+            // as spawn does; without it the server put the thread in whichever
+            // project the desktop had open (Discord: jujuxia).
+            const self = process.env.ALMA_THREAD_ID;
+            if (!workspaceId && self) {
+                try {
+                    const r = await fetch(`${BASE_URL}/api/threads/${encodeURIComponent(self)}?tail=1`);
+                    const j = r.ok ? await r.json() : null;
+                    if (j?.workspaceId) workspaceId = j.workspaceId;
+                } catch {
+                    /* create without a project */
+                }
             }
             const title = createArgs.join(' ') || 'New Thread';
             const body = { title };
             if (workspaceId) body.workspaceId = workspaceId;
+            if (model) body.model = model;
             const thread = await api('POST', '/api/threads', body);
-            const projSuffix = workspaceId ? `  (project: ${workspaceId})` : '';
-            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${projSuffix}`);
+            const project = thread.workspaceId || workspaceId;
+            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${project ? `  (project: ${project})` : ''}`);
+            return;
+        }
+
+        if (subcmd === 'info') {
+            const id = args.slice(2).find(a => !a.startsWith('--')) || process.env.ALMA_THREAD_ID;
+            if (!id) {
+                console.error('Usage: alma thread info [thread-id] [--json]   (default: $ALMA_THREAD_ID)');
+                process.exit(1);
+            }
+            const t = await api('GET', `/api/threads/${encodeURIComponent(id)}?tail=1`);
+            if (args.includes('--json')) {
+                const { messages: _m, ...meta } = t;
+                console.log(JSON.stringify(meta, null, 2));
+                return;
+            }
+            const rows = [
+                ['id', t.id],
+                ['title', t.title],
+                ['project', t.workspaceId],
+                ['model', t.model],
+                ['created', t.createdAt],
+                ['updated', t.updatedAt],
+                ['archived', t.archived || t.archivedAt ? 'yes' : ''],
+            ];
+            for (const [k, v] of rows) if (v) console.log(`${k.padEnd(9)}${v}`);
             return;
         }
 
@@ -2252,7 +2294,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|delete|search|compact|messages|notify|send|spawn|wait|switch>');
+        console.error('Usage: alma thread <create|info|rename|archive|unarchive|delete|search|compact|export|messages|notify|send|spawn|wait|switch>');
         process.exit(1);
     }
 

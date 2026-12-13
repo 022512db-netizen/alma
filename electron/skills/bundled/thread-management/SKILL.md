@@ -17,11 +17,15 @@ Manage Alma chat threads via the `alma` CLI.
 # List recent threads (default 20)
 alma threads [limit]
 
-# Show thread details
-alma thread info <thread-id>
+# Show a thread's title, project and model (default: this thread)
+alma thread info [thread-id] [--json]
 
-# Create a new thread
-alma thread create <title> [--model providerId:modelName]
+# Create a new thread. It goes in this thread's project unless --project
+# (`alma project current` shows it); stdout names the project it landed in.
+alma thread create <title> [--project <id>] [--model providerId:modelName]
+
+# Move a thread into a project
+alma project assign <thread-id> <project-id>
 
 # Rename a thread (defaults to the current one, $ALMA_THREAD_ID)
 alma thread rename <new title>
@@ -97,6 +101,6 @@ running in a background shell never goes idle; pass `--ignore-shells`.
 
 - Use `alma threads` for a quick overview
 - When the user asks to rename / retitle this conversation, run `alma thread rename <title>` — it updates the sidebar and phone at once
-- Use `alma thread switch <id>` to switch the current Telegram/Discord chat to a different thread (the ALMA_THREAD_ID env is automatically set)
+- `alma thread switch <id>` is for chats that come in from Telegram/Discord: it points that chat at another thread (the ALMA_THREAD_ID env is set automatically). On the desktop, give the user the link `alma://thread/<id>` instead
 - When creating threads for the user, give them descriptive titles
 - Always confirm before deleting threads
