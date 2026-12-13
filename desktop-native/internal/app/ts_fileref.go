@@ -181,11 +181,13 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		if t == "" || tsCodeURL.MatchString(t) {
 			return "", ""
 		}
-		if !tsLooksLikeFilePath(t) {
-			st := a.artS()
-			if tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
-				return "", ""
-			}
+		st := a.artS()
+		abs, dir := a.tsLocalPath(st, t)
+		if dir {
+			return tsFileRefScheme + code, mxOpenDirLabel()
+		}
+		if abs == "" && !tsLooksLikeFilePath(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
+			return "", ""
 		}
 		return tsFileRefScheme + code, i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")
 	}
@@ -225,6 +227,12 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 // it was looked for.
 func (a *App) tsOpenFileRef(raw string) {
 	s := a.artS()
+	name := raw
+	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer
+		mxOpenDir(abs)
+		return
+	}
+	raw = a.tsHomePath(s, raw) // ~/… is this computer's home folder, wherever the workspace is
 	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
 		return // a page outside the workspace renders, as its file card does
 	}
@@ -244,10 +252,10 @@ func (a *App) tsOpenFileRef(raw string) {
 		return
 	}
 	notFound := func() {
-		a.showError(a.tsFileRefNotFound(raw, dirs))
+		a.showError(a.tsFileRefNotFound(name, dirs))
 	}
 	if s.wsID == "" {
-		if len(dirs) > 1 {
+		if len(dirs) > 1 || fileLinkRooted(fileLinkClean(raw)) {
 			notFound()
 		}
 		return
@@ -308,6 +316,41 @@ func (a *App) tsLeadFileRef(s *artState, raw string) (abs string, dirs []string)
 	dirs = fileLinkPlaces(s.wsPath, kids)
 	abs, _ = fileLinkFind(p, dirs, hdcHome())
 	return abs, dirs
+}
+
+// tsLocalPath is what raw names on this computer by where it is, raw
+// being absolute or in the home folder (~, ~/…, ~\…, perhaps with a
+// :line): a file, or a folder (dir). "" for a relative path, one that is
+// not there, and in a chat whose files are on another computer.
+func (a *App) tsLocalPath(s *artState, raw string) (abs string, dir bool) {
+	p := fileLinkClean(raw)
+	if m := tsLineSuffix.FindStringIndex(p); m != nil {
+		p = p[:m[0]]
+	}
+	if p == "" || len(p) > 1024 || strings.Contains(p, "\n") || !fileLinkRooted(p) || a.artSide(s).remote {
+		return "", false
+	}
+	if d := fileLinkFolder(p, hdcHome()); d != "" {
+		return d, true
+	}
+	abs, _ = fileLinkFind(p, nil, hdcHome())
+	return abs, false
+}
+
+// tsHomePath is raw with its ~ (the home folder: ~/…, ~\… as Windows
+// writes it) spelled out, as the path an absolute reference opens by; raw
+// as it is otherwise, and in a chat on another computer (its ~ is there).
+// Before, ~/… was looked for as a path of the workspace, and a click said
+// it was not in it (X: @Xezn_w).
+func (a *App) tsHomePath(s *artState, raw string) string {
+	p := fileLinkClean(raw)
+	if !fileLinkHomeRel(p) || a.artSide(s).remote {
+		return raw
+	}
+	if x := hdcResolvePath(p, "", hdcHome()); x != "" {
+		return x
+	}
+	return raw
 }
 
 // tsDockPath is how the dock opens abs: as a path of the workspace ws

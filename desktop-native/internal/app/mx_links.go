@@ -4,7 +4,6 @@ import (
 	"log"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -137,12 +136,10 @@ func mxDirLinkCandidate(u string) string {
 	if p, err := url.PathUnescape(u); err == nil {
 		u = p
 	}
-	if u == "~" || strings.HasPrefix(u, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
+	if u = fileLinkClean(u); fileLinkHomeRel(u) { // ~, ~/…, ~\…
+		if u = hdcResolvePath(u, "", hdcHome()); u == "" {
 			return ""
 		}
-		u = filepath.Join(home, u[1:])
 	}
 	if !tsAbsolute.MatchString(strings.ReplaceAll(u, `\`, "/")) {
 		return ""
@@ -179,14 +176,19 @@ func mxOpenDir(p string) {
 	}
 }
 
+// mxOpenDirLabel is what opening a folder says: Open in Finder / File
+// Explorer.
+func mxOpenDirLabel() string {
+	if runtime.GOOS == "darwin" {
+		return i18n.T("workspace.openInFinder", "Open in Finder")
+	}
+	return i18n.T("workspace.openInExplorer", "Open in File Explorer")
+}
+
 // mxDirLinkMenu is the link menu of a folder link: open it, copy its path.
 func mxDirLinkMenu(p string) []ui.LinkMenuItem {
-	label := i18n.T("workspace.openInExplorer", "Open in File Explorer")
-	if runtime.GOOS == "darwin" {
-		label = i18n.T("workspace.openInFinder", "Open in Finder")
-	}
 	return []ui.LinkMenuItem{
-		{Label: label, Run: func() { mxOpenDir(p) }},
+		{Label: mxOpenDirLabel(), Run: func() { mxOpenDir(p) }},
 		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(p) }},
 	}
 }

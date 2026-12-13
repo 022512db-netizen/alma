@@ -70,14 +70,18 @@ func hdcResolvePath(path, cwd, home string) string {
 	switch {
 	case path == "":
 		return ""
-	case strings.HasPrefix(path, "~/"):
+	case fileLinkHomeRel(path): // ~, ~/…, and Windows' ~\… (X: @Xezn_w)
 		if home == "" {
 			return ""
 		}
+		rest := path[1:]
 		if strings.HasPrefix(home, "/") {
-			return pathpkg.Join(home, path[2:])
+			if strings.HasPrefix(rest, `\`) {
+				rest = strings.ReplaceAll(rest, `\`, "/")
+			}
+			return pathpkg.Join(home, rest)
 		}
-		return filepath.Join(home, path[2:])
+		return filepath.Join(home, rest)
 	case filepath.IsAbs(path):
 		return filepath.Clean(path)
 	case strings.HasPrefix(path, "/"):
@@ -204,11 +208,11 @@ func hdcLinkFilePathsIn(text string, dirs []string, home string) (out string, mi
 		lines[i] = hdcLinkBarePathsIn(line, dirs, home)
 		lines[i] = hdcInlineCodeRe.ReplaceAllStringFunc(lines[i], func(span string) string {
 			code := span[1 : len(span)-1]
-			if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) {
+			if !hdcCodePathRe.MatchString(code) && !hdcLoosePath(code) && !hdcRootedCode(code) {
 				return span
 			}
 			p, _, _ := hdcSplitLoc(code)
-			if abs, tried := fileLinkFind(p, dirs, home); abs == "" {
+			if abs, tried := fileLinkFind(p, dirs, home); abs == "" && fileLinkFolder(p, home) == "" {
 				missed = missed || len(tried) > 0
 				return span
 			}
@@ -218,6 +222,13 @@ func hdcLinkFilePathsIn(text string, dirs []string, home string) (out string, mi
 	return strings.Join(lines, ""), missed
 }
 
+// hdcRootedCode is code that may name a folder by where it is: ~ (the
+// home folder), or an absolute or ~ path, perhaps ending in a slash
+// (fileLinkFolder: a folder opens in Finder / File Explorer).
+func hdcRootedCode(code string) bool {
+	return code == "~" || len(code) > 1 && fileLinkRooted(code) && !strings.ContainsAny(code, "\n<>|*?\"")
+}
+
 // hdcKeepRe is what a bare path is not looked for in: code, a Markdown
 // link, an autolink, a web address.
 var hdcKeepRe = regexp.MustCompile("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\n]+>|[A-Za-z][A-Za-z0-9+.-]*://\\S+")
@@ -225,7 +236,7 @@ var hdcKeepRe = regexp.MustCompile("`[^`\n]+`|\\[[^\\]\n]*\\]\\([^)\n]*\\)|<[^>\
 // hdcBarePathRe is an absolute path written as plain text: at the start,
 // or after a space or an opening mark. A Windows one (C:\Users\…, C:/…)
 // too.
-var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])((?:~?/|[A-Za-z]:[\\/])[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
+var hdcBarePathRe = regexp.MustCompile(`(?:^|[\s(（:：，、])((?:~?/|~\\|[A-Za-z]:[\\/])[^\s` + "`" + `<>()\[\]{}"'，。；、！？）」》*|]+)`)
 
 // hdcLinkBarePaths links the absolute paths a line names as plain text,
 // those of files that are here (Discord: edc, a picture's path on its own
@@ -249,7 +260,7 @@ func hdcLinkBarePathsIn(line string, dirs []string, home string) string {
 			if strings.HasPrefix(strings.TrimPrefix(p, "~"), "//") {
 				continue
 			}
-			if abs, _ := fileLinkFind(p, dirs, home); abs == "" {
+			if abs, _ := fileLinkFind(p, dirs, home); abs == "" && fileLinkFolder(p, home) == "" {
 				continue
 			}
 			b.WriteString(seg[at:l[2]])
@@ -290,35 +301,55 @@ func hdcFileLinkPath(link, cwd, home string) (abs string, line, col int) {
 // of dirs in turn; tried is where it was looked for, also when it was
 // found nowhere (a link to elsewhere has none).
 func hdcFileLinkPathIn(link string, dirs []string, home string) (abs string, line, col int, tried []string) {
+	p, line, col, ok := hdcLinkLoc(link)
+	if !ok {
+		return "", 0, 0, nil
+	}
+	abs, tried = fileLinkFind(p, hdcNonEmpty(dirs), home)
+	if abs == "" {
+		return "", 0, 0, tried
+	}
+	return abs, line, col, tried
+}
+
+// hdcFolderLinkPath is the folder a link in an agent's chat names by
+// where it is (fileLinkFolder), "" for any other link.
+func hdcFolderLinkPath(link, home string) string {
+	p, _, _, ok := hdcLinkLoc(link)
+	if !ok {
+		return ""
+	}
+	return fileLinkFolder(p, home)
+}
+
+// hdcLinkLoc is the path a link in an agent's chat names, with its line
+// and column; false for a link to elsewhere (the web, a heading).
+func hdcLinkLoc(link string) (p string, line, col int, ok bool) {
 	switch {
 	case strings.HasPrefix(link, hdcFileScheme):
 		s, err := url.PathUnescape(strings.TrimPrefix(link, hdcFileScheme))
 		if err != nil {
-			return "", 0, 0, nil
+			return "", 0, 0, false
 		}
 		link = s
 	case strings.HasPrefix(link, "file://"):
 		u, err := url.Parse(link)
 		if err != nil {
-			return "", 0, 0, nil
+			return "", 0, 0, false
 		}
 		link = u.Path
 		if u.Fragment != "" {
 			link += "#" + u.Fragment
 		}
 	case strings.HasPrefix(link, "#") || strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:"):
-		return "", 0, 0, nil
+		return "", 0, 0, false
 	default:
 		if s, err := url.PathUnescape(link); err == nil {
 			link = s
 		}
 	}
-	p, line, col := hdcSplitLoc(fileLinkClean(link))
-	abs, tried = fileLinkFind(p, hdcNonEmpty(dirs), home)
-	if abs == "" {
-		return "", 0, 0, tried
-	}
-	return abs, line, col, tried
+	p, line, col = hdcSplitLoc(fileLinkClean(link))
+	return p, line, col, true
 }
 
 // edOpenAt opens path at line in the editor id, where the editor takes a
@@ -420,6 +451,10 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	dirs := a.hdcLinkDirs(sel)
 	abs, line, col, tried := hdcFileLinkPathIn(link, dirs, hdcHome())
 	if abs == "" {
+		if d := hdcFolderLinkPath(link, hdcHome()); d != "" { // a folder: Finder / File Explorer
+			mxOpenDir(d)
+			return true
+		}
 		if strings.HasPrefix(link, hdcFileScheme) || len(tried) > 0 && len(dirs) > 1 {
 			name, _ := url.PathUnescape(strings.TrimPrefix(link, hdcFileScheme))
 			a.showToast(fileLinkNotFound(name, hdcFileLinkLooked(tried, dirs), func() string {

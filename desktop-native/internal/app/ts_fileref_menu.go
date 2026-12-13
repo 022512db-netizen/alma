@@ -41,6 +41,9 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 	if !ok {
 		return nil, false
 	}
+	if d, dir := a.tsLocalPath(a.artS(), raw); dir { // a folder: open it, copy its path
+		return mxDirLinkMenu(d), true
+	}
 	return []ui.LinkMenuItem{
 		{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
 		{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: func() { a.update(func() { a.tsOpenFileRefApp(raw) }) }},
@@ -54,6 +57,7 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 // workspace when it is relative.
 func (a *App) tsFileRefAbs(raw string) string {
 	s := a.artS()
+	raw = a.tsHomePath(s, raw) // ~/… in full
 	p := tsResolveFileRef(raw, s.files.tree, s.wsPath)
 	if p == "" {
 		if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // lead_filelinks.go: a thread's folder

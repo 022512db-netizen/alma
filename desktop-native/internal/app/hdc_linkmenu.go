@@ -66,6 +66,11 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 // chat, false for any other link.
 func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 	if raw, ok := strings.CutPrefix(link, hdcFileScheme); ok {
+		if sel := a.hdcSelection(); sel != nil && !sel.Remote {
+			if d := hdcFolderLinkPath(link, hdcHome()); d != "" {
+				return mxDirLinkMenu(d), true
+			}
+		}
 		// Its file is gone since: its full path still copies, the one
 		// in the chat's own folder.
 		if p, err := url.PathUnescape(raw); err == nil {

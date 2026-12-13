@@ -31,6 +31,9 @@ func hdcLoosePath(s string) bool {
 	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "~/") {
 		return !strings.HasSuffix(s, "/")
 	}
+	if strings.HasPrefix(s, `~\`) { // the home folder as Windows writes it
+		return !strings.HasSuffix(s, `\`)
+	}
 	return runtime.GOOS == "windows" && len(s) > 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 }
 

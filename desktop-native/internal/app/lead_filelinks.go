@@ -12,9 +12,11 @@ package app
 
 import (
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -35,7 +37,71 @@ func fileLinkClean(p string) string {
 	if len(p) > 3 && p[0] == '/' && fileLinkDrive(p[1:]) {
 		p = p[1:]
 	}
+	if rest, ok := strings.CutPrefix(p, "～"); ok && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
+		p = "~" + rest // a Chinese IME's full-width tilde
+	}
 	return p
+}
+
+// fileLinkHomeRel is whether p is in the home folder as a chat writes it:
+// ~, ~/… or, as Windows writes it, ~\….
+func fileLinkHomeRel(p string) bool {
+	return p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`)
+}
+
+// fileLinkRooted is whether p names its place on its own, wherever the
+// chat is: absolute, or in the home folder.
+func fileLinkRooted(p string) bool {
+	return fileLinkHomeRel(p) || filepath.IsAbs(p) || strings.HasPrefix(p, "/") || fileLinkDrive(p)
+}
+
+// fileLinkIsDir reports whether path is a folder here, asked as hdcIsFile
+// asks for a file (tests replace it).
+var fileLinkIsDir = func(path string) bool {
+	fileLinkDirMu.Lock()
+	defer fileLinkDirMu.Unlock()
+	if fileLinkDirs[path] {
+		return true
+	}
+	if at, ok := fileLinkDirMissed[path]; ok && time.Since(at) < 5*time.Second {
+		return false
+	}
+	fi, err := os.Stat(path)
+	if err == nil && fi.IsDir() {
+		fileLinkDirs[path] = true
+		delete(fileLinkDirMissed, path)
+		return true
+	}
+	if len(fileLinkDirMissed) > 1024 {
+		fileLinkDirMissed = map[string]time.Time{}
+	}
+	fileLinkDirMissed[path] = time.Now()
+	return false
+}
+
+var (
+	fileLinkDirMu     sync.Mutex
+	fileLinkDirs      = map[string]bool{}
+	fileLinkDirMissed = map[string]time.Time{}
+)
+
+// fileLinkFolder is the folder p, as a chat wrote it, is on this computer
+// when p is absolute or in the home folder (~ itself too) and names one;
+// "" otherwise, and for a disk's root (`/` in a reply is a command or a
+// route far more often than the root folder).
+func fileLinkFolder(p, home string) string {
+	p = fileLinkClean(p)
+	if p == "" || len(p) > 1024 || strings.ContainsAny(p, "\n`") || !fileLinkRooted(p) {
+		return ""
+	}
+	x := hdcResolvePath(p, "", home)
+	if x == "" || filepath.Dir(x) == x || pathpkg.Dir(x) == x {
+		return ""
+	}
+	if !fileLinkIsDir(x) {
+		return ""
+	}
+	return x
 }
 
 // fileLinkDrive is whether p starts with a drive: C:\ or C:/.
@@ -110,16 +176,16 @@ var fileLinkGitRoot = func(dir string) string {
 }
 
 // fileLinkFind is the file p, as a chat wrote it, is on this computer:
-// p itself when it is absolute (~/ the home folder), wherever that is;
-// else p under the first of dirs that has it. tried is every place
-// looked at, the first of them the path as the chat's own folder reads
-// it.
+// p itself when it is absolute or in the home folder (~/…, ~\… on
+// Windows), wherever that is; else p under the first of dirs that has
+// it. tried is every place looked at, the first of them the path as the
+// chat's own folder reads it.
 func fileLinkFind(p string, dirs []string, home string) (abs string, tried []string) {
 	p = fileLinkClean(p)
 	if p == "" {
 		return "", nil
 	}
-	if filepath.IsAbs(p) || strings.HasPrefix(p, "~/") {
+	if filepath.IsAbs(p) || fileLinkHomeRel(p) {
 		x := hdcResolvePath(p, "", home)
 		if x == "" {
 			return "", nil
