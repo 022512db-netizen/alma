@@ -349,6 +349,21 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	})
 }
 
+// hdsUnreadPanes are the host's conversations that are unread.
+func hdsUnreadPanes(sel hdsSel) []string {
+	if sel.Activity == nil {
+		return nil
+	}
+	st := sel.Activity.State()
+	var ids []string
+	for _, pn := range sel.State.Snapshot.Panes {
+		if herdr.IsUnread(&st, pn) {
+			ids = append(ids, pn.ID)
+		}
+	}
+	return ids
+}
+
 // hdsSpaceSwitcher is the header's "/ space ⌄" once the space chips
 // scrolled out of the list's sight: it names the space in view and
 // switches it from a menu of All and each space.
@@ -711,6 +726,13 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			if hdsPopItem(c, p, "archived", artGIArchive, i18n.T("herdr.archive.menu", "Past chats…"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsOpenArchive(sel)
+			}
+		}
+		// Every unread conversation read at once (Discord: Cerk).
+		if ids := hdsUnreadPanes(sel); len(ids) > 0 {
+			if hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
+				s.moreMenu = false
+				sel.Activity.MarkAllSeen(ids)
 			}
 		}
 		// The note about moving into Herdr Core, back after it was closed

@@ -53,6 +53,13 @@ type Activity struct {
 	// live: panes whose time a run starting or ending set in this launch,
 	// newer than their transcript may say yet.
 	live map[string]bool
+	// met: every pane sighted in this launch. fresh: those the saved
+	// state knew nothing of, and when they were first sighted. A reply
+	// older than that is not news: after an update herdr can bring
+	// its conversations back under ids this computer never followed,
+	// and each would otherwise come back unread (Discord: Cerk).
+	met   map[string]bool
+	fresh map[string]int64
 }
 
 func activityKey(host string) string { return "alma.herdr.activity." + host }
@@ -146,8 +153,19 @@ func (a *Activity) sync() {
 	times := a.st.Times
 	seen := a.st.Seen
 	changed := false
+	if a.met == nil {
+		a.met, a.fresh = map[string]bool{}, map[string]int64{}
+	}
 	for _, p := range s.Snapshot.Panes {
 		ids[p.ID] = true
+		if !a.met[p.ID] {
+			a.met[p.ID] = true
+			_, timed := a.st.Times[p.ID]
+			_, looked := a.st.Seen[p.ID]
+			if !timed && !looked {
+				a.fresh[p.ID] = now
+			}
+		}
 		before, had := a.statuses[p.ID]
 		a.statuses[p.ID] = p.AgentStatus
 		// A run starting or ending moves a conversation; its agent's other
@@ -163,6 +181,7 @@ func (a *Activity) sync() {
 				a.live = map[string]bool{}
 			}
 			a.live[p.ID] = true
+			delete(a.fresh, p.ID) // a run seen here is news
 			changed = true
 			// Until it works again (a new turn) or the minute is out.
 			if until, ok := a.stopped[p.ID]; ok {
@@ -177,6 +196,13 @@ func (a *Activity) sync() {
 		if f, ok := a.fetched[p.ID]; p.Agent != "" && PaneHasChat(p) && (!ok || f != p.SessionID) {
 			a.fetched[p.ID] = p.SessionID
 			a.queue = append(a.queue, p.ID)
+		}
+	}
+	// One that leaves and comes back is sighted afresh.
+	for id := range a.met {
+		if !ids[id] {
+			delete(a.met, id)
+			delete(a.fresh, id)
 		}
 	}
 	// Closed panes are forgotten, so the stored map stays the size of the host.
@@ -268,16 +294,32 @@ func (a *Activity) readTime(id string) {
 	if !ok {
 		return
 	}
+	a.transcriptTime(id, t)
+}
+
+// transcriptTime applies t, the time of id's last transcript item.
+func (a *Activity) transcriptTime(id string, t int64) {
 	a.mu.Lock()
 	var fns []func()
 	// A run seen starting or ending here is newer than anything the
 	// transcript says; otherwise the transcript is the time, also over an
 	// older launch's (a status flip it took for news).
 	t = min(t, nowMs())
-	if cur := a.st.Times[id]; t > cur || (t < cur && !a.live[id]) {
-		times := copyTimes(a.st.Times)
+	seen := a.st.Seen
+	if first, ok := a.fresh[id]; ok {
+		delete(a.fresh, id)
+		if t <= first && seen[id] < first {
+			seen = copyTimes(seen)
+			seen[id] = first
+		}
+	}
+	times := a.st.Times
+	if cur := times[id]; t > cur || (t < cur && !a.live[id]) {
+		times = copyTimes(times)
 		times[id] = t
-		st := ActivityState{Times: times, Seen: a.st.Seen, Baseline: a.st.Baseline}
+	}
+	if len(times) != len(a.st.Times) || times[id] != a.st.Times[id] || seen[id] != a.st.Seen[id] {
+		st := ActivityState{Times: times, Seen: seen, Baseline: a.st.Baseline}
 		fns = a.publish(st)
 		a.save(st)
 	}
@@ -295,6 +337,32 @@ func (a *Activity) MarkSeen(paneID string) {
 	}
 	seen := copyTimes(a.st.Seen)
 	seen[paneID] = at
+	st := ActivityState{Times: a.st.Times, Seen: seen, Baseline: a.st.Baseline}
+	fns := a.publish(st)
+	a.save(st)
+	a.mu.Unlock()
+	notify(fns)
+}
+
+// MarkAllSeen: the user read every one of paneIDs at once.
+func (a *Activity) MarkAllSeen(paneIDs []string) {
+	a.mu.Lock()
+	now := nowMs()
+	var seen map[string]int64
+	for _, id := range paneIDs {
+		at := max(now, a.st.Times[id])
+		if a.st.Seen[id] >= at {
+			continue
+		}
+		if seen == nil {
+			seen = copyTimes(a.st.Seen)
+		}
+		seen[id] = at
+	}
+	if seen == nil {
+		a.mu.Unlock()
+		return
+	}
 	st := ActivityState{Times: a.st.Times, Seen: seen, Baseline: a.st.Baseline}
 	fns := a.publish(st)
 	a.save(st)
