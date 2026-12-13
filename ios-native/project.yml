@@ -28,7 +28,7 @@ packages:
   # LaTeX in chat ($…$, $$…$$), drawn natively as the desktop's KaTeX does.
   SwiftMath:
     url: https://github.com/mgriebling/SwiftMath
-    from: "1.7.3"
+    from: "1.8.0"
   # Prebuilt Google WebRTC xcframework (H.264 video + data channels) for the
   # live Mac browser stream.
   WebRTC:

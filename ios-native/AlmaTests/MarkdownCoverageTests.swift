@@ -158,6 +158,9 @@ final class MarkdownCoverageTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: String(MathImages.inlineMarkdown("E = mc^2").dropFirst("![math](".count).dropLast())))
         _ = try await AlmaInlineImageProvider().image(with: url, label: "math")
         XCTAssertNotNil(MathImages.image("E = mc^2", size: 17, display: false))
+        // \underbrace and \Big need SwiftMath 1.8; 1.7.3 showed the source (Discord: xy).
+        XCTAssertNotNil(MathImages.image(#"\underbrace{\sum_R \Big[\rho_R(\mathbf{r})\Big]}_{\Delta\rho \text{ (严格局域)}} \;+\; \tilde{\rho}"#,
+                                         size: 19, display: true))
     }
 
     /// cmark's reading of a list with an indented paragraph after a blank
