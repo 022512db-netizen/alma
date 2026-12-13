@@ -393,7 +393,7 @@ private fun SettingsRoot(
                 }
             }
 
-            IosSection(header = "Voice", footer = "When you hold to talk, she answers out loud. Her speaker reads any reply.") {
+            IosSection(header = "Voice", footer = "On, her reply to each message you send is read out. Her speaker reads any reply.") {
                 Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Read Alma's replies aloud", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)

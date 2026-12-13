@@ -1111,15 +1111,11 @@ struct ComposerView: View {
             Self.keptAttachments[MacScope.key(draftKey, model.mac)] = nil
         }
         Haptics.impact(.light)
-        let spoken = spoken || heldWords
         heldWords = false
-        if personalChat {
-            if spoken {
-                VoiceOut.shared.expectReply(thread: model.threadId, messages: model.messages)
-            } else {
-                VoiceOut.shared.forgetReply(thread: model.threadId)
-            }
-        }
+        // Settings → Voice → Read Alma's replies aloud: the reply to a
+        // message sent here, said or typed, in any chat, is read out when
+        // the turn ends, as on desktop (Discord: tangcuyu).
+        VoiceOut.shared.expectReply(thread: model.threadId, messages: model.messages)
         Task { await model.send(text: t, files: files, replyTo: reply, voice: voice) }
         // The on-screen keyboard goes down once the message is off, so the
         // composer drops to the bottom and the reply has the screen (Discord:

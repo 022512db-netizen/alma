@@ -344,10 +344,10 @@ struct ChatView: View {
     /// The New Replies dot and count beside the back button, with its gap.
     static let repliesWidth: CGFloat = 48
 
-    /// A message said out loud gets its reply read out, once the turn is
-    /// over and her last words have landed (VoiceOut).
+    /// A message sent here gets its reply read out (Read Alma's replies
+    /// aloud), once the turn is over and her last words have landed (VoiceOut).
     private func readSpokenReply() {
-        guard personalChat, VoiceOut.shared.isAwaitingReply(thread: model.threadId) else { return }
+        guard VoiceOut.shared.isAwaitingReply(thread: model.threadId) else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(400))
             guard !model.isGenerating else { return }
@@ -1733,7 +1733,7 @@ struct ChatView: View {
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
             // Leaving the conversation ends her reading (and the wait for one).
-            if personalChat { VoiceOut.shared.leave(thread: model.threadId) }
+            VoiceOut.shared.leave(thread: model.threadId)
             ReadMarks.markSeen(model)
             if app.visibleThread === model { app.visibleThread = nil }
             // Not released here: a page pushed over this one (a session

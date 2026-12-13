@@ -308,7 +308,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Voice")
                 } footer: {
-                    Text("When you hold to talk, she answers out loud. Her speaker reads any reply.")
+                    Text("On, her reply to each message you send is read out. Her speaker reads any reply.")
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showsAdvanced) {

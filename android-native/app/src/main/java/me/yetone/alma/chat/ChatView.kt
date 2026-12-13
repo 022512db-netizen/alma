@@ -719,9 +719,9 @@ fun ChatView(
         }
     }
 
-    // Voice in, voice out (VoiceOut.kt): a message said out loud is
-    // answered out loud once her turn is over. Personal chat only.
-    if (personalChat) {
+    // VoiceOut.kt: with Read Alma's replies aloud on, the reply to a
+    // message sent here is read out once her turn is over, in any chat.
+    run {
         val spokenLastId = model.messages.lastOrNull()?.id
         LaunchedEffect(model, model.isGenerating, spokenLastId) {
             if (model.isGenerating || !VoiceOut.isAwaitingReply(model.threadId)) return@LaunchedEffect

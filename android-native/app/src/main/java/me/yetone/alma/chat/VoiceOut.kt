@@ -266,8 +266,9 @@ object VoiceOut {
         Speaking,
     }
 
-    /** Settings → Voice: answer a spoken message out loud. Off unless
-     *  turned on (never set reads as off); off, only the speaker reads. */
+    /** Settings → Voice: read out her reply to each message sent from this
+     *  phone, said or typed. Off unless turned on (never set reads as off);
+     *  off, only the speaker reads. */
     const val AUTO_READ_KEY = "voiceOut.autoRead"
     private val autoReadState by lazy { mutableStateOf(Defaults.bool(AUTO_READ_KEY)) }
     var autoRead: Boolean

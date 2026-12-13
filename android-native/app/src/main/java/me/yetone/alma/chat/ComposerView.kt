@@ -613,12 +613,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         Haptics.impact(Haptics.Impact.Light)
         ComposerHistory.alma.add(model.threadId, justSent?.text.orEmpty()) // a swipe up brings it back (as typed, @labels and all)
         val reply = model.takeReply()
-        // Said out loud (letting go, or an Edit of what was said): her
-        // answer is read out when the turn ends. Typed: only her speaker reads.
-        if (personalChat) {
-            if (spoken || heldWords) VoiceOut.expectReply(model.threadId, model.messages)
-            else VoiceOut.forgetReply(model.threadId)
-        }
+        // Settings → Voice → Read Alma's replies aloud: the reply to a
+        // message sent here, said or typed, in any chat, is read out when
+        // the turn ends, as on desktop (Discord: tangcuyu).
+        VoiceOut.expectReply(model.threadId, model.messages)
         heldWords = false
         app.scope.launch { model.send(t, files, replyTo = reply, voice = voice) }
     }

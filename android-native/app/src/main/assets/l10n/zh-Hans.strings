@@ -653,7 +653,7 @@
 "What routines, dispatched work and routed messages may do in the background. “Ask first” holds the step and asks you here and in the chat." = "例行任务、派发的工作和转发的消息在后台可以做什么。“先询问”会暂停这一步，并在这里和对话中询问你。";
 "What to change here?" = "这里要改什么？";
 "When off, messages are only noted." = "关闭时，消息只做记录。";
-"When you hold to talk, she answers out loud. Her speaker reads any reply." = "按住说话时，她会出声回答。点扬声器图标可朗读任意回复。";
+"On, her reply to each message you send is read out. Her speaker reads any reply." = "打开后，你发出的每条消息，她的回复都会自动读出来。点扬声器图标可朗读任意回复。";
 "Whole desktop" = "整个桌面";
 "Width" = "宽度";
 "Windows" = "窗口";
