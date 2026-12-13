@@ -1489,6 +1489,18 @@
                     </div>
                     <div class="dl-row">
                         <div class="dl-os">
+                            <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-drive" /></svg></span>
+                            Server
+                        </div>
+                        <div class="dl-links">
+                            <span class="hint" data-i18n="dl.server">Alma without a desktop, on Linux or in Docker</span>
+                            <a class="download-btn" href="/docs/guide/server" data-docs-path="guide/server">
+                                <span data-i18n="dl.serverGuide">Set up alma-server</span><span class="meta">↗</span>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="dl-row">
+                        <div class="dl-os">
                             <span class="glyph"><svg class="ic" aria-hidden="true"><use href="#i-phone" /></svg></span>
                             iPhone <span class="tag" data-i18n="dl.beta">BETA</span>
                         </div>
@@ -1624,6 +1636,8 @@
                 'dl.testflight': '通过 TestFlight 加入',
                 'dl.pairs': '与电脑上的 Alma 配对使用',
                 'dl.apk': '下载 APK',
+                'dl.server': '没有桌面的 Alma，跑在 Linux 或 Docker 里',
+                'dl.serverGuide': '部署 alma-server',
                 'footer.feedback': '反馈',
                 'footer.contributors': '贡献者',
                 'footer.made': '用心制作 by',
@@ -1663,6 +1677,9 @@
                 document.getElementById('hero-download-label').textContent = HERO_DOWNLOAD[lang][detectOS()];
                 document.querySelectorAll('[data-docs]').forEach(a => {
                     a.href = lang === 'zh' ? '/docs/zh/' : '/docs/';
+                });
+                document.querySelectorAll('[data-docs-path]').forEach(a => {
+                    a.href = (lang === 'zh' ? '/docs/zh/' : '/docs/') + a.dataset.docsPath;
                 });
                 document.querySelectorAll('[data-contributors]').forEach(a => {
                     a.href = lang === 'zh' ? '/docs/zh/contributors' : '/docs/contributors';
