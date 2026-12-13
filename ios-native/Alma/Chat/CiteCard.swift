@@ -254,6 +254,24 @@ struct CiteCard: View {
 }
 
 extension View {
+    /// Several cites, a card each on top, in order (an agent's message
+    /// that opens with several quotes).
+    @ViewBuilder
+    func citeInset(_ cites: [Cite], hasText: Bool = true) -> some View {
+        if cites.count > 1 {
+            CiteBubbleStack(spacing: 6) {
+                ForEach(Array(cites.enumerated()), id: \.offset) { i, cite in
+                    CiteCard(cite: cite)
+                        .padding(.horizontal, -7)
+                        .padding(.top, i == 0 ? -4 : 0)
+                }
+                if hasText { self }
+            }
+        } else {
+            citeInset(cites.first, hasText: hasText)
+        }
+    }
+
     /// The bubble's content with the cite's card above it, inside the
     /// bubble's padding (nil: unchanged). `hasText` false: the card alone.
     @ViewBuilder

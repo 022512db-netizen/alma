@@ -297,8 +297,8 @@ private struct UserBubble: View {
                 if !said.isEmpty {
                     let text = said
                     // A quote on top reads as its card, the rest below it.
-                    let cite = cites[item.id]
-                    let rest = cite == nil ? text : HerdrQuote.split(text)?.rest ?? text
+                    let cite = cites[item.id] ?? []
+                    let rest = cite.isEmpty ? text : HerdrQuote.splitAll(text)?.rest ?? text
                     LinkedText(text: rest)
                         .citeMarkable { rest }
                         .font(.message)

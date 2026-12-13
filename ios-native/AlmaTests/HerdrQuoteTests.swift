@@ -45,17 +45,47 @@ final class HerdrQuoteTests: XCTestCase {
         let cites = HerdrQuote.cites(in: items, paneID: "p1")
         XCTAssertEqual(Set(cites.keys), ["u2", "u3", "u4", "u6"])
         // Markdown read as shown: the bold is plain text, the context its paragraph.
-        XCTAssertEqual(cites["u2"]?.messageId, "a1")
-        XCTAssertEqual(cites["u2"]?.prefix, "The vendored SQLite framework ")
-        XCTAssertEqual(cites["u2"]?.suffix, " skips it.")
-        XCTAssertEqual(cites["u2"]?.threadId, "p1")
-        XCTAssertEqual(cites["u3"]?.messageId, "a2")
-        XCTAssertEqual(cites["u4"]?.messageId, "", "no source: a plain card, no jump")
-        XCTAssertEqual(cites["u4"]?.text, "something nobody wrote")
-        XCTAssertEqual(cites["u6"]?.messageId, "")
+        XCTAssertEqual(cites["u2"]?.first?.messageId, "a1")
+        XCTAssertEqual(cites["u2"]?.first?.prefix, "The vendored SQLite framework ")
+        XCTAssertEqual(cites["u2"]?.first?.suffix, " skips it.")
+        XCTAssertEqual(cites["u2"]?.first?.threadId, "p1")
+        XCTAssertEqual(cites["u3"]?.first?.messageId, "a2")
+        XCTAssertEqual(cites["u4"]?.first?.messageId, "", "no source: a plain card, no jump")
+        XCTAssertEqual(cites["u4"]?.first?.text, "something nobody wrote")
+        XCTAssertEqual(cites["u6"]?.first?.messageId, "")
         // The latest earlier answer holding it wins.
         let twice = [item("a1", .assistant, "We run it again."), item("a2", .assistant, "Then run it again."), item("u1", .user, "> run it again\n\nok")]
-        XCTAssertEqual(HerdrQuote.cites(in: twice, paneID: "p1")["u1"]?.messageId, "a2")
+        XCTAssertEqual(HerdrQuote.cites(in: twice, paneID: "p1")["u1"]?.first?.messageId, "a2")
+    }
+
+    /// Several quotes (X: @9Xiaorun80689): consecutive blockquotes in the
+    /// order added, as the desktop sends them; read back a card each.
+    func testSeveralQuotes() {
+        XCTAssertEqual(HerdrQuote.compose(["first point", "second\npoint"], message: " what about both? "),
+                       "> first point\n\n> second\n> point\n\nwhat about both?")
+        XCTAssertEqual(HerdrQuote.compose(["a", "b"], message: ""), "> a\n\n> b")
+        XCTAssertEqual(HerdrQuote.compose(["a"], message: "x"), HerdrQuote.compose("a", message: "x"))
+        let s = HerdrQuote.splitAll("> first point\n\n> second\n> point\n\nwhat about both?\n\n> not a quote")
+        XCTAssertEqual(s?.quotes, ["first point", "second\npoint"])
+        XCTAssertEqual(s?.rest, "what about both?\n\n> not a quote")
+        XCTAssertEqual(HerdrQuote.splitAll("> a\n\n> b")?.rest, "")
+        XCTAssertNil(HerdrQuote.splitAll("Hi\n\n> later"))
+
+        let items = [
+            item("a1", .assistant, "The vendored SQLite framework only has an iOS 15 slice.\n\nRebuilt, and the linker is happy."),
+            item("u1", .user, HerdrQuote.compose(["only has an iOS 15 slice", "the linker is happy"], message: "Both?")),
+        ]
+        let cites = HerdrQuote.cites(in: items, paneID: "p1")["u1"]
+        XCTAssertEqual(cites?.map(\.messageId), ["a1", "a1"])
+        XCTAssertEqual(cites?.map(\.text), ["only has an iOS 15 slice", "the linker is happy"])
+
+        var quotes: [AgentQuote] = []
+        let one = AgentQuote(cite: Cite(messageId: "a1", threadId: "p1", text: "x"), text: "x")
+        let two = AgentQuote(cite: Cite(messageId: "a1", threadId: "p1", text: "y"), text: "y")
+        HerdrQuote.add(one, to: &quotes)
+        HerdrQuote.add(two, to: &quotes)
+        HerdrQuote.add(one, to: &quotes)
+        XCTAssertEqual(quotes.map(\.text), ["x", "y"], "a second Quote adds a card; the same passage once")
     }
 
     /// What the composer sends reads back as the cite it showed.
@@ -64,7 +94,7 @@ final class HerdrQuoteTests: XCTestCase {
         let shown = HerdrQuote.shown(answer.text!)
         let picked = Cite(quoting: "ship it", in: shown, selected: (shown as NSString).range(of: "ship it", options: .backwards), messageId: "a1", threadId: "p1")!
         let sent = item("u1", .user, HerdrQuote.compose(picked.text, message: "Both?"))
-        let back = HerdrQuote.cites(in: [answer, sent], paneID: "p1")["u1"]
+        let back = HerdrQuote.cites(in: [answer, sent], paneID: "p1")["u1"]?.first
         XCTAssertEqual(back?.messageId, "a1")
         XCTAssertEqual(back?.text, "ship it")
         XCTAssertTrue(back.map { CiteMark.marks($0, inMarkdown: answer.text!) || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 18 } ?? false)

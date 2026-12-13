@@ -49,5 +49,21 @@ final class HerdrCiteShotsUITests: XCTestCase {
         XCTAssertTrue(q.buttons["cancelReply"].waitForExistence(timeout: 30), "the quote waits over the composer")
         sleep(2)
         shot("herdr-cite-3-composer")
+        q.terminate()
+
+        // Several quotes (X: @9Xiaorun80689): a card each over the
+        // composer, each with its own ×; a message sent with two shows two.
+        let m = open(["ALMA_DEV_HERDR_QUOTE": "1", "ALMA_DEV_HERDR_QUOTES": "2"])
+        let cancels = m.buttons.matching(identifier: "cancelReply")
+        XCTAssertTrue(cancels.firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        XCTAssertEqual(cancels.count, 2, "a second quote adds a card")
+        XCTAssertTrue(m.buttons["Quote: I rebuilt it for every slice"].exists, "a message's first quote is a card")
+        XCTAssertTrue(m.buttons["Quote: the Mac target links the system SQLite"].exists, "and its second one too")
+        shot("herdr-cite-4-several")
+        cancels.firstMatch.tap()
+        sleep(1)
+        XCTAssertEqual(cancels.count, 1, "× takes off only its own card")
+        shot("herdr-cite-5-one-left")
     }
 }

@@ -752,14 +752,19 @@ private fun AgentChatView(
             },
         )
     }
-    /** The passage the message being written quotes. A quote waiting in the
-     *  composer, for a headless run: ALMA_DEV_HERDR_QUOTE=1. */
-    var quote by remember(pane.id) {
+    /** The passages the message being written quotes, in the order added.
+     *  A quote waiting in the composer, for a headless run:
+     *  ALMA_DEV_HERDR_QUOTE=1 (ALMA_DEV_HERDR_QUOTES=2: a second under it). */
+    var quotes by remember(pane.id) {
         mutableStateOf(
             if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_QUOTE") == "1") {
                 val passage = "Only a target past 15 needs a slice"
-                AgentQuote(Cite("c7", pane.id, passage, "…so nothing was missing there. ", " the framework didn't have."), passage)
-            } else null
+                val first = AgentQuote(Cite("c7", pane.id, passage, "…so nothing was missing there. ", " the framework didn't have."), passage)
+                if (me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_QUOTES") == "2") {
+                    val second = "the linker skips it"
+                    listOf(first, AgentQuote(Cite("c7", pane.id, second, "…an iOS 15 slice, so ", "."), second))
+                } else listOf(first)
+            } else emptyList()
         )
     }
     // Quote from Files: over the composer, as a passage quoted from a
@@ -767,7 +772,7 @@ private fun AgentChatView(
     LaunchedEffect(fileQuote?.token) {
         val q = fileQuote ?: return@LaunchedEffect
         if (q.kind != AgentFileQuote.Kind.Quote) return@LaunchedEffect
-        quote = q.agentQuote(pane.id)
+        quotes = HerdrQuote.add(q.agentQuote(pane.id), quotes)
         composerFocus += 1
         onFileQuote(null)
     }
@@ -1110,7 +1115,7 @@ private fun AgentChatView(
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
-                        quote = q
+                        quotes = HerdrQuote.add(q, quotes)
                         composerFocus += 1
                     },
                     find = find,
@@ -1280,8 +1285,8 @@ private fun AgentChatView(
                     ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
                     restoredPrompt = restoredPrompt,
-                    quote = quote,
-                    onQuote = { quote = it },
+                    quotes = quotes,
+                    onQuotes = { quotes = it },
                     fileReference = fileQuote?.takeIf { it.kind != AgentFileQuote.Kind.Quote },
                     onFileReference = { onFileQuote(null) },
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
@@ -2824,9 +2829,9 @@ private fun AgentComposer(
     focusRequest: Int = 0,
     /** A prompt the agent gave back when stopped. */
     restoredPrompt: RestoredPrompt? = null,
-    /** The passage the message quotes; it goes on top as a blockquote. */
-    quote: AgentQuote? = null,
-    onQuote: (AgentQuote?) -> Unit = {},
+    /** The passages the message quotes; they go on top as blockquotes. */
+    quotes: List<AgentQuote> = emptyList(),
+    onQuotes: (List<AgentQuote>) -> Unit = {},
     /** A passage of a file in the pane's folder to add as a reference
      *  (AgentFileQuote): a `path:line` tile beside the composer's files;
      *  or a path from the Files list to mention, "@path " in the text. */
@@ -2921,7 +2926,7 @@ private fun AgentComposer(
         if (prompt.text.isNotEmpty()) draftFocus += 1
     }
     val latestText by rememberUpdatedState(text)
-    val latestQuote by rememberUpdatedState(quote)
+    val latestQuotes by rememberUpdatedState(quotes)
     val latestStash by rememberUpdatedState(stash)
     DisposableEffect(pane.id) {
         onDispose {
@@ -3108,7 +3113,7 @@ private fun AgentComposer(
     /** Sent at once: the field clears and the message shows in the chat
      *  before the computer answers. Only a failure takes it back, into the
      *  field again with the reason. */
-    fun send(message: String, quoted: AgentQuote? = null) {
+    fun send(message: String, quoted: List<AgentQuote> = emptyList()) {
         if (message.isEmpty() || sending) return
         sending = true
         error = null
@@ -3155,7 +3160,7 @@ private fun AgentComposer(
                     if (text.isEmpty() && attachments.isEmpty()) {
                         text = typed.ifEmpty { message }
                         attachments.addAll(attached)
-                        if (latestQuote == null && quoted != null) onQuote(quoted)
+                        if (latestQuotes.isEmpty() && quoted.isNotEmpty()) onQuotes(quoted)
                     }
                     Haptics.notify(Haptics.Notify.Error)
                     error = outcome.reason
@@ -3226,10 +3231,10 @@ private fun AgentComposer(
         // goes back to before it, and this is sent from there.
         editing?.let { edit ->
             if (message.isEmpty()) return
-            val q = quote
-            val full = if (q == null) message else HerdrQuote.compose(q.text, message)
+            val qs = quotes
+            val full = if (qs.isEmpty()) message else HerdrQuote.compose(qs.map { it.text }, message)
             if (!onResend(HerdrEdit(edit.messageID, full))) return
-            if (q != null) onQuote(null)
+            if (qs.isNotEmpty()) onQuotes(emptyList())
             error = null
             notice = null
             Haptics.notify(Haptics.Notify.Success)
@@ -3237,13 +3242,13 @@ private fun AgentComposer(
             attachments.clear()
             return
         }
-        val q = quote
-        if (q == null || message.isEmpty()) {
+        val qs = quotes
+        if (qs.isEmpty() || message.isEmpty()) {
             send(message)
             return
         }
-        onQuote(null)
-        send(HerdrQuote.compose(q.text, message), quoted = q)
+        onQuotes(emptyList())
+        send(HerdrQuote.compose(qs.map { it.text }, message), quoted = qs)
     }
 
     Column(
@@ -3260,17 +3265,23 @@ private fun AgentComposer(
                 }
             }
         }
-        AnimatedVisibility(quote != null, enter = floatUpEnter(), exit = floatUpExit()) {
-            var last by remember { mutableStateOf(quote) }
-            if (quote != null) last = quote
-            last?.let { q ->
-                ReplyStrip("Replying to ${pane.agent?.let { capitalized(it) } ?: L10n.tr("the agent")}", cancel = {
-                    Haptics.selection()
-                    onQuote(null)
-                }) { CiteText(q.cite) }
+        // A card a quote, each under the one before (X: @9Xiaorun80689),
+        // each with its own ×.
+        AnimatedVisibility(quotes.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf(quotes) }
+            if (quotes.isNotEmpty()) last = quotes
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                last.forEach { q ->
+                    key(q.id) {
+                        ReplyStrip("Replying to ${pane.agent?.let { capitalized(it) } ?: L10n.tr("the agent")}", cancel = {
+                            Haptics.selection()
+                            onQuotes(latestQuotes.filter { it.id != q.id })
+                        }) { CiteText(q.cite) }
+                    }
+                }
             }
         }
-        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quote == null
+        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty()
         // Whether the chips leave room at their end for the scroll-to-bottom
         // arrow: measured, the chips' width against the row's.
         var chipRoom by remember { mutableStateOf(false) }

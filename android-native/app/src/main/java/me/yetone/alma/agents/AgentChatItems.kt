@@ -352,15 +352,16 @@ private fun UserBubble(item: HerdrChatItem) {
                 // Edit and Retry go back to before it as well, and send it
                 // again (AgentResend.kt); not one waiting behind a turn.
                 val resend = LocalHerdrResend.current?.takeIf { HerdrResend.offered(item.id, item.queued) }
-                // A quote on top reads as its card, the rest below it.
-                val cite = LocalHerdrCites.current[item.id]
-                val rest = if (cite == null) text else HerdrQuote.split(text)?.second ?: text
+                // The quotes on top read as their cards, one a quote, the
+                // rest below them.
+                val cites = LocalHerdrCites.current[item.id].orEmpty()
+                val rest = if (cites.isEmpty()) text else HerdrQuote.splitAll(text)?.second ?: text
                 // Measured before its fill and padding: the flight lands on
                 // the whole pill (design/SendFlight.kt).
                 val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
                     .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
-                if (cite == null) {
+                if (cites.isEmpty()) {
                     // Links drawn in the bubble's own colour, underlined, behind
                     // their site's favicon: the accent is lost on the bubble.
                     LinkedText(text, IosFont.message, Theme.Bubble.userText, bubble)
@@ -368,7 +369,9 @@ private fun UserBubble(item: HerdrChatItem) {
                     // As wide as the wider of the card's words and the
                     // message, the card filling it.
                     Column(bubble.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CiteCard(cite, Modifier.fillMaxWidth().outset(7.dp, 4.dp))
+                        cites.forEachIndexed { i, cite ->
+                            CiteCard(cite, Modifier.fillMaxWidth().outset(7.dp, if (i == 0) 4.dp else 0.dp))
+                        }
                         if (rest.isNotEmpty()) LinkedText(rest, IosFont.message, Theme.Bubble.userText, Modifier.fillMaxWidth())
                     }
                 }

@@ -4,12 +4,19 @@
 // reads it back from that text alone: a quote whose passage is in an
 // earlier agent message shows as that message's cite card, and the card
 // jumps there; any other shows as a card with no source.
+//
+// The composer holds several quotes, as the desktop's does (X:
+// @9Xiaorun80689): each Quote adds a card under the last, each with its
+// own ×; they go out as consecutive blockquotes in the order added, and a
+// message that opens with several shows a card for each.
 
 import SwiftUI
 
 /// The passage a message being written quotes, over the composer.
-struct AgentQuote: Equatable {
+struct AgentQuote: Equatable, Identifiable {
     var cite: Cite
+    /// The same passage of the same message is one card.
+    var id: String { cite.messageId + "\u{0}" + text }
     /// The whole passage, as it goes in the blockquote (the cite keeps at
     /// most `Cite.textMax`).
     var text: String
@@ -19,13 +26,50 @@ enum HerdrQuote {
     /// The message sent: the passage as a blockquote, a blank line, then
     /// what was typed.
     static func compose(_ quote: String, message: String) -> String {
+        compose([quote], message: message)
+    }
+
+    /// The message sent with several passages: each its own blockquote, in
+    /// order, a blank line apart, then what was typed (the desktop's
+    /// hdcCitesSend).
+    static func compose(_ quotes: [String], message: String) -> String {
+        let blocks = quotes.map(block).filter { !$0.isEmpty }
+        let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (blocks + (m.isEmpty ? [] : [m])).joined(separator: "\n\n")
+    }
+
+    private static func block(_ quote: String) -> String {
         let lines = quote.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines)
         let block = lines.map { l in
             let t = l.trimmingCharacters(in: .whitespaces)
             return t.isEmpty ? ">" : "> " + t
         }.joined(separator: "\n")
-        let m = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        return m.isEmpty ? block : block + "\n\n" + m
+        return quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : block
+    }
+
+    /// A message that opens with blockquotes (a blank line apart): each
+    /// passage, and the rest.
+    static func splitAll(_ text: String) -> (quotes: [String], rest: String)? {
+        var quotes: [String] = []
+        var rest = text
+        while let s = split(rest) {
+            quotes.append(s.quote)
+            rest = s.rest
+        }
+        return quotes.isEmpty ? nil : (quotes, rest)
+    }
+
+    /// q under the composer's other quotes, unless the same passage of the
+    /// same message is there already.
+    static func add(_ q: AgentQuote, to quotes: inout [AgentQuote]) {
+        guard !quotes.contains(where: { $0.id == q.id }) else { return }
+        quotes.append(q)
+    }
+
+    /// The quotes a message opens with, back over the composer: each with
+    /// its source among the messages before it.
+    @MainActor static func agentQuotes(_ quotes: [String], in earlier: ArraySlice<HerdrChatItem>, paneID: String) -> [AgentQuote] {
+        quotes.map { AgentQuote(cite: cite(quote: $0, in: earlier, paneID: paneID), text: $0) }
     }
 
     /// A message that opens with a blockquote: its passage, and the rest.
@@ -46,8 +90,8 @@ enum HerdrQuote {
     /// The cite of each message that quotes, by its id: from the latest
     /// earlier agent message holding the whole passage, with its context
     /// there; with no such message, a cite with no source (no jump).
-    @MainActor static func cites(in items: [HerdrChatItem], paneID: String) -> [String: Cite] {
-        var out: [String: Cite] = [:]
+    @MainActor static func cites(in items: [HerdrChatItem], paneID: String) -> [String: [Cite]] {
+        var out: [String: [Cite]] = [:]
         var assistantCount = 0
         var lastAssistantId = ""
         var lastAssistantHash = 0
@@ -60,14 +104,13 @@ enum HerdrQuote {
                 }
                 continue
             }
-            guard item.kind == .user, let text = item.text, mayStartWithQuote(text), let q = split(text)?.quote else { continue }
-            let key = "\(paneID)\0\(item.id)\0\(q)\0\(assistantCount)\0\(lastAssistantId)\0\(lastAssistantHash)" as NSString
-            if let hit = citeCache.object(forKey: key) {
-                out[item.id] = hit.cite
-            } else {
+            guard item.kind == .user, let text = item.text, mayStartWithQuote(text), let qs = splitAll(text)?.quotes else { continue }
+            out[item.id] = qs.map { q in
+                let key = "\(paneID)\0\(item.id)\0\(q)\0\(assistantCount)\0\(lastAssistantId)\0\(lastAssistantHash)" as NSString
+                if let hit = citeCache.object(forKey: key) { return hit.cite }
                 let resolved = cite(quote: q, in: items[..<i], paneID: paneID)
                 citeCache.setObject(CiteBox(resolved), forKey: key)
-                out[item.id] = resolved
+                return resolved
             }
         }
         return out
@@ -207,8 +250,9 @@ struct AgentCiteJump: Equatable {
 extension EnvironmentValues {
     /// Quote a passage of an agent message (from Select Text).
     @Entry var herdrQuote: ((AgentQuote) -> Void)? = nil
-    /// The cite of each message in the chat that quotes, by its id.
-    @Entry var herdrCites: [String: Cite] = [:]
+    /// The cites of each message in the chat that quotes, by its id, in
+    /// the order its quotes open it.
+    @Entry var herdrCites: [String: [Cite]] = [:]
     /// Quote a passage of a file in the pane's folder, or add it as a
     /// reference (the Files sheet's preview); nil where there is no pane
     /// composer, and the preview offers neither.

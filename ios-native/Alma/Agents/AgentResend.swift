@@ -47,8 +47,8 @@ struct HerdrEdit: Identifiable {
     let id = UUID()
     let messageID: String
     let text: String
-    /// The passage it opened with, back over the composer.
-    let quote: AgentQuote?
+    /// The passages it opened with, back over the composer.
+    let quotes: [AgentQuote]
 }
 
 /// A resend that didn't go: why, and the words to put back in the field

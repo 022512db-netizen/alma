@@ -545,11 +545,10 @@ enum DevHerdrFixture {
 
     /// A finished chat (p3, ALMA_DEV_HERDR_CITE=1) whose last messages
     /// quote: one a passage of an answer above, one something the agent
-    /// never wrote (a card with no jump).
+    /// never wrote (a card with no jump). ALMA_DEV_HERDR_QUOTES=2: then one
+    /// that quotes two passages, a card each.
     static var citeChat: JSONValue {
-        [
-            "start": 0, "end": 4000,
-            "items": [
+        var items: [JSONValue] = [
                 ["id": "c1", "kind": "user", "time": iso(900), "text": "The archive fails on CI since the deployment target went to 17. Find out why and fix it."],
                 ["id": "c4", "kind": "assistant", "time": iso(840), "text": "The vendored SQLite framework only has an iOS 15 slice, so the linker skips it once the target is 17. I rebuilt it for every slice and the archive passes again."],
                 ["id": "c5", "kind": "assistant", "time": iso(830), "text": "Three files changed: `project.yml`, the build script, and the framework itself. The other targets were already on 17."],
@@ -557,8 +556,12 @@ enum DevHerdrFixture {
                 ["id": "c7", "kind": "assistant", "time": iso(580), "text": "It linked against the 15 slice it had, so nothing was missing there. Only a target past 15 needs a slice the framework didn't have."],
                 ["id": "c8", "kind": "user", "time": iso(300), "text": "> ld: framework 'SQLite' not found for architecture arm64\n\nSame error on the Mac target?"],
                 ["id": "c9", "kind": "assistant", "time": iso(280), "text": "No: the Mac target links the system SQLite, not the vendored one."],
-            ],
         ]
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUOTES"] == "2" {
+            items.append(["id": "c10", "kind": "user", "time": iso(200),
+                          "text": .string(HerdrQuote.compose(["I rebuilt it for every slice", "the Mac target links the system SQLite"], message: "So both are fine now?"))])
+        }
+        return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
     /// A long chat (p3, ALMA_DEV_HERDR_RAIL=1): twelve messages sent, each

@@ -3,7 +3,9 @@
 // line, then what was typed), the same as the desktop sends. The chat
 // reads it back from that text alone: a quote whose passage is in an
 // earlier agent message shows as that message's cite card, and the card
-// jumps there; any other shows as a card with no source.
+// jumps there; any other shows as a card with no source. A message may
+// quote several passages (X: @9Xiaorun80689): consecutive blockquotes, a
+// blank line between, in the order they were added, a card each.
 // Port of Agents/AgentQuote.swift and the cite parts of Chat/CiteCard.swift.
 
 package me.yetone.alma.agents
@@ -259,7 +261,10 @@ data class Cite(
 /** The passage a message being written quotes, over the composer: the
  *  cite, and the whole passage as it goes in the blockquote (the cite
  *  keeps at most [Cite.TEXT_MAX]). */
-data class AgentQuote(val cite: Cite, val text: String)
+data class AgentQuote(val cite: Cite, val text: String) {
+    /** The same passage of the same message is one card. */
+    val id: String get() = cite.messageId + "\u0000" + text
+}
 
 object HerdrQuote {
     private fun isNewline(c: Char) = c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C' || c == '\u0085' || c == ' ' || c == ' '
@@ -268,15 +273,46 @@ object HerdrQuote {
 
     /** The message sent: the passage as a blockquote, a blank line, then
      *  what was typed. */
-    fun compose(quote: String, message: String): String {
-        val lines = quote.trim().split(quoteLineSplit)
-        val block = lines.joinToString("\n") { l ->
+    fun compose(quote: String, message: String): String = compose(listOf(quote), message)
+
+    /** The message sent with several quotes: each passage as a blockquote,
+     *  in order, a blank line between, then what was typed. */
+    fun compose(quotes: List<String>, message: String): String {
+        val parts = quotes.map(::block).filter { it.isNotEmpty() }.toMutableList()
+        val m = message.trim()
+        if (m.isNotEmpty()) parts.add(m)
+        return parts.joinToString("\n\n")
+    }
+
+    private fun block(quote: String): String {
+        val q = quote.trim()
+        if (q.isEmpty()) return ""
+        return q.split(quoteLineSplit).joinToString("\n") { l ->
             val t = l.trim(' ', '\t')
             if (t.isEmpty()) ">" else "> $t"
         }
-        val m = message.trim()
-        return if (m.isEmpty()) block else block + "\n\n" + m
     }
+
+    /** [q] under the composer's other quotes, unless the same passage of
+     *  the same message is there already. */
+    fun add(q: AgentQuote, to: List<AgentQuote>): List<AgentQuote> =
+        if (to.any { it.id == q.id }) to else to + q
+
+    /** A message that opens with blockquotes: each passage, and the rest. */
+    fun splitAll(text: String): Pair<List<String>, String>? {
+        val quotes = ArrayList<String>()
+        var rest = text
+        while (true) {
+            val s = split(rest) ?: break
+            quotes.add(s.first)
+            rest = s.second
+        }
+        return if (quotes.isEmpty()) null else quotes to rest
+    }
+
+    /** The composer's quotes for a message being edited or taken back. */
+    fun agentQuotes(quotes: List<String>, earlier: List<HerdrChatItem>, paneID: String): List<AgentQuote> =
+        quotes.map { AgentQuote(cite(it, earlier, paneID), it) }
 
     /** A message that opens with a blockquote: its passage, and the rest. */
     fun split(text: String): Pair<String, String>? {
@@ -294,11 +330,11 @@ object HerdrQuote {
         return quote to lines.drop(i).joinToString("\n").trim()
     }
 
-    /** The cite of each message that quotes, by its id: from the latest
-     *  earlier agent message holding the whole passage, with its context
-     *  there; with no such message, a cite with no source (no jump). */
-    fun cites(items: List<HerdrChatItem>, paneID: String): Map<String, Cite> {
-        val out = HashMap<String, Cite>()
+    /** The cites of each message that quotes, by its id, one a quote: from
+     *  the latest earlier agent message holding the whole passage, with its
+     *  context there; with no such message, a cite with no source (no jump). */
+    fun cites(items: List<HerdrChatItem>, paneID: String): Map<String, List<Cite>> {
+        val out = HashMap<String, List<Cite>>()
         var assistantCount = 0
         var lastAssistantId = ""
         var lastAssistantHash = 0
@@ -316,14 +352,15 @@ object HerdrQuote {
             val text = item.text ?: return@forEachIndexed
             // Fast skip: a quote always starts with '>' after optional leading newlines.
             if (!mayStartWithQuote(text)) return@forEachIndexed
-            val q = split(text)?.first ?: return@forEachIndexed
-            val cacheKey = CiteCacheKey(paneID, item.id, q, assistantCount, lastAssistantId, lastAssistantHash)
-            val resolved = synchronized(citeCache) { citeCache[cacheKey] } ?: run {
-                val c = cite(q, items.subList(0, i), paneID)
-                synchronized(citeCache) { citeCache[cacheKey] = c }
-                c
+            val qs = splitAll(text)?.first ?: return@forEachIndexed
+            out[item.id] = qs.map { q ->
+                val cacheKey = CiteCacheKey(paneID, item.id, q, assistantCount, lastAssistantId, lastAssistantHash)
+                synchronized(citeCache) { citeCache[cacheKey] } ?: run {
+                    val c = cite(q, items.subList(0, i), paneID)
+                    synchronized(citeCache) { citeCache[cacheKey] = c }
+                    c
+                }
             }
-            out[item.id] = resolved
         }
         return out
     }
@@ -384,8 +421,8 @@ class CiteJumper(val isListed: (String) -> Boolean, val jump: (Cite) -> Unit)
 
 /** Quote a passage of an agent message (from Select Text). */
 val LocalHerdrQuote = compositionLocalOf<((AgentQuote) -> Unit)?> { null }
-/** The cite of each message in the chat that quotes, by its id. */
-val LocalHerdrCites = compositionLocalOf<Map<String, Cite>> { emptyMap() }
+/** The cites of each message in the chat that quotes, by its id. */
+val LocalHerdrCites = compositionLocalOf<Map<String, List<Cite>>> { emptyMap() }
 /** Where a cite card in an agent's chat jumps. */
 val LocalCiteJumper = compositionLocalOf<CiteJumper?> { null }
 

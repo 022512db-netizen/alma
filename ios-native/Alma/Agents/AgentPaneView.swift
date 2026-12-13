@@ -998,7 +998,7 @@ private struct AgentChatView: View {
             let marks: [TurnRailMark]
             let firstLoadedUserId: String?
             let runs: CommandRuns
-            let cites: [String: Cite]
+            let cites: [String: [Cite]]
         }
 
         private var lastItems: [HerdrChatItem] = []
@@ -1011,7 +1011,7 @@ private struct AgentChatView: View {
         private var lastPaneID: String = ""
         private var cached: Result?
 
-        func cachedCites(items: [HerdrChatItem], paneID: String) -> [String: Cite]? {
+        func cachedCites(items: [HerdrChatItem], paneID: String) -> [String: [Cite]]? {
             guard let cached, lastSending.isEmpty, paneID == lastPaneID, items == lastItems else { return nil }
             return cached.cites
         }
@@ -1117,8 +1117,8 @@ private struct AgentChatView: View {
     @AppStorage(GamesHint.snoozedUntilKey) private var gamesHintSnoozedUntil: Double = 0
     /// …and they've been taken up this turn.
     @State private var bubblesOpened = false
-    /// The passage the message being written quotes.
-    @State private var quote: AgentQuote?
+    /// The passages the message being written quotes, in the order added.
+    @State private var quotes: [AgentQuote] = []
     /// Rewind (AgentRewind.swift): the sheet, and a rewind done on its way
     /// to the composer.
     @State private var rewinding: RewindRequest?
@@ -1199,8 +1199,14 @@ private struct AgentChatView: View {
         // A quote waiting in the composer, for a simulator run: ALMA_DEV_HERDR_QUOTE=1.
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUOTE"] == "1" {
             let passage = "Only a target past 15 needs a slice"
-            _quote = State(initialValue: AgentQuote(cite: Cite(messageId: "c7", threadId: pane.id, text: passage,
-                                                               prefix: "…so nothing was missing there. ", suffix: " the framework didn't have."), text: passage))
+            var qs = [AgentQuote(cite: Cite(messageId: "c7", threadId: pane.id, text: passage,
+                                            prefix: "…so nothing was missing there. ", suffix: " the framework didn't have."), text: passage)]
+            // ALMA_DEV_HERDR_QUOTES=2: a second card under the first.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUOTES"] == "2" {
+                let second = "the linker skips it"
+                qs.append(AgentQuote(cite: Cite(messageId: "c7", threadId: pane.id, text: second, prefix: "…an iOS 15 slice, so ", suffix: "."), text: second))
+            }
+            _quotes = State(initialValue: qs)
         }
         #endif
     }
@@ -1423,7 +1429,7 @@ private struct AgentChatView: View {
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
-                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quote: $quote, fileReference: $fileQuote,
+                                  focusRequest: composerFocus, restoredPrompt: restoredPrompt, quotes: $quotes, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound, onRewind: { rewinding = RewindRequest(messageID: nil) },
                                   editing: $editing, resendFailure: resendFailure, onResend: { id, message in resend(id, edited: message) },
                                   onChipLane: { chipLane = $0 },
@@ -1516,7 +1522,7 @@ private struct AgentChatView: View {
         // message; a reference is the composer's to take.
         .onChange(of: fileQuote?.token, initial: true) {
             guard let q = fileQuote, q.kind == .quote else { return }
-            withAnimation(Motion.snappy) { quote = q.agentQuote(paneID: pane.id) }
+            withAnimation(Motion.snappy) { HerdrQuote.add(q.agentQuote(paneID: pane.id), to: &quotes) }
             composerFocus += 1
             fileQuote = nil
         }
@@ -1550,9 +1556,9 @@ private struct AgentChatView: View {
                     // change; a quote it opened with back over the composer,
                     // as it was sent.
                     var text = mode == .code ? nil : done.text
-                    if let said = text, let split = HerdrQuote.split(said),
+                    if let said = text, let split = HerdrQuote.splitAll(said),
                        let at = model.items.firstIndex(where: { $0.id == messageID }) {
-                        quote = AgentQuote(cite: HerdrQuote.cite(quote: split.quote, in: model.items[..<at], paneID: pane.id), text: split.quote)
+                        quotes = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
                         text = split.rest
                     }
                     rewound = RewoundPrompt(text: text, notice: HerdrRewind.notice(mode, files: done.files))
@@ -1618,12 +1624,12 @@ private struct AgentChatView: View {
     private func beginEdit(_ messageID: String) {
         guard let at = model.items.firstIndex(where: { $0.id == messageID }), let said = model.items[at].text else { return }
         var text = said
-        var quoted: AgentQuote?
-        if let split = HerdrQuote.split(said) {
-            quoted = AgentQuote(cite: HerdrQuote.cite(quote: split.quote, in: model.items[..<at], paneID: pane.id), text: split.quote)
+        var quoted: [AgentQuote] = []
+        if let split = HerdrQuote.splitAll(said) {
+            quoted = HerdrQuote.agentQuotes(split.quotes, in: model.items[..<at], paneID: pane.id)
             text = split.rest
         }
-        withAnimation(Motion.snappy) { editing = HerdrEdit(messageID: messageID, text: text, quote: quoted) }
+        withAnimation(Motion.snappy) { editing = HerdrEdit(messageID: messageID, text: text, quotes: quoted) }
         composerFocus += 1
     }
 
@@ -2390,7 +2396,7 @@ private struct AgentChatView: View {
     /// The rows' callbacks, as of this pass (TranscriptActions).
     private func renewActions() {
         actions.quote = { q in
-            withAnimation(Motion.snappy) { quote = q }
+            withAnimation(Motion.snappy) { HerdrQuote.add(q, to: &quotes) }
             composerFocus += 1
         }
         actions.rewind = { id in rewinding = RewindRequest(messageID: id) }
@@ -3872,8 +3878,8 @@ private struct AgentComposer: View {
     var ships = false
     var focusRequest = 0
     var restoredPrompt: RestoredPrompt? = nil
-    /// The passage the message quotes; it goes on top as a blockquote.
-    var quote: Binding<AgentQuote?> = .constant(nil)
+    /// The passages the message quotes; they go on top as blockquotes.
+    var quotes: Binding<[AgentQuote]> = .constant([])
     /// A passage of a file in the pane's folder to add as a reference
     /// (AgentFileQuote): a `path:line` tile beside the composer's files.
     var fileReference: Binding<AgentFileQuote?> = .constant(nil)
@@ -3937,7 +3943,7 @@ private struct AgentComposer: View {
     struct Stash {
         var text: String
         var attachments: [Attachment]
-        var quote: AgentQuote?
+        var quotes: [AgentQuote]
     }
 
     struct Attachment: Identifiable {
@@ -4022,14 +4028,14 @@ private struct AgentComposer: View {
                 EditingStrip(text: edit.text) { cancelEdit() }
                     .transition(.floatUp)
             }
-            if let q = quote.wrappedValue {
+            ForEach(quotes.wrappedValue) { q in
                 ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
-                    withAnimation(Motion.snappy) { quote.wrappedValue = nil }
+                    withAnimation(Motion.snappy) { quotes.wrappedValue.removeAll { $0.id == q.id } }
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quote.wrappedValue == nil, editing.wrappedValue == nil {
+            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quotes.wrappedValue.isEmpty, editing.wrappedValue == nil {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -4279,13 +4285,13 @@ private struct AgentComposer: View {
             guard id != nil, let edit = editing.wrappedValue else { return }
             // The draft steps aside for the message; an edit taken over by
             // another keeps the draft from before the first.
-            if stashed == nil { stashed = Stash(text: text, attachments: attachments, quote: quote.wrappedValue) }
+            if stashed == nil { stashed = Stash(text: text, attachments: attachments, quotes: quotes.wrappedValue) }
             error = nil
             notice = nil
             justSent = nil
             text = edit.text
             attachments = []
-            withAnimation(Motion.snappy) { quote.wrappedValue = edit.quote }
+            withAnimation(Motion.snappy) { quotes.wrappedValue = edit.quotes }
             draftFocus += 1
         }
         .onChange(of: resendFailure) { _, failure in
@@ -4601,12 +4607,13 @@ private struct AgentComposer: View {
         let paths = attachments.compactMap(\.path).map { $0.contains(" ") ? "\"\($0)\"" : $0 }
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
-        guard let q = quote.wrappedValue, !message.isEmpty else {
+        let qs = quotes.wrappedValue
+        guard !qs.isEmpty, !message.isEmpty else {
             send(message)
             return
         }
-        withAnimation(Motion.snappy) { quote.wrappedValue = nil }
-        send(HerdrQuote.compose(q.text, message: message), quoted: q)
+        withAnimation(Motion.snappy) { quotes.wrappedValue = [] }
+        send(HerdrQuote.compose(qs.map(\.text), message: message), quoted: qs)
     }
 
     /// The message as changed, sent in the original's place (the pane
@@ -4616,7 +4623,7 @@ private struct AgentComposer: View {
         var message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !paths.isEmpty { message = (paths + [message]).filter { !$0.isEmpty }.joined(separator: " ") }
         guard !message.isEmpty, !offline else { return }
-        if let q = quote.wrappedValue { message = HerdrQuote.compose(q.text, message: message) }
+        if !quotes.wrappedValue.isEmpty { message = HerdrQuote.compose(quotes.wrappedValue.map(\.text), message: message) }
         TextComposition.endComposition()
         let typed = text
         ComposerHistory.herdr.add(typed, box: pane.id)
@@ -4646,7 +4653,7 @@ private struct AgentComposer: View {
         stashed = nil
         withAnimation(Motion.snappy) {
             editing.wrappedValue = nil
-            quote.wrappedValue = before?.quote
+            quotes.wrappedValue = before?.quotes ?? []
         }
         text = before?.text ?? ""
         attachments = before?.attachments ?? []
@@ -4722,7 +4729,7 @@ private struct AgentComposer: View {
     /// Mac takes it back, into the field again with the reason; one the
     /// Mac may have (the link dropped after it went out) stays sent, so it
     /// is never sent, and run, twice.
-    private func send(_ message: String, quoted: AgentQuote? = nil) {
+    private func send(_ message: String, quoted: [AgentQuote] = []) {
         guard !message.isEmpty, !sending else { return }
         sending = true
         error = nil
@@ -4733,7 +4740,7 @@ private struct AgentComposer: View {
         let shows = !pane.commandShowsOnScreen(message)
         // The words leave the field and fly to their bubble (SendFlight),
         // when the bubble draws them as the field did.
-        if shows, quoted == nil, attached.isEmpty, Self.flies(message) {
+        if shows, quoted.isEmpty, attached.isEmpty, Self.flies(message) {
             chat?.flight.start(text: message, from: wordsOrigin.rect)
         }
         // Words an input method still marks (Doubao's voice input, pinyin)
@@ -4774,7 +4781,7 @@ private struct AgentComposer: View {
                 if text.isEmpty && attachments.isEmpty {
                     text = typed.isEmpty ? message : typed
                     attachments = attached
-                    if quote.wrappedValue == nil, let quoted { quote.wrappedValue = quoted }
+                    if quotes.wrappedValue.isEmpty { quotes.wrappedValue = quoted }
                 }
                 Haptics.notify(.error)
                 self.error = reason

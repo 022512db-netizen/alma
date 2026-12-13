@@ -153,13 +153,13 @@ object AgentFind {
 
     /** The text of an item the bar searches: what its bubble or reply
      *  shows, a paragraph a line; nothing for steps, notices and the like. */
-    fun shown(item: HerdrChatItem, cites: Map<String, Cite>): String? {
+    fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>): String? {
         val text = item.text?.takeIf { it.isNotEmpty() } ?: return null
         return when (item.kind) {
             // A quote on top shows as its card; the bubble is the rest.
             // Board context folds away under the bubble: not searched.
             HerdrChatItem.Kind.User -> BoardContext.split(text).first.let { said ->
-                if (cites[item.id] == null) said else HerdrQuote.split(said)?.second ?: said
+                if (cites[item.id] == null) said else HerdrQuote.splitAll(said)?.second ?: said
             }
             HerdrChatItem.Kind.Assistant -> HerdrQuote.shown(text)
             else -> null
@@ -168,7 +168,7 @@ object AgentFind {
 
     /** Every match in the items, oldest first. [cache] keeps each item's
      *  text as shown. */
-    fun hits(query: String, items: Iterable<HerdrChatItem>, cites: Map<String, Cite>, cache: ShownCache): List<AgentFindHit> {
+    fun hits(query: String, items: Iterable<HerdrChatItem>, cites: Map<String, List<Cite>>, cache: ShownCache): List<AgentFindHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
         val out = ArrayList<AgentFindHit>()
@@ -192,7 +192,7 @@ object AgentFind {
         private class Entry(val text: String, val cited: Boolean, val shown: String?)
         private val map = HashMap<String, Entry>()
 
-        fun shown(item: HerdrChatItem, cites: Map<String, Cite>): String? {
+        fun shown(item: HerdrChatItem, cites: Map<String, List<Cite>>): String? {
             val text = item.text ?: ""
             val cited = cites[item.id] != null
             map[item.id]?.let { if (it.text == text && it.cited == cited) return it.shown }

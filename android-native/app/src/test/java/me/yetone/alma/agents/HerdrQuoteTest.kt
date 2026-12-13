@@ -52,17 +52,44 @@ class HerdrQuoteTest {
         val cites = HerdrQuote.cites(items, "p1")
         assertEquals(setOf("u2", "u3", "u4", "u6"), cites.keys)
         // Markdown read as shown: the bold is plain text, the context its paragraph.
-        assertEquals("a1", cites["u2"]?.messageId)
-        assertEquals("The vendored SQLite framework ", cites["u2"]?.prefix)
-        assertEquals(" skips it.", cites["u2"]?.suffix)
-        assertEquals("p1", cites["u2"]?.threadId)
-        assertEquals("a2", cites["u3"]?.messageId)
-        assertEquals("no source: a plain card, no jump", "", cites["u4"]?.messageId)
-        assertEquals("something nobody wrote", cites["u4"]?.text)
-        assertEquals("", cites["u6"]?.messageId)
+        assertEquals("a1", cites["u2"]?.first()?.messageId)
+        assertEquals("The vendored SQLite framework ", cites["u2"]?.first()?.prefix)
+        assertEquals(" skips it.", cites["u2"]?.first()?.suffix)
+        assertEquals("p1", cites["u2"]?.first()?.threadId)
+        assertEquals("a2", cites["u3"]?.first()?.messageId)
+        assertEquals("no source: a plain card, no jump", "", cites["u4"]?.first()?.messageId)
+        assertEquals("something nobody wrote", cites["u4"]?.first()?.text)
+        assertEquals("", cites["u6"]?.first()?.messageId)
         // The latest earlier answer holding it wins.
         val twice = listOf(item("a1", A, "We run it again."), item("a2", A, "Then run it again."), item("u1", U, "> run it again\n\nok"))
-        assertEquals("a2", HerdrQuote.cites(twice, "p1")["u1"]?.messageId)
+        assertEquals("a2", HerdrQuote.cites(twice, "p1")["u1"]?.first()?.messageId)
+    }
+
+    /** Several quotes (X: @9Xiaorun80689): consecutive blockquotes in the
+     *  order added, as the desktop sends them; read back a card each. */
+    @Test fun severalQuotes() {
+        assertEquals("> first point\n\n> second\n> point\n\nwhat about both?",
+            HerdrQuote.compose(listOf("first point", "second\npoint"), " what about both? "))
+        assertEquals("> a\n\n> b", HerdrQuote.compose(listOf("a", "b"), ""))
+        assertEquals(HerdrQuote.compose("a", "x"), HerdrQuote.compose(listOf("a"), "x"))
+        val s = HerdrQuote.splitAll("> first point\n\n> second\n> point\n\nwhat about both?\n\n> not a quote")
+        assertEquals(listOf("first point", "second\npoint"), s?.first)
+        assertEquals("what about both?\n\n> not a quote", s?.second)
+        assertEquals("", HerdrQuote.splitAll("> a\n\n> b")?.second)
+        assertNull(HerdrQuote.splitAll("Hi\n\n> later"))
+
+        val items = listOf(
+            item("a1", A, "The vendored SQLite framework only has an iOS 15 slice.\n\nRebuilt, and the linker is happy."),
+            item("u1", U, HerdrQuote.compose(listOf("only has an iOS 15 slice", "the linker is happy"), "Both?")),
+        )
+        val cites = HerdrQuote.cites(items, "p1")["u1"]
+        assertEquals(listOf("a1", "a1"), cites?.map { it.messageId })
+        assertEquals(listOf("only has an iOS 15 slice", "the linker is happy"), cites?.map { it.text })
+
+        val one = AgentQuote(Cite("a1", "p1", "x"), "x")
+        val two = AgentQuote(Cite("a1", "p1", "y"), "y")
+        val quotes = HerdrQuote.add(one, HerdrQuote.add(two, HerdrQuote.add(one, emptyList())))
+        assertEquals("a second Quote adds a card; the same passage once", listOf("x", "y"), quotes.map { it.text })
     }
 
     /** What the composer sends reads back as the cite it showed. */
@@ -72,7 +99,7 @@ class HerdrQuoteTest {
         val at = shown.lastIndexOf("ship it")
         val picked = Cite.quoting("ship it", shown, at, at + 7, messageId = "a1", threadId = "p1")!!
         val sent = item("u1", U, HerdrQuote.compose(picked.text, "Both?"))
-        val back = HerdrQuote.cites(listOf(answer, sent), "p1")["u1"]
+        val back = HerdrQuote.cites(listOf(answer, sent), "p1")["u1"]?.first()
         assertEquals("a1", back?.messageId)
         assertEquals("ship it", back?.text)
         assertTrue(back!!.isMarkable(HerdrQuote.shown(answer.text!!)))

@@ -37,7 +37,7 @@ enum HerdrRewind {
         /// after a quote on top (shown as its cite card) only the rest.
         var said: String {
             let said = BoardContext.split(text).0.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let rest = HerdrQuote.split(said)?.rest, !rest.isEmpty else { return said }
+            guard let rest = HerdrQuote.splitAll(said)?.rest, !rest.isEmpty else { return said }
             return rest
         }
 

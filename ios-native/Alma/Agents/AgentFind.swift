@@ -71,14 +71,14 @@ enum AgentFind {
 
     /// The text of an item the bar searches: what its bubble or reply
     /// shows, a paragraph a line; nothing for steps, notices and the like.
-    @MainActor static func shown(_ item: HerdrChatItem, cites: [String: Cite]) -> String? {
+    @MainActor static func shown(_ item: HerdrChatItem, cites: [String: [Cite]]) -> String? {
         guard let text = item.text, !text.isEmpty else { return nil }
         switch item.kind {
         case .user:
             // Board context folds away under the bubble: not searched.
             let text = BoardContext.split(text).text
             // A quote on top shows as its card; the bubble is the rest.
-            return cites[item.id] == nil ? text : HerdrQuote.split(text)?.rest ?? text
+            return cites[item.id] == nil ? text : HerdrQuote.splitAll(text)?.rest ?? text
         case .assistant:
             return SelectableText.styled(text).string
         default:
@@ -88,7 +88,7 @@ enum AgentFind {
 
     /// Every match in the items, oldest first. `shown` is the cache of each
     /// item's text as shown.
-    @MainActor static func hits(_ query: String, in items: some Sequence<HerdrChatItem>, cites: [String: Cite], cache: ShownCache) -> [AgentFindHit] {
+    @MainActor static func hits(_ query: String, in items: some Sequence<HerdrChatItem>, cites: [String: [Cite]], cache: ShownCache) -> [AgentFindHit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         var out: [AgentFindHit] = []
@@ -111,7 +111,7 @@ enum AgentFind {
     @MainActor final class ShownCache {
         private var map: [String: (text: String, cited: Bool, shown: String?)] = [:]
 
-        func shown(_ item: HerdrChatItem, cites: [String: Cite]) -> String? {
+        func shown(_ item: HerdrChatItem, cites: [String: [Cite]]) -> String? {
             let text = item.text ?? "", cited = cites[item.id] != nil
             if let c = map[item.id], c.text == text, c.cited == cited { return c.shown }
             let s = AgentFind.shown(item, cites: cites)
