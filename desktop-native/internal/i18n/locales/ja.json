@@ -1558,7 +1558,12 @@
             "totalTime": "合計時間",
             "cost": "単価",
             "ttft": "初回トークン時間",
-            "tps": "トークン/秒"
+            "tps": "トークン/秒",
+            "thinking": "ツールモデルの思考レベル",
+            "thinkingLeast": "最小",
+            "thinkingMedium": "中",
+            "thinkingHigh": "高",
+            "thinkingModel": "モデルの既定"
         },
         "visionModel": {
             "title": "ビジョンモデル",
@@ -5361,6 +5366,7 @@
         "inspectHint": "要素を選択して AI で編集",
         "reuseBrowserLoginTitle": "ブラウザのログインを再利用（Chrome、Edge、Brave などから Cookie をインポート）",
         "reuseBrowserLoginDesc": "ブラウザプロファイルから Cookie をインポートして、プレビューをログイン済みにします。macOS では初回にキーチェーンへのアクセスを求められることがあります。",
+        "reuseBrowserLoginDescLinux": "ブラウザプロファイルから Cookie をインポートして、プレビューをログイン済みにします。初回はキーリングのロック解除を求められることがあります。",
         "envSectionTitle": "環境",
         "envSectionDesc": "環境ごとにログイン状態が分かれるため、同じサイトを別のアカウントで同時に開けます。",
         "envDefault": "デフォルト",
@@ -5392,6 +5398,8 @@
         "profileNeverOpened": "このMacではまだ開かれていません",
         "profileUnreadable": "フルディスクアクセスを許可すると読み込めます",
         "profileNoCookies": "読み込めるログインがまだありません",
+        "profileNeverOpenedHere": "まだ開かれていません",
+        "profileUnreadableHere": "プロファイルフォルダを読み込めません",
         "closePip": "フローティングのピクチャーインピクチャーを閉じる",
         "openPip": "ピクチャーインピクチャー——このタブを最前面にフロート表示",
         "addressPlaceholder": "検索または URL を入力",

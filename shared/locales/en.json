@@ -1458,7 +1458,12 @@
             "totalTime": "Total time",
             "cost": "Cost",
             "ttft": "TTFT",
-            "tps": "TPS"
+            "tps": "TPS",
+            "thinking": "Tool model thinking",
+            "thinkingLeast": "Least",
+            "thinkingMedium": "Medium",
+            "thinkingHigh": "High",
+            "thinkingModel": "Model default"
         },
         "visionModel": {
             "title": "Vision Model",
@@ -5447,6 +5452,7 @@
         "inspectHint": "Select elements to edit with AI",
         "reuseBrowserLoginTitle": "Reuse a browser login (import cookies from Chrome, Edge, Brave…)",
         "reuseBrowserLoginDesc": "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access the first time.",
+        "reuseBrowserLoginDescLinux": "Import cookies from a browser profile so this preview is already signed in. Your keyring may ask to unlock the first time.",
         "envSectionTitle": "Environments",
         "envSectionDesc": "Each environment keeps its own sign-ins, so one site can be open with different accounts.",
         "envDefault": "Default",
@@ -5478,6 +5484,8 @@
         "profileNeverOpened": "Not opened on this Mac yet",
         "profileUnreadable": "Allow Full Disk Access to import",
         "profileNoCookies": "No sign-ins to import yet",
+        "profileNeverOpenedHere": "Not opened yet",
+        "profileUnreadableHere": "Can't read its profile folder",
         "closePip": "Close the floating Picture-in-Picture mirror",
         "openPip": "Picture in Picture — float this browser tab on top so you can watch it anywhere",
         "addressPlaceholder": "Search or enter a URL",

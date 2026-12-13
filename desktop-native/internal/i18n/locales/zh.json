@@ -1457,7 +1457,12 @@
             "totalTime": "总耗时",
             "cost": "单价",
             "ttft": "首字时间",
-            "tps": "生成速度"
+            "tps": "生成速度",
+            "thinking": "工具模型思考强度",
+            "thinkingLeast": "最低",
+            "thinkingMedium": "中",
+            "thinkingHigh": "高",
+            "thinkingModel": "模型默认"
         },
         "visionModel": {
             "title": "视觉模型",
@@ -5439,6 +5444,7 @@
         "inspectHint": "选择元素用 AI 编辑",
         "reuseBrowserLoginTitle": "复用浏览器登录态（从 Chrome、Edge、Brave 等导入 cookie）",
         "reuseBrowserLoginDesc": "从浏览器配置文件导入 cookie，让预览直接处于已登录状态。macOS 首次可能会请求钥匙串权限。",
+        "reuseBrowserLoginDescLinux": "从浏览器配置文件导入 cookie，让预览直接处于已登录状态。首次可能会请求解锁密钥环。",
         "envSectionTitle": "环境",
         "envSectionDesc": "每个环境有独立的登录状态，同一个网站可以同时登录不同账号。",
         "envDefault": "默认",
@@ -5470,6 +5476,8 @@
         "profileNeverOpened": "还没在这台 Mac 上打开过",
         "profileUnreadable": "允许「完全磁盘访问权限」后即可导入",
         "profileNoCookies": "还没有可导入的登录",
+        "profileNeverOpenedHere": "还没打开过",
+        "profileUnreadableHere": "读不了它的配置文件夹",
         "closePip": "关闭悬浮画中画镜像",
         "openPip": "画中画——将此浏览器标签页悬浮置顶，随处可见",
         "addressPlaceholder": "搜索或输入 URL",

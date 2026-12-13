@@ -283,7 +283,7 @@ func (a *App) bpOutlineText(c *ui.Context, p *theme.Palette, label string) ui.El
 func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 	b := a.bpS()
 	label := i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Chrome, Edge, Brave…)")
-	cookies := runtime.GOOS == "darwin" // cookie import is macOS-only (bp_cookies_other.go)
+	cookies := runtime.GOOS == "darwin" || runtime.GOOS == "linux" // not on Windows yet (bp_cookies_other.go)
 	if !cookies {
 		label = i18n.T("artifactsUi.envSectionTitle", "Environments")
 	}
@@ -319,7 +319,11 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 			}
 			ui.Column(c).FillWidth().Padding(8.125, 9.75).Gap(1.625).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, i18n.T("artifactsUi.reuseBrowserLogin", "Reuse a browser login")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
-				ui.Text(c, i18n.T("artifactsUi.reuseBrowserLoginDesc", "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access.")).
+				desc := i18n.T("artifactsUi.reuseBrowserLoginDesc", "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access.")
+				if runtime.GOOS == "linux" {
+					desc = i18n.T("artifactsUi.reuseBrowserLoginDescLinux", "Import cookies from a browser profile so this preview is already signed in. Your keyring may ask to unlock the first time.")
+				}
+				ui.Text(c, desc).
 					FontSize(8.9375).LineHeight(1.4).TextColor(p.MutedForeground)
 				if e, ok := a.bpEnvByID(t.envID); ok {
 					ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
@@ -501,11 +505,16 @@ var bpOpenDiskAccess = func() { openExternal(permPrivacyPaneURL("Privacy_AllFile
 // button to Full Disk Access instead, the one way past it.
 func bpMissingRow(c *ui.Context, p *theme.Palette, m bpMissing) {
 	var why string
-	switch m.Why {
-	case bpNeverOpened:
+	mac := runtime.GOOS == "darwin"
+	switch {
+	case m.Why == bpNeverOpened && mac:
 		why = i18n.T("artifactsUi.profileNeverOpened", "Not opened on this Mac yet")
-	case bpUnreadable:
+	case m.Why == bpNeverOpened:
+		why = i18n.T("artifactsUi.profileNeverOpenedHere", "Not opened yet")
+	case m.Why == bpUnreadable && mac:
 		why = i18n.T("artifactsUi.profileUnreadable", "Allow Full Disk Access to import")
+	case m.Why == bpUnreadable:
+		why = i18n.T("artifactsUi.profileUnreadableHere", "Can't read its profile folder")
 	default:
 		why = i18n.T("artifactsUi.profileNoCookies", "No sign-ins to import yet")
 	}
@@ -521,7 +530,7 @@ func bpMissingRow(c *ui.Context, p *theme.Palette, m bpMissing) {
 			ui.Icon(c, bpIExternalLink).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground)
 		}
 	}
-	if m.Why != bpUnreadable {
+	if m.Why != bpUnreadable || !mac {
 		ui.Row(c.Key("bp-pr-missing-"+m.AppName)).FillWidth().Padding(6.5, 9.75).Gap(8.125).AlignItems(ui.Center).Opacity(0.6).Children(func() { body(false) })
 		return
 	}
