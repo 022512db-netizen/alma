@@ -30,7 +30,13 @@ type sbWsMenuState struct {
 
 func (a *App) sbOpenMenu(id string, x, y float32) {
 	if a.renaming != "" {
-		return
+		if a.sb.renameFor == a.renaming {
+			return // a live rename field: its blur saves it first
+		}
+		// A rename no field ever took up (its row isn't drawn) would
+		// otherwise turn every right click away until a restart
+		// (Discord: Festria).
+		a.renaming = ""
 	}
 	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
 	a.sb.subOpen = ""
@@ -193,7 +199,8 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.ux43Find(t)
 				close()
 			}
-			if item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
+			// Alma's card shows Alma's name, not the chat's: nothing there to rename.
+			if !a.persThread(t.ID) && item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
@@ -770,7 +777,7 @@ func (a *App) sbShortcuts(c *ui.Context) {
 	if a.kbSShortcut(c, "previousThread", ui.Ctrl|ui.Shift, ui.KeyTab) {
 		a.sbNavigateRelative(-1)
 	}
-	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" {
+	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" && !a.persThread(a.current) {
 		if t := a.threadByID(a.current); t != nil {
 			a.renaming, a.renameText = t.ID, sbTitle(t)
 		}
