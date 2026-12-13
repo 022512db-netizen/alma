@@ -85,7 +85,7 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 	case req.Files:
 		// G247: the steps after the conversion of a history with files.
 		var out []ai.ModelMessage
-		if out, why = historyFilesInGo(ctx, b, &req, p.ThreadID, msgs); why == "" {
+		if out, why = historyFilesInGo(ctx, b, &req, p.ThreadID, msgs, p.NodeLess); why == "" {
 			msgs = out
 		}
 	case req.ImageOffloadAt != nil && req.AttachmentsDir != "":
@@ -136,7 +136,8 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 // converts it). A Node-less turn has no Node turn to convert it on, so
 // /turn/history-node answered 404 "unknown turn" and every message of the
 // thread failed (Discord: 光明); such a turn is Node's from the start. The
-// file steps after the conversion are checked only for their inputs.
+// file steps after the conversion run here too; only the record of the
+// turn's files is left to the turn (historyFilesInGo: not fatal Node-less).
 func HistoryNodeWhy(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -153,7 +154,17 @@ func HistoryNodeWhy(raw json.RawMessage) string {
 		if req.VisionInput == nil || !*req.VisionInput || req.ImageOffloadAt == nil || req.AttachmentsDir == "" || req.GalleryCacheDir == "" {
 			return "files without a seeing model or the offload's inputs"
 		}
+		// The file steps themselves (their writes are content-addressed, so
+		// the turn's own run finds them done): a file Go cannot process sent
+		// the Node-less turn to history-node too (Discord: 光明, 0.4.2654).
+		out, why := processFilePartsInGo(msgs, req.GalleryCacheDir, req.AttachmentsDir)
+		if why == "" {
+			_, why = offloadOldImages(out, req.AttachmentsDir, *req.ImageOffloadAt)
+		}
+		return why
 	case req.ImageOffloadAt != nil && req.AttachmentsDir != "":
+		_, why := offloadOldImages(msgs, req.AttachmentsDir, *req.ImageOffloadAt)
+		return why
 	case messagesContainImages(msgs):
 		return "images"
 	}

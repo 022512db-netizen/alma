@@ -73,7 +73,12 @@ func (c presendCarrier) RecordTurnFiles(ctx context.Context, threadID string) bo
 
 // historyFilesInGo runs the steps after the conversion; why names what
 // Node runs instead.
-func historyFilesInGo(ctx context.Context, b Bridge, req *TurnHistoryRequest, threadID string, msgs []ai.ModelMessage) ([]ai.ModelMessage, string) {
+//
+// nodeLess: Node holds no turn to hand the history to, so a record Go
+// cannot make is logged and the turn goes on (its files are saved; only
+// the message metadata misses them) rather than failing on history-node's
+// "unknown turn" (Discord: 光明).
+func historyFilesInGo(ctx context.Context, b Bridge, req *TurnHistoryRequest, threadID string, msgs []ai.ModelMessage, nodeLess bool) ([]ai.ModelMessage, string) {
 	if req.VisionInput == nil || !*req.VisionInput || req.ImageOffloadAt == nil || req.AttachmentsDir == "" || req.GalleryCacheDir == "" {
 		return nil, "files without a seeing model or the offload's inputs"
 	}
@@ -89,7 +94,10 @@ func historyFilesInGo(ctx context.Context, b Bridge, req *TurnHistoryRequest, th
 	if req.RecordAttachments {
 		rec, ok := b.(historyFilesRecorder)
 		if !ok || !rec.RecordTurnFiles(ctx, threadID) {
-			return nil, "the turn's files are recorded by Node"
+			if !nodeLess {
+				return nil, "the turn's files are recorded by Node"
+			}
+			log.Printf("[turns] thread %s: the turn's files were not recorded (Node-less turn)", threadID)
 		}
 	}
 	return msgs, ""
