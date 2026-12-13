@@ -33,6 +33,8 @@ type PaneExtras struct {
 	AgyTurnOf          func(paneID string, p *jsonx.Object, session any) AgyTurnState
 	AgyBoxOnScreen     func(paneID string, p *jsonx.Object) bool
 	PiRunsByTranscript func(paneID string, p *jsonx.Object) bool
+	// PiGoalGoesOn is piGoalGoesOn: omp in goal mode only between rounds.
+	PiGoalGoesOn func(paneID string, p *jsonx.Object) bool
 	// OpencodeSince and GrokSince are opencodeStarts.since and
 	// grokStarts.since; OpencodeSession and GrokSession opencodeSessionFor
 	// and grokSessionFor ("" for none).
@@ -142,7 +144,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	agyBusy := !agyAsking && agyNow.Busy && status == "blocked"
 	agyIdle := !agyAsking && !agyBusy && !agyNow.Pending && call1(x.AgyBoxOnScreen, id, p)
 	asks := (claudeAsks || piAsks || agyAsking) && status != "blocked"
-	runs := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p))
+	runs := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p) || call1(x.PiGoalGoesOn, id, p))
 	kind := ""
 	switch {
 	case agyAsking:

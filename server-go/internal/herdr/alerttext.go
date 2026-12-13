@@ -6,7 +6,9 @@ package herdr
 // happened. A terminal title that only names the agent ("Claude Code",
 // "π - folder") is no task and is left out. When the latest turn has been
 // named (turn-title.ts) that name is the whole title, and the tab moves to
-// the body.
+// the body. A pane someone gave a name (Herdr.app's pane rename, the old
+// herdr's label) goes by that name above all, as the list shows it; what it
+// is on moves to the body (X: @Orz_C).
 
 import (
 	"strings"
@@ -17,7 +19,7 @@ import (
 
 // AlertFacts is what alertText reads of a status change.
 type AlertFacts struct {
-	TabID, WorkspaceID, Agent string
+	PaneID, TabID, WorkspaceID, Agent string
 	// Title is the pane's terminal title.
 	Title string
 }
@@ -93,6 +95,21 @@ func AlertText(change AlertFacts, snap any, what, turnTitle string) (title, body
 		if ccGet(w, "workspace_id") == change.WorkspaceID {
 			if l := ccGet(w, "label"); jsonx.Truthy(l) {
 				workspace = l
+			}
+			break
+		}
+	}
+	if change.PaneID != "" {
+		for _, p := range asAnyList(ccGet(snap, "panes")) {
+			if ccGet(p, "pane_id") != change.PaneID {
+				continue
+			}
+			if l, ok := ccGet(p, "label").(string); ok && jsonx.TrimJS(l) != "" {
+				var doing any = turnTitle
+				if turnTitle == "" {
+					doing = alertTaskOf(change.Agent, change.Title)
+				}
+				return jsonx.TrimJS(l), joinTruthy(what, doing)
 			}
 			break
 		}

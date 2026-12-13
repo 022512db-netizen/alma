@@ -133,6 +133,9 @@ data class HerdrPane(
     /** The Herdr Core that terminal lives on, by its permanent id
      *  (electron/herdr/core-ids.ts). An older Mac doesn't say. */
     val machineID: String? = null,
+    /** The name someone gave the pane in herdr (Herdr.app's pane rename, the
+     *  old herdr's `pane rename`); null when nobody did. */
+    val label: String? = null,
 ) {
     /** The terminal as one key across computers (its core and its address
      *  there), and whether it lives on the computer listing it; null where
@@ -229,6 +232,7 @@ data class HerdrPane(
                 sessionAgent = j["agent_session"]?.get("agent")?.string,
                 sessionKind = j["agent_session"]?.get("kind")?.string,
                 turnTitle = j["turn_title"]?.string,
+                label = j["label"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 sessionID = j["agent_session"]?.get("value")?.string,
                 blockedKind = j["blocked_kind"]?.string,
                 exitedAgent = j["agent_exited"]?.get("agent")?.string,
@@ -295,11 +299,12 @@ data class HerdrSnapshot(
     fun workspace(id: String): HerdrWorkspace? = workspaceById[id]
 
     /** What to call a pane: the tab's name when someone named it, else the
-     *  terminal title's topic, else the latest turn's, else "Tab N" — as on
-     *  the Mac. */
+     *  pane's (renamed in herdr, X: @Orz_C), else the terminal title's topic,
+     *  else the latest turn's, else "Tab N" — as on the Mac. */
     fun name(pane: HerdrPane): String {
         val tab = tab(pane.tabID)
         if (tab != null && tab.isNamed) return tab.label.trim()
+        pane.label?.let { return it }
         pane.topicTitle?.let { return it }
         pane.turnTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         return tab?.displayName ?: pane.displayName

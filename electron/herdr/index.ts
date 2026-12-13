@@ -56,7 +56,7 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { OngoingScan, agyLoop, agyScreenCrons, type OngoingDetail, type OngoingLoop } from './keep-going';
+import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
@@ -815,8 +815,9 @@ export class HerdrService {
             // to pick (X: @Orz_C).
             const agyIdle = !agyAsking && !agyBusy && !agyNow.pending && this.agyBoxOnScreen(id, p);
             const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';
-            // herdr may have dropped pi's or omp's own "working" (see piTurnRuns).
-            const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p));
+            // herdr may have dropped pi's or omp's own "working" (see piTurnRuns);
+            // and omp in goal mode is only between rounds (piGoalBetweenRounds).
+            const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot,
             // except for agy's question, which hc doesn't know either.
@@ -1495,12 +1496,13 @@ export class HerdrService {
                 if (loop) out[p.pane_id] = { goal: null, loop };
                 continue;
             }
-            if (agent !== 'claude' && agent !== 'codex') continue;
+            const kind = ongoingKind(agent);
+            if (!kind) continue;
             try {
                 await this.prepareTranscript(p.pane_id);
                 const found = this.transcriptFor(p.pane_id);
-                if ('error' in found || found.transcript.format !== agent) continue;
-                const d = this.ongoing.detail(agent, found.transcript.path, found.sessionId);
+                if ('error' in found || found.transcript.format !== kind) continue;
+                const d = this.ongoing.detail(kind, found.transcript.path, found.sessionId);
                 if (d) out[p.pane_id] = d;
             } catch {
                 /* that chat has none to show */
@@ -1573,12 +1575,13 @@ export class HerdrService {
         const agent = p?.agent_session?.agent ?? p?.agent ?? '';
         // Quitting agy ends its cron jobs.
         if (agent === 'agy' && p) return (await this.agyOngoing(p, true).catch(() => null)) !== null;
-        if (agent !== 'claude' && agent !== 'codex') return false;
+        const kind = ongoingKind(agent);
+        if (!kind) return false;
         await this.prepareTranscript(paneId);
         const found = this.transcriptFor(paneId);
-        if ('error' in found || found.transcript.format !== agent) return false;
+        if ('error' in found || found.transcript.format !== kind) return false;
         try {
-            return (await this.ongoing.ofWhole(agent, found.transcript.path, found.sessionId)) !== null;
+            return (await this.ongoing.ofWhole(kind, found.transcript.path, found.sessionId)) !== null;
         } catch {
             return false;
         }
@@ -1895,6 +1898,60 @@ export class HerdrService {
         } finally {
             this.heldPiBusy = false;
         }
+    }
+
+    /** omp and pi panes' goal mode as their transcripts last said, for piGoalGoesOn. */
+    private readonly piGoals = new Map<string, { session: string; file: string | null; at: number; mtime: number; goal: boolean; again?: boolean }>();
+
+    /**
+     * Whether an omp or pi pane herdr calls idle or done is only between two
+     * rounds of a goal that goes on (keep-going piGoalBetweenRounds): omp
+     * starts the next round by itself, so the chat stays at work, and no
+     * "Finished" goes out for each round (X: @Orz_C). While it is, the
+     * snapshot is looked at again once the gap is over, so a goal omp
+     * stopped going on with shows done then.
+     */
+    private piGoalGoesOn(id: string, p: PaneSession & { agent_status?: string | null }): boolean {
+        const s = p.agent_session;
+        if (this.remoteAddress(id) || !isPiAgent(p.agent) || !s?.value || !s.kind || (p.agent_status !== 'idle' && p.agent_status !== 'done')) {
+            this.piGoals.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        let e = this.piGoals.get(id);
+        if (!e || e.session !== s.value || (!e.file && now - e.at > 30_000)) {
+            e = { session: s.value, file: findPiTranscript(s.kind, s.value), at: now, mtime: 0, goal: false };
+            this.piGoals.set(id, e);
+        }
+        if (!e.file) return false;
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(e.file);
+        } catch {
+            e.file = null;
+            return false;
+        }
+        if (st.mtimeMs !== e.mtime) {
+            e.mtime = st.mtimeMs;
+            try {
+                e.goal = this.ongoing.of('pi', e.file, s.value, now) === 'goal';
+            } catch {
+                e.goal = false;
+            }
+        }
+        const on = piGoalBetweenRounds(e.goal, e.mtime, now);
+        if (on && !e.again) {
+            e.again = true;
+            const entry = e;
+            setTimeout(
+                () => {
+                    entry.again = false;
+                    this.hub.redecorate();
+                },
+                Math.max(1_000, e.mtime + PI_GOAL_GAP_MS - now + 250)
+            ).unref?.();
+        }
+        return on;
     }
 
     /** pi and omp panes' transcripts as last read, for piRunsByTranscript. */

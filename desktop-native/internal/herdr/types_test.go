@@ -216,6 +216,32 @@ func TestConversationTitleSkipsANumberLabelAndTheShellsTitle(t *testing.T) {
 	}
 }
 
+// A pane someone renamed in herdr goes by that name in the list and in its
+// notification, not by what herdr's summary or the latest turn calls it
+// (X: @Orz_C). A tab's own name still comes first.
+func TestPaneLabelNamesTheConversationAndItsAlert(t *testing.T) {
+	s := ParseSnapshotJSON([]byte(`{"workspaces":[{"workspace_id":"w1","label":"alma"}],
+	"tabs":[{"tab_id":"t1","workspace_id":"w1","number":1,"label":""},{"tab_id":"t2","workspace_id":"w1","number":2,"label":"release"}],
+	"panes":[{"pane_id":"hc:t7","workspace_id":"w1","tab_id":"t1","agent":"omp","label":" reviewer ","terminal_title_stripped":"Fix the login page","turn_title":"Refactor auth","agent_status":"done"},
+	{"pane_id":"hc:t8","workspace_id":"w1","tab_id":"t2","agent":"omp","label":"builder","terminal_title_stripped":"Ship it"}]}`))
+	if s.Panes[0].Label != "reviewer" {
+		t.Fatalf("%q", s.Panes[0].Label)
+	}
+	if got := ConversationTitle(s, s.Panes[0]); got != "reviewer" {
+		t.Fatal(got)
+	}
+	if got := ChatPaneOf(s, s.Panes[0]).ConversationTitle(); got != "reviewer" {
+		t.Fatal(got)
+	}
+	if got := ConversationTitle(s, s.Panes[1]); got != "release" {
+		t.Fatal(got)
+	}
+	w := AlertWordsFor(s, s.Panes[0], "hq")
+	if w.Title != "reviewer" || w.Subtitle != "Refactor auth · hq" || w.Status != "Finished" {
+		t.Fatalf("%+v", w)
+	}
+}
+
 // An Antigravity pane's terminal title is only "agy" (Discord: Lifesign):
 // the turn's name, or the tab's number, says more.
 func TestConversationTitleSkipsAnAgentNameTitle(t *testing.T) {

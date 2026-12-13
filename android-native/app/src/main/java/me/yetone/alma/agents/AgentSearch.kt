@@ -28,6 +28,7 @@ object AgentSearch {
         val panes = snapshot.panes(tab)
         val out = mutableListOf<String?>(tab.displayName, snapshot.workspace(tab.workspaceID)?.label)
         for (p in panes) {
+            out += p.label
             out += p.turnTitle
             out += p.title
             out += p.cwd

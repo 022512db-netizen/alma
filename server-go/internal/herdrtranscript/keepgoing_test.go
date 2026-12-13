@@ -459,6 +459,10 @@ func TestOngoingNodeSource(t *testing.T) {
 		".prepare('SELECT objective, status, token_budget, tokens_used, time_used_seconds, created_at_ms, updated_at_ms FROM thread_goals WHERE thread_id = ?')",
 		"return i > 0 && parts.length - i === 5 ? parts.slice(0, i).join(path.sep) || path.sep : null;",
 		"}, { startAt: (fd, size) => (size > SKIP_OLD_OVER ? recentStart(fd, size) : 0) });",
+		"export const PI_GOAL_GAP_MS = 30_000;",
+		"return s.mode === 'goal' && s.goal?.status === 'active' && now - s.goal.at < GOAL_STALE_MS;",
+		"s.goal = { ...s.goal, status: s.goal.status === 'active' ? 'paused' : s.goal.status, at };",
+		"return agent === 'pi' || agent === 'omp' ? 'pi' : null;",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("keep-going.ts no longer has %q", line)
@@ -479,5 +483,88 @@ func kgEq(t *testing.T, got, want string) {
 	t.Helper()
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+// omp's goal mode (X: @Orz_C).
+
+func kgMode(at float64, mode string, g kgMap) kgMap {
+	line := kgMap{"type": "mode_change", "id": "m", "parentId": nil, "timestamp": kgISO(at), "mode": mode}
+	if g != nil {
+		goal := kgMap{"objective": "把测试全修好", "status": "active", "tokensUsed": 0, "timeUsedSeconds": 0, "createdAt": kgT0, "updatedAt": at}
+		for k, v := range g {
+			goal[k] = v
+		}
+		line["data"] = kgMap{"goal": goal}
+	}
+	return line
+}
+
+func kgSaid(at float64) kgMap {
+	return kgMap{"type": "message", "id": "a", "timestamp": kgISO(at), "message": kgMap{"role": "assistant", "content": []any{kgMap{"type": "text", "text": "round done"}}}}
+}
+
+func TestOngoingKind(t *testing.T) {
+	for agent, want := range map[string]string{"omp": "pi", "pi": "pi", "claude": "claude", "codex": "codex", "agy": "", "": ""} {
+		if got := OngoingKind(agent); got != want {
+			t.Errorf("OngoingKind(%q) = %q, want %q", agent, got, want)
+		}
+	}
+}
+
+func TestOngoingPiGoal(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	scan := kgScan()
+	of := func(agent string) string { return scan.Of(agent, file, "s", kgT0+60_000) }
+	kgWrite(t, file, kgMap{"type": "session", "version": 3, "id": "s", "timestamp": kgISO(kgT0)}, kgMode(kgT0, "goal", kgMap{}))
+	kgWant(t, of("omp"), "goal")
+	// Rounds come and go without a word on the goal: it still goes on.
+	kgAppend(t, file, kgSaid(kgT0+1000), kgSaid(kgT0+5000))
+	kgWant(t, of("omp"), "goal")
+	kgWant(t, of("pi"), "goal")
+	kgAppend(t, file, kgMode(kgT0+6000, "goal_paused", kgMap{"status": "paused"}))
+	kgWant(t, of("omp"), "")
+	kgAppend(t, file, kgMode(kgT0+7000, "goal", kgMap{"status": "active"}))
+	kgWant(t, of("omp"), "goal")
+	kgAppend(t, file, kgMode(kgT0+8000, "goal", kgMap{"status": "budget-limited"}))
+	kgWant(t, of("omp"), "")
+	kgAppend(t, file, kgMode(kgT0+9000, "goal", kgMap{"status": "active"}))
+	kgWant(t, of("omp"), "goal")
+	kgAppend(t, file, kgMode(kgT0+10_000, "goal", kgMap{"status": "complete"}))
+	kgWant(t, of("omp"), "")
+}
+
+func TestOngoingPiGoalLeft(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	scan := kgScan()
+	kgWrite(t, file, kgMode(kgT0, "goal", kgMap{}))
+	kgWant(t, scan.Of("omp", file, "s", kgT0+GoalStaleMs+1), "")
+	kgAppend(t, file, kgMode(kgT0+1000, "none", nil))
+	kgWant(t, scan.Of("omp", file, "s", kgT0+60_000), "")
+	if d := scan.Detail("omp", file, "s", kgT0+60_000); d == nil || d.Goal == nil || d.Goal.Status != "paused" {
+		t.Fatal(kgDetail(t, d))
+	}
+}
+
+func TestOngoingDetailPiBudget(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	kgWrite(t, file, kgMode(kgT0+2000, "goal", kgMap{"tokenBudget": 200_000, "tokensUsed": 51_234, "timeUsedSeconds": 312}))
+	scan := kgScan()
+	kgEq(t, kgDetail(t, scan.Detail("omp", file, "s", kgT0+60_000)), `{"goal":{"objective":"把测试全修好","status":"active","since":`+kgJS(kgT0)+`,"at":`+kgJS(kgT0+2000)+`,"checks":0,"last":null,"earlier":[],"tokenBudget":200000,"tokensUsed":51234,"timeUsedSeconds":312},"loop":null}`)
+	// No budget: null, as Node says.
+	kgWrite(t, file, kgMode(kgT0+3000, "goal", kgMap{}))
+	scan = kgScan()
+	kgEq(t, kgDetail(t, scan.Detail("pi", file, "s", kgT0+60_000)), `{"goal":{"objective":"把测试全修好","status":"active","since":`+kgJS(kgT0)+`,"at":`+kgJS(kgT0+3000)+`,"checks":0,"last":null,"earlier":[],"tokenBudget":null,"tokensUsed":0,"timeUsedSeconds":0},"loop":null}`)
+}
+
+func TestPiGoalBetweenRounds(t *testing.T) {
+	for _, c := range []struct {
+		on    bool
+		after float64
+		want  bool
+	}{{true, 900, true}, {true, PiGoalGapMs - 1, true}, {true, PiGoalGapMs, false}, {false, 900, false}} {
+		if got := PiGoalBetweenRounds(c.on, kgT0, kgT0+c.after); got != c.want {
+			t.Errorf("PiGoalBetweenRounds(%v, +%v) = %v, want %v", c.on, c.after, got, c.want)
+		}
 	}
 }

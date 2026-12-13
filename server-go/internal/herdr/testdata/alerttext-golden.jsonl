@@ -158,3 +158,9 @@
 {"name":"alert 157","out":{"title":"Omp","body":""}}
 {"name":"alert 158","out":{"title":"Fix the flaky test","body":"Allow Bash: rm -rf build? · Tab 0 · alma"}}
 {"name":"alert 159","out":{"title":"Fix the flaky test","body":""}}
+{"name":"pane label 0","out":{"title":"reviewer","body":"Finished · Fix the flaky test"}}
+{"name":"pane label 1","out":{"title":"reviewer","body":"Finished · π auth"}}
+{"name":"pane label 2","out":{"title":"Fix the flaky test","body":"Finished · Tab 1 · alma"}}
+{"name":"pane label 3","out":{"title":"Tab 1 · π auth","body":"Allow Bash? · alma"}}
+{"name":"pane label 4","out":{"title":"Tab 1 · π auth","body":"Finished · alma"}}
+{"name":"pane label 5","out":{"title":"Tab 1 · π auth","body":"Finished · alma"}}

@@ -36,8 +36,10 @@ extension AgentsActivityAttributes.ContentState {
         )
     }
 
-    /// What the agent is on now (its latest turn, named by the Mac), else its tab.
+    /// The name someone gave the pane, else what the agent is on now (its
+    /// latest turn, named by the Mac), else its tab.
     private static func title(of p: HerdrPane, in snap: HerdrSnapshot) -> String {
+        if let label = p.label { return label }
         if let turn = p.turnTitle, !turn.isEmpty { return turn }
         return snap.tab(p.tabID)?.displayName ?? ""
     }

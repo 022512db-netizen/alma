@@ -2221,8 +2221,9 @@ private struct AgentPaneRow: View {
     /// How far a tab's further agent sits in from its tab's row.
     static let indent: CGFloat = 20
 
-    /// The pane's own topic, else its turn, else the agent's name.
+    /// The pane's own name, else its topic, else its turn, else the agent's name.
     private var title: String {
+        if let label = pane.label { return label }
         if let t = pane.topicTitle { return t }
         if let turn = pane.turnTitle, !turn.isEmpty { return turn }
         return pane.agent.flatMap { AgentKind(rawValue: $0)?.title } ?? pane.displayName

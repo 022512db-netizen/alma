@@ -166,6 +166,8 @@ object AgentNotifications {
         val tab = snap.tab(pane.tabID)?.displayName.orEmpty()
         val workspace = snap.workspace(pane.workspaceID)?.label.orEmpty()
         val turn = pane.turnTitle?.trim().orEmpty()
+        // A pane someone named in herdr goes by that name, as in the list (X: @Orz_C).
+        pane.label?.let { name -> return name to listOf(what, turn).filter { it.isNotEmpty() }.joinToString(" · ") }
         if (turn.isNotEmpty()) return turn to listOf(what, tab, workspace).filter { it.isNotEmpty() }.joinToString(" · ")
         val agent = pane.agent?.let { capitalized(it) } ?: "Agent"
         val title = tab.ifEmpty { workspace.ifEmpty { agent } }
@@ -216,7 +218,7 @@ object AgentNotifications {
         ensureChannel()
         val tag = AgentAlertKeys.tag(key.computer, key.pane, key.mesh)
         val nid = id(tag)
-        val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac, System.currentTimeMillis()).into(
+        val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac, System.currentTimeMillis(), mesh = key.mesh).into(
             Intent(context, MainActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

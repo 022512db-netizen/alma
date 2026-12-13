@@ -301,6 +301,29 @@ func mostUrgent(list []string) string {
 	return a
 }
 
+// paneNamesIn is core-snapshot.ts paneNamesIn: the names people gave the
+// panes of a layout (Herdr.app's pane.rename, the block's title), by
+// terminal.
+func paneNamesIn(node any, out map[string]string) {
+	o := objOf(node)
+	if o == nil {
+		return
+	}
+	name := ""
+	if s, ok := o.Val("title").(string); ok {
+		name = jsonx.TrimJS(s)
+	}
+	if c := objOf(o.Val("content")); c != nil && name != "" {
+		if t := c.Val("terminal"); jsonx.Truthy(t) {
+			out[jsonx.ToString(t)] = name
+		}
+	}
+	children, _ := o.Val("children").([]any)
+	for _, ch := range children {
+		paneNamesIn(ch, out)
+	}
+}
+
 // terminalsIn is core-snapshot.ts terminalsIn.
 func terminalsIn(node any, out []string) []string {
 	o := objOf(node)
@@ -437,6 +460,15 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 			for _, a := range terminalsIn(tab.Val("root"), nil) {
 				laidOut[a] = true
 			}
+		}
+	}
+	// A pane someone named in Herdr.app goes by that name, as in Herdr.app
+	// and its notifications: label, as the old herdr's pane rename gives it
+	// (X: @Orz_C).
+	paneNames := map[string]string{}
+	for _, s := range spaces {
+		for _, tab := range tabsOf(s) {
+			paneNamesIn(tab.Val("root"), paneNames)
 		}
 	}
 	helpers := map[string][]string{}
@@ -578,6 +610,9 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					p.Set("terminal_title", "")
 				}
 				p.Set("terminal_title_stripped", stripTitleMarks(title))
+				if name, ok := paneNames[address]; ok {
+					p.Set("label", name)
+				}
 				p.Set("agent_status", status)
 				if status == "blocked" {
 					if k, _ := strAt(objOf(t.Val("status")), "kind"); k == "ask" {

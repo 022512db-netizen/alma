@@ -5348,6 +5348,245 @@
    },
    "what": "",
    "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "pane label 0",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth",
+    "pane_id": "p1"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "pane label 1",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth",
+    "pane_id": "p1"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "pane label 2",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth",
+    "pane_id": "p2"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": "Fix the flaky test"
+  },
+  {
+   "name": "pane label 3",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth",
+    "pane_id": "p3"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Allow Bash?",
+   "turnTitle": ""
+  },
+  {
+   "name": "pane label 4",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth",
+    "pane_id": "p9"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
+  },
+  {
+   "name": "pane label 5",
+   "change": {
+    "tab_id": "t1",
+    "workspace_id": "w1",
+    "agent": "omp",
+    "title": "π auth"
+   },
+   "snap": {
+    "workspaces": [
+     {
+      "workspace_id": "w1",
+      "label": "alma"
+     }
+    ],
+    "tabs": [
+     {
+      "tab_id": "t1",
+      "label": "",
+      "number": 1
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "p1",
+      "label": "reviewer"
+     },
+     {
+      "pane_id": "p2",
+      "label": "  "
+     },
+     {
+      "pane_id": "p3"
+     }
+    ]
+   },
+   "what": "Finished",
+   "turnTitle": ""
   }
  ]
 }

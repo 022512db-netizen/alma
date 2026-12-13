@@ -354,13 +354,17 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	}
 }
 
-// n3aHerdrTitle is the card's headline: the pane's latest turn once named,
+// n3aHerdrTitle is the card's headline: the name someone gave the pane, else
+// the pane's latest turn once named,
 // else its title, else which agent it is. "… is on it" only while it is (or
 // before herdr has shown the pane): a pane with no title of its own (claude
 // through a .ps1 shim on Windows) otherwise read "Claude Code is on it" long
 // after it had finished.
 func n3aHerdrTitle(pane *herdr.Pane, agent string, status herdr.AgentStatus, gone bool) string {
 	if pane != nil {
+		if pane.Label != "" {
+			return pane.Label
+		}
 		if pane.TurnTitle != "" {
 			return pane.TurnTitle
 		}

@@ -311,7 +311,7 @@ func (a *AgentStatus) CheckpointAt(change *jsonx.Object) {
 }
 
 func alertFactsOf(change *jsonx.Object) AlertFacts {
-	return AlertFacts{TabID: strVal(change, "tab_id"), WorkspaceID: strVal(change, "workspace_id"), Agent: strVal(change, "agent"), Title: strVal(change, "title")}
+	return AlertFacts{PaneID: strVal(change, "pane_id"), TabID: strVal(change, "tab_id"), WorkspaceID: strVal(change, "workspace_id"), Agent: strVal(change, "agent"), Title: strVal(change, "title")}
 }
 
 func (a *AgentStatus) snapshot() any {

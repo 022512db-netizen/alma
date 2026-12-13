@@ -32,6 +32,12 @@ import { type LineScan, scanLines } from './line-scan';
 /** Why a chat stays awake, or null when nothing of its own is coming. */
 export type OngoingWork = 'goal' | 'loop' | null;
 
+/** The transcript format whose goal or loop `OngoingScan` reads for an agent; pi and omp write the same one. null: none read. */
+export function ongoingKind(agent: string | null | undefined): 'claude' | 'codex' | 'pi' | null {
+    if (agent === 'claude' || agent === 'codex') return agent;
+    return agent === 'pi' || agent === 'omp' ? 'pi' : null;
+}
+
 /** One check of a Claude Code goal: whether it was met and why not. */
 export interface GoalCheck {
     at: number;
@@ -42,7 +48,7 @@ export interface GoalCheck {
 /** A chat's goal as its agent keeps it, for the chat's Goal chip (GET /api/herdr/ongoing). */
 export interface OngoingGoal {
     objective: string;
-    /** active, met, failed (Claude Code); active, paused, blocked, usage_limited, budget_limited, complete (Codex). */
+    /** active, met, failed (Claude Code); active, paused, blocked, usage_limited, budget_limited, complete (Codex); active, paused, budget-limited, complete, dropped (omp). */
     status: string;
     /** When it was set, and when it last changed or was checked (ms). */
     since: number;
@@ -51,7 +57,7 @@ export interface OngoingGoal {
     checks: number;
     last: GoalCheck | null;
     earlier: GoalCheck[];
-    /** Codex: what it has spent of its budget. */
+    /** Codex and omp: what it has spent of its budget. */
     tokenBudget?: number | null;
     tokensUsed?: number;
     timeUsedSeconds?: number;
@@ -135,6 +141,13 @@ interface CodexState {
     status: string | null;
     at: number;
     objective?: string;
+}
+
+/** An omp (pi) session's goal mode, as its latest `mode_change` entry left it. */
+interface PiState {
+    /** goal, goal_paused, none, plan…: the session's mode. */
+    mode: string | null;
+    goal: OngoingGoal | null;
 }
 
 type Scan<S> = LineScan<S>;
@@ -452,6 +465,70 @@ export function foldCodexLine(s: CodexState, raw: string): void {
     }
 }
 
+const PI_MARK = Buffer.from('"mode_change"');
+
+/**
+ * Folds one omp session line into the state. omp's goal mode writes a
+ * `mode_change` entry each time the goal is set, paused, resumed, met or
+ * dropped: `{type:"mode_change", timestamp, mode:"goal"|"goal_paused"|"none"…,
+ * data:{goal:{objective, status, tokensUsed, …, createdAt, updatedAt}}}`.
+ * While the mode is `goal` and the goal `active`, omp starts the next round
+ * by itself a moment after one ends (interactive-mode's goal continuation).
+ */
+export function foldPiLine(s: PiState, raw: string): void {
+    if (!raw.includes('"mode_change"')) return;
+    try {
+        const line = JSON.parse(raw) as { type?: string; timestamp?: unknown; mode?: unknown; data?: { goal?: Record<string, unknown> | null } | null };
+        if (line.type !== 'mode_change') return;
+        s.mode = typeof line.mode === 'string' ? line.mode : null;
+        const g = line.data?.goal;
+        const at = timeOf(line);
+        if (g && typeof g === 'object') {
+            const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+            s.goal = {
+                objective: typeof g.objective === 'string' ? g.objective : '',
+                status: typeof g.status === 'string' ? g.status : 'active',
+                since: msOf(g.createdAt) ?? at,
+                at: Math.max(msOf(g.updatedAt) ?? 0, at),
+                checks: 0,
+                last: null,
+                earlier: [],
+                tokenBudget: num(g.tokenBudget) ?? null,
+                tokensUsed: num(g.tokensUsed) ?? 0,
+                timeUsedSeconds: num(g.timeUsedSeconds) ?? 0,
+            };
+        } else if (s.goal && s.mode !== 'goal') {
+            // Out of goal mode with no goal said: the one there was no longer runs.
+            s.goal = { ...s.goal, status: s.goal.status === 'active' ? 'paused' : s.goal.status, at };
+        }
+    } catch {
+        /* not a whole line */
+    }
+}
+
+/** Whether an omp session's goal goes on: goal mode, the goal active, and not stale. */
+export function piOngoing(s: PiState, now: number): boolean {
+    return s.mode === 'goal' && s.goal?.status === 'active' && now - s.goal.at < GOAL_STALE_MS;
+}
+
+/**
+ * How long after its transcript was last written an omp pane in an
+ * ongoing goal is still taken as between two rounds: omp starts the next
+ * round 800ms after one ends, but holds it back when the round before made
+ * no progress or something waits in the composer, and then writes nothing.
+ */
+export const PI_GOAL_GAP_MS = 30_000;
+
+/**
+ * Whether an omp (or pi) pane herdr calls done is only between two rounds
+ * of its goal: the goal goes on and the transcript was written to a moment
+ * ago. The chat isn't settled then, and its end of round isn't "Finished"
+ * (X: @Orz_C).
+ */
+export function piGoalBetweenRounds(goalGoesOn: boolean, writtenAt: number, now: number): boolean {
+    return goalGoesOn && now - writtenAt < PI_GOAL_GAP_MS;
+}
+
 /** A Codex thread's goal in `<home>/goals_1.sqlite` (its status, when it last changed); undefined when that database can't be read. */
 export function codexGoalStatus(home: string, threadId: string): { status: string; at: number } | null | undefined {
     const file = path.join(home, 'goals_1.sqlite');
@@ -623,6 +700,7 @@ export class OngoingScan {
     private readonly claude = new Map<string, Scan<ClaudeState>>();
     private readonly codex = new Map<string, Scan<CodexState>>();
     private readonly agy = new Map<string, Scan<AgyState>>();
+    private readonly pi = new Map<string, Scan<PiState>>();
 
     /** The cron jobs an agy transcript has running, oldest first. */
     agyCrons(file: string): AgyCron[] {
@@ -654,6 +732,10 @@ export class OngoingScan {
             const scan = this.read(this.codex, file, () => ({ status: null, at: 0 }), foldCodexLine);
             return active(scan?.state) ? 'goal' : null;
         }
+        if (agent === 'pi' || agent === 'omp') {
+            const scan = this.readPi(file);
+            return scan && piOngoing(scan.state, now) ? 'goal' : null;
+        }
         return null;
     }
 
@@ -674,6 +756,9 @@ export class OngoingScan {
                     : null;
             }
             d = { goal: goal && codexShown(goal, now) ? goal : null, loop: null };
+        } else if (agent === 'pi' || agent === 'omp') {
+            const goal = this.readPi(file)?.state.goal ?? null;
+            d = { goal: goal && codexShown(goal, now) ? goal : null, loop: null };
         }
         return d && (d.goal || d.loop) ? d : null;
     }
@@ -685,7 +770,7 @@ export class OngoingScan {
      */
     async ofWhole(agent: string, file: string, sessionId: string): Promise<OngoingWork> {
         const work = this.of(agent, file, sessionId);
-        const reading = (this.claude.get(file) ?? this.codex.get(file))?.reading;
+        const reading = (this.claude.get(file) ?? this.codex.get(file) ?? this.pi.get(file))?.reading;
         if (!reading) return work;
         await reading;
         return this.of(agent, file, sessionId);
@@ -693,6 +778,10 @@ export class OngoingScan {
 
     private readClaude(file: string): Scan<ClaudeState> | null {
         return this.read(this.claude, file, () => ({ goal: null, goalAt: 0, wakeupDue: null, wakeupCall: null, crons: new Map(), pending: new Map() }), foldClaudeLine, claudeWants);
+    }
+
+    private readPi(file: string): Scan<PiState> | null {
+        return this.read(this.pi, file, () => ({ mode: null, goal: null }), foldPiLine, (_s, b) => b.includes(PI_MARK));
     }
 
     private read<S>(cache: Map<string, Scan<S>>, file: string, fresh: () => S, fold: (s: S, line: string) => void, wants?: (s: S, line: Buffer) => boolean): Scan<S> | null {

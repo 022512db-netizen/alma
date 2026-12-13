@@ -148,6 +148,7 @@ func runPaneExtrasCase(t *testing.T, c *jsonx.Object, dir string) any {
 			rec("piRuns", id)
 			return has("piRuns", id)
 		},
+		PiGoalGoesOn: func(id string, _ *jsonx.Object) bool { return has("piGoal", id) },
 		TurnTitle: func(id string, session any) string {
 			rec("turn", id, session)
 			tt := objOf(at("turns", id))
@@ -233,7 +234,7 @@ func TestPaneExtrasMirrorsNode(t *testing.T) {
 			"const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;",
 			"const agyIdle = !agyAsking && !agyBusy && !agyNow.pending && this.agyBoxOnScreen(id, p);",
 			"const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';",
-			"const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p));",
+			"const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));",
 			"const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;",
 			"if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && ompName === null && !zz.overlay && active === undefined && !machineId)",
 			"...(machineId ? { machine_id: machineId } : {}),",

@@ -117,7 +117,10 @@ type Pane struct {
 	// Title is terminal_title_stripped.
 	Title string
 	// TurnTitle is what the session's latest turn was about.
-	TurnTitle   string
+	TurnTitle string
+	// Label is the name someone gave the pane (Herdr.app's pane rename,
+	// the old herdr's `pane rename`); "" when nobody did.
+	Label       string
 	AgentStatus AgentStatus
 	// SessionAgent, SessionKind and SessionID are agent_session.{agent,kind,value}.
 	SessionAgent string
@@ -241,7 +244,7 @@ func ParseSnapshot(v any) Snapshot {
 		s.Panes = append(s.Panes, Pane{
 			ID: id, WorkspaceID: ws, TabID: tab,
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
-			TurnTitle: jstr(p, "turn_title"), AgentStatus: ParseStatus(p["agent_status"]),
+			TurnTitle: jstr(p, "turn_title"), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
 			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
 		})
@@ -505,21 +508,25 @@ var (
 )
 
 // ConversationTitle is the tab's name when someone gave it one, else the
-// topic in the terminal title, else what the latest turn was about, else
+// pane's, else the topic in the terminal title, else what the latest turn was about, else
 // the tab's number. A tab nobody named has a number for a label ("3"):
 // shown alone, it reads as nothing to do with the conversation.
 func ConversationTitle(s Snapshot, p Pane) string {
 	t := s.FindTab(p.TabID)
 	if t == nil {
-		return conversationTitle("", 0, false, p.Title, p.TurnTitle, PaneDisplayName(p))
+		return conversationTitle("", 0, false, p.Label, p.Title, p.TurnTitle, PaneDisplayName(p))
 	}
-	return conversationTitle(t.Label, t.Number, true, p.Title, p.TurnTitle, PaneDisplayName(p))
+	return conversationTitle(t.Label, t.Number, true, p.Label, p.Title, p.TurnTitle, PaneDisplayName(p))
 }
 
-func conversationTitle(label string, number int, hasTab bool, title, turn, fallback string) string {
+func conversationTitle(label string, number int, hasTab bool, paneLabel, title, turn, fallback string) string {
 	label = strings.TrimSpace(label)
 	if label != "" && !genericLabel.MatchString(label) {
 		return label
+	}
+	// The name someone gave the pane in herdr (X: @Orz_C).
+	if paneLabel = strings.TrimSpace(paneLabel); paneLabel != "" {
+		return paneLabel
 	}
 	// Claude Code leads its title with a spinner glyph.
 	title = strings.TrimSpace(strings.TrimLeftFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))

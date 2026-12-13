@@ -41,7 +41,7 @@ func TestAlertTextGolden(t *testing.T) {
 	for i, c := range cases {
 		ch := objOf(c.Val("change"))
 		turn, _ := c.Val("turnTitle").(string)
-		title, body := AlertText(AlertFacts{TabID: strVal(ch, "tab_id"), WorkspaceID: strVal(ch, "workspace_id"), Agent: strVal(ch, "agent"), Title: strVal(ch, "title")},
+		title, body := AlertText(AlertFacts{PaneID: strVal(ch, "pane_id"), TabID: strVal(ch, "tab_id"), WorkspaceID: strVal(ch, "workspace_id"), Agent: strVal(ch, "agent"), Title: strVal(ch, "title")},
 			c.Val("snap"), strVal(c, "what"), turn)
 		got := jsonx.MarshalString(obj("name", c.Val("name"), "out", obj("title", title, "body", body)))
 		if got != golden[i] {

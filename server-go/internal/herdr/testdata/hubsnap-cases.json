@@ -2202,5 +2202,123 @@
   "sessions": {},
   "home": "/Users/me",
   "seen": []
+ },
+ {
+  "name": "coreSnapshot pane names from block titles",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "argv": [
+     "omp"
+    ],
+    "cwd": "/Users/me/proj",
+    "title": "π refactor auth",
+    "status": {
+     "app": "omp",
+     "state": "working"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t2",
+    "argv": [
+     "claude"
+    ],
+    "cwd": "/Users/me/proj",
+    "status": {
+     "state": "done"
+    },
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "a"
+    }
+   },
+   {
+    "address": "t3",
+    "argv": [
+     "codex"
+    ],
+    "cwd": "/Users/me/proj",
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "b"
+    }
+   },
+   {
+    "address": "t4",
+    "argv": [
+     "zsh"
+    ],
+    "cwd": "/Users/me",
+    "labels": {
+     "herdr.space": "s1",
+     "herdr.tab": "b"
+    }
+   }
+  ],
+  "layout": {
+   "spaces": [
+    {
+     "id": "s1",
+     "folder": "/Users/me/proj",
+     "name": "Proj",
+     "tabs": [
+      {
+       "id": "a",
+       "name": null,
+       "root": {
+        "type": "split",
+        "children": [
+         {
+          "type": "block",
+          "title": " reviewer ",
+          "content": {
+           "terminal": "t1"
+          }
+         },
+         {
+          "type": "block",
+          "title": "",
+          "content": {
+           "terminal": "t2"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "b",
+       "name": "release",
+       "root": {
+        "type": "split",
+        "children": [
+         {
+          "type": "block",
+          "title": "builder",
+          "content": {
+           "terminal": "t3"
+          }
+         },
+         {
+          "type": "block",
+          "title": null,
+          "content": {
+           "terminal": "t4"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
  }
 ]

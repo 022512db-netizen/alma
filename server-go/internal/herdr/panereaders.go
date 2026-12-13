@@ -1,12 +1,13 @@
 package herdr
 
 // The readers behind the snapshot's pane extras (index.ts asksPerson,
-// piAsksOnScreen, agyBoxOnScreen, piRunsByTranscript, agyTurnOf): where
+// piAsksOnScreen, agyBoxOnScreen, piRunsByTranscript, piGoalGoesOn, agyTurnOf): where
 // herdr misreads an agent, its transcript or its screen says what it does.
 // A transcript is read again only when it changes; a screen is read in the
 // background, at most every 2 s, and a change sends the snapshot again.
 
 import (
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -43,6 +44,21 @@ type PaneReaders struct {
 	agyScreens  map[string]*screenSeen
 	piTurns     map[string]*transcriptSeen
 	agyTurns    map[string]*transcriptSeen
+	piGoals     map[string]*piGoalSeen
+
+	// Ongoing is the runtime's OngoingScan (nil: one of its own).
+	Ongoing *herdrtranscript.OngoingScan
+}
+
+// piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
+// for PiGoalGoesOn.
+type piGoalSeen struct {
+	session string
+	file    string
+	at      float64
+	mtime   float64
+	goal    bool
+	again   bool
 }
 
 type claudeFileSeen struct {
@@ -126,6 +142,12 @@ func (r *PaneReaders) init() {
 		r.agyScreens = map[string]*screenSeen{}
 		r.piTurns = map[string]*transcriptSeen{}
 		r.agyTurns = map[string]*transcriptSeen{}
+	}
+	if r.piGoals == nil {
+		r.piGoals = map[string]*piGoalSeen{}
+	}
+	if r.Ongoing == nil {
+		r.Ongoing = herdrtranscript.NewOngoingScan(r.now)
 	}
 }
 
@@ -347,6 +369,66 @@ func (r *PaneReaders) PiRunsByTranscript(id string, p *jsonx.Object) bool {
 		})
 	}
 	return runs
+}
+
+// PiGoalGoesOn is piGoalGoesOn: whether an omp or pi pane herdr calls idle
+// or done is only between two rounds of a goal that goes on
+// (herdrtranscript.PiGoalBetweenRounds): omp starts the next round by
+// itself, so the chat stays at work, and no "Finished" goes out for each
+// round (X: @Orz_C). While it is, the snapshot is looked at again once the
+// gap is over, so a goal omp stopped going on with shows done then.
+func (r *PaneReaders) PiGoalGoesOn(id string, p *jsonx.Object) bool {
+	s := objOf(p.Val("agent_session"))
+	var value, kind string
+	if s != nil {
+		value, _ = s.Val("value").(string)
+		kind, _ = s.Val("kind").(string)
+	}
+	status, _ := p.Val("agent_status").(string)
+	if r.remote(id) || !herdrtranscript.IsPiAgent(agentOf(p)) || value == "" || kind == "" || (status != "idle" && status != "done") {
+		r.mu.Lock()
+		delete(r.piGoals, id)
+		r.mu.Unlock()
+		return false
+	}
+	r.mu.Lock()
+	r.init()
+	now := r.now()
+	e := r.piGoals[id]
+	if e == nil || e.session != value || (e.file == "" && now-e.at > 30_000) {
+		e = &piGoalSeen{session: value, file: herdrtranscript.FindPiTranscript(kind, value, r.home()), at: now}
+		r.piGoals[id] = e
+	}
+	if e.file == "" {
+		r.mu.Unlock()
+		return false
+	}
+	st, err := os.Stat(e.file)
+	if err != nil {
+		e.file = ""
+		r.mu.Unlock()
+		return false
+	}
+	if mt := mtimeMS(st); mt != e.mtime {
+		e.mtime = mt
+		e.goal = r.Ongoing.Of(herdrtranscript.Pi, e.file, value, now) == herdrtranscript.OngoingGoalWork
+	}
+	on := herdrtranscript.PiGoalBetweenRounds(e.goal, e.mtime, now)
+	again := on && !e.again
+	if again {
+		e.again = true
+	}
+	wait := math.Max(1_000, e.mtime+herdrtranscript.PiGoalGapMs-now+250)
+	r.mu.Unlock()
+	if again {
+		r.after(wait, func() {
+			r.mu.Lock()
+			e.again = false
+			r.mu.Unlock()
+			r.redecorate()
+		})
+	}
+	return on
 }
 
 // AgyTurnOf is agyTurnOf: what an agy pane on this computer's transcript

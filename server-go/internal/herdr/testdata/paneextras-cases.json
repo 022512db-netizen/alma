@@ -306,6 +306,28 @@
    ]
   },
   {
+   "name": "omp between two rounds of its goal works on",
+   "env": {
+    "piGoal": [
+     "p1"
+    ]
+   },
+   "steps": [
+    {
+     "pane": {
+      "pane_id": "p1",
+      "agent": "omp",
+      "agent_status": "done",
+      "agent_session": {
+       "agent": "omp",
+       "kind": "id",
+       "value": "/s/b.jsonl"
+      }
+     }
+    }
+   ]
+  },
+  {
    "name": "pi runs but asks wins",
    "env": {
     "piRuns": [

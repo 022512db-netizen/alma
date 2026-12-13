@@ -400,6 +400,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.restoreTried = map[string]bool{}
 	r.Installed = NewInstalledAgents(InstalledAgentsOptions{Home: r.o.Home, Getenv: r.o.Getenv, Now: func() time.Time { return time.UnixMilli(int64(r.o.Now())) }})
 	r.Ongoing = herdrtranscript.NewOngoingScan(r.o.Now)
+	r.Sources.Readers.Ongoing = r.Ongoing
 	r.Recaps = NewRecaps(RecapsOptions{
 		Write: o.WriteRecap,
 		File:  filepath.Join(o.DataDir, "recaps.json"),

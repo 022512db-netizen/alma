@@ -145,6 +145,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		AgyTurnOf:          s.Readers.AgyTurnOf,
 		AgyBoxOnScreen:     s.Readers.AgyBoxOnScreen,
 		PiRunsByTranscript: s.Readers.PiRunsByTranscript,
+		PiGoalGoesOn:       s.Readers.PiGoalGoesOn,
 		OpencodeSince: func(id string, agent any) float64 {
 			a, _ := agent.(string)
 			return s.opencode.Since(id, a, o.Now())

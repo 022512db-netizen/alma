@@ -38,6 +38,8 @@ export interface CoreTerminal {
 
 interface LayoutNode {
     type?: string;
+    /** The name a person gave the pane (Herdr.app's pane.rename); none when unnamed. */
+    title?: string | null;
     children?: LayoutNode[];
     content?: { terminal?: string } | null;
 }
@@ -208,6 +210,15 @@ function terminalsIn(node: LayoutNode | null | undefined, out: string[] = []): s
     return out;
 }
 
+/** The names people gave the panes of a layout (pane.rename), by terminal. */
+function paneNamesIn(node: LayoutNode | null | undefined, out: Map<string, string>): Map<string, string> {
+    if (!node) return out;
+    const name = typeof node.title === 'string' ? node.title.trim() : '';
+    if (name && node.content?.terminal) out.set(node.content.terminal, name);
+    for (const child of node.children ?? []) paneNamesIn(child, out);
+    return out;
+}
+
 /** What Herdr.app calls a space without a name: where its first terminal is. */
 function placeName(dir: string | null | undefined, home: string): string {
     if (!dir) return '';
@@ -257,6 +268,10 @@ export function coreSnapshot(
     // (Discord: deepdream). One in a tab of its own stays there.
     const laidOut = new Set<string>();
     for (const space of spaces) for (const tab of space.tabs ?? []) for (const a of terminalsIn(tab.root)) laidOut.add(a);
+    // A pane someone named in Herdr.app goes by that name, as in Herdr.app
+    // and its notifications: `label`, as the old herdr's `pane rename` gives it (X: @Orz_C).
+    const paneNames = new Map<string, string>();
+    for (const space of spaces) for (const tab of space.tabs ?? []) paneNamesIn(tab.root, paneNames);
     const helpers = new Map<string, string[]>();
     for (const t of live.values()) {
         if (laidOut.has(t.address) || t.labels?.[SPACE_LABEL]) continue;
@@ -317,6 +332,7 @@ export function coreSnapshot(
                     agent,
                     terminal_title: t.title ?? '',
                     terminal_title_stripped: title,
+                    ...(paneNames.has(address) ? { label: paneNames.get(address) } : {}),
                     agent_status: status,
                     // What it waits for: an answer to its question, or leave to go on.
                     ...(status === 'blocked' ? { blocked_kind: t.status?.kind === 'ask' ? 'ask' : 'approve' } : {}),

@@ -100,6 +100,10 @@ func AlertWordsFor(s Snapshot, p Pane, hostLabel string) AlertWords {
 	if p.AgentStatus == StatusBlocked {
 		status = i18n.T("herdr.notify.needsYou", "Needs your input")
 	}
+	// A pane someone named in herdr goes by that name, as in the list (X: @Orz_C).
+	if name := strings.TrimSpace(p.Label); name != "" {
+		return AlertWords{Title: name, Subtitle: joinNonEmpty(strings.TrimSpace(p.TurnTitle), hostLabel), Status: status}
+	}
 	if task := strings.TrimSpace(p.TurnTitle); task != "" {
 		return AlertWords{Title: task, Subtitle: joinNonEmpty(tabName, workspace, hostLabel), Status: status}
 	}

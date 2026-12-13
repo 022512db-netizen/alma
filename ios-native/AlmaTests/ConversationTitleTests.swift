@@ -29,6 +29,30 @@ final class ConversationTitleTests: XCTestCase {
         XCTAssertEqual(snap.name(of: p["p4"]!), "Release notes")
     }
 
+    /// A pane renamed in herdr (Herdr.app's pane rename) goes by that name,
+    /// over the topic herdr's summary gave it; a tab someone named still
+    /// wins (X: @Orz_C).
+    func testAPaneNamedInHerdrGoesByThatName() {
+        let snap = HerdrSnapshot(.object([
+            "tabs": .array([
+                .object(["tab_id": "t1", "workspace_id": "w1", "number": 1, "label": "1"]),
+                .object(["tab_id": "t2", "workspace_id": "w1", "number": 2, "label": "release"]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "hc:t7", "workspace_id": "w1", "tab_id": "t1", "agent": "omp", "label": " reviewer ",
+                         "terminal_title_stripped": "π refactor auth", "turn_title": "Refactor auth"]),
+                .object(["pane_id": "hc:t8", "workspace_id": "w1", "tab_id": "t2", "agent": "omp", "label": "builder"]),
+                .object(["pane_id": "hc:t9", "workspace_id": "w1", "tab_id": "t1", "agent": "omp", "label": "  ", "turn_title": "Refactor auth"]),
+            ]),
+        ]))
+        let p = Dictionary(uniqueKeysWithValues: snap.panes.map { ($0.id, $0) })
+        XCTAssertEqual(p["hc:t7"]?.label, "reviewer")
+        XCTAssertNil(p["hc:t9"]?.label)
+        XCTAssertEqual(snap.name(of: p["hc:t7"]!), "reviewer")
+        XCTAssertEqual(snap.name(of: p["hc:t8"]!), "release")
+        XCTAssertEqual(snap.name(of: p["hc:t9"]!), "Refactor auth")
+    }
+
     func testSessionTitlesIncludeTurnTitlesAndSkipGenericTitles() {
         let snap = HerdrSnapshot(.object([
             "tabs": .array([

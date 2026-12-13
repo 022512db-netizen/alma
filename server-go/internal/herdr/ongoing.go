@@ -2,7 +2,7 @@ package herdr
 
 // The chats' goals and loops on the Go runtime (index.ts ongoingDetails,
 // goesOn, agyOngoing, GET /api/herdr/ongoing): keep-going.ts's scan of each
-// Claude Code or Codex chat's transcript, and of each agy chat's cron jobs,
+// Claude Code, Codex, pi or omp chat's transcript, and of each agy chat's cron jobs,
 // by pane.
 
 import (
@@ -27,18 +27,20 @@ func sessionAgent(p *jsonx.Object) string {
 	return s
 }
 
-// ongoingTranscript is the pane's transcript when its agent is Claude Code
-// or Codex and the transcript is that agent's own.
-func (r *Runtime) ongoingTranscript(paneID, agent string) (PaneTranscript, bool) {
-	if agent != herdrtranscript.Claude && agent != herdrtranscript.Codex {
-		return PaneTranscript{}, false
+// ongoingTranscript is the pane's transcript when its agent is Claude Code,
+// Codex, pi or omp and the transcript is in that agent's own format
+// (herdrtranscript.OngoingKind, which it returns too).
+func (r *Runtime) ongoingTranscript(paneID, agent string) (PaneTranscript, string, bool) {
+	kind := herdrtranscript.OngoingKind(agent)
+	if kind == "" {
+		return PaneTranscript{}, "", false
 	}
 	r.Transcripts.Prepare(paneID)
 	found := r.Transcripts.For(paneID)
-	if found.Code != "" || found.Format != agent {
-		return PaneTranscript{}, false
+	if found.Code != "" || found.Format != kind {
+		return PaneTranscript{}, "", false
 	}
-	return found, true
+	return found, kind, true
 }
 
 // OngoingDetails is ongoingDetails: the goal and loop of each chat on this
@@ -62,11 +64,11 @@ func (r *Runtime) OngoingDetails(only string) *jsonx.Object {
 			}
 			continue
 		}
-		found, ok := r.ongoingTranscript(id, agent)
+		found, kind, ok := r.ongoingTranscript(id, agent)
 		if !ok {
 			continue
 		}
-		if d := r.Ongoing.Detail(agent, found.Path, found.SessionID, r.o.Now()); d != nil {
+		if d := r.Ongoing.Detail(kind, found.Path, found.SessionID, r.o.Now()); d != nil {
 			out.Set(id, d.JS())
 		}
 	}
@@ -85,11 +87,11 @@ func (r *Runtime) GoesOn(paneID string) bool {
 	if agent == "agy" {
 		return r.agyOngoing(paneID, p, true) != nil
 	}
-	found, ok := r.ongoingTranscript(paneID, agent)
+	found, kind, ok := r.ongoingTranscript(paneID, agent)
 	if !ok {
 		return false
 	}
-	return r.Ongoing.OfWhole(agent, found.Path, found.SessionID) != ""
+	return r.Ongoing.OfWhole(kind, found.Path, found.SessionID) != ""
 }
 
 // agyCronSeen is what an agy task panel last said: how many cron jobs

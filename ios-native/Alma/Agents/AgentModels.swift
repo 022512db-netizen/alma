@@ -122,6 +122,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// What the session's latest turn was about, named by the Mac's tool model.
     /// The terminal title is set once, from the session's first message.
     var turnTitle: String?
+    /// The name someone gave the pane in herdr (Herdr.app's pane rename, the
+    /// old herdr's `pane rename`); nil when nobody did.
+    var label: String?
     var agentStatus: AgentStatus
     var sessionAgent: String?
     var sessionKind: String?
@@ -154,6 +157,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         agent = j["agent"]?.string
         title = j["terminal_title_stripped"]?.string
         turnTitle = j["turn_title"]?.string
+        label = j["label"]?.string.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         agentStatus = AgentStatus(j["agent_status"])
         sessionAgent = j["agent_session"]?["agent"]?.string
         sessionKind = j["agent_session"]?["kind"]?.string
@@ -424,11 +428,13 @@ struct HerdrSnapshot: Equatable, Sendable {
     func workspace(_ id: String) -> HerdrWorkspace? { at.workspace[id].map { workspaces[$0] } }
 
     /// What to call a pane's conversation, as on the Mac: the tab's name when
-    /// someone gave it one, else the topic in the terminal title, else what
-    /// the latest turn was about, else the tab's number.
+    /// someone gave it one, else the pane's (renamed in herdr, X: @Orz_C),
+    /// else the topic in the terminal title, else what the latest turn was
+    /// about, else the tab's number.
     func name(of pane: HerdrPane) -> String {
         let tab = tab(pane.tabID)
         if let tab, tab.isNamed { return tab.label }
+        if let label = pane.label { return label }
         if let title = pane.topicTitle { return title }
         if let turn = pane.turnTitle?.trimmingCharacters(in: .whitespaces), !turn.isEmpty { return turn }
         return tab?.displayName ?? pane.displayName

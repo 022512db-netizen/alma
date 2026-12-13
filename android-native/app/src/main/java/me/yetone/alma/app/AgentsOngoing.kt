@@ -96,9 +96,9 @@ data class AgentsActivityState(
             )
         }
 
-        /** What the agent is on now (its latest turn, named by the computer), else its tab. */
+        /** The name someone gave the pane, else what the agent is on now (its latest turn, named by the computer), else its tab. */
         private fun title(p: HerdrPane, snap: HerdrSnapshot): String =
-            p.turnTitle?.takeIf { it.isNotEmpty() } ?: snap.tab(p.tabID)?.displayName ?: ""
+            p.label ?: p.turnTitle?.takeIf { it.isNotEmpty() } ?: snap.tab(p.tabID)?.displayName ?: ""
 
         private fun cap(s: String?): String = s?.replaceFirstChar { it.uppercase() } ?: ""
     }

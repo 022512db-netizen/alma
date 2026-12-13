@@ -1683,8 +1683,22 @@ final class AppModel {
     /// since, as when Alma's turn ran `alma herdr close` on the chat it had
     /// finished, along with the workspace it opened. The page then said
     /// only "Pane closed" (Discord: Lifesign); a note says so where the
-    /// reader is instead.
-    func openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Date) {
+    /// reader is instead. `mesh` is the terminal's key across the computers
+    /// of an hc mesh (core-ids.ts meshOf): the list shows such a terminal
+    /// once, under the computer it runs on, and the alert may have come from
+    /// another computer of the mesh, by ids of its own the list doesn't hold,
+    /// or from one this phone isn't paired with (X: @Orz_C).
+    func openAgentAlert(paneID: String, threadId: String, mac: String?, mesh: String? = nil, delivered: Date) {
+        if let mesh, !mesh.isEmpty, let fleet = agentFleet()?.snapshot {
+            // Where the list would hold the alert's own id: as is for the
+            // computer on screen, scoped for a paired one beside it.
+            let scope = mac.flatMap { m in m == pairing?.pushKey ? nil : pairings.first(where: { $0.pushKey == m })?.id }
+            let own = HerdrScope.scoped(paneID, scope)
+            if fleet.pane(own) == nil, let listed = fleet.panes.first(where: { $0.meshKey?.key == mesh }) {
+                open(threadId: AgentRoute.pane(listed.id))
+                return
+            }
+        }
         guard mac == nil || pairing?.pushKey == mac, let agents, agents.snapshot.pane(paneID) == nil else {
             open(threadId: threadId, mac: mac)
             return

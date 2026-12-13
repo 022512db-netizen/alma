@@ -38,6 +38,37 @@ class ConversationTitleTest {
         assertEquals("Release notes", snap.name(snap.pane("p4")!!))
     }
 
+    /** A pane renamed in herdr (Herdr.app's pane rename) goes by that name,
+     *  over the topic herdr's summary gave it; a tab someone named still
+     *  wins (X: @Orz_C). */
+    @Test fun aPaneNamedInHerdrGoesByThatName() {
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "tabs" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("tab_id" to "t1", "workspace_id" to "w1", "number" to 1, "label" to "1"),
+                        JsonValue.of("tab_id" to "t2", "workspace_id" to "w1", "number" to 2, "label" to "release"),
+                    ),
+                ),
+                "panes" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of(
+                            "pane_id" to "hc:t7", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "omp", "label" to " reviewer ",
+                            "terminal_title_stripped" to "π refactor auth", "turn_title" to "Refactor auth",
+                        ),
+                        JsonValue.of("pane_id" to "hc:t8", "workspace_id" to "w1", "tab_id" to "t2", "agent" to "omp", "label" to "builder"),
+                        JsonValue.of("pane_id" to "hc:t9", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "omp", "label" to "  ", "turn_title" to "Refactor auth"),
+                    ),
+                ),
+            ),
+        )
+        assertEquals("reviewer", snap.pane("hc:t7")!!.label)
+        assertEquals(null, snap.pane("hc:t9")!!.label)
+        assertEquals("reviewer", snap.name(snap.pane("hc:t7")!!))
+        assertEquals("release", snap.name(snap.pane("hc:t8")!!))
+        assertEquals("Refactor auth", snap.name(snap.pane("hc:t9")!!))
+    }
+
     @Test fun sessionTitlesIncludeTurnTitlesAndSkipGenericTitles() {
         val snap = HerdrSnapshot.from(
             JsonValue.of(

@@ -441,7 +441,7 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 			o := s.Panes[i]
 			if o.TabID == t.ID && o.Agent != "" && o.ID != p.ID {
 				// Its own title, not the tab's label the lead row wears.
-				add(t, o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Title, o.TurnTitle, PaneDisplayName(o)))
+				add(t, o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Label, o.Title, o.TurnTitle, PaneDisplayName(o)))
 			}
 		}
 	}

@@ -213,7 +213,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                         if app.openLegion(info, delivered: delivered) { completionHandler(); return }
                     }
                     if let pane = info.paneId {
-                        AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, delivered: delivered)
+                        AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, mesh: info.mesh, delivered: delivered)
                     } else {
                         AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
                     }

@@ -253,6 +253,14 @@ func (s *claudeState) deleteCron(id string) {
 	}
 }
 
+// piState is an omp (pi) session's goal mode, as its latest mode_change
+// entry left it.
+type piState struct {
+	now  func() float64
+	mode *string
+	goal *OngoingGoal
+}
+
 type codexState struct {
 	now       func() float64
 	status    *string
@@ -327,6 +335,7 @@ var (
 	toolResultMark = []byte("tool_result")
 	claudeMarks    = [][]byte{[]byte("goal_status"), []byte("ScheduleWakeup"), []byte("Cron"), []byte("session_cron_carry")}
 	threadGoalMark = []byte("thread_goal")
+	modeChangeMark = []byte(`"mode_change"`)
 )
 
 // claudeWants is foldClaudeLine's own first test, on the line's bytes:
@@ -696,6 +705,92 @@ func foldCodexLine(s *codexState, raw []byte) {
 	s.at = lineTime(line, s.now)
 }
 
+// foldPiLine folds one omp session line into the state. omp's goal mode
+// writes a mode_change entry each time the goal is set, paused, resumed,
+// met or dropped: {type:"mode_change", timestamp, mode:"goal"|"goal_paused"|
+// "none"…, data:{goal:{objective, status, tokensUsed, …, createdAt,
+// updatedAt}}}. While the mode is goal and the goal active, omp starts the
+// next round by itself a moment after one ends.
+func foldPiLine(s *piState, raw []byte) {
+	if !bytes.Contains(raw, modeChangeMark) {
+		return
+	}
+	line, ok := parseJSON(raw)
+	if !ok || get(line, "type") != "mode_change" {
+		return
+	}
+	s.mode = strOf(get(line, "mode"))
+	at := lineTime(line, s.now)
+	g := get(get(line, "data"), "goal")
+	switch {
+	case isObj(g):
+		goal := &OngoingGoal{Status: "active", Since: at, At: at, Earlier: []GoalCheck{}, Budget: true}
+		if v, ok := get(g, "objective").(string); ok {
+			goal.Objective = v
+		}
+		if v, ok := get(g, "status").(string); ok {
+			goal.Status = v
+		}
+		if t := msOf(get(g, "createdAt")); t != nil {
+			goal.Since = *t
+		}
+		if t := msOf(get(g, "updatedAt")); t != nil && *t > at {
+			goal.At = *t
+		}
+		if v, ok := get(g, "tokenBudget").(float64); ok {
+			goal.TokenBudget = &v
+		}
+		if v, ok := get(g, "tokensUsed").(float64); ok {
+			goal.TokensUsed = v
+		}
+		if v, ok := get(g, "timeUsedSeconds").(float64); ok {
+			goal.TimeUsedSeconds = v
+		}
+		s.goal = goal
+	case s.goal != nil && !sameStr(s.mode, "goal"):
+		// Out of goal mode with no goal said: the one there was no longer runs.
+		goal := *s.goal
+		if goal.Status == "active" {
+			goal.Status = "paused"
+		}
+		goal.At = at
+		s.goal = &goal
+	}
+}
+
+// piOngoing: an omp session's goal goes on (goal mode, the goal active,
+// not stale).
+func piOngoing(s *piState, now float64) bool {
+	return sameStr(s.mode, "goal") && s.goal != nil && s.goal.Status == "active" && now-s.goal.At < GoalStaleMs
+}
+
+// PiGoalGapMs: how long after its transcript was last written an omp pane
+// in an ongoing goal is still taken as between two rounds. omp starts the
+// next round 800ms after one ends, but holds it back when the round before
+// made no progress or something waits in the composer, and then writes
+// nothing.
+const PiGoalGapMs = 30_000
+
+// PiGoalBetweenRounds is piGoalBetweenRounds: an omp (or pi) pane herdr
+// calls done is only between two rounds of its goal, which goes on, and
+// the transcript was written to a moment ago. The chat isn't settled then,
+// and its end of round isn't "Finished" (X: @Orz_C).
+func PiGoalBetweenRounds(goalGoesOn bool, writtenAt, now float64) bool {
+	return goalGoesOn && now-writtenAt < PiGoalGapMs
+}
+
+// OngoingKind is ongoingKind: the transcript format whose goal or loop
+// OngoingScan reads for an agent; pi and omp write the same one. "": none.
+func OngoingKind(agent string) string {
+	switch agent {
+	case Claude, Codex:
+		return agent
+	case Pi, "omp":
+		return Pi
+	}
+	return ""
+}
+
 // codexGoalRow reads the thread's row of <home>/goals_1.sqlite; ok false
 // when that database can't be read (undefined), row nil when the thread
 // has none.
@@ -845,6 +940,7 @@ type OngoingScan struct {
 	claude *lineScans[*claudeState]
 	codex  *lineScans[*codexState]
 	agy    *lineScans[*agyState]
+	pi     *lineScans[*piState]
 }
 
 // NewOngoingScan is new OngoingScan().
@@ -868,13 +964,16 @@ func NewOngoingScan(now func() float64) *OngoingScan {
 			foldAgyLine(s, line)
 		}
 	})
+	o.pi = newLineScans(func() *piState { return &piState{now: now} }, func(s *piState, line []byte, _ int64) {
+		foldPiLine(s, line)
+	})
 	start := func(f *os.File, sz int64) int64 {
 		if sz > skipOldOver {
 			return RecentStart(f, sz, ongoingLookbackMs)
 		}
 		return 0
 	}
-	o.claude.startAt, o.codex.startAt, o.agy.startAt = start, start, start
+	o.claude.startAt, o.codex.startAt, o.agy.startAt, o.pi.startAt = start, start, start, start
 	return o
 }
 
@@ -900,6 +999,14 @@ func (o *OngoingScan) Of(agent, file, sessionID string, now float64) string {
 		work := ""
 		o.codex.scan(file, func(s *codexState) {
 			if s.status != nil && active(*s.status, s.at) {
+				work = OngoingGoalWork
+			}
+		})
+		return work
+	case Pi, "omp":
+		work := ""
+		o.pi.scan(file, func(s *piState) {
+			if piOngoing(s, now) {
 				work = OngoingGoalWork
 			}
 		})
@@ -938,6 +1045,14 @@ func (o *OngoingScan) Detail(agent, file, sessionID string, now float64) *Ongoin
 		if goal != nil && codexShown(goal, now) {
 			d.Goal = goal
 		}
+	case Pi, "omp":
+		d = &OngoingDetail{}
+		o.pi.scan(file, func(s *piState) {
+			if s.goal != nil && codexShown(s.goal, now) {
+				g := *s.goal
+				d.Goal = &g
+			}
+		})
 	}
 	if d == nil || d.Goal == nil && d.Loop == nil {
 		return nil
@@ -953,6 +1068,9 @@ func (o *OngoingScan) OfWhole(agent, file, sessionID string) string {
 	reading := o.claude.readingOf(file)
 	if reading == nil {
 		reading = o.codex.readingOf(file)
+	}
+	if reading == nil {
+		reading = o.pi.readingOf(file)
 	}
 	if reading == nil {
 		return work

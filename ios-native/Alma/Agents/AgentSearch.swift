@@ -27,6 +27,7 @@ enum AgentSearch {
         if let ws = snapshot.workspace(tab.workspaceID) { out.append(ws.label) }
         for pane in snapshot.panes(in: tab) {
             if let agent = pane.agent { out.append(AgentKind(rawValue: agent)?.title ?? agent) }
+            if let t = pane.label { out.append(t) }
             if let t = pane.turnTitle { out.append(t) }
             if let t = pane.title { out.append(t) }
             if let cwd = pane.cwd { out.append(cwd) }

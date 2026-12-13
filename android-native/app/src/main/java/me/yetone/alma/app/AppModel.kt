@@ -1623,7 +1623,19 @@ class AppModel {
      *  "Pane closed" (Discord: Lifesign); a note says so where the reader is
      *  instead. [delivered]: when the alert went up, ms; null from one
      *  posted by an older build. */
-    fun openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Long?) {
+    fun openAgentAlert(paneID: String, threadId: String, mac: String?, delivered: Long?, mesh: String? = null) {
+        // A terminal of an hc mesh is listed once, under the computer it
+        // runs on; the alert may have come from another computer of the
+        // mesh, by ids of its own the list doesn't hold, or from one this
+        // phone isn't paired with: it opens the listed one (X: @Orz_C).
+        val fleet = if (mesh.isNullOrEmpty()) null else agentFleet()?.snapshot
+        if (fleet != null && fleet.pane(me.yetone.alma.agents.HerdrScope.scoped(paneID, peerPairing(mac)?.id)) == null) {
+            val listed = fleet.panes.firstOrNull { it.meshKey?.first == mesh }
+            if (listed != null) {
+                open(me.yetone.alma.agents.AgentRoute.pane(listed.id), null)
+                return
+            }
+        }
         // Another paired computer's agent: its own link, beside this one's.
         val peer = peerPairing(mac)?.let { peerAgents[it.id] }
         val agents = peer ?: agents

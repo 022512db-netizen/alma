@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { agyLoop, agyScreenCrons, codexGoalStatus, codexHomeOf, cronNext, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, OngoingScan, recentStart } from './keep-going';
+import { agyLoop, agyScreenCrons, codexGoalStatus, codexHomeOf, cronNext, CRON_ONE_SHOT_MS, CRON_RECURRING_MAX_MS, GOAL_ENDED_SHOWN_MS, GOAL_STALE_MS, ongoingKind, OngoingScan, PI_GOAL_GAP_MS, piGoalBetweenRounds, recentStart } from './keep-going';
 
 let dir: string;
 beforeEach(() => {
@@ -189,6 +189,89 @@ describe('Codex', () => {
         expect(scan.of('codex', file, 't1', T0 + 60_000)).toBe('goal');
         write(file, [ev('complete')], true);
         expect(scan.of('codex', file, 't1', T0 + 60_000)).toBeNull();
+    });
+});
+
+describe('omp goal mode', () => {
+    // omp's session entries, as its goal mode writes them (X: @Orz_C).
+    const modeChange = (at: number, mode: string, g: Record<string, unknown> | null) => ({
+        type: 'mode_change',
+        id: `m${at}`,
+        parentId: null,
+        timestamp: iso(at),
+        mode,
+        ...(g ? { data: { goal: { objective: '把测试全修好', status: 'active', tokensUsed: 0, timeUsedSeconds: 0, createdAt: T0, updatedAt: at, ...g } } } : {}),
+    });
+    const said = (at: number) => ({ type: 'message', id: `a${at}`, timestamp: iso(at), message: { role: 'assistant', content: [{ type: 'text', text: 'round done' }] } });
+
+    it('reads omp and pi transcripts the same way', () => {
+        expect(ongoingKind('omp')).toBe('pi');
+        expect(ongoingKind('pi')).toBe('pi');
+        expect(ongoingKind('claude')).toBe('claude');
+        expect(ongoingKind('codex')).toBe('codex');
+        expect(ongoingKind('agy')).toBeNull();
+        expect(ongoingKind(undefined)).toBeNull();
+    });
+
+    it('keeps a session whose goal is active, round after round, until it is paused, met or dropped', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [{ type: 'session', version: 3, id: 's', timestamp: iso(T0) }, modeChange(T0, 'goal', {})]);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBe('goal');
+        // Rounds come and go without a word on the goal: it still goes on.
+        write(file, [said(T0 + 1000), said(T0 + 5000)], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBe('goal');
+        expect(scan.of('pi', file, 's', T0 + 60_000)).toBe('goal');
+        // Paused: the mode says so, the goal kept.
+        write(file, [modeChange(T0 + 6000, 'goal_paused', { status: 'paused' })], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBeNull();
+        write(file, [modeChange(T0 + 7000, 'goal', { status: 'active' })], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBe('goal');
+        write(file, [modeChange(T0 + 8000, 'goal', { status: 'budget-limited' })], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBeNull();
+        write(file, [modeChange(T0 + 9000, 'goal', { status: 'active' })], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBe('goal');
+        write(file, [modeChange(T0 + 10_000, 'goal', { status: 'complete' })], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBeNull();
+    });
+
+    it('lets a goal go when the session leaves goal mode without a word on it, or it is left behind', () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [modeChange(T0, 'goal', {})]);
+        expect(scan.of('omp', file, 's', T0 + GOAL_STALE_MS + 1)).toBeNull();
+        write(file, [modeChange(T0 + 1000, 'none', null)], true);
+        expect(scan.of('omp', file, 's', T0 + 60_000)).toBeNull();
+        expect(scan.detail('omp', file, 's', T0 + 60_000)?.goal?.status).toBe('paused');
+    });
+
+    it("gives the goal's objective and budget for the Goal chip", () => {
+        const file = path.join(dir, 's.jsonl');
+        const scan = new OngoingScan();
+        write(file, [modeChange(T0 + 2000, 'goal', { tokenBudget: 200_000, tokensUsed: 51_234, timeUsedSeconds: 312 })]);
+        expect(scan.detail('omp', file, 's', T0 + 60_000)).toEqual({
+            goal: {
+                objective: '把测试全修好',
+                status: 'active',
+                since: T0,
+                at: T0 + 2000,
+                checks: 0,
+                last: null,
+                earlier: [],
+                tokenBudget: 200_000,
+                tokensUsed: 51_234,
+                timeUsedSeconds: 312,
+            },
+            loop: null,
+        });
+    });
+
+    it('takes a pane herdr calls done as between two rounds only while the goal goes on and the transcript was just written', () => {
+        expect(piGoalBetweenRounds(true, T0, T0 + 900)).toBe(true);
+        expect(piGoalBetweenRounds(true, T0, T0 + PI_GOAL_GAP_MS - 1)).toBe(true);
+        // omp held the next round back (no progress, text in the composer): it has stopped.
+        expect(piGoalBetweenRounds(true, T0, T0 + PI_GOAL_GAP_MS)).toBe(false);
+        expect(piGoalBetweenRounds(false, T0, T0 + 900)).toBe(false);
     });
 });
 

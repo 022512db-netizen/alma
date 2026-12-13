@@ -20,6 +20,7 @@ type ChatPane struct {
 	Agent        string // "" for a shell
 	Title        string // terminal_title_stripped
 	TurnTitle    string // what the latest turn was about
+	Label        string // the name someone gave the pane in herdr
 	AgentStatus  string // blocked | working | done | idle | unknown
 	SessionAgent string
 	SessionKind  string
@@ -100,7 +101,7 @@ func (p ChatPane) DisplayName() string {
 
 // ConversationTitle is conversationTitle.
 func (p ChatPane) ConversationTitle() string {
-	return conversationTitle(p.TabLabel, p.TabNumber, p.HasTab, p.Title, p.TurnTitle, p.DisplayName())
+	return conversationTitle(p.TabLabel, p.TabNumber, p.HasTab, p.Label, p.Title, p.TurnTitle, p.DisplayName())
 }
 
 var (
@@ -165,6 +166,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		Agent:        p.Agent,
 		Title:        p.Title,
 		TurnTitle:    p.TurnTitle,
+		Label:        p.Label,
 		AgentStatus:  string(p.AgentStatus),
 		SessionAgent: p.SessionAgent,
 		SessionKind:  p.SessionKind,

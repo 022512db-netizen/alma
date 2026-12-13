@@ -87,9 +87,13 @@ func TestOngoingIndexSource(t *testing.T) {
 	for _, line := range []string{
 		"if ((only && p.pane_id !== only) || this.remoteAddress(p.pane_id)) continue;",
 		"const agent = p.agent_session?.agent ?? p.agent ?? '';",
-		"if ('error' in found || found.transcript.format !== agent) continue;",
-		"const d = this.ongoing.detail(agent, found.transcript.path, found.sessionId);",
-		"return (await this.ongoing.ofWhole(agent, found.transcript.path, found.sessionId)) !== null;",
+		"const kind = ongoingKind(agent);",
+		"if ('error' in found || found.transcript.format !== kind) continue;",
+		"const d = this.ongoing.detail(kind, found.transcript.path, found.sessionId);",
+		"return (await this.ongoing.ofWhole(kind, found.transcript.path, found.sessionId)) !== null;",
+		"const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));",
+		"if (this.remoteAddress(id) || !isPiAgent(p.agent) || !s?.value || !s.kind || (p.agent_status !== 'idle' && p.agent_status !== 'done')) {",
+		"Math.max(1_000, e.mtime + PI_GOAL_GAP_MS - now + 250)",
 		"const pane = typeof req.query.pane === 'string' && req.query.pane ? req.query.pane : undefined;",
 		"res.json({ ongoing: await svc.ongoingDetails(pane), now: Date.now() });",
 	} {
