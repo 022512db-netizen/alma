@@ -67,3 +67,18 @@ func TestPrepareTrayImageKeepsASmallColourImage(t *testing.T) {
 		t.Error("an image that fits was encoded again")
 	}
 }
+
+// An icon's number by its ID is one counted numbers never reach, and is
+// positive as a signed int, as third-party trays read it (Discord:
+// ShizukuRin).
+func TestTrayNumberIsPositiveAndApartFromCountedOnes(t *testing.T) {
+	for _, id := range []string{"alma", "", "x", "another tray"} {
+		n := trayNumber(id)
+		if int32(n) < 1<<30 {
+			t.Errorf("trayNumber(%q) = %#x, want in [1<<30, 1<<31)", id, n)
+		}
+	}
+	if trayNumber("alma") != trayNumber("alma") {
+		t.Error("trayNumber is not stable")
+	}
+}

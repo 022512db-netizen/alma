@@ -272,12 +272,15 @@ func (t *tray) SetID(id string) {
 	}
 }
 
-// trayNumber is the number of an icon of an ID: its FNV-1a hash, with the
-// high bit set, which the numbers NewTray counts never reach.
+// trayNumber is the number of an icon of an ID: its FNV-1a hash, from
+// 1<<30 up, which the numbers NewTray counts never reach. It stays below
+// 1<<31: a number with the high bit, negative to a host that reads it as
+// a signed int, left Alma's icon blank in MyDockFinder's top bar, whose
+// record of the icon never got its image (Discord: ShizukuRin).
 func trayNumber(id string) uint32 {
 	h := fnv.New32a()
 	h.Write([]byte(id))
-	return h.Sum32() | 1<<31
+	return h.Sum32()&(1<<30-1) | 1<<30
 }
 
 func (t *tray) SetToolTip(tip string) {
