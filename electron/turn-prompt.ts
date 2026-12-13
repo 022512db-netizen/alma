@@ -218,7 +218,7 @@ HEADLESS RUN — This turn runs non-interactively (\`alma run\`): nobody is watc
 
 /** The Powered by Alma section, last in the system prompt when git.poweredByAlma is on. */
 export const POWERED_BY_ALMA_PROMPT =
-    '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://img.shields.io/badge/Powered%20by-Alma-black)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
+    '\n\nPOWERED BY ALMA - The user turned on the Powered by Alma badge. When you write a pull request description, an issue, a release note or a README/doc for the user\'s repository, end it with this line on its own, once:\n[![Powered by Alma](https://alma.now/badge.svg)](https://alma.now)\nWhen you write a git commit message, end it with the trailer line `Powered-by: Alma <https://alma.now>` after a blank line instead. Leave it out of chat replies, code, code comments and anything that is not one of these.';
 
 /**
  * The identity an ACP agent gets in place of Alma's own: the agent keeps its
