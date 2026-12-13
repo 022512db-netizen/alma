@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -111,5 +112,56 @@ func TestNewChatSettingsShot(t *testing.T) {
 			}
 			a.Close()
 		}
+	}
+}
+
+// A model switched to in a chat that was already going is the next new
+// chat's too, saved to chat.defaultModel; before, only the model a chat was
+// started with was, so each new chat needed the model picked again
+// (Discord: xiaoyumuxi).
+func TestModelPickedInAChatIsTheNextNewChats(t *testing.T) {
+	saved := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/settings" {
+			var buf bytes.Buffer
+			_, _ = buf.ReadFrom(r.Body)
+			saved <- buf.String()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	a := &App{
+		states:       map[string]*threadState{},
+		models:       []api.Model{{ProviderID: "p", ID: "a"}, {ProviderID: "p", ID: "b"}},
+		defaultModel: "p:a",
+		settingsTree: map[string]any{"chat": map[string]any{"enterToSend": true}},
+	}
+	a.client = api.NewClient(srv.URL)
+	a.ctx = context.Background()
+	a.cmp.effort = map[string]string{}
+
+	a.cmpPickModel("t1", "p:b")
+	if got := a.pickModelFor(""); got != "p:b" {
+		t.Fatalf("next new chat: model %q, want p:b, picked in a chat", got)
+	}
+	select {
+	case body := <-saved:
+		if !bytes.Contains([]byte(body), []byte(`"defaultModel":"p:b"`)) || !bytes.Contains([]byte(body), []byte(`"enterToSend":true`)) {
+			t.Fatalf("settings saved %s, want chat.defaultModel p:b beside the other chat settings", body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("chat.defaultModel was not saved")
+	}
+
+	// The new-chat box holding a model of its own follows the pick too.
+	a.draftModel = "p:a"
+	a.cmpPickModel("t1", "p:a")
+	if a.draftModel != "p:a" || a.pickModelFor("") != "p:a" {
+		t.Fatalf("box %q, next %q, want p:a", a.draftModel, a.pickModelFor(""))
+	}
+	a.cmpPickModel("t1", "p:b")
+	if a.draftModel != "p:b" {
+		t.Fatalf("box kept %q after a pick in a chat, want p:b", a.draftModel)
 	}
 }

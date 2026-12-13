@@ -1117,17 +1117,8 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		patch["fastMode"] = *v
 	}
 	home := cmpHome{tools: a.cmpTools(""), skills: a.cmpSkills(""), mcp: a.cmp.mcp[""], effort: a.cmp.effort[""], fast: a.cmp.fast[""], cv: a.cmp.compactView[""]}
-	// Persist the chosen model as the default for the next New Chat.
-	if model != "" && model != a.defaultModel && !a.qwQuickChat() { // QuickChat leaves the default alone
-		a.defaultModel = model
-		chat := map[string]any{}
-		if cur, ok := a.settingsTree["chat"].(map[string]any); ok {
-			for k, v := range cur {
-				chat[k] = v
-			}
-		}
-		chat["defaultModel"] = model
-		go func() { _ = c.UpdateSettings(a.ctx, map[string]any{"chat": chat}) }()
+	if !a.qwQuickChat() { // QuickChat leaves the default alone
+		a.rememberNewChatModel(model)
 	}
 	body := map[string]any{"title": api.NewThreadTitle}
 	if model != "" {
@@ -1408,4 +1399,34 @@ func (a *App) cmpEnter(key string) {
 // post0 runs fn after the frame being built.
 func (a *App) post0(fn func()) {
 	go a.update(fn)
+}
+
+// rememberNewChatModel makes model the next New Chat's: the one a chat was
+// started with, or switched to later. Picking a model in a chat that was
+// already going left the next one on the old default, so each new chat
+// needed the model picked again (Discord: xiaoyumuxi). A model the
+// new-chat box already holds follows it too.
+func (a *App) rememberNewChatModel(model string) {
+	if model == "" {
+		return
+	}
+	if a.draftModel != "" {
+		a.draftModel = model
+	}
+	if model == a.defaultModel {
+		return
+	}
+	a.defaultModel = model
+	chat := map[string]any{}
+	if cur, ok := a.settingsTree["chat"].(map[string]any); ok {
+		for k, v := range cur {
+			chat[k] = v
+		}
+	}
+	chat["defaultModel"] = model
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() { _ = c.UpdateSettings(a.ctx, map[string]any{"chat": chat}) }()
 }
