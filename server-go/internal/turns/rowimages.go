@@ -59,11 +59,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodepath"
 )
 
 // rowImagesInGo reports whether Go writes a row with images (kill switch
@@ -306,10 +306,7 @@ func toolGalleryItem(part *jsonx.Object) (*galleryItem, bool) {
 	it := &galleryItem{mediaType: mt}
 	if in, ok := jsonx.AsObject(part.Val("input")); ok {
 		if fp, ok := in.Val("file_path").(string); ok {
-			base, ok := nodeBasename(fp)
-			if !ok {
-				return nil, false
-			}
+			base := nodepath.Basename(fp)
 			it.filename = &base
 		}
 	}
@@ -320,10 +317,7 @@ func toolGalleryItem(part *jsonx.Object) (*galleryItem, bool) {
 	if !ok {
 		return nil, true
 	}
-	if base, ok := nodeBasename(cf); !ok || base != cf {
-		if !ok {
-			return nil, false
-		}
+	if nodepath.Basename(cf) != cf {
 		return nil, true
 	}
 	url := "http://localhost" + galleryCacheMarker + cf
@@ -342,27 +336,6 @@ func jsLen(s string) int {
 		}
 	}
 	return n
-}
-
-// nodeBasename is Node's path.basename; ok=false where Go does not follow
-// path.win32's rules (a drive or device prefix on Windows).
-func nodeBasename(p string) (string, bool) {
-	isSep := func(c byte) bool { return c == '/' }
-	if runtime.GOOS == "windows" {
-		if strings.Contains(p, ":") {
-			return "", false
-		}
-		isSep = func(c byte) bool { return c == '/' || c == '\\' }
-	}
-	end := len(p)
-	for end > 0 && isSep(p[end-1]) {
-		end--
-	}
-	start := end
-	for start > 0 && !isSep(p[start-1]) {
-		start--
-	}
-	return p[start:end], true
 }
 
 // writeCacheFile writes a content-addressed cache file unless it exists.

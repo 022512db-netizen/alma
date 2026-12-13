@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -55,5 +56,35 @@ func TestPrepareImageRow(t *testing.T) {
 	t.Setenv("ALMA_NODE_ROW_IMAGES", "1")
 	if rowImagesInGo() {
 		t.Fatal("kill switch ignored")
+	}
+}
+
+// A Read of a Windows path (the image the user attached, saved under
+// attachments\) is written in Go like any other: leaving it to Node put
+// every later write of a Node-less turn, the finalize too, on a Node it
+// does not have, so the stored row stopped at the thinking before the Read
+// and the answer gave way to it within a second (email feedback, Windows,
+// 2026-12-12).
+func TestPrepareImageRowWindowsReadPath(t *testing.T) {
+	r := &Runner{DataDir: t.TempDir(), PublicPort: 23001}
+	b64 := base64.StdEncoding.EncodeToString(riPNG)
+	fp := `C:\\Users\\u\\AppData\\Roaming\\alma\\attachments\\2026-12-12\\pic.png`
+	in := `{"id":"m","role":"assistant","parts":[` +
+		`{"type":"reasoning","text":"look","state":"done"},` +
+		`{"type":"tool-Read","toolCallId":"c","state":"output-available","input":{"file_path":"` + fp + `"},"output":{"is_image":true,"image_base64":"` + b64 + `","mime_type":"image/png","content":"Image"}},` +
+		`{"type":"text","text":"red"}]}`
+	row := r.prepareImageRow([]byte(in))
+	if row == nil {
+		t.Fatal("row left to Node")
+	}
+	want := "pic.png"
+	if runtime.GOOS != "windows" {
+		want = `C:\Users\u\AppData\Roaming\alma\attachments\2026-12-12\pic.png` // path.posix.basename
+	}
+	if len(row.items) != 1 || *row.items[0].filename != want {
+		t.Fatalf("gallery items %+v", row.items)
+	}
+	if !bytes.Contains(row.stored, []byte(`{"type":"text","text":"red"}`)) {
+		t.Fatalf("stored %s", row.stored)
 	}
 }
