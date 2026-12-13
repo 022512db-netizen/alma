@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -306,6 +307,30 @@ func TestHdsSwarmUnder(t *testing.T) {
 	}}
 	under := hdsSwarmUnder(snap, teams)
 	if len(under) != 2 || under["w1"] != "c" || under["w2"] != "c" {
+		t.Fatalf("under %v", under)
+	}
+}
+
+// A lead's herdr members on the same computer sit under it: a legion
+// commander's members are not rows of their own (Discord: 毛丁). Alma
+// threads and another computer's panes are left out.
+func TestHdsLeadTeams(t *testing.T) {
+	all := map[string]api.LeadSummary{
+		"herdr:p1":     {Ref: "herdr:p1", Children: []string{"herdr:p2", "alma:T9", "herdr:m2/p3", "herdr:p1"}},
+		"alma:T1":      {Ref: "alma:T1", Children: []string{"herdr:p4"}},
+		"herdr:m2/p5":  {Ref: "herdr:m2/p5", Children: []string{"herdr:m2/p6", "herdr:p7"}},
+		"herdr:lonely": {Ref: "herdr:lonely"},
+	}
+	local := hdsLeadTeams(all, herdr.LocalHostID)
+	if len(local) != 1 || local[0].Lead != "p1" || strings.Join(local[0].Panes, ",") != "p2" {
+		t.Fatalf("local %+v", local)
+	}
+	remote := hdsLeadTeams(all, "m2")
+	if len(remote) != 1 || remote[0].Lead != "p5" || strings.Join(remote[0].Panes, ",") != "p6" {
+		t.Fatalf("remote %+v", remote)
+	}
+	snap := herdr.Snapshot{Panes: []herdr.Pane{{ID: "p1", TabID: "c"}, {ID: "p2", TabID: "w"}}}
+	if under := hdsSwarmUnder(snap, local); len(under) != 1 || under["w"] != "c" {
 		t.Fatalf("under %v", under)
 	}
 }

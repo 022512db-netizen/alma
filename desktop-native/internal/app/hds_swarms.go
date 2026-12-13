@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -149,19 +150,66 @@ func hdsSwarmUnder(snap herdr.Snapshot, teams []hdsSwarmTeam) map[string]string 
 	return under
 }
 
-// hdsConversations is herdr.Conversations with each swarm worker's rows
-// marked Under its coordinator's tab.
+// hdsLeadTeams is each lead on host whose members are herdr chats there,
+// from GET /api/lead/all (leadHub.all): a legion commander's members sit
+// under the commander's row, as a swarm's workers do, not as rows of their
+// own beside it (Discord: 毛丁). Sorted by ref, so the first lead to claim
+// a tab is always the same one.
+func hdsLeadTeams(all map[string]api.LeadSummary, hostID string) []hdsSwarmTeam {
+	refs := make([]string, 0, len(all))
+	for ref := range all {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	var out []hdsSwarmTeam
+	for _, ref := range refs {
+		host, lead := hdsLeadPane(ref)
+		if lead == "" || host != hostID {
+			continue
+		}
+		t := hdsSwarmTeam{Lead: lead}
+		for _, c := range all[ref].Children {
+			if h, p := hdsLeadPane(c); p != "" && p != lead && h == hostID {
+				t.Panes = append(t.Panes, p)
+			}
+		}
+		if len(t.Panes) > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// hdsLeadPane is a herdr ref's computer and pane: herdr:<pane> is this
+// computer's, herdr:<computerId>/<pane> another's. An Alma ref has none.
+func hdsLeadPane(ref string) (host, pane string) {
+	rest, ok := strings.CutPrefix(ref, "herdr:")
+	if !ok || rest == "" {
+		return "", ""
+	}
+	if h, p, ok := strings.Cut(rest, "/"); ok {
+		return h, p
+	}
+	return herdr.LocalHostID, rest
+}
+
+// hdsConversations is herdr.Conversations with each swarm worker's and
+// lead member's rows marked Under its coordinator's tab.
 func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
 	a.hdsPollSwarms(sel)
 	list := herdr.Conversations(sel.State.Snapshot, act, pid)
 	if sel.Host == nil {
 		return list
 	}
-	h := a.hds.swarms[sel.Host.ID]
-	if h == nil || len(h.teams) == 0 {
+	var teams []hdsSwarmTeam
+	if h := a.hds.swarms[sel.Host.ID]; h != nil {
+		teams = append(teams, h.teams...)
+	}
+	teams = append(teams, hdsLeadTeams(a.leadHub().all, sel.Host.ID)...)
+	if len(teams) == 0 {
 		return list
 	}
-	under := hdsSwarmUnder(sel.State.Snapshot, h.teams)
+	under := hdsSwarmUnder(sel.State.Snapshot, teams)
 	for i := range list {
 		list[i].Under = under[list[i].Tab.ID]
 	}
