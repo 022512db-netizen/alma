@@ -160,7 +160,9 @@ fun ModelSheet(
             modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
         ) { effortPage ->
             if (effortPage && selected != null) {
-                EffortPage(modelLevels(selected), effort, setEffort)
+                EffortPage(modelLevels(selected), effort, setEffort, if (selected.fast) fast else null) { on ->
+                    if (on != fast) { Haptics.selection(); onFast(on) }
+                }
             } else Box(Modifier.fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 4.dp, bottom = searchBottom + 48.dp + 12.dp)) {
                     grouped.forEach { group ->
@@ -289,7 +291,7 @@ private fun EffortMeter(levels: List<String>, selection: String) {
 
 /** The thinking level on its own page: its name over a dot slider. */
 @Composable
-private fun EffortPage(levels: List<String>, selection: String, onSelect: (String) -> Unit) {
+private fun EffortPage(levels: List<String>, selection: String, onSelect: (String) -> Unit, fast: Boolean? = null, onFast: (Boolean) -> Unit = {}) {
     var current by remember { mutableStateOf(if (selection in levels) selection else levels.first()) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 28.dp, bottom = 48.dp),
@@ -305,6 +307,17 @@ private fun EffortPage(levels: List<String>, selection: String, onSelect: (Strin
             "Higher levels think longer before answering: better on hard problems, slower, and they use more of your usage.",
             IosFont.footnote, Theme.Text.secondary, Modifier.padding(horizontal = 12.dp), align = TextAlign.Center,
         )
+        // Picking a model that thinks lands here, so its Fast switch is
+        // here too, as in the Mac's thinking popover (Discord: tangcuyu).
+        if (fast != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 44.dp).testTag("effortFast"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T(L10n.tr("Fast"), IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+                IosToggle(fast, onFast)
+            }
+        }
     }
 }
 

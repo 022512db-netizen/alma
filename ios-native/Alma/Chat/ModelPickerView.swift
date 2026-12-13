@@ -105,7 +105,8 @@ struct ModelPickerView: View {
             }
             .navigationDestination(for: EffortRoute.self) { _ in
                 if let s = selected {
-                    EffortPage(model: s.name, levels: Self.levels(s), selection: effort, onSelect: setEffort, done: { dismiss() })
+                    EffortPage(model: s.name, levels: Self.levels(s), selection: effort, onSelect: setEffort,
+                               fast: s.fast ? Binding(get: { fastOn }, set: setFast) : nil, done: { dismiss() })
                 }
             }
         }
@@ -250,13 +251,18 @@ private struct EffortPage: View {
     let model: String
     let levels: [String]
     let onSelect: (String) -> Void
+    /// Fast, for a model that has it: picking a model that thinks lands
+    /// here, so its Fast switch is here too, as in the Mac's thinking
+    /// popover (Discord: tangcuyu).
+    let fast: Binding<Bool>?
     let done: () -> Void
     @State private var current: String
 
-    init(model: String, levels: [String], selection: String, onSelect: @escaping (String) -> Void, done: @escaping () -> Void) {
+    init(model: String, levels: [String], selection: String, onSelect: @escaping (String) -> Void, fast: Binding<Bool>? = nil, done: @escaping () -> Void) {
         self.model = model
         self.levels = levels
         self.onSelect = onSelect
+        self.fast = fast
         self.done = done
         _current = State(initialValue: levels.contains(selection) ? selection : (levels.first ?? selection))
     }
@@ -282,6 +288,17 @@ private struct EffortPage: View {
                 .foregroundStyle(Theme.Text.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
+            if let fast {
+                Toggle(isOn: fast) {
+                    Text("Fast")
+                        .font(.body)
+                        .foregroundStyle(Theme.Text.primary)
+                }
+                .toggleStyle(.almaSwitch)
+                .frame(minHeight: 44)
+                .padding(.top, 8)
+                .accessibilityIdentifier("effortFast")
+            }
             Spacer()
         }
         .padding(.horizontal, 24)
