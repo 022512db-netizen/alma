@@ -101,3 +101,25 @@ func TestHerdrOfferGateSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformSkillOffered(t *testing.T) {
+	for _, c := range []struct {
+		goos, goarch    string
+		shot, cu, voice bool
+	}{
+		{"darwin", "arm64", true, true, true},
+		{"darwin", "amd64", true, true, false},
+		{"windows", "amd64", false, false, false},
+		{"linux", "arm64", false, false, false},
+	} {
+		got := platformSkillOffered(c.goos, c.goarch)
+		if got["screenshot"] != c.shot || got["computer-use"] != c.cu || got["voice"] != c.voice {
+			t.Fatalf("%s/%s: %v", c.goos, c.goarch, got)
+		}
+		for name := range got {
+			if !offerGated[name] {
+				t.Fatalf("%s has no offer gate", name)
+			}
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -14,8 +15,24 @@ import (
 
 // offerGated are the skills server.ts gives an offer gate
 // (skillsManager.setOfferGate): herdr, and board, whose cards run in herdr
-// chats. Both read herdrAvailable.
-var offerGated = map[string]bool{"herdr": true, "board": true}
+// chats, which read herdrAvailable; and the skills that need a Mac
+// (platformSkillOffered).
+var offerGated = map[string]bool{"herdr": true, "board": true, "screenshot": true, "computer-use": true, "voice": true}
+
+// platformSkillOffered is electron/skills/skillsManager.ts's: screenshot and
+// computer-use only on a Mac, voice (Qwen3-TTS) only on Apple silicon.
+func platformSkillOffered(goos, goarch string) map[string]bool {
+	mac := goos == "darwin"
+	return map[string]bool{"screenshot": mac, "computer-use": mac, "voice": mac && goarch == "arm64"}
+}
+
+// skillOfferGate is the gate server.ts sets for the gated skill name.
+func skillOfferGate(ctx context.Context, db *sql.DB, name string) func() (bool, string) {
+	if offered, ok := platformSkillOffered(runtime.GOOS, runtime.GOARCH)[strings.ToLower(name)]; ok {
+		return func() (bool, string) { return offered, runtime.GOOS + "/" + runtime.GOARCH }
+	}
+	return herdrOfferGate(ctx, db, name)
+}
 
 // herdrGate is herdrAvailable in Go (herdr.Availability), cached like
 // core-setup's binary lookup.

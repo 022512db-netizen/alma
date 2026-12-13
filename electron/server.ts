@@ -661,7 +661,7 @@ const WHISPER_HEADERS_TIMEOUT_MS = 20_000;
 
 // Copilot account ids name files under userData/.copilot_accounts.
 const COPILOT_ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-import { skillsManager, type Skill } from './skills/skillsManager';
+import { platformSkillOffered, skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
@@ -9878,6 +9878,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         skillsManager.setOfferGate('herdr', () => herdrAvailable() && !builtinCoderChosen(this.coderAgentSelection()));
         // Boards run their cards in herdr chats: offered with it.
         skillsManager.setOfferGate('board', herdrAvailable);
+        // Skills that run only on a Mac (screencapture, the computer-use helper,
+        // Qwen3-TTS on Apple silicon) are not offered on Windows or Linux (Discord: Aice).
+        for (const [name, offered] of Object.entries(platformSkillOffered(process.platform, process.arch))) {
+            skillsManager.setOfferGate(name, () => offered);
+        }
         // The card-scoped consultant (explains/suggests only; no write path to the card)
         registerProjectCardConsultRoutes(this.app);
         // Draft a project card from a one-line hint (new-project flow): the

@@ -130,6 +130,17 @@ function newestBundledState(states: Map<string, SkillDBState>, skill: { id: stri
     return byDir.updatedAt > own.updatedAt ? byDir : own;
 }
 
+/**
+ * Whether each bundled skill that needs a Mac is offered on this platform:
+ * screenshot runs screencapture, computer-use drives other Mac apps, and
+ * voice runs Qwen3-TTS on Apple silicon. Elsewhere they stay enabled in
+ * Settings but are not offered to a turn.
+ */
+export function platformSkillOffered(platform: string, arch: string): Record<string, boolean> {
+    const mac = platform === 'darwin';
+    return { screenshot: mac, 'computer-use': mac, voice: mac && arch === 'arm64' };
+}
+
 class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
