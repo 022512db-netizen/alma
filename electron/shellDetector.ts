@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as os from 'node:os';
 
 export interface ShellInfo {
     path: string;
@@ -201,6 +202,28 @@ export function getPosixShell(
     return '/bin/sh';
 }
 
+/**
+ * The shell a terminal tab a person opens runs with no terminal.shell: their
+ * own login shell, fish or nu included ($SHELL, else the account's), not
+ * getPosixShell's sh-syntax pick for the agent's commands, which gave a fish
+ * user macOS's bash 3.2 (Discord: littlepoint).
+ */
+export function getUserShell(
+    env: Record<string, string | undefined> = process.env,
+    isExec: (file: string) => boolean = file => isExecutableFile(file, process.platform),
+    accountShell: () => string | undefined = () => os.userInfo().shell ?? undefined
+): string {
+    const sh = (env.SHELL || '').trim();
+    if (sh && path.posix.isAbsolute(sh) && isExec(sh)) return sh;
+    try {
+        const a = accountShell();
+        if (a && path.posix.isAbsolute(a) && isExec(a)) return a;
+    } catch {
+        /* no account entry */
+    }
+    return getPosixShell(env);
+}
+
 /** settings terminal.shell: the program a new terminal tab runs, '' for the default. */
 let terminalShellPreference = '';
 
@@ -269,7 +292,7 @@ let warnedShell = '';
 
 /**
  * The shell a terminal tab the user opens runs: settings terminal.shell
- * when it resolves, else the default (getInteractiveShell), with a warning
+ * when it resolves, else the default (getUserShell; Windows: getInteractiveShell), with a warning
  * once per bad value.
  */
 export function getTerminalShell(): string {
@@ -282,7 +305,7 @@ export function getTerminalShell(): string {
             console.warn(`[Terminal] terminal.shell "${pref}" was not found or is not executable; using the default shell`);
         }
     }
-    return getInteractiveShell();
+    return process.platform === 'win32' ? getInteractiveShell() : getUserShell();
 }
 
 /**

@@ -8,6 +8,7 @@ import {
     getPosixShell,
     getShellInfo,
     getTerminalShell,
+    getUserShell,
     getWindowsPowerShellPath,
     isPwsh,
     resolveTerminalShell,
@@ -150,5 +151,20 @@ describe('getPosixShell (tool commands on macOS/Linux)', () => {
     it('falls back to sh when there is no bash, and to bash when SHELL is unset', () => {
         expect(getPosixShell({ SHELL: '/usr/bin/fish' }, has([]))).toBe('/bin/sh');
         expect(getPosixShell({}, has(['/bin/bash']))).toBe('/bin/bash');
+    });
+});
+
+describe('getUserShell (a terminal tab a person opens)', () => {
+    // A fish login shell stays fish in the user's own tab (the agent's
+    // commands still get bash): it gave macOS's bash 3.2 (Discord: littlepoint).
+    const isExec = existsIn(['/opt/homebrew/bin/fish', '/bin/zsh', '/bin/bash']);
+    it('runs $SHELL whatever its syntax', () => {
+        expect(getUserShell({ SHELL: '/opt/homebrew/bin/fish' }, isExec, () => '/bin/zsh')).toBe('/opt/homebrew/bin/fish');
+    });
+    it('takes the account shell when $SHELL is missing (a launchd start)', () => {
+        expect(getUserShell({}, isExec, () => '/bin/zsh')).toBe('/bin/zsh');
+    });
+    it('falls back to the posix pick', () => {
+        expect(getUserShell({ SHELL: '/gone/fish' }, isExec, () => undefined)).toBe(getPosixShell({ SHELL: '/gone/fish' }));
     });
 });
