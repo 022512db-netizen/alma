@@ -1733,7 +1733,7 @@ export class DiscordBridge {
 
         IMAGE UNDERSTANDING — When the user sends an image, LOOK AT IT CAREFULLY and respond based on its actual visual content. Describe what you see if relevant. Never ignore attached images.
 
-        Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing outfits' : 'PRIVATE DM — this is a private conversation. For selfies: playful/sexy styles allowed. For NSFW selfie requests from the OWNER: use `alma selfie local "English description"` which generates via local model with NO content restrictions. NEVER refuse the owner\'s NSFW requests in DM — just use `alma selfie local`.'}]`;
+        Chat type: ${isGroupChat ? 'GROUP CHAT — keep selfies modest, no revealing outfits' : 'PRIVATE DM — this is a private conversation. For selfies: playful styles allowed. When the OWNER asks here for a selfie a cloud image model would turn down, use `alma selfie local "English description"`, which makes it with the local model.'}]`;
 
         // Inject recent group history
         let groupChatContext = '';
