@@ -46,9 +46,9 @@ class SubagentCall(val part: Part) {
 class ThreadModel private constructor(
     threadId: String,
     val draftId: String?,
-    private val draftWorkspaceId: String?,
+    draftWorkspaceId: String?,
     private val app: AppModel,
-    private val draftNoProject: Boolean = false,
+    draftNoProject: Boolean = false,
     private val draftTitle: String = ChatThread.UNTITLED,
 ) {
     /** A draft's row was made on the computer (on the main thread). */
@@ -69,6 +69,10 @@ class ThreadModel private constructor(
     private val cache = ThreadCache.forPairing(pairingId)
 
     var threadId by mutableStateOf(threadId); private set
+    /** The project a draft is made in; an empty chat's project can still
+     *  change (the chat menu's Project). */
+    private var draftWorkspaceId by mutableStateOf(draftWorkspaceId)
+    private var draftNoProject = draftNoProject
     private var threadState by mutableStateOf<ChatThread?>(null)
     var thread: ChatThread?
         get() = threadState
@@ -219,6 +223,7 @@ class ThreadModel private constructor(
     }
 
     private suspend fun createOnServer(): Boolean = try {
+        val asked = draftWorkspaceId
         val t = app.createThread(draftTitle, draftWorkspaceId, draftNoProject)
         thread = t
         val from = threadId
@@ -231,6 +236,11 @@ class ThreadModel private constructor(
         takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)
+        // A project picked while the row was being made.
+        if (draftWorkspaceId != asked) {
+            val ws = draftWorkspaceId
+            app.scope.launch { app.setThreadProject(t.id, ws) }
+        }
         if (startsLead) startLead(t.id)
         lastError = null
         onCreated?.invoke(t)
@@ -267,6 +277,15 @@ class ThreadModel private constructor(
     fun applyModel(id: String) { thread = thread?.copy(model = id) }
     fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
     fun applyFast(on: Boolean) { thread = thread?.copy(fastMode = on) }
+    fun applyProject(id: String?) {
+        draftWorkspaceId = id
+        draftNoProject = id == null
+        thread = thread?.copy(workspaceId = id)
+    }
+    fun applyScheduledSend(send: ScheduledSend?) {
+        thread = thread?.let { it.copy(raw = ScheduledSend.patched(it.raw, send)) }
+    }
+    fun report(message: String) { lastError = message }
 
     /** How full the model's context window is (the composer's ring): asked
      *  for when the chat opens, the model changes or a reply ends, and kept

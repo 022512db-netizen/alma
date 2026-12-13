@@ -23,6 +23,7 @@ import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ContextUsage
 import me.yetone.alma.chat.ModelInfo
+import me.yetone.alma.chat.scheduledSend
 import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
@@ -1542,6 +1543,33 @@ class AppModel {
         threadModels[id]?.applyEffort(effort)
         runCatching { api.updateThread(id, JsonValue.of("reasoningEffort" to effort, "skipUpdatedAt" to true)) }
             .onFailure { Log.app.error("setThreadEffort failed: ${it.message}") }
+    }
+
+    /** An empty chat's project (the chat menu's Project); null: No project.
+     *  A draft whose row isn't made yet keeps it for the row. */
+    suspend fun setThreadProject(id: String, workspaceId: String?) {
+        patchThread(id) { it.copy(workspaceId = workspaceId) }
+        threadModels[id]?.applyProject(workspaceId)
+        if (id.startsWith("draft-")) return
+        val api = api ?: return
+        runCatching { api.updateThread(id, JsonValue.of("workspaceId" to workspaceId, "skipUpdatedAt" to true)) }
+            .onFailure { Log.app.error("setThreadProject failed: ${it.message}") }
+    }
+
+    /** Set (or, with null [text], cancel) the chat's scheduled send. Shown
+     *  at once, put back if the computer says no. */
+    suspend fun setScheduledSend(id: String, text: String?, at: java.time.Instant = java.time.Instant.now()): Boolean {
+        val api = api ?: return false
+        val m = threadModels[id]
+        val before = m?.thread?.scheduledSend
+        m?.applyScheduledSend(text?.let { me.yetone.alma.chat.ScheduledSend(it, at) })
+        return runCatching {
+            if (text == null) api.cancelScheduledSend(id) else api.setScheduledSend(id, text, at.toEpochMilli())
+        }.onFailure {
+            Log.app.error("setScheduledSend failed: ${it.message}")
+            m?.applyScheduledSend(before)
+            m?.report(it.message ?: "Couldn't schedule the send")
+        }.isSuccess
     }
 
     /** Switch an existing chat's Fast mode, kept on the chat like its

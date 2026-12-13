@@ -377,6 +377,17 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.put("/api/threads/\(id)", json: fields))
     }
 
+    /// The chat's scheduled send (electron/scheduledSend.ts): replaces the
+    /// one set; a time already past sends now.
+    func setScheduledSend(_ threadId: String, text: String, at: Date) async throws {
+        _ = try check(await backend.put("/api/threads/\(threadId)/scheduled-send",
+                                        json: ["text": .string(text), "at": .number((at.timeIntervalSince1970 * 1000).rounded())]))
+    }
+
+    func cancelScheduledSend(_ threadId: String) async throws {
+        _ = try check(await backend.delete("/api/threads/\(threadId)/scheduled-send"))
+    }
+
     // MARK: Composer pickers
 
     /// Skills the Mac knows, for the composer's `/` menu (content omitted).

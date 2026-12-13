@@ -1495,3 +1495,15 @@
 
 "No archived chats" = "没有已归档的对话";
 "Unarchive" = "取消归档";
+
+/* Scheduled send (ScheduledSend.swift) */
+"Schedule a Send…" = "定时发送…";
+"Schedule a Send" = "定时发送";
+"Schedule" = "设定";
+"Time" = "时间";
+"30 min" = "30 分钟";
+"1 hour" = "1 小时";
+"3 hours" = "3 小时";
+"5 hours" = "5 小时";
+"Cancel Scheduled Send" = "取消定时发送";
+"Sends “%@” at %@" = "%2$@ 发送“%1$@”";

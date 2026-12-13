@@ -216,6 +216,7 @@ fun ChatView(
     val legion = remember(leadRef) { leadRef?.let { me.yetone.alma.legion.LegionModel(it) } }
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
+    var scheduleShown by remember { mutableStateOf(false) }
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
@@ -223,6 +224,21 @@ fun ChatView(
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
+        // An empty chat's project, as the Mac's composer picks it; locked
+        // once the chat has messages (Discord: xiaoyumuxi).
+        if (model.messages.isEmpty()) {
+            val projects = me.yetone.alma.threads.ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
+            val current = model.workspaceId?.takeIf { id -> projects.any { it.id == id } }
+            val pick: (String?) -> Unit = { id -> scope.launch { app.setThreadProject(model.threadId, id) } }
+            add(MenuItem(
+                "Project", "folder",
+                enabled = app.status.isOnline,
+                subtitle = projects.firstOrNull { it.id == current }?.displayName ?: L10n.tr("No project"),
+                children = projects.map { w -> MenuItem(w.displayName, checked = w.id == current) { pick(w.id) } } +
+                    MenuItem("No project", "tray", checked = current == null) { pick(null) },
+            ))
+        }
+        add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
         add(MenuItem.Divider)
         // The chat directs threads instead of doing the work.
         add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
@@ -1074,6 +1090,25 @@ fun ChatView(
                     if (legion != null) me.yetone.alma.legion.LegionBar(app, legion, leadBackend, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
                     // The threads this chat leads: a strip that opens the lead's panel.
                     if (lead != null) LeadBar(lead, leadBackend, modeSwitch = true, onOpen = openLead, modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
+                    // A send the chat makes by itself later (Discord: xiaoyumuxi).
+                    val scheduled = if (personalChat) null else model.thread?.scheduledSend
+                    androidx.compose.animation.AnimatedVisibility(
+                        scheduled != null,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f))),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f))),
+                    ) {
+                        var last by remember { mutableStateOf(scheduled) }
+                        if (scheduled != null) last = scheduled
+                        last?.let { s ->
+                            ScheduledSendStrip(
+                                s,
+                                edit = { scheduleShown = true },
+                                sendNow = { scope.launch { app.setScheduledSend(model.threadId, s.text) } },
+                                cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
+                                modifier = Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp),
+                            )
+                        }
+                    }
                     ComposerView(model, if (personalChat) emptyList() else chatMenu(showsModel = false))
                 }
             }
@@ -1192,6 +1227,14 @@ fun ChatView(
                 lead?.refresh()
                 openLead(target.open)
             }
+        }
+        if (scheduleShown) {
+            ScheduledSendSheet(
+                model.thread?.scheduledSend,
+                onDismiss = { scheduleShown = false },
+                schedule = { text, at -> app.setScheduledSend(model.threadId, text, at) },
+                cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
+            )
         }
         if (showSubagents) SubagentListSheet(model.threadId) { showSubagents = false }
         if (showWorkspace) {

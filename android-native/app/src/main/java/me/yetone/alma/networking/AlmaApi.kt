@@ -373,6 +373,16 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.put("/api/threads/$id", fields))
     }
 
+    /** The chat's scheduled send (electron/scheduledSend.ts): [atMs] in the
+     *  past sends it now. */
+    suspend fun setScheduledSend(id: String, text: String, atMs: Long) {
+        check(backend.put("/api/threads/$id/scheduled-send", JsonValue.of("text" to text, "at" to atMs.toDouble())))
+    }
+
+    suspend fun cancelScheduledSend(id: String) {
+        check(backend.delete("/api/threads/$id/scheduled-send"))
+    }
+
     suspend fun skills(workspacePath: String?): List<SkillInfo> =
         check(backend.get("/api/skills" + query("workspacePath" to workspacePath))).json?.get("skills")?.array.orEmpty().mapNotNull { SkillInfo.from(it) }
 

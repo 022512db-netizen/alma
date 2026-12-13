@@ -13,9 +13,9 @@ final class ThreadModel {
     /// Set when this chat was opened before the server row existed.
     let draftId: String?
     /// The project a draft is created under, if any.
-    private let draftWorkspaceId: String?
+    private var draftWorkspaceId: String?
     /// A draft started in the "No project" group: no default project.
-    private let draftNoProject: Bool
+    private var draftNoProject: Bool
     /// The title a draft's row is created with.
     private var draftTitle = ChatThread.untitled
     /// A draft's row was made on the Mac.
@@ -194,6 +194,7 @@ final class ThreadModel {
             return false
         }
         do {
+            let asked = draftWorkspaceId
             let t = try await app.createThread(title: draftTitle, workspaceId: draftWorkspaceId, noProject: draftNoProject)
             thread = t
             let from = threadId
@@ -206,6 +207,8 @@ final class ThreadModel {
             activePath = t.activePath
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
+            // Another project picked from the menu while the row was made.
+            if draftWorkspaceId != asked { Task { [app, draftWorkspaceId] in await app.setThreadProject(t.id, to: draftWorkspaceId) } }
             if startsLead, let api {
                 // Not fatal: the chat exists, and Lead mode can be switched
                 // on from its menu.
@@ -239,6 +242,25 @@ final class ThreadModel {
     func applyTitle(_ title: String) { thread?.title = title }
     func applyModel(_ id: String) { thread?.model = id }
     func applyEffort(_ effort: String) { thread?.reasoningEffort = effort }
+    /// Another project for a chat with no messages yet (nil: No project),
+    /// before its row exists too.
+    func applyProject(_ id: String?) {
+        draftWorkspaceId = id
+        draftNoProject = id == nil
+        thread?.workspaceId = id
+    }
+    /// A failure of something done from the chat's menus, shown as a send's is.
+    func report(_ message: String) { lastError = message }
+    /// `metadata.scheduledSend` set here at once; `thread_updated` brings the same.
+    func applyScheduledSend(_ send: ScheduledSend?) {
+        guard var t = thread, case .object(var o) = t.raw else { return }
+        var meta: [String: JSONValue] = [:]
+        if case .object(let m)? = o["metadata"] { meta = m }
+        meta["scheduledSend"] = send.map { ["text": .string($0.text), "at": .number(($0.at.timeIntervalSince1970 * 1000).rounded())] } ?? .null
+        o["metadata"] = .object(meta)
+        t.raw = .object(o)
+        thread = t
+    }
     func applyFast(_ on: Bool) { thread?.fastMode = on }
 
     /// How full the model's context window is (the composer's ring): asked

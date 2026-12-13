@@ -74,6 +74,7 @@ struct ChatView: View {
     @State private var legion = LegionModel()
     @State private var legionShown = false
     @State private var handOffShown = false
+    @State private var scheduleShown = false
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
     /// The floating Mac-screen thumbnail was closed for this turn.
     @State private var screenPIPDismissed = false
@@ -231,6 +232,19 @@ struct ChatView: View {
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
         }
         if !personalChat {
+            // Before the first message, as the Mac composer's project chip.
+            if model.messages.isEmpty {
+                Picker(selection: projectChoice) {
+                    ForEach(projectChoices) { ws in
+                        Label(ws.displayName, systemImage: "folder").tag(Optional(ws.id))
+                    }
+                    Label("No project", systemImage: "tray").tag(String?.none)
+                } label: { Label("Project", systemImage: "folder") }
+                .pickerStyle(.menu)
+                .disabled(!app.status.isOnline)
+            }
+            Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
+                .disabled(!app.status.isOnline || model.thread == nil)
             Divider()
             Toggle(isOn: leadMode) {
                 Label(String(localized: "lead.mode", defaultValue: "Lead mode"), systemImage: "point.3.connected.trianglepath.dotted")
@@ -241,6 +255,19 @@ struct ChatView: View {
             }
             .disabled(!app.status.isOnline || leadContext == nil)
         }
+    }
+
+    private var projectChoices: [Workspace] {
+        ThreadGrouping.ordered(app.projectWorkspaces, order: app.projectOrder, id: \.id, name: \.displayName)
+    }
+    private var projectChoice: Binding<String?> {
+        Binding(get: {
+            let id = model.workspaceId
+            return app.projectWorkspaces.contains { $0.id == id } ? id : nil
+        }, set: { id in
+            Haptics.selection()
+            Task { await app.setThreadProject(model.threadId, to: id) }
+        })
     }
 
     /// The chat to the lead endpoints; none for a draft or Alma's own.
@@ -1520,6 +1547,13 @@ struct ChatView: View {
         }
         .leadLinks(lead, context: leadContext, allowsLeadMode: true, sheetShown: $leadShown)
         .leadHandOff(context: leadContext, isPresented: $handOffShown)
+        .sheet(isPresented: $scheduleShown) {
+            ScheduledSendSheet(current: model.thread?.scheduledSend, schedule: { text, at in
+                await app.setScheduledSend(model.threadId, text: text, at: at)
+            }, cancel: {
+                Task { await app.setScheduledSend(model.threadId, text: nil) }
+            })
+        }
         .legion(legion, context: personalChat ? nil : LegionContext.alma(model.threadId), sheetShown: $legionShown)
         .bottomBand(page: Theme.Personal.page) {
             VStack(spacing: 8) {
@@ -1535,6 +1569,15 @@ struct ChatView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .transition(.floatUp)
                 }
+                if !personalChat, let send = model.thread?.scheduledSend {
+                    ScheduledSendStrip(send: send, edit: { scheduleShown = true }, sendNow: {
+                        Task { await app.setScheduledSend(model.threadId, text: send.text) }
+                    }, cancel: {
+                        Task { await app.setScheduledSend(model.threadId, text: nil) }
+                    })
+                    .padding(.horizontal, Theme.Spacing.gutter)
+                    .transition(.floatUp)
+                }
                 // Sunk (a negative gap), the composer rests on a shallower safe
                 // area (below) with nothing under it.
                 ComposerView(model: model, bottomGap: max(0, composerBottomGap), placeholder: isLead ? Lead.placeholder : nil,
@@ -1543,6 +1586,7 @@ struct ChatView: View {
             }
             .animation(Lead.enter, value: lead.showsStrip)
             .animation(Lead.enter, value: legion.shows)
+            .animation(Lead.enter, value: model.thread?.scheduledSend)
             .readableColumn()
             // On the band, not the scroll view: there the band's fade
             // is drawn over it and dims its lower half.

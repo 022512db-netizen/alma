@@ -1463,6 +1463,38 @@ final class AppModel {
         }
     }
 
+    /// Move a chat with no messages yet to another project (nil: No
+    /// project), as the Mac composer's project chip does before the first
+    /// message (Discord: xiaoyumuxi).
+    func setThreadProject(_ id: String, to workspaceId: String?) async {
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].workspaceId = workspaceId }
+        threadModels[id]?.applyProject(workspaceId)
+        guard let api, !id.hasPrefix("draft-") else { return }
+        do {
+            try await api.updateThread(id, fields: ["workspaceId": workspaceId.map(JSONValue.string) ?? .null, "skipUpdatedAt": .bool(true)])
+        } catch {
+            Log.app.error("setThreadProject failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Set (or, with nil, cancel) a chat's scheduled send. False when the
+    /// computer refused it, after showing why.
+    @discardableResult
+    func setScheduledSend(_ id: String, text: String?, at: Date = Date()) async -> Bool {
+        guard let api else { return false }
+        let before = threadModels[id]?.thread?.scheduledSend
+        threadModels[id]?.applyScheduledSend(text.map { ScheduledSend(text: $0, at: max(at, Date())) })
+        do {
+            if let text { try await api.setScheduledSend(id, text: text, at: at) } else { try await api.cancelScheduledSend(id) }
+            return true
+        } catch {
+            threadModels[id]?.applyScheduledSend(before)
+            threadModels[id]?.report(error.localizedDescription)
+            Log.app.error("setScheduledSend failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     /// Switch an existing chat's Fast mode, kept on the chat like its
     /// thinking level so the Mac shows the same (Discord: Blues).
     func setThreadFast(_ id: String, to on: Bool) async {
