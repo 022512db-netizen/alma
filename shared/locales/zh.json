@@ -2641,6 +2641,7 @@
             "resources": "MCP 资源",
             "resourcesDescription": "浏览并查看已连接 MCP 服务器提供的资源",
             "resourcesLabel": "个资源",
+            "toolsLabel": "个工具",
             "selectResource": "选择要查看的资源",
             "viewResources": "资源"
         },

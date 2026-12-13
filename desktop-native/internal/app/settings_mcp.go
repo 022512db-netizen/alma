@@ -25,6 +25,10 @@ type mcState struct {
 	// useMCPServers
 	servers      []api.MCServer
 	reconnecting map[string]bool
+	// The connected servers' tools, and the cards showing theirs
+	// (Discord: xinmm).
+	tools     []api.CmpMCPTool
+	toolsOpen map[string]bool
 
 	// useMCPMarketplace
 	mkLoading, mkValidating bool
@@ -123,9 +127,13 @@ func (a *App) mcLoadServers(st *mcState) {
 	client, ctx := a.client, a.ctx
 	go func() {
 		list, err := client.MCList(ctx)
+		tools, terr := client.CmpMCPTools(ctx)
 		a.update(func() {
 			if err == nil {
 				st.servers = list
+			}
+			if terr == nil {
+				st.tools = tools
 			}
 			st.loaded = true
 		})
@@ -241,8 +249,12 @@ func (a *App) mcPollStatus(st *mcState, name string, left int) {
 		if err != nil {
 			return
 		}
+		tools, terr := client.CmpMCPTools(ctx)
 		a.update(func() {
 			st.servers = list
+			if terr == nil {
+				st.tools = tools
+			}
 			for _, s := range list {
 				if s.Name == name && s.Status == "connecting" {
 					a.mcPollStatus(st, name, left-1)

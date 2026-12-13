@@ -2660,6 +2660,7 @@
             "resources": "Ресурсы MCP",
             "resourcesDescription": "Просматривайте ресурсы подключённых серверов MCP",
             "resourcesLabel": "ресурсы",
+            "toolsLabel": "инструменты",
             "selectResource": "Выберите ресурс для просмотра",
             "viewResources": "Ресурсы"
         },

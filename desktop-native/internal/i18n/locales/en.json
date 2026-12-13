@@ -2642,6 +2642,7 @@
             "resources": "MCP Resources",
             "resourcesDescription": "Browse and view resources from connected MCP servers",
             "resourcesLabel": "resources",
+            "toolsLabel": "tools",
             "selectResource": "Select a resource to view",
             "viewResources": "Resources"
         },

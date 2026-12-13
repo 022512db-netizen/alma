@@ -277,9 +277,13 @@ func (a *App) mcInstalledTab(c *ui.Context, p *theme.Palette, st *mcState) {
 	for _, r := range st.resources {
 		resCount[r.ServerName]++
 	}
+	tools := map[string][]api.CmpMCPTool{}
+	for _, t := range st.tools {
+		tools[t.ServerName] = append(tools[t.ServerName], t)
+	}
 	sgList(c, func() {
 		for _, s := range st.servers {
-			a.mcServerCard(c.Key("sv-"+s.ID), p, st, s, resCount[s.Name])
+			a.mcServerCard(c.Key("sv-"+s.ID), p, st, s, resCount[s.Name], tools[s.Name])
 		}
 	})
 }
@@ -300,14 +304,27 @@ func mcStatusBadge(c *ui.Context, p *theme.Palette, status string) {
 	}
 }
 
-func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.MCServer, nres int) {
+func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.MCServer, nres int, tools []api.CmpMCPTool) {
 	T := g4T
 	busy := st.reconnecting[s.Name]
+	open := st.toolsOpen[s.Name] && len(tools) > 0
 	sCard(c, p, func() {
 		ui.Column(c).Gap(sgTextY).Children(func() {
 			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				g4Text(c, s.Name, 13, 19.5, 600, p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				mcStatusBadge(c, p, s.Status)
+				if len(tools) > 0 {
+					o := mcSecondary(p, strconv.Itoa(len(tools))+" "+T("settings.mcp.toolsLabel", "tools"), siChevronDown, 10)
+					if open {
+						o = mcOutline(p, o.label, siChevronDown, 10)
+					}
+					if mcBadge(c.Key("sv-tools"), o).Cursor(ui.CursorPointer).Clicked() {
+						if st.toolsOpen == nil {
+							st.toolsOpen = map[string]bool{}
+						}
+						st.toolsOpen[s.Name] = !open
+					}
+				}
 				if nres > 0 {
 					mcBadge(c, mcSecondary(p, strconv.Itoa(nres)+" "+T("settings.mcp.resourcesLabel", "resources"), siMCFolderOpen, 8.125))
 				}
@@ -355,6 +372,9 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 					}
 				})
 			})
+			if open {
+				mcToolList(c, p, tools)
+			}
 			if s.LastError != "" {
 				sgNote(c, g4Red500.Alpha(0.2), g4Red500.Alpha(0.1)).Children(func() {
 					ui.Icon(c, siMCCircleAlert).Size(12, 12).TextColor(g4Red500).Margin(sgNoteIconY, 0, 0, 0).Shrink(0)
@@ -362,5 +382,20 @@ func (a *App) mcServerCard(c *ui.Context, p *theme.Palette, st *mcState, s api.M
 				})
 			}
 		})
+	})
+}
+
+// mcToolList is a connected server's tools under its card: each name in
+// mono with its description beside it, two lines at most (Discord: xinmm).
+func mcToolList(c *ui.Context, p *theme.Palette, tools []api.CmpMCPTool) {
+	ui.Column(c).Padding(6.5, sgCodePadX).Radius(sgCodeRadius).Background(p.Muted).Gap(6.5).Children(func() {
+		for _, t := range tools {
+			ui.Column(c.Key("tl-" + t.Name)).Gap(1).MinWidth(0).Children(func() {
+				g4Text(c, t.Name, textXs, 16, 600, p.Foreground).Font(theme.FontMono).MaxLines(1).Ellipsis("…")
+				if d := strings.TrimSpace(t.Description); d != "" {
+					g4Xs(c, d, p.MutedForeground).MaxLines(2).Ellipsis("…")
+				}
+			})
+		}
 	})
 }

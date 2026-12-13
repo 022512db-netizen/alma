@@ -2594,6 +2594,7 @@
             "resources": "MCP リソース",
             "resourcesDescription": "接続中の MCP サーバーのリソースを閲覧・表示します",
             "resourcesLabel": "件のリソース",
+            "toolsLabel": "件のツール",
             "selectResource": "表示するリソースを選択",
             "viewResources": "リソース"
         },
