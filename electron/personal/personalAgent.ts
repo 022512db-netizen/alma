@@ -38,6 +38,7 @@ import {
     type TriageDecision,
     CATEGORY_LABELS,
     backgroundRulesText,
+    buildRoutineDigestPrompt,
     buildTriagePrompt,
     classifyToolCall,
     codingCommandKind,
@@ -66,6 +67,7 @@ import {
     stringField,
     systemReminder,
     triageMemoryQuery,
+    routineDigestMemoryQuery,
     turnEndFailure,
 } from './policy';
 
@@ -85,6 +87,8 @@ export interface BackgroundRun {
     completedAt?: string;
     summary?: string;
     error?: string;
+    /** A routine run via the agent: told in the agent's words, whatever Report results says. */
+    viaAgent?: boolean;
     costUsd: number;
     jobId?: string;
     cronRunId?: string;
@@ -780,6 +784,10 @@ export class PersonalAgent implements PersonalAgentApi {
             return;
         }
         const failed = !!error && !/^\[Delivery (Success|Skipped)\]/.test(error);
+        if (!failed && !nothing && !inMain && job.payload?.viaAgent && this.host) {
+            void this.digestRoutine(run, job, result ?? '');
+            return;
+        }
         this.finishRun(
             run,
             failed ? 'failed' : 'done',
@@ -789,6 +797,26 @@ export class PersonalAgent implements PersonalAgentApi {
             !inMain && (failed || !nothing),
             failed || nothing ? undefined : reportOf(result, REPORT_IN_CHAT_MAX)
         );
+    }
+
+    /**
+     * A routine run via the agent is not posted as it came. The agent reads the
+     * result with USER.md and what it remembers, then stays quiet or tells the
+     * user in its own words (Discord: Aice). A model that gives nothing back
+     * leaves the report as it came.
+     */
+    private async digestRoutine(run: BackgroundRun, job: RoutineJob, result: string): Promise<void> {
+        run.viaAgent = true;
+        const host = this.host!;
+        const ended = run.completedAt;
+        const memories = (await host.relatedMemories?.(routineDigestMemoryQuery(job.name, result)).catch(() => [])) ?? [];
+        const { system, prompt } = buildRoutineDigestPrompt(job.name, job.payload?.agentTurn ?? '', result, readUserProfile(), memories);
+        const out = ((await host.smallText(system, prompt).catch(() => '')) ?? '').trim();
+        // Stopped or closed while the agent read it.
+        if (run.stopped || run.completedAt !== ended) return;
+        if (!out) this.finishRun(run, 'done', reportOf(result), undefined, true, reportOf(result, REPORT_IN_CHAT_MAX));
+        else if (isQuietRunReply(out)) this.finishRun(run, 'done', 'Nothing to report', undefined, false);
+        else this.finishRun(run, 'done', reportOf(result), undefined, true, out);
     }
 
     /** The cron service, for the check-in routine. */
@@ -1709,7 +1737,8 @@ export class PersonalAgent implements PersonalAgentApi {
         this.changed();
         // A milestone still waiting for the main conversation is old news now.
         this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
-        if (!report || !this.settings().reportResults || !this.mainThreadId()) return;
+        // A routine run via the agent asked to be told, whatever Report results says.
+        if (!report || (!this.settings().reportResults && !run.viaAgent) || !this.mainThreadId()) return;
         // A success with nothing to say posts nothing: no placeholder bubble.
         // A failure always speaks, so the user can see why.
         if (status !== 'failed' && isQuietRunReply(summary)) return;
@@ -1914,7 +1943,7 @@ const REPLYING_SOURCES = new Set(['steering-followup', FOLLOWUP_SOURCE]);
 export interface RoutineJob {
     id: string;
     name: string;
-    payload?: { threadId?: string; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo };
+    payload?: { threadId?: string; personalCheckIn?: boolean; replyTo?: ChatMessageReplyTo; agentTurn?: string; viaAgent?: boolean };
 }
 
 let current: PersonalAgentApi | null = null;

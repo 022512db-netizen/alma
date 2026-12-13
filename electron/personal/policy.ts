@@ -645,6 +645,45 @@ export const TRIAGE_ABOUT_LIMIT = 3000;
 /** How much of each remembered fact triage reads. */
 export const TRIAGE_MEMORY_LIMIT = 500;
 
+/** How much of a routine's result the agent reads. */
+export const ROUTINE_DIGEST_RESULT_LIMIT = 12000;
+
+/** What the agent asks memory about a routine's result. */
+export function routineDigestMemoryQuery(name: string, result: string): string {
+    return `${name}\n${clip(result, 500)}`.trim();
+}
+
+/**
+ * A routine marked "via the agent" (payload.viaAgent, `alma cron --via-agent`)
+ * hands its result to the personal agent, which decides with USER.md and what
+ * it remembers whether the user hears of it, and says it as their agent would,
+ * instead of the result being posted or pushed as it came (Discord: Aice).
+ * server-go/internal/personal BuildRoutineDigestPrompt is the same.
+ */
+export function buildRoutineDigestPrompt(name: string, task: string, result: string, about = '', memories: string[] = []): { system: string; prompt: string } {
+    about = about.trim();
+    memories = memories.map(x => x.trim()).filter(Boolean);
+    const system = [
+        "You are the user's personal agent. One of their scheduled background tasks just finished; its result is below. Its result was not shown to the user: you decide whether they hear of it now, and you tell them.",
+        'If the result holds nothing new and nothing the user would want to know (all clear, no change, a routine status), reply with exactly: nothing to report',
+        'Otherwise write the message to the user yourself, as their agent texting them: what matters to them first, then what they need to act on, and leave out the rest. Keep every fact, number, name, date and link you use exactly as the result gives it, and add no facts the result does not have. No preamble, no sign-off, no mention of being a scheduled task unless it helps. Write in the language the task is written in.',
+        about
+            ? "The user's own notes about themselves (USER.md) come after the result. What they say matters to them, or how they want to be told things, outranks these defaults."
+            : '',
+        memories.length
+            ? 'What you remember about the user from earlier conversations that relates to this result comes after it too: use it to judge what matters and to connect the result to what they are doing.'
+            : '',
+    ]
+        .filter(Boolean)
+        .join('\n');
+    const lines = [`Task: ${name}`];
+    if (task.trim()) lines.push(`What it was asked to do: ${clip(task.trim(), 1000)}`);
+    lines.push('', 'Result:', clip(result, ROUTINE_DIGEST_RESULT_LIMIT));
+    if (about) lines.push('', 'About the user (USER.md):', clip(about, TRIAGE_ABOUT_LIMIT));
+    if (memories.length) lines.push('', 'What you remember about the user:', ...memories.map(x => `- ${clip(x, TRIAGE_MEMORY_LIMIT)}`));
+    return { system, prompt: lines.join('\n') };
+}
+
 /** What triage asks memory about a message: who sent it, what about, how it starts. */
 export function triageMemoryQuery(m: InboundMessage): string {
     return [m.from, m.subject, clip(m.text, 500)].filter(Boolean).join('\n');

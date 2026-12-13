@@ -1419,3 +1419,22 @@ func TestMainJobWithoutChatFollowsMainChat(t *testing.T) {
 		t.Fatalf("ran in %v, want main-chat", tid)
 	}
 }
+
+// TestDeliverTargetViaAgent: a job run via the personal agent is never
+// pushed to its external target; the agent tells the user (Discord: Aice).
+func TestDeliverTargetViaAgent(t *testing.T) {
+	for raw, want := range map[string]any{
+		`{"deliverTo":"123"}`:                 "123",
+		`{"deliverTo":"123","viaAgent":true}`: nil,
+		`{"viaAgent":true}`:                   nil,
+		`{}`:                                  nil,
+	} {
+		p, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := deliverTarget(p); got != want && !(want == nil && !truthy(got)) {
+			t.Errorf("%s: %v", raw, got)
+		}
+	}
+}

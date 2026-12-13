@@ -569,7 +569,8 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		kept = append(kept, n)
 	}
 	a.st.queue = kept
-	if !report || !a.settingsLocked().ReportResults || a.mainThreadIDLocked(ctx) == "" {
+	// A routine run via the agent asked to be told, whatever Report results says.
+	if !report || (!a.settingsLocked().ReportResults && !jsonx.Truthy(run.Val("viaAgent"))) || a.mainThreadIDLocked(ctx) == "" {
 		return
 	}
 	sum := ""
@@ -1855,8 +1856,36 @@ func (a *Agent) OnRoutineEnd(ctx context.Context, job *jsonx.Object, cronRunID s
 		a.finishRunLocked(ctx, run, "failed", nil, sp(e), !inMain)
 	case nothing:
 		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
+	case payload != nil && jsonx.Truthy(payload.Val("viaAgent")) && !inMain && a.host != nil:
+		a.digestRoutineLocked(ctx, run, payload, jsonx.ToString(job.Val("name")), res)
 	default:
 		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, !inMain, ReportOf(res, reportInChatMax))
+	}
+}
+
+// digestRoutineLocked is digestRoutine: a routine run "via the agent" is not
+// posted as it came. The agent reads the result with USER.md and what it
+// remembers, then stays quiet or tells the user in its own words (Discord:
+// Aice). A model that gives nothing back leaves the report as it came.
+// a.mu is released around the model and memory calls.
+func (a *Agent) digestRoutineLocked(ctx context.Context, run, payload *jsonx.Object, name, res string) {
+	run.Set("viaAgent", true)
+	host, ended := a.host, run.Val("completedAt")
+	a.mu.Unlock()
+	mems := host.RelatedMemories(ctx, RoutineDigestMemoryQuery(name, res))
+	system, prompt := BuildRoutineDigestPrompt(name, sv(payload, "agentTurn"), res, UserProfile(), mems)
+	out := strings.TrimSpace(host.SmallText(ctx, system, prompt, ""))
+	a.mu.Lock()
+	if jsonx.Truthy(run.Val("stopped")) || run.Val("completedAt") != ended {
+		return // stopped or closed while the agent read it
+	}
+	switch {
+	case out == "":
+		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, true, ReportOf(res, reportInChatMax))
+	case IsQuietRunReply(out):
+		a.finishRunLocked(ctx, run, "done", sp("Nothing to report"), nil, false)
+	default:
+		a.finishRunLocked(ctx, run, "done", sp(ReportOf(res, 1500)), nil, true, out)
 	}
 }
 

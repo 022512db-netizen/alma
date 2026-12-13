@@ -1168,6 +1168,34 @@ describe('PersonalAgent', () => {
         expect(agent.getRun(run.id)!.summary!.length).toBeLessThanOrEqual(1500);
     });
 
+    it.each([
+        ['Your landlord wrote about the rent.', 'Your landlord wrote about the rent.'],
+        ['nothing to report', null],
+        [null, '3 new mails: landlord, newsletter, bank.'],
+    ])('tells a routine run via the agent in its words, or not at all, even with Report results off (Discord: Aice): %j', async (said, want) => {
+        const asked: string[] = [];
+        const { agent, posted } = setup({
+            smallText: async (_s, prompt) => {
+                asked.push(prompt);
+                return said;
+            },
+        });
+        agent.updateSettings({ reportResults: false });
+        const obs = agent.cronObserver();
+        const job = { id: 'j', name: 'Mail check', payload: { agentTurn: 'Check my mail', viaAgent: true } };
+        obs.onRunStart(job, 'r1', 'c1');
+        obs.onRunEnd(job, 'r1', '3 new mails: landlord, newsletter, bank.', null, 'c1');
+        await vi.waitFor(() => expect(agent.listRuns(1)[0].status).toBe('done'));
+        expect(asked[0]).toContain('Check my mail');
+        expect(posted.map(p => p.text)).toEqual(want ? [want] : []);
+        expect(agent.listRuns(1)[0].summary).toBe(want ? '3 new mails: landlord, newsletter, bank.' : 'Nothing to report');
+
+        // Without the flag, Report results off keeps it quiet and asks no one.
+        obs.onRunEnd({ id: 'k', name: 'News' }, 'r2', 'Three things happened.', null, 'c2');
+        expect(asked).toHaveLength(1);
+        expect(posted).toHaveLength(want ? 1 : 0);
+    });
+
     it.each([null, '', '   \n ', '（无输出）', '(无输出)', '"(no output)"', 'Checked the PR, nothing new.\n\n(无输出)'])(
         'posts nothing when a dispatch run ends with no words: %j',
         async text => {

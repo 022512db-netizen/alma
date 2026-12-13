@@ -563,7 +563,7 @@ func (s *Service) failRun(t *task, jobID any, errText string, runID string, noti
 
 func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 	payload := get(job, "payload")
-	target := get(payload, "deliverTo")
+	target := deliverTarget(payload)
 	if !truthy(target) {
 		s.failureNoticeInThread(t, job, runID, reason)
 		return

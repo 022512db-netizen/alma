@@ -196,7 +196,9 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		raw = "[CronJob: " + toStr(get(job, "name")) + "]"
 	}
 	text := raw
-	if deliverTo := get(payload, "deliverTo"); truthy(deliverTo) {
+	if truthy(get(payload, "viaAgent")) {
+		text = toStr(raw) + "\n\n" + viaAgentNote
+	} else if deliverTo := get(payload, "deliverTo"); truthy(deliverTo) {
 		platform, err := getDeliveryPlatform(payload)
 		if err != nil {
 			return err
@@ -643,7 +645,7 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 		s.failRun(t, jobID, "Failed to finalize response: Error: "+err.Error(), active.runID, "")
 		return
 	}
-	deliverTo := get(payload, "deliverTo")
+	deliverTo := deliverTarget(payload)
 	log.Printf("[CronService] Delivery check: platform=%s, hasTarget=%v, hasSendFn=true", platform, truthy(deliverTo))
 	switch {
 	case truthy(deliverTo):
@@ -672,6 +674,19 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 		s.recordRun(t, jobID, responseText, nil, "")
 	}
 	log.Printf("[CronService] Keeping cron thread %s for diary review", threadID)
+}
+
+// viaAgentNote tells a run via the personal agent who reads its reply.
+const viaAgentNote = "[System: This is a scheduled task. Your final reply goes to the user's personal agent, not to the user: the agent decides whether and how to tell them. Report what you found plainly and completely, with the facts, numbers, names, dates and links it needs, and no meta-commentary. If there is NOTHING worth reporting, output EXACTLY \"(no output)\" and nothing else.]"
+
+// deliverTarget is the job's external delivery target. A job run via the
+// personal agent (payload.viaAgent) has none: its result goes to the agent,
+// which decides whether and how to tell the user (Discord: Aice).
+func deliverTarget(payload any) any {
+	if truthy(get(payload, "viaAgent")) {
+		return nil
+	}
+	return get(payload, "deliverTo")
 }
 
 // routineReplyTo is personal/replyTarget.routineReplyTo.

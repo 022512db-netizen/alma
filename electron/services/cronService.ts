@@ -42,6 +42,9 @@ export interface CronJobPayload {
     sourceThreadId?: string;
     /** Deliver result to an explicitly authorized external chat/channel ID */
     deliverTo?: string;
+    /** The result goes to the personal agent, which decides whether and how
+     * to tell the user, in place of deliverTo (`alma cron --via-agent`). */
+    viaAgent?: boolean;
     /** Existing jobs default to Telegram; never infer the platform from the target ID. */
     deliveryPlatform?: DeliveryPlatform;
     /** Timezone for cron schedule, e.g. "Asia/Shanghai" */
@@ -196,6 +199,17 @@ function applyDefaultCronTimezone(scheduleType: ScheduleType, payload?: CronJobP
         }
     }
     return nextPayload;
+}
+
+/** A run via the personal agent tells the agent who reads its reply. */
+const VIA_AGENT_NOTE =
+    '[System: This is a scheduled task. Your final reply goes to the user\'s personal agent, not to the user: the agent decides whether and how to tell them. Report what you found plainly and completely, with the facts, numbers, names, dates and links it needs, and no meta-commentary. If there is NOTHING worth reporting, output EXACTLY "(no output)" and nothing else.]';
+
+/** The job's external target. A job run via the personal agent has none: its
+ * result goes to the agent, which decides whether and how to tell the user
+ * (Discord: Aice). */
+export function deliverTarget(payload?: CronJobPayload): string | undefined {
+    return payload?.viaAgent ? undefined : payload?.deliverTo || undefined;
 }
 
 function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
@@ -947,7 +961,7 @@ export class CronService {
     }
 
     private async deliverFailureNotice(job: CronJobRecord, runId: string, reason: string): Promise<void> {
-        const target = job.payload?.deliverTo;
+        const target = deliverTarget(job.payload);
         if (!target) {
             this.failureNoticeInThread(job, runId, reason);
             return;
@@ -1245,8 +1259,9 @@ export class CronService {
             // Telegram; the numeric ID format cannot distinguish these channels.
             const platform = getDeliveryPlatform(job.payload);
             const deliver = this.deliveryFn(platform);
-            console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!job.payload.deliverTo}, hasSendFn=${!!deliver}`);
-            if (job.payload.deliverTo && deliver && responseText) {
+            const target = deliverTarget(job.payload);
+            console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!target}, hasSendFn=${!!deliver}`);
+            if (target && deliver && responseText) {
                 // The job prompt defines a sentinel (matched whole, in any
                 // language/punctuation the model writes it). Natural-language
                 // substring guessing also suppressed real reminders containing
@@ -1259,18 +1274,18 @@ export class CronService {
                     try {
                         // The channel adapter handles message-size limits and
                         // must reject unless every chunk has a real receipt.
-                        await deliver(job.payload.deliverTo, responseText);
+                        await deliver(target, responseText);
                         if (!stillCurrent()) return;
-                        console.log(`[CronService] Delivered to ${job.payload.deliverTo}`);
+                        console.log(`[CronService] Delivered to ${target}`);
                         this.recordRun(jobId, responseText, '[Delivery Success]');
                     } catch (deliveryErr) {
                         if (!stillCurrent()) return;
                         const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
-                        console.error(`[CronService] Delivery failed to ${job.payload.deliverTo}:`, errMsg);
+                        console.error(`[CronService] Delivery failed to ${target}:`, errMsg);
                         this.recordRun(jobId, responseText, `[Delivery Failed] ${errMsg}`);
                     }
                 }
-            } else if (job.payload.deliverTo && responseText && !deliver) {
+            } else if (target && responseText && !deliver) {
                 // A deliver-to target with no way to reach it is a failed
                 // delivery, not a plain success (the run history is the only
                 // place the user can learn why nothing arrived).
@@ -1721,9 +1736,11 @@ export class CronService {
         this.observe(o => o.onRunStart(job, openRunId, threadId));
 
         const rawMessage = job.payload.agentTurn || job.payload.systemEvent || `[CronJob: ${job.name}]`;
-        const messageText = job.payload.deliverTo
-            ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
-            : rawMessage;
+        const messageText = job.payload.viaAgent
+            ? `${rawMessage}\n\n${VIA_AGENT_NOTE}`
+            : job.payload.deliverTo
+              ? `${rawMessage}\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to ${getDeliveryPlatform(job.payload)} target ${job.payload.deliverTo}. Output ONLY the final content — no meta-commentary, no "行", no "我去做了", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY "(no output)" and nothing else — do NOT explain why there is nothing to report.]`
+              : rawMessage;
 
         socket.send(
             JSON.stringify({

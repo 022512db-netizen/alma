@@ -418,6 +418,13 @@ async function validateDeliverTo(value, platform = 'telegram') {
 
 // --timeout for cron jobs: "90" (seconds), "45s", "30m", "2h"; "0"/"none" = no
 // limit; "default" = back to cron.defaultTimeoutSeconds (600 s unless set).
+/** on/off for a flag that may stand alone: true, false, or undefined when the next word is not one. */
+function cronOnOff(raw) {
+    if (['on', 'true', 'yes'].includes(raw)) return true;
+    if (['off', 'false', 'no'].includes(raw)) return false;
+    return undefined;
+}
+
 function parseCronTimeout(raw) {
     const value = String(raw ?? '')
         .trim()
@@ -7693,6 +7700,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('  --delivery-platform telegram|discord|weixin|feishu|lark|dingtalk   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
+                console.error('  --via-agent            (isolated) give the result to your personal agent, which decides with your');
+                console.error('                         notes and memory whether and how to tell you, in the main conversation');
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
                 console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
                 console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
@@ -7715,6 +7724,11 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
                 else if (args[i] === '--thread-id' && args[i + 1]) body.payload.threadId = args[++i];
                 else if (args[i] === '--deliver-to' && args[i + 1]) body.payload.deliverTo = args[++i];
+                else if (args[i] === '--via-agent') {
+                    const v = cronOnOff(args[i + 1]);
+                    if (v !== undefined) i++;
+                    body.payload.viaAgent = v ?? true;
+                }
                 else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
                     if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
@@ -7731,6 +7745,10 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             if (body.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(body.payload.deliveryPlatform)) {
                 console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
+                process.exit(1);
+            }
+            if (body.payload.viaAgent && body.payload.deliverTo) {
+                console.error('❌ --via-agent and --deliver-to: the personal agent tells you in the main conversation; use one of them');
                 process.exit(1);
             }
             if (body.payload.deliverTo) await validateDeliverTo(body.payload.deliverTo, body.payload.deliveryPlatform);
@@ -7755,7 +7773,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const id = args[2];
             if (!id) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--mode main|isolated] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--timezone IANA_TZ] [--timeout 30m|0|default]'
                 );
                 process.exit(1);
             }
@@ -7768,7 +7786,11 @@ Without --squad: the squad for this folder, or the only one.`;
                 else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
                 else if (args[i] === '--schedule' && args[i + 1]) patch.schedule = args[++i];
                 else if (args[i] === '--deliver-to' && args[i + 1]) patch.payload.deliverTo = args[++i];
-                else if (args[i] === '--delivery-platform') {
+                else if (args[i] === '--via-agent') {
+                    const v = cronOnOff(args[i + 1]);
+                    if (v !== undefined) i++;
+                    patch.payload.viaAgent = v ?? true;
+                } else if (args[i] === '--delivery-platform') {
                     const platform = args[++i];
                     if (!CRON_DELIVERY_PLATFORMS.includes(platform)) {
                         console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
@@ -7782,6 +7804,10 @@ Without --squad: the squad for this folder, or the only one.`;
             }
             if (patch.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(patch.payload.deliveryPlatform)) {
                 console.error('❌ --delivery-platform must be telegram, discord, weixin, feishu, lark or dingtalk');
+                process.exit(1);
+            }
+            if (patch.payload.viaAgent && patch.payload.deliverTo) {
+                console.error('❌ --via-agent and --deliver-to: the personal agent tells you in the main conversation; use one of them');
                 process.exit(1);
             }
             const deliveryTarget = patch.payload.deliverTo ?? match.payload?.deliverTo;

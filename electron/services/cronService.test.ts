@@ -921,3 +921,13 @@ describe('cron timezone validation', () => {
         expect(() => validateCronTimezone(42)).toThrow(/Invalid timezone/);
     });
 });
+
+describe('deliverTarget', () => {
+    it('drops the external target of a job run via the personal agent (Discord: Aice)', async () => {
+        const { deliverTarget } = await import('./cronService');
+        expect(deliverTarget({ deliverTo: '123' })).toBe('123');
+        expect(deliverTarget({ deliverTo: '123', viaAgent: true })).toBeUndefined();
+        expect(deliverTarget({})).toBeUndefined();
+        expect(deliverTarget(undefined)).toBeUndefined();
+    });
+});

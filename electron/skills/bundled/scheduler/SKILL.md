@@ -34,6 +34,9 @@ alma cron add "NY close" cron "0 16 * * 1-5" --mode isolated --prompt "Summarize
 # Add an interval-based task
 alma cron add "Check emails" every "2h" --mode isolated --prompt "Check for important emails" --deliver-to CHAT_ID
 
+# Let the personal agent decide: the result goes to it, not straight to the user; it stays quiet when nothing matters
+alma cron add "Watch my inbox" every "1h" --mode isolated --prompt "Check for new mail that needs me" --via-agent
+
 # Update an existing job (change prompt, schedule, deliver-to, timezone, time limit, etc.)
 alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--timezone "Area/City"] [--timeout 30m]
 
@@ -70,6 +73,7 @@ alma cron remove <job-id>
 - `--prompt "..."`: the message/task for the AI to execute
 - `--deliver-to CHAT_ID`: send the result to a Telegram chat. CHAT_ID is the Telegram chat/group id (numeric, groups are negative) — the value Alma passes as `ALMA_CHAT_ID` when a Telegram message triggered this turn. It is NOT an Alma thread id; `alma cron add` refuses a value that names an existing thread.
 - `--delivery-platform telegram|discord|weixin|feishu|lark|dingtalk`: the explicitly authorized external delivery channel. Existing jobs and omitted flags retain Telegram behavior. For an authorized Discord reminder, use `--delivery-platform discord --deliver-to CHANNEL_ID`; when a WeChat (微信) message asked for the routine, use `--delivery-platform weixin --deliver-to $ALMA_CHAT_ID` (the WeChat user id); for a Feishu (飞书) or Lark chat, use `--delivery-platform feishu` (or `lark`) `--deliver-to oc_…` (the chat id; `$ALMA_CHAT_ID` when a Feishu/Lark message asked for it — the bot must be in that chat); for DingTalk (钉钉), use `--delivery-platform dingtalk --deliver-to $ALMA_CHAT_ID` (the user's staff id for a one-to-one chat, a `cid…` id for a group); never infer the platform from a numeric ID or the availability of a bot. Changing platforms on an existing job requires checking its target too. A bot must acknowledge every result chunk before delivery is reported as successful.
+- `--via-agent` (isolated; `--via-agent on|off` on update): the run's result goes to the user's personal agent instead of straight to the user. The agent reads it with USER.md and what it remembers, says nothing when nothing matters, and otherwise tells the user in the main conversation in its own words. Use it when the user wants a background check that only speaks up when something is worth it, or wants results folded into what the agent knows about them. Not with `--deliver-to`.
 - `--thread-id ID`: Alma thread to inject into (main mode only) — the `ALMA_THREAD_ID` of the current conversation
 - `--model MODEL`: model override for this job
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone

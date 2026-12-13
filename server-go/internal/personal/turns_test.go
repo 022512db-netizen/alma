@@ -261,6 +261,64 @@ func TestRoutineReportWhole(t *testing.T) {
 	}
 }
 
+// TestRoutineViaAgent: a routine run via the agent is told in the agent's
+// own words, or not at all when the agent finds nothing for the user, even
+// with Report results off; with no answer from the model it goes as it came
+// (Discord: Aice).
+func TestRoutineViaAgent(t *testing.T) {
+	ctx := context.Background()
+	job := obj("id", "j1", "name", "Mail check", "payload", obj("agentTurn", "Check my mail", "viaAgent", true))
+	for _, c := range []struct{ small, want string }{
+		{"Your landlord wrote about the rent.", "main|Your landlord wrote about the rent.|"},
+		{"nothing to report", ""},
+		{"", "main|3 new mails: landlord, newsletter, bank.|"},
+	} {
+		a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":false}}`)
+		h.small = c.small
+		a.OnRoutineStart("j1", "Mail check", "cr1", "t1")
+		a.OnRoutineEnd(ctx, job, "cr1", sp("3 new mails: landlord, newsletter, bank."), nil, "t1")
+		if c.want == "" {
+			if len(h.notices) != 0 {
+				t.Fatalf("%q: %q", c.small, h.notices)
+			}
+			if s := sv(a.runForCronLocked("cr1"), "summary"); s != "Nothing to report" {
+				t.Fatalf("%q: summary %q", c.small, s)
+			}
+			continue
+		}
+		if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], c.want) {
+			t.Fatalf("%q: %q", c.small, h.notices)
+		}
+		if s := sv(a.runForCronLocked("cr1"), "summary"); s != "3 new mails: landlord, newsletter, bank." {
+			t.Fatalf("%q: summary %q", c.small, s)
+		}
+	}
+	// Without the flag, Report results off still keeps it quiet.
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":false}}`)
+	h.small = "should not be asked"
+	a.OnRoutineEnd(ctx, obj("id", "j1", "name", "Mail check"), "cr2", sp("3 new mails."), nil, "t1")
+	if len(h.notices) != 0 {
+		t.Fatal(h.notices)
+	}
+}
+
+func TestBuildRoutineDigestPrompt(t *testing.T) {
+	sys, p := BuildRoutineDigestPrompt("Mail check", "Check my mail", "3 new mails", "I rent from Ms. Li.", []string{"Waiting on a visa letter"})
+	for _, w := range []string{"nothing to report", "USER.md", "remember"} {
+		if !strings.Contains(sys, w) {
+			t.Fatalf("system lacks %q", w)
+		}
+	}
+	for _, w := range []string{"Task: Mail check", "Check my mail", "3 new mails", "Ms. Li", "- Waiting on a visa letter"} {
+		if !strings.Contains(p, w) {
+			t.Fatalf("prompt lacks %q:\n%s", w, p)
+		}
+	}
+	if sys, p := BuildRoutineDigestPrompt("x", "", "r", "", nil); strings.Contains(sys, "USER.md") || strings.Contains(p, "remember") {
+		t.Fatal("empty profile and memories must not be mentioned")
+	}
+}
+
 func TestCheckInSync(t *testing.T) {
 	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","proactive":true}}`)
 	a.AttachCron(context.Background())
