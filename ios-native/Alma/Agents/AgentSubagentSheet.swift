@@ -355,7 +355,7 @@ private struct SubagentRow: View {
                     .font(.caption)
                     .foregroundStyle(Theme.Text.secondary)
                     .lineLimit(1)
-                    .shimmer(active: true)
+                // Still: a sweep on every row was noise; the clock says it runs.
             }
             if let started, started < .now + 60 {
                 Text(timerInterval: started...Date.distantFuture, countsDown: false)

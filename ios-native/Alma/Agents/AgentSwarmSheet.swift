@@ -721,7 +721,7 @@ private struct SwarmMemberRow: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)
                         .lineLimit(1)
-                        .shimmer(active: true)
+                    // Still: the state dot says it works; a sweep on every member was noise.
                 } else if !m.brief.isEmpty {
                     Text(m.brief)
                         .font(.footnote)

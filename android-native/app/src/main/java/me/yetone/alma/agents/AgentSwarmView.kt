@@ -79,7 +79,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import me.yetone.alma.chat.shimmer
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.IosSheet
 import me.yetone.alma.design.LocalDark
@@ -693,8 +692,7 @@ private fun SwarmMemberRow(model: AgentSwarmModel, snap: SwarmSnap, m: SwarmMemb
             }
             val line = if (m.state == "working" && m.activity != null) m.activity else m.brief
             line?.let {
-                T(it, IosFont.footnote, muted, maxLines = 2,
-                    modifier = Modifier.shimmer(m.state == "working"))
+                T(it, IosFont.footnote, muted, maxLines = 2) // still: the state dot says it works
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val who = listOfNotNull(m.agent, m.model?.let { HerdrAgentSettings.displayName(it) }).joinToString(" · ")

@@ -50,7 +50,6 @@ import me.yetone.alma.chat.MessagePreview
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.chat.longPressMenu
-import me.yetone.alma.chat.shimmer
 import me.yetone.alma.markdown.CodeBlockView
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalMarkdownSelectable
@@ -198,7 +197,7 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
                 },
                 IosFont.footnote,
                 Theme.Text.secondary,
-                Modifier.weight(1f, fill = false).shimmer(running != null),
+                Modifier.weight(1f, fill = false), // no shimmer: the spinner says a step runs; the working bar is the page's one shimmer
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
             )

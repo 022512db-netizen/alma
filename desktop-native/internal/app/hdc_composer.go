@@ -596,8 +596,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			card.Border(1, p.Foreground.Alpha(.4)).BorderStyle(ui.BorderDashed)
 		}
 		card.Children(func() {
-			// gl_composer_glow.go: the accent arc runs round the field while the agent works
-			glEdgeOverlay(c, p, cardR, pane.AgentStatus == "working" && !dragging)
+			// gl_composer_glow.go: the accent arc runs round the field while the
+			// agent works, unless the working bar right above already says so:
+			// two lights moving a hand apart were one too many.
+			glEdgeOverlay(c, p, cardR, pane.AgentStatus == "working" && ps.barShown != "working" && !dragging)
 			// hdc_xmas.go: snow piling on the card's top edge, as on Alma's composer.
 			ui.Box(c.Key("hdc-snow")).Absolute().Top(-14).Left(-4).Right(-4).Height(42).PassThrough().Children(func() {
 				a.cvSnowAccumulation(c, p, "hdc-composer", cvSnowPilingRounded, cardR, 1, true)

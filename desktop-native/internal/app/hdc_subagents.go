@@ -179,7 +179,9 @@ func (a *App) hdcSubagentRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it 
 			if act := ps.subAct[t.ID]; act != "" && !t.Done {
 				line = kind + " · " + act
 			}
-			hdcShimmer(c, p, "kind", line, 12).LineHeight(1.4).SingleLine().Ellipsis("…").MinWidth(0)
+			// Still text: the working bar under the list is the page's one
+			// shimmer; a sweep on every row besides it was noise.
+			ui.Text(c.Key("kind"), line).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).TextAlign(ui.Start)
 		})
 		if since {
 			ui.Text(c, hdcStopwatch(time.Since(it.Time))).FontSize(12).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.8)).Shrink(0)
@@ -317,7 +319,9 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 					TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				if act != "" {
 					ui.Box(c.Key("dot")).Size(2.5, 2.5).Radius(9999).Background(p.MutedForeground.Alpha(.45)).Shrink(0)
-					hdcShimmer(c, p, "act", act, 11.5).SingleLine().MinWidth(0)
+					// Still text: one shimmer a page, the working bar's; the
+					// stopwatch says the subagent is at work.
+					ui.Text(c.Key("act"), act).FontSize(11.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				}
 			})
 		})

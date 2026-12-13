@@ -16,7 +16,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import me.yetone.alma.chat.shimmer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -332,7 +331,6 @@ private fun SubagentRow(tool: HerdrToolCall, started: Instant?, index: Int, acti
             T(tool.string("description") ?: tool.summary ?: "Subagent", IosFont.subheadline.medium, Theme.Text.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             T(
                 tool.string("subagent_type") ?: "general-purpose", IosFont.caption, Theme.Text.secondary, maxLines = 1,
-                modifier = Modifier.shimmer(true),
             )
         }
         if (started != null && started < Instant.now().plusSeconds(60)) {

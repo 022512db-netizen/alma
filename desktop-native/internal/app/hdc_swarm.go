@@ -1373,7 +1373,9 @@ func (a *App) hdcSwarmMemberRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 				})
 				line := m.Brief
 				if m.State == "working" && m.Activity != "" {
-					hdcShimmer(c, p, "act", m.Activity, 12.5).LineHeight(1.4).MinWidth(0)
+					// Still text: its state dot says it works; a sweep on every
+					// member at once was noise.
+					ui.Text(c.Key("act"), m.Activity).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
 				} else if line != "" {
 					ui.Text(c.Key("brief"), line).FontSize(12.5).LineHeight(1.4).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
 				}

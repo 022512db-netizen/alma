@@ -123,7 +123,8 @@ private struct AgentStepsGroup: View {
                         Text(live ? (tools.contains(where: \.done) ? Self.summary(tools.filter(\.done)) : String(localized: "Working…")) : running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .shimmer(active: running != nil)
+                            // No shimmer: the spinner says a step runs, and the
+                            // working bar below is the page's one shimmer.
                         if running == nil, tools.contains(where: \.isError) {
                             Image(systemName: "exclamationmark.circle").font(.caption)
                         }
