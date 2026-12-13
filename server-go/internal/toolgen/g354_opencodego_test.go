@@ -94,7 +94,7 @@ func TestG354OpenCodeGoAuxReasoning(t *testing.T) {
 		{"glm-5", nil, `null`},
 		{"gpt-5.5", nil, `{"openai":{"reasoningEffort":"low","reasoningSummary":null`},
 	} {
-		got := optsJSON(t, openCodeGoAuxReasoning(c.model, `[]`, c.entry))
+		got := optsJSON(t, openCodeGoAuxReasoning(c.model, `[]`, c.entry, ""))
 		if !strings.HasPrefix(got, c.want) {
 			t.Errorf("%s: %s, want %s", c.model, got, c.want)
 		}

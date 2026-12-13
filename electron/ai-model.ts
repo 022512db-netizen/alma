@@ -27,7 +27,7 @@ import { withLlmSession, withUsageTracking, type UsagePurpose } from './usage-tr
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
-import { applyAuxReasoning } from './aux-reasoning';
+import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 
@@ -520,14 +520,16 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
             return null;
         }
         let model = await getAIModel(provider, modelId, { sessionId: options?.sessionId });
-        // A tool-model call to DeepSeek on OpenCode Go runs without thinking (Discord: Bmj0yp).
+        // A tool-model call to DeepSeek on OpenCode Go runs without thinking (Discord: Bmj0yp),
+        // unless settings.toolModel.thinking lets it think.
         const usage = options?.usage;
         if (
             usage !== false &&
             (usage?.purpose ?? 'tool') === 'tool' &&
             provider.type === 'opencode-go' &&
             isOpenCodeGoDeepSeek(modelId) &&
-            getOpenCodeGoModelApiFormat(modelId, provider.availableModels as any) === 'openai-chat'
+            getOpenCodeGoModelApiFormat(modelId, provider.availableModels as any) === 'openai-chat' &&
+            (await toolModelThinking()) === 'least'
         ) {
             model = withThinkingDisabled(model, 'opencode-go');
         }

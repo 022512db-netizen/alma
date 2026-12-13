@@ -2,6 +2,8 @@ package toolgen
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -37,9 +39,58 @@ func isOpenAIReasoningModelID(modelID string) bool {
 	return providers.HasInferredReasoningLevels(id)
 }
 
+// settings.toolModel.thinking (normalizeAuxThinking), how much a tool-model
+// call may think: least (the default) is the minimum the provider can be
+// asked for, medium / high that effort where the provider takes one, model
+// the model's own default. Gemini 2.5 and DeepSeek, which only turn thinking
+// on or off, keep it off at least only (Discord: tangcuyu).
+const (
+	thinkLeast = "least"
+	thinkModel = "model"
+)
+
+func normalizeAuxThinking(v string) string {
+	if v == "medium" || v == "high" || v == thinkModel {
+		return v
+	}
+	return thinkLeast
+}
+
+// toolModelThinking is toolModelThinking: settings.toolModel.thinking,
+// least when unset or unreadable.
+func toolModelThinking(ctx context.Context, db *sql.DB) string {
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "settings_data" FROM "app_settings" WHERE "id" = 'default' LIMIT 1`).Scan(&raw); err != nil {
+		return thinkLeast
+	}
+	var v struct {
+		ToolModel struct {
+			Thinking any `json:"thinking"`
+		} `json:"toolModel"`
+	}
+	if json.Unmarshal([]byte(raw.String), &v) != nil {
+		return thinkLeast
+	}
+	t, _ := v.ToolModel.Thinking.(string)
+	return normalizeAuxThinking(t)
+}
+
+// auxEffort is the OpenAI-style effort for thinking: low at least, else the
+// chosen level, each snapped to what the model lists.
+func auxEffort(thinking string, levels []string) string {
+	if thinking == thinkLeast {
+		return turns.SnapReasoningLevel("low", levels)
+	}
+	return turns.SnapReasoningLevel(thinking, levels)
+}
+
 // auxReasoningOptions is buildAuxReasoningProviderOptions for typ: nil when
 // nothing applies. entry is the stored model (nil when not listed).
-func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) provider.ProviderOptions {
+func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry, thinking string) provider.ProviderOptions {
+	thinking = normalizeAuxThinking(thinking)
+	if thinking == thinkModel {
+		return nil
+	}
 	openAIID := isOpenAIReasoningModelID(modelID)
 	stored := entry != nil && entry.reasoning
 	if !stored && !openAIID {
@@ -49,7 +100,8 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) p
 	if entry != nil {
 		levels = entry.levels
 	}
-	effort := turns.SnapReasoningLevel("low", levels)
+	least := thinking == thinkLeast
+	effort := auxEffort(thinking, levels)
 	switch typ {
 	case "openai":
 		o := jsjson.Obj("reasoningEffort", effort, "reasoningSummary", nil)
@@ -60,11 +112,13 @@ func auxReasoningOptions(typ, providerName, modelID string, entry *modelEntry) p
 		}
 		return provider.ProviderOptions{"openai": o}
 	case "google": // G426
-		if tc := auxGoogleThinkingConfig(modelID); tc != nil {
+		if tc := auxGoogleThinkingConfig(modelID); tc != nil && least {
 			return provider.ProviderOptions{"google": jsjson.Obj("thinkingConfig", tc)}
 		}
 	case "deepseek": // G426
-		return provider.ProviderOptions{"deepseek": thinkingOff()}
+		if least {
+			return provider.ProviderOptions{"deepseek": thinkingOff()}
+		}
 	case "openrouter": // G425
 		// OpenRouter's effort would switch thinking ON for a Claude/Gemini
 		// model; only an OpenAI reasoning model (which always thinks) is
@@ -147,7 +201,12 @@ func thinkingOff() *jsjson.Object { return jsjson.Obj("thinking", jsjson.Obj("ty
 
 // openCodeGoAuxReasoning is buildAuxReasoningProviderOptions for an
 // opencode-go model (G354), keyed by the format the model is served in.
-func openCodeGoAuxReasoning(modelID, availableModels string, entry *modelEntry) provider.ProviderOptions {
+func openCodeGoAuxReasoning(modelID, availableModels string, entry *modelEntry, thinking string) provider.ProviderOptions {
+	thinking = normalizeAuxThinking(thinking)
+	if thinking == thinkModel {
+		return nil
+	}
+	least := thinking == thinkLeast
 	stored := entry != nil && entry.reasoning
 	if !stored && !isOpenAIReasoningModelID(modelID) {
 		return nil
@@ -156,11 +215,11 @@ func openCodeGoAuxReasoning(modelID, availableModels string, entry *modelEntry) 
 	if entry != nil {
 		levels = entry.levels
 	}
-	effort := turns.SnapReasoningLevel("low", levels)
+	effort := auxEffort(thinking, levels)
 	po := provider.ProviderOptions{}
 	switch format := turns.OpenCodeGoFormat(modelID, availableModels); format {
 	case "google":
-		if tc := auxGoogleThinkingConfig(modelID); tc != nil {
+		if tc := auxGoogleThinkingConfig(modelID); tc != nil && least {
 			po["google"] = jsjson.Obj("thinkingConfig", tc)
 		}
 	case "openai-responses":
@@ -174,7 +233,9 @@ func openCodeGoAuxReasoning(modelID, availableModels string, entry *modelEntry) 
 	case "anthropic":
 	default:
 		if turns.IsOpenCodeGoDeepSeek(modelID) {
-			po["opencode-go"] = thinkingOff()
+			if least {
+				po["opencode-go"] = thinkingOff()
+			}
 		} else {
 			po["opencode-go"] = jsjson.Obj("reasoningEffort", effort)
 		}

@@ -40,6 +40,7 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-screen-context":     true,
 	"settings-general-ambient-mode":       true,
 	"settings-general-title-instructions": true,
+	"settings-general-tool-thinking":      true,
 	"settings-general-plugin-badge":       true,
 	"settings-general-agent-sleep":        true,
 	"settings-general-logs":               true,
@@ -216,7 +217,8 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-general-title-follows", "chat.titleFollowsConversation",
 				T("settings.toolModel.titleFollows", "Update titles as the conversation moves on"), "", false)
 			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
-			a.hslRow(c, p)                // hds_sleep_setting.go
+			s.toolThinkingRow(c, p)
+			a.hslRow(c, p) // hds_sleep_setting.go
 			badge := T("settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar")
 			a2Mark(c, p, "settings-general-plugin-badge", sRow(c.Key("plugin-badge"), p, badge, "", func() {
 				if on := sbPluginBadgeOn(); sSwitch(c, p, badge, on) {
@@ -879,4 +881,30 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 			})
 		})
 	})
+}
+
+// toolThinkingRow is settings.toolModel.thinking: how much the tool model's
+// calls (titles, tool picks, memory) may think. Least, the default, keeps
+// them fast (Discord: tangcuyu).
+func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
+	T := i18n.T
+	const path = "toolModel.thinking"
+	cur := s.str(path)
+	if cur != "medium" && cur != "high" && cur != "model" {
+		cur = "least"
+	}
+	opts := []selOpt{
+		{"least", T("settings.toolModel.thinkingLeast", "Least")},
+		{"medium", T("settings.toolModel.thinkingMedium", "Medium")},
+		{"high", T("settings.toolModel.thinkingHigh", "High")},
+		{"model", T("settings.toolModel.thinkingModel", "Model default")},
+	}
+	a2Mark(c, p, "settings-general-tool-thinking", sRowOf(c.Key("tool-thinking"), p, sRowSpec{
+		title: T("settings.toolModel.thinking", "Tool model thinking"),
+		control: func() {
+			if v, ok := sSegmented(c, p, "settings-general-tool-thinking", cur, opts); ok && v != cur {
+				s.set(path, v)
+			}
+		},
+	}))
 }

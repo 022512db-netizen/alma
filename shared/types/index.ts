@@ -269,6 +269,8 @@ export interface AppSettings {
     // Tool model settings
     toolModel: {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)
+        // How much its calls may think: 'least' (default), 'medium', 'high', or 'model' (the model's own default)
+        thinking?: 'least' | 'medium' | 'high' | 'model';
     };
 
     // Live translation of agent output (Alma Chat + Herdr Chat, every client).

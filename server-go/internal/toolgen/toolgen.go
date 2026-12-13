@@ -128,9 +128,10 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 		return nil, err
 	}
 	// A tool-model call to DeepSeek on OpenCode Go runs without thinking
-	// (Discord: Bmj0yp).
+	// (Discord: Bmj0yp), unless settings.toolModel.thinking lets it think.
+	thinking := toolModelThinking(ctx, db)
 	if !u.Off && (u.Purpose == "" || u.Purpose == "tool") && r.typ == "opencode-go" && turns.IsOpenCodeGoDeepSeek(modelID) &&
-		turns.OpenCodeGoFormat(modelID, r.availableModels.String) == "openai-chat" {
+		turns.OpenCodeGoFormat(modelID, r.availableModels.String) == "openai-chat" && thinking == thinkLeast {
 		m = withThinkingDisabled(m, "opencode-go")
 	}
 	if u.MinReasoning {
@@ -141,9 +142,9 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 				break
 			}
 		}
-		aux := auxReasoningOptions(r.typ, r.name, modelID, entry)
+		aux := auxReasoningOptions(r.typ, r.name, modelID, entry, thinking)
 		if r.typ == "opencode-go" {
-			aux = openCodeGoAuxReasoning(modelID, r.availableModels.String, entry)
+			aux = openCodeGoAuxReasoning(modelID, r.availableModels.String, entry, thinking)
 		}
 		m = withAuxReasoning(m, aux)
 	}

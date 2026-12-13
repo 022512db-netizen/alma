@@ -53,18 +53,33 @@ function auxOpenAIOptions(modelId: string, effort: string, responses: boolean): 
     return { reasoningEffort: effort, reasoningSummary: null, ...(responses ? getForcedResponsesReasoningOptions(modelId) : {}) };
 }
 
-/** providerOptions that keep a tool-model call's reasoning to the minimum, or undefined when nothing applies. */
-export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext): Record<string, JSONObject> | undefined {
+/**
+ * settings.toolModel.thinking, how much a tool-model call may think: `least`
+ * (the default) the minimum the provider can be asked for, `medium` / `high`
+ * that effort where the provider takes one, `model` the model's own default.
+ * A provider that only turns thinking on or off (Gemini 2.5, DeepSeek) keeps
+ * it off at `least` only (Discord: tangcuyu).
+ */
+export type AuxThinking = 'least' | 'medium' | 'high' | 'model';
+
+export function normalizeAuxThinking(value: unknown): AuxThinking {
+    return value === 'medium' || value === 'high' || value === 'model' ? value : 'least';
+}
+
+/** providerOptions that hold a tool-model call's reasoning to `thinking`, or undefined when nothing applies. */
+export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext, thinking: AuxThinking = 'least'): Record<string, JSONObject> | undefined {
+    if (thinking === 'model') return undefined;
     const openAIId = isOpenAIReasoningModelId(ctx.modelId);
     if (!ctx.modelSupportsReasoning && !openAIId) return undefined;
-    const effort = auxOpenAIEffort(ctx.reasoningLevels);
+    const least = thinking === 'least';
+    const effort = least ? auxOpenAIEffort(ctx.reasoningLevels) : snapReasoningLevel(thinking, ctx.reasoningLevels ?? []);
     const options: Record<string, JSONObject> = {};
     const isPlugin = ctx.pluginSdkType !== null;
 
     if (ctx.providerType === 'google' || ctx.pluginSdkType === 'google' || ctx.openCodeGoFormat === 'google') {
         // Claude behind a Google-SDK plugin only thinks when asked.
         const claudeOnGoogle = ctx.pluginSdkType === 'google' && ctx.modelId.toLowerCase().includes('claude');
-        const thinkingConfig = claudeOnGoogle ? undefined : auxGoogleThinkingConfig(ctx.modelId);
+        const thinkingConfig = claudeOnGoogle || !least ? undefined : auxGoogleThinkingConfig(ctx.modelId);
         if (thinkingConfig) options.google = { thinkingConfig };
     }
 
@@ -74,7 +89,7 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext):
         options.openrouter = { reasoning: { effort, exclude: true } };
     }
 
-    if (ctx.providerType === 'deepseek') {
+    if (ctx.providerType === 'deepseek' && least) {
         const deepseek = buildDeepSeekProviderOptions('off');
         if (deepseek) options.deepseek = deepseek as unknown as JSONObject;
     }
@@ -98,9 +113,8 @@ export function buildAuxReasoningProviderOptions(ctx: ReasoningProviderContext):
         if (ctx.openCodeGoFormat === 'openai-responses') {
             options.openai = auxOpenAIOptions(ctx.modelId, effort, true);
         } else if (ctx.openCodeGoFormat !== 'anthropic' && ctx.openCodeGoFormat !== 'google') {
-            options['opencode-go'] = isOpenCodeGoDeepSeek(ctx.modelId)
-                ? (buildDeepSeekProviderOptions('off') as unknown as JSONObject)
-                : { reasoningEffort: effort };
+            if (!isOpenCodeGoDeepSeek(ctx.modelId)) options['opencode-go'] = { reasoningEffort: effort };
+            else if (least) options['opencode-go'] = buildDeepSeekProviderOptions('off') as unknown as JSONObject;
         }
     }
 
@@ -133,13 +147,24 @@ export function withAuxReasoning<T>(model: T, aux: Record<string, JSONObject> | 
     return wrapLanguageModel({ model: model as never, middleware: { specificationVersion, transformParams } as never }) as unknown as T;
 }
 
+/** settings.toolModel.thinking; `least` when unset or unreadable. */
+export async function toolModelThinking(): Promise<AuxThinking> {
+    try {
+        const { databaseService } = await import('./database-sqlite');
+        const settings = databaseService.getSettings();
+        return normalizeAuxThinking(settings ? JSON.parse(settings.settingsData)?.toolModel?.thinking : undefined);
+    } catch {
+        return 'least';
+    }
+}
+
 /** Resolves the provider and wraps `model`; any failure leaves the model as it was. */
 export async function applyAuxReasoning<T>(model: T, providerId: string, modelId: string): Promise<T> {
     try {
         const { resolveReasoningProviderContext } = await import('./reasoning-provider-options');
         const ctx = await resolveReasoningProviderContext(`${providerId}:${modelId}`);
         if (!ctx) return model;
-        return withAuxReasoning(model, buildAuxReasoningProviderOptions(ctx));
+        return withAuxReasoning(model, buildAuxReasoningProviderOptions(ctx, await toolModelThinking()));
     } catch (error) {
         console.warn('[AuxReasoning] Could not resolve the tool model, leaving its reasoning as is:', error);
         return model;

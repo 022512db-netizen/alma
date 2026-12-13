@@ -29,6 +29,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"screen context", "settings-general-screen-context", "darwin"},
 	{"ambient", "settings-general-ambient-mode", ""},
 	{"title instructions", "settings-general-title-instructions", ""},
+	{"tool model thinking", "settings-general-tool-thinking", ""},
 	{"auto-approve", "settings-general-permissions", ""},
 	{"herdr only", "settings-general-herdr", ""},
 	{"notify when", "settings-general-herdr-notifications", ""},

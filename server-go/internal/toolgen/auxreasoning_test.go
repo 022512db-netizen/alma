@@ -60,7 +60,7 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"openrouter", "OpenRouter", "anthropic/claude-sonnet-4.5", &modelEntry{reasoning: true}, `null`},
 	}
 	for _, c := range cases {
-		if got := optsJSON(t, auxReasoningOptions(c.typ, c.name, c.model, c.entry)); got != c.want {
+		if got := optsJSON(t, auxReasoningOptions(c.typ, c.name, c.model, c.entry, "")); got != c.want {
 			t.Errorf("%s %s:\n got %s\nwant %s", c.typ, c.model, got, c.want)
 		}
 	}
@@ -110,6 +110,45 @@ func TestMinReasoningOnTheWire(t *testing.T) {
 	}
 	if strings.Contains(got.body, `"reasoning"`) {
 		t.Errorf("a plain call gained reasoning: %s", got.body)
+	}
+}
+
+// settings.toolModel.thinking picks the effort (Discord: tangcuyu).
+func TestToolModelThinkingSetting(t *testing.T) {
+	srv, got := upstream(t, func(string, string) (string, string, int) {
+		return "application/json", `{"id":"r","created_at":1,"model":"m","output":[{"type":"message","id":"msg","role":"assistant","content":[{"type":"output_text","text":"oa","annotations":[]}]}],"usage":{"input_tokens":4,"output_tokens":1}}`, 200
+	})
+	s, db := newService(t)
+	add(t, db, "oa", "openai", "sk", srv.URL+"/v1", nil, "")
+	ctx := context.Background()
+	for _, c := range []struct{ setting, want string }{
+		{`{"toolModel":{"thinking":"high"}}`, `{"effort":"high"}`},
+		{`{"toolModel":{"thinking":"medium"}}`, `{"effort":"medium"}`},
+		{`{"toolModel":{"thinking":"bogus"}}`, `{"effort":"low"}`},
+		{`{"toolModel":{"thinking":"model"}}`, `null`},
+	} {
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, c.setting); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.Text(ctx, "oa", "gpt-6-luna", "S", "q", Usage{MinReasoning: true}); err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal([]byte(got.body), &body); err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := json.Marshal(body["reasoning"]); string(r) != c.want {
+			t.Errorf("%s: reasoning = %s", c.setting, r)
+		}
+	}
+	for _, c := range []struct{ typ, model, thinking, want string }{
+		{"deepseek", "deepseek-reasoner", "medium", `null`},
+		{"google", "gemini-2.5-flash", "high", `null`},
+		{"deepseek", "deepseek-reasoner", "least", `{"deepseek":{"thinking":{"type":"disabled"}}}`},
+	} {
+		if got := optsJSON(t, auxReasoningOptions(c.typ, c.typ, c.model, &modelEntry{reasoning: true}, c.thinking)); got != c.want {
+			t.Errorf("%s %s %s: %s", c.typ, c.model, c.thinking, got)
+		}
 	}
 }
 

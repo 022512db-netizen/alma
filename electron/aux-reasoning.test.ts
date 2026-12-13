@@ -1,7 +1,7 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { addAuxReasoning, auxGoogleThinkingConfig, buildAuxReasoningProviderOptions, isOpenAIReasoningModelId, withAuxReasoning } from './aux-reasoning';
+import { addAuxReasoning, auxGoogleThinkingConfig, buildAuxReasoningProviderOptions, isOpenAIReasoningModelId, normalizeAuxThinking, withAuxReasoning } from './aux-reasoning';
 import type { ReasoningProviderContext } from './reasoning-provider-options';
 
 function ctx(over: Partial<ReasoningProviderContext>): ReasoningProviderContext {
@@ -117,5 +117,26 @@ describe('tool-model reasoning floor (X: @Xezn_w)', () => {
         body = undefined;
         await generateText({ model: openai.responses('gpt-6-luna'), prompt: 'hi', maxRetries: 0 }).catch(() => undefined);
         expect((body as Record<string, unknown> | undefined)?.reasoning).toBeUndefined();
+    });
+});
+
+describe('settings.toolModel.thinking (Discord: tangcuyu)', () => {
+    it('reads anything unknown as least', () => {
+        expect(normalizeAuxThinking(undefined)).toBe('least');
+        expect(normalizeAuxThinking('max')).toBe('least');
+        expect(normalizeAuxThinking('high')).toBe('high');
+        expect(normalizeAuxThinking('model')).toBe('model');
+    });
+
+    it('sends the chosen effort, snapped to what the model lists', () => {
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openai', modelId: 'gpt-5.5' }), 'high')).toEqual({ openai: { reasoningEffort: 'high', reasoningSummary: null } });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openai', modelId: 'gpt-5.5', reasoningLevels: ['low', 'high'] }), 'medium')?.openai).toMatchObject({ reasoningEffort: 'high' });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openrouter', modelId: 'openai/gpt-6-luna' }), 'medium')).toEqual({ openrouter: { reasoning: { effort: 'medium', exclude: true } } });
+    });
+
+    it('leaves on/off providers at their default above least, and everything at model', () => {
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'deepseek', modelId: 'deepseek-v4-pro' }), 'medium')).toBeUndefined();
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'google', modelId: 'gemini-2.5-flash' }), 'high')).toBeUndefined();
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openai', modelId: 'gpt-6-luna' }), 'model')).toBeUndefined();
     });
 });
