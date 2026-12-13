@@ -19,7 +19,7 @@ import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
-import { installAgySystemPrompt } from './acp-agy-system-prompt';
+import { installAcpSystemPrompt } from './acp-system-prompt';
 import { guardAcpModel, noteAcpSessionUpdate } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
@@ -1176,13 +1176,12 @@ class ACPSessionManager {
 
         this.sessions.set(sessionKey, session);
         this.guardSession(sessionKey, session);
-        // agy takes Alma's system prompt as its own append, not as "System:" user text.
-        if (isAgyCommand(config.agent?.command ?? config.command)) {
-            try {
-                installAgySystemPrompt(provider.languageModel(), { log: msg => console.log(`${msg} (${sessionKey})`) });
-            } catch {
-                /* the provider's inline system prompt still works */
-            }
+        // An agent that takes a system prompt gets Alma's as its own append, not as
+        // "System:" user text it would file the session under (acp-system-prompt.ts).
+        try {
+            installAcpSystemPrompt(provider.languageModel(), { log: msg => console.log(`${msg} (${sessionKey})`) });
+        } catch {
+            /* the provider's inline system prompt still works */
         }
         this.ensureReaper();
 

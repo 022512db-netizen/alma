@@ -1,7 +1,10 @@
 /**
- * agy takes Alma's system prompt as `_meta.antigravity.systemPrompt.append`
- * on session/new and session/resume, not as "System:" user text pasted into
- * the first prompt (X: @Xezn_w). These run the real acp-ai-provider model
+ * An ACP agent that takes a system prompt gets Alma's on session/new and
+ * session/resume — ACP's `systemPrompt` (codex-acp), agy's
+ * `_meta.antigravity.systemPrompt.append`, acp-extension-claude's
+ * `_meta.systemPrompt.append` — not as "System:" user text pasted into the
+ * first prompt, which agy answered as a quote (X: @Xezn_w) and Codex titled
+ * every session by (X: @yuhaijun). These run the real acp-ai-provider model
  * against a fake agent process that records what it was sent.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,17 +14,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     agentTakesSystemPromptAppend,
     appliedSystemPrompt,
-    installAgySystemPrompt,
+    installAcpSystemPrompt,
     RESEND_INTERVAL_MS,
     splitLeadingSystem,
+    systemPromptChannel,
     withSystemPromptAppend,
-} from './acp-agy-system-prompt';
+} from './acp-system-prompt';
 import { loadAcpSdk } from './acp-sdk';
 
 const FAKE_AGENT = String.raw`
 const fs = require('node:fs');
 const log = process.env.FAKE_LOG;
 const append = process.env.FAKE_APPEND === '1';
+const std = process.env.FAKE_STD === '1';
+const name = process.env.FAKE_NAME || 'fake';
 const failResume = process.env.FAKE_FAIL_RESUME === '1';
 let buf = '';
 let n = 0;
@@ -43,9 +49,10 @@ process.stdin.on('data', d => {
                     protocolVersion: 1,
                     agentCapabilities: {
                         loadSession: true,
-                        sessionCapabilities: { resume: {} },
+                        sessionCapabilities: { resume: {}, ...(std ? { systemPrompt: {} } : {}) },
                         ...(append ? { _meta: { antigravity: { systemPrompt: { append: true } } } } : {}),
                     },
+                    agentInfo: { name, version: '1.0.0' },
                     authMethods: [],
                 });
                 break;
@@ -114,7 +121,7 @@ async function makeModel(env: Record<string, string>, opts: { now?: () => number
         forceCleanup: () => void;
     };
     models.push(model);
-    installAgySystemPrompt(model, { log: () => {}, ...opts });
+    installAcpSystemPrompt(model, { log: () => {}, ...opts });
     return model;
 }
 
@@ -165,9 +172,17 @@ describe('withSystemPromptAppend / agentTakesSystemPromptAppend', () => {
         expect(agentTakesSystemPromptAppend({ agentCapabilities: { _meta: { antigravity: { tier: true } } } })).toBe(false);
         expect(agentTakesSystemPromptAppend({})).toBe(false);
     });
+
+    it('reads the channel from initialize', () => {
+        expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {}, systemPrompt: {} } }, agentInfo: { name: '@agentclientprotocol/codex-acp' } })).toBe('acp');
+        expect(systemPromptChannel({ agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } })).toBe('agy');
+        expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {} } }, agentInfo: { name: 'acp-extension-claude' } })).toBe('claude');
+        expect(systemPromptChannel({ agentCapabilities: { sessionCapabilities: { resume: {} } }, agentInfo: { name: 'gemini-cli' } })).toBeNull();
+        expect(systemPromptChannel({})).toBeNull();
+    });
 });
 
-describe('installAgySystemPrompt with the real provider', () => {
+describe('installAcpSystemPrompt with the real provider', () => {
     it('hands the system prompt over on session/new and sends no "System:" block', async () => {
         const model = await makeModel({ FAKE_APPEND: '1' });
         await turn(model, 'You are Alma.', 'hi', [
@@ -238,5 +253,51 @@ describe('installAgySystemPrompt with the real provider', () => {
         // Later turns send only the new message, as the provider does.
         await turn(model, 'You are Alma.', 'again');
         expect(promptTexts(1)).toEqual(['again']);
+    });
+    it('gives codex-acp the prompt as ACP systemPrompt, so the first message is the user\'s (X: @yuhaijun)', async () => {
+        const model = await makeModel({ FAKE_STD: '1', FAKE_NAME: '@agentclientprotocol/codex-acp' });
+        await turn(model, 'You are running inside Alma.', 'fix the build');
+        const [created] = sent('session/new');
+        expect(created.params.systemPrompt).toEqual({ mode: 'append', content: [{ type: 'text', text: 'You are running inside Alma.' }] });
+        expect(created.params._meta).toBeUndefined();
+        expect(promptTexts(0)).toEqual(['fix the build']);
+        expect(appliedSystemPrompt(model, 'sess-1')).toBe('You are running inside Alma.');
+        await turn(model, 'You are running inside Alma.', 'again');
+        expect(sent('session/resume')).toHaveLength(0);
+        expect(promptTexts(1)).toEqual(['again']);
+    });
+
+    it('gives a codex-acp session opened before the turn its prompt through session/resume', async () => {
+        const model = await makeModel({ FAKE_STD: '1' });
+        await model.initSession();
+        expect(sent('session/new')[0].params.systemPrompt).toBeUndefined();
+        await turn(model, 'You are Alma.', 'hi');
+        const resumes = sent('session/resume');
+        expect(resumes).toHaveLength(1);
+        expect(resumes[0].params).toEqual({
+            sessionId: 'sess-1',
+            cwd: dir,
+            mcpServers: [{ name: 'alma', command: 'node', args: ['x.js'], env: [] }],
+            systemPrompt: { mode: 'append', content: [{ type: 'text', text: 'You are Alma.' }] },
+        });
+        expect(promptTexts(0)).toEqual(['hi']);
+    });
+
+    it('gives acp-extension-claude the prompt as _meta.systemPrompt.append', async () => {
+        const model = await makeModel({ FAKE_NAME: 'acp-extension-claude' });
+        await turn(model, 'You are Alma.', 'hi');
+        const [created] = sent('session/new');
+        expect(created.params._meta).toEqual({ systemPrompt: { append: 'You are Alma.' } });
+        expect(created.params.systemPrompt).toBeUndefined();
+        expect(promptTexts(0)).toEqual(['hi']);
+    });
+
+    it('keeps the inline prompt for an acp-extension-claude session opened before the turn', async () => {
+        // A resume of a session it holds open changes nothing there.
+        const model = await makeModel({ FAKE_NAME: 'acp-extension-claude' });
+        await model.initSession();
+        await turn(model, 'You are Alma.', 'hi');
+        expect(sent('session/resume')).toHaveLength(0);
+        expect(promptTexts(0)).toEqual(['System: You are Alma. ', 'hi']);
     });
 });

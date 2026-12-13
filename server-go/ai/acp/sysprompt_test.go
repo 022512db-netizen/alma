@@ -222,3 +222,120 @@ func TestSystemPromptInlineWhenResumeFails(t *testing.T) {
 		t.Fatalf("prompt %s", got)
 	}
 }
+
+// agentInit is an initialize answer offering resume, named name, with ACP's
+// systemPrompt when std.
+func agentInit(name string, std bool) *jsjson.Object {
+	sc := jsjson.Obj("resume", jsjson.NewObject())
+	if std {
+		sc.Set("systemPrompt", jsjson.NewObject())
+	}
+	return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.Obj("loadSession", true, "sessionCapabilities", sc),
+		"agentInfo", jsjson.Obj("name", name, "version", "1.0.0"), "authMethods", []any{})
+}
+
+func TestAgentSystemPromptChannel(t *testing.T) {
+	for _, tc := range []struct {
+		init *jsjson.Object
+		want SystemPromptChannel
+	}{
+		{agentInit("@agentclientprotocol/codex-acp", true), SystemPromptACP},
+		{agentInit("@agentclientprotocol/claude-agent-acp", true), SystemPromptACP},
+		{agyInit(true), SystemPromptAgy},
+		{agentInit("acp-extension-claude", false), SystemPromptClaude},
+		{agentInit("gemini-cli", false), ""},
+		{agyInit(false), ""},
+		{jsjson.NewObject(), ""},
+	} {
+		if got := AgentSystemPromptChannel(tc.init); got != tc.want {
+			t.Errorf("%s: %q, want %q", jsjson.MarshalString(tc.init), got, tc.want)
+		}
+	}
+}
+
+// codex-acp titles a session from its first message: with the system prompt
+// as ACP's systemPrompt, that is the user's, not "System: You are running
+// inside Alma…" (every Alma session read "Alma persona and behavior rules"
+// in the Codex app, X: @yuhaijun).
+func TestSystemPromptACPOnSessionNew(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	streamTurn(t, m, sysTurn("You are running inside Alma.", userMsg("fix the build")))
+	if got := jsjson.MarshalString(a.params(MethodSessionNew)); got != `{"cwd":"/work","mcpServers":[{"name":"alma"}],"systemPrompt":{"mode":"append","content":[{"type":"text","text":"You are running inside Alma."}]}}` {
+		t.Fatalf("session/new %s", got)
+	}
+	if got := lastPrompt(a); got != `[{"type":"text","text":"fix the build"}]` {
+		t.Fatalf("prompt %s", got)
+	}
+	streamTurn(t, m, sysTurn("You are running inside Alma.", userMsg("again")))
+	if n := countMethod(a, MethodSessionResume); n != 0 {
+		t.Fatalf("%d resumes", n)
+	}
+}
+
+func TestSystemPromptACPResumes(t *testing.T) {
+	t.Run("open session", func(t *testing.T) {
+		a := newFakeAgent()
+		a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+		m := agyModel(t, a, Settings{SystemPromptAppend: true})
+		defer m.ForceCleanup()
+		if _, err := m.InitSession(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		streamTurn(t, m, sysTurn("You are Alma.", userMsg("hi")))
+		if got := jsjson.MarshalString(a.params(MethodSessionResume)); got != `{"sessionId":"sess-1","cwd":"/work","mcpServers":[{"name":"alma"}],"systemPrompt":{"mode":"append","content":[{"type":"text","text":"You are Alma."}]}}` {
+			t.Fatalf("session/resume %s", got)
+		}
+		if got := lastPrompt(a); got != `[{"type":"text","text":"hi"}]` {
+			t.Fatalf("prompt %s", got)
+		}
+	})
+	t.Run("reaped session", func(t *testing.T) {
+		a := newFakeAgent()
+		a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+		m := agyModel(t, a, Settings{SystemPromptAppend: true, ResumeSessionID: "old"})
+		defer m.ForceCleanup()
+		streamTurn(t, m, sysTurn("You are Alma.", userMsg("hi")))
+		if got := strings.Join(a.methods(), ","); got != "initialize,session/resume,session/prompt" {
+			t.Fatalf("methods %s", got)
+		}
+		if got := jsjson.MarshalString(mustGet(a.params(MethodSessionResume), "systemPrompt")); got != `{"mode":"append","content":[{"type":"text","text":"You are Alma."}]}` {
+			t.Fatalf("resume systemPrompt %s", got)
+		}
+	})
+}
+
+func TestSystemPromptClaudeMeta(t *testing.T) {
+	t.Run("session/new", func(t *testing.T) {
+		a := newFakeAgent()
+		a.initResult = agentInit("acp-extension-claude", false)
+		m := agyModel(t, a, Settings{SystemPromptAppend: true})
+		defer m.ForceCleanup()
+		streamTurn(t, m, sysTurn("You are Alma.", userMsg("hi")))
+		if got := jsjson.MarshalString(a.params(MethodSessionNew)); got != `{"cwd":"/work","mcpServers":[{"name":"alma"}],"_meta":{"systemPrompt":{"append":"You are Alma."}}}` {
+			t.Fatalf("session/new %s", got)
+		}
+		if got := lastPrompt(a); got != `[{"type":"text","text":"hi"}]` {
+			t.Fatalf("prompt %s", got)
+		}
+	})
+	// A resume of a session acp-extension-claude holds open changes nothing there.
+	t.Run("open session keeps it inline", func(t *testing.T) {
+		a := newFakeAgent()
+		a.initResult = agentInit("acp-extension-claude", false)
+		m := agyModel(t, a, Settings{SystemPromptAppend: true})
+		defer m.ForceCleanup()
+		if _, err := m.InitSession(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		streamTurn(t, m, sysTurn("You are Alma.", userMsg("hi")))
+		if n := countMethod(a, MethodSessionResume); n != 0 {
+			t.Fatalf("%d resumes", n)
+		}
+		if got := lastPrompt(a); got != `[{"type":"text","text":"System: You are Alma. "},{"type":"text","text":"hi"}]` {
+			t.Fatalf("prompt %s", got)
+		}
+	})
+}

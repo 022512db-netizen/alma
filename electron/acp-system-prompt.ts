@@ -1,29 +1,45 @@
 /**
- * Alma's system prompt, handed to agy the way agy takes one.
+ * Alma's system prompt, handed to an ACP agent the way the agent takes one.
  *
  * acp-ai-provider has no system prompt to give an ACP agent: it pastes it into
- * the first prompt of a session as user text ("System: …"). agy then answers as
- * Antigravity, with Alma's instructions quoted to it by the "user", and later
- * turns never see a changed prompt (X: @Xezn_w).
+ * the first prompt of a session as user text ("System: …"). The agent then
+ * answers with Alma's instructions quoted to it by the "user", later turns
+ * never see a changed prompt (X: @Xezn_w), and the agent files the session
+ * under that text: Codex titles every session Alma starts from its first
+ * message, so the user's Codex app filled up with sessions named "Alma persona
+ * and behavior rules", and Claude Code lists each one by it (X: @yuhaijun).
  *
- * `agy acp` takes a client's system prompt as
- * `_meta.antigravity.systemPrompt.append` on session/new and session/resume,
- * appended to its own (initialize advertises it as
- * `agentCapabilities._meta.antigravity.systemPrompt.append: true`; on
- * session/prompt it is ignored). For an agent that advertises it:
+ * The ways an agent takes a client's system prompt, appended to its own
+ * (systemPromptChannel reads which from initialize's answer):
+ *
+ *   - 'acp': ACP's `systemPrompt: { mode: 'append', content: [text] }` on
+ *     session/new, session/load and session/resume, offered as
+ *     `agentCapabilities.sessionCapabilities.systemPrompt` (codex-acp, which
+ *     makes it the thread's developer instructions, and Zed's
+ *     claude-agent-acp);
+ *   - 'agy': `_meta.antigravity.systemPrompt.append` on session/new and
+ *     session/resume (`agy acp`, offered as
+ *     `agentCapabilities._meta.antigravity.systemPrompt.append: true`);
+ *   - 'claude': `_meta.systemPrompt.append` on session/new and session/resume
+ *     (acp-extension-claude, which offers nothing: known by its agentInfo
+ *     name). A resume of a session it holds open keeps that session as it is,
+ *     so a changed prompt reaches it only in a session it opens again.
+ *
+ * For an agent that takes one:
  *
  *   - doStream takes the leading system messages out of the prompt, so no
- *     "System:" block goes out, and puts them in the session config's `_meta`,
- *     so a session/new carries them;
- *   - before each session/prompt, a session that holds another append (or
+ *     "System:" block goes out, and puts them in the session config, so a
+ *     session/new carries them;
+ *   - before each session/prompt, a session that holds another prompt (or
  *     none) gets the current one through session/resume with the same cwd and
- *     mcpServers. agy keeps every append it was given in the conversation, so a
- *     changed prompt goes again only after RESEND_INTERVAL_MS (Alma's system
- *     prompt is the cache-stable part: per-turn context rides on the user
- *     message, which agy gets every turn).
+ *     mcpServers. agy keeps every append it was given in the conversation, and
+ *     Codex reloads the thread for new instructions, so a changed prompt goes
+ *     again only after RESEND_INTERVAL_MS (Alma's system prompt is the
+ *     cache-stable part: per-turn context rides on the user message, which the
+ *     agent gets every turn).
  *
- * An agent without the capability keeps the provider's inline "System:"
- * text; so does a session whose resume failed before it held any append.
+ * An agent that takes none keeps the provider's inline "System:" text; so
+ * does a session that holds none and could not be given one.
  */
 
 export const RESEND_INTERVAL_MS = 15 * 60_000;
@@ -32,6 +48,9 @@ const STATE = Symbol.for('alma.acpSystemPromptAppend');
 const PATCHED = Symbol.for('alma.acpSystemPromptAppend.connection');
 
 type Rec = Record<string, unknown>;
+
+/** How the agent takes a client's system prompt (see above). */
+export type SystemPromptChannel = 'acp' | 'agy' | 'claude';
 
 interface PromptMessage {
     role?: string;
@@ -53,14 +72,14 @@ interface AcpModelLike {
 }
 
 interface SessionState {
-    /** session/new's cwd, mcpServers, additionalDirectories and _meta: a resume names them again. */
+    /** session/new's cwd, mcpServers, additionalDirectories, _meta and systemPrompt: a resume names them again. */
     params: Rec;
     applied?: { text: string; at: number };
 }
 
 interface State {
-    /** initialize said the agent takes the append (null: not seen). */
-    supported: boolean | null;
+    /** How initialize said the agent takes it (null: none, or not seen). */
+    channel: SystemPromptChannel | null;
     canResume: boolean;
     /** The system prompt of the doStream about to call prompt(). */
     pending: string | null;
@@ -72,7 +91,7 @@ interface State {
     log: (message: string) => void;
 }
 
-export interface AgySystemPromptOptions {
+export interface AcpSystemPromptOptions {
     now?: () => number;
     resendIntervalMs?: number;
     log?: (message: string) => void;
@@ -89,6 +108,20 @@ export function agentTakesSystemPromptAppend(initResult: unknown): boolean {
     return isRec(sp) && sp.append === true;
 }
 
+/** The agents that read `_meta.systemPrompt.append` without offering it. */
+const CLAUDE_META_AGENTS = new Set(['acp-extension-claude', '@zed-industries/claude-code-acp', 'claude-code-acp']);
+
+/** How the agent takes a client's system prompt, from initialize's answer; null when it takes none. */
+export function systemPromptChannel(initResult: unknown): SystemPromptChannel | null {
+    const caps = isRec(initResult) ? initResult.agentCapabilities : undefined;
+    const sc = isRec(caps) ? caps.sessionCapabilities : undefined;
+    if (isRec(sc) && isRec(sc.systemPrompt)) return 'acp';
+    if (agentTakesSystemPromptAppend(initResult)) return 'agy';
+    const info = isRec(initResult) ? initResult.agentInfo : undefined;
+    const name = isRec(info) && typeof info.name === 'string' ? info.name : '';
+    return CLAUDE_META_AGENTS.has(name) ? 'claude' : null;
+}
+
 function agentCanResume(initResult: unknown): boolean {
     const caps = isRec(initResult) ? initResult.agentCapabilities : undefined;
     const sc = isRec(caps) ? caps.sessionCapabilities : undefined;
@@ -102,9 +135,30 @@ export function withSystemPromptAppend(meta: unknown, text: string): Rec {
     return { ...base, antigravity: { ...ag, systemPrompt: { append: text } } };
 }
 
-function appendOf(meta: unknown): string | undefined {
-    const ag = isRec(meta) ? meta.antigravity : undefined;
-    const sp = isRec(ag) ? ag.systemPrompt : undefined;
+/** Session params (a copy) carrying text the channel's way, their other keys kept. */
+export function withSystemPrompt(params: Rec | undefined, channel: SystemPromptChannel, text: string): Rec {
+    const base = params ?? {};
+    switch (channel) {
+        case 'acp':
+            return { ...base, systemPrompt: { mode: 'append', content: [{ type: 'text', text }] } };
+        case 'agy':
+            return { ...base, _meta: withSystemPromptAppend(base._meta, text) };
+        case 'claude':
+            return { ...base, _meta: { ...(isRec(base._meta) ? base._meta : {}), systemPrompt: { append: text } } };
+    }
+}
+
+/** The system prompt session params carry the channel's way. */
+function systemPromptOf(params: Rec | undefined, channel: SystemPromptChannel | null): string | undefined {
+    if (!params || !channel) return undefined;
+    if (channel === 'acp') {
+        const sp = params.systemPrompt;
+        const content = isRec(sp) && Array.isArray(sp.content) ? sp.content : undefined;
+        const texts = content?.map(b => (isRec(b) && typeof b.text === 'string' ? b.text : '')).filter(Boolean);
+        return texts?.length ? texts.join('\n\n') : undefined;
+    }
+    const meta = params._meta;
+    const sp = channel === 'agy' ? (isRec(meta) && isRec(meta.antigravity) ? meta.antigravity.systemPrompt : undefined) : isRec(meta) ? meta.systemPrompt : undefined;
     return isRec(sp) && typeof sp.append === 'string' ? sp.append : undefined;
 }
 
@@ -135,7 +189,7 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
         const initialize = c.initialize.bind(c);
         c.initialize = async params => {
             const result = await initialize(params);
-            state.supported = agentTakesSystemPromptAppend(result);
+            state.channel = systemPromptChannel(result);
             state.canResume = agentCanResume(result);
             return result;
         };
@@ -146,10 +200,16 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
             const result = await newSession(params);
             const sessionId = isRec(result) ? result.sessionId : undefined;
             if (typeof sessionId === 'string') {
-                const { cwd, mcpServers, additionalDirectories, _meta } = params ?? {};
-                const text = appendOf(_meta);
+                const { cwd, mcpServers, additionalDirectories, _meta, systemPrompt } = params ?? {};
+                const text = systemPromptOf(params, state.channel);
                 state.sessions.set(sessionId, {
-                    params: { cwd, mcpServers, ...(additionalDirectories ? { additionalDirectories } : {}), ...(_meta ? { _meta } : {}) },
+                    params: {
+                        cwd,
+                        mcpServers,
+                        ...(additionalDirectories ? { additionalDirectories } : {}),
+                        ...(_meta ? { _meta } : {}),
+                        ...(systemPrompt ? { systemPrompt } : {}),
+                    },
                     ...(text ? { applied: { text, at: state.now() } } : {}),
                 });
             }
@@ -175,38 +235,40 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
     }
 }
 
-/** The session holds an append (true), sending the current one when it should. */
+/** The session holds a system prompt (true), sending the current one when it should. */
 async function ensureApplied(connection: AcpConnectionLike, state: State, sessionId: string, text: string): Promise<boolean> {
     const session = state.sessions.get(sessionId);
-    if (!session) return false;
+    const channel = state.channel;
+    if (!session || !channel) return false;
     const applied = session.applied;
     if (applied?.text === text) return true;
-    // agy keeps every append it was given: a change waits out the interval.
+    // A change waits out the interval (see above).
     if (applied && state.now() - applied.at < state.resendIntervalMs) return true;
-    if (!state.canResume || typeof connection.unstable_resumeSession !== 'function') return !!applied;
-    const _meta = withSystemPromptAppend(session.params._meta, text);
+    // acp-extension-claude keeps a session it holds open as it is.
+    if (channel === 'claude' || !state.canResume || typeof connection.unstable_resumeSession !== 'function') return !!applied;
+    const params = withSystemPrompt(session.params, channel, text);
     try {
-        await connection.unstable_resumeSession({ ...session.params, sessionId, _meta });
-        session.params = { ...session.params, _meta };
+        await connection.unstable_resumeSession({ ...params, sessionId });
+        session.params = params;
         session.applied = { text, at: state.now() };
-        state.log(`[ACP] Handed the system prompt to agy (${text.length} chars, session ${sessionId})`);
+        state.log(`[ACP] Handed the system prompt to the agent (${channel}, ${text.length} chars, session ${sessionId})`);
         return true;
     } catch (err) {
-        state.log(`[ACP] Could not hand the system prompt to agy: ${err instanceof Error ? err.message : String(err)}`);
+        state.log(`[ACP] Could not hand the system prompt to the agent: ${err instanceof Error ? err.message : String(err)}`);
         return !!applied;
     }
 }
 
 /**
- * Give an agy ACP model its system prompt as the `_meta` append (see above).
- * Idempotent. Install it before the first connect: initialize's answer is
- * read as the connection is made.
+ * Give an ACP model its system prompt the way its agent takes one (see
+ * above). Idempotent. Install it before the first connect: initialize's
+ * answer is read as the connection is made.
  */
-export function installAgySystemPrompt(model: unknown, options: AgySystemPromptOptions = {}): boolean {
+export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptOptions = {}): boolean {
     const m = model as (AcpModelLike & { [STATE]?: State }) | null;
     if (!m || typeof m.doStream !== 'function' || m[STATE]) return !!m?.[STATE];
     const state: State = {
-        supported: null,
+        channel: null,
         canResume: false,
         pending: null,
         sessions: new Map(),
@@ -227,7 +289,7 @@ export function installAgySystemPrompt(model: unknown, options: AgySystemPromptO
         get: () => connection,
         set: (value: AcpConnectionLike | null) => {
             if (value !== connection) {
-                state.supported = null;
+                state.channel = null;
                 state.canResume = false;
                 state.sessions.clear();
                 state.prompted.clear();
@@ -243,8 +305,9 @@ export function installAgySystemPrompt(model: unknown, options: AgySystemPromptO
         const { system, rest } = prompt ? splitLeadingSystem(prompt) : { system: '', rest: [] };
         if (!system) return doStream(options);
         if (typeof m.connectClient === 'function') await m.connectClient();
-        if (state.supported !== true) return doStream(options);
-        if (m.config) m.config.session = { ...m.config.session, _meta: withSystemPromptAppend(m.config.session?._meta, system) };
+        const channel = state.channel;
+        if (!channel) return doStream(options);
+        if (m.config) m.config.session = withSystemPrompt(m.config.session, channel, system);
         state.pending = system;
         try {
             return await doStream({ ...options, prompt: rest });
@@ -255,7 +318,7 @@ export function installAgySystemPrompt(model: unknown, options: AgySystemPromptO
     return true;
 }
 
-/** For tests: what the model knows of a session's append. */
+/** For tests: what the model knows of a session's system prompt. */
 export function appliedSystemPrompt(model: unknown, sessionId: string): string | undefined {
     return stateOf(model)?.sessions.get(sessionId)?.applied?.text;
 }

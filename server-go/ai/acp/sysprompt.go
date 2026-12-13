@@ -9,13 +9,37 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 )
 
+// acp-system-prompt.ts: Alma's system prompt handed to an ACP agent the way
+// the agent takes one, instead of a "System: " text block in a session's
+// first prompt, which agy answered as a quote (X: @Xezn_w) and which Codex
+// titled every session Alma started by ("Alma persona and behavior rules",
+// X: @yuhaijun).
+
 // SystemPromptResendInterval is how long a session keeps the system prompt
-// it was given before a changed one goes again (acp-agy-system-prompt.ts
-// RESEND_INTERVAL_MS): agy keeps every append in the conversation.
+// it was given before a changed one goes again (acp-system-prompt.ts
+// RESEND_INTERVAL_MS): agy keeps every append in the conversation, and
+// Codex reloads the thread for new instructions.
 const SystemPromptResendInterval = 15 * time.Minute
 
 // sysNow is the clock of the resend interval (tests move it).
 var sysNow = time.Now
+
+// SystemPromptChannel is how an agent takes a client's system prompt
+// (acp-system-prompt.ts SystemPromptChannel); "" when it takes none.
+type SystemPromptChannel string
+
+const (
+	// SystemPromptACP is ACP's systemPrompt {mode: append, content} on
+	// session/new, load and resume (sessionCapabilities.systemPrompt:
+	// codex-acp, Zed's claude-agent-acp).
+	SystemPromptACP SystemPromptChannel = "acp"
+	// SystemPromptAgy is _meta.antigravity.systemPrompt.append (agy).
+	SystemPromptAgy SystemPromptChannel = "agy"
+	// SystemPromptClaude is _meta.systemPrompt.append (acp-extension-claude,
+	// which offers nothing: known by its agentInfo name). A resume of a
+	// session it holds open keeps that session as it is.
+	SystemPromptClaude SystemPromptChannel = "claude"
+)
 
 // AgentTakesSystemPromptAppend is agentTakesSystemPromptAppend: initialize's
 // answer offers _meta.antigravity.systemPrompt.append.
@@ -26,6 +50,27 @@ func AgentTakesSystemPromptAppend(initResult *jsjson.Object) bool {
 	sp, _ := mustGet(ag, "systemPrompt").(*jsjson.Object)
 	v, _ := mustGet(sp, "append").(bool)
 	return v
+}
+
+// claudeMetaAgents read _meta.systemPrompt.append without offering it.
+var claudeMetaAgents = map[string]bool{"acp-extension-claude": true, "@zed-industries/claude-code-acp": true, "claude-code-acp": true}
+
+// AgentSystemPromptChannel is systemPromptChannel: how the agent takes a
+// client's system prompt, from initialize's answer.
+func AgentSystemPromptChannel(initResult *jsjson.Object) SystemPromptChannel {
+	caps, _ := mustGet(initResult, "agentCapabilities").(*jsjson.Object)
+	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
+	if _, ok := mustGet(sc, "systemPrompt").(*jsjson.Object); ok {
+		return SystemPromptACP
+	}
+	if AgentTakesSystemPromptAppend(initResult) {
+		return SystemPromptAgy
+	}
+	info, _ := mustGet(initResult, "agentInfo").(*jsjson.Object)
+	if name, _ := mustGet(info, "name").(string); claudeMetaAgents[name] {
+		return SystemPromptClaude
+	}
+	return ""
 }
 
 // WithSystemPromptAppend is withSystemPromptAppend: meta (a copy) with
@@ -46,6 +91,26 @@ func WithSystemPromptAppend(meta any, text string) *jsjson.Object {
 	return out
 }
 
+// SetSystemPrompt is withSystemPrompt: params carry text the channel's way,
+// their other keys (and _meta's) kept. params is changed in place.
+func SetSystemPrompt(params *jsjson.Object, channel SystemPromptChannel, text string) {
+	base, _ := params.Get("_meta")
+	switch channel {
+	case SystemPromptACP:
+		params.Set("systemPrompt", jsjson.Obj("mode", "append", "content", []any{jsjson.Obj("type", "text", "text", text)}))
+	case SystemPromptAgy:
+		params.Set("_meta", WithSystemPromptAppend(base, text))
+	case SystemPromptClaude:
+		b, _ := base.(*jsjson.Object)
+		meta := b.Clone()
+		if meta == nil {
+			meta = jsjson.NewObject()
+		}
+		meta.Set("systemPrompt", jsjson.Obj("append", text))
+		params.Set("_meta", meta)
+	}
+}
+
 // SplitLeadingSystem is splitLeadingSystem: the system prompt (the leading
 // system messages, joined) and the prompt without it. A system message
 // further down (a legacy thread's) stays.
@@ -61,16 +126,17 @@ func SplitLeadingSystem(prompt provider.Prompt) (string, provider.Prompt) {
 	return strings.Join(parts, "\n\n"), prompt[i:]
 }
 
-// systemMeta is the session params' _meta with the pending system prompt
-// when the agent takes it, and the text it carries ("" when none).
-func (m *Model) systemMeta(base any) (any, string) {
+// withSystem puts the pending system prompt into session params when the
+// agent takes one, and returns the text they carry ("" when none).
+func (m *Model) withSystem(params *jsjson.Object) string {
 	m.mu.Lock()
-	text, ok := m.pendingSystem, m.canAppendSystem
+	text, channel := m.pendingSystem, m.sysChannel
 	m.mu.Unlock()
-	if !ok || text == "" {
-		return base, ""
+	if channel == "" || text == "" {
+		return ""
 	}
-	return WithSystemPromptAppend(base, text), text
+	SetSystemPrompt(params, channel, text)
+	return text
 }
 
 // noteSessionOpened records the session's params (a resume names them
@@ -93,7 +159,7 @@ type appliedSystem struct {
 }
 
 // takeSystemPrompt readies a call's prompt: with SystemPromptAppend, the
-// leading system messages wait in pendingSystem for the session's _meta and
+// leading system messages wait in pendingSystem for the session params and
 // rest is the prompt without them; system is "" when there are none.
 func (m *Model) takeSystemPrompt(prompt provider.Prompt) (system string, rest provider.Prompt) {
 	if !m.settings.SystemPromptAppend {
@@ -108,7 +174,7 @@ func (m *Model) takeSystemPrompt(prompt provider.Prompt) (system string, rest pr
 
 // applySystemPrompt makes the session hold the call's system prompt (true),
 // through session/resume when it holds another or none. False: the agent
-// does not take it, or the resume failed on a session holding none — the
+// takes none, or the session holds none and could not be given it — the
 // prompt then carries it inline.
 func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	if system == "" {
@@ -117,39 +183,41 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	m.setupMu.Lock()
 	defer m.setupMu.Unlock()
 	m.mu.Lock()
-	ok, canResume, conn, sessionID := m.canAppendSystem, m.canResume, m.conn, m.sessionID
+	channel, canResume, conn, sessionID := m.sysChannel, m.canResume, m.conn, m.sessionID
 	applied, mcpServers := m.appliedSystem, m.sessionMCP
 	m.mu.Unlock()
-	if !ok || conn == nil || sessionID == "" {
+	if channel == "" || conn == nil || sessionID == "" {
 		return false
 	}
 	held := applied.session == sessionID
 	if held && applied.text == system {
 		return true
 	}
-	// agy keeps every append it was given: a change waits out the interval.
+	// A change waits out the interval (SystemPromptResendInterval).
 	if held && sysNow().Sub(applied.at) < SystemPromptResendInterval {
 		return true
 	}
-	if !canResume {
+	// acp-extension-claude keeps a session it holds open as it is.
+	if !canResume || channel == SystemPromptClaude {
 		return held
 	}
 	if mcpServers == nil {
 		mcpServers = []any{}
 	}
 	params := m.withAdditionalDirectories(jsjson.Obj("sessionId", sessionID, "cwd", m.sessionCwd(false), "mcpServers", mcpServers))
-	var base any
 	if m.settings.Session != nil {
-		base, _ = m.settings.Session.Get("_meta")
+		if base, ok := m.settings.Session.Get("_meta"); ok {
+			params.Set("_meta", base)
+		}
 	}
-	params.Set("_meta", WithSystemPromptAppend(base, system))
+	SetSystemPrompt(params, channel, system)
 	if _, err := conn.ResumeSession(ctx, params); err != nil {
-		logf("[ACP] Could not hand the system prompt to agy: %v", err)
+		logf("[ACP] Could not hand the system prompt to the agent: %v", err)
 		return held
 	}
 	m.mu.Lock()
 	m.appliedSystem = appliedSystem{session: sessionID, text: system, at: sysNow()}
 	m.mu.Unlock()
-	logf("[ACP] Handed the system prompt to agy (%d chars, session %s)", len(system), sessionID)
+	logf("[ACP] Handed the system prompt to the agent (%s, %d chars, session %s)", channel, len(system), sessionID)
 	return true
 }

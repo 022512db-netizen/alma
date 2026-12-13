@@ -126,8 +126,9 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,
 		ResumeSessionID: req.ResumeSessionID,
-		// agy takes Alma's system prompt as its own append, not as "System:" user text.
-		SystemPromptAppend: IsAgyCommand(req.Config.Command) || IsAgyCommand(req.Command),
+		// An agent that takes a system prompt gets Alma's as its own append,
+		// not as "System:" user text it would file the session under.
+		SystemPromptAppend: true,
 		PersistSession:     true,
 		Stderr:             o.Stderr,
 		Spawn:              o.Spawn,
