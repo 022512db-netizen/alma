@@ -383,6 +383,28 @@ func (s *Service) onOpen(c *wshub.Client) error {
 
 var errOpenTimeout = errors.New("threads: Node did not take the client")
 
+// stopSubagentsOf: a client's Stop of a conversation ends the subagent runs
+// it started too, background ones included — they ran on after it, and a
+// stop Go serves alone (no generation left) never reaches Node's handler,
+// which does the same for the runs Node holds (Discord: 周一凡). A cron's
+// stop of its own generation leaves them.
+func (s *Service) stopSubagentsOf(msg []byte) {
+	if s.ctl == nil || s.ctl.StopSubagents == nil {
+		return
+	}
+	var f localFrame
+	if json.Unmarshal(msg, &f) != nil || f.Type != "stop_generation" || f.Data == nil || jsonx.Truthy(f.Data.ExpectedCronGeneration) {
+		return
+	}
+	tid, ok := f.Data.ThreadID.(string)
+	if !ok || tid == "" {
+		return
+	}
+	if ids := s.ctl.StopSubagents(tid); len(ids) > 0 {
+		log.Printf("[threads] thread %s: stop ended subagents %v", tid, ids)
+	}
+}
+
 func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 	s.mu.Lock()
 	id, ok := s.ids[c]
@@ -391,6 +413,7 @@ func (s *Service) onMessage(c *wshub.Client, msg []byte) {
 	if !ok {
 		return
 	}
+	s.stopSubagentsOf(msg)
 	if st != nil && st.local && s.onLocalMessage(st, id, msg) {
 		return
 	}

@@ -80,6 +80,9 @@ type Controls struct {
 	// may take part in a turn on model (plugins.Set.TouchesTurn); nil = no
 	// answer.
 	PluginGate func(ctx context.Context, model string) bool
+	// StopSubagents cancels the subagent runs Go drives that the thread
+	// started (turns.StopThreadSubagents); nil = none.
+	StopSubagents func(threadID string) []string
 }
 
 const controlTimeout = 15 * time.Second

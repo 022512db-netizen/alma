@@ -523,7 +523,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		maxSteps = 1
 	}
 	lastCompaction := -1 << 30
-	live, endLive := beginSubagentLive(in.RunID, cancel) // alma subagent send/stop
+	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
 	defer endLive()
 
 	var streamErrMu sync.Mutex

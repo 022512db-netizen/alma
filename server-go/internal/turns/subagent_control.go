@@ -30,6 +30,7 @@ type subagentSteer struct {
 }
 
 type subagentLive struct {
+	thread    string // the conversation that started it
 	cancel    context.CancelFunc
 	mu        sync.Mutex
 	pending   []string
@@ -42,8 +43,8 @@ var subagentLives = struct {
 }{m: map[string]*subagentLive{}}
 
 // beginSubagentLive registers a run; end unregisters it.
-func beginSubagentLive(id string, cancel context.CancelFunc) (live *subagentLive, end func()) {
-	live = &subagentLive{cancel: cancel}
+func beginSubagentLive(id, thread string, cancel context.CancelFunc) (live *subagentLive, end func()) {
+	live = &subagentLive{thread: thread, cancel: cancel}
 	if id == "" {
 		return live, func() {}
 	}
@@ -114,6 +115,30 @@ func ControlSubagent(op, id, text string) (held bool) {
 		}
 	}
 	return true
+}
+
+// StopThreadSubagents cancels every run Go drives that the thread started,
+// background ones included: a user's Stop of a conversation ends them too
+// (they ran on after it, Discord: 周一凡). It is the ids it stopped.
+func StopThreadSubagents(threadID string) []string {
+	if threadID == "" {
+		return nil
+	}
+	var ids []string
+	var cancels []context.CancelFunc
+	subagentLives.Lock()
+	for id, l := range subagentLives.m {
+		if l.thread == threadID && l.cancel != nil {
+			ids = append(ids, id)
+			cancels = append(cancels, l.cancel)
+		}
+	}
+	subagentLives.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // LiveSubagents is the ids of the runs Go drives now.

@@ -895,7 +895,8 @@ func New(cfg Config) *Server {
 			PluginGate: func(ctx context.Context, model string) bool {
 				dir, ok := pluginspath.Dir()
 				return !ok || plugins.ReadSet(ctx, s.DB(), dir).TouchesTurn(model)
-			}})
+			},
+			StopSubagents: turns.StopThreadSubagents})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /
 	// anthropic providers; Node's prepare hands the rest back). Its model is

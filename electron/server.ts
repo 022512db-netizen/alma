@@ -22195,6 +22195,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     const current = go && !go.running ? undefined : this.activeGenerations.get(threadId);
                     if (!matchesCronGenerationStop(expectedCronGeneration, this.cronGenerationOwners.get(current!))) return;
                 }
+                // A user's Stop ends the subagents this conversation started
+                // too, background ones included: they ran on after it (Discord: 周一凡).
+                this.stopThreadSubagents(threadId);
                 this.stopGeneration(threadId);
             }
         } catch (error) {
@@ -25176,6 +25179,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         killAllForegroundProcesses(threadId);
         toolHooksContext.clearContext();
         return true;
+    }
+
+    /** Stops every subagent run of the thread that is still going (Node's or Go's). */
+    private stopThreadSubagents(threadId: string): void {
+        const running = (status: string) => status === 'created' || status === 'running' || status === 'resumed';
+        for (const t of listTaskRecords()) {
+            if (t.parentThreadId !== threadId || !running(t.status)) continue;
+            void stopSubagent(t.id).then(
+                out => out.ok && console.log(`[Stop] thread ${threadId}: stopped subagent ${t.id} (${out.where})`),
+                err => console.warn(`[Stop] thread ${threadId}: stopping subagent ${t.id} failed:`, err)
+            );
+        }
     }
 
     stopGeneration(threadId: string, opts?: { superseded?: boolean }) {

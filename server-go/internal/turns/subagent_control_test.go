@@ -21,7 +21,7 @@ func steerTexts(msgs []ai.ModelMessage) []string {
 // stays where it arrived at every step after (Discord: SongRenShuo).
 func TestSubagentControlSteerAndStop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	live, end := beginSubagentLive("task-1", cancel)
+	live, end := beginSubagentLive("task-1", "thread-1", cancel)
 	defer end()
 
 	step0 := []ai.ModelMessage{ai.UserMessage("do the release notes")}
@@ -59,5 +59,31 @@ func TestSubagentControlSteerAndStop(t *testing.T) {
 	end()
 	if len(LiveSubagents()) != 0 {
 		t.Fatal("ended run still live")
+	}
+}
+
+// Stopping a conversation ends the runs it started, and only those
+// (Discord: 周一凡).
+func TestStopThreadSubagents(t *testing.T) {
+	a, cancelA := context.WithCancel(context.Background())
+	b, cancelB := context.WithCancel(context.Background())
+	o, cancelO := context.WithCancel(context.Background())
+	_, endA := beginSubagentLive("a", "t1", cancelA)
+	defer endA()
+	_, endB := beginSubagentLive("b", "t1", cancelB)
+	defer endB()
+	_, endO := beginSubagentLive("o", "t2", cancelO)
+	defer endO()
+	if ids := StopThreadSubagents("t1"); len(ids) != 2 || ids[0] != "a" || ids[1] != "b" {
+		t.Fatalf("stopped %v", ids)
+	}
+	if a.Err() == nil || b.Err() == nil {
+		t.Fatal("a run of the thread kept going")
+	}
+	if o.Err() != nil {
+		t.Fatal("another thread's run was stopped")
+	}
+	if ids := StopThreadSubagents(""); ids != nil {
+		t.Fatalf("no thread stopped %v", ids)
 	}
 }
