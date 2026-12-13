@@ -324,8 +324,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				} else if tools {
 					a.cmpCaps(c, p, key, busy, more)
 				}
+				// Like the model chip, it stays open while a reply streams:
+				// a level picked then is the next turn's (Discord: jym).
 				if m != nil && a.cmpSupportsReasoning(m) && !qc {
-					a.cmpReasoning(c, p, key, m, busy)
+					a.cmpReasoning(c, p, key, m, false)
 				}
 				if m != nil && m.Capabilities.ImageOutput && !qc {
 					a.cmpImageAspect(c, p, key, m, busy)
