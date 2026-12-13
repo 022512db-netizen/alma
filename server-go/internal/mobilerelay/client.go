@@ -640,6 +640,12 @@ func (c *Client) run(rc *relayConn, target, tokenHash string) {
 				reason = err.Error()
 			}
 			c.onClose(rc, code, reason)
+			// coder/websocket closes its socket on a close handshake, not on
+			// a read that ends without one (EOF, a reset, a timeout), and
+			// cancelling rc.ctx after the read has returned does not either:
+			// each such drop left its TCP connection open, one more per
+			// reconnect (Discord: Shandy1972, 78 in 28 hours).
+			_ = ws.CloseNow()
 			return
 		}
 		rc.missed.Store(-1) // the relay is reading and writing: alive
