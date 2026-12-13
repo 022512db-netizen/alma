@@ -419,7 +419,9 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if a.msgTextPart(c, p, ts, m, g.start, streaming && last) {
 						break
 					}
-					ui.Column(c.Key(groupKey)).Padding(6.5, 0).Children(func() {
+					prose := ui.Column(c.Key(groupKey)).Padding(6.5, 0)
+					a.w5ProseW(c, prose.LayoutBounds()) // w5_media.go: images within text fit it
+					prose.Children(func() {
 						defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
 						defer a.ctMarkMD(c, p, &s.prose, m.ID)()                    // ct_cite.go: a cite's jump marks its passage
 						if streaming && last && pt.State != "done" {

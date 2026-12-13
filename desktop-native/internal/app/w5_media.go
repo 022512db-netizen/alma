@@ -144,6 +144,17 @@ func (a *App) w5ImageMenu(c *ui.Context, el ui.Element, pic *cvTeamPic, u, name,
 	})
 }
 
+// w5ProseW keeps r's width, the assistant's prose column at the last
+// layout, for images within text to fit it (InlineImage sizes them as it
+// builds, before layout); a new width builds the prose again.
+func (a *App) w5ProseW(c *ui.Context, r ui.Rect) {
+	if w := r.W; w > 0 && w != a.w5().mdW {
+		a.w5().mdW = w
+		a.msgState().prose.Revision++
+		c.Services().Invalidate()
+	}
+}
+
 // w5MdOptions makes images within text images (Options.InlineImage), as
 // the img renderer does for every markdown image.
 func (a *App) w5MdOptions(p *theme.Palette, s *msgUIState) {
@@ -175,6 +186,9 @@ func (a *App) w5MdOptions(p *theme.Palette, s *msgUIState) {
 		}
 		if wh := a.w5().winH; local && wh > 0 && h > wh*.6 {
 			w, h = w*wh*.6/h, wh*.6
+		}
+		if cw := a.w5().mdW; cw > 0 && w > cw {
+			w, h = cw, h*cw/w // a narrow window's column (w5ProseW)
 		}
 		src := pic.src
 		return markdown.InlineObject{Width: w, Height: h, Draw: func(pt *ui.Painter, r ui.Rect) {

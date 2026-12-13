@@ -462,7 +462,9 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 	for i := range arts {
 		byID[arts[i].id] = &arts[i]
 	}
-	ui.Column(c).Padding(6.5, 0).Children(func() {
+	prose := ui.Column(c).Padding(6.5, 0)
+	a.w5ProseW(c, prose.LayoutBounds()) // w5_media.go: images within text fit it
+	prose.Children(func() {
 		last := 0
 		chunk := func(s string, tail bool) {
 			if strings.TrimSpace(s) == "" {

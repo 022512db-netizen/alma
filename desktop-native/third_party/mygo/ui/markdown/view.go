@@ -105,6 +105,11 @@ type Options struct {
 	// often as InlineMath: keep what it makes, and set Unsettled while its
 	// size may still change.
 	InlineImage func(dest, alt string, size float32) (InlineObject, bool)
+	// Revision, when it changes, builds the text again, asking
+	// InlineMath, InlineImage and the like again: for objects whose size
+	// depends on something other than the text, as the view's width
+	// (alma patch).
+	Revision int
 	// InlineEmoji, when set, may draw the emoji of text, outside code,
 	// as objects, as Twemoji: asked of each run of text, within text of
 	// size DIPs, it returns its first emoji, the bytes [start, end) of
@@ -226,6 +231,7 @@ type viewState struct {
 	def   *Theme
 	th    Theme
 	paras []paraCache
+	rev   int // Options.Revision the paragraphs were built at
 	// elems notes, for copying, the block each paragraph's element shows,
 	// and, for a code block's, its first line.
 	elems  []elemInfo
@@ -326,6 +332,10 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 		st.paras = st.paras[:0]
 	}
 	st.theme(c)
+	if st.rev != o.Revision {
+		st.rev = o.Revision
+		clear(st.paras)
+	}
 	th := &st.th
 
 	shown, revealing := len(src), false

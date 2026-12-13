@@ -402,7 +402,7 @@ func (a *App) msgImageBlock(p *theme.Palette) func(c *ui.Context, d *parser.Docu
 				if msgLocalImage(n.Dest) {
 					maxH = wh * .6
 				}
-				ui.Box(c.Key(n.Dest)).Children(func() {
+				ui.Box(c.Key(n.Dest)).MaxWidthPercent(100).Children(func() { // never wider than the column
 					a.w5MdImage(c, p, ts, n.Dest, maxH) // w5_media.go
 				})
 			}
