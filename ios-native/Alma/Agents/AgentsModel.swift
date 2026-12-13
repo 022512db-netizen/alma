@@ -1751,6 +1751,9 @@ final class AgentChatModel {
     /// Sent from the phone and shown at once, before the transcript or the
     /// queue has it: a slow tunnel must not make a sent message look lost.
     private(set) var sending: [HerdrChatItem] = []
+    /// The last row the chat held when each shown message was sent (by
+    /// its id): a fresh page has the message only after that row.
+    @ObservationIgnored private var sentAfter: [String: String] = [:]
     /// Counts sends: what the chat animates on, so a sent message moves in
     /// but its swap for the real one doesn't.
     private(set) var sendSeq = 0
@@ -2239,6 +2242,7 @@ final class AgentChatModel {
     /// Shows `text` as sent. Returns its id for `sent` or `unsend`.
     func send(_ text: String) -> String {
         let item = HerdrChatItem(sending: text)
+        sentAfter[item.id] = items.last?.id
         sending.append(item)
         sendSeq += 1
         appendCount += 1
@@ -2306,9 +2310,32 @@ final class AgentChatModel {
         items = list
         arrivals.at = [:]
         index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
-        // A fresh page: only what it plainly holds is matched.
-        let said = Set(list.suffix(20).filter { $0.kind == .user }.map { Self.normalized($0.text ?? "") })
-        sending.removeAll { said.contains(Self.normalized($0.text ?? "")) }
+        let kept = Self.unmatched(sending, in: list, after: sentAfter)
+        if kept.count != sending.count { sending = kept }
+        sentAfter = sentAfter.filter { id, _ in kept.contains { $0.id == id } }
+    }
+
+    /// The shown messages a fresh page doesn't have yet. A shown message is
+    /// had by a user message of the same words after what the chat held
+    /// when it was sent (anywhere in the page when it held nothing, or the
+    /// page starts past it), each user message standing for one. Only the
+    /// page's last 20 rows were read before: a new tab's first message,
+    /// sent from the new-chat page, was at the top of the page the chat
+    /// opened on minutes later, so its sent bubble stayed at the bottom
+    /// under the agent's work — the message twice.
+    static func unmatched(_ sending: [HerdrChatItem], in list: [HerdrChatItem], after: [String: String]) -> [HerdrChatItem] {
+        guard !sending.isEmpty else { return sending }
+        var used = Set<Int>()
+        return sending.filter { s in
+            var from = 0
+            if let anchor = after[s.id], let i = list.firstIndex(where: { $0.id == anchor }) { from = i + 1 }
+            let key = normalized(s.text ?? "")
+            guard from < list.count,
+                  let hit = list[from...].indices.first(where: { !used.contains($0) && list[$0].kind == .user && normalized(list[$0].text ?? "") == key })
+            else { return true }
+            used.insert(hit)
+            return false
+        }
     }
 
     private func upsert(_ item: HerdrChatItem) {

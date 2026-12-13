@@ -13,6 +13,8 @@ final class AgentChatSendingTests: XCTestCase {
         var code: String
         var written: String?
         var down = false
+        /// Rows the agent wrote after the message.
+        var after = 0
         init(code: String) { self.code = code }
 
         var displayName: String { "new chat" }
@@ -26,9 +28,10 @@ final class AgentChatSendingTests: XCTestCase {
                 return HTTPResponse(status: 200, headers: [:], body: JSONValue.object(["error": .object(["code": .string(code)])]).encoded())
             }
             let item: JSONValue = .object(["id": .string("u1"), "kind": .string("user"), "text": .string(written)])
+            let rest: [JSONValue] = (0..<after).map { .object(["id": .string("a\($0)"), "kind": .string("assistant"), "text": .string("step \($0)")]) }
             let json: JSONValue = .object([
                 "session_id": .string("s1"),
-                "page": .object(["items": .array([item]), "start": .number(0), "end": .number(100)]),
+                "page": .object(["items": .array([item] + rest), "start": .number(0), "end": .number(100)]),
             ])
             return HTTPResponse(status: 200, headers: [:], body: json.encoded())
         }
@@ -90,6 +93,46 @@ final class AgentChatSendingTests: XCTestCase {
         // No nudge comes now: waiting 15s for one left the chat empty.
         await wait(4) { model.phase == .ready }
         XCTAssertEqual(model.phase, .ready)
+    }
+
+    /// A new tab's first message, sent from the new-chat page, and the chat
+    /// opened minutes later: the agent had written 40 rows under the
+    /// message, and only the page's last 20 were matched, so the sent
+    /// bubble stayed at the bottom — the message twice.
+    func testAChatOpenedLateTakesTheFirstMessageAtTheTopOfItsPage() async {
+        AgentChatModel.sentHold = .seconds(60)
+        let backend = NewChatBackend(code: "transcript_not_found")
+        backend.written = "https://x.com/a/status/1?s=46"
+        backend.after = 40
+        let model = AgentChatModel(paneID: "p1")
+        model.sent(model.send("https://x.com/a/status/1?s=46"))
+        runs.append(Task { await model.run(backend) })
+        await wait { model.phase == .ready }
+        XCTAssertEqual(model.items.count, 41)
+        XCTAssertTrue(model.sending.isEmpty, "the page has the message: its sent bubble goes at once, not after the hold")
+    }
+
+    private func user(_ id: String, _ text: String) -> HerdrChatItem {
+        HerdrChatItem(sending: text, id: id)
+    }
+
+    func testAPageMatchesOnlyAfterWhatTheChatHeldAtTheSend() {
+        let s1 = user("sending-1", "continue")
+        let page = [user("u1", "continue"), user("a1", "x"), user("u2", "other")]
+        // Held up to u1 when sent: the earlier "continue" is another message.
+        XCTAssertEqual(AgentChatModel.unmatched([s1], in: page, after: ["sending-1": "u1"]).map(\.id), ["sending-1"])
+        // Held nothing: the page's "continue" is it.
+        XCTAssertEqual(AgentChatModel.unmatched([s1], in: page, after: [:]).map(\.id), [])
+        // The page starts past what was held: all of it came after.
+        XCTAssertEqual(AgentChatModel.unmatched([s1], in: page, after: ["sending-1": "gone"]).map(\.id), [])
+    }
+
+    func testEachUserMessageStandsForOneSend() {
+        let sends = [user("sending-1", "go on"), user("sending-2", "go  on")]
+        let page = [user("u1", "go on")]
+        XCTAssertEqual(AgentChatModel.unmatched(sends, in: page, after: [:]).map(\.id), ["sending-2"])
+        let both = page + [user("u2", "go on")]
+        XCTAssertEqual(AgentChatModel.unmatched(sends, in: both, after: [:]).map(\.id), [])
     }
 
     func testAPaneThatNeverHasATranscriptLetsTheMessageGo() async {

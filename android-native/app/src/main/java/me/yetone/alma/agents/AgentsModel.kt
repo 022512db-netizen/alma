@@ -1778,6 +1778,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** Sent from the phone and shown at once, before the transcript or the
      *  queue has it: a slow tunnel must not make a sent message look lost. */
     var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    /** The last row the chat held when each shown message was sent (by its
+     *  id): a fresh page has the message only after that row. */
+    private val sentAfter = HashMap<String, String>()
     /** The model and effort the session runs on; empty for other agents. */
     var settings by mutableStateOf(HerdrAgentSettings()); private set
     /** Bumped when the history starts over, so an older page asked for
@@ -2217,6 +2220,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             kind = HerdrChatItem.Kind.User, text = text, images = emptyList(), tool = null, queued = false,
             time = java.time.Instant.now(),
         )
+        items.lastOrNull()?.id?.let { sentAfter[item.id] = it }
         sending = sending + item
         appendCount += 1
         return item.id
@@ -2278,9 +2282,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val m = HashMap<String, Int>()
         list.forEachIndexed { i, it -> m[it.id] = i }
         index = m
-        // A fresh page: only what it plainly holds is matched.
-        val said = list.takeLast(20).filter { it.kind == HerdrChatItem.Kind.User }.map { normalized(it.text ?: "") }.toSet()
-        if (sending.isNotEmpty()) sending = sending.filter { normalized(it.text ?: "") !in said }
+        if (sending.isNotEmpty()) {
+            val kept = herdrUnmatchedSends(sending, list, sentAfter)
+            if (kept.size != sending.size) sending = kept
+            val ids = kept.map { it.id }.toSet()
+            sentAfter.keys.retainAll(ids)
+        }
     }
 
     private fun upsert(list: MutableList<HerdrChatItem>, item: HerdrChatItem) {
@@ -2321,6 +2328,28 @@ sealed class HerdrSendOutcome {
         fun of(error: Throwable): HerdrSendOutcome =
             if (error is DeliveryUnknown) MaybeSent
             else NotSent("Not sent; it's back in the field: ${me.yetone.alma.support.ErrorText.of(error, error.toString())}")
+    }
+}
+
+/** The shown messages a fresh page doesn't have yet. A shown message is had
+ *  by a user message of the same words after what the chat held when it was
+ *  sent (anywhere in the page when it held nothing, or the page starts past
+ *  it), each user message standing for one. Only the page's last 20 rows
+ *  were read before: a new tab's first message, sent from the new-chat page,
+ *  was at the top of the page the chat opened on minutes later, so its sent
+ *  bubble stayed at the bottom under the agent's work — the message twice. */
+internal fun herdrUnmatchedSends(sending: List<HerdrChatItem>, list: List<HerdrChatItem>, after: Map<String, String>): List<HerdrChatItem> {
+    if (sending.isEmpty()) return sending
+    val ws = Regex("\\s+")
+    fun norm(s: String?) = (s ?: "").split(ws).filter { it.isNotEmpty() }.joinToString(" ")
+    val used = HashSet<Int>()
+    return sending.filter { s ->
+        val anchor = after[s.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
+        val key = norm(s.text)
+        val hit = (anchor + 1 until list.size).firstOrNull { i ->
+            i !in used && list[i].kind == HerdrChatItem.Kind.User && norm(list[i].text) == key
+        }
+        if (hit == null) true else { used.add(hit); false }
     }
 }
 
