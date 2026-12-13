@@ -465,6 +465,33 @@ data class PendingPrompt(
         question == other.question && submit == other.submit &&
             options.map { Triple(it.number, it.label, it.checked) } == other.options.map { Triple(it.number, it.label, it.checked) }
 
+    /** Whether it asks about the same thing as [other]: background agents
+     *  ask in turn the same question with the same choices ("Do you want to
+     *  proceed?" Yes / No), often each starting the same (`cd` into one
+     *  worktree), one maybe the start of another. Commands are compared
+     *  without spaces, whole; one found inside the other only where the two
+     *  were read differently: the screen's end of one taller than it, or the
+     *  screen's against the transcript's ([aligned]). Without a command on
+     *  both, the panel's words as shown. iOS's isSameSubject. */
+    fun isSameSubject(other: PendingPrompt): Boolean {
+        val ca = context
+        val cb = other.context
+        val a = ca?.command?.let { flat(it) }
+        val b = cb?.command?.let { flat(it) }
+        if (ca != null && cb != null && !a.isNullOrEmpty() && !b.isNullOrEmpty()) {
+            fun endOnly(c: Context) = c.clipped && !c.fromCall
+            if (endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall) return a.contains(b) || b.contains(a)
+            return a == b
+        }
+        val ra = ca?.raw
+        val rb = cb?.raw
+        if (ra != null && rb != null) return flat(ra) == flat(rb)
+        return true
+    }
+
+    /** The same question about the same thing: one answer per ask. */
+    fun isSameAsk(other: PendingPrompt): Boolean = isSameQuestion(other) && isSameSubject(other)
+
     data class Option(
         val number: String,
         val label: String,

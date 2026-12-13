@@ -937,6 +937,28 @@ enum DevHerdrFixture {
     Enter to select · Tab/Arrow keys to navigate · Esc to cancel
     """]
 
+    /// Background agents asking in turn (ALMA_DEV_HERDR_APPROVAL=queue):
+    /// the same question with the same choices, each about its own command,
+    /// the pane blocked throughout; then the main agent waiting on them.
+    static let queueScreens: [String] = (1...4).map { i in
+        [
+            "✻ Waiting for 4 background agents to finish",
+            "",
+            String(repeating: "─", count: 72),
+            " Bash command · from the general-purpose agent",
+            " \(i) of 4 Prepare check dir \(i)",
+            String(repeating: "╌", count: 72),
+            " │ mkdir -p ~/scratch/check-\(i) && git -C ~/alma show origin/main:README.md > ~/scratch/check-\(i)/README.md",
+            String(repeating: "╌", count: 72),
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents",
+        ].joined(separator: "\n")
+    } + ["✻ Waiting for 4 background agents to finish\n\n❯ "]
+
     /// The AskUserQuestion call `askScreens` draws, still waiting.
     static var askCall: JSONValue {
         ["id": "c9", "kind": "tool", "time": iso(20), "tool": ["id": "q1", "name": "AskUserQuestion", "done": false, "input": ["questions": [
@@ -1432,6 +1454,22 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["result": ["tab": ["tab_id": "t1"], "root_pane": ["pane_id": "p1"]]] as JSONValue).encoded())
             }
             let ask = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] ?? ""
+            if paneID == "p1", ask == "queue" {
+                let stage = lock.withLock { () -> Int in
+                    let keys = method == "pane.send_keys" ? params?["keys"]?.array ?? [] : []
+                    if keys.contains(where: { $0.string == "enter" }) || (method == "pane.send_text" && params?["text"]?.string?.first?.isNumber == true) {
+                        askStage = min(askStage + 1, DevHerdrFixture.queueScreens.count - 1)
+                    }
+                    return askStage
+                }
+                let text = DevHerdrFixture.queueScreens[stage]
+                let rows = text.components(separatedBy: "\n")
+                let cursor: JSONValue = ["row": .number(Double(rows.firstIndex { $0.contains("❯") } ?? 0)), "col": 2, "visible": true]
+                json = method == "pane.read" ? ["result": ["read": ["text": .string(text), "cursor": cursor]]]
+                    : method == "pane.get" ? ["result": ["pane": ["pane_id": .string(paneID), "agent": "claude", "scroll": ["max_offset_from_bottom": 0, "offset_from_bottom": 0, "viewport_rows": 37]]]]
+                    : ["result": .null]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+            }
             if paneID == "p1", ask == "ask" || ask == "ask-mac" || ask == "ask-stall" {
                 if ask == "ask-stall", method == "pane.read" {
                     let first = lock.withLock { () -> Date in

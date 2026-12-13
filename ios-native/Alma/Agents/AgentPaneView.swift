@@ -3151,6 +3151,11 @@ private struct AgentPromptBanner: View {
     @State private var showScreen = false
     /// The choice just sent, ticked until the agent moves on.
     @State private var chosen: String?
+    /// The question an answer is going to, and since when: a second tap on
+    /// it waits for that one. Only on it: a card that comes back holds the
+    /// one before, and the next question in line, though it reads the same
+    /// (background agents asking in turn), took no tap at all (12-13).
+    @State private var answering: (prompt: PendingPrompt, at: Date)?
     /// Optimistic checkbox overrides while a toggle keystroke is in flight.
     @State private var pendingChecks: [String: Bool] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -3529,13 +3534,22 @@ private struct AgentPromptBanner: View {
                 }
             }
         } else {
-            guard chosen == nil else { return }
+            if let answering, answering.prompt.isSameAsk(as: seen), Date.now.timeIntervalSince(answering.at) < 8 { return }
+            answering = (seen, .now)
             // Crisp 45ms hitstop so the thumb/eye registers the chosen option
             // before the banner leaves; a failed press brings it back.
             withAnimation(Motion.bouncy) { chosen = option.number }
             Haptics.impact(.light)
             let rm = reduceMotion
             Task {
+                // However it ends, the card takes a tap again: still up, it
+                // holds a question that wasn't answered.
+                defer {
+                    if let answering, answering.prompt.isSameAsk(as: seen) {
+                        self.answering = nil
+                        if chosen == option.number { withAnimation(Motion.snappy) { chosen = nil } }
+                    }
+                }
                 await Hitstop.commit(reduceMotion: rm)
                 onAnswer(seen)
                 var reason: String?
@@ -3556,7 +3570,7 @@ private struct AgentPromptBanner: View {
                     // all re-reads (dropped keystroke), restore the banner so user can retry.
                     if let still = try? await read() {
                         let stillParsed = PendingPrompt.parse(ANSIText.strip(still))
-                        if let stillParsed, stillParsed.isSameQuestion(as: seen) {
+                        if let stillParsed, stillParsed.aligned(with: pending).isSameAsk(as: seen) {
                             onNotSent(nil)
                         }
                     }
@@ -3663,7 +3677,7 @@ private struct AgentPromptBanner: View {
             }
         }
         let now = read?.aligned(with: pending)
-        guard let now, seen.fromCall ? now.question == seen.question : now.isSameQuestion(as: seen) else {
+        guard let now, seen.fromCall ? now.question == seen.question : now.isSameAsk(as: seen) else {
             withAnimation(Motion.snappy) {
                 parsed = read
                 chosen = nil
@@ -3777,7 +3791,7 @@ private struct AgentPromptBanner: View {
         guard next != parsed else { return }
         withAnimation(Motion.snappy) {
             // Another question (the next of a few): nothing on it is chosen yet.
-            if let old = parsed, let next, !next.isSameQuestion(as: old) {
+            if let old = parsed, let next, !next.isSameAsk(as: old) {
                 chosen = nil
                 pendingChecks.removeAll()
             }

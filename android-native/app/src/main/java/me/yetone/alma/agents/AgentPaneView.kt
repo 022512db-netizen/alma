@@ -2271,6 +2271,11 @@ internal fun AgentPromptBanner(
     var showScreen by remember { mutableStateOf(false) }
     /** The choice just sent, ticked until the agent moves on. */
     var chosen by remember { mutableStateOf<String?>(null) }
+    /** The question an answer is going to, and since when: a second tap on
+     *  it waits for that one. Only on it: a banner back before it had gone
+     *  holds the one before, and the next question in line, though it reads
+     *  the same (background agents asking in turn), took no tap at all. */
+    var answering by remember { mutableStateOf<Pair<PendingPrompt, Long>?>(null) }
     /** Optimistic checkbox overrides while a toggle keystroke is in flight. */
     var pendingChecks by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     val reduceMotion = LocalReduceMotion.current || me.yetone.alma.design.plainEffects
@@ -2325,7 +2330,7 @@ internal fun AgentPromptBanner(
         if (next == parsed) return
         // Another question (the next of a few): nothing on it is chosen yet.
         val old = parsed
-        if (old != null && next != null && !next.isSameQuestion(old)) {
+        if (old != null && next != null && !next.isSameAsk(old)) {
             chosen = null
             pendingChecks = emptyMap()
         }
@@ -2382,7 +2387,7 @@ internal fun AgentPromptBanner(
             if (built != null && built.isSameQuestion(seen) && built.shownOn(plain)) return built
         }
         val now = read?.aligned(pending)
-        if (now == null || !(if (seen.fromCall) now.question == seen.question else now.isSameQuestion(seen))) {
+        if (now == null || !(if (seen.fromCall) now.question == seen.question else now.isSameAsk(seen))) {
             parsed = read
             chosen = null
             Haptics.notify(Haptics.Notify.Warning)
@@ -2439,43 +2444,53 @@ internal fun AgentPromptBanner(
                 }
             }
         } else {
-            if (chosen != null) return
+            answering?.let { (p, at) -> if (p.isSameAsk(seen) && System.currentTimeMillis() - at < 8000) return }
+            answering = seen to System.currentTimeMillis()
             // Crisp 45ms hitstop so thumb/eye register the chosen option before
             // the banner exits; a failed or dropped press restores it.
             chosen = option.number
             Haptics.impact(Haptics.Impact.Light)
             // The banner leaves composition: the press must outlive it.
             pageScope.launch {
-                me.yetone.alma.design.Hitstop.commit(reduceMotion)
-                onAnswer(seen)
-                var reason: String? = null
-                val now = confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
+                // However it ends, the banner takes a tap again: still up, it
+                // holds a question that wasn't answered.
                 try {
-                    val i = seen.indexIn(now, index)
-                    press(now.options[i].number, now.row(i), now)
-                    if (option.label.startsWith("Chat about this")) {
-                        onChat()
-                        return@launch
+                    me.yetone.alma.design.Hitstop.commit(reduceMotion)
+                    onAnswer(seen)
+                    var reason: String? = null
+                    val now = confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
+                    try {
+                        val i = seen.indexIn(now, index)
+                        press(now.options[i].number, now.row(i), now)
+                        if (option.label.startsWith("Chat about this")) {
+                            onChat()
+                            return@launch
+                        }
+                        // One of a few questions: the agent moves on to the next
+                        // with its status unchanged, and a banner back before it
+                        // had gone still holds this one.
+                        for (d in longArrayOf(300, 700, 1500)) {
+                            delay(d)
+                            reread()
+                        }
+                        // Liveness: if the exact same question stayed on screen after
+                        // all re-reads (dropped keystroke), restore the banner to retry.
+                        val still = read().getOrNull()
+                        val stillParsed = still?.let { PendingPrompt.parse(ANSIText.strip(it)) }
+                        if (stillParsed != null && stillParsed.aligned(pending).isSameAsk(seen)) {
+                            onNotSent(null)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Haptics.notify(Haptics.Notify.Error)
+                        onNotSent(e.message)
                     }
-                    // One of a few questions: the agent moves on to the next
-                    // with its status unchanged, and a banner back before it
-                    // had gone still holds this one.
-                    for (d in longArrayOf(300, 700, 1500)) {
-                        delay(d)
-                        reread()
+                } finally {
+                    if (answering?.first?.isSameAsk(seen) == true) {
+                        answering = null
+                        if (chosen == option.number) chosen = null
                     }
-                    // Liveness: if the exact same question stayed on screen after
-                    // all re-reads (dropped keystroke), restore the banner to retry.
-                    val still = read().getOrNull()
-                    val stillParsed = still?.let { PendingPrompt.parse(ANSIText.strip(it)) }
-                    if (stillParsed != null && stillParsed.isSameQuestion(seen)) {
-                        onNotSent(null)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    Haptics.notify(Haptics.Notify.Error)
-                    onNotSent(e.message)
                 }
             }
         }

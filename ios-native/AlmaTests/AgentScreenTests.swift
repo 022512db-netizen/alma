@@ -553,6 +553,39 @@ final class PendingPromptTests: XCTestCase {
         let other = try XCTUnwrap(PendingPrompt.parse(permission.replacingOccurrences(of: "rm -rf build", with: "rm -rf /").replacingOccurrences(of: "rm commands", with: "git commands")))
         XCTAssertNil(AgentsModel.notificationKeys(allow: true, seen: seen, now: other))
     }
+
+    /// Background agents ask in turn the same question with the same
+    /// choices, each about its own command: the next in line is another
+    /// ask, the same one read again (or aligned with its call) is not.
+    func testQueuedAsksAreTold() throws {
+        func screen(_ command: String) -> String {
+            [
+                String(repeating: "─", count: 72),
+                " Bash command · from the general-purpose agent",
+                String(repeating: "╌", count: 72),
+                " │ \(command)",
+                String(repeating: "╌", count: 72),
+                "",
+                " Do you want to proceed?",
+                " ❯ 1. Yes",
+                "   2. No",
+                "",
+                " Esc to cancel · Tab to amend",
+            ].joined(separator: "\n")
+        }
+        let a = try XCTUnwrap(PendingPrompt.parse(screen("mkdir -p ~/scratch/check-1 && ls ~/scratch/check-1")))
+        let again = try XCTUnwrap(PendingPrompt.parse(screen("mkdir -p ~/scratch/check-1 && ls ~/scratch/check-1")))
+        let b = try XCTUnwrap(PendingPrompt.parse(screen("mkdir -p ~/scratch/check-1 && ls ~/scratch/check-1/old")))
+        XCTAssertTrue(a.isSameQuestion(as: b))
+        XCTAssertFalse(a.isSameAsk(as: b))
+        XCTAssertTrue(a.isSameAsk(as: again))
+        let call = try XCTUnwrap(HerdrToolCall(.object(["id": "t1", "name": "Bash", "input": .object([
+            "command": "mkdir -p ~/scratch/check-1 && ls ~/scratch/check-1 && echo ready", "description": "Prepare check dir 1"])])))
+        let aligned = a.aligned(with: [call])
+        XCTAssertTrue(aligned.context?.fromCall == true)
+        XCTAssertTrue(aligned.isSameAsk(as: again))
+        XCTAssertFalse(aligned.isSameAsk(as: b))
+    }
 }
 
 final class ClaudeSuggestionTests: XCTestCase {

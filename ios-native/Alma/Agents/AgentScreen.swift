@@ -534,6 +534,28 @@ struct PendingPrompt: Equatable, Sendable {
             == other.options.map { [$0.number, $0.label, $0.checked.map(String.init) ?? "-"] }
     }
 
+    /// Whether it asks about the same thing as `other`: background agents
+    /// ask in turn the same question with the same choices ("Do you want
+    /// to proceed?" Yes / No), often each starting the same (`cd` into
+    /// one worktree), one maybe the start of another. Commands are compared
+    /// without spaces, whole; one found inside the other only where the
+    /// two were read differently: the screen's end of one taller than it,
+    /// or the screen's against the transcript's (`aligned(with:)`).
+    /// Without a command on both, the panel's words as shown.
+    func isSameSubject(as other: Self) -> Bool {
+        if let ca = context, let cb = other.context, let a = ca.command.map(Self.unspaced), let b = cb.command.map(Self.unspaced),
+           !a.isEmpty, !b.isEmpty {
+            let endOnly = { (c: Context) in c.clipped && !c.fromCall }
+            if endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall { return a.contains(b) || b.contains(a) }
+            return a == b
+        }
+        if let a = context?.raw, let b = other.context?.raw { return Self.unspaced(a) == Self.unspaced(b) }
+        return true
+    }
+
+    /// The same question about the same thing: one answer per ask.
+    func isSameAsk(as other: Self) -> Bool { isSameQuestion(as: other) && isSameSubject(as: other) }
+
     func row(ofOption i: Int) -> Int {
         if let submit, i >= submit.row { i + 1 } else { i }
     }
