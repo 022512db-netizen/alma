@@ -449,6 +449,7 @@ export class HerdrCoreSource {
     private lastFound = new Map<string, { fg: number; id: string }>();
     private processesAsked = 0;
     private processesLoading: Promise<void> | null = null;
+    private processesInFlight = false;
     /** The config folders of the Claude processes running, from the last look. */
     private processClaudeDirs: string[] = [];
     private processDirsAsked = 0;
@@ -1170,17 +1171,26 @@ export class HerdrCoreSource {
         // Windows' process list takes a PowerShell, so it is asked for less often.
         const every = force ? 750 : this.shellHidesChildren ? 5_000 : 3_000;
         if (this.processesAsked > now - every) return this.processesLoading ?? Promise.resolve();
+        // One list at a time: on Windows a list takes a PowerShell a second
+        // or more, longer than a title's forced ask waits (750ms), so they
+        // piled up while an agent's spinner turned (X: @soidasoidakenvx).
+        if (this.processesInFlight) return this.processesLoading ?? Promise.resolve();
         this.processesAsked = now;
         const list = this.options.processes ?? listProcesses;
-        this.processesLoading = list().then(
-            procs => {
-                this.processes = procs;
-                const children = new Map<number, number[]>();
-                for (const [pid, p] of procs) children.set(p.ppid, [...(children.get(p.ppid) ?? []), pid]);
-                this.children = children;
-            },
-            () => {}
-        );
+        this.processesInFlight = true;
+        this.processesLoading = list()
+            .then(
+                procs => {
+                    this.processes = procs;
+                    const children = new Map<number, number[]>();
+                    for (const [pid, p] of procs) children.set(p.ppid, [...(children.get(p.ppid) ?? []), pid]);
+                    this.children = children;
+                },
+                () => {}
+            )
+            .finally(() => {
+                this.processesInFlight = false;
+            });
         if (!this.options.claudeConfigDirs && this.processDirsAsked < now - 30_000) {
             this.processDirsAsked = now;
             claudeProcessConfigDirsAsync().then(dirs => (this.processClaudeDirs = dirs));
@@ -1524,7 +1534,7 @@ export class HerdrCoreSource {
         for (const t of terminals) {
             const title = t.title ?? '';
             const before = this.titles.get(t.address);
-            if (before !== undefined && before !== title && isShell(t)) changed = true;
+            if (before !== undefined && titleProgramChanged(before, title) && isShell(t)) changed = true;
             this.titles.set(t.address, title);
         }
         for (const a of this.titles.keys()) if (!terminals.some(t => t.address === a)) this.titles.delete(a);
@@ -2383,4 +2393,22 @@ function pidAlive(pid: number): boolean {
         // EPERM: it runs, as another user.
         return (err as NodeJS.ErrnoException).code === 'EPERM';
     }
+}
+
+/**
+ * Whether a terminal's title changed in its words, not just a spinner's
+ * frame. agy and Claude Code turn a spinner in the title several times a
+ * second while they work; on Windows each turn asked for the process list
+ * (a PowerShell over WMI) every 750ms, one on top of another, and the
+ * computer slowed to a hang (X: @soidasoidakenvx).
+ */
+export function titleProgramChanged(before: unknown, after: unknown): boolean {
+    return titleWords(before) !== titleWords(after);
+}
+
+function titleWords(v: unknown): string {
+    return (typeof v === 'string' ? v : '')
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean)
+        .join(' ');
 }

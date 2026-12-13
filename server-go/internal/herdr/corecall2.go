@@ -82,6 +82,18 @@ func (s *CoreSource) askProcesses() {
 	}
 	l := &s.procs
 	l.mu.Lock()
+	// One list at a time: on Windows a list takes a PowerShell a second or
+	// more, longer than a title's forced ask waits (750ms), so they piled
+	// up while an agent's spinner turned (X: @soidasoidakenvx). One under
+	// way stands for this ask; awaitProcesses waits for it.
+	if l.loading != nil {
+		select {
+		case <-l.loading:
+		default:
+			l.mu.Unlock()
+			return
+		}
+	}
 	l.loading = done
 	if l.inline {
 		l.pending = run

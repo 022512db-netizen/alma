@@ -668,8 +668,17 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 			st.feed.ClaimSize() // the size is this view's again after another viewer's
 		}
 		st.focused = g.Focused()
+		// The input method composes at the terminal's cursor, where the
+		// program puts what is typed: its candidate window and the
+		// composing text sat at the view's bottom left, or where it was
+		// last clicked, a line or the screen away from the cursor (X:
+		// @soidasoidakenvx, a Chinese IME on Windows).
 		caret := ui.Rect{X: hdtPadX, Y: b.H - 9.75 - 20, W: 1, H: 20}
-		if st.clicked {
+		cur, atCursor := st.cursorCaret(b.H)
+		switch {
+		case atCursor:
+			caret = cur
+		case st.clicked:
 			caret = ui.Rect{X: st.clickAt.X, Y: st.clickAt.Y - m.lh/2, W: 1, H: m.lh}
 		}
 		g.TextCaret(caret)
@@ -741,7 +750,10 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		a.n3bUploadPill(c, p, st)
 		if st.composing != "" {
 			x, y := float32(hdtPadX), float32(-1)
-			if st.clicked {
+			switch {
+			case atCursor:
+				x, y = cur.X, cur.Y+cur.H+4
+			case st.clicked:
 				x, y = st.clickAt.X, st.clickAt.Y+m.lh/2+4
 			}
 			box := ui.Box(c).Absolute().Left(x).MaxWidthPercent(60).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).
@@ -1352,4 +1364,31 @@ func hdtWheelDY(ev ui.InputEvent, lineH float32, goos string) (view, notch float
 		lineH = 17
 	}
 	return lines * lineH, lines * herdr.WheelNotchPx
+}
+
+// cursorCaret is the terminal cursor's cell in the view's coordinates, for
+// the input method: false when the screen shows no cursor (history, a
+// program that hides it) or it is scrolled out of a view h tall.
+func (st *hdtScreenState) cursorCaret(h float32) (ui.Rect, bool) {
+	rw := st.n3b.curRow
+	if rw == nil || st.history != nil {
+		return ui.Rect{}, false
+	}
+	m := st.metrics
+	for i, r := range st.rows {
+		if r != rw {
+			continue
+		}
+		for _, ru := range r.runs {
+			if !ru.style.Cursor {
+				continue
+			}
+			y := st.top - st.scrollY + float32(i)*m.lh
+			if y+m.lh <= 0 || y >= h {
+				return ui.Rect{}, false
+			}
+			return ui.Rect{X: hdtPadX - st.scrollX + ru.x, Y: y, W: 1, H: m.lh}, true
+		}
+	}
+	return ui.Rect{}, false
 }

@@ -203,3 +203,56 @@ func TestCoreStatusMirrorsNode(t *testing.T) {
 		}
 	}
 }
+
+// A spinner turning in an agent's title is no new program: on Windows each
+// title change asked for the process list (X: @soidasoidakenvx).
+func TestTitleProgramChanged(t *testing.T) {
+	same := [][2]any{
+		{"⠋ agy", "⠙ agy"},
+		{"✳ Fix the login bug", "✶ Fix the login bug"},
+		{"Thinking.", "Thinking..."},
+		{nil, ""},
+	}
+	for _, c := range same {
+		if TitleProgramChanged(c[0], c[1]) {
+			t.Fatalf("%q → %q is a spinner's frame", c[0], c[1])
+		}
+	}
+	changed := [][2]any{
+		{"pwsh", "agy"},
+		{"C:\\Users\\me\\proj", "✳ Claude Code"},
+		{"", "agy"},
+	}
+	for _, c := range changed {
+		if !TitleProgramChanged(c[0], c[1]) {
+			t.Fatalf("%q → %q is another program", c[0], c[1])
+		}
+	}
+}
+
+// One process list at a time: an ask while one is under way waits for it
+// instead of starting a second PowerShell (X: @soidasoidakenvx).
+func TestAskProcessesOneAtATime(t *testing.T) {
+	var queue []func()
+	lists := 0
+	src := NewCoreSource(nil, CoreSourceOptions{
+		Windows:   true,
+		Processes: func() (*Processes, error) { lists++; return &Processes{}, nil },
+		Go:        func(f func()) { queue = append(queue, f) },
+	})
+	src.askProcesses()
+	src.askProcesses()
+	src.askProcesses()
+	if len(queue) != 1 {
+		t.Fatalf("%d lists started while one was under way", len(queue))
+	}
+	queue[0]()
+	src.askProcesses()
+	if len(queue) != 2 {
+		t.Fatal("a list once the last is done")
+	}
+	queue[1]()
+	if lists != 2 {
+		t.Fatalf("lists %d", lists)
+	}
+}

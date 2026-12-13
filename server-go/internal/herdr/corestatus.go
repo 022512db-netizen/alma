@@ -2,8 +2,10 @@ package herdr
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -110,7 +112,7 @@ func (s *CoreStatus) NoticeTitles(terminals []*jsonx.Object) {
 		}
 		a := addressOf(t)
 		here[a] = true
-		if before, had := s.titles[a]; had && before != title && IsShellTerminal(t) {
+		if before, had := s.titles[a]; had && TitleProgramChanged(before, title) && IsShellTerminal(t) {
 			changed = true
 		}
 		s.titles[a] = title
@@ -124,6 +126,36 @@ func (s *CoreStatus) NoticeTitles(terminals []*jsonx.Object) {
 	if changed && s.Deps.Windows {
 		s.Deps.Claude.RefreshProcesses(true)
 	}
+}
+
+// TitleProgramChanged is titleProgramChanged: whether a terminal's title
+// changed in its words, not just a spinner's frame. agy and Claude Code
+// turn a spinner in the title several times a second while they work; on
+// Windows each turn asked for the process list (a PowerShell over WMI)
+// every 750ms, one on top of another, and the computer slowed to a hang
+// (X: @soidasoidakenvx).
+func TitleProgramChanged(before, after any) bool {
+	return titleWords(before) != titleWords(after)
+}
+
+// titleWords is a title's letters and digits, each run of anything else
+// one space.
+func titleWords(v any) string {
+	t, _ := v.(string)
+	var b strings.Builder
+	gap := false
+	for _, r := range t {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) {
+			if gap && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			gap = false
+			b.WriteRune(r)
+		} else {
+			gap = true
+		}
+	}
+	return b.String()
 }
 
 // DropLeftStatus is dropLeftStatus: hc keeps the last status an agent
