@@ -2986,25 +2986,39 @@ extension EnvironmentValues {
     @Entry var promptRoom: PromptRoom? = nil
 }
 
-/// The prompt card's part that scrolls past the room (what it is about).
+/// The prompt card's parts that scroll past the room: 1, what it is
+/// about, gives way first; 2, the choices, after it.
 private struct PromptCardScrolls: LayoutValueKey {
-    static let defaultValue = false
+    static let defaultValue = 0
 }
 
 /// The prompt card's rows, top to bottom, each its own height (a
-/// leading-aligned VStack that never squeezes Text), except the one that
-/// scrolls: as tall as its content, down to what `room` leaves it, never
-/// under 160pt. One pass, nothing measured after the fact.
+/// leading-aligned VStack that never squeezes Text), except the ones that
+/// scroll: as tall as their content, down to what `room` leaves them —
+/// what it is about first (never under 120pt), then the choices (never
+/// under 132pt). A question with more choices than fit grew past the top
+/// of the screen, its first choices out of reach (Discord: Sam). One
+/// pass, nothing measured after the fact.
 private struct PromptCardLayout: Layout {
     var spacing: CGFloat
     var room: CGFloat?
 
     private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
         let ideal = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        guard let room, let i = subviews.firstIndex(where: { $0[PromptCardScrolls.self] }) else { return ideal }
-        let others = ideal.enumerated().reduce(0) { $0 + ($1.offset == i ? 0 : $1.element) } + spacing * CGFloat(max(0, subviews.count - 1))
+        guard let room else { return ideal }
+        let about = subviews.firstIndex { $0[PromptCardScrolls.self] == 1 }
+        let choices = subviews.firstIndex { $0[PromptCardScrolls.self] == 2 }
+        guard about != nil || choices != nil else { return ideal }
+        let fixed = ideal.enumerated().reduce(0) { $0 + (subviews[$1.offset][PromptCardScrolls.self] == 0 ? $1.element : 0) }
+            + spacing * CGFloat(max(0, subviews.count - 1))
+        let left = (room - fixed).rounded(.down)
         var out = ideal
-        out[i] = min(ideal[i], max(160, (room - others).rounded(.down)))
+        if let i = about {
+            out[i] = min(ideal[i], max(min(ideal[i], 120), left - (choices.map { ideal[$0] } ?? 0)))
+        }
+        if let i = choices {
+            out[i] = min(ideal[i], max(min(ideal[i], 132), left - (about.map { out[$0] } ?? 0)))
+        }
         return out
     }
 
@@ -3284,79 +3298,85 @@ private struct AgentPromptBanner: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .layoutValue(key: PromptCardScrolls.self, value: true)
+                .layoutValue(key: PromptCardScrolls.self, value: 1)
                 .transition(.opacity)
             }
             if let prompt, let approval = Self.approval(prompt) {
                 approvalRow(approval, in: prompt)
             } else if let prompt {
-                ForEach(Array(prompt.options.enumerated()).filter { editing == nil || $0.element.number == editing }, id: \.element.id) { index, option in
-                    Button {
-                        Haptics.selection()
-                        choose(index, in: prompt)
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            if !prompt.bare {
-                                Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
-                            }
-                            if let serverChecked = option.checked {
-                                let checked = pendingChecks[option.number] ?? serverChecked
-                                Image(systemName: checked ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)
-                                    .contentTransition(.symbolEffect(.replace))
-                            }
-                            if editing == option.number {
-                                TextField(option.label.hasPrefix("Type something") ? String(localized: "Type something") : option.label, text: $draft)
-                                    .focused($draftFocused)
-                                    .submitLabel(prompt.submit == nil ? .send : .done)
-                                    .onSubmit { type(draft, at: index, in: prompt) }
-                                    .foregroundStyle(Theme.Text.primary)
-                                    .accessibilityIdentifier("prompt-draft")
-                            } else {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(option.label).foregroundStyle(Theme.Text.primary)
-                                    if let detail = option.detail {
-                                        Text(detail)
-                                            .font(.caption)
-                                            .foregroundStyle(Theme.Text.secondary)
-                                            .lineLimit(4)
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(prompt.options.enumerated()).filter { editing == nil || $0.element.number == editing }, id: \.element.id) { index, option in
+                            Button {
+                                Haptics.selection()
+                                choose(index, in: prompt)
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    if !prompt.bare {
+                                        Text(option.number).monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                                    }
+                                    if let serverChecked = option.checked {
+                                        let checked = pendingChecks[option.number] ?? serverChecked
+                                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                            .foregroundStyle(checked ? Theme.Text.primary : Theme.Text.tertiary)
+                                            .contentTransition(.symbolEffect(.replace))
+                                    }
+                                    if editing == option.number {
+                                        TextField(option.label.hasPrefix("Type something") ? String(localized: "Type something") : option.label, text: $draft)
+                                            .focused($draftFocused)
+                                            .submitLabel(prompt.submit == nil ? .send : .done)
+                                            .onSubmit { type(draft, at: index, in: prompt) }
+                                            .foregroundStyle(Theme.Text.primary)
+                                            .accessibilityIdentifier("prompt-draft")
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(option.label).foregroundStyle(Theme.Text.primary)
+                                            if let detail = option.detail {
+                                                Text(detail)
+                                                    .font(.caption)
+                                                    .foregroundStyle(Theme.Text.secondary)
+                                                    .lineLimit(4)
+                                            }
+                                        }
+                                        .multilineTextAlignment(.leading)
+                                    }
+                                    Spacer(minLength: 0)
+                                    if editing == option.number {
+                                        // The keyboard goes, and the choices come back,
+                                        // what was written kept for the row's next tap.
+                                        Button { stopEditing() } label: {
+                                            Image(systemName: "keyboard.chevron.compact.down")
+                                                .font(.footnote.weight(.semibold))
+                                                .foregroundStyle(Theme.Text.secondary)
+                                                .frame(width: 30, height: 30)
+                                                .background(Theme.Text.primary.opacity(0.08), in: Circle())
+                                                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                                        }
+                                        .buttonStyle(.pressable)
+                                        .accessibilityLabel("Hide Keyboard")
+                                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                                    }
+                                    if chosen == option.number {
+                                        Image(systemName: "checkmark")
+                                            .font(.footnote.weight(.bold))
+                                            .foregroundStyle(Theme.accent)
+                                            .transition(.scale(scale: 0.3).combined(with: .opacity))
                                     }
                                 }
-                                .multilineTextAlignment(.leading)
+                                .font(.subheadline)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(option.selected || chosen == option.number ? Theme.accent.opacity(0.16) : Theme.Text.primary.opacity(0.06),
+                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            Spacer(minLength: 0)
-                            if editing == option.number {
-                                // The keyboard goes, and the choices come back,
-                                // what was written kept for the row's next tap.
-                                Button { stopEditing() } label: {
-                                    Image(systemName: "keyboard.chevron.compact.down")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(Theme.Text.secondary)
-                                        .frame(width: 30, height: 30)
-                                        .background(Theme.Text.primary.opacity(0.08), in: Circle())
-                                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                                }
-                                .buttonStyle(.pressable)
-                                .accessibilityLabel("Hide Keyboard")
-                                .transition(.scale(scale: 0.9).combined(with: .opacity))
-                            }
-                            if chosen == option.number {
-                                Image(systemName: "checkmark")
-                                    .font(.footnote.weight(.bold))
-                                    .foregroundStyle(Theme.accent)
-                                    .transition(.scale(scale: 0.3).combined(with: .opacity))
-                            }
+                            .buttonStyle(.pressable)
+                            .optionShortcut(option.number)
+                            .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                         }
-                        .font(.subheadline)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(option.selected || chosen == option.number ? Theme.accent.opacity(0.16) : Theme.Text.primary.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(.pressable)
-                    .optionShortcut(option.number)
-                    .transition(.offset(y: 8).combined(with: .opacity).animation(Motion.snappy.delay(Double(index) * 0.04)))
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .layoutValue(key: PromptCardScrolls.self, value: 2)
                 if editing == nil, let label = prompt.submit.flatMap({ prompt.cursor != nil ? $0.label : nil }) ?? (prompt.submitsByEnter ? String(localized: "Submit") : nil) {
                     submitButton(label, in: prompt, ready: prompt.options.contains { o in
                         guard let sc = o.checked else { return false }
