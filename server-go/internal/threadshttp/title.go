@@ -545,7 +545,7 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 		}
 		return ""
 	}
-	if t.attempts[threadID] >= 2 {
+	if t.attempts[threadID] >= 2 && noFallback {
 		return ""
 	}
 	if loneSurrogate.Match(raw) {
@@ -554,6 +554,17 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 	job, err := t.prepareTitle(ctx, db, threadID, msgs, false)
 	if err != nil {
 		return "unported"
+	}
+	if t.attempts[threadID] >= 2 {
+		// Both tries are spent — often by user-message passes, which never
+		// write the fallback (a stopped first reply has no completion pass,
+		// and the next send's early pass takes the second try). A pass that
+		// may name the chat names it from its first message, so it never
+		// stays "New Chat" for good (Discord: xiaoyumuxi).
+		if !noFallback && job.fallback != nil && s.writeFallbackTitle(ctx, db, threadID, *job.fallback) {
+			delete(t.attempts, threadID)
+		}
+		return ""
 	}
 	t.attempts[threadID]++
 	t.inFlight[threadID] = true
@@ -576,28 +587,35 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 		if job.fallback == nil {
 			return
 		}
-		fb := *job.fallback
-		wrote := false
-		if err := writeTx(ctx, db, func(tx *sql.Tx) error {
-			cur, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
-			if err != nil || cur == nil || cur.Val("title") != "New Chat" {
-				return err
-			}
-			if err := writeTitle(tx, threadID, fb, 1); err != nil {
-				return err
-			}
-			wrote = true
-			return nil
-		}); err != nil {
-			log.Printf("[TitleGen] Scheduled title generation failed for %s", threadID)
-			return
-		}
-		if wrote {
-			s.broadcast(ctx, "title_generated", titleEvent(threadID, &fb, false))
+		if s.writeFallbackTitle(ctx, db, threadID, *job.fallback) {
 			delete(t.attempts, threadID)
 		}
 	}()
 	return ""
+}
+
+// writeFallbackTitle names a chat still called "New Chat" fb (its first
+// user message, cut) and broadcasts it; false when nothing was written.
+func (s *Service) writeFallbackTitle(ctx context.Context, db *sql.DB, threadID, fb string) bool {
+	wrote := false
+	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+		cur, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		if err != nil || cur == nil || cur.Val("title") != "New Chat" {
+			return err
+		}
+		if err := writeTitle(tx, threadID, fb, 1); err != nil {
+			return err
+		}
+		wrote = true
+		return nil
+	}); err != nil {
+		log.Printf("[TitleGen] Scheduled title generation failed for %s", threadID)
+		return false
+	}
+	if wrote {
+		s.broadcast(ctx, "title_generated", titleEvent(threadID, &fb, false))
+	}
+	return wrote
 }
 
 // regenerateTitle is POST /api/threads/:id/regenerate-title.

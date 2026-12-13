@@ -26133,7 +26133,21 @@ Do NOT include any explanation, just output the title directly.${
         }
 
         const attempts = this.threadTitleGenerationAttempts.get(threadId) ?? 0;
-        if (attempts >= 2) return;
+        if (attempts >= 2) {
+            // Both tries are spent — often by user-message passes, which never
+            // write the fallback (a stopped first reply has no completion
+            // pass, and the next send's early pass takes the second try). A
+            // pass that may name the chat names it from its first message, so
+            // it never stays "New Chat" for good (Discord: xiaoyumuxi).
+            if (options?.applyFallback === false) return;
+            const fallback = deriveThreadTitleFallback(messages);
+            if (fallback) {
+                databaseService.updateThread(threadId, { title: fallback, metadata: { autoTitle: fallback, autoTitleTurns: 1 } });
+                this.broadcastThreadSync('title_generated', { id: threadId, title: fallback, isGeneratingTitle: false });
+                this.threadTitleGenerationAttempts.delete(threadId);
+            }
+            return;
+        }
         this.threadTitleGenerationAttempts.set(threadId, attempts + 1);
         this.threadTitleGenerationInFlight.add(threadId);
 
