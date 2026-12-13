@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +39,9 @@ type NodeHost struct {
 	// GenSmallText, when set, is the smallText lambda's model call in Go
 	// (G11); inGo false (a model Go does not build, no database) asks Node.
 	GenSmallText func(ctx context.Context, system, prompt, model string) (text string, ok, inGo bool)
+	// GoMemories, when set, answers RelatedMemories in Go; ok=false (Go
+	// cannot search here) asks Node.
+	GoMemories func(ctx context.Context, query string) (memories []string, ok bool)
 	// IdleHerdrChats (G22), when set, answers followedHerdrChats() while
 	// the lazy Node child is idle; ok=false asks Node.
 	IdleHerdrChats func(ctx context.Context) (chats []any, ok bool)
@@ -314,6 +318,24 @@ func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) 
 	v, _ := h.op(ctx, "smallText", true, "system", system, "prompt", prompt, "model?", model)
 	s, _ := v.(string)
 	return s
+}
+
+func (h *NodeHost) RelatedMemories(ctx context.Context, query string) []string {
+	if h.GoMemories != nil {
+		if ms, ok := h.GoMemories(ctx, query); ok {
+			return ms
+		}
+	}
+	v, _ := h.op(ctx, "relatedMemories", true, "query", query)
+	var out []string
+	if a, ok := v.([]any); ok {
+		for _, e := range a {
+			if s, ok := e.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 func (h *NodeHost) RecentThreads(ctx context.Context) []TriageCandidate {

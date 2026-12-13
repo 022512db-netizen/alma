@@ -237,8 +237,9 @@ func IsCommitment(answer string) bool { return commitmentRE.MatchString(jsonx.Tr
 // BuildTriagePrompt is buildTriagePrompt. about is the user's USER.md: who
 // they are and what matters to them, which the same rules for everyone could
 // not know — mail that needs no reply but matters to this user was ignored
-// (Discord: Aice).
-func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandle bool, about string) (system, prompt string) {
+// (Discord: Aice). memories are what Alma remembers from earlier
+// conversations that relate to this message (Settings → Memory).
+func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandle bool, about string, memories []string) (system, prompt string) {
 	sys := []string{
 		"You are the triage step of a personal agent. An external message just arrived for the user.",
 		"Decide, for the user, whether it is worth interrupting them now and where it goes.",
@@ -249,6 +250,15 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 	about = strings.TrimSpace(about)
 	if about != "" {
 		sys = append(sys, "The user's own notes about themselves (USER.md) come after the message. What they say matters to them, or how they want messages handled, outranks these defaults.")
+	}
+	var mems []string
+	for _, x := range memories {
+		if x = strings.TrimSpace(x); x != "" {
+			mems = append(mems, x)
+		}
+	}
+	if len(mems) > 0 {
+		sys = append(sys, "What Alma remembers about the user from earlier conversations that relates to this message comes after it too. Use it the same way: a sender, topic or matter the user cares about there is not ignore.")
 	}
 	if autoHandle {
 		sys = append(sys, "- \"new_thread\": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- \"existing_thread\": it continues one of the listed conversations; give its id.")
@@ -293,11 +303,32 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 	if about != "" {
 		lines = append(lines, "", "About the user (USER.md):", Clip(about, TriageAboutLimit))
 	}
+	if len(mems) > 0 {
+		lines = append(lines, "", "What Alma remembers about the user:")
+		for _, x := range mems {
+			lines = append(lines, "- "+Clip(x, TriageMemoryLimit))
+		}
+	}
 	return strings.Join(sys, "\n"), strings.Join(lines, "\n")
 }
 
 // TriageAboutLimit is how much of USER.md triage reads.
 const TriageAboutLimit = 3000
+
+// TriageMemoryLimit is how much of each remembered fact triage reads.
+const TriageMemoryLimit = 500
+
+// TriageMemoryQuery is triageMemoryQuery: what triage asks memory about a
+// message — who sent it, what about, how it starts.
+func TriageMemoryQuery(m InboundMessage) string {
+	var parts []string
+	for _, p := range []string{m.From, m.Subject, Clip(m.Text, 500)} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
 
 // UserProfile is ~/.config/alma/USER.md, or "" (USER_PROFILE_PATH).
 var UserProfile = func() string {

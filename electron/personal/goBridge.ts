@@ -384,6 +384,8 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return h.smallText(str(b.system), str(b.prompt), str(b.model) || undefined);
         case 'recentThreads':
             return h.recentThreads();
+        case 'relatedMemories':
+            return (await h.relatedMemories?.(str(b.query)).catch(() => [])) ?? [];
         case 'broadcast':
             h.broadcast(str(b.type), b.data ?? {});
             return null;

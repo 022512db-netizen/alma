@@ -1937,6 +1937,14 @@ func New(cfg Config) *Server {
 		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
 			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
 		}, IdleHerdrChats: s.personalHerdrChatsIdle, // G22
+		GoMemories: func(ctx context.Context, query string) ([]string, bool) { // triage (Discord: Aice)
+			if s.memories == nil {
+				return nil, false
+			}
+			ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			return s.memories.Related(ctx, query)
+		},
 		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats} // G143
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).

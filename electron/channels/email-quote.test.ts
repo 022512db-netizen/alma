@@ -98,4 +98,15 @@ describe('triage prompt', () => {
         const bare = buildTriagePrompt({ source: 'email', text: 'hi' }, [], true, ' ');
         expect(bare.prompt + bare.system).not.toContain('USER.md');
     });
+
+    it('triage reads what memory holds about the message (Discord: Aice)', async () => {
+        const { buildTriagePrompt, triageMemoryQuery } = await import('../personal/policy');
+        const m = { source: 'email' as const, from: 'Lee <lee@school.example>', subject: 'Field trip', text: 'Sign the form by Friday' };
+        expect(triageMemoryQuery(m)).toBe('Lee <lee@school.example>\nField trip\nSign the form by Friday');
+        const { system, prompt } = buildTriagePrompt(m, [], true, '', ['  My daughter goes to the school Lee teaches at. ', ' ']);
+        expect(prompt).toContain('What Alma remembers about the user:\n- My daughter goes to the school Lee teaches at.');
+        expect(system).toContain('What Alma remembers about the user');
+        const none = buildTriagePrompt(m, [], true, '', [' ']);
+        expect(none.prompt + none.system).not.toContain('remembers');
+    });
 });

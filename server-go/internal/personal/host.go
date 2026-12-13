@@ -41,6 +41,9 @@ type Host interface {
 	// when given; "" for none.
 	SmallText(ctx context.Context, system, prompt, model string) string
 	RecentThreads(ctx context.Context) []TriageCandidate
+	// RelatedMemories is what memory holds about query (Settings → Memory);
+	// nil when memory is off or finds nothing.
+	RelatedMemories(ctx context.Context, query string) []string
 	Broadcast(typ string, data any)
 	// StateChanged is changed(): personal_state_changed, carrying the
 	// snapshot Node answers its synchronous reads from.
@@ -88,6 +91,7 @@ func (nopHost) PushPhone(context.Context, string, string, string)        {}
 func (nopHost) CostOf(context.Context, string, any) float64              { return 0 }
 func (nopHost) SmallText(context.Context, string, string, string) string { return "" }
 func (nopHost) RecentThreads(context.Context) []TriageCandidate          { return nil }
+func (nopHost) RelatedMemories(context.Context, string) []string         { return nil }
 func (nopHost) Broadcast(string, any)                                    {}
 func (nopHost) StateChanged(*jsonx.Object)                               {}
 func (nopHost) RecentUserText(context.Context, string) string            { return "" }

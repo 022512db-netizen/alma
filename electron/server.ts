@@ -43029,6 +43029,25 @@ ${result.logs}
                     return null;
                 }
             },
+            // Triage asks memory about each message as a turn would, with
+            // the same settings; a slow or failed search leaves it out.
+            relatedMemories: async query => {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const late = new Promise<string[]>(resolve => {
+                    timer = setTimeout(() => resolve([]), 15000);
+                });
+                const found = this.retrieveMemoriesForContext(query, '')
+                    .then(r => r.usedMemories.map(m => m.content))
+                    .catch(err => {
+                        console.warn('[Personal] triage memory search failed:', err instanceof Error ? err.message : err);
+                        return [] as string[];
+                    });
+                try {
+                    return await Promise.race([found, late]);
+                } finally {
+                    clearTimeout(timer);
+                }
+            },
             recentThreads: () => {
                 const channelIds = this.getChannelThreadIds();
                 return databaseService

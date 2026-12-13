@@ -1393,8 +1393,9 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 			d.Action = "notify"
 		}
 	} else {
-		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle, UserProfile())
 		a.mu.Unlock()
+		mems := host.RelatedMemories(ctx, TriageMemoryQuery(msg))
+		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle, UserProfile(), mems)
 		out := host.SmallText(ctx, system, prompt, "")
 		a.mu.Lock()
 		if d, parsed = ParseTriage(out, cands, s.Routing.AutoHandle); !parsed {

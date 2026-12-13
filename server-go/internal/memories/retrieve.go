@@ -282,6 +282,22 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	return retrieval{context: text, used: used}, nil
 }
 
+// Related is what memory holds about query, searched as a turn's retrieval
+// is (the same settings, no thread): the memories' text, nil for none.
+// ok=false when Go cannot search here (Node's embedding, no rewriter), so
+// the caller may ask Node; a ctx that ends first is none, ok. Mail triage asks it (Discord: Aice).
+func (s *Service) Related(ctx context.Context, query string) (memories []string, ok bool) {
+	res, err := s.retrieve(ctx, retrieveRequest{Message: query}, func(string, string, []Memory, ...any) {})
+	if err != nil {
+		// Out of time is an answer (none), not a reason to ask Node.
+		return nil, ctx.Err() != nil
+	}
+	for _, m := range res.used {
+		memories = append(memories, m.Content)
+	}
+	return memories, true
+}
+
 // formatMemoriesForContext is memory-service.ts formatMemoriesForContext;
 // ok=false for metadata it would throw on or stringify unusually.
 func formatMemoriesForContext(results []any) (string, bool) {

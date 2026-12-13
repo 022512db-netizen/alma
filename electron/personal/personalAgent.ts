@@ -65,6 +65,7 @@ import {
     type SideReply,
     stringField,
     systemReminder,
+    triageMemoryQuery,
     turnEndFailure,
 } from './policy';
 
@@ -254,6 +255,8 @@ export interface PersonalHost {
     /** A quick completion from the tool model, or from `model` when given. */
     smallText(system: string, prompt: string, model?: string): Promise<string | null>;
     recentThreads(): TriageCandidate[];
+    /** What memory holds about `query` (Settings → Memory), [] when memory is off or finds nothing. */
+    relatedMemories?(query: string): Promise<string[]>;
     broadcast(type: string, data: unknown): void;
     /** The user's latest words in a thread (to answer in their language). */
     recentUserText?(threadId: string): string | null;
@@ -1399,7 +1402,8 @@ export class PersonalAgent implements PersonalAgentApi {
             decision.reason = flooded ? 'too many messages this hour' : 'daily budget reached';
             if (decision.action !== 'ignore') decision.action = 'notify';
         } else {
-            const { system, prompt } = buildTriagePrompt(msg, candidates, s.routing.autoHandle, readUserProfile());
+            const memories = (await host.relatedMemories?.(triageMemoryQuery(msg)).catch(() => [])) ?? [];
+            const { system, prompt } = buildTriagePrompt(msg, candidates, s.routing.autoHandle, readUserProfile(), memories);
             decision = parseTriage(await host.smallText(system, prompt), candidates, s.routing.autoHandle) ?? fallbackTriage(msg);
         }
         // The same conversation keeps going in the same thread.

@@ -642,13 +642,30 @@ export function inboundKey(m: InboundMessage): string {
 /** How much of USER.md triage reads. */
 export const TRIAGE_ABOUT_LIMIT = 3000;
 
+/** How much of each remembered fact triage reads. */
+export const TRIAGE_MEMORY_LIMIT = 500;
+
+/** What triage asks memory about a message: who sent it, what about, how it starts. */
+export function triageMemoryQuery(m: InboundMessage): string {
+    return [m.from, m.subject, clip(m.text, 500)].filter(Boolean).join('\n');
+}
+
 /**
  * `about` is the user's USER.md: who they are and what matters to them, which
  * the same rules for everyone could not know — mail that needs no reply but
- * matters to this user was ignored (Discord: Aice).
+ * matters to this user was ignored (Discord: Aice). `memories` are what Alma
+ * remembers from earlier conversations that relate to this message (Settings →
+ * Memory), so a sender or topic the user talked about counts too.
  */
-export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate[], autoHandle: boolean, about = ''): { system: string; prompt: string } {
+export function buildTriagePrompt(
+    m: InboundMessage,
+    candidates: TriageCandidate[],
+    autoHandle: boolean,
+    about = '',
+    memories: string[] = []
+): { system: string; prompt: string } {
     about = about.trim();
+    memories = memories.map(x => x.trim()).filter(Boolean);
     const system = [
         'You are the triage step of a personal agent. An external message just arrived for the user.',
         'Decide, for the user, whether it is worth interrupting them now and where it goes.',
@@ -657,6 +674,9 @@ export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate
         '- "notify": worth the user knowing, but there is nothing for the agent to work on. A message that needs no reply but still matters to the user (a bill or statement, an account or security notice, a letter from an official body, news from someone they know) is notify, not ignore.',
         about
             ? "The user's own notes about themselves (USER.md) come after the message. What they say matters to them, or how they want messages handled, outranks these defaults."
+            : '',
+        memories.length
+            ? 'What Alma remembers about the user from earlier conversations that relates to this message comes after it too. Use it the same way: a sender, topic or matter the user cares about there is not ignore.'
             : '',
         autoHandle
             ? '- "new_thread": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- "existing_thread": it continues one of the listed conversations; give its id.'
@@ -680,6 +700,7 @@ export function buildTriagePrompt(m: InboundMessage, candidates: TriageCandidate
         candidates.length ? 'Open conversations:' : 'No open conversations.',
         ...candidates.slice(0, 20).map(c => `- ${c.id}: ${c.title}`),
         ...(about ? ['', 'About the user (USER.md):', clip(about, TRIAGE_ABOUT_LIMIT)] : []),
+        ...(memories.length ? ['', 'What Alma remembers about the user:', ...memories.map(x => `- ${clip(x, TRIAGE_MEMORY_LIMIT)}`)] : []),
     ];
     return { system, prompt: lines.filter((l, i) => l !== '' || i > 0).join('\n') };
 }
