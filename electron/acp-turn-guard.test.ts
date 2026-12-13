@@ -5,7 +5,7 @@
  * session/cancel on abort and reports an agent that ignores it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate } from './acp-turn-guard';
+import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate } from './acp-turn-guard';
 
 function deferred<T = unknown>() {
     let resolve!: (v: T) => void;
@@ -20,6 +20,7 @@ function deferred<T = unknown>() {
 /** Mimics ACPLanguageModel: lazy connectClient, doStream that calls connection.prompt synchronously. */
 function fakeModel() {
     const prompts: Array<ReturnType<typeof deferred>> = [];
+    const returned: Array<Promise<unknown>> = [];
     const cancel = vi.fn(async (_params: { sessionId: string }) => {});
     const makeConnection = () => ({
         prompt: vi.fn((_params: { sessionId?: string | null }) => {
@@ -44,6 +45,7 @@ function fakeModel() {
             const connection = this.connection!;
             const promptPromise = connection.prompt({ sessionId: this.sessionId });
             promptPromise.catch(() => {});
+            returned.push(promptPromise);
             return { stream: 'stream' };
         },
         forceCleanup() {
@@ -51,7 +53,7 @@ function fakeModel() {
             this.sessionId = null;
         },
     };
-    return { model, prompts, cancel };
+    return { model, prompts, cancel, returned };
 }
 
 afterEach(() => {
@@ -309,7 +311,8 @@ describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — a
         model.connection = {
             prompt: async () => {
                 await Promise.resolve();
-                for (const u of updates) noteAcpSessionUpdate(model, { sessionId: u.sessionId, update: { sessionUpdate: 'usage_update', used: u.used, size: 1_048_576 } });
+                for (const u of updates)
+                    noteAcpSessionUpdate(model, { sessionId: u.sessionId, update: { sessionUpdate: 'usage_update', used: u.used, size: 1_048_576 } });
                 return { stopReason: 'end_turn', usage };
             },
         };
@@ -358,5 +361,74 @@ describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — a
         const model = agyModel([], { inputTokens: 1_000, outputTokens: 10, totalTokens: 1_010 });
         noteAcpSessionUpdate(model, { sessionId: 's', update: { sessionUpdate: 'usage_update', used: 5 } });
         expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 1_000 } });
+    });
+});
+
+describe('a personal run ends at Claude Code’s reply (Discord: Kotori0629)', () => {
+    const reply = { sessionId: 's1', update: { sessionUpdate: 'usage_update', used: 100, size: 200000, cost: { amount: 0.01, currency: 'USD' } } };
+    const followUp = {
+        sessionId: 's1',
+        update: { ...reply.update, _meta: { '_claude/origin': { kind: 'task-notification' } } },
+    };
+    const midTurn = { sessionId: 's1', update: { sessionUpdate: 'usage_update', used: 50, size: 200000 } };
+
+    function settledYet(p: Promise<unknown>) {
+        let state: unknown = 'pending';
+        p.then(
+            v => (state = v),
+            () => (state = 'rejected')
+        );
+        return () => state;
+    }
+
+    it('ends the turn once the reply is in and the agent keeps holding the prompt for its background tasks', async () => {
+        vi.useFakeTimers();
+        const { model, returned } = fakeModel();
+        const onPromptSettled = vi.fn();
+        guardAcpModel(model, { endAtReply: () => true, onPromptSettled });
+        await model.doStream({});
+        const state = settledYet(returned[0]);
+        noteAcpSessionUpdate(model, midTurn);
+        await vi.advanceTimersByTimeAsync(REPLY_END_GRACE_MS * 2);
+        expect(state()).toBe('pending');
+        noteAcpSessionUpdate(model, reply);
+        await vi.advanceTimersByTimeAsync(REPLY_END_GRACE_MS);
+        expect(state()).toEqual({ stopReason: 'end_turn' });
+        expect(onPromptSettled).toHaveBeenCalledOnce();
+        expect(hasInflightAcpPrompt(model)).toBe(false);
+    });
+
+    it('a turn that ends by itself at its reply keeps the agent’s response', async () => {
+        vi.useFakeTimers();
+        const { model, prompts, returned } = fakeModel();
+        guardAcpModel(model, { endAtReply: () => true });
+        await model.doStream({});
+        const state = settledYet(returned[0]);
+        noteAcpSessionUpdate(model, reply);
+        prompts[0].resolve({ stopReason: 'max_tokens' });
+        await vi.advanceTimersByTimeAsync(REPLY_END_GRACE_MS * 2);
+        expect(state()).toEqual({ stopReason: 'max_tokens' });
+    });
+
+    it('a task-notification follow-up is not the reply', async () => {
+        vi.useFakeTimers();
+        const { model, returned } = fakeModel();
+        guardAcpModel(model, { endAtReply: () => true });
+        await model.doStream({});
+        const state = settledYet(returned[0]);
+        noteAcpSessionUpdate(model, followUp);
+        await vi.advanceTimersByTimeAsync(REPLY_END_GRACE_MS * 2);
+        expect(state()).toBe('pending');
+    });
+
+    it('a chat turn still waits for the agent', async () => {
+        vi.useFakeTimers();
+        const { model, returned } = fakeModel();
+        guardAcpModel(model, { endAtReply: () => false });
+        await model.doStream({});
+        const state = settledYet(returned[0]);
+        noteAcpSessionUpdate(model, reply);
+        await vi.advanceTimersByTimeAsync(REPLY_END_GRACE_MS * 2);
+        expect(state()).toBe('pending');
     });
 });

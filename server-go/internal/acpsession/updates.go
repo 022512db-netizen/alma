@@ -222,6 +222,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			h.RecordReportedWindow(ContextWindowKey(s.ProviderID, mid), w)
 		}
 	}
+	if s.Guard != nil && IsReplyUsageUpdate(update) {
+		s.Guard.NoteReply(str(plain["sessionId"]))
+	}
 	// A bare elapsed-time tick would open a nameless tool row
 	// (progresstick.go); what it said about parentage is kept above.
 	if IsProgressTick(update) {

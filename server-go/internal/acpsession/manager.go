@@ -132,8 +132,11 @@ type ManagerDeps struct {
 	APIPort             string
 	OwnPid              int
 	// TurnContext is the in-flight Alma turn (toolHooksContext): thread and message id.
-	TurnContext       func(ctx context.Context) (threadID, messageID string)
-	CancelGrace       time.Duration
+	TurnContext func(ctx context.Context) (threadID, messageID string)
+	CancelGrace time.Duration
+	// EndAtReply: the thread's turn is one nobody watches (a personal
+	// run), so it ends at the agent's reply (TurnHooks.EndAtReply).
+	EndAtReply        func(threadID string) bool
 	OnPendingCleanup  func(threadID string) // cancelPendingQuestionsForThread
 	Log               func(format string, a ...any)
 	DisableAutoReaper bool
@@ -397,6 +400,11 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			}
 			m.d.Log("[ACP] Agent kept running after session/cancel — killing it (%s)", s.Key)
 			m.dispose(s, false)
+		},
+		// A personal run nobody watches ends at Claude Code's reply; a chat
+		// keeps the follow-ups its background tasks bring (turnguard.go).
+		EndAtReply: func() bool {
+			return m.d.EndAtReply != nil && IsClaudeCodeAcp(s.Config.Command, s.Config.Args) && m.d.EndAtReply(s.ThreadID)
 		},
 		Log: func(msg string) { m.d.Log("%s (%s)", msg, s.Key) },
 	}

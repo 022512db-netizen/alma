@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/userquestion"
@@ -128,6 +129,11 @@ func New(d Deps) *Host {
 	md := d.Manager
 	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
+	md.EndAtReply = func(threadID string) bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return personal.IsBackgroundSource(h.sources[threadID])
+	}
 	md.APIPort = d.APIPort
 	md.OnPendingCleanup = func(threadID string) {
 		if d.Questions != nil {

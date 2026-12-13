@@ -32,6 +32,11 @@ export interface AcpTurnHooks {
     onCancel?: () => void;
     /** The agent did not end the prompt within the grace after session/cancel. */
     onCancelIgnored?: () => void;
+    /**
+     * Asked as a prompt goes out: end the turn at the agent's reply rather
+     * than when its background tasks drain (see endAtReply below).
+     */
+    endAtReply?: () => boolean;
     log?: (message: string) => void;
 }
 
@@ -59,6 +64,8 @@ interface InflightPrompt {
     detachAbort?: () => void;
     /** Where this prompt's usage goes (null: no doStream asked for it). */
     usageSlot: UsageSlot | null;
+    /** Ends the turn at the agent's reply (null: it waits for the agent). */
+    endAtReply: (() => void) | null;
 }
 
 interface GuardState {
@@ -81,6 +88,28 @@ const GUARD = Symbol.for('alma.acpTurnGuard');
 const PATCHED = Symbol.for('alma.acpTurnGuard.prompt');
 
 export const DEFAULT_CANCEL_GRACE_MS = 10_000;
+
+/**
+ * How long after its reply a turn may still end by itself. A turn with no
+ * background task ends at its reply; one the agent holds for its tasks does not.
+ */
+export const REPLY_END_GRACE_MS = 2_000;
+
+/**
+ * Claude Code (acp-extension-claude) holds a prompt open after the reply
+ * until every background task the turn started has finished, and each
+ * task's notice wakes the model inside that prompt. A Monitor or a long
+ * `sleep` kept a personal run "running" for hours, the model answering
+ * every notice with "this is an old timer notice, nothing new" (Discord:
+ * Kotori0629). The reply is the turn's `result`, the one usage_update with
+ * a cost that is not a task-notification follow-up's.
+ */
+function isReplyUsageUpdate(update: unknown): boolean {
+    const u = update as { sessionUpdate?: unknown; cost?: unknown; _meta?: Record<string, unknown> } | null | undefined;
+    if (!u || u.sessionUpdate !== 'usage_update' || !u.cost || typeof u.cost !== 'object') return false;
+    const origin = u._meta?.['_claude/origin'] as { kind?: unknown } | undefined;
+    return origin?.kind !== 'task-notification';
+}
 
 function stateOf(model: unknown): GuardState | undefined {
     return (model as Record<symbol, GuardState> | null)?.[GUARD];
@@ -132,15 +161,49 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
     connection[PATCHED] = true;
     const original = connection.prompt.bind(connection);
     connection.prompt = params => {
-        let promise: Promise<unknown>;
+        let agentPromise: Promise<unknown>;
         try {
-            promise = Promise.resolve(original(params));
+            agentPromise = Promise.resolve(original(params));
         } catch (err) {
-            promise = Promise.reject(err);
+            agentPromise = Promise.reject(err);
+        }
+        let wantsEnd = false;
+        try {
+            wantsEnd = !!state.hooks.endAtReply?.();
+        } catch {
+            wantsEnd = false;
+        }
+        let promise = agentPromise;
+        let endAtReply: (() => void) | null = null;
+        if (wantsEnd) {
+            // The agent's prompt, or end_turn once the reply is in and the agent
+            // still holds the prompt past the grace. A later prompt goes to the
+            // agent's queue as usual; the follow-ups land in a closed stream.
+            promise = new Promise((resolve, reject) => {
+                let timer: ReturnType<typeof setTimeout> | null = null;
+                agentPromise.then(
+                    v => {
+                        if (timer) clearTimeout(timer);
+                        resolve(v);
+                    },
+                    e => {
+                        if (timer) clearTimeout(timer);
+                        reject(e);
+                    }
+                );
+                endAtReply = () => {
+                    if (timer) return;
+                    timer = setTimeout(() => {
+                        state.hooks.log?.('[ACP] Reply is in; ending the turn without waiting for the agent’s background tasks');
+                        resolve({ stopReason: 'end_turn' });
+                    }, REPLY_END_GRACE_MS);
+                    timer.unref?.();
+                };
+            });
         }
         const usageSlot = state.pendingUsage;
         state.pendingUsage = null;
-        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false, usageSlot };
+        const entry: InflightPrompt = { promise, connection, sessionId: params?.sessionId, settled: false, usageSlot, endAtReply };
         const pending = state.pending;
         state.pending = null;
         state.inflight = entry;
@@ -188,8 +251,10 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
  */
 export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unknown; update?: unknown } | null | undefined): void {
     const inflight = stateOf(model)?.inflight;
-    if (!inflight || inflight.settled || !inflight.usageSlot) return;
+    if (!inflight || inflight.settled) return;
     if (typeof params?.sessionId === 'string' && inflight.sessionId && params.sessionId !== inflight.sessionId) return;
+    if (inflight.endAtReply && isReplyUsageUpdate(params?.update)) inflight.endAtReply();
+    if (!inflight.usageSlot) return;
     const used = acpContextUsed(params?.update);
     if (used !== undefined) inflight.usageSlot.contextUsed = used;
 }

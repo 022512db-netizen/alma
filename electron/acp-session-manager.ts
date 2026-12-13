@@ -38,6 +38,7 @@ import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
+import { getPersonalAgent } from './personal/personalAgent';
 import { cancelPendingQuestionsForThread, requestUserQuestion } from './user-question';
 
 export interface PersistedApprovalDecision {
@@ -1225,6 +1226,13 @@ class ACPSessionManager {
             },
             onCancel: () => {
                 void this.killTurnCommands(sessionKey, session);
+            },
+            // A personal run nobody watches ends at Claude Code's reply; a chat
+            // keeps the follow-ups its background tasks bring (acp-turn-guard.ts).
+            endAtReply: () => {
+                if (!isClaudeCodeAcp(session.config.agent?.command ?? session.config.command, session.config.agent?.args ?? session.config.args)) return false;
+                const ctx = toolHooksContext.getContext();
+                return !!getPersonalAgent()?.isBackgroundTurn(ctx?.threadId || session.almaThreadId, ctx?.source);
             },
             onCancelIgnored: () => {
                 if (this.sessions.get(sessionKey) !== session) return;

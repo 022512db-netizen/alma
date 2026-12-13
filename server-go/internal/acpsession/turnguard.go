@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
 // acp-turn-guard.ts: Stop means stop. An aborted turn sends ACP
@@ -24,13 +26,60 @@ type TurnHooks struct {
 	OnCancel func()
 	// OnCancelIgnored: the agent kept the cancelled prompt open past the grace.
 	OnCancelIgnored func()
-	Log             func(string)
+	// EndAtReply, asked as a prompt goes out: end the turn at the agent's
+	// reply rather than when its background tasks drain (NoteReply).
+	EndAtReply func() bool
+	Log        func(string)
 }
 
 type inflightPrompt struct {
 	sessionID string
 	cancel    func(sessionID string)
 	settled   bool
+	// replied is closed at the agent's reply; nil when the turn waits for
+	// the agent.
+	replied chan struct{}
+}
+
+// ReplyEndGrace is REPLY_END_GRACE_MS: how long after its reply a turn may
+// still end by itself. A turn with no background task ends at its reply;
+// one the agent holds for its tasks does not.
+var ReplyEndGrace = 2 * time.Second
+
+// IsReplyUsageUpdate is isReplyUsageUpdate. Claude Code (acp-extension-claude)
+// holds a prompt open after the reply until every background task the turn
+// started has finished, and each task's notice wakes the model inside that
+// prompt. A Monitor or a long sleep kept a personal run "running" for hours,
+// the model answering every notice with "this is an old timer notice,
+// nothing new" (Discord: Kotori0629). The reply is the turn's result: the
+// one usage_update with a cost that is not a task-notification follow-up's.
+func IsReplyUsageUpdate(update map[string]any) bool {
+	if str(update["sessionUpdate"]) != "usage_update" {
+		return false
+	}
+	if _, ok := update["cost"].(map[string]any); !ok {
+		return false
+	}
+	return str(dig(update, "_meta", "_claude/origin", "kind")) != "task-notification"
+}
+
+// NoteReply is the reply of sessionID's prompt in flight: a turn that ends
+// at its reply ends after ReplyEndGrace unless the agent ends it first.
+func (g *TurnGuard) NoteReply(sessionID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.inflight
+	if e == nil || e.settled || e.replied == nil {
+		return
+	}
+	if sessionID != "" && e.sessionID != "" && sessionID != e.sessionID {
+		return
+	}
+	select {
+	case <-e.replied:
+	default:
+		close(e.replied)
+	}
 }
 
 // TurnGuard is guardAcpModel's state for one language model.
@@ -114,8 +163,20 @@ func (g *TurnGuard) Cancel() bool {
 func (g *TurnGuard) Prompt(ctx context.Context, sessionID string, cancel func(sessionID string), prompt func() (any, error)) (any, error) {
 	entry := &inflightPrompt{sessionID: sessionID, cancel: cancel}
 	g.mu.Lock()
-	g.inflight = entry
 	hooks := g.hooks
+	g.mu.Unlock()
+	endAtReply := false
+	if hooks.EndAtReply != nil {
+		func() {
+			defer func() { _ = recover() }()
+			endAtReply = hooks.EndAtReply()
+		}()
+	}
+	if endAtReply {
+		entry.replied = make(chan struct{})
+	}
+	g.mu.Lock()
+	g.inflight = entry
 	g.mu.Unlock()
 	done := make(chan struct{})
 	stopWatch := make(chan struct{})
@@ -133,7 +194,13 @@ func (g *TurnGuard) Prompt(ctx context.Context, sessionID string, cancel func(se
 		}
 	}()
 	safe(hooks.OnPromptStart)
-	res, err := prompt()
+	var res any
+	var err error
+	if entry.replied == nil {
+		res, err = prompt()
+	} else {
+		res, err = promptUntilReply(entry.replied, prompt, hooks.Log)
+	}
 	g.mu.Lock()
 	entry.settled = true
 	if g.inflight == entry {
@@ -145,4 +212,36 @@ func (g *TurnGuard) Prompt(ctx context.Context, sessionID string, cancel func(se
 	<-done
 	safe(settledHook)
 	return res, err
+}
+
+type promptResult struct {
+	res any
+	err error
+}
+
+// promptUntilReply is the agent's prompt, or end_turn once the reply is in
+// and the agent still holds the prompt past ReplyEndGrace. A later prompt
+// goes to the agent's queue as usual; the follow-ups land in a closed stream.
+func promptUntilReply(replied <-chan struct{}, prompt func() (any, error), log func(string)) (any, error) {
+	out := make(chan promptResult, 1)
+	go func() {
+		res, err := prompt()
+		out <- promptResult{res, err}
+	}()
+	select {
+	case r := <-out:
+		return r.res, r.err
+	case <-replied:
+	}
+	timer := time.NewTimer(ReplyEndGrace)
+	defer timer.Stop()
+	select {
+	case r := <-out:
+		return r.res, r.err
+	case <-timer.C:
+		if log != nil {
+			safe(func() { log("[ACP] Reply is in; ending the turn without waiting for the agent’s background tasks") })
+		}
+		return jsjson.Obj("stopReason", "end_turn"), nil
+	}
 }

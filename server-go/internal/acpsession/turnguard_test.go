@@ -185,3 +185,84 @@ func TestGuardNothingInFlight(t *testing.T) {
 		t.Fatal("cancel with nothing in flight")
 	}
 }
+
+// A personal run ends at Claude Code's reply, not when the agent's
+// background tasks drain (Discord: Kotori0629).
+func TestTurnGuardEndsAtReply(t *testing.T) {
+	old := ReplyEndGrace
+	ReplyEndGrace = 20 * time.Millisecond
+	defer func() { ReplyEndGrace = old }()
+	reply := map[string]any{"sessionUpdate": "usage_update", "used": 100.0, "cost": map[string]any{"amount": 0.01, "currency": "USD"}}
+	followUp := map[string]any{"sessionUpdate": "usage_update", "used": 100.0, "cost": map[string]any{"amount": 0.01},
+		"_meta": map[string]any{"_claude/origin": map[string]any{"kind": "task-notification"}}}
+	midTurn := map[string]any{"sessionUpdate": "usage_update", "used": 50.0}
+	if !IsReplyUsageUpdate(reply) || IsReplyUsageUpdate(followUp) || IsReplyUsageUpdate(midTurn) {
+		t.Fatal("reply detection")
+	}
+
+	run := func(end bool, note func(g *TurnGuard)) (any, bool) {
+		g := NewTurnGuard(TurnHooks{EndAtReply: func() bool { return end }}, -1)
+		agent := make(chan struct{})
+		defer close(agent)
+		got := make(chan any, 1)
+		go func() {
+			res, _ := g.Prompt(context.Background(), "s1", func(string) {}, func() (any, error) {
+				<-agent
+				return "agent", nil
+			})
+			got <- res
+		}()
+		for !g.HasInflight() {
+			time.Sleep(time.Millisecond)
+		}
+		note(g)
+		select {
+		case r := <-got:
+			return r, true
+		case <-time.After(300 * time.Millisecond):
+			return nil, false
+		}
+	}
+
+	res, ended := run(true, func(g *TurnGuard) { g.NoteReply("s1") })
+	if !ended {
+		t.Fatal("a personal run kept waiting for the agent after its reply")
+	}
+	if o, ok := res.(interface{ GetString(string) string }); !ok || o.GetString("stopReason") != "end_turn" {
+		t.Fatalf("early end = %#v, want end_turn", res)
+	}
+	if _, ended := run(true, func(g *TurnGuard) {}); ended {
+		t.Fatal("ended with no reply")
+	}
+	if _, ended := run(true, func(g *TurnGuard) { g.NoteReply("other") }); ended {
+		t.Fatal("another session's reply ended the turn")
+	}
+	if _, ended := run(false, func(g *TurnGuard) { g.NoteReply("s1") }); ended {
+		t.Fatal("a chat turn ended before the agent")
+	}
+}
+
+// A turn that ends by itself at its reply keeps the agent's response.
+func TestTurnGuardReplyKeepsAgentResponse(t *testing.T) {
+	old := ReplyEndGrace
+	ReplyEndGrace = time.Second
+	defer func() { ReplyEndGrace = old }()
+	g := NewTurnGuard(TurnHooks{EndAtReply: func() bool { return true }}, -1)
+	agent := make(chan struct{})
+	got := make(chan any, 1)
+	go func() {
+		res, _ := g.Prompt(context.Background(), "s1", func(string) {}, func() (any, error) {
+			<-agent
+			return "agent", nil
+		})
+		got <- res
+	}()
+	for !g.HasInflight() {
+		time.Sleep(time.Millisecond)
+	}
+	g.NoteReply("s1")
+	close(agent)
+	if r := <-got; r != "agent" {
+		t.Fatalf("got %#v, want the agent's response", r)
+	}
+}
