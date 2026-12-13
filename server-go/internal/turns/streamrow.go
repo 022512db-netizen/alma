@@ -21,10 +21,10 @@
 //   - a row with images (a file part, or a tool output holding
 //     image_base64 / image_cache_file) that rowimages.go cannot reproduce
 //     (it handles the rest: persistUIMessageImages and the gallery rows);
-//   - a tool-* output (computer-use excepted) whose JSON is over 50,000
-//     bytes: truncateFieldForStorage may cut it. UTF-8 bytes are never fewer
-//     than UTF-16 units, so under that bound none of its cuts can apply. A
-//     Node-less turn cuts it in Go instead (rowPlan);
+//   - a tool-* output (computer-use excepted) that truncateFieldForStorage
+//     cuts (storageCuts; under 50,000 bytes none of its cuts can apply, as
+//     UTF-8 bytes are never fewer than UTF-16 units). A Node-less turn cuts
+//     it in Go instead (rowPlan);
 //   - a -0 anywhere (JSON.stringify writes 0, Go -0);
 //   - no row yet, or a row a stop already settled (metadata.stopped): the
 //     UPDATE matches nothing and Node's op decides, as before;
@@ -117,7 +117,7 @@ func planRow(body []byte, cut bool) (norm []byte, images bool) {
 			}
 			exempt = hasB64 && len(b64) > 0 && b64[0] == '"' && string(o["is_image"]) == "true"
 		}
-		if !cut && isTool && !exempt && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax {
+		if !cut && isTool && !exempt && !strings.HasPrefix(p.Type, "tool-computer-use__") && len(out) > storedToolOutputMax && storageCuts(out) {
 			return nil, false
 		}
 	}
@@ -126,6 +126,23 @@ func planRow(body []byte, cut bool) (norm []byte, images bool) {
 		return nil, false
 	}
 	return norm, images
+}
+
+// storageCuts reports whether truncateFieldForStorage would change this
+// tool output (true when it cannot tell). Its bound is per field: a string
+// over 50,000 UTF-16 units, one of its six keys over that, or the whole
+// object over twice that. An object over 50,000 bytes that none of those
+// match is stored whole, as widgetReadme's {guidelines} (73 KB for the
+// diagram module) is: declining it put every later write of a Node-less
+// turn on a Node that holds no side of it, and only the reasoning stayed
+// (email feedback 2026-12-13, a flowchart drawn with widgetReadme).
+func storageCuts(out []byte) bool {
+	v, err := jsjson.Decode(out)
+	if err != nil {
+		return true
+	}
+	_, changed := (&subagentStream{}).truncateField(v)
+	return changed
 }
 
 var errRowNotWritten = errors.New("row not written in Go")

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -19,7 +20,13 @@ func TestStreamRowBytes(t *testing.T) {
 		{"file part", `{"id":"m","parts":[{"type":"file","url":"data:image/png;base64,AA"}]}`, ""},
 		{"tool image", `{"id":"m","parts":[{"type":"tool-Read","output":{"image_base64":"AA"}}]}`, ""},
 		{"tool image cache", `{"id":"m","parts":[{"type":"dynamic-tool","output":{"image_cache_file":"a.png"}}]}`, ""},
-		{"big tool output", `{"id":"m","parts":[{"type":"tool-Bash","output":"` + big + `"}]}`, ""},
+		{"big tool output", `{"id":"m","parts":[{"type":"tool-Bash","output":"` + big + `x"}]}`, ""},
+		{"tool output at the bound", `{"id":"m","parts":[{"type":"tool-Bash","output":"` + big + `"}]}`,
+			`{"id":"m","parts":[{"type":"tool-Bash","output":"` + big + `"}]}`},
+		{"big field of another key", `{"id":"m","parts":[{"type":"tool-widgetReadme","output":{"guidelines":"` + big + `x"}}]}`,
+			`{"id":"m","parts":[{"type":"tool-widgetReadme","output":{"guidelines":"` + big + `x"}}]}`},
+		{"big stdout", `{"id":"m","parts":[{"type":"tool-Bash","output":{"stdout":"` + big + `x"}}]}`, ""},
+		{"whole object over twice the bound", `{"id":"m","parts":[{"type":"tool-X","output":{"a":"` + big + `","b":"` + big + `"}}]}`, ""},
 		{"big computer-use output", `{"id":"m","parts":[{"type":"tool-computer-use__shot","output":"` + big + `"}]}`,
 			`{"id":"m","parts":[{"type":"tool-computer-use__shot","output":"` + big + `"}]}`},
 		{"big dynamic-tool output", `{"id":"m","parts":[{"type":"dynamic-tool","output":"` + big + `"}]}`,
@@ -73,5 +80,34 @@ func TestRowPlanNodeLessCutsBigOutput(t *testing.T) {
 	small := []byte(`{"id":"m","role":"assistant","parts":[{"type":"text","text":"hi"}]}`)
 	if got, _ := nodeLess.rowPlan(small); string(got) != string(small) {
 		t.Errorf("small row %q", got)
+	}
+}
+
+// widgetReadme's guidelines for the diagram module are 73 KB, which
+// truncateFieldForStorage keeps whole ({guidelines} is none of its keys and
+// the object is under twice the bound): Go writes the row as it is, and a
+// Node-less turn keeps every write after it (email feedback 2026-12-13: a
+// flowchart drawn with widgetReadme left only the thinking).
+func TestRowPlanWidgetReadmeGuidelines(t *testing.T) {
+	in := jsjson.NewObject()
+	in.Set("modules", []any{"diagram"})
+	out, err := genUIRun("widgetReadme", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := jsjson.Marshal(out)
+	if len(b) <= storedToolOutputMax {
+		t.Fatalf("diagram guidelines are %d bytes; the case needs them over the bound", len(b))
+	}
+	body := []byte(`{"id":"m","role":"assistant","parts":[{"type":"reasoning","text":"r","state":"done"},{"type":"tool-widgetReadme","toolCallId":"c0","state":"output-available","input":{"modules":["diagram"]},"output":` + string(b) + `},{"type":"text","text":"after"}]}`)
+	for _, nodeLess := range []bool{false, true} {
+		tr := &turn{p: &nodebridge.TurnPrepareResponse{TurnID: "tu", ThreadID: "th", NodeLess: nodeLess}}
+		got, images := tr.rowPlan(body)
+		if got == nil || images {
+			t.Fatalf("nodeLess=%v: row declined", nodeLess)
+		}
+		if !strings.Contains(string(got), `"text":"after"`) || strings.Contains(string(got), "TRUNCATED") {
+			t.Errorf("nodeLess=%v: row changed: %.200q", nodeLess, got)
+		}
 	}
 }
