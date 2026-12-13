@@ -272,6 +272,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {
+			hdsHeadRouteIcon(c, p, sel.Host)
 			ui.Text(c, hdsHostName(sel.Host)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
 			ui.Icon(c, hdsIChevronDown).Size(w3Num(11, 12), w3Num(11, 12)).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))

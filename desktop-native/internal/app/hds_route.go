@@ -358,3 +358,18 @@ func hdsStatusDot(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 		ui.Box(c).Size(d, d).Radius(d / 2).Background(col)
 	})
 }
+
+// hdsHeadRouteIcon is the route icon before the computer's name in the
+// sidebar head, drawn the same on the Alma side (rcHostBar) and the Herdr
+// side (hdsHeader), so switching sides doesn't shift the name.
+func hdsHeadRouteIcon(c *ui.Context, p *theme.Palette, h *herdr.Host) {
+	look := hdsLookOf(h)
+	if look == nil || look.icon == nil {
+		return
+	}
+	fg := p.MutedForeground
+	if look.tone == "error" {
+		fg = p.Destructive.Alpha(0.8)
+	}
+	ui.Icon(c, look.icon).Size(12, 12).Shrink(0).TextColor(fg)
+}

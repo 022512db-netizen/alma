@@ -524,13 +524,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 		}
 		b.Transition(colorFade(hoverDuration))
 		b.Children(func() {
-			if look := hdsLookOf(cur); look != nil && look.icon != nil {
-				fg := p.MutedForeground
-				if look.tone == "error" {
-					fg = p.Destructive.Alpha(0.8)
-				}
-				ui.Icon(c, look.icon).Size(12, 12).Shrink(0).TextColor(fg)
-			}
+			hdsHeadRouteIcon(c, p, cur)
 			// Herdr's head's look (hdsHeader): the same row on both sides.
 			ui.Text(c, hdsHostName(cur)).FontSize(w3Num(mgText, 13.5)).FontWeight(int(w3Num(500, 600))).LineHeight(18.9 / 13.5).TextColor(p.Foreground).
 				MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
