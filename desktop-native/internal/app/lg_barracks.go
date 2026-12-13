@@ -615,6 +615,13 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 					})
 				}
 				lgSection(c, p, "model", i18n.T("legion.unit.model", "Model"), func() {
+					if u.Agent == "alma" {
+						if v, ok := netSNativeSelect(c, p, "model-sel", u.Model, a.lgAlmaModels(u.Model)); ok && v != u.Model && st.busy == "" {
+							x.modelBuf = v
+							set(map[string]any{"model": v})
+						}
+						return
+					}
 					in := g3Input(c.Key("model-in"), p, &x.modelBuf, lgAgent(u.Agent)).FillWidth()
 					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
@@ -852,10 +859,19 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					opts = append(opts, selOpt{ag, lgAgent(ag)})
 				}
 				if v, ok := netSNativeSelect(c, p, "rc-agent-sel", f.agent, opts); ok {
+					if (v == "alma") != (f.agent == "alma") {
+						f.model = "" // an Alma provider:model means nothing to a CLI agent, and back
+					}
 					f.agent = v
 				}
 			})
 			row("rc-model", i18n.T("legion.unit.model", "Model"), func() {
+				if f.agent == "alma" {
+					if v, ok := netSNativeSelect(c, p, "rc-model-sel", f.model, a.lgAlmaModels(f.model)); ok {
+						f.model = v
+					}
+					return
+				}
 				g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
 			})
 			row("rc-cs", i18n.T("legion.unit.callsign", "Callsign"), func() {

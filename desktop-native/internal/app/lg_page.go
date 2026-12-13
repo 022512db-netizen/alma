@@ -1089,3 +1089,30 @@ func lgHasScout(s *api.LegionSquad) bool {
 	}
 	return false
 }
+
+// lgAlmaModels is the model menu for an Alma unit: its chats run on one of
+// the models enabled in Alma (provider:model), so they are offered by name
+// instead of a box to type the id into (Discord: Asty). A model set before,
+// no longer enabled, stays listed so the menu still shows it.
+func (a *App) lgAlmaModels(cur string) []selOpt {
+	opts := []selOpt{{"", i18n.T("legion.unit.modelDefault", "The agent's default")}}
+	have := false
+	for _, m := range a.models {
+		if m.ProviderType == "acp" {
+			continue
+		}
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		if m.ProviderName != "" {
+			name = m.ProviderName + " · " + name
+		}
+		opts = append(opts, selOpt{m.Key(), name})
+		have = have || m.Key() == cur
+	}
+	if cur != "" && !have {
+		opts = append(opts, selOpt{cur, cur})
+	}
+	return opts
+}
