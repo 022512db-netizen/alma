@@ -221,7 +221,7 @@ func TestLeadHandoffChoices(t *testing.T) {
 	if to := leadHandoffTo("claude", "ab12", " /src/app "); to.Agent != "claude" || to.Computer != "ab12" || to.Cwd != "/src/app" {
 		t.Fatalf("to %+v", to)
 	}
-	if to := leadHandoffTo("alma", "", "/src/app"); to.Cwd != "" {
+	if to := leadHandoffTo("alma", "ab12", "/src/app"); to.Cwd != "" || to.Computer != "" { // an Alma chat runs here (Discord: jym)
 		t.Fatalf("alma takes no folder: %+v", to)
 	}
 	if leadHandoffAgents(nil) != nil || leadHandoffComputers(nil) != nil {

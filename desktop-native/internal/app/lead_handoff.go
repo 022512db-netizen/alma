@@ -78,11 +78,12 @@ func leadHandoffDefault(t *api.LeadTargets) string {
 	return ""
 }
 
-// leadHandoffTo is the body's "to" from the dialog's choices: the folder
-// only for a coding agent.
+// leadHandoffTo is the body's "to" from the dialog's choices: the computer
+// and the folder only for a coding agent.
 func leadHandoffTo(agent, computer, cwd string) api.LeadTo {
-	to := api.LeadTo{Agent: agent, Computer: computer}
-	if leadCoding(agent) {
+	to := api.LeadTo{Agent: agent}
+	if leadCoding(agent) { // an Alma chat runs on this computer (Discord: jym)
+		to.Computer = computer
 		to.Cwd = strings.TrimSpace(cwd)
 	}
 	return to
@@ -179,7 +180,8 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 					}
 				})
 			})
-			if pcs := leadHandoffComputers(t); len(pcs) > 0 {
+			// Another computer runs coding agents; an Alma chat runs here.
+			if pcs := leadHandoffComputers(t); len(pcs) > 0 && leadCoding(h.agent) {
 				leadField(c.Key("computer"), p, i18n.T("lead.handoff.computer", "Computer"), func() {
 					ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
 						if leadChip(c.Key("pc-here"), p, i18n.T("lead.handoff.thisComputer", "This computer"), h.computer == "", nil).Clicked() {

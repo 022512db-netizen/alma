@@ -507,7 +507,8 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                 }
             }
             // The paired computers (targets lists only the others); null is the one that answered.
-            if (t.computers.isNotEmpty()) IosSection(header = LeadL.computerHeader) {
+            // Another computer runs coding agents; an Alma chat runs on the chat's own (Discord: jym).
+            if (t.computers.isNotEmpty() && chosen != "alma") IosSection(header = LeadL.computerHeader) {
                 val choices = listOf<Pair<String?, String>>(null to LeadL.thisComputer) + t.computers.map { it.id to it.label }
                 choices.forEachIndexed { i, (id, label) ->
                     IosRow(onClick = { computer = id }, separator = i < choices.lastIndex) {
@@ -579,5 +580,5 @@ object HandOff {
      *  source's project for Alma. */
     fun to(t: LeadTargets, agent: String, computer: String?, folder: String): LeadHandoffTo =
         if (Lead.takesFolder(agent)) LeadHandoffTo(agent, computer, cwd = folder.trim().ifEmpty { null })
-        else LeadHandoffTo(agent, computer, projectId = t.projectId)
+        else LeadHandoffTo(agent, null, projectId = t.projectId)
 }

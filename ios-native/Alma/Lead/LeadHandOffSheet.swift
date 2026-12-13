@@ -85,7 +85,9 @@ struct LeadHandOffSheet: View {
                 Text(String(localized: "lead.handoff.agent", defaultValue: "Agent"))
             }
             let others = otherComputers(t)
-            if !others.isEmpty {
+            // Another computer runs coding agents; an Alma chat runs on the
+            // chat's own (Discord: jym).
+            if !others.isEmpty && agent != "alma" {
                 Section {
                     Picker(String(localized: "lead.handoff.computer", defaultValue: "Computer"), selection: $computer) {
                         Text(hereTitle).tag(String?.none)
@@ -158,7 +160,7 @@ struct LeadHandOffSheet: View {
         defer { sending = false }
         let coding = agent != "alma"
         let cwd = folder.trimmingCharacters(in: .whitespacesAndNewlines)
-        let to = LeadHandoffTarget(agent: agent, computer: computer, cwd: coding && !cwd.isEmpty ? cwd : nil,
+        let to = LeadHandoffTarget(agent: agent, computer: agent == "alma" ? nil : computer, cwd: coding && !cwd.isEmpty ? cwd : nil,
                                    projectId: coding ? nil : t.projectId)
         do {
             let out = try await LeadAPI(backend: backend).handoff(from: context.ref, to: to,

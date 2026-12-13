@@ -107,7 +107,7 @@ class LeadTest {
         val t = LeadTargets(listOf(LeadAgentOption("claude", "Claude Code", true)), emptyList(), "/src", "proj1", "claude")
         assertEquals(LeadHandoffTo("claude", "bbbb", cwd = "/x"), HandOff.to(t, "claude", "bbbb", " /x "))
         assertEquals(LeadHandoffTo("claude", null, cwd = null), HandOff.to(t, "claude", null, ""))
-        assertEquals(LeadHandoffTo("alma", null, projectId = "proj1"), HandOff.to(t, "alma", null, "/src"))
+        assertEquals(LeadHandoffTo("alma", null, projectId = "proj1"), HandOff.to(t, "alma", "bbbb", "/src")) // an Alma chat runs on its own computer (Discord: jym)
         val body = LeadJson.handoffBody("herdr:p1", LeadHandoffTo("codex", cwd = "/src"), "  keep going ")
         assertEquals("herdr:p1", body["from"]?.string)
         assertEquals("codex", body["to"]?.get("agent")?.string)
