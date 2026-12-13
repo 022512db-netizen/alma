@@ -45,7 +45,7 @@ const routeWordList = "" +
 	"html-files iab iab-host iab-rtc-bridge icon ignore image images import " +
 	"inbound inbox info init inject-test-message input install " +
 	"installed-apps invalidate invite invites invoke is-repo jobs join " +
-	"keyword kinds known lan-firewall landed launch-chrome launch_app lead " +
+	"keyword kinds known lan-firewall landed launch launch-chrome launch_app lead " +
 	"leave lens link link-drops list list_apps live live-activity " +
 	"local-embeddings local-status locator log logout loop loops machine " +
 	"main make-project material mcp mcp-client mcp-marketplace " +

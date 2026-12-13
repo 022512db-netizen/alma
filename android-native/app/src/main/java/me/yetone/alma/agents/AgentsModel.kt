@@ -15,7 +15,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -792,6 +794,21 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         args: List<String> = emptyList(),
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
+        // The computer runs it all when it can: a phone that goes to its
+        // Home Screen while the agent starts no longer leaves half a chat.
+        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, onStep)?.let { launched ->
+            val paneID = launched.paneID ?: return null
+            val promptError = launched.promptError
+            if (promptError != null) {
+                startFailures[paneID] = promptError
+                if (!launched.typed && prompt.isNotEmpty()) AgentComposerDrafts.saveText(pairingId, paneID, prompt)
+            } else if (prompt.isNotEmpty() && !prompt.trimStart().startsWith("/")) {
+                val chat = chatModel(paneID)
+                chat.sent(chat.send(prompt), scope)
+            }
+            waitForPane(paneID)
+            return CreatedTab(paneID, promptError)
+        }
         if (!worktree) onStep?.invoke(WorktreeStep("open", ""))
         val paneID = createTab(workspace, cwd, worktree, onStep) ?: return null
         var target = paneID
@@ -832,6 +849,78 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         waitForPane(paneID)
         return CreatedTab(paneID, promptError)
+    }
+
+    private class Launched(val paneID: String?, val promptError: String?, val typed: Boolean)
+
+    /** POST /api/herdr/launch: the computer makes the tab, starts the agent
+     *  and sends the first message on its own, under an id of ours; asked
+     *  again under it, it answers how that is going, so a phone that went to
+     *  its Home Screen, or lost its link, picks up where it left off and
+     *  never makes a second tab. null: an older Alma without it (the phone
+     *  runs the steps itself). A null `paneID`: no tab was made. */
+    private suspend fun launchOnComputer(
+        workspace: HerdrWorkspace,
+        cwd: String?,
+        agent: AgentKind?,
+        worktree: Boolean,
+        prompt: String,
+        args: List<String>,
+        onStep: ((WorktreeStep) -> Unit)?,
+    ): Launched? {
+        val id = "launch-" + java.util.UUID.randomUUID().toString()
+        val fields = mutableListOf<Pair<String, Any?>>("id" to id, "workspace_id" to workspace.id, "worktree" to worktree, "prompt" to prompt)
+        if (cwd != null) fields += "cwd" to cwd
+        if (agent != null) {
+            fields += "agent" to agent.raw
+            fields += "agent_name" to agent.shortName
+        }
+        if (args.isNotEmpty()) fields += "args" to args
+        val body = JsonValue.of(*fields.toTypedArray())
+        if (onStep != null) worktreeSteps[id] = onStep
+        try {
+            var answered = false
+            // nanoTime stands still while the phone sleeps: the computer goes on meanwhile.
+            var lostSince: Long? = null
+            fun lost(): Boolean {
+                val since = lostSince ?: System.nanoTime().also { lostSince = it }
+                return (System.nanoTime() - since) / 1_000_000 > launchRelinkMs
+            }
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val r = try {
+                    backend.post("/api/herdr/launch", body)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // The link dropped: the computer carries on, and is asked again.
+                    if (lost()) throw e
+                    delay(launchRetryMs)
+                    continue
+                }
+                if (r.status == 404 && !answered) return null
+                if (r.interrupted || r.status >= 500 || r.status == 408 || r.status == 429) {
+                    if (lost()) throw AgentError("The computer answered with HTTP ${r.status}.")
+                    delay(launchRetryMs)
+                    continue
+                }
+                lostSince = null
+                val j = r.json
+                if (!r.isOK || j == null) {
+                    (j?.get("error")?.get("message")?.string ?: j?.get("error")?.string)?.let { throw AgentError(it) }
+                    throw AgentError("The computer answered with HTTP ${r.status}.")
+                }
+                answered = true
+                when (j["state"]?.string) {
+                    "running" -> continue
+                    "failed" -> throw AgentError(j["error"]?.get("message")?.string ?: "The computer answered with HTTP ${r.status}.", j["error"]?.get("code")?.string)
+                    "done" -> return Launched(j["pane_id"]?.string, j["prompt_error"]?.string, j["typed"]?.bool ?: false)
+                    else -> throw AgentError("The computer answered with HTTP ${r.status}.")
+                }
+            }
+        } finally {
+            worktreeSteps.remove(id)
+        }
     }
 
     /** Opens a workspace in `cwd` and, when asked, starts an agent in its
@@ -1613,6 +1702,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     companion object {
         internal var startRetryMs = 500L
+        /** How long a lost link is waited out while the computer makes a new chat. */
+        internal var launchRelinkMs = 300_000L
+        internal var launchRetryMs = 1_000L
         internal var promptSettleMs = 30_000L
         internal var promptRetryMs = 500L
         /** How long a message from the field waits for an agent still starting. */

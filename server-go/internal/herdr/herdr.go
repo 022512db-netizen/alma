@@ -101,12 +101,13 @@ type Service struct {
 	pins  pinState
 	chat  chatState
 	b88State
-	prs    prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
-	landed landedCache     // GET /api/herdr/landed (landed.go)
-	sent   sentState       // GET /api/herdr/sent (sent.go)
-	icons  iconState       // GET /api/herdr/workspace-icons (workspace_icons.go)
-	custom customIconState // PUT /api/herdr/workspace-icons (custom_icons.go)
-	models modelsState     // GET /api/herdr/models (agent_models.go)
+	launches launchState     // POST /api/herdr/launch (launch.go)
+	prs      prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
+	landed   landedCache     // GET /api/herdr/landed (landed.go)
+	sent     sentState       // GET /api/herdr/sent (sent.go)
+	icons    iconState       // GET /api/herdr/workspace-icons (workspace_icons.go)
+	custom   customIconState // PUT /api/herdr/workspace-icons (custom_icons.go)
+	models   modelsState     // GET /api/herdr/models (agent_models.go)
 	// uploadsPruned is when pruneUploads last ran (unix ms).
 	uploadsPruned atomic.Int64
 
@@ -124,6 +125,7 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/put", Group, true, s.put) // G23: no herdr, Node idle (g23put.go)
 	if s.RPC != nil {
 		r.Handle(http.MethodPost, "/api/herdr/rpc", Group, true, s.rpc)
+		r.Handle(http.MethodPost, "/api/herdr/launch", Group, true, s.launchRoute)
 	}
 	if s.MutesChanged != nil {
 		r.Handle(http.MethodGet, "/api/herdr/mutes", Group, false, s.getMutes)

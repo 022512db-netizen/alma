@@ -853,6 +853,22 @@ final class AgentsModel {
     /// `args` follow the agent's command (AgentLaunch.args: the model and
     /// level picked on the new chat's page).
     func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+        // The computer runs it all when it can: a phone that goes to its
+        // Home Screen while the agent starts no longer leaves half a chat.
+        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, onStep: onStep) {
+            guard let paneID = launched.paneID else { return nil }
+            if let promptError = launched.promptError {
+                startFailures[paneID] = promptError
+                if !launched.typed, !prompt.isEmpty {
+                    AgentComposerDrafts.saveText(paneID, prompt, mac: macScope)
+                }
+            } else if !prompt.isEmpty, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") {
+                let chat = chatModel(for: paneID)
+                chat.sent(chat.send(prompt))
+            }
+            try await waitForPane(paneID)
+            return (paneID, launched.promptError)
+        }
         if !worktree { onStep?(WorktreeStep(step: "open", detail: "")) }
         guard let paneID = try await createTab(in: workspace, cwd: cwd, worktree: worktree, onStep: onStep) else { return nil }
         var target = paneID
@@ -895,6 +911,76 @@ final class AgentsModel {
         }
         try await waitForPane(paneID)
         return (paneID, promptError)
+    }
+
+    /// How long a lost link is waited out while the computer makes a new
+    /// chat.
+    static var launchRelinkFor: Duration = .seconds(300)
+    static var launchRetry: Duration = .seconds(1)
+
+    /// POST /api/herdr/launch: the computer makes the tab, starts the agent
+    /// and sends the first message on its own, under an id of ours; asked
+    /// again under it, it answers how that is going, so a phone that went
+    /// to its Home Screen, or lost its link, picks up where it left off and
+    /// never makes a second tab. nil: an older Alma without it (the phone
+    /// runs the steps itself). A nil `paneID`: no tab was made.
+    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
+        let id = "launch-" + UUID().uuidString.lowercased()
+        var body: [String: JSONValue] = ["id": .string(id), "workspace_id": .string(workspace.id), "worktree": .bool(worktree), "prompt": .string(prompt)]
+        if let cwd { body["cwd"] = .string(cwd) }
+        if let agent {
+            body["agent"] = .string(agent.rawValue)
+            body["agent_name"] = .string(agent.shortName)
+        }
+        if !args.isEmpty { body["args"] = .array(args.map(JSONValue.string)) }
+        if let onStep { worktreeSteps[id] = onStep }
+        defer { worktreeSteps[id] = nil }
+        var answered = false
+        // Suspended time doesn't count: the computer goes on meanwhile.
+        var lostSince: SuspendingClock.Instant?
+        while true {
+            try Task.checkCancellation()
+            let r: HTTPResponse
+            do {
+                r = try await backend.post("/api/herdr/launch", json: .object(body))
+            } catch let e as CancellationError {
+                throw e
+            } catch {
+                // The link dropped (or the app was suspended mid-request):
+                // the computer carries on, and is asked again.
+                let since = lostSince ?? SuspendingClock.now
+                lostSince = since
+                if SuspendingClock.now - since > Self.launchRelinkFor { throw error }
+                try await Task.sleep(for: Self.launchRetry)
+                continue
+            }
+            if r.status == 404, !answered { return nil }
+            if r.status >= 500 || r.status == 408 || r.status == 429 {
+                let since = lostSince ?? SuspendingClock.now
+                lostSince = since
+                if SuspendingClock.now - since > Self.launchRelinkFor {
+                    throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+                }
+                try await Task.sleep(for: Self.launchRetry)
+                continue
+            }
+            lostSince = nil
+            guard r.isOK, let j = r.json else {
+                if let msg = r.json?["error"]?["message"]?.string ?? r.json?["error"]?.string { throw AgentError(message: msg) }
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+            answered = true
+            switch j["state"]?.string {
+            case "running":
+                continue
+            case "failed":
+                throw AgentError(message: j["error"]?["message"]?.string ?? String(localized: "The computer answered with HTTP \(r.status)."), code: j["error"]?["code"]?.string)
+            case "done":
+                return (j["pane_id"]?.string, j["prompt_error"]?.string, j["typed"]?.bool ?? false)
+            default:
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+        }
     }
 
     /// Opens a workspace in `cwd` and, when asked, starts an agent in its

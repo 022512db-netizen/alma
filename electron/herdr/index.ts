@@ -45,6 +45,7 @@ import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands'
 import { agentLaunch } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
+import { HerdrLaunches, launchRequest } from './launch';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
@@ -4225,6 +4226,26 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const out = await herdrPhoneCall(svc, method, req.body?.params);
         res.status(out.status).json(out.body);
         out.after?.();
+    });
+
+    // A new chat's tab, agent and first message, made here whatever happens
+    // to the phone that asked (launch.ts); the same id asked again answers
+    // how it is going.
+    const launches = new HerdrLaunches({
+        call: async (method, params) => {
+            const out = await herdrPhoneCall(svc, method, params);
+            out.after?.();
+            return out.body as { result?: unknown; error?: { code: string; message: string } };
+        },
+        notify: msg => svc.hub.notify(msg as unknown as HerdrHubMessage),
+        sleep: ms => new Promise(r => setTimeout(r, ms)),
+        randHex: () => crypto.randomBytes(4).toString('hex'),
+        now: () => Date.now(),
+    });
+    app.post('/api/herdr/launch', async (req: Request, res: Response) => {
+        const launch = launchRequest(req.body);
+        if (typeof launch === 'string') return res.status(400).json({ error: { code: 'bad_request', message: launch } });
+        res.json(await launches.ask(launch));
     });
 
     // A link from a conversation on this computer, opened here for someone

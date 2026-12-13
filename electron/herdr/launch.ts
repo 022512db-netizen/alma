@@ -1,0 +1,202 @@
+/**
+ * POST /api/herdr/launch: a new chat's first message, from the phone, made
+ * here from start to end. The phone used to drive it one call at a time
+ * (tab.create, agent.start until the shell is up, agent.prompt until the
+ * agent takes it), so a phone that went to its Home Screen, or lost its
+ * link, in the seconds Claude takes to start left a tab with no agent, or
+ * an agent that never got the message, and a page that said it failed.
+ * Now the phone asks once, under an id of its own; the computer runs the
+ * steps whatever happens to the phone, and the same id asked again is
+ * answered with how the run is going, or how it ended. Steps go out as
+ * worktree_progress under that id, as a worktree's do.
+ *
+ * The steps are the phone's (AgentsModel.newAgentTabAndPrompt), each the
+ * call POST /api/herdr/rpc makes. Mirrors server-go/internal/herdr/launch.go.
+ */
+import { firstPaneId } from './task';
+
+export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
+
+export interface LaunchCallError {
+    code: string;
+    message: string;
+}
+
+export interface LaunchDeps {
+    /** One call as POST /api/herdr/rpc makes it. */
+    call(method: string, params: Record<string, unknown>): Promise<{ result?: unknown; error?: LaunchCallError }>;
+    notify(msg: Record<string, unknown>): void;
+    sleep(ms: number): Promise<void>;
+    randHex(): string;
+    now(): number;
+    /** How long a POST waits before answering "running": under the phone's 30 s timeout. */
+    waitMs?: number;
+    /** The phone's promptSettle. */
+    settleMs?: number;
+}
+
+export interface LaunchRequest {
+    id: string;
+    workspace: string;
+    cwd?: string;
+    worktree: boolean;
+    agent?: string;
+    agentName?: string;
+    args: string[];
+    prompt: string;
+}
+
+export type LaunchAnswer =
+    | { state: 'running' }
+    | { state: 'failed'; error: LaunchCallError }
+    | { state: 'done'; pane_id?: string; prompt_error?: string; typed?: boolean };
+
+interface Run {
+    done: Promise<void>;
+    at?: number;
+    answer: LaunchAnswer;
+}
+
+const KEEP_MS = 12 * 60 * 60_000;
+
+/** The body read as launch.go reads it: a string for an error. */
+export function launchRequest(body: unknown): LaunchRequest | string {
+    const b = (body && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const id = str(b.id);
+    const workspace = str(b.workspace_id);
+    if (!id || [...id].length > 64 || !workspace) return 'expected {id, workspace_id, prompt}';
+    const agent = str(b.agent);
+    if (agent && !LAUNCH_AGENTS.includes(agent)) return 'agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok';
+    return {
+        id,
+        workspace,
+        cwd: str(b.cwd) || undefined,
+        worktree: b.worktree === true,
+        agent: agent || undefined,
+        agentName: str(b.agent_name) || agent || undefined,
+        args: Array.isArray(b.args) ? b.args.filter((a): a is string => typeof a === 'string') : [],
+        prompt: typeof b.prompt === 'string' ? b.prompt : '',
+    };
+}
+
+export class HerdrLaunches {
+    private runs = new Map<string, Run>();
+
+    constructor(private deps: LaunchDeps) {}
+
+    /** Starts the run under req.id, or finds it; waits a while for its end. */
+    async ask(req: LaunchRequest): Promise<LaunchAnswer> {
+        const now = this.deps.now();
+        for (const [k, r] of this.runs) if (r.at !== undefined && now - r.at > KEEP_MS) this.runs.delete(k);
+        let run = this.runs.get(req.id);
+        if (!run) {
+            const r: Run = { answer: { state: 'running' }, done: Promise.resolve() };
+            r.done = this.steps(req)
+                .catch((err): LaunchAnswer => ({ state: 'failed', error: { code: 'herdr_unavailable', message: String(err) } }))
+                .then(answer => {
+                    r.answer = answer;
+                    r.at = this.deps.now();
+                });
+            this.runs.set(req.id, r);
+            run = r;
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([run.done, new Promise<void>(resolve => (timer = setTimeout(resolve, this.deps.waitMs ?? 20_000)))]);
+        clearTimeout(timer);
+        return run.answer;
+    }
+
+    private async steps(req: LaunchRequest): Promise<LaunchAnswer> {
+        const say = (step: string, detail = '') => this.deps.notify({ type: 'worktree_progress', id: req.id, step, detail });
+        const params: Record<string, unknown> = { workspace_id: req.workspace, focus: false };
+        if (req.cwd) params.cwd = req.cwd;
+        if (req.worktree) params.worktree = { progress: req.id };
+        else say('open');
+        const made = await this.deps.call('tab.create', params);
+        if (made.error) return { state: 'failed', error: made.error };
+        const pane = firstPaneId(made.result);
+        if (!pane) return { state: 'done' };
+        let target = pane;
+        let promptError: string | undefined;
+        let typed = false;
+        if (req.agent) {
+            say('agent', req.agentName ?? req.agent);
+            const started = await this.start(pane, req.agent, req.args);
+            if (started.failed) promptError = started.failed;
+            else if (started.name) target = started.name;
+        }
+        if (!promptError && req.prompt) {
+            say('send');
+            const sent = await this.prompt(pane, target, req.prompt);
+            promptError = sent.failed;
+            typed = sent.typed;
+        }
+        return promptError ? { state: 'done', pane_id: pane, prompt_error: promptError, typed } : { state: 'done', pane_id: pane };
+    }
+
+    /** The phone's startAndWait(fallbackOnTimeout: false). */
+    private async start(pane: string, agent: string, args: string[]): Promise<{ name?: string; failed?: string }> {
+        const name = `${agent}-${this.deps.randHex()}`;
+        const params: Record<string, unknown> = { name, kind: agent, pane_id: pane };
+        if (args.length) params.args = args;
+        let last: LaunchCallError | undefined;
+        for (let attempt = 0; attempt < 60; attempt++) {
+            const out = await this.deps.call('agent.start', params);
+            if (!out.error) return { name };
+            const e = out.error;
+            const shellNotReady = e.message.includes('not an available shell');
+            if (shellNotReady && attempt < 59) {
+                last = e;
+                await this.deps.sleep(500);
+                continue;
+            }
+            if (lacksMethod(e) || (shellNotReady && !e.message.includes('the shell asks'))) {
+                last = e;
+                break;
+            }
+            return { failed: e.message };
+        }
+        if (!last) return {};
+        if (lacksMethod(last)) {
+            // Without agent.start nobody can tell when the agent is up: the
+            // tab opens with the message left to send.
+            await this.deps.call('pane.send_text', { pane_id: pane, text: commandLine(agent, args) });
+            await this.deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
+        }
+        return { failed: last.message };
+    }
+
+    /** The phone's promptStarted; typed: in the agent's box, Enter maybe not. */
+    private async prompt(pane: string, target: string, text: string): Promise<{ failed?: string; typed: boolean }> {
+        const deadline = this.deps.now() + (this.deps.settleMs ?? 30_000);
+        for (;;) {
+            const out = await this.deps.call('agent.prompt', { target, text });
+            if (!out.error) return { typed: false };
+            const e = out.error;
+            const warming = e.code === 'agent_not_ready' || ((e.code === 'unavailable' || !e.code) && e.message.includes('still starting'));
+            if (warming && this.deps.now() < deadline) {
+                await this.deps.sleep(500);
+                continue;
+            }
+            if (warming || /not an active named agent|unknown variant/.test(e.message)) {
+                const pasted = await this.deps.call('pane.send_text', { pane_id: pane, text: `\x1b[200~${text}\x1b[201~` });
+                if (pasted.error) return { failed: pasted.error.message, typed: false };
+                await this.deps.sleep(150);
+                const entered = await this.deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
+                if (entered.error) return { failed: entered.error.message, typed: true };
+                return { typed: false };
+            }
+            return { failed: e.message, typed: false };
+        }
+    }
+}
+
+function lacksMethod(e: LaunchCallError): boolean {
+    return e.message.includes('unknown variant') || e.message.includes('not available from the phone');
+}
+
+/** The agent's command as typed into its shell (task.go commandLine). */
+export function commandLine(agent: string, args: string[]): string {
+    return [agent, ...args.map(a => (/^[\w./:=@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`))].join(' ');
+}
