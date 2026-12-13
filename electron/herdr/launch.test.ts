@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HerdrLaunches, launchRequest, type LaunchCallError, type LaunchDeps } from './launch';
 
@@ -32,7 +34,42 @@ const req = (body: unknown) => {
     return r;
 };
 
+const agyScreen = (name: string) => readFileSync(join(__dirname, '../../desktop-native/internal/herdr/testdata/agy-screens', name), 'utf8');
+
 describe('herdr launch', () => {
+    // Discord (Cerk): agy dropped a message typed while its pane still showed
+    // the shell; the message now waits for agy's input box.
+    it("holds agy's first message until its input box is up", async () => {
+        const shell = agyScreen('startup-shell.txt');
+        const box = agyScreen('startup-box.txt');
+        const f = fake((method, _p, n) => {
+            if (method === 'tab.create') return tab('p3');
+            if (method === 'pane.read') return { result: { read: { text: n < 4 ? shell : box } } };
+            return { result: {} };
+        });
+        expect(await f.launches.ask(req({ id: 'L9', workspace_id: 'w1', agent: 'agy', prompt: 'hi' }))).toEqual({ state: 'done', pane_id: 'p3' });
+        const reads = f.calls.filter(c => c.startsWith('pane.read'));
+        expect(reads.length).toBe(4);
+        expect(f.calls.at(-1)).toBe('agent.prompt {"target":"agy-abcd1234","text":"hi"}');
+        expect(f.calls.indexOf(f.calls.at(-1)!)).toBeGreaterThan(f.calls.lastIndexOf(reads[3]));
+    });
+
+    it('sends agy its message anyway when no box shows, and holds no other agent', async () => {
+        const shell = agyScreen('startup-shell.txt');
+        const f = fake(method => {
+            if (method === 'tab.create') return tab('p4');
+            if (method === 'pane.read') return { result: { read: { text: shell } } };
+            return { result: {} };
+        });
+        expect(await f.launches.ask(req({ id: 'L10', workspace_id: 'w1', agent: 'agy', prompt: 'hi' }))).toEqual({ state: 'done', pane_id: 'p4' });
+        expect(f.count['pane.read']).toBe(100); // 15 s at 150 ms
+        expect(f.calls.at(-1)).toBe('agent.prompt {"target":"agy-abcd1234","text":"hi"}');
+
+        const g = fake(method => (method === 'tab.create' ? tab('p5') : { result: {} }));
+        await g.launches.ask(req({ id: 'L11', workspace_id: 'w1', agent: 'claude', prompt: 'hi' }));
+        expect(g.count['pane.read']).toBeUndefined();
+    });
+
     it('runs the steps here, waiting out the shell and the warm-up', async () => {
         const f = fake((method, _p, n) => {
             if (method === 'tab.create') return tab('p9');

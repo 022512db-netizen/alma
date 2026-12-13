@@ -60,6 +60,7 @@ type launchState struct {
 	launchNote    func(msg *jsonx.Object)                                    // tests
 	launchWaitFor time.Duration                                              // tests
 	launchSettle  time.Duration                                              // tests
+	launchBoxWait time.Duration                                              // tests
 }
 
 type launchReq struct {
@@ -237,6 +238,9 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 	}
 	if promptError == "" && req.prompt != "" {
 		say("send", "")
+		if req.agent == "agy" {
+			s.launchInputBox(pane)
+		}
 		promptError, typed = s.launchPrompt(pane, target, req.prompt)
 	}
 	return pane, promptError, typed, nil
@@ -284,6 +288,33 @@ func (s *Service) launchStart(pane, agent string, args []string) (name, failed s
 
 func launchLacksMethod(e *RPCError) bool {
 	return strings.Contains(e.Message, "unknown variant") || strings.Contains(e.Message, "not available from the phone")
+}
+
+// launchInputBox waits for agy's input box in the pane. agy drops what is
+// typed before its TUI is up, and nothing else holds the message back
+// until then: herdr counts agy as started once the process runs, and
+// agent.prompt's wait for quiet output counts from the shell's start, so
+// in a shell open a while it doesn't wait at all (Discord: Cerk). No box
+// by the end of the wait (a trust question): the message goes anyway.
+func (s *Service) launchInputBox(pane string) {
+	wait := 15 * time.Second
+	if s.launches.launchBoxWait > 0 {
+		wait = s.launches.launchBoxWait
+	}
+	const poll = 150 * time.Millisecond
+	for i := time.Duration(0); i < wait/poll; i++ {
+		r, e := s.launchCall("pane.read", obj("pane_id", pane, "source", "visible", "format", "text"))
+		if e == nil {
+			if o, ok := jsonx.AsObject(r); ok {
+				if read, ok := jsonx.AsObject(o.Val("read")); ok {
+					if text, ok := read.Val("text").(string); ok && InputBoxShows(text) {
+						return
+					}
+				}
+			}
+		}
+		s.launchSleep(poll)
+	}
 }
 
 // launchPrompt is the phone's promptStarted: agent.prompt, asked again

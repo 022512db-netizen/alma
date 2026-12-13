@@ -13,6 +13,7 @@
  * The steps are the phone's (AgentsModel.newAgentTabAndPrompt), each the
  * call POST /api/herdr/rpc makes. Mirrors server-go/internal/herdr/launch.go.
  */
+import { inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { firstPaneId } from './task';
 
 export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
@@ -33,6 +34,8 @@ export interface LaunchDeps {
     waitMs?: number;
     /** The phone's promptSettle. */
     settleMs?: number;
+    /** How long a just-started agy has to draw its input box. */
+    boxWaitMs?: number;
 }
 
 export interface LaunchRequest {
@@ -128,6 +131,7 @@ export class HerdrLaunches {
         }
         if (!promptError && req.prompt) {
             say('send');
+            if (req.agent === 'agy') await this.inputBox(pane);
             const sent = await this.prompt(pane, target, req.prompt);
             promptError = sent.failed;
             typed = sent.typed;
@@ -165,6 +169,24 @@ export class HerdrLaunches {
             await this.deps.call('pane.send_keys', { pane_id: pane, keys: ['enter'] });
         }
         return { failed: last.message };
+    }
+
+    /**
+     * Waits for agy's input box in the pane. agy drops what is typed before
+     * its TUI is up, and nothing else holds the message back until then:
+     * herdr counts agy as started once the process runs, and agent.prompt's
+     * wait for quiet output counts from the shell's start, so in a shell open
+     * a while it doesn't wait at all (Discord: Cerk). No box by the end of
+     * the wait (a trust question): the message goes anyway.
+     */
+    private async inputBox(pane: string): Promise<void> {
+        const deadline = this.deps.now() + (this.deps.boxWaitMs ?? 15_000);
+        while (this.deps.now() < deadline) {
+            const out = await this.deps.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' });
+            const text = (out.result as { read?: { text?: string } } | undefined)?.read?.text;
+            if (!out.error && typeof text === 'string' && inputBoxShows(text)) return;
+            await this.deps.sleep(150);
+        }
     }
 
     /** The phone's promptStarted; typed: in the agent's box, Enter maybe not. */

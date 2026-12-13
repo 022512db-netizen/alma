@@ -28,3 +28,8 @@ left out, and rules wider than 80 columns are cut to 80.
 - `question-cjk`: the same in Chinese in an 80-column pane. A choice that
   doesn't fit beside its number goes all on the rows under it ("  2." alone),
   and the list read as one without numbers, the keys line a sixth choice.
+- `startup-shell`, `startup-box`, `startup-ready`: agy 1.5.30 started from a
+  shell, read every 0.5s (2026-12-14, Discord: Cerk). First the shell's line
+  with `agy` typed, then agy's box and "? for shortcuts" about a second in,
+  then the same box redrawn with the plan, the model and the Auto mode
+  placeholder. A message pasted before the box was there was dropped.

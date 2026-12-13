@@ -1039,6 +1039,7 @@ func (s *Store) StartPromptSteps(ctx context.Context, paneID string, agent Agent
 	}
 	if prompt != "" {
 		emit("send", "")
+		s.waitInputBox(ctx, paneID, agent)
 		if err := s.promptStarted(ctx, paneID, target, prompt); err != nil {
 			return paneID, err
 		}
@@ -1145,6 +1146,35 @@ func (s *Store) StartAgent(agent AgentKind, paneID string) { s.startAgent(agent,
 func (s *Store) startAgent(agent AgentKind, paneID string) {
 	if _, err := s.startAgentWait(context.Background(), agent, paneID, true); err != nil {
 		startFailed(agent, paneID, err)
+	}
+}
+
+// inputBoxWait is how long a just-started agy has to draw its input box
+// before its first message goes anyway; inputBoxPoll how often it is read.
+var (
+	inputBoxWait = 15 * time.Second
+	inputBoxPoll = 150 * time.Millisecond
+)
+
+// waitInputBox waits for agy's input box in the pane. agy drops what is
+// typed before its TUI is up, and nothing else holds the message back
+// until then: herdr counts agy as started once the process runs, and
+// agent.prompt's wait for quiet output counts from the shell's start, so
+// in a shell open a while it doesn't wait at all. The message vanished
+// and had to be sent again by hand (Discord: Cerk).
+func (s *Store) waitInputBox(ctx context.Context, paneID string, agent AgentKind) {
+	if agent != "agy" {
+		return
+	}
+	deadline := time.Now().Add(inputBoxWait)
+	for time.Now().Before(deadline) {
+		if screen, err := s.Screen(ctx, Pane{ID: paneID}, false); err == nil && InputBoxShows(screen) {
+			return
+		}
+		sleepCtx(ctx, inputBoxPoll)
+		if ctx.Err() != nil {
+			return
+		}
 	}
 }
 

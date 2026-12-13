@@ -2,6 +2,8 @@ package herdr
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -186,5 +188,53 @@ func TestLaunchPromptFallbacks(t *testing.T) {
 		`{"state":"done","pane_id":"p6","prompt_error":"unknown variant `+"`agent.start`"+`","typed":false}`)
 	if strings.Contains(g.log(), "agent.prompt") || !strings.Contains(g.log(), `pane.send_text {"pane_id":"p6","text":"claude"}`) {
 		t.Fatal(g.log())
+	}
+}
+
+func agyStartScreen(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "desktop-native", "internal", "herdr", "testdata", "agy-screens", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// Discord (Cerk): agy dropped a message typed while its pane still showed
+// the shell; the message now waits for agy's input box, or for the wait to
+// end, and no other agent is held back.
+func TestLaunchAgyWaitsForInputBox(t *testing.T) {
+	shell, box := agyStartScreen(t, "startup-shell.txt"), agyStartScreen(t, "startup-box.txt")
+	for _, tc := range []struct {
+		agent     string
+		boxAt     int // the read that first shows the box; 0 never
+		wantReads int
+	}{
+		{"agy", 4, 4},
+		{"agy", 0, 100},
+		{"claude", 1, 0},
+	} {
+		f := &launchFake{reply: func(method string, p *jsonx.Object, n int) (any, *RPCError) {
+			switch method {
+			case "tab.create":
+				return tabMade("p3"), nil
+			case "pane.read":
+				text := shell
+				if tc.boxAt > 0 && n >= tc.boxAt {
+					text = box
+				}
+				return obj("read", obj("text", text)), nil
+			}
+			return jsonx.NewObject(), nil
+		}}
+		reg, _ := launchSetup(t, f)
+		wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/launch", `{"id":"L9","workspace_id":"w1","agent":"`+tc.agent+`","prompt":"hi"}`, 200),
+			`{"state":"done","pane_id":"p3"}`)
+		f.mu.Lock()
+		reads, calls := f.count["pane.read"], f.calls
+		f.mu.Unlock()
+		if reads != tc.wantReads || !strings.HasPrefix(calls[len(calls)-1], "agent.prompt ") {
+			t.Errorf("%s box at %d: %d reads, want %d\n%s", tc.agent, tc.boxAt, reads, tc.wantReads, f.log())
+		}
 	}
 }

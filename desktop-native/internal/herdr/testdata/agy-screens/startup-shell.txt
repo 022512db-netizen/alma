@@ -1,0 +1,3 @@
+agy
+╭─ │  ~/code/app │ on loading                                                ✔ │ at 01:17:06  
+╰─ agy
