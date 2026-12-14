@@ -291,6 +291,11 @@ func (a *App) artHdBind(owner string) {
 			a.artWorkspaceLeft()
 			s.client = cl
 			s.wsID, s.wsPath = ws.ID, ws.Path
+			if ws.RemoteHostID != nil {
+				s.wsRemoteHostID = *ws.RemoteHostID
+			} else {
+				s.wsRemoteHostID = ""
+			}
 			s.wsArtifacts, s.wsHidden = false, false
 			s.git, s.fileWrites, s.preview = nil, nil, nil
 			s.hdWritesSig = 0

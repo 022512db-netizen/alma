@@ -42,6 +42,8 @@ func TestG382RemoteFileBinary(t *testing.T) {
 			return json.RawMessage(`{"b64":"` + base64.StdEncoding.EncodeToString([]byte(png)) + `","size":12,"mtimeMs":1}`), nil
 		case "/srv/proj/big.bin":
 			return nil, &remotehosts.DaemonError{Code: "EFBIG", Message: "File is 60000000 bytes; exceeds remote read limit of 50331648"}
+		case "/srv/proj/dir":
+			return nil, &remotehosts.DaemonError{Code: "EISDIR", Message: "EISDIR: illegal operation on a directory, read"}
 		}
 		return nil, &remotehosts.DaemonError{Code: "ENOENT", Message: "ENOENT: no such file or directory, stat '" + p + "'"}
 	}
@@ -55,6 +57,7 @@ func TestG382RemoteFileBinary(t *testing.T) {
 		want   string
 	}{
 		{"/api/workspaces/r/files-binary/gone.png", 404, `{"error":"File not found"}`},
+		{"/api/workspaces/r/files-binary/dir", 400, `{"error":"Path is a directory"}`},
 		{"/api/workspaces/r/files-binary/big.bin", 500, `{"error":"Failed to get file content: File is 60000000 bytes; exceeds remote read limit of 50331648"}`},
 		{"/api/workspaces/r/files-binary/a%2F..%2F..%2Fx.png", 403, `{"error":"Access denied"}`},
 		{"/api/workspaces/r/files-binary/%2Fetc%2Fhosts", 404, `{"error":"File not found"}`},
@@ -65,7 +68,7 @@ func TestG382RemoteFileBinary(t *testing.T) {
 	}
 	// An absolute path is still joined under the workspace, as Node's
 	// path.posix.join.
-	if got := strings.Join(calls, ","); got != "readFile /srv/proj/img/a.png,readFile /srv/proj/gone.png,readFile /srv/proj/big.bin,readFile /srv/proj/etc/hosts" {
+	if got := strings.Join(calls, ","); got != "readFile /srv/proj/img/a.png,readFile /srv/proj/gone.png,readFile /srv/proj/dir,readFile /srv/proj/big.bin,readFile /srv/proj/etc/hosts" {
 		t.Errorf("calls %s", got)
 	}
 	t.Setenv("ALMA_NODE_REMOTE_FILES", "1")

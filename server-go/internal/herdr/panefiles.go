@@ -200,10 +200,10 @@ func (s *Service) paneFileContent(w http.ResponseWriter, r *http.Request, _ []by
 	case err == nil:
 		httpx.JSON(w, r, http.StatusOK, res)
 		return nil
+	case errors.Is(err, workspaces.ErrIsDir):
+		httpx.Error(w, r, http.StatusBadRequest, "Path is a directory")
+		return nil
 	case errors.Is(err, httpx.ErrDefer):
-		if st, serr := os.Stat(file); serr == nil && st.IsDir() {
-			return paneFail(w, r, "EISDIR: illegal operation on a directory, read")
-		}
 		return httpx.ErrDefer // a pipe or device: Node would block reading it
 	}
 	var pe *fs.PathError

@@ -84,6 +84,7 @@ func TestFilesAbs(t *testing.T) {
 		errContains(t, c.get("/api/files-abs"+bad).Want(400), "Absolute file path is required")
 	}
 	errContains(t, c.get("/api/files-abs"+q(filepath.Join(dir, "missing.txt"))).Want(404), "File not found")
+	errContains(t, c.get("/api/files-abs"+q(dir)).Want(400), "Path is a directory")
 
 	// route: GET /api/files-abs-binary
 	b := c.get("/api/files-abs-binary" + q(bin)).Want(200)
@@ -96,6 +97,7 @@ func TestFilesAbs(t *testing.T) {
 	}
 	errContains(t, c.get("/api/files-abs-binary"+q("relative.bin")).Want(400), "Absolute file path is required")
 	errContains(t, c.get("/api/files-abs-binary"+q(filepath.Join(dir, "missing.bin"))).Want(404), "File not found")
+	errContains(t, c.get("/api/files-abs-binary"+q(dir)).Want(400), "Path is a directory")
 }
 
 func TestFsBrowse(t *testing.T) {

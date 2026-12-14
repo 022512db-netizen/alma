@@ -5490,6 +5490,7 @@
         "missingFileTitle": "ファイルは移動または削除されました",
         "missingFileHint": "このパスにはもうありません。移動された場合は、ファイルツリーから開き直してください。",
         "missingFileShowFiles": "ファイルツリーを表示",
+        "folderCannotPreview": "フォルダはここでプレビューできません",
         "createBranch": "ブランチを作成",
         "deleteBranch": "ブランチを削除",
         "maximize": "最大化",

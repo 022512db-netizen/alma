@@ -70,14 +70,14 @@ func TestG380RemoteFileContent(t *testing.T) {
 		{"/api/workspaces/r/files/src/a.ts?maxBytes=5", 200, `{"content":"const","language":"typescript","size":13,"tooLarge":false,"truncated":true,"path":"src/a.ts"}`},
 		{"/api/workspaces/r/files/big.txt", 200, `{"content":"","language":"plaintext","size":2097153,"tooLarge":true,"truncated":false,"path":"big.txt"}`},
 		{"/api/workspaces/r/files/nope.md", 404, `{"error":"File not found"}`},
-		{"/api/workspaces/r/files/dir", 500, `{"error":"Failed to get file content: EISDIR: illegal operation on a directory, read"}`},
+		{"/api/workspaces/r/files/dir", 400, `{"error":"Path is a directory"}`},
 		{"/api/workspaces/r/files/src/..%2F..%2Fx", 403, `{"error":"Access denied"}`},
 	} {
 		if got := jsonx.MarshalString(routetest.Obj(t, r, http.MethodGet, c.target, "", c.code)); got != c.want {
 			t.Errorf("%s: %s, want %s", c.target, got, c.want)
 		}
 	}
-	if got := strings.Join(calls, ","); got != "stat /srv/proj/src/a.ts,readFile /srv/proj/src/a.ts,stat /srv/proj/src/a.ts,readFile /srv/proj/src/a.ts,stat /srv/proj/big.txt,stat /srv/proj/nope.md,stat /srv/proj/dir,readFile /srv/proj/dir" {
+	if got := strings.Join(calls, ","); got != "stat /srv/proj/src/a.ts,readFile /srv/proj/src/a.ts,stat /srv/proj/src/a.ts,readFile /srv/proj/src/a.ts,stat /srv/proj/big.txt,stat /srv/proj/nope.md,stat /srv/proj/dir" {
 		t.Errorf("calls %s", got)
 	}
 	if !posixWithin("~/p", "~/p/a") || posixWithin("~/p", "~/q") || !posixWithin("/", "/etc") || posixWithin("/srv/proj", "/srv/projx") {

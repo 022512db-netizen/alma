@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFileTree, shouldIgnore } from './fileWatcher';
+import { buildFileTree, getFileContent, shouldIgnore } from './fileWatcher';
 
 describe('file watcher ignore rules', () => {
     it('ignores build and VCS directories by whole segment', () => {
@@ -77,6 +77,20 @@ describe('buildFileTree', () => {
             const src = await buildFileTree(root, 'src', { maxDepth: 1 });
             expect(src.map(n => n.path)).toEqual(['src/lib', 'src/main.ts']);
             expect(src[0].children).toEqual([]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('getFileContent', () => {
+    it('rejects directories and macOS .app bundles with EISDIR before reading', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filecontent-'));
+        try {
+            const appDir = path.join(root, 'TailRemote.app');
+            fs.mkdirSync(appDir);
+            await expect(getFileContent(root, 'TailRemote.app')).rejects.toMatchObject({ code: 'EISDIR' });
+            await expect(getFileContent('', appDir)).rejects.toMatchObject({ code: 'EISDIR' });
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

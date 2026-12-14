@@ -451,8 +451,8 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 	dirs := a.hdcLinkDirs(sel)
 	abs, line, col, tried := hdcFileLinkPathIn(link, dirs, hdcHome())
 	if abs == "" {
-		if d := hdcFolderLinkPath(link, hdcHome()); d != "" { // a folder: Finder / File Explorer
-			mxOpenDir(d)
+		if d := hdcFolderLinkPath(link, hdcHome()); d != "" { // a folder: Finder / File Explorer (a .app bundle reveals rather than launches)
+			mxOpenDirOrReveal(d)
 			return true
 		}
 		if strings.HasPrefix(link, hdcFileScheme) || len(tried) > 0 && len(dirs) > 1 {

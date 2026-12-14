@@ -92,9 +92,10 @@ type artState struct {
 	fillTipHold  bool
 	widthSettled bool
 	threadID     string // the thread the workspace is bound for
-	wsID         string
-	wsPath       string
-	wsArtifacts  bool
+	wsID           string
+	wsPath         string
+	wsRemoteHostID string
+	wsArtifacts    bool
 	wsHidden     bool // showHiddenFiles
 	bindSeq      int
 	binding      bool
@@ -496,6 +497,11 @@ func (a *App) artBind(id string) {
 			}
 			a.artWorkspaceLeft()
 			s.wsID, s.wsPath = ws.ID, ws.Path
+			if ws.RemoteHostID != nil {
+				s.wsRemoteHostID = *ws.RemoteHostID
+			} else {
+				s.wsRemoteHostID = ""
+			}
 			s.wsArtifacts = th.Thread.EnableArtifacts
 			s.wsHidden = hidden
 			s.git, s.fileWrites, s.preview = nil, nil, nil

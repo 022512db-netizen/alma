@@ -5568,6 +5568,7 @@
         "missingFileTitle": "文件已被移动或删除",
         "missingFileHint": "这个路径下已经没有它了。如果是被移动了，请在文件树里重新打开。",
         "missingFileShowFiles": "显示文件树",
+        "folderCannotPreview": "无法在此预览文件夹",
         "createBranch": "新建分支",
         "deleteBranch": "删除分支",
         "maximize": "最大化",

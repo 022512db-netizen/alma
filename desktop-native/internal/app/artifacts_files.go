@@ -9,6 +9,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -269,6 +271,11 @@ func (a *App) artRecheckFile(s *artState, path string, delay time.Duration) {
 				v.missing = true
 				v.loading = false
 				v.content = nil
+			case err != nil && artIsDirErr(err):
+				v.kind = artKindDir
+				v.loading = false
+				v.content = nil
+				v.err = ""
 			case err != nil:
 				// The server could not say: leave the view as it is.
 			case !st.editing:
@@ -317,6 +324,15 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	v.missing = false
 	v.err = ""
 	v.unlimited = v.unlimited || unlimited
+	if v.kind == artKindUnsupported {
+		v.loading = false
+		return
+	}
+	if a.artPathIsDir(s, path) {
+		v.kind = artKindDir
+		v.loading = false
+		return
+	}
 	if a.c1ArtLoadExternal(s, path, seq) { // c1_art_view.go: a file outside the workspace
 		return
 	}
@@ -340,9 +356,12 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 				}
 				v.loading = false
 				if err != nil {
-					if artNotFound(err) {
+					switch {
+					case artNotFound(err):
 						v.missing = true
-					} else {
+					case artIsDirErr(err):
+						v.kind = artKindDir
+					default:
 						v.err = err.Error()
 					}
 					return
@@ -367,10 +386,14 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 				}
 				v.loading = false
 				if err != nil {
-					if artNotFound(err) {
+					switch {
+					case artNotFound(err):
 						v.missing = true
 						v.content = nil
-					} else {
+					case artIsDirErr(err):
+						v.kind = artKindDir
+						v.content = nil
+					default:
 						v.err = err.Error()
 					}
 					return
@@ -381,6 +404,75 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 	default:
 		v.loading = false
 	}
+}
+
+// artWorkspaceIsRemote reports whether s's files live on another computer
+// (either a remote chat / remote Herdr pane via artSide, or an SSH remote
+// workspace whose RemoteHostID is set). Local os.Stat probes and local
+// Finder / File Explorer folder actions must be skipped for remote paths.
+func (a *App) artWorkspaceIsRemote(s *artState) bool {
+	if a.artSide(s).remote {
+		return true
+	}
+	if s != nil {
+		if s.wsRemoteHostID != "" {
+			return true
+		}
+		if s.wsID != "" {
+			if ws := a.sbWorkspace(s.wsID); ws != nil && ws.RemoteHostID != nil && *ws.RemoteHostID != "" {
+				return true
+			}
+		}
+	}
+	if id := a.artChatThread(s); id != "" {
+		if t := a.threadByID(id); t != nil && t.WorkspaceID != nil && *t.WorkspaceID != "" {
+			if ws := a.sbWorkspace(*t.WorkspaceID); ws != nil && ws.RemoteHostID != nil && *ws.RemoteHostID != "" {
+				return true
+			}
+		}
+		if ws := a.threadProjectWS(id); ws != nil && ws.RemoteHostID != nil && *ws.RemoteHostID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// artPathIsDir reports whether path is already known to be a directory
+// (from the loaded workspace tree, or from local disk on this computer)
+// before requesting its content over HTTP.
+func (a *App) artPathIsDir(s *artState, path string) bool {
+	if !c1ArtIsAbs(path) {
+		if n := artFindNode(s.files.tree, path); n != nil {
+			return n.Type == "directory"
+		}
+	}
+	if a.artWorkspaceIsRemote(s) {
+		return false
+	}
+	disk := path
+	if !c1ArtIsAbs(disk) {
+		if s.wsPath == "" {
+			return false
+		}
+		disk = filepath.Join(s.wsPath, filepath.FromSlash(path))
+	}
+	fi, err := os.Stat(disk)
+	return err == nil && fi.IsDir()
+}
+
+// artIsDirErr reports whether the server answered that the requested path is
+// a directory (400 "Path is a directory" from current servers, or 500 EISDIR
+// from older/remote servers).
+func artIsDirErr(err error) bool {
+	var e *api.Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	msg := strings.ToLower(strings.TrimSpace(e.Message))
+	if e.Status == 400 && (strings.Contains(msg, "is a directory") || strings.Contains(msg, "not a file")) {
+		return true
+	}
+	return strings.Contains(msg, "eisdir") || strings.Contains(msg, "illegal operation on a directory")
 }
 
 // artNotFound: the server looked and the file is not there. Only its

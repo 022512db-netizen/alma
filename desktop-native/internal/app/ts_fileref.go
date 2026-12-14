@@ -184,7 +184,7 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		st := a.artS()
 		abs, dir := a.tsLocalPath(st, t)
 		if dir {
-			return tsFileRefScheme + code, mxOpenDirLabel()
+			return tsFileRefScheme + code, mxDirActionLabel(abs)
 		}
 		if abs == "" && !tsLooksLikeFilePath(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
 			return "", ""
@@ -228,8 +228,8 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 func (a *App) tsOpenFileRef(raw string) {
 	s := a.artS()
 	name := raw
-	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer
-		mxOpenDir(abs)
+	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer (a .app bundle reveals rather than launches)
+		mxOpenDirOrReveal(abs)
 		return
 	}
 	raw = a.tsHomePath(s, raw) // ~/… is this computer's home folder, wherever the workspace is
@@ -327,7 +327,7 @@ func (a *App) tsLocalPath(s *artState, raw string) (abs string, dir bool) {
 	if m := tsLineSuffix.FindStringIndex(p); m != nil {
 		p = p[:m[0]]
 	}
-	if p == "" || len(p) > 1024 || strings.Contains(p, "\n") || !fileLinkRooted(p) || a.artSide(s).remote {
+	if p == "" || len(p) > 1024 || strings.Contains(p, "\n") || !fileLinkRooted(p) || a.artWorkspaceIsRemote(s) {
 		return "", false
 	}
 	if d := fileLinkFolder(p, hdcHome()); d != "" {
@@ -344,7 +344,7 @@ func (a *App) tsLocalPath(s *artState, raw string) (abs string, dir bool) {
 // it was not in it (X: @Xezn_w).
 func (a *App) tsHomePath(s *artState, raw string) string {
 	p := fileLinkClean(raw)
-	if !fileLinkHomeRel(p) || a.artSide(s).remote {
+	if !fileLinkHomeRel(p) || a.artWorkspaceIsRemote(s) {
 		return raw
 	}
 	if x := hdcResolvePath(p, "", hdcHome()); x != "" {

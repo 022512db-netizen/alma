@@ -5576,6 +5576,7 @@
         "missingFileTitle": "This file was moved or deleted",
         "missingFileHint": "It is no longer at this path. If it was moved, open it again from the file tree.",
         "missingFileShowFiles": "Show files",
+        "folderCannotPreview": "Folders can't be previewed here",
         "createBranch": "Create branch",
         "deleteBranch": "Delete branch",
         "maximize": "Maximize",

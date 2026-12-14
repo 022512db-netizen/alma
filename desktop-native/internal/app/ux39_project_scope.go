@@ -309,7 +309,7 @@ func (a *App) ux41Made(id string, moved bool) {
 	a.sbFetchWorkspaces()
 	if s := a.artS(); moved && s.wsID == id && s.threadID != "" {
 		a.artWorkspaceLeft()
-		s.wsID, s.wsPath = "", ""
+		s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
 		a.artBind(s.threadID)
 	}
 }

@@ -150,6 +150,9 @@ func hdMachErr(err error) string {
 	if errors.As(err, &he) && he.Status == 404 {
 		return i18n.T("artifactsUi.hdMachineGone", "It's not there on that machine anymore.")
 	}
+	if artIsDirErr(err) {
+		return i18n.T("artifactsUi.folderCannotPreview", "Folders can't be previewed here")
+	}
 	return err.Error()
 }
 

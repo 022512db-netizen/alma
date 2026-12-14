@@ -280,6 +280,7 @@ func TestCtWorkspacesFiles(t *testing.T) {
 	// route: GET /api/workspaces/:id/files/{*filePath}
 	f := c.get(p + "/files/src/a.ts").Want(200).Obj()
 	assertShape(t, "file", f, obj{"content": "export const a = 1;\n", "language": "string", "size": float64(20), "tooLarge": false, "truncated": false, "path": "src/a.ts"})
+	wsWantErr(t, c.get(p+"/files/src"), 400, "Path is a directory")
 	wsWantErr(t, c.get(p+"/files/nope.txt"), 404, "File not found")
 	wsWantErr(t, c.get(p+"/files/..%2F..%2Fetc%2Fpasswd"), 403, "Access denied")
 
@@ -305,6 +306,7 @@ func TestCtWorkspacesFiles(t *testing.T) {
 	if !bytes.Equal(part.Body, pngBytes[:4]) || part.Header.Get("Content-Range") != "bytes 0-3/"+strconv.Itoa(len(pngBytes)) {
 		t.Fatalf("range: %q content-range %q", part.Body, part.Header.Get("Content-Range"))
 	}
+	wsWantErr(t, c.get(p+"/files-binary/src"), 400, "Path is a directory")
 	wsWantErr(t, c.get(p+"/files-binary/nope.png"), 404, "File not found")
 	wsWantErr(t, c.get(p+"/files-binary/..%2F..%2Fetc%2Fpasswd"), 403, "Access denied")
 

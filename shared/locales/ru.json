@@ -5594,6 +5594,7 @@
         "missingFileTitle": "Файл перемещён или удалён",
         "missingFileHint": "По этому пути его больше нет. Если он был перемещён, откройте его заново из дерева файлов.",
         "missingFileShowFiles": "Показать файлы",
+        "folderCannotPreview": "Папки нельзя просматривать здесь",
         "createBranch": "Создать ветку",
         "deleteBranch": "Удалить ветку",
         "maximize": "Развернуть",

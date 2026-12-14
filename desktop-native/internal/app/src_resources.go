@@ -736,7 +736,7 @@ func (a *App) srcOutputRow(c *ui.Context, p *theme.Palette, key string, r *srcOu
 	}
 	a.srcRowMenu(c, p, key, row, func() {
 		if isFile {
-			if a.artS().wsID != "" && srcMenuAction(c, p, "pv", srcIcPanelRight, mzT("previewSidebar", "Preview in Artifacts Sidebar")) {
+			if a.artS().wsID != "" && !a.srcIsExternalLocalDir(r.Path) && srcMenuAction(c, p, "pv", srcIcPanelRight, mzT("previewSidebar", "Preview in Artifacts Sidebar")) {
 				a.srcOpenInSidebar(r.Path)
 				done()
 			}
@@ -893,20 +893,55 @@ func srcMenuAction(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, la
 	return b.Clicked()
 }
 
+// srcIsExternalLocalDir reports whether path is a directory on this computer
+// that is not in the active workspace's file tree (e.g. /Applications/Foo.app
+// or an external/ignored folder), so the sidebar cannot preview or reveal it.
+func (a *App) srcIsExternalLocalDir(path string) bool {
+	s := a.artS()
+	if a.artWorkspaceIsRemote(s) || !fileLinkIsDir(path) {
+		return false
+	}
+	if rel, inWs := x1WorkspaceRel(path, s.wsPath); inWs {
+		if rel == "" || x1TreeDir(s, rel) {
+			return false
+		}
+		if n := artFindNode(s.files.tree, rel); n != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // srcOpenInSidebar is the panel's openInSidebar: a workspace file opens by
 // its relative path (the tree highlights it), an outside one by its
-// absolute path; a directory only expands the tree down to it.
+// absolute path; a directory only expands the tree down to it (or opens in
+// Finder / File Explorer when it lives outside the tree).
 func (a *App) srcOpenInSidebar(path string) {
 	s := a.artS()
 	if s.wsID == "" {
 		return
 	}
-	rel, _ := x1WorkspaceRel(path, s.wsPath) // x1_srcopen.go: workspaceRelativePath
-	if rel != "" {
+	rel, inWs := x1WorkspaceRel(path, s.wsPath) // x1_srcopen.go: workspaceRelativePath
+	if inWs {
+		if rel == "" {
+			a.artOpen(artTabFiles)
+			a.artSetExplorerCollapsed(s, false)
+			return
+		}
 		if x1TreeDir(s, rel) { // x1_srcopen.go: isTreeDirectory, not the local disk
+			a.artOpen(artTabFiles)
 			a.artRevealPath(s, rel)
 			return
 		}
+		if n := artFindNode(s.files.tree, rel); n != nil {
+			a.artOpenChatFile(rel)
+			a.artSetExplorerCollapsed(s, true)
+			return
+		}
+	}
+	if !a.artWorkspaceIsRemote(s) && fileLinkIsDir(path) {
+		mxOpenDirOrReveal(path)
+		return
 	}
 	target := rel
 	if target == "" {

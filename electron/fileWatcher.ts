@@ -562,7 +562,12 @@ export async function getFileContent(workspacePath: string, relativePath: string
         }
         const daemon = getRemoteDaemon(remoteHostId);
         const language = detectLanguage(relativePath);
-        const stat = await daemon.call<{ size: number }>('stat', { path: remotePath });
+        const stat = await daemon.call<{ type?: string; size: number }>('stat', { path: remotePath });
+        if (stat.type === 'directory') {
+            const err = new Error('EISDIR: illegal operation on a directory, read') as NodeJS.ErrnoException;
+            err.code = 'EISDIR';
+            throw err;
+        }
         const size = stat.size;
         if (options?.maxBytes === undefined && size > TEXT_PREVIEW_LIMIT) {
             return { content: '', language, size, tooLarge: true, truncated: false };
@@ -590,6 +595,11 @@ export async function getFileContent(workspacePath: string, relativePath: string
 
     const language = detectLanguage(relativePath);
     const stats = await fs.stat(fullPath);
+    if (stats.isDirectory()) {
+        const err = new Error('EISDIR: illegal operation on a directory, read') as NodeJS.ErrnoException;
+        err.code = 'EISDIR';
+        throw err;
+    }
     const size = stats.size;
 
     // No opt-in: refuse to read past the preview limit so an accidental click on a huge

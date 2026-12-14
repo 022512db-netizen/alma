@@ -222,13 +222,21 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 		title = msgBasename(path)
 	}
 	kind := msgFileKind(path)
+	s := a.artS()
 	rel, inWs := c1ArtRelPath(path, ws)
-	isDir := inWs && rel == ""
+	inTreeDir := inWs && rel == ""
+	inTreeFile := false
 	if inWs && rel != "" {
-		if n := artFindNode(a.artS().files.tree, rel); n != nil && n.Type == "directory" {
-			isDir = true
+		if n := artFindNode(s.files.tree, rel); n != nil {
+			if n.Type == "directory" {
+				inTreeDir = true
+			} else {
+				inTreeFile = true
+			}
 		}
 	}
+	localDir := !inTreeDir && !inTreeFile && !a.artWorkspaceIsRemote(s) && fileLinkIsDir(path)
+	isDir := inTreeDir || localDir
 	sub := r.desc
 	if ext := strings.ToUpper(msgExt(path)); sub == "" && ext != "" {
 		switch kind {
@@ -261,9 +269,16 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 			_ = a.rcOpenPath(path) // rc_files.go
 		}
 	}
-	canReview := ws != ""
+	canReview := ws != "" && !localDir
 	openInSidebar := func() { a.w5ReviewInSidebar(path, rel, inWs, isDir) }
 	onOpen := openExternally
+	if localDir && hdcRunsWhenOpened(path) {
+		onOpen = func() {
+			if mygo.App.IsReady() {
+				a.rcReveal(path)
+			}
+		}
+	}
 	if !canReview && !isDir {
 		// A chat with no folder has no Files tab, but its Outputs tab
 		// previews what it made: the card opened the default app instead
@@ -279,7 +294,7 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 		onOpen, onArrow = openInSidebar, openExternally
 	}
 	iconKind := kind
-	if isDir {
+	if isDir && !artIsBundleExt(path) {
 		iconKind = "folder"
 	}
 	var badge func()
@@ -350,14 +365,20 @@ func (a *App) w5OpenInOutputs(abs string) bool {
 func (a *App) w5ReviewInSidebar(path, rel string, inWs, isDir bool) {
 	s := a.artS()
 	if isDir {
-		a.artOpen(artTabFiles)
-		if rel == "" {
-			a.artSetExplorerCollapsed(s, false)
+		if inWs && (rel == "" || x1TreeDir(s, rel)) {
+			a.artOpen(artTabFiles)
+			if rel == "" {
+				a.artSetExplorerCollapsed(s, false)
+				return
+			}
+			s.files.pending = rel
+			a.w5().res.foldOnOpen = ""
 			return
 		}
-		s.files.pending = rel
-		a.w5().res.foldOnOpen = ""
-		return
+		if !a.artWorkspaceIsRemote(s) {
+			mxOpenDirOrReveal(path)
+			return
+		}
 	}
 	target := path
 	if inWs && rel != "" {

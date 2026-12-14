@@ -51,9 +51,12 @@ func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
 				}
 				v.loading = false
 				if err != nil {
-					if artNotFound(err) {
+					switch {
+					case artNotFound(err):
 						v.missing = true
-					} else {
+					case artIsDirErr(err):
+						v.kind = artKindDir
+					default:
 						v.err = err.Error()
 					}
 					return
@@ -74,10 +77,14 @@ func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
 				}
 				v.loading = false
 				if err != nil {
-					if artNotFound(err) {
+					switch {
+					case artNotFound(err):
 						v.missing = true
 						v.content = nil
-					} else {
+					case artIsDirErr(err):
+						v.kind = artKindDir
+						v.content = nil
+					default:
 						v.err = err.Error()
 					}
 					return

@@ -7,6 +7,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -106,13 +108,46 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 		})
 	case a.apHasPreview(v.kind):
 		a.apFilePreview(c, p, s) // ap_preview.go
+	case v.kind == artKindDir:
+		artCentered(c.Key("art-pv-dir"), func() {
+			ui.Icon(c, artFIFolder).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 9.75, 0)
+			ui.Text(c, i18n.T("artifactsUi.folderCannotPreview", "Folders can't be previewed here")).FontSize(textSm).FontWeight(500).
+				LineHeight(lhSm).TextColor(p.MutedForeground)
+			if !a.artWorkspaceIsRemote(s) && w1ShowReveal(s, v, false) {
+				b := mgBtn(c.Key("pv-open-dir"), p, btnOpt{V: btnOutline, Sm: true, Label: mxDirActionLabel(v.path)}).
+					Margin(9.75, 0, 0, 0)
+				if b.Clicked() {
+					target := v.path
+					if !c1ArtIsAbs(target) && s.wsPath != "" {
+						target = filepath.Join(s.wsPath, filepath.FromSlash(target))
+					}
+					mxOpenDirOrReveal(target)
+				}
+			} else if !c1ArtIsAbs(v.path) {
+				b := mgBtn(c.Key("pv-show-dir"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("artifactsUi.missingFileShowFiles", "Show files")}).
+					Margin(9.75, 0, 0, 0)
+				if b.Clicked() {
+					a.artRevealPath(s, v.path)
+				}
+			}
+		})
 	case v.kind != artKindText && v.kind != artKindImage:
 		artCentered(c.Key("art-pv-unsup"), func() {
 			ui.Icon(c, artFIFileQuestion).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 9.75, 0)
 			ui.Text(c, i18n.T("artifactsUi.previewUnavailable", "Preview unavailable")).FontSize(textSm).FontWeight(500).
 				LineHeight(lhSm).TextColor(p.MutedForeground)
-			ui.Text(c, i18n.T("artifactsUi.fileTypeNotSupported", "{{extension}} files can't be previewed here", "extension", "."+artExt(v.path))).
-				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+			base := path.Base(strings.ReplaceAll(v.path, "\\", "/"))
+			if i := strings.LastIndexByte(base, '.'); i > 0 && i < len(base)-1 {
+				ui.Text(c, i18n.T("artifactsUi.fileTypeNotSupported", "File type .{{extension}} is not supported", "extension", strings.ToLower(base[i+1:]))).
+					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
+			}
+			if w1ShowReveal(s, v, false) && (!a.artWorkspaceIsRemote(s) || !artIsBundleExt(v.path)) {
+				b := mgBtn(c.Key("pv-reveal-unsup"), p, btnOpt{V: btnOutline, Sm: true, Label: artRevealLabel()}).
+					Margin(9.75, 0, 0, 0)
+				if b.Clicked() {
+					a.c1ArtReveal(s, v.path)
+				}
+			}
 		})
 	}
 	a.tkFileQuote(c, p, s) // QuotePopup over a selection (tk_quote.go)
@@ -222,7 +257,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				}
 			}
 		}
-		if w1ShowReveal(s, v, st.editing) { // FilePreview: revealTarget && !isEditing && !missing
+		if w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
 			if btn.build(c.Key("pv-reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
 				a.c1ArtReveal(s, v.path)
 			}

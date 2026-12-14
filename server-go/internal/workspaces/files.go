@@ -36,6 +36,10 @@ const (
 	textPreviewCap   = 5 * 1024 * 1024
 )
 
+// ErrIsDir reports that a file-preview target is a directory (e.g. a folder
+// or macOS .app bundle), answered as 400 rather than 500 EISDIR.
+var ErrIsDir = errors.New("path is a directory")
+
 // localWorkspace loads :id (404 when missing) and defers for a workspace
 // whose files live on a remote host. ws is nil after a response was sent.
 // The row's own host decides, not the first row with its path: Node scopes
@@ -360,6 +364,8 @@ func (s *Service) remoteFileContent(w http.ResponseWriter, r *http.Request, ws *
 		case r.Context().Err() != nil:
 		case errors.As(err, &de) && de.Code == "ENOENT":
 			httpx.Error(w, r, 404, "File not found")
+		case errors.As(err, &de) && de.Code == "EISDIR":
+			httpx.Error(w, r, 400, "Path is a directory")
 		default:
 			httpx.Error(w, r, 500, "Failed to get file content: "+err.Error())
 		}
@@ -370,9 +376,17 @@ func (s *Service) remoteFileContent(w http.ResponseWriter, r *http.Request, ws *
 		return fail(err)
 	}
 	var st struct {
+		Type string   `json:"type"`
 		Size *float64 `json:"size"`
 	}
-	if json.Unmarshal(raw, &st) != nil || st.Size == nil || *st.Size < 0 || *st.Size > 1<<50 || *st.Size != float64(int64(*st.Size)) {
+	if json.Unmarshal(raw, &st) != nil {
+		return httpx.DeferBecause("remote stat shape")
+	}
+	if st.Type == "directory" {
+		httpx.Error(w, r, 400, "Path is a directory")
+		return nil
+	}
+	if st.Size == nil || *st.Size < 0 || *st.Size > 1<<50 || *st.Size != float64(int64(*st.Size)) {
 		return httpx.DeferBecause("remote stat shape")
 	}
 	size := int64(*st.Size)
@@ -445,6 +459,10 @@ func textPreview(w http.ResponseWriter, r *http.Request, full, filePath string, 
 		httpx.Error(w, r, 404, "File not found")
 		return nil
 	}
+	if errors.Is(err, ErrIsDir) {
+		httpx.Error(w, r, 400, "Path is a directory")
+		return nil
+	}
 	if err != nil {
 		return errDefer
 	}
@@ -455,7 +473,8 @@ func textPreview(w http.ResponseWriter, r *http.Request, full, filePath string, 
 
 // readPreview is getFileContent's result for the file at full, with
 // langPath as the language source. missing reports a file that is not
-// there; err any other failure (or a file that is not regular).
+// there; err any other failure (ErrIsDir for a directory, or errDefer for
+// other non-regular files).
 func readPreview(full, langPath string, maxBytes int) (res *jsonx.Object, missing bool, err error) {
 	st, err := os.Stat(full)
 	if isNotExist(err) {
@@ -463,6 +482,9 @@ func readPreview(full, langPath string, maxBytes int) (res *jsonx.Object, missin
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	if st.IsDir() {
+		return nil, false, ErrIsDir
 	}
 	if !st.Mode().IsRegular() {
 		return nil, false, errDefer
@@ -567,6 +589,8 @@ func (s *Service) remoteFileBinary(w http.ResponseWriter, r *http.Request, ws *w
 		case r.Context().Err() != nil:
 		case errors.As(err, &de) && de.Code == "ENOENT":
 			httpx.Error(w, r, 404, "File not found")
+		case errors.As(err, &de) && de.Code == "EISDIR":
+			httpx.Error(w, r, 400, "Path is a directory")
 		default:
 			httpx.Error(w, r, 500, "Failed to get file content: "+err.Error())
 		}
@@ -591,6 +615,10 @@ func serveBytes(w http.ResponseWriter, r *http.Request, full, filePath string) e
 	st, err := os.Stat(full)
 	if isNotExist(err) {
 		httpx.Error(w, r, 404, "File not found")
+		return nil
+	}
+	if err == nil && st.IsDir() {
+		httpx.Error(w, r, 400, "Path is a directory")
 		return nil
 	}
 	if err != nil || !st.Mode().IsRegular() {

@@ -107,8 +107,8 @@ func TestG312PaneFolder(t *testing.T) {
 		t.Fatalf("whole tree: %q", got)
 	}
 
-	// A folder read as text is Node's EISDIR; any extension is served.
-	if o := get("/api/herdr/files/content?pane=p&path=src", 500); o.Val("error") != "EISDIR: illegal operation on a directory, read" {
+	// A folder read as text answers 400 instead of 500 EISDIR; any extension is served.
+	if o := get("/api/herdr/files/content?pane=p&path=src", 400); o.Val("error") != "Path is a directory" {
 		t.Fatalf("content of a folder: %s", jsonx.MarshalString(o))
 	}
 	for f, typ := range map[string]string{"clip.mp4": "application/mp4", "data.bin3": "application/octet-stream", "A.md": "text/markdown; charset=utf-8"} {

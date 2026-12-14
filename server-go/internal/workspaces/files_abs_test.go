@@ -51,12 +51,17 @@ func TestFilesAbs(t *testing.T) {
 			t.Fatalf("%s missing: %v", route, o)
 		}
 	}
-	// Directories, negative maxBytes and qs-bracketed keys are Node's.
+	// Directories (including macOS .app bundles) answer 400 directly instead of 500 EISDIR.
+	for _, route := range []string{"/api/files-abs", "/api/files-abs-binary"} {
+		o := routetest.Obj(t, reg, "GET", route+"?path="+url.QueryEscape(dir), "", 400)
+		if o.Val("error") != "Path is a directory" {
+			t.Fatalf("%s dir: %v", route, o)
+		}
+	}
+	// Negative maxBytes and qs-bracketed keys are Node's.
 	for _, target := range []string{
-		"/api/files-abs?path=" + url.QueryEscape(dir),
 		"/api/files-abs?path=" + q + "&maxBytes=-1",
 		"/api/files-abs?path[a]=x&path=" + q,
-		"/api/files-abs-binary?path=" + url.QueryEscape(dir),
 	} {
 		if _, err := routetest.Do(t, reg, "GET", target, ""); !errors.Is(err, httpx.ErrDefer) {
 			t.Fatalf("%s: want defer, got %v", target, err)

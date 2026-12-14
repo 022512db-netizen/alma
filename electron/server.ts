@@ -38522,6 +38522,9 @@ ${memoryList}`;
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
             }
+            if (error.code === 'EISDIR') {
+                return res.status(400).json({ error: 'Path is a directory' });
+            }
             if (error.message === 'Path traversal detected') {
                 return res.status(403).json({ error: 'Access denied' });
             }
@@ -38563,6 +38566,7 @@ ${memoryList}`;
                     return this.serveFileBytes(req, res, tmpPath, filePath);
                 } catch (remoteError: any) {
                     if (remoteError?.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
+                    if (remoteError?.code === 'EISDIR') return res.status(400).json({ error: 'Path is a directory' });
                     throw remoteError;
                 }
             }
@@ -38734,6 +38738,10 @@ ${memoryList}`;
 
         const contentType = mimeTypes[ext] || 'application/octet-stream';
         const stat = fs.statSync(fullPath);
+        if (stat.isDirectory()) {
+            res.status(400).json({ error: 'Path is a directory' });
+            return;
+        }
         const fileSize = stat.size;
 
         // Support Range requests for PDF.js and media streaming
@@ -38793,6 +38801,9 @@ ${memoryList}`;
         } catch (error: any) {
             if (error.code === 'ENOENT') {
                 return res.status(404).json({ error: 'File not found' });
+            }
+            if (error.code === 'EISDIR') {
+                return res.status(400).json({ error: 'Path is a directory' });
             }
             console.error('Error getting absolute file content:', error);
             res.status(500).json({ error: `Failed to get file content: ${error instanceof Error ? error.message : String(error)}` });

@@ -102,8 +102,26 @@ const (
 	artKindZip         = "zip"
 	artKindVideo       = "video"
 	artKindAudio       = "audio"
+	artKindDir         = "directory"
 	artKindUnsupported = "unsupported"
 )
+
+// artIsBundleExt reports whether p has a macOS bundle/package extension
+// whose entry on disk is a directory (e.g. .app, .framework, .xcodeproj).
+func artIsBundleExt(p string) bool {
+	base := path.Base(strings.ReplaceAll(p, "\\", "/"))
+	i := strings.LastIndexByte(base, '.')
+	if i <= 0 || i == len(base)-1 {
+		return false
+	}
+	switch strings.ToLower(base[i+1:]) {
+	case "app", "framework", "bundle", "kext", "plugin", "xcodeproj", "xcworkspace",
+		"playground", "dsym", "rtfd", "scptd", "xpc", "appex", "prefpane",
+		"qlgenerator", "mdimporter":
+		return true
+	}
+	return false
+}
 
 // artPreviewKind is getFileTypeInfo's type: unknown extensions are text.
 func artPreviewKind(p string) string {
@@ -121,7 +139,8 @@ func artPreviewKind(p string) string {
 		return artKindDocx
 	case "pptx":
 		return artKindPptx
-	case "doc", "ppt":
+	case "doc", "ppt", "pages", "numbers",
+		"dmg", "pkg", "exe", "msi", "apk", "aab", "ipa", "deb", "rpm", "appimage":
 		return artKindUnsupported
 	case "zip", "jar", "war", "ear":
 		return artKindZip
@@ -131,6 +150,9 @@ func artPreviewKind(p string) string {
 		return artKindVideo
 	case "mp3", "wav", "ogg", "flac", "aac", "m4a", "wma", "aiff", "opus":
 		return artKindAudio
+	}
+	if artIsBundleExt(p) {
+		return artKindUnsupported
 	}
 	return artKindText
 }

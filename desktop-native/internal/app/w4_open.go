@@ -24,6 +24,10 @@ func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
 		fallback()
 		return
 	}
+	if _, dir := a.tsLocalPath(s, raw); dir {
+		fallback()
+		return
+	}
 	if p := tsResolveFileRef(raw, s.files.tree, s.wsPath); p != "" {
 		a.tsOpenFile(s, p)
 		return
@@ -58,6 +62,10 @@ func (a *App) w4OpenFileRefLive(raw string, fallback func()) {
 func (a *App) w4OpenDocChip(path string) {
 	a.w4OpenFileRefLive(path, func() {
 		if mygo.App.IsReady() {
+			if hdcRunsWhenOpened(path) {
+				a.rcReveal(path)
+				return
+			}
 			_ = a.rcOpenPath(path) // rc_files.go
 		}
 	})

@@ -5147,6 +5147,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             // Absolute: already resolved and checked above.
             res.json(await getFileContent('', file, { maxBytes: Number.isFinite(maxBytes) ? maxBytes : undefined }));
         } catch (err) {
+            if ((err as { code?: string })?.code === 'EISDIR') return res.status(400).json({ error: 'Path is a directory' });
             res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
         }
     });

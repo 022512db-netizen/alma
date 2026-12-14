@@ -56,7 +56,7 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 			openExternal(strings.TrimSpace(u))
 		default:
 			if dir := a.mxLocalDirLink(u); dir != "" {
-				mxOpenDir(dir)
+				mxOpenDirOrReveal(dir)
 			} else if path := mxFileLinkPath(u); path != "" {
 				a.tsOpenFileRef(path) // ts_fileref.go: the dock's Files tab, PDFs included
 			}
@@ -176,6 +176,27 @@ func mxOpenDir(p string) {
 	}
 }
 
+// mxOpenDirOrReveal opens a plain folder in Finder / File Explorer, or
+// reveals a runnable bundle (such as a macOS .app, which is a directory on
+// disk that OpenPath would launch rather than open in Finder).
+func mxOpenDirOrReveal(p string) {
+	if hdcRunsWhenOpened(p) {
+		fileReveal(p)
+		return
+	}
+	mxOpenDir(p)
+}
+
+// mxDirActionLabel is the label for clicking a local directory: Show in
+// Finder for a runnable bundle (.app), Open in Finder / File Explorer for a
+// regular folder.
+func mxDirActionLabel(p string) string {
+	if hdcRunsWhenOpened(p) {
+		return fileRevealLabel()
+	}
+	return mxOpenDirLabel()
+}
+
 // mxOpenDirLabel is what opening a folder says: Open in Finder / File
 // Explorer.
 func mxOpenDirLabel() string {
@@ -185,10 +206,11 @@ func mxOpenDirLabel() string {
 	return i18n.T("workspace.openInExplorer", "Open in File Explorer")
 }
 
-// mxDirLinkMenu is the link menu of a folder link: open it, copy its path.
+// mxDirLinkMenu is the link menu of a folder link: open it (or reveal a
+// runnable bundle), copy its path.
 func mxDirLinkMenu(p string) []ui.LinkMenuItem {
 	return []ui.LinkMenuItem{
-		{Label: mxOpenDirLabel(), Run: func() { mxOpenDir(p) }},
+		{Label: mxDirActionLabel(p), Run: func() { mxOpenDirOrReveal(p) }},
 		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(p) }},
 	}
 }
