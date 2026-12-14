@@ -282,6 +282,9 @@ type TurnNativeSkill struct {
 	Name    string `json:"name"`
 	Path    string `json:"path"`
 	Enabled bool   `json:"enabled"`
+	// ManualOnly: a disable-model-invocation skill this turn's message does
+	// not name; Skill answers as skill.ts's manualOnlyText.
+	ManualOnly bool `json:"manualOnly,omitempty"`
 }
 
 // TurnSkillBoundary is a restricted project's skill allow-list.

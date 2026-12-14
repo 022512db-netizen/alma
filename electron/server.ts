@@ -663,6 +663,7 @@ const WHISPER_HEADERS_TIMEOUT_MS = 20_000;
 // Copilot account ids name files under userData/.copilot_accounts.
 const COPILOT_ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 import { platformSkillOffered, skillsManager, type Skill } from './skills/skillsManager';
+import { userNamedSkill } from './skills/manualSkills';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
@@ -4239,7 +4240,14 @@ function goNativeSkillsConfig(threadId: string, skillAllow?: readonly string[] |
     const allow = boundary?.restricted.skills;
     return {
         skills: {
-            list: skillsManager.getAllSkills().map(s => ({ id: s.id, name: s.name, path: s.path, enabled: s.enabled })),
+            // manualOnly: a disable-model-invocation skill this turn's message does not name.
+            list: skillsManager.getAllSkills().map(s => ({
+                id: s.id,
+                name: s.name,
+                path: s.path,
+                enabled: s.enabled,
+                ...(s.manualOnly && !userNamedSkill(threadId, s) ? { manualOnly: true } : {}),
+            })),
             available: skillsManager.getEnabledSkills().map(s => s.name),
             ...(allow?.length ? { boundary: { workspaceName: boundary!.workspaceName, skills: allow } } : {}),
             // A chat that chose its skills: Go's Skill loads only the turn's own, and

@@ -21,7 +21,19 @@ export interface SkillMetadata {
     license?: string;
     'allowed-tools'?: string[];
     'always-inject'?: boolean;
+    /** Claude Code's field: true makes the skill the user's to run (manualOnly). */
+    'disable-model-invocation'?: unknown;
     metadata?: Record<string, unknown>;
+}
+
+/**
+ * `disable-model-invocation: true` in SKILL.md (Claude Code's field): the
+ * model never picks the skill itself; it runs only when the user names it in
+ * a message (Discord: cgyy). Mirrored in Go's scan.go.
+ */
+export function isManualOnly(meta: SkillMetadata): boolean {
+    const v = meta['disable-model-invocation'];
+    return v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 }
 
 // Skill source types
@@ -59,6 +71,8 @@ export interface Skill {
     allowedTools?: string[];
     alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
+    /** disable-model-invocation (isManualOnly): never offered, Skill loads it only when the user names it. */
+    manualOnly?: boolean;
     content: string; // Markdown content (without frontmatter)
     fullContent: string; // Full SKILL.md content including frontmatter
     path: string; // Skill directory path
@@ -77,6 +91,7 @@ export interface FileSystemSkill {
     allowedTools?: string[];
     alwaysInject?: boolean;
     metadata?: Record<string, unknown>;
+    manualOnly?: boolean;
     content: string;
     fullContent: string;
     path: string;
@@ -358,6 +373,7 @@ class SkillsManager {
                         allowedTools: parsed.metadata['allowed-tools'],
                         alwaysInject: parsed.metadata['always-inject'],
                         metadata: parsed.metadata.metadata,
+                        ...(isManualOnly(parsed.metadata) ? { manualOnly: true } : {}),
                         content: parsed.content,
                         fullContent,
                         path: skillDir,
@@ -439,6 +455,7 @@ class SkillsManager {
                         allowedTools: parsed.metadata['allowed-tools'],
                         alwaysInject: parsed.metadata['always-inject'],
                         metadata: parsed.metadata.metadata,
+                        ...(isManualOnly(parsed.metadata) ? { manualOnly: true } : {}),
                         content: parsed.content,
                         fullContent,
                         path: skillDir,
@@ -739,6 +756,7 @@ class SkillsManager {
     }
 
     private offered(skill: Skill): boolean {
+        if (skill.manualOnly) return false; // the user's to run (isManualOnly)
         const gate = this.offerGates.get(skill.name.toLowerCase());
         if (!gate) return true;
         try {

@@ -90,6 +90,9 @@ func skillRunWith(sk *nodebridge.TurnNativeSkills, in *jsjson.Object, body func(
 	if !found.Enabled {
 		return `Skill "` + found.Name + `" exists but is currently disabled.`, nil
 	}
+	if found.ManualOnly {
+		return `Skill "` + found.Name + `" can only be run by the user (disable-model-invocation): load it only when the user's message names it, e.g. /` + found.Name + `.`, nil
+	}
 	content, ok := body(found.Path)
 	if !ok {
 		return nil, errNativeFallback

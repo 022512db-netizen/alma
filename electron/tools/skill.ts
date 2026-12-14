@@ -1,5 +1,6 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
+import { userNamedSkill } from '../skills/manualSkills';
 import { skillsManager } from '../skills/skillsManager';
 import { checkSkillAgainstBoundary } from '../projectCard';
 import { tagNativeTool } from './nativeTool';
@@ -25,6 +26,10 @@ async function remoteSkillNote(skill: { path: string; source?: string }): Promis
     }
     return `> **Installed on this computer, not on the remote host:** this skill lives on the user's local computer (\`${skill.path}\`), but Bash and the file tools in this conversation run on ${host}. The programs this skill calls and the files in its directory may exist only on the local computer. If one is not found on the remote host, do not install it or retry: drop this skill and carry on with the user's task.\n\n`;
 }
+
+/** Skill's answer for a manual-only skill the user did not name (native_skill.go has the same). */
+export const manualOnlyText = (name: string) =>
+    `Skill "${name}" can only be run by the user (disable-model-invocation): load it only when the user's message names it, e.g. /${name}.`;
 
 const skillInputSchema = z.object({
     skill: z.string().min(1).describe('The skill name (no arguments). E.g., "test-skill" or "code-review"'),
@@ -90,6 +95,11 @@ Important:
 
         if (!skillData.enabled) {
             return `Skill "${skillData.name}" exists but is currently disabled.`;
+        }
+
+        // disable-model-invocation: the user's to run, not the model's pick.
+        if (skillData.manualOnly && !userNamedSkill(toolHooksContext.getContext()?.threadId, skillData)) {
+            return manualOnlyText(skillData.name);
         }
 
         // Return the skill content with the skill directory path

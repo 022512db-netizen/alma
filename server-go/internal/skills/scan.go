@@ -57,6 +57,12 @@ func fsSkill(dir, source, fullContent string, meta *jsonx.Object, body string) *
 			o.Set(k[0], v)
 		}
 	}
+	// disable-model-invocation (Claude Code's field): skillsManager.ts's isManualOnly.
+	if v := meta.Val("disable-model-invocation"); v == true {
+		o.Set("manualOnly", true)
+	} else if str, ok := v.(string); ok && strings.ToLower(jsonx.TrimJS(str)) == "true" {
+		o.Set("manualOnly", true)
+	}
 	// description-zh / description-ja: the description in that language, for
 	// the skill lists to show by the UI language (Discord: xiaoyumuxi). The
 	// model still reads the plain description.

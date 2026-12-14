@@ -47,6 +47,14 @@ func TestSkillRun(t *testing.T) {
 	if out, _ := run(&nodebridge.TurnNativeSkills{}, "x"); out != `Skill "x" not found. Available skills: none` {
 		t.Errorf("none: %q", out)
 	}
+	m := &nodebridge.TurnNativeSkills{List: []nodebridge.TurnNativeSkill{{ID: "dddd", Name: "deploy", Path: "/s/deploy", Enabled: true, ManualOnly: true}}}
+	if out, _ := run(m, "deploy"); out != `Skill "deploy" can only be run by the user (disable-model-invocation): load it only when the user's message names it, e.g. /deploy.` {
+		t.Errorf("manual-only, not named: %q", out)
+	}
+	m.List[0].ManualOnly = false // the turn's message named it
+	if out, _ := run(m, "deploy"); !strings.HasPrefix(out.(string), "# Skill: deploy") {
+		t.Errorf("manual-only, named: %q", out)
+	}
 	if _, err := run(sk, "broken"); err != errNativeFallback {
 		t.Errorf("unreadable SKILL.md: %v", err)
 	}

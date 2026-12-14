@@ -50,3 +50,24 @@ func TestLocalizedDescriptionsAbsentWithoutKeys(t *testing.T) {
 		t.Fatal("descriptions set without description-<lang> keys")
 	}
 }
+
+// Discord (cgyy): disable-model-invocation (Claude Code's field) is read as
+// skillsManager.ts's isManualOnly: true or "true" only.
+func TestManualOnly(t *testing.T) {
+	for fm, want := range map[string]bool{
+		"disable-model-invocation: true\n":     true,
+		"disable-model-invocation: \"True\"\n": true,
+		"disable-model-invocation: false\n":    false,
+		"disable-model-invocation: yes\n":      false,
+		"":                                     false,
+	} {
+		meta, body, ok := parseSkillMd("---\nname: x\ndescription: d\n" + fm + "---\nbody")
+		if !ok {
+			t.Fatalf("%q: does not parse", fm)
+		}
+		v, has := fsSkill("/x", "personal", "", meta, body).Get("manualOnly")
+		if has != want || (has && v != true) {
+			t.Errorf("%q: manualOnly %v %v, want %v", fm, v, has, want)
+		}
+	}
+}
