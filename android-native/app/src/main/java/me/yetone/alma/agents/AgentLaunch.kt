@@ -150,6 +150,46 @@ data class AgentLaunchCatalog(
     /** The thinking-level picker shows with [model] picked. */
     fun canPickEffort(model: String?): Boolean = effortArgs != null && efforts(model).isNotEmpty()
 
+    /** Normalizes `agy models`' per-level entries ("gemini-4-neon-high",
+     *  "Gemini 4 Neon (High)") for a new chat's pickers: one entry per model
+     *  family whose id is the base id (`--model` + `--effort` conflict on a
+     *  suffixed variant id), with that family's exact levels, and `current`
+     *  mapped onto that family (desktop: herdr.AgyLaunchModels). */
+    fun agyLaunchNormalized(): AgentLaunchCatalog {
+        if (models.isEmpty()) {
+            val cur = current ?: return this
+            val cm = cur.model ?: return this
+            val (base, lv) = AgentAgyModels.split(cm)
+            return copy(current = AgentLaunchCurrent(base, cur.effort ?: lv))
+        }
+        class Group(val name: String, val base: String, val first: String) {
+            val ids = HashMap<String, String>()
+        }
+        val groups = LinkedHashMap<String, Group>()
+        for (m in models) {
+            val (name, lv) = AgentAgyModels.nameLevel(m)
+            val base = AgentAgyModels.base(m.id)
+            val g = groups.getOrPut(name.lowercase()) { Group(name, base, m.id) }
+            if (lv != null) g.ids.putIfAbsent(lv, m.id)
+        }
+        val curRaw = current?.model
+        val (curBase, curLv) = curRaw?.let(AgentAgyModels::split) ?: ("" to null)
+        var nextModel = curRaw
+        val nextEffort = current?.effort ?: curLv
+        val normalized = groups.values.map { g ->
+            val id = if (g.ids.isEmpty()) g.first else g.base
+            val levels = AgentAgyModels.ALL_LEVELS.filter { it in g.ids }
+            val defEffort = if ("medium" in levels) "medium" else levels.firstOrNull()
+            if (curRaw != null && (listOf(g.first, g.base, g.name).any { it.equals(curRaw, true) } ||
+                    listOf(g.base, g.name).any { it.equals(curBase, true) })) {
+                nextModel = id
+            }
+            AgentModelOption(id, g.name, efforts = levels, defaultEffort = defEffort)
+        }
+        val nextCurrent = if (nextModel != null || nextEffort != null) AgentLaunchCurrent(nextModel, nextEffort) else null
+        return copy(models = normalized, current = nextCurrent)
+    }
+
     /** The flags [pick] starts the agent with, after the computer's own. A
      *  model id with spaces or control characters, or a level the model
      *  doesn't take, passes nothing. */
@@ -300,7 +340,7 @@ class AgentLaunchChoice(
     /** The model the agent starts on with no flag, as the computer says. */
     private val currentModel: String? get() = catalog?.current?.model?.takeIf { AgentLaunchCatalog.validModelId(it) }
 
-    override val checkedModel: String? get() = pick.model ?: currentModel
+    override val checkedModel: String? get() = pick.model ?: currentModel?.let { catalog?.listed(it)?.id ?: it }
     override val checkedEffort: String? get() = effortLevel?.takeIf { it in efforts }
     override val offersDefault: Boolean get() = currentModel == null
     /** The pick's name, else the model the agent starts on by itself. */
@@ -312,15 +352,29 @@ class AgentLaunchChoice(
     /** The flags the agent starts with. */
     val args: List<String> get() = catalog?.args(pick).orEmpty()
 
+    private fun normalize(c: AgentLaunchCatalog): AgentLaunchCatalog =
+        if (agent == AgentKind.Agy) c.agyLaunchNormalized() else c
+
+    private fun restoreFor(c: AgentLaunchCatalog, saved: AgentLaunchPick?): AgentLaunchPick {
+        var s = saved
+        if (agent == AgentKind.Agy && s?.model != null && c.model(s.model) == null) {
+            val (base, lv) = AgentAgyModels.split(s.model)
+            if (c.model(base) != null) {
+                s = s.copy(model = base, effort = s.effort ?: lv)
+            }
+        }
+        return c.restore(s)
+    }
+
     /** Asks the computer once (again after a failure). */
     fun load(scope: CoroutineScope) {
         if (catalog != null || loading) return
         loading = true
         scope.launch {
             try {
-                val c = fetch() ?: return@launch
+                val c = fetch()?.let(::normalize) ?: return@launch
                 catalog = c
-                if (!touched) pick = c.restore(AgentLaunchPrefs.load(agent))
+                if (!touched) pick = restoreFor(c, AgentLaunchPrefs.load(agent))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -354,9 +408,10 @@ class AgentLaunchChoice(
         internal set
 
     /** Test and screenshot rigs: a catalog as if the computer had answered. */
-    internal fun devSet(c: AgentLaunchCatalog, p: AgentLaunchPick = c.restore(AgentLaunchPrefs.load(agent))) {
-        catalog = c
-        pick = p
+    internal fun devSet(c: AgentLaunchCatalog, p: AgentLaunchPick? = null) {
+        val norm = normalize(c)
+        catalog = norm
+        pick = p ?: restoreFor(norm, AgentLaunchPrefs.load(agent))
     }
 }
 
@@ -482,8 +537,24 @@ class AgentAgyModels(server: AgentLaunchCatalog?, settings: HerdrAgentSettings) 
     companion object {
         /** The levels agy's `/effort` takes, lowest first. */
         val LEVELS = listOf("low", "medium", "high", "xhigh", "max")
+        /** The levels agy's `--effort` takes, lowest first. */
+        val ALL_LEVELS = listOf("none", "low", "medium", "high", "xhigh", "max")
         private val LABEL_LEVEL = Regex("""^(.*\S)\s*\(([A-Za-z]+)\)$""")
         private val ID_LEVEL = Regex("""^(.+)-([a-z]+)$""")
+
+        /** Splits an agy model id or display label into its base name/id and thinking level. */
+        fun split(raw: String): Pair<String, String?> {
+            LABEL_LEVEL.find(raw)?.let { g ->
+                val lv = g.groupValues[2].lowercase()
+                if (lv in ALL_LEVELS) return g.groupValues[1].trim() to lv
+            }
+            if (raw.none { it.isWhitespace() }) {
+                ID_LEVEL.find(raw)?.let { g ->
+                    if (g.groupValues[2] in ALL_LEVELS) return g.groupValues[1] to g.groupValues[2]
+                }
+            }
+            return raw to null
+        }
 
         /** A listed model's name and level: the label's "(High)", else the
          *  id's "-high"; no level for one listed without any. */
@@ -492,9 +563,9 @@ class AgentAgyModels(server: AgentLaunchCatalog?, settings: HerdrAgentSettings) 
             var level: String? = null
             LABEL_LEVEL.find(name ?: "")?.let { g ->
                 val lv = g.groupValues[2].lowercase()
-                if (lv in LEVELS) { name = g.groupValues[1]; level = lv }
+                if (lv in ALL_LEVELS) { name = g.groupValues[1]; level = lv }
             }
-            ID_LEVEL.find(m.id)?.takeIf { it.groupValues[2] in LEVELS }?.let { g ->
+            ID_LEVEL.find(m.id)?.takeIf { it.groupValues[2] in ALL_LEVELS }?.let { g ->
                 if (name == null) name = g.groupValues[1]
                 if (level == null) level = g.groupValues[2]
             }
@@ -502,7 +573,7 @@ class AgentAgyModels(server: AgentLaunchCatalog?, settings: HerdrAgentSettings) 
         }
 
         /** An agy id without its level. */
-        fun base(id: String): String = ID_LEVEL.find(id)?.takeIf { it.groupValues[2] in LEVELS }?.groupValues?.get(1) ?: id
+        fun base(id: String): String = ID_LEVEL.find(id)?.takeIf { it.groupValues[2] in ALL_LEVELS }?.groupValues?.get(1) ?: id
     }
 }
 

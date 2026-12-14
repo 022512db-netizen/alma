@@ -241,6 +241,46 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(bare.effortName, L("Default"))
         XCTAssertEqual(bare.state.defaultModelRow, L("Default"))
         XCTAssertTrue(bare.state.offersDefault, "only an old computer keeps the Default row")
+
+        // Configured effort unsupported by the resolved model falls back to that model's defaultEffort (e.g. Grok max on grok-4.7).
+        let grok = AgentLaunch(json(#"""
+        {"models":[{"id":"grok-4.7","label":"Grok 4.7","efforts":["low","medium","high","xhigh"],"defaultEffort":"high"}],
+         "efforts":["low","medium","high","xhigh"],
+         "launch":{"model":["-m","{model}"],"effort":["--reasoning-effort","{effort}"]},
+         "current":{"model":"grok-4.7","effort":"max"}}
+        """#))
+        let gp = AgentLaunchPicker(agent: .grok, defaults: defaults(), launch: grok)
+        XCTAssertEqual(gp.modelName, "Grok 4.7")
+        XCTAssertEqual(gp.effortName, L("High"))
+        XCTAssertEqual(gp.state.effort, "high")
+
+        // agy: collapses per-level entries into model families so new chat shows "Gemini 4 Neon" + "Extra high" and never emits conflicting --model/--effort.
+        let agy = AgentLaunch(json(#"""
+        {"models":[
+            {"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"},
+            {"id":"gemini-4-neon-xhigh","label":"Gemini 4 Neon (XHigh)"},
+            {"id":"gemini-4-neon-low","label":"Gemini 4 Neon (Low)"},
+            {"id":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)"},
+            {"id":"claude-opus-5-5-low","label":"Claude Opus 5.5 (Low)"},
+            {"id":"claude-opus-5-5-medium","label":"Claude Opus 5.5 (Medium)"}
+        ],
+         "efforts":["low","medium","high","xhigh","max"],
+         "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+         "current":{"model":"gemini-4-neon-xhigh","effort":"xhigh"}}
+        """#))
+        let ap = AgentLaunchPicker(agent: .agy, defaults: defaults(), launch: agy)
+        XCTAssertEqual(ap.modelName, "Gemini 4 Neon")
+        XCTAssertEqual(ap.effortName, L("Extra high"))
+        XCTAssertEqual(ap.state.model, "gemini-4-neon")
+        XCTAssertEqual(ap.efforts, ["low", "high", "xhigh"])
+        ap.choose(model: "claude-opus-5-5")
+        XCTAssertEqual(ap.effortName, L("Medium"))
+        XCTAssertEqual(ap.args, ["--model", "claude-opus-5-5"])
+        ap.choose(effort: "low")
+        XCTAssertEqual(ap.args, ["--model", "claude-opus-5-5", "--effort", "low"])
+        ap.choose(model: "gemini-pro-orchestrator-neon")
+        XCTAssertEqual(ap.efforts, [])
+        XCTAssertEqual(ap.args, ["--model", "gemini-pro-orchestrator-neon"])
     }
 
     func testTypedCommandQuotesWhatTheShellWouldRead() {

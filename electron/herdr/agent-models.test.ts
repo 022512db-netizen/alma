@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
+import { agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -85,6 +85,25 @@ describe('agent models', () => {
             { id: 'grok-4.7', label: 'Grok 4.7', description: 'Latest', efforts: ['low', 'high'], defaultEffort: 'high' },
             { id: 'grok-fast', efforts: [] },
         ]);
+        const merged = grokConfigModels(
+            grokCatalogModels(text),
+            [
+                '[models]',
+                'hidden_models = ["grok-fast"]',
+                '[model."magpie/auto/deepseek-v4.1-flash"]',
+                'name = "DeepSeek v4.1 Flash"',
+                'reasoning_efforts = ["max", "low", "high"]',
+                '[model."magpie/hidden-one"]',
+                'hidden = true',
+                '[model."magpie/plain"]',
+                'supports_reasoning_effort = false',
+            ].join('\n')
+        );
+        expect(merged).toEqual([
+            { id: 'grok-4.7', label: 'Grok 4.7', description: 'Latest', efforts: ['low', 'high'], defaultEffort: 'high' },
+            { id: 'magpie/auto/deepseek-v4.1-flash', label: 'DeepSeek v4.1 Flash', efforts: ['low', 'high', 'max'] },
+            { id: 'magpie/plain', efforts: [] },
+        ]);
     });
 
     it('says how each agent starts on a model and a level', async () => {
@@ -158,10 +177,114 @@ describe('agent models', () => {
         expect(agentCurrent('pi', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/claude-opus-5-5', effort: 'max' });
         write(path.join(project, '.pi', 'settings.json'), '{not json');
         expect(agentCurrent('pi', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'high' });
-        // PI_CODING_AGENT_DIR (including leading ~) moves global settings; defaultModel without defaultProvider names no model.
+        // PI_CODING_AGENT_DIR (including leading ~) moves global settings; defaultModel without defaultProvider names no model; model without thinking level defaults to medium.
         write(path.join(home, 'custom-pi', 'settings.json'), JSON.stringify({ defaultModel: 'auto/gemini-4-neon', defaultThinkingLevel: 'off' }));
         expect(agentCurrent('pi', { ...roots, env: { PI_CODING_AGENT_DIR: '~/custom-pi' } })).toEqual({ effort: 'off' });
+        write(path.join(home, 'pi-default-think', 'settings.json'), JSON.stringify({ defaultProvider: 'magpie', defaultModel: 'auto/gemini-4-neon' }));
+        expect(agentCurrent('pi', { ...roots, env: { PI_CODING_AGENT_DIR: '~/pi-default-think' } })).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'medium' });
         expect(agentCurrent('pi', { ...roots, env: { PI_CODING_AGENT_DIR: path.join(home, 'none') } })).toEqual({});
+
+        // Claude fallback: ANTHROPIC_DEFAULT_MODEL, ~/.claude.json account default & orgModelDefaultCache, and modelSettings[model].effortLevel.
+        const claudeHome = path.join(home, 'claude-sub');
+        write(path.join(claudeHome, '.claude', 'settings.json'), JSON.stringify({ effortLevel: 'high' }));
+        write(path.join(claudeHome, '.claude.json'), JSON.stringify({ oauthAccount: { organizationType: 'claude_max', billingType: 'stripe_subscription' } }));
+        expect(agentCurrent('claude', { ...roots, home: claudeHome })).toEqual({ model: 'opus', effort: 'high' });
+        expect(agentCurrent('claude', { ...roots, home: claudeHome, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5' } })).toEqual({
+            model: 'claude-opus-5-5',
+            effort: 'high',
+        });
+        expect(agentCurrent('claude', { ...roots, home: claudeHome, env: { ANTHROPIC_DEFAULT_MODEL: 'sonnet' } })).toEqual({ model: 'sonnet', effort: 'high' });
+        write(path.join(claudeHome, '.claude', 'settings.json'), JSON.stringify({ modelSettings: { 'claude-opus-5-5': { effortLevel: 'xhigh' } } }));
+        write(path.join(claudeHome, '.claude.json'), JSON.stringify({ orgModelDefaultCache: 'claude-opus-5-5' }));
+        expect(agentCurrent('claude', { ...roots, home: claudeHome })).toEqual({ model: 'claude-opus-5-5', effort: 'xhigh' });
+
+        // Codex fallback: when config.toml omits model, picks the lowest-priority visible model from models_cache.json.
+        const codexHome = path.join(home, 'codex-cache');
+        write(path.join(codexHome, 'config.toml'), 'model_reasoning_effort = "high"\n');
+        write(
+            path.join(codexHome, 'models_cache.json'),
+            JSON.stringify({
+                models: [
+                    { slug: 'gpt-hidden', visibility: 'hide', priority: 0 },
+                    { slug: 'gpt-6.2-sol', visibility: 'list', priority: 2 },
+                    { slug: 'gpt-6.3-astra', visibility: 'list', priority: 1 },
+                ],
+            })
+        );
+        expect(agentCurrent('codex', { ...roots, env: { CODEX_HOME: codexHome } })).toEqual({ model: 'gpt-6.3-astra', effort: 'high' });
+
+        // omp: ~/.omp/agent/config.yml + <cwd>/.omp/config.yml; modelRoles.default[:thinking] + defaultThinkingLevel (schema default: high).
+        expect(agentCurrent('omp', roots)).toEqual({});
+        write(path.join(home, '.omp', 'agent', 'config.yml'), 'setupVersion: 3\nmodelRoles:\n  default: magpie/auto/gemini-4-neon\n');
+        expect(agentCurrent('omp', roots)).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'high' });
+        write(path.join(project, '.omp', 'config.yml'), 'defaultThinkingLevel: xhigh\n');
+        expect(agentCurrent('omp', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'xhigh' });
+        write(path.join(project, '.omp', 'config.yml'), 'modelRoles:\n  default: "magpie/auto/claude-opus-5-5:low"\n');
+        expect(agentCurrent('omp', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/claude-opus-5-5', effort: 'low' });
+        write(path.join(home, '.omp', 'profiles', 'work', 'agent', 'config.yaml'), 'modelRoles: { default: "anthropic/opus" }\ndefaultThinkingLevel: medium\n');
+        expect(agentCurrent('omp', { ...roots, env: { OMP_PROFILE: 'work' } })).toEqual({ model: 'anthropic/opus', effort: 'medium' });
+
+        // agy: ~/.gemini/antigravity-cli/settings.json matched against `agy models`.
+        expect(agentCurrent('agy', roots)).toEqual({});
+        const agyCatalog = [
+            { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+            { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' },
+            { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+        ];
+        write(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ model: 'Gemini 4 Neon (XHigh)' }));
+        expect(agentCurrent('agy', roots, agyCatalog)).toEqual({ model: 'gemini-4-neon-xhigh', effort: 'xhigh' });
+        expect(agentCurrent('agy', roots)).toEqual({ model: 'Gemini 4 Neon', effort: 'xhigh' });
+        write(path.join(home, 'custom-agy', 'settings.json'), JSON.stringify({ model: 'Orchestrator (Neon)' }));
+        expect(agentCurrent('agy', { ...roots, env: { ANTIGRAVITY_APP_DATA_DIR: '~/custom-agy' } }, agyCatalog)).toEqual({
+            model: 'gemini-pro-orchestrator-neon',
+        });
+
+        // grok: $GROK_HOME/config.toml + <cwd>/.grok/config.toml + GROK_CONFIG + settings_cache.json fallback when default is unknown.
+        expect(agentCurrent('grok', roots)).toEqual({});
+        const grokHome = path.join(home, '.grok');
+        write(
+            path.join(grokHome, 'models_cache.json'),
+            JSON.stringify({
+                models: {
+                    'grok-4.7': { info: { id: 'grok-4.7', name: 'Grok 4.7', supports_reasoning_effort: true, reasoning_efforts: [{ value: 'high', default: true }, { value: 'low' }] } },
+                },
+            })
+        );
+        write(
+            path.join(grokHome, 'settings_cache.json'),
+            JSON.stringify({ payload: JSON.stringify({ settings: { default_model: 'grok-4.7' } }), signature: [1, 2] })
+        );
+        write(
+            path.join(grokHome, 'config.toml'),
+            [
+                '[models]',
+                'default = "magpie/missing"',
+                'default_reasoning_effort = "max"',
+                '[model."magpie/auto/claude-opus-5-5"]',
+                'name = "Claude Opus 5.5"',
+                'reasoning_efforts = ["low", "high", "max"]',
+            ].join('\n')
+        );
+        const grokLaunched = await agentLaunch('grok', roots);
+        expect(grokLaunched.models.map(m => m.id)).toEqual(['grok-4.7', 'magpie/auto/claude-opus-5-5']);
+        expect(grokLaunched.current).toEqual({ model: 'grok-4.7', effort: 'max' });
+        write(path.join(project, '.grok', 'config.toml'), '[models]\ndefault = "magpie/auto/claude-opus-5-5"\n');
+        expect((await agentLaunch('grok', { ...roots, cwd: project })).current).toEqual({ model: 'magpie/auto/claude-opus-5-5', effort: 'max' });
+        expect(
+            agentCurrent('grok', { ...roots, env: { GROK_CONFIG: JSON.stringify({ models: { default: 'grok-4.7', default_reasoning_effort: 'low' } }) } }, grokLaunched.models)
+        ).toEqual({ model: 'grok-4.7', effort: 'low' });
+
+        // opencode: opencode.json[c] layers + ~/.local/state/opencode/model.json recent/variant.
+        expect(agentCurrent('opencode', roots)).toEqual({});
+        write(
+            path.join(home, '.local', 'state', 'opencode', 'model.json'),
+            JSON.stringify({ recent: [{ providerID: 'magpie', modelID: 'deepseek/deepseek-flash' }], variant: { 'magpie/deepseek/deepseek-flash': 'high' } })
+        );
+        expect(agentCurrent('opencode', roots)).toEqual({ model: 'magpie/deepseek/deepseek-flash', effort: 'high' });
+        write(path.join(home, '.config', 'opencode', 'opencode.jsonc'), '// comment\n{"model": "magpie/auto/deepseek-v4.1-flash",}\n');
+        expect(agentCurrent('opencode', roots)).toEqual({ model: 'magpie/auto/deepseek-v4.1-flash' });
+        write(path.join(project, 'opencode.json'), JSON.stringify({ model: 'magpie/deepseek/deepseek-flash' }));
+        expect((await agentLaunch('opencode', { ...roots, cwd: project })).current).toEqual({ model: 'magpie/deepseek/deepseek-flash', effort: 'high' });
         expect(agentCurrent('devin', roots)).toEqual({});
     });
 

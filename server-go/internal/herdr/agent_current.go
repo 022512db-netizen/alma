@@ -7,10 +7,12 @@ package herdr
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
@@ -59,63 +61,417 @@ func liveConfigRoots(cwd string) AgentConfigRoots {
 	return AgentConfigRoots{Env: env, Home: home, Cwd: cwd}
 }
 
+func rootsHome(r AgentConfigRoots) string {
+	if r.Home != "" {
+		return r.Home
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
+
 var (
-	reTomlTable = regexp.MustCompile(`^\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$`)
+	reLineSplit = regexp.MustCompile(`\r?\n`)
+	reTomlTable = regexp.MustCompile(`^\[\s*(.+?)\s*\]\s*(?:#.*)?$`)
 	reTomlKV    = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$`)
+	reTomlBool  = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(true|false)\s*(?:#.*)?$`)
+	reTomlArr   = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(\[[^\]]*\])\s*(?:#.*)?$`)
 	reTomlEsc   = regexp.MustCompile(`\\(.)`)
-	reTomlQuote = regexp.MustCompile(`^"(.*)"$`)
 )
 
-// TomlStrings is tomlStrings: the top-level `key = "value"` pairs of a TOML
-// file ("") and those of each `[table]` under its dotted name.
-func TomlStrings(text string) map[string]map[string]string {
-	out := map[string]map[string]string{"": {}}
+type tomlTable struct {
+	strings map[string]string
+	arrays  map[string][]string
+	bools   map[string]bool
+}
+
+type parsedToml struct {
+	order    []string
+	tables   map[string]*tomlTable
+	segments map[string][]string
+}
+
+func newTomlTable() *tomlTable {
+	return &tomlTable{
+		strings: map[string]string{},
+		arrays:  map[string][]string{},
+		bools:   map[string]bool{},
+	}
+}
+
+func splitTomlTable(header string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote byte
+	esc := false
+	for i := 0; i < len(header); i++ {
+		ch := header[i]
+		if esc {
+			cur.WriteByte(ch)
+			esc = false
+			continue
+		}
+		if quote == '"' && ch == '\\' {
+			esc = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(ch)
+			}
+			continue
+		}
+		if ch == '"' || ch == '\'' {
+			quote = ch
+			continue
+		}
+		if ch == '.' {
+			parts = append(parts, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	parts = append(parts, strings.TrimSpace(cur.String()))
+	return parts
+}
+
+func parseTomlStringArray(raw string) ([]string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if !strings.HasPrefix(trimmed, "[") {
+		return nil, false
+	}
+	out := []string{}
+	i := 1
+	for i < len(trimmed) {
+		for i < len(trimmed) && (trimmed[i] == ' ' || trimmed[i] == '\t' || trimmed[i] == ',' || trimmed[i] == '\r' || trimmed[i] == '\n') {
+			i++
+		}
+		if i >= len(trimmed) || trimmed[i] == ']' {
+			return out, true
+		}
+		q := trimmed[i]
+		if q != '"' && q != '\'' {
+			return nil, false
+		}
+		i++
+		var sb strings.Builder
+		for i < len(trimmed) && trimmed[i] != q {
+			if q == '"' && trimmed[i] == '\\' && i+1 < len(trimmed) {
+				i++
+				sb.WriteByte(trimmed[i])
+				i++
+			} else {
+				sb.WriteByte(trimmed[i])
+				i++
+			}
+		}
+		if i >= len(trimmed) {
+			return nil, false
+		}
+		i++
+		if s := sb.String(); s != "" {
+			out = append(out, s)
+		}
+	}
+	return nil, false
+}
+
+func parseToml(text string) parsedToml {
+	out := parsedToml{
+		order:    []string{""},
+		tables:   map[string]*tomlTable{"": newTomlTable()},
+		segments: map[string][]string{"": nil},
+	}
 	table := ""
-	for _, raw := range regexp.MustCompile(`\r?\n`).Split(text, -1) {
+	for _, raw := range reLineSplit.Split(text, -1) {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if m := reTomlTable.FindStringSubmatch(line); m != nil {
-			parts := strings.Split(m[1], ".")
-			for i, p := range parts {
-				parts[i] = reTomlQuote.ReplaceAllString(strings.TrimSpace(p), "$1")
-			}
+		if strings.HasPrefix(line, "[[") {
+			table = "\x00" // an array of tables: not read
+			continue
+		}
+		if m := reTomlTable.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "[") {
+			parts := splitTomlTable(m[1])
 			table = strings.Join(parts, ".")
-			if out[table] == nil {
-				out[table] = map[string]string{}
+			if out.tables[table] == nil {
+				out.order = append(out.order, table)
+				out.tables[table] = newTomlTable()
+				out.segments[table] = parts
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "[") {
-			table = "\x00" // an array of tables: not read
+			table = "\x00"
 			continue
 		}
-		m := reTomlKV.FindStringSubmatchIndex(line)
-		if m == nil || table == "\x00" {
+		if table == "\x00" {
 			continue
 		}
-		key := line[m[2]:m[3]]
-		var v string
-		if m[4] >= 0 {
-			v = reTomlEsc.ReplaceAllString(line[m[4]:m[5]], "$1")
-		} else {
-			v = line[m[6]:m[7]]
+		tbl := out.tables[table]
+		if tbl == nil {
+			continue
 		}
-		if t := out[table]; t != nil {
-			t[key] = v
+		if m := reTomlKV.FindStringSubmatchIndex(line); m != nil {
+			key := line[m[2]:m[3]]
+			var v string
+			if m[4] >= 0 {
+				v = reTomlEsc.ReplaceAllString(line[m[4]:m[5]], "$1")
+			} else {
+				v = line[m[6]:m[7]]
+			}
+			tbl.strings[key] = v
+			continue
+		}
+		if m := reTomlBool.FindStringSubmatch(line); m != nil {
+			tbl.bools[m[1]] = m[2] == "true"
+			continue
+		}
+		if m := reTomlArr.FindStringSubmatch(line); m != nil {
+			if arr, ok := parseTomlStringArray(m[2]); ok {
+				tbl.arrays[m[1]] = arr
+			}
 		}
 	}
 	return out
 }
 
+// TomlStrings is tomlStrings: the top-level `key = "value"` pairs of a TOML
+// file ("") and those of each `[table]` under its dotted name.
+func TomlStrings(text string) map[string]map[string]string {
+	p := parseToml(text)
+	out := make(map[string]map[string]string, len(p.tables))
+	for k, tbl := range p.tables {
+		out[k] = tbl.strings
+	}
+	return out
+}
+
+// GrokConfigModels is grokConfigModels: custom `[model."<id>"]` entries from
+// Grok's config.toml, merged with models_cache.json without hidden models.
+func GrokConfigModels(catalog []AgentModel, configText string) []AgentModel {
+	p := parseToml(configText)
+	hidden := map[string]bool{}
+	if ms := p.tables["models"]; ms != nil {
+		for _, h := range ms.arrays["hidden_models"] {
+			hidden[strings.ToLower(h)] = true
+		}
+	}
+	for _, key := range p.order {
+		segs := p.segments[key]
+		if len(segs) == 2 && segs[0] == "model" {
+			if hid, ok := p.tables[key].bools["hidden"]; ok && hid {
+				hidden[strings.ToLower(segs[1])] = true
+			}
+		}
+	}
+	out := make([]AgentModel, 0, len(catalog))
+	seen := map[string]bool{}
+	for _, m := range catalog {
+		low := strings.ToLower(m.ID)
+		if hidden[low] {
+			continue
+		}
+		seen[low] = true
+		out = append(out, m)
+	}
+	for _, key := range p.order {
+		segs := p.segments[key]
+		if len(segs) != 2 || segs[0] != "model" {
+			continue
+		}
+		id := strings.TrimSpace(segs[1])
+		low := strings.ToLower(id)
+		if id == "" || hidden[low] || seen[low] {
+			continue
+		}
+		seen[low] = true
+		tbl := p.tables[key]
+		m := AgentModel{ID: id}
+		if name := strings.TrimSpace(tbl.strings["name"]); name != "" && name != id {
+			m.Label = name
+		}
+		m.Description = strings.TrimSpace(tbl.strings["description"])
+		if supports, ok := tbl.bools["supports_reasoning_effort"]; ok && !supports {
+			m.HasEfforts = true
+			m.Efforts = []string{}
+		} else if rawEfforts, ok := tbl.arrays["reasoning_efforts"]; ok {
+			levels := make([]string, 0, len(rawEfforts))
+			for _, e := range rawEfforts {
+				if lv := strings.ToLower(strings.TrimSpace(e)); lv != "" {
+					levels = append(levels, lv)
+				}
+			}
+			m.HasEfforts = true
+			m.Efforts = OrderEfforts(levels)
+		}
+		defEffort := strings.ToLower(strings.TrimSpace(tbl.strings["default_reasoning_effort"]))
+		if defEffort == "" {
+			defEffort = strings.ToLower(strings.TrimSpace(tbl.strings["reasoning_effort"]))
+		}
+		if defEffort != "" && len(m.Efforts) > 0 {
+			m.DefaultEffort = defEffort
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func expandConfigHome(raw, home string) string {
+	if raw == "~" {
+		return home
+	}
+	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		return filepath.Join(home, raw[2:])
+	}
+	return raw
+}
+
+var reTrailingComma = regexp.MustCompile(`,\s*([}\]])`)
+
+func stripJSONComments(text string) string {
+	var out strings.Builder
+	out.Grow(len(text))
+	inStr := false
+	esc := false
+	for i := 0; i < len(text); i++ {
+		ch := text[i]
+		var next byte
+		if i+1 < len(text) {
+			next = text[i+1]
+		}
+		if inStr {
+			out.WriteByte(ch)
+			if esc {
+				esc = false
+			} else if ch == '\\' {
+				esc = true
+			} else if ch == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if ch == '"' {
+			inStr = true
+			out.WriteByte(ch)
+			continue
+		}
+		if ch == '/' && next == '/' {
+			for i < len(text) && text[i] != '\n' {
+				i++
+			}
+			if i < len(text) {
+				out.WriteByte('\n')
+			}
+			continue
+		}
+		if ch == '/' && next == '*' {
+			i += 2
+			for i < len(text) && !(text[i] == '*' && i+1 < len(text) && text[i+1] == '/') {
+				i++
+			}
+			i++
+			continue
+		}
+		out.WriteByte(ch)
+	}
+	return out.String()
+}
+
+func parseJSONObjectBytes(b []byte, allowComments bool) map[string]any {
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+	if allowComments {
+		clean := reTrailingComma.ReplaceAllString(stripJSONComments(string(b)), "$1")
+		b = []byte(clean)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil
+	}
+	return m
+}
+
+func readJSONObject(file string) map[string]any {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	return parseJSONObjectBytes(b, false)
+}
+
+func readJSONCObject(file string) map[string]any {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	return parseJSONObjectBytes(b, true)
+}
+
+func firstExistingFile(paths ...string) string {
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+// codexCatalogDefaultModel returns Codex's default visible model from
+// $CODEX_HOME/models_cache.json (lowest finite numeric priority, else first visible).
+func codexCatalogDefaultModel(codexHome string) string {
+	obj := readJSONObject(filepath.Join(codexHome, "models_cache.json"))
+	if obj == nil {
+		return ""
+	}
+	models, ok := obj["models"].([]any)
+	if !ok {
+		return ""
+	}
+	bestSlug := ""
+	bestPrio := math.Inf(1)
+	for _, raw := range models {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		slug, _ := m["slug"].(string)
+		slug = strings.TrimSpace(slug)
+		if slug == "" {
+			continue
+		}
+		if vis, hasVis := m["visibility"]; hasVis && vis != "list" {
+			continue
+		}
+		prio := math.Inf(1)
+		if p, ok := m["priority"].(float64); ok && !math.IsNaN(p) && !math.IsInf(p, 0) {
+			prio = p
+		}
+		if bestSlug == "" || prio < bestPrio {
+			bestSlug = slug
+			bestPrio = prio
+		}
+	}
+	return bestSlug
+}
+
 // CodexCurrent is codexCurrent: `model` and `model_reasoning_effort` from
 // $CODEX_HOME/config.toml, then the folder's .codex/config.toml, a
-// `profile` set there taking its [profiles.<name>] values over the rest.
+// `profile` set there taking its [profiles.<name>] values over the rest;
+// when `model` is unset, falls back to Codex's default visible model from
+// $CODEX_HOME/models_cache.json.
 func CodexCurrent(r AgentConfigRoots) AgentCurrent {
+	homeDir := rootsHome(r)
 	home := jsonx.TrimJS(r.Env["CODEX_HOME"])
-	if home == "" {
-		home = filepath.Join(r.Home, ".codex")
+	if home != "" {
+		home = expandConfigHome(home, homeDir)
+	} else {
+		home = filepath.Join(homeDir, ".codex")
 	}
 	files := []string{filepath.Join(home, "config.toml")}
 	if r.Cwd != "" {
@@ -149,67 +505,140 @@ func CodexCurrent(r AgentConfigRoots) AgentCurrent {
 		}
 		return strings.TrimSpace(top[key])
 	}
-	return AgentCurrent{Model: pick("model"), Effort: strings.ToLower(pick("model_reasoning_effort"))}
+	model := pick("model")
+	if model == "" {
+		model = codexCatalogDefaultModel(home)
+	}
+	return AgentCurrent{Model: model, Effort: strings.ToLower(pick("model_reasoning_effort"))}
 }
 
+var reClaudeOpusTier = regexp.MustCompile(`max|team|enterprise|pro`)
+
 // ClaudeCurrent is claudeCurrent: the start model and effort Claude Code's
-// settings and environment give a session with no --model / --effort.
+// settings and environment give a session with no --model / --effort, plus
+// ANTHROPIC_DEFAULT_MODEL, ~/.claude.json account default, and per-model
+// modelSettings effortLevel.
 func ClaudeCurrent(r AgentConfigRoots) AgentCurrent {
-	dir := jsonx.TrimJS(r.Env["CLAUDE_CONFIG_DIR"])
-	if dir == "" {
-		dir = filepath.Join(r.Home, ".claude")
+	home := rootsHome(r)
+	customDir := jsonx.TrimJS(r.Env["CLAUDE_CONFIG_DIR"])
+	dir := filepath.Join(home, ".claude")
+	if customDir != "" {
+		dir = expandConfigHome(customDir, home)
 	}
 	managed := herdrtranscript.ManagedSettingsPath(runtime.GOOS)
 	if r.Managed != nil {
 		managed = *r.Managed
 	}
-	c, err := herdrtranscript.ModelConfigOf(r.Env, herdrtranscript.SettingsLayers(dir, r.Cwd, managed), nil, nil)
-	if err != nil || c == nil {
-		return AgentCurrent{}
+	layers := herdrtranscript.SettingsLayers(dir, r.Cwd, managed)
+	c, err := herdrtranscript.ModelConfigOf(r.Env, layers, nil, nil)
+	if err != nil {
+		c = nil
+	}
+	mergedEnv := map[string]string{}
+	for k, v := range r.Env {
+		mergedEnv[k] = v
+	}
+	modelEffort := map[string]string{}
+	for _, layer := range layers {
+		lo, ok := jsonx.AsObject(layer)
+		if !ok {
+			continue
+		}
+		if e, ok := jsonx.AsObject(lo.Val("env")); ok {
+			for _, k := range e.Keys() {
+				if v, ok := e.Val(k).(string); ok {
+					mergedEnv[k] = v
+				}
+			}
+		}
+		if ms, ok := jsonx.AsObject(lo.Val("modelSettings")); ok {
+			for _, k := range ms.Keys() {
+				if entry, ok := jsonx.AsObject(ms.Val(k)); ok {
+					if lv, ok := entry.Val("effortLevel").(string); ok {
+						lv = strings.ToLower(strings.TrimSpace(lv))
+						if lv != "" && lv != "unset" {
+							modelEffort[strings.ToLower(k)] = lv
+						}
+					}
+				}
+			}
+		}
+	}
+	aliases := map[string]string{}
+	if c != nil {
+		for _, kv := range c.Aliases {
+			aliases[kv[0]] = kv[1]
+		}
+	}
+	resolveAlias := func(name string) string {
+		base := strings.TrimSuffix(strings.ToLower(name), "[1m]")
+		if mapped, ok := aliases[base]; ok && mapped != "" {
+			return mapped
+		}
+		return name
 	}
 	var out AgentCurrent
-	if c.Start != nil {
+	if c != nil && c.Start != nil {
 		out.Model = *c.Start
 	}
-	if c.Effort != nil {
+	if c != nil && c.Effort != nil {
 		out.Effort = *c.Effort
+	}
+	envModelRaw := strings.ToLower(strings.TrimSpace(mergedEnv["ANTHROPIC_MODEL"]))
+	if out.Model == "" && envModelRaw != "default" {
+		defEnv := strings.TrimSpace(mergedEnv["ANTHROPIC_DEFAULT_MODEL"])
+		low := strings.ToLower(defEnv)
+		if defEnv != "" && low != "default" && low != "inherit" {
+			out.Model = resolveAlias(defEnv)
+		}
+	}
+	if out.Model == "" {
+		stateFile := filepath.Join(home, ".claude.json")
+		if customDir != "" {
+			stateFile = filepath.Join(dir, ".claude.json")
+		}
+		if st := readJSONObject(stateFile); st != nil {
+			orgDef, _ := st["orgModelDefaultCache"].(string)
+			orgDef = strings.TrimSpace(orgDef)
+			if orgDef != "" && strings.ToLower(orgDef) != "default" {
+				out.Model = resolveAlias(orgDef)
+			} else if oa, ok := st["oauthAccount"].(map[string]any); ok {
+				orgType := strings.ToLower(strings.TrimSpace(strOf(oa["organizationType"])))
+				billing := strings.ToLower(strings.TrimSpace(strOf(oa["billingType"])))
+				rateTier := strings.ToLower(strings.TrimSpace(strOf(oa["organizationRateLimitTier"])))
+				isOpusDefault := orgType == "claude_max" ||
+					orgType == "claude_team" ||
+					orgType == "claude_enterprise" ||
+					orgType == "claude_pro" ||
+					billing == "stripe_subscription" ||
+					reClaudeOpusTier.MatchString(rateTier)
+				if isOpusDefault {
+					out.Model = resolveAlias("opus")
+				} else {
+					out.Model = resolveAlias("sonnet")
+				}
+			}
+		}
+	}
+	if out.Effort == "" && out.Model != "" {
+		out.Effort = modelEffort[strings.ToLower(out.Model)]
 	}
 	return out
 }
 
-func expandConfigHome(raw, home string) string {
-	if raw == "~" {
-		return home
-	}
-	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
-		return filepath.Join(home, raw[2:])
-	}
-	return raw
-}
-
-func readJSONObject(file string) map[string]any {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return nil
-	}
-	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil
-	}
-	return m
+func strOf(v any) string {
+	s, _ := v.(string)
+	return s
 }
 
 // PiCurrent is piCurrent: `defaultProvider` + `defaultModel` (joined as
 // `provider/model`, as `pi --list-models` lists them) and
-// `modelThinkingLevels["provider/model"]` over `defaultThinkingLevel`, from
+// `modelThinkingLevels["provider/model"]` over `defaultThinkingLevel`
+// (defaulting to pi's `"medium"` when a model is set), from
 // $PI_CODING_AGENT_DIR/settings.json (else ~/.pi/agent/settings.json), then
 // the folder's .pi/settings.json.
 func PiCurrent(r AgentConfigRoots) AgentCurrent {
-	home := r.Home
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
+	home := rootsHome(r)
 	agentDir := jsonx.TrimJS(r.Env["PI_CODING_AGENT_DIR"])
 	if agentDir != "" {
 		agentDir = expandConfigHome(agentDir, home)
@@ -274,11 +703,509 @@ func PiCurrent(r AgentConfigRoots) AgentCurrent {
 			effort = perModel
 		}
 	}
+	if effort == "" && model != "" {
+		effort = "medium"
+	}
 	return AgentCurrent{Model: model, Effort: effort}
 }
 
-// AgentCurrentOf is agentCurrent: what agent starts on with no flags.
-func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
+var (
+	ompThinkingLevels = map[string]bool{
+		"off": true, "minimal": true, "low": true, "medium": true,
+		"high": true, "xhigh": true, "max": true, "auto": true,
+	}
+	reYamlTopKey        = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*:(.*)$`)
+	reYamlDefaultKey    = regexp.MustCompile(`^(?:"default"|'default'|default)\s*:(.*)$`)
+	reYamlInlineDefault = regexp.MustCompile(`(?:^|[{,\s])(?:"default"|'default'|default)\s*:\s*("[^"]*"|'[^']*'|[^,}\s#]+)`)
+)
+
+func unquoteYamlScalar(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	q := s[0]
+	if q == '"' || q == '\'' {
+		var out strings.Builder
+		for i := 1; i < len(s); i++ {
+			if q == '"' && s[i] == '\\' && i+1 < len(s) {
+				i++
+				out.WriteByte(s[i])
+			} else if s[i] == q {
+				return strings.TrimSpace(out.String())
+			} else {
+				out.WriteByte(s[i])
+			}
+		}
+		return strings.TrimSpace(out.String())
+	}
+	if hash := strings.Index(s, " #"); hash >= 0 {
+		s = strings.TrimSpace(s[:hash])
+	}
+	if s == "null" || s == "~" {
+		return ""
+	}
+	return s
+}
+
+type ompYamlFields struct {
+	hasDefaultRole     bool
+	defaultRole        string
+	hasDefaultThinking bool
+	defaultThinking    string
+}
+
+func parseOmpYaml(text string) ompYamlFields {
+	var out ompYamlFields
+	inModelRoles := false
+	rolesIndent := -1
+	text = strings.TrimPrefix(text, "\uFEFF")
+	for _, raw := range reLineSplit.Split(text, -1) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indent := len(raw) - len(strings.TrimLeft(raw, " \t"))
+		if indent == 0 {
+			inModelRoles = false
+			rolesIndent = -1
+			m := reYamlTopKey.FindStringSubmatch(trimmed)
+			if m == nil {
+				continue
+			}
+			key := m[1]
+			rest := strings.TrimSpace(m[2])
+			switch key {
+			case "defaultThinkingLevel":
+				out.hasDefaultThinking = true
+				out.defaultThinking = strings.ToLower(unquoteYamlScalar(rest))
+			case "modelRoles":
+				if strings.HasPrefix(rest, "{") {
+					if dm := reYamlInlineDefault.FindStringSubmatch(rest); dm != nil {
+						out.hasDefaultRole = true
+						out.defaultRole = unquoteYamlScalar(dm[1])
+					}
+				} else if rest == "" || strings.HasPrefix(rest, "#") {
+					inModelRoles = true
+				}
+			}
+			continue
+		}
+		if inModelRoles {
+			if rolesIndent < 0 {
+				rolesIndent = indent
+			}
+			if indent != rolesIndent {
+				continue
+			}
+			if dm := reYamlDefaultKey.FindStringSubmatch(trimmed); dm != nil {
+				out.hasDefaultRole = true
+				out.defaultRole = unquoteYamlScalar(dm[1])
+			}
+		}
+	}
+	return out
+}
+
+// OmpCurrent is ompCurrent: `modelRoles.default` (splitting an optional
+// `:thinking` suffix) and `defaultThinkingLevel` (omp's schema default
+// `"high"` when config exists and it is unset), from
+// `~/.omp/agent/config.yml` (or profile / `$PI_CODING_AGENT_DIR`), then
+// `<cwd>/.omp/config.yml`.
+func OmpCurrent(r AgentConfigRoots) AgentCurrent {
+	home := rootsHome(r)
+	profile := jsonx.TrimJS(r.Env["OMP_PROFILE"])
+	if profile == "" {
+		profile = jsonx.TrimJS(r.Env["PI_PROFILE"])
+	}
+	envDir := jsonx.TrimJS(r.Env["PI_CODING_AGENT_DIR"])
+	var agentDir string
+	switch {
+	case profile != "":
+		agentDir = filepath.Join(home, ".omp", "profiles", profile, "agent")
+	case envDir != "":
+		agentDir = expandConfigHome(envDir, home)
+	default:
+		agentDir = filepath.Join(home, ".omp", "agent")
+	}
+	var files []string
+	if f := firstExistingFile(filepath.Join(agentDir, "config.yml"), filepath.Join(agentDir, "config.yaml")); f != "" {
+		files = append(files, f)
+	}
+	if r.Cwd != "" {
+		if f := firstExistingFile(filepath.Join(r.Cwd, ".omp", "config.yml"), filepath.Join(r.Cwd, ".omp", "config.yaml")); f != "" {
+			files = append(files, f)
+		}
+	}
+	if len(files) == 0 {
+		return AgentCurrent{}
+	}
+	var defaultRole, defaultThinking string
+	sawFile := false
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		sawFile = true
+		parsed := parseOmpYaml(string(b))
+		if parsed.hasDefaultRole {
+			defaultRole = parsed.defaultRole
+		}
+		if parsed.hasDefaultThinking {
+			defaultThinking = parsed.defaultThinking
+		}
+	}
+	if !sawFile {
+		return AgentCurrent{}
+	}
+	model := defaultRole
+	var roleEffort string
+	if model != "" {
+		if colon := strings.LastIndexByte(model, ':'); colon > 0 {
+			suffix := strings.ToLower(strings.TrimSpace(model[colon+1:]))
+			if ompThinkingLevels[suffix] {
+				model = strings.TrimSpace(model[:colon])
+				roleEffort = suffix
+			}
+		}
+	}
+	effort := roleEffort
+	if effort == "" {
+		effort = defaultThinking
+	}
+	if effort == "" {
+		effort = "high"
+	}
+	return AgentCurrent{Model: model, Effort: effort}
+}
+
+var (
+	agyEffortsSet   = map[string]bool{"none": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+	reAgyLabelSplit = regexp.MustCompile(`^(.*\S)\s*\(([A-Za-z]+)\)$`)
+	reAgyIDSplit    = regexp.MustCompile(`^(.+)-([a-z]+)$`)
+)
+
+func agySplit(raw string) (base, effort string) {
+	if m := reAgyLabelSplit.FindStringSubmatch(raw); m != nil {
+		if lv := strings.ToLower(m[2]); agyEffortsSet[lv] {
+			return strings.TrimSpace(m[1]), lv
+		}
+	}
+	if !strings.ContainsAny(raw, " \t\r\n") {
+		if m := reAgyIDSplit.FindStringSubmatch(raw); m != nil && agyEffortsSet[m[2]] {
+			return m[1], m[2]
+		}
+	}
+	return raw, ""
+}
+
+func agyEntryEffort(m AgentModel) string {
+	lbl := m.Label
+	if lbl == "" {
+		lbl = m.ID
+	}
+	if _, e := agySplit(lbl); e != "" {
+		return e
+	}
+	_, e := agySplit(m.ID)
+	return e
+}
+
+// AgyCurrent is agyCurrent: `settings.json`'s `model` (and optional `effort`)
+// under agy's app data dir, matched against `agy models` so a saved label
+// like `"Gemini 4 Neon (XHigh)"` resolves to its id and effort.
+func AgyCurrent(r AgentConfigRoots, models []AgentModel) AgentCurrent {
+	home := rootsHome(r)
+	geminiDir := filepath.Join(home, ".gemini")
+	if raw := jsonx.TrimJS(r.Env["ANTIGRAVITY_GEMINI_DIR"]); raw != "" {
+		geminiDir = expandConfigHome(raw, home)
+	}
+	var dirs []string
+	for _, raw := range []string{
+		jsonx.TrimJS(r.Env["ANTIGRAVITY_APP_DATA_DIR"]),
+		jsonx.TrimJS(r.Env["JETSKI_APP_DATA_DIR"]),
+		filepath.Join(geminiDir, "antigravity-cli"),
+	} {
+		if raw == "" {
+			continue
+		}
+		d := expandConfigHome(raw, home)
+		if !slices.Contains(dirs, d) {
+			dirs = append(dirs, d)
+		}
+	}
+	var settings map[string]any
+	for _, d := range dirs {
+		if obj := readJSONObject(filepath.Join(d, "settings.json")); obj != nil {
+			settings = obj
+			break
+		}
+	}
+	if settings == nil {
+		return AgentCurrent{}
+	}
+	rawModel := strings.TrimSpace(strOf(settings["model"]))
+	effort := strings.ToLower(strings.TrimSpace(strOf(settings["effort"])))
+	var model string
+	if rawModel != "" {
+		var direct *AgentModel
+		for i := range models {
+			if strings.EqualFold(models[i].ID, rawModel) || (models[i].Label != "" && strings.EqualFold(models[i].Label, rawModel)) {
+				direct = &models[i]
+				break
+			}
+		}
+		if direct != nil {
+			model = direct.ID
+			if effort == "" {
+				effort = agyEntryEffort(*direct)
+			}
+		} else {
+			base, splitEff := agySplit(rawModel)
+			if effort == "" {
+				effort = splitEff
+			}
+			var family []AgentModel
+			for _, m := range models {
+				lbl := m.Label
+				if lbl == "" {
+					lbl = m.ID
+				}
+				mb, _ := agySplit(lbl)
+				ib, _ := agySplit(m.ID)
+				if strings.EqualFold(mb, base) || strings.EqualFold(ib, base) {
+					family = append(family, m)
+				}
+			}
+			if len(family) > 0 {
+				picked := family[0]
+				if effort != "" {
+					for _, m := range family {
+						if agyEntryEffort(m) == effort {
+							picked = m
+							break
+						}
+					}
+				}
+				model = picked.ID
+				if effort == "" {
+					effort = agyEntryEffort(picked)
+				}
+			} else if strings.ContainsAny(rawModel, " \t\r\n") {
+				model = base
+			} else {
+				model = rawModel
+			}
+		}
+	}
+	return AgentCurrent{Model: model, Effort: effort}
+}
+
+// GrokCurrent is grokCurrent: `[models].default` and
+// `[models].default_reasoning_effort` from `$GROK_HOME/managed_config.toml`,
+// `$GROK_HOME/config.toml`, `<cwd>/.grok/config.toml`, and `GROK_CONFIG` /
+// `GROK_CONFIG_PATH`, falling back to `$GROK_HOME/settings_cache.json`'s
+// `payload.settings.default_model`.
+func GrokCurrent(r AgentConfigRoots, models []AgentModel) AgentCurrent {
+	home := rootsHome(r)
+	gHome := grokHomeDir(r.Env, home)
+	tomlFiles := []string{filepath.Join(gHome, "managed_config.toml"), filepath.Join(gHome, "config.toml")}
+	if r.Cwd != "" {
+		tomlFiles = append(tomlFiles, filepath.Join(r.Cwd, ".grok", "config.toml"))
+	}
+	var defaultModel, defaultEffort string
+	hidden := map[string]bool{}
+	applyToml := func(text string) {
+		p := parseToml(text)
+		if ms := p.tables["models"]; ms != nil {
+			if d := strings.TrimSpace(ms.strings["default"]); d != "" {
+				defaultModel = d
+			}
+			if e := strings.ToLower(strings.TrimSpace(ms.strings["default_reasoning_effort"])); e != "" {
+				defaultEffort = e
+			}
+			for _, h := range ms.arrays["hidden_models"] {
+				hidden[strings.ToLower(h)] = true
+			}
+		}
+		for _, key := range p.order {
+			segs := p.segments[key]
+			if len(segs) == 2 && segs[0] == "model" {
+				if hid, ok := p.tables[key].bools["hidden"]; ok {
+					if hid {
+						hidden[strings.ToLower(segs[1])] = true
+					} else {
+						delete(hidden, strings.ToLower(segs[1]))
+					}
+				}
+			}
+		}
+	}
+	applyJSONOverlay := func(obj map[string]any) {
+		ms, ok := obj["models"].(map[string]any)
+		if !ok {
+			return
+		}
+		if d := strings.TrimSpace(strOf(ms["default"])); d != "" {
+			defaultModel = d
+		}
+		if e := strings.ToLower(strings.TrimSpace(strOf(ms["default_reasoning_effort"]))); e != "" {
+			defaultEffort = e
+		}
+		if arr, ok := ms["hidden_models"].([]any); ok {
+			for _, h := range arr {
+				if s := strings.TrimSpace(strOf(h)); s != "" {
+					hidden[strings.ToLower(s)] = true
+				}
+			}
+		}
+	}
+	for _, f := range tomlFiles {
+		if b, err := os.ReadFile(f); err == nil {
+			applyToml(string(b))
+		}
+	}
+	inlineCfg := jsonx.TrimJS(r.Env["GROK_CONFIG"])
+	cfgPath := jsonx.TrimJS(r.Env["GROK_CONFIG_PATH"])
+	inlineApplied := false
+	if inlineCfg != "" {
+		if obj := parseJSONObjectBytes([]byte(inlineCfg), false); obj != nil {
+			applyJSONOverlay(obj)
+			inlineApplied = true
+		}
+	}
+	if !inlineApplied && cfgPath != "" {
+		p := expandConfigHome(cfgPath, home)
+		if strings.HasSuffix(strings.ToLower(p), ".json") {
+			if obj := readJSONObject(p); obj != nil {
+				applyJSONOverlay(obj)
+			}
+		} else if b, err := os.ReadFile(p); err == nil {
+			applyToml(string(b))
+		}
+	}
+	resolveUsable := func(id string) string {
+		if id == "" || hidden[strings.ToLower(id)] {
+			return ""
+		}
+		if len(models) > 0 {
+			for _, m := range models {
+				if strings.EqualFold(m.ID, id) {
+					return m.ID
+				}
+			}
+			return ""
+		}
+		return id
+	}
+	model := resolveUsable(defaultModel)
+	if model == "" {
+		if sc := readJSONObject(filepath.Join(gHome, "settings_cache.json")); sc != nil {
+			var payload map[string]any
+			switch raw := sc["payload"].(type) {
+			case string:
+				payload = parseJSONObjectBytes([]byte(raw), false)
+			case map[string]any:
+				payload = raw
+			}
+			if payload != nil {
+				if settings, ok := payload["settings"].(map[string]any); ok {
+					model = resolveUsable(strings.TrimSpace(strOf(settings["default_model"])))
+				}
+			}
+		}
+	}
+	return AgentCurrent{Model: model, Effort: defaultEffort}
+}
+
+// OpencodeCurrent is opencodeCurrent: `model` (and optional `variant`) from
+// `opencode.json[c]` layers, falling back to
+// `${XDG_STATE_HOME:-~/.local/state}/opencode/model.json`'s `recent[0]` and
+// `variant[model]`.
+func OpencodeCurrent(r AgentConfigRoots) AgentCurrent {
+	home := rootsHome(r)
+	xdgConfig := jsonx.TrimJS(r.Env["XDG_CONFIG_HOME"])
+	configBase := filepath.Join(home, ".config")
+	if xdgConfig != "" && filepath.IsAbs(xdgConfig) {
+		configBase = xdgConfig
+	}
+	var cfgFiles []string
+	addPair := func(dir string) {
+		if f := firstExistingFile(filepath.Join(dir, "opencode.json"), filepath.Join(dir, "opencode.jsonc")); f != "" {
+			cfgFiles = append(cfgFiles, f)
+		}
+	}
+	addPair(filepath.Join(configBase, "opencode"))
+	if d := jsonx.TrimJS(r.Env["OPENCODE_CONFIG_DIR"]); d != "" {
+		addPair(expandConfigHome(d, home))
+	}
+	if f := jsonx.TrimJS(r.Env["OPENCODE_CONFIG"]); f != "" {
+		cfgFiles = append(cfgFiles, expandConfigHome(f, home))
+	}
+	projDisabled := strings.EqualFold(jsonx.TrimJS(r.Env["OPENCODE_CONFIG_PROJECT_DISABLE"]), "true") ||
+		jsonx.TrimJS(r.Env["OPENCODE_CONFIG_PROJECT_DISABLE"]) == "1"
+	if r.Cwd != "" && !projDisabled {
+		addPair(r.Cwd)
+	}
+	var model, configVariant string
+	applyConfig := func(obj map[string]any) {
+		if m := strings.TrimSpace(strOf(obj["model"])); m != "" {
+			model = m
+		}
+		if v := strings.ToLower(strings.TrimSpace(strOf(obj["variant"]))); v != "" {
+			configVariant = v
+		}
+	}
+	for _, f := range cfgFiles {
+		if obj := readJSONCObject(f); obj != nil {
+			applyConfig(obj)
+		}
+	}
+	if inline := jsonx.TrimJS(r.Env["OPENCODE_CONFIG_CONTENT"]); inline != "" {
+		if obj := parseJSONObjectBytes([]byte(inline), true); obj != nil {
+			applyConfig(obj)
+		}
+	}
+	xdgState := jsonx.TrimJS(r.Env["XDG_STATE_HOME"])
+	stateBase := filepath.Join(home, ".local", "state")
+	if xdgState != "" && filepath.IsAbs(xdgState) {
+		stateBase = xdgState
+	}
+	state := readJSONObject(filepath.Join(stateBase, "opencode", "model.json"))
+	if model == "" && state != nil {
+		if recent, ok := state["recent"].([]any); ok {
+			for _, raw := range recent {
+				o, ok := raw.(map[string]any)
+				if !ok {
+					continue
+				}
+				prov := strings.TrimSpace(strOf(o["providerID"]))
+				mid := strings.TrimSpace(strOf(o["modelID"]))
+				if prov != "" && mid != "" {
+					model = prov + "/" + mid
+					break
+				}
+			}
+		}
+	}
+	var effort string
+	if model != "" && state != nil {
+		if variants, ok := state["variant"].(map[string]any); ok {
+			if lv := strings.ToLower(strings.TrimSpace(strOf(variants[model]))); lv != "" {
+				effort = lv
+			}
+		}
+	}
+	if effort == "" {
+		effort = configVariant
+	}
+	return AgentCurrent{Model: model, Effort: effort}
+}
+
+// AgentCurrentWithModels is agentCurrent: what agent starts on with no flags,
+// resolving against models where the agent's config needs the catalog.
+func AgentCurrentWithModels(agent string, r AgentConfigRoots, models []AgentModel) AgentCurrent {
 	switch agent {
 	case "claude":
 		return ClaudeCurrent(r)
@@ -286,6 +1213,19 @@ func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
 		return CodexCurrent(r)
 	case "pi":
 		return PiCurrent(r)
+	case "omp":
+		return OmpCurrent(r)
+	case "agy":
+		return AgyCurrent(r, models)
+	case "grok":
+		return GrokCurrent(r, models)
+	case "opencode":
+		return OpencodeCurrent(r)
 	}
 	return AgentCurrent{}
+}
+
+// AgentCurrentOf is agentCurrent without a preloaded catalog.
+func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
+	return AgentCurrentWithModels(agent, r, nil)
 }

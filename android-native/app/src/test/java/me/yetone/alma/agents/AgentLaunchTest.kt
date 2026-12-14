@@ -264,6 +264,34 @@ class AgentLaunchTest {
         assertNull(pi.currentEffort(null))
         assertEquals(emptyList<String>(), pi.args(AgentLaunchPick(null, "xhigh")))
         assertEquals(listOf("off", "low", "xhigh"), pi.efforts("magpie/auto/gemini-4-neon"))
+        // agy: collapses per-level entries into model families with base IDs and maps current onto the family.
+        val agyRaw = catalog(
+            """{"models":[
+                {"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"},
+                {"id":"gemini-4-neon-xhigh","label":"Gemini 4 Neon (XHigh)"},
+                {"id":"gemini-4-neon-low","label":"Gemini 4 Neon (Low)"},
+                {"id":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)"},
+                {"id":"claude-opus-5-5-low","label":"Claude Opus 5.5 (Low)"},
+                {"id":"claude-opus-5-5-medium","label":"Claude Opus 5.5 (Medium)"}
+            ],
+            "efforts":["low","medium","high","xhigh","max"],
+            "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+            "current":{"model":"gemini-4-neon-xhigh","effort":"xhigh"}}""",
+        )
+        val agyChoice = AgentLaunchChoice(AgentKind.Agy) { agyRaw }
+        agyChoice.load(CoroutineScope(Dispatchers.Unconfined))
+        assertEquals("Gemini 4 Neon", agyChoice.modelLabel)
+        assertEquals("gemini-4-neon", agyChoice.checkedModel)
+        assertEquals("xhigh", agyChoice.effortLevel)
+        assertEquals(listOf("low", "high", "xhigh"), agyChoice.efforts)
+        agyChoice.chooseModel("claude-opus-5-5")
+        assertEquals("medium", agyChoice.effortLevel)
+        assertEquals(listOf("--model", "claude-opus-5-5"), agyChoice.args)
+        agyChoice.chooseEffort("low")
+        assertEquals(listOf("--model", "claude-opus-5-5", "--effort", "low"), agyChoice.args)
+        agyChoice.chooseModel("gemini-pro-orchestrator-neon")
+        assertEquals(emptyList<String>(), agyChoice.efforts)
+        assertEquals(listOf("--model", "gemini-pro-orchestrator-neon"), agyChoice.args)
         // An old computer: nothing known.
         assertNull(catalog(claude).currentModelName)
         assertNull(catalog(claude).currentEffort(null))

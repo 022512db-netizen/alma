@@ -315,14 +315,27 @@ func GrokCatalogModels(text []byte) []AgentModel {
 	return out
 }
 
-// grokCatalogPath is grokCatalogPath(): $GROK_HOME, else ~/.grok.
-func grokCatalogPath() string {
-	home := jsonx.TrimJS(os.Getenv("GROK_HOME"))
+// grokHomeDir is grokHomeDir(): $GROK_HOME, else ~/.grok.
+func grokHomeDir(env map[string]string, home string) string {
 	if home == "" {
-		h, _ := os.UserHomeDir()
-		home = filepath.Join(h, ".grok")
+		home, _ = os.UserHomeDir()
 	}
-	return filepath.Join(home, "models_cache.json")
+	if raw := jsonx.TrimJS(env["GROK_HOME"]); raw != "" {
+		return expandConfigHome(raw, home)
+	}
+	return filepath.Join(home, ".grok")
+}
+
+// grokCatalogPath is grokCatalogPath(): $GROK_HOME/models_cache.json, else ~/.grok/models_cache.json.
+func grokCatalogPath() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(grokHomeDir(map[string]string{"GROK_HOME": os.Getenv("GROK_HOME")}, h), "models_cache.json")
+}
+
+// grokConfigPath is grokConfigPath(): $GROK_HOME/config.toml, else ~/.grok/config.toml.
+func grokConfigPath() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(grokHomeDir(map[string]string{"GROK_HOME": os.Getenv("GROK_HOME")}, h), "config.toml")
 }
 
 const piModelsTTL = 5 * time.Minute
@@ -345,6 +358,7 @@ type modelsState struct {
 	list         func(name string, args ...string) (string, error)
 	codexCatalog func() string
 	grokCatalog  func() string
+	grokConfig   func() string
 	// roots is where agents' configs are read for `current` (nil: this
 	// server's environment and home).
 	roots func(cwd string) AgentConfigRoots
@@ -442,15 +456,26 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 	case "agy":
 		return s.listedModels(AgyListedModels, "agy", "models")
 	case "grok":
-		path := grokCatalogPath()
+		catPath := grokCatalogPath()
+		cfgPath := grokConfigPath()
 		if s.models.grokCatalog != nil {
-			path = s.models.grokCatalog()
+			catPath = s.models.grokCatalog()
+			cfgPath = filepath.Join(filepath.Dir(catPath), "config.toml")
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
+		if s.models.grokConfig != nil {
+			cfgPath = s.models.grokConfig()
+		}
+		var catalog []AgentModel
+		if b, err := os.ReadFile(catPath); err == nil {
+			catalog = GrokCatalogModels(b)
+		}
+		if b, err := os.ReadFile(cfgPath); err == nil {
+			return GrokConfigModels(catalog, string(b))
+		}
+		if catalog == nil {
 			return []AgentModel{}
 		}
-		return GrokCatalogModels(b)
+		return catalog
 	}
 	return []AgentModel{}
 }
@@ -464,9 +489,18 @@ func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
 	for _, m := range list {
 		models = append(models, m.JS())
 	}
+	roots := liveConfigRoots
+	if s.models.roots != nil {
+		roots = s.models.roots
+	}
+	cur := AgentCurrentWithModels(agent, roots(cwd), list).JS()
 	l, ok := agentLaunches[agent]
 	if !ok {
-		return obj("models", models, "efforts", []any{})
+		out := obj("models", models, "efforts", []any{})
+		if cur != nil {
+			out.Set("current", cur)
+		}
+		return out
 	}
 	launch := jsonx.NewObject()
 	if l.model != nil {
@@ -476,12 +510,8 @@ func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
 		launch.Set("effort", anyStrings(l.effort))
 	}
 	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
-	roots := liveConfigRoots
-	if s.models.roots != nil {
-		roots = s.models.roots
-	}
-	if c := AgentCurrentOf(agent, roots(cwd)).JS(); c != nil {
-		out.Set("current", c)
+	if cur != nil {
+		out.Set("current", cur)
 	}
 	return out
 }

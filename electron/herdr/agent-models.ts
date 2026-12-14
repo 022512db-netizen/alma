@@ -231,9 +231,180 @@ export function grokCatalogModels(text: string): AgentModel[] {
 }
 
 /** Grok Build's home: $GROK_HOME, else ~/.grok. */
-export function grokCatalogPath(env: { GROK_HOME?: string } = process.env): string {
-    const home = env.GROK_HOME?.trim();
-    return path.join(home || path.join(os.homedir(), '.grok'), 'models_cache.json');
+export function grokHomeDir(env: Record<string, string | undefined> = process.env, home = os.homedir()): string {
+    const raw = env.GROK_HOME?.trim();
+    return raw ? expandHome(raw, home) : path.join(home, '.grok');
+}
+
+export function grokCatalogPath(env: Record<string, string | undefined> = process.env): string {
+    return path.join(grokHomeDir(env), 'models_cache.json');
+}
+
+export function grokConfigPath(env: Record<string, string | undefined> = process.env): string {
+    return path.join(grokHomeDir(env), 'config.toml');
+}
+
+interface TomlTable {
+    strings: Map<string, string>;
+    arrays: Map<string, string[]>;
+    bools: Map<string, boolean>;
+}
+
+/** Splits a TOML table header into unquoted path segments, keeping dots inside quotes intact. */
+function splitTomlTable(header: string): string[] {
+    const parts: string[] = [];
+    let cur = '';
+    let quote: '"' | "'" | '' = '';
+    let esc = false;
+    for (let i = 0; i < header.length; i++) {
+        const ch = header[i];
+        if (esc) {
+            cur += ch;
+            esc = false;
+            continue;
+        }
+        if (quote === '"' && ch === '\\') {
+            esc = true;
+            continue;
+        }
+        if (quote) {
+            if (ch === quote) quote = '';
+            else cur += ch;
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quote = ch;
+            continue;
+        }
+        if (ch === '.') {
+            parts.push(cur.trim());
+            cur = '';
+            continue;
+        }
+        cur += ch;
+    }
+    parts.push(cur.trim());
+    return parts;
+}
+
+function parseTomlStringArray(raw: string): string[] | null {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('[')) return null;
+    const out: string[] = [];
+    let i = 1;
+    while (i < trimmed.length) {
+        while (i < trimmed.length && /[\s,]/.test(trimmed[i])) i++;
+        if (i >= trimmed.length || trimmed[i] === ']') return out;
+        const q = trimmed[i];
+        if (q !== '"' && q !== "'") return null;
+        i++;
+        let s = '';
+        while (i < trimmed.length && trimmed[i] !== q) {
+            if (q === '"' && trimmed[i] === '\\' && i + 1 < trimmed.length) {
+                i++;
+                s += trimmed[i++];
+            } else {
+                s += trimmed[i++];
+            }
+        }
+        if (i >= trimmed.length) return null;
+        i++;
+        if (s) out.push(s);
+    }
+    return null;
+}
+
+function parseToml(text: string): { tables: Map<string, TomlTable>; segments: Map<string, string[]> } {
+    const mk = (): TomlTable => ({ strings: new Map(), arrays: new Map(), bools: new Map() });
+    const tables = new Map<string, TomlTable>([['', mk()]]);
+    const segments = new Map<string, string[]>([['', []]]);
+    let table = '';
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        if (line.startsWith('[[')) {
+            table = '\u0000'; // an array of tables: not read
+            continue;
+        }
+        const t = /^\[\s*(.+?)\s*\]\s*(?:#.*)?$/.exec(line);
+        if (t && !t[1].startsWith('[')) {
+            const parts = splitTomlTable(t[1]);
+            table = parts.join('.');
+            if (!tables.has(table)) {
+                tables.set(table, mk());
+                segments.set(table, parts);
+            }
+            continue;
+        }
+        if (line.startsWith('[')) {
+            table = '\u0000';
+            continue;
+        }
+        if (table === '\u0000') continue;
+        const tbl = tables.get(table);
+        if (!tbl) continue;
+        const kv = /^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
+        if (kv) {
+            tbl.strings.set(kv[1], kv[2] !== undefined ? kv[2].replace(/\\(.)/g, '$1') : kv[3]);
+            continue;
+        }
+        const bv = /^([A-Za-z0-9_-]+)\s*=\s*(true|false)\s*(?:#.*)?$/.exec(line);
+        if (bv) {
+            tbl.bools.set(bv[1], bv[2] === 'true');
+            continue;
+        }
+        const av = /^([A-Za-z0-9_-]+)\s*=\s*(\[[^\]]*\])\s*(?:#.*)?$/.exec(line);
+        if (av) {
+            const arr = parseTomlStringArray(av[2]);
+            if (arr) tbl.arrays.set(av[1], arr);
+        }
+    }
+    return { tables, segments };
+}
+
+/** Custom `[model."<id>"]` entries from Grok's config.toml, merged with models_cache.json. */
+export function grokConfigModels(catalog: AgentModel[], configText: string): AgentModel[] {
+    const { tables, segments } = parseToml(configText);
+    const hidden = new Set<string>((tables.get('models')?.arrays.get('hidden_models') ?? []).map(s => s.toLowerCase()));
+    for (const [key, tbl] of tables) {
+        const segs = segments.get(key) ?? [];
+        if (segs.length === 2 && segs[0] === 'model' && tbl.bools.get('hidden') === true) {
+            hidden.add(segs[1].toLowerCase());
+        }
+    }
+    const out: AgentModel[] = [];
+    const seen = new Set<string>();
+    for (const m of catalog) {
+        if (hidden.has(m.id.toLowerCase())) continue;
+        seen.add(m.id.toLowerCase());
+        out.push(m);
+    }
+    for (const [key, tbl] of tables) {
+        const segs = segments.get(key) ?? [];
+        if (segs.length !== 2 || segs[0] !== 'model') continue;
+        const id = segs[1].trim();
+        if (!id || hidden.has(id.toLowerCase()) || seen.has(id.toLowerCase())) continue;
+        seen.add(id.toLowerCase());
+        const name = tbl.strings.get('name')?.trim();
+        const desc = tbl.strings.get('description')?.trim();
+        const supports = tbl.bools.get('supports_reasoning_effort');
+        const rawEfforts = tbl.arrays.get('reasoning_efforts');
+        const efforts =
+            supports === false
+                ? []
+                : rawEfforts
+                  ? orderEfforts(rawEfforts.map(s => s.trim().toLowerCase()).filter(Boolean))
+                  : undefined;
+        const defEffort = (tbl.strings.get('default_reasoning_effort') ?? tbl.strings.get('reasoning_effort'))?.trim().toLowerCase() || '';
+        out.push({
+            id,
+            ...(name && name !== id ? { label: name } : {}),
+            ...(desc ? { description: desc } : {}),
+            ...(efforts ? { efforts } : {}),
+            ...(defEffort && efforts?.length ? { defaultEffort: defEffort } : {}),
+        });
+    }
+    return out;
 }
 
 const LIST_TTL_MS = 5 * 60_000;
@@ -262,28 +433,43 @@ function piModels(): Promise<AgentModel[]> {
 }
 
 /** The models `agent` can start on here; empty when it has no list. */
-export async function agentModels(agent: string): Promise<AgentModel[]> {
+export async function agentModels(agent: string, roots: AgentConfigRoots = {}): Promise<AgentModel[]> {
+    const hasRoots = roots.env !== undefined || roots.home !== undefined;
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
     switch (agent) {
         case 'claude':
             return CLAUDE_MODELS;
-        case 'codex':
+        case 'codex': {
+            const p = hasRoots
+                ? path.join(env.CODEX_HOME?.trim() ? expandHome(env.CODEX_HOME.trim(), home) : path.join(home, '.codex'), 'models_cache.json')
+                : codexCatalogPath();
             try {
-                return codexCatalogModels(await fs.promises.readFile(codexCatalogPath(), 'utf8'));
+                return codexCatalogModels(await fs.promises.readFile(p, 'utf8'));
             } catch {
                 return [];
             }
+        }
         case 'pi':
             return piModels();
         case 'omp':
             return listedModels('omp', ['models', '--json'], ompListedModels);
         case 'agy':
             return listedModels('agy', ['models'], agyListedModels);
-        case 'grok':
+        case 'grok': {
+            const gHome = hasRoots ? grokHomeDir(env, home) : grokHomeDir();
+            let catalog: AgentModel[] = [];
             try {
-                return grokCatalogModels(await fs.promises.readFile(grokCatalogPath(), 'utf8'));
+                catalog = grokCatalogModels(await fs.promises.readFile(path.join(gHome, 'models_cache.json'), 'utf8'));
             } catch {
-                return [];
+                /* no models_cache.json */
             }
+            try {
+                return grokConfigModels(catalog, await fs.promises.readFile(path.join(gHome, 'config.toml'), 'utf8'));
+            } catch {
+                return catalog;
+            }
+        }
         default:
             return [];
     }
@@ -291,28 +477,13 @@ export async function agentModels(agent: string): Promise<AgentModel[]> {
 
 /**
  * The top-level `key = "value"` pairs of a TOML file, and those of each
- * `[table]` under its dotted name. Enough of TOML for Codex's own
- * `model` / `model_reasoning_effort` / `profile`.
+ * `[table]` under its dotted name. Enough of TOML for Codex's and Grok's
+ * config files.
  */
 export function tomlStrings(text: string): Map<string, Map<string, string>> {
-    const out = new Map<string, Map<string, string>>([['', new Map()]]);
-    let table = '';
-    for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line || line.startsWith('#')) continue;
-        const t = /^\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$/.exec(line);
-        if (t) {
-            table = t[1].split('.').map(p => p.trim().replace(/^"(.*)"$/, '$1')).join('.');
-            if (!out.has(table)) out.set(table, new Map());
-            continue;
-        }
-        if (line.startsWith('[')) {
-            table = '\u0000'; // an array of tables: not read
-            continue;
-        }
-        const kv = /^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
-        if (kv && table !== '\u0000') out.get(table)?.set(kv[1], kv[2] !== undefined ? kv[2].replace(/\\(.)/g, '$1') : kv[3]);
-    }
+    const { tables } = parseToml(text);
+    const out = new Map<string, Map<string, string>>();
+    for (const [k, v] of tables) out.set(k, v.strings);
     return out;
 }
 
@@ -330,25 +501,85 @@ function expandHome(raw: string, home: string): string {
     return raw;
 }
 
-function readJsonObject(file: string): Record<string, unknown> | null {
+function stripJsonComments(text: string): string {
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (inStr) {
+            out += ch;
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') {
+            inStr = true;
+            out += ch;
+            continue;
+        }
+        if (ch === '/' && next === '/') {
+            while (i < text.length && text[i] !== '\n') i++;
+            if (i < text.length) out += '\n';
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            i += 2;
+            while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
+            i++;
+            continue;
+        }
+        out += ch;
+    }
+    return out;
+}
+
+function readJsonObject(file: string, allowComments = false): Record<string, unknown> | null {
     const text = readText(file);
     if (text == null) return null;
     try {
-        const v: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+        const clean = text.replace(/^\uFEFF/, '');
+        const v: unknown = JSON.parse(allowComments ? stripJsonComments(clean).replace(/,\s*([}\]])/g, '$1') : clean);
         return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
     } catch {
         return null;
     }
 }
 
+/** Codex's default visible model from `$CODEX_HOME/models_cache.json` (lowest numeric priority, else first visible). */
+function codexCatalogDefaultModel(codexHome: string): string | undefined {
+    const obj = readJsonObject(path.join(codexHome, 'models_cache.json'));
+    const models = obj?.models;
+    if (!Array.isArray(models)) return undefined;
+    let bestSlug: string | undefined;
+    let bestPriority = Infinity;
+    for (const raw of models) {
+        const m = (raw ?? {}) as { slug?: unknown; visibility?: unknown; priority?: unknown };
+        if (typeof m.slug !== 'string' || !m.slug.trim()) continue;
+        if (m.visibility !== undefined && m.visibility !== 'list') continue;
+        const prio = typeof m.priority === 'number' && Number.isFinite(m.priority) ? m.priority : Infinity;
+        if (bestSlug === undefined || prio < bestPriority) {
+            bestSlug = m.slug.trim();
+            bestPriority = prio;
+        }
+    }
+    return bestSlug;
+}
+
 /**
  * What Codex starts on: `model` and `model_reasoning_effort` from
  * `$CODEX_HOME/config.toml`, then the folder's `.codex/config.toml`, a
- * `profile` set there taking its `[profiles.<name>]` values over the rest.
+ * `profile` set there taking its `[profiles.<name>]` values over the rest;
+ * when `model` is unset, Codex's default visible model from
+ * `$CODEX_HOME/models_cache.json`.
  */
 export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const env = roots.env ?? process.env;
-    const home = env.CODEX_HOME?.trim() || path.join(roots.home ?? os.homedir(), '.codex');
+    const homeDir = roots.home ?? os.homedir();
+    const envHome = env.CODEX_HOME?.trim();
+    const home = envHome ? expandHome(envHome, homeDir) : path.join(homeDir, '.codex');
     const files = [path.join(home, 'config.toml')];
     if (roots.cwd) files.push(path.join(roots.cwd, '.codex', 'config.toml'));
     // The files merge key by key, the folder's last; a profile is looked up once, in the merged tables.
@@ -365,7 +596,7 @@ export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const top = merged.get('') ?? new Map<string, string>();
     const profile = top.get('profile')?.trim();
     const prof = profile ? merged.get(`profiles.${profile}`) : undefined;
-    const model = (prof?.get('model') ?? top.get('model'))?.trim() || undefined;
+    const model = (prof?.get('model') ?? top.get('model'))?.trim() || codexCatalogDefaultModel(home) || undefined;
     const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;
     return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
@@ -373,24 +604,85 @@ export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
 /**
  * What Claude Code starts on with no `--model` / `--effort`: its settings'
  * `model` and `effortLevel` (user, then the folder's project and local
- * files, then managed), under `ANTHROPIC_MODEL` and
- * `CLAUDE_CODE_EFFORT_LEVEL`; an alias mapped to another model by
- * `ANTHROPIC_DEFAULT_*_MODEL` is that model. "default" names nothing.
+ * files, then managed), under `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_MODEL`,
+ * and `CLAUDE_CODE_EFFORT_LEVEL`; an alias mapped to another model by
+ * `ANTHROPIC_DEFAULT_*_MODEL` is that model. When unset, reads `~/.claude.json`
+ * (`orgModelDefaultCache` or subscription tier's default alias).
  */
 export function claudeCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const env = roots.env ?? process.env;
-    const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(roots.home ?? os.homedir(), '.claude');
+    const home = roots.home ?? os.homedir();
+    const customDir = env.CLAUDE_CONFIG_DIR?.trim();
+    const configDir = customDir ? expandHome(customDir, home) : path.join(home, '.claude');
     const layers = roots.managed === undefined ? claudeSettingsLayers(configDir, roots.cwd ?? null) : claudeSettingsLayers(configDir, roots.cwd ?? null, roots.managed);
     const c = claudeModelConfig(env, layers);
-    return { ...(c?.start ? { model: c.start } : {}), ...(c?.effort ? { effort: c.effort } : {}) };
+    const mergedEnv: Record<string, string | undefined> = { ...env };
+    const modelEffort = new Map<string, string>();
+    for (const layer of layers) {
+        if (!layer || typeof layer !== 'object') continue;
+        const e = layer.env;
+        if (e && typeof e === 'object' && !Array.isArray(e)) {
+            for (const [k, v] of Object.entries(e as Record<string, unknown>)) if (typeof v === 'string') mergedEnv[k] = v;
+        }
+        const ms = layer.modelSettings;
+        if (ms && typeof ms === 'object' && !Array.isArray(ms)) {
+            for (const [k, raw] of Object.entries(ms as Record<string, unknown>)) {
+                const lv = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>).effortLevel : undefined;
+                if (typeof lv === 'string' && lv.trim() && lv.trim().toLowerCase() !== 'unset') {
+                    modelEffort.set(k.toLowerCase(), lv.trim().toLowerCase());
+                }
+            }
+        }
+    }
+    const resolveAlias = (name: string): string => {
+        const base = name.toLowerCase().replace(/\[1m\]$/, '') as 'fable' | 'opus' | 'sonnet' | 'haiku';
+        return c?.aliases?.[base] ?? name;
+    };
+    let model = c?.start || undefined;
+    const envModelRaw = mergedEnv.ANTHROPIC_MODEL?.trim().toLowerCase();
+    if (!model && envModelRaw !== 'default') {
+        const defEnv = mergedEnv.ANTHROPIC_DEFAULT_MODEL?.trim();
+        if (defEnv && defEnv.toLowerCase() !== 'default' && defEnv.toLowerCase() !== 'inherit') {
+            model = resolveAlias(defEnv);
+        }
+    }
+    if (!model) {
+        const stateFile = customDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json');
+        const st = readJsonObject(stateFile);
+        if (st) {
+            const orgDef = typeof st.orgModelDefaultCache === 'string' ? st.orgModelDefaultCache.trim() : '';
+            if (orgDef && orgDef.toLowerCase() !== 'default') {
+                model = resolveAlias(orgDef);
+            } else if (st.oauthAccount && typeof st.oauthAccount === 'object' && !Array.isArray(st.oauthAccount)) {
+                const oa = st.oauthAccount as Record<string, unknown>;
+                const orgType = typeof oa.organizationType === 'string' ? oa.organizationType.trim().toLowerCase() : '';
+                const billing = typeof oa.billingType === 'string' ? oa.billingType.trim().toLowerCase() : '';
+                const rateTier = typeof oa.organizationRateLimitTier === 'string' ? oa.organizationRateLimitTier.trim().toLowerCase() : '';
+                const isOpusDefault =
+                    orgType === 'claude_max' ||
+                    orgType === 'claude_team' ||
+                    orgType === 'claude_enterprise' ||
+                    orgType === 'claude_pro' ||
+                    billing === 'stripe_subscription' ||
+                    /(?:max|team|enterprise|pro)/.test(rateTier);
+                model = resolveAlias(isOpusDefault ? 'opus' : 'sonnet');
+            }
+        }
+    }
+    let effort = c?.effort || undefined;
+    if (!effort && model) {
+        effort = modelEffort.get(model.toLowerCase()) || undefined;
+    }
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
 /**
  * What pi starts on with no `--model` / `--thinking`: `defaultProvider` +
  * `defaultModel` (joined as `provider/model`, as `pi --list-models` lists
  * them) and `modelThinkingLevels["provider/model"]` over
- * `defaultThinkingLevel`, from `$PI_CODING_AGENT_DIR/settings.json` (else
- * `~/.pi/agent/settings.json`), then the folder's `.pi/settings.json`.
+ * `defaultThinkingLevel` (defaulting to pi's `"medium"` when a model is set),
+ * from `$PI_CODING_AGENT_DIR/settings.json` (else `~/.pi/agent/settings.json`),
+ * then the folder's `.pi/settings.json`.
  */
 export function piCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const env = roots.env ?? process.env;
@@ -429,24 +721,410 @@ export function piCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
         }
     }
     const model = defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;
-    const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || undefined;
+    const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || (model ? 'medium' : undefined);
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+const OMP_THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'auto']);
+
+function unquoteYamlScalar(raw: string): string {
+    let s = raw.trim();
+    if (!s) return '';
+    const q = s[0];
+    if (q === '"' || q === "'") {
+        let out = '';
+        for (let i = 1; i < s.length; i++) {
+            if (q === '"' && s[i] === '\\' && i + 1 < s.length) {
+                i++;
+                out += s[i];
+            } else if (s[i] === q) {
+                return out.trim();
+            } else {
+                out += s[i];
+            }
+        }
+        return out.trim();
+    }
+    const hash = s.indexOf(' #');
+    if (hash >= 0) s = s.slice(0, hash).trim();
+    if (s === 'null' || s === '~') return '';
+    return s;
+}
+
+function parseOmpYaml(text: string): { hasDefaultRole: boolean; defaultRole?: string; hasDefaultThinking: boolean; defaultThinking?: string } {
+    let hasDefaultRole = false;
+    let defaultRole: string | undefined;
+    let hasDefaultThinking = false;
+    let defaultThinking: string | undefined;
+    let inModelRoles = false;
+    let rolesIndent = -1;
+    for (const raw of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const indent = raw.length - raw.trimStart().length;
+        if (indent === 0) {
+            inModelRoles = false;
+            rolesIndent = -1;
+            const m = /^([A-Za-z0-9_-]+)\s*:(.*)$/.exec(trimmed);
+            if (!m) continue;
+            const key = m[1];
+            const rest = m[2].trim();
+            if (key === 'defaultThinkingLevel') {
+                hasDefaultThinking = true;
+                const val = unquoteYamlScalar(rest).toLowerCase();
+                defaultThinking = val || undefined;
+            } else if (key === 'modelRoles') {
+                if (rest.startsWith('{')) {
+                    const dm = /(?:^|[{,\s])(?:"default"|'default'|default)\s*:\s*("[^"]*"|'[^']*'|[^,}\s#]+)/.exec(rest);
+                    if (dm) {
+                        hasDefaultRole = true;
+                        defaultRole = unquoteYamlScalar(dm[1]) || undefined;
+                    }
+                } else if (!rest || rest.startsWith('#')) {
+                    inModelRoles = true;
+                }
+            }
+            continue;
+        }
+        if (inModelRoles) {
+            if (rolesIndent < 0) rolesIndent = indent;
+            if (indent !== rolesIndent) continue;
+            const dm = /^(?:"default"|'default'|default)\s*:(.*)$/.exec(trimmed);
+            if (dm) {
+                hasDefaultRole = true;
+                defaultRole = unquoteYamlScalar(dm[1]) || undefined;
+            }
+        }
+    }
+    return { hasDefaultRole, defaultRole, hasDefaultThinking, defaultThinking };
+}
+
+function firstExisting(paths: string[]): string | null {
+    for (const p of paths) {
+        try {
+            if (fs.existsSync(p)) return p;
+        } catch {
+            /* ignore */
+        }
+    }
+    return null;
+}
+
+/**
+ * What omp starts on with no `--model` / `--thinking`: `modelRoles.default`
+ * (splitting an optional `:thinking` suffix) and `defaultThinkingLevel`
+ * (omp's schema default `"high"` when config exists and it is unset), from
+ * `~/.omp/agent/config.yml` (or profile / `$PI_CODING_AGENT_DIR`), then
+ * `<cwd>/.omp/config.yml`.
+ */
+export function ompCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const profile = env.OMP_PROFILE?.trim() || env.PI_PROFILE?.trim() || '';
+    const envDir = env.PI_CODING_AGENT_DIR?.trim();
+    const agentDir = profile
+        ? path.join(home, '.omp', 'profiles', profile, 'agent')
+        : envDir
+          ? expandHome(envDir, home)
+          : path.join(home, '.omp', 'agent');
+    const files: string[] = [];
+    const globalFile = firstExisting([path.join(agentDir, 'config.yml'), path.join(agentDir, 'config.yaml')]);
+    if (globalFile) files.push(globalFile);
+    if (roots.cwd) {
+        const projFile = firstExisting([path.join(roots.cwd, '.omp', 'config.yml'), path.join(roots.cwd, '.omp', 'config.yaml')]);
+        if (projFile) files.push(projFile);
+    }
+    if (!files.length) return {};
+    let defaultRole: string | undefined;
+    let defaultThinking: string | undefined;
+    let sawFile = false;
+    for (const f of files) {
+        const text = readText(f);
+        if (text == null) continue;
+        sawFile = true;
+        const parsed = parseOmpYaml(text);
+        if (parsed.hasDefaultRole) defaultRole = parsed.defaultRole;
+        if (parsed.hasDefaultThinking) defaultThinking = parsed.defaultThinking;
+    }
+    if (!sawFile) return {};
+    let model = defaultRole;
+    let roleEffort: string | undefined;
+    if (model) {
+        const colon = model.lastIndexOf(':');
+        if (colon > 0) {
+            const suffix = model.slice(colon + 1).trim().toLowerCase();
+            if (OMP_THINKING_LEVELS.has(suffix)) {
+                model = model.slice(0, colon).trim() || undefined;
+                roleEffort = suffix;
+            }
+        }
+    }
+    const effort = roleEffort || defaultThinking || 'high';
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+const AGY_EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+function agySplit(raw: string): { base: string; effort?: string } {
+    const lm = /^(.*\S)\s*\(([A-Za-z]+)\)$/.exec(raw);
+    if (lm && AGY_EFFORTS.has(lm[2].toLowerCase())) {
+        return { base: lm[1].trim(), effort: lm[2].toLowerCase() };
+    }
+    if (!/\s/.test(raw)) {
+        const im = /^(.+)-([a-z]+)$/.exec(raw);
+        if (im && AGY_EFFORTS.has(im[2])) return { base: im[1], effort: im[2] };
+    }
+    return { base: raw };
+}
+
+/**
+ * What Antigravity (`agy`) starts on with no `--model` / `--effort`:
+ * `settings.json`'s `model` (and optional `effort`) under its app data dir
+ * (`$ANTIGRAVITY_APP_DATA_DIR`, `$JETSKI_APP_DATA_DIR`, or
+ * `${ANTIGRAVITY_GEMINI_DIR:-~/.gemini}/antigravity-cli`), matched against
+ * `agy models` so a saved label like `"Gemini 4 Neon (XHigh)"` resolves to
+ * its id and effort.
+ */
+export function agyCurrent(roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const geminiDir = env.ANTIGRAVITY_GEMINI_DIR?.trim() ? expandHome(env.ANTIGRAVITY_GEMINI_DIR.trim(), home) : path.join(home, '.gemini');
+    const dirs: string[] = [];
+    for (const raw of [env.ANTIGRAVITY_APP_DATA_DIR?.trim(), env.JETSKI_APP_DATA_DIR?.trim(), path.join(geminiDir, 'antigravity-cli')]) {
+        if (!raw) continue;
+        const d = expandHome(raw, home);
+        if (!dirs.includes(d)) dirs.push(d);
+    }
+    let settings: Record<string, unknown> | null = null;
+    for (const d of dirs) {
+        const obj = readJsonObject(path.join(d, 'settings.json'));
+        if (obj) {
+            settings = obj;
+            break;
+        }
+    }
+    if (!settings) return {};
+    const rawModel = typeof settings.model === 'string' ? settings.model.trim() : '';
+    const rawEffort = typeof settings.effort === 'string' ? settings.effort.trim().toLowerCase() : '';
+    let model: string | undefined;
+    let effort: string | undefined = rawEffort || undefined;
+    if (rawModel) {
+        const low = rawModel.toLowerCase();
+        const direct = models.find(m => m.id.toLowerCase() === low || (m.label && m.label.toLowerCase() === low));
+        if (direct) {
+            model = direct.id;
+            effort = effort || agySplit(direct.label || direct.id).effort || agySplit(direct.id).effort;
+        } else {
+            const split = agySplit(rawModel);
+            effort = effort || split.effort;
+            const baseLow = split.base.toLowerCase();
+            const family = models.filter(m => {
+                const ms = agySplit(m.label || m.id);
+                const is = agySplit(m.id);
+                return ms.base.toLowerCase() === baseLow || is.base.toLowerCase() === baseLow;
+            });
+            if (family.length) {
+                const picked = (effort ? family.find(m => (agySplit(m.label || m.id).effort || agySplit(m.id).effort) === effort) : undefined) ?? family[0];
+                model = picked.id;
+                effort = effort || agySplit(picked.label || picked.id).effort || agySplit(picked.id).effort;
+            } else {
+                model = /\s/.test(rawModel) ? split.base : rawModel;
+            }
+        }
+    }
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+/**
+ * What Grok Build starts on with no `-m` / `--reasoning-effort`:
+ * `[models].default` and `[models].default_reasoning_effort` from
+ * `$GROK_HOME/managed_config.toml`, `$GROK_HOME/config.toml`,
+ * `<cwd>/.grok/config.toml`, and `GROK_CONFIG` / `GROK_CONFIG_PATH`; when
+ * `[models].default` is unset or not among the known models, falls back to
+ * `$GROK_HOME/settings_cache.json`'s `payload.settings.default_model`.
+ */
+export function grokCurrent(roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const gHome = grokHomeDir(env, home);
+    const tomlFiles = [path.join(gHome, 'managed_config.toml'), path.join(gHome, 'config.toml')];
+    if (roots.cwd) tomlFiles.push(path.join(roots.cwd, '.grok', 'config.toml'));
+    let defaultModel: string | undefined;
+    let defaultEffort: string | undefined;
+    const hidden = new Set<string>();
+    const applyToml = (text: string) => {
+        const { tables, segments } = parseToml(text);
+        const ms = tables.get('models');
+        if (ms) {
+            const d = ms.strings.get('default')?.trim();
+            if (d) defaultModel = d;
+            const e = ms.strings.get('default_reasoning_effort')?.trim().toLowerCase();
+            if (e) defaultEffort = e;
+            for (const h of ms.arrays.get('hidden_models') ?? []) hidden.add(h.toLowerCase());
+        }
+        for (const [k, tbl] of tables) {
+            const segs = segments.get(k) ?? [];
+            if (segs.length === 2 && segs[0] === 'model') {
+                const hid = tbl.bools.get('hidden');
+                if (hid === true) hidden.add(segs[1].toLowerCase());
+                else if (hid === false) hidden.delete(segs[1].toLowerCase());
+            }
+        }
+    };
+    const applyJsonOverlay = (obj: Record<string, unknown>) => {
+        const ms = obj.models;
+        if (!ms || typeof ms !== 'object' || Array.isArray(ms)) return;
+        const m = ms as Record<string, unknown>;
+        if (typeof m.default === 'string' && m.default.trim()) defaultModel = m.default.trim();
+        if (typeof m.default_reasoning_effort === 'string' && m.default_reasoning_effort.trim()) {
+            defaultEffort = m.default_reasoning_effort.trim().toLowerCase();
+        }
+        if (Array.isArray(m.hidden_models)) {
+            for (const h of m.hidden_models) if (typeof h === 'string' && h.trim()) hidden.add(h.trim().toLowerCase());
+        }
+    };
+    for (const f of tomlFiles) {
+        const text = readText(f);
+        if (text != null) applyToml(text);
+    }
+    const inlineCfg = env.GROK_CONFIG?.trim();
+    const cfgPath = env.GROK_CONFIG_PATH?.trim();
+    let inlineApplied = false;
+    if (inlineCfg) {
+        try {
+            const v: unknown = JSON.parse(inlineCfg);
+            if (v && typeof v === 'object' && !Array.isArray(v)) {
+                applyJsonOverlay(v as Record<string, unknown>);
+                inlineApplied = true;
+            }
+        } catch {
+            /* malformed GROK_CONFIG falls through to GROK_CONFIG_PATH */
+        }
+    }
+    if (!inlineApplied && cfgPath) {
+        const p = expandHome(cfgPath, home);
+        if (p.toLowerCase().endsWith('.json')) {
+            const o = readJsonObject(p);
+            if (o) applyJsonOverlay(o);
+        } else {
+            const t = readText(p);
+            if (t != null) applyToml(t);
+        }
+    }
+    const resolveUsable = (id: string | undefined): string | undefined => {
+        if (!id) return undefined;
+        const low = id.toLowerCase();
+        if (hidden.has(low)) return undefined;
+        if (models.length > 0) {
+            const hit = models.find(m => m.id.toLowerCase() === low);
+            return hit?.id;
+        }
+        return id;
+    };
+    let model = resolveUsable(defaultModel);
+    if (!model) {
+        const sc = readJsonObject(path.join(gHome, 'settings_cache.json'));
+        let payload: Record<string, unknown> | null = null;
+        if (typeof sc?.payload === 'string') {
+            try {
+                const v: unknown = JSON.parse(sc.payload);
+                if (v && typeof v === 'object' && !Array.isArray(v)) payload = v as Record<string, unknown>;
+            } catch {
+                /* ignore malformed payload */
+            }
+        } else if (sc?.payload && typeof sc.payload === 'object' && !Array.isArray(sc.payload)) {
+            payload = sc.payload as Record<string, unknown>;
+        }
+        const settings = payload?.settings as { default_model?: unknown } | undefined;
+        const cached = typeof settings?.default_model === 'string' ? settings.default_model.trim() : '';
+        model = resolveUsable(cached);
+    }
+    return { ...(model ? { model } : {}), ...(defaultEffort ? { effort: defaultEffort } : {}) };
+}
+
+/**
+ * What OpenCode starts on: `model` (and optional `variant`) from
+ * `opencode.json[c]` (user, `$OPENCODE_CONFIG_DIR`, `$OPENCODE_CONFIG`,
+ * `<cwd>/opencode.json[c]`, `$OPENCODE_CONFIG_CONTENT`), falling back to
+ * `${XDG_STATE_HOME:-~/.local/state}/opencode/model.json`'s `recent[0]` and
+ * `variant[model]`.
+ */
+export function opencodeCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const xdgConfig = env.XDG_CONFIG_HOME?.trim();
+    const configBase = xdgConfig && path.isAbsolute(xdgConfig) ? xdgConfig : path.join(home, '.config');
+    const cfgFiles: string[] = [];
+    const addJsonPair = (dir: string) => {
+        const f = firstExisting([path.join(dir, 'opencode.json'), path.join(dir, 'opencode.jsonc')]);
+        if (f) cfgFiles.push(f);
+    };
+    addJsonPair(path.join(configBase, 'opencode'));
+    const envCfgDir = env.OPENCODE_CONFIG_DIR?.trim();
+    if (envCfgDir) addJsonPair(expandHome(envCfgDir, home));
+    const envCfgFile = env.OPENCODE_CONFIG?.trim();
+    if (envCfgFile) cfgFiles.push(expandHome(envCfgFile, home));
+    const projDisabled = /^(?:1|true)$/i.test(env.OPENCODE_CONFIG_PROJECT_DISABLE?.trim() ?? '');
+    if (roots.cwd && !projDisabled) addJsonPair(roots.cwd);
+    let model: string | undefined;
+    let configVariant: string | undefined;
+    const applyConfig = (obj: Record<string, unknown>) => {
+        if (typeof obj.model === 'string' && obj.model.trim()) model = obj.model.trim();
+        if (typeof obj.variant === 'string' && obj.variant.trim()) configVariant = obj.variant.trim().toLowerCase();
+    };
+    for (const f of cfgFiles) {
+        const obj = readJsonObject(f, true);
+        if (obj) applyConfig(obj);
+    }
+    const inlineContent = env.OPENCODE_CONFIG_CONTENT?.trim();
+    if (inlineContent) {
+        try {
+            const v: unknown = JSON.parse(stripJsonComments(inlineContent.replace(/^\uFEFF/, '')).replace(/,\s*([}\]])/g, '$1'));
+            if (v && typeof v === 'object' && !Array.isArray(v)) applyConfig(v as Record<string, unknown>);
+        } catch {
+            /* ignore malformed OPENCODE_CONFIG_CONTENT */
+        }
+    }
+    const xdgState = env.XDG_STATE_HOME?.trim();
+    const stateBase = xdgState && path.isAbsolute(xdgState) ? xdgState : path.join(home, '.local', 'state');
+    const state = readJsonObject(path.join(stateBase, 'opencode', 'model.json'));
+    if (!model && Array.isArray(state?.recent)) {
+        for (const r of state.recent) {
+            const o = (r ?? {}) as { providerID?: unknown; modelID?: unknown };
+            if (typeof o.providerID === 'string' && o.providerID.trim() && typeof o.modelID === 'string' && o.modelID.trim()) {
+                model = `${o.providerID.trim()}/${o.modelID.trim()}`;
+                break;
+            }
+        }
+    }
+    let effort: string | undefined;
+    const variants = state?.variant;
+    if (model && variants && typeof variants === 'object' && !Array.isArray(variants)) {
+        const raw = (variants as Record<string, unknown>)[model];
+        if (typeof raw === 'string' && raw.trim()) effort = raw.trim().toLowerCase();
+    }
+    if (!effort) effort = configVariant;
     return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
 /** What agent starts on with no flags, where its config can be read. */
-export function agentCurrent(agent: string, roots: AgentConfigRoots = {}): AgentCurrent {
+export function agentCurrent(agent: string, roots: AgentConfigRoots = {}, models: AgentModel[] = []): AgentCurrent {
     if (agent === 'claude') return claudeCurrent(roots);
     if (agent === 'codex') return codexCurrent(roots);
     if (agent === 'pi') return piCurrent(roots);
+    if (agent === 'omp') return ompCurrent(roots);
+    if (agent === 'agy') return agyCurrent(roots, models);
+    if (agent === 'grok') return grokCurrent(roots, models);
+    if (agent === 'opencode') return opencodeCurrent(roots);
     return {};
 }
 
 /** GET /api/herdr/models' answer for agent; cwd is the chat's folder, for its project settings. */
 export async function agentLaunch(agent: string, roots: AgentConfigRoots = {}): Promise<AgentLaunch> {
-    const models = await agentModels(agent);
+    const models = await agentModels(agent, roots);
     const l = LAUNCH[agent];
-    if (!l) return { models, efforts: [] };
-    const current = agentCurrent(agent, roots);
+    const current = agentCurrent(agent, roots, models);
+    if (!l) return { models, efforts: [], ...(current.model || current.effort ? { current } : {}) };
     return {
         models,
         efforts: l.efforts,

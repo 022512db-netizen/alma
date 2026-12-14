@@ -46,3 +46,49 @@ func TestAgyRunningModels(t *testing.T) {
 		t.Errorf("unlisted checked %q", checked)
 	}
 }
+
+func TestAgyLaunchModels(t *testing.T) {
+	raw := AgentLaunch{
+		Efforts:       AgyEfforts,
+		ModelArgs:     []string{"--model", "{model}"},
+		EffortArgs:    []string{"--effort", "{effort}"},
+		CurrentModel:  "gemini-4-neon-xhigh",
+		CurrentEffort: "xhigh",
+		Models: []AgentModelOption{
+			{ID: "gemini-4-neon-high", Label: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-neon-xhigh", Label: "Gemini 4 Neon (XHigh)"},
+			{ID: "gemini-4-neon-low", Label: "Gemini 4 Neon (Low)"},
+			{ID: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)"},
+			{ID: "claude-opus-5-5-low", Label: "Claude Opus 5.5 (Low)"},
+			{ID: "claude-opus-5-5-medium", Label: "Claude Opus 5.5 (Medium)"},
+			{ID: "claude-opus-5-5-high", Label: "Claude Opus 5.5 (High)"},
+		},
+	}
+	l := AgyLaunchModels(raw)
+	if l.CurrentModel != "gemini-4-neon" || l.CurrentEffort != "xhigh" {
+		t.Fatalf("current: %q %q", l.CurrentModel, l.CurrentEffort)
+	}
+	if got := l.ModelName(l.StartModel("")); got != "Gemini 4 Neon" {
+		t.Errorf("modelName: %q", got)
+	}
+	if got := l.StartEffort("", ""); got != "xhigh" {
+		t.Errorf("startEffort: %q", got)
+	}
+	if got := l.EffortsFor(""); !slices.Equal(got, []string{"low", "high", "xhigh"}) {
+		t.Errorf("default efforts: %v", got)
+	}
+	// Picking Claude Opus 5.5 (which doesn't take xhigh) falls back to its default (medium), and emits non-conflicting base args.
+	if got := l.StartEffort("claude-opus-5-5", ""); got != "medium" {
+		t.Errorf("opus startEffort: %q", got)
+	}
+	if got := l.Args("gemini-4-neon", "low"); !slices.Equal(got, []string{"--model", "gemini-4-neon", "--effort", "low"}) {
+		t.Errorf("args: %v", got)
+	}
+	// Non-thinking model hides efforts and drops --effort.
+	if got := l.EffortsFor("gemini-pro-orchestrator-neon"); len(got) != 0 {
+		t.Errorf("orchestrator efforts: %v", got)
+	}
+	if got := l.Args("gemini-pro-orchestrator-neon", "high"); !slices.Equal(got, []string{"--model", "gemini-pro-orchestrator-neon"}) {
+		t.Errorf("orchestrator args: %v", got)
+	}
+}

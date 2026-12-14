@@ -55,6 +55,9 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 					time.AfterFunc(5*time.Second, func() { a.update(func() {}) })
 					return
 				}
+				if l.agent == "agy" {
+					opts = herdr.AgyLaunchModels(opts)
+				}
 				l.opts, l.loaded = opts, true
 				l.restore()
 			})
@@ -74,8 +77,17 @@ func (l *hdsLaunch) restore() {
 	if !artPrefGet(hdsLaunchPrefKey(l.agent), &pref) {
 		return
 	}
-	if pref.Model != "" && l.opts.Model(pref.Model) != nil {
-		l.model = pref.Model
+	if pref.Model != "" {
+		if l.opts.Model(pref.Model) != nil {
+			l.model = pref.Model
+		} else if l.agent == "agy" {
+			if base, lv := herdr.AgySplitModel(pref.Model); base != "" && l.opts.Model(base) != nil {
+				l.model = base
+				if pref.Effort == "" && lv != "" {
+					pref.Effort = lv
+				}
+			}
+		}
 	}
 	if pref.Effort != "" && slices.Contains(l.opts.EffortsFor(l.model), pref.Effort) {
 		l.effort = pref.Effort
@@ -113,10 +125,30 @@ func (l *hdsLaunch) setEffort(e string) {
 }
 
 // hdsLaunchPickers are the model and level chips of a new chat's tool row,
-// and their popovers (hds_picker.go); nothing while the host hasn't said,
-// or the agent can't be started on a pick.
+// and their popovers (hds_picker.go); nothing while the host hasn't said.
+// An agent with no launch flags (e.g. OpenCode) still shows its configured
+// model and thinking level as quiet read-only chips when known.
 func (a *App) hdsLaunchPickers(c *ui.Context, p *theme.Palette, l *hdsLaunch, busy bool) {
-	if l == nil || !l.loaded || !l.opts.CanPick() {
+	if l == nil || !l.loaded {
+		return
+	}
+	if !l.opts.CanPick() {
+		if l.opts.CurrentModel == "" && l.opts.CurrentEffort == "" {
+			return
+		}
+		ui.Row(c.Key("hds-launch-info")).AlignItems(ui.Center).Gap(6.5).MinWidth(0).Shrink(1).Children(func() {
+			if l.opts.CurrentModel != "" {
+				ui.Text(c.Key("model"), l.opts.ModelName(l.opts.CurrentModel)).FontSize(textXs).LineHeight(lhXs).
+					TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(180)
+			}
+			if l.opts.CurrentEffort != "" {
+				ui.Row(c.Key("effort")).AlignItems(ui.Center).Gap(4.875).Shrink(0).Children(func() {
+					hdsEffortMeter(c, p, hdsEffortBars(l.opts.Efforts, l.opts.CurrentEffort), p.MutedForeground)
+					ui.Text(c, hdsEffortName(l.opts.CurrentEffort)).FontSize(textXs).LineHeight(lhXs).
+						TextColor(p.MutedForeground).SingleLine()
+				})
+			}
+		})
 		return
 	}
 	a.hdsPickers(c, p, &l.hdsPicker, hdsPickerView{

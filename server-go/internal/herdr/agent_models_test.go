@@ -180,16 +180,35 @@ func TestAgentModels(t *testing.T) {
 	if got := get("?agent=pi&cwd=" + url.QueryEscape(proj)); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/claude-opus-5-5","effort":"low"}}`) {
 		t.Error(got)
 	}
+	os.MkdirAll(filepath.Join(dir, "home", ".omp", "agent"), 0o755)
+	os.WriteFile(filepath.Join(dir, "home", ".omp", "agent", "config.yml"), []byte("modelRoles:\n  default: magpie/auto/gemini-4-neon\n"), 0o644)
+	if got := get("?agent=omp"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"high"}}`) {
+		t.Error(got)
+	}
+	os.MkdirAll(filepath.Join(dir, "home", ".gemini", "antigravity-cli"), 0o755)
+	os.WriteFile(filepath.Join(dir, "home", ".gemini", "antigravity-cli", "settings.json"), []byte(`{"model":"Gemini 4 Neon (High)"}`), 0o644)
+	if got := get("?agent=agy"); !strings.HasSuffix(got, `"current":{"model":"gemini-4-neon-high","effort":"high"}}`) {
+		t.Error(got)
+	}
+	os.MkdirAll(filepath.Join(dir, "home", ".config", "opencode"), 0o755)
+	os.WriteFile(filepath.Join(dir, "home", ".config", "opencode", "opencode.json"), []byte(`{"model":"magpie/auto/deepseek-v4.1-flash"}`), 0o644)
+	if got := get("?agent=opencode"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/deepseek-v4.1-flash"}}`) {
+		t.Error(got)
+	}
 	for _, line := range []string{
 		"...(current.model || current.effort ? { current } : {}),",
 		"if (agent === 'codex') return codexCurrent(roots);",
 		"if (agent === 'pi') return piCurrent(roots);",
+		"if (agent === 'omp') return ompCurrent(roots);",
+		"if (agent === 'agy') return agyCurrent(roots, models);",
+		"if (agent === 'grok') return grokCurrent(roots, models);",
+		"if (agent === 'opencode') return opencodeCurrent(roots);",
 		"const agentDir = envDir ? expandHome(envDir, home) : path.join(home, '.pi', 'agent');",
 		"const model = defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;",
-		"const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || undefined;",
+		"const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || (model ? 'medium' : undefined);",
 		"const prof = profile ? merged.get(`profiles.${profile}`) : undefined;",
 		"const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;",
-		"const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(roots.home ?? os.homedir(), '.claude');",
+		"const configDir = customDir ? expandHome(customDir, home) : path.join(home, '.claude');",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("agent-models.ts no longer has %q", line)

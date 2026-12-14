@@ -140,6 +140,53 @@ struct AgentLaunch: Equatable, Sendable {
         }
     }
 
+    /// Normalizes `agy models`' per-level entries ("gemini-4-neon-high",
+    /// "Gemini 4 Neon (High)") for a new chat's pickers: one entry per model
+    /// family whose id is the base id (`--model` + `--effort` conflict on a
+    /// suffixed variant id), with that family's exact levels, and `current`
+    /// mapped onto that family (desktop: herdr.AgyLaunchModels).
+    func agyLaunchNormalized() -> AgentLaunch {
+        if models.isEmpty {
+            var out = self
+            if let cm = out.current?.model {
+                let (base, lv) = AgentPickerState.agySplit(cm)
+                out.current = Current(model: base, effort: out.current?.effort ?? lv)
+            }
+            return out
+        }
+        struct Group { var name: String; var base: String; var first: String; var ids: [String: String] = [:] }
+        var groups: [Group] = []
+        for m in models {
+            let (name, level) = AgentPickerState.agyNameLevel(m)
+            let base = AgentPickerState.agyBase(m.id)
+            var i = groups.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
+            if i == nil {
+                groups.append(Group(name: name, base: base, first: m.id))
+                i = groups.count - 1
+            }
+            if let i, let level, groups[i].ids[level] == nil { groups[i].ids[level] = m.id }
+        }
+        var out = self
+        let curRaw = current?.model
+        let (curBase, curLv) = curRaw.map(AgentPickerState.agySplit) ?? ("", nil)
+        var nextModel = curRaw
+        let nextEffort = current?.effort ?? curLv
+        let same = { (a: String, b: String) in a.caseInsensitiveCompare(b) == .orderedSame }
+        out.models = groups.map { g in
+            let id = g.ids.isEmpty ? g.first : g.base
+            let levels = AgentPickerState.agyAllEfforts.filter { g.ids[$0] != nil }
+            let defEffort = levels.contains("medium") ? "medium" : levels.first
+            if let curRaw, same(curRaw, g.first) || same(curRaw, g.base) || same(curRaw, g.name) || same(curBase, g.base) || same(curBase, g.name) {
+                nextModel = id
+            }
+            return AgentLaunchModel(id: id, label: g.name, efforts: levels, defaultEffort: defEffort)
+        }
+        if nextModel != nil || nextEffort != nil {
+            out.current = Current(model: nextModel, effort: nextEffort)
+        }
+        return out
+    }
+
     /// The arguments that start the agent on `model` at `effort` (nil: its
     /// default), to follow any others `agent.start` is given. A model that
     /// can't be one word, or a level the model doesn't take, is left out.
@@ -265,8 +312,17 @@ final class AgentLaunchPicker {
     }
 
     private func took(_ l: AgentLaunch) {
-        launch = l
-        pick = AgentLaunchPick.saved(agent.rawValue, in: defaults).applied(to: l)
+        let norm = agent == .agy ? l.agyLaunchNormalized() : l
+        launch = norm
+        var saved = AgentLaunchPick.saved(agent.rawValue, in: defaults)
+        if agent == .agy, let m = saved.model, norm.model(m) == nil {
+            let (base, lv) = AgentPickerState.agySplit(m)
+            if norm.model(base) != nil {
+                saved.model = base
+                if saved.effort == nil, let lv { saved.effort = lv }
+            }
+        }
+        pick = saved.applied(to: norm)
     }
 
     var shown: Bool { launch?.canPick == true }
@@ -302,11 +358,14 @@ final class AgentLaunchPicker {
     }
 
     /// The level a chat on `model` (nil: the agent's default) starts on
-    /// with no flag: the configured one, else the model's own.
+    /// with no flag: the configured one where the model takes it, else the
+    /// model's own default.
     private func defaultEffort(for model: String?) -> String? {
         guard let l = launch else { return nil }
-        let current = l.current?.model.flatMap { l.listed($0)?.id }
-        return l.current?.effort ?? l.model(model ?? current)?.defaultEffort
+        let levels = l.efforts(for: model)
+        if let e = l.current?.effort, levels.contains(e) { return e }
+        let m = model != nil ? l.model(model) : l.current?.model.flatMap(l.listed)
+        return m?.defaultEffort.flatMap { levels.isEmpty || levels.contains($0) ? $0 : nil }
     }
 
     var modelName: String { state.modelName }
@@ -487,6 +546,24 @@ struct AgentPickerState: Equatable {
         return (out, checked)
     }
 
+    /// The levels agy's `--effort` takes, lowest first.
+    static let agyAllEfforts = ["none", "low", "medium", "high", "xhigh", "max"]
+
+    /// Splits an agy model id or display label into its base name/id and
+    /// thinking level ("gemini-4-neon-xhigh" → "gemini-4-neon", "xhigh").
+    static func agySplit(_ raw: String) -> (String, String?) {
+        if let open = raw.lastIndex(of: "("), raw.hasSuffix(")") {
+            let lv = raw[raw.index(after: open)..<raw.index(before: raw.endIndex)].lowercased()
+            let head = raw[..<open].trimmingCharacters(in: .whitespaces)
+            if agyAllEfforts.contains(lv), !head.isEmpty { return (head, lv) }
+        }
+        if !raw.contains(where: \.isWhitespace), let dash = raw.lastIndex(of: "-"), dash > raw.startIndex {
+            let lv = String(raw[raw.index(after: dash)...])
+            if agyAllEfforts.contains(lv) { return (String(raw[..<dash]), lv) }
+        }
+        return (raw, nil)
+    }
+
     /// A listed agy model's name and level: the label's "(High)", else the
     /// id's "-high"; no level for a model listed without one.
     static func agyNameLevel(_ m: AgentLaunchModel) -> (String, String?) {
@@ -495,9 +572,9 @@ struct AgentPickerState: Equatable {
         if let label = m.label, let open = label.lastIndex(of: "("), label.hasSuffix(")") {
             let lv = label[label.index(after: open)..<label.index(before: label.endIndex)].lowercased()
             let head = label[..<open].trimmingCharacters(in: .whitespaces)
-            if agyEfforts.contains(lv), !head.isEmpty { name = head; level = lv }
+            if agyAllEfforts.contains(lv), !head.isEmpty { name = head; level = lv }
         }
-        if let dash = m.id.lastIndex(of: "-"), agyEfforts.contains(String(m.id[m.id.index(after: dash)...])) {
+        if let dash = m.id.lastIndex(of: "-"), agyAllEfforts.contains(String(m.id[m.id.index(after: dash)...])) {
             if name == nil { name = String(m.id[..<dash]) }
             if level == nil { level = String(m.id[m.id.index(after: dash)...]) }
         }
@@ -506,7 +583,7 @@ struct AgentPickerState: Equatable {
 
     /// An agy id without its level.
     static func agyBase(_ id: String) -> String {
-        guard let dash = id.lastIndex(of: "-"), dash > id.startIndex, agyEfforts.contains(String(id[id.index(after: dash)...])) else { return id }
+        guard let dash = id.lastIndex(of: "-"), dash > id.startIndex, agyAllEfforts.contains(String(id[id.index(after: dash)...])) else { return id }
         return String(id[..<dash])
     }
 

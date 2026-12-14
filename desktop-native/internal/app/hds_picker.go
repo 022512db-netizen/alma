@@ -140,7 +140,7 @@ func (v *hdsPickerView) defaultModelName() string {
 
 var hdsEffortNames = map[string]string{
 	"off": "Off", "none": "None", "minimal": "Minimal", "low": "Low", "medium": "Medium",
-	"high": "High", "xhigh": "Extra high", "max": "Max", "ultra": "Ultra", "auto": "Auto",
+	"high": "High", "xhigh": "Extra high", "max": "Max", "ultra": "Ultra", "persistent": "Persistent", "auto": "Auto",
 }
 
 func hdsEffortName(e string) string {
