@@ -373,7 +373,7 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 	all := i18n.T("herdr.sidebar.all", "All")
 	label, pid := all, ""
 	if project != nil {
-		label, pid = project.Label, project.ID
+		label, pid = hdsWsTitle(snap, sel.Host, project), project.ID
 	}
 	ui.Row(c.Key("hds-space")).MinWidth(0).Shrink(1).AlignItems(ui.Center).
 		Transition(ui.ElementTransition{Duration: hdsEnter, Ease: hdsEaseOut,
@@ -400,13 +400,18 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 					ui.Column(c).FillWidth().Children(func() {
 						spaces := hdsWsSpaces(snap, s.spaceSort) // All first
 						for _, ws := range spaces {
-							id, name := "", all
+							id, name, machine := "", all, ""
 							if ws != nil {
 								id, name = ws.ID, ws.Label
+								machine = hdsWsMachine(snap, sel.Host, ws)
+							}
+							title := name
+							if machine != "" {
+								title = name + " · " + machine
 							}
 							on := id == pid
 							it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
-								AlignItems(ui.Center).Label(name).Role(ui.RoleMenuItemRadio).Checked(on)
+								AlignItems(ui.Center).Label(title).Role(ui.RoleMenuItemRadio).Checked(on)
 							if it.Hovered() {
 								it.Background(p.Muted)
 							}
@@ -417,6 +422,9 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 								}
 								ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).
 									TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+								if machine != "" {
+									ui.Text(c, machine).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+								}
 								if ws == nil {
 									return
 								}
@@ -692,7 +700,7 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		if project != nil && sel.Store != nil {
 			ws := *project
 			hdsPopSep(c, p)
-			hdsSection(c, p, ws.Title(), 3.25)
+			hdsSection(c, p, hdsWsTitle(sel.State.Snapshot, sel.Host, &ws), 3.25)
 			if hdsPopItem(c, p, "rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
@@ -816,7 +824,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.newTabAsked = key
 			sel.Store.RefreshAgentsIn(ws.ID)
 		}
-		hdsSection(c, p, ws.Title(), 4.875)
+		hdsSection(c, p, hdsWsTitle(snap, sel.Host, &ws), 4.875)
 		// A plain shell first: a tab needn't start an agent.
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
 		for _, k := range kinds {
@@ -856,12 +864,13 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 						continue
 					}
 					w := w
-					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(w.Title())
+					wTitle := hdsWsTitle(snap, sel.Host, &w)
+					b := ui.ButtonBase(c.Key("ws-"+w.ID)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(wTitle)
 					if b.Hovered() {
 						b.Background(p.Muted)
 					}
 					b.Children(func() {
-						ui.Text(c, w.Title()).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, wTitle).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 						ui.Text(c, "Claude Code").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					})
 					if b.Clicked() && s.newTabMenu {
@@ -1250,14 +1259,14 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 			if project != nil {
 				ui.Box(c).Height(8).Shrink(0)
 			} else if w3On() {
-				ui.Text(c, ws.Title()).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
+				ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
 					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			} else if s.byWorkspace { // .nav-gl: padding 14px 8px 4px
-				hdsGroupLabel(c, p, ws.Title(), p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
+				hdsGroupLabel(c, p, hdsWsTitle(snap, sel.Host, &ws), p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
 			} else {
 				// Under Settled's own .nav-gl a space is a step down: 400,
 				// no tracking, fainter, so the two don't read as peers.
-				ui.Text(c, ws.Title()).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
+				ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
 					TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			}
 			var tabIDs []string
@@ -1308,15 +1317,17 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 }
 
 func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on, waiting, muted bool) {
-	id, label := "", i18n.T("herdr.sidebar.all", "All")
+	id, label, title, machine := "", i18n.T("herdr.sidebar.all", "All"), i18n.T("herdr.sidebar.all", "All"), ""
 	if ws != nil {
 		id, label = ws.ID, ws.Label
+		machine = hdsWsMachine(sel.State.Snapshot, sel.Host, ws)
+		title = hdsWsTitle(sel.State.Snapshot, sel.Host, ws)
 	}
 	retro := w3On()
 	// Magpie: words in --ctl-fg on nothing, --fg on --pill hovered; the
 	// chosen one is the open page's card. Retro keeps the filled pills.
 	radius := w3Num(mgRowRadius, 999)
-	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(label)
+	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(title)
 	hov := b.Hovered()
 	fg := p.Foreground.Alpha(0.75)
 	switch {
@@ -1349,6 +1360,15 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 			hdsStatusDot(c, p, herdr.StatusBlocked, "chip:"+id)
 		}
 		ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(fg).MaxLines(1).Ellipsis("…")
+		if machine != "" {
+			mc := p.Foreground.Alpha(0.42)
+			if !retro {
+				mc = p.MutedForeground
+			} else if on {
+				mc = p.Background.Alpha(0.65)
+			}
+			ui.Text(c, machine).Shrink(0).FontSize(10.5).LineHeight(1.4).TextColor(mc).NoWrap()
+		}
 		if muted {
 			bc := p.Foreground.Alpha(0.4)
 			if !retro {
@@ -1427,7 +1447,7 @@ func (a *App) hdsNeedsYou(c *ui.Context, p *theme.Palette, sel hdsSel, needs []h
 					for _, u := range rows {
 						space := ""
 						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-							space = w.Title()
+							space = hdsWsTitle(snap, sel.Host, w)
 						}
 						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
 							a.hdsUnitRows(c, p, sel, u, space, true, activeTab, now, false)

@@ -329,7 +329,7 @@ fun AgentPaneView(paneID: String) {
                                 TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
                             } else {
                                 if (pane.agent != null) TitleToken(pane.agentStatus.label, firm = true) { AgentStatusDot(pane.agentStatus) }
-                                agents.snapshot.workspace(pane.workspaceID)?.label?.let { TitleToken(it, "folder.fill") }
+                                agents.snapshot.workspace(pane.workspaceID)?.title?.let { TitleToken(it, "folder.fill") }
                                 AgentGlyph(pane.agent, size = 10.dp)
                             }
                         }

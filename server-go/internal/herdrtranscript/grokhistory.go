@@ -105,6 +105,10 @@ func GrokTool(name string, a *jsonx.Object) (string, *jsonx.Object) {
 		return "WebFetch", obj("url", getU(a, "url"))
 	case "web_search":
 		return "WebSearch", obj("query", getU(a, "query"))
+	case "ask_user_question":
+		return "AskUserQuestion", obj("questions", getU(a, "questions"))
+	case "spawn_subagent":
+		return "Agent", obj("description", getU(a, "description"), "prompt", getU(a, "prompt"))
 	}
 	return name, a
 }
@@ -379,10 +383,19 @@ func GrokSessionIn(cwd string, since float64, sessions string, win bool) (string
 	if err != nil {
 		return "", false
 	}
+	realCwd := ""
+	if !win {
+		if r, err := filepath.EvalSymlinks(cwd); err == nil && r != "" && !GrokSameDir(r, cwd, false) {
+			realCwd = r
+		}
+	}
 	best, bestT, found := "", 0.0, false
 	for _, p := range projects {
 		dir, ok := grokDecodeDir(p)
-		if !ok || dir == "" || !GrokSameDir(dir, cwd, win) {
+		if !ok || dir == "" {
+			continue
+		}
+		if !GrokSameDir(dir, cwd, win) && (realCwd == "" || !GrokSameDir(dir, realCwd, false)) {
 			continue
 		}
 		ids, err := readdirNames(filepath.Join(sessions, p))
@@ -403,6 +416,16 @@ func GrokSessionIn(cwd string, since float64, sessions string, win bool) (string
 		}
 	}
 	return best, found
+}
+
+// GrokSessionTitle returns the session_summary recorded in a Grok Build
+// session's summary.json, or "" when absent.
+func GrokSessionTitle(id, sessions string) string {
+	src, ok := GrokSessionDir(id, sessions)
+	if !ok {
+		return ""
+	}
+	return jsonx.TrimJS(grokStr(grokSummaryOf(src).Val("session_summary")))
 }
 
 // GrokCopiesDir is grokCopiesDir: where the copies are written.
@@ -587,12 +610,21 @@ func syncCopy(file, dir string, lines []CopyLine, seen *jsMapCache[*copyWritten]
 // end); ok=false when Grok has no such session or the copy can't be
 // written.
 func GrokHistoryCopy(id, sessions, dir string) (string, bool) {
-	grokMu.Lock()
-	defer grokMu.Unlock()
 	src, ok := GrokSessionDir(id, sessions)
 	if !ok {
 		return "", false
 	}
+	return GrokHistoryCopyDir(id, src, dir)
+}
+
+// GrokHistoryCopyDir converts a Grok Build session directory (local or
+// mirrored from a remote machine) into a Claude-format transcript copy in dir.
+func GrokHistoryCopyDir(id, src, dir string) (string, bool) {
+	if id == "" || src == "" || dir == "" {
+		return "", false
+	}
+	grokMu.Lock()
+	defer grokMu.Unlock()
 	file := filepath.Join(dir, id+".jsonl")
 	stamp, ok := grokStampOf(src)
 	if !ok {

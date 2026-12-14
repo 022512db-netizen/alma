@@ -83,7 +83,7 @@ struct AgentScrubGrid: Equatable {
         let all = Self.stretches(oldest: items.compactMap(\.date).min(), hasUndated: items.contains { $0.date == nil }, now: now, calendar: calendar)
         var perSpace: [String: Int] = [:]
         for item in items { perSpace[item.workspaceID, default: 0] += 1 }
-        let names = Dictionary(workspaces.map { ($0.id, $0.label) }, uniquingKeysWith: { a, _ in a })
+        let names = Dictionary(workspaces.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         let spaces = perSpace.sorted { $0.value != $1.value ? $0.value > $1.value : (names[$0.key] ?? "") < (names[$1.key] ?? "") }
             .prefix(perSpace.count > 1 ? maxColumns : 0)
             .map { Column(workspaceID: $0.key, title: names[$0.key] ?? $0.key) }

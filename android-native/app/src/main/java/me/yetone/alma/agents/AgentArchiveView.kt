@@ -93,7 +93,7 @@ fun ArchivedChatsView(workspaceID: String? = null) {
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     val space = workspaceID?.let { snapshot.workspace(it) }
     AgentListPage(
-        title = space?.label ?: "Archived",
+        title = space?.title ?: "Archived",
         onRefresh = { scope.launch { load() } },
         overlay = {
             if (archive == null) {

@@ -164,7 +164,7 @@ object AgentNotifications {
     private fun text(model: AgentsModel, pane: HerdrPane, what: String): Pair<String, String> {
         val snap = model.snapshot
         val tab = snap.tab(pane.tabID)?.displayName.orEmpty()
-        val workspace = snap.workspace(pane.workspaceID)?.label.orEmpty()
+        val workspace = snap.workspace(pane.workspaceID)?.title.orEmpty()
         val turn = pane.turnTitle?.trim().orEmpty()
         // A pane someone named in herdr goes by that name, as in the list (X: @Orz_C).
         pane.label?.let { name -> return name to listOf(what, turn).filter { it.isNotEmpty() }.joinToString(" · ") }

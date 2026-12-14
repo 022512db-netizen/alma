@@ -20,7 +20,7 @@ extension AgentsActivityAttributes.ContentState {
         func row(_ p: HerdrPane) -> Agent {
             Agent(
                 title: Self.title(of: p, in: snap),
-                workspace: snap.workspace(p.workspaceID)?.label ?? "",
+                workspace: snap.workspace(p.workspaceID)?.title ?? "",
                 agent: p.agent?.capitalized ?? "",
                 status: p.agentStatus.rawValue
             )
@@ -28,7 +28,7 @@ extension AgentsActivityAttributes.ContentState {
         self.init(
             working: working.count,
             blocked: blocked.count,
-            workspace: top.flatMap { snap.workspace($0.workspaceID)?.label } ?? "",
+            workspace: top.flatMap { snap.workspace($0.workspaceID)?.title } ?? "",
             agent: top?.agent?.capitalized ?? "",
             title: top.map { Self.title(of: $0, in: snap) } ?? "",
             status: top?.agentStatus.rawValue ?? "idle",

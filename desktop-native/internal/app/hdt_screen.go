@@ -366,7 +366,7 @@ type hdtScreenState struct {
 	// paintOK false: the view's own.
 	paintBg, paintFg herdr.Color
 	paintOK          bool
-
+	paintOwn         bool
 	// The program's mouse (8771d1623): appMouse is the reports it asked
 	// for while the view shows its screen cell for cell (not history, not
 	// rewrapped), nil otherwise; cellW the shown cell's width, mouseCols
@@ -391,9 +391,12 @@ func (st *hdtScreenState) paintColors(p *theme.Palette) (bg, fg ui.Color, ok boo
 	bg, ok = hdtColorOf(p, st.paintBg, ui.Transparent)
 	// A dark grey painted under the light theme is the panel codex shades
 	// when it guesses the terminal is dark: drawn as the light panel, as the
-	// runs on it are, never a whole dark screen around dark text.
-	if panel := hdtLightPanel(p, herdr.AnsiStyle{}, st.paintBg, bg); panel != bg {
-		return panel, fg, ok
+	// runs on it are, never a whole dark screen around dark text. A full-screen
+	// dark TUI that colors its own text (Grok Build, OpenCode) keeps its canvas.
+	if !st.paintOwn {
+		if panel := hdtLightPanel(p, herdr.AnsiStyle{}, st.paintBg, bg); panel != bg {
+			return panel, fg, ok
+		}
 	}
 	if st.paintFg.Set() {
 		fg, _ = hdtColorOf(p, st.paintFg, p.Foreground)
@@ -578,10 +581,14 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 				st.rawLines = strings.Count(fs.Text, "\n") + 1
 			}
 			raw := ""
-			st.paintOK = false
+			st.paintOK, st.paintOwn = false, false
 			if shown != "" {
 				// A full-screen app's painted background, carried to the view's edges.
-				st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(herdr.AnsiLines(shown))
+				lines := herdr.AnsiLines(shown)
+				st.paintBg, st.paintFg, st.paintOK = herdr.ScreenBackground(lines)
+				if st.paintOK {
+					st.paintOwn = herdr.ScreenOwnsDarkText(lines, st.paintBg)
+				}
 				marked := n3bMarked(shown, st.history == nil, fs) // n3b: the cursor, on the live screen
 				if s.mode == "reflow" && windowColumns < columns {
 					raw = herdr.Reflow(marked, columns, windowColumns)

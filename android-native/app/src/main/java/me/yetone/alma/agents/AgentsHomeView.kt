@@ -419,7 +419,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
             launch?.load(app.scope)
             val t = PendingTabs.begin(
-                title = ws.label,
+                title = agents?.workspaceTitle(ws, snapshot) ?: ws.title,
                 base = base,
                 nav = nav,
                 agentName = agent?.shortName,
@@ -629,7 +629,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     val computers = app.agentComputers
     // The space shown, else the computers listed, as the chat list's title
     // names its computer (X: @Orz_C).
-    val titleText = current(snapshot)?.label
+    val titleText = current(snapshot)?.let { agents?.workspaceTitle(it, snapshot) ?: it.title }
         ?: (if (workspaceID == null && computers.size > 1) agents?.single?.title?.takeIf { computerFilter.isNotEmpty() } ?: "All Computers" else null)
         ?: "Agents"
     /** The list on screen is last time's while the computer isn't
@@ -749,7 +749,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** `Section("New Tab in …")`; with no space chosen, each agent is a
      *  nested `Menu` of the spaces. */
     fun newTabItems(ws: HerdrWorkspace?): List<MenuItem> = if (ws != null) {
-        listOf(MenuItem.Header("New Tab in ${ws.label}" + (agents?.computer(ws.id)?.let { " · $it" } ?: ""))) +
+        listOf(MenuItem.Header("New Tab in ${ws.label}" + ((agents?.machine(ws, snapshot) ?: ws.machine)?.let { " · $it" } ?: ""))) +
             (agents?.startable(ws.id) ?: AgentKind.entries).map { agent -> MenuItem(agent.title, icon = { AgentMenuMark(agent) }) { start(agent, ws) } } +
             listOf(MenuItem.Divider, MenuItem("Terminal", "terminal") { start(null, ws) }) +
             // Whether the tab opens in a worktree of its own; the workspace remembers it.
@@ -759,13 +759,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
             MenuItem(
                 agent.title,
                 icon = { AgentMenuMark(agent) },
-                children = spacesByComputer("Start ${agent.title} in") { w -> MenuItem(w.label, "folder") { start(agent, w) } },
+                children = spacesByComputer("Start ${agent.title} in") { w -> MenuItem(if (agents?.many == true) w.title else (agents?.workspaceTitle(w, snapshot) ?: w.title), "folder") { start(agent, w) } },
             )
         } + listOf(
             MenuItem.Divider,
             MenuItem(
                 "Terminal", "terminal",
-                children = spacesByComputer("Open Terminal in") { w -> MenuItem(w.label, "folder") { start(null, w) } },
+                children = spacesByComputer("Open Terminal in") { w -> MenuItem(if (agents?.many == true) w.title else (agents?.workspaceTitle(w, snapshot) ?: w.title), "folder") { start(null, w) } },
             ),
         )
     }
@@ -830,7 +830,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         for (ws in snapshot.workspaces(spaceSort)) {
                             // iOS's Picker shows only a row's first Text: the
                             // waiting count in spaceRow never reaches the menu.
-                            add(MenuItem(ws.label, checked = currentID == ws.id) { select(ws.id) })
+                            add(MenuItem(agents?.workspaceTitle(ws, snapshot) ?: ws.title, checked = currentID == ws.id) { select(ws.id) })
                         }
                     },
                     // Over the title, as iOS opens a title menu.
@@ -1023,10 +1023,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
                     val menu = { ws: HerdrWorkspace -> listOfNotNull(muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it }) }
+                    val machineOf: (HerdrWorkspace) -> String? = { agents?.machine(it, snapshot) ?: it.machine }
                     when (workspaceStyle) {
-                        WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu) { select(it) }
-                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap()), selected, menu) { select(it) }
-                        WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted), selected, menu) { select(it) }
+                        WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu, machineOf) { select(it) }
+                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu) { select(it) }
+                        WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted, machineOf = machineOf), selected, menu) { select(it) }
                     }
                 }
             }
@@ -1203,7 +1204,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
-                    HomeSection(header = if (lone) "Chats" else ws.label, modifier = foldingSection()) {
+                    HomeSection(header = if (lone) "Chats" else if (agents?.many == true) ws.title else (agents?.workspaceTitle(ws, snapshot) ?: ws.title), modifier = foldingSection()) {
                         if (editing && chatSort == AgentSort.Herdr) {
                             // Drag to reorder, in herdr's own order only.
                             AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
@@ -1352,13 +1353,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
     foldersOf?.let { ws ->
-        me.yetone.alma.threads.MoreFoldersSheet(ws.label, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
+        me.yetone.alma.threads.MoreFoldersSheet(ws.title, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
             agents?.setWorkspaceDirs(ws, dirs) ?: throw AgentError("That computer isn't answering.")
         }
     }
     worktreeOf?.let { ws ->
         val live = snapshot.workspace(ws.id) ?: ws
-        WorktreeSheet(ws.label, live.worktree, onDismiss = { worktreeOf = null }) { on, base ->
+        WorktreeSheet(ws.title, live.worktree, onDismiss = { worktreeOf = null }) { on, base ->
             agents?.setWorktree(ws, on, base) ?: throw AgentError("That computer isn't answering.")
         }
     }
@@ -1660,6 +1661,7 @@ private fun WorkspaceBar(
     spaceSort: AgentSort,
     muted: Set<String>,
     menu: (HerdrWorkspace) -> List<MenuItem>,
+    machineOf: (HerdrWorkspace) -> String? = { it.machine },
     select: (String) -> Unit,
 ) {
     val scroll = rememberScrollState()
@@ -1687,7 +1689,7 @@ private fun WorkspaceBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         @Composable
-        fun chip(title: String, id: String, waiting: Boolean, items: List<MenuItem> = emptyList(), isMuted: Boolean = id in muted) {
+        fun chip(title: String, id: String, waiting: Boolean, items: List<MenuItem> = emptyList(), isMuted: Boolean = id in muted, machine: String? = null) {
             val on = selected == id
             var shown by remember { mutableStateOf(false) }
             val anchor = rememberContextMenuAnchor()
@@ -1705,6 +1707,14 @@ private fun WorkspaceBar(
                     if (on) Theme.Surface.background else Theme.Text.primary,
                     maxLines = 1,
                 )
+                if (!machine.isNullOrEmpty()) {
+                    T(
+                        machine,
+                        IosFont.caption,
+                        if (on) Theme.Surface.background.copy(alpha = 0.7f) else Theme.Text.secondary,
+                        maxLines = 1,
+                    )
+                }
                 if (isMuted) Sym("bell.slash", IosFont.caption2, if (on) Theme.Surface.background else Theme.Text.secondary)
             }
             val margin = HomeMargin
@@ -1728,7 +1738,7 @@ private fun WorkspaceBar(
         chip("All", "", false)
         for (ws in snapshot.workspaces(spaceSort)) {
             key(ws.id) {
-                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted })
+                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted }, machineOf(ws))
             }
         }
     }
@@ -1756,11 +1766,13 @@ private class SpaceFace(
     val muted: Boolean,
     /** The project's own logo, shown in place of the letter. */
     val icon: androidx.compose.ui.graphics.ImageBitmap? = null,
+    val machine: String? = null,
 )
 
 private fun spaceFaces(
     snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<String>,
     icons: Map<String, androidx.compose.ui.graphics.ImageBitmap> = emptyMap(),
+    machineOf: (HerdrWorkspace) -> String? = { it.machine },
 ): List<SpaceFace> {
     fun working(ids: Collection<String>?) = snapshot.panes.count { (ids == null || it.workspaceID in ids) && it.agent != null && it.agentStatus == AgentStatus.Working }
     fun waiting(ids: Collection<String>?) = snapshot.panes.any { (ids == null || it.workspaceID in ids) && it.agentStatus == AgentStatus.Blocked }
@@ -1769,7 +1781,7 @@ private fun spaceFaces(
         val ids = ws.ids.toSet()
         SpaceFace(
             ws.id, ws.label, ws, snapshot.tabs.count { it.workspaceID in ids }, working(ids), waiting(ids), ws.ids.any { it in muted },
-            ws.ids.firstNotNullOfOrNull { icons[it] },
+            ws.ids.firstNotNullOfOrNull { icons[it] }, machineOf(ws),
         )
     }
 }
@@ -1900,7 +1912,7 @@ private fun WorkspaceCards(
                                         if (f.muted) Sym("bell.slash", 10.dp, fg.copy(alpha = .3f))
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        T(tabsText(f.tabs), IosFont.caption2, fg.copy(alpha = .4f), maxLines = 1)
+                                        T(if (!f.machine.isNullOrEmpty()) "${f.machine} · ${tabsText(f.tabs)}" else tabsText(f.tabs), IosFont.caption2, fg.copy(alpha = .4f), Modifier.weight(1f, fill = false), maxLines = 1)
                                         if (f.working > 0) {
                                             Spinner(9.dp, fg.copy(alpha = .5f))
                                             T("${f.working}", IosFont.caption2, fg.copy(alpha = .4f), maxLines = 1)
@@ -1998,6 +2010,7 @@ private fun WorkspaceDeck(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val meta = fg.copy(alpha = .45f)
+                                if (!f.machine.isNullOrEmpty()) T(f.machine, IosFont.caption, meta, Modifier.weight(1f, fill = false), maxLines = 1)
                                 T(tabsText(f.tabs), IosFont.caption, meta, maxLines = 1)
                                 if (f.working > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Spinner(10.dp, fg.copy(alpha = .5f))

@@ -56,12 +56,17 @@ data class HerdrWorkspace(
     /** Whether they do, and the branch they start from; the computer's
      *  Alma remembers both per workspace (`worktree_setting`). */
     val worktree: WorktreeSetting = WorktreeSetting(),
+    /** The other machine (`hc machine`) this workspace runs on; null for this computer's. */
+    val machine: String? = null,
 ) {
     /** New chats here open in a worktree. */
     val worktreeOn: Boolean get() = gitRepo && worktree.on
 
     /** Its id and those folded into it. */
     val ids: List<String> get() = listOf(id) + also
+
+    /** The workspace's display name with its remote `hc` machine when set. */
+    val title: String get() = if (machine.isNullOrEmpty()) label else "$label · $machine"
 
     companion object {
         fun from(j: JsonValue): HerdrWorkspace? {
@@ -72,6 +77,7 @@ data class HerdrWorkspace(
                 id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0, extraDirs = dirs,
                 gitRepo = j["git_repo"]?.bool == true,
                 worktree = WorktreeSetting.from(wt),
+                machine = j["machine"]?.string?.takeIf { it.isNotEmpty() },
             )
         }
     }
@@ -397,6 +403,9 @@ data class HerdrSnapshot(
         return best ?: AgentStatus.Unknown
     }
 
+    /** Whether any workspace in this snapshot lives on a remote `hc` machine. */
+    val hasRemoteMachine: Boolean get() = workspaces.any { !it.machine.isNullOrEmpty() }
+
     companion object {
         val empty = HerdrSnapshot()
 
@@ -419,23 +428,26 @@ data class HerdrSnapshot(
          *  of the first. `into` maps each folded id to the one it went into. */
         fun fold(list: List<HerdrWorkspace>): Pair<List<HerdrWorkspace>, Map<String, String>> {
             fun core(w: HerdrWorkspace) = w.id.startsWith("hc:")
-            val named = list.filter(::core).map { it.label }.toSet()
+            fun key(w: HerdrWorkspace) = "${w.machine.orEmpty()}\u0000${w.label}"
+            val named = list.filter(::core).map(::key).toSet()
             val lead = mutableMapOf<String, HerdrWorkspace>()
             for (w in list) {
-                if (w.label !in named) continue
-                val l = lead[w.label]
-                if (l == null || (core(w) && (!core(l) || w.tabCount > l.tabCount))) lead[w.label] = w
+                val wk = key(w)
+                if (wk !in named) continue
+                val l = lead[wk]
+                if (l == null || (core(w) && (!core(l) || w.tabCount > l.tabCount))) lead[wk] = w
             }
             val out = mutableListOf<HerdrWorkspace>()
             val at = mutableMapOf<String, Int>()
             val into = mutableMapOf<String, String>()
             for (w in list) {
-                val l = lead[w.label]
+                val wk = key(w)
+                val l = lead[wk]
                 if (l == null) {
                     out.add(w)
                     continue
                 }
-                val k = at.getOrPut(w.label) {
+                val k = at.getOrPut(wk) {
                     out.add(l.copy(also = emptyList(), tabCount = 0))
                     out.size - 1
                 }

@@ -130,7 +130,7 @@ class AgentScrubGrid private constructor(
             val perSpace = LinkedHashMap<String, Int>()
             for (item in items) perSpace[item.workspaceID] = (perSpace[item.workspaceID] ?: 0) + 1
             val names = HashMap<String, String>()
-            for (ws in workspaces) names.putIfAbsent(ws.id, ws.label)
+            for (ws in workspaces) names.putIfAbsent(ws.id, ws.title)
             val spaces = perSpace.entries
                 .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { names[it.key] ?: "" })
                 .take(if (perSpace.size > 1) maxColumns else 0)

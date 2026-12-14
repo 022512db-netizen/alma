@@ -29,6 +29,7 @@ enum WorkspaceStyle: String, CaseIterable, Identifiable {
 struct WorkspaceFace: Identifiable, Equatable {
     var id: String
     var label: String
+    var machine: String? = nil
     var ws: HerdrWorkspace?
     var tabs: Int
     var working: Int
@@ -48,7 +49,13 @@ struct WorkspaceFace: Identifiable, Equatable {
     }
 
     /// All, then each workspace in the bar's order.
-    static func all(_ snapshot: HerdrSnapshot, muted: Set<String>, sort: AgentSort, icons: [String: UIImage] = [:]) -> [WorkspaceFace] {
+    static func all(
+        _ snapshot: HerdrSnapshot,
+        muted: Set<String>,
+        sort: AgentSort,
+        icons: [String: UIImage] = [:],
+        machine: (HerdrWorkspace) -> String? = { $0.machine }
+    ) -> [WorkspaceFace] {
         let agents = snapshot.panes.filter { $0.agent != nil }
         var faces = [WorkspaceFace(
             id: "", label: String(localized: "All"), ws: nil, tabs: snapshot.tabs.count,
@@ -59,7 +66,7 @@ struct WorkspaceFace: Identifiable, Equatable {
             let ids = Set(ws.ids)
             let mine = agents.filter { ids.contains($0.workspaceID) }
             faces.append(WorkspaceFace(
-                id: ws.id, label: ws.label, ws: ws,
+                id: ws.id, label: ws.label, machine: machine(ws), ws: ws,
                 tabs: snapshot.tabs.filter { ids.contains($0.workspaceID) }.count,
                 working: mine.filter { $0.agentStatus == .working }.count,
                 waiting: mine.contains { $0.agentStatus == .blocked },
@@ -246,7 +253,8 @@ struct WorkspaceCards<Menu: View>: View {
                         }
                     }
                     HStack(spacing: 4) {
-                        Text(f.tabsText)
+                        Text(f.machine.map { "\($0) · \(f.tabsText)" } ?? f.tabsText)
+                            .truncationMode(.tail)
                         if f.working > 0 {
                             AgentWorkingIndicator(size: 10)
                             Text("\(f.working)").monospacedDigit()
@@ -344,6 +352,9 @@ struct WorkspaceDeck<Menu: View>: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 12) {
+                if let m = f.machine, !m.isEmpty {
+                    Text(m).lineLimit(1).truncationMode(.tail)
+                }
                 Text(f.tabsText)
                 if f.working > 0 {
                     HStack(spacing: 5) {

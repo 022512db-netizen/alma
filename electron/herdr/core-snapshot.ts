@@ -105,6 +105,7 @@ const ALIASES: Record<string, string> = {
     'gemini-cli': 'gemini',
     'kimi-cli': 'kimi',
     'grok-cli': 'grok',
+    'grok-build': 'grok',
 };
 const agentNamed = (name: string): string | null => {
     const n = ALIASES[name] ?? name;
@@ -159,6 +160,8 @@ export function coreAgentOf(t: CoreTerminal): string | null {
         if (/[\\/]claude[\\/]versions[\\/][^\\/]+$/.test(arg)) return 'claude';
         // happy's own launchers for Claude.
         if (/claude_(local|remote)_launcher\.cjs$/.test(arg)) return 'claude';
+        // Grok Build's downloaded binary: ~/.grok/downloads/grok-<version>-<os>-<arch>.
+        if (/^grok-\d+\.\d+/i.test((arg.split(/[\\/]/).pop() ?? '').replace(/\.(js|mjs|cjs|exe)$/i, ''))) return 'grok';
         // A package by name, or a script inside an installed one (pi's
         // `dist/bundle/cli.js`, which only its process title calls pi, and
         // Windows command lines don't show that), or ccr's script run by node.

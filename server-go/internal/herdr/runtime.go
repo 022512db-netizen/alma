@@ -363,6 +363,16 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		After:           r.o.After,
 		EnableHealth:    o.EnableHealth || (o.Old == nil && o.Core == nil),
 		ScheduledResume: r.Resume.Get,
+		RemoteGrokSession: func(paneID, cwd string, since float64) string {
+			if r.CoreSource == nil {
+				return ""
+			}
+			addr := CoreRemoteAddress(r.hasCore, paneID)
+			if addr == "" {
+				return ""
+			}
+			return r.CoreSource.RemoteGrokSession(addr, cwd, since)
+		},
 	})
 	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
 	if o.Finders != nil {

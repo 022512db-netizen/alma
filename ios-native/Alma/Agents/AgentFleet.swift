@@ -190,6 +190,22 @@ struct AgentFleet {
     /// The computer's name for a row, when the list holds several.
     func computer(of id: String) -> String? { many ? member(for: id)?.title : nil }
 
+    /// The machine tag shown on a project: its own remote `hc` machine, its
+    /// paired computer when multiple computers are listed, or its paired
+    /// computer when any workspace in `snapshot` runs on a remote `hc` machine.
+    func machine(of ws: HerdrWorkspace, in snapshot: HerdrSnapshot) -> String? {
+        if let m = ws.machine, !m.isEmpty { return m }
+        if many || snapshot.hasRemoteMachine { return member(for: ws.id)?.title }
+        return nil
+    }
+
+    /// A workspace's single-line display name including its machine when
+    /// multiple machines exist.
+    func workspaceTitle(_ ws: HerdrWorkspace, in snapshot: HerdrSnapshot) -> String {
+        if let m = machine(of: ws, in: snapshot) { return "\(ws.label) · \(m)" }
+        return ws.label
+    }
+
     /// The computer isn't answering: its rows are last time's.
     func isOffline(_ id: String) -> Bool {
         guard let m = member(for: id) else { return false }

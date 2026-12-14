@@ -339,7 +339,7 @@ func (a *App) hdncHeader(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.
 		}
 		ui.Row(c.Key("ws")).Shrink(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, hdciFolder).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, ws.Label).Shrink(1).MinWidth(0).MaxWidth(180).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, hdsWsTitle(sel.State.Snapshot, sel.Host, ws)).Shrink(1).MinWidth(0).MaxWidth(200).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
 		if many {
 			chev("ws-next", hdciChevronRight, 1)

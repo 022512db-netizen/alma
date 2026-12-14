@@ -105,10 +105,10 @@ data class ArchiveGroup(val key: String, val label: String, val chats: List<Arch
 fun archiveGroups(chats: List<ArchivedChat>, space: HerdrWorkspace?, snapshot: HerdrSnapshot): List<ArchiveGroup> {
     if (space != null) {
         val mine = chats.filter { it.isIn(space, snapshot) }
-        return if (mine.isEmpty()) emptyList() else listOf(ArchiveGroup("id:" + space.id, space.label, mine))
+        return if (mine.isEmpty()) emptyList() else listOf(ArchiveGroup("id:" + space.id, space.title, mine))
     }
     val labels = LinkedHashMap<String, String>()
-    snapshot.workspaces.forEach { labels["id:" + it.id] = it.label }
+    snapshot.workspaces.forEach { labels["id:" + it.id] = it.title }
     val by = HashMap<String, MutableList<ArchivedChat>>()
     for (chat in chats) {
         var key = "id:" + (snapshot.workspace(chat.workspaceID)?.id ?: chat.workspaceID)

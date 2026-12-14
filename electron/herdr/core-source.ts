@@ -614,21 +614,22 @@ export class HerdrCoreSource {
      * lands in a later one.
      */
     private async lookAtMachines(terminals: CoreTerminal[]): Promise<void> {
-        const wanted = new Map<string, { claude: number[]; pi: number[]; agy: boolean }>();
+        const wanted = new Map<string, { claude: number[]; pi: number[]; agy: boolean; grok: boolean }>();
         for (const t of terminals) {
             const name = machineOf(t.address);
             if (!name || !(t.state === 'live' || t.state === undefined)) continue;
             const agent = coreAgentOf(t);
-            if (agent !== 'codex' && agent !== 'claude' && agent !== 'agy' && !isPiAgent(agent)) continue;
-            const pids = wanted.get(name) ?? { claude: [], pi: [], agy: false };
+            if (agent !== 'codex' && agent !== 'claude' && agent !== 'agy' && agent !== 'grok' && !isPiAgent(agent)) continue;
+            const pids = wanted.get(name) ?? { claude: [], pi: [], agy: false, grok: false };
             if (agent === 'agy') pids.agy = true;
+            if (agent === 'grok') pids.grok = true;
             if (agent === 'claude') pids.claude.push(...[t.foreground?.pid, t.pid].filter((p): p is number => !!p));
             else if (isPiAgent(agent)) pids.pi.push(...[t.foreground?.pid ?? t.pid].filter((p): p is number => !!p));
             wanted.set(name, pids);
         }
         for (const name of this.machines.keys()) if (!wanted.has(name) && !terminals.some(t => machineOf(t.address) === name)) this.machines.delete(name);
         if (!wanted.size) return;
-        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids.claude, pids.pi, pids.agy));
+        const looks = [...wanted].map(([name, pids]) => this.machine(name).refresh(pids.claude, pids.pi, pids.agy, pids.grok));
         await Promise.race([Promise.all(looks), sleep(1_500)]);
     }
 
@@ -668,6 +669,13 @@ export class HerdrCoreSource {
     machineUnreadable(address: string): boolean | null {
         const name = machineOf(address);
         return name ? (this.machines.get(name)?.unreadable ?? false) : null;
+    }
+
+    /** The Grok Build session matching a remote terminal's cwd from the last look on its machine. */
+    remoteGrokSession(address: string, cwd: string, since: number): string | null {
+        const name = machineOf(address);
+        if (!name || !cwd) return null;
+        return this.machines.get(name)?.grokSession(cwd, since) ?? null;
     }
 
     // MARK: Sessions

@@ -42,6 +42,7 @@ type PaneExtras struct {
 	OpencodeSession func(cwd string, since float64) string
 	GrokSince       func(paneID string, agent any) float64
 	GrokSession     func(cwd string, since float64) string
+	RemoteGrokSession func(paneID, cwd string, since float64) string
 	// TurnTitle is paneTurns.get (session nil for none); SessionTitle is
 	// sessionTitle (the agent's own session name from disk for omp/pi/agy,
 	// "" for none); LastActive is lastActiveMinute; RemoteAddress is
@@ -135,8 +136,14 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		grokSince = x.GrokSince(id, agent)
 	}
 	grok := ""
-	if agentStr == "grok" && !remote() && !jsonx.Truthy(value()) && x.GrokSession != nil {
-		grok = x.GrokSession(folder(), grokSince)
+	if agentStr == "grok" {
+		if !remote() {
+			if !jsonx.Truthy(value()) && x.GrokSession != nil {
+				grok = x.GrokSession(folder(), grokSince)
+			}
+		} else if !jsonx.Truthy(value()) && x.RemoteGrokSession != nil {
+			grok = x.RemoteGrokSession(id, folder(), grokSince)
+		}
 	}
 	session := value()
 	if agy != "" {

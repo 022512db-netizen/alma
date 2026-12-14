@@ -221,7 +221,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		cp.TabNumber = t.Number
 	}
 	if ws := snap.FindWorkspace(p.WorkspaceID); ws != nil {
-		cp.WorkspaceLabel = ws.Label
+		cp.WorkspaceLabel = ws.Title()
 	}
 	return cp
 }

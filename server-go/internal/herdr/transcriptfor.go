@@ -101,7 +101,7 @@ func sessionOf(p *jsonx.Object) (paneAgentSession, bool) {
 }
 
 func (s paneAgentSession) remoteKind() bool {
-	return s.agent == "codex" || s.agent == "claude" || s.agent == "agy" || herdrtranscript.IsPiAgent(s.agent)
+	return s.agent == "codex" || s.agent == "claude" || s.agent == "agy" || s.agent == "grok" || herdrtranscript.IsPiAgent(s.agent)
 }
 
 func (t *PaneTranscripts) remoteAddress(paneID string) string {
@@ -285,6 +285,8 @@ func (t *PaneTranscripts) remoteFor(paneID, address string, s paneAgentSession) 
 		format = herdrtranscript.Codex
 	case s.agent == "agy":
 		format = "agy"
+	case s.agent == "grok":
+		format = herdrtranscript.Grok
 	case herdrtranscript.IsPiAgent(s.agent):
 		format = herdrtranscript.Pi
 	}

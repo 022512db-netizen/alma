@@ -154,6 +154,27 @@ enum ANSIText {
                         runStart = i
                         continue
                     }
+                    if next == 0x50 || next == 0x5F || next == 0x5E || next == 0x58 { // 'P' DCS, '_' APC, '^' PM, 'X' SOS
+                        flushSlice(runStart, i)
+                        var j = utf8.index(after: nextIdx)
+                        while j < end {
+                            let bj = utf8[j]
+                            if bj == 0x07 { break }
+                            if bj == 0x1B {
+                                let j1 = utf8.index(after: j)
+                                if j1 < end && utf8[j1] == 0x5C { break }
+                            }
+                            j = utf8.index(after: j)
+                        }
+                        if j < end {
+                            let isBel = utf8[j] == 0x07
+                            j = utf8.index(after: j)
+                            if !isBel && j < end { j = utf8.index(after: j) }
+                        }
+                        i = j
+                        runStart = i
+                        continue
+                    }
                     flushSlice(runStart, i)
                     i = utf8.index(after: nextIdx)
                     runStart = i
@@ -225,22 +246,46 @@ enum ANSIText {
             codes.append(0)
             return
         }
-        var val = 0
-        var valid = true
-        for b in slice {
-            if b == 0x3B { // ';'
-                codes.append(valid ? val : 0)
-                val = 0
-                valid = true
-            } else if b >= 0x30 && b <= 0x39 {
-                if valid {
-                    val = val &* 10 &+ Int(b - 0x30)
+        // Fast path: no ':' subparameters (99% of terminal output).
+        if !slice.contains(0x3A) {
+            var val = 0
+            var valid = true
+            for b in slice {
+                if b == 0x3B { // ';'
+                    codes.append(valid ? val : 0)
+                    val = 0
+                    valid = true
+                } else if b >= 0x30 && b <= 0x39 {
+                    if valid { val = val &* 10 &+ Int(b - 0x30) }
+                } else {
+                    valid = false
+                }
+            }
+            codes.append(valid ? val : 0)
+            return
+        }
+        let text = String(decoding: slice, as: UTF8.self)
+        for part in text.split(separator: ";", omittingEmptySubsequences: false) {
+            if part.contains(":") {
+                let sub = part.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) ?? 0 }
+                let c0 = sub[0]
+                if (c0 == 38 || c0 == 48), sub.count >= 2 {
+                    if sub[1] == 5, sub.count >= 3 {
+                        codes.append(contentsOf: [c0, 5, sub[2]])
+                    } else if sub[1] == 2, sub.count >= 6 {
+                        codes.append(contentsOf: [c0, 2, sub[3], sub[4], sub[5]])
+                    } else if sub[1] == 2, sub.count == 5 {
+                        codes.append(contentsOf: [c0, 2, sub[2], sub[3], sub[4]])
+                    }
+                } else if c0 == 4, sub.count >= 2 {
+                    codes.append(sub[1] == 0 ? 24 : 4)
+                } else {
+                    codes.append(c0)
                 }
             } else {
-                valid = false
+                codes.append(Int(part) ?? 0)
             }
         }
-        codes.append(valid ? val : 0)
     }
 
     /// The text without any escape sequences (direct scalar pass — avoids
@@ -261,7 +306,7 @@ enum ANSIText {
                     i = j + 1
                     continue
                 }
-                if next == "]" {
+                if next == "]" || next == "P" || next == "_" || next == "^" || next == "X" {
                     var j = i + 2
                     while j < scalars.count, scalars[j] != "\u{07}", !(scalars[j] == "\u{1B}" && j + 1 < scalars.count && scalars[j + 1] == "\\") { j += 1 }
                     i = j < scalars.count && scalars[j] == "\u{07}" ? j + 1 : j + 2
@@ -756,14 +801,14 @@ struct PendingPrompt: Equatable, Sendable {
             wrapAt = i
             if current.count >= 2 { best = (start, i, current, submit) }
         }
-        guard let best else { return parseBare(raw) }
+        guard let best else { return parseBare(raw) ?? grokHotkeyPrompt(whole) }
         // A list without numbers under the numbered one is the question; the
         // numbered one is the reply above it (pi's /model under a summary).
         if let bare = parseBareAt(raw), bare.first > best.end { return bare.prompt }
         let question = lines[..<best.start].reversed().first { line in
             !line.isEmpty && !line.allSatisfy { "─━═╭╮╰╯".contains($0) }
         }
-        guard isMenu(raw, lines, best.start, best.end, best.options, submit: best.submit != nil, question: question) else { return parseBare(raw) }
+        guard isMenu(raw, lines, best.start, best.end, best.options, submit: best.submit != nil, question: question) else { return parseBare(raw) ?? grokHotkeyPrompt(whole) }
         var prompt = PendingPrompt(question: question, options: best.options)
         if let q = lines[..<best.start].lastIndex(where: { $0 == question }) {
             prompt.context = context(whole, above: off + q)
@@ -787,6 +832,87 @@ struct PendingPrompt: Equatable, Sendable {
             prompt.cursor = best.submit?.after
         } else if let i = best.options.firstIndex(where: \.selected) {
             prompt.cursor = prompt.row(ofOption: i)
+        }
+        return prompt
+    }
+
+    /// Grok Build's right-aligned hotkey confirmation/permission prompt:
+    ///
+    ///     Do you trust the contents of this directory?
+    ///     /path/to/project
+    ///     Grok Build may run or modify contents in this directory,
+    ///                      posing security risks.
+    ///
+    ///                  Yes, proceed                 y
+    ///                  No, quit                     n
+    ///
+    /// Mirrors desktop-native's `grokHotkeyPrompt` (internal/herdr/prompt_grok.go).
+    private static func grokHotkeyPrompt(_ whole: [String]) -> PendingPrompt? {
+        let off = max(0, whole.count - 40)
+        let raw = Array(whole[off...])
+        let lines = raw.map { $0.trimmingCharacters(in: frame) }
+        let optRe = /^\s*(?:([❯›>])\s*)?([A-Za-z][^│┃║\r\n]{1,60}?)\s{4,}([a-z])\s*$/
+        let confirmRe = /\b(?i:yes|no|allow|deny|proceed|quit|reject|cancel|approve|trust|accept|skip|always|once)\b/
+        struct Row { let idx: Int; let label: String; let key: String; let selected: Bool }
+        var best: [Row] = []
+        var cur: [Row] = []
+        var seen = Set<String>()
+        func flush() {
+            if cur.count >= 2, cur.contains(where: { $0.key == "y" }), cur.contains(where: { $0.key == "n" }) {
+                best = cur
+            }
+            cur.removeAll()
+            seen.removeAll()
+        }
+        var blanks = 0
+        for (i, line) in lines.enumerated() {
+            if line.isEmpty {
+                if !cur.isEmpty {
+                    blanks += 1
+                    if blanks > 1 { flush() }
+                }
+                continue
+            }
+            if let m = line.wholeMatch(of: optRe) {
+                let key = String(m.output.3)
+                if seen.insert(key).inserted {
+                    blanks = 0
+                    cur.append(Row(idx: i, label: String(m.output.2).trimmingCharacters(in: .whitespaces), key: key, selected: m.output.1 != nil))
+                    continue
+                }
+            }
+            if !cur.isEmpty { flush() }
+            blanks = 0
+        }
+        flush()
+        guard best.count >= 2 else { return nil }
+        let start = best[0].idx, end = best[best.count - 1].idx
+        if inputBoxBelow(lines, end) { return nil }
+        var above: [String] = []
+        var k = start - 1
+        while k >= 0, start - k <= 12 {
+            let t = lines[k]
+            if t.isEmpty || isRule(t) || t.allSatisfy({ "─━═╭╮╰╯".contains($0) }) {
+                if !above.isEmpty { break }
+            } else {
+                above.append(t)
+            }
+            k -= 1
+        }
+        guard !above.isEmpty else { return nil }
+        above.reverse()
+        let qIdx = above.firstIndex(where: { $0.contains("?") })
+        let confirmCount = best.filter { $0.label.firstMatch(of: confirmRe) != nil }.count
+        guard qIdx != nil || confirmCount >= 2 else { return nil }
+        let qi = qIdx ?? 0
+        let question = above[qi]
+        let detail = above.enumerated().compactMap { $0.offset == qi ? nil : $0.element }
+        let options = best.enumerated().map { i, o in
+            Option(number: "\(i + 1)", label: o.label, selected: o.selected, keys: [[o.key]])
+        }
+        var prompt = PendingPrompt(question: question, options: options)
+        if !detail.isEmpty {
+            prompt.context = Context(title: "", detail: detail)
         }
         return prompt
     }

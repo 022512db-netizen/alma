@@ -38,4 +38,50 @@ class HerdrFoldSpacesTest {
         assertEquals(listOf("hc:b", "hc:b"), snap.panes.map { it.workspaceID })
         assertEquals("hc:b", snap.workspace("w1")?.id)
     }
+
+    @Test fun foldKeepsDifferentMachinesSeparate() {
+        fun ws(id: String, label: String, n: Int, machine: String? = null): JsonValue {
+            val entries = mutableListOf<Pair<String, Any?>>("workspace_id" to id, "label" to label, "tab_count" to n)
+            if (machine != null) entries.add("machine" to machine)
+            return JsonValue.of(*entries.toTypedArray())
+        }
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(
+                    listOf(ws("hc:a", "alma", 2), ws("hc:b", "alma", 1, "mac2"), ws("hc:c", "alma", 3, "mac2")),
+                ),
+            ),
+        )
+        assertEquals(2, snap.workspaces.size)
+        assertEquals("hc:a", snap.workspaces[0].id)
+        assertEquals("alma", snap.workspaces[0].title)
+        assertEquals("hc:c", snap.workspaces[1].id)
+        assertEquals("mac2", snap.workspaces[1].machine)
+        assertEquals(4, snap.workspaces[1].tabCount)
+        assertEquals("alma · mac2", snap.workspaces[1].title)
+        assertEquals(true, snap.hasRemoteMachine)
+    }
+
+    @Test fun grokTrustPromptAndColonSgrAndApc() {
+        val raw = "\u001B_Ga=d;\u001B\\\u001B[38:2::225:100:50;48:2::20:20:20mhello\u001B[0m"
+        assertEquals("hello", ANSIText.strip(raw))
+        val parsed = ANSIText.parse(raw, AnsiColors(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color.Gray, androidx.compose.ui.graphics.Color.Black))
+        assertEquals("hello", parsed.text)
+        assertEquals(1, parsed.spanStyles.size)
+
+        val screen = listOf(
+            "Do you trust the contents of this directory?",
+            "/private/tmp/alma",
+            "Grok Build may run or modify contents in this directory,",
+            "                 posing security risks.",
+            "",
+            "             Yes, proceed                 y",
+            "             No, quit                     n",
+        ).joinToString("\n")
+        val p = PendingPrompt.parse(screen)!!
+        assertEquals("Do you trust the contents of this directory?", p.question)
+        assertEquals(listOf("Yes, proceed", "No, quit"), p.options.map { it.label })
+        assertEquals(listOf(listOf("y")), p.keys("1"))
+        assertEquals(listOf(listOf("n")), p.keys("2"))
+    }
 }

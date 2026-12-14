@@ -49,7 +49,7 @@ func hdsSearchMatch(query string, hay ...string) bool {
 func hdsConvHay(snap herdr.Snapshot, cv herdr.Conversation) []string {
 	hay := []string{cv.Title, herdr.LatestTask(cv.Pane, cv.Title), herdr.PaneAgentLabel(cv.Pane), cv.Pane.Cwd, cv.Pane.SessionAgent, cv.Pane.Agent}
 	if ws := snap.FindWorkspace(cv.Tab.WorkspaceID); ws != nil {
-		hay = append(hay, ws.Label)
+		hay = append(hay, ws.Label, ws.Machine)
 	}
 	return hay
 }

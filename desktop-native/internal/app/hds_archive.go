@@ -401,14 +401,14 @@ func hdsArchiveGroups(list []herdr.ArchivedChat, w *herdr.Workspace, snap *herdr
 		if len(in) == 0 {
 			return nil
 		}
-		return []hdsArchGroup{{label: w.Label, chats: in}}
+		return []hdsArchGroup{{label: w.Title(), chats: in}}
 	}
 	var out []hdsArchGroup
 	at := map[string]int{}
 	for i := range snap.Workspaces {
 		ws := &snap.Workspaces[i]
 		at["id:"+ws.ID] = len(out)
-		out = append(out, hdsArchGroup{label: ws.Label})
+		out = append(out, hdsArchGroup{label: ws.Title()})
 	}
 	for _, ch := range list {
 		key := "id:" + ch.WorkspaceID

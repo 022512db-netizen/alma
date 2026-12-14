@@ -34,6 +34,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/jsurl"
 )
 
 // RemoteAddress is remoteAddress: a terminal ID as a process on `machine`
@@ -106,7 +107,13 @@ func lookPids(pids []float64) []string {
 //	S <mtime s> <size> <path>                         a recent pi/omp session file
 //	A <pid> <command line and environment>            an agy process
 //	K <pid> <mtime s> <path>                          a presence lock an agy process holds
+//	G <mtime s> <size> <path>                         a recent Grok Build chat_history.jsonl
 func LookScript(claudePids, piPids []float64, agy bool) string {
+	return LookScriptWithGrok(claudePids, piPids, agy, false)
+}
+
+// LookScriptWithGrok is LookScript, optionally also listing recent Grok Build session files.
+func LookScriptWithGrok(claudePids, piPids []float64, agy, grok bool) string {
 	claude := strings.Join(lookPids(claudePids), " ")
 	piList := lookPids(piPids)
 	pi := strings.Join(piList, ",")
@@ -130,6 +137,22 @@ for d in "$HOME/.pi/agent/sessions" "$HOME/.omp/agent/sessions"; do
     find "$d" -name '*.jsonl' -mtime -` + days + ` -exec stat -c 'S %Y %s %n' {} + 2>/dev/null
   fi
 done
+`)
+	} else if grok {
+		b.WriteString(`echo "real $(cd "$HOME" 2>/dev/null && pwd -P)"
+echo "tmp $(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)"
+`)
+	}
+	if grok {
+		days := strconv.Itoa(piLookDays)
+		b.WriteString(`gd="${GROK_HOME:-$HOME/.grok}/sessions"
+if [ -d "$gd" ]; then
+  if [ "$os" = Darwin ]; then
+    find "$gd" -name 'chat_history.jsonl' -mtime -` + days + ` -exec stat -f 'G %m %z %N' {} + 2>/dev/null
+  else
+    find "$gd" -name 'chat_history.jsonl' -mtime -` + days + ` -exec stat -c 'G %Y %s %n' {} + 2>/dev/null
+  fi
+fi
 `)
 	}
 	if agy {
@@ -316,6 +339,8 @@ type MachineLook struct {
 	// AgyPanes is the terminals an agy process was found in, with a
 	// conversation open or not yet.
 	AgyPanes []string
+	// GrokFiles is recent Grok Build chat_history.jsonl files, on the machine's clock.
+	GrokFiles *ordMap[string, FileStat]
 }
 
 // JS regex pieces: `.` stops at line terminators (jsDot), `\s` is
@@ -334,6 +359,8 @@ var (
 	reLookK     = regexp.MustCompile(`^K (\d+) (\d*) (` + jsDot + `+)$`)
 	reLookP     = regexp.MustCompile(`^P` + jsSp + `+(\d+)` + jsSp + `+(` + jsNoSp + `+)` + jsSp + `(` + jsDot + `*)$`)
 	reLookF     = regexp.MustCompile(`^F (\d+) (\d+) (` + jsDot + `+)$`)
+	reLookG     = regexp.MustCompile(`^G (\d+) (\d+) (` + jsDot + `+)$`)
+	reGrokUUID  = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	reClaudeSID = regexp.MustCompile(`^[\w-]{8,}$`)
 )
 
@@ -448,6 +475,7 @@ func ParseLook(text, machine string, localNow float64, isSide func(file string) 
 		at   float64
 		file string
 	}
+	grokFiles := newOrdMap[string, FileStat]()
 	var agyLocks []lock
 	for _, line := range strings.Split(text, "\n") {
 		switch {
@@ -464,6 +492,10 @@ func ParseLook(text, machine string, localNow float64, isSide func(file string) 
 		case strings.HasPrefix(line, "S "):
 			if m := reLookS.FindStringSubmatch(line); m != nil {
 				piFiles.Set(m[3], FileStat{MtimeMs: jsonx.StringToNumber(m[1]) * 1000, Size: jsonx.StringToNumber(m[2])})
+			}
+		case strings.HasPrefix(line, "G "):
+			if m := reLookG.FindStringSubmatch(line); m != nil {
+				grokFiles.Set(m[3], FileStat{MtimeMs: jsonx.StringToNumber(m[1]) * 1000, Size: jsonx.StringToNumber(m[2])})
 			}
 		case strings.HasPrefix(line, "A "):
 			if m := reLookA.FindStringSubmatch(line); m != nil {
@@ -597,6 +629,7 @@ func ParseLook(text, machine string, localNow float64, isSide func(file string) 
 		PiSessions: piSessions,
 		PiFiles:    piFiles,
 		Agy:        newOrdMap[string, AgyRemote](),
+		GrokFiles:  grokFiles,
 	}
 	agy.Each(func(a string, h held) { look.Agy.Set(a, h.AgyRemote) })
 	seen := map[string]bool{}
@@ -896,6 +929,65 @@ func (r *RemoteMachine) ClaudeSession(pid float64) (ClaudeRemoteSession, bool) {
 		return ClaudeRemoteSession{}, false
 	}
 	return l.Claude.Get(pid)
+}
+
+// GrokSession finds the newest Grok Build session written in cwd (at or after
+// sinceLocal in local ms) on this remote machine.
+func (r *RemoteMachine) GrokSession(cwd string, sinceLocal float64) string {
+	l := r.currentLook()
+	if l == nil || cwd == "" || l.GrokFiles == nil {
+		return ""
+	}
+	since := 0.0
+	if sinceLocal > 0 {
+		since = sinceLocal + l.Skew
+	}
+	cwds := []string{cwd}
+	addAlt := func(from, to string) {
+		if from == "" || to == "" || from == to {
+			return
+		}
+		from = strings.TrimRight(from, "/")
+		to = strings.TrimRight(to, "/")
+		if cwd == from {
+			cwds = append(cwds, to)
+		} else if strings.HasPrefix(cwd, from+"/") {
+			cwds = append(cwds, to+cwd[len(from):])
+		}
+	}
+	addAlt(l.Home, l.RealHome)
+	addAlt(l.RealHome, l.Home)
+	addAlt("/tmp", l.Tmp)
+	addAlt(l.Tmp, "/tmp")
+	addAlt("/var", "/private/var")
+	addAlt("/private/var", "/var")
+	bestID, bestT, found := "", 0.0, false
+	l.GrokFiles.Each(func(file string, st FileStat) {
+		sessDir := posixDir(file)
+		id := posixBase(sessDir)
+		if !reGrokUUID.MatchString(id) {
+			return
+		}
+		projEnc := posixBase(posixDir(sessDir))
+		dir, ok := jsurl.DecodeURIComponent(projEnc)
+		if !ok || dir == "" {
+			return
+		}
+		matched := false
+		for _, cand := range cwds {
+			if herdrtranscript.GrokSameDir(dir, cand, false) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return
+		}
+		if st.MtimeMs >= since && (!found || st.MtimeMs > bestT) {
+			bestID, bestT, found = id, st.MtimeMs, true
+		}
+	})
+	return bestID
 }
 
 // PiSession is piSession: the session a remote pi process reported via
@@ -1271,6 +1363,11 @@ func hasNowLine(text string) bool {
 // Refresh is refresh: looks at the machine again when the last look is a
 // few seconds old. It waits for a look already under way.
 func (r *RemoteMachine) Refresh(claudePids, piPids []float64, agy bool) {
+	r.RefreshWithGrok(claudePids, piPids, agy, false)
+}
+
+// RefreshWithGrok is Refresh, optionally also scanning remote Grok Build sessions.
+func (r *RemoteMachine) RefreshWithGrok(claudePids, piPids []float64, agy, grok bool) {
 	r.mu.Lock()
 	if f := r.looking; f != nil {
 		r.mu.Unlock()
@@ -1286,7 +1383,7 @@ func (r *RemoteMachine) Refresh(claudePids, piPids []float64, agy bool) {
 	f := &inflight{done: make(chan struct{})}
 	r.looking = f
 	r.mu.Unlock()
-	err := r.lookOnce(claudePids, piPids, agy)
+	err := r.lookOnce(claudePids, piPids, agy, grok)
 	r.mu.Lock()
 	r.unreadable = err != nil
 	r.looking = nil
@@ -1294,8 +1391,8 @@ func (r *RemoteMachine) Refresh(claudePids, piPids []float64, agy bool) {
 	close(f.done)
 }
 
-func (r *RemoteMachine) lookOnce(claudePids, piPids []float64, agy bool) error {
-	res, err := r.exec(r.Name, LookScript(claudePids, piPids, agy), 15)
+func (r *RemoteMachine) lookOnce(claudePids, piPids []float64, agy, grok bool) error {
+	res, err := r.exec(r.Name, LookScriptWithGrok(claudePids, piPids, agy, grok), 15)
 	if err != nil {
 		return err
 	}
@@ -1451,6 +1548,8 @@ func (r *RemoteMachine) TranscriptPath(agent, sessionID, claudeDir string) (stri
 	case "agy":
 		// In the app data folder its process holds the lock in, or any ~/.gemini/<name>.
 		line = `for r in ` + strings.Join(roots, " ") + ` "$HOME"/.gemini/*; do ls "$r/brain/` + strings.ToLower(sessionID) + `/.system_generated/logs/transcript.jsonl" 2>/dev/null; done`
+	case "grok":
+		line = `for g in "${GROK_HOME:-}" "$HOME/.grok"; do [ -n "$g" ] && ls "$g"/sessions/*/` + sessionID + `/chat_history.jsonl 2>/dev/null; done`
 	default:
 		return "", nil
 	}
@@ -1476,6 +1575,9 @@ func (r *RemoteMachine) Mirror(agent, sessionID, claudeDir string) (string, erro
 	remote, err := r.TranscriptPath(agent, sessionID, claudeDir)
 	if err != nil || remote == "" {
 		return "", err
+	}
+	if agent == "grok" {
+		return r.mirrorGrok(sessionID, remote)
 	}
 	local := MirrorPath(r.mirrorDir, r.Name, remote)
 	r.mu.Lock()
@@ -1505,4 +1607,44 @@ func (r *RemoteMachine) Mirror(agent, sessionID, claudeDir string) (string, erro
 		return "", nil
 	}
 	return local, nil
+}
+
+func (r *RemoteMachine) mirrorGrok(sessionID, remoteChat string) (string, error) {
+	remoteDir := posixDir(remoteChat)
+	localDir := MirrorPath(r.mirrorDir, r.Name, remoteDir)
+	localChat := filepath.Join(localDir, "chat_history.jsonl")
+	localRewind := filepath.Join(localDir, "rewind_points.jsonl")
+	remoteRewind := posixJoin(remoteDir, "rewind_points.jsonl")
+	r.mu.Lock()
+	s := r.syncs[localChat]
+	if s == nil {
+		s = &syncState{}
+		r.syncs[localChat] = s
+	}
+	if s.run == nil && r.now()-s.at >= syncMs {
+		s.at = r.now()
+		f := &inflight{done: make(chan struct{})}
+		s.run = f
+		go func() {
+			_ = SyncCopy(r.exec, r.Name, remoteChat, localChat)
+			_ = SyncCopy(r.exec, r.Name, remoteRewind, localRewind)
+			r.mu.Lock()
+			s.run = nil
+			r.mu.Unlock()
+			close(f.done)
+		}()
+	}
+	run := s.run
+	r.mu.Unlock()
+	if run != nil {
+		<-run.done
+	}
+	if _, err := os.Stat(localChat); err != nil {
+		return "", nil
+	}
+	converted, ok := herdrtranscript.GrokHistoryCopyDir(sessionID, localDir, filepath.Join(filepath.Dir(localDir), "grok-converted"))
+	if !ok {
+		return "", nil
+	}
+	return converted, nil
 }

@@ -195,6 +195,12 @@ object ANSIText {
                     i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
                     continue
                 }
+                if (next == 'P'.code || next == '_'.code || next == '^'.code || next == 'X'.code) {
+                    var j = i + 2
+                    while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
+                    i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
+                    continue
+                }
                 i += 2
                 continue
             }
@@ -240,7 +246,7 @@ object ANSIText {
                     i = j + 1
                     continue
                 }
-                if (next == ']'.code) {
+                if (next == ']'.code || next == 'P'.code || next == '_'.code || next == '^'.code || next == 'X'.code) {
                     var j = i + 2
                     while (j < cps.size && cps[j] != 0x07 && !(cps[j] == 0x1B && j + 1 < cps.size && cps[j + 1] == '\\'.code)) j += 1
                     i = if (j < cps.size && cps[j] == 0x07) j + 1 else j + 2
@@ -273,7 +279,35 @@ object ANSIText {
 
     private fun apply(params: String, s0: Style, colors: AnsiColors): Style {
         var s = s0
-        val codes = if (params.isEmpty()) listOf(0) else params.split(";").map { it.toIntOrNull() ?: 0 }
+        val codes = if (params.isEmpty()) {
+            listOf(0)
+        } else if (':' !in params) {
+            params.split(";").map { it.toIntOrNull() ?: 0 }
+        } else {
+            buildList {
+                for (part in params.split(";")) {
+                    if (':' in part) {
+                        val sub = part.split(":").map { it.toIntOrNull() ?: 0 }
+                        val c0 = sub[0]
+                        when {
+                            (c0 == 38 || c0 == 48) && sub.size >= 2 -> {
+                                if (sub[1] == 5 && sub.size >= 3) {
+                                    add(c0); add(5); add(sub[2])
+                                } else if (sub[1] == 2 && sub.size >= 6) {
+                                    add(c0); add(2); add(sub[3]); add(sub[4]); add(sub[5])
+                                } else if (sub[1] == 2 && sub.size == 5) {
+                                    add(c0); add(2); add(sub[2]); add(sub[3]); add(sub[4])
+                                }
+                            }
+                            c0 == 4 && sub.size >= 2 -> add(if (sub[1] == 0) 24 else 4)
+                            else -> add(c0)
+                        }
+                    } else {
+                        add(part.toIntOrNull() ?: 0)
+                    }
+                }
+            }
+        }
         var k = 0
         while (k < codes.size) {
             val c = codes[k]
@@ -763,14 +797,14 @@ data class PendingPrompt(
                     bestEnd = i
                 }
             }
-            val bst = best ?: return parseBare(raw)
+            val bst = best ?: return parseBare(raw) ?: grokHotkeyPrompt(whole)
             // A list without numbers under the numbered one is the question;
             // the numbered one is the reply above it (pi's /model under a summary).
             parseBareAt(raw)?.let { (bare, first) -> if (first > bestEnd) return bare }
             val question = lines.subList(0, bst.first).asReversed().firstOrNull { line ->
                 line.isNotEmpty() && !line.all { it in "─━═╭╮╰╯" }
             }
-            if (!isMenu(raw, lines, bst.first, bestEnd, bst.second, bst.third != null, question)) return parseBare(raw)
+            if (!isMenu(raw, lines, bst.first, bestEnd, bst.second, bst.third != null, question)) return parseBare(raw) ?: grokHotkeyPrompt(whole)
             var prompt = PendingPrompt(question, bst.second)
             val q = lines.subList(0, bst.first).indexOfLast { it == question }
             if (q >= 0) prompt = prompt.copy(context = context(whole, off + q))
@@ -796,6 +830,81 @@ data class PendingPrompt(
                 if (i >= 0) prompt = prompt.copy(cursor = prompt.row(i))
             }
             return prompt
+        }
+
+        private val grokHotkeyOpt = Regex("""^\s*(?:([❯›>])\s*)?([A-Za-z][^│┃║\r\n]{1,60}?)\s{4,}([a-z])\s*$""")
+        private val grokConfirm = Regex("""\b(yes|no|allow|deny|proceed|quit|reject|cancel|approve|trust|accept|skip|always|once)\b""", RegexOption.IGNORE_CASE)
+
+        /** Grok Build's right-aligned hotkey confirmation/permission prompt:
+         *  `Yes, proceed    y` / `No, quit    n`. Mirrors desktop-native's `grokHotkeyPrompt`. */
+        private fun grokHotkeyPrompt(whole: List<String>): PendingPrompt? {
+            val off = maxOf(0, whole.size - 40)
+            val raw = whole.subList(off, whole.size)
+            val lines = raw.map { it.trim { c -> c in frameChars } }
+            data class Row(val idx: Int, val label: String, val key: String, val selected: Boolean)
+            var best = emptyList<Row>()
+            val cur = ArrayList<Row>()
+            val seen = HashSet<String>()
+            fun flush() {
+                if (cur.size >= 2 && cur.any { it.key == "y" } && cur.any { it.key == "n" }) {
+                    best = cur.toList()
+                }
+                cur.clear()
+                seen.clear()
+            }
+            var blanks = 0
+            for ((i, line) in lines.withIndex()) {
+                if (line.isEmpty()) {
+                    if (cur.isNotEmpty()) {
+                        blanks += 1
+                        if (blanks > 1) flush()
+                    }
+                    continue
+                }
+                val m = grokHotkeyOpt.matchEntire(line)
+                if (m != null) {
+                    val key = m.groupValues[3]
+                    if (seen.add(key)) {
+                        blanks = 0
+                        cur.add(Row(i, m.groupValues[2].trim(), key, m.groups[1] != null))
+                        continue
+                    }
+                }
+                if (cur.isNotEmpty()) flush()
+                blanks = 0
+            }
+            flush()
+            if (best.size < 2) return null
+            val start = best.first().idx
+            val end = best.last().idx
+            if (inputBoxBelow(lines, end)) return null
+            val above = ArrayList<String>()
+            var k = start - 1
+            while (k >= 0 && start - k <= 12) {
+                val t = lines[k]
+                if (t.isEmpty() || isRule(t) || t.all { it in "─━═╭╮╰╯" }) {
+                    if (above.isNotEmpty()) break
+                } else {
+                    above.add(t)
+                }
+                k -= 1
+            }
+            if (above.isEmpty()) return null
+            above.reverse()
+            val qIdx = above.indexOfFirst { '?' in it }
+            val confirmCount = best.count { grokConfirm.containsMatchIn(it.label) }
+            if (qIdx < 0 && confirmCount < 2) return null
+            val qi = if (qIdx >= 0) qIdx else 0
+            val question = above[qi]
+            val detail = above.filterIndexed { idx, _ -> idx != qi }
+            val options = best.mapIndexed { idx, o ->
+                Option((idx + 1).toString(), o.label, o.selected, keys = listOf(listOf(o.key)))
+            }
+            return PendingPrompt(
+                question = question,
+                options = options,
+                context = if (detail.isNotEmpty()) Context(title = "", detail = detail) else null,
+            )
         }
 
         private val questionHeader = Regex("""^Question \d+/\d+\b""")

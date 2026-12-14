@@ -494,7 +494,7 @@ func (r *PaneReaders) AgyTurnOf(id string, p *jsonx.Object, session any) AgyTurn
 // pi/omp's .jsonl session title — "" when unknown or remote (X: @Orz_C).
 func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) string {
 	agent := agentOf(p)
-	if agent != "agy" && !herdrtranscript.IsPiAgent(agent) {
+	if agent != "agy" && agent != "grok" && !herdrtranscript.IsPiAgent(agent) {
 		return ""
 	}
 	if r.remote(id) {
@@ -506,6 +506,13 @@ func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) stri
 			return ""
 		}
 		return herdrtranscript.AgySessionTitle(sess, herdrtranscript.AgyDataDirs(r.home(), r.getenv))
+	}
+	if agent == "grok" {
+		sess, _ := session.(string)
+		if sess == "" {
+			return ""
+		}
+		return herdrtranscript.GrokSessionTitle(sess, herdrtranscript.GrokSessionsDir(herdrtranscript.GrokHome(r.getenv("GROK_HOME"), r.home())))
 	}
 	if !herdrtranscript.IsPiAgent(agent) {
 		return ""

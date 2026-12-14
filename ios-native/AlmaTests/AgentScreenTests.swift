@@ -1265,3 +1265,55 @@ final class OmpSwitchScreenTests: XCTestCase {
         XCTAssertNil(PendingPrompt.ompSwitchSheet(lines))
     }
 }
+
+final class GrokAndWorkspaceMachineTests: XCTestCase {
+    func testFoldSpacesKeepsRemoteMachinesSeparate() throws {
+        let json: JSONValue = .object([
+            "workspaces": .array([
+                .object(["workspace_id": .string("hc:a"), "label": .string("alma"), "tab_count": .number(2)]),
+                .object(["workspace_id": .string("hc:b"), "label": .string("alma"), "tab_count": .number(1), "machine": .string("mac2")]),
+                .object(["workspace_id": .string("hc:c"), "label": .string("alma"), "tab_count": .number(3), "machine": .string("mac2")]),
+            ])
+        ])
+        let snap = HerdrSnapshot(json)
+        XCTAssertEqual(snap.workspaces.count, 2)
+        XCTAssertEqual(snap.workspaces[0].id, "hc:a")
+        XCTAssertNil(snap.workspaces[0].machine)
+        XCTAssertEqual(snap.workspaces[0].title, "alma")
+        XCTAssertEqual(snap.workspaces[1].id, "hc:c")
+        XCTAssertEqual(snap.workspaces[1].machine, "mac2")
+        XCTAssertEqual(snap.workspaces[1].tabCount, 4)
+        XCTAssertEqual(snap.workspaces[1].title, "alma · mac2")
+        XCTAssertTrue(snap.hasRemoteMachine)
+        let faces = WorkspaceFace.all(snap, muted: [], sort: .herdr)
+        XCTAssertNil(faces[1].machine)
+        XCTAssertEqual(faces[2].machine, "mac2")
+    }
+
+    func testColonSGRAndAPCStripping() {
+        let raw = "\u{1B}_Ga=d;\u{1B}\\\u{1B}[38:2::225:100:50;48:2::20:20:20mhello\u{1B}[0m"
+        XCTAssertEqual(ANSIText.strip(raw), "hello")
+        let parsed = ANSIText.parse(raw)
+        XCTAssertEqual(String(parsed.characters), "hello")
+        XCTAssertNotNil(parsed.runs.first?.foregroundColor)
+        XCTAssertNotNil(parsed.runs.first?.backgroundColor)
+    }
+
+    func testGrokTrustHotkeyPrompt() throws {
+        let screen = [
+            "Do you trust the contents of this directory?",
+            "/private/tmp/alma",
+            "Grok Build may run or modify contents in this directory,",
+            "                 posing security risks.",
+            "",
+            "             Yes, proceed                 y",
+            "             No, quit                     n",
+        ].joined(separator: "\n")
+        let p = try XCTUnwrap(PendingPrompt.parse(screen))
+        XCTAssertEqual(p.question, "Do you trust the contents of this directory?")
+        XCTAssertEqual(p.options.map(\.label), ["Yes, proceed", "No, quit"])
+        XCTAssertEqual(p.keys(of: "1"), [["y"]])
+        XCTAssertEqual(p.keys(of: "2"), [["n"]])
+        XCTAssertEqual(p.context?.detail.first, "/private/tmp/alma")
+    }
+}

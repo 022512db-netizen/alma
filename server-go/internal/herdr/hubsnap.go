@@ -51,6 +51,7 @@ var coreAliases = map[string]string{
 	"gemini-cli":      "gemini",
 	"kimi-cli":        "kimi",
 	"grok-cli":        "grok",
+	"grok-build":      "grok",
 }
 
 func agentNamed(name string) string {
@@ -80,6 +81,7 @@ var (
 	}
 	happyNone     = regexp.MustCompile(`^(daemon|auth|doctor|notify|logout|connect|install|uninstall|help|version)$`)
 	claudeNative  = regexp.MustCompile(`[\\/]claude[\\/]versions[\\/][^\\/]+$`)
+	grokNative    = regexp.MustCompile(`^grok-\d+\.\d+`)
 	happyLauncher = regexp.MustCompile(`claude_(local|remote)_launcher\.cjs$`)
 	nodeModule    = regexp.MustCompile(`[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]`)
 	ccrScript     = regexp.MustCompile(`[\\/]claude-code-router[\\/]`)
@@ -185,6 +187,9 @@ func CoreAgentOf(t *jsonx.Object) string {
 		}
 		if named := agentNamed(base); named != "" {
 			return named
+		}
+		if grokNative.MatchString(base) {
+			return "grok"
 		}
 		next, hasNext := "", false
 		for _, a := range argv[firstIndex(argv, arg)+1:] {

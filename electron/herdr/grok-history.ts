@@ -86,6 +86,10 @@ export function grokTool(name: string, a: Record<string, unknown>): { name: stri
             return { name: 'WebFetch', input: { url: a.url } };
         case 'web_search':
             return { name: 'WebSearch', input: { query: a.query } };
+        case 'ask_user_question':
+            return { name: 'AskUserQuestion', input: a };
+        case 'spawn_subagent':
+            return { name: 'Agent', input: a };
         default:
             return { name, input: a };
     }
@@ -278,10 +282,16 @@ export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir
     } catch {
         return null;
     }
+    let realCwd = '';
+    try {
+        realCwd = fs.realpathSync(cwd);
+    } catch {
+        /* missing or remote path */
+    }
     let best: { id: string; t: number } | null = null;
     for (const p of projects) {
         const dir = decodeDir(p);
-        if (!dir || !grokSameDir(dir, cwd, platform)) continue;
+        if (!dir || (!grokSameDir(dir, cwd, platform) && (!realCwd || !grokSameDir(dir, realCwd, platform)))) continue;
         let ids: string[];
         try {
             ids = fs.readdirSync(path.join(sessions, p));
@@ -300,6 +310,14 @@ export function grokSessionIn(cwd: string, since = 0, sessions = grokSessionsDir
         }
     }
     return best?.id ?? null;
+}
+
+/** The session_summary recorded in a Grok Build session's summary.json, or null when absent. */
+export function grokSessionTitle(id: string, sessions = grokSessionsDir()): string | null {
+    const src = grokSessionDir(id, sessions);
+    if (!src) return null;
+    const title = str(summaryOf(src).session_summary).trim();
+    return title || null;
 }
 
 /** Where the copies are written. */
@@ -359,6 +377,12 @@ function keysOf(file: string): { size: number; keys: Set<string> } | null {
 export function grokHistoryCopy(id: string, sessions = grokSessionsDir(), dir = grokCopiesDir()): string | null {
     const src = grokSessionDir(id, sessions);
     if (!src) return null;
+    return grokHistoryCopyDir(id, src, dir);
+}
+
+/** Converts a Grok Build session directory (local or mirrored from a remote machine) into a Claude-format transcript copy in `dir`. */
+export function grokHistoryCopyDir(id: string, src: string, dir = grokCopiesDir()): string | null {
+    if (!id || !src || !dir) return null;
     const file = path.join(dir, `${id}.jsonl`);
     const stamp = stampOf(src);
     if (stamp === null) return null;

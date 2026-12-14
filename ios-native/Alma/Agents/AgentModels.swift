@@ -56,6 +56,14 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     var worktree = WorktreeSetting()
     /// A new chat here opens in a worktree of its own.
     var worktreeOn: Bool { gitRepo && worktree.on }
+    /// The other machine (`hc machine`) this workspace runs on; nil for this computer's.
+    var machine: String? = nil
+
+    /// The workspace's display name with its remote `hc` machine when set.
+    var title: String {
+        guard let machine, !machine.isEmpty else { return label }
+        return "\(label) · \(machine)"
+    }
 
     init?(_ j: JSONValue) {
         guard let id = j["workspace_id"]?.string else { return nil }
@@ -65,6 +73,7 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
         extraDirs = (j["extra_dirs"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
         gitRepo = j["git_repo"]?.bool ?? false
         if let w = j["worktree_setting"] { worktree = WorktreeSetting(w) }
+        machine = j["machine"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -415,25 +424,31 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// so are the copies an early move made in Herdr Core. The one standing
     /// for them is Herdr Core's with the most tabs, in the place of the
     /// first. `into` maps each folded id to the one it went into.
+    /// Whether any workspace in this snapshot lives on a remote `hc` machine.
+    var hasRemoteMachine: Bool { workspaces.contains { $0.machine?.isEmpty == false } }
+
     static func fold(_ list: [HerdrWorkspace]) -> (spaces: [HerdrWorkspace], into: [String: String]) {
         func core(_ w: HerdrWorkspace) -> Bool { w.id.hasPrefix("hc:") }
-        let named = Set(list.filter(core).map(\.label))
+        func key(_ w: HerdrWorkspace) -> String { "\(w.machine ?? "")\0\(w.label)" }
+        let named = Set(list.filter(core).map(key))
         var lead: [String: HerdrWorkspace] = [:]
-        for w in list where named.contains(w.label) {
-            guard let l = lead[w.label] else { lead[w.label] = w; continue }
-            if core(w), !core(l) || w.tabCount > l.tabCount { lead[w.label] = w }
+        for w in list where named.contains(key(w)) {
+            let k = key(w)
+            guard let l = lead[k] else { lead[k] = w; continue }
+            if core(w), !core(l) || w.tabCount > l.tabCount { lead[k] = w }
         }
         var out: [HerdrWorkspace] = []
         var at: [String: Int] = [:]
         var into: [String: String] = [:]
         for w in list {
-            guard let l = lead[w.label] else { out.append(w); continue }
+            let wk = key(w)
+            guard let l = lead[wk] else { out.append(w); continue }
             let k: Int
-            if let i = at[w.label] {
+            if let i = at[wk] {
                 k = i
             } else {
                 k = out.count
-                at[w.label] = k
+                at[wk] = k
                 var first = l
                 first.also = []
                 first.tabCount = 0

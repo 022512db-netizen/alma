@@ -248,6 +248,7 @@ func RenderRepaintScreen(data string, cols, rows, height int) (res RepaintScreen
 	sgr := ""
 	// A character in the last column leaves the cursor there until the next one wraps.
 	pendingWrap := false
+	lastCh, lastW := "", 0
 	// row is the grid row n, made as needed. A row above the grid is
 	// Node's undefined, which throws where a cell of it is used (line).
 	row := func(n int) int {
@@ -308,6 +309,7 @@ func RenderRepaintScreen(data string, cols, rows, height int) (res RepaintScreen
 			c = width - 1
 			pendingWrap = true
 		}
+		lastCh, lastW = ch, w
 	}
 	const inf = math.MaxInt
 	erase := func(ln, from, to int) {
@@ -491,6 +493,13 @@ func RenderRepaintScreen(data string, cols, rows, height int) (res RepaintScreen
 							grid[k] = []screenCell{}
 						}
 						erase(row(r), 0, c+1)
+					}
+				case 'b':
+					if lastCh != "" && lastW > 0 {
+						rep := min(n1, width*2)
+						for k := 0; k < rep; k++ {
+							put(lastCh, lastW)
+						}
 					}
 				}
 				continue

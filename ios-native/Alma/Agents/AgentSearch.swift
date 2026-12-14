@@ -24,7 +24,10 @@ enum AgentSearch {
     /// its pull request.
     static func haystack(_ tab: HerdrTab, in snapshot: HerdrSnapshot, pr: HerdrPR? = nil) -> [String] {
         var out = [tab.displayName]
-        if let ws = snapshot.workspace(tab.workspaceID) { out.append(ws.label) }
+        if let ws = snapshot.workspace(tab.workspaceID) {
+            out.append(ws.label)
+            if let m = ws.machine, !m.isEmpty { out.append(m) }
+        }
         for pane in snapshot.panes(in: tab) {
             if let agent = pane.agent { out.append(AgentKind(rawValue: agent)?.title ?? agent) }
             if let t = pane.label { out.append(t) }

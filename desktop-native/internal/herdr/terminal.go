@@ -291,6 +291,30 @@ func applySGR(params string, s AnsiStyle) AnsiStyle {
 		codes = []int{0}
 	} else {
 		for _, x := range strings.Split(params, ";") {
+			if strings.ContainsRune(x, ':') {
+				sub := strings.Split(x, ":")
+				c0 := jsInt(sub[0])
+				switch {
+				case (c0 == 38 || c0 == 48) && len(sub) >= 2:
+					mode := jsInt(sub[1])
+					if mode == 5 && len(sub) >= 3 {
+						codes = append(codes, c0, 5, jsInt(sub[2]))
+					} else if mode == 2 && len(sub) >= 6 {
+						codes = append(codes, c0, 2, jsInt(sub[3]), jsInt(sub[4]), jsInt(sub[5]))
+					} else if mode == 2 && len(sub) == 5 {
+						codes = append(codes, c0, 2, jsInt(sub[2]), jsInt(sub[3]), jsInt(sub[4]))
+					}
+				case c0 == 4 && len(sub) >= 2:
+					if jsInt(sub[1]) == 0 {
+						codes = append(codes, 24)
+					} else {
+						codes = append(codes, 4)
+					}
+				default:
+					codes = append(codes, c0)
+				}
+				continue
+			}
 			codes = append(codes, jsInt(x))
 		}
 	}
@@ -390,6 +414,18 @@ func ParseAnsi(input string) []AnsiSpan {
 					i = j + 2
 				}
 				i = n3bCursorCell(input, i, body, style, flush, &out)
+				continue
+			}
+			if next == 'P' || next == '_' || next == '^' || next == 'X' {
+				j := i + 2
+				for j < len(input) && input[j] != 0x07 && !(input[j] == 0x1b && j+1 < len(input) && input[j+1] == '\\') {
+					j++
+				}
+				if j < len(input) && input[j] == 0x07 {
+					i = j + 1
+				} else {
+					i = j + 2
+				}
 				continue
 			}
 			// A lone ESC and the character after it; that character may be
@@ -556,7 +592,7 @@ func parseLine(raw string) line {
 					j++
 				}
 				j++
-			} else if j < len(it) && it[j] == "]" {
+			} else if j < len(it) && (it[j] == "]" || it[j] == "P" || it[j] == "_" || it[j] == "^" || it[j] == "X") {
 				for j < len(it) && it[j] != "\x07" && !(it[j] == "\x1b" && j+1 < len(it) && it[j+1] == "\\") {
 					j++
 				}
@@ -1215,4 +1251,42 @@ func ScreenBackground(lines [][]AnsiSpan) (bg, fg Color, ok bool) {
 		}
 	}
 	return bg, fg, true
+}
+
+// ScreenOwnsDarkText reports whether a screen painted with dark grey RGB bg
+// paints its own explicit text colors on that canvas (like Grok Build or
+// OpenCode on #141414), rather than leaving text in the terminal's default
+// color (like Codex shading a panel dark grey).
+func ScreenOwnsDarkText(lines [][]AnsiSpan, bg Color) bool {
+	if bg.Kind != ColorRGB {
+		return false
+	}
+	hi, lo := max(bg.R, bg.G, bg.B), min(bg.R, bg.G, bg.B)
+	if hi > 96 || hi-lo > 24 {
+		return false
+	}
+	own, def := 0, 0
+	for _, spans := range lines {
+		for _, sp := range spans {
+			text := strings.TrimSpace(sp.Text)
+			if text == "" {
+				continue
+			}
+			fgc, bgc, _ := SpanColors(sp.Style)
+			if bgc != bg {
+				continue
+			}
+			n := utf8.RuneCountInString(text)
+			switch fgc.Kind {
+			case ColorNone, ColorText:
+				def += n
+			case ColorRGB:
+				fhi, flo := max(fgc.R, fgc.G, fgc.B), min(fgc.R, fgc.G, fgc.B)
+				if fhi-flo > 24 || fhi < 96 || fhi > 176 {
+					own += n
+				}
+			}
+		}
+	}
+	return own > 0 && own >= def
 }

@@ -330,7 +330,10 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	if best == nil {
-		return parseBarePrompt(raw)
+		if p := parseBarePrompt(raw); p != nil {
+			return p
+		}
+		return grokHotkeyPrompt(whole)
 	}
 	// A list without numbers under the numbered one is the question; the
 	// numbered one is the reply above it (pi's /model under a numbered
@@ -350,7 +353,10 @@ func ParsePrompt(screen string) *PendingPrompt {
 		}
 	}
 	if !isMenu(raw, lines, best.start, best.end, best.options, best.submit != nil, p.Question) {
-		return parseBarePrompt(raw)
+		if p := parseBarePrompt(raw); p != nil {
+			return p
+		}
+		return grokHotkeyPrompt(whole)
 	}
 	if q >= 0 {
 		p.Context = promptContext(whole, off+q)
@@ -696,7 +702,7 @@ func PromptStripAnsi(s string) string {
 				j++
 			}
 			i = j
-		case ']':
+		case ']', 'P', '_', '^', 'X':
 			j := i + 2
 			for j < len(s) && s[j] != 0x07 && !(s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\') {
 				j++

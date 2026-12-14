@@ -586,7 +586,7 @@ extension AgentPaneView {
                         .animation(Motion.snappy, value: pane.agentStatus)
                         .layoutPriority(1)
                 }
-                if let ws = agents.snapshot.workspace(pane.workspaceID)?.label {
+                if let ws = agents.snapshot.workspace(pane.workspaceID)?.title {
                     TitleToken(ws, systemImage: "folder.fill")
                 }
                 AgentGlyph(agent: pane.agent)

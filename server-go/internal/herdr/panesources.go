@@ -54,6 +54,8 @@ type PaneSourcesOptions struct {
 	EnableHealth bool
 	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
 	ScheduledResume func(paneID string) *ScheduledResume
+	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
+	RemoteGrokSession func(paneID, cwd string, since float64) string
 }
 
 // PaneSources is HerdrService's pane readers: Extras is the function the
@@ -170,6 +172,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			id, _ := herdrtranscript.GrokSessionFor(cwd, since, dir, o.Now())
 			return id
 		},
+		RemoteGrokSession: o.RemoteGrokSession,
 		TurnTitle:       s.Turns.Get,
 		SessionTitle:    s.Readers.SessionTitle,
 		LastActive:      s.Active.Minute,

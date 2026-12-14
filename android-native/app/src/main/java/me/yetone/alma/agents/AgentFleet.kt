@@ -144,6 +144,22 @@ class AgentFleet(val members: List<Member>) {
     /** The computer's name for a row, when the list holds several. */
     fun computer(id: String): String? = if (many) member(id)?.title else null
 
+    /** The machine tag shown on a project: its own remote `hc` machine, its
+     *  paired computer when multiple computers are listed, or its paired
+     *  computer when any workspace in `snapshot` runs on a remote `hc` machine. */
+    fun machine(ws: HerdrWorkspace, snapshot: HerdrSnapshot): String? {
+        ws.machine?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (many || snapshot.hasRemoteMachine) return member(ws.id)?.title
+        return null
+    }
+
+    /** A workspace's single-line display name including its machine when
+     *  multiple machines exist. */
+    fun workspaceTitle(ws: HerdrWorkspace, snapshot: HerdrSnapshot): String {
+        val m = machine(ws, snapshot)
+        return if (m != null) "${ws.label} · $m" else ws.label
+    }
+
     /** The computer isn't answering: its rows are last time's. */
     fun isOffline(id: String): Boolean {
         val m = member(id) ?: return false

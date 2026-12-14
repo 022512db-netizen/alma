@@ -498,9 +498,12 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 // cards are ids.
 func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat, canMove bool, g ui.Rect, i int, ids []string) {
 	s := &a.hds
-	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All")
+	id, label, title := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All"), i18n.T("herdr.sidebar.all", "All")
+	machine := ""
 	if ws != nil {
-		label = ws.Title()
+		label = ws.Label
+		machine = hdsWsMachine(sel.State.Snapshot, sel.Host, ws)
+		title = hdsWsTitle(sel.State.Snapshot, sel.Host, ws)
 	}
 	on := id == selected
 	st := stats[id]
@@ -521,7 +524,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	// chosen, then the open page's look (--card and its hairline ring). The
 	// letter's tile swaps the other way: --card on the pill, --pill on the card.
 	b := ui.ButtonBase(c.Key("wscard:"+id)).MinWidth(0).Height(hdsWsCardH).Radius(10).
-		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(label)
+		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(title)
 	// Dark raises by lightening, so there the steps run --card, --pill,
 	// --pill-hover: the chosen card is still the one lifted off the rest.
 	hov := b.Hovered() && !lifted
@@ -600,7 +603,11 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 				}
 			})
 			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, hdsWsTabs(st.tabs)).Shrink(1).MinWidth(0).FontSize(10.5).LineHeight(1.35).TextColor(p.Foreground.Alpha(0.38)).MaxLines(1).Ellipsis("…")
+				sub := hdsWsTabs(st.tabs)
+				if machine != "" {
+					sub = machine + " · " + sub
+				}
+				ui.Text(c, sub).Shrink(1).MinWidth(0).FontSize(10.5).LineHeight(1.35).TextColor(p.Foreground.Alpha(0.38)).MaxLines(1).Ellipsis("…")
 				if st.working > 0 {
 					hdsWsSpin(c, p, 9)
 					ui.Text(c, strconv.Itoa(st.working)).Shrink(0).FontSize(10.5).LineHeight(1.35).TextColor(p.Foreground.Alpha(0.38)).NoWrap()
@@ -694,9 +701,12 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 		a.hdsPickProject(sel, hdsWsID(spaces[((at+d)%n+n)%n]))
 	}
 	ws := spaces[at]
-	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.wsAll", "All workspaces")
+	id, label, title := hdsWsID(ws), i18n.T("herdr.sidebar.wsAll", "All workspaces"), i18n.T("herdr.sidebar.wsAll", "All workspaces")
+	machine := ""
 	if ws != nil {
-		label = ws.Title()
+		label = ws.Label
+		machine = hdsWsMachine(snap, sel.Host, ws)
+		title = hdsWsTitle(snap, sel.Host, ws)
 	}
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
@@ -716,7 +726,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			if len(spaces) > 1 {
 				ui.Box(c).Absolute().Left(8).Right(8).Top(5).Height(cardH).Radius(10).Background(mid).PassThrough()
 			}
-			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(10).Label(label).
+			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(10).Label(title).
 				Padding(12, 14, 11, 14).Justify(ui.SpaceBetween)
 			sbOnLook(b, p)
 			b.Background(lifted)
@@ -734,6 +744,9 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 						})
 						ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 							meta := p.Foreground.Alpha(0.45)
+							if machine != "" {
+								ui.Text(c, machine).Shrink(1).MinWidth(0).FontSize(11).LineHeight(1.3).TextColor(meta).MaxLines(1).Ellipsis("…")
+							}
 							ui.Text(c, hdsWsTabs(st.tabs)).Shrink(0).FontSize(11).LineHeight(1.3).TextColor(meta).NoWrap()
 							if st.working > 0 {
 								ui.Row(c).Shrink(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
@@ -782,7 +795,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 		ui.Row(c.Key("pips")).AlignSelf(ui.Center).Gap(2).AlignItems(ui.Center).Children(func() {
 			for i, w := range spaces {
 				wid := hdsWsID(w)
-				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(w))
+				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(snap, sel.Host, w))
 				col := p.Foreground.Alpha(0.16)
 				wdt := float32(4)
 				switch {
@@ -809,9 +822,46 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	})
 }
 
-func hdsWsPipLabel(ws *herdr.Workspace) string {
+func hdsWsPipLabel(snap herdr.Snapshot, host *herdr.Host, ws *herdr.Workspace) string {
 	if ws == nil {
 		return i18n.T("herdr.sidebar.wsAll", "All workspaces")
 	}
-	return ws.Title()
+	return hdsWsTitle(snap, host, ws)
+}
+
+// hdsHasRemoteMachine reports whether any workspace in snap lives on a remote hc machine.
+func hdsHasRemoteMachine(snap herdr.Snapshot) bool {
+	for i := range snap.Workspaces {
+		if snap.Workspaces[i].Machine != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// hdsWsMachine is the machine tag shown on a project: its own remote hc
+// machine name, or this host's name when snap also lists remote hc workspaces
+// so same-named folders across machines stay distinct (Discord: royce).
+func hdsWsMachine(snap herdr.Snapshot, host *herdr.Host, ws *herdr.Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	if ws.Machine != "" {
+		return ws.Machine
+	}
+	if hdsHasRemoteMachine(snap) {
+		return hdsHostName(host)
+	}
+	return ""
+}
+
+// hdsWsTitle is ws's display name with its machine when multiple machines exist.
+func hdsWsTitle(snap herdr.Snapshot, host *herdr.Host, ws *herdr.Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	if m := hdsWsMachine(snap, host, ws); m != "" {
+		return ws.Label + " · " + m
+	}
+	return ws.Label
 }

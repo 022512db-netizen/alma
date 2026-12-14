@@ -328,7 +328,7 @@ func (s *CoreSource) namedMachines() []NamedMachine {
 
 type machineWant struct {
 	claude, pi []float64
-	agy        bool
+	agy, grok  bool
 }
 
 // lookAtMachines is lookAtMachines: looks again at each machine with a
@@ -347,7 +347,7 @@ func (s *CoreSource) lookAtMachines(terminals []*jsonx.Object) {
 			continue
 		}
 		agent := CoreAgentOf(t)
-		if agent != "codex" && agent != "claude" && agent != "agy" && !herdrtranscript.IsPiAgent(agent) {
+		if agent != "codex" && agent != "claude" && agent != "agy" && agent != "grok" && !herdrtranscript.IsPiAgent(agent) {
 			continue
 		}
 		w := wanted[name]
@@ -360,6 +360,8 @@ func (s *CoreSource) lookAtMachines(terminals []*jsonx.Object) {
 		switch {
 		case agent == "agy":
 			w.agy = true
+		case agent == "grok":
+			w.grok = true
 		case agent == "claude":
 			for _, p := range []any{val(fg, "pid"), t.Val("pid")} {
 				if f, ok := p.(float64); ok && f != 0 {
@@ -401,7 +403,7 @@ func (s *CoreSource) lookAtMachines(terminals []*jsonx.Object) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			m.Refresh(w.claude, w.pi, w.agy)
+			m.RefreshWithGrok(w.claude, w.pi, w.agy, w.grok)
 		}()
 	}
 	done := make(chan struct{})
@@ -652,6 +654,22 @@ func (s *CoreSource) RemoteTranscript(address, agent, sessionID string) (file, h
 		return "", "", ErrTranscriptNotFound
 	}
 	return f, m.Home(), nil
+}
+
+// RemoteGrokSession finds the Grok Build session for a remote terminal from
+// its machine's last look; "" when unknown.
+func (s *CoreSource) RemoteGrokSession(address, cwd string, since float64) string {
+	name := MachineOf(address)
+	if name == "" || cwd == "" {
+		return ""
+	}
+	s.mu.Lock()
+	m := s.machines[name]
+	s.mu.Unlock()
+	if m == nil || m.Unreadable() {
+		return ""
+	}
+	return m.GrokSession(cwd, since)
 }
 
 type codexExplainer interface {

@@ -237,7 +237,7 @@ func TestTranscriptForMirrorsNode(t *testing.T) {
 		"private remoteFiles = new Map<string, { key: string; file: string | null; error: string | null; home: string | null }>();",
 		"if (s?.agent === 'opencode' && s.kind === 'id' && s.value) opencodeHistoryCopy(s.value);",
 		"if (s?.agent === 'grok' && s.kind === 'id' && s.value) grokHistoryCopy(s.value);",
-		"if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && !isPiAgent(s.agent))) {",
+		"if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && s.agent !== 'grok' && !isPiAgent(s.agent))) {",
 		"const key = `${s.agent}:${s.value}`;",
 		"return (this.remoteAddress(paneId) && this.remoteFiles.get(paneId)?.home) || os.homedir();",
 		"if (!s?.value || !s.kind) return { error: this.core?.machineUnreadable(address) ? 'remote_unavailable' : 'no_agent_session' };",
@@ -252,7 +252,7 @@ func TestTranscriptForMirrorsNode(t *testing.T) {
 		"const file = findCodexTranscript(s.value);",
 		"if (s.agent !== 'claude') return { error: 'unsupported_agent' };",
 		"findClaudeTranscript(s.value, p.cwd ?? undefined) ?? findClaudeTranscript(s.value, p.cwd ?? undefined, undefined, this.claudeConfigDirsNow());",
-		"const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : isPiAgent(s.agent) ? 'pi' : undefined;",
+		"const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : s.agent === 'grok' ? 'grok' : isPiAgent(s.agent) ? 'pi' : undefined;",
 		"const found = this.transcriptFor(paneId);",
 		"at = fs.statSync(found.transcript.path).mtimeMs;",
 	} {

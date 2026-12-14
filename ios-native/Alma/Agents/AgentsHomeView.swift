@@ -411,14 +411,14 @@ struct AgentsHomeView: View {
         }
         .sheet(item: $foldersOf) { ws in
             let member = fleet?.member(for: ws.id)
-            MoreFoldersSheet(title: ws.label, initial: ws.extraDirs,
+            MoreFoldersSheet(title: ws.title, initial: ws.extraDirs,
                              api: member.flatMap { $0.scope == nil ? nil : AlmaAPI(backend: $0.model.backend) }) { dirs in
                 guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
                 return try await fleet.setWorkspaceDirs(ws, dirs)
             }
         }
         .sheet(item: $worktreeOf) { ws in
-            WorktreeSheet(title: ws.label, initial: ws.worktree) { on, base in
+            WorktreeSheet(title: ws.title, initial: ws.worktree) { on, base in
                 guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
                 return try await fleet.setWorktree(ws, on: on, base: base)
             }
@@ -1064,7 +1064,7 @@ struct AgentsHomeView: View {
                         if let computer = heads[ws.id] {
                             ComputerHeader(title: computer, offline: agents?.isOffline(ws.id) == true)
                         }
-                        Text(current(snapshot) == nil ? ws.label : String(localized: "Chats"))
+                        Text(current(snapshot) == nil ? (agents?.many == true ? ws.title : (agents?.workspaceTitle(ws, in: snapshot) ?? ws.title)) : String(localized: "Chats"))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(Theme.Text.secondary)
                     }
@@ -1467,7 +1467,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func muteButton(_ ws: HerdrWorkspace) -> some View {
         if let agents = fleet, let on = agents.spaceMuted(ws) {
-            Button(on ? "Unmute \(ws.label)" : "Mute \(ws.label)", systemImage: on ? "bell" : "bell.slash") {
+            Button(on ? "Unmute \(ws.title)" : "Mute \(ws.title)", systemImage: on ? "bell" : "bell.slash") {
                 Haptics.selection()
                 Task {
                     do { try await agents.setMuted(ws, !on) } catch { Haptics.notify(.error) }
@@ -1491,7 +1491,7 @@ struct AgentsHomeView: View {
     /// The title: the space shown, else the computers listed, as the chat
     /// list's title names its computer (X: @Orz_C).
     private func title(_ snapshot: HerdrSnapshot) -> String {
-        if let ws = current(snapshot) { return ws.label }
+        if let ws = current(snapshot) { return fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title }
         if workspaceID == nil, app.agentComputers.count > 1 {
             if !computerFilter.isEmpty, let one = fleet?.single { return one.title }
             return String(localized: "All Computers")
@@ -1524,17 +1524,19 @@ struct AgentsHomeView: View {
         })) {
             Text("All").tag("")
             ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
-                spaceRow(ws, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
+                spaceRow(ws, machine: fleet?.machine(of: ws, in: snapshot) ?? ws.machine, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
                     .tag(ws.id)
             }
         }
     }
 
-    /// A space in the title menu, with how many of its agents wait on you.
-    private func spaceRow(_ ws: HerdrWorkspace, waiting: Int) -> some View {
-        VStack {
+    /// A space in the title menu, with its machine and how many of its agents wait on you.
+    private func spaceRow(_ ws: HerdrWorkspace, machine: String?, waiting: Int) -> some View {
+        let wait = waiting > 0 ? (waiting == 1 ? String(localized: "Needs input") : String(localized: "\(waiting) need input")) : nil
+        let sub = [machine, wait].compactMap { $0 }.joined(separator: " · ")
+        return VStack {
             Text(ws.label)
-            if waiting > 0 { Text(waiting == 1 ? "Needs input" : "\(waiting) need input") }
+            if !sub.isEmpty { Text(sub) }
         }
     }
 
@@ -1733,7 +1735,7 @@ struct AgentsHomeView: View {
             ProgressView()
         } else if let ws = current(snapshot) ?? (snapshot.workspaces.count == 1 ? snapshot.workspaces.first : nil) {
             Menu("New Tab", systemImage: glyph) {
-                Section(String(localized: "New Tab in \(ws.label)") + (fleet?.computer(of: ws.id).map { " · \($0)" } ?? "")) {
+                Section(String(localized: "New Tab in \(ws.label)") + ((fleet?.machine(of: ws, in: snapshot) ?? ws.machine).map { " · \($0)" } ?? "")) {
                     ForEach(fleet?.startable(in: ws.id) ?? AgentKind.allCases) { agent in
                         Button { start(agent, in: ws, snapshot: snapshot) } label: { Label(agent.title, image: agent.menuImage) }
                     }
@@ -1757,7 +1759,7 @@ struct AgentsHomeView: View {
                     ForEach(fleet?.startable ?? AgentKind.allCases) { agent in
                         Menu {
                             spacesByComputer(snapshot, title: "Start \(agent.title) in") { ws in
-                                Button(ws.label, systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
+                                Button(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), systemImage: "folder") { start(agent, in: ws, snapshot: snapshot) }
                             }
                         } label: {
                             Label(agent.title, image: agent.menuImage)
@@ -1767,7 +1769,7 @@ struct AgentsHomeView: View {
                 Section {
                     Menu {
                         spacesByComputer(snapshot, title: "Open Terminal in") { ws in
-                            Button(ws.label, systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
+                            Button(fleet?.many == true ? ws.title : (fleet?.workspaceTitle(ws, in: snapshot) ?? ws.title), systemImage: "folder") { start(nil, in: ws, snapshot: snapshot) }
                         }
                     } label: {
                         Label("Terminal", systemImage: "terminal")
@@ -1847,7 +1849,7 @@ struct AgentsHomeView: View {
             )
         }
         app.requestedThreadId = WorktreeCreations.shared.begin(
-            title: ws.label,
+            title: agents.workspaceTitle(current, in: agents.snapshot),
             agentName: agent?.shortName,
             base: current.worktree.base,
             lazy: agent?.hasChat == true,
@@ -1908,13 +1910,14 @@ struct AgentsHomeView: View {
     /// (More › Workspace Style).
     @ViewBuilder
     private func workspaces(_ snapshot: HerdrSnapshot) -> some View {
+        let machine: (HerdrWorkspace) -> String? = { fleet?.machine(of: $0, in: snapshot) ?? $0.machine }
         switch workspaceStyle {
         case .chips:
-            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:]), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         case .deck:
-            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }
     }
 
@@ -2350,6 +2353,7 @@ private struct WorkspaceBar<Menu: View>: View {
     @Binding var selected: String
     var muted: Set<String>
     var inset: CGFloat = Theme.Spacing.gutter
+    var machine: (HerdrWorkspace) -> String? = { $0.machine }
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
@@ -2359,7 +2363,7 @@ private struct WorkspaceBar<Menu: View>: View {
                 HStack(spacing: 8) {
                     chip(String(localized: "All"), id: "", waiting: false)
                     ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
-                        chip(ws.label, id: ws.id, muted: ws.ids.contains(where: muted.contains), waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
+                        chip(ws.label, machine: machine(ws), id: ws.id, muted: ws.ids.contains(where: muted.contains), waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
                             .contextMenu { menu(ws) }
                     }
                 }
@@ -2374,7 +2378,7 @@ private struct WorkspaceBar<Menu: View>: View {
         }
     }
 
-    private func chip(_ title: String, id: String, muted isMuted: Bool = false, waiting: Bool) -> some View {
+    private func chip(_ title: String, machine: String? = nil, id: String, muted isMuted: Bool = false, waiting: Bool) -> some View {
         let on = selected == id
         return Button {
             Haptics.selection()
@@ -2383,6 +2387,12 @@ private struct WorkspaceBar<Menu: View>: View {
             HStack(spacing: 6) {
                 if waiting { AgentStatusDot(status: .blocked) }
                 Text(title).lineLimit(1)
+                if let machine, !machine.isEmpty {
+                    Text(machine)
+                        .font(.caption)
+                        .foregroundStyle(on ? Theme.Surface.background.opacity(0.7) : Theme.Text.secondary)
+                        .lineLimit(1)
+                }
                 if isMuted { Image(systemName: "bell.slash").font(.caption2).foregroundStyle(on ? Theme.Surface.background : Theme.Text.secondary) }
             }
             .font(.subheadline.weight(on ? .semibold : .regular))

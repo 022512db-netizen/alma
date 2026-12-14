@@ -34,7 +34,7 @@ import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './pa
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
-import { grokHistoryCopy, grokSessionFor } from './grok-history';
+import { grokHistoryCopy, grokSessionFor, grokSessionTitle } from './grok-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
@@ -847,10 +847,14 @@ export class HerdrService {
             // Grok Build reports its session through herdr's grok hook; one
             // without the hook is found by its folder, as OpenCode's is.
             const grokSince = this.grokStarts.since(id, pane.agent);
-            const grok =
-                pane.agent === 'grok' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
-                    ? grokSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '', grokSince)
-                    : null;
+            let grok: string | null = null;
+            if (pane.agent === 'grok') {
+                const grokAddr = this.remoteAddress(id);
+                if (!(pane as unknown as PaneSession).agent_session?.value) {
+                    const grokCwd = ((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '';
+                    grok = grokAddr ? (this.core?.remoteGrokSession(grokAddr, grokCwd, grokSince) ?? null) : grokSessionFor(grokCwd, grokSince);
+                }
+            }
             // agy's question (its ask_question tool) is in its transcript
             // only; neither herdr knows it (see agyAsks).
             const agyNow = this.agyTurnOf(id, p, agy ?? p.agent_session?.value);
@@ -884,7 +888,7 @@ export class HerdrService {
             // omp/pi/agy's own session title from disk, falling back to omp's
             // terminal title as pi's, which the clients read (X: @Orz_C).
             const raw = pane as { terminal_title_stripped?: string | null; cwd?: string | null; foreground_cwd?: string | null };
-            const sessionName = this.sessionTitle(id, p, agy ?? (pane as unknown as PaneSession).agent_session?.value);
+            const sessionName = this.sessionTitle(id, p, agy ?? (pane as unknown as PaneSession).agent_session?.value ?? grok ?? undefined);
             const titleOverride =
                 sessionName ?? (pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null);
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
@@ -2235,11 +2239,15 @@ export class HerdrService {
      * title — null when unknown or remote (X: @Orz_C).
      */
     private sessionTitle(id: string, p: PaneSession, session: string | undefined): string | null {
-        if (p.agent !== 'agy' && !isPiAgent(p.agent)) return null;
+        if (p.agent !== 'agy' && p.agent !== 'grok' && !isPiAgent(p.agent)) return null;
         if (this.remoteAddress(id)) return null;
         if (p.agent === 'agy') {
             if (!session) return null;
             return agySessionTitle(session);
+        }
+        if (p.agent === 'grok') {
+            if (!session) return null;
+            return grokSessionTitle(session);
         }
         if (!isPiAgent(p.agent)) return null;
         const s = p.agent_session;
@@ -3258,7 +3266,7 @@ export class HerdrService {
             return;
         }
         const s = this.paneSession(paneId)?.agent_session;
-        if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && !isPiAgent(s.agent))) {
+        if (!s?.value || s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && s.agent !== 'grok' && !isPiAgent(s.agent))) {
             this.remoteFiles.delete(paneId);
             return;
         }
@@ -3279,11 +3287,11 @@ export class HerdrService {
         s: PaneSession['agent_session']
     ): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
         if (!s?.value || !s.kind) return { error: this.core?.machineUnreadable(address) ? 'remote_unavailable' : 'no_agent_session' };
-        if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && !isPiAgent(s.agent))) return { error: 'remote_unavailable' };
+        if (s.kind !== 'id' || (s.agent !== 'codex' && s.agent !== 'claude' && s.agent !== 'agy' && s.agent !== 'grok' && !isPiAgent(s.agent))) return { error: 'remote_unavailable' };
         const known = this.remoteFiles.get(paneId);
         if (!known || known.key !== `${s.agent}:${s.value}`) return { error: 'transcript_not_found' };
         if (!known.file) return { error: known.error ?? 'transcript_not_found' };
-        const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : isPiAgent(s.agent) ? 'pi' : undefined;
+        const format = s.agent === 'codex' ? 'codex' : s.agent === 'agy' ? 'agy' : s.agent === 'grok' ? 'grok' : isPiAgent(s.agent) ? 'pi' : undefined;
         return { transcript: new HerdrTranscript(known.file, this.images, false, format), sessionId: s.value };
     }
 

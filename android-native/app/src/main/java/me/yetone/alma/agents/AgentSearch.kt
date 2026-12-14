@@ -26,7 +26,8 @@ object AgentSearch {
      *  pull request. */
     fun fields(snapshot: HerdrSnapshot, tab: HerdrTab, pr: HerdrPR? = null): List<String?> {
         val panes = snapshot.panes(tab)
-        val out = mutableListOf<String?>(tab.displayName, snapshot.workspace(tab.workspaceID)?.label)
+        val ws = snapshot.workspace(tab.workspaceID)
+        val out = mutableListOf<String?>(tab.displayName, ws?.label, ws?.machine)
         for (p in panes) {
             out += p.label
             out += p.turnTitle

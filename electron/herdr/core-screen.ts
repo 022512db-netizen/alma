@@ -133,6 +133,8 @@ export function renderRepaintScreen(
     let c = 0;
     let sgr = '';
     // A character in the last column leaves the cursor there until the next one wraps.
+    let lastChar = '';
+    let lastWidth = 1;
     let pendingWrap = false;
     const row = (n: number) => {
         while (grid.length <= n) grid.push([]);
@@ -150,7 +152,10 @@ export function renderRepaintScreen(
             const at = Math.max(0, c - 1);
             let k = at;
             while (k > 0 && line[k]?.ch === '') k--;
-            if (line[k]) line[k] = { ...line[k], ch: line[k].ch + ch };
+            if (line[k]) {
+                line[k] = { ...line[k], ch: line[k].ch + ch };
+                if (lastChar) lastChar += ch;
+            }
             return;
         }
         if (pendingWrap || c + w > width) {
@@ -162,6 +167,8 @@ export function renderRepaintScreen(
         while (line.length < c) line.push(BLANK);
         line[c] = { ch, sgr };
         if (w === 2) line[c + 1] = { ch: '', sgr };
+        lastChar = ch;
+        lastWidth = w;
         c += w;
         if (c >= width) {
             c = width - 1;
@@ -265,6 +272,12 @@ export function renderRepaintScreen(
                     case 'D':
                         c = Math.max(0, c - n1);
                         pendingWrap = false;
+                        break;
+                    case 'b':
+                        if (lastChar) {
+                            const count = Math.min(n1, width * Math.max(1, tall || 100));
+                            for (let k = 0; k < count; k++) put(lastChar, lastWidth);
+                        }
                         break;
                     case 'E':
                         r = tall ? Math.min(screenTop + tall - 1, r + n1) : r + n1;

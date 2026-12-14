@@ -111,7 +111,7 @@ struct ArchivedChatsView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .animation(Motion.snappy, value: archive)
-        .navigationTitle(space?.label ?? String(localized: "Archived"))
+        .navigationTitle(space?.title ?? String(localized: "Archived"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await agents?.loadArchive() }
         .refreshable { await agents?.loadArchive() }
@@ -136,9 +136,9 @@ struct ArchivedChatsView: View {
     static func groups(_ chats: [HerdrArchivedChat], in space: HerdrWorkspace?, snapshot: HerdrSnapshot) -> [Group] {
         if let space {
             let mine = chats.filter { $0.isIn(space, of: snapshot) }
-            return mine.isEmpty ? [] : [Group(key: "id:" + space.id, label: space.label, chats: mine)]
+            return mine.isEmpty ? [] : [Group(key: "id:" + space.id, label: space.title, chats: mine)]
         }
-        var out = snapshot.workspaces.map { Group(key: "id:" + $0.id, label: $0.label, chats: []) }
+        var out = snapshot.workspaces.map { Group(key: "id:" + $0.id, label: $0.title, chats: []) }
         var at = Dictionary(uniqueKeysWithValues: out.enumerated().map { ($1.key, $0) })
         for chat in chats {
             var key = "id:" + (snapshot.workspace(chat.workspaceID)?.id ?? chat.workspaceID)

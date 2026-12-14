@@ -73,7 +73,7 @@ private struct SpaceRow: View {
                 Text(workspace.label)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd, computer: fleet?.computer(of: workspace.id)))
+                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd, computer: fleet?.machine(of: workspace, in: snapshot) ?? workspace.machine))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -158,7 +158,7 @@ private struct AgentRow: View {
                 }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)
-                    Text([fleet?.computer(of: pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
+                    Text([snapshot.workspace(pane.workspaceID).flatMap { fleet?.machine(of: $0, in: snapshot) ?? $0.machine } ?? fleet?.computer(of: pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd].compactMap { $0 }.joined(separator: " · "))
                         .lineLimit(1)
                 }
                 .font(.footnote)

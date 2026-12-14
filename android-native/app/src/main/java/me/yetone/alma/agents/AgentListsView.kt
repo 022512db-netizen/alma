@@ -129,7 +129,7 @@ private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(workspace.label, IosFont.body, Theme.Text.primary, maxLines = 1)
             T(
-                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd, fleet?.computer(workspace.id)),
+                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd, fleet?.machine(workspace, snapshot) ?: workspace.machine),
                 IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
             )
         }
@@ -203,7 +203,7 @@ private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: A
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(pane.agent, Sys.secondaryLabel)
                 T(
-                    listOfNotNull(fleet?.computer(pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd).joinToString(" · "),
+                    listOfNotNull(snapshot.workspace(pane.workspaceID)?.let { fleet?.machine(it, snapshot) ?: it.machine } ?: fleet?.computer(pane.id), snapshot.workspace(pane.workspaceID)?.label, pane.shortCwd).joinToString(" · "),
                     IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
                 )
             }
