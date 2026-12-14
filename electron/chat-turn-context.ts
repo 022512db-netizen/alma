@@ -533,6 +533,10 @@ export interface StepCompactionState {
     /** Steps the bubble accumulated in earlier streamText calls of this turn. */
     turnStepsBeforeThisCall: number;
     streamCallIndex: number;
+    /** Verify post-compaction usage on the next measured step; suspend if still >= threshold. */
+    verifyAfterCompaction?: boolean;
+    /** Mid-turn auto-compaction suspended for this turn after failure or non-convergence. */
+    suspended?: boolean;
 }
 
 /** What prepareStep knows when it considers compacting. */

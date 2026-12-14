@@ -43,9 +43,9 @@ func genKilled(k string) bool {
 }
 
 type wireState struct {
-	ratio     float64
-	hasRatio  bool
-	suspended bool
+	ratio    float64
+	hasRatio bool
+	thrash   string // "", "verify", or "suspended"
 }
 
 var wireStates = struct {
@@ -56,7 +56,7 @@ var wireStates = struct {
 // RecordPresendState applies a pre-send decision to Go's copy of Node's
 // per-thread state, as presendCompaction / applyPresendFromGo do:
 // rememberWireRatio keeps the ratio rounded to hundredths; thrash
-// "suspended" sets the phase, "delete" clears it.
+// "verify" or "suspended" sets the phase, "delete" clears it.
 func RecordPresendState(threadID string, ratio float64, remember bool, thrash string) {
 	if threadID == "" {
 		return
@@ -68,10 +68,10 @@ func RecordPresendState(threadID string, ratio float64, remember bool, thrash st
 		s.ratio, s.hasRatio = math.Round(ratio*100)/100, true
 	}
 	switch thrash {
-	case "suspended":
-		s.suspended = true
+	case "verify", "suspended":
+		s.thrash = thrash
 	case "delete":
-		s.suspended = false
+		s.thrash = ""
 	}
 	wireStates.m[threadID] = s
 }
@@ -95,10 +95,45 @@ func WireRatioFor(threadID string, stored any) float64 {
 func ThrashFor(threadID string) any {
 	wireStates.Lock()
 	defer wireStates.Unlock()
-	if wireStates.m[threadID].suspended {
-		return "suspended"
+	if s := wireStates.m[threadID].thrash; s != "" {
+		return s
 	}
 	return nil
+}
+
+// ModelTokenizerFamily classifies a model string into a coarse tokenizer
+// family so switching e.g. Gemini -> Claude does not trust the old family's
+// stored token count or wire/estimate ratio (Discord: iamguantik).
+func ModelTokenizerFamily(model string) string {
+	s := strings.TrimSpace(model)
+	if i := strings.LastIndex(s, ":"); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.ToLower(s)
+	switch {
+	case strings.Contains(s, "claude"):
+		return "claude"
+	case strings.Contains(s, "gemini"):
+		return "gemini"
+	case strings.Contains(s, "deepseek"):
+		return "deepseek"
+	case strings.Contains(s, "qwen"):
+		return "qwen"
+	case strings.Contains(s, "glm"):
+		return "glm"
+	case strings.Contains(s, "gpt-") || strings.Contains(s, "codex") ||
+		strings.HasPrefix(s, "o1") || strings.HasPrefix(s, "o3") || strings.HasPrefix(s, "o4"):
+		return "openai"
+	default:
+		return ""
+	}
+}
+
+// CrossModelFamily reports whether prevModel and nextModel belong to two
+// distinct known tokenizer families.
+func CrossModelFamily(prevModel, nextModel string) bool {
+	pf, nf := ModelTokenizerFamily(prevModel), ModelTokenizerFamily(nextModel)
+	return pf != "" && nf != "" && pf != nf
 }
 
 // resetWireStates is for tests.
@@ -133,8 +168,8 @@ func seedWireState(threadID string, stored, nodeRatio, nodeThrash any) bool {
 	if f, ok := nodeRatio.(float64); ok && f != empty {
 		s.ratio, s.hasRatio, seeded = f, true, true
 	}
-	if nodeThrash == "suspended" {
-		s.suspended, seeded = true, true
+	if ph, ok := nodeThrash.(string); ok && (ph == "suspended" || ph == "verify") {
+		s.thrash, seeded = ph, true
 	}
 	wireStates.m[threadID] = s
 	return seeded

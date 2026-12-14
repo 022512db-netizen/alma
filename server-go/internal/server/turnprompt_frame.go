@@ -600,6 +600,8 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 		in.WireWhy = "no thread row"
 	} else {
 		in.StoredWireRatio = turnprep.StoredWireRatio(thread)
+		prevModel, _ := thread.Val("model").(string)
+		in.CrossModelFamily = turnprep.CrossModelFamily(prevModel, model)
 	}
 	var ahm func(string) bool
 	if s.Caps != nil { // G370

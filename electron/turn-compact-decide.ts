@@ -50,6 +50,33 @@ export interface TurnCompactDecideInput {
     wireRatio: number;
     /** compactionThrashState.get(threadId)?.phase */
     thrash: 'verify' | 'suspended' | null;
+    /** True when switching between distinct tokenizer families (e.g. Gemini -> Claude). */
+    crossModelFamily?: boolean;
+}
+
+/**
+ * Coarse tokenizer family for a model string so cross-family switches
+ * (e.g. Gemini -> Claude on CJK/logs) do not trust the previous family's
+ * stored token count or wire/estimate ratio (Discord: iamguantik).
+ */
+export function modelTokenizerFamily(model: string | null | undefined): string {
+    const raw = (model ?? '').trim();
+    const idx = raw.lastIndexOf(':');
+    const s = (idx >= 0 ? raw.slice(idx + 1) : raw).toLowerCase();
+    if (!s) return '';
+    if (s.includes('claude')) return 'claude';
+    if (s.includes('gemini')) return 'gemini';
+    if (s.includes('deepseek')) return 'deepseek';
+    if (s.includes('qwen')) return 'qwen';
+    if (s.includes('glm')) return 'glm';
+    if (s.includes('gpt-') || s.includes('codex') || s.startsWith('o1') || s.startsWith('o3') || s.startsWith('o4')) return 'openai';
+    return '';
+}
+
+export function isCrossModelFamily(prevModel: string | null | undefined, nextModel: string | null | undefined): boolean {
+    const pf = modelTokenizerFamily(prevModel);
+    const nf = modelTokenizerFamily(nextModel);
+    return pf !== '' && nf !== '' && pf !== nf;
 }
 
 export interface TurnCompactDecision {
@@ -144,16 +171,31 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
         // pure heuristic over-counts prose and tool output by 10-30%, which
         // used to trigger a whole compaction (and a summary call) on a
         // request the provider would have accepted with room to spare.
+        const crossModel = Boolean(input.crossModelFamily);
         const anchorIndex = lastAssistantUsageMessageId ? messagesWithMemory.findIndex(message => message.id === lastAssistantUsageMessageId) : -1;
         const appendedSinceMeasured = anchorIndex >= 0 ? messagesWithMemory.slice(anchorIndex + 1) : undefined;
         if (anchorIndex >= 0) {
-            // The same request both ways: the provider's count vs our estimate
-            // of the rows it carried plus the prompt and tool definitions.
-            const estimatedAtAnchor = estimateTotalContextTokens('', messagesWithMemory.slice(0, anchorIndex + 1)) + fixedOverheadTokens;
-            wireRatio = wireToEstimateRatio(count, estimatedAtAnchor);
-            rememberWireRatio = true;
+            if (crossModel) {
+                // Previous usage came from another tokenizer family (e.g. Gemini -> Claude);
+                // do not carry the old family's wire/estimate ratio into the new model.
+                wireRatio = 1;
+            } else {
+                // The same request both ways: the provider's count vs our estimate
+                // of the rows it carried plus the prompt and tool definitions.
+                const estimatedAtAnchor = estimateTotalContextTokens('', messagesWithMemory.slice(0, anchorIndex + 1)) + fixedOverheadTokens;
+                wireRatio = wireToEstimateRatio(count, estimatedAtAnchor);
+                rememberWireRatio = true;
+            }
+        } else if (crossModel) {
+            wireRatio = 1;
         }
-        const effectiveCount = appendedSinceMeasured ? count + estimateTotalContextTokens('', appendedSinceMeasured) + 50 : Math.max(count, estimatedCurrentCount);
+        let effectiveCount = appendedSinceMeasured ? count + estimateTotalContextTokens('', appendedSinceMeasured) + 50 : Math.max(count, estimatedCurrentCount);
+        if (crossModel) {
+            // Switching to a denser tokenizer (e.g. Gemini -> Claude on CJK/logs)
+            // can expand token counts ~1.5x; honor the heuristic estimate when it
+            // exceeds the old model's stored count (Discord: iamguantik).
+            effectiveCount = Math.max(effectiveCount, estimatedCurrentCount);
+        }
         const usagePercent = (effectiveCount / contextWindow) * 100;
 
         // Trigger compaction if usage exceeds threshold

@@ -35,6 +35,22 @@ func (s *Server) compactManualGo(ctx context.Context, threadID, model string) (i
 	if !s.idleFor("COMPACT") {
 		return 0, nil, "compact: Node up"
 	}
+	release, waiter, acquired := turns.TryAcquireThreadCompaction(threadID)
+	if !acquired {
+		log.Printf("[ManualCompact] thread %s: compaction already in flight; waiting", threadID)
+		select {
+		case <-waiter:
+		case <-ctx.Done():
+		}
+		o := jsonx.NewObject()
+		o.Set("success", false)
+		o.Set("compactedCount", 0)
+		o.Set("savedTokens", 0)
+		o.Set("code", "already_compacting")
+		o.Set("error", "Compaction already in progress for this thread")
+		return http.StatusOK, o, ""
+	}
+	defer release()
 	plan, status, answer, why := s.planCompactManual(ctx, threadID, model)
 	if plan == nil {
 		return status, answer, why
@@ -43,6 +59,9 @@ func (s *Server) compactManualGo(ctx context.Context, threadID, model string) (i
 	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), turns.ManualCompactTimeout)
 	defer cancel()
 	status, answer = plan.Run(run)
+	if status == http.StatusOK && answer != nil && jsonx.Truthy(answer.Val("success")) {
+		turnprep.RecordPresendState(threadID, 0, false, "delete")
+	}
 	return status, answer, ""
 }
 

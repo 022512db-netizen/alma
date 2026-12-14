@@ -29,10 +29,11 @@ type PresendInputs struct {
 	ArchiveEnabled bool
 	// G7 4.3 step 3 (wirestate.go): the row's metadata.wireTokenRatio
 	// (StoredWireRatio) and the summary block (PresendSummary), or why not.
-	StoredWireRatio any
-	WireWhy         string
-	Summary         *jsonx.Object
-	SummaryWhy      string
+	StoredWireRatio  any
+	WireWhy          string
+	Summary          *jsonx.Object
+	SummaryWhy       string
+	CrossModelFamily bool
 }
 
 // presendBorrow is one wire field Go took from Node's, and why.
@@ -115,6 +116,9 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 		borrow("thrash", "ALMA_NODE_GEN_PRESEND_LEFTOVERS")
 	} else {
 		d.Set("thrash", ThrashFor(q.ThreadID))
+	}
+	if q.Presend.CrossModelFamily {
+		d.Set("crossModelFamily", true)
 	}
 	w := jsonx.NewObject()
 	w.Set("decide", d)

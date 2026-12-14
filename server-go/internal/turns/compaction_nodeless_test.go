@@ -138,6 +138,10 @@ func TestNodeLessCompactionOverheadMoved(t *testing.T) {
 	if !slices.Contains(hub.types, "context_compacted") || !slices.Contains(hub.types, "context_usage_update") {
 		t.Fatalf("broadcasts %v", hub.types)
 	}
+	// Step 4 reports the converged post-compaction usage (< 50k trigger),
+	// clearing the convergence verification gate before context grows again.
+	convergedIn := 20_000
+	c.step(tt.ctx, ai.PrepareStepOptions{StepNumber: 4, Steps: []*ai.StepResult{{Usage: ai.Usage{InputTokens: &convergedIn}}}}, longToolLoop(), widened, func() {})
 	// The overhead stays remembered: two steps on, nothing is written again.
 	if out, _ = c.step(tt.ctx, overWindowStep(5), longToolLoop(), widened, func() {}); out == nil {
 		t.Fatal("the next step over the threshold was not compacted")

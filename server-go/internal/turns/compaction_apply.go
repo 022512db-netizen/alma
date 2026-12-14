@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // compactApply is what applying a step in Go needs from the turn.
@@ -337,6 +338,11 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		return nil, nil, false
 	}
 	a := c.apply
+	releaseCompact, _, waitErr := AcquireThreadCompaction(ctx, a.threadID)
+	if waitErr != nil {
+		return nil, nil, true
+	}
+	defer releaseCompact()
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -467,6 +473,7 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	c.mu.Lock()
 	c.state.LastCompactionStep = &step
 	c.state.AllowOneExtraStep = true
+	c.state.VerifyAfterCompaction = true
 	split := pl.splitWithinTurn || c.state.RewroteModelList || len(pl.toCompact) >= a.turnHistoryModelCount
 	c.state.RewroteModelList = true
 	var live *jsonx.Object
@@ -590,7 +597,13 @@ func (c *midTurnCompaction) abandonCompaction(threadID string, stepNumber int, t
 	step := float64(stepNumber)
 	c.mu.Lock()
 	c.state.LastCompactionStep = &step
+	c.state.VerifyAfterCompaction = false
+	c.state.Suspended = true
 	c.mu.Unlock()
+	if threadID != "" {
+		turnprep.RecordPresendState(threadID, 0, false, "suspended")
+	}
+	log.Printf("[AutoCompact:prepareStep] Step %d: compaction failed or produced no reduction — suspending mid-turn auto-compaction for thread %s", stepNumber, threadID)
 	c.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "compactedMessageCount", 0,
 		"originalTokens", totalTokens, "compactedTokens", totalTokens, "success", false, "duringMultiTurn", true))
 }

@@ -255,15 +255,24 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 				}
 			}
 		}
+		crossModel := jsonx.Truthy(in.Val("crossModelFamily"))
 		var appended []any
 		if anchorIndex >= 0 {
 			appended = msgs[anchorIndex+1:]
-			atAnchor, err := estimateUIMessagesTotal("", msgs[:anchorIndex+1])
-			if err != nil {
-				return nil, errDecideFallback
+			if crossModel {
+				// Previous usage came from another tokenizer family (e.g. Gemini -> Claude);
+				// do not carry the old family's wire/estimate ratio into the new model.
+				wireRatio = 1
+			} else {
+				atAnchor, err := estimateUIMessagesTotal("", msgs[:anchorIndex+1])
+				if err != nil {
+					return nil, errDecideFallback
+				}
+				wireRatio = wireToEstimateRatio(count, float64(atAnchor)+fixedOverheadTokens)
+				d.RememberWireRatio = true
 			}
-			wireRatio = wireToEstimateRatio(count, float64(atAnchor)+fixedOverheadTokens)
-			d.RememberWireRatio = true
+		} else if crossModel {
+			wireRatio = 1
 		}
 		var effectiveCount float64
 		if anchorIndex >= 0 {
@@ -272,6 +281,12 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 				return nil, errDecideFallback
 			}
 			effectiveCount = count + float64(tail) + 50
+			if crossModel {
+				// Switching to a denser tokenizer (e.g. Gemini -> Claude on CJK/logs)
+				// can expand token counts ~1.5x; honor the heuristic estimate when it
+				// exceeds the old model's stored count (Discord: iamguantik).
+				effectiveCount = math.Max(effectiveCount, estimatedCurrentCount)
+			}
 		} else {
 			effectiveCount = math.Max(count, estimatedCurrentCount)
 		}

@@ -1772,6 +1772,8 @@ type TurnCompactState struct {
 	LiveCompaction          json.RawMessage `json:"liveCompaction,omitempty"`
 	TurnStepsBeforeThisCall int             `json:"turnStepsBeforeThisCall"`
 	StreamCallIndex         int             `json:"streamCallIndex"`
+	VerifyAfterCompaction   bool            `json:"verifyAfterCompaction,omitempty"`
+	Suspended               bool            `json:"suspended,omitempty"`
 }
 
 // TurnCompactInput is StepCompactionInput. Messages is omitted (nil) when

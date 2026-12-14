@@ -11,6 +11,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // compactBridge is the bridge's /turn/compact call (*nodebridge.Client).
@@ -208,6 +209,9 @@ func (c *midTurnCompaction) due(stepNumber int) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.state.Suspended {
+		return false
+	}
 	if stepNumber == 0 && (c.state.StreamCallIndex <= 0 || c.previousCallLast == nil) {
 		return false
 	}
@@ -219,13 +223,9 @@ func (c *midTurnCompaction) due(stepNumber int) bool {
 // signatures it unbound, or nil when nothing was compacted. heartbeat keeps
 // the watchdog open while Node summarises.
 func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, messages []ai.ModelMessage, activeTools []string, heartbeat func()) ([]ai.ModelMessage, []string) {
-	if !c.due(o.StepNumber) {
+	if c == nil || !c.enabled {
 		return nil, nil
 	}
-	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
-	tools := []ai.ModelMessage{}
-	var usageKnown bool
-	var usage ai.Usage
 	var last *ai.StepResult
 	if n := len(o.Steps); n > 0 {
 		last = o.Steps[n-1]
@@ -234,10 +234,57 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		last = c.previousCallLast
 		c.mu.Unlock()
 	}
+	var usage ai.Usage
+	var usageKnown bool
 	if last != nil {
-		in.Usage = last.Usage
 		usage = last.Usage
 		usageKnown = last.Usage.InputTokens != nil && *last.Usage.InputTokens != 0
+	}
+	// Mid-turn anti-thrash / convergence breaker (Discord: iamguantik):
+	// verify against the very next real provider measurement (even during the
+	// 2-step cooldown, which is the exact step carrying the post-compaction
+	// request's actual usage). If usage is still >= trigger, steady-state
+	// context exceeds the threshold — suspend mid-turn auto-compaction instead
+	// of re-compacting every 2 steps and invalidating prompt cache.
+	if usageKnown && c.gate != nil {
+		c.mu.Lock()
+		verify := c.state.VerifyAfterCompaction
+		c.mu.Unlock()
+		if verify {
+			inTok := float64(*usage.InputTokens)
+			outTok, cacheTok := 0.0, 0.0
+			if usage.OutputTokens != nil {
+				outTok = float64(*usage.OutputTokens)
+			}
+			if usage.InputTokenDetails.CacheReadTokens != nil {
+				cacheTok = float64(*usage.InputTokenDetails.CacheReadTokens)
+			}
+			measured := computeTotalContextTokens(inTok, outTok, cacheTok)
+			trigger := c.gate.trigger()
+			c.mu.Lock()
+			c.state.VerifyAfterCompaction = false
+			suspendedNow := measured >= trigger
+			if suspendedNow {
+				c.state.Suspended = true
+			}
+			c.mu.Unlock()
+			if suspendedNow {
+				if c.apply != nil && c.apply.threadID != "" {
+					turnprep.RecordPresendState(c.apply.threadID, 0, false, "suspended")
+				}
+				log.Printf("[AutoCompact:prepareStep] Step %d: post-compaction usage is still %s of %s (>= trigger %s) — suspending mid-turn auto-compaction to prevent thrashing",
+					o.StepNumber, jsonx.FormatNumber(measured), jsonx.FormatNumber(c.gate.contextWindow), jsonx.FormatNumber(trigger))
+				return nil, nil
+			}
+		}
+	}
+	if !c.due(o.StepNumber) {
+		return nil, nil
+	}
+	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
+	tools := []ai.ModelMessage{}
+	if last != nil {
+		in.Usage = last.Usage
 		for _, m := range last.Response.Messages {
 			if m.Role == "tool" {
 				tools = append(tools, m)

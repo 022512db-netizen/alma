@@ -26,6 +26,10 @@ func TestWireStateCopy(t *testing.T) {
 	if r := WireRatioFor("t", 1.37); r != 1.37 || ThrashFor("t") != nil {
 		t.Fatalf("not remembered: %v %v", r, ThrashFor("t"))
 	}
+	RecordPresendState("t", 1.236, true, "verify")
+	if r := WireRatioFor("t", 1.37); r != 1.24 || ThrashFor("t") != "verify" {
+		t.Fatalf("verify: %v %v", r, ThrashFor("t"))
+	}
 	RecordPresendState("t", 1.236, true, "suspended")
 	if r := WireRatioFor("t", 1.37); r != 1.24 || ThrashFor("t") != "suspended" {
 		t.Fatalf("remembered: %v %v", r, ThrashFor("t"))

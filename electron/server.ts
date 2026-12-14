@@ -118,7 +118,7 @@ import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOut
 import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, turnHistoryForGo, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
-import { decideTurnStartCompaction, useGoTurnCompactDecide, type TurnCompactDecideInput } from './turn-compact-decide';
+import { decideTurnStartCompaction, isCrossModelFamily, useGoTurnCompactDecide, type TurnCompactDecideInput } from './turn-compact-decide';
 import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
@@ -4388,6 +4388,41 @@ export class APIServer {
     // threshold, usage-triggered auto-compaction for that thread is suspended
     // until usage falls clearly below the threshold again.
     private compactionThrashState = new Map<string, { phase: 'verify' | 'suspended' }>();
+    // Per-thread single-flight compaction gate (Discord: iamguantik): prevents
+    // concurrent compactions and ensures a new turn waits for an in-flight
+    // compaction to finish & persist before reading history or triggering another.
+    private compactionInFlight = new Map<string, Promise<void>>();
+
+    private async waitForThreadCompaction(threadId: string): Promise<boolean> {
+        let waited = false;
+        while (true) {
+            const pending = this.compactionInFlight.get(threadId);
+            if (!pending) return waited;
+            waited = true;
+            await pending.catch(() => {});
+        }
+    }
+
+    private async acquireThreadCompaction(threadId: string): Promise<{ release: () => void; waited: boolean }> {
+        const waited = await this.waitForThreadCompaction(threadId);
+        let done!: () => void;
+        const gate = new Promise<void>(resolve => {
+            done = resolve;
+        });
+        this.compactionInFlight.set(threadId, gate);
+        let released = false;
+        return {
+            waited,
+            release: () => {
+                if (released) return;
+                released = true;
+                if (this.compactionInFlight.get(threadId) === gate) {
+                    this.compactionInFlight.delete(threadId);
+                }
+                done();
+            },
+        };
+    }
     // System prompt + active tool definitions measured at the thread's most
     // recent generation. They ride along with every request but live in no
     // stored row, so the manual /compact target and the gauge's estimate-only
@@ -17340,6 +17375,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private async compactThread(req: express.Request, res: express.Response) {
         const { id: threadId } = req.params;
 
+        if (this.compactionInFlight.has(threadId)) {
+            console.log(`[ManualCompact] thread ${threadId}: compaction already in flight; waiting`);
+            await this.waitForThreadCompaction(threadId);
+            return res.json({
+                success: false,
+                compactedCount: 0,
+                savedTokens: 0,
+                code: 'already_compacting',
+                error: 'Compaction already in progress for this thread',
+            });
+        }
+        const { release: releaseCompaction } = await this.acquireThreadCompaction(threadId);
         try {
             // Get thread and messages
             const thread = databaseService.getThreadById(threadId);
@@ -17515,6 +17562,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 contextWindow,
             });
 
+            if (compactionResult.success) {
+                this.compactionThrashState.delete(threadId);
+            }
+
             res.json({
                 success: compactionResult.success,
                 compactedCount: compactionResult.compactedMessageCount,
@@ -17537,6 +17588,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 success: false,
                 error: error instanceof Error ? error.message : 'Failed to compact thread',
             });
+        } finally {
+            releaseCompaction();
         }
     }
 
@@ -27426,6 +27479,10 @@ ${memoryList}`;
 
         _perfPhase('user message save');
 
+        // Wait for any in-flight compaction on this thread so we never read stale
+        // uncompacted DB rows and fire a duplicate full-context request (Discord: iamguantik).
+        await this.waitForThreadCompaction(threadId);
+
         // Step 2: Read messages from database for generation
         // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
@@ -28966,8 +29023,15 @@ ${memoryList}`;
                     configuredKeepRecentMessages,
                     wireRatio: this.wireRatioFor(threadId),
                     thrash: this.compactionThrashState.get(threadId)?.phase ?? null,
+                    ...(isCrossModelFamily(databaseService.getThreadById(threadId)?.model, model) ? { crossModelFamily: true } : {}),
                 });
                 presendCompaction = async () => {
+                    const { release: releasePresendCompact, waited: waitedForCompact } = await this.acquireThreadCompaction(threadId);
+                    try {
+                    if (waitedForCompact) {
+                        const freshDb = databaseService.getActivePathMessages(threadId);
+                        messagesWithMemory = noticesForModel(buildEffectiveMessages(freshDb));
+                    }
                     const contextWindow = presendContextWindow;
                     const systemPrompt = presendSystemPrompt;
                     let compactionResult: CompactionResult | null = null;
@@ -29116,10 +29180,18 @@ ${memoryList}`;
                             const savedTokens = compactionResult.originalTokenCount - compactionResult.compactedTokenCount;
                             if (savedTokens > 0) {
                                 await this.persistCompactionResult(threadId, compactionResult, dbMessages);
+                                // Arm anti-thrash verification on the next turn's REAL usage.
+                                this.compactionThrashState.set(threadId, { phase: 'verify' });
                             } else {
                                 compactionResult = null;
-                                console.warn('[AutoCompact] Skipping persistence for ineffective compaction');
+                                this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                                console.warn(
+                                    `[AutoCompact] Skipping persistence for ineffective compaction — suspending usage-triggered auto-compaction for thread ${threadId}`
+                                );
                             }
+                        } else {
+                            this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                            console.warn(`[AutoCompact] Compaction failed or unavailable — suspending usage-triggered auto-compaction for thread ${threadId}`);
                         }
 
                         // Always broadcast compaction completion after context_compaction_started was sent
@@ -29131,6 +29203,9 @@ ${memoryList}`;
                             compactedMessageCount: compactionResult?.compactedMessageCount ?? 0,
                             success: compactionResult?.success ?? false,
                         });
+                    }
+                    } finally {
+                        releasePresendCompact();
                     }
                 };
             }
@@ -30000,7 +30075,8 @@ ${memoryList}`;
                           presendInGo = undefined;
                           presendCompaction = undefined;
                           if (state.rememberWireRatio === true && typeof state.wireRatio === 'number') this.rememberWireRatio(threadId, state.wireRatio);
-                          if (state.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                          if (state.thrash === 'verify') this.compactionThrashState.set(threadId, { phase: 'verify' });
+                          else if (state.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
                           else if (state.thrash === 'delete') this.compactionThrashState.delete(threadId);
                           const signatures = Array.isArray(state.signatures) ? state.signatures.filter((x): x is string => typeof x === 'string' && x !== '') : [];
                           // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
@@ -31061,7 +31137,7 @@ ${memoryList}`;
         if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
             return none;
         }
-        if (stepNumber - state.lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
+        if (state.suspended) {
             return none;
         }
 
@@ -31078,6 +31154,31 @@ ${memoryList}`;
                   cacheReadTokens: stepUsage.inputTokenDetails?.cacheReadTokens || 0,
               }
             : undefined;
+
+        // Verify post-compaction convergence on the very next measured step
+        // (even during the 2-step cooldown, which is the exact step carrying
+        // the post-compaction request's actual usage — Discord: iamguantik).
+        if (tokenUsage && state.verifyAfterCompaction) {
+            const verifyCaps = await resolveModelCapabilities(providerId, modelId);
+            const verifyReserve = Math.min(verifyCaps.maxOutputTokens ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+            const verifyTrigger = Math.floor(
+                Math.max(1, Math.min(contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100), contextWindow - verifyReserve))
+            );
+            const actualAfter = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
+            state.verifyAfterCompaction = false;
+            if (actualAfter >= verifyTrigger) {
+                state.suspended = true;
+                this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                console.warn(
+                    `[AutoCompact:prepareStep] Step ${stepNumber}: post-compaction usage is still ${actualAfter} of ${contextWindow} ` +
+                        `(>= trigger ${verifyTrigger}) — suspending mid-turn auto-compaction for thread ${threadId} to prevent thrashing`
+                );
+                return none;
+            }
+        }
+        if (stepNumber - state.lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
+            return none;
+        }
         if (!tokenUsage && !input.messages) return { kind: 'need-messages' };
 
         // Get model's output limit for proper overflow calculation
@@ -31169,6 +31270,7 @@ ${memoryList}`;
         // silently, since the banner only appears on the third
         // strike) in the middle of real work. Hold the watchdog
         // open for as long as the summary actually takes.
+        const { release: releaseStepCompact } = await this.acquireThreadCompaction(threadId);
         const compactionHeartbeat = setInterval(() => ctx.heartbeat(), 5_000);
         try {
             const keepRecentMessages = Math.max(autoCompactSettings.keepRecentMessages || 4, 2);
@@ -31195,6 +31297,7 @@ ${memoryList}`;
                 thinkingBindingLedger.invalidate(staleSignatures);
                 state.lastCompactionStep = stepNumber;
                 state.allowOneExtraStep = true;
+                state.verifyAfterCompaction = true;
 
                 // Real measurements from the compactor. The API's own count for the
                 // pre-compaction context (totalTokens) outranks the estimate when
@@ -31310,16 +31413,18 @@ ${memoryList}`;
                 state.lastCompactionStep = stepNumber;
                 state.allowOneExtraStep = true;
                 state.rewroteModelList = true;
+                state.verifyAfterCompaction = true;
                 return { kind: 'compacted', messages: sanitizeStatelessResponseMessages(truncatedMessages), staleSignatures };
             }
         } finally {
             clearInterval(compactionHeartbeat);
+            releaseStepCompact();
         }
         // context_compaction_started went out above and nothing was applied
         // (the summary failed and the fallback could not shrink the list, or
         // there was nothing to compact): close it, or every client keeps
-        // "Compacting…" up while the turn runs on, and the next step starts
-        // another summary call at once (Discord: tangcuyu).
+        // "Compacting…" up while the turn runs on, and suspend further
+        // mid-turn auto-compaction retries for this turn/thread (Discord: iamguantik).
         broadcastThreadSync('context_compacted', {
             threadId,
             compactedMessageCount: 0,
@@ -31329,6 +31434,9 @@ ${memoryList}`;
             duringMultiTurn: true,
         });
         state.lastCompactionStep = stepNumber;
+        state.verifyAfterCompaction = false;
+        state.suspended = true;
+        this.compactionThrashState.set(threadId, { phase: 'suspended' });
         return none;
     }
 
@@ -31434,6 +31542,8 @@ ${memoryList}`;
         // saw: that step's usage anchors step 0's compaction check.
         let previousCallLastStep: StepResult<ToolSet> | undefined;
         let compactionRewroteModelList = false;
+        let compactionVerifyAfter = false;
+        let compactionSuspended = false;
         let liveCompaction: LiveTurnCompaction | null = null;
 
         // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
@@ -31660,6 +31770,8 @@ ${memoryList}`;
                     liveCompaction,
                     turnStepsBeforeThisCall,
                     streamCallIndex,
+                    verifyAfterCompaction: compactionVerifyAfter,
+                    suspended: compactionSuspended,
                 };
                 const lastStepForCompaction = stepAnchor;
                 const compaction = await this.prepareStepCompaction(
@@ -31677,6 +31789,8 @@ ${memoryList}`;
                 lastPrepareStepCompactionStep = compactionState.lastCompactionStep;
                 allowOneExtraStepAfterCompaction = compactionState.allowOneExtraStep;
                 compactionRewroteModelList = compactionState.rewroteModelList;
+                compactionVerifyAfter = Boolean(compactionState.verifyAfterCompaction);
+                compactionSuspended = Boolean(compactionState.suspended);
                 liveCompaction = compactionState.liveCompaction;
                 if (compaction.kind === 'compacted') result.messages = compaction.messages;
 
