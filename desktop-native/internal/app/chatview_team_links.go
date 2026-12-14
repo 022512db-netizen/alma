@@ -123,9 +123,8 @@ func (a *App) cvTeamSelToolbar(c *ui.Context, p *theme.Palette, st *cvTeamState)
 		return
 	}
 	ui.Overlay(c, func() {
-		bar := ui.Row(c.Key("tm-sel-bar")).Absolute().Left(s.left-s.toolbarW/2).Top(s.top).
-			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		bar := tipShadow(ui.Row(c.Key("tm-sel-bar")).Absolute().Left(s.left-s.toolbarW/2).Top(s.top).
+			Radius(radiusMd).Border(1, p.Border).Background(p.Popover), p)
 		s.toolbarW = bar.LayoutBounds().W
 		if bar.PressedOutside() {
 			s.msg = nil

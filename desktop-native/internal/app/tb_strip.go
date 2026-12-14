@@ -321,8 +321,7 @@ func tbTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys strin
 }
 
 func tbTipLook(c *ui.Context, p *theme.Palette, tip, anchor ui.Element, label, keys string) {
-	tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6.2, 0, 0, 0).
-		Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
-		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+	tipShadow(tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6.2, 0, 0, 0).
+		Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border), p)
 	tip.Children(func() { tipText(c, p, label, keys) }) // ux20_keylabel.go
 }

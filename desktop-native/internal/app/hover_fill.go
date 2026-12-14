@@ -52,6 +52,20 @@ func popShadeNear(p *theme.Palette) ui.Color {
 	return ui.RGBA(20, 22, 30, 0.06)
 }
 
+// tipShadow gives a tooltip or compact floating pill a tight contact lift
+// instead of a menu's 44pt popover blur: a 44pt blur offset 16pt down on a
+// small tooltip spreads into a wide dark circle over the button and toolbar
+// beneath it. In light mode ui.FlatShadows drops the blur so the 1px border
+// edges it.
+func tipShadow(el ui.Element, p *theme.Palette) ui.Element {
+	if p.Dark {
+		return el.FloatShadow(0, 2, 6, -1, ui.RGBA(0, 0, 0, 0.25)).
+			FloatShadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18))
+	}
+	return el.FloatShadow(0, 2, 6, -1, ui.RGBA(20, 22, 30, 0.12)).
+		FloatShadow(0, 1, 2, 0, ui.RGBA(20, 22, 30, 0.06))
+}
+
 // rowMenuHover is an action menu's row under the pointer (the sidebar's
 // More menu): Magpie's .row-menu hovers in --pill, a neutral grey.
 func rowMenuHover(p *theme.Palette) ui.Color {

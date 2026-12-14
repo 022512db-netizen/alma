@@ -235,9 +235,8 @@ func (a *App) cvDebugToggle(c *ui.Context, p *theme.Palette, home bool) {
 	}
 	// TooltipContent side top, sideOffset 6, animate-in fade + zoom-95.
 	ui.Overlay(c, func() {
-		el := ui.Row(c.Key("cv-dbg-tip")).AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
-			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough()
+		el := tipShadow(ui.Row(c.Key("cv-dbg-tip")).AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
+			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center), p).PassThrough()
 		cvDbg.tip.pres.radix(el, cvDbg.tip.open, 0, slide, 0.5, 1)
 		el.Children(func() {
 			ui.Text(c, tip).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

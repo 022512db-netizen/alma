@@ -510,9 +510,8 @@ var apTipShown = map[string]time.Time{}
 // px-3 py-1.5 text-xs, fading and zooming in from 95% over 150ms.
 func apTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label string) {
 	mrTipBase(c, anchor, "ap:"+label, 0.5, 1, 0, slide, func(tip ui.Element) { // mr_tips.go: enter and exit
-		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
-			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		tipShadow(tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
+			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground).NoWrap()
 		})

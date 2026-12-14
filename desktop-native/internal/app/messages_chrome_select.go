@@ -157,9 +157,8 @@ func (a *App) msgSelectionToolbar(c *ui.Context, p *theme.Palette, ts *threadSta
 	}
 	if st.busy {
 		ui.Overlay(c, func() {
-			pill := ui.Row(c.Key("msg-sel-busy")).Absolute().Top(max(msgSelEdge, st.busyY-msgSelRaise)).Left(msgPillLeft(st.busyX, st.busyW, ww)).
-				Gap(4.875).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).
-				FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Role(ui.RoleStatus)
+			pill := tipShadow(ui.Row(c.Key("msg-sel-busy")).Absolute().Top(max(msgSelEdge, st.busyY-msgSelRaise)).Left(msgPillLeft(st.busyX, st.busyW, ww)).
+				Gap(4.875).AlignItems(ui.Center).Padding(3.25, 6.5).Radius(radiusMd).Border(1, p.Border).Background(p.Popover), p).Role(ui.RoleStatus)
 			if b := pill.LayoutBounds(); b.W > 0 {
 				st.busyW = b.W
 			} else {
@@ -372,9 +371,8 @@ func (a *App) msgSelPill(c *ui.Context, p *theme.Palette, st *msgSelToolbar, ts 
 		c.ClearTextSelection()
 	}
 	ui.Overlay(c, func() {
-		pill := ui.Row(c.Key("msg-sel-toolbar")).Absolute().Top(top).Left(left).AlignItems(ui.Stretch).
-			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).KeepFocus().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		pill := tipShadow(ui.Row(c.Key("msg-sel-toolbar")).Absolute().Top(top).Left(left).AlignItems(ui.Stretch).
+			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).KeepFocus(), p)
 		pill.Wrap().MaxWidth(ww - 2*msgSelEdge) // flex-wrap, max-w calc(100vw - 2·EDGE)
 		b := pill.LayoutBounds()
 		if b.W > 0 {

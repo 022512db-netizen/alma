@@ -203,9 +203,8 @@ func (a *App) supTooltip(c *ui.Context, p *theme.Palette, st *supState, anchor u
 		return
 	}
 	ui.Overlay(c, func() {
-		tip := ui.Box(c.Key("sup-tip")).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(sgStep6, 0, 0, 0).
-			MaxWidth(234).Padding(sgStep4, sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		tip := tipShadow(ui.Box(c.Key("sup-tip")).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(sgStep6, 0, 0, 0).
+			MaxWidth(234).Padding(sgStep4, sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		st.tipPres.radix(tip, hover, 0, -slide, 0.5, 0)
 		tip.Children(func() {
 			ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

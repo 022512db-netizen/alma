@@ -90,8 +90,7 @@ func (a *App) ux29Card(c *ui.Context, p *theme.Palette, row ui.Element, t *api.T
 	lines := a.ux29Lines(t, time.Now())
 	ui.TooltipBase(c, row, func(tip ui.Element) {
 		tip.AttachTo(row, ui.AnchorTopStart, ui.AnchorTopEnd).MarginStart(8)
-		tip.MaxWidth(320).Padding(8, 10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		tipShadow(tip.MaxWidth(320).Padding(8, 10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() {
 			if at, ok := ux50Since[t.ID]; ok && t.IsGenerating {
 				c.After(time.Second - time.Since(at)%time.Second) // the clock ticks while the card shows

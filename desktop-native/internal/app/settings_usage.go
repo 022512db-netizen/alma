@@ -621,9 +621,8 @@ func usSRadixTip(c *ui.Context, p *theme.Palette, pres *presence, open bool, anc
 	w := usSBalance(c, text, textXs, inner, th)
 	boxW := min(tw, inner) + 19.5 + 2
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgStep6, 0, 0).
-			Width(boxW).Padding(sgStep4, sgStep10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		panel := tipShadow(ui.Column(c.Key("radix-tip")).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, sgStep6, 0, 0).
+			Width(boxW).Padding(sgStep4, sgStep10).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).PassThrough(), p)
 		pres.radix(panel, open, slide, 0, 1, 0.5)
 		panel.Children(func() {
 			ui.Text(c, text).Width(w).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)

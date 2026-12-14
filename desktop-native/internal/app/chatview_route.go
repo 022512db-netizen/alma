@@ -150,9 +150,8 @@ func (a *App) cvTooltip(c *ui.Context, p *theme.Palette, t *cvTip, anchor ui.Ele
 		return
 	}
 	ui.Overlay(c, func() {
-		tip := ui.Row(c.Key(key)).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0).
-			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).PassThrough()
+		tip := tipShadow(ui.Row(c.Key(key)).AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(6, 0, 0, 0).
+			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).AlignItems(ui.Center), p).PassThrough()
 		if maxW > 0 {
 			tip.MaxWidth(maxW)
 		}

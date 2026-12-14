@@ -260,9 +260,8 @@ func (a *App) bzStrip(c *ui.Context, p *theme.Palette, t *bpTab, area ui.Rect) {
 	}
 	left := min(max(8, r.X+r.Width/2-z.stripW/2), max(8, area.W-z.stripW-8))
 	ui.Overlay(c, func() {
-		pill := ui.Row(c.Key("bz-strip")).Absolute().Left(area.X+left).Top(area.Y+top).AlignItems(ui.Stretch).
-			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		pill := tipShadow(ui.Row(c.Key("bz-strip")).Absolute().Left(area.X+left).Top(area.Y+top).AlignItems(ui.Stretch).
+			Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Role(ui.RoleToolbar), p)
 		if lb := pill.LayoutBounds(); lb.W > 0 {
 			z.stripW, z.stripH = lb.W, lb.H
 		} else {
@@ -386,9 +385,8 @@ func bzTranslatingPill(c *ui.Context, p *theme.Palette, area ui.Rect, x, y float
 	left := min(x, max(0, area.W-120))
 	top := min(y, max(0, area.H-32))
 	ui.Overlay(c, func() {
-		ui.Row(c.Key("bz-translating")).Absolute().Left(area.X+left).Top(area.Y+top).AlignItems(ui.Center).Gap(4.875).
-			Padding(3.25, 6.5).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Role(ui.RoleStatus).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Children(func() {
+		tipShadow(ui.Row(c.Key("bz-translating")).Absolute().Left(area.X+left).Top(area.Y+top).AlignItems(ui.Center).Gap(4.875).
+			Padding(3.25, 6.5).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Role(ui.RoleStatus), p).Children(func() {
 			ic := ui.Icon(c.Key("spin"), bzILoader2).Size(9.75, 9.75).TextColor(p.MutedForeground)
 			ic.TransformOrigin(.5, .5).Rotate(spinDeg(ic, "spin", time.Second))
 			ui.Text(c, i18n.T("translate.busy", "Translating…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()

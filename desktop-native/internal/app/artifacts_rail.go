@@ -295,9 +295,8 @@ type artTipKey struct{}
 // its entrance is told by time rather than by a flag set this frame.
 func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys string) {
 	mrTipBase(c, anchor, "art:"+label, 1, 0.5, slide, 0, func(tip ui.Element) { // mr_tips.go: enter and exit
-		tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(6.2).
-			Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		tipShadow(tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(6.2).
+			Padding(4.875, 9.75).Radius(6.125).Background(p.Popover).Border(1, p.Border), p)
 		tip.Children(func() { tipText(c, p, label, keys) }) // ux20_keylabel.go
 	})
 }
