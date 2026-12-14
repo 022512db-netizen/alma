@@ -1505,9 +1505,17 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			stopWhen = []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= 1 }}
 			streamCtx = acpsession.WithTurn(iterCtx, p.ThreadID, t.storageID)
 		}
+		var acpTrace *acpStepTracker
+		var onChunk func(ai.StreamPart)
+		if acpHost != nil {
+			tp := acpHost.StreamDeps(nil).ToolParent
+			acpTrace = newACPStepTracker(tp, func(o *jsjson.Object) {
+				t.emitTraceStep(o, nil)
+			})
+			onChunk = acpTrace.Observe
+		}
 		streamCtx, brokenLeak := withDSMLBroken(streamCtx)
 		result := ai.StreamText(streamCtx, ai.StreamTextOptions{
-			Model: model,
 			PromptOptions: ai.PromptOptions{
 				Instructions:          instructions,
 				Messages:              turnMessages,
@@ -1634,11 +1642,14 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				return res, nil
 			},
 			RepairToolCall: repairToolCall,
+			OnChunk:        onChunk,
 			OnError:        t.onStreamError,
 			OnStepFinish: func(s *ai.StepResult) {
-				t.recordTraceStep(s)
-				// The gauge follows the turn step by step (stepusage.go);
-				// an empty step is one the retry shell throws away.
+				if acpTrace != nil {
+					t.recordACPFinalTraceStep(acpTrace, s)
+				} else {
+					t.recordTraceStep(s)
+				}
 				if cu, ok := stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow); ok && !emptyStep(s) {
 					if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
 						log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
@@ -1832,6 +1843,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		t.firstRowDone()
 		wd.stop()
 		t.stopTimer()
+		if acpTrace != nil {
+			acpTrace.FlushPending()
+		}
 
 		if fired, e := wd.result(); fired {
 			iterCancel()
@@ -3145,12 +3159,8 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	if s == nil {
 		return
 	}
-	calls := []any{}
-	for _, c := range s.ToolCalls() {
-		calls = append(calls, jsjson.Obj("toolCallId", c.ToolCallID, "toolName", c.ToolName))
-	}
 	o := jsjson.Obj("stepNumber", s.StepNumber, "finishReason", s.FinishReason, "usage", s.Usage,
-		"toolCalls", calls, "text", s.Text())
+		"toolCalls", dedupTraceToolCalls(s.ToolCalls()), "text", s.Text())
 	if s.RawFinishReason != "" {
 		o.Set("rawFinishReason", s.RawFinishReason)
 	}
@@ -3163,17 +3173,32 @@ func (t *turn) recordTraceStep(s *ai.StepResult) {
 	if s.ProviderMetadata != nil {
 		o.Set("providerMetadata", s.ProviderMetadata)
 	}
-	// streamTurn's onStepEnd runs inside the stream: record the step now, so
-	// a stopped or timed-out turn keeps it, then bind its thinking blocks.
-	step, err := jsjson.Marshal(o)
-	if err != nil {
+	t.emitTraceStep(o, stepThinkingSignatures(s))
+}
+
+func (t *turn) recordACPFinalTraceStep(tr *acpStepTracker, s *ai.StepResult) {
+	if s == nil {
 		return
 	}
+	t.emitTraceStep(tr.FinishStep(s), stepThinkingSignatures(s))
+}
+
+func stepThinkingSignatures(s *ai.StepResult) []string {
 	var sigs []string
 	for _, c := range s.Content {
 		if sig := thinkingSignatureOf(c); sig != "" {
 			sigs = append(sigs, sig)
 		}
+	}
+	return sigs
+}
+
+func (t *turn) emitTraceStep(o *jsjson.Object, sigs []string) {
+	// streamTurn's onStepEnd runs inside the stream: record the step now, so
+	// a stopped or timed-out turn keeps it, then bind its thinking blocks.
+	step, err := jsjson.Marshal(o)
+	if err != nil {
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceTimeout)
 	defer cancel()

@@ -732,7 +732,7 @@ import type { TelegramExternalMessage } from './channels/telegram-bot';
 import Database from 'better-sqlite3';
 import { deliverTelegramCronResult } from './services/cronDelivery';
 import { ThreadArchiver } from './services/threadArchiver';
-import { agentTracingService } from './services/agentTracingService';
+import { ACPStepTracker, agentTracingService } from './services/agentTracingService';
 import { ActivityRecorderService } from './services/activityRecorderService';
 import { hasActivityRecords, legacyActivityRecorderOptIn, mergeActivityRecorderSettings, shouldAutoStartActivityRecorder } from './services/activityRecorderPolicy';
 import { ActivityStore } from './services/activityStore';
@@ -31883,6 +31883,12 @@ ${memoryList}`;
                 }
             }
             const activeFastMode = resolveCurrentFastMode();
+            const acpTrace = isAcpProvider
+                ? new ACPStepTracker(
+                      step => agentTracingService.recordStep(attempt.messageStorageId!, step),
+                      id => acpSessionManager.getAcpToolParent(id)
+                  )
+                : undefined;
             const streamTextOptions = {
                 model: aiModel,
                 instructions: systemWithCache,
@@ -31913,7 +31919,7 @@ ${memoryList}`;
                 // Others: use stepCountIs to limit autonomous tool steps
                 // For Gemini: also stop when AttemptCompletion is called
                 ...(isAcpProvider
-                    ? { maxSteps: 1 }
+                    ? { maxSteps: 1, onChunk: ({ chunk }: { chunk: unknown }) => acpTrace?.observe(chunk) }
                     : isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools
                       ? { stopWhen: [stopOnAutonomousStepLimit, hasToolCall('AttemptCompletion'), stopOnPendingSteering] }
                       : { stopWhen: [stopOnAutonomousStepLimit, stopOnPendingSteering] }),
@@ -31938,6 +31944,7 @@ ${memoryList}`;
                         // Never let bookkeeping break error handling.
                     }
                     // First-class trace: record the error against the op (non-droppable).
+                    acpTrace?.flushPending();
                     agentTracingService.recordError(attempt.messageStorageId!, error);
                 },
                 // Track if AttemptCompletion was called (for Gemini retry logic)
@@ -31945,7 +31952,7 @@ ${memoryList}`;
                     // First-class trace: authoritative per-step capture (raw finish
                     // reason + usage), written from inside the stream machinery so it
                     // can never be lost by the post-gen result.steps timeout.
-                    agentTracingService.recordStep(attempt.messageStorageId!, stepResult);
+                    agentTracingService.recordStep(attempt.messageStorageId!, acpTrace ? acpTrace.finishStep(stepResult) : stepResult);
                     for (const part of stepResult.content ?? []) {
                         const signature = thinkingSignatureOf(part);
                         if (signature) thinkingBindingLedger.record(signature, turnSystemHash);
@@ -31964,6 +31971,7 @@ ${memoryList}`;
                     agentTracingService.finalize(attempt.messageStorageId!, { status: 'completed' });
                 },
                 onAbort: () => {
+                    acpTrace?.flushPending();
                     agentTracingService.finalize(attempt.messageStorageId!, {
                         status: 'aborted',
                         fallbackSource: 'abort',

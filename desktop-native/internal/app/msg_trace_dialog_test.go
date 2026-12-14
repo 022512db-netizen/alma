@@ -93,3 +93,36 @@ func TestMsgTracePreview(t *testing.T) {
 		}
 	}
 }
+
+func TestMsgTraceStepOmitsZeroTokenLine(t *testing.T) {
+	p := theme.Light()
+	a := New()
+	t.Cleanup(a.Close)
+	d := &api.MsgTrace{}
+	d.Op.Model = "acp:claude"
+	d.Op.Status = "completed"
+	d.Op.StepCount = 2
+	d.Op.DurationMs = 5200
+	d.Op.TotalTokens = 12450
+	d.Op.ContextTokens = 12000
+	d.Steps = []api.MsgTraceStep{
+		{ID: "s1", Seq: 1, StepType: "call_tool", DurationMs: 3100, ToolNames: []string{"Read", "Grep"}},
+		{ID: "s2", Seq: 2, StepType: "call_llm", InputTokens: 12000, OutputTokens: 450, DurationMs: 2100, TextPreview: "Done."},
+	}
+	tr := &a.msgState().trace
+	tr.open, tr.data = true, d
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Grow(1).Background(p.Background)
+		a.msgTraceDialog(c, p)
+	}, 760, 700)
+	for range 6 {
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+	}
+	if !tt.HasText("Read, Grep") || !tt.HasText("3.1s") || !tt.HasText("12.0k → 450") {
+		t.Fatalf("missing expected ACP trace text: %q", tt.Texts())
+	}
+	if tt.HasText("0 → 0") {
+		t.Fatalf("intermediate ACP step should not render 0 → 0: %q", tt.Texts())
+	}
+}

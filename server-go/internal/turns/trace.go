@@ -41,6 +41,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -151,8 +152,14 @@ func (op *opTrace) recordStep(ctx context.Context, raw json.RawMessage) {
 	op.mu.Lock()
 	defer op.mu.Unlock()
 	now := traceNow().UnixMilli()
-	durationMs := max(0, now-op.lastTickMs)
-	op.lastTickMs = now
+	tickMs := now
+	if endedAt := int64(jsNum(dig(step, "endedAtMs"))); endedAt > 0 && endedAt <= now {
+		tickMs = endedAt
+	}
+	durationMs := max(0, tickMs-op.lastTickMs)
+	if tickMs > op.lastTickMs {
+		op.lastTickMs = tickMs
+	}
 	op.seq++
 
 	usage := dig(step, "usage")
@@ -181,9 +188,21 @@ func (op *opTrace) recordStep(ctx context.Context, raw json.RawMessage) {
 	calls, _ := dig(step, "toolCalls").([]any)
 	toolNames := []string{}
 	for _, c := range calls {
-		if n, ok := dig(c, "toolName").(string); ok {
-			toolNames = append(toolNames, n)
+		n, ok := dig(c, "toolName").(string)
+		if !ok {
+			continue
 		}
+		if n == acp.AgentDynamicToolName {
+			in := dig(c, "input")
+			if in == nil {
+				in = dig(c, "args")
+			}
+			n = unwrapACPToolName(n, in)
+		}
+		if n == "" || n == acp.AgentDynamicToolName {
+			continue
+		}
+		toolNames = append(toolNames, n)
 	}
 	stepType := "call_llm"
 	if len(calls) > 0 {

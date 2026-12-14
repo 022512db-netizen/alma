@@ -203,7 +203,9 @@ func (a *App) msgTraceStep(c *ui.Context, p *theme.Palette, s *api.MsgTraceStep,
 		})
 		ui.Column(c).AlignItems(ui.End).Gap(1.625).Shrink(0).Children(func() {
 			ui.Text(c, msgTraceDur(s.DurationMs)).FontSize(textXs).LineHeight(lhSm * textSm / textXs).TextColor(p.Foreground.Alpha(.75)).FontFeatures("tnum")
-			ui.Text(c, msgFmtTok(s.InputTokens)+" → "+msgFmtTok(s.OutputTokens)).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(.7)).FontFeatures("tnum")
+			if s.InputTokens > 0 || s.OutputTokens > 0 {
+				ui.Text(c, msgFmtTok(s.InputTokens)+" → "+msgFmtTok(s.OutputTokens)).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(.7)).FontFeatures("tnum")
+			}
 		})
 	})
 }

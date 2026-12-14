@@ -178,8 +178,10 @@ class AgentTracingService {
         if (!state) return; // start() was never called — refuse to guess
         try {
             const now = Date.now();
-            const durationMs = Math.max(0, now - state.lastTickMs);
-            state.lastTickMs = now;
+            const endedAt = typeof stepResult?.endedAtMs === 'number' && Number.isFinite(stepResult.endedAtMs) ? stepResult.endedAtMs : 0;
+            const tickMs = endedAt > 0 && endedAt <= now ? endedAt : now;
+            const durationMs = Math.max(0, tickMs - state.lastTickMs);
+            if (tickMs > state.lastTickMs) state.lastTickMs = tickMs;
             state.seq += 1;
 
             const usage = stepResult?.usage ?? {};
@@ -199,8 +201,11 @@ class AgentTracingService {
             const cacheWriteInputTokens =
                 num(stepResult?.providerMetadata?.anthropic?.cacheCreationInputTokens) || num(usage.inputTokenDetails?.cacheWriteTokens);
 
-            const toolCalls: any[] = Array.isArray(stepResult?.toolCalls) ? stepResult.toolCalls : [];
-            const toolNames = toolCalls.map(tc => tc?.toolName).filter((n: unknown): n is string => typeof n === 'string');
+            const rawToolCalls: unknown[] = Array.isArray(stepResult?.toolCalls) ? stepResult.toolCalls : [];
+            const toolCalls = dedupTraceToolCalls(rawToolCalls);
+            const toolNames = toolCalls
+                .map(tc => tc.toolName)
+                .filter((n): n is string => typeof n === 'string' && n.length > 0 && n !== ACP_DYNAMIC_TOOL_NAME);
             const stepType = toolCalls.length > 0 ? 'call_tool' : 'call_llm';
             const rawFinishReason: string | undefined = stepResult?.rawFinishReason ?? undefined;
             const finishReason: string | undefined = stepResult?.finishReason ?? undefined;
@@ -468,3 +473,234 @@ class AgentTracingService {
 }
 
 export const agentTracingService = new AgentTracingService();
+
+export const ACP_DYNAMIC_TOOL_NAME = 'acp.acp_provider_agent_dynamic_tool';
+
+interface TraceToolCall {
+    toolCallId: string;
+    toolName: string;
+}
+
+function readStringField(obj: unknown, key: string): string {
+    if (!obj || typeof obj !== 'object') return '';
+    const val = (obj as Record<string, unknown>)[key];
+    return typeof val === 'string' ? val : '';
+}
+
+/**
+ * Extracts the real agent tool name from an ACP dynamic tool wrapper
+ * ({toolCallId, toolName, args}). Raw wrapper names must never leak into
+ * Execution Trace rows (Discord: xiaoyumuxi).
+ */
+export function unwrapACPToolName(toolName: string, input: unknown): string {
+    if (toolName !== ACP_DYNAMIC_TOOL_NAME) return toolName;
+    if (typeof input === 'string') {
+        try {
+            const parsed: unknown = JSON.parse(input);
+            const n = readStringField(parsed, 'toolName');
+            if (n && n !== ACP_DYNAMIC_TOOL_NAME) return n;
+        } catch {
+            // ignore malformed JSON
+        }
+        return toolName;
+    }
+    const n = readStringField(input, 'toolName');
+    return n && n !== ACP_DYNAMIC_TOOL_NAME ? n : toolName;
+}
+
+function shouldReplaceACPToolName(cur: string, next: string, id: string): boolean {
+    if (!next || next === ACP_DYNAMIC_TOOL_NAME) return false;
+    if (!cur || cur === ACP_DYNAMIC_TOOL_NAME || cur === id) return true;
+    return next !== id;
+}
+
+export function dedupTraceToolCalls(calls: readonly unknown[]): TraceToolCall[] {
+    const out: TraceToolCall[] = [];
+    const idxById = new Map<string, number>();
+    for (const raw of calls) {
+        const id = readStringField(raw, 'toolCallId');
+        const rawName = readStringField(raw, 'toolName');
+        const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : undefined;
+        const name = unwrapACPToolName(rawName, rec?.input ?? rec?.args);
+        if (id) {
+            const idx = idxById.get(id);
+            if (idx !== undefined) {
+                if (shouldReplaceACPToolName(out[idx].toolName, name, id)) {
+                    out[idx].toolName = name;
+                }
+                continue;
+            }
+            idxById.set(id, out.length);
+        }
+        out.push({ toolCallId: id, toolName: name });
+    }
+    return out;
+}
+
+export interface ACPStepRecord {
+    stepNumber: number;
+    finishReason?: string;
+    rawFinishReason?: string;
+    usage: unknown;
+    toolCalls: TraceToolCall[];
+    text: string;
+    endedAtMs?: number;
+    response?: unknown;
+    warnings?: unknown;
+    providerMetadata?: unknown;
+}
+
+/**
+ * Segments a single-step ACP stream into per-round trace steps in real time.
+ * Flushes each completed tool round lazily on the next round's first non-empty
+ * output so a turn ending directly after a tool call never emits a phantom
+ * empty Reply step (Discord: xiaoyumuxi).
+ */
+export class ACPStepTracker {
+    private stepNumber = 0;
+    private text = '';
+    private tools: TraceToolCall[] = [];
+    private toolIdx = new Map<string, number>();
+    private openTools = new Set<string>();
+    private completedTools = 0;
+    private hasOutput = false;
+    private stepEndedAt = 0;
+    private finished = false;
+
+    constructor(
+        private readonly emit: (step: ACPStepRecord) => void,
+        private readonly toolParent?: (toolCallId: string) => string | undefined,
+        private readonly now: () => number = () => Date.now()
+    ) {}
+
+    private isChild(id: string): boolean {
+        return Boolean(id && this.toolParent && this.toolParent(id));
+    }
+
+    private upsertTool(id: string, name: string): void {
+        if (id) {
+            const idx = this.toolIdx.get(id);
+            if (idx !== undefined) {
+                if (shouldReplaceACPToolName(this.tools[idx].toolName, name, id)) {
+                    this.tools[idx].toolName = name;
+                }
+                return;
+            }
+            this.toolIdx.set(id, this.tools.length);
+        }
+        this.tools.push({ toolCallId: id, toolName: name });
+    }
+
+    private resetRound(): void {
+        this.text = '';
+        this.tools = [];
+        this.toolIdx.clear();
+        this.openTools.clear();
+        this.completedTools = 0;
+        this.hasOutput = false;
+        this.stepEndedAt = 0;
+    }
+
+    private flushReady(): void {
+        if (this.completedTools === 0 || this.openTools.size > 0) return;
+        const step: ACPStepRecord = {
+            stepNumber: this.stepNumber++,
+            finishReason: 'tool-calls',
+            usage: {},
+            toolCalls: this.tools.map(t => ({ ...t })),
+            text: this.text,
+            ...(this.stepEndedAt > 0 ? { endedAtMs: this.stepEndedAt } : {}),
+        };
+        this.resetRound();
+        this.emit(step);
+    }
+
+    observe(chunk: unknown): void {
+        if (this.finished || !chunk || typeof chunk !== 'object') return;
+        const p = chunk as Record<string, unknown>;
+        const type = typeof p.type === 'string' ? p.type : '';
+        switch (type) {
+            case 'reasoning-delta': {
+                const delta = typeof p.text === 'string' ? p.text : typeof p.delta === 'string' ? p.delta : '';
+                if (!delta) return;
+                this.flushReady();
+                this.hasOutput = true;
+                break;
+            }
+            case 'text-delta': {
+                const delta = typeof p.text === 'string' ? p.text : typeof p.delta === 'string' ? p.delta : '';
+                if (!delta) return;
+                this.flushReady();
+                this.hasOutput = true;
+                this.text += delta;
+                break;
+            }
+            case 'tool-input-start': {
+                const id = typeof p.id === 'string' ? p.id : '';
+                if (this.isChild(id)) return;
+                this.flushReady();
+                this.hasOutput = true;
+                this.upsertTool(id, unwrapACPToolName(readStringField(p, 'toolName'), undefined));
+                if (id) this.openTools.add(id);
+                break;
+            }
+            case 'tool-call': {
+                const id = readStringField(p, 'toolCallId');
+                if (this.isChild(id)) return;
+                const name = unwrapACPToolName(readStringField(p, 'toolName'), p.input ?? p.args);
+                if (!this.toolIdx.has(id) || (this.completedTools > 0 && this.openTools.size === 0)) {
+                    this.flushReady();
+                    this.hasOutput = true;
+                    this.upsertTool(id, name);
+                    if (id) this.openTools.add(id);
+                    return;
+                }
+                this.upsertTool(id, name);
+                break;
+            }
+            case 'tool-result':
+            case 'tool-error': {
+                const id = readStringField(p, 'toolCallId');
+                if (this.isChild(id)) return;
+                if (this.openTools.delete(id)) {
+                    this.completedTools += 1;
+                    if (this.openTools.size === 0) {
+                        this.stepEndedAt = this.now();
+                    }
+                } else if (this.toolIdx.has(id) && this.openTools.size === 0 && this.stepEndedAt === 0) {
+                    this.stepEndedAt = this.now();
+                }
+                break;
+            }
+        }
+    }
+
+    flushPending(): void {
+        if (this.finished) return;
+        this.flushReady();
+    }
+
+    finishStep(stepResult: unknown): ACPStepRecord {
+        this.finished = true;
+        const r = stepResult && typeof stepResult === 'object' ? (stepResult as Record<string, unknown>) : {};
+        const fallback = !this.hasOutput && this.stepNumber === 0;
+        const toolCalls = fallback
+            ? dedupTraceToolCalls(Array.isArray(r.toolCalls) ? r.toolCalls : [])
+            : this.tools.map(t => ({ ...t }));
+        const text = fallback ? (typeof r.text === 'string' ? r.text : '') : this.text;
+        const stepNumber = this.stepNumber > 0 ? this.stepNumber : typeof r.stepNumber === 'number' ? r.stepNumber : 0;
+        this.stepNumber += 1;
+        this.resetRound();
+        return {
+            stepNumber,
+            finishReason: typeof r.finishReason === 'string' ? r.finishReason : undefined,
+            rawFinishReason: typeof r.rawFinishReason === 'string' ? r.rawFinishReason : undefined,
+            usage: r.usage ?? {},
+            toolCalls,
+            text,
+            response: r.response,
+            warnings: r.warnings,
+            providerMetadata: r.providerMetadata,
+        };
+    }
+}
