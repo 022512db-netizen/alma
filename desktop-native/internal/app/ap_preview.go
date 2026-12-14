@@ -39,8 +39,9 @@ type apPrev struct {
 	scale       float32
 	// video, audio
 	cur, dur       float64
+	vol            float64
+	volSet         bool
 	playing, muted bool
-
 	xl  *apXlsx
 	zip *apZip
 	ppt *apPpt
@@ -215,6 +216,12 @@ func (a *App) apPrevMsg(pv *apPrev, m string) {
 			pv.cur, _ = strconv.ParseFloat(f[0], 64)
 			pv.dur, _ = strconv.ParseFloat(f[1], 64)
 			pv.playing, pv.muted = f[2] == "1", f[3] == "1"
+			if len(f) >= 5 {
+				if v, err := strconv.ParseFloat(f[4], 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
+					pv.vol = min(1, max(0, v))
+					pv.volSet = true
+				}
+			}
 		}
 	}
 }
@@ -448,12 +455,30 @@ function zoom(e) {
 // apMediaPost is the script a media page reports its state with, and the
 // commands it takes.
 const apMediaPost = `
-const post = () => { document.title = 'ap:m:' + m.currentTime.toFixed(2) + ':' + (isFinite(m.duration) ? m.duration : 0).toFixed(2) + ':' + (m.paused ? 0 : 1) + ':' + (m.muted ? 1 : 0); };
+let lastVol = 1;
+const post = () => { document.title = 'ap:m:' + m.currentTime.toFixed(2) + ':' + (isFinite(m.duration) ? m.duration : 0).toFixed(2) + ':' + (m.paused ? 0 : 1) + ':' + (m.muted ? 1 : 0) + ':' + (isFinite(m.volume) ? m.volume : 1).toFixed(2); };
 ['timeupdate', 'loadedmetadata', 'play', 'pause', 'ended', 'volumechange', 'seeked', 'durationchange'].forEach(n => m.addEventListener(n, post));
 window.apCmd = (c, v) => {
   if (c === 'toggle') { if (m.paused) m.play(); else m.pause(); }
   else if (c === 'seek') { m.currentTime = v; post(); }
-  else if (c === 'mute') { m.muted = !m.muted; }
+  else if (c === 'vol') {
+    const nv = Math.max(0, Math.min(1, Number(v)));
+    if (!isFinite(nv)) return;
+    if (nv > 0) lastVol = nv;
+    m.volume = nv;
+    m.muted = nv === 0;
+    post();
+  }
+  else if (c === 'mute') {
+    if (m.muted || m.volume === 0) {
+      m.muted = false;
+      if (m.volume === 0) m.volume = lastVol > 0 ? lastVol : 1;
+    } else {
+      if (m.volume > 0) lastVol = m.volume;
+      m.muted = true;
+    }
+    post();
+  }
   else if (c === 'full') { if (m.requestFullscreen) m.requestFullscreen(); }
 };`
 
@@ -589,13 +614,31 @@ func (a *App) apMediaView(c *ui.Context, p *theme.Palette, pv *apPrev, video boo
 				}
 			})
 			ui.Text(c.Key("dur"), apFmtTime(pv.dur)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MinWidth(40).Unselectable()
-			vol := apIVolume2
-			if pv.muted {
-				vol = apIVolumeX
+			curVol := 1.0
+			if pv.volSet {
+				curVol = min(1, max(0, pv.vol))
 			}
-			if apGhostBtn(c.Key("mute"), p, vol, 26, 13, i18n.T("common.mute", "Mute"), false) {
+			effPct := math.Round(curVol * 100)
+			if pv.muted {
+				effPct = 0
+			}
+			volIcon := apIVolume2
+			if pv.muted || effPct == 0 {
+				volIcon = apIVolumeX
+			}
+			if apGhostBtn(c.Key("mute"), p, volIcon, 26, 13, i18n.T("common.mute", "Mute"), false) {
 				w.apEval("apCmd('mute')")
 			}
+			ui.Row(c.Key("vol")).Width(60).Shrink(0).AlignItems(ui.Center).Children(func() {
+				if v, ok := memSlider(c, p, effPct, 0, 100, 1); ok {
+					frac := v / 100
+					pv.vol = frac
+					pv.volSet = true
+					pv.muted = v <= 0
+					w.apEval("apCmd('vol'," + strconv.FormatFloat(frac, 'f', 2, 64) + ")")
+				}
+			})
+			ui.Text(c.Key("vol-pct"), fmt.Sprintf("%.0f%%", effPct)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MinWidth(30).Shrink(0).Unselectable()
 			if video && apGhostBtn(c.Key("full"), p, apIMaximize, 26, 13, i18n.T("common.fullscreen", "Fullscreen"), false) {
 				w.apEval("apCmd('full')")
 			}
