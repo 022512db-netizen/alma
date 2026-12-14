@@ -238,6 +238,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         let m = message.drop { $0.isWhitespace }
         if agent == "pi" || agent == "omp", m.firstMatch(of: /^\/skill:\S/) != nil { return false }
         if agent == "pi", m.firstMatch(of: /^\/model(\s|$)/) != nil { return false }
+        // omp's /switch is pi's /model there: its sheet of models is read as
+        // a question too (X: @Orz_C). omp's own /model is a full-screen hub.
+        if agent == "omp", m.firstMatch(of: /^\/switch(\s|$)/) != nil { return false }
         return true
     }
 

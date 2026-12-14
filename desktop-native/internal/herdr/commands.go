@@ -79,6 +79,7 @@ var piCommands = []SlashCommand{
 // view of omp's is answered on the pane's screen (CommandShowsOnScreen).
 var ompCommands = []SlashCommand{
 	builtin("model", "Switch model for this session"),
+	builtin("switch", "Switch model for this session only", "[model]"),
 	builtin("new", "Start a new session"),
 	builtin("clear", "Clear the conversation context in place, keeping the session"),
 	builtin("compact", "Manually compact the session context"),

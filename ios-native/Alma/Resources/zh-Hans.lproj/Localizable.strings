@@ -1052,6 +1052,7 @@
 "Show how much context is used" = "查看上下文用量";
 "Resume an earlier conversation" = "继续之前的对话";
 "Switch model for this session" = "切换本会话的模型";
+"Switch model for this session only" = "仅为本会话切换模型";
 "Start a new session" = "开始新会话";
 "Clear the conversation context in place, keeping the session" = "清空对话上下文，保留会话";
 "Manually compact the session context" = "手动压缩会话上下文";

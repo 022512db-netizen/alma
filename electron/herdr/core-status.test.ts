@@ -425,4 +425,15 @@ describe('pickerOpen', () => {
         // Words of the conversation higher up don't count.
         expect(pickerOpen(['press ⎋ close to leave', 'a', 'b', 'c', 'd'].join('\n'))).toBe(false);
     });
+
+    it("sees omp's /switch sheet on a narrow pane, its keys cut short of ⎋ close", () => {
+        const dir = path.join(__dirname, '../../desktop-native/internal/herdr/testdata/omp-switch-screens');
+        const narrow = fs.readFileSync(path.join(dir, 'narrow.txt'), 'utf8');
+        expect(narrow).not.toContain('⎋');
+        expect(pickerOpen(narrow)).toBe(true);
+        expect(pickerOpen(fs.readFileSync(path.join(dir, 'cursor-on-current.txt'), 'utf8'))).toBe(true);
+        // Closed, its rows in the scrollback over the composer, it is no picker.
+        expect(pickerOpen(narrow + '\n π > ◒ Opus 5.5 > ▶─2%┃─1M─\n╰─  ⇧⇥ to change thinking effort\n')).toBe(false);
+        expect(showsChoice(narrow)).toBe(false);
+    });
 });

@@ -4995,6 +4995,7 @@ struct AgentCommand: Identifiable, Equatable {
         // omp's own, all of them: one that opens a full-screen view in its TUI shows on the screen.
         case "omp": [
             AgentCommand("model", String(localized: "Switch model for this session")),
+            AgentCommand("switch", String(localized: "Switch model for this session only"), hint: "[model]"),
             AgentCommand("new", String(localized: "Start a new session")),
             AgentCommand("clear", String(localized: "Clear the conversation context in place, keeping the session")),
             AgentCommand("compact", String(localized: "Manually compact the session context")),

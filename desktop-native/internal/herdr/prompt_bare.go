@@ -42,7 +42,7 @@ var (
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
-	if agyApprovalRow(lines) >= 0 {
+	if agyApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil {
 		return true
 	}
 	h := hintRow(lines)

@@ -65,6 +65,52 @@ cancel
         assertTrue(PendingPrompt.screenAsks(summaryOverModels))
     }
 
+    /** omp 19.4.8's /switch sheet as tmux drew it (X: @Orz_C), the same
+     *  cases as desktop-native's prompt_ompswitch_test.go. */
+    @Test
+    fun ompSwitchSheetCaptured() {
+        val ompDir = File(dir.parentFile, "omp-switch-screens")
+        val all = listOf(
+            "anthropic/claude-haiku-5-5",
+            "openai/gpt-5.6-sol",
+            "anthropic/claude-opus-5-5 ✓",
+            "anthropic/claude-sonnet-5-5",
+            "anthropic/claude-fable-5-2",
+            "anthropic/claude-mythos-5-2",
+        )
+        val query = listOf(
+            "anthropic/claude-sonnet-5-5",
+            "anthropic/claude-sonnet-5",
+            "anthropic/claude-sonnet-4-6",
+            "anthropic/claude-sonnet-4-5-20250929",
+            "anthropic/claude-sonnet-4-5",
+        )
+        for ((name, cursor, want) in listOf(
+            Triple("cursor-on-current.txt", 2, all),
+            Triple("cursor-on-recent.txt", 0, all),
+            Triple("narrow.txt", 0, all),
+            Triple("query.txt", 0, query),
+        )) {
+            val screen = File(ompDir, name).readText()
+            assertTrue(name, PendingPrompt.screenDialog(screen))
+            assertTrue(name, PendingPrompt.screenAsks(screen))
+            val p = PendingPrompt.parse(screen)
+            assertNotNull(name, p)
+            p!!
+            assertTrue(name, p.bare)
+            assertTrue(name, p.cancel)
+            assertEquals(name, cursor, p.cursor)
+            assertEquals(name, "Switch Model", p.question)
+            assertEquals(name, want, p.options.map { it.label })
+            // The rule between the recent models and the rest is no row to
+            // omp's cursor: ↑/↓ go by the models alone.
+            assertEquals(name, 3 - cursor, p.steps(p.row(3)))
+        }
+        // The sheet closed, its rows above the input box, is no question.
+        val closed = File(ompDir, "query.txt").readText().trimEnd('\n').split("\n") + listOf("", "─────", " > ", "─────")
+        assertNull(PendingPrompt.ompSwitchSheet(closed))
+    }
+
     @Test
     fun piModelCaptured() {
         for ((name, cursor) in listOf("cursor-on-current.txt" to 0, "cursor-moved.txt" to 2)) {

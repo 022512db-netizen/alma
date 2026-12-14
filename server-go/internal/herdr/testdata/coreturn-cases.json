@@ -5432,5 +5432,15 @@
    "──────"
   ],
   "end": 1
+ },
+ {
+  "name": "pickerOpen omp switch narrow",
+  "op": "pickerOpen",
+  "screen": "\n╭─ Switch Model ───────────────────────────────────────────╮\n│  Session-only switch — role models stay unchanged · thi… │\n│  🔍 >                                                    │\n│                                                          │\n│ ❯ anthropic/claude-haiku-5-5           100k ◫  $0.1/0.5█ │\n│   openai/gpt-5.6-sol                   272k ◫     $5/30│ │\n│   ───────────────────────────────────────────────────  │ │\n│   anthropic/claude-opus-5-5 ●            1m ◫     $4/20│ │\n│   anthropic/claude-sonnet-5-5            1m ◫     $2/10│ │\n│   anthropic/claude-fable-5-2             1m ◫     $8/40│ │\n│   anthropic/claude-mythos-5-2            1m ◫     $8/40│ │\n│                                                          │\n│   Claude Haiku 5.5 · 100k ctx · 128k out · $0.1/0.5 per… │\n│   ○ smol · ○ tiny · ○ memory · ○ widget · ○ judge        │\n│ ↑/↓ models · ⏎ use for this session · ⇥ provider · ←/→ … │\n╰──────────────────────────────────────────────────────────╯\n"
+ },
+ {
+  "name": "pickerOpen omp switch closed",
+  "op": "pickerOpen",
+  "screen": "\n╭─ Switch Model ───────────────────────────────────────────╮\n│  Session-only switch — role models stay unchanged · thi… │\n│  🔍 >                                                    │\n│                                                          │\n│ ❯ anthropic/claude-haiku-5-5           100k ◫  $0.1/0.5█ │\n│   openai/gpt-5.6-sol                   272k ◫     $5/30│ │\n│   ───────────────────────────────────────────────────  │ │\n│   anthropic/claude-opus-5-5 ●            1m ◫     $4/20│ │\n│   anthropic/claude-sonnet-5-5            1m ◫     $2/10│ │\n│   anthropic/claude-fable-5-2             1m ◫     $8/40│ │\n│   anthropic/claude-mythos-5-2            1m ◫     $8/40│ │\n│                                                          │\n│   Claude Haiku 5.5 · 100k ctx · 128k out · $0.1/0.5 per… │\n│   ○ smol · ○ tiny · ○ memory · ○ widget · ○ judge        │\n│ ↑/↓ models · ⏎ use for this session · ⇥ provider · ←/→ … │\n╰──────────────────────────────────────────────────────────╯\n\n π > ◒ Opus 5.5 > ▶─2%┃─1M─\n╰─  ⇧⇥ to change thinking effort\n"
  }
 ]

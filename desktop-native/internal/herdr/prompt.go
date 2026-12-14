@@ -238,6 +238,9 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if p := agyApproval(whole); p != nil {
 		return p
 	}
+	if p := ompSwitchSheet(whole); p != nil {
+		return p
+	}
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	d, ok := DividerColumn(raw)

@@ -841,6 +841,11 @@ final class HerdrPaneChatTests: XCTestCase {
         let omp = try XCTUnwrap(pane(#","agent":"omp","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.omp/agent/sessions/x.jsonl"}"#))
         XCTAssertFalse(omp.commandOpensScreen("/skill:review"))
         XCTAssertTrue(omp.commandOpensScreen("/model"))
+        // omp's /switch is its pi /model: the sheet shows in the chat (X: @Orz_C).
+        for m in ["/switch", " /switch", "/switch opus", "/switch @smol"] { XCTAssertFalse(omp.commandOpensScreen(m), m) }
+        XCTAssertTrue(omp.commandOpensScreen("/switchx"))
+        XCTAssertTrue(pi.commandOpensScreen("/switch"))
+        XCTAssertEqual(AgentCommand.builtIn("omp").first { $0.name == "switch" }?.hint, "[model]")
         XCTAssertEqual(pane(#","agent":"codex""#)?.commandOpensScreen("/model"), true)
     }
 
@@ -1201,5 +1206,62 @@ final class AgyScreenTests: XCTestCase {
         XCTAssertNil(PendingPrompt.parse(["Steps:", "1. Build", "2. Test", "", "Both pass on CI.", "› Write tests for @filename", "  ⏎ send"].joined(separator: "\n")))
         XCTAssertEqual(PendingPrompt.parse(["Pick one:", "1. Build", "2. Test"].joined(separator: "\n"))?.options.count, 2)
         XCTAssertEqual(PendingPrompt.parse(["Pick one:", "1. Build", "2. Test", "", "Note.", "Enter to select · Esc to cancel"].joined(separator: "\n"))?.options.count, 2)
+    }
+}
+
+/// omp 19.4.8's /switch sheet as tmux drew it, in
+/// desktop-native/internal/herdr/testdata/omp-switch-screens, read as
+/// desktop reads it (prompt_ompswitch_test.go) (X: @Orz_C).
+final class OmpSwitchScreenTests: XCTestCase {
+    private func fixture(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/omp-switch-screens/\(name)")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    func testSwitchSheetIsAPicker() throws {
+        let all = [
+            "anthropic/claude-haiku-5-5",
+            "openai/gpt-5.6-sol",
+            "anthropic/claude-opus-5-5 ✓",
+            "anthropic/claude-sonnet-5-5",
+            "anthropic/claude-fable-5-2",
+            "anthropic/claude-mythos-5-2",
+        ]
+        let cases: [(String, Int, [String])] = [
+            ("cursor-on-current.txt", 2, all),
+            ("cursor-on-recent.txt", 0, all),
+            ("narrow.txt", 0, all),
+            ("query.txt", 0, [
+                "anthropic/claude-sonnet-5-5",
+                "anthropic/claude-sonnet-5",
+                "anthropic/claude-sonnet-4-6",
+                "anthropic/claude-sonnet-4-5-20250929",
+                "anthropic/claude-sonnet-4-5",
+            ]),
+        ]
+        for (name, cursor, want) in cases {
+            let s = try fixture(name)
+            XCTAssertTrue(PendingPrompt.screenDialog(s), name)
+            XCTAssertTrue(PendingPrompt.screenAsks(s), name)
+            let p = try XCTUnwrap(PendingPrompt.parse(s), name)
+            XCTAssertTrue(p.bare, name)
+            XCTAssertTrue(p.cancel, name)
+            XCTAssertEqual(p.cursor, cursor, name)
+            XCTAssertEqual(p.question, "Switch Model", name)
+            XCTAssertEqual(p.options.map(\.label), want, name)
+            // The rule between the recent models and the rest is no row to
+            // omp's cursor: ↑/↓ go by the models alone.
+            XCTAssertEqual(p.steps(to: p.row(ofOption: 3)), 3 - cursor, name)
+        }
+    }
+
+    /// The sheet closed, its rows above the input box, is no question.
+    func testClosedSheetIsNoQuestion() throws {
+        var lines = try fixture("query.txt").components(separatedBy: "\n")
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        lines += ["", "─────", " > ", "─────"]
+        XCTAssertNil(PendingPrompt.ompSwitchSheet(lines))
     }
 }

@@ -341,6 +341,8 @@ func TailLines(file string, bytes int64) []string {
 var (
 	crlf       = regexp.MustCompile(`\r?\n`)
 	pickerHint = regexp.MustCompile(`(?i)(?:⎋|\besc)[` + jsSpace + `]+close\b`)
+	pickerEdge = regexp.MustCompile(`^╰─.*╯$`)
+	pickerKeys = regexp.MustCompile(`^[│` + jsSpace + `]*↑/↓ models\b`)
 )
 
 func trimEndJS(s string) string { return strings.TrimRightFunc(s, jsonx.IsJSSpace) }
@@ -359,7 +361,10 @@ func PickerOpen(screen string) bool {
 			return true
 		}
 	}
-	return false
+	// A narrow pane (the phone's) cuts the keys short of "⎋ close": the
+	// /switch sheet is still known by its keys over its bottom edge.
+	n := len(rows)
+	return n >= 2 && pickerEdge.MatchString(jsonx.TrimJS(rows[n-1])) && pickerKeys.MatchString(rows[n-2])
 }
 
 var (

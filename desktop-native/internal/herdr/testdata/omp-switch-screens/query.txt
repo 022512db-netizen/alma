@@ -1,0 +1,40 @@
+
+              ████████████
+                 ██  ██       ▄▀▀▄ █▀▄▀▄ █▀▀▄
+                 ██  ██       ▀▄▄▀ █ █ █ █▄▄▀
+                 ▒▒  ██                  █
+                     ██       v19.4.8
+
+   Tip: Try starting your prompt with a ->, and writing a
+                  list (1. Do X, 2. Do Y)
+
+────────────────────────────────────────────────────────────
+ Update Available
+ New version 19.6.0 is available. Run: omp update
+────────────────────────────────────────────────────────────
+
+ π > ◒ Opus 5.5 > 🗑️ …/ompproj > ⑂ master ▶─2%┃─1M─
+╰─                              ⇧⇥ to change thinking effort
+
+
+
+
+
+
+
+╭─ Switch Model ───────────────────────────────────────────╮
+│  Session-only switch — role models stay unchanged · thi… │
+│  🔍 > son                                                │
+│                                                          │
+│ ❯ anthropic/claude-sonnet-5-5               1m ◫  $2/10  │
+│   anthropic/claude-sonnet-5                 1m ◫  $2/10  │
+│   anthropic/claude-sonnet-4-6               1m ◫  $3/15  │
+│   anthropic/claude-sonnet-4-5-20250929    200k ◫  $3/15  │
+│   anthropic/claude-sonnet-4-5             200k ◫  $3/15  │
+│                                                          │
+│                                                          │
+│                                                          │
+│   Claude Sonnet 5.5 · 1m ctx · 128k out · $2/10 per M ·… │
+│                                                          │
+│ ↑/↓ models · ⏎ use for this session · ⇥ provider · ←/→ … │
+╰──────────────────────────────────────────────────────────╯

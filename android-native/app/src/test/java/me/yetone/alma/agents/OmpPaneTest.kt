@@ -42,6 +42,11 @@ class OmpPaneTest {
         val omp = pane(""","agent":"omp","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.omp/agent/sessions/x.jsonl"}""")
         assertFalse(omp.commandOpensScreen("/skill:review"))
         assertTrue(omp.commandOpensScreen("/model"))
+        // omp's /switch is its pi /model: the sheet shows in the chat (X: @Orz_C).
+        for (m in listOf("/switch", " /switch", "/switch opus", "/switch @smol")) assertFalse(m, omp.commandOpensScreen(m))
+        assertTrue(omp.commandOpensScreen("/switchx"))
+        assertTrue(pi.commandOpensScreen("/switch"))
+        assertEquals("[model]", AgentCommand.builtIn("omp").first { it.name == "switch" }.hint)
         assertTrue(pane(""","agent":"codex"""").commandOpensScreen("/model"))
     }
 }

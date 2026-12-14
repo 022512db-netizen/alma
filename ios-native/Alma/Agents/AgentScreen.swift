@@ -703,6 +703,7 @@ struct PendingPrompt: Equatable, Sendable {
         // is kept.
         var whole = blankHcNotes(screen.components(separatedBy: "\n"))
         if let approval = agyApproval(whole) { return approval }
+        if let sheet = ompSwitchSheet(whole) { return sheet }
         let off = max(0, whole.count - 40)
         var raw = Array(whole[off...])
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -899,7 +900,7 @@ struct PendingPrompt: Equatable, Sendable {
     /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
     static func screenDialog(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
-        if agyApprovalRow(lines) != nil { return true }
+        if agyApprovalRow(lines) != nil || ompSwitchSheet(lines) != nil { return true }
         guard let h = hintRow(lines) else { return false }
         // Keys above the input box are the transcript's: a dialog takes its place.
         return !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -3302,4 +3303,89 @@ extension PendingPrompt {
 
     /// The keys an option takes in place of its number or a move to its row.
     func keys(of number: String) -> [[String]]? { options.first { $0.number == number }?.keys }
+}
+
+/// omp's /switch (and alt+p) opens a framed sheet at the bottom of the pane,
+/// its own list in place of the input box:
+///
+///     ╭─ Switch Model ──────────────────────────────────────╮
+///     │  Session-only switch — role models stay unchanged · … │
+///     │  🔍 >                                               │
+///     │                                                     │
+///     │ ❯ anthropic/claude-haiku-5-5   🧠 37  100k ◫  $0.1/0.5█ │
+///     │   ───────────────────────────────────────────────  │ │
+///     │   anthropic/claude-opus-5-5 ●  🧠 59    1m ◫   $4/20│ │
+///     │                                                     │
+///     │   Claude Haiku 5.5 · 100k ctx · 128k out · …        │
+///     │ ↑/↓ models · ⏎ use for this session · ⇥ provider · …│
+///     ╰─────────────────────────────────────────────────────╯
+///
+/// Its keys aren't the ones a dialog's hints are read by, its stats read as
+/// a field's value and the rule as a row, so the chat showed no list for it
+/// (X: @Orz_C). The rule is no row to omp's cursor either: ↑/↓ skip it.
+/// desktop-native's herdr.ompSwitchSheet.
+extension PendingPrompt {
+    /// The list in omp's model sheet when one holds the bottom of the screen.
+    static func ompSwitchSheet(_ lines: [String]) -> PendingPrompt? {
+        var bottom = lines.count - 1
+        while bottom >= 0 && lines[bottom].trimmingCharacters(in: .whitespaces).isEmpty { bottom -= 1 }
+        guard bottom >= 4 else { return nil }
+        let edge = lines[bottom].trimmingCharacters(in: .whitespaces)
+        guard edge.hasPrefix("╰─"), edge.hasSuffix("╯") else { return nil }
+        // The keys row over the bottom edge: "↑/↓ models · ⏎ use …".
+        guard lines[bottom - 1].trimmingCharacters(in: frame).hasPrefix("↑/↓ ") else { return nil }
+        guard let top = (max(0, bottom - 40)..<bottom).last(where: { lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("╭") }),
+              let m = lines[top].wholeMatch(of: /\s*╭─\s*(\S.*?)\s*─+╮\s*/) else { return nil }
+        let title = String(m.output.1)
+        guard top + 1 < bottom - 1, let search = ((top + 1)..<min(bottom - 1, top + 4)).first(where: {
+            lines[$0].trimmingCharacters(in: frame).prefixMatch(of: /(\S{1,4}\s+)?>(\s|$)/) != nil
+        }) else { return nil }
+        // One blank row between the search and the list.
+        var first = search + 1
+        if first < bottom - 1 && ompSheetRow(lines[first]).isEmpty { first += 1 }
+        var p = PendingPrompt(question: title, options: [])
+        p.bare = true
+        p.cancel = true
+        var i = first
+        while i < bottom - 1 {
+            var t = ompSheetRow(lines[i])
+            i += 1
+            if t.isEmpty { break }
+            if isRule(t) { continue }
+            var selected = false
+            if let c = t.wholeMatch(of: /[❯›→▶>]\s+(\S.*)/) {
+                t = String(c.output.1)
+                selected = true
+            }
+            let label = ompSheetName(t)
+            if label.isEmpty { continue }
+            if selected { p.cursor = p.options.count }
+            p.options.append(Option(number: String(p.options.count + 1), label: label, selected: selected))
+        }
+        // "No models match" is no list: a list has a row under the cursor.
+        return p.cursor == nil ? nil : p
+    }
+
+    /// A row of the sheet without its frame and the scroll bar at its right edge.
+    private static func ompSheetRow(_ line: String) -> String {
+        var t = Substring(line.trimmingCharacters(in: frame))
+        while let c = t.last, "█│ \t".contains(c) { t = t.dropLast() }
+        return String(t)
+    }
+
+    /// A list row's model, without the stats right of it; the model in use
+    /// (its ●) gets the ✓ pi's list has.
+    private static func ompSheetName(_ row: String) -> String {
+        var t = Substring(row)
+        if let gap = t.firstRange(of: /\s{2,}/) {
+            t = t[..<gap.lowerBound]
+        } else if let dots = t.firstRange(of: "… ") {
+            t = t[..<dots.lowerBound] + "…"
+        }
+        var name = t.trimmingCharacters(in: .whitespaces)
+        if name.hasSuffix(" ●") {
+            name = name.dropLast(2).trimmingCharacters(in: .whitespaces) + " ✓"
+        }
+        return name
+    }
 }

@@ -256,7 +256,12 @@ export function tailLines(file: string, bytes = 256 * 1024): string[] {
  */
 export function pickerOpen(screen: string): boolean {
     const rows = screen.split(/\r?\n/).filter(l => l.trim());
-    return rows.slice(-3).some(r => /(?:⎋|\besc)\s+close\b/i.test(r));
+    if (rows.slice(-3).some(r => /(?:⎋|\besc)\s+close\b/i.test(r))) return true;
+    // A narrow pane (the phone's) cuts the keys short of "⎋ close": the
+    // /switch sheet is still known by its keys over its bottom edge,
+    // "↑/↓ models · ⏎ use for this session · ←/→ …" (X: @Orz_C).
+    const n = rows.length;
+    return n >= 2 && /^╰─.*╯$/.test(rows[n - 1].trim()) && /^[│\s]*↑\/↓ models\b/.test(rows[n - 2]);
 }
 
 const OPTION = /^\s*(?:[│|]\s*)?(?:[❯›>]\s*)?(\d+)\.\s+(.*?)\s*(?:│.*)?$/;

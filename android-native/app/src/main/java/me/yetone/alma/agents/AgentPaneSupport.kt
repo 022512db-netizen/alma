@@ -51,6 +51,7 @@ fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
  *  (X: @Oxidane1). */
 private val PI_CHAT_CMD_RE = Regex("""^/skill:\S""")
 private val PI_MODEL_CMD_RE = Regex("""^/model(\s|$)""")
+private val OMP_SWITCH_CMD_RE = Regex("""^/switch(\s|$)""")
 
 /** Whether sending a command takes the person to the terminal: one the
  *  chat can't follow, but not one pi's chat shows itself. */
@@ -59,6 +60,9 @@ fun HerdrPane.commandOpensScreen(message: String): Boolean {
     val m = message.trimStart()
     if ((agent == "pi" || agent == "omp") && PI_CHAT_CMD_RE.containsMatchIn(m)) return false
     if (agent == "pi" && PI_MODEL_CMD_RE.containsMatchIn(m)) return false
+    // omp's /switch is pi's /model there: its sheet of models is read as a
+    // question too (X: @Orz_C). omp's own /model is a full-screen hub.
+    if (agent == "omp" && OMP_SWITCH_CMD_RE.containsMatchIn(m)) return false
     return true
 }
 

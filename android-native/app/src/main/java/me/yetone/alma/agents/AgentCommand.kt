@@ -25,6 +25,7 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             "Resume an earlier conversation" to "继续之前的对话",
             "Review the current changes" to "审查当前改动",
             "Switch model for this session" to "切换本会话的模型",
+            "Switch model for this session only" to "仅为本会话切换模型",
             "Start a new session" to "开始新会话",
             "Clear the conversation context in place, keeping the session" to "清空对话上下文，保留会话",
             "Manually compact the session context" to "手动压缩会话上下文",
@@ -162,6 +163,7 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             // omp's own, all of them: one that opens a full-screen view in its TUI shows on the screen.
             "omp" -> listOf(
                 AgentCommand("model", w("Switch model for this session")),
+                AgentCommand("switch", w("Switch model for this session only"), "[model]"),
                 AgentCommand("new", w("Start a new session")),
                 AgentCommand("clear", w("Clear the conversation context in place, keeping the session")),
                 AgentCommand("compact", w("Manually compact the session context")),

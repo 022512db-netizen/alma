@@ -590,3 +590,5 @@
 {"name":"inputBoxBelow composer no space -1","out":false}
 {"name":"inputBoxBelow composer no space 0","out":false}
 {"name":"inputBoxBelow composer no space 1","out":false}
+{"name":"pickerOpen omp switch narrow","out":true}
+{"name":"pickerOpen omp switch closed","out":false}

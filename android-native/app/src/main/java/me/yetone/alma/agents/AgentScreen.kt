@@ -700,6 +700,7 @@ data class PendingPrompt(
             // screen is kept.
             var whole = blankHcNotes(screen.split("\n"))
             agyApproval(whole)?.let { return it }
+            ompSwitchSheet(whole)?.let { return it }
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
             // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -1050,7 +1051,7 @@ data class PendingPrompt(
          *  herdr.ScreenDialog. */
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
-            if (agyApprovalRow(lines) >= 0) return true
+            if (agyApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null) return true
             val h = hintRow(lines)
             // Keys above the input box are the transcript's: a dialog takes its place.
             return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -1150,6 +1151,81 @@ data class PendingPrompt(
                 if (m != null) Context(m.groupValues[1], command = m.groupValues[2]) else Context("", detail = body.toList())
             }
             return PendingPrompt(question ?: "Approve this action?", agyApprovalOptions, context = context)
+        }
+
+        /** omp's /switch (and alt+p) opens a framed sheet at the bottom of
+         *  the pane, its own list in place of the input box:
+         *
+         *      ╭─ Switch Model ───────────────────────────────────╮
+         *      │  Session-only switch — role models stay unchanged │
+         *      │  🔍 >                                            │
+         *      │                                                  │
+         *      │ ❯ anthropic/claude-haiku-5-5  🧠 37  100k ◫  $0.1/0.5█ │
+         *      │   ────────────────────────────────────────────  │ │
+         *      │   anthropic/claude-opus-5-5 ●  🧠 59  1m ◫  $4/20│ │
+         *      │                                                  │
+         *      │   Claude Haiku 5.5 · 100k ctx · 128k out · …     │
+         *      │ ↑/↓ models · ⏎ use for this session · ⇥ provider │
+         *      ╰──────────────────────────────────────────────────╯
+         *
+         *  Its keys aren't the ones a dialog's hints are read by, its stats
+         *  read as a field's value and the rule as a row, so the chat showed
+         *  no list for it (X: @Orz_C). The rule is no row to omp's cursor
+         *  either: ↑/↓ skip it. Port of desktop-native's herdr.ompSwitchSheet. */
+        fun ompSwitchSheet(lines: List<String>): PendingPrompt? {
+            var bottom = lines.size - 1
+            while (bottom >= 0 && lines[bottom].isBlank()) bottom--
+            if (bottom < 4) return null
+            val edge = lines[bottom].trim()
+            if (!edge.startsWith("╰─") || !edge.endsWith("╯")) return null
+            // The keys row over the bottom edge: "↑/↓ models · ⏎ use …".
+            if (!trimFrame(lines[bottom - 1]).startsWith("↑/↓ ")) return null
+            val top = (bottom - 1 downTo maxOf(0, bottom - 40)).firstOrNull { lines[it].trim().startsWith("╭") } ?: return null
+            val title = ompSheetTitle.matchEntire(lines[top])?.groupValues?.get(1) ?: return null
+            val search = (top + 1 until minOf(bottom - 1, top + 4)).firstOrNull {
+                ompSheetSearch.containsMatchIn(trimFrame(lines[it]))
+            } ?: return null
+            // One blank row between the search and the list.
+            var first = search + 1
+            if (first < bottom - 1 && ompSheetRow(lines[first]).isEmpty()) first++
+            val options = mutableListOf<Option>()
+            var cursor: Int? = null
+            for (i in first until bottom - 1) {
+                var t = ompSheetRow(lines[i])
+                if (t.isEmpty()) break
+                if (isRule(t)) continue
+                val c = ompSheetCursor.matchEntire(t)
+                if (c != null) t = c.groupValues[1]
+                val label = ompSheetName(t)
+                if (label.isEmpty()) continue
+                if (c != null) cursor = options.size
+                options.add(Option((options.size + 1).toString(), label, selected = c != null))
+            }
+            // "No models match" is no list: a list has a row under the cursor.
+            if (cursor == null) return null
+            return PendingPrompt(title, options, cursor = cursor, bare = true, cancel = true)
+        }
+
+        private val ompSheetTitle = Regex("""^\s*╭─\s*(\S.*?)\s*─+╮\s*$""")
+        private val ompSheetSearch = Regex("""^(\S{1,4}\s+)?>(\s|$)""")
+        private val ompSheetCursor = Regex("""^[❯›→▶>]\s+(\S.*)$""")
+        private val ompSheetGap = Regex("""\s{2,}""")
+
+        /** A row of the sheet without its frame and the scroll bar at its right edge. */
+        private fun ompSheetRow(line: String) = trimFrame(line).trimEnd { it == '█' || it == '│' || it == ' ' || it == '\t' }
+
+        /** A list row's model, without the stats right of it; the model in
+         *  use (its ●) gets the ✓ pi's list has. */
+        private fun ompSheetName(row: String): String {
+            val gap = ompSheetGap.find(row)
+            val dots = row.indexOf("… ")
+            var t = when {
+                gap != null -> row.substring(0, gap.range.first)
+                dots >= 0 -> row.substring(0, dots + 1)
+                else -> row
+            }.trim()
+            if (t.endsWith(" ●")) t = t.removeSuffix(" ●").trim() + " ✓"
+            return t
         }
 
         private val hcOpen = Regex("""<hc(\s[^>]*)?>""")

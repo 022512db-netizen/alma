@@ -109,6 +109,7 @@ var (
 	// pi's commands its chat follows (CommandOpensScreen).
 	rePiSkill      = regexp.MustCompile(`^/skill:\S`)
 	rePiModel      = regexp.MustCompile(`^/model(\s|$)`)
+	reOmpSwitch    = regexp.MustCompile(`^/switch(\s|$)`)
 	reLocalCommand = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
 	// session's transcript records as /clear.
@@ -131,7 +132,9 @@ func (p ChatPane) CommandShowsOnScreen(message string) bool {
 // chat shows itself. A skill (`/skill:<name>`, omp's too) goes into the
 // session as the user's message, and pi's `/model` switches at once or opens
 // its list, which the chat shows as a question. The chat flipped to the
-// terminal for them (X: @Oxidane1).
+// terminal for them (X: @Oxidane1). omp's `/switch` is pi's `/model` there:
+// its sheet of models is read as a question too (X: @Orz_C); omp's own
+// `/model` is a full-screen hub, which stays on the terminal.
 func (p ChatPane) CommandOpensScreen(message string) bool {
 	if !p.CommandShowsOnScreen(message) {
 		return false
@@ -141,7 +144,7 @@ func (p ChatPane) CommandOpensScreen(message string) bool {
 	case "pi":
 		return !rePiSkill.MatchString(m) && !rePiModel.MatchString(m)
 	case "omp":
-		return !rePiSkill.MatchString(m)
+		return !rePiSkill.MatchString(m) && !reOmpSwitch.MatchString(m)
 	}
 	return true
 }
