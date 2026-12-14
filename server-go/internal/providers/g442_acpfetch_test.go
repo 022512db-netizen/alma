@@ -296,3 +296,55 @@ func TestG442GroupedConfigOptionsDSH(t *testing.T) {
 		t.Errorf("should not duplicate group name already in model name: %s", stored)
 	}
 }
+
+// Per-model probed capabilities (_almaModelCaps from DiscoverSession) populate
+// acpEffortLevels, reasoningLevels and acpFastMode for non-default models like
+// agy acp's gemini-4-hydrogen while keeping models without thought_level clean
+// (Discord: tangcuyu).
+func TestG442ACPFetchAppliesProbedPerModelCaps(t *testing.T) {
+	r := newRig(t)
+	r.svc.Caps = g442Caps{}
+	t.Setenv("ALMA_NODE_ACP_FETCH", "")
+	session := `{"sessionId":"s","configOptions":[
+		{"id":"model","category":"model","type":"select","currentValue":"gemini-4-neon","options":[
+			{"value":"gemini-4-neon","name":"Gemini 4 Neon"},
+			{"value":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen"},
+			{"value":"gemini-4-carbon","name":"Gemini 4 Carbon"},
+			{"value":"gemini-pro-orchestrator","name":"Orchestrator"},
+			{"group":"claude","name":"Claude","options":[{"value":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}]}]},
+		{"id":"thought_level","category":"thought_level","type":"select","currentValue":"high","options":[
+			{"value":"low"},{"value":"medium"},{"value":"high"},{"value":"xhigh"}]}],
+		"_almaModelCaps":{
+			"gemini-4-neon":{"effortValues":["low","medium","high","xhigh"]},
+			"gemini-4-hydrogen":{"effortValues":["low","medium","high","xhigh"],"fast":true},
+			"gemini-4-carbon":{"effortValues":["low","medium","high"]},
+			"gemini-pro-orchestrator":{}
+		}}`
+	r.svc.ACPDiscover = func(context.Context, *sql.DB, *jsonx.Object) (func() ([]byte, error), bool) {
+		return func() ([]byte, error) { return []byte(session), nil }, true
+	}
+	// Pre-seed stale effort/fast on gemini-pro-orchestrator (probed empty -> cleared)
+	// and learned effort on claude-sonnet-5-5 (not probed -> kept).
+	r.insert(t, map[string]any{
+		"id": "agy", "type": "acp", "apiKey": "", "acpCommand": "agy", "acpArgs": `["acp"]`,
+		"availableModels": `[
+			{"id":"gemini-pro-orchestrator","name":"Orchestrator","capabilities":{"reasoning":true,"reasoningLevels":["low"],"acpEffortLevels":["low"],"acpFastMode":true}},
+			{"id":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","capabilities":{"reasoning":true,"reasoningLevels":["high"],"acpEffortLevels":["high"]}}
+		]`,
+	})
+	code, o := r.fetchModels(t, "agy")
+	if code != 200 || jsonx.MarshalString(o.Val("data")) != `["gemini-4-neon","gemini-4-hydrogen","gemini-4-carbon","gemini-pro-orchestrator","claude-sonnet-5-5"]` {
+		t.Fatalf("fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	stored := r.stored(t, "agy")
+	for _, want := range []string{
+		`"id":"gemini-4-hydrogen","name":"Gemini 4 Hydrogen","capabilities":{"cat":"gemini-4-hydrogen|","streaming":true,"functionCalling":true,"reasoning":true,"reasoningLevels":["low","medium","high","xhigh"],"acpEffortLevels":["low","medium","high","xhigh"],"acpFastMode":true}`,
+		`"id":"gemini-4-carbon","name":"Gemini 4 Carbon","capabilities":{"cat":"gemini-4-carbon|","streaming":true,"functionCalling":true,"reasoning":true,"reasoningLevels":["low","medium","high"],"acpEffortLevels":["low","medium","high"]}`,
+		`"id":"gemini-pro-orchestrator","name":"Orchestrator","capabilities":{"cat":"gemini-pro-orchestrator|","streaming":true,"functionCalling":true}`,
+		`"id":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","capabilities":{"cat":"claude-sonnet-5-5|","streaming":true,"functionCalling":true,"reasoning":true,"reasoningLevels":["high"],"acpEffortLevels":["high"]}`,
+	} {
+		if !strings.Contains(stored, want) {
+			t.Errorf("stored lacks %s\ngot: %s", want, stored)
+		}
+	}
+}

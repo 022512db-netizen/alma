@@ -2,6 +2,7 @@ package acphost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"regexp"
@@ -78,12 +79,122 @@ func (h *Host) discoverOnce(ctx context.Context, l ProbeLaunch, timeout time.Dur
 	}
 	if resp == nil {
 		resp = jsjson.NewObject()
+	} else {
+		resp = probeDiscoveredModelCaps(tctx, p.Model(), resp)
 	}
 	b, err := jsjson.Marshal(resp)
 	if err != nil {
 		return nil, "", false, err
 	}
 	return b, "", false, nil
+}
+
+const (
+	maxDiscoverModelProbes    = 32
+	discoverModelProbeTimeout = 5 * time.Second
+)
+
+// probeDiscoveredModelCaps switches across the "model" config option's choices
+// on the throwaway discovery session so every model's thinking-depth and Fast
+// capabilities are known immediately on Fetch Models — not only the session's
+// default model (e.g. agy acp's per-model thought_level; Discord: tangcuyu).
+func probeDiscoveredModelCaps(ctx context.Context, m *acp.Model, resp *jsjson.Object) *jsjson.Object {
+	if m == nil || resp == nil {
+		return resp
+	}
+	raw, err := jsjson.Marshal(resp)
+	if err != nil {
+		return resp
+	}
+	var typed acpsession.SessionResponse
+	if json.Unmarshal(raw, &typed) != nil {
+		return resp
+	}
+	modelOpt := acpsession.FindModelConfigOption(&typed)
+	if modelOpt == nil {
+		return resp
+	}
+	configID, _ := modelOpt.ID.(string)
+	if configID == "" {
+		return resp
+	}
+	values := acpsession.OptionValues(modelOpt)
+	if len(values) <= 1 {
+		return resp
+	}
+	sid := typed.SessionID
+	if sid == "" {
+		sid = m.SessionID()
+	}
+	conn := m.Connection()
+	if sid == "" || conn == nil {
+		return resp
+	}
+
+	perModel := jsjson.NewObject()
+	record := func(modelID string, r *acpsession.SessionResponse) {
+		if modelID == "" || r == nil {
+			return
+		}
+		entry := jsjson.NewObject()
+		if efforts := acpsession.EffortValues(r); len(efforts) > 0 {
+			arr := make([]any, len(efforts))
+			for i, e := range efforts {
+				arr[i] = e
+			}
+			entry.Set("effortValues", arr)
+		}
+		if acpsession.SupportsFast(r) {
+			entry.Set("fast", true)
+		}
+		perModel.Set(modelID, entry)
+	}
+
+	cur, _ := modelOpt.CurrentValue.(string)
+	if cur != "" {
+		record(cur, &typed)
+	}
+
+	pctx, cancel := context.WithTimeout(ctx, discoverModelProbeTimeout)
+	defer cancel()
+	seen := map[string]bool{cur: true}
+	probed := 0
+	for _, val := range values {
+		if val == "" || seen[val] {
+			continue
+		}
+		seen[val] = true
+		if probed >= maxDiscoverModelProbes || pctx.Err() != nil {
+			break
+		}
+		probed++
+		res, err := conn.SetSessionConfigOption(pctx, jsjson.Obj("sessionId", sid, "configId", configID, "value", val))
+		if err != nil {
+			var re *acp.RequestError
+			if pctx.Err() != nil || (errors.As(err, &re) && re.Code == -32601) {
+				break
+			}
+			continue
+		}
+		optsRaw, ok := res.Get("configOptions")
+		if !ok {
+			continue
+		}
+		b, err := jsjson.Marshal(optsRaw)
+		if err != nil {
+			continue
+		}
+		var next acpsession.SessionResponse
+		if json.Unmarshal(b, &next.ConfigOptions) == nil && len(next.ConfigOptions) > 0 {
+			record(val, &next)
+		}
+	}
+	if perModel.Len() == 0 {
+		return resp
+	}
+	out := resp.Clone()
+	out.Set("_almaModelCaps", perModel)
+	return out
 }
 
 // hiddenStart is acpStartupFailureText's test for an error that hides why

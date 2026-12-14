@@ -93,6 +93,15 @@ func FindModelConfigOption(r *SessionResponse) *ConfigOption {
 	return nil
 }
 
+// OptionValues returns the flat list of string option values from a select
+// config option (flattening option groups).
+func OptionValues(o *ConfigOption) []string {
+	if o == nil {
+		return nil
+	}
+	return optionValues(o)
+}
+
 func optionValues(o *ConfigOption) []string {
 	var out []string
 	for _, v := range o.Options {

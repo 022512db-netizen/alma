@@ -443,3 +443,133 @@ func TestLateToolResultReplacesNoResultError(t *testing.T) {
 		t.Fatalf("failed result: %s", got)
 	}
 }
+
+// agy-acp must not return early before syncing effort and reporting effort
+// levels (Discord: tangcuyu).
+func TestModelSyncsAndReportsEffortForAgyAcp(t *testing.T) {
+	a := &fakeAgent{efforts: []string{"low", "medium", "high", "xhigh"}}
+	h, hooks := newHost(t, a, nil)
+	p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "agy", ModelID: "opus",
+		ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "agy-acp", ReasoningEffort: "xhigh"}}
+	if _, err := h.Model(context.Background(), p, nil); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	gotSets := strings.Join(a.sets, ",")
+	a.mu.Unlock()
+	if gotSets != "model=opus,effort=xhigh" {
+		t.Fatalf("agy-acp sets %q, want model=opus,effort=xhigh", gotSets)
+	}
+	var reports []string
+	for _, c := range hooks.ops() {
+		if c.op == "effort-levels" {
+			reports = append(reports, c.body)
+		}
+	}
+	if len(reports) != 1 || reports[0] != `{"fast":false,"levels":["low","medium","high","xhigh"],"modelId":"opus","providerId":"agy"}` {
+		t.Fatalf("agy-acp reports %v", reports)
+	}
+}
+
+// When startSession opens a fresh session later (e.g. a turn attaches client
+// tools after slash-command discovery opened a toolless session), the pinned
+// model and thinking effort are re-applied automatically.
+func TestModelReappliesModelAndEffortWhenSessionIdChanges(t *testing.T) {
+	var mu sync.Mutex
+	var sets []string
+	sessionSeq := 0
+	modelVal, effortVal := "gemini-4-neon", "high"
+	opts := func() []any {
+		return []any{
+			jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", modelVal,
+				"options", []any{jsjson.Obj("value", "gemini-4-neon"), jsjson.Obj("value", "gemini-4-hydrogen")}),
+			jsjson.Obj("id", "thought_level", "name", "Thinking Level", "category", "thought_level", "type", "select", "currentValue", effortVal,
+				"options", []any{jsjson.Obj("value", "low"), jsjson.Obj("value", "medium"), jsjson.Obj("value", "high"), jsjson.Obj("value", "xhigh")}),
+		}
+	}
+	spawn := func(_ string, _ []string, _ string, _ []string, _ io.Writer) (*acp.AgentProcess, error) {
+		toR, toW := io.Pipe()
+		fromR, fromW := io.Pipe()
+		acp.NewConnection(toR, fromW, func(_ context.Context, method string, params any) (any, error) {
+			switch method {
+			case acp.MethodInitialize:
+				return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.NewObject(), "authMethods", []any{}), nil
+			case acp.MethodSessionNew:
+				mu.Lock()
+				sessionSeq++
+				sid := "sess-" + string(rune('0'+sessionSeq))
+				modelVal, effortVal = "gemini-4-neon", "high"
+				o := opts()
+				mu.Unlock()
+				return jsjson.Obj("sessionId", sid, "configOptions", o), nil
+			case acp.MethodSessionSetConfigOption:
+				b, _ := jsjson.Marshal(params)
+				var req struct{ SessionID, ConfigID, Value string }
+				_ = json.Unmarshal(b, &req)
+				mu.Lock()
+				sets = append(sets, req.SessionID+":"+req.ConfigID+"="+req.Value)
+				if req.ConfigID == "model" {
+					modelVal = req.Value
+				} else if req.ConfigID == "thought_level" {
+					effortVal = req.Value
+				}
+				o := opts()
+				mu.Unlock()
+				return jsjson.Obj("configOptions", o), nil
+			}
+			return jsjson.NewObject(), nil
+		}, func(context.Context, string, any) error { return nil })
+		var once sync.Once
+		return &acp.AgentProcess{Stdout: fromR, Stdin: toW, Kill: func() error {
+			once.Do(func() { toR.Close(); fromW.Close() })
+			return nil
+		}}, nil
+	}
+	hooks := &fakeHooks{}
+	h := New(Deps{
+		Hooks:   hooks,
+		DB:      func() *sql.DB { return nil },
+		APIPort: "23001",
+		Spawn:   spawn,
+		Stderr:  io.Discard,
+		Log:     func(string, ...any) {},
+		Manager: acpsession.ManagerDeps{
+			Dispose:             func(*acpsession.Session, bool) {},
+			ClaudeExecutableEnv: func(string, []string, map[string]*string) map[string]string { return nil },
+			ListProcesses:       func() []acpsession.ProcessInfo { return nil },
+			KillTurnCommands:    func(acpsession.TurnCommandPlan) int { return 0 },
+			WriteTurnState:      func(string, acpsession.TurnState) {},
+			RemoveTurnFile:      func(string) {},
+			TurnDir:             filepath.Join(t.TempDir(), "turns"),
+			CancelGrace:         10 * time.Millisecond,
+			DisableAutoReaper:   true,
+		},
+	})
+	t.Cleanup(h.CleanupAll)
+	ctx := context.Background()
+	p := &nodebridge.TurnPrepareResponse{ThreadID: "th", ProviderID: "agy", ModelID: "gemini-4-hydrogen",
+		ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "agy", ReasoningEffort: "xhigh"}}
+	lm, err := h.Model(ctx, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	first := strings.Join(sets, ",")
+	sets = nil
+	mu.Unlock()
+	if first != "sess-1:model=gemini-4-hydrogen,sess-1:thought_level=xhigh" {
+		t.Fatalf("first session sets %q", first)
+	}
+	// Adding client tools starts a fresh session (sess-2); AfterStartSession must
+	// re-apply model + thought_level before any prompt runs.
+	m := lm.(*acp.Model)
+	if err := m.EnsureConnected(ctx, []acp.Tool{{Name: "Read"}}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	second := strings.Join(sets, ",")
+	mu.Unlock()
+	if second != "sess-2:model=gemini-4-hydrogen,sess-2:thought_level=xhigh" {
+		t.Fatalf("second session sets %q, want sess-2:model=gemini-4-hydrogen,sess-2:thought_level=xhigh", second)
+	}
+}

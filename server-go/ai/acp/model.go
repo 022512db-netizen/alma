@@ -145,6 +145,7 @@ type Model struct {
 	extNotification   ExtNotificationHandler
 	promptHooks       PromptHooks
 	promptGuard       PromptGuard
+	afterStartSession func(context.Context)
 	inflightSessionID string
 	inflightDone      chan struct{}
 	inflight          bool
@@ -186,6 +187,23 @@ func (m *Model) SetModelID(id string) { m.mu.Lock(); m.modelID = id; m.mu.Unlock
 
 // SetModeID: see SetModelID.
 func (m *Model) SetModeID(id string) { m.mu.Lock(); m.modeID = id; m.mu.Unlock() }
+
+// SetAfterStartSession installs a hook called whenever startSession opens
+// or replaces a session, before the first prompt on that session.
+func (m *Model) SetAfterStartSession(fn func(context.Context)) {
+	m.mu.Lock()
+	m.afterStartSession = fn
+	m.mu.Unlock()
+}
+
+func (m *Model) runAfterStartSession(ctx context.Context) {
+	m.mu.Lock()
+	fn := m.afterStartSession
+	m.mu.Unlock()
+	if fn != nil {
+		fn(ctx)
+	}
+}
 
 // SupportedURLs implements provider.LanguageModel (none).
 func (m *Model) SupportedURLs(context.Context) map[string][]*regexp.Regexp {
@@ -627,6 +645,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.mu.Unlock()
 		if resumed && m.resumeSession(ctx, conn, sessionID, mcpServers) {
 			m.applySessionDelay()
+			m.runAfterStartSession(ctx)
 			return nil
 		}
 		resp, err := m.newSession(ctx, conn, mcpServers)
@@ -640,6 +659,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		m.resumed = false
 		m.mu.Unlock()
 		m.applySessionDelay()
+		m.runAfterStartSession(ctx)
 		return nil
 	}
 	if sessionID != "" {
@@ -693,6 +713,7 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		}
 	}
 	m.applySessionDelay()
+	m.runAfterStartSession(ctx)
 	return nil
 }
 

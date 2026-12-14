@@ -3,6 +3,7 @@ package acphost
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"os/exec"
@@ -127,5 +128,93 @@ func TestG442DiscoverSession(t *testing.T) {
 	_, err = h.DiscoverSession(ctx, l)
 	if err == nil || !strings.HasPrefix(err.Error(), `"claude-code-acp" could not be started: "fake-agent" was not found`) || spawns != 1 || purged != 0 || !errors.As(err, &said) {
 		t.Fatalf("spawn: %v (spawns %d, purged %d)", err, spawns, purged)
+	}
+}
+
+// DiscoverSession probes every choice in the "model" config option so non-default
+// models (e.g. agy acp's gemini-4-hydrogen, gemini-4-carbon, claude-opus-5-5)
+// carry their exact thought_level and Fast capabilities immediately on Fetch
+// Models (Discord: tangcuyu).
+func TestG442DiscoverSessionProbesPerModelCapabilities(t *testing.T) {
+	perModel := map[string][]string{
+		"gemini-4-neon":          {"low", "medium", "high", "xhigh"},
+		"gemini-4-hydrogen":      {"low", "medium", "high", "xhigh"},
+		"gemini-4-carbon":        {"low", "medium", "high"},
+		"gemini-pro-orchestrator": {},
+	}
+	cur := "gemini-4-neon"
+	optsFor := func(model string) []any {
+		eff := []any{}
+		for _, v := range perModel[model] {
+			eff = append(eff, jsjson.Obj("value", v, "name", v))
+		}
+		out := []any{
+			jsjson.Obj("id", "model", "name", "Model", "category", "model", "type", "select", "currentValue", model,
+				"options", []any{
+					jsjson.Obj("value", "gemini-4-neon", "name", "Gemini 4 Neon"),
+					jsjson.Obj("value", "gemini-4-hydrogen", "name", "Gemini 4 Hydrogen"),
+					jsjson.Obj("value", "gemini-4-carbon", "name", "Gemini 4 Carbon"),
+					jsjson.Obj("value", "gemini-pro-orchestrator", "name", "Orchestrator"),
+				}),
+			jsjson.Obj("id", "thought_level", "name", "Thinking Level", "category", "thought_level", "type", "select", "currentValue", "high", "options", eff),
+		}
+		if model == "gemini-4-hydrogen" {
+			out = append(out, jsjson.Obj("id", "fast-mode", "category", "speed", "type", "select", "currentValue", "off",
+				"options", []any{jsjson.Obj("value", "off"), jsjson.Obj("value", "on")}))
+		}
+		return out
+	}
+
+	var spawn acp.SpawnFunc = func(_ string, _ []string, _ string, _ []string, _ io.Writer) (*acp.AgentProcess, error) {
+		toR, toW := io.Pipe()
+		fromR, fromW := io.Pipe()
+		acp.NewConnection(toR, fromW, func(_ context.Context, method string, params any) (any, error) {
+			switch method {
+			case acp.MethodInitialize:
+				return jsjson.Obj("protocolVersion", 1, "agentCapabilities", jsjson.NewObject(), "authMethods", []any{}), nil
+			case acp.MethodSessionNew:
+				return jsjson.Obj("sessionId", "s-agy", "configOptions", optsFor(cur)), nil
+			case acp.MethodSessionSetConfigOption:
+				b, _ := jsjson.Marshal(params)
+				var req struct{ ConfigID, Value string }
+				_ = json.Unmarshal(b, &req)
+				if req.ConfigID == "model" {
+					return jsjson.Obj("configOptions", optsFor(req.Value)), nil
+				}
+			}
+			return jsjson.NewObject(), nil
+		}, func(context.Context, string, any) error { return nil })
+		var once sync.Once
+		return &acp.AgentProcess{Stdout: fromR, Stdin: toW, Kill: func() error {
+			once.Do(func() { toR.Close(); fromW.Close() })
+			return nil
+		}}, nil
+	}
+	spawns := 0
+	h := g442Host(t, &spawn, &spawns)
+	b, err := h.DiscoverSession(context.Background(), ProbeLaunch{AcpCommand: "agy", Command: "agy", Args: []string{"acp"}, Cwd: "/work", Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		AlmaModelCaps map[string]struct {
+			EffortValues []string `json:"effortValues"`
+			Fast         bool     `json:"fast"`
+		} `json:"_almaModelCaps"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("unmarshal: %v (%s)", err, b)
+	}
+	if strings.Join(got.AlmaModelCaps["gemini-4-neon"].EffortValues, ",") != "low,medium,high,xhigh" {
+		t.Errorf("neon: %+v", got.AlmaModelCaps["gemini-4-neon"])
+	}
+	if strings.Join(got.AlmaModelCaps["gemini-4-hydrogen"].EffortValues, ",") != "low,medium,high,xhigh" || !got.AlmaModelCaps["gemini-4-hydrogen"].Fast {
+		t.Errorf("hydrogen: %+v", got.AlmaModelCaps["gemini-4-hydrogen"])
+	}
+	if strings.Join(got.AlmaModelCaps["gemini-4-carbon"].EffortValues, ",") != "low,medium,high" || got.AlmaModelCaps["gemini-4-carbon"].Fast {
+		t.Errorf("carbon: %+v", got.AlmaModelCaps["gemini-4-carbon"])
+	}
+	if len(got.AlmaModelCaps["gemini-pro-orchestrator"].EffortValues) != 0 {
+		t.Errorf("orchestrator should have no efforts: %+v", got.AlmaModelCaps["gemini-pro-orchestrator"])
 	}
 }

@@ -207,8 +207,16 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		target = acpsession.ModelTargetOf(m)
 		h.targets[m] = target
 	}
+	pin := h.pins[m]
+	if pin == nil {
+		pin = &acpsession.ModelPin{}
+		h.pins[m] = pin
+		m.SetAfterStartSession(func(sctx context.Context) {
+			pin.AfterStartSession(sctx, target)
+		})
+	}
 	h.mu.Unlock()
-	if p.ACP.AcpCommand == "agy-acp" {
+	if p.ACP.AcpCommand == "agy-acp" && !acpsession.UsesModelConfigOption(target) {
 		if normalized != "default" {
 			if err := acpsession.SetConfigOption(ctx, target, "model", normalized); err != nil {
 				h.d.Log("[ACP] Could not set agy-acp model %q: %v", normalized, err)
@@ -216,26 +224,19 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 				h.d.Log("[ACP] Applied agy-acp model config option: %s", normalized)
 			}
 		}
-		return m, nil
-	}
-	h.mu.Lock()
-	pin := h.pins[m]
-	if pin == nil {
-		pin = &acpsession.ModelPin{}
-		h.pins[m] = pin
-	}
-	h.mu.Unlock()
-	if method, err := pin.Sync(ctx, target, normalized); err != nil {
-		h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
 	} else {
-		cur := m.CurrentModelID()
-		if cur == "" {
-			cur = "unknown"
+		if method, err := pin.Sync(ctx, target, normalized); err != nil {
+			h.d.Log("[ACP] Could not set session model %q: %v", normalized, err)
+		} else {
+			cur := m.CurrentModelID()
+			if cur == "" {
+				cur = "unknown"
+			}
+			h.d.Log("[ACP] Session model: requested %q via %s; agent reports %q", normalized, method, cur)
 		}
-		h.d.Log("[ACP] Session model: requested %q via %s; agent reports %q", normalized, method, cur)
 	}
 	// Thinking depth, after the model whose own effort option the agent
-	// advertises (Claude Code "effort", codex-acp "reasoning_effort").
+	// advertises (Claude Code "effort", codex-acp "reasoning_effort", agy "thought_level").
 	if res, err := pin.SyncEffort(ctx, target, p.ACP.ReasoningEffort); err != nil {
 		h.d.Log("[ACP] Could not set session effort %q: %v", p.ACP.ReasoningEffort, err)
 	} else if res == acpsession.EffortApplied {

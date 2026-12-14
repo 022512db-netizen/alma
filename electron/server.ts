@@ -309,11 +309,13 @@ import {
     syncAcpSessionModel,
     syncAcpSessionEffort,
     syncAcpSessionFast,
+    usesModelConfigOption,
     acpSupportsFast,
     getAcpCurrentModel,
     getAcpEffortValues,
     acpEffortCapabilities,
     sameAcpEffortLevels,
+    probeAcpModelCapabilities,
     type AcpLanguageModelLike,
     type AcpSessionResponseLike,
 } from './acp-session-model';
@@ -341,6 +343,7 @@ async function setAcpSessionConfigOption(acpProvider: unknown, configId: string,
             model?: {
                 connection?: { setSessionConfigOption?: (params: { sessionId: string; configId: string; value: string }) => Promise<unknown> } | null;
                 sessionId?: string | null;
+                sessionResponse?: { configOptions?: unknown[] } | null;
             } | null;
         }
     ).model;
@@ -349,7 +352,10 @@ async function setAcpSessionConfigOption(acpProvider: unknown, configId: string,
     if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) {
         throw new Error('ACP session/set_config_option unavailable: no live session connection');
     }
-    await connection.setSessionConfigOption({ sessionId, configId, value });
+    const result = (await connection.setSessionConfigOption({ sessionId, configId, value })) as { configOptions?: unknown[] } | null | undefined;
+    if (model?.sessionResponse && Array.isArray(result?.configOptions)) {
+        model.sessionResponse.configOptions = result.configOptions;
+    }
 }
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -12072,6 +12078,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
 
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
+            let probedAcpModelIds: Set<string> | undefined;
             // Set when live fetching failed and we silently fell back to stored/manual
             // models — surfaced to the UI so "Fetch did nothing" has an explanation.
             let fetchWarning: string | undefined;
@@ -13203,6 +13210,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 ? (sessionAny.configOptions.find(opt => opt?.category === 'model') ??
                                     sessionAny.configOptions.find(opt => opt?.id === 'model'))
                                 : undefined;
+                            // Probe each model choice on this throwaway session so every model's
+                            // thinking-depth levels and Fast support are captured on Fetch Models.
+                            const probedModelCaps = await probeAcpModelCapabilities(
+                                tempProvider.languageModel() as unknown as AcpLanguageModelLike
+                            );
+                            if (probedModelCaps.size > 0) {
+                                probedAcpModelIds = new Set(probedModelCaps.keys());
+                            }
                             // The session's thinking-depth option belongs to the model it runs now.
                             const currentAcpModel = (modelConfigOption as { currentValue?: unknown } | undefined)?.currentValue;
                             const currentAcpEffortCaps = {
@@ -13287,6 +13302,15 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     m && typeof m === 'object' && typeof m.description === 'string' && m.description ? (m.description as string) : undefined;
 
                                 console.log(`[ACP] Model ${index}: id="${modelId}", name="${modelName}", raw=`, m);
+                                const probed = probedModelCaps.get(modelId);
+                                const modelEffortCaps = probed
+                                    ? {
+                                          ...acpEffortCapabilities(probed.effortValues),
+                                          ...(probed.fast ? { acpFastMode: true } : {}),
+                                      }
+                                    : modelId === currentAcpModel
+                                      ? currentAcpEffortCaps
+                                      : {};
                                 return {
                                     id: modelId,
                                     name: modelName,
@@ -13295,7 +13319,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                         ...acpCatalogCapabilities(modelId, modelDescription, modelName),
                                         streaming: true,
                                         functionCalling: true,
-                                        ...(modelId === currentAcpModel ? currentAcpEffortCaps : {}),
+                                        ...modelEffortCaps,
                                     },
                                 };
                             });
@@ -13390,7 +13414,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         // Fast likewise (codex-acp shows its switch for the current model only).
                         capabilities: (() => {
                             let caps = m.capabilities;
-                            if (provider.type !== 'acp') return caps;
+                            if (provider.type !== 'acp' || probedAcpModelIds?.has(m.id)) return caps;
                             if (existing?.capabilities?.acpEffortLevels && !caps?.acpEffortLevels) {
                                 caps = {
                                     ...caps,
@@ -14355,13 +14379,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
                 }
 
-                let acpModel: any;
-                if (isAgyAcp) {
-                    // agy-acp has no session/set_model; the model is a session config option
-                    // (configId "model") applied via session/set_config_option. Don't hand the id to
-                    // languageModel(): the provider would replay it through unstable_setSessionModel
-                    // on the next (re)connect and fail the whole session start.
-                    acpModel = acpProvider.languageModel();
+                const acpModel = acpProvider.languageModel();
+                const rawModel = acpModel as unknown as AcpLanguageModelLike;
+                if (isAgyAcp && !usesModelConfigOption(rawModel)) {
+                    // Older agy-acp builds have no session/set_model and omit configOptions from
+                    // session/new; apply the model via session/set_config_option directly. Don't
+                    // hand the id to languageModel(): the provider would replay it through
+                    // unstable_setSessionModel on the next (re)connect and fail the whole session start.
                     if (normalizedModelId !== 'default') {
                         try {
                             await setAcpSessionConfigOption(acpProvider, 'model', normalizedModelId);
@@ -14380,8 +14404,6 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // re-applies it to any session the provider opens later. The id is deliberately NOT
                     // handed to languageModel(id): the provider would replay it via session/set_model
                     // when it opens a new session, which config-option agents reject (failing the turn).
-                    acpModel = acpProvider.languageModel();
-                    const rawModel = acpModel as unknown as AcpLanguageModelLike;
                     try {
                         const method = await syncAcpSessionModel(rawModel, normalizedModelId);
                         console.log(

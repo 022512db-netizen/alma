@@ -378,3 +378,75 @@ export function sameAcpEffortLevels(stored: readonly string[] | null | undefined
     const a = Array.isArray(stored) ? stored : [];
     return a.length === values.length && a.every((v, i) => v === values[i]);
 }
+
+export interface ProbedAcpModelCaps {
+    effortValues: string[];
+    fast: boolean;
+}
+
+/**
+ * Probe each choice of the session's "model" config option on a throwaway discovery
+ * session via `session/set_config_option`, so every model's thinking-depth levels and
+ * Fast support are captured immediately on Fetch Models rather than only the default
+ * model (e.g. `agy acp` per-model `thought_level`; Discord: tangcuyu).
+ */
+export async function probeAcpModelCapabilities(
+    model: AcpLanguageModelLike | null | undefined,
+    options?: { maxModels?: number; timeoutMs?: number }
+): Promise<Map<string, ProbedAcpModelCaps>> {
+    const result = new Map<string, ProbedAcpModelCaps>();
+    const sessionResponse = model?.sessionResponse;
+    const modelOpt = findModelConfigOption(sessionResponse);
+    if (!modelOpt || typeof modelOpt.id !== 'string') return result;
+
+    const record = (modelId: unknown, resp: AcpSessionResponseLike | null | undefined) => {
+        if (typeof modelId !== 'string' || !modelId || !resp) return;
+        result.set(modelId, {
+            effortValues: getAcpEffortValues(resp),
+            fast: acpSupportsFast(resp),
+        });
+    };
+
+    const current = typeof modelOpt.currentValue === 'string' ? modelOpt.currentValue : '';
+    if (current) record(current, sessionResponse);
+
+    const values = optionValues(modelOpt);
+    if (values.length <= 1) return result;
+
+    const connection = model?.connection;
+    const sessionId = model?.sessionId;
+    if (!connection || typeof connection.setSessionConfigOption !== 'function' || !sessionId) return result;
+
+    const maxModels = options?.maxModels ?? 32;
+    const timeoutMs = options?.timeoutMs ?? 5000;
+    const deadline = Date.now() + timeoutMs;
+    const seen = new Set<string>(current ? [current] : []);
+    let probed = 0;
+
+    for (const val of values) {
+        if (!val || seen.has(val)) continue;
+        seen.add(val);
+        if (probed >= maxModels) break;
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        probed++;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            const res = (await Promise.race([
+                connection.setSessionConfigOption({ sessionId, configId: modelOpt.id, value: val }),
+                new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => reject(Object.assign(new Error('probe timeout'), { probeTimeout: true })), remaining);
+                }),
+            ])) as { configOptions?: AcpConfigOption[] } | null | undefined;
+            if (Array.isArray(res?.configOptions) && res.configOptions.length > 0) {
+                record(val, { configOptions: res.configOptions });
+            }
+        } catch (err) {
+            const e = err as { probeTimeout?: boolean; code?: unknown } | null | undefined;
+            if (e?.probeTimeout || e?.code === -32601) break;
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+    return result;
+}

@@ -11,6 +11,7 @@ import {
     findThoughtLevelConfigOption,
     getAcpCurrentModel,
     getAcpEffortValues,
+    probeAcpModelCapabilities,
     resolveAcpEffortValue,
     sameAcpEffortLevels,
     syncAcpSessionEffort,
@@ -421,6 +422,75 @@ describe('acp-session-model', () => {
             await syncAcpSessionModel(model, 'gpt-5.4-mini');
             expect(await applyAcpSessionFast(model, true)).toBe('unsupported');
             expect(setSessionConfigOption.mock.calls.every(([p]) => p.configId === 'model')).toBe(true);
+        });
+    });
+
+    describe('probeAcpModelCapabilities', () => {
+        it('probes non-default models to capture per-model thought_level and fast support (agy acp)', async () => {
+            const levelsByModel: Record<string, string[]> = {
+                'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+                'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+                'gemini-4-carbon': ['low', 'medium', 'high'],
+                'gemini-pro-orchestrator': [],
+            };
+            const optsFor = (m: string): AcpConfigOption[] => {
+                const opts: AcpConfigOption[] = [
+                    {
+                        id: 'model',
+                        category: 'model',
+                        type: 'select',
+                        currentValue: m,
+                        options: Object.keys(levelsByModel).map(value => ({ value })),
+                    },
+                    {
+                        id: 'thought_level',
+                        category: 'thought_level',
+                        type: 'select',
+                        currentValue: 'high',
+                        options: (levelsByModel[m] ?? []).map(value => ({ value })),
+                    },
+                ];
+                if (m === 'gemini-4-hydrogen') {
+                    opts.push({ id: 'fast-mode', category: 'speed', type: 'select', currentValue: 'off', options: [{ value: 'off' }, { value: 'on' }] });
+                }
+                return opts;
+            };
+            const setSessionConfigOption = vi.fn(async ({ value }: { sessionId: string; configId: string; value: string }) => ({
+                configOptions: optsFor(value),
+            }));
+            const model: AcpLanguageModelLike = {
+                sessionId: 's-agy',
+                sessionResponse: { sessionId: 's-agy', configOptions: optsFor('gemini-4-neon') },
+                connection: { setSessionConfigOption },
+            };
+
+            const caps = await probeAcpModelCapabilities(model);
+            expect(setSessionConfigOption).toHaveBeenCalledTimes(3);
+            expect(caps.get('gemini-4-neon')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: false });
+            expect(caps.get('gemini-4-hydrogen')).toEqual({ effortValues: ['low', 'medium', 'high', 'xhigh'], fast: true });
+            expect(caps.get('gemini-4-carbon')).toEqual({ effortValues: ['low', 'medium', 'high'], fast: false });
+            expect(caps.get('gemini-pro-orchestrator')).toEqual({ effortValues: [], fast: false });
+        });
+
+        it('stops probing cleanly on method-not-found (-32601) without failing discovery', async () => {
+            const setSessionConfigOption = vi.fn(async () => {
+                throw Object.assign(new Error('Method not found'), { code: -32601 });
+            });
+            const model: AcpLanguageModelLike = {
+                sessionId: 's1',
+                sessionResponse: {
+                    sessionId: 's1',
+                    configOptions: [
+                        { id: 'model', category: 'model', type: 'select', currentValue: 'a', options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] },
+                        { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] },
+                    ],
+                },
+                connection: { setSessionConfigOption },
+            };
+            const caps = await probeAcpModelCapabilities(model);
+            expect(setSessionConfigOption).toHaveBeenCalledTimes(1);
+            expect(caps.get('a')).toEqual({ effortValues: ['low', 'high'], fast: false });
+            expect(caps.has('b')).toBe(false);
         });
     });
 });

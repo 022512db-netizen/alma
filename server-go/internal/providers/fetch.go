@@ -62,6 +62,10 @@ type fetched struct {
 	apiFormat string
 	// description is the model's subtitle ("" for none): opencode-go.
 	description string
+	// probedCaps is true when ACP discovery explicitly probed this model's
+	// live configOptions (empty effort/fast is authoritative; do not
+	// resurrect stale values via keepACPCaps).
+	probedCaps bool
 }
 
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
@@ -340,7 +344,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		if f.description != "" {
 			o.Set("description", f.description)
 		}
-		if typ == "acp" {
+		if typ == "acp" && !f.probedCaps {
 			o.Set("capabilities", keepACPCaps(f.caps, ex))
 		} else {
 			o.Set("capabilities", f.caps)

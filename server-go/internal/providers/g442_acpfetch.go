@@ -372,15 +372,20 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 		}
 	}
 
-	effortCaps := jsonx.NewObject()
-	if levels := acpsession.AlmaEffortLevels(acpsession.EffortValues(&typed)); len(levels) > 0 {
-		effortCaps.Set("reasoning", true)
-		effortCaps.Set("reasoningLevels", strs(levels))
-		effortCaps.Set("acpEffortLevels", strs(acpsession.EffortValues(&typed)))
+	buildEffortCaps := func(values []string, fast bool) *jsonx.Object {
+		o := jsonx.NewObject()
+		if levels := acpsession.AlmaEffortLevels(values); len(levels) > 0 {
+			o.Set("reasoning", true)
+			o.Set("reasoningLevels", strs(levels))
+			o.Set("acpEffortLevels", strs(values))
+		}
+		if fast {
+			o.Set("acpFastMode", true)
+		}
+		return o
 	}
-	if acpsession.SupportsFast(&typed) {
-		effortCaps.Set("acpFastMode", true)
-	}
+	effortCaps := buildEffortCaps(acpsession.EffortValues(&typed), acpsession.SupportsFast(&typed))
+	probedCaps, _ := jsonx.AsObject(resp.Val("_almaModelCaps"))
 
 	type entry struct {
 		id          string
@@ -437,12 +442,30 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 		caps := facts[i].Clone()
 		caps.Set("streaming", true)
 		caps.Set("functionCalling", true)
-		if current == e.id {
+		var modelEffort *jsonx.Object
+		if probedCaps != nil {
+			if pm, ok := jsonx.AsObject(probedCaps.Val(e.id)); ok && pm != nil {
+				var vals []string
+				if raw, ok := pm.Val("effortValues").([]any); ok {
+					for _, x := range raw {
+						if sv, ok := x.(string); ok {
+							vals = append(vals, sv)
+						}
+					}
+				}
+				modelEffort = buildEffortCaps(vals, jsonx.Truthy(pm.Val("fast")))
+			}
+		}
+		if modelEffort != nil {
+			for _, k := range modelEffort.Keys() {
+				caps.Set(k, modelEffort.Val(k))
+			}
+		} else if current == e.id {
 			for _, k := range effortCaps.Keys() {
 				caps.Set(k, effortCaps.Val(k))
 			}
 		}
-		list[i] = fetched{id: e.id, name: e.name, caps: caps, description: e.description}
+		list[i] = fetched{id: e.id, name: e.name, caps: caps, description: e.description, probedCaps: modelEffort != nil}
 	}
 
 	if isCodexAcpCommand(acpCommand, acpArgs) && s.CodexCatalogFile != nil {
