@@ -21,6 +21,9 @@ type piece struct {
 	obj bool
 	// repl, when set, is the Options.Replace that builds the piece.
 	repl *Replacement
+	// cur tells the run of find's current match, built as an element of
+	// its own for Options.HighlightCurrent (alma patch).
+	cur bool
 }
 
 // runMark notes that the text of a paragraph from rune comes from the

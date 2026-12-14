@@ -3,6 +3,7 @@ package app
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,9 @@ import (
 // current one stronger, and Enter / Shift+Enter (or the chevrons) step
 // through them, scrolling each into view. Cmd+F again, with the bar's
 // field focused, goes on to the search of every chat with the same words.
+// The marks are bright yellow under dark text, the current one orange, and
+// the current one pops once when find moves to another match (X: @JonahFu,
+// who couldn't tell the matches apart in a dark theme).
 
 var luChevronUp = lucide(`<path d="m18 15-6-6-6 6"></path>`)
 
@@ -59,6 +63,12 @@ type findState struct {
 	// hdcNow is the agent chat built this frame, hdcLast the one built
 	// last frame, which ⌘F finds in (hdc_find.go).
 	hdcNow, hdcLast *hdcPaneSt
+	// popKey is the current match (message and which of its matches), and
+	// popRun, at popAt, counts the times it changed: the mark pops once
+	// each time (findPop).
+	popKey string
+	popRun uint64
+	popAt  time.Time
 }
 
 // findFold is r as find compares it: lower case, and a curly quote as the
@@ -220,7 +230,7 @@ func (a *App) findOpen() {
 func (a *App) findClose() {
 	f := &a.find
 	f.open, f.reveal, f.sig, f.fromTop = false, false, "", false
-	f.hits = f.hits[:0]
+	f.hits, f.popKey = f.hits[:0], ""
 	f.bases, f.next = nil, nil
 }
 
@@ -251,21 +261,75 @@ func (a *App) findMD(o *markdown.Options, id, part string) func() {
 		return func() {}
 	}
 	f.cur, f.part = id, part
-	o.Highlight, o.Highlighted = a.findHighlight, a.findHighlighted
+	o.Highlight, o.Highlighted, o.HighlightCurrent = a.findHighlight, a.findHighlighted, a.findPop
 	return func() {
 		f.cur, f.part = "", ""
-		o.Highlight, o.Highlighted = nil, nil
+		o.Highlight, o.Highlighted, o.HighlightCurrent = nil, nil, nil
 	}
 }
 
 // findColors are the marks and their text: every match, and the current
-// one. Light marks take dark text, so a match in a user's bubble (white
-// text) stays legible.
+// one, as iOS's and Android's AgentFind. In a dark theme the marks are
+// bright, a clear yellow and an orange, so every match shows at a glance;
+// in a light one a softer yellow. The text on them is dark in both, so a
+// match in a user's bubble (white text) or a dark theme's reply reads.
 func findColors(dark bool) (all, current, fg ui.Color) {
 	if dark {
-		return ui.Hex("#c8a986").Alpha(0.3), ui.Hex("#bf927c").Alpha(0.75), ui.Color{}
+		return ui.Hex("#facc15"), ui.Hex("#fb923c"), ui.Hex("#1c1917")
 	}
-	return ui.Hex("#e3d9b3"), ui.Hex("#c9a388"), ui.Hex("#1c1917")
+	return ui.Hex("#fef08a"), ui.Hex("#fdba74"), ui.Hex("#1c1917")
+}
+
+// findPopFor is how long after its mark was first built the current match
+// may still pop: built again later (scrolled back into view), it stays
+// still.
+const findPopFor = 400 * time.Millisecond
+
+// findPopFrames is the pop: up 8% fast, back to rest, both on the strong
+// ease-out, 230ms in all.
+var findPopFrames = []ui.Keyframe{
+	{At: 0, Value: 1},
+	{At: 80 * time.Millisecond, Value: 1.08, Ease: ui.CubicBezier(.23, 1, .32, 1)},
+	{At: 230 * time.Millisecond, Value: 1, Ease: ui.CubicBezier(.23, 1, .32, 1)},
+}
+
+// notePop counts a change of the current match, which pops its mark once;
+// more letters typed on the same match don't.
+func (f *findState) notePop() {
+	key := ""
+	if strings.TrimSpace(f.query) != "" && f.idx >= 0 && f.idx < len(f.hits) {
+		h := f.hits[f.idx]
+		key = h.id + "\x00" + strconv.Itoa(h.occ)
+	}
+	if key == f.popKey {
+		return
+	}
+	f.popKey = key
+	if key != "" {
+		f.popRun++
+		f.popAt = time.Time{} // when its mark is first built
+	}
+}
+
+// findPop poses the current match's mark (markdown's HighlightCurrent):
+// it grows a little and settles, once, when find moved onto it. Reduced
+// motion leaves it still (Keyframes ends at once).
+func (a *App) findPop(c *ui.Context, el ui.Element) {
+	f := &a.find
+	f.notePop()
+	if f.popRun == 0 {
+		return
+	}
+	now := c.Now()
+	if f.popAt.IsZero() {
+		f.popAt = now
+	}
+	if now.Sub(f.popAt) > findPopFor {
+		return
+	}
+	if s := el.Keyframes("find-pop", findPopFrames, ui.KeyframeOptions{Run: f.popRun}); s != 1 {
+		el.Scale(s, s)
+	}
 }
 
 func (a *App) findHighlight(d *parser.Document, i int, text string) []markdown.Highlight {
@@ -323,6 +387,7 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 	}
 	f.dark = p.Dark
 	a.findUpdate(ts, msgs)
+	f.notePop()
 	a.findBarView(c, p, 52 /* clear of the artifacts rail */, i18n.T("chat.find.placeholder", "Find in chat"), func(d int) { a.findStep(ts, d) })
 }
 

@@ -124,6 +124,7 @@ func (a *App) hdcFindBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items [
 	}
 	f.dark = p.Dark
 	a.hdcFindUpdate(ps, items)
+	f.notePop()
 	a.findBarView(c, p, 39 /* the messages' right edge */, i18n.T("herdr.chat.find", "Find in chat"), func(d int) { a.hdcFindStep(ps, d) })
 }
 

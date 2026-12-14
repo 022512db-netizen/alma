@@ -91,3 +91,66 @@ func highlightPieces(ps []piece, hs []Highlight) []piece {
 	}
 	return out
 }
+
+// isolateCurrent is ps with the run of the Current highlight among hs, when
+// it lies in one piece of plain text, made a piece of its own (cur), which
+// the paragraph builds as an inline element (Options.HighlightCurrent,
+// alma patch). highlightPieces cut the spans at the highlight's ends, so
+// it takes whole spans. ps is left as it was.
+func isolateCurrent(ps []piece, hs []Highlight) []piece {
+	k := -1
+	for j := range hs {
+		if hs[j].Current {
+			k = j
+			break
+		}
+	}
+	if k < 0 {
+		return ps
+	}
+	start, end := hs[k].Start, hs[k].End
+	at := 0
+	for i, pc := range ps {
+		n := 0
+		for _, sp := range pc.spans {
+			n += utf8.RuneCountInString(sp.Text)
+		}
+		if start >= at+n {
+			at += n
+			continue
+		}
+		if pc.link != -1 || pc.repl != nil || pc.obj || end > at+n || start < at {
+			return ps
+		}
+		var before, mid, after []ui.Span
+		r := at
+		for _, sp := range pc.spans {
+			m := utf8.RuneCountInString(sp.Text)
+			switch {
+			case r+m <= start:
+				before = append(before, sp)
+			case r >= end:
+				after = append(after, sp)
+			case r >= start && r+m <= end:
+				mid = append(mid, sp)
+			default:
+				return ps // a span across an end: not cut there
+			}
+			r += m
+		}
+		if len(mid) == 0 {
+			return ps
+		}
+		out := make([]piece, 0, len(ps)+2)
+		out = append(out, ps[:i]...)
+		if len(before) > 0 {
+			out = append(out, piece{link: -1, spans: before})
+		}
+		out = append(out, piece{link: -1, spans: mid, cur: true})
+		if len(after) > 0 {
+			out = append(out, piece{link: -1, spans: after})
+		}
+		return append(out, ps[i+1:]...)
+	}
+	return ps
+}

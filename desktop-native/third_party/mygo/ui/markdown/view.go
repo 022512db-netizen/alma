@@ -154,6 +154,12 @@ type Options struct {
 	// Highlighted, when set, is told of the element of each paragraph
 	// Highlight marked, once built: to scroll a match into view.
 	Highlighted func(c *ui.Context, i int, el ui.Element)
+	// HighlightCurrent, when set, is given the inline element that holds
+	// the Current highlight of a paragraph, built as its own run of the
+	// text, for the app to pose it: find's current match pops (alma
+	// patch). A current match across a link's edge, or in a paragraph
+	// Replace changed, stays in the text.
+	HighlightCurrent func(c *ui.Context, el ui.Element)
 
 	// Visible, when set, is the part of the window the view shows in, as
 	// last drawn: the Bounds of the scroll around it. A long document then
@@ -751,16 +757,19 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 			ps, replaced = replacePieces(ps, &rep)
 		}
 	}
+	if st.o.HighlightCurrent != nil && !replaced {
+		ps = isolateCurrent(ps, hs)
+	}
 	var el ui.Element
 	switch {
-	case pre != nil && len(ps) > 0 && ps[0].link == -1 && ps[0].repl == nil:
+	case pre != nil && len(ps) > 0 && ps[0].link == -1 && ps[0].repl == nil && !ps[0].cur:
 		el = ui.RichText(c, append([]ui.Span{*pre}, ps[0].spans...)...)
 		ps = ps[1:]
 	case pre != nil:
 		el = markerText(c, *pre)
 	case len(ps) == 0:
 		el = ui.Text(c, "")
-	case ps[0].link == -1 && ps[0].repl == nil:
+	case ps[0].link == -1 && ps[0].repl == nil && !ps[0].cur:
 		el = ui.RichText(c, ps[0].spans...)
 		ps = ps[1:]
 	default:
@@ -829,6 +838,8 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 // piece builds a link, or text after one, within a paragraph.
 func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 	switch {
+	case pc.cur:
+		st.o.HighlightCurrent(c, ui.RichText(c, pc.spans...))
 	case pc.repl != nil:
 		pc.repl.Build(c, pc.spans[0])
 	case pc.link == -1:

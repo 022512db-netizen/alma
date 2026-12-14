@@ -41,6 +41,12 @@ func TestE2EHdcFind(t *testing.T) {
 			}
 			shot(t, tt, "hdc-find-"+scheme)
 			tt.Key(0, ui.KeyEnter)
+			// Mid-pop: the match find moved to grows for a moment (X: @JonahFu).
+			for i := 0; i < 4; i++ {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			shot(t, tt, "hdc-find-pop-"+scheme)
 			e.idle(300 * time.Millisecond)
 			if h := a.find.hits[a.find.idx]; h.id != "u1" || !tt.HasText("1/2") {
 				t.Fatalf("Enter: current %+v; want the user's message", h)
