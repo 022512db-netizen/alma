@@ -208,6 +208,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-hide-dock-icon", "settings.window.hideDockIcon", "Hide Dock icon", "dock icon hide", "darwin"},
 	{"general", "settings-general-dock-icon-with-windows", "settings.window.dockIconWithWindows", "Show in Dock while a window is open", "dock icon window open", "darwin"},
 	{"general", "settings-general-hide-tray-icon", "settings.window.hideTrayIcon", "Hide tray icon", "tray menu bar icon hide", ""},
+	{"general", "settings-general-tray-icon-style", "settings.trayIconStyle.title", "Tray icon style", "tray icon style monochrome silhouette portrait original 托盘 图标 样式 剪影 黑白 トレイ アイコン", "windows"},
 	{"general", "settings-general-confirm-quit", "settings.window.confirmQuit", "Hold ⌘Q or press it twice to quit", "quit cmd q confirm", "darwin"},
 	{"general", "settings-general-windows-shell", "settings.windowsShell.title", "Windows Shell", "shell bash powershell git", "windows"},
 	{"general", "settings-general-herdr", "settings.general.use.herdrOnly", "Herdr only", "use alma herdr only hide 隐藏 只用 仅 のみ 隠す", ""},

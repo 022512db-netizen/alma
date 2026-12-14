@@ -28,6 +28,7 @@ func init() {
 		"general.hideDockIcon":                 false,
 		"general.dockIconWithWindows":          false,
 		"general.hideTrayIcon":                 false,
+		"general.trayIconStyle":                trayIconStyleOriginal,
 		"general.quickChatHideOnBlur":          false,
 		"general.quickChatClickThroughDefault": false,
 		"whisper.enabled":                      false,
@@ -56,7 +57,7 @@ var settingsResetPaths = map[string][]string{
 	"general": {
 		"security.autoApproveToolRequests", "security.askOnlyForHighRiskCommands", "general.quickChatHideOnBlur", "general.autoStart",
 		minimizeToTrayPath, "general.closeToTray", "general.analyticsEnabled", "general.startMinimized",
-		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.quickChatInjectScreenContext",
+		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.trayIconStyle", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay",
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions",
 		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps",
@@ -202,6 +203,8 @@ func (s *settingsWindow) resetPath(path string) {
 			dockWindowsChanged()
 		case "general.hideTrayIcon":
 			setTrayVisible(!truthy(d))
+		case "general.trayIconStyle":
+			setTrayIconStyle(trayIconStyleOriginal)
 		}
 	}
 }
@@ -228,6 +231,9 @@ func (a *App) restoreDefaults(tab string) {
 	}
 	for _, path := range settingsResetPaths[tab] {
 		if (path == "general.hideDockIcon" || path == "general.dockIconWithWindows") && runtime.GOOS != "darwin" {
+			continue
+		}
+		if path == "general.trayIconStyle" && runtime.GOOS != "windows" {
 			continue
 		}
 		if !a.isDefault(path) {

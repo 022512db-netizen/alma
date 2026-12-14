@@ -25,12 +25,13 @@ type menusSys struct {
 	tree     uintptr           // the settings tree last applied
 	quick    string            // the registered Quick Chat accelerator
 	apps     map[string]string // prompt app id → its registered accelerator
-	tray     *mygo.Tray
-	trayOff  bool // general.hideTrayIcon
-	recOn    bool // the activity recorder is running
-	recStore bool // the activity store answers (the digest item's enabled)
-	trayMenu string
-	quitting bool   // isIntentionalQuit
+	tray      *mygo.Tray
+	trayOff   bool // general.hideTrayIcon
+	trayStyle string
+	recOn     bool // the activity recorder is running
+	recStore  bool // the activity store answers (the digest item's enabled)
+	trayMenu  string
+	quitting  bool   // isIntentionalQuit
 	link     string // pendingDeepLink, until the app has settled
 	// suspended and resumedAt are powerSuspended and lastPowerResumeAt,
 	// which the stall reports read.
@@ -113,6 +114,7 @@ func (a *App) menusSync() {
 	s.tree = ptr
 	a.menusQuickChat()
 	a.menusTrayMenu() // a language switch rebuilds it in the new language
+	a.menusApplyTrayIcon(a.menusTrayStyle())
 	if first {
 		// Startup: the Dock portrait, hideDockIcon, the tray unless hidden,
 		// the prompt apps' shortcuts (initializePromptAppShortcuts).
@@ -151,6 +153,15 @@ func menusSetTrayVisible(v bool) {
 		return // refusing to hide the menu bar icon while the Dock icon is hidden
 	}
 	a.menusTray(v)
+}
+
+// menusSetTrayIconStyle updates the live tray icon style (original vs monochrome on Windows).
+func menusSetTrayIconStyle(style string) {
+	a := menusApp
+	if a == nil || !a.menusLive() {
+		return
+	}
+	a.menusApplyTrayIcon(style)
 }
 
 // menusSetAutoStart is set-auto-start (openAtLogin, not hidden). It runs

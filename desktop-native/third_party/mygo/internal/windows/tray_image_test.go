@@ -68,6 +68,37 @@ func TestPrepareTrayImageKeepsASmallColourImage(t *testing.T) {
 	}
 }
 
+func TestPrepareTrayImageShrinksColorPortraitWithoutWhitening(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+	for y := range 40 {
+		for x := range 40 {
+			if x < 20 {
+				src.SetNRGBA(x, y, color.NRGBA{0, 0, 0, 255}) // black hair
+			} else {
+				src.SetNRGBA(x, y, color.NRGBA{255, 255, 255, 255}) // white face
+			}
+		}
+	}
+	out, err := prepareTrayImage(encodePNG(t, src), false, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 16 || b.Dy() != 16 {
+		t.Fatalf("size %v, want 16×16", b)
+	}
+	at := func(x, y int) color.NRGBA { return color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA) }
+	if c := at(3, 8); c != (color.NRGBA{0, 0, 0, 255}) {
+		t.Errorf("dark side: %v, want opaque black", c)
+	}
+	if c := at(12, 8); c != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("light side: %v, want opaque white", c)
+	}
+}
+
 // An icon's number by its ID is one counted numbers never reach, and is
 // positive as a signed int, as third-party trays read it (Discord:
 // ShizukuRin).

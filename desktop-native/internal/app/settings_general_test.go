@@ -22,6 +22,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"minimize to", "settings-general-window", ""},
 	{"close to", "settings-general-close-to-tray", ""},
 	{"tray icon", "settings-general-hide-tray-icon", ""},
+	{"tray icon style", "settings-general-tray-icon-style", "windows"},
 	{"dock", "settings-general-hide-dock-icon", "darwin"},
 	{"quit", "settings-general-confirm-quit", "darwin"},
 	{"shell", "settings-general-windows-shell", "windows"},

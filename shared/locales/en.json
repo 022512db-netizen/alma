@@ -1090,6 +1090,7 @@
             "autoApprove": "Tools run without asking",
             "highRiskOnly": "Commands the tool model rates low or medium risk run without asking",
             "windowsShell": "The shell the Bash tool runs commands in",
+            "trayIconStyle": "Icon shown in the Windows notification area",
             "titleInstructions": "How the tool model names threads"
         },
         "language": "Language",
@@ -2932,6 +2933,11 @@
             "auto": "Auto (Git Bash if installed)",
             "gitbash": "Git Bash",
             "powershell": "PowerShell (7 if installed)"
+        },
+        "trayIconStyle": {
+            "title": "Tray icon style",
+            "original": "Original portrait",
+            "monochrome": "Monochrome silhouette"
         },
         "computerUse": {
             "never": "never",

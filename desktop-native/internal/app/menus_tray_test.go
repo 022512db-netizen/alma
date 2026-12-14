@@ -34,3 +34,30 @@ func TestMenusTrayItemsTranslated(t *testing.T) {
 		}
 	}
 }
+
+// Windows defaults to the two-tone portrait (readable on dark and light
+// taskbars without inverting the face into a white silhouette, Discord: Smb),
+// with an explicit opt-in to the monochrome template.
+func TestMenusTrayIconSelection(t *testing.T) {
+	cases := []struct {
+		goos, style string
+		wantData    []byte
+		wantTmpl    bool
+	}{
+		{"darwin", "", menusTrayTemplate, true},
+		{"darwin", trayIconStyleOriginal, menusTrayTemplate, true},
+		{"linux", "", menusTrayColor, false},
+		{"linux", trayIconStyleMonochrome, menusTrayColor, false},
+		{"windows", "", menusTrayColor, false},
+		{"windows", trayIconStyleOriginal, menusTrayColor, false},
+		{"windows", "unknown", menusTrayColor, false},
+		{"windows", trayIconStyleMonochrome, menusTrayTemplate, true},
+	}
+	for _, tc := range cases {
+		got, tmpl := menusTrayIcon(tc.goos, tc.style)
+		if tmpl != tc.wantTmpl || len(got) != len(tc.wantData) {
+			t.Errorf("menusTrayIcon(%q, %q) = (len=%d, tmpl=%v), want (len=%d, tmpl=%v)",
+				tc.goos, tc.style, len(got), tmpl, len(tc.wantData), tc.wantTmpl)
+		}
+	}
+}

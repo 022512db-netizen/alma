@@ -37,6 +37,7 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-start-minimized":    true,
 	"settings-general-hide-dock-icon":     true,
 	"settings-general-hide-tray-icon":     true,
+	"settings-general-tray-icon-style":    true,
 	"settings-general-screen-context":     true,
 	"settings-general-ambient-mode":       true,
 	"settings-general-title-instructions": true,
@@ -205,6 +206,24 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			}
 			s.toggleRow(c, p, "settings-general-hide-tray-icon", "general.hideTrayIcon",
 				T(key, "Hide tray icon"), "", mac && s.on("general.hideDockIcon"))
+			if runtime.GOOS == "windows" {
+				styles := []selOpt{
+					{trayIconStyleOriginal, T("settings.trayIconStyle.original", "Original portrait")},
+					{trayIconStyleMonochrome, T("settings.trayIconStyle.monochrome", "Monochrome silhouette")},
+				}
+				a2Mark(c, p, "settings-general-tray-icon-style", sRowOf(c.Key("tray-icon-style"), p, sRowSpec{
+					title: T("settings.trayIconStyle.title", "Tray icon style"),
+					desc:  T("settings.generalShort.trayIconStyle", "Icon shown in the Windows notification area"),
+					reset: s.resetFor("general.trayIconStyle"),
+					control: func() {
+						if v, ok := s.rowSelect(c, p, "tray-icon-style", normalizeTrayIconStyle(s.str("general.trayIconStyle")), styles); ok {
+							s.set("general.trayIconStyle", v)
+							if !a.rcRemote() {
+								setTrayIconStyle(v)
+							}
+						}
+					}}))
+			}
 			quick := T("settings.quickChat.title", "Quick Chat")
 			if mac { // the focused-window probe and capture are macOS-only
 				s.toggleRow(c, p, "settings-general-screen-context", "general.quickChatInjectScreenContext",

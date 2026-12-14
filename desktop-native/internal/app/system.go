@@ -67,3 +67,4 @@ func setDockVisible(v bool) {
 func setTrayVisible(v bool) { menusSetTrayVisible(v) }
 func setAutoStart(v bool)   { menusSetAutoStart(v) }
 func setAppIcon(k string)   { theme.SetAppIcon(k); menusSetAppIcon(k); go appIconSync(k, true) }
+func setTrayIconStyle(s string) { menusSetTrayIconStyle(s) }

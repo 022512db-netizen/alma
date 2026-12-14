@@ -25,6 +25,39 @@ var (
 	menusIconAlt1 []byte
 )
 
+const (
+	trayIconStyleOriginal   = "original"
+	trayIconStyleMonochrome = "monochrome"
+)
+
+// menusTrayIcon chooses the tray PNG and whether the OS tints it as a
+// template. macOS always uses the template; Linux always uses the two-tone
+// portrait; Windows defaults to the two-tone portrait (almaTray@2x.png,
+// readable on both dark and light taskbars without inverting the face into a
+// white silhouette, Discord: Smb) and switches to the monochrome template when
+// general.trayIconStyle is "monochrome".
+func menusTrayIcon(goos, style string) ([]byte, bool) {
+	if goos == "darwin" {
+		return menusTrayTemplate, true
+	}
+	if goos == "windows" && style == trayIconStyleMonochrome {
+		return menusTrayTemplate, true
+	}
+	return menusTrayColor, false
+}
+
+func normalizeTrayIconStyle(style string) string {
+	if style == trayIconStyleMonochrome {
+		return trayIconStyleMonochrome
+	}
+	return trayIconStyleOriginal
+}
+
+func (a *App) menusTrayStyle() string {
+	v, _ := a.settingAt("general.trayIconStyle").(string)
+	return normalizeTrayIconStyle(v)
+}
+
 // menusTray shows (createTray) or removes (destroyTray) the icon.
 func (a *App) menusTray(show bool) {
 	s := &a.menus.sys
@@ -32,30 +65,42 @@ func (a *App) menusTray(show bool) {
 		if s.tray != nil {
 			s.tray.Destroy()
 			s.tray = nil
+			s.trayStyle = ""
 		}
 		return
 	}
 	if s.tray != nil || !a.menusLive() {
 		return
 	}
-	// The template image on macOS and Windows, the two-tone portrait on
-	// Linux. Windows draws a template white on a dark taskbar and follows
-	// the taskbar when it changes; the two-tone portrait was black line art
-	// that Windows 11's dark taskbar swallowed down to a speck of face
-	// (X, 2026-12-01: "the taskbar and tray icons are small").
-	icon, template := menusTrayColor, false
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-		icon, template = menusTrayTemplate, true
-	}
+	style := a.menusTrayStyle()
+	icon, template := menusTrayIcon(runtime.GOOS, style)
 	t, err := mygo.NewTray(mygo.TrayOptions{ID: "alma", Icon: icon, IconIsTemplate: template, ToolTip: "Alma"})
 	if err != nil {
 		log.Printf("[Tray] %v", err)
 		return
 	}
-	s.tray, s.trayMenu = t, ""
+	s.tray, s.trayMenu, s.trayStyle = t, "", style
 	// The double click (and Linux's activation) shows the window.
 	t.OnClick(func() { a.update(a.menusShowWindow) })
 	a.menusTrayMenu()
+}
+
+// menusApplyTrayIcon updates the live tray icon when general.trayIconStyle changes.
+func (a *App) menusApplyTrayIcon(style string) {
+	s := &a.menus.sys
+	if s.tray == nil || !a.menusLive() {
+		return
+	}
+	style = normalizeTrayIconStyle(style)
+	if style == s.trayStyle {
+		return
+	}
+	icon, template := menusTrayIcon(runtime.GOOS, style)
+	if err := s.tray.SetIcon(icon, template); err != nil {
+		log.Printf("[Tray] SetIcon: %v", err)
+		return
+	}
+	s.trayStyle = style
 }
 
 // menusTrayMenu rebuilds the menu when the recorder's state changed, so

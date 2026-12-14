@@ -1089,6 +1089,7 @@
             "autoApprove": "工具无需确认直接运行",
             "highRiskOnly": "工具模型评为低危或中危的命令直接运行",
             "windowsShell": "Bash 工具运行命令所用的 Shell",
+            "trayIconStyle": "Windows 系统托盘中显示的图标样式",
             "titleInstructions": "工具模型为对话命名的方式"
         },
         "language": "语言",
@@ -2931,6 +2932,11 @@
             "auto": "自动（优先 Git Bash）",
             "gitbash": "Git Bash",
             "powershell": "PowerShell（已安装则用 7）"
+        },
+        "trayIconStyle": {
+            "title": "托盘图标样式",
+            "original": "原版头像",
+            "monochrome": "单色剪影"
         },
         "computerUse": {
             "never": "从未",

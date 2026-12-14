@@ -1195,6 +1195,7 @@
             "autoApprove": "確認せずにツールを実行します",
             "highRiskOnly": "ツールモデルが低・中リスクと判断したコマンドは確認せずに実行します",
             "windowsShell": "Bash ツールがコマンドを実行するシェル",
+            "trayIconStyle": "Windows の通知領域に表示するアイコンスタイル",
             "titleInstructions": "ツールモデルがスレッド名を付ける方法"
         },
         "language": "言語",
@@ -2884,6 +2885,11 @@
             "auto": "自動（Git Bash 優先）",
             "gitbash": "Git Bash",
             "powershell": "PowerShell（7 があれば優先）"
+        },
+        "trayIconStyle": {
+            "title": "トレイアイコンのスタイル",
+            "original": "オリジナルアイコン",
+            "monochrome": "モノクロシルエット"
         },
         "computerUse": {
             "never": "なし",
