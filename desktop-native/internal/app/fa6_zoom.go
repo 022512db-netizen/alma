@@ -4,11 +4,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // View → Actual Size / Zoom In / Zoom Out (Cmd+0, Cmd+=, Cmd+-). Origin's
@@ -22,9 +24,11 @@ import (
 var fa6ZoomSteps = []float64{0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5}
 
 var fa6ZoomState struct {
-	once sync.Once
-	mu   sync.Mutex
-	z    float64
+	once   sync.Once
+	mu     sync.Mutex
+	saveMu sync.Mutex
+	seq    uint64
+	z      float64
 }
 
 // fa6ZoomFile is where the level is kept; a var for tests.
@@ -71,22 +75,61 @@ func (a *App) fa6Zoom(dir int) {
 	z := fa6ZoomNext(fa6ZoomLevel(), dir)
 	fa6ZoomState.mu.Lock()
 	changed := math.Abs(fa6ZoomState.z-z) > 0.0001
-	fa6ZoomState.z = z
+	var seq uint64
+	var p string
+	if changed {
+		fa6ZoomState.z = z
+		fa6ZoomState.seq++
+		seq = fa6ZoomState.seq
+		p = fa6ZoomFile()
+	}
 	fa6ZoomState.mu.Unlock()
 	if !changed {
 		return
 	}
-	go func() {
-		p := fa6ZoomFile()
-		if z == 1 {
-			_ = os.Remove(p)
-			return
-		}
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, []byte(strconv.FormatFloat(z, 'f', -1, 64)), 0o600)
-	}()
+	if p != "" {
+		go func() {
+			fa6ZoomState.saveMu.Lock()
+			defer fa6ZoomState.saveMu.Unlock()
+			fa6ZoomState.mu.Lock()
+			stale := seq != fa6ZoomState.seq
+			fa6ZoomState.mu.Unlock()
+			if stale {
+				return
+			}
+			if z == 1 {
+				_ = os.Remove(p)
+				return
+			}
+			_ = os.MkdirAll(filepath.Dir(p), 0o755)
+			_ = os.WriteFile(p, []byte(strconv.FormatFloat(z, 'f', -1, 64)), 0o600)
+		}()
+	}
 	for _, w := range mygo.Windows() {
 		w.Invalidate()
+	}
+}
+
+// fa6ZoomShortcuts handles Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0 on platforms
+// without an application menu bar (Windows, Linux), where menusAppMenu does
+// not install fa6ViewMenu (Discord: Kayphoon).
+func (a *App) fa6ZoomShortcuts(c *ui.Context) {
+	if runtime.GOOS == "darwin" {
+		return
+	}
+	a.fa6HandleZoomShortcuts(c)
+}
+
+func (a *App) fa6HandleZoomShortcuts(c *ui.Context) {
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyEqual), c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
+		a.fa6Zoom(1)
+	case c.Shortcut(ui.Cmd, ui.KeyMinus):
+		a.fa6Zoom(-1)
+	case c.Shortcut(ui.Cmd, ui.Key0):
+		if !a.lgToCommander() {
+			a.fa6Zoom(0)
+		}
 	}
 }
 
@@ -131,5 +174,6 @@ func fa6ZoomReset() {
 	fa6ZoomState.mu.Lock()
 	defer fa6ZoomState.mu.Unlock()
 	fa6ZoomState.once = sync.Once{}
+	fa6ZoomState.seq++
 	fa6ZoomState.z = 1
 }

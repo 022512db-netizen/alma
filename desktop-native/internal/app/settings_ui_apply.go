@@ -48,6 +48,7 @@ func (a *App) uiSTheme(t *ui.Theme) *ui.Theme {
 // uiSApply zooms the main window by ui.fontSize over the 13px default
 // (UI_FONT_SIZE_MIN..MAX, 10 to 32) and the View menu's zoom.
 func (a *App) uiSApply(c *ui.Context) {
+	a.fa6ZoomShortcuts(c)
 	size := float64(uiSFontSizeDefault)
 	switch v := a.uiSSetting("fontSize").(type) {
 	case float64:

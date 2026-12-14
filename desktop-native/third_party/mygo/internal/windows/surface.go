@@ -1064,7 +1064,7 @@ func vkKey(vk uintptr) platform.Key {
 		return platform.KeyDown
 	case 0xBD, 0x6D:
 		return platform.KeyMinus
-	case 0xBB:
+	case 0xBB, 0x6B:
 		return platform.KeyEqual
 	case 0xBC:
 		return platform.KeyComma

@@ -744,6 +744,7 @@ var gdkKeys = map[uint32]platform.Key{
 	0xff52: platform.KeyUp, 0xff97: platform.KeyUp, 0xff53: platform.KeyRight, 0xff98: platform.KeyRight,
 	0xff54: platform.KeyDown, 0xff99: platform.KeyDown, 0xff67: platform.KeyContextMenu,
 	0x1008ff26: platform.KeyBack, 0x1008ff27: platform.KeyForward, // XF86Back, XF86Forward
+	0x002b: platform.KeyEqual, 0xffab: platform.KeyEqual, // GDK_KEY_plus, GDK_KEY_KP_Add
 }
 
 func keyvalKey(keyval uint32) platform.Key {
