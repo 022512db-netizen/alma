@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -45,7 +47,10 @@ type Stream struct {
 	OnState func(err error)
 	// Backoff is the wait before dialling again (0: 2 s, doubling to 60 s).
 	Backoff time.Duration
-	Sleep   func(ctx context.Context, d time.Duration)
+	// Keepalive is how often a WebSocket ping proves the link (0: 30 s); one
+	// unanswered that long drops it.
+	Keepalive time.Duration
+	Sleep     func(ctx context.Context, d time.Duration)
 }
 
 func (s *Stream) sleep(ctx context.Context, d time.Duration) {
@@ -134,13 +139,41 @@ func (s *Stream) once(ctx context.Context) (up bool, err error) {
 	if s.OnState != nil {
 		s.OnState(nil)
 	}
+	// An idle gateway sends nothing for minutes, so a quiet Read is no
+	// sign of a dead link (a 90 s read deadline here dropped every idle
+	// connection on the dot, Discord: Jason): a ping answered in time is.
+	every := s.Keepalive
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	pctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var dead atomic.Pointer[error]
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-pctx.Done():
+				return
+			case <-t.C:
+			}
+			c, cancel := context.WithTimeout(pctx, every)
+			err := conn.Ping(c)
+			cancel()
+			if err != nil && pctx.Err() == nil {
+				dead.Store(&err)
+				conn.CloseNow()
+				return
+			}
+		}
+	}()
 	for {
-		// The gateway pings every few seconds; a minute of silence is a
-		// dead link.
-		rctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		_, raw, err := conn.Read(rctx)
-		cancel()
+		_, raw, err := conn.Read(ctx)
 		if err != nil {
+			if e := dead.Load(); e != nil {
+				return true, fmt.Errorf("DingTalk: no answer to a ping: %w", *e)
+			}
 			return true, err
 		}
 		var f Frame

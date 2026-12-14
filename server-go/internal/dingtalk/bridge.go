@@ -482,6 +482,18 @@ func (b *bridge) allowed(m *Message) bool {
 	return false
 }
 
+// idField names the id the allowlist checked: allowedChatIds for a group,
+// allowedUserIds for a user.
+func idField(kind string, m *Message) string {
+	if kind == "group" {
+		return "chatId"
+	}
+	if m.SenderStaffID != "" {
+		return "staffId"
+	}
+	return "senderId"
+}
+
 const helpText = "/new — start a new conversation (新对话)\n/help — this help"
 
 // handle is one robot message: a command, or a turn.
@@ -493,11 +505,14 @@ func (b *bridge) handle(m *Message) error {
 	b.lastEvent = b.nowMS()
 	b.mu.Unlock()
 	if !b.allowed(m) {
-		b.logf("ignored a message from a user or group not on the allowlist")
 		kind, id := "user", m.UserID()
 		if m.IsGroup() {
 			kind, id = "group", m.ConversationID
 		}
+		// Say who, so the right id can go on the list (Discord: Jason): a
+		// group by its chat id, a user by staff id or, from another
+		// organisation, the "$:LWCP_v1:" sender id.
+		b.logf("ignored a message from %s %q (%s %s) not on the allowlist", kind, m.SenderNick, idField(kind, m), id)
 		preview := "[" + m.MsgType + "]"
 		if text, _ := m.Body(); text != "" {
 			preview = text
