@@ -345,6 +345,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Lsof:           r.o.Lsof,
 		TranscriptPath: r.o.TranscriptPath,
 		LastUsed:       r.Use.LastUsed,
+		AgyLook:        r.agyLook(),
 		Now:            r.o.Now,
 		After:          r.o.After,
 	})
@@ -674,4 +675,16 @@ func (r *Runtime) paneMesh(id string) (core, key string, own, ok bool) {
 // as plain terminals once herdr ran on Go (Discord: Dawson).
 func coreSourceOptions(home, dataDir, goos string) CoreSourceOptions {
 	return CoreSourceOptions{Home: home, MirrorDir: filepath.Join(dataDir, "machines"), Windows: goos == "windows"}
+}
+
+// agyLook is AgySessions' look with herdr-core's agy processes, as Node's
+// (nil without herdr-core: the default, which has none to give on Windows).
+func (r *Runtime) agyLook() func() herdrtranscript.AgyLook {
+	src := r.CoreSource
+	if src == nil {
+		return nil
+	}
+	return func() herdrtranscript.AgyLook {
+		return herdrtranscript.AgyConversations(herdrtranscript.AgyScan{}, src.AgyPanes)
+	}
 }

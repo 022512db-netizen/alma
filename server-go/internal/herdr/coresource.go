@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -722,6 +723,28 @@ func (s *CoreSource) AgentProcesses(agent string) map[string][]ProcStart {
 			continue
 		}
 		out[CorePrefix+addressOf(t)] = s.Claude.treeOf(root)
+	}
+	return out
+}
+
+// AgyPanes is AgentProcesses("agy") as agyLookFromLogs takes it (index.ts
+// agyConversations(() => core.agentProcesses('agy'))): on Windows agy's own
+// logs are matched to a pane by these pids, and without them no agy pane
+// was ever told its conversation.
+func (s *CoreSource) AgyPanes() []herdrtranscript.AgyPaneProcs {
+	by := s.AgentProcesses("agy")
+	panes := make([]string, 0, len(by))
+	for p := range by {
+		panes = append(panes, p)
+	}
+	sort.Strings(panes)
+	out := make([]herdrtranscript.AgyPaneProcs, 0, len(panes))
+	for _, p := range panes {
+		procs := make([]herdrtranscript.AgyProcess, 0, len(by[p]))
+		for _, x := range by[p] {
+			procs = append(procs, herdrtranscript.AgyProcess{Pid: float64(x.Pid), Start: x.Start})
+		}
+		out = append(out, herdrtranscript.AgyPaneProcs{Pane: p, Procs: procs})
 	}
 	return out
 }
