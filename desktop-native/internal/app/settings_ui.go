@@ -65,6 +65,7 @@ type uiSPage struct {
 
 	global, term uiSCombo
 	sidebarW     float64
+	strongPick   tcEditor // Bold Text Color's picker (msg_strong_color.go)
 
 	labels uiSLabels
 }
@@ -105,6 +106,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-fold-lead":        true,
 	"settings-ui-project-recent":   true,
 	"settings-ui-large-corners":    true,
+	"settings-ui-strong-color":     true,
 }
 
 func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
@@ -294,6 +296,21 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					ui.Column(c).Width(78).Children(func() {
 						s.netSNumber(c, p, "ui.projectRecentLimit", T("settings.ui.projectRecentLimit", "Recent Chats per Project"), "", 1, sbRecentMax, 1)
 					})
+				}}))
+			// Bold Text Color: the ink of bold words in replies (Discord: WuSix).
+			a2Mark(c, p, "settings-ui-strong-color", sRowOf(c.Key("strong-color"), p, sRowSpec{
+				title: T("settings.ui.strongColor", "Bold Text Color"), reset: s.resetFor(msgStrongPath),
+				control: func() {
+					cur := s.str(msgStrongPath)
+					if _, ok := msgStrongColor(cur); !ok {
+						cur = msgHex(p.Foreground)
+					}
+					if st.strongPick.pickers == nil {
+						st.strongPick.pickers = map[string]*tcPicker{}
+					}
+					if v, ok := st.strongPick.colorPicker(c, p, "strong", cur, 104); ok {
+						s.set(msgStrongPath, v)
+					}
 				}}))
 			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)

@@ -41,8 +41,9 @@ type msgUIState struct {
 
 	editThread, editID string // the user message the composer is editing
 
-	mdDollar  bool // chat.singleDollarTextMath, as the Options were built
-	mdClassic bool // ui.replyStyle classic, as the Options were built
+	mdDollar  bool   // chat.singleDollarTextMath, as the Options were built
+	mdClassic bool   // ui.replyStyle classic, as the Options were built
+	mdStrong  string // ui.strongColor, as the Options were built (msg_strong_color.go)
 
 	mdDark  bool
 	mdReady bool
@@ -79,10 +80,11 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
 	}()
 	classic := a.msgClassicProse()
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic {
+	strong, _ := a.polSetting("ui", "strongColor").(string)
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong {
 		return s
 	}
-	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic = true, p.Dark, dollar, classic
+	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong = true, p.Dark, dollar, classic, strong
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
 		th := *a.md.Theme
@@ -107,6 +109,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	msgProseTheme(&pth, p)
 	if classic {
 		msgClassicTheme(&pth, a.md.Theme, p)
+	}
+	if col, ok := msgStrongColor(strong); ok {
+		pth.Strong = col
 	}
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)
@@ -282,7 +287,7 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 	msgMeta(m, "compactedTokens", &comp)
 	msgMeta(m, "compactionSummary", &summary)
 	open := s.compact[m.ID]
-	ui.Column(c.Key("msg-cmp-"+m.ID)).Padding(13).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("msg-cmp-" + m.ID)).Padding(13).AlignItems(ui.Center).Children(func() {
 		b := ui.ButtonBase(c).Height(28).Padding(0, 13).Gap(9.75).AlignItems(ui.Center).Radius(999).
 			Border(1, p.Border.Alpha(.5)).Label(i18n.T("chat.autoCompact.indicatorTitle", "Context Compacted"))
 		bg := p.Muted.Alpha(.5)
