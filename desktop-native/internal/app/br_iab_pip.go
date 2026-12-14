@@ -43,7 +43,7 @@ func (a *App) brIabMaybeAutoPip(key string, t *bpTab) {
 	if t == nil || (t.view == nil && !t.creating && a.brIabPageOf(t) == nil) {
 		return
 	}
-	if a.brIabPanelVisible(key) || a.settingAt("chat.browserAutoPip") == false {
+	if a.brIabPanelVisible(key) || !a.bpPipAutoShow() {
 		return
 	}
 	w := a.bpS().ws[key]
@@ -68,6 +68,7 @@ func (a *App) brIabMaybeAutoPip(key string, t *bpTab) {
 	brIabPipMu.Unlock()
 	if !a.bpPipOpen() {
 		brIabPipQuiet.Store(true)
+		a.bpS().pip.autoShown = true
 	}
 	a.bpPipOpenTab(w, t)
 }

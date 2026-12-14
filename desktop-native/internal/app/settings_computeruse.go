@@ -248,13 +248,20 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 					g4T("settings.computerUse.actionLogDesc", ""), logging) {
 					s.set("computerUseActionLogging", !logging)
 				}
-				if cuToggle(c.Key("cu-pip"), p, siCUEye, g4T("settings.computerUse.pipTitle", "Picture-in-picture"),
+				if cuToggleMarked(c.Key("cu-pip"), p, "settings-cu-pip", siCUEye, g4T("settings.computerUse.pipTitle", "Picture-in-picture"),
 					g4T("settings.computerUse.pipDesc", ""), pip) {
 					s.set("computerUsePipEnabled", !pip)
-					// Switching off retires the live panel immediately.
-					if pip && a.client != nil {
-						client, ctx := a.client, a.ctx
-						go func() { _ = client.CUInvalidatePip(ctx, "computer:desktop") }()
+					// Switching off retires the live panel immediately (both
+					// Computer Use and browser mirrors when browserAutoPip
+					// follows this setting).
+					if pip {
+						if s.raw("chat.browserAutoPip") == nil {
+							a.bpPipRetireBrowser()
+						}
+						if a.client != nil {
+							client, ctx := a.client, a.ctx
+							go func() { _ = client.CUInvalidatePip(ctx, "computer:desktop") }()
+						}
 					}
 				}
 			})
@@ -326,8 +333,12 @@ func (a *App) settingsComputerUse(c *ui.Context, p *theme.Palette) {
 // cuToggle is ToggleRow: a muted/20 panel with the icon + title over the
 // description, the Switch at the right. It reports a toggle.
 func cuToggle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string, on bool) bool {
+	return cuToggleMarked(c, p, "", icon, title, desc, on)
+}
+
+func cuToggleMarked(c *ui.Context, p *theme.Palette, anchor string, icon *ui.SVG, title, desc string, on bool) bool {
 	toggled := false
-	cuBox(c, p, 0.2).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
+	box := cuBox(c, p, 0.2).AlignItems(ui.Start).Justify(ui.SpaceBetween).Gap(sgRowGapX).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
 			ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
@@ -337,6 +348,9 @@ func cuToggle(c *ui.Context, p *theme.Palette, icon *ui.SVG, title, desc string,
 		})
 		toggled = sSwitch(c, p, title, on)
 	})
+	if anchor != "" {
+		a2Mark(c, p, anchor, box)
+	}
 	return toggled
 }
 

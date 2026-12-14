@@ -26,11 +26,12 @@ type c4PipState struct {
 	threads map[string]string // workspace key -> the thread the agent named
 	reveal  string            // workspace key to open the Browser for once bound
 
-	anchored bool
-	pipWin   atomic.Pointer[mygo.Window]
-	mu       sync.Mutex
-	last     mygo.Rectangle
-	haveLast bool
+	anchored  bool
+	pipWin    atomic.Pointer[mygo.Window]
+	aboveApps atomic.Bool
+	mu        sync.Mutex
+	last      mygo.Rectangle
+	haveLast  bool
 }
 
 // c4PipKeyOf is the workspace key of w.
@@ -199,6 +200,7 @@ func (a *App) c4PipFrame() {
 	}
 	a.bpPipLevelFrame() // bp_pip_level.go: a placement changed in Settings
 	ps.pipWin.Store(a.bpS().pip.win)
+	ps.aboveApps.Store(a.bpS().pip.aboveApps)
 	if ps.anchored || a.win == nil {
 		return
 	}
@@ -211,11 +213,27 @@ func (a *App) c4PipFrame() {
 		ps.mu.Unlock()
 	}()
 	main.OnMove(func() { go a.c4PipMainMoved(main) })
+	main.OnFocus(func() { go a.c4PipMainFocused(main) })
+}
+
+// c4PipMainFocused re-syncs macOS child-window attachment when the main
+// window returns to focus (e.g. after leaving full screen or returning
+// from another Stage Manager group).
+func (a *App) c4PipMainFocused(main *mygo.Window) {
+	if main.IsDestroyed() {
+		return
+	}
+	ps := &a.c4S().pip
+	pw := ps.pipWin.Load()
+	if pw == nil || pw.IsDestroyed() || ps.aboveApps.Load() {
+		return
+	}
+	bpPipSyncMacAttach(pw, main, false)
 }
 
 // c4PipMainMoved shifts the panel by the main window's move.
 func (a *App) c4PipMainMoved(main *mygo.Window) {
-	if main.IsDestroyed() {
+	if main.IsDestroyed() || !main.IsVisible() || main.IsMinimized() {
 		return
 	}
 	nb := main.Bounds()
@@ -229,13 +247,41 @@ func (a *App) c4PipMainMoved(main *mygo.Window) {
 	if !had || (dx == 0 && dy == 0) || pw == nil || pw.IsDestroyed() {
 		return
 	}
+	// When attached as an AppKit child window on macOS, AppKit moves pw
+	// synchronously with main; shifting it here too would double-move it.
+	if bpPipMacAttached(pw, main) {
+		return
+	}
 	c4PipShift(pw, dx, dy)
 }
 
-// c4PipShift moves the panel by dx, dy and remembers where it is.
+// c4PipShiftedBounds shifts pb by dx, dy and clamps it inside wa (when
+// non-empty) so Stage Manager or display transitions never push the panel
+// off-screen (Discord: cheng).
+func c4PipShiftedBounds(pb mygo.Rectangle, dx, dy int, wa mygo.Rectangle) mygo.Rectangle {
+	x, y := pb.X+dx, pb.Y+dy
+	if wa.Width > 0 && wa.Height > 0 {
+		maxX := wa.X + wa.Width - pb.Width
+		if maxX < wa.X {
+			maxX = wa.X
+		}
+		maxY := wa.Y + wa.Height - pb.Height
+		if maxY < wa.Y {
+			maxY = wa.Y
+		}
+		x = max(wa.X, min(x, maxX))
+		y = max(wa.Y, min(y, maxY))
+	}
+	return mygo.Rectangle{X: x, Y: y, Width: pb.Width, Height: pb.Height}
+}
+
+// c4PipShift moves the panel by dx, dy (clamped to the work area) and
+// remembers where it is.
 func c4PipShift(pw *mygo.Window, dx, dy int) {
 	pb := pw.Bounds()
-	pw.SetBounds(mygo.Rectangle{X: pb.X + dx, Y: pb.Y + dy, Width: pb.Width, Height: pb.Height})
+	next := mygo.Rectangle{X: pb.X + dx, Y: pb.Y + dy, Width: pb.Width, Height: pb.Height}
+	wa := mygo.Screen.DisplayMatching(next).WorkArea
+	pw.SetBounds(c4PipShiftedBounds(pb, dx, dy, wa))
 	bzPipSave(pw)
 }
 

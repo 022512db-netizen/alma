@@ -46,6 +46,9 @@ type bpPipState struct {
 	busy    bool
 	// aboveApps is the placement win was made with (bp_pip_level.go).
 	aboveApps bool
+	// autoShown records that the open panel was triggered automatically by
+	// browser automation rather than opened manually from the toolbar.
+	autoShown bool
 }
 
 type bpPipCtlKey struct{}
@@ -102,6 +105,9 @@ func (a *App) bpPipShow() {
 	ps.opening = true
 	go a.win.Update(func() {
 		ps.opening = false
+		if len(ps.items) == 0 {
+			return
+		}
 		// br_iab_pip.go: an automatic show never takes focus.
 		quiet := brIabPipTakeQuiet()
 		pb := a.bzPipBounds() // bz_pip.go: the remembered size, above the composer
@@ -125,11 +131,16 @@ func (a *App) bpPipShow() {
 		if quiet {
 			win.ShowInactive()
 		}
-		a.bzPipWatch(win) // bz_pip.go: save the size
+		parent, above := pl.parent, ps.aboveApps
+		bpPipApplyMacWindow(win, parent, above) // bp_pip_darwin.go: Stage Manager & Spaces
+		a.bzPipWatch(win)                       // bz_pip.go: save the size
+		if !above && parent != nil {
+			win.OnMove(func() { bpPipSyncMacAttach(win, parent, false) })
+		}
 		win.OnClosed(func() {
 			a.update(func() {
 				if ps.win == win {
-					ps.win, ps.items, ps.active, ps.frame = nil, nil, "", nil
+					ps.win, ps.items, ps.active, ps.frame, ps.autoShown = nil, nil, "", nil, false
 					ps.seq++
 				}
 			})
@@ -148,7 +159,7 @@ func (a *App) bpPipClose() {
 			hadComputer = true
 		}
 	}
-	ps.items, ps.active, ps.frame = nil, "", nil
+	ps.items, ps.active, ps.frame, ps.autoShown = nil, "", nil, false
 	if ps.win != nil {
 		w := ps.win
 		ps.win = nil
@@ -156,6 +167,25 @@ func (a *App) bpPipClose() {
 	}
 	if hadComputer && a.client != nil {
 		go func() { _ = a.client.BpPipHide(a.ctx) }()
+	}
+}
+
+// bpPipRetireBrowser drops every browser mirror from the PiP stack (closing
+// the panel when nothing else remains).
+func (a *App) bpPipRetireBrowser() {
+	ps := &a.bpS().pip
+	var ids []string
+	for _, it := range ps.items {
+		if it.kind == "browser" {
+			ids = append(ids, it.id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	ps.autoShown = false
+	for _, id := range ids {
+		a.bpPipRetire(id)
 	}
 }
 
@@ -278,7 +308,7 @@ func (a *App) bpPipServerSync() {
 func (a *App) bpPipMerge(st *api.BpPipState) (dirty bool) {
 	ps := &a.bpS().pip
 	want := map[string]api.BpPipItem{}
-	if st.Open {
+	if st.Open && a.settingAt("computerUsePipEnabled") != false {
 		for _, it := range st.Items {
 			if it.Kind == "computer" {
 				want[it.ID] = it

@@ -41,17 +41,58 @@ func bpPipPlacementFor(main *mygo.Window, aboveApps bool) bpPipPlacement {
 	return bpPipPlacement{parent: main}
 }
 
+// bpPipBehavior* are AppKit's NSWindowCollectionBehavior bit flags for the
+// macOS PiP window (bp_pip_darwin.go).
+const (
+	bpPipBehaviorCanJoinAllSpaces    uint = 1 << 0 // NSWindowCollectionBehaviorCanJoinAllSpaces
+	bpPipBehaviorMoveToActiveSpace   uint = 1 << 1 // NSWindowCollectionBehaviorMoveToActiveSpace
+	bpPipBehaviorTransient           uint = 1 << 3 // NSWindowCollectionBehaviorTransient
+	bpPipBehaviorIgnoresCycle        uint = 1 << 6 // NSWindowCollectionBehaviorIgnoresCycle
+	bpPipBehaviorFullScreenAuxiliary uint = 1 << 8 // NSWindowCollectionBehaviorFullScreenAuxiliary
+)
+
+// bpPipCollectionBehavior is the macOS NSWindowCollectionBehavior for the
+// PiP panel: always transient, excluded from window cycling and usable in
+// full screen. In aboveApps mode it joins every Space; otherwise it moves
+// with the main window to the active Space so Stage Manager never splits it
+// into a separate group or strands it on another Space (Discord: cheng).
+func bpPipCollectionBehavior(aboveApps bool) uint {
+	base := bpPipBehaviorTransient | bpPipBehaviorIgnoresCycle | bpPipBehaviorFullScreenAuxiliary
+	if aboveApps {
+		return base | bpPipBehaviorCanJoinAllSpaces
+	}
+	return base | bpPipBehaviorMoveToActiveSpace
+}
+
 // bpPipAboveApps reads chat.browserPipAboveApps (off unless true).
 func (a *App) bpPipAboveApps() bool { return a.settingAt("chat.browserPipAboveApps") == true }
 
-// bpPipAutoShow reads chat.browserAutoPip (on unless false).
-func (a *App) bpPipAutoShow() bool { return a.settingAt("chat.browserAutoPip") != false }
+// bpBrowserAutoPipOn reports whether browser actions automatically open the
+// floating PiP mirror: chat.browserAutoPip when explicitly set, otherwise
+// computerUsePipEnabled (default on). Disabling "Picture-in-picture" in
+// Settings (computerUsePipEnabled=false) therefore also stops browser
+// auto-PiP instead of leaving a hidden second toggle on (Discord: cheng).
+func bpBrowserAutoPipOn(browserAuto, computerUsePip any) bool {
+	if v, ok := browserAuto.(bool); ok {
+		return v
+	}
+	return computerUsePip != false
+}
+
+// bpPipAutoShow reads whether browser actions auto-open the PiP mirror.
+func (a *App) bpPipAutoShow() bool {
+	return bpBrowserAutoPipOn(a.settingAt("chat.browserAutoPip"), a.settingAt("computerUsePipEnabled"))
+}
 
 // bpPipLevelFrame runs once per main-window frame (c4PipFrame): a panel
 // made with the other placement than the setting's is made again, so a
-// change in Settings applies to the open panel.
+// change in Settings applies to the open panel, and an auto-opened browser
+// panel closes if PiP was turned off (via Settings or `alma config`).
 func (a *App) bpPipLevelFrame() {
 	ps := &a.bpS().pip
+	if ps.autoShown && !a.bpPipAutoShow() {
+		a.bpPipRetireBrowser()
+	}
 	if ps.win != nil && !ps.opening && ps.aboveApps != a.bpPipAboveApps() {
 		a.bpPipReopen()
 	}

@@ -455,6 +455,7 @@ func (a *App) bpBar(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t *bp
 					a.bpPipClose()
 				} else {
 					brIabPipManual(t) // br_iab_pip.go
+					a.bpS().pip.autoShown = false
 					a.bpPipOpenTab(w, t)
 				}
 			}

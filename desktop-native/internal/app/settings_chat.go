@@ -307,8 +307,23 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 				}
 			})
 		}}))
-	chatSwitch(c, p, s, "settings-chat-browser-pip", "chat.browserAutoPip", T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
-		"", false, nil)
+	// bp_pip_level.go: follows computerUsePipEnabled when unset, so turning
+	// off Picture-in-picture disables browser auto-PiP consistently (Discord: cheng).
+	a2Mark(c, p, "settings-chat-browser-pip", sRowOf(c.Key("chat.browserAutoPip"), p, sRowSpec{
+		title: T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"),
+		desc:  T("settings.chat.browserAutoPipDesc", "When the AI drives the built-in browser and its panel is out of view, a small floating window shows what it is doing. Turn off to stop it popping up; you can still open it by hand."),
+		reset: s.resetFor("chat.browserAutoPip"),
+		control: func() {
+			on := bpBrowserAutoPipOn(s.raw("chat.browserAutoPip"), s.raw("computerUsePipEnabled"))
+			ui.Box(c).Children(func() {
+				if sSwitch(c, p, T("settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser"), on) {
+					s.set("chat.browserAutoPip", !on)
+					if on {
+						a.bpPipRetireBrowser()
+					}
+				}
+			})
+		}}))
 	// bp_pip_level.go: off, the panel stays with the main window.
 	chatSwitch(c, p, s, "settings-chat-browser-pip-top", "chat.browserPipAboveApps", T("settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps"),
 		"", false, nil)

@@ -210,12 +210,18 @@ func TestE2EBrIabNative(t *testing.T) {
 		t.Fatalf("auto pip came back after the user closed it: %d items", n)
 	}
 	// Asked for by hand, it is wanted again; and with chat.browserAutoPip
-	// false nothing opens.
+	// false or computerUsePipEnabled false (and browserAutoPip unset)
+	// nothing opens (Discord: cheng).
 	brIabPipManual(fk.tab(a))
 	a.settingsTree = map[string]any{"chat": map[string]any{"browserAutoPip": false}}
 	brIabDirect(t, a, p, tt, "navigate", map[string]any{"url": "https://example.test/a3"})
 	if n := len(a.bpS().pip.items); n != 0 {
 		t.Fatalf("auto pip with browserAutoPip false: %d items", n)
+	}
+	a.settingsTree = map[string]any{"computerUsePipEnabled": false}
+	brIabDirect(t, a, p, tt, "navigate", map[string]any{"url": "https://example.test/a4"})
+	if n := len(a.bpS().pip.items); n != 0 {
+		t.Fatalf("auto pip with computerUsePipEnabled false: %d items", n)
 	}
 	a.settingsTree = nil
 	brIabDirect(t, a, p, tt, "navigate", map[string]any{"url": "https://example.test/a"})

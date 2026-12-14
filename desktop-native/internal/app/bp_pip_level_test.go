@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 
@@ -112,4 +113,208 @@ func bpPipForget(a *App) {
 	bpStatesMu.Lock()
 	delete(bpStates, a)
 	bpStatesMu.Unlock()
+}
+
+// Disabling computerUsePipEnabled disables browser auto-PiP when
+// chat.browserAutoPip is unset; explicit chat.browserAutoPip still overrides
+// in either direction (Discord: cheng).
+func TestBpBrowserAutoPipPolicy(t *testing.T) {
+	cases := []struct {
+		name           string
+		browserAuto    any
+		computerUsePip any
+		want           bool
+	}{
+		{"both unset", nil, nil, true},
+		{"computerUse on, browser unset", nil, true, true},
+		{"computerUse off, browser unset", nil, false, false},
+		{"browser off, computerUse unset", false, nil, false},
+		{"browser off, computerUse on", false, true, false},
+		{"both off", false, false, false},
+		{"browser explicitly on, computerUse off", true, false, true},
+		{"both on", true, true, true},
+	}
+	for _, tc := range cases {
+		if got := bpBrowserAutoPipOn(tc.browserAuto, tc.computerUsePip); got != tc.want {
+			t.Errorf("%s: bpBrowserAutoPipOn(%v, %v) = %v, want %v", tc.name, tc.browserAuto, tc.computerUsePip, got, tc.want)
+		}
+	}
+
+	a := &App{settingsTree: map[string]any{"computerUsePipEnabled": false}}
+	if a.bpPipAutoShow() {
+		t.Fatal("bpPipAutoShow() = true with computerUsePipEnabled=false and browserAutoPip unset")
+	}
+	a.settingsTree = map[string]any{
+		"computerUsePipEnabled": false,
+		"chat":                  map[string]any{"browserAutoPip": true},
+	}
+	if !a.bpPipAutoShow() {
+		t.Fatal("bpPipAutoShow() = false when chat.browserAutoPip is explicitly true")
+	}
+}
+
+// brIabMaybeAutoPip must not create a PiP mirror when computerUsePipEnabled
+// is false and chat.browserAutoPip is unset (Discord: cheng).
+func TestBpPipAutoShowBlockedByComputerUsePipDisabled(t *testing.T) {
+	a := &App{settingsTree: map[string]any{"computerUsePipEnabled": false}}
+	defer bpPipForget(a)
+	w := a.bpWorkspace("ws-pip-off")
+	tab := a.bpOpenURL(w, "https://example.com/", "agent")
+	tab.creating = true
+
+	a.brIabMaybeAutoPip(bpWsKey("ws-pip-off"), tab)
+	if n := len(a.bpS().pip.items); n != 0 {
+		t.Fatalf("auto PiP opened despite computerUsePipEnabled=false: %d items", n)
+	}
+}
+
+// Turning PiP off in settings retires an auto-shown browser mirror on the next
+// frame, while leaving a manually opened mirror alone.
+func TestBpPipLevelFrameRetiresAutoShownWhenDisabled(t *testing.T) {
+	a := &App{settingsTree: map[string]any{"computerUsePipEnabled": false}}
+	defer bpPipForget(a)
+
+	ps := &a.bpS().pip
+	ps.items = []bpPipItem{{id: "browser:ws1", kind: "browser", label: "Browser"}}
+	ps.active = "browser:ws1"
+	ps.autoShown = true
+
+	a.bpPipLevelFrame()
+	if len(ps.items) != 0 {
+		t.Fatalf("auto-shown browser PiP stayed open after disabling PiP: %d items", len(ps.items))
+	}
+
+	// Manually opened PiP stays open even when auto-PiP is disabled.
+	ps.items = []bpPipItem{{id: "browser:ws1", kind: "browser", label: "Browser"}}
+	ps.active = "browser:ws1"
+	ps.autoShown = false
+
+	a.bpPipLevelFrame()
+	if len(ps.items) != 1 {
+		t.Fatalf("manually opened browser PiP was closed: %d items", len(ps.items))
+	}
+}
+
+// macOS Stage Manager collectionBehavior flags are mutually exclusive and keep
+// the default panel on the active Space (not CanJoinAllSpaces) while always
+// transient and excluded from Cmd+` cycling.
+func TestBpPipCollectionBehaviorStageManager(t *testing.T) {
+	def := bpPipCollectionBehavior(false)
+	if def&bpPipBehaviorMoveToActiveSpace == 0 {
+		t.Fatalf("default behavior %#x missing MoveToActiveSpace", def)
+	}
+	if def&bpPipBehaviorCanJoinAllSpaces != 0 {
+		t.Fatalf("default behavior %#x must not combine CanJoinAllSpaces with MoveToActiveSpace", def)
+	}
+	if def&(bpPipBehaviorTransient|bpPipBehaviorIgnoresCycle|bpPipBehaviorFullScreenAuxiliary) != (bpPipBehaviorTransient | bpPipBehaviorIgnoresCycle | bpPipBehaviorFullScreenAuxiliary) {
+		t.Fatalf("default behavior %#x missing transient/ignoresCycle/fullScreenAuxiliary", def)
+	}
+
+	above := bpPipCollectionBehavior(true)
+	if above&bpPipBehaviorCanJoinAllSpaces == 0 {
+		t.Fatalf("aboveApps behavior %#x missing CanJoinAllSpaces", above)
+	}
+	if above&bpPipBehaviorMoveToActiveSpace != 0 {
+		t.Fatalf("aboveApps behavior %#x must not combine MoveToActiveSpace with CanJoinAllSpaces", above)
+	}
+	if above&(bpPipBehaviorTransient|bpPipBehaviorIgnoresCycle|bpPipBehaviorFullScreenAuxiliary) != (bpPipBehaviorTransient | bpPipBehaviorIgnoresCycle | bpPipBehaviorFullScreenAuxiliary) {
+		t.Fatalf("aboveApps behavior %#x missing transient/ignoresCycle/fullScreenAuxiliary", above)
+	}
+}
+
+// When auto-PiP is disabled, agent browser actions reveal the normal Browser
+// dock inside the main window for the foreground workspace instead of silently
+// parking the page or opening a floating PiP (Discord: cheng).
+func TestBpA3AgentRevealWhenPipDisabled(t *testing.T) {
+	// Auto-PiP on: closed dock stays closed.
+	a := &App{current: "th-1"}
+	s := a.artS()
+	s.wsID, s.threadID, s.tab, s.open = "ws-1", "th-1", artTabFiles, false
+	a.bpA3AgentReveal("ws-1")
+	if s.open {
+		t.Fatal("closed dock opened while auto-PiP was enabled")
+	}
+
+	// Auto-PiP off via computerUsePipEnabled=false: foreground workspace opens dock on Browser.
+	a.settingsTree = map[string]any{"computerUsePipEnabled": false}
+	a.bpA3AgentReveal("ws-1")
+	if !s.open || s.tab != artTabPreview {
+		t.Fatalf("with computerUsePipEnabled=false: open=%v tab=%q, want true %q", s.open, s.tab, artTabPreview)
+	}
+
+	// Background workspace must not open foreground dock.
+	s.open, s.tab = false, artTabFiles
+	a.bpA3AgentReveal("ws-other")
+	if s.open {
+		t.Fatal("background workspace opened foreground dock")
+	}
+
+	// Auto-PiP off via chat.browserAutoPip=false on an uncategorized thread (wsID == "").
+	a.settingsTree = map[string]any{"chat": map[string]any{"browserAutoPip": false}}
+	s.wsID, s.open, s.tab = "", false, artTabFiles
+	a.bpA3AgentReveal("")
+	if !s.open || s.tab != artTabPreview {
+		t.Fatalf("uncategorized thread with browserAutoPip=false: open=%v tab=%q, want true %q", s.open, s.tab, artTabPreview)
+	}
+
+	// No active thread/owner: dock stays closed.
+	a.current = ""
+	s.open, s.tab = false, artTabFiles
+	a.bpA3AgentReveal("")
+	if s.open {
+		t.Fatal("dock opened with no active thread owner")
+	}
+}
+
+func TestC4PipShiftedBoundsClampsToWorkArea(t *testing.T) {
+	wa := mygo.Rectangle{X: 0, Y: 25, Width: 1440, Height: 875}
+	pb := mygo.Rectangle{X: 1000, Y: 600, Width: 380, Height: 250}
+
+	got := c4PipShiftedBounds(pb, -100, -50, wa)
+	if got != (mygo.Rectangle{X: 900, Y: 550, Width: 380, Height: 250}) {
+		t.Fatalf("in-bounds shift = %+v", got)
+	}
+	// Stage Manager jump far left/up clamps inside work area.
+	got = c4PipShiftedBounds(pb, -2000, -2000, wa)
+	if got != (mygo.Rectangle{X: 0, Y: 25, Width: 380, Height: 250}) {
+		t.Fatalf("negative clamp = %+v", got)
+	}
+	// Jump far right/down clamps inside work area.
+	got = c4PipShiftedBounds(pb, 2000, 2000, wa)
+	if got != (mygo.Rectangle{X: 1060, Y: 650, Width: 380, Height: 250}) {
+		t.Fatalf("positive clamp = %+v", got)
+	}
+	// Empty work area leaves shifted coordinates alone.
+	got = c4PipShiftedBounds(pb, 10, 20, mygo.Rectangle{})
+	if got != (mygo.Rectangle{X: 1010, Y: 620, Width: 380, Height: 250}) {
+		t.Fatalf("empty work area shift = %+v", got)
+	}
+}
+
+func TestSettingsPipConsistencyAndSearch(t *testing.T) {
+	s := &settingsWindow{local: map[string]any{"computerUsePipEnabled": false}}
+	if s.raw("chat.browserAutoPip") != nil {
+		t.Fatalf("raw(chat.browserAutoPip) = %v, want nil", s.raw("chat.browserAutoPip"))
+	}
+	if bpBrowserAutoPipOn(s.raw("chat.browserAutoPip"), s.raw("computerUsePipEnabled")) {
+		t.Fatal("Settings Chat browser PiP switch reads ON despite computerUsePipEnabled=false")
+	}
+
+	a := &App{}
+	hits := a.settingsSearch("画中画")
+	hasBrowser, hasCU := false, false
+	for _, h := range hits {
+		if h.anchor == "settings-chat-browser-pip" {
+			hasBrowser = true
+		}
+		if h.anchor == "settings-cu-pip" {
+			hasCU = true
+		}
+	}
+	if !hasBrowser {
+		t.Fatalf("search for 画中画 missed settings-chat-browser-pip: %+v", hits)
+	}
+	if runtime.GOOS == "darwin" && !hasCU {
+		t.Fatalf("search for 画中画 on darwin missed settings-cu-pip: %+v", hits)
+	}
 }

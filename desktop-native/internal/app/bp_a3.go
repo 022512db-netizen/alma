@@ -30,11 +30,39 @@ func bpPopupURLOK(u string) bool {
 
 // bpA3AgentReveal is ArtifactSidebar's agent-tab effect: a dock already
 // open on this workspace but on another tab switches to the Browser; a
-// closed dock stays closed (the PiP shows the tab).
+// closed dock stays closed while auto-PiP is enabled (the PiP shows the
+// tab), and opens on the Browser tab inside the main window when auto-PiP
+// is disabled so browser calls open in a normal Stage-Manager-grouped
+// window instead of disappearing or popping a floating PiP (Discord: cheng).
 func (a *App) bpA3AgentReveal(wsID string) {
 	s := a.artS()
-	if !s.open || wsID == "" || s.wsID != wsID || s.tab == artTabPreview {
+	if s.open {
+		if s.tab == artTabPreview {
+			return
+		}
+		if wsID != "" {
+			if s.wsID != wsID {
+				return
+			}
+		} else if s.wsID != "" || a.bpPipAutoShow() {
+			return
+		}
+		a.artSetTab(artTabPreview)
 		return
 	}
-	a.artSetTab(artTabPreview)
+	if a.bpPipAutoShow() {
+		return
+	}
+	own := a.artOwner()
+	if own == "" {
+		return
+	}
+	if wsID != "" {
+		if s.wsID != wsID || (s.threadID != "" && s.threadID != own) {
+			return
+		}
+	} else if s.wsID != "" {
+		return
+	}
+	a.artOpen(artTabPreview)
 }

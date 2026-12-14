@@ -32,6 +32,7 @@ import { showPreviewPip } from '../preview-pip';
 import { isBrowserPanelVisible } from '../browser-panel-state';
 import { databaseService } from '../database-sqlite';
 import { boundScreenshotSize } from './iabScreenshotBounds';
+import { isBrowserAutoPipEnabled } from './iabPipPolicy';
 import { iabNativeHost } from '../iab-native-host';
 import { fetchUrlsHeadless } from './iabFetch';
 
@@ -198,12 +199,12 @@ export function isViewerKey(key: string): boolean {
 
 const PROTOCOL_VERSION = '1.3';
 
-/** `chat.browserAutoPip` (default on): the user can turn off the auto-shown PIP mirror. */
+/** Effective browser auto-PiP setting (default on unless chat.browserAutoPip or computerUsePipEnabled is false). */
 function isAutoPipEnabled(): boolean {
     try {
         const raw = databaseService.getSettings();
         const data = raw?.settingsData ? JSON.parse(raw.settingsData) : {};
-        return data?.chat?.browserAutoPip !== false;
+        return isBrowserAutoPipEnabled(data);
     } catch {
         return true;
     }

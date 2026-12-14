@@ -398,20 +398,26 @@ func (s *settingsWindow) dirty() bool {
 	return s.local != nil && !reflect.DeepEqual(s.local, s.saved)
 }
 
-// get reads a dotted path of the local copy, or the renderer's default.
-func (s *settingsWindow) get(path string) any {
+// raw reads a dotted path of the local copy without falling back to
+// settingsDefaults (nil when unset).
+func (s *settingsWindow) raw(path string) any {
 	var cur any = s.local
 	for _, k := range strings.Split(path, ".") {
 		m, ok := cur.(map[string]any)
 		if !ok {
-			return settingsDefaults[path]
+			return nil
 		}
 		cur = m[k]
 	}
-	if cur == nil {
-		return settingsDefaults[path]
-	}
 	return cur
+}
+
+// get reads a dotted path of the local copy, or the renderer's default.
+func (s *settingsWindow) get(path string) any {
+	if cur := s.raw(path); cur != nil {
+		return cur
+	}
+	return settingsDefaults[path]
 }
 
 func (s *settingsWindow) str(path string) string {

@@ -635,6 +635,9 @@ func (a *App) brIabNavigate(ws, u, env string) (int, any) {
 		}
 		t = cur
 		a.bpNavigate(w, t, u)
+		if !a.bpPipAutoShow() && !a.k1AgentUserReading(key, w) {
+			a.bpA3AgentReveal(wsID)
+		}
 	}) {
 		return brIabErr(500, errors.New("The app did not answer in time."))
 	}
