@@ -411,7 +411,13 @@ func hdsWsMoved(order []string, id string, at int) []string {
 // text (Discord: nian1). A tinted accent gives way to --pill lightened.
 func hdsWsSteps(p *theme.Palette) (base, mid, top ui.Color) {
 	if !p.Dark {
-		return p.Muted, p.Accent, p.Card
+		base, mid, top = p.Muted, p.Accent, p.Card
+		// A theme whose cards are darker than its pills would sink the
+		// chosen card below the rest (Discord: Taichi94): it still lifts.
+		if lum := func(c ui.Color) int { return int(c.R) + int(c.G) + int(c.B) }; lum(top) < lum(base) {
+			base, top = top, base
+		}
+		return base, mid, top
 	}
 	top = p.Accent
 	if hi, lo := max(top.R, top.G, top.B), min(top.R, top.G, top.B); hi-lo > 16 {
@@ -525,6 +531,12 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	case on || lifted:
 		sbOnLook(b, p)
 		bg = raised
+		if on && !lifted {
+			// Lighter than the rest is not enough to tell it apart in every
+			// theme (Discord: Taichi94, #F5F5F5 among #FDFDFD): a ring of the
+			// text colour marks the chosen one.
+			b.Shadow(0, 0, 0, 1.5, p.Foreground.Alpha(0.55))
+		}
 	case hov:
 		bg = hover
 	}
@@ -578,7 +590,11 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 		})
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Row(c).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.35).TextColor(name).MaxLines(1).Ellipsis("…")
+				weight := 500
+				if on {
+					weight = 600
+				}
+				ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(weight).LineHeight(1.35).TextColor(name).MaxLines(1).Ellipsis("…")
 				if muted {
 					hdsWsBell(c, p)
 				}
@@ -620,7 +636,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 		}
 	}
 	if b.Clicked() && time.Since(s.wsDropped) > 300*time.Millisecond && sel.Host != nil {
-		a.hdsSetProject(sel.Host.ID, id)
+		a.hdsPickProject(sel, id)
 	}
 	a.hdsWsMenu(sel, b, ws)
 }
@@ -675,7 +691,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			return
 		}
 		n := len(spaces)
-		a.hdsSetProject(sel.Host.ID, hdsWsID(spaces[((at+d)%n+n)%n]))
+		a.hdsPickProject(sel, hdsWsID(spaces[((at+d)%n+n)%n]))
 	}
 	ws := spaces[at]
 	id, label := hdsWsID(ws), i18n.T("herdr.sidebar.wsAll", "All workspaces")
@@ -786,7 +802,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 					ui.Box(c).Height(4).Width(wdt).Radius(2).Background(col)
 				})
 				if pb.Clicked() && sel.Host != nil {
-					a.hdsSetProject(sel.Host.ID, wid)
+					a.hdsPickProject(sel, wid)
 				}
 			}
 		})

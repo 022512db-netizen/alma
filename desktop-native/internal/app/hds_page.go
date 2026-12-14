@@ -52,8 +52,11 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	var top *herdr.Conversation
 	if !screen && paneID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
-		list := a.hdsConversations(sel, &act, a.hdsProject(sel.Host.ID))
-		if len(list) == 0 {
+		pid := a.hdsProject(sel.Host.ID)
+		list := a.hdsConversations(sel, &act, pid)
+		// A project of its own with nothing in it shows the empty page, not
+		// another project's chat (Discord: Taichi94); a stale one falls back.
+		if len(list) == 0 && (pid == "" || sel.State.Snapshot.SpaceOf(pid) == nil) {
 			list = a.hdsConversations(sel, &act, "")
 		}
 		if us := hdsUnits(list); len(us) > 0 {
@@ -194,6 +197,9 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 	}
 	if pane != nil {
 		s.shownPane = pane.ID
+		if live != nil && sel.Host != nil {
+			a.hdsNoteShown(sel.Host.ID, sel.State.Snapshot, live)
+		}
 	} else {
 		s.shownPane = ""
 	}

@@ -144,6 +144,9 @@ type hdsState struct {
 	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
 	wsStyle     string
 	wsCardsOpen bool
+	// lastIn is the pane last open in each project (host, space), for
+	// hdsPickProject.
+	lastIn map[string]string
 	// wsDrag is a card being dragged to a new place (hds_wsstyle.go);
 	// wsDropped, when the last one was let go: its click is not a pick.
 	wsDrag    *hdsWsDrag

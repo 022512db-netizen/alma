@@ -432,7 +432,7 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 							})
 							if it.Clicked() && s.spaceMenu {
 								s.spaceMenu = false
-								a.hdsSetProject(sel.Host.ID, id)
+								a.hdsPickProject(sel, id)
 								s.navScroll.Y = 0
 							}
 						}
@@ -1364,7 +1364,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		ui.Row(c.Key("fg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Gap(5).Padding(0, pad).AlignItems(ui.Center).PassThrough().Children(content)
 	})
 	if b.Clicked() && sel.Host != nil {
-		a.hdsSetProject(sel.Host.ID, id)
+		a.hdsPickProject(sel, id)
 	}
 	if ws != nil && b.RightClicked() {
 		bb := b.Bounds()
