@@ -239,7 +239,10 @@ func mgSwitch(c *ui.Context, p *theme.Palette, b ui.Element, on bool, h, knobD f
 		}
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
-	maxX := b.Bounds().W - 2*inset - knobD
+	// LayoutBounds (pre-transform) so a visual Scale — e.g. a popover's
+	// opening animation or a scaled wrapper — never shrinks maxX in local
+	// coordinates and leaves the knob short of the right end (Discord: WHJXHC).
+	maxX := b.LayoutBounds().W - 2*inset - knobD
 	if maxX <= 0 { // the first frame, before layout
 		maxX = knobD * 13 / 15
 	}

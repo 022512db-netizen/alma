@@ -743,11 +743,9 @@ func (a *App) cmpMCPRow(c *ui.Context, p *theme.Palette, key string, s api.MCSer
 	}
 	toggled := false
 	row.Transition(colorFade(hoverDuration)).Children(func() {
-		ui.Box(c).Margin(0, -3.66).Scale(0.75, 0.75).Children(func() {
-			if cmpSwitch(c, p, s.Name, on, disabled) {
-				toggled = true
-			}
-		})
+		if cmpSwitch(c, p, s.Name, on, disabled) {
+			toggled = true
+		}
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4.875).AlignItems(ui.Center).Children(func() {
 			switch s.Status {
 			case "connected":
