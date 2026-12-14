@@ -130,7 +130,29 @@ func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
 	if a.ux39In(root) {
 		return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
 	}
-	return i18n.T("sidebar.contextMenu.filterByProject", "Filter by {{name}}", "name", sbWsName(ws)), true
+	return i18n.T("sidebar.contextMenu.filterByProject", "Filter by {{name}}", "name", ux40Short(sbWsName(ws))), true
+}
+
+// ux39MenuLabelFit is ux39MenuLabel with the project name trimmed if needed so
+// the localized "Filter by {{name}}" label fits on one line within ux40MenuMax.
+func (a *App) ux39MenuLabelFit(c *ui.Context, t *api.Thread) (string, bool) {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
+		if a.ux39ScopeKey() != "" {
+			return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
+		}
+		return "", false
+	}
+	root := a.ux39Root(*t.WorkspaceID)
+	ws := a.sbWorkspace(root)
+	if ws == nil {
+		return "", false
+	}
+	if a.ux39In(root) {
+		return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
+	}
+	return ux40FitLabel(c, sbWsName(ws), func(name string) string {
+		return i18n.T("sidebar.contextMenu.filterByProject", "Filter by {{name}}", "name", name)
+	}, ux40MenuMax), true
 }
 
 // ux39Toggle is the menu item's click for t.
@@ -159,6 +181,27 @@ func (a *App) ux40NewLabel(t *api.Thread) (string, bool) {
 	return i18n.T("sidebar.contextMenu.newThreadInProject", "New chat in {{name}}", "name", ux40Short(sbWsName(ws))), true
 }
 
+// ux40NewLabelFit is ux40NewLabel with the project/branch name trimmed if
+// needed so the localized label (including trailing verbs like "中新建对话")
+// fits on one line within ux40MenuMax (Discord: WuSix).
+func (a *App) ux40NewLabelFit(c *ui.Context, t *api.Thread) (string, bool) {
+	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
+		return "", false
+	}
+	ws := a.sbWorkspace(*t.WorkspaceID)
+	if ws == nil {
+		return "", false
+	}
+	if ws.IsWorktree && ws.WorktreeBranch != nil && *ws.WorktreeBranch != "" {
+		return ux40FitLabel(c, *ws.WorktreeBranch, func(branch string) string {
+			return i18n.T("sidebar.contextMenu.newThreadOnBranch", "New chat on {{branch}}", "branch", branch)
+		}, ux40MenuMax), true
+	}
+	return ux40FitLabel(c, sbWsName(ws), func(name string) string {
+		return i18n.T("sidebar.contextMenu.newThreadInProject", "New chat in {{name}}", "name", name)
+	}, ux40MenuMax), true
+}
+
 // ux40NameMax is the most characters of a project or branch name the
 // "New thread in" item shows; a longer one ends in "…".
 const ux40NameMax = 24
@@ -176,13 +219,77 @@ func ux40Short(name string) string {
 // item.
 const ux40MenuMax = 320
 
+// sbMenuChromeX is the horizontal chrome of a menuPanel row with an optional
+// leading icon and trailing accessory.
+func sbMenuChromeX(iconW, trailingW float32) float32 {
+	chrome := float32(2*menuPanelPad + 2*menuPanelBorder + 2*sbMenuItemPadX)
+	if iconW > 0 {
+		chrome += iconW + sbMenuItemGap
+	}
+	if trailingW > 0 {
+		chrome += sbMenuItemGap + trailingW
+	}
+	return chrome
+}
+
+// ux40FitLabel formats labelFn(name) so it fits within maxW (including
+// menuPanel + sbMenuItem chrome and slack), shortening name with "…" when
+// full-width CJK runes exceed maxW even after ux40Short.
+func ux40FitLabel(c *ui.Context, raw string, labelFn func(string) string, maxW float32) string {
+	short := ux40Short(raw)
+	lbl := labelFn(short)
+	if c == nil {
+		return lbl
+	}
+	maxTextW := maxW - sbMenuChromeX(sbMenuItemIcon, 0) - sbMenuWidthSlack
+	if maxTextW <= 0 {
+		return lbl
+	}
+	if lw, _ := c.MeasureText(0, ui.Span{Text: lbl, Size: textSm}); lw <= maxTextW {
+		return lbl
+	}
+	r := []rune(short)
+	if len(r) > 0 && r[len(r)-1] == '…' {
+		r = r[:len(r)-1]
+	}
+	lo, hi := 1, len(r)-1
+	best := ""
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		trimmed := strings.TrimSpace(string(r[:mid]))
+		if trimmed == "" {
+			lo = mid + 1
+			continue
+		}
+		cand := labelFn(trimmed + "…")
+		if lw, _ := c.MeasureText(0, ui.Span{Text: cand, Size: textSm}); lw <= maxTextW {
+			best = cand
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	if best != "" {
+		return best
+	}
+	return lbl
+}
+
+// sbMenuWidthFor grows menu width w (up to maxW when > 0) so a sbMenuItemSized
+// row with iconW and trailingW fits label on one line without wrapping.
+func sbMenuWidthFor(c *ui.Context, w float32, label string, iconW, trailingW, maxW float32) float32 {
+	lw, _ := c.MeasureText(0, ui.Span{Text: label, Size: textSm})
+	need := float32(math.Ceil(float64(lw + sbMenuChromeX(iconW, trailingW) + sbMenuWidthSlack)))
+	if maxW > 0 {
+		need = min(need, maxW)
+	}
+	return max(w, need)
+}
+
 // ux40MenuWidth is the thread menu's width w, grown so the "New thread in
 // <project>" item fits on one line: a long project name wrapped it.
 func ux40MenuWidth(c *ui.Context, w float32, label string) float32 {
-	lw, _ := c.MeasureText(0, ui.Span{Text: label, Size: textSm})
-	// The item's padding, icon and gap, the panel's padding and border.
-	need := float32(math.Ceil(float64(lw))) + 2*6.5 + 14 + 6.5 + 2*3.25 + 2 + 1
-	return max(w, min(need, ux40MenuMax))
+	return sbMenuWidthFor(c, w, label, sbMenuItemIcon, 0, ux40MenuMax)
 }
 
 // ---- ux41: Turn into project ----

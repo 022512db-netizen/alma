@@ -42,17 +42,35 @@ func (a *App) sbOpenMenu(id string, x, y float32) {
 	a.armedDelete = ""
 }
 
+const (
+	sbMenuItemPadX   = 6.5
+	sbMenuItemIcon   = 14
+	sbMenuItemGap    = 6.5
+	sbMenuWidthSlack = 4 // rounding + DirectWrite/CoreText CJK metric headroom
+)
+
 // sbMenuItem is ContextMenuItem: px-2 py-1.5, gap-2, a 14px icon and
 // text-sm that wraps (w-48 menus wrap "Remove from Favorites"), mb 1.625
 // under the next item; hover bg-muted.
 func sbMenuItem(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
-	return sbMenuItemSized(c, p, key, icon, 14, iconFg, label, fg, trailing)
+	return sbMenuItemSized(c, p, key, icon, sbMenuItemIcon, iconFg, label, fg, trailing)
+}
+
+// sbMenuItemSingleLine is sbMenuItem with single-line ellipsis truncation so
+// dynamic project, branch, and space labels never wrap onto a second line with
+// an orphan character even if they hit ux40MenuMax (Discord: WuSix).
+func sbMenuItemSingleLine(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
+	return sbMenuItemBuild(c, p, key, icon, sbMenuItemIcon, iconFg, label, fg, trailing, true)
 }
 
 // sbMenuItemSized is sbMenuItem with the icon's size: an svg Radix lets
 // shrink renders smaller beside a label that wraps.
 func sbMenuItemSized(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconSize float32, iconFg ui.Color, label string, fg ui.Color, trailing func()) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0).
+	return sbMenuItemBuild(c, p, key, icon, iconSize, iconFg, label, fg, trailing, false)
+}
+
+func sbMenuItemBuild(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, iconSize float32, iconFg ui.Color, label string, fg ui.Color, trailing func(), singleLine bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).MinHeight(26).Radius(radiusSm).Padding(4.875, sbMenuItemPadX).Gap(sbMenuItemGap).AlignItems(ui.Center).Label(label).Margin(0, 0, 1.625, 0).
 		FocusRing(false) // the keyboard's item is highlighted as the pointer's is
 	if b.Hovered() || b.FocusVisible() {
 		b.Background(p.Muted)
@@ -64,7 +82,10 @@ func sbMenuItemSized(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, 
 		if icon != nil {
 			ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(iconFg).Shrink(0)
 		}
-		ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+		txt := ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
+		if singleLine {
+			txt.SingleLine().Ellipsis("…")
+		}
 		if trailing != nil {
 			trailing()
 		}
@@ -113,6 +134,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	}
 	gtd := a.sidebarMode == "gtd"
 	proj := a.sidebarMode == "project"
+	batch := a.selectMode && a.selected[t.ID]
 	w := float32(156)
 	if gtd {
 		w = 182
@@ -120,8 +142,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	if t.ID == a.sb.pers.id && !a.selectMode {
 		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
 	}
-	if lbl, ok := a.ux40NewLabel(t); ok && !(gtd && a.selectMode && a.selected[t.ID]) {
-		w = ux40MenuWidth(c, w, lbl)
+	var newInLbl string
+	if !batch {
+		if lbl, ok := a.ux40NewLabelFit(c, t); ok {
+			newInLbl = lbl
+			w = ux40MenuWidth(c, w, lbl)
+		}
 	}
 	ui.Overlay(c, func() {
 		panel := menuPanel(ui.Column(c.Key("sb-thread-menu")), p, w)
@@ -141,8 +167,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				py += pb.Y
 			}
 			now := c.Now()
-			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
-				b := sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)
+			itemEl := func(b ui.Element, key string) bool {
 				a.ux20MenuItemFocus(b, key, &first)
 				if b.Hovered() && s.subOpen != "" {
 					// Coyote time: hold the open submenu while the pointer
@@ -155,6 +180,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					}
 				}
 				return b.Clicked() && open
+			}
+			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+				return itemEl(sbMenuItem(c, p, key, icon, iconFg, label, fg, nil), key)
+			}
+			itemSingle := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+				return itemEl(sbMenuItemSingleLine(c, p, key, icon, iconFg, label, fg, nil), key)
 			}
 			sub := func(key string, icon *ui.SVG, label string) {
 				b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
@@ -300,8 +331,8 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if lbl, ok := a.ux40NewLabel(t); ok {
-				if item("newin", luSquarePen, p.Foreground, lbl, p.Foreground) { // ux39_project_scope.go
+			if newInLbl != "" {
+				if itemSingle("newin", luSquarePen, p.Foreground, newInLbl, p.Foreground) { // ux39_project_scope.go
 					a.sbNewThreadIn(*t.WorkspaceID)
 					close()
 				}
@@ -371,11 +402,21 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 	if fixed {
 		w = 208
 	}
+	var scopeLbl string
+	if s.subOpen == "more" {
+		if lbl, ok := a.ux39MenuLabelFit(c, t); ok {
+			scopeLbl = lbl
+			w = ux40MenuWidth(c, w, lbl)
+		}
+	}
 	sp := menuPanel(ui.Column(c.Key("sb-sub-"+s.subOpen)), p, 0).MinWidth(w).Absolute().Left(x).Top(y)
 	if fixed {
 		sp.Width(w)
 	} else {
 		sp.Width(ui.Auto)
+		if s.subOpen == "more" {
+			sp.MaxWidth(ux40MenuMax)
+		}
 	}
 	sp.FocusGroup(ui.Vertical)
 	sp.Children(func() {
@@ -391,6 +432,12 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			a.persPastSub(c, p, fs, close) // d6_persona.go
 		case "more":
 			a.sbMoreItems(c, p, t, func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+				if key == "scope" {
+					if scopeLbl != "" {
+						label = scopeLbl
+					}
+					return fs(sbMenuItemSingleLine(c, p, key, icon, iconFg, label, fg, nil)).Clicked()
+				}
 				return fs(sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)).Clicked()
 			}, func(key string, icon *ui.SVG, label string, on bool) bool {
 				return fs(sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
@@ -664,9 +711,30 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		s.wsMenu, s.wsMenuPres = nil, presence{}
 		return
 	}
+	canOpen := ws.RemoteHostID == nil || *ws.RemoteHostID == ""
+	openLabel := ""
+	if canOpen {
+		openLabel = i18n.T("workspace.openInExplorer", "Open in Explorer")
+		if runtime.GOOS == "darwin" {
+			openLabel = i18n.T("workspace.openInFinder", "Open in Finder")
+		}
+	}
+	sps := a.ux72Spaces()
+	in := a.ux72SpaceOf(ws.ID)
+	w := float32(156)
+	if openLabel != "" {
+		w = ux40MenuWidth(c, w, openLabel)
+	}
+	for _, sp := range sps {
+		var trW float32
+		if sp.ID == in {
+			trW = 13 + sbMenuItemGap // luCheck Size(13) + MarginStart(6.5)
+		}
+		w = sbMenuWidthFor(c, w, sp.Name, sbMenuItemIcon, trW, ux40MenuMax)
+	}
 	ui.Overlay(c, func() {
-		panel := menuPanel(ui.Column(c.Key("sb-ws-menu")), p, 156)
-		x, y, dx := mrCtxPosC(c, s.wsMenuLast.x, s.wsMenuLast.y, 156, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
+		panel := menuPanel(ui.Column(c.Key("sb-ws-menu")), p, w)
+		x, y, dx := mrCtxPosC(c, s.wsMenuLast.x, s.wsMenuLast.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
@@ -689,13 +757,8 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				menuSeparator(c, p)
 			}
-			canOpen := ws.RemoteHostID == nil || *ws.RemoteHostID == ""
 			if canOpen {
-				label := i18n.T("workspace.openInExplorer", "Open in Explorer")
-				if runtime.GOOS == "darwin" {
-					label = i18n.T("workspace.openInFinder", "Open in Finder")
-				}
-				if sbMenuItem(c, p, "open", sbIFolderOpen, p.Foreground, label, p.Foreground, nil).Clicked() && open {
+				if sbMenuItem(c, p, "open", sbIFolderOpen, p.Foreground, openLabel, p.Foreground, nil).Clicked() && open {
 					openExternal("file://" + ws.Path)
 					s.wsMenu = nil
 				}
@@ -707,18 +770,17 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				a.sbFilterMenu(c, p, ws.ID, open)
 				canOpen = true
 			}
-			if sps := a.ux72Spaces(); len(sps) > 0 { // ux72_spaces.go: move to a workspace
+			if len(sps) > 0 { // ux72_spaces.go: move to a workspace
 				if canOpen {
 					menuSeparator(c, p)
 				}
 				ui.Text(c, i18n.T("sidebar.contextMenu.spaceMove", "Workspace")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
-				in := a.ux72SpaceOf(ws.ID)
 				for _, sp := range sps {
 					var tr func()
 					if sp.ID == in {
 						tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
 					}
-					if sbMenuItem(c, p, "sp-"+sp.ID, luLayers, p.MutedForeground, sp.Name, p.Foreground, tr).Clicked() && open {
+					if sbMenuItemSingleLine(c, p, "sp-"+sp.ID, luLayers, p.MutedForeground, sp.Name, p.Foreground, tr).Clicked() && open {
 						to := sp.ID
 						if sp.ID == in {
 							to = ""

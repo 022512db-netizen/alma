@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	bzMenuMinW   = 156        // min-w-48 / w-48
-	bzSubMinW    = 143        // min-w-44
-	bzSubMaxW    = 208        // max-w-64
-	bzMenuChrome = 3.25*2 + 2 // p-1 + the 1px border
-	bzItemPadX   = 6.5 * 2    // px-2
-	bzBarCompact = 390        // @max-[30rem]: the address row takes its own line
+	bzMenuMinW   = 156                                                   // min-w-48 / w-48
+	bzSubMinW    = 143                                                   // min-w-44
+	bzSubMaxW    = 208                                                   // max-w-64
+	bzMenuChrome = menuPanelPad*2 + menuPanelBorder*2 + sbMenuWidthSlack // menuPanel Padding(4) + 1px border + slack
+	bzItemPadX   = sbMenuItemPadX * 2                                    // px-2
+	bzBarCompact = 390                                                   // @max-[30rem]: the address row takes its own line
 )
 
 func bzTextW(c *ui.Context, s string) float32 {

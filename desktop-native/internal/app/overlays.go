@@ -95,13 +95,18 @@ func (a *App) goForward() {
 
 // menuPanel styles a popover panel the way Alma's DropdownMenuContent
 // looks: bg-popover, 1px border, rounded-md, p-1, shadow-md.
+const (
+	menuPanelPad    = 4 // menuPanel Padding(4)
+	menuPanelBorder = 1 // menuPanel Border(1, ...)
+)
+
 func menuPanel(panel ui.Element, p *theme.Palette, w float32) ui.Element {
 	// Magpie's .pop.row-menu: 11 round, 4 in, a 1px --line edge over
 	// --pop-bg's frosted white, and --shadow under it. It clips what it
 	// holds to its rounded inside (.pop's overflow: hidden), so a row
 	// that runs edge to edge never paints over the corners; its own
 	// shadow, blur and edge are drawn outside the clip.
-	return w3Menu(panel.Width(w).Padding(4).Gap(1).Radius(mgPopRadius).Clip().Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border).
+	return w3Menu(panel.Width(w).Padding(menuPanelPad).Gap(1).Radius(mgPopRadius).Clip().Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(menuPanelBorder, p.Border).
 		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))) // w3_retro.go
 }
 
@@ -155,8 +160,8 @@ func (a *App) threadMenu(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	// 5 items at 26 + 4 × mb-0.5, a separator with collapsed my-1,
-	// p-1 and the 1px border.
-	const w, h = 156, 5*26 + 4*1.625 + 3.25 + 1 + 3.25 + 2*3.25 + 2
+	// menuPanel padding and 1px border.
+	const w, h = 156, 5*26 + 4*1.625 + 3.25 + 1 + 3.25 + 2*menuPanelPad + 2*menuPanelBorder
 	// Radix positions at the integer pointer position, sideOffset 2 in x,
 	// flipped to its left near the right edge (mr_ctxmenu.go).
 	x, y, dx := mrCtxPosC(c, m.x, m.y, w, h)
