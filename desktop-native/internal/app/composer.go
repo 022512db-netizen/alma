@@ -220,6 +220,16 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					}
 					return true
 				}
+				if k.Key == ui.KeyEnter && (k.Mods == 0 || k.Mods == ui.Shift) {
+					st, en := k.Selection()
+					if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go (X: @JonahFu)
+						k.SetText(s)
+						a.draft[key] = s
+						a.cmp.caret, a.cmp.caretKey = at, key
+						a.update(func() {})
+						return true
+					}
+				}
 				if (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 {
 					st, en := k.Selection()
 					if st == en {

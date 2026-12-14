@@ -696,6 +696,14 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						a.hdcSubmit(ps, d, onSent)
 						return true
 					}
+					if k.Key == ui.KeyEnter && k.Mods == ui.Shift {
+						st, en := k.Selection()
+						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go (X: @JonahFu)
+							k.SetText(s)
+							d.text, d.caret = s, at
+							return true
+						}
+					}
 					return false
 				})
 			w3Field(ta) // w3_retro.go: the sunken field, as Alma's composer
