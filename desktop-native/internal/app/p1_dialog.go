@@ -1,6 +1,8 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -17,7 +19,7 @@ import (
 // p1HdcDialogHead draws the header row for hdcDialog's key.
 func p1HdcDialogHead(c *ui.Context, p *theme.Palette, key, title string, onClose func()) {
 	padX := float32(16.25)
-	if key == "e1-anno" || key == "hdc-subagent" {
+	if key == "e1-anno" || key == "hdc-subagent" || strings.HasPrefix(key, "hdc-subagent:") {
 		padX = 19.5
 	}
 	fg := ui.Hex("#364153")

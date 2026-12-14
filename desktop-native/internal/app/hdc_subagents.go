@@ -385,8 +385,42 @@ type hdcSubDlg struct {
 }
 
 func (a *App) hdcOpenSubagent(ps *hdcPaneSt, t *herdr.ToolCall) {
+	a.hdcCloseOtherSubDialogs(ps)
 	tc := *t
 	ps.subDlg = hdcSubDlg{tool: &tc, open: true, phase: "loading", pres: ps.subDlg.pres}
+	if ps.sel != nil {
+		a.artAgentsNotePaneActive(true, hdcSplitID(ps.sel.HostID, ps.sel.Pane.ID))
+	}
+}
+
+// hdcCloseOtherSubDialogs closes any other split pane's open subagent log
+// dialog so opening a subagent from either split pane never stacks modals.
+func (a *App) hdcCloseOtherSubDialogs(keep *hdcPaneSt) {
+	hdcStatesMu.Lock()
+	main := hdcStates[a]
+	hdcStatesMu.Unlock()
+	if main != nil {
+		for _, p := range main.panes {
+			if p != nil && p != keep && p.subDlg.open {
+				p.subDlg.open = false
+			}
+		}
+	}
+	hdcSplitMu.Lock()
+	sp := hdcSplits[a]
+	hdcSplitMu.Unlock()
+	if sp != nil {
+		for _, pane := range sp.panes {
+			if pane == nil || pane.st == nil {
+				continue
+			}
+			for _, p := range pane.st.panes {
+				if p != nil && p != keep && p.subDlg.open {
+					p.subDlg.open = false
+				}
+			}
+		}
+	}
 }
 
 // hdcSubagentDialog follows the subagent's transcript every two seconds
@@ -477,7 +511,11 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 	if calls > 0 {
 		meta = append(meta, hdcPlural("herdr.subagent.calls", "{{count}} tool call", "{{count}} tool calls", calls))
 	}
-	hdcDialog(c, p, "hdc-subagent", &d.pres, d.open, func() { d.open = false }, 720, .8, title, func() {
+	dlgKey := "hdc-subagent"
+	if ps.key != "" {
+		dlgKey = "hdc-subagent:" + ps.key
+	}
+	hdcDialog(c, p, dlgKey, &d.pres, d.open, func() { d.open = false }, 720, .8, title, func() {
 		ui.Column(c.Key("hdc-sub-body")).FillWidth().Padding(0, 19.5, 19.5, 19.5).Children(func() {
 			ui.Text(c.Key("meta"), strings.Join(meta, " · ")).FontSize(12.5).TextColor(p.MutedForeground).TextAlign(ui.Start).Margin(-3.25, 0, 16.25, 0)
 			switch d.phase {

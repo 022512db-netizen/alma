@@ -156,7 +156,7 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 		return
 	}
 	ui.Column(c.Key("hdc-split")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-		a.splitBranch(c, p, tree, false, &splitFrame{
+		f := &splitFrame{
 			current: cur,
 			key:     func(id string) any { return a.hdcSplitPaneOf(id) },
 			leaf: func(c *ui.Context, p *theme.Palette, id string, _ bool) {
@@ -171,8 +171,59 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 				a.hdcSplitLeaf(c, p, id, cur)
 			},
 			store: func() { a.hdcSplitSet(s.trees) },
-		})
+		}
+		a.splitBranch(c, p, tree, false, f)
+		a.artAgentsSyncSplitFocus(true, f.leaves)
 	})
+}
+
+// hdcSplitTree returns the active herdr split tree containing cur without
+// triggering a disk load when the split map has not been initialized yet.
+func (a *App) hdcSplitTree(cur string) *cvSplitBranch {
+	if cur == "" {
+		return nil
+	}
+	hdcSplitMu.Lock()
+	s := hdcSplits[a]
+	hdcSplitMu.Unlock()
+	if s == nil {
+		return nil
+	}
+	return cvSplitTreeOf(s.trees, cur)
+}
+
+// hdcSplitPaneState returns the live selection, chat state and pane state
+// for split pane id (either the routed chat or a split pane beside it).
+func (a *App) hdcSplitPaneState(id string) (*hdcSel, *hdcState, *hdcPaneSt) {
+	if id == "" {
+		return nil, nil, nil
+	}
+	sel := a.hdcSelection()
+	if sel != nil && hdcSplitID(sel.HostID, sel.Pane.ID) == id {
+		hs := a.hdcSt()
+		if hs.store == nil || hs.key != sel.HostID+":"+sel.Pane.ID {
+			return sel, hs, nil
+		}
+		return sel, hs, hs.pane(sel)
+	}
+	hdcSplitMu.Lock()
+	s := hdcSplits[a]
+	var sp *hdcSplitPane
+	if s != nil {
+		sp = s.panes[id]
+	}
+	hdcSplitMu.Unlock()
+	if sp == nil {
+		return nil, nil, nil
+	}
+	spSel := sp.sel
+	if spSel == nil {
+		spSel = a.hdcSplitSel(sp, id)
+	}
+	if spSel == nil || sp.st == nil || sp.st.store == nil || sp.st.key != spSel.HostID+":"+spSel.Pane.ID {
+		return spSel, sp.st, nil
+	}
+	return spSel, sp.st, sp.st.pane(spSel)
 }
 
 // hdcSplitForget stops the chats no longer beside the routed one, and the

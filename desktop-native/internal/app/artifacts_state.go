@@ -127,8 +127,10 @@ type artState struct {
 
 	// mentions: whether the composer has attachments (mentionPageVisibleAtom).
 	mentionsVisible bool
-	// agents: whether the chat started a subagent (dock_agents.go).
+	// agents: whether the chat (or any split pane beside it) started a
+	// subagent, and split-screen pane focus / selection (dock_agents.go).
 	agentsVisible bool
+	agents        artAgentsState
 	// boardVisible: an Alma chat shows Boards only when its project has a
 	// board (bd_dock.go artBoardFrame); boardKey is what it was worked
 	// out for.
@@ -185,7 +187,11 @@ var (
 
 // artS returns the dock state, creating it on first use.
 func (a *App) artS() *artState {
-	hd := a.artHdMode()
+	return a.artSFor(a.artHdMode())
+}
+
+// artSFor returns either the herdr or Alma dock state, creating it on first use.
+func (a *App) artSFor(hd bool) *artState {
 	artStatesMu.Lock()
 	defer artStatesMu.Unlock()
 	if hd {

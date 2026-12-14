@@ -7101,7 +7101,12 @@
         "dispatched": "Dispatched runs",
         "pick": "Show outputs of",
         "working": "Working…",
-        "toggle": "Outputs and subtasks"
+        "toggle": "Outputs and subtasks",
+        "allPanes": "All",
+        "paneLeft": "Left",
+        "paneRight": "Right",
+        "paneTop": "Top",
+        "paneBottom": "Bottom"
     },
     "board": {
         "title": "Boards",

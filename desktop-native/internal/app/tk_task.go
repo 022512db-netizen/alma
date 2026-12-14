@@ -283,6 +283,9 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 				if open {
 					a.tsTaskCollapsePinned(m, key, card, h)
 				}
+				if m != nil && m.ThreadID != "" {
+					a.artAgentsNotePaneActive(false, m.ThreadID)
+				}
 			}
 			h.Children(func() {
 				ui.Box(c).Size(19.5, 19.5).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {

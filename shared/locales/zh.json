@@ -7078,7 +7078,12 @@
         "dispatched": "派单",
         "pick": "查看谁的产物",
         "working": "进行中…",
-        "toggle": "产物与子任务"
+        "toggle": "产物与子任务",
+        "allPanes": "全部",
+        "paneLeft": "左侧",
+        "paneRight": "右侧",
+        "paneTop": "上方",
+        "paneBottom": "下方"
     },
     "board": {
         "title": "看板",

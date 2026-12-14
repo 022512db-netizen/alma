@@ -7028,7 +7028,12 @@
         "dispatched": "依頼したタスク",
         "pick": "表示する成果物",
         "working": "作業中…",
-        "toggle": "成果物とサブタスク"
+        "toggle": "成果物とサブタスク",
+        "allPanes": "すべて",
+        "paneLeft": "左",
+        "paneRight": "右",
+        "paneTop": "上",
+        "paneBottom": "下"
     },
     "board": {
         "title": "ボード",

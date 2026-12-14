@@ -175,7 +175,11 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	a.artHealBinding()
 	a.artPoll()
 	a.artHdFrame()     // hd_art.go
+	wasAgents := s.agentsVisible
 	a.artAgentsFrame() // dock_agents.go
+	if s.agentsVisible != wasAgents {
+		c.Invalidate()
+	}
 	a.artBoardFrame()  // bd_dock.go
 	a.lgDockFrame()    // lg_battle.go
 	a.artHdReap()      // hd_art.go
@@ -261,7 +265,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				if !a.artReady() {
-					if !s.hd && (s.tab == artTabOutputs && a.artChatThread(s) != "" ||
+					if !s.hd && ((s.tab == artTabOutputs || s.tab == artTabAgents) && a.artChatThread(s) != "" ||
 						s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) ||
 						s.tab == artTabPreview && s.wsID == "" && len(a.bpWorkspace("").tabs) > 0) {
 						a.artContent(c, p, s)

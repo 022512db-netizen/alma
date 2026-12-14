@@ -226,15 +226,26 @@ func (o *outCollector) list(cwd string, local bool) []outFile {
 	return out
 }
 
+// outCache memoizes one thread's derived outputs and subagent tasks.
+type outCache struct {
+	memo  outMemo
+	links outLinkMemo
+	built bool
+	sig   uint64
+	files []outFile
+	tasks []outTask
+}
+
 // outPanelSt is one panel's own state.
 type outPanelSt struct {
-	task   string // the subagent whose outputs are shown; "" is the conversation's own
-	pick   bool   // the picker's menu is open
-	pickP  presence
-	sub    outSubMemo
-	sel    string // the picked file's path; "" is the newest
-	focus  string // the row the arrows moved to, focused on its next frame
-	scroll ui.ScrollState
+	task     string // the subagent whose outputs are shown; "" is the conversation's own
+	taskPane string // split pane owning task when opened from another split pane; "" is the routed pane
+	pick     bool   // the picker's menu is open
+	pickP    presence
+	sub      outSubMemo
+	sel      string // the picked file's path; "" is the newest
+	focus    string // the row the arrows moved to, focused on its next frame
+	scroll   ui.ScrollState
 
 	// The file open in full (out_view.go); "" is the list.
 	view       string
@@ -247,12 +258,28 @@ type outPanelSt struct {
 	mdBg       ui.Color
 
 	// What was read last, and the signature of the calls it came from.
-	memo  outMemo
-	links outLinkMemo
-	built bool
-	sig   uint64
-	files []outFile
-	tasks []outTask
+	memo     outMemo
+	links    outLinkMemo
+	built    bool
+	sig      uint64
+	files    []outFile
+	tasks    []outTask
+	byThread map[string]*outCache
+}
+
+func (st *outPanelSt) threadCache(threadID string) *outCache {
+	if st.byThread == nil {
+		st.byThread = map[string]*outCache{}
+	}
+	c := st.byThread[threadID]
+	if c == nil {
+		if len(st.byThread) >= 16 {
+			clear(st.byThread)
+		}
+		c = &outCache{}
+		st.byThread[threadID] = c
+	}
+	return c
 }
 
 // outOps is what the panel can do with a file.
@@ -334,6 +361,9 @@ func (a *App) outPicker(c *ui.Context, p *theme.Palette, st *outPanelSt, tasks [
 		pick := func(id string) {
 			if st.pick {
 				st.task, st.sel, st.pick = id, "", false
+				if id == "" {
+					st.taskPane = ""
+				}
 			}
 		}
 		if outPickItem(c.Key("main"), p, func() { ui.Icon(c, outIPanel).Size(13, 13).Shrink(0).TextColor(p.MutedForeground) },
@@ -978,11 +1008,48 @@ func artIsSubagentCall(name string, pt *api.Part) bool {
 	return kind != "" && hasPrompt
 }
 
+// artThreadWsPath resolves threadID's workspace path for output paths,
+// falling back to the dock's bound workspace path.
+func (a *App) artThreadWsPath(s *artState, threadID string) string {
+	if threadID != "" && threadID == s.threadID && s.wsPath != "" {
+		return s.wsPath
+	}
+	if t := a.threadByID(threadID); t != nil {
+		if wsID := artTargetWorkspace(t); wsID != "" {
+			for i := range a.sb.workspaces {
+				if a.sb.workspaces[i].ID == wsID && a.sb.workspaces[i].Path != "" {
+					return a.sb.workspaces[i].Path
+				}
+			}
+		}
+	}
+	return s.wsPath
+}
+
+// artJumpToTask jumps to a subagent's message: when threadID is already
+// shown in a split pane alongside a.current, scroll that split pane in
+// place without re-routing (which would close or rebind the dock).
+func (a *App) artJumpToTask(threadID, messageID string) {
+	if threadID != "" && messageID != "" && a.cvSplitShowsThread(threadID) {
+		if ts := a.states[threadID]; ts != nil && ts.data != nil {
+			for i := range ts.data.Messages {
+				m := &ts.data.Messages[i]
+				if m.ID == messageID || (m.SlotID != nil && *m.SlotID == messageID) {
+					a.czScrollToRow(ts, i)
+					return
+				}
+			}
+		}
+	}
+	a.srcJumpTo(threadID, messageID)
+}
+
 // artOutputs reads an Alma chat's files and subagents from its tool parts,
 // worked out again only when they change.
 func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]outFile, []outTask) {
-	st := &s.outputs
-	sig := outSig(0, threadID+"\x00"+s.wsPath, len(msgs))
+	wsPath := a.artThreadWsPath(s, threadID)
+	st := s.outputs.threadCache(threadID)
+	sig := outSig(0, threadID+"\x00"+wsPath, len(msgs))
 	for i := range msgs {
 		m := &msgs[i]
 		sig = artOutSig(sig, m.ID, m.Role() == "assistant", m.Message.Parts)
@@ -990,9 +1057,8 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
 	}
-	col := outCollector{cwd: s.wsPath, home: hdcHome()}
+	col := outCollector{cwd: wsPath, home: hdcHome()}
 	var tasks []outTask
-	wsPath := s.wsPath
 	for i := range msgs {
 		m := &msgs[i]
 		at := outParseTime(m.CreatedAt)
@@ -1009,7 +1075,7 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 			}
 			callID, output := pt.ToolCallID, pt.Output
 			tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: artToolActive(pt.State),
-				failed: pt.State == "output-error", at: at, open: func() { a.srcJumpTo(threadID, msgID) },
+				failed: pt.State == "output-error", at: at, open: func() { a.artJumpToTask(threadID, msgID) },
 				output: func(m *outSubMemo) outTaskOut { return a.artSubOutputs(threadID, msgID, callID, output, wsPath, at, m) }})
 		})
 	}
@@ -1029,7 +1095,7 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 			failed: r.status == "failed", at: r.at, open: func() { a.openThread(r.threadID) },
 			output: func(m *outSubMemo) outTaskOut { return a.artRunOutputs(r, wsPath, m) }})
 	}
-	st.built, st.sig, st.files, st.tasks = true, sig, col.list(s.wsPath, true), tasks
+	st.built, st.sig, st.files, st.tasks = true, sig, col.list(wsPath, true), tasks
 	return st.files, st.tasks
 }
 
@@ -1083,8 +1149,22 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	var files []outFile
 	var tasks []outTask
-	if id := a.artChatThread(s); a.states[id] != nil && a.states[id].data != nil {
-		files, tasks = a.artOutputs(s, id, a.states[id].data.Messages)
+	cur := a.artChatThread(s)
+	usedSplit := false
+	if s.outputs.task != "" && s.outputs.taskPane != "" && s.outputs.taskPane != cur {
+		if a.cvSplitShowsThread(s.outputs.taskPane) && a.states[s.outputs.taskPane] != nil && a.states[s.outputs.taskPane].data != nil {
+			sf, st := a.artOutputs(s, s.outputs.taskPane, a.states[s.outputs.taskPane].data.Messages)
+			if outPicked(&s.outputs, st) != nil {
+				files, tasks, usedSplit = sf, st, true
+			} else {
+				s.outputs.taskPane = ""
+			}
+		} else {
+			s.outputs.taskPane = ""
+		}
+	}
+	if !usedSplit && cur != "" && a.states[cur] != nil && a.states[cur].data != nil {
+		files, tasks = a.artOutputs(s, cur, a.states[cur].data.Messages)
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
@@ -1102,8 +1182,38 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	hs := a.hdcSt()
 	sel := a.hdcSelection()
 	var ps *hdcPaneSt
+	var routedPs *hdcPaneSt
 	if sel != nil && hs.store != nil && hs.key == sel.HostID+":"+sel.Pane.ID {
-		ps = hs.pane(sel)
+		routedPs = hs.pane(sel)
+		ps = routedPs
+	}
+	usedSplit := false
+	if sel != nil && s.outputs.task != "" && s.outputs.taskPane != "" {
+		cur := hdcSplitID(sel.HostID, sel.Pane.ID)
+		if s.outputs.taskPane != cur {
+			tree := a.hdcSplitTree(cur)
+			if tree != nil && cvSplitHas(cvSplitNode{br: tree}, s.outputs.taskPane) {
+				if spSel, spSt, spPs := a.hdcSplitPaneState(s.outputs.taskPane); spSel != nil && spSt != nil && spSt.store != nil && spPs != nil {
+					st := spSt.store.State()
+					sf, stasks := a.hdcOutputs(spPs, herdr.WithCommandEchoes(st.Items, st.Queued, spPs.echoes))
+					if outPicked(&s.outputs, stasks) != nil {
+						sel, hs, ps, files, tasks, usedSplit = spSel, spSt, spPs, sf, stasks, true
+						if routedPs != nil && routedPs != spPs {
+							hdcOutSubStop(routedPs)
+						}
+					} else {
+						hdcOutSubStop(spPs)
+						s.outputs.taskPane = ""
+					}
+				} else {
+					s.outputs.taskPane = ""
+				}
+			} else {
+				s.outputs.taskPane = ""
+			}
+		}
+	}
+	if !usedSplit && sel != nil && hs.store != nil && hs.key == sel.HostID+":"+sel.Pane.ID && ps != nil {
 		st := hs.store.State()
 		files, tasks = a.hdcOutputs(ps, herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes))
 		if outPicked(&s.outputs, tasks) == nil {

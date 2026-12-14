@@ -908,6 +908,24 @@ func (a *App) cvSplitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, t
 	}
 	f.leaf = func(c *ui.Context, p *theme.Palette, id string, tr bool) { a.cvSplitLeaf(c, p, id, tr, f.top, body) }
 	a.splitBranch(c, p, b, topRight, f)
+	a.artAgentsSyncSplitFocus(false, f.leaves)
+}
+
+// cvSplitShowsThread reports whether threadID is visible in the currently
+// shown split tree alongside a.current.
+func (a *App) cvSplitShowsThread(threadID string) bool {
+	if threadID == "" || a.current == "" {
+		return false
+	}
+	tree := cvSplitTreeOf(a.cvs.trees, a.current)
+	return tree != nil && cvSplitHas(cvSplitNode{br: tree}, threadID)
+}
+
+// splitLeafEl pairs a rendered split leaf's id with its container element
+// so the Subagents dock can follow whichever pane is focused or clicked.
+type splitLeafEl struct {
+	id string
+	el ui.Element
 }
 
 // splitFrame is what a split host hands splitBranch: the pane routed to
@@ -918,11 +936,12 @@ type splitFrame struct {
 	current string
 	// lift is how far the host reaches up past the header's hairline;
 	// dividers at the top start under it rather than poke through it.
-	lift  float32
-	top   bool // the branch or leaf being built touches the host's top
-	key   func(id string) any
-	leaf  func(c *ui.Context, p *theme.Palette, id string, topRight bool)
-	store func()
+	lift   float32
+	top    bool // the branch or leaf being built touches the host's top
+	key    func(id string) any
+	leaf   func(c *ui.Context, p *theme.Palette, id string, topRight bool)
+	store  func()
+	leaves []splitLeafEl
 }
 
 // splitBranch builds b for f (cvSplitBranch).
@@ -1010,6 +1029,9 @@ func (a *App) splitBranch(c *ui.Context, p *theme.Palette, b *cvSplitBranch, top
 				}
 				f.top = top
 			})
+			if ch.br == nil {
+				f.leaves = append(f.leaves, splitLeafEl{id: ch.id, el: cell})
+			}
 		}
 		// The dividers' hit areas, wider than the hairlines they draw and
 		// over both neighbours.
