@@ -143,6 +143,8 @@ class ScrollMemo {
     var tailTop = 0f
     /** Each tail message's top inside the newest exchange (the fallback landing spot). */
     val tailOffsets = HashMap<String, Int>()
+    /** Last time a blank page was rebuilt (`rescueBlankRows`). */
+    var rebuiltAt: Instant = Instant.EPOCH
 }
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
@@ -482,7 +484,9 @@ fun ChatView(
             listState.scrollToItem(bottomIndex)
             delay(300)
             logLayout("after nudge")
-            if (model.messages.isEmpty() || !rowsOffScreen() || rescueGeneration >= 2) return@launch
+            if (model.messages.isEmpty() || !rowsOffScreen()) return@launch
+            if (java.time.Duration.between(memo.rebuiltAt, Instant.now()).toMillis() < 5_000L) return@launch
+            memo.rebuiltAt = Instant.now()
             rescueGeneration += 1
             Log.view.error("rows still off screen ${short(model.threadId)}; rebuilding the page ($rescueGeneration)")
             delay(500)

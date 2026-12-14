@@ -9,6 +9,8 @@ struct ThreadLedger: Sendable {
     private var tombstones: [String: Date] = [:]
     private var pathDropped: [String: Date] = [:]
     private var order: [String] = []
+    private var fetchSeq: UInt64 = 0
+    private var appliedSeq: UInt64 = 0
     private static let bound = 1000
 
     mutating func markLiveWrite(_ id: String, at now: Date = Date()) {
@@ -58,13 +60,151 @@ struct ThreadLedger: Sendable {
             list[i] = m
             return
         }
-        if let slot = m.metadata.slotId, let i = list.firstIndex(where: { $0.slotId == slot && $0.id != m.id }) {
+        if let slot = m.metadata.slotId, !slot.isEmpty, let i = list.firstIndex(where: { $0.slotId == slot && $0.id != m.id }) {
             for dropped in list[i...] { markPathDropped(dropped.id) }
             list.removeSubrange(i...)
             list.append(m)
             return
         }
         list.append(m)
+    }
+
+    // MARK: Fetches
+
+    /// One server fetch: its place in line and when it was requested.
+    struct FetchTicket: Sendable, Equatable {
+        let seq: UInt64
+        let requestedAt: Date
+    }
+
+    /// What a landed fetch makes of the list, or nil when it is stale.
+    struct Applied {
+        let messages: [ChatMessage]
+        let activePath: [String]
+        let dropped: [String]
+    }
+
+    /// A tail window as a snapshot: the window, plus the held rows before it.
+    struct Windowed {
+        let snapshot: [ChatMessage]
+        let earlier: Int
+    }
+
+    /// Call before the request goes out; `FetchTicket.requestedAt` is the recency fence.
+    mutating func beginFetch(at now: Date = Date()) -> FetchTicket {
+        fetchSeq &+= 1
+        return FetchTicket(seq: fetchSeq, requestedAt: now)
+    }
+
+    /// Whether a fetch requested at `requestedAt` may stand in for `id`'s content.
+    func snapshotIsCurrent(_ id: String, requestedAt: Date) -> Bool {
+        guard let w = liveWrites[id] else { return true }
+        return w <= requestedAt
+    }
+
+    /// Fold a landed fetch into `prev`, the live list. A fetch that started
+    /// before one that already applied is stale and changes nothing. The
+    /// rest reconcile (never replace), and the list takes the server's
+    /// `snapshotPath` order, kept as the path along with `livePath` ids the
+    /// snapshot is too old to know.
+    mutating func applyFetch(ticket: FetchTicket, prev: [ChatMessage], snapshot: [ChatMessage], snapshotPath: [String], livePath: [String]) -> Applied? {
+        guard ticket.seq > appliedSeq else { return nil }
+        appliedSeq = ticket.seq
+        let r = reconcile(prev: prev, snapshot: snapshot, requestedAt: ticket.requestedAt)
+        if snapshotPath.isEmpty {
+            return Applied(messages: r.messages, activePath: snapshotPath, dropped: r.dropped)
+        }
+        let ids = Set(r.messages.map(\.id))
+        let known = Set(snapshotPath)
+        let live = Set(livePath.filter { !known.contains($0) && ids.contains($0) })
+        let path = Self.withLiveIds(snapshotPath, livePath: livePath, live: live)
+        return Applied(messages: Self.orderedKeepingExtras(r.messages, path: path), activePath: path, dropped: r.dropped)
+    }
+
+    /// A refetch asks only for the end of the path; the rows held before
+    /// that window come along in front of it, so the window never reads as
+    /// the Mac removing them (merge-only for what it does not cover). They
+    /// are kept only as far back as they run along `serverPath` up to the
+    /// window, unless written live after `requestedAt`.
+    func withHeldPrefix(held: [ChatMessage], window: [ChatMessage], offset: Int?, serverPath: [String], requestedAt: Date) -> Windowed {
+        guard let offset else { return Windowed(snapshot: window, earlier: 0) }
+        guard offset > 0, !held.isEmpty else { return Windowed(snapshot: window, earlier: max(0, offset)) }
+        let inWindow = Set(window.map(\.id))
+        guard let k = held.firstIndex(where: { inWindow.contains($0.id) }), k > 0 else {
+            return Windowed(snapshot: window, earlier: offset)
+        }
+        if offset >= serverPath.count || serverPath[offset] != window.first?.id {
+            let prefix = held[..<k].filter { !isTombstoned($0.id) }
+            return Windowed(snapshot: prefix + window, earlier: max(0, offset - prefix.count))
+        }
+        var prefix: [ChatMessage] = []
+        var i = offset - 1
+        for m in held[..<k].reversed() {
+            if isTombstoned(m.id) { continue }
+            if i >= 0, serverPath[i] == m.id {
+                prefix.append(m)
+                i -= 1
+            } else if !snapshotIsCurrent(m.id, requestedAt: requestedAt) {
+                prefix.append(m)
+            } else {
+                break
+            }
+        }
+        prefix.reverse()
+        return Windowed(snapshot: prefix + window, earlier: i + 1)
+    }
+
+    static func orderedByPath(_ list: [ChatMessage], path: [String]) -> [ChatMessage] {
+        guard !path.isEmpty, list.count >= 2 else { return list }
+        var rank: [String: Int] = Dictionary(minimumCapacity: path.count)
+        for (i, id) in path.enumerated() where rank[id] == nil { rank[id] = i }
+        let onPath = list.filter { rank[$0.id] != nil }.sorted { rank[$0.id]! < rank[$1.id]! }
+        let extras = list.filter { rank[$0.id] == nil }
+        let ordered = onPath + extras
+        for i in list.indices where ordered[i].id != list[i].id { return ordered }
+        return list
+    }
+
+    static func withLiveIds(_ path: [String], livePath: [String], live: Set<String>) -> [String] {
+        guard !live.isEmpty else { return path }
+        var out = path
+        var outSet = Set(out)
+        for (k, id) in livePath.enumerated() where live.contains(id) {
+            let next = livePath[(k + 1)...].first { outSet.contains($0) }
+            if let next, let at = out.firstIndex(of: next) {
+                out.insert(id, at: at)
+            } else {
+                out.append(id)
+            }
+            outSet.insert(id)
+        }
+        return out
+    }
+
+    static func orderedKeepingExtras(_ list: [ChatMessage], path: [String]) -> [ChatMessage] {
+        let ordered = orderedByPath(list, path: path)
+        if ordered.count == list.count, zip(ordered, list).allSatisfy({ $0.id == $1.id }) { return list }
+        let rank = Set(path)
+        var out = ordered.filter { rank.contains($0.id) }
+        for (i, m) in list.enumerated() where !rank.contains(m.id) {
+            let next = list[(i + 1)...].first { rank.contains($0.id) }
+            if let next, let at = out.firstIndex(where: { $0.id == next.id }) {
+                out.insert(m, at: at)
+            } else {
+                out.append(m)
+            }
+        }
+        return out
+    }
+
+    static func placedByPath(_ list: [ChatMessage], path: [String]) -> [ChatMessage] {
+        guard !path.isEmpty, list.count >= 2, let last = list.last, let r = path.firstIndex(of: last.id) else { return list }
+        var rank: [String: Int] = Dictionary(minimumCapacity: path.count)
+        for (i, id) in path.enumerated() where rank[id] == nil { rank[id] = i }
+        guard let at = (0..<(list.count - 1)).first(where: { (rank[list[$0].id] ?? -1) > r }) else { return list }
+        var out = list
+        out.insert(out.removeLast(), at: at)
+        return out
     }
 
     /// Reconcile a server snapshot requested at `requestedAt` against the

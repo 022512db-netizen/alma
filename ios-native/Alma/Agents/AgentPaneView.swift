@@ -77,7 +77,7 @@ struct AgentPaneView: View {
     enum Mode { case chat, screen }
 
     private func held(_ agents: AgentsModel) -> HerdrPane? {
-        agents.connected && agents.herdrOnline ? nil : lastPane
+        agents.connected && agents.live && agents.herdrOnline ? nil : lastPane
     }
 
     /// The agents of the computer the pane is on.
@@ -1252,13 +1252,13 @@ private struct AgentChatView: View {
         #if DEBUG
         let _ = DevPerf.chat()
         #endif
-        Group {
+        let content = Group {
             switch model.phase {
             case .loading where model.items.isEmpty && model.sending.isEmpty:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             // A new chat's first message shows the moment it's sent, before
             // the agent has written a transcript.
-            case .unavailable(let code) where model.sending.isEmpty:
+            case .unavailable(let code) where model.items.isEmpty && model.sending.isEmpty:
                 ContentUnavailableView {
                     Label("No conversation yet", systemImage: "bubble.left.and.text.bubble.right")
                 } description: {
@@ -1336,6 +1336,7 @@ private struct AgentChatView: View {
         }
         .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
         .legion(legion, context: legionContext, sheetShown: $legionShown)
+        let banded = content
         .bottomBand {
             // Glass that floats over the transcript, as in Alma's own chats.
             VStack(spacing: 0) {
@@ -1517,6 +1518,7 @@ private struct AgentChatView: View {
         .ignoresSafeArea(.container, edges: bandSink > 0 ? .bottom : [])
         .animation(Motion.snappy, value: bandSink)
         .modifier(KeyboardDocked(docked: $keyboardDocked))
+        let wired = banded
         // ⌘F from a hardware keyboard, as on the desktop.
         .background {
             ZStack {
@@ -1580,6 +1582,7 @@ private struct AgentChatView: View {
             }
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
+        return wired
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: asking) { await readAsk() }
@@ -2053,10 +2056,11 @@ private struct AgentChatView: View {
         let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
         // What BlankWatch counts as rows that should show.
+        let watchGen = pageGeneration
         blankWatch.rows = derived.olderGroups.count + derived.liveGroups.count + model.sending.count
         renewActions()
         return ScrollViewReader { proxy in
-            ScrollView {
+            let scrollBase = ScrollView {
                 // One flat root LazyVStack owns loaded history, live rows, and
                 // pending sends (matching Android's single LazyColumn). Putting
                 // an eager VStack beside LazyVStack inside an outer VStack
@@ -2085,7 +2089,8 @@ private struct AgentChatView: View {
                             end: ends[group.id],
                             marks: marks,
                             firstLoadedUserId: firstLoadedUserId,
-                            holdPlace: !(group.isSteps && group.id == firstOlderID)
+                            holdPlace: !(group.isSteps && group.id == firstOlderID),
+                            generation: watchGen
                         )
                     }
                     // Tool calls and thinking between two messages fold into one line.
@@ -2096,14 +2101,15 @@ private struct AgentChatView: View {
                             end: ends[group.id],
                             marks: marks,
                             firstLoadedUserId: firstLoadedUserId,
-                            holdPlace: true
+                            holdPlace: true,
+                            generation: watchGen
                         )
                     }
                     ForEach(devRowsOut ? [] : model.sending) { item in
                         AgentChatItemView(item: item).sendRippleRow()
                             .turnRailProbe(item.id, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                            .onRowShown { [blankWatch] in blankWatch.row(item.id, shown: $0) }
-                            .onDisappear { [blankWatch] in blankWatch.row(item.id, shown: false) }
+                            .onRowShown { [blankWatch] in blankWatch.row(item.id, shown: $0, generation: watchGen) }
+                            .onDisappear { [blankWatch] in blankWatch.row(item.id, shown: false, generation: watchGen) }
                             .transition(.offset(y: 10).combined(with: .opacity))
                             .alignmentGuide(.leading) { _ in 0 }
                             .id(item.id)
@@ -2197,6 +2203,7 @@ private struct AgentChatView: View {
             .environment(model.flight)
             .environment(\.openHerdrSubagent, actions.onOpenSubagent)
             .environment(\.herdrSendPrompt, actions.onSendPrompt)
+            let scrollLive = scrollBase
             #if DEBUG
             .onAppear {
                 ScrollStress.startIfAsked()
@@ -2259,6 +2266,8 @@ private struct AgentChatView: View {
                 railJumpTask?.cancel()
                 railJumpTask = nil
                 railTracker.reset()
+                blankWatch.reset()
+                pageGeneration = blankWatch.generation
             }
             .onDisappear {
                 railJumpTask?.cancel()
@@ -2287,6 +2296,7 @@ private struct AgentChatView: View {
             }
             .onChange(of: model.items.count) { blankWatch.check("rows changed", restart: false) }
             .onChange(of: following, initial: true) { _, now in model.readerAtEnd = now }
+            scrollLive
             // The history started over: what was held is gone.
             .onChange(of: model.olderCount) { old, now in
                 if now < old { prependHold.end(); settledLive = 0 }
@@ -2471,7 +2481,7 @@ private struct AgentChatView: View {
     /// how many views it makes, so an element of one to three had it walk
     /// the whole history on every pass, and a long chat dropped frames all
     /// the way up.
-    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false) -> some View {
+    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false, generation: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             row(group, held: held)
                 .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
@@ -2479,8 +2489,8 @@ private struct AgentChatView: View {
             restartLine(after: group)
         }
         .holdsPlace(prependHold, primary: false, when: holdPlace)
-        .onRowShown { [blankWatch] in blankWatch.row(group.id, shown: $0) }
-        .onDisappear { [blankWatch] in blankWatch.row(group.id, shown: false) }
+        .onRowShown { [blankWatch] in blankWatch.row(group.id, shown: $0, generation: generation) }
+        .onDisappear { [blankWatch] in blankWatch.row(group.id, shown: false, generation: generation) }
         // The row's left edge is its own, said outright. Asked of the stack,
         // the stack asked each of its rows, and they theirs, down through
         // every paragraph, list and code block: every pass over the stack
@@ -2700,7 +2710,7 @@ private struct AgentChatView: View {
         watch.toEnd = { proxy.scrollTo("bottom", anchor: .bottom) }
         watch.rebuild = {
             following = true
-            pageGeneration += 1
+            pageGeneration = watch.generation
         }
         #if DEBUG
         watch.devHide = { devRowsOut = $0 }

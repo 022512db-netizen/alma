@@ -596,7 +596,7 @@ class ThreadModel private constructor(
             if (e is ApiError && e.status == 404) {
                 // Gone on the computer: so is the copy.
                 cache?.remove(threadId)
-                if (fromCache) {
+                if (fromCache && !hasPendingWork) {
                     fromCache = false
                     messages = emptyList()
                 }

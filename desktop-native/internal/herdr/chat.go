@@ -240,11 +240,19 @@ func (s *ChatStore) chatPath(before int) string {
 }
 
 func (s *ChatStore) loadLatest(ctx context.Context) {
-	r, err := s.Backend.Get(ctx, s.n2LatestPath())
+	s.loadLatestPage(ctx, true)
+}
+
+func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
+	path, resume := s.n2LatestPathFor(allowSince)
+	r, err := s.Backend.Get(ctx, path)
 	if err != nil {
 		if ctx.Err() != nil {
 			return
 		}
+		s.mu.Lock()
+		s.missSince = time.Time{}
+		s.mu.Unlock()
 		s.set(func(st *ChatState) {
 			if len(st.Items) == 0 {
 				st.Phase = ChatPhase{Kind: "failed", Message: err.Error()}
@@ -292,6 +300,21 @@ func (s *ChatStore) loadLatest(ctx context.Context) {
 	queued := ParseQueued(j["queued"])
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
+	refetch := false
+	s.mu.Lock()
+	sessionChanged := session != "" && s.sessionID != "" && session != s.sessionID
+	if resume && (s.mustReplace || sessionChanged || (s.end > 0 && page.Start > s.end && len(page.Items) == 0)) {
+		if sessionChanged {
+			s.sessionID = session
+		}
+		s.mustReplace = true
+		refetch = true
+	}
+	s.mu.Unlock()
+	if refetch {
+		s.loadLatestPage(ctx, false)
+		return
+	}
 	s.set(func(st *ChatState) {
 		s.missSince = time.Time{}
 		// n4 (4aafa602): another session than the one on screen, though no
@@ -356,6 +379,10 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 			continue
 		}
 		switch j["type"] {
+		case "tick":
+			s.mu.Lock()
+			s.missSince = time.Time{}
+			s.mu.Unlock()
 		case "items":
 			list, _ := j["items"].([]any)
 			var fresh []ChatItem
@@ -366,6 +393,7 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 			}
 			end, hasEnd := chatJnum(j["end"])
 			s.set(func(st *ChatState) {
+				s.missSince = time.Time{}
 				if hasEnd {
 					s.end = int(end)
 				}
@@ -379,12 +407,16 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 		case "queued":
 			q := ParseQueued(j["queued"])
 			s.set(func(st *ChatState) {
+				s.missSince = time.Time{}
 				s.arrivedLocked(st, newQueuedTexts(st.Queued, q))
 				st.Queued = q
 			})
 		case "settings":
 			st2 := ParseAgentSettings(j["settings"])
-			s.set(func(st *ChatState) { st.Settings = st2 })
+			s.set(func(st *ChatState) {
+				s.missSince = time.Time{}
+				st.Settings = st2
+			})
 		case "session_changed":
 			conn.Close(websocket.StatusNormalClosure, "")
 			return true

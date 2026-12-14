@@ -224,9 +224,10 @@ export class HerdrTranscript {
         if (since > 0) {
             for (const item of this.readBefore(since, 40).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
         }
-        // A rewind among the lines since: what the client holds is the
-        // abandoned branch, which merging can't take away.
-        if (this.format === 'agy' && this.agyRewindAfter(since)) return null;
+        // A rewind among the lines since, or an index-only rewind ceiling active
+        // on this file: what the client holds is the abandoned branch, which
+        // merging can't take away.
+        if (this.format === 'agy' && (this.agyRewindAfter(since) || this.agyHasCeiling())) return null;
         const items = this.parse(buf, tools, since);
         if (since === 0 && this.format === 'agy') items.unshift(...this.agyHead());
         if (items.length > maxItems) return null;
@@ -309,6 +310,14 @@ export class HerdrTranscript {
         if (last) parts.push(`r${last.at}`);
         if (ceiling && ceiling.size === b.size) parts.push(`c${ceiling.step}`);
         return parts.join('.');
+    }
+
+    /** Whether an index-only rewind ceiling is currently active for this file. */
+    agyHasCeiling(): boolean {
+        if (this.format !== 'agy') return false;
+        const b = this.agyScan();
+        const ceiling = agyCeilings.get(this.path);
+        return Boolean(ceiling && ceiling.size === b.size);
     }
 
     /** Whether the agy transcript turned back (a rewind) in a line at or after `offset`. */

@@ -750,9 +750,19 @@ struct ChatView: View {
         guard !model.messages.isEmpty, rowsOffScreen else { return }
         Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) shown=\(scrollMemo.shown.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
         rescueProxy = proxy ?? rescueProxy
-        rescueProxy?.scrollTo("bottom", anchor: .bottom)
+        if follow {
+            rescueProxy?.scrollTo("bottom", anchor: .bottom)
+        } else {
+            scrollMemo.nudgeScrollView()
+        }
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(150))
+            // A bottom pin can be a no-op when UIKit believes the offset is
+            // already at the end; a 1pt offset bounce wakes an unrealized lazy stack.
+            if !model.messages.isEmpty, rowsOffScreen {
+                scrollMemo.nudgeScrollView()
+            }
+            try? await Task.sleep(for: .milliseconds(200))
             logLayout("after nudge")
             // The nudge did not bring a row on screen. A lazy stack whose
             // rows all sit outside the visible region realizes none of
@@ -765,9 +775,16 @@ struct ChatView: View {
             // twice (the keyboard, a return to the app, the history window
             // folding back), and once the cap was spent it stayed blank
             // until the next message happened to look again.
-            guard !model.messages.isEmpty, rowsOffScreen, Date().timeIntervalSince(scrollMemo.rebuiltAt) > 5 else { return }
+            guard !model.messages.isEmpty, rowsOffScreen else { return }
+            guard Date().timeIntervalSince(scrollMemo.rebuiltAt) > 5 else {
+                // Too soon after the last rebuild: look again once it may.
+                checkBlankSoon("rebuild retry", after: 3000)
+                return
+            }
             scrollMemo.rebuiltAt = Date()
-            rescueGeneration += 1
+            let nextGen = rescueGeneration &+ 1
+            scrollMemo.resetShown(generation: nextGen)
+            rescueGeneration = nextGen
             Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration))")
             try? await Task.sleep(for: .milliseconds(500))
             logLayout("after rebuild")
@@ -791,7 +808,7 @@ struct ChatView: View {
             // its rows to `onDisappear`, not to a layout gone wrong, and a
             // rescue there would take the reader's place away for Back.
             guard !Task.isCancelled, !dragging, !scrollMemo.scrolling,
-                  app.visibleThread === model, scenePhase == .active,
+                  scrollMemo.onScreen, scenePhase == .active,
                   !model.messages.isEmpty, rowsOffScreen else { return }
             Log.view.error("page went blank (\(why)) \(model.threadId.suffix(8))")
             rescueBlankRows(nil)
@@ -799,10 +816,13 @@ struct ChatView: View {
     }
 
     /// A row's report that it is on screen or no longer: the last one
-    /// leaving asks whether the page is blank.
-    private func rowShown(_ id: String, _ on: Bool) {
-        scrollMemo.row(id, shown: on)
-        if !on, scrollMemo.shown.isEmpty { checkBlankSoon("no row shown") }
+    /// leaving asks whether the page is blank. Keyed by `r.id` (`sendKey`)
+    /// and tagged by scroll-view generation so optimistic→server swaps and
+    /// stale teardown callbacks never corrupt `shown`.
+    private func rowShown(_ key: String, _ on: Bool, generation: Int) {
+        if scrollMemo.row(key, shown: on, generation: generation) {
+            checkBlankSoon("no row shown")
+        }
     }
 
     /// The conversation's frame says no row can be visible: it is too short
@@ -960,7 +980,7 @@ struct ChatView: View {
     }
 
     @ViewBuilder
-    private var chatBody: some View {
+    private var chatScrollLayer: some View {
         // Found once per render: both halves below need it, and each lookup
         // walks the whole conversation.
         let split = tailStart
@@ -977,6 +997,7 @@ struct ChatView: View {
         // Rows are keyed by send, not by id (postmortem/364): the server's
         // row taking the sent bubble's place is the same row.
         let rows = RowKeys.keyed(model.messages)
+        let scrollGen = rescueGeneration
         // The personal conversation shows no tool calls or thinking, so it
         // has no fold-all button: one there folded what couldn't be seen and
         // read as broken (Discord: tangcuyu).
@@ -1068,8 +1089,8 @@ struct ChatView: View {
                                         .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
                                         .id(r.id)
                                         .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                                        .onRowShown { rowShown(m.id, $0) }
-                                        .onDisappear { rowShown(m.id, false) }
+                                        .onRowShown { rowShown(r.id, $0, generation: scrollGen) }
+                                        .onDisappear { rowShown(r.id, false, generation: scrollGen) }
                                 }
                                 ZStack(alignment: .top) {
                                     // The hold: while the newest exchange is
@@ -1102,8 +1123,8 @@ struct ChatView: View {
                                                 // in the newest exchange where they were.
                                                 .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
                                                 .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
-                                                .onRowShown { rowShown(m.id, $0) }
-                                                .onDisappear { rowShown(m.id, false) }
+                                                .onRowShown { rowShown(r.id, $0, generation: scrollGen) }
+                                                .onDisappear { rowShown(r.id, false, generation: scrollGen) }
                                         }
                                         // A pat with no message after it yet.
                                         PersonalPatLines(count: pats.tail.count)
@@ -1134,7 +1155,12 @@ struct ChatView: View {
                             .scrollTargetLayout()
                         Color.clear.frame(height: 1).id("bottom")
                             .background { TouchRippleProbe() }
-                            .background { ScrollViewFinder { railGrip.attach($0) } }
+                            .background {
+                                ScrollViewFinder {
+                                    railGrip.attach($0)
+                                    scrollMemo.scrollView = $0
+                                }
+                            }
                         }
                         // Where the conversation sits in the reading area —
                         // exact, on every scroll and every growth.
@@ -1504,6 +1530,10 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    private var chatContent: some View {
+        chatScrollLayer
         .overlay {
             if showsScreenPIP {
                 ScreenPIP(live: model.workspace.screen) {
@@ -1615,12 +1645,19 @@ struct ChatView: View {
         .safeAreaPadding(.bottom, composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : 0)
         .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
         .modifier(KeyboardDocked(docked: $keyboardDocked))
+        .onChange(of: keyboardDocked) { _, _ in
+            checkBlankSoon("keyboard", after: 600)
+        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }
             withAnimation(.spring(duration: 0.35, bounce: 0)) { devKeyboard = (note.object as? Bool) == true ? DevFlags.fakeKeyboard : 0 }
         }
         #endif
+    }
+
+    private var chatBody: some View {
+        chatContent
         .environment(lightbox)
         .onAppear { [model] in
             lightbox.gallery = {
@@ -1737,6 +1774,7 @@ struct ChatView: View {
         }
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")
+            scrollMemo.onScreen = true
             lease.bind(model, app: app)
             app.attach(model)
             app.visibleThread = model
@@ -1776,6 +1814,9 @@ struct ChatView: View {
         }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
+            scrollMemo.onScreen = false
+            scrollMemo.blankCheck?.cancel()
+            scrollMemo.blankCheck = nil
             // Leaving the conversation ends her reading (and the wait for one).
             VoiceOut.shared.leave(thread: model.threadId)
             ReadMarks.markSeen(model)
@@ -1794,6 +1835,21 @@ struct ChatView: View {
             // read now. Left as the one before, its reply stayed under New
             // Replies after it was read (Discord: Been).
             app.visibleThread = model
+            // Reset per-conversation scroll and visibility bookkeeping so the
+            // previous thread's row ids never mask a blank layout on the new one.
+            let nextGen = rescueGeneration &+ 1
+            scrollMemo.resetShown(generation: nextGen)
+            scrollMemo.minY = 0
+            scrollMemo.maxY = 0
+            rescueGeneration = nextGen
+            follow = true
+            atBottom = true
+            holdTail = false
+            pinToBubble = false
+            holdSpent = false
+            landingChecked = false
+            unseenBelow = 0
+            checkBlankSoon("switched thread", after: 600)
         }
         .task {
             #if DEBUG
@@ -2073,12 +2129,44 @@ final class ScrollMemo {
     /// Rows showing any sliver on screen (iOS 18+). Empty with messages in
     /// the model is a blank page, whatever the content's frame says.
     var shown: Set<String> = []
+    /// Current scroll-view generation; teardown callbacks from older generations
+    /// are ignored so they cannot remove newly visible rows from `shown`.
+    var shownGeneration = 0
+    /// Whether this ChatView is currently on screen.
+    var onScreen = false
+    /// Underlying UIScrollView for a 1pt offset nudge when a lazy stack stalls.
+    weak var scrollView: UIScrollView?
     /// The last time a blank page was rebuilt (`rescueBlankRows`).
     var rebuiltAt = Date.distantPast
     /// A pending look for a blank page (`checkBlankSoon`).
     var blankCheck: Task<Void, Never>?
-    func row(_ id: String, shown on: Bool) {
-        if on { shown.insert(id) } else { shown.remove(id) }
+    /// Records row visibility for `generation`. Returns true when the last
+    /// visible row of the active generation just left the screen.
+    @discardableResult
+    func row(_ key: String, shown on: Bool, generation: Int? = nil) -> Bool {
+        if let generation, generation != shownGeneration { return false }
+        if on {
+            shown.insert(key)
+            return false
+        }
+        return shown.remove(key) != nil && shown.isEmpty
+    }
+    func resetShown(generation: Int) {
+        shownGeneration = generation
+        shown.removeAll()
+    }
+    /// A 1pt scroll offset bounce, clamped to the scrollable range, to make
+    /// an unrealized SwiftUI LazyVStack re-measure at the current offset.
+    @MainActor
+    func nudgeScrollView() {
+        guard let s = scrollView else { return }
+        let top = -s.adjustedContentInset.top
+        let bottom = max(top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+        let y = min(max(s.contentOffset.y, top), bottom)
+        let step: CGFloat = y + 1 <= bottom ? 1 : -1
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: y + step), animated: false)
+        s.setContentOffset(CGPoint(x: s.contentOffset.x, y: y), animated: false)
+        s.layoutIfNeeded()
     }
     /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0

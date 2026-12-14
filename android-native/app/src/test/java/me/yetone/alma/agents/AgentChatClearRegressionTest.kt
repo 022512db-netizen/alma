@@ -1,0 +1,220 @@
+package me.yetone.alma.agents
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.relay.RelayResponseHead
+import me.yetone.alma.relay.SocketMessage
+import me.yetone.alma.relay.TunnelBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Regression tests for Android Herdr chat message-list clear bugs:
+ * 1. `since=end` resume delta with a new `session_id` must re-fetch full page
+ *    instead of wiping `items` with `[]`.
+ * 2. `since=end` resume delta while `startOver()` flips `mustReplace` in flight
+ *    must re-fetch full page instead of wiping `items` with `[]`.
+ * 3. `since=end` resume deltas must never overwrite the full page in AgentCache.
+ * 4. `read_failed` / `pane_not_found` must not arm `missSince`, and healthy
+ *    stream frames must clear `missSince`.
+ */
+class AgentChatClearRegressionTest {
+    private class FakeSocket : BackendSocket {
+        private val ch = Channel<SocketMessage>(Channel.UNLIMITED)
+        override val messages: ReceiveChannel<SocketMessage> = ch
+        override suspend fun send(text: String) {}
+        override suspend fun close() { ch.close() }
+        fun emit(json: String) { ch.trySend(SocketMessage.Text(json)) }
+        fun drop() { ch.close() }
+    }
+
+    private class ScriptedBackend(
+        private val onGet: suspend (String) -> HttpResponse,
+    ) : Backend {
+        val paths = CopyOnWriteArrayList<String>()
+        val sockets = CopyOnWriteArrayList<FakeSocket>()
+        override val displayName: String = "scripted"
+        override val isEncrypted: Boolean = true
+
+        override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            paths.add(path)
+            return onGet(path)
+        }
+
+        override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
+            throw UnsupportedOperationException()
+
+        override suspend fun socket(path: String): BackendSocket =
+            FakeSocket().also { sockets.add(it) }
+
+        override suspend fun shutdown() {}
+
+        fun dropSockets() {
+            val copy = sockets.toList()
+            sockets.clear()
+            copy.forEach { it.drop() }
+        }
+    }
+
+    private fun jsonResp(body: String) = HttpResponse(200, emptyMap(), body.toByteArray())
+
+    private fun pageResp(session: String, start: Long, end: Long, items: List<Pair<String, String>>): HttpResponse {
+        val arr = items.joinToString(",") { (id, text) -> """{"id":"$id","kind":"assistant","text":"$text"}""" }
+        return jsonResp("""{"session_id":"$session","page":{"start":$start,"end":$end,"items":[$arr]}}""")
+    }
+
+    private fun errorResp(code: String) = jsonResp("""{"error":{"code":"$code","message":"$code"}}""")
+
+    private suspend fun waitUntil(timeoutMs: Long = 5_000L, cond: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!cond() && System.currentTimeMillis() < deadline) delay(20)
+    }
+
+    @Test fun resumeSessionChangeRefetchesFullPageInsteadOfWipingWithEmptyDelta() = runBlocking {
+        val session = AtomicReference("agy-1")
+        val backend = ScriptedBackend { path ->
+            val cur = session.get()
+            if ("since=" in path) {
+                pageResp(cur, 100, 100, emptyList())
+            } else if (cur == "agy-1") {
+                pageResp(cur, 0, 100, listOf("m1" to "one", "m2" to "two", "m3" to "three"))
+            } else {
+                pageResp(cur, 0, 60, listOf("m1" to "one", "m2" to "two"))
+            }
+        }
+
+        val model = AgentChatModel("p1")
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 3 && backend.sockets.isNotEmpty() }
+            assertEquals(listOf("m1", "m2", "m3"), model.items.map { it.id })
+
+            session.set("agy-1~c2")
+            backend.dropSockets()
+            waitUntil { model.items.map { it.id } == listOf("m1", "m2") && backend.sockets.isNotEmpty() }
+            assertEquals(listOf("m1", "m2"), model.items.map { it.id })
+            assertEquals(AgentChatModel.Phase.Ready, model.phase)
+            assertTrue(backend.paths.size >= 3)
+            assertTrue("since=100" in backend.paths[1])
+            assertFalse("since=" in backend.paths[2])
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun resumeInFlightStartOverRefetchesFullPageInsteadOfWiping() = runBlocking {
+        val sinceStarted = CompletableDeferred<Unit>()
+        val releaseSince = CompletableDeferred<Unit>()
+        val backend = ScriptedBackend { path ->
+            if ("since=" in path) {
+                sinceStarted.complete(Unit)
+                releaseSince.await()
+                pageResp("s1", 100, 100, emptyList())
+            } else {
+                pageResp("s1", 0, 100, listOf("m1" to "one", "m2" to "two"))
+            }
+        }
+
+        val model = AgentChatModel("p1")
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 2 && backend.sockets.isNotEmpty() }
+            backend.dropSockets()
+            sinceStarted.await()
+            // Rewind calls startOver() while the `since=100` request is in flight!
+            model.startOver()
+            releaseSince.complete(Unit)
+
+            waitUntil { backend.paths.size >= 3 && backend.sockets.isNotEmpty() }
+            assertEquals(listOf("m1", "m2"), model.items.map { it.id })
+            assertEquals(AgentChatModel.Phase.Ready, model.phase)
+            assertFalse("since=" in backend.paths[2])
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    @Test fun resumeEmptyDeltaDoesNotOverwriteDiskCache() = runBlocking {
+        val dir = Files.createTempDirectory("agent-cache-delta").toFile()
+        try {
+            val cache = AgentCache(dir)
+            val backend = ScriptedBackend { path ->
+                if ("since=" in path) pageResp("s1", 200, 200, emptyList())
+                else pageResp("s1", 0, 200, listOf("a" to "hello", "b" to "world"))
+            }
+            val model = AgentChatModel("p1", cache)
+            val job = launch { model.run(backend) }
+            try {
+                waitUntil { model.items.size == 2 && backend.sockets.isNotEmpty() }
+                delay(150)
+
+                backend.dropSockets()
+                waitUntil { backend.paths.size >= 2 && backend.sockets.isNotEmpty() }
+                delay(150)
+
+                val reopened = AgentChatModel("p1", cache)
+                assertEquals(listOf("a", "b"), reopened.items.map { it.id })
+            } finally {
+                job.cancelAndJoin()
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun readFailedDoesNotArmMissGraceAndHealthyStreamClearsMissSince() = runBlocking {
+        val nextError = AtomicReference<String?>(null)
+        val backend = ScriptedBackend { path ->
+            val err = nextError.getAndSet(null)
+            if (err != null) {
+                errorResp(err)
+            } else if ("since=" in path) {
+                pageResp("s1", 100, 100, emptyList())
+            } else {
+                pageResp("s1", 0, 100, listOf("m1" to "one", "m2" to "two"))
+            }
+        }
+
+        val model = AgentChatModel("p1")
+        model.missGraceMs = 250L
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 2 && backend.sockets.isNotEmpty() }
+
+            // 1) A read_failed error followed by > grace delay must NOT cause a later single no_agent_session to wipe.
+            nextError.set("read_failed")
+            var before = backend.paths.size
+            backend.dropSockets()
+            waitUntil { backend.paths.size > before && backend.sockets.isNotEmpty() }
+            delay(350)
+
+            // 2) First transient no_agent_session starts fresh grace -> items stay.
+            nextError.set("no_agent_session")
+            before = backend.paths.size
+            backend.dropSockets()
+            waitUntil { backend.paths.size > before && backend.sockets.isNotEmpty() }
+            assertEquals(listOf("m1", "m2"), model.items.map { it.id })
+
+            // 3) Healthy tick clears missSince; after > grace delay, another single no_agent_session still keeps items.
+            backend.sockets.last().emit("""{"type":"tick","end":100}""")
+            delay(350)
+            nextError.set("no_agent_session")
+            before = backend.paths.size
+            backend.dropSockets()
+            waitUntil { backend.paths.size > before && backend.sockets.isNotEmpty() }
+            assertEquals(listOf("m1", "m2"), model.items.map { it.id })
+            assertEquals(AgentChatModel.Phase.Ready, model.phase)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+}

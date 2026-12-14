@@ -55,7 +55,7 @@ class ThreadLedger {
             if (i >= 0) { keepSlot(i); list[i] = m; return }
         }
         val slot = m.metadata.slotId
-        if (slot != null) {
+        if (!slot.isNullOrEmpty()) {
             i = list.indexOfFirst { it.slotId == slot && it.id != m.id }
             if (i >= 0) {
                 for (d in list.subList(i, list.size)) markPathDropped(d.id)

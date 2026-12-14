@@ -213,7 +213,7 @@ fun AgentPaneView(paneID: String) {
     }
     val cardBoard = if (computer == null) app.boards.panes[paneID] else null
 
-    fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.herdrOnline) null else lastPane
+    fun held(agents: AgentsModel): HerdrPane? = if (agents.connected && agents.live && agents.herdrOnline) null else lastPane
 
     val pane = if (agents != null) live ?: held(agents) else null
     // The dock on a tab, for a headless run: ALMA_DEV_DOCK=git.
@@ -1112,7 +1112,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) { Spinner() }
             // A new chat's first message shows the moment it's sent, before
             // the agent has written a transcript.
-            phase is AgentChatModel.Phase.Unavailable && model.sending.isEmpty() ->
+            phase is AgentChatModel.Phase.Unavailable && model.items.isEmpty() && model.sending.isEmpty() ->
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable(
                         "No conversation yet",

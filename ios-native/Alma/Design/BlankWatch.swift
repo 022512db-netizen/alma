@@ -37,6 +37,10 @@ final class BlankWatch {
     /// How many times this page was rebuilt, for tests and the log.
     private(set) var rebuilds = 0
     private(set) var nudges = 0
+    /// Current scroll-view generation: `.onDisappear` callbacks from a
+    /// previous generation torn down during a rebuild are ignored so they
+    /// cannot remove the new scroll view's rows from `shown`.
+    private(set) var generation = 0
     /// Rebuilds since a row was last on screen. A page that stays blank
     /// through three fresh scroll views has nothing a rebuild can bring
     /// back (rows that draw nothing), and rebuilding it again would only
@@ -47,13 +51,22 @@ final class BlankWatch {
 
     /// A row's report: on screen by any sliver, or none of it. The last one
     /// leaving asks whether the page went blank.
-    func row(_ id: String, shown on: Bool) {
+    func row(_ id: String, shown on: Bool, generation: Int? = nil) {
+        if let generation, generation != self.generation { return }
         if on {
             shown.insert(id)
             fruitless = 0
         } else if shown.remove(id) != nil, shown.isEmpty {
             check("no row shown")
         }
+    }
+
+    /// Resets visibility tracking for a new conversation shown in the same view.
+    func reset() {
+        cancel()
+        generation &+= 1
+        shown.removeAll()
+        fruitless = 0
     }
 
     /// Rows the page lays out, set on each pass over it.
@@ -108,6 +121,7 @@ final class BlankWatch {
             self.rebuiltAt = Date()
             self.rebuilds += 1
             self.fruitless += 1
+            self.generation &+= 1
             self.shown.removeAll()
             self.log("rows still off screen (\(why)) \(self.describe()); rebuilding the page (\(self.rebuilds))")
             #if DEBUG

@@ -2114,10 +2114,13 @@ final class AgentChatModel {
             try? await Task.sleep(for: .milliseconds(150))
         }
         running = true
+        missSince = nil
         defer { running = false }
         while !Task.isCancelled {
             if AppPresence.inBackground {
                 await AppPresence.waitUntilActive()
+                // Time spent in the background must not eat the transient-miss grace.
+                missSince = nil
                 continue
             }
             let reached = await loadLatest(backend)
@@ -2174,12 +2177,12 @@ final class AgentChatModel {
 
     /// Returns false when the link dropped before the Mac answered.
     @discardableResult
-    private func loadLatest(_ backend: any Backend) async -> Bool {
+    private func loadLatest(_ backend: any Backend, allowSince: Bool = true) async -> Bool {
         do {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
             // nothing is skipped however long the link was down.
-            let resume = !mustReplace && !items.isEmpty && end > 0
+            let resume = allowSince && !mustReplace && !items.isEmpty && end > 0
             let r = try await backend.get(chatPath(since: resume ? end : nil))
             let json = r.json
             if let code = json?["error"]?["code"]?.string {
@@ -2215,17 +2218,32 @@ final class AgentChatModel {
                 if items.isEmpty { phase = .failed(String(localized: "The computer answered with HTTP \(r.status).")) }
                 return true
             }
-            // Away while the agent kept on: more came than the chat should
-            // take in at once. The latest page instead.
-            if resume && page.items.count > Self.liveMax {
+            let incomingSession = json?["session_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            let sessionChanged = incomingSession != nil && session != nil && session != incomingSession
+            // A `since=` request asks for a delta after `end`, never a full
+            // page: if the session changed meanwhile (e.g. an agy rewind
+            // branch flip), a reset was requested in flight, too many rows
+            // arrived, or an empty gap came back, replacing `items` with the
+            // delta would wipe the chat. Re-fetch the latest full page once.
+            if resume && (mustReplace || sessionChanged || page.items.count > Self.liveMax || (end > 0 && page.start > end && page.items.isEmpty)) {
+                if sessionChanged {
+                    session = incomingSession
+                    dropRecaps(unless: incomingSession)
+                    turns = nil
+                    turnsKey = nil
+                }
                 mustReplace = true
-                return await loadLatest(backend)
+                return await loadLatest(backend, allowSince: false)
             }
             // Another session than the one shown, though no stream said so
             // (the link dropped while the pane moved on): merged, the new
             // session's page sat below the old one's whole talk.
-            if let id = json?["session_id"]?.string, !id.isEmpty {
-                if let held = session, held != id { mustReplace = true }
+            if let id = incomingSession {
+                if let held = session, held != id {
+                    mustReplace = true
+                    turns = nil
+                    turnsKey = nil
+                }
                 session = id
                 dropRecaps(unless: id)
             }
@@ -2257,14 +2275,21 @@ final class AgentChatModel {
             settings = HerdrAgentSettings(json?["settings"])
             phase = .ready
             missSince = nil
-            cache?.save(chat: raw, pane: paneID)
+            // A `since=` response is only a delta (often empty when idle);
+            // saving it would overwrite the cached full page with an empty one.
+            if !resume || gap {
+                cache?.save(chat: raw, pane: paneID)
+            }
             return true
         } catch {
             // Cancelled (the link was rebuilt and `run` starts over on the
             // new one) or the link dropped: the connection banner says so,
             // and the chat keeps loading rather than turning into "couldn't
             // load" with Swift's own English for a cancelled task.
-            if error.isLinkDrop { return false }
+            if error.isLinkDrop {
+                missSince = nil
+                return false
+            }
             if items.isEmpty { phase = .failed(error.localizedDescription) }
             return true
         }
@@ -2315,10 +2340,12 @@ final class AgentChatModel {
             guard case .text(let text) = m, let j = JSONValue.parse(text) else { continue }
             switch j["type"]?.string {
             case "tick":
+                missSince = nil
                 ticks = true
                 // The Mac has read further than this stream delivered.
                 if let e = j["end"]?.double, Int64(e) > end { return false }
             case "items":
+                missSince = nil
                 let fresh = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)
                 let now = Date.now
                 for item in fresh where item.kind == .assistant && index[item.id] == nil { arrivals.at[item.id] = now }
@@ -2330,8 +2357,10 @@ final class AgentChatModel {
                 }
                 if readerAtEnd && liveTooLong { return true }
             case "queued":
+                missSince = nil
                 setQueued(HerdrQueuedMessage.list(j["queued"]))
             case "settings":
+                missSince = nil
                 settings = HerdrAgentSettings(j["settings"])
             case "session_changed":
                 return true

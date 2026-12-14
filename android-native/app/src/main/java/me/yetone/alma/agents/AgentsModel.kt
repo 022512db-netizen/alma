@@ -1915,8 +1915,8 @@ internal const val CHAT_MISS_GRACE_MS = 10_000L
  *  read got, such errors having begun at [since]. A reading error and a pane
  *  the computer can't find say nothing about the session, so they never
  *  empty it; the rest do once they outlast CHAT_MISS_GRACE_MS. */
-internal fun chatKeepsThrough(code: String, since: Long, now: Long): Boolean =
-    code == "read_failed" || code == "pane_not_found" || now - since < CHAT_MISS_GRACE_MS
+internal fun chatKeepsThrough(code: String, since: Long, now: Long, graceMs: Long = CHAT_MISS_GRACE_MS): Boolean =
+    code == "read_failed" || code == "pane_not_found" || now - since < graceMs
 
 class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
     /** A send's words on their way from the composer to their bubble. */
@@ -1973,6 +1973,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** When the computer began saying, of a chat with messages on screen,
      *  that it has none (CHAT_MISS_GRACE_MS); 0 while it hasn't. */
     private var missSince = 0L
+    internal var missGraceMs: Long = CHAT_MISS_GRACE_MS
     /** The session the items are from, as the computer said. */
     var session by mutableStateOf<String?>(null); private set
     /** Every message sent in the session, oldest first, as the computer
@@ -2044,6 +2045,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             delay(150)
         }
         running = true
+        missSince = 0L
         try {
             while (coroutineContext.isActive) {
                 val reached = loadLatest(backend)
@@ -2110,12 +2112,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     }
 
     /** Returns false when the link dropped before the computer answered. */
-    private suspend fun loadLatest(backend: Backend): Boolean {
+    private suspend fun loadLatest(backend: Backend, allowSince: Boolean = true): Boolean {
         try {
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
             // nothing is skipped however long the link was down.
-            val resume = !mustReplace && items.isNotEmpty() && end > 0
+            val resume = allowSince && !mustReplace && items.isNotEmpty() && end > 0
             val r = backend.get(chatPath(since = if (resume) end else null))
             val json = r.json
             val code = json?.get("error")?.get("code")?.string
@@ -2125,9 +2127,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 // once, the whole conversation vanished for a herdr read
                 // that timed out on the computer.
                 if (items.isNotEmpty()) {
+                    if (code == "read_failed" || code == "pane_not_found") return true
                     val now = System.currentTimeMillis()
                     if (missSince == 0L) missSince = now
-                    if (chatKeepsThrough(code, missSince, now)) return true
+                    if (chatKeepsThrough(code, missSince, now, missGraceMs)) return true
                 }
                 // No conversation now (the agent quit, or a new one hasn't
                 // written yet): what comes next is another session's, not
@@ -2155,10 +2158,25 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
                 return true
             }
+            val incomingSession = json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }
+            val sessionChanged = incomingSession != null && session != null && session != incomingSession
+            // A `since=` request asks for a delta after `end`, never a full
+            // page: if the session changed meanwhile, `startOver()` ran in
+            // flight, too many rows arrived, or an empty gap came back,
+            // replacing `items` with the delta would wipe the chat. Re-fetch
+            // the latest full page once without `since`.
+            if (resume && (mustReplace || sessionChanged || page.items.size > LIVE_MAX || (end > 0L && page.start > end && page.items.isEmpty()))) {
+                if (sessionChanged) {
+                    session = incomingSession
+                    turns = null
+                }
+                mustReplace = true
+                return loadLatest(backend, allowSince = false)
+            }
             // Another session than the one shown, though no stream said so
             // (the link dropped while the pane moved on): merged, the new
             // session's page sat below the old one's whole talk.
-            json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }?.let { id ->
+            incomingSession?.let { id ->
                 if (session != null && session != id) {
                     mustReplace = true
                     turns = null
@@ -2194,14 +2212,21 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
             missSince = 0L
-            json?.get("page")?.let { cache?.save(it, paneID) }
+            // A `since=` response is only a delta (often empty when idle);
+            // saving it would overwrite the cached full page with an empty one.
+            if (!resume || gap) {
+                json?.get("page")?.let { cache?.save(it, paneID) }
+            }
             return true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             // The link dropped: the connection banner says so and `run`
             // loads again on the next link; the chat keeps loading.
-            if (e.isLinkDrop) return false
+            if (e.isLinkDrop) {
+                missSince = 0L
+                return false
+            }
             if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
             return true
         }
@@ -2210,6 +2235,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     private companion object {
         /** How long a sent message is shown before the transcript or the queue has it. */
         const val SENT_HOLD_MS = 20_000L
+        /** Max rows accepted from a `since=` resume delta before fetching the latest full page. */
+        const val LIVE_MAX = 200
         /** Across the chat's openings: leaving and coming back within the
          *  minute doesn't ask again. */
         val recapThrottle = RecapThrottle()
@@ -2255,12 +2282,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 val j = JsonValue.parse(text) ?: continue
                 when (j["type"]?.string) {
                     "tick" -> {
+                        missSince = 0L
                         ticks = true
                         // The Mac has read further than this stream delivered.
                         val e = j["end"]?.double?.toLong()
                         if (e != null && e > end) return false
                     }
                     "items" -> {
+                        missSince = 0L
                         val fresh = (j["items"]?.array ?: emptyList()).mapNotNull { HerdrChatItem.from(it) }
                         val list = items.toMutableList()
                         for (item in fresh) upsert(list, item)
@@ -2268,8 +2297,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         j["end"]?.double?.let { end = it.toLong() }
                         if (fresh.isNotEmpty()) appendCount += 1
                     }
-                    "queued" -> applyQueued(HerdrQueuedMessage.list(j["queued"]))
-                    "settings" -> settings = HerdrAgentSettings.from(j["settings"])
+                    "queued" -> {
+                        missSince = 0L
+                        applyQueued(HerdrQueuedMessage.list(j["queued"]))
+                    }
+                    "settings" -> {
+                        missSince = 0L
+                        settings = HerdrAgentSettings.from(j["settings"])
+                    }
                     "session_changed" -> return true
                 }
             }

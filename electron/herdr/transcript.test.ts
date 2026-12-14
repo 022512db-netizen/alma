@@ -832,3 +832,28 @@ describe('toolSummary', () => {
         expect(toolSummary('Bash', { command: 'ls', i: 'Listing' })).toBe('ls');
     });
 });
+
+describe('agy readSince ceiling', () => {
+    it('returns null when an index-only rewind ceiling is active on the file', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-agy-since-'));
+        const file = path.join(root, 'transcript.jsonl');
+        const body =
+            JSON.stringify({ step_index: 0, type: 'user', content: 'one' }) +
+            '\n' +
+            JSON.stringify({ step_index: 1, type: 'assistant', content: 'two' }) +
+            '\n' +
+            JSON.stringify({ step_index: 2, type: 'user', content: 'three' }) +
+            '\n';
+        fs.writeFileSync(file, body);
+        const st = fs.statSync(file);
+        const tr = new HerdrTranscript(file, null, false, 'agy');
+        try {
+            const before = tr.readSince(st.size, 2000);
+            expect(before).toEqual({ items: [], start: st.size, end: st.size });
+            expect(tr.agyIndexed({ count: 1, at: st.mtimeMs + 10_000 })).toBe(true);
+            expect(tr.readSince(st.size, 2000)).toBeNull();
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});

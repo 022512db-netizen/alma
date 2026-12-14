@@ -274,10 +274,14 @@ func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page 
 			}
 		}
 	}
-	// A rewind among the lines since: what the client holds is the
-	// abandoned branch, which merging can't take away.
+	// A rewind among the lines since, or an index-only rewind ceiling active
+	// on this file: what the client holds is the abandoned branch, which
+	// merging can't take away.
 	if t.format() == Agy {
 		if after, err := t.AgyRewindAfter(since); err != nil || after {
+			return nil, err
+		}
+		if has, err := t.AgyHasCeiling(); err != nil || has {
 			return nil, err
 		}
 	}

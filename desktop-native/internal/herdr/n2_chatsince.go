@@ -13,13 +13,18 @@ import (
 // The desktop renderer still asks for the latest page only; this is the
 // strictly-better phone behaviour, harmless against either server.
 func (s *ChatStore) n2LatestPath() string {
+	path, _ := s.n2LatestPathFor(true)
+	return path
+}
+
+func (s *ChatStore) n2LatestPathFor(allowSince bool) (string, bool) {
 	s.mu.Lock()
-	resume := !s.mustReplace && len(s.state.Items) > 0 && s.end > 0
+	resume := allowSince && !s.mustReplace && len(s.state.Items) > 0 && s.end > 0
 	end := s.end
 	s.mu.Unlock()
 	if !resume {
-		return s.chatPath(-1)
+		return s.chatPath(-1), false
 	}
 	q := url.Values{"pane": {s.PaneID}, "limit": {"60"}, "since": {strconv.Itoa(end)}}
-	return "/api/herdr/chat?" + q.Encode()
+	return "/api/herdr/chat?" + q.Encode(), true
 }

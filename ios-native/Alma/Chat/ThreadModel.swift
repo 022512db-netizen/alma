@@ -140,6 +140,7 @@ final class ThreadModel {
     private var gapResync = GapResync()
     private var gapResyncTask: Task<Void, Never>?
     private var activePath: [String] = []
+    private var pathKnown = false
     private var loadTask: Task<Void, Never>?
     private var creation: Task<Bool, Never>?
     /// The page opened on the copy kept on disk (ThreadCache) and is still
@@ -164,7 +165,7 @@ final class ThreadModel {
         if let cached = app.threadCache?.conversation(threadId), !cached.messages.isEmpty {
             if thread == nil { thread = cached.thread }
             messages = cached.messages
-            activePath = cached.thread.activePath
+            takeServerPath(cached.thread.activePath)
             fromCache = true
         }
         Log.chat.info("model init \(threadId) seeded=\(self.thread != nil) cached=\(self.messages.count) api=\(app.api != nil)")
@@ -204,7 +205,7 @@ final class ThreadModel {
             // What was sent from the draft is this chat's history now: a
             // swipe up in it brings back its first message (ComposerHistory).
             ComposerHistory.alma.rename(from, to: t.id)
-            activePath = t.activePath
+            takeServerPath(t.activePath)
             workspace.rebind(threadId: t.id)
             app.adoptDraft(self, as: t.id)
             // Another project picked from the menu while the row was made.
@@ -537,55 +538,80 @@ final class ThreadModel {
         }
     }
 
+    private func takeServerPath(_ serverPath: [String], merged: [String]? = nil) {
+        guard !serverPath.isEmpty else { return }
+        pathKnown = true
+        activePath = merged ?? serverPath
+    }
+
+    private func mergeLive(_ m: ChatMessage) {
+        let before = messages.count
+        ledger.merge(m, into: &messages)
+        if messages.count == before + 1, pathKnown {
+            messages = ThreadLedger.placedByPath(messages, path: activePath)
+        }
+    }
+
     private func fetch() async {
         guard let api = self.api else {
             Log.chat.error("fetch \(self.threadId) skipped: no api")
             return
         }
-        let requestedAt = Date()
+        let ticket = ledger.beginFetch()
+        let requestedAt = ticket.requestedAt
         do {
             let page = try await api.threadPage(threadId, tail: Self.tailPage)
             let t = page.thread
-            // A window covers the end of the path only: the held rows before
-            // it come along in front of it, so it never reads as the Mac
-            // removing them (merge-only for what it does not cover). Not a
-            // cached page's rows: the snapshot replaces those, as before.
-            var snapshot = page.messages
-            var earlier = 0
-            if let offset = page.offset {
-                var prefix: [ChatMessage] = []
-                if offset > 0, loaded {
-                    let inWindow = Set(snapshot.map(\.id))
-                    if let k = messages.firstIndex(where: { inWindow.contains($0.id) }) {
-                        prefix = messages[..<k].filter { !ledger.isTombstoned($0.id) }
-                    }
-                }
-                earlier = max(0, offset - prefix.count)
-                snapshot = prefix + snapshot
-            }
             guard !Task.isCancelled else {
                 Log.chat.info("fetch \(self.threadId) cancelled after \(Date().timeIntervalSince(requestedAt).secs)")
                 return
             }
+            // A window covers the end of the path only: the held rows before
+            // it come along in front of it, so it never reads as the Mac
+            // removing them (merge-only for what it does not cover). Not a
+            // cached page's rows: the snapshot replaces those, as before.
+            let w = ledger.withHeldPrefix(
+                held: loaded ? messages : [],
+                window: page.messages,
+                offset: page.offset,
+                serverPath: t.activePath,
+                requestedAt: requestedAt
+            )
+            let snapshot = w.snapshot
+            let earlier = w.earlier
+            // Always reconcile against the live list, even on the first load:
+            // messages sent or written by the socket while this GET was in
+            // flight must never be wiped. Monotonic ticket drops stale
+            // out-of-order fetches (e.g. concurrent watchAck / switchVersion).
+            guard let applied = ledger.applyFetch(
+                ticket: ticket,
+                prev: messages,
+                snapshot: snapshot,
+                snapshotPath: t.activePath,
+                livePath: activePath
+            ) else {
+                Log.chat.info("fetch \(self.threadId) #\(ticket.seq) dropped: a newer fetch already applied (\(Date().timeIntervalSince(requestedAt).secs))")
+                return
+            }
+            let merged = applied.messages
             thread = t
             // The live set only counts while the socket that keeps it is up:
             // a turn that ended while it was down is still in it.
             let serverSays = t.isGenerating || (app.generatingIdsCurrent && app.generatingIds.contains(threadId))
-            // A cached page is reconciled like a loaded one: a cached row
-            // has no live write, so the snapshot replaces or drops it, while
-            // anything sent or streamed since the page opened survives.
-            let (merged, _) = ledger.reconcile(prev: loaded || fromCache ? messages : nil, snapshot: snapshot, requestedAt: requestedAt)
             messages = merged
             earlierCount = earlier
-            activePath = t.activePath
+            takeServerPath(t.activePath, merged: applied.activePath)
             let rawById = Dictionary(snapshot.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
             for m in merged where accumulators[m.id] != nil {
                 let raw = rawById[m.id]
                 let hadGap = accumulators[m.id]?.hasGap == true
                 let wm = raw.map(DeltaAccumulator.watermark(of:))
                 let hasWatermark = wm?.epoch != nil || (wm?.hasSeq == true)
-                let source = (raw != nil && (hadGap || hasWatermark)) ? raw! : m
-                accumulators[m.id]?.reconcile(snapshot: source, authoritative: true)
+                if let raw, hadGap || hasWatermark {
+                    accumulators[m.id]?.reconcile(snapshot: raw, authoritative: true)
+                } else {
+                    accumulators[m.id]?.reconcile(snapshot: m, authoritative: ledger.snapshotIsCurrent(m.id, requestedAt: requestedAt))
+                }
                 if let updated = accumulators[m.id] {
                     replace(updated.message)
                     if updated.hasGap {
@@ -640,7 +666,7 @@ final class ThreadModel {
             if let e = error as? APIError, e.status == 404 {
                 // Gone on the Mac: so is the copy.
                 app.threadCache?.remove(threadId)
-                if fromCache {
+                if fromCache && !hasPendingWork {
                     fromCache = false
                     messages = []
                 }
@@ -1224,7 +1250,7 @@ final class ThreadModel {
     func switchVersion(_ messageId: String, direction: String) async {
         guard let api = self.api else { return }
         do {
-            activePath = try await api.switchVersion(messageId: messageId, direction: direction)
+            takeServerPath(try await api.switchVersion(messageId: messageId, direction: direction))
             await fetch()
         } catch {
             lastError = error.localizedDescription
@@ -1443,7 +1469,7 @@ final class ThreadModel {
             if let opt = m.metadata.optimisticId { acknowledge(opt) }
             ledger.markLiveWrite(m.id)
             if !activePath.contains(m.id) { activePath.append(m.id) }
-            ledger.merge(m, into: &messages)
+            mergeLive(m)
             if m.role == .assistant {
                 var acc = DeltaAccumulator(message: m)
                 if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
@@ -1502,7 +1528,7 @@ final class ThreadModel {
                     gapResync.reset(m.id)
                 }
             } else {
-                ledger.merge(m, into: &messages)
+                mergeLive(m)
             }
             // A reply's voice lands after the turn has ended; its capsule
             // grows the last row, and a reader following the end stays
@@ -1528,7 +1554,7 @@ final class ThreadModel {
             if let t = ChatThread(e.data) {
                 thread = t
                 let live = Set(messages.map(\.id))
-                activePath = t.activePath + activePath.filter { !t.activePath.contains($0) && live.contains($0) }
+                takeServerPath(t.activePath, merged: t.activePath + activePath.filter { !t.activePath.contains($0) && live.contains($0) })
             }
         case "thread_workspace_set":
             // A workspace assigned mid-turn (a fresh thread's first turn

@@ -759,6 +759,23 @@ func (t *Transcript) AgyBranch() (branch string, err error) {
 	return strings.Join(parts, "."), nil
 }
 
+// AgyHasCeiling is agyHasCeiling: whether an index-only rewind ceiling is
+// currently active for this file.
+func (t *Transcript) AgyHasCeiling() (active bool, err error) {
+	defer guard(&err)
+	if t.format() != Agy {
+		return false, nil
+	}
+	b, err := t.agyScan()
+	if err != nil {
+		return false, err
+	}
+	agyParseMu.Lock()
+	ceiling, has := agyCeilings[t.Path]
+	agyParseMu.Unlock()
+	return has && ceiling.size == b.size, nil
+}
+
 // AgyRewindAfter is agyRewindAfter: whether the agy transcript turned back
 // (a rewind) in a line at or after offset.
 func (t *Transcript) AgyRewindAfter(offset int64) (after bool, err error) {
