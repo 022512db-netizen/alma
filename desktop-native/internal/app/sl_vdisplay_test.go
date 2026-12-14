@@ -458,3 +458,17 @@ func TestSlVDWatchesTheMacWhileTheDisplayStands(t *testing.T) {
 		t.Fatalf("again: watched %d stopped %d", watched, stopped)
 	}
 }
+
+// Discord: 思维怪怪 — wildcard teardown ("*", 0×0) drops any standing virtual
+// display even if server ownership drifted or timed out.
+func TestSlVDWildcardTeardownDropsStandingDisplay(t *testing.T) {
+	f := newFakeVD()
+	f.m.request("s1", 393, 852)
+	if f.m.proc == nil {
+		t.Fatal("expected display running")
+	}
+	r := f.m.request("*", 0, 0)
+	if r["removed"] != true || f.m.proc != nil || !f.procs[0].closed || f.restored != 1 {
+		t.Fatalf("wildcard teardown: reply=%v proc=%v closed=%v restored=%d", r, f.m.proc, f.procs[0].closed, f.restored)
+	}
+}

@@ -660,31 +660,57 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         }
     }
 
-    fun reconnect() {
-        disconnect()
+    fun reconnect(leaving: Boolean = false) {
+        disconnect(leaving = leaving)
         if (holders > 0) connect()
     }
 
-    /** Show another of the computer's monitors: the socket reopens on it. */
+    /** Show another of the computer's monitors: leaves any virtual phone
+     *  display immediately and reopens on the chosen physical display (Discord: 思维怪怪). */
     fun choose(display: Int) {
-        if (display == displayId && window == null) return
+        val wasFit = ScreenFitPhone.on || phoneDisplayShown
+        if (!wasFit && display == displayId && window == null) return
         chooseDesktop(display)
     }
 
     /** The whole of a display (null: the one the computer picks), leaving
-     *  any window. */
+     *  any window or virtual phone display. */
     fun chooseDesktop(display: Int?) {
+        val wasFit = ScreenFitPhone.on || phoneDisplayShown
+        if (wasFit) ScreenFitPhone.set(false)
         val target = display ?: displayId
-        if (window == null && chosenWindowId == null && target == displayId) return
+        if (!wasFit && window == null && chosenWindowId == null && target == displayId) return
         chosenWindowId = null
         window = null
         cursorAt = null
         if (display != null) {
             chosenDisplayId = display
             displayId = display
+        } else if (wasFit) {
+            chosenDisplayId = null
         }
         displaySize = Size.Zero
-        reconnect()
+        reconnect(leaving = wasFit)
+    }
+
+    /** Switch to the Mac's virtual display shaped to this device (Discord: 思维怪怪). */
+    fun chooseFitPhone() {
+        val wasWindow = window != null || chosenWindowId != null
+        val wasOff = !ScreenFitPhone.on
+        ScreenFitPhone.set(true)
+        chosenDisplayId = null
+        if (wasWindow) {
+            chosenWindowId = null
+            window = null
+            cursorAt = null
+            displaySize = Size.Zero
+            reconnect()
+            return
+        }
+        if (wasOff || !phoneDisplayShown) {
+            phoneFit.sent = null
+            syncPhoneDisplay()
+        }
     }
 
     /** A link the computer is opening in its browser for this sheet; null

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -156,6 +157,11 @@ type PhoneDisplays struct {
 	owner        *phoneOwner
 	info         *VirtualDisplayInfo
 	releaseTimer *timer
+	// dirty: a bridge Make(w,h) was started since the last confirmed removal
+	// or bridge disconnect, so Hide/HideAll can still tear down a ghost
+	// display even if Show timed out or lost ownership (Discord: 思维怪怪).
+	dirty       bool
+	lastAttempt string
 	// ids: every id it has had; the Mac's list may still show one just taken away.
 	ids map[int64]bool
 	// orphan: the one whose display went with the native app, asked again once it is back.
@@ -200,6 +206,8 @@ func (p *PhoneDisplays) gone() {
 	prev := p.owner
 	p.owner = nil
 	p.info = nil
+	p.dirty = false
+	p.lastAttempt = ""
 	if prev == nil || prev.released {
 		p.mu.Unlock()
 		return
@@ -264,6 +272,8 @@ func (p *PhoneDisplays) Show(key string, holder PhoneDisplayHolder, w, h float64
 				lose = prev.holder
 			}
 		}
+		p.dirty = true
+		p.lastAttempt = key
 		p.mu.Unlock()
 		if lose != nil {
 			if e := lose.Lost(PhoneDisplayTaken); e != nil {
@@ -272,16 +282,35 @@ func (p *PhoneDisplays) Show(key string, holder PhoneDisplayHolder, w, h float64
 		}
 		info, e := p.bridge.Make(context.Background(), key, w, h)
 		p.mu.Lock()
-		defer p.mu.Unlock()
 		if e != nil {
 			// A failed reshape keeps the old one (the bridge says so by
-			// answering it); a failed first try leaves none.
+			// answering it); a failed first try leaves none. On timeout, the
+			// bridge may still finish spawning the virtual display — send a
+			// compensating 0×0 teardown right away so no ghost display leaks.
+			timedOut := strings.Contains(e.Error(), "did not come up in time")
 			if p.owner == nil {
 				p.info = nil
+				if !timedOut && prev == nil {
+					p.dirty = false
+					p.lastAttempt = ""
+				}
+			}
+			needCleanup := p.owner == nil && timedOut
+			p.mu.Unlock()
+			if needCleanup {
+				if p.remove(key) {
+					p.mu.Lock()
+					if p.owner == nil && p.lastAttempt == key {
+						p.dirty = false
+						p.lastAttempt = ""
+					}
+					p.mu.Unlock()
+				}
 			}
 			err = e
 			return
 		}
+		defer p.mu.Unlock()
 		if info == nil {
 			err = errors.New("the virtual display was not made")
 			return
@@ -316,22 +345,38 @@ func (p *PhoneDisplays) Hide(key string) {
 		if p.orphan != nil && p.orphan.key == key {
 			p.orphan = nil
 		}
-		if p.owner == nil || p.owner.key != key {
+		if p.owner == nil {
+			if p.dirty && p.lastAttempt == key {
+				p.clearReleaseTimerLocked()
+				p.dirty = false
+				p.lastAttempt = ""
+				p.mu.Unlock()
+				p.remove(key)
+				return
+			}
+			p.mu.Unlock()
+			return
+		}
+		if p.owner.key != key {
 			p.mu.Unlock()
 			return
 		}
 		p.clearReleaseTimerLocked()
 		p.owner = nil
 		p.info = nil
+		p.dirty = false
+		p.lastAttempt = ""
 		p.mu.Unlock()
 		p.remove(key)
 	})
 }
 
-func (p *PhoneDisplays) remove(key string) {
+func (p *PhoneDisplays) remove(key string) bool {
 	if _, err := p.bridge.Make(context.Background(), key, 0, 0); err != nil {
 		p.logf("[screen-live] phone display removal: %s", errMessage(err))
+		return false
 	}
+	return true
 }
 
 // Release keeps key's display warm for delay after an unplanned
@@ -347,7 +392,24 @@ func (p *PhoneDisplays) Release(key string, delay time.Duration) {
 		if p.orphan != nil && p.orphan.key == key {
 			p.orphan = nil
 		}
-		if p.owner == nil || p.owner.key != key {
+		if p.owner == nil {
+			if !p.dirty {
+				return
+			}
+			p.clearReleaseTimerLocked()
+			var mine *timer
+			mine = &timer{stop: p.afterFunc(delay, func() {
+				p.mu.Lock()
+				if p.releaseTimer == mine {
+					p.releaseTimer = nil
+				}
+				p.mu.Unlock()
+				go p.HideAll()
+			})}
+			p.releaseTimer = mine
+			return
+		}
+		if p.owner.key != key {
 			return
 		}
 		p.owner.released = true
@@ -365,18 +427,23 @@ func (p *PhoneDisplays) Release(key string, delay time.Duration) {
 	})
 }
 
-// HideAll removes whichever display is held (shutdown).
+// HideAll removes whichever display is held (shutdown, or last client leaving).
 func (p *PhoneDisplays) HideAll() {
 	p.chain.run(func() {
 		p.mu.Lock()
 		p.orphan = nil
 		p.clearReleaseTimerLocked()
 		prev := p.owner
+		dirty := p.dirty
 		p.owner = nil
 		p.info = nil
+		p.dirty = false
+		p.lastAttempt = ""
 		p.mu.Unlock()
 		if prev != nil {
 			p.remove(prev.key)
+		} else if dirty {
+			p.remove("*")
 		}
 	})
 }

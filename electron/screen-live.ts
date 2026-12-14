@@ -1979,7 +1979,10 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                     phoneError = undefined;
                     windowFits.release(phoneKey);
                     if (phoneShown) await leavePhoneDisplay();
-                    else sendStatus();
+                    else {
+                        await phoneDisplays.hide(phoneKey);
+                        if (!closed) sendStatus();
+                    }
                     return;
                 }
                 if (ownGrabs || process.platform !== 'darwin') {
@@ -2577,7 +2580,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         // one can see.
         phoneWant = null;
         phoneShown = null;
-        if (leaving) void phoneDisplays.hide(phoneKey);
+        if (leaving) void (liveSockets === 0 ? phoneDisplays.hideAll() : phoneDisplays.hide(phoneKey));
         else void phoneDisplays.release(phoneKey);
         // A window it fitted goes back, unless the phone comes straight back for it.
         windowFits.release(phoneKey);

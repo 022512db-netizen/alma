@@ -124,7 +124,9 @@ export class PhoneDisplays {
 
     // The one whose display went with the native app: asked again once it is back.
     private orphan: { key: string; holder: PhoneDisplayHolder } | null = null;
-
+    // A bridge virtualDisplay(w,h) was started since the last confirmed removal or disconnect.
+    private dirty = false;
+    private lastAttempt: string | null = null;
     constructor(private readonly bridge: PhoneDisplayBridge) {
         bridge.onVirtualDisplays?.(
             () => void this.op(() => this.gone()),
@@ -155,6 +157,8 @@ export class PhoneDisplays {
         const prev = this.owner;
         this.owner = null;
         this.info = null;
+        this.dirty = false;
+        this.lastAttempt = null;
         if (!prev || prev.released) return;
         this.orphan = prev;
         try {
@@ -206,13 +210,36 @@ export class PhoneDisplays {
                     }
                 }
             }
+            this.dirty = true;
+            this.lastAttempt = key;
             let info: VirtualDisplayInfo | null;
             try {
                 info = await this.bridge.virtualDisplay(key, w, h);
             } catch (e) {
                 // A failed reshape keeps the old one (the bridge says so by
-                // answering it); a failed first try leaves none.
-                if (!this.owner) this.info = null;
+                // answering it); a failed first try leaves none. On timeout,
+                // send a compensating 0×0 teardown so a late spawn never leaks.
+                const msg = e instanceof Error ? e.message : String(e);
+                const timedOut = msg.includes('did not come up in time');
+                if (!this.owner) {
+                    this.info = null;
+                    if (!timedOut && !prev) {
+                        this.dirty = false;
+                        this.lastAttempt = null;
+                    } else if (timedOut) {
+                        await this.bridge
+                            .virtualDisplay(key, 0, 0)
+                            .then(() => {
+                                if (!this.owner && this.lastAttempt === key) {
+                                    this.dirty = false;
+                                    this.lastAttempt = null;
+                                }
+                            })
+                            .catch(err => {
+                                console.warn('[screen-live] phone display timeout cleanup:', err instanceof Error ? err.message : err);
+                            });
+                    }
+                }
                 throw e;
             }
             if (!info) throw new Error('the virtual display was not made');
@@ -238,10 +265,24 @@ export class PhoneDisplays {
     hide(key: string): Promise<void> {
         return this.op(async () => {
             if (this.orphan?.key === key) this.orphan = null;
-            if (this.owner?.key !== key) return;
+            if (!this.owner) {
+                if (this.dirty && this.lastAttempt === key) {
+                    this.clearReleaseTimer();
+                    this.dirty = false;
+                    this.lastAttempt = null;
+                    await this.bridge.virtualDisplay(key, 0, 0).catch(e => {
+                        console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
+                        return null;
+                    });
+                }
+                return;
+            }
+            if (this.owner.key !== key) return;
             this.clearReleaseTimer();
             this.owner = null;
             this.info = null;
+            this.dirty = false;
+            this.lastAttempt = null;
             await this.bridge.virtualDisplay(key, 0, 0).catch(e => {
                 console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
                 return null;
@@ -258,7 +299,17 @@ export class PhoneDisplays {
         if (delayMs <= 0) return this.hide(key);
         return this.op(async () => {
             if (this.orphan?.key === key) this.orphan = null;
-            if (this.owner?.key !== key) return;
+            if (!this.owner) {
+                if (!this.dirty) return;
+                this.clearReleaseTimer();
+                this.releaseTimer = setTimeout(() => {
+                    this.releaseTimer = null;
+                    void this.hideAll();
+                }, delayMs);
+                this.releaseTimer.unref?.();
+                return;
+            }
+            if (this.owner.key !== key) return;
             this.owner.released = true;
             this.clearReleaseTimer();
             this.releaseTimer = setTimeout(() => {
@@ -275,13 +326,22 @@ export class PhoneDisplays {
             this.orphan = null;
             this.clearReleaseTimer();
             const prev = this.owner;
-            if (!prev) return;
+            const dirty = this.dirty;
             this.owner = null;
             this.info = null;
-            await this.bridge.virtualDisplay(prev.key, 0, 0).catch(e => {
-                console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
-                return null;
-            });
+            this.dirty = false;
+            this.lastAttempt = null;
+            if (prev) {
+                await this.bridge.virtualDisplay(prev.key, 0, 0).catch(e => {
+                    console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
+                    return null;
+                });
+            } else if (dirty) {
+                await this.bridge.virtualDisplay('*', 0, 0).catch(e => {
+                    console.warn('[screen-live] phone display removal:', e instanceof Error ? e.message : e);
+                    return null;
+                });
+            }
         });
     }
 

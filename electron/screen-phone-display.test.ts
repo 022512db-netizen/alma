@@ -175,3 +175,23 @@ describe('PhoneDisplayReclaim', () => {
         expect(r.onInput(true, 0)).toBe('pass');
     });
 });
+
+// Discord: 思维怪怪 — timeout cleanup and dirty wildcard teardown prevent ghost virtual displays.
+describe('PhoneDisplays timeout and wildcard teardown', () => {
+    it('sends compensating 0x0 removal when show times out', async () => {
+        const b = fakeBridge('the virtual display did not come up in time');
+        const d = new PhoneDisplays(b);
+        await expect(d.show('s1', { lost() {} }, 1800, 1200)).rejects.toThrow(/did not come up in time/);
+        expect(b.calls).toEqual(['s1 1800x1200', 's1 0x0']);
+    });
+
+    it('sends wildcard removal on hideAll when a handover fails with no active owner', async () => {
+        const b = fakeBridge();
+        const d = new PhoneDisplays(b);
+        await d.show('s1', { lost() {} }, 1800, 1200);
+        b.fail = 'reshape rejected';
+        await expect(d.show('s2', { lost() {} }, 1200, 1800)).rejects.toThrow('reshape rejected');
+        await d.hideAll();
+        expect(b.calls).toEqual(['s1 1800x1200', 's2 1200x1800', '* 0x0']);
+    });
+});

@@ -186,18 +186,32 @@ fun ScreenTargetSheet(live: ScreenLiveModel, wall: Boolean = false, onDismiss: (
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!wall) item(key = "h-screen", span = full) { PickerHeader("Entire Screen") }
+                val onFitPhone = live.window == null && live.phoneDisplayOffered && (live.phoneDisplayShown || ScreenFitPhone.on)
                 // One monitor and no list: the screen there is, sized when
-                // the picture is of it (a window's size would misname it).
-                val desk = if (live.window == null) live.displaySize else androidx.compose.ui.geometry.Size.Zero
+                // the picture is of it (a window's or virtual display's size would misname it).
+                val desk = if (live.window == null && !onFitPhone) live.displaySize else androidx.compose.ui.geometry.Size.Zero
                 val displays = live.displays.ifEmpty {
                     listOf(ScreenDisplayChoice(live.displayId ?: -1, "Display", desk.width.toInt(), desk.height.toInt(), true))
                 }
                 val single = live.displays.isEmpty()
                 val selectedDisplay = live.displayId ?: displays.firstOrNull { it.primary }?.id
                 if (!wall) items(displays, key = { "d${it.id}" }, span = { GridItemSpan(maxLineSpan) }) { d ->
-                    val selected = live.window == null && (single || d.id == selectedDisplay)
-                    DisplayCard(live, d, selected, current = single || d.id == live.displayId) {
+                    val selected = live.window == null && !onFitPhone && (single || d.id == selectedDisplay)
+                    DisplayCard(live, d, selected, current = !onFitPhone && (single || d.id == live.displayId)) {
                         pick { live.chooseDesktop(if (single) null else d.id) }
+                    }
+                }
+                if (!wall && live.phoneDisplayOffered) item(key = "d-fit", span = full) {
+                    val fitSize = if (live.phoneDisplayShown) live.displaySize else androidx.compose.ui.geometry.Size.Zero
+                    val fitChoice = ScreenDisplayChoice(
+                        id = -2,
+                        name = "Fit to phone screen",
+                        width = fitSize.width.toInt(),
+                        height = fitSize.height.toInt(),
+                        primary = false,
+                    )
+                    DisplayCard(live, fitChoice, selected = onFitPhone, current = live.phoneDisplayShown, fallbackSubtitle = "Virtual display") {
+                        pick { live.chooseFitPhone() }
                     }
                 }
                 if (!wall) item(key = "h-windows", span = full) { PickerHeader("Windows", Modifier.padding(top = 10.dp)) }
@@ -259,7 +273,14 @@ private val PreviewShape = RoundedCornerShape(12.dp)
 /** One display: a little picture of it (live, when it is the one shown),
  *  its name and size. */
 @Composable
-private fun DisplayCard(live: ScreenLiveModel, d: ScreenDisplayChoice, selected: Boolean, current: Boolean, onClick: () -> Unit) {
+private fun DisplayCard(
+    live: ScreenLiveModel,
+    d: ScreenDisplayChoice,
+    selected: Boolean,
+    current: Boolean,
+    fallbackSubtitle: String? = null,
+    onClick: () -> Unit,
+) {
     val ring = selectionRing(selected)
     val size = if (d.width > 0) "${d.width} × ${d.height}" else null
     Row(
@@ -270,7 +291,7 @@ private fun DisplayCard(live: ScreenLiveModel, d: ScreenDisplayChoice, selected:
             .border(2.dp, ring, CardShape)
             .padding(10.dp)
             .clearAndSetSemantics {
-                contentDescription = listOfNotNull(d.name, size, if (d.primary && !current) "main display" else null).joinToString(", ")
+                contentDescription = listOfNotNull(d.name, size ?: fallbackSubtitle, if (d.primary && !current) "main display" else null).joinToString(", ")
                 this.selected = selected
                 role = Role.Button
             },
@@ -290,7 +311,7 @@ private fun DisplayCard(live: ScreenLiveModel, d: ScreenDisplayChoice, selected:
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(d.name, IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 1)
-            val sub = listOfNotNull(size, if (d.primary && live.displays.size > 1) "Main" else null).joinToString(" · ")
+            val sub = listOfNotNull(size ?: fallbackSubtitle, if (d.primary && live.displays.size > 1) "Main" else null).joinToString(" · ")
             if (sub.isNotEmpty()) T(sub, IosFont.footnote, Theme.Text.secondary, maxLines = 1)
         }
         CheckBadge(selected)

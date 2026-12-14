@@ -229,13 +229,14 @@ func (s *Session) endLocked(gone bool) {
 	h.mu.Lock()
 	delete(h.sessions, s.id)
 	h.liveSockets = int(math.Max(0, float64(h.liveSockets-1)))
+	lastSocket := h.liveSockets == 0
 	// A phone that unlocked the Mac and left while another socket was
 	// still open (the phone back already, its old socket not yet given
 	// up on): the re-lock is owed until the last socket goes, not dropped
 	// with the timer that found a socket open (Discord: Axel Burks).
 	relock := s.unlockedByPhone || h.owedRelock
-	h.owedRelock = relock && h.liveSockets > 0
-	relock = relock && h.liveSockets == 0
+	h.owedRelock = relock && !lastSocket
+	relock = relock && lastSocket
 	h.mu.Unlock()
 	// A key still held (a finger on the game pad as the link dropped)
 	// would repeat on the Mac for good.
@@ -260,7 +261,7 @@ func (s *Session) endLocked(gone bool) {
 	}
 	s.stopRtcLocked("closed", nil)
 	s.endPhoneLocked()
-	s.endPhoneDisplayLocked()
+	s.endPhoneDisplayLocked(lastSocket)
 	h.macChromeRestoreLater(s.leaving)
 	path := s.tmpPath
 	go func() { _ = s.d.RemoveFile(path) }()

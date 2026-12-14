@@ -815,8 +815,8 @@ final class ScreenLiveModel: Identifiable {
         }
     }
 
-    func reconnect() {
-        disconnect()
+    func reconnect(leaving: Bool = false) {
+        disconnect(leaving: leaving)
         #if DEBUG
         if DevFlags.screenWindows != "" { debugReconnect(); return }
         #endif
@@ -831,13 +831,18 @@ final class ScreenLiveModel: Identifiable {
         reconnect()
     }
 
-    /// Show another of the computer's monitors: the socket reopens on it.
+    /// Show another of the computer's monitors: leaves any virtual phone
+    /// display immediately and reopens on the chosen physical display (Discord: 思维怪怪).
     func choose(display id: Int) {
-        guard id != displayId else { restartPicture("display \(id)"); return }
+        let wasFit = Self.fitPhone || phoneDisplayShown
+        if wasFit {
+            UserDefaults.standard.set(false, forKey: Self.fitPhoneKey)
+        }
+        guard wasFit || id != displayId else { restartPicture("display \(id)"); return }
         chosenDisplayId = id
         displayId = id
         displaySize = .zero
-        reconnect()
+        reconnect(leaving: wasFit)
     }
 
     /// Watch and drive one window: the socket reopens on it.
@@ -896,17 +901,41 @@ final class ScreenLiveModel: Identifiable {
 
     /// Back to a whole display (this one, or the one shown now).
     func chooseDesktop(display id: Int? = nil) {
-        guard windowTarget != nil || (id != nil && id != displayId) else { restartPicture("the desktop"); return }
+        let wasFit = Self.fitPhone || phoneDisplayShown
+        if wasFit {
+            UserDefaults.standard.set(false, forKey: Self.fitPhoneKey)
+        }
+        guard wasFit || windowTarget != nil || (id != nil && id != displayId) else { restartPicture("the desktop"); return }
         windowTarget = nil
         currentWindow = nil
-        if let id, id != displayId {
+        if let id {
             chosenDisplayId = id
             displayId = id
             displaySize = .zero
         } else {
-            displaySize = desktopSize
+            chosenDisplayId = nil
+            displaySize = wasFit ? .zero : desktopSize
         }
-        reconnect()
+        reconnect(leaving: wasFit)
+    }
+
+    /// Switch to the Mac's virtual display shaped to this device (Discord: 思维怪怪).
+    func chooseFitPhone() {
+        let wasWindow = windowTarget != nil
+        let wasOff = !Self.fitPhone
+        UserDefaults.standard.set(true, forKey: Self.fitPhoneKey)
+        chosenDisplayId = nil
+        if wasWindow {
+            windowTarget = nil
+            currentWindow = nil
+            displaySize = .zero
+            reconnect()
+            return
+        }
+        if wasOff || !phoneDisplayShown {
+            phoneFit.sent = nil
+            syncPhoneDisplay()
+        }
     }
 
     /// The app icon for a window the picture may show (from the last list).

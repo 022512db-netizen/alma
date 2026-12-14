@@ -99,12 +99,21 @@ func (s *Session) phoneOp(size *Size) {
 			s.d.WindowFits.Release(key, nil)
 		}
 		if !s.leavePhoneLocked("") {
-			s.sendStatusLocked(nil)
+			s.mu.Unlock()
+			if pd != nil {
+				pd.Hide(key)
+			}
+			s.mu.Lock()
+			if !s.closed {
+				s.sendStatusLocked(nil)
+			}
 			s.mu.Unlock()
 			return
 		}
 		s.mu.Unlock()
-		pd.Hide(key)
+		if pd != nil {
+			pd.Hide(key)
+		}
 		s.mu.Lock()
 		s.afterPhoneLeftLocked()
 		s.mu.Unlock()
@@ -488,13 +497,17 @@ func (s *Session) endPhoneLocked() {
 // endPhoneDisplayLocked: an explicit Disconnect, or a phone gone silent,
 // removes the phone's display at once; an unplanned drop keeps it a few
 // seconds so reconnecting reuses it. A window it fitted goes back.
-func (s *Session) endPhoneDisplayLocked() {
+func (s *Session) endPhoneDisplayLocked(lastSocket bool) {
 	s.phoneWant = nil
 	s.phoneShown = nil
 	key := s.phoneKey()
 	if pd := s.d.PhoneDisplays; pd != nil {
 		if s.leaving {
-			go pd.Hide(key)
+			if lastSocket {
+				go pd.HideAll()
+			} else {
+				go pd.Hide(key)
+			}
 		} else {
 			go pd.Release(key, PhoneDisplayRelease)
 		}

@@ -174,6 +174,22 @@ func (b *slBridge) vdLatest(id string, n uint64) bool {
 	return b.vdAsk[id] == n
 }
 
+// vdMarkAll invalidates every pending per-session vdisplay request so a
+// wildcard teardown ("*", 0×0) cannot be followed by a stale queued spawn.
+func (b *slBridge) vdMarkAll() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.vdAsk == nil {
+		b.vdAsk = map[string]uint64{}
+	}
+	b.vdN++
+	for k := range b.vdAsk {
+		b.vdAsk[k] = b.vdN
+	}
+	b.vdAsk["*"] = b.vdN
+	return b.vdN
+}
+
 // slRtcFast: a message the read loop hands over at once (it only queues
 // work of its own), never behind a capture starting or moving, which can
 // take a long while: a display request waiting behind one went unanswered
@@ -196,8 +212,27 @@ func slRtcType(raw json.RawMessage) string {
 	return m.T
 }
 
-// vdDo runs op on the display's queue.
+// vdDo runs op on the display's queue. Teardown ops use vdDoMust so
+// they are never dropped when the queue is full.
 func (b *slBridge) vdDo(op func()) {
+	b.vdInit()
+	select {
+	case b.vdOps <- op:
+	default:
+		log.Printf("[screen-live] phone display: dropped a request (queue full)")
+	}
+}
+
+func (b *slBridge) vdDoMust(op func()) {
+	b.vdInit()
+	select {
+	case b.vdOps <- op:
+	default:
+		go func() { b.vdOps <- op }()
+	}
+}
+
+func (b *slBridge) vdInit() {
 	b.vdOnce.Do(func() {
 		b.vdOps = make(chan func(), 64)
 		go func() {
@@ -206,11 +241,6 @@ func (b *slBridge) vdDo(op func()) {
 			}
 		}()
 	})
-	select {
-	case b.vdOps <- op:
-	default:
-		log.Printf("[screen-live] phone display: dropped a request (queue full)")
-	}
 }
 
 // slRtcCodecs is what the bridge reports in ready: none where there is no
@@ -251,14 +281,19 @@ func (b *slBridge) in(raw json.RawMessage) {
 	case "vdisplay":
 		if b.vd != nil {
 			id, w, h, seq := m.ID, m.Width, m.Height, m.Seq
-			n := b.vdMark(id)
-			b.vdDo(func() {
-				if !b.vdLatest(id, n) {
-					// A newer ask for id is queued behind this one. The
-					// server asks one at a time, so this one's asker has
-					// already given up: answering it would only make the
-					// Mac build a display at a shape no phone wants now
-					// (2026-12-11: a queue of them took minutes).
+			removing := w <= 0 || h <= 0
+			var n uint64
+			if removing && id == "*" {
+				n = b.vdMarkAll()
+			} else {
+				n = b.vdMark(id)
+			}
+			run := func() {
+				if !removing && !b.vdLatest(id, n) {
+					// A newer ask for id (or wildcard teardown) is queued behind this one.
+					return
+				}
+				if removing && !b.vdLatest(id, n) {
 					return
 				}
 				start := time.Now()
@@ -270,7 +305,12 @@ func (b *slBridge) in(raw json.RawMessage) {
 					reply["seq"] = *seq
 				}
 				b.send(reply)
-			})
+			}
+			if removing {
+				b.vdDoMust(run)
+			} else {
+				b.vdDo(run)
+			}
 		}
 		return
 	case "vdwindow":
@@ -720,7 +760,7 @@ func (b *slBridge) closeAll() {
 	}
 	// The server that asked for the phone's display is gone: so is the display.
 	if b.vd != nil {
-		b.vdDo(b.vd.closeAll)
+		b.vdDoMust(b.vd.closeAll)
 	}
 }
 

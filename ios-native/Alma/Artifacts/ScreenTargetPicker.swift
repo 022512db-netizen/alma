@@ -137,9 +137,9 @@ struct ScreenTargetPicker: View {
     }
 
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @AppStorage(ScreenLiveModel.fitPhoneKey) private var fitPhone = ScreenLiveModel.fitPhoneDefault
     /// The panel pulled down by its top, this far.
     @State private var pull: CGFloat = 0
-
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -252,10 +252,14 @@ struct ScreenTargetPicker: View {
         let selected: Bool
     }
 
+    private var onFitPhone: Bool {
+        live.windowTarget == nil && live.phoneDisplayOffered && (live.phoneDisplayShown || fitPhone)
+    }
+
     private var screenEntries: [ScreenEntry] {
-        let onDesktop = live.windowTarget == nil
+        let onDesktop = live.windowTarget == nil && !onFitPhone
         if live.displays.isEmpty {
-            return [ScreenEntry(id: nil, name: String(localized: "Desktop"), size: live.desktopSize, builtIn: false, selected: onDesktop)]
+            return [ScreenEntry(id: nil, name: String(localized: "Desktop"), size: onFitPhone ? .zero : live.desktopSize, builtIn: false, selected: onDesktop)]
         }
         let shown = live.displayId ?? live.displays.first(where: \.primary)?.id
         return live.displays.map { d in
@@ -274,6 +278,22 @@ struct ScreenTargetPicker: View {
                 }
                 .buttonStyle(PressableStyle(scale: 0.97, dim: 0.9))
                 .accessibilityAddTraits(e.selected ? .isSelected : [])
+            }
+            if live.phoneDisplayOffered {
+                Button {
+                    pick { live.chooseFitPhone() }
+                } label: {
+                    ScreenDisplayCard(
+                        name: String(localized: "Fit to phone screen"),
+                        size: live.phoneDisplayShown ? live.displaySize : .zero,
+                        builtIn: false,
+                        selected: onFitPhone,
+                        symbol: "rectangle.inset.filled",
+                        fallbackSubtitle: String(localized: "Virtual display")
+                    )
+                }
+                .buttonStyle(PressableStyle(scale: 0.97, dim: 0.9))
+                .accessibilityAddTraits(onFitPhone ? .isSelected : [])
             }
         }
     }
@@ -367,10 +387,12 @@ private struct ScreenDisplayCard: View {
     let size: CGSize
     let builtIn: Bool
     let selected: Bool
+    var symbol: String? = nil
+    var fallbackSubtitle: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: builtIn ? "laptopcomputer" : "display")
+            Image(systemName: symbol ?? (builtIn ? "laptopcomputer" : "display"))
                 .font(.title3.weight(.regular))
                 .foregroundStyle(selected ? Theme.accent : Theme.Text.secondary)
                 .frame(width: 40, height: 40)
@@ -381,7 +403,7 @@ private struct ScreenDisplayCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text(size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : String(localized: "Whole desktop"))
+                Text(size.width > 0 ? "\(Int(size.width)) × \(Int(size.height))" : (fallbackSubtitle ?? String(localized: "Whole desktop")))
                     .font(.footnote)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Text.secondary)

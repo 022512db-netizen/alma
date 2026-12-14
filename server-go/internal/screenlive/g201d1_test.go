@@ -785,3 +785,34 @@ func TestPrivacyHeldOverASocketSwap(t *testing.T) {
 		t.Fatal("not down after the hold")
 	}
 }
+
+// Discord: 思维怪怪 — when Show times out waiting for the bridge (or a handover
+// fails with no surviving owner), PhoneDisplays sends a compensating 0×0
+// teardown and HideAll clears any remaining dirty display with wildcard "*".
+func TestG201d1PhoneDisplayTimeoutAndWildcardCleanup(t *testing.T) {
+	b := &d1Bridge{available: true, fail: "the virtual display did not come up in time"}
+	d := NewPhoneDisplays(b.bridge(false), newFakeClock().AfterFunc, nil)
+	if _, err := d.Show("s1", &d1Holder{}, 1800, 1200); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if got := b.list(); !reflect.DeepEqual(got, []string{"s1 1800x1200", "s1 0x0"}) {
+		t.Fatalf("timeout cleanup calls = %q, want [s1 1800x1200 s1 0x0]", got)
+	}
+
+	// Handover fails after previous owner was dropped: HideAll sends wildcard "*" cleanup.
+	b2 := &d1Bridge{available: true}
+	d2 := NewPhoneDisplays(b2.bridge(false), newFakeClock().AfterFunc, nil)
+	if _, err := d2.Show("s1", &d1Holder{}, 1800, 1200); err != nil {
+		t.Fatalf("initial show: %v", err)
+	}
+	b2.mu.Lock()
+	b2.fail = "reshape rejected"
+	b2.mu.Unlock()
+	if _, err := d2.Show("s2", &d1Holder{}, 1200, 1800); err == nil {
+		t.Fatal("expected handover error")
+	}
+	d2.HideAll()
+	if got := b2.list(); !reflect.DeepEqual(got, []string{"s1 1800x1200", "s2 1200x1800", "* 0x0"}) {
+		t.Fatalf("handover-fail HideAll calls = %q", got)
+	}
+}

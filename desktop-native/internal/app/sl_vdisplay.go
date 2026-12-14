@@ -134,7 +134,7 @@ func (m *slVDMgr) request(id string, w, h float64) map[string]any {
 	defer m.mu.Unlock()
 	reply := map[string]any{"t": "vdisplay", "id": id}
 	if w <= 0 || h <= 0 {
-		if m.owner == id {
+		if m.owner == id || id == "*" {
 			m.drop()
 		}
 		reply["removed"] = true
