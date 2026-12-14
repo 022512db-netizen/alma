@@ -117,6 +117,10 @@ type Service struct {
 	// Tasks (B51) is go-bridge(b35) op "list": taskManager's records as
 	// JSON.stringify text. nil = GET agent-crew with runs defers.
 	Tasks func(ctx context.Context) (string, error)
+	// TaskByToolCall looks up a spawned subagent Task by (parentMessageId,
+	// parentToolCallId) so FixStuckToolStates includes the taskId and
+	// TaskOutput await instructions when a foreground Task times out.
+	TaskByToolCall func(messageID, toolCallID string) (StuckTaskInfo, bool)
 	// DataDir is Node's app.getPath('userData'): the default workspace's
 	// path for prompt-app execute (B96) and send-photo's gallery_cache (B97).
 	// "" = both defer.

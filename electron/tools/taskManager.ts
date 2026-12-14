@@ -174,6 +174,8 @@ export type TaskRecord = {
     status: TaskStatus;
     result?: TaskResult;
     createdAt: string;
+    startedAt?: string;
+    lastActivityAt?: string;
     updatedAt: string;
     /** Agent messages / execution log entries */
     messages?: Array<{ role: string; content: string; timestamp: string }>;
@@ -413,11 +415,32 @@ export function listTasks(): TaskRecord[] {
     return Array.from(tasks.values());
 }
 
+/** Find the subagent task spawned by a parent assistant message's Task tool call. */
+export function findTaskByParentToolCallId(toolCallId: string, parentMessageId?: string): TaskRecord | undefined {
+    if (!toolCallId) return undefined;
+    let best: TaskRecord | undefined;
+    let bestExact = false;
+    for (const t of tasks.values()) {
+        if (t.parentToolCallId !== toolCallId) continue;
+        const exact = Boolean(parentMessageId && t.parentMessageId === parentMessageId);
+        if (!best || (exact && !bestExact) || (exact === bestExact && (t.updatedAt || '') > (best.updatedAt || ''))) {
+            best = t;
+            bestExact = exact;
+        }
+    }
+    return best;
+}
+
 export function updateTaskStatus(taskId: string, status: TaskStatus): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
+    const now = new Date().toISOString();
     existing.status = status;
-    existing.updatedAt = new Date().toISOString();
+    if (status === 'running') {
+        existing.startedAt = now;
+        existing.lastActivityAt = now;
+    }
+    existing.updatedAt = now;
     tasks.set(taskId, existing);
     persistTasks();
     changed(taskId);
@@ -447,9 +470,11 @@ export function appendTaskMessage(taskId: string, role: string, content: string)
     const existing = tasks.get(taskId);
     if (!existing) return;
     if (!existing.messages) existing.messages = [];
-    const entry = { role, content, timestamp: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const entry = { role, content, timestamp: now };
     existing.messages.push(entry);
-    existing.updatedAt = new Date().toISOString();
+    existing.lastActivityAt = now;
+    existing.updatedAt = now;
     changed(taskId, true);
 
     // Append to per-task JSONL file on disk (survives restarts)
@@ -477,14 +502,16 @@ export function updateLastTaskMessage(taskId: string, role: string, content: str
     if (!existing) return;
     if (!existing.messages) existing.messages = [];
 
+    const now = new Date().toISOString();
     const last = existing.messages[existing.messages.length - 1];
     if (last && last.role === role) {
         last.content = content;
-        last.timestamp = new Date().toISOString();
+        last.timestamp = now;
     } else {
-        existing.messages.push({ role, content, timestamp: new Date().toISOString() });
+        existing.messages.push({ role, content, timestamp: now });
     }
-    existing.updatedAt = new Date().toISOString();
+    existing.lastActivityAt = now;
+    existing.updatedAt = now;
     changed(taskId, true);
 }
 
@@ -524,9 +551,11 @@ export function onTaskCompletion(listener: TaskCompletionListener): () => void {
 export function updateTaskResult(taskId: string, result: TaskResult): TaskRecord | undefined {
     const existing = tasks.get(taskId);
     if (!existing) return undefined;
+    const now = result.completedAt || new Date().toISOString();
     existing.result = result;
     existing.status = result.success ? 'completed' : 'failed';
-    existing.updatedAt = new Date().toISOString();
+    existing.lastActivityAt = now;
+    existing.updatedAt = now;
     tasks.set(taskId, existing);
     persistTasks();
     changed(taskId);

@@ -4478,9 +4478,43 @@ Environment:
             if (!all) rows = rows.filter((r, i) => r.state === 'running' || i < 20);
             if (args.includes('--json')) return prettyPrint(rows);
             if (!rows.length) return console.log('No subagents');
+            const fmtElapsed = ms => {
+                if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return '';
+                const s = Math.floor(ms / 1000);
+                if (s < 60) return `${s}s`;
+                const m = Math.floor(s / 60);
+                if (m < 60) return `${m}m${String(s % 60).padStart(2, '0')}s`;
+                const h = Math.floor(m / 60);
+                return `${h}h${String(m % 60).padStart(2, '0')}m`;
+            };
+            const fmtStamp = iso => (typeof iso === 'string' && iso ? iso.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '');
+            const nowMs = Date.now();
             for (const r of rows) {
                 const who = r.agentName || r.subagentType || '';
-                console.log(`${r.id}  ${r.state.padEnd(10)}  ${who ? `[${who}] ` : ''}${r.description || ''}${r.error && r.state !== 'running' ? `  (${r.error})` : ''}`);
+                const startedAt = r.startedAt || r.createdAt || '';
+                const lastActivityAt = r.lastActivityAt || r.updatedAt || '';
+                let elapsed = r.elapsed || '';
+                if (!elapsed && typeof r.elapsedMs === 'number') elapsed = fmtElapsed(r.elapsedMs);
+                if (!elapsed && startedAt) {
+                    const startMs = Date.parse(startedAt);
+                    const endMs = r.state === 'running' ? nowMs : Date.parse(lastActivityAt || r.updatedAt || '');
+                    if (Number.isFinite(startMs) && Number.isFinite(endMs)) elapsed = fmtElapsed(Math.max(0, endMs - startMs));
+                }
+                const meta = [];
+                if (startedAt) meta.push(`started ${fmtStamp(startedAt)}`);
+                if (elapsed) meta.push(`elapsed ${elapsed}`);
+                if (lastActivityAt) {
+                    let act = `last-activity ${fmtStamp(lastActivityAt)}`;
+                    if (r.state === 'running') {
+                        const actMs = Date.parse(lastActivityAt);
+                        if (Number.isFinite(actMs)) act += ` (${fmtElapsed(Math.max(0, nowMs - actMs))} ago)`;
+                    }
+                    meta.push(act);
+                }
+                const metaText = meta.length ? `  [${meta.join(', ')}]` : '';
+                console.log(
+                    `${r.id}  ${r.state.padEnd(10)}  ${who ? `[${who}] ` : ''}${r.description || ''}${metaText}${r.error && r.state !== 'running' ? `  (${r.error})` : ''}`
+                );
             }
             const n = subagents.filter(r => r.state === 'running').length;
             console.log(`\n${n} running. terminated = cut off (app restart or crash); continue one with the Task tool's resume.`);

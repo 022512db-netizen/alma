@@ -1464,10 +1464,11 @@ type TurnTaskResponse struct {
 	// run: the executor's answer and the record after it.
 	Success bool `json:"success,omitempty"`
 	Started bool `json:"started,omitempty"`
-	// Promoted: a steer moved the foreground run to the background
-	// (foregroundTaskPromotion.ts); it goes on, and its result resumes the
-	// thread.
+	// Promoted: a steer or parent stream timeout moved the foreground run to
+	// the background (foregroundTaskPromotion.ts); it goes on, and its result
+	// resumes the thread. TimedOut distinguishes timeout promotion from steer.
 	Promoted  bool            `json:"promoted,omitempty"`
+	TimedOut  bool            `json:"timedOut,omitempty"`
 	Result    json.RawMessage `json:"result,omitempty"`
 	ErrorText json.RawMessage `json:"errorText,omitempty"`
 	Status    json.RawMessage `json:"status,omitempty"`

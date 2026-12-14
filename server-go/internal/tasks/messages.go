@@ -43,7 +43,9 @@ func (m *Mirror) AppendMessage(id, role, content, at string) bool {
 		arr = []any{}
 	}
 	full.Set("messages", append(arr, entry))
+	full.Set("lastActivityAt", at)
 	full.Set("updatedAt", at)
+	list.Set("lastActivityAt", at)
 	list.Set("updatedAt", at)
 	text, err1 := jsjson.Marshal(full)
 	listText, err2 := jsjson.Marshal(list)

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 )
@@ -30,12 +31,25 @@ type subagentSteer struct {
 }
 
 type subagentLive struct {
-	thread    string // the conversation that started it
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	pending   []string
-	delivered []subagentSteer
+	thread         string // the conversation that started it
+	cancel         context.CancelFunc
+	startedAt      time.Time
+	mu             sync.Mutex
+	lastActivityAt time.Time
+	pending        []string
+	delivered      []subagentSteer
 }
+
+// SubagentLiveMeta carries the live start and last-activity timestamps of a
+// running subagent (exposed by /api/subagents and `alma subagent list`).
+type SubagentLiveMeta struct {
+	StartedAt      string `json:"startedAt"`
+	LastActivityAt string `json:"lastActivityAt"`
+}
+
+var subagentControlNow = time.Now
+
+const subagentISOFormat = "2006-01-02T15:04:05.000Z"
 
 var subagentLives = struct {
 	sync.Mutex
@@ -44,7 +58,8 @@ var subagentLives = struct {
 
 // beginSubagentLive registers a run; end unregisters it.
 func beginSubagentLive(id, thread string, cancel context.CancelFunc) (live *subagentLive, end func()) {
-	live = &subagentLive{thread: thread, cancel: cancel}
+	now := subagentControlNow().UTC()
+	live = &subagentLive{thread: thread, cancel: cancel, startedAt: now, lastActivityAt: now}
 	if id == "" {
 		return live, func() {}
 	}
@@ -58,6 +73,25 @@ func beginSubagentLive(id, thread string, cancel context.CancelFunc) (live *suba
 		}
 		subagentLives.Unlock()
 	}
+}
+
+// NoteSubagentActivity records live activity (stream delta, bash output, tool
+// event, SSE byte) for a running subagent so `alma subagent list` can report
+// an accurate lastActivityAt without rewriting tasks.json on every chunk.
+func NoteSubagentActivity(id string) {
+	if id == "" {
+		return
+	}
+	l := subagentLiveOf(id)
+	if l == nil {
+		return
+	}
+	now := subagentControlNow().UTC()
+	l.mu.Lock()
+	if now.After(l.lastActivityAt) {
+		l.lastActivityAt = now
+	}
+	l.mu.Unlock()
 }
 
 func subagentLiveOf(id string) *subagentLive {
@@ -153,8 +187,26 @@ func LiveSubagents() []string {
 	return ids
 }
 
+// LiveSubagentMeta returns startedAt and lastActivityAt for each live run Go
+// drives now.
+func LiveSubagentMeta() map[string]SubagentLiveMeta {
+	subagentLives.Lock()
+	out := make(map[string]SubagentLiveMeta, len(subagentLives.m))
+	for id, l := range subagentLives.m {
+		l.mu.Lock()
+		last := l.lastActivityAt
+		l.mu.Unlock()
+		out[id] = SubagentLiveMeta{
+			StartedAt:      l.startedAt.UTC().Format(subagentISOFormat),
+			LastActivityAt: last.UTC().Format(subagentISOFormat),
+		}
+	}
+	subagentLives.Unlock()
+	return out
+}
+
 // ServeSubagentControl answers SubagentControlPath:
-// {op: "send"|"stop"|"list", runId, text} → {held} or {ids}.
+// {op: "send"|"stop"|"list", runId, text} → {held} or {ids, activity}.
 func ServeSubagentControl(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Op    string `json:"op"`
@@ -168,7 +220,7 @@ func ServeSubagentControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Op == "list" {
-		_ = json.NewEncoder(w).Encode(map[string]any{"ids": LiveSubagents()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ids": LiveSubagents(), "activity": LiveSubagentMeta()})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"held": ControlSubagent(req.Op, req.RunID, req.Text)})

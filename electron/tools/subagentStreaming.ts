@@ -17,6 +17,7 @@ export interface SubagentExecutionOptions {
     parentMessageId?: string;
     parentToolCallId?: string;
     abortSignal?: AbortSignal;
+    onActivity?: () => void;
     onStreamProgress?: SubagentStreamCallback;
 }
 

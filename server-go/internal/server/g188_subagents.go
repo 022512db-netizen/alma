@@ -10,13 +10,16 @@ package server
 // Kill switch ALMA_NODE_GEN_LAZY_SUBAGENTS=1.
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/turns"
 )
 
@@ -26,11 +29,68 @@ func (s *Server) registerSubagentsIdle(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/subagents/:taskId/stop", g22IdleGroup, false, s.subagentStopIdle)
 }
 
-// subagentLiveIDs and subagentControlOp are Go's runs (tests replace them).
+// subagentLiveIDs, subagentLiveMeta, subagentNow and subagentControlOp are
+// Go's runs and clock (tests replace them).
 var (
 	subagentLiveIDs   = turns.LiveSubagents
+	subagentLiveMeta  = turns.LiveSubagentMeta
+	subagentNow       = time.Now
 	subagentControlOp = turns.ControlSubagent
 )
+
+// formatSubagentDuration matches subagentControl.ts formatSubagentDuration.
+func formatSubagentDuration(ms int64) string {
+	if ms < 0 {
+		ms = 0
+	}
+	secs := ms / 1000
+	if secs < 60 {
+		return fmt.Sprintf("%ds", secs)
+	}
+	mins := secs / 60
+	if mins < 60 {
+		return fmt.Sprintf("%dm%02ds", mins, secs%60)
+	}
+	hours := mins / 60
+	return fmt.Sprintf("%dh%02dm", hours, mins%60)
+}
+
+func parseSubagentISO(s string) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	tm, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return tm.UTC(), true
+}
+
+// latestSubagentISO picks the latest valid ISO timestamp among candidates,
+// falling back to the first non-empty string if none parses.
+func latestSubagentISO(candidates ...string) string {
+	var best string
+	var bestT time.Time
+	hasBest := false
+	firstNonEmpty := ""
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if firstNonEmpty == "" {
+			firstNonEmpty = c
+		}
+		if tm, ok := parseSubagentISO(c); ok {
+			if !hasBest || tm.After(bestT) {
+				best, bestT, hasBest = c, tm, true
+			}
+		}
+	}
+	if hasBest {
+		return best
+	}
+	return firstNonEmpty
+}
 
 // subagentRestartMarker is subagentControl.ts RESTART_MARKER.
 const subagentRestartMarker = "Process terminated on app restart"
@@ -118,9 +178,10 @@ func subagentStateOf(t *jsonx.Object, live map[string]bool) string {
 }
 
 // subagentRow is listSubagents' row; ok=false when Node's would differ.
-func subagentRow(t *jsonx.Object, live map[string]bool) (*jsonx.Object, bool) {
+func subagentRow(t *jsonx.Object, live map[string]bool, meta map[string]turns.SubagentLiveMeta, now time.Time) (*jsonx.Object, bool) {
 	row := jsonx.NewObject()
-	if _, ok := t.Val("id").(string); !ok {
+	id, ok := t.Val("id").(string)
+	if !ok {
 		return nil, false // live.has(t.id) of a non-string id
 	}
 	copyKey := func(to, from string) {
@@ -128,28 +189,121 @@ func subagentRow(t *jsonx.Object, live map[string]bool) (*jsonx.Object, bool) {
 			row.Set(to, v)
 		}
 	}
+	strKey := func(o *jsonx.Object, k string) string {
+		if o == nil {
+			return ""
+		}
+		if s, ok := o.Val(k).(string); ok {
+			return s
+		}
+		return ""
+	}
+	res := t.Val("result")
+	var ro *jsonx.Object
+	if jsonx.Truthy(res) {
+		var isObj bool
+		ro, isObj = jsonx.AsObject(res)
+		if !isObj {
+			return nil, false
+		}
+	}
+	state := subagentStateOf(t, live)
+	liveMeta := meta[id]
+	startedAt := liveMeta.StartedAt
+	if startedAt == "" {
+		startedAt = strKey(t, "startedAt")
+	}
+	if startedAt == "" {
+		startedAt = strKey(t, "createdAt")
+	}
+	var lastActivityAt string
+	if state == "running" {
+		lastActivityAt = latestSubagentISO(liveMeta.LastActivityAt, strKey(t, "lastActivityAt"), strKey(t, "updatedAt"), startedAt)
+	} else {
+		lastActivityAt = latestSubagentISO(strKey(t, "lastActivityAt"), strKey(ro, "completedAt"), strKey(t, "updatedAt"), startedAt)
+	}
+
 	copyKey("id", "id")
 	copyKey("description", "description")
 	copyKey("subagentType", "subagentType")
 	copyKey("agentName", "agentProfileName")
-	row.Set("state", subagentStateOf(t, live))
+	row.Set("state", state)
 	row.Set("runInBackground", jsonx.Truthy(t.Val("runInBackground")))
 	copyKey("parentThreadId", "parentThreadId")
 	copyKey("createdAt", "createdAt")
+	if startedAt != "" {
+		row.Set("startedAt", startedAt)
+	}
 	copyKey("updatedAt", "updatedAt")
-	res := t.Val("result")
-	if jsonx.Truthy(res) {
-		ro, isObj := jsonx.AsObject(res)
-		if !isObj {
-			return nil, false
-		}
-		if !jsonx.Truthy(ro.Val("success")) {
-			if v, has := ro.Get("error"); has {
-				row.Set("error", v)
+	if lastActivityAt != "" {
+		row.Set("lastActivityAt", lastActivityAt)
+	}
+	if startT, ok := parseSubagentISO(startedAt); ok {
+		var endT time.Time
+		hasEnd := false
+		if state == "running" {
+			endT, hasEnd = now.UTC(), true
+		} else {
+			for _, cand := range []string{strKey(ro, "completedAt"), strKey(t, "updatedAt"), lastActivityAt} {
+				if et, ok := parseSubagentISO(cand); ok {
+					endT, hasEnd = et, true
+					break
+				}
 			}
+		}
+		if hasEnd {
+			ms := endT.Sub(startT).Milliseconds()
+			if ms < 0 {
+				ms = 0
+			}
+			row.Set("elapsedMs", float64(ms))
+			row.Set("elapsed", formatSubagentDuration(ms))
+		}
+	}
+	if ro != nil && !jsonx.Truthy(ro.Val("success")) {
+		if v, has := ro.Get("error"); has {
+			row.Set("error", v)
 		}
 	}
 	return row, true
+}
+
+// taskByToolCall looks up a spawned subagent Task by (parentMessageId,
+// parentToolCallId) for FixStuckToolStates on stream timeout/error.
+func (s *Server) taskByToolCall(messageID, toolCallID string) (threadshttp.StuckTaskInfo, bool) {
+	if toolCallID == "" {
+		return threadshttp.StuckTaskInfo{}, false
+	}
+	recs, ok := s.subagentRecordsIdle()
+	if !ok || len(recs) == 0 {
+		return threadshttp.StuckTaskInfo{}, false
+	}
+	var best *jsonx.Object
+	bestExact := false
+	bestUpdated := ""
+	for _, r := range recs {
+		tc, _ := r.Val("parentToolCallId").(string)
+		if tc != toolCallID {
+			continue
+		}
+		pm, _ := r.Val("parentMessageId").(string)
+		exact := messageID != "" && pm == messageID
+		upd, _ := r.Val("updatedAt").(string)
+		if best == nil || (exact && !bestExact) || (exact == bestExact && upd > bestUpdated) {
+			best, bestExact, bestUpdated = r, exact, upd
+		}
+	}
+	if best == nil {
+		return threadshttp.StuckTaskInfo{}, false
+	}
+	id, _ := best.Val("id").(string)
+	if id == "" {
+		return threadshttp.StuckTaskInfo{}, false
+	}
+	status, _ := best.Val("status").(string)
+	live := s.subagentLiveIdle(recs)
+	running := live[id] || status == "running" || status == "created" || status == "resumed"
+	return threadshttp.StuckTaskInfo{ID: id, Status: status, Running: running}, true
 }
 
 // subagentSortKey is (t.updatedAt || ”); ok=false for one localeCompare
@@ -175,13 +329,15 @@ func (s *Server) subagentsListIdle(w http.ResponseWriter, r *http.Request, _ []b
 		return httpx.ErrDefer
 	}
 	live := s.subagentLiveIdle(recs)
+	meta := subagentLiveMeta()
+	now := subagentNow().UTC()
 	type keyed struct {
 		row *jsonx.Object
 		key string
 	}
 	rows := make([]keyed, 0, len(recs))
 	for _, t := range recs {
-		row, ok := subagentRow(t, live)
+		row, ok := subagentRow(t, live, meta, now)
 		if !ok {
 			return httpx.ErrDefer
 		}

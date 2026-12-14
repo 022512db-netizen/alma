@@ -269,3 +269,71 @@ func localWait(t *testing.T, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+// Foreground bash_stream/tool events reset the parent watchdog (preventing
+// false 600s timeouts); once promoted/backgrounded they do not reset it, normal
+// turn exit does not kill the background run, and completion carries durationMs.
+func TestLocalTaskRunWatchdogAndDuration(t *testing.T) {
+	tr, _, _, done, _ := localTaskTurn(t)
+	b := localTaskSide{tr}
+	var cancelled atomic.Bool
+	tr.r.taskRuns.Store("t1", context.CancelFunc(func() { cancelled.Store(true) }))
+
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 5000, ToolTimeoutMs: 5000}, func() {}, nil, nil)
+	wd.setInTool(true)
+	tr.mu.Lock()
+	tr.wd = wd
+	tr.mu.Unlock()
+	wd.reset()
+	defer wd.stop()
+
+	epochOf := func() uint64 {
+		wd.mu.Lock()
+		defer wd.mu.Unlock()
+		return wd.epoch
+	}
+
+	pushLocal(t, b, "t1", `{"type":"setup","toolCallId":"call1","subagentMessageId":"subagent-t1-5"}`)
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{Start: true, GoFinish: true, Background: false,
+		Base: taskFields("id", "t1", "description", "Compile", "status", "running", "runInBackground", false, "parentThreadId", "th",
+			"createdAt", "2026-12-15T00:00:00.000Z", "startedAt", "2026-12-15T00:00:05.000Z", "updatedAt", "2026-12-15T00:00:05.000Z", "messages", []any{})})
+
+	e0 := epochOf()
+	pushLocal(t, b, "t1", `{"type":"bash_stream","toolCallId":"b1","stdout":"compiling...\n"}`)
+	e1 := epochOf()
+	if e1 <= e0 {
+		t.Fatalf("foreground bash_stream did not reset watchdog (epoch %d -> %d)", e0, e1)
+	}
+	pushLocal(t, b, "t1", `{"type":"tool","text":"Bash: ./gradlew"}`)
+	e2 := epochOf()
+	if e2 <= e1 {
+		t.Fatalf("foreground tool event did not reset watchdog (epoch %d -> %d)", e1, e2)
+	}
+
+	// Promote to background: further events must NOT reset the parent watchdog,
+	// and normal turn context cleanup (tr.cancel without tr.abort) must NOT kill it.
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{Background: true, Fields: taskFields("runInBackground", true, "updatedAt", "2026-12-15T00:01:00.000Z")})
+	e3 := epochOf()
+	pushLocal(t, b, "t1", `{"type":"bash_stream","toolCallId":"b1","stdout":"still building\n"}`)
+	if epochOf() != e3 {
+		t.Fatalf("background bash_stream unexpectedly reset parent watchdog")
+	}
+	tr.cancel()
+	time.Sleep(30 * time.Millisecond)
+	if cancelled.Load() {
+		t.Fatal("normal turn exit (without abort) cancelled background/promoted subagent")
+	}
+
+	// Completion emits durationMs = 492000 (8m12s).
+	recordOp(t, b, nodebridge.TurnTaskRunRequest{
+		Fields: taskFields("status", "completed", "updatedAt", "2026-12-15T00:08:17.000Z"),
+		Result: taskJSON(jsjson.Obj("success", true, "result", "BUILD SUCCESSFUL", "completedAt", "2026-12-15T00:08:17.000Z")),
+	})
+	if len(*done) != 1 || (*done)[0].Op != "done" {
+		t.Fatalf("completion = %+v", *done)
+	}
+	got := jsText((*done)[0].Completion)
+	if !strings.Contains(got, `"kind":"agent"`) || !strings.Contains(got, `"id":"t1"`) || !strings.Contains(got, `"durationMs":492000`) {
+		t.Fatalf("completion missing expected fields: %s", got)
+	}
+}

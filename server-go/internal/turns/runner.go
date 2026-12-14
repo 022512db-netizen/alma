@@ -1089,6 +1089,54 @@ type turn struct {
 	// retakenBy: the turn that took over the generation as this one's next
 	// attempt (a stop of this turn is that turn's).
 	retakenBy string
+	// fgTasks: foreground Go-driven Task subagent runs currently awaited by
+	// this turn (promoted to background if the stream watchdog fires).
+	fgTasks map[string]*taskRun
+}
+
+func (t *turn) registerFGTask(id string, run *taskRun) {
+	t.mu.Lock()
+	if t.fgTasks == nil {
+		t.fgTasks = map[string]*taskRun{}
+	}
+	t.fgTasks[id] = run
+	t.mu.Unlock()
+}
+
+func (t *turn) unregisterFGTask(id string, run *taskRun) {
+	t.mu.Lock()
+	if t.fgTasks != nil && t.fgTasks[id] == run {
+		delete(t.fgTasks, id)
+	}
+	t.mu.Unlock()
+}
+
+func (t *turn) wdFired() bool {
+	t.mu.Lock()
+	wd := t.wd
+	t.mu.Unlock()
+	return wd != nil && wd.hasFired()
+}
+
+// promoteForegroundTasks moves any foreground Go-driven Task runs still
+// executing when the stream inactivity watchdog fires into the background, so
+// they keep running, TaskOutput can await them, and their completion notifies
+// the parent thread.
+func (t *turn) promoteForegroundTasks() {
+	if t.isAborted() {
+		return
+	}
+	t.mu.Lock()
+	runs := make([]*taskRun, 0, len(t.fgTasks))
+	for _, run := range t.fgTasks {
+		runs = append(runs, run)
+	}
+	t.mu.Unlock()
+	for _, run := range runs {
+		if _, ok := run.promote(); ok {
+			log.Printf("[subagent %s] parent stream timed out: foreground run moved to background", run.taskID)
+		}
+	}
 }
 
 func (t *turn) abort() {
@@ -1849,6 +1897,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 
 		if fired, e := wd.result(); fired {
+			t.promoteForegroundTasks()
 			iterCancel()
 			return nil, e
 		}

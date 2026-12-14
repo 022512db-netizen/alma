@@ -97,7 +97,8 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 	var run *taskRun
 	base := context.WithoutCancel(ctx)
 	if setup != nil {
-		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(true)}
+		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, parent: t, push: t.taskEventPusher(true)}
+		run.isBg.Store(background)
 		raw, err := jsjson.Marshal(setupEv)
 		if err != nil || !run.pushEvent(raw) {
 			setup, run = nil, nil // the push is off: run-setup answers
@@ -121,7 +122,8 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		return nil, false, nil
 	}
 	if run == nil {
-		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, push: t.taskEventPusher(setup.EventPush)}
+		run = &taskRun{r: t.r, rb: rb, base: base, taskID: taskID, turnID: t.p.TurnID, background: background, parent: t, push: t.taskEventPusher(setup.EventPush)}
+		run.isBg.Store(background)
 	}
 	run.bashPush = run.push != nil && setup.BashStreamPush
 	if run.push != nil && setup.RecordPush && t.r.Tasks != nil {
@@ -153,7 +155,8 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		log.Printf("[AgentCrew] Failed to sync task status: %v", err)
 	}
 	goFinish := run.takeFinish(setup.GoFinish)
-	started, err := run.record(nodebridge.TurnTaskRunRequest{Base: fields, Fields: taskFields("status", "running", "updatedAt", taskNow()), Start: true, Background: background, GoFinish: goFinish})
+	startedAt := taskNow()
+	started, err := run.record(nodebridge.TurnTaskRunRequest{Base: fields, Fields: taskFields("status", "running", "startedAt", startedAt, "lastActivityAt", startedAt, "updatedAt", startedAt), Start: true, Background: background, GoFinish: goFinish})
 	if err != nil {
 		return nil, true, err
 	}
@@ -170,7 +173,19 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		}()
 		return &nodebridge.TurnTaskResponse{Started: true, CreatedAt: started.CreatedAt, UpdatedAt: started.UpdatedAt}, true, nil
 	}
-	stop := context.AfterFunc(ctx, cancel)
+	t.registerFGTask(taskID, run)
+	defer t.unregisterFGTask(taskID, run)
+	stopTurn := func() bool { return true }
+	if t.ctx != nil {
+		// Only a real user stop / turn abort (t.abort()) cancels a foreground
+		// run here; a stream inactivity timeout detaches and promotes it to
+		// background instead so the subagent finishes and notifies the thread.
+		stopTurn = context.AfterFunc(t.ctx, func() {
+			if t.isAborted() {
+				cancel()
+			}
+		})
+	}
 	type ranResult struct {
 		out *nodebridge.TurnTaskResponse
 		err error
@@ -181,7 +196,7 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		done <- ranResult{out, err}
 	}()
 	finish := func(res ranResult) (*nodebridge.TurnTaskResponse, bool, error) {
-		stop()
+		stopTurn()
 		cancel()
 		t.r.taskRuns.Delete(taskID)
 		if res.err != nil {
@@ -192,44 +207,66 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		}
 		return res.out, true, nil
 	}
+	detach := func(st *taskRecordState, timedOut bool) (*nodebridge.TurnTaskResponse, bool, error) {
+		stopTurn()
+		go func() {
+			res := <-done
+			cancel()
+			t.r.taskRuns.Delete(taskID)
+			if res.err != nil {
+				log.Printf("[subagent %s] promoted run: %v", taskID, res.err)
+			}
+		}()
+		resp := &nodebridge.TurnTaskResponse{Promoted: true, TimedOut: timedOut}
+		if st != nil {
+			resp.Status, resp.CreatedAt, resp.UpdatedAt = st.Status, st.CreatedAt, st.UpdatedAt
+		}
+		return resp, true, nil
+	}
 	// A steer waits for the turn's next step, and a foreground run holds the
 	// step until it ends: the user's message would sit unanswered for the
 	// whole run. So a steer moves the run to the background (task.ts's
 	// promotion, foregroundTaskPromotion.ts) and the turn answers the user.
+	// Likewise, if the parent stream's inactivity watchdog fires while the
+	// foreground subagent is still running, promote it to background rather
+	// than killing it so TaskOutput can await it and completion notifies the
+	// parent thread.
 	steered := t.steerPending()
-	if steered == nil {
-		return finish(<-done)
+	var tickC <-chan time.Time
+	if steered != nil {
+		tick := time.NewTicker(taskSteerPoll)
+		defer tick.Stop()
+		tickC = tick.C
 	}
-	tick := time.NewTicker(taskSteerPoll)
-	defer tick.Stop()
 	for {
 		select {
 		case res := <-done:
 			return finish(res)
-		case <-tick.C:
+		case <-ctx.Done():
+			if t.wdFired() && !t.isAborted() {
+				if st, ok := run.promote(); ok {
+					log.Printf("[subagent %s] parent stream timed out: foreground run moved to background", taskID)
+					return detach(st, true)
+				}
+				return finish(<-done)
+			}
+			cancel()
+			return finish(<-done)
+		case <-tickC:
 			if !steered() {
 				continue
 			}
-			if !stop() {
+			if t.isAborted() {
 				// The turn was stopped: the run is being cancelled with it.
 				continue
 			}
 			st, ok := run.promote()
 			if !ok {
 				// It wrote its result already: the answer is moments away.
-				stop = context.AfterFunc(ctx, cancel)
 				continue
 			}
 			log.Printf("[subagent %s] a steer arrived: the foreground run moves to the background", taskID)
-			go func() {
-				res := <-done
-				cancel()
-				t.r.taskRuns.Delete(taskID)
-				if res.err != nil {
-					log.Printf("[subagent %s] promoted run: %v", taskID, res.err)
-				}
-			}()
-			return &nodebridge.TurnTaskResponse{Promoted: true, Status: st.Status, CreatedAt: st.CreatedAt, UpdatedAt: st.UpdatedAt}, true, nil
+			return detach(st, false)
 		}
 	}
 }
@@ -270,6 +307,8 @@ type taskRun struct {
 	taskID     string
 	turnID     string
 	background bool
+	parent     *turn       // parent turn awaiting a foreground run; watchdog reset target
+	isBg       atomic.Bool // lock-free view of background/promoted state for noteActivity
 	// go-bridge(task-event): the progress events' push (task_event.go).
 	push       TaskEventPusher
 	bashPush   bool          // G3c: Bash's output stream is pushed too (bashStreamPush)
@@ -294,15 +333,30 @@ type taskRun struct {
 	// run that has written its result is not promoted, and a promoted
 	// run's result goes out after its runInBackground, so the completion
 	// listeners see a background task and resume the thread.
-	promoteMu sync.Mutex
-	finished  bool
+	promoteMu     sync.Mutex
+	finished      bool
+	promotedState *taskRecordState
+}
+
+// noteActivity records live subagent progress for `alma subagent list` and,
+// while this run is still foreground, resets the parent turn's inactivity
+// watchdog so active subagents do not hit false 600s stream timeouts.
+func (r *taskRun) noteActivity() {
+	NoteSubagentActivity(r.taskID)
+	if !r.isBg.Load() && r.parent != nil {
+		r.parent.resetWatchdog()
+	}
 }
 
 // promote moves a foreground run to the background: its record says
-// runInBackground. false when the run has already finished.
+// runInBackground. Idempotent once promoted; false when the run already
+// finished in the foreground.
 func (r *taskRun) promote() (*taskRecordState, bool) {
 	r.promoteMu.Lock()
 	defer r.promoteMu.Unlock()
+	if r.background {
+		return r.promotedState, true
+	}
 	if r.finished {
 		return nil, false
 	}
@@ -312,6 +366,8 @@ func (r *taskRun) promote() (*taskRecordState, bool) {
 		return nil, false
 	}
 	r.background = true
+	r.isBg.Store(true)
+	r.promotedState = st
 	return st, true
 }
 
@@ -378,12 +434,17 @@ func (r *taskRun) result(res *jsjson.Object) (*taskRecordState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("result", res, "status", status, "updatedAt", taskNow()), Result: raw, CrewResult: crewInNode, Background: background})
+	doneAt := taskNow()
+	if c := res.GetString("completedAt"); c != "" {
+		doneAt = c
+	}
+	return r.record(nodebridge.TurnTaskRunRequest{Fields: taskFields("result", res, "status", status, "lastActivityAt", doneAt, "updatedAt", doneAt), Result: raw, CrewResult: crewInNode, Background: background})
 }
 
 // emit takes runSubagent's events: the end and the tool lines are Go's, the
 // rest goes to Node in order.
 func (r *taskRun) emit(o *jsjson.Object) {
+	r.noteActivity()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch o.GetString("type") {
@@ -470,6 +531,7 @@ func (r *taskRun) emit(o *jsjson.Object) {
 }
 
 func (r *taskRun) call(ctx context.Context, op string, req any) (json.RawMessage, error) {
+	r.noteActivity()
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return nil, err

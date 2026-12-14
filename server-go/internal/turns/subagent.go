@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -232,10 +233,22 @@ func (s *subagentRun) reply(callID string, res json.RawMessage) bool {
 	}
 }
 
+type subagentActivityNotifier interface {
+	noteActivity()
+}
+
+func notifySubagentRunActivity(runID string, run subagentTransport) {
+	NoteSubagentActivity(runID)
+	if n, ok := run.(subagentActivityNotifier); ok {
+		n.noteActivity()
+	}
+}
+
 // subagentBridge is the Bridge of a subagent's synthetic turn: tools and
 // validation go to Node as calls; a subagent has no row, steering or finish.
 type subagentBridge struct {
-	run subagentTransport
+	runID string
+	run   subagentTransport
 	// parent takes the Bash ops that outlive the run (a shell's completion,
 	// its PR, BashOutput's filter): the main turns' bridge.
 	parent BashBridge
@@ -249,6 +262,7 @@ func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRe
 	case "end":
 		return &nodebridge.TurnBashResponse{}, nil
 	case "part":
+		notifySubagentRunActivity(b.runID, b.run)
 		// G32d: Go's own gate on a Node-less run's card.
 		if p, ok := b.run.(interface {
 			pushBashPart(nodebridge.TurnBashRequest) bool
@@ -256,6 +270,7 @@ func (b *subagentBridge) TurnBash(ctx context.Context, req nodebridge.TurnBashRe
 			return &nodebridge.TurnBashResponse{}, nil
 		}
 	case "gate", "stream":
+		notifySubagentRunActivity(b.runID, b.run)
 		// G3c: a Go-driven Task run pushes the output stream.
 		if p, ok := b.run.(interface {
 			pushBashStream(nodebridge.TurnBashRequest) bool
@@ -290,6 +305,7 @@ func (b *subagentBridge) TurnSteering(context.Context, nodebridge.TurnSteeringRe
 }
 
 func (b *subagentBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRequest) (*nodebridge.TurnToolResponse, error) {
+	notifySubagentRunActivity(b.runID, b.run)
 	raw, err := b.run.call(ctx, "tool", req)
 	if err != nil {
 		return nil, err
@@ -298,12 +314,14 @@ func (b *subagentBridge) TurnTool(ctx context.Context, req nodebridge.TurnToolRe
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil, err
 	}
+	notifySubagentRunActivity(b.runID, b.run)
 	return &resp, nil
 }
 
 // TurnToolResult: a native call's raw result Go cannot clean exactly goes to
 // Node's cleanToolResult and toModelOutput, in executeAgent's context.
 func (b *subagentBridge) TurnToolResult(ctx context.Context, req nodebridge.TurnToolResultRequest) (*nodebridge.TurnToolResponse, error) {
+	notifySubagentRunActivity(b.runID, b.run)
 	raw, err := b.run.call(ctx, "tool-result", req)
 	if err != nil {
 		return nil, err
@@ -463,6 +481,10 @@ func (r *Runner) subagentSystemPrompt(ctx context.Context, in *SubagentRequest) 
 // branch: getAIModel; a preferred google model with getRawAIModel's
 // thinkingLevel fallback; an inherited one's session thread). Tests replace it.
 func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, error) {
+	return r.subagentModelWithFetch(in, r.Fetch)
+}
+
+func (r *Runner) subagentModelWithFetch(in *SubagentRequest, fetch providerutils.FetchFunc) (provider.LanguageModel, error) {
 	if r.SubagentModel != nil {
 		return r.SubagentModel(in)
 	}
@@ -470,11 +492,13 @@ func (r *Runner) subagentModel(in *SubagentRequest) (provider.LanguageModel, err
 		GoogleThinkingLevelFallback: in.GoogleThinkingLevelFallback,
 		AihubmixResponses:           in.AihubmixResponses, AihubmixNoOutput128K: in.AihubmixNoOutput128K,
 		CustomRaw: in.CustomRaw}
-	return r.dbModelWith(p, r.Fetch, func(string, string) string { return "" })
+	return r.dbModelWith(p, fetch, func(string, string) string { return "" })
 }
 
 func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run subagentTransport, in *SubagentRequest) {
-	model, err := r.subagentModel(in)
+	onActivity := func() { notifySubagentRunActivity(in.RunID, run) }
+	subFetch := withSSE(r.Fetch, onActivity, nil)
+	model, err := r.subagentModelWithFetch(in, subFetch)
 	if err != nil {
 		run.emit(jsjson.Obj("type", "fallback", "reason", err.Error()))
 		return
@@ -489,7 +513,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		defs[i] = d
 	}
 	parent, _ := r.Bridge.(BashBridge)
-	sub := &Runner{Bridge: &subagentBridge{run: run, parent: parent}, DB: r.DB, Fetch: r.Fetch, Approvals: r.Approvals}
+	sub := &Runner{Bridge: &subagentBridge{runID: in.RunID, run: run, parent: parent}, DB: r.DB, Fetch: subFetch, Approvals: r.Approvals}
 	if in.NativeTools != nil && in.NativeTools.RunScript != nil {
 		sub.Bun, sub.PTC = r.Bun, r.PTC // G33d: the run's run_script sandbox and session
 	}
@@ -608,6 +632,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 			}
 			break
 		}
+		onActivity()
 		m := msg
 		last = &m
 		if !in.Progress {

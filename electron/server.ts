@@ -808,8 +808,26 @@ import {
     notifyBackgroundTaskConsumed,
     type BackgroundCompletion,
 } from './services/backgroundTaskResume';
-import { onTaskCompletion, getTask as getTaskRecord, listTasks as listTaskRecords } from './tools/taskManager';
-import { liveSubagentIds, sendToSubagent, stopSubagent, subagentState, useGoSubagentControl } from './tools/subagentControl';
+import {
+    onTaskCompletion,
+    getTask as getTaskRecord,
+    listTasks as listTaskRecords,
+    findTaskByParentToolCallId,
+    markTaskRunInBackground,
+    isTaskAgentRunning,
+} from './tools/taskManager';
+import {
+    buildSubagentListRow,
+    formatStuckTaskErrorText,
+    formatSubagentDuration,
+    isSubagentRunLive,
+    liveSubagentIds,
+    liveSubagentMeta,
+    sendToSubagent,
+    stopSubagent,
+    touchSubagentActivity,
+    useGoSubagentControl,
+} from './tools/subagentControl';
 import { promoteForegroundTasks, setPendingSteerProbe } from './tools/foregroundTaskPromotion';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../shared/lib/managedAgents';
@@ -1211,6 +1229,11 @@ interface InactivityTimeoutOptions<T> {
      * the timer counts active time only (user-wait.ts afterActive).
      */
     userWait?: () => UserWaitState;
+    /**
+     * Called right before abortController.abort() when the inactivity timer
+     * fires, so foreground tasks can be promoted to background without aborting.
+     */
+    onTimeout?: (duringTool: boolean) => void;
 }
 
 /**
@@ -1289,6 +1312,13 @@ async function* withInactivityTimeout<T>(
                 options.abortReasonRef.current = inToolExecution ? 'tool_execution_timeout' : 'inactivity_timeout';
             }
             console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
+            if (options?.onTimeout) {
+                try {
+                    options.onTimeout(inToolExecution);
+                } catch (err) {
+                    console.warn(`[StreamTimeout] ${label}: onTimeout callback failed:`, err);
+                }
+            }
             abortController.abort();
             interruptResolve();
         });
@@ -5114,6 +5144,13 @@ export class APIServer {
             broadcastBashStream: (subagentMessageId, toolCallId, partIndex, chunk) => {
                 const acc = this.subagentAccumulators.get(subagentMessageId);
                 if (!acc) return;
+                touchSubagentActivity(acc.taskId);
+                // Foreground subagent Bash output proves the subagent is alive:
+                // reset the parent turn's watchdog (both Node turns and Go turns).
+                if (!getTaskRecord(acc.taskId)?.runInBackground) {
+                    this.generationTimerResetRefs.get(acc.threadId)?.current?.();
+                    this.goTurnBridge?.notifyThreadActivity(acc.threadId);
+                }
                 this.broadcastSubagentBashDelta(subagentMessageId, {
                     type: 'tool_output_streaming',
                     messageId: subagentMessageId,
@@ -5127,6 +5164,11 @@ export class APIServer {
             broadcastBashPartUpdate: (subagentMessageId, toolCallId, partIndex, updates) => {
                 const acc = this.subagentAccumulators.get(subagentMessageId);
                 if (!acc) return;
+                touchSubagentActivity(acc.taskId);
+                if (!getTaskRecord(acc.taskId)?.runInBackground) {
+                    this.generationTimerResetRefs.get(acc.threadId)?.current?.();
+                    this.goTurnBridge?.notifyThreadActivity(acc.threadId);
+                }
                 this.broadcastSubagentBashDelta(subagentMessageId, {
                     type: 'part_update',
                     messageId: subagentMessageId,
@@ -19322,12 +19364,27 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         ) => {
             const { threadId } = turn;
             if (!attempt.messageStorageId) return;
+            // Decouple subagent abort from stream tool-execution timeout: user Stop
+            // and 4h cap abort subagents, while tool_execution_timeout promotes
+            // foreground subagents to background instead of killing them.
+            const subagentAbortController = new AbortController();
+            const onTurnAbort = () => {
+                if (turn.abortController.signal.reason === 'tool_execution_timeout') return;
+                subagentAbortController.abort(turn.abortController.signal.reason);
+            };
+            if (turn.abortController.signal.aborted) onTurnAbort();
+            else turn.abortController.signal.addEventListener('abort', onTurnAbort, { once: true });
             setSubagentContextForThread(threadId, {
                 threadId,
                 currentMessageId: attempt.messageStorageId,
-                abortSignal: turn.abortController.signal,
+                abortSignal: subagentAbortController.signal,
+                onActivity: () => hooks.onActivity?.(),
                 broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
-                    hooks.onActivity?.(); // go-bridge(turns): the subagent is working
+                    const taskId = payload.context?.taskId;
+                    if (taskId) touchSubagentActivity(taskId);
+                    if (!taskId || !getTaskRecord(taskId)?.runInBackground) {
+                        hooks.onActivity?.(); // go-bridge(turns): the subagent is working
+                    }
                     this.handleSubagentStreamEvent(threadId, eventType, payload);
                 },
             });
@@ -19831,6 +19888,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             },
             ownsThread: turn => this.genHolds('owns', turn.threadId, turn.abortController),
             stopGeneration: threadId => this.stopGeneration(threadId),
+            notifyActivity: turnId => {
+                for (const ws of this.goBridgeSockets) {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: '__alma_go', op: 'turn_activity', turnId }));
+                        return;
+                    }
+                }
+            },
             threadSyncSideEffects: (type, data) => this.applyThreadSyncSideEffects(type, data),
         };
     }
@@ -25379,6 +25444,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         const running = (status: string) => status === 'created' || status === 'running' || status === 'resumed';
         for (const t of listTaskRecords()) {
             if (t.parentThreadId !== threadId || !running(t.status)) continue;
+            // Suppress background-resume wake-up for subagents stopped by a user Stop on this thread.
+            this.handleBackgroundConsumed(t.id);
             void stopSubagent(t.id).then(
                 out => out.ok && console.log(`[Stop] thread ${threadId}: stopped subagent ${t.id} (${out.where})`),
                 err => console.warn(`[Stop] thread ${threadId}: stopping subagent ${t.id} failed:`, err)
@@ -25527,8 +25594,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
      * Fix tool parts stuck in 'input-streaming' or 'input-available' state for a specific message.
      * Called when a generation fails (timeout, API error, etc.) so tools don't show "Pending" forever.
      */
-    private fixMessageStuckToolStates(messageId: string, errorText: string): void {
+    private fixMessageStuckToolStates(messageId: string, errorText: string, opts?: { threadId?: string; isTimeout?: boolean }): void {
         try {
+            if (opts?.isTimeout && opts.threadId) {
+                promoteForegroundTasks(opts.threadId, 'timeout');
+            }
             const msg = databaseService.getMessageById(messageId);
             if (!msg?.message.parts) return;
 
@@ -25539,8 +25609,26 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
                 ) {
                     updated = true;
-                    console.log(`[fixMessageStuckToolStates] Fixing stuck tool ${(part as any).toolCallId} from ${(part as any).state} to output-error`);
-                    return { ...part, state: 'output-error' as const, errorText };
+                    const toolCallId = typeof (part as any).toolCallId === 'string' ? (part as any).toolCallId : '';
+                    console.log(`[fixMessageStuckToolStates] Fixing stuck tool ${toolCallId} from ${(part as any).state} to output-error`);
+                    let partErrorText = errorText;
+                    const isTaskTool = part.type === 'tool-Task' || (part.type === 'dynamic-tool' && (part as any).toolName === 'Task');
+                    if (isTaskTool && toolCallId) {
+                        const spawned = findTaskByParentToolCallId(toolCallId, messageId);
+                        if (spawned) {
+                            const stillRunning =
+                                isTaskAgentRunning(spawned.id) ||
+                                isSubagentRunLive(spawned.id) ||
+                                spawned.status === 'running' ||
+                                spawned.status === 'created' ||
+                                spawned.status === 'resumed';
+                            if (stillRunning && !spawned.runInBackground && opts?.isTimeout) {
+                                markTaskRunInBackground(spawned.id);
+                            }
+                            partErrorText = formatStuckTaskErrorText(errorText, spawned, stillRunning);
+                        }
+                    }
+                    return { ...part, state: 'output-error' as const, errorText: partErrorText };
                 }
                 // Also fix reasoning parts stuck in 'streaming' state
                 if (part.type === 'reasoning' && (part as any).state === 'streaming') {
@@ -27174,6 +27262,11 @@ ${memoryList}`;
             try {
                 const task = getTaskRecord(taskId);
                 if (!task?.runInBackground || !task.parentThreadId) return; // foreground / not thread-scoped
+                const startStr = task.startedAt || task.createdAt;
+                const endStr = result.completedAt || task.updatedAt;
+                const startMs = startStr ? Date.parse(startStr) : NaN;
+                const endMs = endStr ? Date.parse(endStr) : NaN;
+                const durationMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, Math.trunc(endMs - startMs)) : undefined;
                 this.handleBackgroundCompletion({
                     threadId: task.parentThreadId,
                     kind: 'agent',
@@ -27181,6 +27274,7 @@ ${memoryList}`;
                     label: (task.description || taskId).slice(0, 80),
                     ok: !!result.success,
                     summary: (result.result || result.error || '').trim().slice(0, 200) || undefined,
+                    ...(durationMs !== undefined ? { durationMs } : {}),
                 });
             } catch (err) {
                 console.error('[BGResume] task completion listener error:', err);
@@ -27267,9 +27361,10 @@ ${memoryList}`;
         return items
             .map(c => {
                 const status = c.ok ? '✅ succeeded' : '❌ failed';
+                const dur = typeof c.durationMs === 'number' && Number.isFinite(c.durationMs) && c.durationMs >= 0 ? ` (${formatSubagentDuration(c.durationMs)})` : '';
                 const tool = c.kind === 'shell' ? 'BashOutput' : 'TaskOutput';
                 const sum = c.summary ? ` — last output: ${c.summary}` : '';
-                return `  • [${c.kind}] "${c.label}" (id: ${c.id}) ${status}; read full output with ${tool}${sum}`;
+                return `  • [${c.kind}] "${c.label}" (id: ${c.id}) ${status}${dur}; read full output with ${tool}${sum}`;
             })
             .join('\n');
     }
@@ -31048,12 +31143,12 @@ ${memoryList}`;
 
         // Fix stuck tool states before any re-throws so tools don't show "Pending" forever.
         // stopGeneration() handles user-initiated stops, but timeouts/errors are not covered.
-        const stuckToolErrorText =
-            error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT'
-                ? `Stream timed out (${describeStreamTimeout(error)})`
-                : 'Generation failed';
+        const isTimeout = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT';
+        const stuckToolErrorText = isTimeout ? `Stream timed out (${describeStreamTimeout(error)})` : 'Generation failed';
         if (attempt.messageStorageId) {
-            this.fixMessageStuckToolStates(attempt.messageStorageId, stuckToolErrorText);
+            this.fixMessageStuckToolStates(attempt.messageStorageId, stuckToolErrorText, { threadId, isTimeout });
+        } else if (isTimeout) {
+            promoteForegroundTasks(threadId, 'timeout');
         }
 
         // An empty visible response is a failed provisional write. A
@@ -32169,14 +32264,31 @@ ${memoryList}`;
             // user-initiated stop. Closures below capture it and read it at abort time.
             const streamAbortReasonRef: { current: string | null } = { current: null };
 
+            // Decouple subagent abort from stream tool-execution timeout: user Stop
+            // and 4h cap still abort subagents immediately, while a tool inactivity
+            // timeout promotes foreground subagents to background so they finish
+            // and notify the parent thread instead of being killed.
+            const subagentAbortController = new AbortController();
+            const onTurnAbortForSubagents = () => {
+                if (streamAbortReasonRef.current === 'tool_execution_timeout') return;
+                subagentAbortController.abort(turn.abortController.signal.reason);
+            };
+            if (turn.abortController.signal.aborted) onTurnAbortForSubagents();
+            else turn.abortController.signal.addEventListener('abort', onTurnAbortForSubagents, { once: true });
+
             // Set up subagent context for Task tool streaming
             const subagentRuntimeContext: SubagentRuntimeContext = {
                 threadId,
                 currentMessageId: attempt.messageStorageId,
-                abortSignal: turn.abortController.signal,
+                abortSignal: subagentAbortController.signal,
+                onActivity: () => inactivityTimerResetRef.current?.(),
                 broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
-                    // Reset parent's inactivity timer — the subagent is actively working
-                    inactivityTimerResetRef.current?.();
+                    const taskId = payload.context?.taskId;
+                    if (taskId) touchSubagentActivity(taskId);
+                    // Reset parent's inactivity timer — a foreground subagent is actively working
+                    if (!taskId || !getTaskRecord(taskId)?.runInBackground) {
+                        inactivityTimerResetRef.current?.();
+                    }
                     this.handleSubagentStreamEvent(threadId, eventType, payload);
                 },
             };
@@ -32426,6 +32538,9 @@ ${memoryList}`;
                 // chatter and nobody else's.
                 isTransportChatty: () => sawTransportActivity,
                 userWait: () => userWaitState(threadId),
+                onTimeout: duringTool => {
+                    if (duringTool) promoteForegroundTasks(threadId, 'timeout');
+                },
                 // Switch to tool-execution timeout while tools are executing.
                 // Tool parts with state 'input-available' means the tool is running.
                 // Tools that produce streaming output (bash, subagents) reset the timer
@@ -32871,6 +32986,7 @@ ${memoryList}`;
 
             // Clear watchdog timer and function-call callback now that stream is complete
             stopWatchdog();
+            turn.abortController.signal.removeEventListener('abort', onTurnAbortForSubagents);
             setOnFunctionCallDone(null);
             removeSSEActivityListener();
             setOnClaudeCliActivity(null);
@@ -37252,22 +37368,12 @@ ${memoryList}`;
 
     /** Every subagent task with its real state, newest first (Discord: SongRenShuo). */
     private async listSubagents(_req: express.Request, res: express.Response) {
-        const live = await liveSubagentIds();
+        const { live, activity } = await liveSubagentMeta();
         const { isAgentRunning } = await import('./tools/agentExecutor');
         for (const t of listTaskRecords()) if (isAgentRunning(t.id)) live.add(t.id);
+        const nowMs = Date.now();
         const rows = listTaskRecords()
-            .map(t => ({
-                id: t.id,
-                description: t.description,
-                subagentType: t.subagentType,
-                agentName: t.agentProfileName,
-                state: subagentState(t, live),
-                runInBackground: !!t.runInBackground,
-                parentThreadId: t.parentThreadId,
-                createdAt: t.createdAt,
-                updatedAt: t.updatedAt,
-                error: t.result && !t.result.success ? t.result.error : undefined,
-            }))
+            .map(t => buildSubagentListRow(t, live, activity, nowMs))
             .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
         res.json({ subagents: rows });
     }

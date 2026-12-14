@@ -227,6 +227,12 @@ func TestG28BgResumeTexts(t *testing.T) {
 	if got := bgFoldText(items[:1]); got[:len("<system-reminder>Background task(s) started earlier")] != "<system-reminder>Background task(s) started earlier" {
 		t.Fatalf("fold text: %s", got)
 	}
+	dur := 492000.0
+	withDur := []bgCompletion{{Kind: "agent", ID: "t3", Label: "gradle build", OK: true, Summary: "BUILD OK", DurationMs: &dur}}
+	wantDur := `  • [agent] "gradle build" (id: t3) ✅ succeeded (8m12s); read full output with TaskOutput — last output: BUILD OK`
+	if got := bgCompletionLines(withDur); got != wantDur {
+		t.Fatalf("duration line:\n%s\nwant:\n%s", got, wantDur)
+	}
 }
 
 func TestG28BgResumeDrainForUserTurn(t *testing.T) {

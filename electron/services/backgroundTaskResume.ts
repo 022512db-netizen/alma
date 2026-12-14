@@ -31,6 +31,8 @@ export interface BackgroundCompletion {
     ok: boolean;
     /** Optional brief tail of output for the nudge. */
     summary?: string;
+    /** Optional elapsed runtime in milliseconds (for human-readable completion lines). */
+    durationMs?: number;
     /**
      * True when the model has already read the task's ENTIRE output (read
      * watermark == final output length) before it finished. On its own this

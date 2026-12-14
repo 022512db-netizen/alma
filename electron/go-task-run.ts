@@ -39,6 +39,7 @@ import {
     trackGoAgentRun,
 } from './tools/agentExecutor';
 import { adoptTaskFields, appendTaskMessage, getTask, notifyTaskCompletion, type TaskRecord, type TaskResult } from './tools/taskManager';
+import { clearSubagentActivity, touchSubagentActivity } from './tools/subagentControl';
 import { syncTaskResultToCrew } from './tools/agentCrewService';
 import { getCurrentModelContext, resolveCurrentModel } from './tools/modelRegistry';
 import { createSubagentContext, type SubagentStreamContext } from './tools/subagentStreaming';
@@ -611,6 +612,7 @@ function endRun(state: RunState | undefined, taskId: string, result: TaskResult)
     if (state?.started) rearview.end(`agent:${taskId}`, result.success ? '✓' : '!');
     if (state?.onAbort) state.abortSignal?.removeEventListener('abort', state.onAbort);
     state?.settle?.({ success: result.success, result: result.result, ...(result.error !== undefined ? { error: result.error } : {}) });
+    clearSubagentActivity(taskId);
     runs.delete(taskId);
 }
 
@@ -618,16 +620,20 @@ function handleEvent(state: RunState, ev: Body): void {
     const { task, progress } = state;
     switch (ev.type) {
         case 'added':
+            touchSubagentActivity(task.id);
             state.lastMessage = ev.message as UIMessage;
             progress?.onStreamProgress('subagent_message_added', { context: progress.context, message: state.lastMessage });
             return;
         case 'delta':
+            touchSubagentActivity(task.id);
             progress?.onStreamProgress('subagent_message_delta', { context: progress.context, deltas: (ev.deltas as any[]) ?? [] });
             return;
         case 'tool':
+            touchSubagentActivity(task.id);
             appendTaskMessage(task.id, 'tool', String(ev.text ?? ''));
             return;
         case 'step':
+            touchSubagentActivity(task.id);
             // The AI SDK ends a step its stream errored without onStepFinish.
             if ((ev.step as { finishReason?: string } | undefined)?.finishReason !== 'error') {
                 agentTracingService.recordStep(state.traceMsgId, ev.step as any);
@@ -642,6 +648,7 @@ function handleEvent(state: RunState, ev: Body): void {
         }
         // G3c: a native Bash's output chunk, pushed in place of call:bash op=stream.
         case 'bash_stream': {
+            touchSubagentActivity(task.id);
             const chunk = {
                 ...(typeof ev.stdout === 'string' && ev.stdout ? { stdout: ev.stdout } : {}),
                 ...(typeof ev.stderr === 'string' && ev.stderr ? { stderr: ev.stderr } : {}),
@@ -800,9 +807,17 @@ function applyRecord(taskId: string, state: RunState | undefined, body: Body): B
             answer = startRun(state, body);
         } else {
             adoptTaskFields(taskId, fieldPairs(body));
-            // A steer moved the foreground run to the background
-            // (task_run.go promote): tracked as a background start is.
-            if (body.background === true && state?.started && !state.settle) state.settle = trackGoAgentRun(taskId);
+            // A steer or parent stream timeout moved the foreground run to the
+            // background (task_run.go promote): tracked as a background start is,
+            // and detached from the old attempt's abortSignal (thread-wide Stop
+            // still reaches Go via StopThreadSubagents).
+            if (body.background === true && state?.started && !state.settle) {
+                if (state.onAbort) {
+                    state.abortSignal?.removeEventListener('abort', state.onAbort);
+                    state.onAbort = undefined;
+                }
+                state.settle = trackGoAgentRun(taskId);
+            }
         }
         if (body.result && typeof body.result === 'object') {
             const result = body.result as TaskResult;
@@ -836,6 +851,7 @@ export async function goTaskRunOp(body: Body): Promise<Body> {
     }
     if (!state) return { error: `no run for task ${taskId}` };
     if (op === 'call') {
+        touchSubagentActivity(taskId);
         return state.inContext(async () => {
             try {
                 return (await answerGoSubagentCall(String(body.callOp ?? ''), body.req, state.handlers, state.abortSignal)) as Body;

@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/bun"
 	"github.com/yetone/alma/server-go/internal/capturehost"
 	"github.com/yetone/alma/server-go/internal/channels"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/chatsend"
 	"github.com/yetone/alma/server-go/internal/chromelive"
 	"github.com/yetone/alma/server-go/internal/chromerelay"
@@ -64,11 +65,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/discordbridge"
 	"github.com/yetone/alma/server-go/internal/email"
-	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
 	"github.com/yetone/alma/server-go/internal/feishubridge"
-	"github.com/yetone/alma/server-go/internal/weixinbridge"
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/gallery"
 	"github.com/yetone/alma/server-go/internal/genreg"
@@ -149,9 +148,9 @@ import (
 	"github.com/yetone/alma/server-go/internal/team"
 	"github.com/yetone/alma/server-go/internal/teamhost"
 	"github.com/yetone/alma/server-go/internal/teammember"
+	"github.com/yetone/alma/server-go/internal/teamws"
 	"github.com/yetone/alma/server-go/internal/telegram"
 	"github.com/yetone/alma/server-go/internal/telegrambridge"
-	"github.com/yetone/alma/server-go/internal/teamws"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/testworkspaceroute"
 	"github.com/yetone/alma/server-go/internal/themes"
@@ -179,6 +178,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/voicesend"
 	"github.com/yetone/alma/server-go/internal/webhooks"
 	"github.com/yetone/alma/server-go/internal/weixin"
+	"github.com/yetone/alma/server-go/internal/weixinbridge"
 	"github.com/yetone/alma/server-go/internal/whisper"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 	"github.com/yetone/alma/server-go/internal/worktrunk"
@@ -207,86 +207,86 @@ type Server struct {
 	// localEmbed runs the local embedding models Go can run (G263).
 	localEmbed *localembed.Runner
 	// sysProxy reads the system proxy settings (G359).
-	sysProxy *sysproxy.Resolver
+	sysProxy   *sysproxy.Resolver
 	embedSleep func(time.Duration) // G264's pause between batches; nil: real
 
-	Settings   *settings.Service
-	Archive    *archiver.Service
-	UsageMig   *usage.Migrator
-	MemSleep   *memories.Sleep  // B76
-	Plugins    *plugins.Service // B94
-	Health     *health.Service
-	SettingsW  *wshub.Channel
-	SmallWS    *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
-	Threads    *threads.Service
+	Settings  *settings.Service
+	Archive   *archiver.Service
+	UsageMig  *usage.Migrator
+	MemSleep  *memories.Sleep  // B76
+	Plugins   *plugins.Service // B94
+	Health    *health.Service
+	SettingsW *wshub.Channel
+	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
+	Threads   *threads.Service
 	// acpRow is the message_updated row of an ACP tool part Go stored (G279).
-	acpRow func(context.Context, string) *jsonx.Object
-	Providers  *providers.Service
-	Caps       *modelcaps.Catalog
-	MCP        *mcpclient.Manager // nil while Node owns the MCP connections
-	Poppy      *poppy.Service
-	Skills     *skills.Service
-	Cron       *cron.Service            // nil while Node runs its own CronService
-	Heartbeat  *heartbeat.Service       // nil while Node runs its own heartbeat timer
-	Email      *email.Manager           // nil while Node runs the IMAP runners
-	Terminal   *terminal.Manager        // nil while Node owns the terminal sessions
-	Capture    *capturehost.Service     // G23: handed to each ready Node child
-	ClaudeSub  *claudesub.Service       // nil while Node owns the Claude subscription tokens
-	Copilot    *copilot.Service         // nil while Node owns the Copilot accounts
-	ACP        *acphost.Host            // nil while Node owns the ACP agents (B102)
-	Relay      *mobilerelay.Runtime     // nil while Node owns the mobile relay connection
-	RelaySync  *mobilerelay.Syncer      // G37: the relay settings applied in Go; nil while Node computes them
-	Push       *mobilepush.Sender       // G37b: the phone pushes Go sends (push.go); nil while they are Node's
-	RelayOAuth *mobilerelay.OAuth       // the relay sign-in flow (B80); nil while Node owns it
-	TeamHost   *teamhost.Runtime        // nil while Node owns the team listener and relay
-	Telegram   *telegram.Runtime        // the Telegram wire, poll and settings routes (B19)
-	TelegramBrain *telegrambridge.Service // the Telegram bot's MessageBridge, unless ALMA_NODE_TELEGRAM=1
-	Discord    *discord.Runtime         // the Discord gateway shards and REST wire (B20)
-	DiscordBrain *discordbridge.Service // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
-	FeishuBrain  *feishubridge.Service  // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
-	WeixinBrain  *weixinbridge.Service  // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
-	Raft         *raftbridge.Service    // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
-	Dingtalk     *dingtalk.Service      // the DingTalk robot (yetone/alma-releases#960): Go's alone
-	Crystal    *crystal.Service         // 结晶 routes and turn-end extractor (B21)
-	Briefs     *threadbriefs.Service    // the brief pipeline (B85)
-	Activity   *activity.Service        // the activity-recorder routes (B34, B87a)
-	Personal   *personal.Service        // the personal agent: state.json, its routes and turn hooks (B86)
-	Webhooks   *webhooks.Service        // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
-	Refs       *refs.Service            // references; the scratch tray's clock runs here (B21)
-	Workspaces *workspaces.Service      // the turn's project card (go-bridge turnproject)
-	turnTools  *turnkeys.Service       // the turn's tool keys and catalog (go-bridge turntools)
-	prepHeads  turnprep.Heads          // G7a: turn_prompt answers waiting for their turn_tools guide
-	prepReqs   turnprep.Requests       // G7c: Go's builds of the request waiting for their turn_run
-	savedUsers savedUsers              // G7 4.3 step 3 part 3: the user rows Go saved, until their turn_prompt
-	entered    enteredSends            // G7 part 6c(b): the sends Go's entry took, until their turn_prompt
-	interactive interactiveSettings // G27 slice 2: the last interactive turn's settings (inherit.go)
-	threadSends sendsInFlight       // G27 slice 5: threadSendsInFlight (threadsend.go)
-	schedMu     sync.Mutex          // G49: guards sched
-	sched       *schedTimer         // G49: Go's scheduled-send timer while Node is idle (g49_schedsend.go)
-	loopMu      sync.Mutex          // G50: guards loops
-	loops       *loopTimer          // G50: Go's loop timer while Node is idle (g50_loops.go)
-	loopOwner   atomic.Int32        // G208: who holds the loops (g208_loopsown.go)
-	schedOwner  atomic.Int32        // G209: who holds the scheduled sends (g209_schedown.go)
-	parkCtx     atomic.Pointer[context.Context] // G239: Run's context, for what a park starts again
-	hbOwner     atomic.Int32        // G211: who holds the heartbeat (g211_heartown.go)
-	activityNow func() time.Time    // G212: the digest's clock (tests; nil = time.Now)
-	Bun        *bun.Sandbox             // the bun executions started through /api/bun/execute (B33)
-	Chrome     *chromerelay.Hub         // the Chrome extension's socket and token (B37); nil while Node owns them
-	ChromeLive *chromelive.Service      // the Remote Browser's /ws/chrome (G198); nil while Node serves it
-	SimLive    *simulators.Live         // the Simulator screen's /ws/simulator/<iOS udid> (G199); nil while Node serves it
-	ScreenLive *screenlive.Sockets      // the phone's Screen tab, /ws/screen (G201e2); nil while Node serves it
-	Questions  *userquestion.Dispatcher // the AskUserQuestion cards; nil while Node holds them
-	Approvals  *toolapproval.Dispatcher // the tool approval cards and grants; nil while Node holds them
-	Iab        *iabhost.Hub             // the native app's in-app browser host (B66); nil while Node owns it
-	TeamWS     *teamws.Hub              // /ws/team while Node is idle (G23)
-	termWS     *terminal.WS
-	herdrRem   *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
-	herdrSvc   *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
-	herdrRT    *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
-	su         selfUpdateState      // G182: the self-updater in Go
-	swarms     *swarm.Service       // G158: swarms on Go (with herdr)
-	leads      *lead.Service        // G159: leads on Go (with herdr)
-	legion     *legion.Service      // G160: legion on Go (with leads)
+	acpRow        func(context.Context, string) *jsonx.Object
+	Providers     *providers.Service
+	Caps          *modelcaps.Catalog
+	MCP           *mcpclient.Manager // nil while Node owns the MCP connections
+	Poppy         *poppy.Service
+	Skills        *skills.Service
+	Cron          *cron.Service                   // nil while Node runs its own CronService
+	Heartbeat     *heartbeat.Service              // nil while Node runs its own heartbeat timer
+	Email         *email.Manager                  // nil while Node runs the IMAP runners
+	Terminal      *terminal.Manager               // nil while Node owns the terminal sessions
+	Capture       *capturehost.Service            // G23: handed to each ready Node child
+	ClaudeSub     *claudesub.Service              // nil while Node owns the Claude subscription tokens
+	Copilot       *copilot.Service                // nil while Node owns the Copilot accounts
+	ACP           *acphost.Host                   // nil while Node owns the ACP agents (B102)
+	Relay         *mobilerelay.Runtime            // nil while Node owns the mobile relay connection
+	RelaySync     *mobilerelay.Syncer             // G37: the relay settings applied in Go; nil while Node computes them
+	Push          *mobilepush.Sender              // G37b: the phone pushes Go sends (push.go); nil while they are Node's
+	RelayOAuth    *mobilerelay.OAuth              // the relay sign-in flow (B80); nil while Node owns it
+	TeamHost      *teamhost.Runtime               // nil while Node owns the team listener and relay
+	Telegram      *telegram.Runtime               // the Telegram wire, poll and settings routes (B19)
+	TelegramBrain *telegrambridge.Service         // the Telegram bot's MessageBridge, unless ALMA_NODE_TELEGRAM=1
+	Discord       *discord.Runtime                // the Discord gateway shards and REST wire (B20)
+	DiscordBrain  *discordbridge.Service          // the Discord bot's DiscordBridge, unless ALMA_NODE_DISCORD=1
+	FeishuBrain   *feishubridge.Service           // the Feishu / Lark bot's FeishuBridge, unless ALMA_NODE_FEISHU=1
+	WeixinBrain   *weixinbridge.Service           // the WeChat bot's WeixinBridge, unless ALMA_NODE_WEIXIN=1
+	Raft          *raftbridge.Service             // the raft.build agent's RaftBridge (G284), unless ALMA_NODE_RAFT_BOT=1
+	Dingtalk      *dingtalk.Service               // the DingTalk robot (yetone/alma-releases#960): Go's alone
+	Crystal       *crystal.Service                // 结晶 routes and turn-end extractor (B21)
+	Briefs        *threadbriefs.Service           // the brief pipeline (B85)
+	Activity      *activity.Service               // the activity-recorder routes (B34, B87a)
+	Personal      *personal.Service               // the personal agent: state.json, its routes and turn hooks (B86)
+	Webhooks      *webhooks.Service               // outside events that start the personal agent's work: /api/webhooks, /hooks/<name>
+	Refs          *refs.Service                   // references; the scratch tray's clock runs here (B21)
+	Workspaces    *workspaces.Service             // the turn's project card (go-bridge turnproject)
+	turnTools     *turnkeys.Service               // the turn's tool keys and catalog (go-bridge turntools)
+	prepHeads     turnprep.Heads                  // G7a: turn_prompt answers waiting for their turn_tools guide
+	prepReqs      turnprep.Requests               // G7c: Go's builds of the request waiting for their turn_run
+	savedUsers    savedUsers                      // G7 4.3 step 3 part 3: the user rows Go saved, until their turn_prompt
+	entered       enteredSends                    // G7 part 6c(b): the sends Go's entry took, until their turn_prompt
+	interactive   interactiveSettings             // G27 slice 2: the last interactive turn's settings (inherit.go)
+	threadSends   sendsInFlight                   // G27 slice 5: threadSendsInFlight (threadsend.go)
+	schedMu       sync.Mutex                      // G49: guards sched
+	sched         *schedTimer                     // G49: Go's scheduled-send timer while Node is idle (g49_schedsend.go)
+	loopMu        sync.Mutex                      // G50: guards loops
+	loops         *loopTimer                      // G50: Go's loop timer while Node is idle (g50_loops.go)
+	loopOwner     atomic.Int32                    // G208: who holds the loops (g208_loopsown.go)
+	schedOwner    atomic.Int32                    // G209: who holds the scheduled sends (g209_schedown.go)
+	parkCtx       atomic.Pointer[context.Context] // G239: Run's context, for what a park starts again
+	hbOwner       atomic.Int32                    // G211: who holds the heartbeat (g211_heartown.go)
+	activityNow   func() time.Time                // G212: the digest's clock (tests; nil = time.Now)
+	Bun           *bun.Sandbox                    // the bun executions started through /api/bun/execute (B33)
+	Chrome        *chromerelay.Hub                // the Chrome extension's socket and token (B37); nil while Node owns them
+	ChromeLive    *chromelive.Service             // the Remote Browser's /ws/chrome (G198); nil while Node serves it
+	SimLive       *simulators.Live                // the Simulator screen's /ws/simulator/<iOS udid> (G199); nil while Node serves it
+	ScreenLive    *screenlive.Sockets             // the phone's Screen tab, /ws/screen (G201e2); nil while Node serves it
+	Questions     *userquestion.Dispatcher        // the AskUserQuestion cards; nil while Node holds them
+	Approvals     *toolapproval.Dispatcher        // the tool approval cards and grants; nil while Node holds them
+	Iab           *iabhost.Hub                    // the native app's in-app browser host (B66); nil while Node owns it
+	TeamWS        *teamws.Hub                     // /ws/team while Node is idle (G23)
+	termWS        *terminal.WS
+	herdrRem      *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
+	herdrSvc      *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
+	herdrRT       *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
+	su            selfUpdateState      // G182: the self-updater in Go
+	swarms        *swarm.Service       // G158: swarms on Go (with herdr)
+	leads         *lead.Service        // G159: leads on Go (with herdr)
+	legion        *legion.Service      // G160: legion on Go (with leads)
 
 	// G162: boards on Go (with herdr).
 	boards *board.Service
@@ -364,14 +364,14 @@ type Server struct {
 	// macNotify (G38b) is the Mac notification watcher Go runs.
 	macNotify macNotify
 	// plugHost (G23) is the plugin host Go stands in for while Node is idle.
-	plugHost pluginHostShadow
+	plugHost  pluginHostShadow
 	plugLists *pluginListCache // G46b
 	// lazyResets counts the generations the startup steps reset, which
 	// Node's resume pass picks up (G19: a reason to start Node at boot).
 	lazyResets int
 	// needs is G206's tally of what a running Node is still used for.
 	needs      needTally
-	park       parkState // G245: when Node was last used, for the parker
+	park       parkState       // G245: when Node was last used, for the parker
 	bootResets []startup.Reset // G51: those threads, for Go's recovery pass
 	recov      recoveryState   // G51
 	appReady   appReadyState   // G52
@@ -408,7 +408,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, iabhost.Group, "ALMA_GO_IAB_HOST_URL", cfg.PublicPort)    // B66
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, threadbriefs.Group, "ALMA_GO_BRIEFS_URL", cfg.PublicPort) // B85
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, activity.Group, "ALMA_GO_ACTIVITY_URL", cfg.PublicPort)   // B87a
-	if s.Registry.Enabled(pip.Group) { // G164: the PiP stack is Go's
+	if s.Registry.Enabled(pip.Group) {                                                                               // G164: the PiP stack is Go's
 		cfg.Child.Env = append(cfg.Child.Env, pipGoKey+"=1")
 	}
 
@@ -417,7 +417,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = recorderChildEnv(cfg.Child.Env, s.recGo.on)
 	// G38b: the Mac notification watcher is Go's on macOS.
 	cfg.Child.Env = macNotifyChildEnv(cfg.Child.Env, macNotifyGoOn(s.Registry))
-	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort)   // B86b
+	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort) // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, toolapproval.Group, "ALMA_GO_TOOL_APPROVAL_URL", cfg.PublicPort)
 	if threadshttp.TitleEnabled() { // ALMA_NODE_TITLE=1 keeps titles in Node
@@ -468,7 +468,7 @@ func New(cfg Config) *Server {
 		cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threadshttp.Group, threadshttp.WorktreeCleanupEnv)
 	}
 	cfg.Child.Env = groupChildEnv(cfg.Child.Env, gatewayLimitsRegistry(s.Registry), providers.Group, providers.GatewayLimitsEnv) // G19b
-	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")               // Node's page cache shrinks
+	cfg.Child.Env = groupChildEnv(cfg.Child.Env, s.Registry, threads.Group, "ALMA_GO_DB_READS")                                  // Node's page cache shrinks
 	cfg.Child.Env, s.goTurns = turnsChildEnv(cfg.Child.Env, s.Registry)
 	cfg.Child.Env = threadshttp.UserSaveChildEnv(cfg.Child.Env, s.goTurns) // S4a
 	cfg.Child.Env = turns.TurnContextsChildEnv(cfg.Child.Env, s.goTurns)   // request build R1
@@ -494,7 +494,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Env = subagentChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = shellsChildEnv(cfg.Child.Env, s.goTurns, cfg.PublicPort)
 	cfg.Child.Env = turns.CompactManualChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // C6
-	cfg.Child.Env = turns.StopGateChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort)) // lifecycle C
+	cfg.Child.Env = turns.StopGateChildEnv(cfg.Child.Env, s.goTurns, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))      // lifecycle C
 	cfg.Child.Env = tasksChildEnv(cfg.Child.Env, cfg.PublicPort)
 	cfg.Child.Env = toolanalysis.ChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
 	cfg.Child.Env = toolanalysis.SkillChildEnv(cfg.Child.Env, "http://127.0.0.1:"+strconv.Itoa(cfg.PublicPort))
@@ -558,7 +558,7 @@ func New(cfg Config) *Server {
 	if s.nodeBin == "" {
 		s.nodeBin = "node"
 	}
-	cfg.Child.Lazy = lazyOn() // G19: Node starts on demand
+	cfg.Child.Lazy = lazyOn()         // G19: Node starts on demand
 	cfg.Child.MoreEnv = s.nodeMoreEnv // herdr P1c, G32a
 	// G29: a start waits for Go's cleanup of tasks.json.
 	// G51: and whatever startup recovery Go has not taken is Node's.
@@ -629,8 +629,8 @@ func New(cfg Config) *Server {
 		if s.Heartbeat != nil {
 			s.Heartbeat.Observe(frame) // G36: the end of its Go-run turn
 		}
-		s.personalLocalEvent(frame) // G38a
-		s.limitResume.observe(frame) // limitresume.go
+		s.personalLocalEvent(frame)   // G38a
+		s.limitResume.observe(frame)  // limitresume.go
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
@@ -670,8 +670,8 @@ func New(cfg Config) *Server {
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.Child.Need
 		tr.NodeIdle = func() bool { return s.idleFor("SHELLS") } // G460
-		s.wireBgResume(tr) // G28b
-		tr.LeadBash = s.leadBash // G222
+		s.wireBgResume(tr)                                       // G28b
+		tr.LeadBash = s.leadBash                                 // G222
 		// G30: the Bash tool's PR detection in Go.
 		if workspaces.DetectPREnabled() {
 			tr.BashPR = func(ctx context.Context, req nodebridge.TurnBashRequest) bool {
@@ -781,7 +781,7 @@ func New(cfg Config) *Server {
 		// invoke/list calls made with it (internal/ptchost).
 		if r.Enabled(ptchost.Group) {
 			ptc := ptchost.New(s.nodeAddr, s.Secret, proxy.NewTransport())
-			ptc.All = s.toolsListAll // G22
+			ptc.All = s.toolsListAll   // G22
 			ptc.NodeAs = s.ptcNodeAddr // G427
 			ptc.Register(r)
 			tr.PTC = ptc
@@ -901,7 +901,13 @@ func New(cfg Config) *Server {
 				dir, ok := pluginspath.Dir()
 				return !ok || plugins.ReadSet(ctx, s.DB(), dir).TouchesTurn(model)
 			},
-			StopSubagents: turns.StopThreadSubagents})
+			StopSubagents: func(tid string) []string {
+				ids := turns.StopThreadSubagents(tid)
+				for _, id := range ids {
+					s.bgResume.markConsumed(id)
+				}
+				return ids
+			}})
 	}
 	// B23: /api/chat/completions (text-only requests on custom / openai /
 	// anthropic providers; Node's prepare hands the rest back). Its model is
@@ -922,7 +928,7 @@ func New(cfg Config) *Server {
 	themes.Register(r)
 	secrets.Register(r, s.DB)
 	secrets.RegisterKeyedWrites(r, s.DB, s.Bridge.SecretsWritten, func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") }) // B52, G332
-	providers.KeyRoutesKey = func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") } // G338
+	providers.KeyRoutesKey = func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") }                                       // G338
 	prompts.Register(r, s.DB)
 	customthemes.Register(r, s.DB)
 	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35
@@ -1048,7 +1054,7 @@ func New(cfg Config) *Server {
 			s.savedUsers.put(in, out)
 			return out
 		}
-		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
+		s.Threads.SteerSave = ths.SaveSteerUser                         // G4b: a steer's row
 		s.Threads.BusyFork = s.personalBusyFork(ths, s.personalAgentOf) // G249: g249_personalbusy.go
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
@@ -1095,21 +1101,22 @@ func New(cfg Config) *Server {
 	}
 	if s.Threads != nil {
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
-			tr.RememberOverhead = ths.RememberFixedOverhead        // G4c: a step's remembered overhead
-			tr.PresendPersisted = ths.PresendPersisted             // G7 (d) step 7: a Node-less turn's compaction
-			tr.FinishFacts = s.finishFacts                         // G7 (c)
+			tr.RememberOverhead = ths.RememberFixedOverhead            // G4c: a step's remembered overhead
+			tr.PresendPersisted = ths.PresendPersisted                 // G7 (d) step 7: a Node-less turn's compaction
+			tr.FinishFacts = s.finishFacts                             // G7 (c)
 			tr.TurnFiles = func() func(context.Context, string) bool { // G247
 				return func(ctx context.Context, thread string) bool {
 					_, ok := s.herdrTurnAttachmentsGo(ctx, thread, nil)
 					return ok
 				}
 			}
-			tr.RetryAttempt = s.entered.retake                     // G7 (d) step 5
-			tr.LocalRetry = s.idleRetry                            // G25
+			tr.RetryAttempt = s.entered.retake // G7 (d) step 5
+			tr.LocalRetry = s.idleRetry        // G25
+			ths.TaskByToolCall = s.taskByToolCall
 			tr.FixStuck = ths.FixStuckToolStates                   // G25
 			tr.DiscardFailed = ths.DiscardFailedAssistant          // G25
 			tr.RollbackReplacement = ths.RollbackFailedReplacement // G26
-			if turnprep.Enabled() { // G7c
+			if turnprep.Enabled() {                                // G7c
 				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
 					q := s.prepReqs.Take(p.GoPrepare.ID)
 					if q != nil {
@@ -1128,7 +1135,7 @@ func New(cfg Config) *Server {
 						node, _ := json.Marshal(p)
 						composed = turnprep.CheckCompose(q, p.ThreadID, node)
 					}
-					turnprep.LogDrive(q, p.ThreadID, composed) // G7 (d) step 5: the dry driver
+					turnprep.LogDrive(q, p.ThreadID, composed)                               // G7 (d) step 5: the dry driver
 					if bashBlockInGo() && p.NativeTools != nil && p.NativeTools.Root != "" { // G28a's shadow
 						go s.compareBashBlock(p.ThreadID, p.NativeTools.Bash)
 					}
@@ -1202,8 +1209,8 @@ func New(cfg Config) *Server {
 	})
 	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf, // G263
 		// G461: Go fetches a model it runs while Node holds nothing.
-		Fetch:     &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
-		NodeIdle:  func() bool { return s.SmallWS.Owned() && s.idleFor("EMBED_DOWNLOAD") },
+		Fetch:    &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
+		NodeIdle: func() bool { return s.SmallWS.Owned() && s.idleFor("EMBED_DOWNLOAD") },
 		Broadcast: func(p *jsonx.Object) {
 			if s.SmallWS.Owned() {
 				s.SmallWS.MemoryEvent("local-embedding-progress", p)
@@ -1215,7 +1222,7 @@ func New(cfg Config) *Server {
 		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
 	}}
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS, ResolveSystemProxy: s.systemProxy}
-	s.Providers.ACPTest = s.acpTestGo // G398
+	s.Providers.ACPTest = s.acpTestGo         // G398
 	s.Providers.ACPDiscover = s.acpDiscoverGo // G442
 	s.Providers.CodexCatalogFile = s.codexCatalogFile
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
@@ -1297,16 +1304,16 @@ func New(cfg Config) *Server {
 	s.Archive.Register(r)
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
-	speechtext.Register(r) // B56
-	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
+	speechtext.Register(r)                                                                                                                                 // B56
+	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r)     // G191
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
-	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r) // G193
+	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
 		Idle: func() bool { return s.idleFor("TTS") }, IdlePaths: s.ttsIdlePaths, IdleSherpa: s.ttsIdleSherpa, // G22
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }, NodeEvents: s.ttsNodeEvents, // G183
-		Cloud: s.cloudSpeaker().Speak, // G196: cloud read-aloud in Go
+		Cloud:      s.cloudSpeaker().Speak,              // G196: cloud read-aloud in Go
 		CloudReady: s.cloudSpeaker().Ready, Local: true} // G344: on-device read-aloud in Go
 	ttsSvc.Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
@@ -1316,8 +1323,8 @@ func New(cfg Config) *Server {
 	wss.SessionRoot = threadshttp.SessionRoot
 	if s.remoteFS != nil {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
-		wss.RemoteTree = s.herdrRemoteTree   // G379: their file tree from the host's daemon
-		wss.RemoteCall = s.remoteFS.Call     // G380: their file reads (stat, readFile)
+		wss.RemoteTree = s.herdrRemoteTree    // G379: their file tree from the host's daemon
+		wss.RemoteCall = s.remoteFS.Call      // G380: their file reads (stat, readFile)
 	}
 	wss.Register(r)
 	s.Workspaces = wss
@@ -1455,11 +1462,11 @@ func New(cfg Config) *Server {
 			Settings: s.Settings.Stored,
 			// G405: the idle watchdog waits on a turn still running.
 			Generating: s.Threads.Busy,
-			RT:       s.Bridge.TelegramBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
-			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
-			Logf:     log.Printf,
-			Gen:      &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			RT:         s.Bridge.TelegramBridge,
+			STT:        &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
+			WSURL:      func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:       log.Printf,
+			Gen:        &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			// G13d: the brain's Bot API sends go out with the token of
 			// Go's poll; no poll, or a request Go cannot make, is Node's.
 			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {
@@ -1542,10 +1549,10 @@ func New(cfg Config) *Server {
 			Settings: s.Settings.Stored,
 			// G405: the idle watchdog waits on a turn still running.
 			Generating: s.Threads.Busy,
-			RT:       s.Bridge.DiscordBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
-			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
-			Logf:     log.Printf,
+			RT:         s.Bridge.DiscordBridge,
+			STT:        &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
+			WSURL:      func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:       log.Printf,
 			// G20: the default workspace's path; the commitment classifier.
 			DataDir: s.cfg.DataDir,
 			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
@@ -1569,8 +1576,8 @@ func New(cfg Config) *Server {
 		})
 	}
 	pushSvc := &mobilepush.Service{DB: s.DB, Status: s.pushStatus} // G37b
-	s.registerLazyIdle(r) // G19b: idle answers while Node sleeps
-	s.pipGoRegister(r)    // G164: the PiP stack
+	s.registerLazyIdle(r)                                          // G19b: idle answers while Node sleeps
+	s.pipGoRegister(r)                                             // G164: the PiP stack
 	// G158: over G151/G152's idle swarm readers.
 	s.swarmGoRegister(r)
 	s.leadGoRegister(r) // G159: over G155/G156's idle lead readers
@@ -1612,7 +1619,7 @@ func New(cfg Config) *Server {
 		s.NativePower.Observe = s.recorderPower // G24: lock and suspend pause the recorder
 	}
 	s.NativePower.Register(r)
-	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r)   // B98
+	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r) // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
 	s.Skills.Idle, s.Skills.IndexSkillBody = s.skillsIdle, s.indexSkillBody // G23: g23_skills.go
 	if s.SmallWS.Owned() {
@@ -1682,9 +1689,9 @@ func New(cfg Config) *Server {
 			return true
 		}
 	}
-	ths.IdleGauge = s.idleGauge // G23: g23_gauge.go
+	ths.IdleGauge = s.idleGauge           // G23: g23_gauge.go
 	ths.IdleLoopWritten = s.loopWrittenGo // G50: g50_loops.go
-	ths.LoopsOwned = s.loopsOwned     // G208: g208_loopsown.go
+	ths.LoopsOwned = s.loopsOwned         // G208: g208_loopsown.go
 	ths.LoopDeferred = s.loopDeferred
 	s.Crystal.Register(r)
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
@@ -1746,12 +1753,12 @@ func New(cfg Config) *Server {
 			Settings: s.Settings.Stored,
 			// G405: the idle watchdog waits on a turn still running.
 			Generating: s.Threads.Busy,
-			RT:       s.Bridge.FeishuBridge,
-			STT:      &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
-			WSURL:    func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
-			Logf:     log.Printf,
-			DataDir:  s.cfg.DataDir, // G20: the default workspace's path
-			CLI:      larkCLI,       // G20b: the text sends and reactions
+			RT:         s.Bridge.FeishuBridge,
+			STT:        &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
+			WSURL:      func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:       log.Printf,
+			DataDir:    s.cfg.DataDir, // G20: the default workspace's path
+			CLI:        larkCLI,       // G20b: the text sends and reactions
 			// G21a: the whole bot (lark-cli event consumer, media sends,
 			// lifecycle) runs here; Node makes no FeishuBridge.
 			BotInGo: feishuBotInGo(r),
@@ -1945,7 +1952,7 @@ func New(cfg Config) *Server {
 			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			MemoryPush: s.activityMemoryPush, // G322
 		}}
-	s.Activity.Analyzer = s.recorderAnalyzer // G24: sessions/retry-failed
+	s.Activity.Analyzer = s.recorderAnalyzer     // G24: sessions/retry-failed
 	s.Activity.SemanticGo = s.activitySemanticGo // G266: search/semantic
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
@@ -1968,7 +1975,7 @@ func New(cfg Config) *Server {
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
 	personalHost.OnPendingState = s.personalStateChanged
 	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
-	if macNotifyGoOn(s.Registry) { // G38b: the watcher is Go's
+	if macNotifyGoOn(s.Registry) {         // G38b: the watcher is Go's
 		personalHost.GoPoll, personalHost.GoOpenAccess = s.macNotifyPoll, openFullDiskAccessPane
 	}
 	personalHost.LocalSync = func(typ string, data any) {
@@ -2013,10 +2020,10 @@ func New(cfg Config) *Server {
 		iabhost.Register(r, s.Iab)
 		iabhost.RegisterComputers(r, s.Iab) // the herdr computer ops ride the same socket
 		s.registerIabFetch(r, cookieJar)    // G203
-		s.startSimulatorLive()               // G199
+		s.startSimulatorLive()              // G199
 	}
 	registerIabRTCPage(r) // G205: the bridge window's page, refused
-	s.startScreenLive(r) // G201e2: /ws/screen, opt-in
+	s.startScreenLive(r)  // G201e2: /ws/screen, opt-in
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
 	s.TeamWS = teamws.New(teamws.Config{
@@ -2038,8 +2045,8 @@ func New(cfg Config) *Server {
 	if r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
-			PushState:       s.chromePushState, // G23: not to an idle Node
-			ExtensionSource: s.chromeExtensionSource, // G22: Go's path while Node is idle
+			PushState:       s.chromePushState,                                                                                                                                                    // G23: not to an idle Node
+			ExtensionSource: s.chromeExtensionSource,                                                                                                                                              // G22: Go's path while Node is idle
 			Markdown:        chromeReadMarkdown(func() string { return s.nodeScript }, chromerelay.Markdown{Convert: s.Bridge.ChromeRelayMarkdown, Readability: s.Bridge.ChromeRelayReadability}), // G233
 			PublicPort:      cfg.PublicPort,
 			DataDir:         cfg.DataDir,
@@ -2145,7 +2152,7 @@ func New(cfg Config) *Server {
 	if r.Enabled(heartbeat.Group) {
 		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody,
 			Idle: func() bool { return s.idleFor("HEARTBEAT") }} // G22
-		s.Heartbeat.Go = s.heartbeatGoTick(r, cfg.DataDir) // G36: g36_heartbeat.go
+		s.Heartbeat.Go = s.heartbeatGoTick(r, cfg.DataDir)              // G36: g36_heartbeat.go
 		s.Heartbeat.Owned, s.Heartbeat.Release = s.hbOwned, s.hbRelease // G211: g211_heartown.go
 		heartbeat.Register(r, s.Heartbeat)
 	}
@@ -2220,7 +2227,7 @@ func New(cfg Config) *Server {
 				s.analysis.RunSkills(ctx, raw, emit)
 			}
 		}
-		an.OnDone = s.turnAnalysesDone // G7 step 4.2c
+		an.OnDone = s.turnAnalysesDone   // G7 step 4.2c
 		an.Shadow = s.turnAnalysesShadow // G7d step 5: Go's own sections, compared
 		s.Threads.Analyses = an
 	}
@@ -2241,8 +2248,8 @@ func New(cfg Config) *Server {
 		s.Threads.Prompt = s.turnPrompt
 		s.Threads.OnEntry = s.entered.note // G7 part 6c(b)
 		if idleTurnEnabled() {
-			s.Threads.IdleBuild = s.idleBuild // G7 (d) step 7 (idledrive.go)
-			s.Threads.IdleWhyKind = idleWhyKind // G365
+			s.Threads.IdleBuild = s.idleBuild     // G7 (d) step 7 (idledrive.go)
+			s.Threads.IdleWhyKind = idleWhyKind   // G365
 			s.Threads.ModelFill = s.sendModelFill // G330 (g330_modelfill.go)
 		}
 	}
@@ -2252,7 +2259,7 @@ func New(cfg Config) *Server {
 	(&dataexport.Service{DB: s.DB, MemoryReady: memReady.Ready}).Register(r)
 	dataimport.Register(r, s.DB)
 	(&datastorage.Service{DataDir: s.cfg.DataDir, DB: s.DB}).Register(r) // ALMA_NODE_DATA_STORAGE=1 keeps it in Node
-	s.lazyWire() // G19
+	s.lazyWire()                                                         // G19
 	return s
 }
 
@@ -2440,8 +2447,8 @@ func (s *Server) runStartupSteps(ctx context.Context) {
 			s.earlyWhy += ": " + res.Why // G468: which row check
 		}
 	}
-	s.lazyResets = len(res.Resets) // G19: Node's resume pass runs them
-	s.bootResets = res.Resets      // G51: or Go's, while Node is idle
+	s.lazyResets = len(res.Resets)        // G19: Node's resume pass runs them
+	s.bootResets = res.Resets             // G51: or Go's, while Node is idle
 	s.markStartupDone(len(res.Left) == 0) // G18d
 	if err := startup.WriteResets(filepath.Join(s.cfg.DataDir, startup.ResetFile), res.Resets); err != nil {
 		log.Printf("[alma-server] startup handoff: %v", err)
@@ -2519,7 +2526,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	s.bootPending.Store(false)
-	s.parkerStart(ctx) // G245: an unused Node is parked again
+	s.parkerStart(ctx)  // G245: an unused Node is parked again
 	s.herdrGoStart(ctx) // G136
 	if s.swarms != nil {
 		s.swarms.Start() // G158
@@ -2545,7 +2552,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.Providers.Run(ctx)
 	go s.runRelaySync(ctx) // G37
 	go s.runMacNotify(ctx) // G38b
-	go func() { // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
+	go func() {            // the models.dev (and AIHubMix) catalogs, as Node's startup prewarms them
 		if s.goReady(ctx) == nil {
 			s.Caps.Prewarm(ctx)
 		}
@@ -2706,8 +2713,8 @@ func (s *Server) stopServices(budget time.Duration) {
 	if s.Webhooks != nil {
 		stop("webhooks", s.Webhooks.Close)
 	}
-	stop("recorder", s.recorderClose) // G24: the recorder's last writes land before the database closes
-	stop("pip", s.pipClose)           // G164: the PiP pump and its daemon client
+	stop("recorder", s.recorderClose)     // G24: the recorder's last writes land before the database closes
+	stop("pip", s.pipClose)               // G164: the PiP pump and its daemon client
 	stop("self-update", s.selfUpdateStop) // G182
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app

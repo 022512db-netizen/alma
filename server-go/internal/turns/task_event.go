@@ -80,6 +80,7 @@ func (r *taskRun) nodeLessRun() bool {
 // pushBashPart pushes Go's own subagent gate's part update (G32d) to a
 // Node-less run's card; false for a run Node holds (its gate is Node's).
 func (r *taskRun) pushBashPart(req nodebridge.TurnBashRequest) bool {
+	r.noteActivity()
 	if !r.nodeLessRun() {
 		return false
 	}
@@ -113,6 +114,7 @@ func (r *taskRun) fenceEvents() {
 // answer is empty); Node feeds it to the run's bash streaming context.
 // false sends the call (the push is off, or Node did not ask for it).
 func (r *taskRun) pushBashStream(req nodebridge.TurnBashRequest) bool {
+	r.noteActivity()
 	if !r.bashPush {
 		return false
 	}

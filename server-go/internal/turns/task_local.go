@@ -34,6 +34,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/agentcrew"
@@ -59,6 +60,7 @@ type localTaskRun struct {
 	mu            sync.Mutex
 	lastMessage   *jsjson.Object
 	started       bool
+	background    bool
 	goFinish      bool
 	streamErrored bool
 	stopAbort     func() bool
@@ -67,6 +69,12 @@ type localTaskRun struct {
 	// lastCompactionStep the step compaction last rewrote (nil: none yet).
 	request            *SubagentRequest
 	lastCompactionStep *int
+}
+
+func (r *localTaskRun) isBackground() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.background
 }
 
 // abortedReason is String(new AbortController().abort()'s reason): the
@@ -206,6 +214,12 @@ func (b localTaskSide) applyRecord(taskID string, ev *jsjson.Object) (*localTask
 			return nil, fmt.Errorf("no run for task %s", taskID)
 		}
 		b.startRun(run, ev)
+	} else if run != nil {
+		if bg, _ := ev.Get("background"); bg == true {
+			run.mu.Lock()
+			run.background = true
+			run.mu.Unlock()
+		}
 	}
 	res, _ := ev.Get("result")
 	if result, ok := res.(*jsjson.Object); ok {
@@ -233,12 +247,19 @@ func (b localTaskSide) startRun(run *localTaskRun, ev *jsjson.Object) {
 	t.r.Tasks.Own(id, true)
 	run.mu.Lock()
 	gf, _ := ev.Get("goFinish")
+	bg, _ := ev.Get("background")
 	run.goFinish = gf == true
+	run.background = bg == true
 	run.started = true
-	// The parent's abort stops the run, a background one too, as
-	// cancelGoSubagentRun does.
+	// The parent's explicit abort (user Stop) stops the run, a background
+	// one too, as cancelGoSubagentRun does. A normal turn exit or retry
+	// attempt exit cancels t.ctx with t.isAborted()==false and must leave
+	// background / timeout-promoted runs alive.
 	r := t.r
 	run.stopAbort = context.AfterFunc(t.ctx, func() {
+		if !t.isAborted() {
+			return
+		}
 		if c, ok := r.taskRuns.Load(id); ok {
 			c.(context.CancelFunc)()
 		}
@@ -343,9 +364,39 @@ func (b localTaskSide) notifyCompletion(taskID string, result *jsjson.Object) {
 	}
 	ok, _ := result.Get("success")
 	c := jsjson.Obj("threadId", parent, "kind", "agent", "id", taskID, "label", cutUnits(label, 80), "ok", jsTruthy(ok), "summary", summary)
+	if durMs, hasDur := subagentCompletionDurationMs(rec, result); hasDur {
+		c.Set("durationMs", float64(durMs))
+	}
 	if _, err := (localBridge{b.t}).TurnBash(context.Background(), nodebridge.TurnBashRequest{Op: "done", Completion: c}); err != nil {
 		log.Printf("[BGResume] task completion listener error: %v", err)
 	}
+}
+
+func subagentCompletionDurationMs(rec, result *jsjson.Object) (int64, bool) {
+	startStr := rec.GetString("startedAt")
+	if startStr == "" {
+		startStr = rec.GetString("createdAt")
+	}
+	endStr := ""
+	if result != nil {
+		endStr = result.GetString("completedAt")
+	}
+	if endStr == "" {
+		endStr = rec.GetString("updatedAt")
+	}
+	if startStr == "" || endStr == "" {
+		return 0, false
+	}
+	s, err1 := time.Parse(time.RFC3339Nano, startStr)
+	e, err2 := time.Parse(time.RFC3339Nano, endStr)
+	if err1 != nil || err2 != nil {
+		return 0, false
+	}
+	ms := e.Sub(s).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	return ms, true
 }
 
 // appendMessage is appendTaskMessage.
@@ -355,26 +406,33 @@ func (b localTaskSide) appendMessage(taskID, role, content string) {
 
 // handleEvent is go-task-run.ts's.
 func (b localTaskSide) handleEvent(run *localTaskRun, ev *jsjson.Object) {
+	noteWatchdog := func() {
+		NoteSubagentActivity(run.taskID)
+		if !run.isBackground() {
+			b.t.resetWatchdog()
+		}
+	}
 	switch ev.GetString("type") {
 	case "added":
 		msg, _ := mustGet(ev, "message").(*jsjson.Object)
 		run.mu.Lock()
 		run.lastMessage = msg
 		run.mu.Unlock()
+		noteWatchdog()
 		if run.stream != nil && msg != nil {
-			b.t.resetWatchdog() // hooks.onActivity: the subagent is working
 			run.stream.Added(msg)
 		}
 	case "delta":
+		noteWatchdog()
 		if run.stream != nil {
 			deltas, _ := mustGet(ev, "deltas").([]any)
 			if deltas == nil {
 				deltas = []any{}
 			}
-			b.t.resetWatchdog()
 			run.stream.Delta(deltas)
 		}
 	case "tool":
+		noteWatchdog()
 		b.appendMessage(run.taskID, "tool", jsToString(jsOr(mustGet(ev, "text"), "")))
 	case "stream_error":
 		run.mu.Lock()
@@ -383,8 +441,10 @@ func (b localTaskSide) handleEvent(run *localTaskRun, ev *jsjson.Object) {
 		raw, _ := jsjson.Marshal(mustGet(ev, "error"))
 		log.Printf("[Subagent] Stream error: %s", raw)
 	case "bash_stream":
+		noteWatchdog()
 		b.bashStream(run, ev)
 	case "bash_part":
+		noteWatchdog()
 		b.bashPart(run, ev)
 	case "finish":
 		b.finishRun(run, ev)

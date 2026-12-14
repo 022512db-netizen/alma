@@ -2,8 +2,12 @@ package turns
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 )
@@ -85,5 +89,40 @@ func TestStopThreadSubagents(t *testing.T) {
 	}
 	if ids := StopThreadSubagents(""); ids != nil {
 		t.Fatalf("no thread stopped %v", ids)
+	}
+}
+
+func TestSubagentControlLiveMetaAndActivity(t *testing.T) {
+	oldNow := subagentControlNow
+	t.Cleanup(func() { subagentControlNow = oldNow })
+	cur := time.Date(2026, 12, 15, 2, 0, 0, 0, time.UTC)
+	subagentControlNow = func() time.Time { return cur }
+
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, end := beginSubagentLive("meta-1", "t1", cancel)
+	defer end()
+
+	cur = cur.Add(45 * time.Second)
+	NoteSubagentActivity("meta-1")
+
+	meta := LiveSubagentMeta()
+	m, ok := meta["meta-1"]
+	if !ok || m.StartedAt != "2026-12-15T02:00:00.000Z" || m.LastActivityAt != "2026-12-15T02:00:45.000Z" {
+		t.Fatalf("meta = %+v", meta)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, SubagentControlPath, strings.NewReader(`{"op":"list"}`))
+	w := httptest.NewRecorder()
+	ServeSubagentControl(w, req)
+	var body struct {
+		IDs      []string                    `json:"ids"`
+		Activity map[string]SubagentLiveMeta `json:"activity"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.IDs) != 1 || body.IDs[0] != "meta-1" || body.Activity["meta-1"] != m {
+		t.Fatalf("control list = %+v", body)
 	}
 }

@@ -58,15 +58,16 @@ const (
 // bgCompletion is BackgroundCompletion's fields the resume reads; raw is
 // the completion as the shell sent it (what Node gets).
 type bgCompletion struct {
-	ThreadID  string `json:"threadId"`
-	Kind      string `json:"kind"`
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	OK        bool   `json:"ok"`
-	Summary   string `json:"summary"`
-	FullyRead bool   `json:"fullyRead"`
-	Killed    bool   `json:"killed"`
-	raw       any
+	ThreadID   string   `json:"threadId"`
+	Kind       string   `json:"kind"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label"`
+	OK         bool     `json:"ok"`
+	Summary    string   `json:"summary"`
+	DurationMs *float64 `json:"durationMs,omitempty"`
+	FullyRead  bool     `json:"fullyRead"`
+	Killed     bool     `json:"killed"`
+	raw        any
 }
 
 func readBgCompletion(v any) (bgCompletion, bool) {
@@ -390,6 +391,10 @@ func bgCompletionLines(items []bgCompletion) string {
 		if c.OK {
 			status = "✅ succeeded"
 		}
+		dur := ""
+		if c.DurationMs != nil && *c.DurationMs >= 0 {
+			dur = " (" + formatSubagentDuration(int64(*c.DurationMs)) + ")"
+		}
 		tool := "TaskOutput"
 		if c.Kind == "shell" {
 			tool = "BashOutput"
@@ -398,7 +403,7 @@ func bgCompletionLines(items []bgCompletion) string {
 		if c.Summary != "" {
 			sum = " — last output: " + c.Summary
 		}
-		lines = append(lines, "  • ["+c.Kind+"] \""+c.Label+"\" (id: "+c.ID+") "+status+"; read full output with "+tool+sum)
+		lines = append(lines, "  • ["+c.Kind+"] \""+c.Label+"\" (id: "+c.ID+") "+status+dur+"; read full output with "+tool+sum)
 	}
 	return strings.Join(lines, "\n")
 }

@@ -130,20 +130,27 @@ export async function goTaskOp(op: string, body: Body): Promise<Body> {
                 parentMessageId: info?.parentMessageId,
                 parentToolCallId: str(body.toolCallId),
                 abortSignal: info?.abortSignal,
+                onActivity: info?.onActivity,
                 onStreamProgress: info?.onStreamProgress,
             };
             if (body.background === true) {
                 const started = await executeAgentInBackgroundWithCurrentModel(task, options);
                 return { started, createdAt: task.createdAt, updatedAt: task.updatedAt };
             }
-            // As task.ts: a steer moves the run to the background
+            // As task.ts: a steer or timeout moves the run to the background
             // (foregroundTaskPromotion.ts); native_task.go answers it.
             const run = executeAgentWithCurrentModel(task, options);
             const nested = toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
             const outcome = await runPromotable(nested ? undefined : info?.threadId, taskId, run, () => promoteForegroundRun(taskId, run));
             if (outcome.promoted) {
                 const promoted = getTask(taskId) || task;
-                return { promoted: true, status: 'running', createdAt: promoted.createdAt, updatedAt: promoted.updatedAt };
+                return {
+                    promoted: true,
+                    ...(outcome.timedOut ? { timedOut: true } : {}),
+                    status: 'running',
+                    createdAt: promoted.createdAt,
+                    updatedAt: promoted.updatedAt,
+                };
             }
             const result = outcome.value;
             const updated = getTask(taskId) || task;

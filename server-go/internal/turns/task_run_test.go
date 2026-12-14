@@ -472,3 +472,185 @@ func TestTaskRunNoSteerQueue(t *testing.T) {
 		t.Error("no thread, yet a probe")
 	}
 }
+
+// A foreground subagent actively emitting tool/bash activity resets the parent
+// turn's watchdog so long-running builds do not falsely hit the 600s timeout
+// (Discord: SongRenShuo).
+func TestTaskRunForegroundActivityResetsParentWatchdog(t *testing.T) {
+	tr, rb, _ := taskRunTurn(t,
+		sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"echo","arguments":"{\"text\":\"step1\"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"), usageChunk),
+		sse(chunk(`{"role":"assistant","content":"finished cleanly"}`, ""), chunk(`{}`, "stop"), usageChunk),
+	)
+	turnCtx, turnCancel := context.WithCancel(context.Background())
+	defer turnCancel()
+	tr.ctx, tr.cancel = turnCtx, turnCancel
+
+	iterCtx, iterCancel := context.WithCancel(turnCtx)
+	defer iterCancel()
+	// Short 180ms tool timeout; tool call sleeps 260ms total while emitting
+	// activity heartbeats every 50ms. Without watchdog resets, this would abort.
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 180, ToolTimeoutMs: 180}, iterCancel, nil, nil)
+	wd.setInTool(true)
+	tr.mu.Lock()
+	tr.wd = wd
+	tr.mu.Unlock()
+	wd.reset()
+	defer wd.stop()
+
+	rbWrap := &activityTaskRunBridge{
+		inner: rb,
+		onToolCall: func() {
+			for i := 0; i < 5; i++ {
+				time.Sleep(50 * time.Millisecond)
+				tr.mu.Lock()
+				r := tr.fgTasks["task1"]
+				tr.mu.Unlock()
+				if r != nil {
+					r.noteActivity()
+				}
+			}
+		},
+	}
+
+	fields := taskFields("id", "task1", "status", "created")
+	out, handled, err := tr.runTask(iterCtx, taskRunSetup(t), rbWrap, "task1", fields, false, "call0")
+	if err != nil || !handled {
+		t.Fatalf("handled %v err %v", handled, err)
+	}
+	if wd.hasFired() {
+		t.Fatal("parent watchdog fired despite active subagent heartbeats")
+	}
+	if !out.Success || string(out.Result) != `"finished cleanly"` {
+		t.Fatalf("out = %+v", out)
+	}
+}
+
+type activityTaskRunBridge struct {
+	inner      *fakeTaskRun
+	onToolCall func()
+}
+
+func (a *activityTaskRunBridge) TurnTaskRun(ctx context.Context, req nodebridge.TurnTaskRunRequest) (json.RawMessage, error) {
+	if req.Op == "call" && req.CallOp == "tool" && a.onToolCall != nil {
+		a.onToolCall()
+	}
+	return a.inner.TurnTaskRun(ctx, req)
+}
+
+// When the parent stream watchdog DOES fire while a foreground subagent is
+// still working, the subagent is promoted to background (not killed), the
+// answer names its taskId + TaskOutput(block: true), and the subagent keeps
+// running to completion as a background run (Discord: SongRenShuo).
+func TestTaskRunForegroundTimeoutPromotesAndReturnsTaskID(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	tr, rb, crew := taskRunTurn(t, func(w http.ResponseWriter, fl http.Flusher) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl.Flush()
+		close(started)
+		<-release
+		sse(chunk(`{"role":"assistant","content":"built apk"}`, ""), chunk(`{}`, "stop"), usageChunk)(w, fl)
+	})
+	turnCtx, turnCancel := context.WithCancel(context.Background())
+	defer turnCancel()
+	tr.ctx, tr.cancel = turnCtx, turnCancel
+
+	iterCtx, iterCancel := context.WithCancel(turnCtx)
+	defer iterCancel()
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 60, ToolTimeoutMs: 60}, iterCancel, nil, nil)
+	wd.setInTool(true)
+	tr.mu.Lock()
+	tr.wd = wd
+	tr.mu.Unlock()
+	defer wd.stop()
+
+	type res struct {
+		out     *nodebridge.TurnTaskResponse
+		handled bool
+		err     error
+	}
+	done := make(chan res, 1)
+	go func() {
+		out, handled, err := tr.runTask(iterCtx, taskRunSetup(t), rb, "task1", taskFields("id", "task1", "status", "created"), false, "call0")
+		done <- res{out, handled, err}
+	}()
+	<-started
+	// Arm watchdog and wait for it to fire on silence.
+	wd.reset()
+
+	var r res
+	select {
+	case r = <-done:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("foreground task did not detach on watchdog timeout")
+	}
+	if r.err != nil || !r.handled || !r.out.Promoted || !r.out.TimedOut {
+		close(release)
+		t.Fatalf("timeout detach: handled=%v err=%v out=%+v", r.handled, r.err, r.out)
+	}
+	ans := jsjson.MarshalString(taskAnswer("task1", false, r.out))
+	if !strings.Contains(ans, `"taskId":"task1"`) || !strings.Contains(ans, `TaskOutput(task_id: \"task1\", block: true)`) {
+		close(release)
+		t.Fatalf("answer missing taskId/TaskOutput hint: %s", ans)
+	}
+	// Subagent must still be registered and alive; now release it and verify it
+	// finishes as a background run (so completion notifies parent thread).
+	if _, ok := tr.r.taskRuns.Load("task1"); !ok {
+		close(release)
+		t.Fatal("promoted subagent was unexpectedly cancelled")
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok := tr.r.taskRuns.Load("task1"); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timeout-promoted subagent never completed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	rb.mu.Lock()
+	last := rb.ops[len(rb.ops)-1]
+	rb.mu.Unlock()
+	var finalRes map[string]any
+	_ = json.Unmarshal(last.Result, &finalRes)
+	if finalRes["success"] != true || finalRes["result"] != "built apk" || !last.Background {
+		t.Fatalf("final record = %+v result=%s", last, last.Result)
+	}
+	if runStatus, outSum, _, _ := crew(); runStatus != "completed" || outSum != "built apk" {
+		t.Fatalf("crew = %s %q", runStatus, outSum)
+	}
+}
+
+// Explicit user Stop (tr.abort()) still cancels a running foreground subagent
+// instead of promoting it to background.
+func TestTaskRunUserAbortStillCancelsForeground(t *testing.T) {
+	started := make(chan struct{})
+	tr, rb, _ := taskRunTurn(t, func(w http.ResponseWriter, fl http.Flusher) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl.Flush()
+		close(started)
+		<-w.(http.CloseNotifier).CloseNotify()
+	})
+	turnCtx, turnCancel := context.WithCancel(context.Background())
+	tr.ctx, tr.cancel = turnCtx, turnCancel
+
+	done := make(chan *nodebridge.TurnTaskResponse, 1)
+	go func() {
+		out, _, _ := tr.runTask(turnCtx, taskRunSetup(t), rb, "task1", taskFields("id", "task1", "status", "created"), false, "call0")
+		done <- out
+	}()
+	<-started
+	tr.abort()
+	select {
+	case out := <-done:
+		if !out.Aborted || out.Promoted {
+			t.Fatalf("expected Aborted=true Promoted=false, got %+v", out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("user abort did not cancel foreground task")
+	}
+}

@@ -2737,4 +2737,72 @@ describe('GoTurnBridge tool shell (G7 step 4)', () => {
         expect(h.bridge.size).toBe(0);
         expect(await h.bridge.shellClose({ turnId: 'g4', aborted: true })).toEqual({ status: 200, body: { closed: true } });
     });
+
+    it('ToolShell activity notifies Go watchdog and non-aborting shellClose promotes foreground tasks (Discord: SongRenShuo)', async () => {
+        const { runPromotable } = await import('./tools/foregroundTaskPromotion');
+        const activities: string[] = [];
+        let shellOnActivity: (() => void) | undefined;
+        let finishTool!: () => void;
+        const h = makeHarness({
+            notifyActivity: turnId => activities.push(turnId),
+            openShellContext: (_turn, _attempt, _prepared, hooks) => {
+                shellOnActivity = hooks.onActivity;
+                return () => {};
+            },
+            toolShell: async req => ({
+                turn: makeTurn(req.threadId),
+                attempt: { sentImages: false, messageStorageId: req.messageStorageId, retryReplacementStorageId: null, activeProviderId: 'p1', goDriven: true },
+                prepared: makePrepared(
+                    echoTools(
+                        () =>
+                            new Promise(resolve => {
+                                finishTool = () => resolve('ok');
+                            })
+                    )
+                ),
+            }),
+        });
+        const pendingTool = h.bridge.tool({ turnId: 'g-act', toolCallId: 'c1', toolName: 'Echo', input: { text: 'a' }, shell: { ...shellReq, threadId: 'th-shell-act' } });
+        await new Promise(r => setTimeout(r, 0));
+        await new Promise(r => setTimeout(r, 0));
+        expect(shellOnActivity).toBeTypeOf('function');
+        shellOnActivity!();
+        expect(activities).toEqual(['g-act']);
+
+        // Register a foreground task on this thread and verify non-aborting shellClose promotes it.
+        let promoted = false;
+        const fgRun = new Promise<string>(() => {});
+        const outcome = runPromotable('th-shell-act', 'task-shell-1', fgRun, () => {
+            promoted = true;
+            return true;
+        });
+        await new Promise(r => setTimeout(r, 0));
+        await h.bridge.shellClose({ turnId: 'g-act', aborted: false });
+        expect(promoted).toBe(true);
+        await expect(outcome).resolves.toEqual({ promoted: true, timedOut: true });
+        finishTool();
+        await pendingTool;
+    });
+
+    it('finish with tool_execution_timeout promotes foreground tasks and aborts controller with timeout reason', async () => {
+        const { runPromotable } = await import('./tools/foregroundTaskPromotion');
+        const h = makeHarness({ tools: echoTools() });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        let promoted = false;
+        const fgRun = new Promise<string>(() => {});
+        const outcome = runPromotable(h.turn.threadId, 'task-bt-1', fgRun, () => {
+            promoted = true;
+            return true;
+        });
+        await new Promise(r => setTimeout(r, 0));
+        await h.bridge.finish({
+            turnId: prep.turnId,
+            abortReason: 'tool_execution_timeout',
+            error: { message: 'STREAM_INACTIVITY_TIMEOUT', name: 'StreamInactivityTimeoutError', duringTool: true },
+        });
+        expect(promoted).toBe(true);
+        await expect(outcome).resolves.toEqual({ promoted: true, timedOut: true });
+        expect(h.turn.abortController.signal.aborted).toBe(true);
+        expect(h.turn.abortController.signal.reason).toBe('tool_execution_timeout');
+    });
 });

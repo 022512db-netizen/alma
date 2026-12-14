@@ -501,7 +501,11 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 		out.Set("status", "running")
 		set("createdAt", rawValue(ran.CreatedAt))
 		set("updatedAt", rawValue(ran.UpdatedAt))
-		out.Set("message", taskPromotedMessage)
+		if ran.TimedOut {
+			out.Set("message", taskTimeoutPromotedMessage(taskID))
+		} else {
+			out.Set("message", taskPromotedMessage)
+		}
 		return out
 	}
 	if background {
@@ -545,6 +549,12 @@ func taskAnswer(taskID string, background bool, ran *nodebridge.TurnTaskResponse
 // taskPromotedMessage is task.ts's PROMOTED_TASK_MESSAGE: the answer of a
 // foreground run a steer moved to the background.
 const taskPromotedMessage = "The user sent a new message while this agent was working, so the agent was moved to the background to let you answer it. It is still running, the user can still see its progress, and the conversation resumes automatically with its result when it finishes. Read the user's new message and respond to it now. If it changes what the agent should do, say so (you can stop waiting for it, or start a new Task with the corrected instructions); if you need the agent's result to answer, wait for it with TaskOutput (block: true)."
+
+// taskTimeoutPromotedMessage is foregroundTaskPromotion.ts timeoutPromotedTaskMessage:
+// the answer of a foreground run moved to the background when the parent stream timed out.
+func taskTimeoutPromotedMessage(taskID string) string {
+	return `The foreground wait timed out while this agent was still working, so the agent was moved to the background. It is still running (taskId: "` + taskID + `"), the user can still see its progress, and the conversation resumes automatically with its result when it finishes. Call TaskOutput(task_id: "` + taskID + `", block: true) to wait for its result.`
+}
 
 // taskStoppedError is the error of a run stopped before it finished.
 const taskStoppedError = "Generation stopped"

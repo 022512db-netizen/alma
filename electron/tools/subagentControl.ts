@@ -27,27 +27,62 @@ export const SUBAGENT_STEER_PREFIX =
 
 export type SubagentRunMode = 'node' | 'go' | 'acp';
 
+export interface SubagentLiveMeta {
+    startedAt: string;
+    lastActivityAt: string;
+}
+
 interface LiveRun {
     controller: AbortController;
     mode: SubagentRunMode;
+    startedAt: string;
+    lastActivityAt: string;
     pending: string[];
     delivered: { at: number; text: string }[];
 }
 
 const lives = new Map<string, LiveRun>();
+/** Recent activity timestamps for runs driven outside Node's `lives` map (e.g. Go-driven runs). */
+const recentActivity = new Map<string, string>();
+const MAX_RECENT_ACTIVITY = 256;
 
 /** Registers a run; its signal aborts on the parent's abort or a stop. */
 export function beginSubagentRun(taskId: string, parent?: AbortSignal): { signal: AbortSignal; end: () => void } {
     const controller = new AbortController();
-    const live: LiveRun = { controller, mode: 'node', pending: [], delivered: [] };
+    const now = new Date().toISOString();
+    const live: LiveRun = { controller, mode: 'node', startedAt: now, lastActivityAt: now, pending: [], delivered: [] };
     lives.set(taskId, live);
     const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
     return {
         signal,
         end: () => {
             if (lives.get(taskId) === live) lives.delete(taskId);
+            recentActivity.delete(taskId);
         },
     };
+}
+
+/** Records live activity (stream delta, bash output, tool progress) for a subagent. */
+export function touchSubagentActivity(taskId: string, at?: string): void {
+    if (!taskId) return;
+    const ts = at || new Date().toISOString();
+    const live = lives.get(taskId);
+    if (live) {
+        if (!live.lastActivityAt || ts > live.lastActivityAt) live.lastActivityAt = ts;
+        return;
+    }
+    const prev = recentActivity.get(taskId);
+    if (!prev || ts > prev) {
+        if (recentActivity.size >= MAX_RECENT_ACTIVITY && !recentActivity.has(taskId)) {
+            const oldest = recentActivity.keys().next().value;
+            if (oldest !== undefined) recentActivity.delete(oldest);
+        }
+        recentActivity.set(taskId, ts);
+    }
+}
+
+export function clearSubagentActivity(taskId: string): void {
+    recentActivity.delete(taskId);
 }
 
 export function setSubagentRunMode(taskId: string, mode: SubagentRunMode): void {
@@ -91,7 +126,9 @@ export function useGoSubagentControl(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-async function goControl(body: { op: 'send' | 'stop' | 'list'; runId?: string; text?: string }): Promise<{ held?: boolean; ids?: string[] } | null> {
+async function goControl(
+    body: { op: 'send' | 'stop' | 'list'; runId?: string; text?: string }
+): Promise<{ held?: boolean; ids?: string[]; activity?: Record<string, SubagentLiveMeta> } | null> {
     const server = goServer;
     if (!server) return null;
     try {
@@ -102,17 +139,50 @@ async function goControl(body: { op: 'send' | 'stop' | 'list'; runId?: string; t
             signal: AbortSignal.timeout(5000),
         });
         if (!res.ok) return null;
-        return (await res.json()) as { held?: boolean; ids?: string[] };
+        return (await res.json()) as { held?: boolean; ids?: string[]; activity?: Record<string, SubagentLiveMeta> };
     } catch {
         return null;
     }
 }
 
+/** The ids and live timing metadata of runs going now, in Node and in Go. */
+export async function liveSubagentMeta(): Promise<{ live: Set<string>; activity: Map<string, SubagentLiveMeta> }> {
+    const live = new Set<string>(lives.keys());
+    const activity = new Map<string, SubagentLiveMeta>();
+    for (const [id, run] of lives) {
+        activity.set(id, { startedAt: run.startedAt, lastActivityAt: run.lastActivityAt });
+    }
+    const go = await goControl({ op: 'list' });
+    for (const id of go?.ids ?? []) live.add(id);
+    if (go?.activity) {
+        for (const [id, meta] of Object.entries(go.activity)) {
+            const cur = activity.get(id);
+            const fallbackTs = recentActivity.get(id);
+            const last =
+                [cur?.lastActivityAt, meta.lastActivityAt, fallbackTs]
+                    .filter((x): x is string => typeof x === 'string' && x.length > 0)
+                    .sort()
+                    .pop() ?? meta.lastActivityAt;
+            activity.set(id, {
+                startedAt: cur?.startedAt || meta.startedAt,
+                lastActivityAt: last,
+            });
+        }
+    }
+    for (const [id, ts] of recentActivity) {
+        if (!activity.has(id)) {
+            activity.set(id, { startedAt: '', lastActivityAt: ts });
+        } else {
+            const cur = activity.get(id)!;
+            if (ts > cur.lastActivityAt) cur.lastActivityAt = ts;
+        }
+    }
+    return { live, activity };
+}
+
 /** The ids of the runs going now, in Node and in Go. */
 export async function liveSubagentIds(): Promise<Set<string>> {
-    const ids = new Set(lives.keys());
-    for (const id of (await goControl({ op: 'list' }))?.ids ?? []) ids.add(id);
-    return ids;
+    return (await liveSubagentMeta()).live;
 }
 
 export async function isSubagentLive(taskId: string): Promise<boolean> {
@@ -149,7 +219,117 @@ export async function stopSubagent(taskId: string): Promise<SubagentControlResul
 /** Test seam. */
 export function resetSubagentControlForTest(): void {
     lives.clear();
+    recentActivity.clear();
     goServer = null;
+}
+
+/** Compact human duration (matches server-go formatSubagentDuration). */
+export function formatSubagentDuration(ms: number): string {
+    if (!Number.isFinite(ms) || ms < 0) ms = 0;
+    const secs = Math.floor(ms / 1000);
+    if (secs < 60) return `${secs}s`;
+    const mins = Math.floor(secs / 60);
+    if (mins < 60) return `${mins}m${String(secs % 60).padStart(2, '0')}s`;
+    const hours = Math.floor(mins / 60);
+    return `${hours}h${String(mins % 60).padStart(2, '0')}m`;
+}
+
+/**
+ * Build one `/api/subagents` row with startedAt, lastActivityAt, elapsedMs and
+ * elapsed (matches server-go/internal/server/g188_subagents.go subagentRow).
+ */
+export function buildSubagentListRow(
+    t: {
+        id: string;
+        description?: string;
+        subagentType?: string;
+        agentProfileName?: string;
+        status: string;
+        runInBackground?: boolean;
+        parentThreadId?: string;
+        createdAt?: string;
+        startedAt?: string;
+        updatedAt?: string;
+        lastActivityAt?: string;
+        result?: { success: boolean; error?: string; completedAt?: string };
+    },
+    live: ReadonlySet<string>,
+    activity: ReadonlyMap<string, SubagentLiveMeta>,
+    nowMs = Date.now()
+) {
+    const state = subagentState(t, live);
+    const liveMeta = activity.get(t.id);
+    const startedAt = liveMeta?.startedAt || t.startedAt || t.createdAt;
+    const latestISO = (...cands: Array<string | undefined>): string | undefined => {
+        let best: string | undefined;
+        let bestMs = -Infinity;
+        let firstNonEmpty: string | undefined;
+        for (const c of cands) {
+            if (!c) continue;
+            if (!firstNonEmpty) firstNonEmpty = c;
+            const ms = Date.parse(c);
+            if (Number.isFinite(ms) && ms > bestMs) {
+                bestMs = ms;
+                best = c;
+            }
+        }
+        return best ?? firstNonEmpty;
+    };
+    const lastActivityAt =
+        state === 'running'
+            ? latestISO(liveMeta?.lastActivityAt, t.lastActivityAt, t.updatedAt, startedAt)
+            : latestISO(t.lastActivityAt, t.result?.completedAt, t.updatedAt, startedAt);
+    let elapsedMs: number | undefined;
+    let elapsed: string | undefined;
+    const startMs = startedAt ? Date.parse(startedAt) : NaN;
+    if (Number.isFinite(startMs)) {
+        let endMs = NaN;
+        if (state === 'running') {
+            endMs = nowMs;
+        } else {
+            for (const cand of [t.result?.completedAt, t.updatedAt, lastActivityAt]) {
+                if (!cand) continue;
+                const parsed = Date.parse(cand);
+                if (Number.isFinite(parsed)) {
+                    endMs = parsed;
+                    break;
+                }
+            }
+        }
+        if (Number.isFinite(endMs)) {
+            elapsedMs = Math.max(0, Math.trunc(endMs - startMs));
+            elapsed = formatSubagentDuration(elapsedMs);
+        }
+    }
+    return {
+        id: t.id,
+        description: t.description,
+        subagentType: t.subagentType,
+        agentName: t.agentProfileName,
+        state,
+        runInBackground: !!t.runInBackground,
+        parentThreadId: t.parentThreadId,
+        createdAt: t.createdAt,
+        ...(startedAt ? { startedAt } : {}),
+        updatedAt: t.updatedAt,
+        ...(lastActivityAt ? { lastActivityAt } : {}),
+        ...(elapsedMs !== undefined ? { elapsedMs, elapsed } : {}),
+        error: t.result && !t.result.success ? t.result.error : undefined,
+    };
+}
+
+/**
+ * Enrich a stuck Task tool part's errorText with the spawned subagent's taskId
+ * and TaskOutput instructions (matches server-go FormatStuckTaskErrorText).
+ */
+export function formatStuckTaskErrorText(baseErrorText: string, task: { id: string; status: string }, stillRunning: boolean): string {
+    if (stillRunning) {
+        return `${baseErrorText}. Subagent is still running in the background (taskId: "${task.id}"). Call TaskOutput(task_id: "${task.id}", block: true) to wait for its result; the conversation will also resume automatically when it finishes.`;
+    }
+    if (task.status === 'completed' || task.status === 'failed') {
+        return `${baseErrorText}. Subagent (taskId: "${task.id}") has already ${task.status}; call TaskOutput(task_id: "${task.id}", block: false) to read its result.`;
+    }
+    return `${baseErrorText}. Subagent (taskId: "${task.id}") was interrupted; call TaskOutput(task_id: "${task.id}", block: false) to inspect it or Task(resume: "${task.id}") to continue it.`;
 }
 
 // ---- the list ------------------------------------------------------------------

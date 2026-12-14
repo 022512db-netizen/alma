@@ -4,7 +4,7 @@ import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { isSubagentLive } from './subagentControl';
 import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, isAgentRunning, promoteForegroundRun } from './agentExecutor';
-import { runPromotable, PROMOTED_TASK_MESSAGE } from './foregroundTaskPromotion';
+import { runPromotable, PROMOTED_TASK_MESSAGE, timeoutPromotedTaskMessage } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
 import { resolveTaskInputs } from './taskResolve';
 import { DEFAULT_MANAGED_AGENT_PROFILES, normalizeSubagentMaxSteps } from '../../shared/lib/managedAgents';
@@ -406,6 +406,7 @@ export const taskTool = tool({
                 parentMessageId: subagentInfo?.parentMessageId,
                 parentToolCallId,
                 abortSignal: subagentInfo?.abortSignal,
+                onActivity: subagentInfo?.onActivity,
                 onStreamProgress: subagentInfo?.onStreamProgress,
             });
             return {
@@ -429,6 +430,7 @@ export const taskTool = tool({
             parentMessageId: subagentInfo?.parentMessageId,
             parentToolCallId,
             abortSignal: subagentInfo?.abortSignal,
+            onActivity: subagentInfo?.onActivity,
             onStreamProgress: subagentInfo?.onStreamProgress,
         });
         const nested = toolHooksContext.getContext()?.sessionId?.startsWith('subagent:') === true;
@@ -441,7 +443,7 @@ export const taskTool = tool({
                 status: 'running',
                 createdAt: promotedTask.createdAt,
                 updatedAt: promotedTask.updatedAt,
-                message: PROMOTED_TASK_MESSAGE,
+                message: outcome.timedOut ? timeoutPromotedTaskMessage(promotedTask.id) : PROMOTED_TASK_MESSAGE,
             };
         }
         const result = outcome.value;

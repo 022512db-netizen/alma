@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { PROMOTED_TASK_MESSAGE, promoteForegroundTasks, runPromotable, setPendingSteerProbe } from './foregroundTaskPromotion';
+import { PROMOTED_TASK_MESSAGE, promoteForegroundTasks, runPromotable, setPendingSteerProbe, timeoutPromotedTaskMessage } from './foregroundTaskPromotion';
 import { SteeringQueues } from '../generation-registry';
 import { createTask, getTask, markTaskRunInBackground, onTaskCompletion, setTaskPersistence, updateTaskResult, updateTaskStatus } from './taskManager';
 
@@ -104,6 +104,24 @@ describe('foreground Task promotion', () => {
         expect(PROMOTED_TASK_MESSAGE).toMatch(/background/);
         expect(PROMOTED_TASK_MESSAGE).toMatch(/resumes automatically/);
         expect(PROMOTED_TASK_MESSAGE).toMatch(/TaskOutput \(block: true\)/);
+    });
+
+    it('timeout promotion resolves with timedOut=true and returns taskId + TaskOutput(block: true) instructions', async () => {
+        const run = deferred<Result>();
+        let promotedCalls = 0;
+        const outcome = runPromotable('th-to', 'agent-99', run.promise, () => {
+            promotedCalls++;
+            return true;
+        });
+        await tick();
+        expect(promoteForegroundTasks('th-to', 'timeout')).toEqual(['agent-99']);
+        await expect(outcome).resolves.toEqual({ promoted: true, timedOut: true });
+        expect(promotedCalls).toBe(1);
+        const msg = timeoutPromotedTaskMessage('agent-99');
+        expect(msg).toContain('taskId: "agent-99"');
+        expect(msg).toContain('TaskOutput(task_id: "agent-99", block: true)');
+        expect(msg).toMatch(/resumes automatically/);
+        run.resolve({ success: true, result: 'done' });
     });
 });
 

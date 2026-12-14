@@ -10,6 +10,8 @@ export interface SubagentRuntimeContext {
     threadId: string;
     currentMessageId: string; // Default assistant message ID for this thread (database ID)
     abortSignal?: AbortSignal; // Signal to abort subagent execution when main generation is stopped
+    /** Heartbeat to reset the parent turn's inactivity watchdog while a foreground subagent works. */
+    onActivity?: () => void;
     broadcastSubagentEvent: (
         eventType: 'subagent_message_added' | 'subagent_message_delta' | 'subagent_message_completed',
         payload: SubagentStreamPayload | SubagentMessageAddedPayload
@@ -48,6 +50,7 @@ export interface SubagentExecutionInfo {
     threadId: string;
     parentMessageId: string;
     abortSignal?: AbortSignal;
+    onActivity?: () => void;
     onStreamProgress: SubagentStreamCallback;
 }
 
@@ -90,6 +93,7 @@ export function getSubagentExecutionInfo(): SubagentExecutionInfo | null {
         threadId,
         parentMessageId,
         abortSignal: threadContext.abortSignal,
+        onActivity: threadContext.onActivity,
         onStreamProgress,
     };
 }

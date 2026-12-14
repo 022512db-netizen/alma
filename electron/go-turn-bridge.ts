@@ -82,6 +82,8 @@ import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-ar
 import { sendsNativeToolResultImages } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
 import { runInLlmSession } from './llm-session';
+import { promoteForegroundTasks } from './tools/foregroundTaskPromotion';
+import { getTask } from './tools/taskManager';
 
 /** What the bridge needs from APIServer (server.ts implements it with closures over its private methods). */
 export interface GoTurnHost {
@@ -347,6 +349,8 @@ export interface GoTurnHost {
     /** Whether this turn still owns its thread (activeGenerations points at its controller). */
     ownsThread(turn: TurnContext): boolean;
     stopGeneration(threadId: string): void;
+    /** Sends a turn_activity heartbeat to Go for a running bridged turn or tool shell. */
+    notifyActivity?(turnId: string): void;
     /**
      * B24: the per-thread tool contexts beginStream opens (subagent events, bash
      * streaming) — /turn/tool-context/open.
@@ -544,6 +548,7 @@ interface ToolShell {
     aborted: boolean;
     approvalDecisions: Map<string, Record<string, unknown>>;
     timer: ReturnType<typeof setTimeout> | null;
+    lastActivityAt: number;
     /** G31: lets go of the tool contexts the first tool opened (host.openShellContext). */
     release: (() => void) | null;
 }
@@ -1338,6 +1343,8 @@ export class GoTurnBridge {
     private readonly turns = new Map<string, BridgedTurn>();
     /** G7 step 4: Go-entered turns' tool shells, by Go's turn id (the build in flight shared). */
     private readonly shells = new Map<string, Promise<ToolShell | null>>();
+    /** Resolved live tool shells (for synchronous thread activity heartbeats). */
+    private readonly liveShells = new Map<string, ToolShell>();
     /** B28: every controller a bridged turn ran on (the mirror readers' "is this a Go turn"). */
     private readonly bridgedControllers = new WeakSet<object>();
 
@@ -1650,7 +1657,7 @@ export class GoTurnBridge {
         shell.release = this.host.openShellContext(shell.turn, shell.attempt, shell.prepared, {
             // As JSON keeps it (bt.contextHooks).
             onApprovalDecision: (toolCallId, decision) => shell.approvalDecisions.set(toolCallId, JSON.parse(JSON.stringify(decision))),
-            onActivity: () => this.touchShell(shell),
+            onActivity: () => this.onShellActivity(shell),
         });
         console.log(`[GoTurn] turn ${shell.id}: tool shell contexts opened`);
     }
@@ -1687,8 +1694,10 @@ export class GoTurnBridge {
             aborted: false,
             approvalDecisions: new Map(),
             timer: null,
+            lastActivityAt: 0,
             release: null,
         };
+        this.liveShells.set(id, shell);
         const names = Object.keys(built.prepared.selectedTools ?? {});
         if (req.tools) {
             if (names.join('\n') === req.tools.join('\n')) console.log(`[GoPrepare] thread ${req.threadId}: tool shell agrees with Go`);
@@ -1704,6 +1713,34 @@ export class GoTurnBridge {
         shell.timer.unref?.();
     }
 
+    /**
+     * Tool / subagent activity inside a Node-less Go turn's ToolShell: keeps
+     * both Node's shell idle timer and Go's stream inactivity watchdog alive.
+     */
+    private onShellActivity(shell: ToolShell): void {
+        if (shell.aborted || this.liveShells.get(shell.id) !== shell) return;
+        const now = Date.now();
+        if (now - shell.lastActivityAt < ACTIVITY_NOTIFY_MS) return;
+        shell.lastActivityAt = now;
+        this.touchShell(shell);
+        try {
+            this.host.notifyActivity?.(shell.id);
+        } catch (err) {
+            console.warn('[GoTurn] shell turn_activity notify failed:', err);
+        }
+    }
+
+    /** Forward subagent/bash activity for a thread to its live Go turn or tool shell. */
+    notifyThreadActivity(threadId: string): void {
+        if (!threadId) return;
+        for (const bt of this.turns.values()) {
+            if (bt.turn.threadId === threadId && !bt.aborted) this.onTurnActivity(bt);
+        }
+        for (const shell of this.liveShells.values()) {
+            if (shell.turn.threadId === threadId && !shell.aborted) this.onShellActivity(shell);
+        }
+    }
+
     /** G7 step 4: /turn/shell/close {turnId, aborted?} — the Go-entered turn ended (an abort stops its running tools). */
     async shellClose(body: unknown): Promise<BridgeResponse> {
         if (!isRecord(body) || typeof body.turnId !== 'string') return { status: 400, body: { error: 'turnId is required' } };
@@ -1715,12 +1752,18 @@ export class GoTurnBridge {
         const shellP = this.shells.get(id);
         if (!shellP) return false;
         this.shells.delete(id);
+        this.liveShells.delete(id);
         const shell = await shellP;
         if (!shell) return false;
         if (shell.timer) clearTimeout(shell.timer);
         if (why !== 'closed') {
             shell.aborted = true;
             shell.controller.abort();
+        } else {
+            // If the Go turn ended (e.g. stream inactivity timeout) while a
+            // foreground Task on this shell is still running, promote it to
+            // background so TaskOutput can await it and completion notifies the thread.
+            promoteForegroundTasks(shell.turn.threadId, 'timeout');
         }
         shell.release?.();
         shell.release = null;
@@ -1941,7 +1984,10 @@ export class GoTurnBridge {
         }
         if (!this.host.taskRunOp) return { status: 404, body: { error: 'native task runs are not available' } };
         const bt = typeof body.turnId === 'string' ? this.turns.get(body.turnId) : undefined;
-        if (bt && !bt.aborted) this.touch(bt);
+        if (bt && !bt.aborted) {
+            this.touch(bt);
+            if (!getTask(body.taskId)?.runInBackground) this.onTurnActivity(bt);
+        }
         const answer = await this.host.taskRunOp(body);
         if (bt && this.turns.get(bt.id) === bt && !bt.aborted) this.touch(bt);
         return { status: 200, body: toWire(answer) ?? {} };
@@ -1978,7 +2024,10 @@ export class GoTurnBridge {
     taskEventPushed(body: Record<string, unknown>): void {
         if (typeof body.taskId !== 'string' || !this.host.taskRunOp) return;
         const bt = typeof body.turnId === 'string' ? this.turns.get(body.turnId) : undefined;
-        if (bt && !bt.aborted) this.touch(bt);
+        if (bt && !bt.aborted) {
+            this.touch(bt);
+            if (!getTask(body.taskId)?.runInBackground) this.onTurnActivity(bt);
+        }
         if (isRecord(body.event) && body.event.type === 'setup' && this.host.taskSetupPushed) {
             const live = bt && !bt.aborted ? bt : null;
             if (live) this.openContexts(live, 'at first tool');
@@ -2551,7 +2600,14 @@ export class GoTurnBridge {
                     console.error('[GoTurn] finalizing the aborted trace failed:', error);
                 }
             }
-            if (!bt.controller.signal.aborted) bt.controller.abort();
+            if (body.abortReason === 'tool_execution_timeout') {
+                // Promote running foreground subagents before aborting the
+                // attempt controller so they stay alive and notify on completion.
+                promoteForegroundTasks(turn.threadId, 'timeout');
+                if (!bt.controller.signal.aborted) bt.controller.abort('tool_execution_timeout');
+            } else if (!bt.controller.signal.aborted) {
+                bt.controller.abort();
+            }
         }
 
         let failure: unknown = undefined;

@@ -48,6 +48,46 @@ func TestG25FixStuckToolStates(t *testing.T) {
 	}
 }
 
+func TestFixStuckToolStatesIncludesTaskID(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t", "T", `{"activePath":["u1","t--a1"]}`)
+	message(t, db, "u1", "t", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	message(t, db, "t--a1", "t", "", "2026-01-01T00:00:02.000Z", "2026-01-01T00:00:02.000Z")
+	exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 't--a1'`,
+		`{"id":"a1","role":"assistant","parts":[`+
+			`{"type":"tool-Task","toolCallId":"call_run","state":"input-available","input":{"description":"Compile"}},`+
+			`{"type":"dynamic-tool","toolName":"Task","toolCallId":"call_done","state":"input-available","input":{"description":"Test"}},`+
+			`{"type":"tool-Bash","toolCallId":"call_bash","state":"input-available","input":{}}`+
+			`]}`)
+	svc.TaskByToolCall = func(messageID, toolCallID string) (StuckTaskInfo, bool) {
+		if messageID != "t--a1" {
+			return StuckTaskInfo{}, false
+		}
+		switch toolCallID {
+		case "call_run":
+			return StuckTaskInfo{ID: "agent-111", Status: "running", Running: true}, true
+		case "call_done":
+			return StuckTaskInfo{ID: "agent-222", Status: "completed", Running: false}, true
+		}
+		return StuckTaskInfo{}, false
+	}
+	row := svc.FixStuckToolStates(context.Background(), "t--a1", "Stream timed out (a tool produced no output for 600s)")
+	if row == nil {
+		t.Fatal("expected updated row")
+	}
+	var msg string
+	db.QueryRow(`SELECT message FROM chat_messages WHERE id = 't--a1'`).Scan(&msg)
+	if !strings.Contains(msg, `taskId: \"agent-111\"`) || !strings.Contains(msg, `TaskOutput(task_id: \"agent-111\", block: true)`) {
+		t.Fatalf("running Task part missing taskId/TaskOutput hint: %s", msg)
+	}
+	if !strings.Contains(msg, `taskId: \"agent-222\"`) || !strings.Contains(msg, `TaskOutput(task_id: \"agent-222\", block: false)`) {
+		t.Fatalf("completed Task part missing taskId/TaskOutput hint: %s", msg)
+	}
+	if !strings.Contains(msg, `"toolCallId":"call_bash","state":"output-error","input":{},"errorText":"Stream timed out (a tool produced no output for 600s)"`) {
+		t.Fatalf("non-Task part altered unexpectedly: %s", msg)
+	}
+}
+
 func TestG25DiscardFailedAssistant(t *testing.T) {
 	db, _, svc := setupB26(t)
 	thread(t, db, "t", "T", `{"activePath":["u1","t--a1"],"savedTails":{"t--a1":[],"x":["y"]},"k":1}`)

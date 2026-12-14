@@ -31,9 +31,29 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+// StuckTaskInfo is the subagent task spawned by a stuck Task tool call.
+type StuckTaskInfo struct {
+	ID      string
+	Status  string
+	Running bool
+}
+
+// FormatStuckTaskErrorText enriches a stuck Task tool part's errorText with
+// the spawned subagent's taskId and TaskOutput instructions (subagentControl.ts
+// formatStuckTaskErrorText).
+func FormatStuckTaskErrorText(baseErrorText string, info StuckTaskInfo) string {
+	if info.Running {
+		return baseErrorText + `. Subagent is still running in the background (taskId: "` + info.ID + `"). Call TaskOutput(task_id: "` + info.ID + `", block: true) to wait for its result; the conversation will also resume automatically when it finishes.`
+	}
+	if info.Status == "completed" || info.Status == "failed" {
+		return baseErrorText + `. Subagent (taskId: "` + info.ID + `") has already ` + info.Status + `; call TaskOutput(task_id: "` + info.ID + `", block: false) to read its result.`
+	}
+	return baseErrorText + `. Subagent (taskId: "` + info.ID + `") was interrupted; call TaskOutput(task_id: "` + info.ID + `", block: false) to inspect it or Task(resume: "` + info.ID + `") to continue it.`
+}
+
 // fixStuckParts is the parts map of fixMessageStuckToolStates: the message
 // with its stuck parts settled, nil when none was stuck.
-func fixStuckParts(msg *jsonx.Object, errorText string) *jsonx.Object {
+func fixStuckParts(msg *jsonx.Object, errorText string, lookup func(toolCallID string) (StuckTaskInfo, bool)) *jsonx.Object {
 	parts, ok := msg.Val("parts").([]any)
 	if !ok || len(parts) == 0 {
 		return nil
@@ -49,10 +69,18 @@ func fixStuckParts(msg *jsonx.Object, errorText string) *jsonx.Object {
 		typ, _ := part.Val("type").(string)
 		state, _ := part.Val("state").(string)
 		if (strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool") && (state == "input-streaming" || state == "input-available") {
-			log.Printf("[fixMessageStuckToolStates] Fixing stuck tool %s from %s to output-error", jsonx.ToString(part.Val("toolCallId")), state)
+			callID := jsonx.ToString(part.Val("toolCallId"))
+			log.Printf("[fixMessageStuckToolStates] Fixing stuck tool %s from %s to output-error", callID, state)
+			partErr := errorText
+			toolName, _ := part.Val("toolName").(string)
+			if (typ == "tool-Task" || (typ == "dynamic-tool" && toolName == "Task")) && callID != "" && lookup != nil {
+				if info, found := lookup(callID); found && info.ID != "" {
+					partErr = FormatStuckTaskErrorText(errorText, info)
+				}
+			}
 			p := part.Clone()
 			p.Set("state", "output-error")
-			p.Set("errorText", errorText)
+			p.Set("errorText", partErr)
 			out[i] = p
 			updated = true
 			continue
@@ -82,6 +110,12 @@ func (s *Service) FixStuckToolStates(ctx context.Context, rowID, errorText strin
 	if err != nil {
 		return nil
 	}
+	var lookup func(toolCallID string) (StuckTaskInfo, bool)
+	if s.TaskByToolCall != nil {
+		lookup = func(toolCallID string) (StuckTaskInfo, bool) {
+			return s.TaskByToolCall(rowID, toolCallID)
+		}
+	}
 	var out *jsonx.Object
 	fixed := false
 	err = writeTx(ctx, db, func(tx *sql.Tx) error {
@@ -96,7 +130,7 @@ func (s *Service) FixStuckToolStates(ctx context.Context, rowID, errorText strin
 		if !ok || msg.Val("role") != "assistant" {
 			return errDefer
 		}
-		next := fixStuckParts(msg, errorText)
+		next := fixStuckParts(msg, errorText, lookup)
 		if next == nil {
 			return nil
 		}

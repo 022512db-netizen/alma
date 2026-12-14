@@ -1,4 +1,4 @@
-import { applySubagentSteers, beginSubagentRun, setSubagentRunMode } from './subagentControl';
+import { applySubagentSteers, beginSubagentRun, setSubagentRunMode, touchSubagentActivity } from './subagentControl';
 import {
     streamText,
     stepCountIs,
@@ -968,7 +968,11 @@ async function executeWithClaudeCode(
         throw new Error('Claude Code CLI not found');
     }
 
-    const { threadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+    const { threadId, parentMessageId, parentToolCallId, onStreamProgress, onActivity, abortSignal } = options || {};
+    const noteActivity = () => {
+        touchSubagentActivity(task.id);
+        if (!getTask(task.id)?.runInBackground) onActivity?.();
+    };
     const taskPrompt = buildExternalTaskPrompt(task);
 
     updateTaskStatus(task.id, 'running');
@@ -1328,6 +1332,7 @@ async function executeWithClaudeCode(
         };
 
         proc.stdout?.on('data', (data: Buffer) => {
+            noteActivity();
             lineBuffer += data.toString();
             const lines = lineBuffer.split('\n');
             // Keep the last potentially incomplete line in the buffer
@@ -1338,6 +1343,7 @@ async function executeWithClaudeCode(
         });
 
         proc.stderr?.on('data', (data: Buffer) => {
+            noteActivity();
             stderr += data.toString();
         });
 
@@ -1450,7 +1456,11 @@ async function executeWithACPProvider(
     modelId: string,
     options?: SubagentExecutionOptions
 ): Promise<{ success: boolean; result: string; error?: string }> {
-    const { threadId: requestThreadId, parentMessageId, parentToolCallId, onStreamProgress, abortSignal } = options || {};
+    const { threadId: requestThreadId, parentMessageId, parentToolCallId, onStreamProgress, onActivity, abortSignal } = options || {};
+    const noteActivity = () => {
+        touchSubagentActivity(task.id);
+        if (!getTask(task.id)?.runInBackground) onActivity?.();
+    };
     const taskPrompt = buildExternalTaskPrompt(task);
 
     updateTaskStatus(task.id, 'running');
@@ -1513,6 +1523,7 @@ async function executeWithACPProvider(
             // per-chunk whole-message clones accumulate unbounded when the
             // consumer lags, and subagents run several at a time.
             for await (const uiMessage of coalesceLatest(messageStream)) {
+                noteActivity();
                 lastMessage = uiMessage;
 
                 if (firstMessage) {
@@ -1709,7 +1720,11 @@ async function executeAgentRun(
     result: string;
     error?: string;
 }> {
-    const { onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const { onStreamProgress, onActivity, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
+    const noteActivity = () => {
+        touchSubagentActivity(task.id);
+        if (!getTask(task.id)?.runInBackground) onActivity?.();
+    };
     const maxSteps = options?.maxSteps ?? resolveSubagentMaxSteps(task);
     // 倒后镜: every subagent execution is its own trail line.
     rearview.begin(`agent:${task.id}`, 'agent', threadId ?? task.parentThreadId ?? null);
@@ -2056,15 +2071,28 @@ async function executeAgentRun(
                     visitRearview: visitRearviewForTools,
                     cleanToolResult,
                     bashGate: bashApprovalGate,
-                    bashStream: (toolCallId, chunk) => getBashStreamingInfo()?.onStream(toolCallId, -1, chunk),
+                    bashStream: (toolCallId, chunk) => {
+                        noteActivity();
+                        getBashStreamingInfo()?.onStream(toolCallId, -1, chunk);
+                    },
                     ...(compactionStep ? { compact: args => compactionStep(args as Parameters<typeof compactionStep>[0]) } : {}),
                     onAdded: message => {
+                        noteActivity();
                         lastMessage = message as UIMessage;
                         progress?.onStreamProgress('subagent_message_added', { context: progress.context, message: lastMessage });
                     },
-                    onDelta: deltas => progress?.onStreamProgress('subagent_message_delta', { context: progress.context, deltas }),
-                    onTool: noteToolCall,
-                    onStep: step => agentTracingService.recordStep(traceMsgId, step),
+                    onDelta: deltas => {
+                        noteActivity();
+                        progress?.onStreamProgress('subagent_message_delta', { context: progress.context, deltas });
+                    },
+                    onTool: ev => {
+                        noteActivity();
+                        noteToolCall(ev);
+                    },
+                    onStep: step => {
+                        noteActivity();
+                        agentTracingService.recordStep(traceMsgId, step);
+                    },
                     onStreamError: error => {
                         console.error('[Subagent] Stream error:', error);
                         agentTracingService.recordError(traceMsgId, error);
@@ -2167,6 +2195,7 @@ async function executeAgentRun(
                 // per-chunk whole-message clones accumulate unbounded when the
                 // consumer lags, and subagents run several at a time.
                 for await (const uiMessage of coalesceLatest(messageStream)) {
+                    noteActivity();
                     lastMessage = uiMessage;
                     recordToolProgress(uiMessage);
 
