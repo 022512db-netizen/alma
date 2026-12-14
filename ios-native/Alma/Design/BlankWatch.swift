@@ -23,8 +23,15 @@ import UIKit
 /// redraw the page.
 @MainActor
 final class BlankWatch {
-    /// Rows showing any sliver on screen.
+    /// Rows showing any sliver on screen (from `onRowShown`).
     private(set) var shown: Set<String> = []
+    /// Rows reported visible by `onVisibleRows` (`scrollTargetLayout`).
+    private(set) var visibleTargets: Set<String> = []
+    /// Last known visible row id, so a rebuild while scrolled up can restore
+    /// the reader's position instead of jumping to the bottom (Discord: jujuxia).
+    private(set) var lastAnchorID: String?
+    /// Whether either visibility hook reports at least one row on screen.
+    var anyShown: Bool { !shown.isEmpty || !visibleTargets.isEmpty }
     /// The page is in sight: appeared and not covered by a pushed page,
     /// whose rows leave the screen without anything having gone wrong.
     var onScreen = false
@@ -55,8 +62,9 @@ final class BlankWatch {
         if let generation, generation != self.generation { return }
         if on {
             shown.insert(id)
+            lastAnchorID = id
             fruitless = 0
-        } else if shown.remove(id) != nil, shown.isEmpty {
+        } else if shown.remove(id) != nil, !anyShown {
             check("no row shown")
         }
     }
@@ -66,7 +74,19 @@ final class BlankWatch {
         cancel()
         generation &+= 1
         shown.removeAll()
+        visibleTargets.removeAll()
+        lastAnchorID = nil
         fruitless = 0
+    }
+
+    /// Target visibility report from `scrollTargetLayout` + `onVisibleRows`.
+    func setVisibleTargets(_ ids: [String], generation: Int? = nil) {
+        if let generation, generation != self.generation { return }
+        visibleTargets = Set(ids)
+        if let first = ids.first {
+            lastAnchorID = first
+            fruitless = 0
+        }
     }
 
     /// Rows the page lays out, set on each pass over it.
@@ -123,6 +143,7 @@ final class BlankWatch {
             self.fruitless += 1
             self.generation &+= 1
             self.shown.removeAll()
+            self.visibleTargets.removeAll()
             self.log("rows still off screen (\(why)) \(self.describe()); rebuilding the page (\(self.rebuilds))")
             #if DEBUG
             self.devRebuilt()
@@ -142,7 +163,7 @@ final class BlankWatch {
         #if DEBUG
         if DevBlank.watchOff { return false }
         #endif
-        return onScreen && !scrolling && shown.isEmpty && rows > 0 && readable
+        return onScreen && !scrolling && !anyShown && rows > 0 && readable
             && UIApplication.shared.applicationState == .active
     }
 

@@ -86,6 +86,62 @@ final class ChatReturnPlaceTests: XCTestCase {
         XCTAssertEqual(after, before, accuracy: 4, "Back must land where the reader was, not at the end (\(maxY))")
     }
 
+    /// Discord: jujuxia — scrolling up 2–3 screens in a long conversation and
+    /// stopping to read must keep the reading position instead of jumping back
+    /// to the bottom ~0.4–2.6s later (blank-page rescue / follow re-engage).
+    func testScrolledUpReadingStaysPutAfterSettling() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let app = makeApp()
+        let threadId = "jujuxia-scroll-stay-probe"
+        let model = app.threadModel(for: threadId)
+        let body = String(repeating: "A reply long enough to wrap over several lines for reading history. ", count: 5)
+        for i in 0..<120 {
+            let json: JSONValue = .object(["type": .string("message_added"), "data": .object([
+                "id": .string("m\(i)"),
+                "message": .object(["role": .string(i % 2 == 0 ? "user" : "assistant"),
+                                    "parts": .array([.object(["type": .string("text"), "text": .string("\(i) " + body)])])]),
+            ])])
+            model.handle(try XCTUnwrap(ThreadEvent(json)))
+        }
+        let nav = ProbePath()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ProbeHost(nav: nav, threadId: threadId).environment(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        spin(0.4)
+
+        let scroll = try XCTUnwrap(Self.chatScrollView(in: window))
+        let maxY = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+        XCTAssertGreaterThan(maxY, 2000)
+        // Scroll up ~2.5 screens immediately after opening, then stop and wait past
+        // both the 350ms scroll-at-rest check and the 2.6s onAppear fetch check.
+        let targetY = max(0, maxY - scroll.bounds.height * 2.5).rounded()
+        scroll.setContentOffset(CGPoint(x: 0, y: targetY), animated: false)
+        spin(0.3)
+        let settled = scroll.contentOffset.y
+        XCTAssertLessThan(settled, maxY - scroll.bounds.height, "must actually be scrolled up")
+
+        spin(3.2)
+        let after = try XCTUnwrap(Self.chatScrollView(in: window)).contentOffset.y
+        XCTAssertEqual(after, settled, accuracy: 20, "reading position must not snap back to bottom (\(maxY))")
+    }
+
+    func testBlankWatchAndResizeAnchorHelpers() {
+        let watch = BlankWatch()
+        XCTAssertFalse(watch.anyShown)
+        watch.setVisibleTargets(["g10", "g11"])
+        XCTAssertTrue(watch.anyShown)
+        XCTAssertEqual(watch.lastAnchorID, "g10")
+        watch.setVisibleTargets([])
+        XCTAssertFalse(watch.anyShown)
+        XCTAssertEqual(watch.lastAnchorID, "g10", "last anchor survives for rebuild restore")
+
+        var anchor = ResizeAnchor()
+        anchor.headRows(["m12", "m10", "m11"], now: Date())
+        let order = ["m10": 10, "m11": 11, "m12": 12]
+        XCTAssertEqual(anchor.lastTopRow { order[$0] }, "m10")
+    }
+
     private func spin(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
     /// The conversation: the tallest scroll view on screen.

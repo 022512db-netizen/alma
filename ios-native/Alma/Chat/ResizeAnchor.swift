@@ -77,4 +77,11 @@ struct ResizeAnchor {
         }
         return target
     }
+
+    /// Topmost row last seen on screen (for restoring reading position if a
+    /// blank-page rebuild runs while scrolled up).
+    func lastTopRow(order: (String) -> Int?) -> String? {
+        let rows = latest.rows.isEmpty ? previous : latest.rows
+        return rows.compactMap { id in order(id).map { (id, $0) } }.min { $0.1 < $1.1 }?.0
+    }
 }

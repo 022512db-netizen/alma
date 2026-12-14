@@ -136,7 +136,9 @@ class ScrollMemo {
     var resizedUntil: Instant = Instant.EPOCH
     /** The list is moving on its own account (a finger, a fling, a programmatic scroll). */
     var scrolling = false
-    /** Diagnostics: moves nobody asked for, logged; capped per view. */
+    /** Whether the reader has touched/scrolled this visit (blocks late auto-landing). */
+    var userInteracted = false
+    var interactionGen = 0
     var jumpLogs = 0
     var quietSince: Instant = Instant.MAX
     /** Root-space top of the newest exchange, for the answer marker's offset in it. */
@@ -478,7 +480,7 @@ fun ChatView(
     // Messages in the model but no row on screen is the one state this
     // page must never rest in: nudge to the end marker, failing that, rebuild.
     fun rescueBlankRows() {
-        if (model.messages.isEmpty() || !rowsOffScreen()) return
+        if (!follow || dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
         Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
         scope.launch {
             listState.scrollToItem(bottomIndex)
@@ -501,7 +503,8 @@ fun ChatView(
     fun landOnAnswer() {
         if (model.isGenerating) return
         val last = model.messages.lastOrNull() ?: return
-        if (last.role != MessageRole.Assistant) return
+        if (last.role != MessageRole.Assistant || dragging) return
+        val startInteraction = memo.interactionGen
         Log.view.info("landing on answer ${short(model.threadId)} message=${short(last.id)}")
         pinToBubble = false
         follow = false
@@ -514,7 +517,7 @@ fun ChatView(
             listState.scrollToItem(tailIndex, offset())
             // Again once the rows above have re-measured.
             delay(250)
-            if (dragging) return@launch
+            if (dragging || memo.interactionGen != startInteraction) return@launch
             listState.scrollToItem(tailIndex, offset())
             follow = false
             delay(300)
@@ -553,27 +556,34 @@ fun ChatView(
             // A scroll toward older content while the end is out of reach
             // can only be the reader pulling (a fling the drag did not see).
             // Not while the reading area is being resized (the keyboard).
-            val pulledUp = scrolling && listState.lastScrolledBackward && Instant.now() >= memo.resizedUntil
-            val settling = memo.near
+            val farAboveEnd = bottomGap != null && bottomGap > slackPx * 3f
+            val pulledUp = scrolling && listState.lastScrolledBackward && (Instant.now() >= memo.resizedUntil || farAboveEnd)
+            val settling = model.isGenerating && memo.near && !farAboveEnd
             if (firstTop != null) memo.minY = firstTop
             memo.maxY = (bottomGap ?: Float.MAX_VALUE).let { if (it == Float.MAX_VALUE) memo.maxY else viewport + it }
             memo.near = near
+            val atVeryEnd = bottomGap != null && bottomGap <= with(density) { 4.dp.toPx() }
             if (near != atBottom) atBottom = near
             if (!near && pulledUp && !settling && follow) {
                 pinToBubble = false
+                memo.userInteracted = true
+                memo.interactionGen += 1
                 follow = false
             }
-            if (near && !dragging && !follow) follow = true
+            // Resume follow only when at rest at the very end (never mid-fling; Discord: jujuxia).
+            if (atVeryEnd && !dragging && !scrolling && !follow) follow = true
         }
     }
 
     // The list's own pan: taking hold stops following, and coming to rest
-    // at the end resumes it.
+    // at the very end resumes it.
     OnChangeOf({ dragging }) { _, held ->
         if (held) {
+            memo.userInteracted = true
+            memo.interactionGen += 1
             pinToBubble = false
             if (follow) follow = false
-        } else if (atBottom && !follow) {
+        } else if (!memo.scrolling && memo.maxY - viewport <= with(density) { 4.dp.toPx() } && !follow) {
             follow = true
         }
     }
@@ -629,6 +639,7 @@ fun ChatView(
         // After the rows have laid out from the bottom.
         delay(350)
         if (app.landOnAnswerThreadId == model.threadId) app.landOnAnswerThreadId = null
+        if (!fromNotification && (memo.userInteracted || dragging || !follow)) return@LaunchedEffect
         landOnAnswer()
     }
 
@@ -662,6 +673,7 @@ fun ChatView(
         holdTail = !personalChat
         holdSpent = false
         pinToBubble = holdTail
+        memo.userInteracted = false
         follow = true
         pin(animated = true)
     }
@@ -1017,6 +1029,7 @@ fun ChatView(
                                 Haptics.selection()
                                 pinToBubble = false
                                 unseenBelow = 0
+                                memo.userInteracted = false
                                 follow = true
                                 scope.launch {
                                     listState.animateScrollToItem(bottomIndex)

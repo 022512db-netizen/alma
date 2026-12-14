@@ -636,6 +636,7 @@ struct ChatView: View {
     /// the rows re-measure no longer hands the page to the follow.
     private func keepPlace(_ proxy: ScrollViewProxy) {
         let now = Date()
+        let startInteraction = scrollMemo.interactionGen
         scrollMemo.resizedUntil = now.addingTimeInterval(ResizeAnchor.settle)
         scrollMemo.widthRound += 1
         let round = scrollMemo.widthRound
@@ -643,10 +644,12 @@ struct ChatView: View {
         let target = scrollMemo.anchor.beginWidthChange(following: follow, now: now) { order[$0] }
         Log.view.info("width change \(model.threadId.suffix(8)) target=\(String(describing: target)) follow=\(follow)")
         func settle() {
-            guard round == scrollMemo.widthRound, !dragging else { return }
+            guard round == scrollMemo.widthRound, !dragging, scrollMemo.interactionGen == startInteraction else { return }
             switch target {
             case .row(let id): proxy.scrollTo(rowKey(id), anchor: .top)
-            case .end: pin(proxy)
+            case .end:
+                guard follow else { return }
+                pin(proxy)
             case .none: break
             }
         }
@@ -683,7 +686,9 @@ struct ChatView: View {
     /// so does one that is all tool rows (it has no answer marker).
     private func landOnAnswer(_ proxy: ScrollViewProxy) {
         guard !model.isGenerating,
+              !dragging,
               let last = model.messages.last, last.role == .assistant else { return }
+        let startInteraction = scrollMemo.interactionGen
         Log.view.info("landing on answer \(model.threadId.suffix(8)) message=\(last.id.suffix(8))")
         pinToBubble = false
         follow = false
@@ -691,14 +696,14 @@ struct ChatView: View {
         // Again once the rows above have re-measured.
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(250))
-            guard !dragging else { return }
+            guard !dragging, scrollMemo.interactionGen == startInteraction else { return }
             proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top)
             // The page sat at its end when the first scroll was asked for,
             // and the geometry pass that saw it there handed the pin back.
             follow = false
             try? await Task.sleep(for: .milliseconds(300))
             logLayout("landed")
-            guard !dragging, model.messages.last?.id == last.id else { return }
+            guard !dragging, scrollMemo.interactionGen == startInteraction, model.messages.last?.id == last.id else { return }
             // The answer's start must be on screen now. On a phone the page
             // came to rest where the lazy stack had realized no row: all
             // blank but the composer, until the reader unfolded the tool
@@ -747,9 +752,15 @@ struct ChatView: View {
     /// run), say so in the log and scroll to the end marker, which lives
     /// outside the lazy stack and so always resolves; failing that, rebuild.
     private func rescueBlankRows(_ proxy: ScrollViewProxy?) {
-        guard !model.messages.isEmpty, rowsOffScreen else { return }
-        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) shown=\(scrollMemo.shown.count) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
+        guard !model.messages.isEmpty, !dragging, !scrollMemo.scrolling,
+              scrollMemo.onScreen, scenePhase == .active,
+              rowsOffScreen else { return }
+        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) shown=\(scrollMemo.shown.count) targets=\(scrollMemo.visibleTargets.count) follow=\(follow) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
         rescueProxy = proxy ?? rescueProxy
+        // Never yank a scrolled-up reader back to the bottom (Discord: jujuxia).
+        // While following, nudge to the end marker; while reading history, nudge
+        // the scroll view 1pt in place so the lazy stack realizes rows where the
+        // reader actually is.
         if follow {
             rescueProxy?.scrollTo("bottom", anchor: .bottom)
         } else {
@@ -769,23 +780,33 @@ struct ChatView: View {
             // them and never re-measures, so no scroll can reach them
             // (1.28, iOS 27: threads opening blank after the newest
             // exchange moved into the lazy stack). Only a fresh scroll
-            // view lays the page out again from its bottom anchor.
-            // At most one rebuild every few seconds, never a cap for the
-            // page's life: a page open for an hour can go blank more than
-            // twice (the keyboard, a return to the app, the history window
-            // folding back), and once the cap was spent it stayed blank
-            // until the next message happened to look again.
-            guard !model.messages.isEmpty, rowsOffScreen else { return }
+            // view lays the page out again.
+            // At most one rebuild every 5s, and stop after 3 fruitless rebuilds.
+            guard !model.messages.isEmpty, !dragging, !scrollMemo.scrolling,
+                  scrollMemo.onScreen, scenePhase == .active,
+                  rowsOffScreen, scrollMemo.fruitlessRebuilds < 3 else { return }
             guard Date().timeIntervalSince(scrollMemo.rebuiltAt) > 5 else {
                 // Too soon after the last rebuild: look again once it may.
                 checkBlankSoon("rebuild retry", after: 3000)
                 return
             }
+            let restoreId: String? = follow ? nil : {
+                let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+                return scrollMemo.anchor.lastTopRow { order[$0] }
+            }()
             scrollMemo.rebuiltAt = Date()
+            scrollMemo.fruitlessRebuilds += 1
             let nextGen = rescueGeneration &+ 1
             scrollMemo.resetShown(generation: nextGen)
             rescueGeneration = nextGen
-            Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration))")
+            Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration)) restore=\(restoreId?.suffix(8) ?? "end")")
+            if let restoreId {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !follow, !dragging else { return }
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { rescueProxy?.scrollTo(rowKey(restoreId), anchor: .top) }
+            }
             try? await Task.sleep(for: .milliseconds(500))
             logLayout("after rebuild")
             rescueBlankRows(nil)
@@ -794,10 +815,7 @@ struct ChatView: View {
 
     /// The page may have gone blank while the reader sat on it: the last row
     /// left the screen, a scroll came to rest, the keyboard resized the
-    /// page, or the app came back. Until now only opening the page, a new
-    /// message or a finished reply looked, so a page that went blank in
-    /// between stayed blank until one of those came along ("chat 里的消息列表
-    /// 会突然空白掉，过一会儿才出现"). Looked at once things have settled;
+    /// page, or the app came back. Looked at once things have settled;
     /// never under a finger or a running scroll, which realize rows of
     /// their own.
     private func checkBlankSoon(_ why: String, after ms: Int = 350) {
@@ -820,22 +838,18 @@ struct ChatView: View {
     /// and tagged by scroll-view generation so optimistic→server swaps and
     /// stale teardown callbacks never corrupt `shown`.
     private func rowShown(_ key: String, _ on: Bool, generation: Int) {
-        if scrollMemo.row(key, shown: on, generation: generation) {
+        if scrollMemo.row(key, shown: on, generation: generation), !scrollMemo.anyRowShown {
             checkBlankSoon("no row shown")
         }
     }
 
     /// The conversation's frame says no row can be visible: it is too short
     /// to hold one, ends above the reading area, or starts below it. Or,
-    /// on iOS 18+, no row says it is on screen: a page back from another
-    /// conversation came up blank every time while its frame overlapped
-    /// the reading area (Discord: Been, iOS 27 — "一旦我在另一個對話裡講了話
-    /// 再回這個 thread 看，必然跳空屏"), so the frame alone never asked for
-    /// the rescue.
+    /// on iOS 18+, neither `onRowShown` nor `onVisibleRows` reports a row on screen.
     private var rowsOffScreen: Bool {
         let height = scrollMemo.maxY - scrollMemo.minY
         if height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport) { return true }
-        if #available(iOS 18, *), viewport > 0, scrollMemo.shown.isEmpty { return true }
+        if #available(iOS 18, *), viewport > 0, !scrollMemo.anyRowShown { return true }
         return false
     }
 
@@ -906,6 +920,7 @@ struct ChatView: View {
                         Haptics.selection()
                         pinToBubble = false
                         unseenBelow = 0
+                        scrollMemo.userInteracted = false
                         withAnimation(Motion.snappy) { follow = true }
                         toEndTick &+= 1
                     } label: {
@@ -1175,15 +1190,14 @@ struct ChatView: View {
                             // Not while the reading area is being resized (the
                             // keyboard): the page moves then without the reader,
                             // and taking that for a pull dropped the pin.
-                            let pulledUp = frame.minY > scrollMemo.minY + 1 && Date() >= scrollMemo.resizedUntil
+                            let farAboveEnd = viewport > 0 && frame.maxY - viewport > Self.bottomSlack * 3
+                            let pulledUp = frame.minY > scrollMemo.minY + 1 && (Date() >= scrollMemo.resizedUntil || farAboveEnd)
                             // A flick that lands on the end overshoots and bounces
                             // back: the top edge rises while ticks grow the tail
-                            // past the slack before the pin catches up. That is
-                            // the scroll view settling, not a reader leaving, so
-                            // a frame that was at (or past) the end a moment ago
-                            // never disengages; only a top edge that keeps rising
-                            // while the end is already out of reach does.
-                            let settling = scrollMemo.near || scrollMemo.overscrolled
+                            // past the slack before the pin catches up. Only while
+                            // streaming and still close to the end is that settling;
+                            // pulling well above the end or while idle always drops follow.
+                            let settling = model.isGenerating && (scrollMemo.near || scrollMemo.overscrolled) && !farAboveEnd
                             if abs(frame.maxY - scrollMemo.maxY) > 24 || abs(frame.height - (scrollMemo.maxY - scrollMemo.minY)) > 24 {
                                 noteUnrequested("content \(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) → \(Int(frame.minY))…\(Int(frame.maxY))")
                             }
@@ -1191,12 +1205,18 @@ struct ChatView: View {
                             scrollMemo.maxY = frame.maxY
                             scrollMemo.near = near
                             scrollMemo.overscrolled = frame.maxY < viewport - 0.5
+                            let atVeryEnd = viewport > 0 && frame.maxY - viewport <= 4
                             if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
                             if !near, pulledUp, !settling, follow {
                                 if pinToBubble { pinToBubble = false }
+                                scrollMemo.noteUserInteraction()
                                 withAnimation(Motion.snappy) { follow = false }
                             }
-                            if near, !dragging, !follow, scrollMemo.anchor.mayEngageFollow(Date()) { withAnimation(Motion.snappy) { follow = true } }
+                            // Only resume follow automatically when at rest at the very end
+                            // (never while decelerating or merely inside bottomSlack; Discord: jujuxia).
+                            if atVeryEnd, !dragging, !scrollMemo.scrolling, !follow, scrollMemo.anchor.mayEngageFollow(Date()) {
+                                withAnimation(Motion.snappy) { follow = true }
+                            }
                         }
                     }
                     .padding(.top, 8)
@@ -1283,42 +1303,51 @@ struct ChatView: View {
                             if railHeld { return }
                             // Every touch-move lands here; a write of the
                             // same value still re-renders the whole chat.
-                            if !dragging { dragging = true }
+                            if !dragging {
+                                dragging = true
+                                scrollMemo.noteUserInteraction()
+                            }
                             if pinToBubble { pinToBubble = false }
                             if value.translation.height > 0, follow { withAnimation(Motion.snappy) { follow = false } }
                         }
                         .onEnded { _ in
+                            // On iOS 18+, `onScrollDrag` owns the full
+                            // `.interacting -> .decelerating -> .idle` lifecycle.
+                            // Ending here on finger-lift while decelerating upward
+                            // flipped `follow` back on while still near bottom (Discord: jujuxia).
+                            if #available(iOS 18, *) { return }
                             dragging = false
-                            // Lifting off the rail at the end used to turn
-                            // follow back on, and the jump to one of the last
-                            // messages was pulled straight back to the end.
                             if railHeld { return }
-                            if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
+                            if scrollMemo.atRestEnd(viewport: viewport), !follow { withAnimation(Motion.snappy) { follow = true } }
                         }
                 )
-                .defaultScrollAnchor(.bottom)
+                .chatScrollAnchor(following: follow)
                 // A fresh identity re-runs the whole layout from the bottom
                 // anchor; only `rescueBlankRows` ever changes it.
                 .id(rescueGeneration)
                 .onScrollMovement { moving in
                     scrollMemo.scrolling = moving
-                    if !moving, scrollMemo.shown.isEmpty { checkBlankSoon("scroll at rest") }
+                    if !moving, !scrollMemo.anyRowShown { checkBlankSoon("scroll at rest") }
                 }
-                .onVisibleRows { scrollMemo.anchor.headRows($0, now: Date()) }
+                .onVisibleRows { ids in
+                    scrollMemo.setVisibleTargets(ids, generation: scrollGen)
+                    scrollMemo.anchor.headRows(ids, now: Date())
+                }
                 // The scroll view's own pan often never reaches the drag
                 // gesture above, and then every streamed token pinned the
                 // end back under a reader trying to scroll up. The scroll
                 // phase always sees the finger: taking hold stops following,
-                // and coming to rest at the end resumes it.
+                // and coming to rest at the very end resumes it.
                 .onScrollDrag { held in
                     if held {
                         if !dragging { dragging = true }
+                        scrollMemo.noteUserInteraction()
                         if pinToBubble { pinToBubble = false }
                         if follow { follow = false }
                     } else {
                         dragging = false
                         if railHeld { return }
-                        if atBottom, !follow { withAnimation(Motion.snappy) { follow = true } }
+                        if scrollMemo.atRestEnd(viewport: viewport), !follow { withAnimation(Motion.snappy) { follow = true } }
                     }
                 }
                 // The scroll view's own height is already the safe region
@@ -1358,9 +1387,12 @@ struct ChatView: View {
                         // down right after a send) is carried on, never cut:
                         // a plain pin here snapped its last stretch.
                         if follow, !dragging {
+                            let startInteraction = scrollMemo.interactionGen
                             Task { @MainActor in
+                                guard scrollMemo.interactionGen == startInteraction else { return }
                                 repin(proxy)
                                 try? await Task.sleep(for: .milliseconds(350))
+                                guard scrollMemo.interactionGen == startInteraction else { return }
                                 repin(proxy)
                             }
                         }
@@ -1402,6 +1434,8 @@ struct ChatView: View {
                     try? await Task.sleep(for: .milliseconds(350))
                     guard !Task.isCancelled else { return }
                     if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
+                    // Do not hijack a reader who already scrolled up before load settled (Discord: jujuxia).
+                    if !fromNotification, (scrollMemo.userInteracted || dragging || !follow) { return }
                     landOnAnswer(proxy)
                 }
                 .onChange(of: model.messages.count) { old, new in
@@ -1416,8 +1450,7 @@ struct ChatView: View {
                         // After the row has laid out, so the numbers are real.
                         try? await Task.sleep(for: .milliseconds(120))
                         logLayout("messages \(old)→\(new)")
-                        try? await Task.sleep(for: .milliseconds(400))
-                        rescueBlankRows(proxy)
+                        checkBlankSoon("messages changed", after: 400)
                     }
                     guard follow else { return }
                     pinSoon(proxy, animated: true)
@@ -1476,6 +1509,7 @@ struct ChatView: View {
                     holdTail = Self.holdsSentExchange(personal: personalChat)
                     holdSpent = false
                     pinToBubble = holdTail
+                    scrollMemo.userInteracted = false
                     follow = true
                     scrollMemo.glideUntil = Date().addingTimeInterval(1.2)
                     pinSoon(proxy, animated: true)
@@ -1782,12 +1816,11 @@ struct ChatView: View {
                 try? await Task.sleep(for: .milliseconds(400))
                 logLayout("settled")
                 scrollMemo.quietSince = Date().addingTimeInterval(1.0)
-                try? await Task.sleep(for: .milliseconds(400))
-                rescueBlankRows(nil)
+                checkBlankSoon("opened", after: 400)
                 // And once the fresh fetch has had time to land: it may
                 // bring the same rows (no count change to look again on).
-                try? await Task.sleep(for: .milliseconds(1800))
-                rescueBlankRows(nil)
+                try? await Task.sleep(for: .milliseconds(2200))
+                if !scrollMemo.anyRowShown { checkBlankSoon("after fetch", after: 100) }
             }
         }
         .onChange(of: app.connectionGeneration) { _, _ in
@@ -1830,6 +1863,8 @@ struct ChatView: View {
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             lease.bind(model, app: app)
             app.attach(model)
+            scrollMemo.userInteracted = false
+            scrollMemo.fruitlessRebuilds = 0
             // The page kept, another chat in it (the New Replies dot beside
             // Back opens its one chat in place): that chat is the one being
             // read now. Left as the one before, its reply stayed under New
@@ -2126,20 +2161,31 @@ final class ScrollMemo {
     /// The rows on screen (iOS 18+), so a page that changes width can put
     /// the same row back at the top.
     var anchor = ResizeAnchor()
-    /// Rows showing any sliver on screen (iOS 18+). Empty with messages in
-    /// the model is a blank page, whatever the content's frame says.
+    /// Rows showing any sliver on screen (iOS 18+, from `onRowShown`).
     var shown: Set<String> = []
     /// Current scroll-view generation; teardown callbacks from older generations
     /// are ignored so they cannot remove newly visible rows from `shown`.
     var shownGeneration = 0
     /// Whether this ChatView is currently on screen.
     var onScreen = false
+    /// Rows reported visible by `onVisibleRows` (`scrollTargetLayout`).
+    var visibleTargets: Set<String> = []
     /// Underlying UIScrollView for a 1pt offset nudge when a lazy stack stalls.
     weak var scrollView: UIScrollView?
+    /// Whether the reader has touched/scrolled this visit (blocks late auto-landing).
+    var userInteracted = false
+    var interactionGen = 0
+    /// Consecutive blank-page rebuilds without any row appearing.
+    var fruitlessRebuilds = 0
     /// The last time a blank page was rebuilt (`rescueBlankRows`).
     var rebuiltAt = Date.distantPast
     /// A pending look for a blank page (`checkBlankSoon`).
     var blankCheck: Task<Void, Never>?
+    var anyRowShown: Bool { !shown.isEmpty || !visibleTargets.isEmpty }
+    func noteUserInteraction() {
+        userInteracted = true
+        interactionGen &+= 1
+    }
     /// Records row visibility for `generation`. Returns true when the last
     /// visible row of the active generation just left the screen.
     @discardableResult
@@ -2147,13 +2193,23 @@ final class ScrollMemo {
         if let generation, generation != shownGeneration { return false }
         if on {
             shown.insert(key)
+            fruitlessRebuilds = 0
             return false
         }
         return shown.remove(key) != nil && shown.isEmpty
     }
+    func setVisibleTargets(_ ids: [String], generation: Int? = nil) {
+        if let generation, generation != shownGeneration { return }
+        visibleTargets = Set(ids)
+        if !visibleTargets.isEmpty { fruitlessRebuilds = 0 }
+    }
     func resetShown(generation: Int) {
         shownGeneration = generation
         shown.removeAll()
+        visibleTargets.removeAll()
+    }
+    func atRestEnd(viewport: CGFloat) -> Bool {
+        viewport > 0 && maxY - viewport <= 4
     }
     /// A 1pt scroll offset bounce, clamped to the scrollable range, to make
     /// an unrealized SwiftUI LazyVStack re-measure at the current offset.
@@ -2168,7 +2224,6 @@ final class ScrollMemo {
         s.setContentOffset(CGPoint(x: s.contentOffset.x, y: y), animated: false)
         s.layoutIfNeeded()
     }
-    /// Bumped on each width change: only the latest one's settling runs.
     var widthRound = 0
     /// A `pinSoon` waiting for the next main-actor turn, and whether any
     /// of the changes that asked for it wanted it animated.

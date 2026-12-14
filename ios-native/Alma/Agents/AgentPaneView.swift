@@ -2120,6 +2120,7 @@ private struct AgentChatView: View {
                             .transition(.opacity)
                     }
                 }
+                .scrollTargetLayout()
                 // Only a send moves in. The real message takes the place of
                 // the one shown for it in the same frame: animating that swap
                 // faded one out and the other in and slid the chat about.
@@ -2175,7 +2176,10 @@ private struct AgentChatView: View {
             .id(pageGeneration)
             .onScrollMovement { [blankWatch] moving in
                 blankWatch.scrolling = moving
-                if !moving, blankWatch.shown.isEmpty { blankWatch.check("scroll at rest") }
+                if !moving, !blankWatch.anyShown { blankWatch.check("scroll at rest") }
+            }
+            .onVisibleRows { [blankWatch] ids in
+                blankWatch.setVisibleTargets(ids, generation: watchGen)
             }
             // Coming to rest resumes following only at the very end: within
             // the arrow's slack, a short pull up was snapped straight back.
@@ -2709,8 +2713,18 @@ private struct AgentChatView: View {
         watch.following = { following }
         watch.toEnd = { proxy.scrollTo("bottom", anchor: .bottom) }
         watch.rebuild = {
-            following = true
+            let restore = following ? nil : watch.lastAnchorID
+            if restore == nil { following = true }
             pageGeneration = watch.generation
+            if let restore {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard !following else { return }
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) { proxy.scrollTo(restore, anchor: .top) }
+                }
+            }
         }
         #if DEBUG
         watch.devHide = { devRowsOut = $0 }
