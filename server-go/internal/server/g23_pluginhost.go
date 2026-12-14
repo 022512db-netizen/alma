@@ -166,7 +166,13 @@ func (s *Server) pluginsPrime(ctx context.Context, port int) {
 }
 
 // childPrime is nodechild's Prime: what Go stood in for while Node was idle.
+// Open the shared DB here (after Node is healthy, before markReady unblocks
+// waitReady/goReady) so Go background jobs like RunAutoArchive never race
+// against OnReady and hit s.DB() == nil.
 func (s *Server) childPrime(ctx context.Context, port int) {
+	if s.cfg.DataDir != "" {
+		s.openDB()
+	}
 	s.activityPrime(ctx, port)
 	s.pluginsPrime(ctx, port)
 	s.dormantPrime(ctx, port) // G46b

@@ -26,6 +26,8 @@ export const AUTO_ARCHIVE_SETTING = 'chat.autoArchiveInactiveDays';
 /** The choices Settings offers (0 = Off). Any positive number works from the CLI. */
 export const AUTO_ARCHIVE_CHOICES = [0, 1, 3, 7, 30] as const;
 export const AUTO_ARCHIVE_INTERVAL_MS = 60 * 60 * 1000;
+/** Wall-clock poll interval so laptop sleep does not stall an hourly timer across days. */
+export const AUTO_ARCHIVE_CHECK_INTERVAL_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DAYS = 3650;
 
@@ -99,7 +101,7 @@ export function autoArchivePatch(
     if (status === 'archived' || status === 'todo' || status === 'in_progress') return null;
     if (truthy(row.is_favorited) || truthy(row.is_favorite_pinned) || row.sidebar_pin_slot != null) return null;
     if (truthy(row.is_generating) || busy?.(row.id)) return null;
-    if (row.prompt_app_id != null || truthy(meta.isCron) || (row.title ?? '').startsWith('⏰ Cron:')) return null;
+    if ((row.prompt_app_id != null && row.prompt_app_id !== '') || truthy(meta.isCron) || (row.title ?? '').startsWith('⏰ Cron:')) return null;
     if (truthy(meta.teamChannel)) return null;
     const last = later(row.updated_at, row.last_message_at);
     if (last === '' || last >= cutoffIso) return null;
@@ -148,11 +150,14 @@ export function revivePatch(metadata: unknown): Record<string, unknown> | null {
 }
 
 /**
- * The sweep's clock: a pass now, then hourly; kick() runs one at once (a
+ * The sweep's clock: a pass now, then whenever at least AUTO_ARCHIVE_INTERVAL_MS
+ * of wall-clock time has elapsed (checked every minute so system sleep does not
+ * stall a 1-hour monotonic timer across days); kick() runs one at once (a
  * settings change). A pass that throws is logged and the clock goes on.
  */
 export class ThreadAutoArchiver {
     private timer: NodeJS.Timeout | null = null;
+    private lastRunAt: number | null = null;
 
     constructor(
         private readonly deps: {
@@ -161,13 +166,16 @@ export class ThreadAutoArchiver {
             busy?: (id: string) => boolean;
             broadcast: (row: unknown) => void;
             now?: () => Date;
+            intervalMs?: number;
+            checkIntervalMs?: number;
         }
     ) {}
 
     start(): void {
         if (this.timer) return;
         this.run();
-        this.timer = setInterval(() => this.run(), AUTO_ARCHIVE_INTERVAL_MS);
+        const checkMs = this.deps.checkIntervalMs ?? AUTO_ARCHIVE_CHECK_INTERVAL_MS;
+        this.timer = setInterval(() => this.check(), checkMs);
         this.timer.unref?.();
     }
 
@@ -180,15 +188,30 @@ export class ThreadAutoArchiver {
         this.run();
     }
 
+    check(): string[] {
+        const nowMs = (this.deps.now?.() ?? new Date()).getTime();
+        const intervalMs = this.deps.intervalMs ?? AUTO_ARCHIVE_INTERVAL_MS;
+        if (this.lastRunAt !== null && nowMs >= this.lastRunAt && nowMs - this.lastRunAt < intervalMs) {
+            return [];
+        }
+        return this.run();
+    }
+
     run(): string[] {
         try {
+            const now = this.deps.now?.() ?? new Date();
             const days = this.deps.days();
             const store = days > 0 ? this.deps.store() : null;
+            if (days <= 0) {
+                this.lastRunAt = now.getTime();
+                return [];
+            }
             if (!store) return [];
-            const ids = sweepInactiveThreads(store, days, this.deps.now?.() ?? new Date(), {
+            const ids = sweepInactiveThreads(store, days, now, {
                 busy: this.deps.busy,
                 broadcast: this.deps.broadcast,
             });
+            this.lastRunAt = now.getTime();
             if (ids.length > 0) console.log(`[AutoArchive] archived ${ids.length} chat(s) idle for ${days}+ day(s)`);
             return ids;
         } catch (error) {

@@ -399,7 +399,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 		growing, _ := hdcThinkLive(ps, it)
 		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcStreaming(ps, it) || hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
-		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think)
+		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think, truthy(a.settingAt("chat.autoCollapseReasoning")))
 	case herdr.KindTool:
 		if it.Tool != nil && hdcIsSubagent(it.Tool) {
 			a.hdcSubagentCard(c, p, ps, it.Tool, it.Time)
@@ -609,13 +609,13 @@ func hdcThinkLive(ps *hdcPaneSt, it *herdr.ChatItem) (live bool, secs int) {
 }
 
 // hdcThinking is the agent's thinking as T3Code shows it: open while the
-// agent is on it, then folded to one "Thought for Ns" line once anything
-// follows; the line opens and closes it, and a toggle by hand stays.
-// md renders its body; nil leaves it plain text.
-func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, md *markdown.Options) {
+// agent is on it (unless chat.autoCollapseReasoning is on), then folded to
+// one "Thought for Ns" line once anything follows; the line opens and closes
+// it, and a toggle by hand stays. md renders its body; nil leaves it plain text.
+func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, md *markdown.Options, autoCollapse bool) {
 	id := "think:" + it.ID
 	live, secs := hdcThinkLive(ps, it)
-	open := live
+	open := live && !autoCollapse
 	if v, ok := ps.open[id]; ok {
 		open = v
 	}

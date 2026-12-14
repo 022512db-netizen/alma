@@ -27,6 +27,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -36,7 +38,15 @@ const AutoArchiveEnv = "ALMA_GO_THREAD_AUTO_ARCHIVE"
 // AutoArchiveInterval is the sweep's clock.
 const AutoArchiveInterval = time.Hour
 
-const autoArchiveMaxDays = 3650
+// aaPollInterval is how often RunAutoArchive checks the wall clock so waking
+// from laptop sleep triggers a due sweep within a minute instead of waiting
+// for a 1-hour monotonic ticker (which pauses during macOS sleep).
+const (
+	aaPollInterval    = time.Minute
+	aaRetryInterval   = 2 * time.Second
+	aaMaxFastRetries  = 15
+	autoArchiveMaxDays = 3650
+)
 
 // AutoArchiveDays is the setting's days from the stored settings; 0 when
 // off or not a positive number (Number(v) as autoArchiveDays does).
@@ -101,7 +111,7 @@ func scanCandidates(ctx context.Context, q dbtx, query string, args ...any) ([]a
 		out = append(out, aaCandidate{
 			id: id, title: title.String, metadata: meta.String,
 			generating: gen.Valid && gen.Int64 != 0, favorited: fav.Valid && fav.Int64 != 0, favoritePinned: favPin.Valid && favPin.Int64 != 0,
-			pinSlot: slot.Valid, promptApp: app.Valid,
+			pinSlot: slot.Valid, promptApp: app.Valid && app.String != "",
 			updatedAt: updatedAt.String, lastMessageAt: lastMessageAt.String,
 		})
 	}
@@ -214,13 +224,17 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 			upd := jsonx.NewObject()
 			upd.Set("metadata", patch)
 			row, err = updateRow(tx, c.id, upd, true)
+			if errors.Is(err, errDefer) {
+				row, err = autoArchiveMetadataFallback(tx, c.id, patch)
+			}
 			return err
 		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return done, ctx.Err()
 			}
-			continue // left as it was (a metadata Node alone writes)
+			log.Printf("[AutoArchive] skip %s: %v", c.id, err)
+			continue
 		}
 		if row == nil {
 			continue
@@ -233,9 +247,101 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 	return done, nil
 }
 
+// autoArchiveMetadataFallback writes the archive metadata keys directly via
+// SQLite json_set when updateRow returns errDefer (for example, empty-string
+// metadata, a surrogate escape in another metadata key, or malformed JSON in an
+// unrelated column like tools/skill_ids). Because ALMA_GO_THREAD_AUTO_ARCHIVE=1
+// keeps Node's ThreadAutoArchiver idle, skipping errDefer would leave those
+// threads unarchived forever. updated_at and activePath are never touched.
+func autoArchiveMetadataFallback(tx dbtx, id string, patch *jsonx.Object) (*jsonx.Object, error) {
+	res, err := tx.Exec(
+		`UPDATE "chat_threads" SET "metadata" = json_set(CASE WHEN "metadata" IS NULL OR "metadata" = '' OR "metadata" = 'null' THEN '{}' ELSE "metadata" END, '$.gtdStatus', ?, '$.archivedFrom', ?, '$.autoArchivedAt', ?) WHERE "id" = ?`,
+		patch.Val("gtdStatus"), patch.Val("archivedFrom"), patch.Val("autoArchivedAt"), id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return nil, err
+	}
+	row, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+	if err == nil || !errors.Is(err, errDefer) {
+		return row, err
+	}
+	return scanThreadRowLenient(tx, id)
+}
+
+// scanThreadRowLenient reads a chat_threads row into the threadsTable JSON
+// shape without deferring on unrelated malformed JSON columns.
+func scanThreadRowLenient(tx dbtx, id string) (*jsonx.Object, error) {
+	vals := make([]any, len(threadsTable.Cols))
+	ptrs := make([]any, len(threadsTable.Cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	err := tx.QueryRow(`SELECT `+threadsTable.Columns()+` FROM "chat_threads" WHERE "id" = ?`, id).Scan(ptrs...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	o := jsonx.NewRecord(len(threadsTable.Cols))
+	for i, col := range threadsTable.Cols {
+		v := vals[i]
+		if v == nil {
+			o.Append(col.Key, nil)
+			continue
+		}
+		switch col.Kind {
+		case dbrow.Bool:
+			switch x := v.(type) {
+			case bool:
+				o.Append(col.Key, x)
+			case int64:
+				o.Append(col.Key, x == 1)
+			case float64:
+				o.Append(col.Key, x == 1)
+			case string:
+				o.Append(col.Key, jsonx.StringToNumber(x) == 1)
+			default:
+				o.Append(col.Key, false)
+			}
+		case dbrow.JSON:
+			if s, ok := v.(string); ok && s != "" {
+				if p, err := jsonx.Parse([]byte(s)); err == nil {
+					o.Append(col.Key, p)
+					continue
+				}
+			}
+			o.Append(col.Key, nil)
+		case dbrow.Int:
+			switch x := v.(type) {
+			case int64:
+				o.Append(col.Key, float64(x))
+			case float64:
+				o.Append(col.Key, x)
+			default:
+				o.Append(col.Key, nil)
+			}
+		default:
+			if s, ok := v.(string); ok {
+				o.Append(col.Key, s)
+			} else {
+				o.Append(col.Key, nil)
+			}
+		}
+	}
+	return o, nil
+}
+
 type aaClock struct {
-	once sync.Once
-	kick chan struct{}
+	once          sync.Once
+	kick          chan struct{}
+	now           func() time.Time
+	interval      time.Duration
+	pollInterval  time.Duration
+	retryInterval time.Duration
 }
 
 func (s *Service) aaKick() chan struct{} {
@@ -251,37 +357,126 @@ func (s *Service) KickAutoArchive() {
 	}
 }
 
-// RunAutoArchive runs a pass once Go is ready, then hourly and on each
-// kick, with the days days() reads at that moment.
+// RunAutoArchive runs a pass once Go is ready, then whenever at least
+// AutoArchiveInterval of wall-clock time has elapsed (checked every minute so
+// laptop sleep does not stall sweeping across days) and on each kick, with the
+// days days() reads at that moment. Transient httpx.ErrDefer at startup (for
+// example, while the DB handle finishes opening) is retried instead of dropped.
 func (s *Service) RunAutoArchive(ctx context.Context, ready func(context.Context) error, days func(context.Context) (float64, error)) {
 	if ready != nil && ready(ctx) != nil {
 		return
 	}
+	nowFn := s.aa.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	interval := s.aa.interval
+	if interval <= 0 {
+		interval = AutoArchiveInterval
+	}
+	poll := s.aa.pollInterval
+	if poll <= 0 {
+		poll = aaPollInterval
+	}
+	retry := s.aa.retryInterval
+	if retry <= 0 {
+		retry = aaRetryInterval
+	}
 	kick := s.aaKick()
+	var (
+		lastPass   time.Time
+		needsRetry bool
+		fastTries  int
+	)
 	pass := func() {
+		now := nowFn()
 		n, err := days(ctx)
-		if err != nil || n <= 0 {
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return
+			}
+			needsRetry = true
+			if !errors.Is(err, httpx.ErrDefer) {
+				log.Printf("[AutoArchive] settings: %v", err)
+			}
 			return
 		}
-		ids, err := s.SweepInactive(ctx, n, time.Now())
-		if err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("[AutoArchive] sweep: %v", err)
+		if n <= 0 {
+			needsRetry = false
+			fastTries = 0
+			lastPass = now
+			return
 		}
+		ids, err := s.SweepInactive(ctx, n, now)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return
+			}
+			needsRetry = true
+			if !errors.Is(err, httpx.ErrDefer) {
+				log.Printf("[AutoArchive] sweep: %v", err)
+			}
+			return
+		}
+		needsRetry = false
+		fastTries = 0
+		lastPass = now
 		if len(ids) > 0 {
 			log.Printf("[AutoArchive] archived %d chat(s) idle for %g+ day(s)", len(ids), n)
 		}
 	}
+	var (
+		retryTimer *time.Timer
+		retryCh    <-chan time.Time
+	)
+	stopRetry := func() {
+		if retryTimer != nil {
+			retryTimer.Stop()
+			retryTimer = nil
+			retryCh = nil
+		}
+	}
+	defer stopRetry()
+	armRetry := func() {
+		if !needsRetry || fastTries >= aaMaxFastRetries {
+			stopRetry()
+			return
+		}
+		if retryTimer == nil {
+			fastTries++
+			retryTimer = time.NewTimer(retry)
+			retryCh = retryTimer.C
+		}
+	}
 	pass()
-	t := time.NewTicker(AutoArchiveInterval)
+	armRetry()
+	t := time.NewTicker(poll)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-retryCh:
+			retryTimer = nil
+			retryCh = nil
+			pass()
+			armRetry()
 		case <-t.C:
+			now := nowFn()
+			if !needsRetry && !lastPass.IsZero() {
+				// Round(0) strips the monotonic clock reading so elapsed
+				// measures wall-clock time across macOS/Windows sleep.
+				elapsed := now.Round(0).Sub(lastPass.Round(0))
+				if elapsed >= 0 && elapsed < interval {
+					continue
+				}
+			}
 			pass()
+			armRetry()
 		case <-kick:
+			fastTries = 0
 			pass()
+			armRetry()
 		}
 	}
 }

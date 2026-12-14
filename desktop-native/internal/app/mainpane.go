@@ -352,7 +352,7 @@ func (a *App) reasoning(c *ui.Context, p *theme.Palette, msgID string, idx int, 
 	key := fmt.Sprintf("%s#r%d", msgID, idx)
 	open, set := a.openTools[key]
 	if !set {
-		open = live // auto-collapse once the reasoning is done
+		open = live && !truthy(a.settingAt("chat.autoCollapseReasoning")) // auto-collapse once done, or while streaming when enabled
 	}
 	label := i18n.T("reasoning.thought", "Thought")
 	if live {

@@ -136,8 +136,9 @@ func TestReasoningFoldsWhenAnswerStarts(t *testing.T) {
 	}
 }
 
-// Auto-collapse reasoning shows the step running now, alone, so the
-// progress stays in sight (Discord: 光明); its header folds it.
+// Auto-collapse reasoning keeps live thinking folded to one header line
+// until opened by hand (X: huangqiqiqiqiqi); clicking the header opens
+// and closes it again.
 func TestReasoningAutoCollapseSetting(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -151,29 +152,30 @@ func TestReasoningAutoCollapseSetting(t *testing.T) {
 	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Design it", 0), asst}
 	tt := ui.NewTester(a.View, 900, 640)
 	rfFrames(tt, 30)
+	if tt.HasText(rfThought) {
+		t.Fatalf("auto-collapse: live thinking was not collapsed: %q", tt.Texts())
+	}
+	if err := tt.Click("Expand activity"); err != nil {
+		t.Fatalf("auto-collapse: no header to open live thinking: %v (%q)", err, tt.Texts())
+	}
+	rfFrames(tt, 30)
 	if !tt.HasText(rfThought) {
-		t.Fatalf("auto-collapse: the thinking running now is hidden: %q", tt.Texts())
+		t.Fatal("auto-collapse: the header did not open the live thinking")
 	}
 	if err := tt.Click("Collapse activity"); err != nil {
 		t.Fatal(err)
 	}
 	rfFrames(tt, 30)
 	if tt.HasText(rfThought) {
-		t.Fatal("auto-collapse: the header did not fold the live thinking")
-	}
-	if err := tt.Click("Expand activity"); err != nil {
-		t.Fatal(err)
-	}
-	rfFrames(tt, 30)
-	if !tt.HasText(rfThought) {
-		t.Fatal("auto-collapse: the header did not open the thinking again")
+		t.Fatal("auto-collapse: the header did not fold the live thinking again")
 	}
 }
 
-// With auto-collapse on, a turn that calls tools shows only the step
+// With auto-collapse on, a turn that calls tools shows only the tool step
 // running now: the first tool call used to lay out the whole thinking and
 // every tool until the turn ended (Discord: Freedom, #869); the thinking
-// before it stays folded (Discord: 光明).
+// before it stays folded (Discord: 光明). When a second thinking phase starts
+// after the tool finishes, it folds again unless opened by hand.
 func TestReasoningAutoCollapseWithTools(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -197,6 +199,35 @@ func TestReasoningAutoCollapseWithTools(t *testing.T) {
 	if !tt.HasText("needle-pattern") {
 		t.Fatalf("auto-collapse with tools: the tool running now is hidden: %q", tt.Texts())
 	}
+	// Tool finishes and a second thinking phase streams: thinking folds again.
+	const rfThought2 = "Comparing the matches before answering."
+	m := &ts.data.Messages[1]
+	m.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"step-start"}`),
+		rfPart(t, `{"type":"reasoning","text":"`+rfThought+`","state":"done","reasoningDurationMs":3000}`),
+		rfPart(t, `{"type":"tool-Grep","toolCallId":"g1","state":"output-available","input":{"pattern":"needle-pattern"},"output":"ok"}`),
+		rfPart(t, `{"type":"reasoning","text":"`+rfThought2+`","state":"streaming"}`),
+	}
+	nd := *ts.data
+	ts.data = &nd
+	rfFrames(tt, 30)
+	if tt.HasText(rfThought2) {
+		t.Fatalf("auto-collapse: follow-up live thinking was not collapsed: %q", tt.Texts())
+	}
+
+	// Restore live tool phase to verify header toggle folds & opens it.
+	a, ts = liveApp()
+	a.settingsTree = map[string]any{"chat": map[string]any{"autoCollapseReasoning": true}}
+	a.generating["t1"] = true
+	asst = mustMsg("a1", "assistant", "", 1)
+	asst.Message.Parts = []api.Part{
+		rfPart(t, `{"type":"step-start"}`),
+		rfPart(t, `{"type":"reasoning","text":"`+rfThought+`","state":"done","reasoningDurationMs":3000}`),
+		rfPart(t, `{"type":"tool-Grep","toolCallId":"g1","state":"input-available","input":{"pattern":"needle-pattern"}}`),
+	}
+	ts.data.Messages = []api.Message{mustMsg("u1", "user", "Find it", 0), asst}
+	tt = ui.NewTester(a.View, 900, 640)
+	rfFrames(tt, 30)
 	if err := tt.Click("Collapse activity"); err != nil {
 		t.Fatalf("auto-collapse with tools: no header to fold it: %v (%q)", err, tt.Texts())
 	}
@@ -239,7 +270,7 @@ func TestHdcThinkingFolds(t *testing.T) {
 			c.SetTheme(p.UI())
 			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
 				it := ps.citeItems[1]
-				hdcThinking(c, p, ps, &it, nil)
+				hdcThinking(c, p, ps, &it, nil, false)
 			})
 		}
 		tt := ui.NewTester(view, 420, 160)
@@ -287,5 +318,44 @@ func TestHdcThinkingFolds(t *testing.T) {
 		if tt.HasText(hfThought) {
 			t.Fatalf("%s: the live thinking did not close by hand", scheme)
 		}
+	}
+}
+
+func TestHdcThinkingAutoCollapse(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	t0 := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	user := herdr.ChatItem{ID: "u1", Kind: herdr.KindUser, Text: "Fix the build", Time: t0}
+	think := herdr.ChatItem{ID: "k1", Kind: herdr.KindThinking, Text: hfThought, Time: t0.Add(7 * time.Second)}
+	ps := &hdcPaneSt{open: map[string]bool{}, sel: &hdcSel{Pane: herdr.ChatPane{AgentStatus: "working"}}}
+	ps.citeItems = []herdr.ChatItem{user, think}
+	view := func(c *ui.Context) {
+		p := theme.For(false)
+		c.SetTheme(p.UI())
+		ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
+			it := ps.citeItems[1]
+			hdcThinking(c, p, ps, &it, nil, true)
+		})
+	}
+	tt := ui.NewTester(view, 420, 160)
+	rfFrames(tt, 20)
+	if !tt.HasText("Thinking") || tt.HasText(hfThought) {
+		t.Fatalf("herdr auto-collapse: live thinking was not folded: %q", tt.Texts())
+	}
+	if err := tt.Click("Thinking"); err != nil {
+		t.Fatal(err)
+	}
+	rfFrames(tt, 90)
+	if !tt.HasText(hfThought) {
+		t.Fatalf("herdr auto-collapse: clicking Thinking did not open it: %q", tt.Texts())
+	}
+	if err := tt.Click("Thinking"); err != nil {
+		t.Fatal(err)
+	}
+	rfFrames(tt, 90)
+	if tt.HasText(hfThought) {
+		t.Fatalf("herdr auto-collapse: clicking Thinking did not close it: %q", tt.Texts())
 	}
 }

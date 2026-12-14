@@ -1,9 +1,11 @@
 package app
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,4 +70,63 @@ func TestAutoArchiveRow(t *testing.T) {
 	if !tt.HasText("Auto-archive inactive chats") {
 		t.Fatalf("no auto-archive row in Settings → Chat: %q", tt.Texts())
 	}
+}
+
+// Picking a window in the Settings → Chat select autosaves
+// chat.autoArchiveInactiveDays to PUT /api/settings.
+func TestAutoArchiveRowSavesSetting(t *testing.T) {
+	fxWithLang(t, "en")
+	var mu sync.Mutex
+	var saved map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && r.URL.Path == "/api/settings" {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+				mu.Lock()
+				saved = body
+				mu.Unlock()
+			}
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	a := New()
+	a.client = api.NewClient(srv.URL)
+	// Give autoSettle a distinct value so the auto-archive trigger is the
+	// only "Off" control on Settings → Chat.
+	a.settingsTree = map[string]any{"chat": map[string]any{"autoSettleDays": 7.0}}
+	a.showSettings("chat", "")
+	tt := ui.NewTester(a.SettingsView, 1000, 4000)
+	for i := 0; i < 30; i++ {
+		time.Sleep(5 * time.Millisecond)
+		tt.Advance(8 * time.Millisecond)
+		tt.Frame()
+	}
+	if err := tt.Click("Off"); err != nil {
+		t.Fatalf("open auto-archive select: %v (%q)", err, tt.Texts())
+	}
+	for i := 0; i < 10; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	if err := tt.Click("3 days"); err != nil {
+		t.Fatalf("pick 3 days: %v (%q)", err, tt.Texts())
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		mu.Lock()
+		got := saved
+		mu.Unlock()
+		if got != nil {
+			chat, _ := got["chat"].(map[string]any)
+			if chat["autoArchiveInactiveDays"] != 3.0 {
+				t.Fatalf("PUT /api/settings chat = %v, want autoArchiveInactiveDays=3", chat)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("selecting 3 days did not PUT /api/settings")
 }

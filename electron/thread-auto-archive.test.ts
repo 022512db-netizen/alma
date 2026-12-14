@@ -108,6 +108,14 @@ describe('sweepInactiveThreads', () => {
         expect(ids).toEqual([]);
     });
 
+    it('archives threads with empty-string prompt_app_id while exempting real prompt apps', () => {
+        const store = memStore([
+            row('emptyApp', { prompt_app_id: '' }),
+            row('realApp', { prompt_app_id: 'pa1' }),
+        ]);
+        expect(sweepInactiveThreads(store, 7, NOW)).toEqual(['emptyApp']);
+    });
+
     it('does not undo an Unarchive until something new happens', () => {
         const store = memStore([row('back', { meta: { gtdStatus: 'inbox', autoArchivedAt: daysAgo(3) } })]);
         expect(sweepInactiveThreads(store, 7, NOW)).toEqual([]);
@@ -173,5 +181,26 @@ describe('ThreadAutoArchiver', () => {
             broadcast: () => {},
         });
         expect(broken.run()).toEqual([]);
+    });
+
+    it('uses wall-clock time across sleep/wake instead of waiting for a full monotonic interval', () => {
+        let now = new Date('2026-11-27T12:00:00.000Z');
+        // Thread is 2 days old at start; threshold is 3 days.
+        const store = memStore([row('sleepy', { updated_at: daysAgo(2), last_message_at: daysAgo(2) })]);
+        const a = new ThreadAutoArchiver({
+            days: () => 3,
+            store: () => store,
+            broadcast: () => {},
+            now: () => now,
+            intervalMs: 60 * 60 * 1000,
+        });
+        expect(a.run()).toEqual([]);
+        // 30 minutes later: wall-clock interval not reached yet.
+        now = new Date(now.getTime() + 30 * 60 * 1000);
+        expect(a.check()).toEqual([]);
+        // Wake 2 days later: check() sees >= 1h wall-clock elapsed and archives the now-4-day-old thread.
+        now = new Date(NOW.getTime() + 2 * 86400000);
+        expect(a.check()).toEqual(['sleepy']);
+        expect(store.meta('sleepy').gtdStatus).toBe('archived');
     });
 });

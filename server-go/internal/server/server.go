@@ -599,6 +599,10 @@ func New(cfg Config) *Server {
 	}
 	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
+	s.SettingsW.OnUpstreamMessage = func(msg []byte) bool {
+		s.onNodeSettingsSync(msg)
+		return false
+	}
 	s.SettingsW.OnUpstreamReconnect = s.Settings.Resync
 
 	r := s.Registry
@@ -2273,6 +2277,9 @@ func (s *Server) syncBroadcast(channel string, msg []byte) bool {
 	switch channel {
 	case "settings":
 		ch = s.settingsChannel()
+		if ch != nil {
+			s.onNodeSettingsSync(msg)
+		}
 	case "providers":
 		if s.Registry.Enabled(providers.Group) && s.Providers != nil {
 			ch = s.Providers.Channel
@@ -2283,6 +2290,26 @@ func (s *Server) syncBroadcast(channel string, msg []byte) bool {
 	}
 	ch.Broadcast(msg, nil)
 	return true
+}
+
+// onNodeSettingsSync kicks Go's auto-archiver when Node wrote app_settings
+// directly (a deferred PUT /api/settings or Node-side write) and broadcast
+// settings_updated without running s.Settings.AfterWrite.
+func (s *Server) onNodeSettingsSync(msg []byte) {
+	if s.trash == nil || !s.Registry.Enabled(threadshttp.Group) {
+		return
+	}
+	v, err := jsonx.Parse(msg)
+	if err != nil {
+		return
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok || o.Val("type") != "settings_updated" {
+		return
+	}
+	if data, ok := jsonx.AsObject(o.Val("data")); ok && threadshttp.AutoArchiveDays(data) > 0 {
+		s.trash.KickAutoArchive()
+	}
 }
 
 // syncChildEnv tells Node where to hand its /ws/settings and /ws/providers

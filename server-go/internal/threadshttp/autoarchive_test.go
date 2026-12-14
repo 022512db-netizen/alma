@@ -5,9 +5,12 @@ import (
 	"database/sql"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
@@ -219,6 +222,137 @@ func TestRunAutoArchiveKick(t *testing.T) {
 	for aaMeta(t, db, "old")["gtdStatus"] != "archived" {
 		if time.Now().After(deadline) {
 			t.Fatal("kick did not run a pass")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+func TestSweepInactiveFallbackAndEmptyPromptApp(t *testing.T) {
+	db, s, log := aaSetup(t)
+	exec(t, db, `INSERT INTO workspaces (id, name, path) VALUES ('ws1', 'Workspace 1', '/tmp/ws1')`)
+	// Empty-string prompt_app_id is not a prompt app.
+	aaThread(t, db, "emptyApp", "emptyApp", `{}`, 10, `prompt_app_id = ''`)
+	// Empty-string metadata fails dbrow JSON parse in updateRow; fallback archives it.
+	aaThread(t, db, "emptyMeta", "emptyMeta", ``, 10, ``)
+	// Surrogate escape in metadata makes rawMetadataOK return false; fallback keeps fields & archives it.
+	aaThread(t, db, "surr", "surr", `{"note":"\uD83D\uDE00","activePath":["m1"]}`, 10, ``)
+	message(t, db, "m1", "surr", "", aaAgo(11), aaAgo(11))
+	// Malformed unrelated JSON column (tools) makes threadsTable.One defer; fallback still archives and broadcasts.
+	aaThread(t, db, "badTools", "badTools", `{"gtdStatus":"inbox"}`, 10, `tools = 'not-json', workspace_id = 'ws1'`)
+
+	ids, err := s.SweepInactive(context.Background(), 3, aaNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(ids)
+	if got := strings.Join(ids, ","); got != "badTools,emptyApp,emptyMeta,surr" {
+		t.Fatalf("archived %q, want badTools,emptyApp,emptyMeta,surr", got)
+	}
+	for _, id := range ids {
+		m := aaMeta(t, db, id)
+		if m["gtdStatus"] != "archived" || m["archivedFrom"] != "inbox" || m["autoArchivedAt"] != aaISO(aaNow) {
+			t.Fatalf("%s meta = %v", id, m)
+		}
+		if m["_updated"] != aaAgo(10) {
+			t.Fatalf("%s updated_at moved: %v", id, m["_updated"])
+		}
+	}
+	surr := aaMeta(t, db, "surr")
+	if ap := string(jsonx.Marshal(surr["activePath"])); ap != `["m1"]` {
+		t.Fatalf("surr activePath = %s", ap)
+	}
+	if len(*log) != 4 {
+		t.Fatalf("broadcasts = %d, want 4", len(*log))
+	}
+	var badToolsBroadcast string
+	for _, e := range *log {
+		if strings.Contains(e.data, `"id":"badTools"`) {
+			badToolsBroadcast = e.data
+		}
+		if strings.Contains(e.data, `"messages"`) {
+			t.Fatalf("broadcast carried messages: %s", e.data)
+		}
+	}
+	if !strings.Contains(badToolsBroadcast, `"workspaceId":"ws1"`) || !strings.Contains(badToolsBroadcast, `"gtdStatus":"archived"`) {
+		t.Fatalf("badTools broadcast = %s", badToolsBroadcast)
+	}
+}
+
+func TestRunAutoArchiveWallClockAcrossSleep(t *testing.T) {
+	db, s, _ := aaSetup(t)
+	// Thread idle for 2 days at startup (not yet past 3-day threshold).
+	aaThread(t, db, "sleepy", "sleepy", `{}`, 2, "")
+
+	var mu sync.Mutex
+	cur := aaNow
+	s.aa.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return cur
+	}
+	s.aa.interval = time.Hour
+	s.aa.pollInterval = 5 * time.Millisecond
+	s.aa.retryInterval = 5 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		s.RunAutoArchive(ctx, nil, func(context.Context) (float64, error) { return 3, nil })
+		close(done)
+	}()
+
+	time.Sleep(30 * time.Millisecond)
+	if aaMeta(t, db, "sleepy")["gtdStatus"] != nil {
+		t.Fatal("archived before 3 days elapsed")
+	}
+
+	// Simulate waking from laptop sleep 2 days later: wall clock advances
+	// even though only a few milliseconds of monotonic time passed.
+	mu.Lock()
+	cur = aaNow.Add(2 * 24 * time.Hour)
+	mu.Unlock()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for aaMeta(t, db, "sleepy")["gtdStatus"] != "archived" {
+		if time.Now().After(deadline) {
+			t.Fatal("wall-clock jump across sleep did not trigger sweep")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+func TestRunAutoArchiveRetriesOnStartupDefer(t *testing.T) {
+	db, s, _ := aaSetup(t)
+	aaThread(t, db, "old", "old", `{}`, 10, "")
+
+	s.aa.now = func() time.Time { return aaNow }
+	s.aa.interval = time.Hour
+	s.aa.pollInterval = time.Hour // ensure the fast retry timer drives recovery, not poll
+	s.aa.retryInterval = 10 * time.Millisecond
+
+	var calls atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		s.RunAutoArchive(ctx, nil, func(context.Context) (float64, error) {
+			if calls.Add(1) <= 2 {
+				return 0, httpx.ErrDefer
+			}
+			return 3, nil
+		})
+		close(done)
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for aaMeta(t, db, "old")["gtdStatus"] != "archived" {
+		if time.Now().After(deadline) {
+			t.Fatalf("did not recover from startup ErrDefer (calls=%d)", calls.Load())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
