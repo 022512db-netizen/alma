@@ -32,6 +32,11 @@ func bashResult(t *testing.T, id string, isError bool) string {
 }
 
 func sentSetup(t *testing.T) (reg *router.Registry, root, transcript string) {
+	return sentSetupAs(t, "claude")
+}
+
+// sentSetupAs is sentSetup for a pane whose session file is in format.
+func sentSetupAs(t *testing.T, format string) (reg *router.Registry, root, transcript string) {
 	t.Helper()
 	root, _ = filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("HOME", filepath.Join(root, "home"))
@@ -40,7 +45,7 @@ func sentSetup(t *testing.T) (reg *router.Registry, root, transcript string) {
 		if pane != "p1" {
 			return "", "", "", "pane_not_found", true, nil
 		}
-		return transcript, "claude", "sess", "", true, nil
+		return transcript, format, "sess", "", true, nil
 	}}
 	reg = router.New("")
 	s.Register(reg)
@@ -90,6 +95,61 @@ func TestSentServesOnlyWhatTheAgentSent(t *testing.T) {
 	// Gone since it was sent.
 	os.Remove(report)
 	want(t, reg, "GET", sentURL("p1", report), "", "", 404)
+}
+
+// agyStep is one line of agy's (Antigravity's) transcript; a call's args
+// are JSON texts, as agy writes them.
+func agyStep(t *testing.T, i int, typ, status string, extra map[string]any) string {
+	m := map[string]any{"step_index": i, "source": "MODEL", "type": typ, "status": status, "created_at": "2026-12-14T01:00:00Z"}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return sentLine(t, m)
+}
+
+func agyRun(t *testing.T, i int, cmd string) string {
+	quoted, _ := json.Marshal(cmd)
+	return agyStep(t, i, "PLANNER_RESPONSE", "DONE", map[string]any{"content": "Sending it.",
+		"tool_calls": []any{map[string]any{"name": "run_command", "args": map[string]any{"CommandLine": string(quoted), "Cwd": `"/w"`, "toolSummary": `"Send screenshot via Alma"`}}}})
+}
+
+// The phone draws a send's picture for every pane its chat reads; agy's
+// (X: @Oxidane1), opencode's and grok's were answered 404, so the row of
+// screenshots under an agy agent's steps stayed grey placeholders.
+func TestSentServesEveryChatFormat(t *testing.T) {
+	for _, format := range []string{"agy", "opencode", "grok", "pi", "codex"} {
+		t.Run(format, func(t *testing.T) {
+			if format == "pi" || format == "codex" {
+				// Only that the route reads them at all; their lines have tests of their own.
+				reg, root, transcript := sentSetupAs(t, format)
+				shot := filepath.Join(root, "shot.png")
+				write(t, shot, "png")
+				write(t, transcript, "")
+				want(t, reg, "GET", sentURL("p1", shot), "", "", 404) // read, nothing sent
+				return
+			}
+			reg, root, transcript := sentSetupAs(t, format)
+			shot := filepath.Join(root, "shots", "home native.png")
+			secret := filepath.Join(root, "home", ".ssh", "id_ed25519")
+			write(t, shot, "\x89PNG")
+			write(t, secret, "key")
+			if format == "agy" {
+				write(t, transcript, agyStep(t, 0, "USER_INPUT", "DONE", map[string]any{"source": "USER_EXPLICIT", "content": "<USER_REQUEST>\nsend me the shots\n</USER_REQUEST>"})+
+					agyRun(t, 1, `alma send photo "`+shot+`"`)+
+					agyStep(t, 2, "GENERIC", "DONE", map[string]any{"content": "The command exited with code 0.\nOutput:\nsent\n"})+
+					agyRun(t, 3, "alma send file "+secret)+
+					agyStep(t, 4, "GENERIC", "ERROR", map[string]any{"content": "denied"}))
+			} else {
+				write(t, transcript, bashCall(t, "t1", `alma send photo "`+shot+`"`)+bashResult(t, "t1", false)+
+					bashCall(t, "t2", "alma send file "+secret)+bashResult(t, "t2", true))
+			}
+			w := want(t, reg, "GET", sentURL("p1", shot), "", "", 200)
+			if w.Body.String() != "\x89PNG" || w.Header().Get("Content-Type") != "image/png" {
+				t.Fatalf("got %q %q", w.Body.String(), w.Header().Get("Content-Type"))
+			}
+			want(t, reg, "GET", sentURL("p1", secret), "", "", 404) // the send failed
+		})
+	}
 }
 
 func appendTo(t *testing.T, p, s string) {

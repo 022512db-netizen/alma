@@ -902,6 +902,16 @@ func removeKey(l []string, k string) []string {
 	return l
 }
 
+// Head is what the chat shows before the file's first line: for agy, the
+// steps its history db holds from before it; nothing for the others.
+func (t *Transcript) Head() (items []*Item, err error) {
+	defer guard(&err)
+	if t.format() != Agy {
+		return nil, nil
+	}
+	return t.agyHead()
+}
+
 // agyHead is the steps of the agy conversation from before the file's
 // first line, from agy's own database: a conversation begun in the
 // Antigravity app and resumed in a pane has a transcript only from the

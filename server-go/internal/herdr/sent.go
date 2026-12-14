@@ -55,7 +55,10 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil || !found {
 		return httpx.ErrDefer
 	}
-	if code != "" || (format != herdrtranscript.Claude && format != herdrtranscript.Pi && format != herdrtranscript.Codex) {
+	// Every format the chat draws: the phone shows a send's picture for
+	// any of them, and an agy pane's (Antigravity's) were refused here, so
+	// they stayed grey placeholders.
+	if code != "" || !chatFormat(format) {
 		end(w, http.StatusNotFound)
 		return nil
 	}
@@ -111,11 +114,21 @@ func (s *Service) sentIn(t *herdrtranscript.Transcript) (map[string]bool, error)
 		sc = &sentScan{tools: map[string]*herdrtranscript.Item{}, sent: map[string]bool{}}
 		s.sent.files[t.Path] = sc
 	}
+	var head []*herdrtranscript.Item
+	if sc.next == 0 {
+		// What the chat shows before the file's first line (agy's
+		// history, kept in its db).
+		var err error
+		if head, err = t.Head(); err != nil {
+			return nil, err
+		}
+	}
 	items, next, err := t.ReadFrom(sc.next, sc.tools)
 	if err != nil {
 		return nil, err
 	}
 	sc.next = next
+	items = append(head, items...)
 	add := func(it *herdrtranscript.Item) {
 		if it == nil || it.Tool == nil || !it.Tool.Done() || it.Tool.IsError() || it.Tool.Name() != "Bash" {
 			return

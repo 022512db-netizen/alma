@@ -57,13 +57,21 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail 
 		httpx.JSON(w, r, http.StatusOK, obj("error", e))
 		return nil, nil, "", true
 	}
-	switch format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok:
-	default:
+	if !chatFormat(format) {
 		return nil, nil, "", false
 	}
 	s.chatInit()
 	return q, &herdrtranscript.Transcript{Path: path, Format: format, Images: s.chat.images}, sessionID, true
+}
+
+// chatFormat is whether a pane's session file is one the chat reads:
+// what the phone draws from it, GET /api/herdr/sent serves from too.
+func chatFormat(format string) bool {
+	switch format {
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok:
+		return true
+	}
+	return false
 }
 
 // queryInt is `q[k] !== undefined ? Number.parseInt(q[k], 10) : NaN`.
