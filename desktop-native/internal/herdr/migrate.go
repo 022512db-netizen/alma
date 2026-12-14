@@ -137,6 +137,7 @@ func (st State) MovedTo(pane string) string {
 func (s *Store) takeMoved(m Moved) {
 	var pins []string
 	repin := false
+	var movedGroup *ThreadGroup
 	muteTab, muteWs := false, false
 	s.update(func(st *State) {
 		next := make(map[string]string, len(st.Moves)+1)
@@ -159,10 +160,18 @@ func (s *Store) takeMoved(m Moved) {
 		if repin {
 			st.Pins = pins
 		}
+		if g, ok := st.Groups[m.FromTab]; ok && m.FromTab != m.ToTab {
+			gCopy := g
+			movedGroup = &gCopy
+			ng := cloneGroupsMap(st.Groups)
+			delete(ng, m.FromTab)
+			ng[m.ToTab] = g
+			st.Groups = ng
+		}
 		muteTab = st.MutedTabs[m.FromTab] && !st.MutedTabs[m.ToTab]
 		muteWs = m.ToWorkspace != "" && st.Muted[m.FromWorkspace] && !st.Muted[m.ToWorkspace]
 	})
-	if !repin && !muteTab && !muteWs {
+	if !repin && movedGroup == nil && !muteTab && !muteWs {
 		return
 	}
 	go func() {
@@ -170,6 +179,10 @@ func (s *Store) takeMoved(m Moved) {
 		defer cancel()
 		if repin {
 			_ = s.SetPins(ctx, pins)
+		}
+		if movedGroup != nil {
+			_ = s.SetTabGroup(ctx, m.ToTab, movedGroup)
+			_ = s.SetTabGroup(ctx, m.FromTab, nil)
 		}
 		if muteTab {
 			_ = s.setMuted(ctx, map[string]any{"tab": m.ToTab, "muted": true})

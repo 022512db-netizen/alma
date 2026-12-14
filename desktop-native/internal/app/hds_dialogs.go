@@ -26,6 +26,10 @@ func (a *App) hdsAsk(pd *hdsPending) {
 		s.renameText = pd.tab.Label
 	case "renameWorkspace":
 		s.renameText = pd.ws.Label
+	case "newGroup":
+		s.renameText = ""
+	case "renameGroup":
+		s.renameText = pd.group.Name
 	}
 }
 
@@ -68,10 +72,10 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		s.pendingShown = s.pending
 	}
 	pd := s.pendingShown
-	renaming := s.pending != nil && strings.HasPrefix(s.pending.kind, "rename")
+	renaming := s.pending != nil && (strings.HasPrefix(s.pending.kind, "rename") || s.pending.kind == "newGroup")
 	closing := s.pending != nil && strings.HasPrefix(s.pending.kind, "close")
 	// The one last asked about stays shown while it leaves.
-	if pd != nil && strings.HasPrefix(pd.kind, "rename") {
+	if pd != nil && (strings.HasPrefix(pd.kind, "rename") || pd.kind == "newGroup") {
 		a.hdsRenameDialog(c, p, sel, *pd, renaming)
 	}
 	if pd != nil && strings.HasPrefix(pd.kind, "close") {
@@ -93,8 +97,18 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
 	s := &a.hds
 	title := i18n.T("herdr.rename.tabTitle", "Rename tab")
-	if pd.kind == "renameWorkspace" {
+	confirmLbl := i18n.T("herdr.rename.rename", "Rename")
+	placeholder := i18n.T("herdr.rename.placeholder", "Name")
+	switch pd.kind {
+	case "renameWorkspace":
 		title = i18n.T("herdr.rename.workspaceTitle", "Rename workspace")
+	case "newGroup":
+		title = i18n.T("herdr.groups.newTitle", "New group")
+		confirmLbl = i18n.T("common.create", "Create")
+		placeholder = i18n.T("herdr.groups.namePlaceholder", "Group name")
+	case "renameGroup":
+		title = i18n.T("herdr.groups.renameTitle", "Rename group")
+		placeholder = i18n.T("herdr.groups.namePlaceholder", "Group name")
 	}
 	cancel := func() {
 		if !s.renameBusy {
@@ -102,12 +116,34 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 		}
 	}
 	submit := func() {
+		if s.renameBusy {
+			return
+		}
+		label := strings.TrimSpace(s.renameText)
+		if pd.kind == "newGroup" || pd.kind == "renameGroup" {
+			cleanName := herdr.CleanThreadGroupName(label)
+			if cleanName == "" {
+				s.renameErr = i18n.T("herdr.groups.emptyName", "Enter a group name")
+				return
+			}
+			hostID := ""
+			if sel.Host != nil {
+				hostID = sel.Host.ID
+			}
+			if pd.kind == "newGroup" {
+				g := herdr.ThreadGroup{ID: herdr.NewThreadGroupID(), Name: cleanName}
+				a.hdsSetTabGroup(hostID, pd.tab.ID, &g)
+			} else {
+				a.hdsRenameGroup(hostID, pd.group.ID, cleanName)
+			}
+			s.pending = nil
+			return
+		}
 		st := sel.Store
-		if st == nil || s.renameBusy {
+		if st == nil {
 			return
 		}
 		s.renameBusy, s.renameErr = true, ""
-		label := strings.TrimSpace(s.renameText)
 		go func() {
 			var err error
 			if pd.kind == "renameWorkspace" {
@@ -128,7 +164,7 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 	msgDialog(c, p, "hds-rename", &s.renamePres, open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
 		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
-			in := g3Input(c.Key("rename-in"), p, &s.renameText, i18n.T("herdr.rename.placeholder", "Name"))
+			in := g3Input(c.Key("rename-in"), p, &s.renameText, placeholder)
 			if s.renamePres.entering {
 				in.Focus()
 				if !s.renameSelected {
@@ -163,7 +199,7 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
 				cancel()
 			}
-			if g4Btn(c, p, g4B{v: g4Primary, label: i18n.T("herdr.rename.rename", "Rename"), disabled: s.renameBusy}).Clicked() {
+			if g4Btn(c, p, g4B{v: g4Primary, label: confirmLbl, disabled: s.renameBusy}).Clicked() {
 				submit()
 			}
 		})

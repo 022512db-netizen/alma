@@ -145,3 +145,12 @@ func (r *Runtime) RuntimePins() PinsChanged {
 		return nil
 	}
 }
+
+// RuntimeGroups is GroupsChanged on the runtime: the clients on /ws/herdr hear
+// the updated tab→group map.
+func (r *Runtime) RuntimeGroups() GroupsChanged {
+	return func(_ context.Context, groups map[string]ThreadGroup) error {
+		r.Hub.Notify(obj("type", "groups", "groups", groupsToJSON(groups)))
+		return nil
+	}
+}

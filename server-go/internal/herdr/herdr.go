@@ -77,6 +77,9 @@ type Service struct {
 	// PinsChanged tells Node's herdr service the new pin list (pins.go);
 	// nil leaves the pins routes to Node.
 	PinsChanged PinsChanged
+	// GroupsChanged tells Node's herdr service or the Go Runtime's hub the
+	// updated tab→group map (groups.go); nil leaves the groups routes to Node.
+	GroupsChanged GroupsChanged
 	// Transcript is a pane's session file (B83); nil leaves chat and
 	// subagent to Node.
 	Transcript TranscriptFor
@@ -97,9 +100,10 @@ type Service struct {
 	// leaves it to Node.
 	SysInfo func(ctx context.Context) any
 
-	mutes muteState
-	pins  pinState
-	chat  chatState
+	mutes  muteState
+	pins   pinState
+	groups groupState
+	chat   chatState
 	b88State
 	launches launchState     // POST /api/herdr/launch (launch.go)
 	prs      prCache         // GET /api/herdr/prs, POST /api/herdr/pr/merge (prs.go)
@@ -134,6 +138,10 @@ func (s *Service) Register(r *router.Registry) {
 	if s.PinsChanged != nil {
 		r.Handle(http.MethodGet, "/api/herdr/pins", Group, false, s.getPins)
 		r.Handle(http.MethodPut, "/api/herdr/pins", Group, true, s.putPins)
+	}
+	if s.GroupsChanged != nil {
+		r.Handle(http.MethodGet, "/api/herdr/groups", Group, false, s.getGroups)
+		r.Handle(http.MethodPut, "/api/herdr/groups", Group, true, s.putGroups)
 	}
 	if s.PaneCwd != nil {
 		r.Handle(http.MethodGet, "/api/herdr/commands", Group, false, s.commands)

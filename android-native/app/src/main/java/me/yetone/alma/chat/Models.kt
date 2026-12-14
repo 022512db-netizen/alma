@@ -8,6 +8,8 @@ import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
 import java.time.Instant
 
+data class ThreadGroup(val id: String, val name: String)
+
 data class ChatThread(
     val id: String,
     val title: String,
@@ -50,6 +52,12 @@ data class ChatThread(
     /** Last read on any device (`metadata.readAt`): a reply that ended
      *  before it is not new here either. */
     val readAt: java.time.Instant? = raw["metadata"]?.get("readAt")?.double?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
+    /** Sidebar thread group (`metadata.threadGroup = {id, name}`). */
+    val threadGroup: ThreadGroup? = raw["metadata"]?.get("threadGroup")?.obj?.let { g ->
+        val gid = g["id"]?.string?.trim().orEmpty()
+        val gname = g["name"]?.string?.trim().orEmpty()
+        if (gid.isNotEmpty() && gname.isNotEmpty()) ThreadGroup(gid, gname) else null
+    }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 

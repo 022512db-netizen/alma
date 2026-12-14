@@ -113,6 +113,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc.Transcript = rt.TranscriptFor()
 	svc.MutesChanged = herdr.RuntimeMutes
 	svc.PinsChanged = rt.RuntimePins()
+	svc.GroupsChanged = rt.RuntimeGroups()
 	svc.Hub = rt.RuntimeHub(hub)
 	svc.Idle = nil // the runtime answers, offline or not
 	// G138: the sleep settings changed, so the sweep runs now.
@@ -192,6 +193,7 @@ func (s *Server) herdrSocketGo(w http.ResponseWriter, r *http.Request) bool {
 			Deltas: q.Get("delta") == "1",
 			Send:   sock.q.Send,
 			Pins:   s.herdrSvc.PinnedTabs,
+			Groups: s.herdrSvc.TabGroups,
 		})
 		defer leave()
 	case "/ws/herdr/chat":

@@ -88,6 +88,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  the Mac, so every phone and computer on it shows the same; null when
      *  its Alma can't keep them. */
     var pinned by mutableStateOf<List<String>?>(null); private set
+    /** User- or agent-defined tab groups kept by the host (/api/herdr/groups);
+     *  null when the host is an older Alma without groups. */
+    var groups by mutableStateOf<Map<String, me.yetone.alma.chat.ThreadGroup>?>(null); private set
     /** The agents a new tab can start on the computer (its
      *  /api/herdr/agents); null when it can't tell, or is an older Alma,
      *  and the menus list every kind. */
@@ -448,6 +451,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (available != true) return
         loadMutes()
         loadPins()
+        loadGroups()
         scope.launch { loadAgents() }
         var wait = 1.0
         // A socket that just closed redials once straight away before the
@@ -548,6 +552,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             // Another phone or computer pinned or unpinned a chat.
             "pins" -> j["tabs"]?.array?.let { takePins(it) }
+            // Another phone, computer or agent updated chat groups.
+            "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
             // Moving the old herdr's chats into Herdr Core: on connect and as it goes.
             "migrate" -> HerdrMigration.from(j).let { if (it != migration) migration = it }
             "moved" -> HerdrMoved.from(j)?.let { takeMoved(it) }
@@ -1052,6 +1058,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private var swarmsSeq = 0
     private var agentsSeq = 0
     private var pinsSeq = 0
+    private var groupsSeq = 0
     private var archiveSeq = 0
     /** Bumped to ask again before the minute is up. */
     private var prAsk = 0
@@ -1479,12 +1486,17 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (m.toTab.isEmpty()) return
         val now = pinned
         val repin = now?.contains(m.fromTab) == true
+        val movedGroup = if (m.fromTab != m.toTab) groups?.get(m.fromTab) else null
         val muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
         val muteSpace = m.toWorkspace.isNotEmpty() && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
         if (repin && now != null) {
             val pins = now.map { if (it == m.fromTab) m.toTab else it }.distinct()
             pinned = pins
             putPins(JsonValue.of("tabs" to pins))
+        }
+        if (movedGroup != null) {
+            setTabGroup(m.toTab, movedGroup)
+            setTabGroup(m.fromTab, null)
         }
         if (!muteTab && !muteSpace) return
         scope.launch {
@@ -1535,6 +1547,67 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 // Immediate exact rollback so offline failures don't leave unpersisted pins.
                 if (rollback != null && seq == pinsSeq) pinned = rollback
                 loadPins()
+            }
+        }
+    }
+
+    private suspend fun loadGroups() {
+        val seq = ++groupsSeq
+        val r = try { backend.get("/api/herdr/groups") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (seq != groupsSeq) return
+        r?.takeIf { it.isOK }?.json?.get("groups")?.obj?.let { takeGroups(it) }
+    }
+
+    private fun takeGroups(raw: Map<String, JsonValue>) {
+        val next = LinkedHashMap<String, me.yetone.alma.chat.ThreadGroup>(raw.size)
+        for ((tabId, value) in raw) {
+            val tid = tabId.trim()
+            val o = value.obj ?: continue
+            val gid = o["id"]?.string?.trim().orEmpty()
+            val gname = o["name"]?.string?.trim().orEmpty()
+            if (tid.isNotEmpty() && gid.isNotEmpty() && gname.isNotEmpty()) {
+                next[tid] = me.yetone.alma.chat.ThreadGroup(gid, gname)
+            }
+        }
+        groups = next
+    }
+
+    fun setTabGroup(tabId: String, group: me.yetone.alma.chat.ThreadGroup?) {
+        val prev = groups ?: return
+        groupsSeq += 1
+        groups = if (group != null) prev + (tabId to group) else prev - tabId
+        val body = if (group != null) {
+            JsonValue.of("tab" to tabId, "group" to JsonValue.of("id" to group.id, "name" to group.name))
+        } else {
+            JsonValue.of("tab" to tabId, "group" to null)
+        }
+        putGroups(body, rollback = prev)
+    }
+
+    fun renameGroup(groupId: String, name: String) {
+        val prev = groups ?: return
+        groupsSeq += 1
+        groups = prev.mapValues { (_, g) -> if (g.id == groupId) g.copy(name = name) else g }
+        putGroups(JsonValue.of("rename" to JsonValue.of("id" to groupId, "name" to name)), rollback = prev)
+    }
+
+    fun dissolveGroup(groupId: String) {
+        val prev = groups ?: return
+        groupsSeq += 1
+        groups = prev.filterValues { it.id != groupId }
+        putGroups(JsonValue.of("dissolve" to groupId), rollback = prev)
+    }
+
+    private fun putGroups(body: JsonValue, rollback: Map<String, me.yetone.alma.chat.ThreadGroup>? = null) {
+        val seq = groupsSeq
+        scope.launch {
+            val r = try { backend.put("/api/herdr/groups", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val obj = r?.takeIf { it.isOK }?.json?.get("groups")?.obj
+            if (obj != null) {
+                if (seq == groupsSeq) takeGroups(obj)
+            } else {
+                if (rollback != null && seq == groupsSeq) groups = rollback
+                loadGroups()
             }
         }
     }

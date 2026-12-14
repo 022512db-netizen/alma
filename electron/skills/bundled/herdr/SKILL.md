@@ -145,6 +145,21 @@ A name already there is kept: the file becomes `slides (1).pdf`.
 
 Don't type into a chat whose agent is working or waiting on the user; use `send` and `answer` for chats.
 
+## Grouping related coding chats
+
+When multiple coding chats belong to one initiative (for instance a coordinator chat plus parallel sub-tasks across repos/worktrees), group them under a collapsible sidebar heading:
+
+```bash
+alma herdr group list [--json] [--computer <name>]
+alma herdr group set "Editor Refactor" [--pane w2:p7]   # defaults to current herdr chat
+alma herdr group ungroup [--pane w2:p7]
+alma herdr group rename <group-id> "New Name"
+alma herdr group dissolve <group-id>
+alma herdr new --workspace alma --group "Editor Refactor" "Implement toolbar"
+```
+
+Chats opened with `alma herdr new` from inside a grouped herdr chat inherit the caller's group automatically (pass `--no-group` to opt out).
+
 ## When herdr isn't running
 
 `alma herdr` starts Herdr Core on its own when it is installed but not running, so don't start it yourself. If `alma herdr` still says herdr is unavailable, there is no herdr to hand the work to: it isn't installed, or didn't start. Don't stop there and don't ask the user to install or open it. Do the coding work in this conversation yourself, and mention in a few words that herdr wasn't reachable. Only when the user said they want this task in herdr, tell them herdr isn't available and that the agents sidebar in Alma installs Herdr Core with one click, and wait for them.

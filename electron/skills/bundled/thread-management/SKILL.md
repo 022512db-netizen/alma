@@ -22,7 +22,16 @@ alma thread info [thread-id] [--json]
 
 # Create a new thread. It goes in this thread's project unless --project
 # (`alma project current` shows it); stdout names the project it landed in.
-alma thread create <title> [--project <id>] [--model providerId:modelName]
+# --group puts it directly into a collapsible sidebar group (reuses an existing
+# group matching that name/id, or starts a new one).
+alma thread create <title> [--project <id>] [--model providerId:modelName] [--group <name|id>]
+
+# Organize threads into collapsible sidebar groups
+alma thread group list [--json]
+alma thread group set "<Group Name>" [--id <id>] [--thread <id>...] [<id>...]  # defaults to $ALMA_THREAD_ID
+alma thread group ungroup [--thread <id>...] [<id>...]
+alma thread group rename <group-id> "<New Name>"
+alma thread group dissolve <group-id>
 
 # Move a thread into a project
 alma project assign <thread-id> <project-id>
@@ -55,9 +64,9 @@ alma thread notify <thread-id> [--no-context] <text>
 # a thread mid-turn takes it as a steer). --file <path|-> for a long brief.
 alma thread send <thread-id> [--model providerId:modelName] <prompt>
 
-# Create a thread (same project as this one unless --project) and send it the
-# prompt. stdout is only the new id.
-alma thread spawn [--project <id>] [--model providerId:modelName] <title> <prompt>
+# Create a thread (same project and group as this one unless --project / --group / --no-group)
+# and send it the prompt. stdout is only the new id.
+alma thread spawn [--project <id>] [--model providerId:modelName] [--group <name|id>|--no-group] <title> <prompt>
 
 # Block until every thread is idle (no turn, queued message, background
 # shell/subagent or running goal), then print each one's status
@@ -77,18 +86,21 @@ curl -s "http://localhost:23001/api/search/threads?q=QUERY&limit=10"
 When a plan splits into independent sub-plans, run each in its own thread and
 join them from this one:
 
-1. Spawn one thread per sub-plan. Each brief must stand alone: goal, scope,
+1. Optionally put this coordinator thread in a sidebar group first (`alma thread group set "Feature X"`).
+   Every `alma thread spawn` from a grouped thread automatically inherits its group (pass `--group` to override or `--no-group` to stay ungrouped), so the sidebar shows all sub-threads folded under one collapsible heading.
+2. Spawn one thread per sub-plan. Each brief must stand alone: goal, scope,
    which files/worktree it owns (never two threads in one working tree), how to
    verify, and "end with a report: changes, commits, verification, open issues".
    ```bash
+   alma thread group set "Auth Migration"
    a=$(alma thread spawn "API: auth routes" --file brief-auth.md)
    b=$(alma thread spawn "UI: login page" --file brief-ui.md)
    ```
-2. Wait with the Bash tool's `run_in_background: true`, then end your turn:
+3. Wait with the Bash tool's `run_in_background: true`, then end your turn:
    `alma thread wait "$a" "$b" --timeout 3h`. A foreground command is cut off
    after minutes; a background one is not, and its exit resumes this thread.
    Never wait on `$ALMA_THREAD_ID` (the CLI refuses).
-3. When it returns, read each report, then check the work yourself (diffs,
+4. When it returns, read each report, then check the work yourself (diffs,
    tests), merge and commit by the user's rules. Treat a report as a claim.
    For a thread that is not `done`, read it (`alma thread messages <id>`) and
    send a follow-up (`alma thread send <id> "…"`) or do that part yourself.

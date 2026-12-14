@@ -104,6 +104,17 @@ type sbState struct {
 	wsMenuPres presence
 	wsMenuLast sbWsMenuState
 
+	// Thread groups (sb_groups.go): collapsed group IDs, Simple mode items,
+	// group header context menu, and New/Rename group modal.
+	collapsedGroups map[string]bool
+	simpleItems     []sbSimpleItem
+	groupMenu       *sbGroupMenuState
+	groupMenuShown  sbGroupMenuState
+	groupMenuPres   presence
+	groupDlg        *sbGroupDialogState
+	groupDlgShown   sbGroupDialogState
+	groupDlgPres    presence
+
 	fv          sbFrameVals
 	teamHosting bool // GET /api/team/status: mode host and running
 	renameFocus bool
@@ -164,6 +175,9 @@ func (a *App) sbInit() {
 	a.threadList.KeepOffset = true
 	s.projList.KeepOffset = true
 	a.threadList.Key = func(i int) any {
+		if items := a.sb.simpleItems; i < len(items) {
+			return items[i].key
+		}
 		if rows := a.sb.mo.shown; i < len(rows) {
 			if t := a.sbThread(rows[i]); t != nil {
 				return t.ID
@@ -480,8 +494,9 @@ type sbMeta struct {
 	AutoTodo   *struct {
 		What string `json:"what"`
 	} `json:"autoTodo"`
-	ConversationEnd any  `json:"lastConversationTime"`
-	AutoSettleOff   bool `json:"autoSettleOff"` // ux25_autosettle.go
+	ConversationEnd any            `json:"lastConversationTime"`
+	AutoSettleOff   bool           `json:"autoSettleOff"` // ux25_autosettle.go
+	ThreadGroup     *sbThreadGroup `json:"threadGroup"`   // sb_groups.go
 }
 
 func sbThreadMeta(t *api.Thread) sbMeta {

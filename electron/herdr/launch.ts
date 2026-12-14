@@ -14,6 +14,7 @@
  * call POST /api/herdr/rpc makes. Mirrors server-go/internal/herdr/launch.go.
  */
 import { inputBoxShows } from '../../shared/lib/herdr/prompt';
+import { cleanThreadGroup, type HerdrThreadGroup } from './groups';
 import { firstPaneId } from './task';
 
 export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
@@ -36,6 +37,8 @@ export interface LaunchDeps {
     settleMs?: number;
     /** How long a just-started agy has to draw its input box. */
     boxWaitMs?: number;
+    /** Optional callback to assign the newly created tab to a thread group. */
+    setTabGroup?(tabId: string, group: HerdrThreadGroup): void;
 }
 
 export interface LaunchRequest {
@@ -47,6 +50,7 @@ export interface LaunchRequest {
     agentName?: string;
     args: string[];
     prompt: string;
+    group?: HerdrThreadGroup;
 }
 
 export type LaunchAnswer =
@@ -71,6 +75,7 @@ export function launchRequest(body: unknown): LaunchRequest | string {
     if (!id || [...id].length > 64 || !workspace) return 'expected {id, workspace_id, prompt}';
     const agent = str(b.agent);
     if (agent && !LAUNCH_AGENTS.includes(agent)) return 'agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok';
+    const group = cleanThreadGroup(b.group) ?? undefined;
     return {
         id,
         workspace,
@@ -80,6 +85,7 @@ export function launchRequest(body: unknown): LaunchRequest | string {
         agentName: str(b.agent_name) || agent || undefined,
         args: Array.isArray(b.args) ? b.args.filter((a): a is string => typeof a === 'string') : [],
         prompt: typeof b.prompt === 'string' ? b.prompt : '',
+        ...(group ? { group } : {}),
     };
 }
 
@@ -120,6 +126,10 @@ export class HerdrLaunches {
         if (made.error) return { state: 'failed', error: made.error };
         const pane = firstPaneId(made.result);
         if (!pane) return { state: 'done' };
+        if (req.group && this.deps.setTabGroup) {
+            const tabId = firstTabId(made.result);
+            if (tabId) this.deps.setTabGroup(tabId, req.group);
+        }
         let target = pane;
         let promptError: string | undefined;
         let typed = false;
@@ -216,6 +226,24 @@ export class HerdrLaunches {
 
 function lacksMethod(e: LaunchCallError): boolean {
     return e.message.includes('unknown variant') || e.message.includes('not available from the phone');
+}
+
+function firstTabId(v: unknown): string | undefined {
+    if (!v || typeof v !== 'object') return undefined;
+    if (Array.isArray(v)) {
+        for (const item of v) {
+            const id = firstTabId(item);
+            if (id) return id;
+        }
+        return undefined;
+    }
+    const rec = v as Record<string, unknown>;
+    if (typeof rec.tab_id === 'string' && rec.tab_id) return rec.tab_id;
+    for (const val of Object.values(rec)) {
+        const id = firstTabId(val);
+        if (id) return id;
+    }
+    return undefined;
 }
 
 /** The agent's command as typed into its shell (task.go commandLine). */

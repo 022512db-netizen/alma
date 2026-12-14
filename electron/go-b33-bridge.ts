@@ -8,7 +8,7 @@
 
 import type express from 'express';
 import { resolveBunPath } from './bunPath';
-import { herdrMutesForGo, herdrPaneCwdForGo, herdrPhoneRpcForGo, herdrPinsForGo } from './herdr';
+import { herdrGroupsForGo, herdrMutesForGo, herdrPaneCwdForGo, herdrPhoneRpcForGo, herdrPinsForGo } from './herdr';
 import { hooksManager } from './hooks/hooksManager';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -109,5 +109,13 @@ export function registerB33GoBridge(app: express.Express, authorized: (req: expr
         const { tabs } = asRecord(req.body);
         if (!Array.isArray(tabs) || !tabs.every(x => typeof x === 'string')) return res.status(400).json({ error: 'bad bridge request' });
         res.json({ found: herdrPinsForGo(tabs) });
+    });
+
+    // The thread groups map Go just wrote, for the clients on /ws/herdr.
+    app.post('/__alma_go/herdr/groups', (req, res) => {
+        if (!authorized(req)) return res.status(403).end();
+        const { groups } = asRecord(req.body);
+        if (!groups || typeof groups !== 'object' || Array.isArray(groups)) return res.status(400).json({ error: 'bad bridge request' });
+        res.json({ found: herdrGroupsForGo(groups) });
     });
 }

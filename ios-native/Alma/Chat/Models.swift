@@ -58,6 +58,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     /// Last read on any device (`metadata.readAt`): a reply that ended
     /// before it is not new here either.
     private(set) var readAt: Date?
+    /// Sidebar thread group (`metadata.threadGroup = {id, name}`).
+    private(set) var threadGroup: ThreadGroup?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -85,12 +87,25 @@ struct ChatThread: Identifiable, Sendable, Equatable {
         favoritePinnedOrder = json["favoritePinnedOrder"]?.double ?? 0
         titleByUser = json["metadata"]?["titleByUser"]?.bool ?? false
         readAt = json["metadata"]?["readAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }
+        if let g = json["metadata"]?["threadGroup"]?.object,
+           let gid = g["id"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !gid.isEmpty,
+           let gname = g["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !gname.isEmpty {
+            threadGroup = ThreadGroup(id: gid, name: gname)
+        } else {
+            threadGroup = nil
+        }
     }
 
     mutating func apply(_ json: JSONValue) {
         guard let next = ChatThread(json) else { return }
         self = next
     }
+}
+
+/// A collapsible sidebar group shared by threads carrying the same ID.
+struct ThreadGroup: Identifiable, Sendable, Equatable, Hashable {
+    let id: String
+    var name: String
 }
 
 /// A thread label from GET /api/thread-labels (the desktop GTD sidebar's

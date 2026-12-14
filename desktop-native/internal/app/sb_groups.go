@@ -1,0 +1,750 @@
+package app
+
+// Thread groups for Alma's Chats sidebar (Simple, Project, and GTD menus):
+// threads whose metadata.threadGroup = {id, name} share an id coalesce under
+// one collapsible heading with chevron, count, busy/unread badge, tree
+// hairlines (├ / └), context menu, and drag-and-drop drop targets.
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+const sbCollapsedGroupsPref = "alma.sidebar.collapsedGroups"
+
+// sbThreadGroup is stored in chat_threads.metadata.threadGroup.
+type sbThreadGroup struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type sbGroupMenuState struct {
+	group   sbThreadGroup
+	members []string
+	wsID    string
+	x, y    float32
+}
+
+type sbGroupDialogState struct {
+	kind     string // "new" or "rename"
+	ids      []string
+	group    sbThreadGroup
+	text     string
+	err      string
+	selected bool
+}
+
+// sbSimpleItem is one virtualized entry in Simple sidebar's threadList.
+type sbSimpleItem struct {
+	key     string
+	isGroup bool
+	group   sbThreadGroup
+	members []int // indices into a.sb.mo.shown (same index space as a.sbThread)
+	wsID    string
+	rowIdx  int  // when !isGroup: index into a.sbThread
+	inGroup bool // indented under a group header
+	tgFirst bool
+	tgLast  bool
+}
+
+// sbGroupOf returns t's validated thread group, or nil when ungrouped.
+func sbGroupOf(t *api.Thread) *sbThreadGroup {
+	if t == nil {
+		return nil
+	}
+	raw := sbThreadMeta(t).ThreadGroup
+	if raw == nil {
+		return nil
+	}
+	clean, ok := herdr.CleanThreadGroup(raw.ID, raw.Name)
+	if !ok {
+		return nil
+	}
+	return &sbThreadGroup{ID: clean.ID, Name: clean.Name}
+}
+
+// sbAllThreadGroups lists every distinct group across loaded threads, sorted
+// by name then ID.
+func (a *App) sbAllThreadGroups() []sbThreadGroup {
+	seen := map[string]sbThreadGroup{}
+	for i := range a.threads {
+		if g := sbGroupOf(&a.threads[i]); g != nil {
+			seen[g.ID] = *g
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]sbThreadGroup, 0, len(seen))
+	for _, g := range seen {
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		li, lj := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func (a *App) sbCollapsedGroupsMap() map[string]bool {
+	s := &a.sb
+	if s.collapsedGroups != nil {
+		return s.collapsedGroups
+	}
+	m := map[string]bool{}
+	var ids []string
+	if artPrefGet(sbCollapsedGroupsPref, &ids) {
+		for _, id := range ids {
+			if id != "" {
+				m[id] = true
+			}
+		}
+	}
+	s.collapsedGroups = m
+	return m
+}
+
+func (a *App) sbGroupCollapsed(id string) bool {
+	if id == "" {
+		return false
+	}
+	return a.sbCollapsedGroupsMap()[id]
+}
+
+func (a *App) sbToggleGroupCollapsed(id string) {
+	if id == "" {
+		return
+	}
+	m := a.sbCollapsedGroupsMap()
+	if m[id] {
+		delete(m, id)
+	} else {
+		m[id] = true
+	}
+	ids := make([]string, 0, len(m))
+	for gid := range m {
+		ids = append(ids, gid)
+	}
+	sort.Strings(ids)
+	artPrefSet(sbCollapsedGroupsPref, ids)
+	a.sb.proj.rev++
+}
+
+// sbSetThreadGroup assigns ids to g (or clears their group when g == nil).
+func (a *App) sbSetThreadGroup(ids []string, g *sbThreadGroup) {
+	var val any
+	if g != nil {
+		clean, ok := herdr.CleanThreadGroup(g.ID, g.Name)
+		if !ok {
+			return
+		}
+		val = map[string]any{"id": clean.ID, "name": clean.Name}
+	}
+	for _, id := range ids {
+		if id != "" {
+			a.sbPatchMeta(id, map[string]any{"threadGroup": val})
+		}
+	}
+}
+
+// sbRenameThreadGroup renames groupID on every thread that belongs to it.
+func (a *App) sbRenameThreadGroup(groupID, name string) {
+	clean, ok := herdr.CleanThreadGroup(groupID, name)
+	if !ok {
+		return
+	}
+	var ids []string
+	for i := range a.threads {
+		if g := sbGroupOf(&a.threads[i]); g != nil && g.ID == clean.ID {
+			ids = append(ids, a.threads[i].ID)
+		}
+	}
+	g := sbThreadGroup{ID: clean.ID, Name: clean.Name}
+	a.sbSetThreadGroup(ids, &g)
+}
+
+// sbDissolveThreadGroup ungroups every thread belonging to groupID.
+func (a *App) sbDissolveThreadGroup(groupID string) {
+	if groupID == "" {
+		return
+	}
+	var ids []string
+	for i := range a.threads {
+		if g := sbGroupOf(&a.threads[i]); g != nil && g.ID == groupID {
+			ids = append(ids, a.threads[i].ID)
+		}
+	}
+	a.sbSetThreadGroup(ids, nil)
+}
+
+// sbNewThreadInGroup creates a new Alma thread already belonging to g.
+func (a *App) sbNewThreadInGroup(g sbThreadGroup, wsID string) {
+	if a.sbGroupCollapsed(g.ID) {
+		a.sbToggleGroupCollapsed(g.ID)
+	}
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		body := map[string]any{
+			"title":       api.NewThreadTitle,
+			"threadGroup": map[string]any{"id": g.ID, "name": g.Name},
+		}
+		if wsID != "" {
+			body["workspaceId"] = wsID
+		}
+		t, err := c.CreateThread(a.ctx, body)
+		a.update(func() {
+			if err != nil {
+				a.showError("Couldn't create chat: " + err.Error())
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.sbTouch()
+			a.navigate(t.ID)
+		})
+	}()
+}
+
+// sbAnyInThreadGroup reports whether any thread in ids currently has a group.
+func (a *App) sbAnyInThreadGroup(ids []string) bool {
+	for _, id := range ids {
+		if sbGroupOf(a.threadByID(id)) != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// sbCommonWsID returns the shared WorkspaceID of member thread indices, or "" if mixed/none.
+func (a *App) sbCommonWsID(rowIdxs []int) string {
+	ws := ""
+	for _, ri := range rowIdxs {
+		t := a.sbThread(ri)
+		if t == nil || t.WorkspaceID == nil || *t.WorkspaceID == "" {
+			continue
+		}
+		if ws == "" {
+			ws = *t.WorkspaceID
+		} else if ws != *t.WorkspaceID {
+			return ""
+		}
+	}
+	return ws
+}
+
+// sbBuildSimpleItems coalesces grouped rows in Simple mode under collapsible
+// group headers at each group's highest member position.
+func (a *App) sbBuildSimpleItems(rows []int) []sbSimpleItem {
+	hasAny := false
+	for _, ri := range rows {
+		if sbGroupOf(a.sbThread(ri)) != nil {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		out := make([]sbSimpleItem, len(rows))
+		for i, ri := range rows {
+			k := strconv.Itoa(ri)
+			if t := a.sbThread(ri); t != nil {
+				k = t.ID
+			}
+			out[i] = sbSimpleItem{key: k, rowIdx: ri}
+		}
+		return out
+	}
+
+	type blk struct {
+		group   *sbThreadGroup
+		members []int
+	}
+	var blocks []blk
+	idx := map[string]int{}
+	for _, ri := range rows {
+		t := a.sbThread(ri)
+		g := sbGroupOf(t)
+		if g == nil {
+			blocks = append(blocks, blk{members: []int{ri}})
+			continue
+		}
+		if pos, ok := idx[g.ID]; ok {
+			blocks[pos].members = append(blocks[pos].members, ri)
+			continue
+		}
+		gCopy := *g
+		idx[g.ID] = len(blocks)
+		blocks = append(blocks, blk{group: &gCopy, members: []int{ri}})
+	}
+
+	out := make([]sbSimpleItem, 0, len(rows)+len(idx))
+	for _, b := range blocks {
+		if b.group == nil {
+			ri := b.members[0]
+			k := strconv.Itoa(ri)
+			if t := a.sbThread(ri); t != nil {
+				k = t.ID
+			}
+			out = append(out, sbSimpleItem{key: k, rowIdx: ri})
+			continue
+		}
+		g := *b.group
+		out = append(out, sbSimpleItem{
+			key:     "tg:" + g.ID,
+			isGroup: true,
+			group:   g,
+			members: b.members,
+			wsID:    a.sbCommonWsID(b.members),
+		})
+		collapsed := a.sbGroupCollapsed(g.ID)
+		var shown []int
+		if !collapsed {
+			shown = b.members
+		} else {
+			for _, ri := range b.members {
+				if t := a.sbThread(ri); t != nil && t.ID == a.current {
+					shown = append(shown, ri)
+					break
+				}
+			}
+		}
+		for i, ri := range shown {
+			k := strconv.Itoa(ri)
+			if t := a.sbThread(ri); t != nil {
+				k = t.ID
+			}
+			out = append(out, sbSimpleItem{
+				key:     k,
+				rowIdx:  ri,
+				inGroup: true,
+				tgFirst: i == 0,
+				tgLast:  i == len(shown)-1,
+			})
+		}
+	}
+	return out
+}
+
+// sbProjEmitGrouped emits a project's thread rows with any grouped threads
+// coalesced under collapsible sub-group headers (sbPKThreadGroup).
+func (a *App) sbProjEmitGrouped(items []sbProjItem, gi int, projID string, wsID string, list []int, recentN int, revealed bool, nrow func(ti, k int) sbProjItem) []sbProjItem {
+	hasGroup := false
+	for _, ti := range list {
+		if sbGroupOf(a.sbThread(ti)) != nil {
+			hasGroup = true
+			break
+		}
+	}
+	if !hasGroup {
+		folds := len(list) > recentN
+		if folds && !revealed {
+			for k, ti := range list[:recentN] {
+				items = append(items, nrow(ti, k))
+			}
+			pins := false
+			for k, ti := range list {
+				if k >= recentN && a.sbThread(ti).ID == a.current {
+					items = append(items, nrow(ti, k))
+					pins = true
+					break
+				}
+			}
+			n := len(list) - recentN
+			if pins {
+				n--
+			}
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, projID}, kind: sbPKFold, g: gi, hidden: n})
+			return items
+		}
+		for k, ti := range list {
+			items = append(items, nrow(ti, k))
+		}
+		if folds {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, projID}, kind: sbPKFold, g: gi, hidden: -1})
+		}
+		return items
+	}
+
+	type blk struct {
+		group   *sbThreadGroup
+		members []int
+	}
+	var blocks []blk
+	idx := map[string]int{}
+	for _, ti := range list {
+		g := sbGroupOf(a.sbThread(ti))
+		if g == nil {
+			blocks = append(blocks, blk{members: []int{ti}})
+			continue
+		}
+		if pos, ok := idx[g.ID]; ok {
+			blocks[pos].members = append(blocks[pos].members, ti)
+			continue
+		}
+		gCopy := *g
+		idx[g.ID] = len(blocks)
+		blocks = append(blocks, blk{group: &gCopy, members: []int{ti}})
+	}
+
+	emitBlock := func(b blk, k int) {
+		if b.group == nil {
+			items = append(items, nrow(b.members[0], k))
+			return
+		}
+		g := *b.group
+		gCopy := g
+		items = append(items, sbProjItem{
+			key:       sbProjItemKey{sbPKThreadGroup, projID + ":" + g.ID},
+			kind:      sbPKThreadGroup,
+			g:         gi,
+			tg:        &gCopy,
+			tgCount:   len(b.members),
+			tgMembers: b.members,
+		})
+		collapsed := a.sbGroupCollapsed(g.ID)
+		var shown []int
+		if !collapsed {
+			shown = b.members
+		} else {
+			for _, ti := range b.members {
+				if t := a.sbThread(ti); t != nil && t.ID == a.current {
+					shown = append(shown, ti)
+					break
+				}
+			}
+		}
+		for j, ti := range shown {
+			it := nrow(ti, k+j)
+			it.inTG = true
+			it.tgFirst = j == 0
+			it.tgLast = j == len(shown)-1
+			it.tg = &gCopy
+			items = append(items, it)
+		}
+	}
+
+	folds := len(blocks) > recentN
+	if folds && !revealed {
+		curEmitted := false
+		for k, b := range blocks[:recentN] {
+			emitBlock(b, k)
+			for _, ti := range b.members {
+				if t := a.sbThread(ti); t != nil && t.ID == a.current {
+					curEmitted = true
+				}
+			}
+		}
+		hiddenThreads := 0
+		for k := recentN; k < len(blocks); k++ {
+			hasCur := false
+			for _, ti := range blocks[k].members {
+				if t := a.sbThread(ti); t != nil && t.ID == a.current {
+					hasCur = true
+					break
+				}
+			}
+			if !curEmitted && hasCur {
+				emitBlock(blocks[k], k)
+				curEmitted = true
+			} else {
+				hiddenThreads += len(blocks[k].members)
+			}
+		}
+		if hiddenThreads > 0 {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, projID}, kind: sbPKFold, g: gi, hidden: hiddenThreads})
+		}
+		return items
+	}
+	for k, b := range blocks {
+		emitBlock(b, k)
+	}
+	if folds {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, projID}, kind: sbPKFold, g: gi, hidden: -1})
+	}
+	return items
+}
+
+// sbGroupDropTarget makes el accept a dragged sidebar thread into g.
+func (a *App) sbGroupDropTarget(p *theme.Palette, el ui.Element, g sbThreadGroup) {
+	changes := func(d cvSplitDrag) bool {
+		if d.NewThread || d.ThreadID == "" {
+			return false
+		}
+		cur := sbGroupOf(a.threadByID(d.ThreadID))
+		return cur == nil || cur.ID != g.ID
+	}
+	if d, ok := ui.Drop[cvSplitDrag](el); ok && changes(d) {
+		gCopy := g
+		a.sbSetThreadGroup([]string{d.ThreadID}, &gCopy)
+		return
+	}
+	if d, over := ui.DragOver[cvSplitDrag](el); over && changes(d) {
+		el.Background(p.Primary.Alpha(0.12)).Border(1, p.Primary.Alpha(0.5))
+	}
+}
+
+// sbThreadGroupHeader renders the collapsible heading row for an Alma Thread Group.
+func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g sbThreadGroup, memberIdxs []int, wsID string) {
+	s := &a.sb
+	collapsed := a.sbGroupCollapsed(g.ID)
+	menuOpen := s.groupMenu != nil && s.groupMenu.group.ID == g.ID
+
+	anyBusy, anyUnread := false, false
+	memberIDs := make([]string, 0, len(memberIdxs))
+	for _, ri := range memberIdxs {
+		t := a.sbThread(ri)
+		if t == nil {
+			continue
+		}
+		memberIDs = append(memberIDs, t.ID)
+		if a.sbBusy(t.ID) {
+			anyBusy = true
+		}
+		if a.unread[t.ID] {
+			anyUnread = true
+		}
+	}
+
+	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(mgRowH, 29.3)).
+		Radius(mgRowRadius).Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(g.Name)
+	hov := (b.Hovered() && s.menu == nil && s.groupMenu == nil) || menuOpen
+	if hov {
+		b.Background(p.Muted.Alpha(0.55))
+	}
+	a.sbGroupDropTarget(p, b, g)
+
+	fg := p.Foreground.Alpha(0.9)
+	mutedFg := p.MutedForeground
+	openMenu := func(mx, my float32) {
+		s.menu, s.subOpen = nil, ""
+		s.groupMenu = &sbGroupMenuState{
+			group:   g,
+			members: memberIDs,
+			wsID:    wsID,
+			x:       mx,
+			y:       my,
+		}
+	}
+
+	moreClicked := false
+	b.Children(func() {
+		rot := float32(0)
+		if collapsed {
+			rot = -90
+		}
+		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
+		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
+			ic.Rotate(rot)
+		}
+		ui.Text(c, g.Name).FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(fg).
+			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		if collapsed {
+			if anyBusy {
+				hdsWorking(c, mutedFg, 11)
+			} else if anyUnread {
+				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(p.Primary).Shrink(0)
+			}
+		}
+		if hov {
+			mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
+				AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.groups.menu", "Group options"))
+			if mb.Hovered() {
+				mb.Background(p.Foreground.Alpha(0.08))
+			}
+			mb.Children(func() {
+				ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
+			})
+			if mb.Clicked() {
+				moreClicked = true
+				bb := mb.Bounds()
+				openMenu(bb.X, bb.Y+bb.H+2)
+			}
+		} else {
+			ui.Text(c, strconv.Itoa(len(memberIdxs))).FontSize(11).LineHeight(1.4).
+				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+		}
+	})
+	if b.Clicked() && !moreClicked {
+		a.sbToggleGroupCollapsed(g.ID)
+	}
+	if b.RightClicked() {
+		bb := b.Bounds()
+		px, py, _ := b.PointerPosition()
+		openMenu(bb.X+px, bb.Y+py)
+	}
+}
+
+// sbGroupSubMenuItems renders the "Group ›" submenu in Alma's thread context menu.
+func (a *App) sbGroupSubMenuItems(c *ui.Context, p *theme.Palette, ids []string, fs func(ui.Element) ui.Element, close func()) {
+	var curID string
+	if len(ids) == 1 {
+		if g := sbGroupOf(a.threadByID(ids[0])); g != nil {
+			curID = g.ID
+		}
+	}
+	groups := a.sbAllThreadGroups()
+	check := func() {
+		ui.Icon(c, sbICircleCheck).Size(12, 12).TextColor(p.Primary).Shrink(0).MarginStart(6.5)
+	}
+	for _, g := range groups {
+		g := g
+		var tr func()
+		if curID != "" && curID == g.ID {
+			tr = check
+		}
+		if fs(sbMenuItem(c, p, "tg-"+g.ID, luLayers, p.MutedForeground, g.Name, p.Foreground, tr)).Clicked() {
+			gCopy := g
+			a.sbSetThreadGroup(ids, &gCopy)
+			close()
+		}
+	}
+	if len(groups) > 0 {
+		menuSeparator(c, p)
+	}
+	if fs(sbMenuItem(c, p, "tg-new", luFolderPlus, p.Foreground, i18n.T("sidebar.groups.newGroup", "New group…"), p.Foreground, nil)).Clicked() {
+		a.sbOpenGroupDialog("new", ids, sbThreadGroup{})
+		close()
+	}
+	if a.sbAnyInThreadGroup(ids) {
+		if fs(sbMenuItem(c, p, "tg-remove", luFolderMinus, p.Foreground, i18n.T("sidebar.groups.removeFromGroup", "Remove from group"), p.Foreground, nil)).Margin(0).Clicked() {
+			a.sbSetThreadGroup(ids, nil)
+			close()
+		}
+	}
+}
+
+func (a *App) sbOpenGroupDialog(kind string, ids []string, g sbThreadGroup) {
+	s := &a.sb
+	text := ""
+	if kind == "rename" {
+		text = g.Name
+	}
+	s.groupDlg = &sbGroupDialogState{
+		kind:  kind,
+		ids:   append([]string(nil), ids...),
+		group: g,
+		text:  text,
+	}
+}
+
+// sbGroupMenuView renders the right-click / ⋯ menu for an Alma thread group header.
+func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	open := s.groupMenu != nil
+	if open {
+		s.groupMenuShown = *s.groupMenu
+	}
+	if !s.groupMenuPres.shown(open) {
+		return
+	}
+	m := s.groupMenuShown
+	const w = 186
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("sb-group-menu")), p, w)
+		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H)
+		panel.Absolute().Left(x).Top(y)
+		s.groupMenuPres.radix(panel, open, dx, 0, .5, .5)
+		panel.Children(func() {
+			closeMenu := func() { s.groupMenu = nil }
+			if sbMenuItem(c, p, "g-new", luFolderPlus, p.Foreground, i18n.T("sidebar.groups.newChat", "New chat in group"), p.Foreground, nil).Clicked() && open {
+				a.sbNewThreadInGroup(m.group, m.wsID)
+				closeMenu()
+			}
+			if sbMenuItem(c, p, "g-rename", luPencil, p.Foreground, i18n.T("sidebar.groups.rename", "Rename group…"), p.Foreground, nil).Clicked() && open {
+				a.sbOpenGroupDialog("rename", nil, m.group)
+				closeMenu()
+			}
+			if len(m.members) > 0 {
+				if sbMenuItem(c, p, "g-archive", sbIArchive, p.Foreground, i18n.T("sidebar.groups.archiveGroup", "Archive group"), p.Foreground, nil).Clicked() && open {
+					a.ux38ArchiveMany(m.members)
+					closeMenu()
+				}
+			}
+			menuSeparator(c, p)
+			if sbMenuItem(c, p, "g-dissolve", luFolderMinus, p.Destructive, i18n.T("sidebar.groups.ungroupAll", "Ungroup all"), p.Destructive, nil).Margin(0).Clicked() && open {
+				a.sbDissolveThreadGroup(m.group.ID)
+				closeMenu()
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			s.groupMenu = nil
+		}
+	})
+}
+
+// sbGroupDialog renders the New group / Rename group modal for Alma threads.
+func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	open := s.groupDlg != nil
+	if open {
+		s.groupDlgShown = *s.groupDlg
+	}
+	dlg := s.groupDlg
+	if dlg == nil {
+		dlg = &s.groupDlgShown
+	}
+	title := i18n.T("sidebar.groups.newTitle", "New group")
+	confirmLbl := i18n.T("common.create", "Create")
+	if dlg.kind == "rename" {
+		title = i18n.T("sidebar.groups.renameTitle", "Rename group")
+		confirmLbl = i18n.T("sidebar.contextMenu.rename", "Rename")
+	}
+	cancel := func() { s.groupDlg = nil }
+	submit := func() {
+		if s.groupDlg == nil {
+			return
+		}
+		name := herdr.CleanThreadGroupName(s.groupDlg.text)
+		if name == "" {
+			s.groupDlg.err = i18n.T("sidebar.groups.emptyName", "Enter a group name")
+			return
+		}
+		if s.groupDlg.kind == "rename" {
+			a.sbRenameThreadGroup(s.groupDlg.group.ID, name)
+		} else {
+			g := sbThreadGroup{ID: herdr.NewThreadGroupID(), Name: name}
+			a.sbSetThreadGroup(s.groupDlg.ids, &g)
+		}
+		s.groupDlg = nil
+	}
+	msgDialog(c, p, "sb-group-dlg", &s.groupDlgPres, open, cancel, 400, func() {
+		g4DlgHeader(c, p, title, "")
+		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+			in := g3Input(c.Key("sb-group-in"), p, &dlg.text, i18n.T("sidebar.groups.namePlaceholder", "Group name"))
+			if s.groupDlgPres.entering {
+				in.Focus()
+				if !dlg.selected {
+					dlg.selected = true
+					in.SetTextSelection(0, len([]rune(dlg.text)))
+				}
+			}
+			if in.Submitted() {
+				submit()
+			}
+			if dlg.err != "" {
+				g4Xs(c, dlg.err, p.Destructive)
+			}
+		})
+		g4DlgFooter(c, func() {
+			if g4Btn(c, p, g4B{v: g4Outline, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+				cancel()
+			}
+			if g4Btn(c, p, g4B{v: g4Primary, label: confirmLbl}).Clicked() {
+				submit()
+			}
+		})
+	})
+}

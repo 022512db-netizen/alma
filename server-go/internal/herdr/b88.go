@@ -600,6 +600,19 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 	if text, _ := b.Val("text").(string); !result.reused && jsTrim(text) != "" {
 		s.markSpawned(result.pane)
 	}
+	// Put a newly opened tab in the requested group, or inherit the caller
+	// pane's group so a captain spawning workers groups them automatically.
+	if !result.reused && result.tabID != nil && *result.tabID != "" && s.GroupsChanged != nil {
+		if g, ok := parseThreadGroupObj(b.Val("group")); ok {
+			s.setTabGroup(*result.tabID, &g)
+		} else if caller := trimmedStr(b.Val("caller_pane")); caller != "" {
+			if callerTab := s.tabIDForPane(caller); callerTab != "" {
+				if cg, ok := s.tabGroupOf(callerTab); ok {
+					s.setTabGroup(*result.tabID, &cg)
+				}
+			}
+		}
+	}
 	httpx.JSON(w, r, 200, o)
 	return nil
 }

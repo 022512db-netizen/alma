@@ -1354,7 +1354,16 @@ func New(cfg Config) *Server {
 	handoff.Register(r, s.Bridge.Handoff, s.Questions, s.Approvals) // B78
 	s.herdrRem = herdrremote.New()
 	s.herdrRem.Register(r) // ALMA_NODE_HERDR_REMOTE_HTTP=1 keeps the route in Node
-	s.herdrSvc = &herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo()} // G22: Idle; G120: SysInfo
+	s.herdrSvc = &herdr.Service{DataDir: s.cfg.DataDir, RPC: s.Bridge.HerdrRPC, PaneCwd: s.Bridge.HerdrPaneCwd, MutesChanged: s.Bridge.HerdrMutes, PinsChanged: s.Bridge.HerdrPins, GroupsChanged: func(ctx context.Context, groups map[string]herdr.ThreadGroup) error {
+		o := jsonx.NewObject()
+		for k, g := range groups {
+			goObj := jsonx.NewObject()
+			goObj.Set("id", g.ID)
+			goObj.Set("name", g.Name)
+			o.Set(k, goObj)
+		}
+		return s.Bridge.HerdrGroups(ctx, o)
+	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo()} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).

@@ -161,7 +161,56 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if !collapsed {
 			a.sb.glideIn = g
 		}
-		list := ui.List(c, &a.threadList, len(rows), func(i int) {
+		var items []sbSimpleItem
+		if !a.selectMode && !collapsed {
+			items = a.sbBuildSimpleItems(rows)
+		}
+		a.sb.simpleItems = items
+		count := len(rows)
+		if len(items) > 0 {
+			count = len(items)
+		}
+		list := ui.List(c, &a.threadList, count, func(i int) {
+			if len(items) > 0 {
+				if i >= len(items) {
+					return
+				}
+				it := items[i]
+				if it.isGroup {
+					a.sbThreadGroupHeader(c, p, it.key, it.group, it.members, it.wsID)
+					return
+				}
+				t := a.sbThread(it.rowIdx)
+				if t == nil {
+					return
+				}
+				renderRow := func() {
+					a.sbmoSimpleRow(c, t.ID, a.sbGhostAt(it.rowIdx), collapsed, func() {
+						if g := a.sbGhostAt(it.rowIdx); g != nil {
+							a.sbGhostRow(c, g, func() { a.threadRow(c, p, t, collapsed) })
+							return
+						}
+						a.threadRow(c, p, t, collapsed)
+					})
+				}
+				if it.inGroup {
+					wrap := ui.Column(c.Key("tg-row:" + t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+					if grp := sbGroupOf(t); grp != nil {
+						a.sbGroupDropTarget(p, wrap, *grp)
+					}
+					wrap.Children(func() {
+						above := float32(0)
+						if it.tgFirst {
+							above = 8
+						}
+						hdsKidLink(c, p, above, it.tgLast)
+						renderRow()
+					})
+					return
+				}
+				renderRow()
+				return
+			}
 			if i >= len(rows) {
 				return
 			}

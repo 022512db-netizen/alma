@@ -60,24 +60,31 @@ const (
 	sbPKRow
 	sbPKFold
 	sbPKEmpty
-	sbPKIdleFold // ux25_idleproj.go
-	sbPKAdd      // the Add Project row at the list's end
+	sbPKIdleFold    // ux25_idleproj.go
+	sbPKAdd         // the Add Project row at the list's end
+	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
 )
 
 // sbProjItem is one row of the flattened, virtualized list.
 type sbProjItem struct {
-	key    any
-	kind   sbProjKind
-	g      int        // the group
-	ti     int        // sbPKRow: the index into a.threads
-	hidden int        // sbPKFold: how many the fold hides
-	sub    string     // sbPKRow: "Last activity: …"
-	tip    string     // sbPKRow: the subtitle's title, the conversation times
-	merged bool       // sbPKRow: a merged worktree's thread
-	idx    int        // sbPKRow: its place in the group, for the stagger
-	ago    string     // sbPKRow: the short time at the line's end (sbShortAgo)
-	last   bool       // the project's last item: .nav-sub's margin under it
-	nest   sbNestMark // sbPKRow: under its source, or the source of rows under it (fork_nest.go)
+	key       any
+	kind      sbProjKind
+	g         int        // the group
+	ti        int        // sbPKRow: the index into a.threads
+	hidden    int        // sbPKFold: how many the fold hides
+	sub       string     // sbPKRow: "Last activity: …"
+	tip       string     // sbPKRow: the subtitle's title, the conversation times
+	merged    bool       // sbPKRow: a merged worktree's thread
+	idx       int        // sbPKRow: its place in the group, for the stagger
+	ago       string     // sbPKRow: the short time at the line's end (sbShortAgo)
+	last      bool       // the project's last item: .nav-sub's margin under it
+	nest      sbNestMark // sbPKRow: under its source, or the source of rows under it (fork_nest.go)
+	tg        *sbThreadGroup
+	tgCount   int
+	tgMembers []int
+	inTG      bool
+	tgFirst   bool
+	tgLast    bool
 }
 
 type sbProjItemKey struct {
@@ -818,32 +825,11 @@ func (a *App) sbProjBuild() {
 			it.nest = marks[a.sbThread(ti).ID]
 			return it
 		}
-		folds := len(list) > recentN
-		if folds && !revealed {
-			for k, ti := range list[:recentN] {
-				items = append(items, nrow(ti, k))
-			}
-			pins := false
-			for k, ti := range list {
-				if k >= recentN && a.sbThread(ti).ID == a.current {
-					items = append(items, nrow(ti, k))
-					pins = true
-					break
-				}
-			}
-			n := len(list) - recentN
-			if pins {
-				n--
-			}
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: n})
-			continue
+		wsID := ""
+		if g.ws != nil {
+			wsID = g.ws.ID
 		}
-		for k, ti := range list {
-			items = append(items, nrow(ti, k))
-		}
-		if folds {
-			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
-		}
+		items = a.sbProjEmitGrouped(items, gi, g.id, wsID, list, recentN, revealed, nrow)
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
@@ -1411,6 +1397,20 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	switch it.kind {
 	case sbPKHeader:
 		a.sbGroupHeader(c, p, g)
+	case sbPKThreadGroup:
+		if it.tg == nil {
+			return
+		}
+		wsID := ""
+		if g.ws != nil {
+			wsID = g.ws.ID
+		}
+		box := ui.Box(c.Key(it.key)).Padding(0, 0, 1, w3Num(sbNavSubInset, 26))
+		a.sbProjMotion(c, box, it, g.id)
+		box.Children(func() {
+			sbNavSubRule(c, p, it)
+			a.sbThreadGroupHeader(c, p, "ptg:"+g.id+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
+		})
 	case sbPKRow:
 		t := a.sbThread(it.ti)
 		if t == nil {
@@ -1423,19 +1423,38 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		if it.last && !w3On() {
 			pitch += sbNavSubGap
 		}
-		box := ui.Box(c.Key(it.key)).Padding(0, 0, pitch-h, w3Num(sbNavSubInset, 26))
+		leftPad := w3Num(sbNavSubInset, 26)
+		box := ui.Box(c.Key(it.key)).Padding(0, 0, pitch-h, leftPad)
 		a.sbProjMotion(c, box, it, g.id)
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), pitch)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
-			switch g := a.sbGhostAt(it.ti); {
-			case a.selectMode:
-				a.sbProjSelectRow(c, p, t)
-			case g != nil:
-				a.sbGhostRow(c, g, func() { a.sbProjRow(c, p, it, t) })
-			default:
-				a.sbProjRow(c, p, it, t)
+			renderInner := func() {
+				switch g := a.sbGhostAt(it.ti); {
+				case a.selectMode:
+					a.sbProjSelectRow(c, p, t)
+				case g != nil:
+					a.sbGhostRow(c, g, func() { a.sbProjRow(c, p, it, t) })
+				default:
+					a.sbProjRow(c, p, it, t)
+				}
 			}
+			if it.inTG {
+				wrap := ui.Column(c.Key("ptg-row:" + t.ID)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+				if it.tg != nil {
+					a.sbGroupDropTarget(p, wrap, *it.tg)
+				}
+				wrap.Children(func() {
+					above := float32(0)
+					if it.tgFirst {
+						above = 8
+					}
+					hdsKidLink(c, p, above, it.tgLast)
+					renderInner()
+				})
+				return
+			}
+			renderInner()
 		})
 		w3TreeRail(c, box, it.idx == len(g.threads)-1) // w3_tree.go
 	case sbPKFold:

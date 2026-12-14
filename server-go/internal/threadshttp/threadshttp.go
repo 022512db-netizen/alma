@@ -44,6 +44,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -1185,6 +1186,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return httpx.ErrDefer // `alma run`'s thread: Node sets metadata.headless
 	}
 	effortIn, _ := in.Val("reasoningEffort").(string)
+	threadGroup := parseThreadGroup(in.Val("threadGroup"))
 
 	var row *jsonx.Object
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) error {
@@ -1258,12 +1260,17 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if row == nil {
 			return errDefer
 		}
-		if headless {
-			// G230: `alma run` asks for a headless thread, a second write
-			// (metadata merged, updatedAt stamped) as Node makes it.
+		if headless || threadGroup != nil {
+			// G230: `alma run` asks for a headless thread; grouped thread
+			// creation writes metadata.threadGroup on the same row.
 			u := jsonx.NewObject()
 			meta := jsonx.NewObject()
-			meta.Set("headless", true)
+			if headless {
+				meta.Set("headless", true)
+			}
+			if threadGroup != nil {
+				meta.Set("threadGroup", threadGroup)
+			}
 			u.Set("metadata", meta)
 			if row, err = updateRow(tx, id, u, false); err != nil {
 				return err
@@ -1279,6 +1286,50 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	s.broadcast(r.Context(), "thread_created", row)
 	httpx.JSON(w, r, 201, row)
 	return nil
+}
+
+var threadGroupIDRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+// parseThreadGroup validates and normalizes {id, name} for chat_threads.metadata.threadGroup.
+func parseThreadGroup(v any) *jsonx.Object {
+	o, ok := v.(*jsonx.Object)
+	if !ok || o == nil {
+		return nil
+	}
+	idStr, _ := o.Val("id").(string)
+	nameStr, _ := o.Val("name").(string)
+	idStr = strings.TrimSpace(idStr)
+	if idStr == "" || !threadGroupIDRe.MatchString(idStr) {
+		return nil
+	}
+	var b strings.Builder
+	b.Grow(len(nameStr))
+	for _, r := range nameStr {
+		if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	nameStr = strings.TrimSpace(b.String())
+	if nameStr == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(nameStr) > 80 {
+		n := 0
+		for i := range nameStr {
+			if n == 80 {
+				nameStr = strings.TrimSpace(nameStr[:i])
+				break
+			}
+			n++
+		}
+	}
+	if nameStr == "" {
+		return nil
+	}
+	out := jsonx.NewRecord(2)
+	out.Set("id", idStr)
+	out.Set("name", nameStr)
+	return out
 }
 
 func (s *Service) deleteMessage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {

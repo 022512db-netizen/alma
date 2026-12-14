@@ -148,8 +148,15 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 		return nil
 	}
 	var unpin func(string)
-	if s.PinsChanged != nil { // the pins are Go's
-		unpin = s.unpin
+	if s.PinsChanged != nil || s.GroupsChanged != nil {
+		unpin = func(tab string) {
+			if s.PinsChanged != nil {
+				s.unpin(tab)
+			}
+			if s.GroupsChanged != nil {
+				s.ungroupTab(tab)
+			}
+		}
 	}
 	removed, err := s.Runtime.DeletePane(context.WithoutCancel(r.Context()), pane, b.Val("session_record") == true, unpin)
 	if err != nil {

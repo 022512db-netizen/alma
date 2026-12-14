@@ -16447,7 +16447,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless, threadGroup } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -16511,8 +16511,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             }
             // `alma run` asks for a headless thread: its turns are a task run, not a
             // chat (turn-prompt.ts HEADLESS_RUN_PROMPT, activeToolSet.ts).
-            if (headless === true) {
-                thread = databaseService.updateThread(thread.id, { metadata: { headless: true } }) ?? thread;
+            // Optional threadGroup { id, name } attaches the new thread to a sidebar group.
+            const initMeta: Record<string, unknown> = {};
+            if (headless === true) initMeta.headless = true;
+            if (threadGroup && typeof threadGroup === 'object' && !Array.isArray(threadGroup)) {
+                const rawId = typeof threadGroup.id === 'string' ? threadGroup.id.trim() : '';
+                const rawName = typeof threadGroup.name === 'string'
+                    ? [...threadGroup.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()].slice(0, 80).join('').trim()
+                    : '';
+                if (rawId && /^[a-zA-Z0-9_-]{1,64}$/.test(rawId) && rawName) {
+                    initMeta.threadGroup = { id: rawId, name: rawName };
+                }
+            }
+            if (Object.keys(initMeta).length > 0) {
+                thread = databaseService.updateThread(thread.id, { metadata: initMeta }) ?? thread;
             }
 
             // Notify thread sync clients
@@ -16839,8 +16851,22 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             );
             // A fork says so: parentThreadId alone is also a channel's `/new`
             // continuation, and only a fork nests under its source in the
-            // sidebar.
-            databaseService.updateThread(newThread.id, { metadata: { branchOf: sourceThreadId } }, { skipUpdatedAt: true });
+            // sidebar. Inherit the source thread's group when it belongs to one.
+            const srcGroup =
+                sourceThread.metadata &&
+                typeof sourceThread.metadata === 'object' &&
+                sourceThread.metadata.threadGroup &&
+                typeof sourceThread.metadata.threadGroup.id === 'string' &&
+                sourceThread.metadata.threadGroup.id.trim() &&
+                typeof sourceThread.metadata.threadGroup.name === 'string' &&
+                sourceThread.metadata.threadGroup.name.trim()
+                    ? { id: sourceThread.metadata.threadGroup.id.trim(), name: sourceThread.metadata.threadGroup.name.trim() }
+                    : undefined;
+            databaseService.updateThread(
+                newThread.id,
+                { metadata: { branchOf: sourceThreadId, ...(srcGroup ? { threadGroup: srcGroup } : {}) } },
+                { skipUpdatedAt: true },
+            );
             // ...and its reasoning level and Fast mode: a side chat asks
             // beside its thread the way that thread was asking (Discord:
             // Kayphoon), not at the column's 'medium' default.

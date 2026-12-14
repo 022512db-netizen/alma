@@ -103,6 +103,9 @@ final class AgentsModel {
     /// Mac for all its clients; nil when its Alma doesn't keep them (an
     /// older one), and the phone keeps its own.
     private(set) var pinned: [String]?
+    /// User- or agent-defined tab groups kept by the host (/api/herdr/groups);
+    /// nil when the host is an older Alma without groups.
+    private(set) var groups: [String: ThreadGroup]?
     /// The agents a new tab can start on the computer (its
     /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
     /// and the menus list every kind.
@@ -164,6 +167,7 @@ final class AgentsModel {
     @ObservationIgnored private var mutesSeq = 0
     @ObservationIgnored private var agentsSeq = 0
     @ObservationIgnored private var pinsSeq = 0
+    @ObservationIgnored private var groupsSeq = 0
     @ObservationIgnored private var archiveSeq = 0
 
     func chatModel(for paneID: String) -> AgentChatModel {
@@ -363,6 +367,7 @@ final class AgentsModel {
         guard available == true else { return }
         await loadMutes()
         await loadPins()
+        await loadGroups()
         await loadAgents()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
@@ -466,6 +471,8 @@ final class AgentsModel {
             }
         case "pins":
             takePins(j)
+        case "groups":
+            takeGroups(j)
         case "migrate":
             let m = HerdrMigration(j)
             if m != migration { migration = m }
@@ -1581,11 +1588,16 @@ final class AgentsModel {
             let id = id == m.fromTab ? m.toTab : id
             if !pins.contains(id) { pins.append(id) }
         }
+        let movedGroup: ThreadGroup? = (m.fromTab != m.toTab) ? groups?[m.fromTab] : nil
         let muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
         let muteSpace = !m.toWorkspace.isEmpty && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
-        guard repin || muteTab || muteSpace else { return }
+        guard repin || movedGroup != nil || muteTab || muteSpace else { return }
         Task {
             if repin { try? await setPins(pins) }
+            if let movedGroup {
+                try? await setTabGroup(m.toTab, movedGroup)
+                try? await setTabGroup(m.fromTab, nil)
+            }
             if muteTab, let r = try? await backend.put("/api/herdr/mutes", json: ["tab": .string(m.toTab), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
             if muteSpace, let r = try? await backend.put("/api/herdr/mutes", json: ["workspace": .string(m.toWorkspace), "muted": .bool(true)]), r.isOK { takeMutes(r.json) }
         }
@@ -1608,6 +1620,79 @@ final class AgentsModel {
             // Immediate exact rollback so offline failures never keep unpersisted pins.
             pinned = prev
             await loadPins()
+            throw error
+        }
+    }
+
+    private func loadGroups() async {
+        groupsSeq += 1
+        let seq = groupsSeq
+        guard let r = try? await backend.get("/api/herdr/groups"), r.isOK else { return }
+        guard seq == groupsSeq else { return }
+        takeGroups(r.json)
+    }
+
+    @discardableResult
+    private func takeGroups(_ json: JSONValue?) -> Bool {
+        guard let raw = json?["groups"]?.object else { return false }
+        var next: [String: ThreadGroup] = [:]
+        for (tabID, val) in raw {
+            let tid = tabID.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tid.isEmpty,
+                  let o = val.object,
+                  let id = o["id"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+                  let name = o["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
+            next[tid] = ThreadGroup(id: id, name: name)
+        }
+        groups = next
+        return true
+    }
+
+    func setTabGroup(_ tabID: String, _ group: ThreadGroup?) async throws {
+        let prev = groups
+        var next = groups ?? [:]
+        let body: JSONValue
+        if let group {
+            next[tabID] = group
+            body = ["tab": .string(tabID), "group": ["id": .string(group.id), "name": .string(group.name)]]
+        } else {
+            next.removeValue(forKey: tabID)
+            body = ["tab": .string(tabID), "group": .null]
+        }
+        groupsSeq += 1
+        groups = next
+        try await putGroups(body, rollback: prev)
+    }
+
+    func renameGroup(_ groupID: String, to name: String) async throws {
+        let prev = groups
+        if var next = groups {
+            for (tabID, g) in next where g.id == groupID {
+                next[tabID] = ThreadGroup(id: groupID, name: name)
+            }
+            groups = next
+        }
+        groupsSeq += 1
+        try await putGroups(["rename": ["id": .string(groupID), "name": .string(name)]], rollback: prev)
+    }
+
+    func dissolveGroup(_ groupID: String) async throws {
+        let prev = groups
+        if var next = groups {
+            next = next.filter { $0.value.id != groupID }
+            groups = next
+        }
+        groupsSeq += 1
+        try await putGroups(["dissolve": .string(groupID)], rollback: prev)
+    }
+
+    private func putGroups(_ body: JSONValue, rollback prev: [String: ThreadGroup]?) async throws {
+        do {
+            let r = try await backend.put("/api/herdr/groups", json: body)
+            guard r.isOK, takeGroups(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        } catch {
+            groups = prev
+            await loadGroups()
             throw error
         }
     }

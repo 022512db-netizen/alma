@@ -310,6 +310,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			if a.mvOffer(t) {
 				sub("move", luFolderInput, mvLabel()) // sidebar_move.go
 			}
+			if !a.persThread(t.ID) && !sbIsCron(t) {
+				sub("group", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
+			}
 			if a.ux47Offer(t) {
 				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
 					a.ux47Discard(t.ID)
@@ -365,7 +368,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "ppast"
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "ppast"
 	if fixed {
 		w = 208
 	}
@@ -410,6 +413,12 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				a.mvMove(ids, id)
 				close()
 			})
+		case "group", "bgroup": // sb_groups.go
+			ids := []string{t.ID}
+			if s.subOpen == "bgroup" {
+				ids = a.sbSelectedIDs()
+			}
+			a.sbGroupSubMenuItems(c, p, ids, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
@@ -554,8 +563,10 @@ func (a *App) sbSummarize(ids []string) {
 	a.selectMode, a.selected = false, map[string]bool{}
 }
 
-// sbConfirms are the AlertDialogs: one thread, the selection, a project.
+// sbConfirms are the AlertDialogs: one thread, the selection, a project, and group menu/dialog.
 func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
+	a.sbGroupMenuView(c, p)
+	a.sbGroupDialog(c, p)
 	s := &a.sb
 	if s.delID != "" {
 		s.delShown = s.delID

@@ -52,7 +52,11 @@
         "title": "时间线索",
         "description": "对话里提到的日期，点开即可回到原文。",
         "unread": "今天有 {{count}} 条未读线索",
-        "ranges": { "today": "今天", "this week": "本周", "next week": "下周" },
+        "ranges": {
+            "today": "今天",
+            "this week": "本周",
+            "next week": "下周"
+        },
         "start": "开始日期",
         "end": "结束日期",
         "custom": "选择日期",
@@ -114,7 +118,12 @@
         "eventDate": "发生日",
         "dueDate": "截止日",
         "completedDate": "完成日",
-        "states": { "completed": "已完成（原文声明）", "in-progress": "进行中", "planned": "计划", "unconfirmed": "待确认" },
+        "states": {
+            "completed": "已完成（原文声明）",
+            "in-progress": "进行中",
+            "planned": "计划",
+            "unconfirmed": "待确认"
+        },
         "projected": "按规则预计到期，并非已执行",
         "previouslyRun": "曾执行；成功与否需核对运行记录",
         "runHistory": "提醒的实际执行记录",
@@ -122,7 +131,12 @@
         "runStarted": "开始执行",
         "runFinished": "执行结束",
         "runPreview": "结果预览已截断，请核查原始对话或执行历史。",
-        "runStates": { "running": "正在执行", "succeeded": "执行成功", "failed": "执行失败", "unconfirmed": "结果待确认" },
+        "runStates": {
+            "running": "正在执行",
+            "succeeded": "执行成功",
+            "failed": "执行失败",
+            "unconfirmed": "结果待确认"
+        },
         "calendar": "主机日历安排",
         "readCalendar": "读取主机日历（只读）",
         "retry": "重试",
@@ -934,7 +948,9 @@
         }
     },
     "settings": {
-        "channelEffort": { "default": "默认思考强度" },
+        "channelEffort": {
+            "default": "默认思考强度"
+        },
         "personal": {
             "unavailable": "个人代理不可用。请重启 Alma 后再试。",
             "kind": {
@@ -4217,7 +4233,21 @@
             "filterEmpty": "没有符合的对话"
         },
         "hideExternalChats": "隐藏外部对话",
-        "showExternalChats": "显示外部对话"
+        "showExternalChats": "显示外部对话",
+        "groups": {
+            "group": "分组",
+            "newGroup": "新建分组…",
+            "newTitle": "新建分组",
+            "renameTitle": "重命名分组",
+            "rename": "重命名分组…",
+            "namePlaceholder": "分组名称",
+            "emptyName": "请输入分组名称",
+            "removeFromGroup": "移出分组",
+            "newChat": "在分组中新建对话",
+            "archiveGroup": "归档分组",
+            "ungroupAll": "解散分组",
+            "menu": "分组选项"
+        }
     },
     "windowControls": {
         "minimize": "最小化",
@@ -6960,6 +6990,24 @@
             "dirty": "有未提交的改动（{{count}} 个文件），还没进入 {{base}}",
             "ahead": "还没合并到 {{base}}：领先 {{count}} 个提交",
             "landed": "已合并到 {{base}}"
+        },
+        "groups": {
+            "addToGroup": "分组",
+            "newGroup": "新建分组…",
+            "newTitle": "新建分组",
+            "renameTitle": "重命名分组",
+            "rename": "重命名分组…",
+            "namePlaceholder": "分组名称",
+            "emptyName": "请输入分组名称",
+            "removeFromGroup": "移出分组",
+            "newChat": "在分组中新建对话",
+            "pinGroup": "置顶分组",
+            "unpinGroup": "取消置顶分组",
+            "ungroupAll": "解散分组",
+            "menu": "分组选项",
+            "updateFailed": "更新分组失败：{{error}}",
+            "renameFailed": "重命名分组失败：{{error}}",
+            "dissolveFailed": "解散分组失败：{{error}}"
         }
     },
     "themePicker": {

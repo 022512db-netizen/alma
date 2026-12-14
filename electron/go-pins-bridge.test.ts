@@ -2,8 +2,8 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-const { herdrPinsForGo } = vi.hoisted(() => ({ herdrPinsForGo: vi.fn(() => true) }));
-vi.mock('./herdr', () => ({ herdrPinsForGo, herdrMutesForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
+const { herdrPinsForGo, herdrGroupsForGo } = vi.hoisted(() => ({ herdrPinsForGo: vi.fn(() => true), herdrGroupsForGo: vi.fn(() => true) }));
+vi.mock('./herdr', () => ({ herdrPinsForGo, herdrGroupsForGo, herdrMutesForGo: vi.fn(), herdrPaneCwdForGo: vi.fn(), herdrPhoneRpcForGo: vi.fn() }));
 vi.mock('./hooks/hooksManager', () => ({ hooksManager: {} }));
 vi.mock('./bunPath', () => ({ resolveBunPath: vi.fn() }));
 
@@ -43,5 +43,25 @@ describe('herdr pins in go mode', () => {
         expect(herdrPinsForGo).toHaveBeenCalledWith(['t2', 't1']);
         herdrPinsForGo.mockReturnValueOnce(false);
         expect(await (await post({ tabs: [] })).json()).toEqual({ found: false });
+    });
+
+    const postGroups = (body: unknown, secret = 's3cret') =>
+        fetch(`${base}/__alma_go/herdr/groups`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-alma-go-secret': secret },
+            body: JSON.stringify(body),
+        });
+
+    it('forwards herdr groups to the herdr service and rejects malformed bodies', async () => {
+        expect((await postGroups({ groups: {} }, 'nope')).status).toBe(403);
+        expect((await postGroups({})).status).toBe(400);
+        expect((await postGroups({ groups: ['bad'] })).status).toBe(400);
+        expect(herdrGroupsForGo).not.toHaveBeenCalled();
+
+        const payload = { 'w1:t1': { id: 'grp_a', name: 'Alpha' } };
+        expect(await (await postGroups({ groups: payload })).json()).toEqual({ found: true });
+        expect(herdrGroupsForGo).toHaveBeenCalledWith(payload);
+        herdrGroupsForGo.mockReturnValueOnce(false);
+        expect(await (await postGroups({ groups: {} })).json()).toEqual({ found: false });
     });
 });

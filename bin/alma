@@ -261,6 +261,82 @@ function threadMeta(t) {
     return typeof m === 'object' ? m : {};
 }
 
+function cleanThreadGroupName(raw) {
+    if (typeof raw !== 'string') return '';
+    return [...raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim()].slice(0, 80).join('').trim();
+}
+
+function threadGroupOf(t) {
+    const g = threadMeta(t).threadGroup;
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+    const id = typeof g.id === 'string' ? g.id.trim() : '';
+    const name = cleanThreadGroupName(g.name);
+    if (!id || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !name) return null;
+    return { id, name };
+}
+
+async function makeThreadGroupId() {
+    const crypto = await import('crypto');
+    return `grp_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+async function resolveAlmaThreadGroup(nameOrId, explicitId) {
+    const raw = cleanThreadGroupName(nameOrId);
+    if (!raw) return null;
+    if (explicitId) {
+        const id = String(explicitId).trim();
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+            console.error('Error: group id must be 1–64 letters, digits, _ or -');
+            process.exit(1);
+        }
+        return { id, name: raw };
+    }
+    try {
+        const all = await api('GET', '/api/threads');
+        if (Array.isArray(all)) {
+            const lower = raw.toLowerCase();
+            for (const t of all) {
+                const g = threadGroupOf(t);
+                if (!g) continue;
+                if (g.id === raw) return g;
+                if (g.name.toLowerCase() === lower) return { id: g.id, name: g.name };
+            }
+        }
+    } catch {
+        /* fall back to a fresh group id */
+    }
+    return { id: await makeThreadGroupId(), name: raw };
+}
+
+async function resolveHerdrGroup(hp, nameOrId, explicitId) {
+    const raw = cleanThreadGroupName(nameOrId);
+    if (!raw) return null;
+    if (explicitId) {
+        const id = String(explicitId).trim();
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) {
+            console.error('Error: group id must be 1–64 letters, digits, _ or -');
+            process.exit(1);
+        }
+        return { id, name: raw };
+    }
+    try {
+        const resp = await fetch(`${BASE_URL}${hp}/groups`);
+        if (resp.ok) {
+            const j = await resp.json();
+            const map = j && typeof j.groups === 'object' && j.groups && !Array.isArray(j.groups) ? j.groups : {};
+            const lower = raw.toLowerCase();
+            for (const g of Object.values(map)) {
+                if (!g || typeof g !== 'object') continue;
+                if (g.id === raw) return { id: g.id, name: g.name };
+                if (typeof g.name === 'string' && g.name.toLowerCase() === lower) return { id: g.id, name: g.name };
+            }
+        }
+    } catch {
+        /* fall back to a fresh group id */
+    }
+    return { id: await makeThreadGroupId(), name: raw };
+}
+
 // threadBatch archives, unarchives or deletes threads one by one, the way the
 // sidebar does it (archive: metadata gtdStatus "archived", remembering where
 // it came from, so Unarchive puts it back). Returns how many failed.
@@ -807,11 +883,12 @@ Usage:
   alma model set <provider:model>      Set default model
 
   alma threads [limit|--all] [--project id] [--cron] [--json]  List visible thread metadata (source discovery only); --cron adds the hidden cron-run threads, marked cron
-  alma thread create <title> [--project <id>]  Create a new thread (in this thread's project unless --project)
-  alma thread info [id] [--json]        Show a thread's title, project and model
+  alma thread create <title> [--project <id>] [--group <name|id>]  Create a new thread (in this thread's project unless --project)
+  alma thread info [id] [--json]        Show a thread's title, project, group and model
   alma thread delete <id>...          Delete threads (several ids at once)
   alma thread archive <id>...         Archive threads, as the sidebar's Archive does (unarchive <id>... brings them back)
   alma thread rename [--thread <id>] <title>  Rename a thread (default: this thread, $ALMA_THREAD_ID)
+  alma thread group list|set|ungroup|rename|dissolve  Organize Alma threads into collapsible sidebar groups
   alma react <emoji> [--message <id>] [--remove]  React to the user's latest message in this conversation
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
@@ -821,7 +898,7 @@ Usage:
   alma thread notify <id> [--no-context] <text>  Add a visible notice to a thread without running the model
                                        (the model reads it next turn as a separate notice; --no-context: never)
   alma thread send <id> [--model m] [--effort e] <prompt>  Run a prompt in another thread as if the user typed it (returns at once)
-  alma thread spawn [--project id] <title> <prompt>  Create a thread and send it the prompt; prints the new id
+  alma thread spawn [--project id] [--group <name|id>|--no-group] <title> <prompt>  Create a thread (inherits caller's group) and send it the prompt; prints the new id
   alma thread wait <id>... [--timeout 2h]  Block until the threads are idle; print status + last reply of each
   alma thread switch <id>              Switch current chat to a different thread
 
@@ -940,8 +1017,9 @@ Usage:
   alma herdr computers                 The user's other computers whose herdr can take work (add --computer <name> to any herdr command)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
   alma herdr send --pane P <task>      Continue a free chat with the task
+  alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
   alma herdr answer --pane P --option N [--text T] | --submit   Answer the choice waiting on a chat's screen
   alma herdr archive <pane>...         Archive chats (several at once): they close and stay in Past chats to open again
@@ -1677,17 +1755,21 @@ Environment:
             const selected = all ? scoped : scoped.slice(0, limit);
             if (json) {
                 prettyPrint(
-                    selected.map(t => ({
-                        id: t.id,
-                        title: t.title,
-                        workspaceId: t.workspaceId,
-                        workspaceName: t.workspaceName,
-                        createdAt: t.createdAt,
-                        updatedAt: t.updatedAt,
-                        parentThreadId: t.parentThreadId,
-                        archived: threadMeta(t).gtdStatus === 'archived',
-                        ...(cron ? { cron: isCron(t), ...(threadMeta(t).cronFor ? { cronFor: threadMeta(t).cronFor } : {}) } : {}),
-                    }))
+                    selected.map(t => {
+                        const group = threadGroupOf(t);
+                        return {
+                            id: t.id,
+                            title: t.title,
+                            workspaceId: t.workspaceId,
+                            workspaceName: t.workspaceName,
+                            createdAt: t.createdAt,
+                            updatedAt: t.updatedAt,
+                            parentThreadId: t.parentThreadId,
+                            archived: threadMeta(t).gtdStatus === 'archived',
+                            ...(group ? { group } : {}),
+                            ...(cron ? { cron: isCron(t), ...(threadMeta(t).cronFor ? { cronFor: threadMeta(t).cronFor } : {}) } : {}),
+                        };
+                    })
                 );
                 return;
             }
@@ -1697,7 +1779,8 @@ Environment:
             for (const t of selected) {
                 const date = t.updatedAt || t.createdAt || '';
                 const parent = t.parentThreadId ? ` ← ${t.parentThreadId.slice(0, 8)}…` : '';
-                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}${threadMeta(t).gtdStatus === 'archived' ? '  [archived]' : ''}${cron && isCron(t) ? '  [cron]' : ''}`);
+                const group = threadGroupOf(t);
+                console.log(`${t.id}  ${date}  ${t.title || '(untitled)'}${parent}${group ? `  [group: ${group.name}]` : ''}${threadMeta(t).gtdStatus === 'archived' ? '  [archived]' : ''}${cron && isCron(t) ? '  [cron]' : ''}`);
             }
             if (selected.length < scoped.length)
                 console.log('MORE VISIBLE THREADS — use --all to inspect the remaining metadata; this list is not exhaustive.');
@@ -1718,7 +1801,7 @@ Environment:
                 if (i === -1) return undefined;
                 const v = createArgs[i + 1];
                 if (!v || v.startsWith('--')) {
-                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName]');
+                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName] [--group <name|id>] [--group-id <id>]');
                     process.exit(1);
                 }
                 createArgs.splice(i, 2);
@@ -1726,6 +1809,8 @@ Environment:
             };
             let workspaceId = take('--project');
             const model = take('--model');
+            const groupArg = take('--group');
+            const groupIdArg = take('--group-id');
             // Same project as the calling thread unless --project says otherwise,
             // as spawn does; without it the server put the thread in whichever
             // project the desktop had open (Discord: jujuxia).
@@ -1743,9 +1828,14 @@ Environment:
             const body = { title };
             if (workspaceId) body.workspaceId = workspaceId;
             if (model) body.model = model;
+            if (groupArg) {
+                const threadGroup = await resolveAlmaThreadGroup(groupArg, groupIdArg);
+                if (threadGroup) body.threadGroup = threadGroup;
+            }
             const thread = await api('POST', '/api/threads', body);
             const project = thread.workspaceId || workspaceId;
-            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${project ? `  (project: ${project})` : ''}`);
+            const grp = threadGroupOf(thread);
+            console.log(`✅ Created thread: ${thread.id}  "${thread.title || title}"${project ? `  (project: ${project})` : ''}${grp ? `  [group: ${grp.name}]` : ''}`);
             return;
         }
 
@@ -1761,10 +1851,12 @@ Environment:
                 console.log(JSON.stringify(meta, null, 2));
                 return;
             }
+            const grp = threadGroupOf(t);
             const rows = [
                 ['id', t.id],
                 ['title', t.title],
                 ['project', t.workspaceId],
+                ['group', grp ? `${grp.name} (${grp.id})` : ''],
                 ['model', t.model],
                 ['created', t.createdAt],
                 ['updated', t.updatedAt],
@@ -2138,18 +2230,23 @@ Environment:
                 let effort = takeFlag('--effort');
                 const file = takeFlag('--file');
                 let workspaceId = takeFlag('--project');
+                const groupArg = takeFlag('--group');
+                const groupIdArg = takeFlag('--group-id');
+                const noGroup = takeSwitch('--no-group');
                 const title = rest.shift();
                 const text = title ? readPrompt(rest, file) : '';
                 if (!title || !text) {
-                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] [--effort low|medium|high|xhigh|max] <title> (<prompt> | --file <path|->)');
+                    console.error('Usage: alma thread spawn [--project <id>] [--model provider:model] [--effort low|medium|high|xhigh|max] [--group <name|id>|--no-group] <title> (<prompt> | --file <path|->)');
                     process.exit(1);
                 }
-                // Same project and reasoning effort as the calling thread unless told otherwise.
-                if ((!workspaceId || !effort) && self) {
+                let threadGroup = groupArg ? await resolveAlmaThreadGroup(groupArg, groupIdArg) : null;
+                // Same project, reasoning effort, and group as the calling thread unless told otherwise.
+                if ((!workspaceId || !effort || (!threadGroup && !noGroup)) && self) {
                     try {
                         const r = await fetchJson('GET', `/api/threads/${encodeURIComponent(self)}?tail=1`);
                         if (!workspaceId && r.ok && r.json?.workspaceId) workspaceId = r.json.workspaceId;
                         if (!effort && r.ok && typeof r.json?.reasoningEffort === 'string') effort = r.json.reasoningEffort;
+                        if (!threadGroup && !noGroup && r.ok && r.json) threadGroup = threadGroupOf(r.json);
                     } catch {
                         /* create without a project */
                     }
@@ -2161,6 +2258,7 @@ Environment:
                         ...(workspaceId ? { workspaceId } : {}),
                         ...(model ? { model } : {}),
                         ...(effort ? { reasoningEffort: effort } : {}),
+                        ...(threadGroup ? { threadGroup } : {}),
                     });
                 } catch (err) {
                     console.error(describeConnectError(err));
@@ -2294,7 +2392,150 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma thread <create|info|rename|archive|unarchive|delete|search|compact|export|messages|notify|send|spawn|wait|switch>');
+        if (subcmd === 'group') {
+            const action = args[2];
+            const rest = args.slice(3);
+            const usage = `Usage: alma thread group <command>
+  list [--json]                                  List Alma thread groups
+  set <name> [--id <id>] [--thread <id>...] [<id>...]  Add threads to a group (default: $ALMA_THREAD_ID)
+  ungroup [--thread <id>...] [<id>...]           Remove threads from their group (default: $ALMA_THREAD_ID)
+  rename <id> <name>                             Rename a group across all its threads
+  dissolve <id>                                  Ungroup all threads in a group`;
+            if (!action || action === '--help' || action === '-h' || action === 'help') {
+                console.log(usage);
+                return;
+            }
+            const takeAll = flagName => {
+                const out = [];
+                for (let i = 0; i < rest.length; ) {
+                    if (rest[i] === flagName && rest[i + 1]) {
+                        out.push(rest[i + 1]);
+                        rest.splice(i, 2);
+                    } else i++;
+                }
+                return out;
+            };
+            const takeOne = flagName => {
+                const i = rest.indexOf(flagName);
+                if (i < 0) return undefined;
+                const v = rest[i + 1];
+                rest.splice(i, 2);
+                return v;
+            };
+            const hasFlag = flagName => {
+                const i = rest.indexOf(flagName);
+                if (i < 0) return false;
+                rest.splice(i, 1);
+                return true;
+            };
+
+            if (action === 'list' || action === 'ls') {
+                const asJson = hasFlag('--json');
+                const threads = await api('GET', '/api/threads');
+                const byGroup = new Map();
+                for (const t of Array.isArray(threads) ? threads : []) {
+                    const g = threadGroupOf(t);
+                    if (!g) continue;
+                    let entry = byGroup.get(g.id);
+                    if (!entry) {
+                        entry = { id: g.id, name: g.name, threads: [] };
+                        byGroup.set(g.id, entry);
+                    }
+                    entry.threads.push({ id: t.id, title: t.title || '(untitled)' });
+                }
+                const groups = [...byGroup.values()];
+                if (asJson) {
+                    console.log(JSON.stringify({ groups }, null, 2));
+                    return;
+                }
+                if (!groups.length) {
+                    console.log('No thread groups.');
+                    return;
+                }
+                for (const g of groups) {
+                    console.log(`${g.id}  "${g.name}"  (${g.threads.length} thread${g.threads.length === 1 ? '' : 's'})`);
+                    for (const t of g.threads) console.log(`    ${t.id}  ${t.title}`);
+                }
+                return;
+            }
+
+            if (action === 'set') {
+                const explicitId = takeOne('--id');
+                const flaggedThreads = takeAll('--thread');
+                const name = rest.shift();
+                const ids = [...new Set([...flaggedThreads, ...rest.filter(a => a && !a.startsWith('--'))])];
+                if (!ids.length && process.env.ALMA_THREAD_ID) ids.push(process.env.ALMA_THREAD_ID);
+                if (!name || !ids.length) {
+                    console.error('Usage: alma thread group set <name> [--id <id>] [--thread <id>...] [<id>...]  (default thread: $ALMA_THREAD_ID)');
+                    process.exit(1);
+                }
+                const group = await resolveAlmaThreadGroup(name, explicitId);
+                if (!group) {
+                    console.error('Error: group name cannot be empty');
+                    process.exit(1);
+                }
+                for (const id of ids) {
+                    await api('PUT', `/api/threads/${encodeURIComponent(id)}`, { metadata: { threadGroup: group }, skipUpdatedAt: true });
+                }
+                console.log(`✅ Grouped ${ids.length} thread${ids.length === 1 ? '' : 's'} into "${group.name}" (${group.id})`);
+                return;
+            }
+
+            if (action === 'ungroup' || action === 'remove') {
+                const flaggedThreads = takeAll('--thread');
+                const ids = [...new Set([...flaggedThreads, ...rest.filter(a => a && !a.startsWith('--'))])];
+                if (!ids.length && process.env.ALMA_THREAD_ID) ids.push(process.env.ALMA_THREAD_ID);
+                if (!ids.length) {
+                    console.error('Usage: alma thread group ungroup [--thread <id>...] [<id>...]  (default thread: $ALMA_THREAD_ID)');
+                    process.exit(1);
+                }
+                for (const id of ids) {
+                    await api('PUT', `/api/threads/${encodeURIComponent(id)}`, { metadata: { threadGroup: null }, skipUpdatedAt: true });
+                }
+                console.log(`✅ Ungrouped ${ids.length} thread${ids.length === 1 ? '' : 's'}`);
+                return;
+            }
+
+            if (action === 'rename') {
+                const id = rest.shift();
+                const name = cleanThreadGroupName(rest.join(' '));
+                if (!id || !name) {
+                    console.error('Usage: alma thread group rename <group-id> <new-name>');
+                    process.exit(1);
+                }
+                const threads = await api('GET', '/api/threads');
+                const members = (Array.isArray(threads) ? threads : []).filter(t => threadGroupOf(t)?.id === id);
+                if (!members.length) {
+                    console.error(`Error: no threads found in group "${id}"`);
+                    process.exit(1);
+                }
+                for (const t of members) {
+                    await api('PUT', `/api/threads/${encodeURIComponent(t.id)}`, { metadata: { threadGroup: { id, name } }, skipUpdatedAt: true });
+                }
+                console.log(`✅ Renamed group ${id} → "${name}" (${members.length} thread${members.length === 1 ? '' : 's'})`);
+                return;
+            }
+
+            if (action === 'dissolve') {
+                const id = rest.shift();
+                if (!id) {
+                    console.error('Usage: alma thread group dissolve <group-id>');
+                    process.exit(1);
+                }
+                const threads = await api('GET', '/api/threads');
+                const members = (Array.isArray(threads) ? threads : []).filter(t => threadGroupOf(t)?.id === id);
+                for (const t of members) {
+                    await api('PUT', `/api/threads/${encodeURIComponent(t.id)}`, { metadata: { threadGroup: null }, skipUpdatedAt: true });
+                }
+                console.log(`✅ Dissolved group ${id} (${members.length} thread${members.length === 1 ? '' : 's'} ungrouped)`);
+                return;
+            }
+
+            console.error(usage);
+            process.exit(1);
+        }
+
+        console.error('Usage: alma thread <create|info|rename|group|archive|unarchive|delete|search|compact|export|messages|notify|send|spawn|wait|switch>');
         process.exit(1);
     }
 
@@ -7020,6 +7261,18 @@ Without --squad: the squad for this folder, or the only one.`;
             const all = sub === 'chats';
             const only = all ? rest.join(' ').trim() : '';
             const { workspaces } = await api('GET', `${hp}/workspaces`);
+            let tabGroups = {};
+            if (all) {
+                try {
+                    const gr = await fetch(`${BASE_URL}${hp}/groups`);
+                    if (gr.ok) {
+                        const gj = await gr.json();
+                        if (gj && typeof gj.groups === 'object' && gj.groups && !Array.isArray(gj.groups)) tabGroups = gj.groups;
+                    }
+                } catch {
+                    /* older server without /groups */
+                }
+            }
             if (!workspaces.length) console.log('No herdr workspaces. Open one with: alma herdr new --cwd <folder> "<task>"');
             for (const w of workspaces) {
                 if (only && w.workspace_id !== only && w.label.toLowerCase() !== only.toLowerCase()) continue;
@@ -7030,12 +7283,177 @@ Without --squad: the squad for this folder, or the only one.`;
                 for (const c of w.chats) {
                     // A pane with no agent is listed too: a just-opened chat whose
                     // agent exited (e.g. answered "No" on its trust screen) must not vanish.
-                    console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent ? c.status : 'no agent (a shell, or its agent exited)').padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${c.followed ? '  [followed]' : ''}`);
+                    const grp = c.tab_id && tabGroups[c.tab_id] ? tabGroups[c.tab_id] : null;
+                    console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent ? c.status : 'no agent (a shell, or its agent exited)').padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${grp?.name ? `  [group: ${grp.name}]` : ''}${c.followed ? '  [followed]' : ''}`);
                 }
             }
             return;
         }
+        if (sub === 'group' || sub === 'groups') {
+            const action = rest.shift();
+            const usage = `Usage: alma herdr group <command> [--computer <name>]
+  list [--json]                                  List coding chat groups
+  set <name> [--id <id>] [--pane <p>...] [--tab <t>...]  Group chats (default: current herdr chat)
+  ungroup [--pane <p>...] [--tab <t>...]         Remove chats from their group (default: current herdr chat)
+  rename <id> <name>                             Rename a group
+  dissolve <id>                                  Dissolve a group`;
+            if (!action || action === '--help' || action === '-h' || action === 'help') {
+                console.log(usage);
+                return;
+            }
+            const takeAll = name => {
+                const out = [];
+                for (let i = 0; i < rest.length; ) {
+                    if (rest[i] === name && rest[i + 1]) {
+                        out.push(rest[i + 1]);
+                        rest.splice(i, 2);
+                    } else i++;
+                }
+                return out;
+            };
+            const hasFlag = name => {
+                const i = rest.indexOf(name);
+                if (i < 0) return false;
+                rest.splice(i, 1);
+                return true;
+            };
+            if (action === 'list' || action === 'ls') {
+                const asJson = hasFlag('--json');
+                const o = await api('GET', `${hp}/groups`);
+                if (o.error) {
+                    console.error(`Error: ${o.error.message} (${o.error.code})`);
+                    process.exit(1);
+                }
+                const map = o.groups && typeof o.groups === 'object' ? o.groups : {};
+                const byGroup = new Map();
+                for (const [tabId, g] of Object.entries(map)) {
+                    if (!g || typeof g !== 'object' || !g.id) continue;
+                    let entry = byGroup.get(g.id);
+                    if (!entry) {
+                        entry = { id: g.id, name: g.name, tabs: [] };
+                        byGroup.set(g.id, entry);
+                    }
+                    entry.tabs.push(tabId);
+                }
+                const groups = [...byGroup.values()];
+                if (asJson) {
+                    console.log(JSON.stringify({ groups, byTab: map }, null, 2));
+                    return;
+                }
+                if (!groups.length) {
+                    console.log('No herdr chat groups.');
+                    return;
+                }
+                for (const g of groups) {
+                    console.log(`${g.id}  "${g.name}"  (${g.tabs.length} chat${g.tabs.length === 1 ? '' : 's'})  [${g.tabs.join(', ')}]`);
+                }
+                return;
+            }
+            if (action === 'set') {
+                const explicitId = flag('--id');
+                const panes = [...takeAll('--pane'), ...takeAll('-p')];
+                const tabs = [...takeAll('--tab'), ...takeAll('-t')];
+                const name = rest.shift();
+                if (!panes.length && !tabs.length && !computer) {
+                    const cur = herdrChatPane();
+                    if (cur) panes.push(cur);
+                }
+                if (!name || (!panes.length && !tabs.length)) {
+                    console.error('Usage: alma herdr group set <name> [--id <id>] [--pane <p>...] [--tab <t>...] [--computer <name>]');
+                    process.exit(1);
+                }
+                const group = await resolveHerdrGroup(hp, name, explicitId);
+                if (!group) {
+                    console.error('Error: group name cannot be empty');
+                    process.exit(1);
+                }
+                if (tabs.length) {
+                    const o = await api('PUT', `${hp}/groups`, { tabs, group });
+                    if (o.error) {
+                        console.error(`Error: ${o.error.message} (${o.error.code})`);
+                        process.exit(1);
+                    }
+                }
+                for (const pane of panes) {
+                    const o = await api('PUT', `${hp}/groups`, { pane, group });
+                    if (o.error) {
+                        console.error(`Error: ${o.error.message} (${o.error.code})`);
+                        process.exit(1);
+                    }
+                }
+                const n = tabs.length + panes.length;
+                console.log(`✅ Grouped ${n} chat${n === 1 ? '' : 's'} into "${group.name}" (${group.id})`);
+                return;
+            }
+            if (action === 'ungroup' || action === 'remove') {
+                const panes = [...takeAll('--pane'), ...takeAll('-p')];
+                const tabs = [...takeAll('--tab'), ...takeAll('-t')];
+                if (!panes.length && !tabs.length && !computer) {
+                    const cur = herdrChatPane();
+                    if (cur) panes.push(cur);
+                }
+                if (!panes.length && !tabs.length) {
+                    console.error('Usage: alma herdr group ungroup [--pane <p>...] [--tab <t>...] [--computer <name>]');
+                    process.exit(1);
+                }
+                if (tabs.length) {
+                    const o = await api('PUT', `${hp}/groups`, { tabs, group: null });
+                    if (o.error) {
+                        console.error(`Error: ${o.error.message} (${o.error.code})`);
+                        process.exit(1);
+                    }
+                }
+                for (const pane of panes) {
+                    const o = await api('PUT', `${hp}/groups`, { pane, group: null });
+                    if (o.error) {
+                        console.error(`Error: ${o.error.message} (${o.error.code})`);
+                        process.exit(1);
+                    }
+                }
+                const n = tabs.length + panes.length;
+                console.log(`✅ Ungrouped ${n} chat${n === 1 ? '' : 's'}`);
+                return;
+            }
+            if (action === 'rename') {
+                const id = rest.shift();
+                const name = cleanThreadGroupName(rest.join(' '));
+                if (!id || !name) {
+                    console.error('Usage: alma herdr group rename <group-id> <new-name> [--computer <name>]');
+                    process.exit(1);
+                }
+                const o = await api('PUT', `${hp}/groups`, { rename: { id, name } });
+                if (o.error) {
+                    console.error(`Error: ${o.error.message} (${o.error.code})`);
+                    process.exit(1);
+                }
+                console.log(`✅ Renamed group ${id} → "${name}"`);
+                return;
+            }
+            if (action === 'dissolve') {
+                const id = rest.shift();
+                if (!id) {
+                    console.error('Usage: alma herdr group dissolve <group-id> [--computer <name>]');
+                    process.exit(1);
+                }
+                const o = await api('PUT', `${hp}/groups`, { dissolve: id });
+                if (o.error) {
+                    console.error(`Error: ${o.error.message} (${o.error.code})`);
+                    process.exit(1);
+                }
+                console.log(`✅ Dissolved group ${id}`);
+                return;
+            }
+            console.error(usage);
+            process.exit(1);
+        }
         if (sub === 'new' || sub === 'send') {
+            const noGroupIdx = rest.indexOf('--no-group');
+            const noGroup = noGroupIdx >= 0;
+            if (noGroup) rest.splice(noGroupIdx, 1);
+            const groupArg = flag('--group');
+            const groupIdArg = flag('--group-id');
+            const group = groupArg ? await resolveHerdrGroup(hp, groupArg, groupIdArg) : undefined;
+            const callerPane = !computer && !noGroup ? herdrChatPane() : undefined;
             const body = {
                 workspace: flag('--workspace') ?? flag('-w'),
                 cwd: (c => (c && computer ? short(c) : c))(flag('--cwd')), // the shell's ~ is this computer's
@@ -7048,6 +7466,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
                 // The turn handing it over: the files the user sent with it go into the task.
                 message_id: process.env.ALMA_MESSAGE_ID || undefined,
+                ...(group ? { group } : {}),
+                ...(sub === 'new' && callerPane ? { caller_pane: callerPane } : {}),
             };
             body.text = rest.join(' ').trim();
             if (sub === 'send' && !body.pane) {
@@ -7395,7 +7815,7 @@ Without --squad: the squad for this folder, or the only one.`;
             } else console.log(`Its output: alma herdr read --pane ${pane}${computer ? ` --computer ${computer.id}` : ''}`);
             return;
         }
-        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
+        console.error(`Unknown: alma herdr ${sub}. Try: alma herdr computers | workspaces | chats [workspace] | new | send | group | card | answer | close | follow | run | keys | read | put  (--computer <name> runs it on another computer)`);
         process.exit(1);
     }
 

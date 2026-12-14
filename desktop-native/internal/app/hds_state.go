@@ -23,17 +23,21 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR, deleteChat
-	tab  herdr.Tab
-	ws   herdr.Workspace
-	pr   hdsPR // mergePR: the PR, and the pane whose folder is on it
-	pane herdr.Pane
+	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, mergePR, deleteChat, newGroup, renameGroup
+	tab   herdr.Tab
+	ws    herdr.Workspace
+	pr    hdsPR // mergePR: the PR, and the pane whose folder is on it
+	pane  herdr.Pane
+	group herdr.ThreadGroup
 }
 
 // hdsCtxMenu is a row's or a chip's context menu.
 type hdsCtxMenu struct {
 	tab    *herdr.Tab
 	ws     *herdr.Workspace
+	group  *herdr.ThreadGroup
+	groupTabs []string
+	groupWS   *herdr.Workspace
 	x, y   float32
 	muted  bool // tab/workspace muted now
 	canMu  bool // the host's Alma can mute it
@@ -163,6 +167,10 @@ type hdsState struct {
 	pinned       map[string][]string
 	pinMoved     map[string]bool
 	pinnedFolded bool
+	// Thread groups (hds_groups.go): local fallback map per host and
+	// collapsed group IDs per host.
+	groups          map[string]map[string]herdr.ThreadGroup
+	collapsedGroups map[string]map[string]bool
 	// Once the space chips scroll away, the header names the space and
 	// switches it (origin's IntersectionObserver on the bar, rooted at the
 	// nav): barBottom is the chips' bottom in the list's content, with
@@ -177,9 +185,10 @@ type hdsState struct {
 	// groups below follow it without their own spring (hdsGroupMotion).
 	folding  bool
 	starting bool
-	ctxMenu  *hdsCtxMenu
-	ctxShown hdsCtxMenu
-	ctxPres  presence
+	ctxMenu    *hdsCtxMenu
+	ctxShown   hdsCtxMenu
+	ctxPres    presence
+	ctxSubOpen string
 	drag     *hdsDrag
 	dragged  time.Time // a drop's click is not an open
 	// split is a row pressed, maybe dragged out beside a chat

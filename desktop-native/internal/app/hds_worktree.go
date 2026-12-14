@@ -161,6 +161,7 @@ type hdsCreating struct {
 	store    *herdr.Store
 	ws       herdr.Workspace
 	agent    herdr.AgentKind
+	group    *herdr.ThreadGroup
 	cwd      string
 	worktree bool
 	lazy     bool
@@ -300,6 +301,9 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 						s.creating = nil
 					}
 					a.hdsSeedFresh(cr, id, worktree)
+					if cr.group != nil {
+						a.hdsSetPaneGroup(cr.host, cr.store, id, cr.group)
+					}
 					d := a.hdcSt().draft(cr.host + ":" + id)
 					if d.text == "" && len(d.atts) == 0 {
 						d.text, d.atts, d.caret = typed, atts, utf8.RuneCountInString(typed)
@@ -333,6 +337,9 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 				return
 			}
 			a.hdsSeedFresh(cr, id, worktree)
+			if cr.group != nil {
+				a.hdsSetPaneGroup(cr.host, cr.store, id, cr.group)
+			}
 			if lazy {
 				key := cr.host + ":" + id
 				hdc := a.hdcSt()

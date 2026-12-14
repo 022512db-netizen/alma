@@ -122,9 +122,10 @@ type EventsOptions struct {
 	Phone, Deltas bool
 	// Send writes a message to the socket; false when it was skipped.
 	Send func(raw []byte) bool
-	// Pins is pins.list() (nil: none); Archived is archivedCount()
-	// (nil: the runtime's ArchivedCount).
+	// Pins is pins.list() (nil: none); Groups is TabGroups() (nil: none);
+	// Archived is archivedCount() (nil: the runtime's ArchivedCount).
 	Pins     func() []any
+	Groups   func() *jsonx.Object
 	Archived func() int
 }
 
@@ -143,6 +144,10 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 		if l := o.Pins(); l != nil {
 			tabs = l
 		}
+	}
+	var groups *jsonx.Object
+	if o.Groups != nil {
+		groups = o.Groups()
 	}
 	var archived int
 	if o.Archived != nil {
@@ -166,6 +171,9 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 		out(m)
 	}
 	out(obj("type", "pins", "tabs", tabs))
+	if groups != nil {
+		out(obj("type", "groups", "groups", groups))
+	}
 	out(obj("type", "archived", "count", float64(archived)))
 	out(migrate)
 	mu.Unlock()

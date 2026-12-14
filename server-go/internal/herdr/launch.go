@@ -67,6 +67,7 @@ type launchReq struct {
 	id, workspace, cwd, agent, agentName, prompt string
 	worktree                                     bool
 	args                                         []string
+	group                                        *ThreadGroup
 }
 
 // launchCall is one call as POST /api/herdr/rpc makes it: its result, or
@@ -127,6 +128,9 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		agentName: trimmedStr(b.Val("agent_name")),
 		worktree:  b.Val("worktree") == true,
 		args:      taskArgs(b.Val("args")),
+	}
+	if g, ok := parseThreadGroupObj(b.Val("group")); ok {
+		req.group = &g
 	}
 	req.prompt, _ = b.Val("prompt").(string)
 	if req.id == "" || utf8.RuneCountInString(req.id) > 64 || req.workspace == "" {
@@ -225,6 +229,11 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 	pane, _ = firstPaneID(made)
 	if pane == "" {
 		return "", "", false, nil
+	}
+	if req.group != nil && s.GroupsChanged != nil {
+		if tid, ok := firstTabID(made); ok && tid != "" {
+			s.setTabGroup(tid, req.group)
+		}
 	}
 	target := pane
 	if req.agent != "" {

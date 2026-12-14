@@ -49,6 +49,7 @@ import { HerdrLaunches, launchRequest } from './launch';
 import { HerdrLiveActivity, type HerdrActivityPush } from './live-activity';
 import { HerdrMutes, type HerdrMuteList } from './mutes';
 import { HerdrPins } from './pins';
+import { cleanThreadGroup, HerdrGroups } from './groups';
 import { deleteSessionRecord, hasSessionRecord } from './delete-chat';
 import { HerdrArchive, resumableAgentOf, type ArchivedChat, type ArchivePane, type ArchiveSettings } from './archive';
 import { HerdrPRs } from './prs';
@@ -559,6 +560,7 @@ export class HerdrService {
     readonly worktrees: HerdrWorktreeSettings;
     private readonly gitRepos: GitRepoCache;
     readonly pins: HerdrPins;
+    readonly groups: HerdrGroups;
     /** Chats the user archived, kept to open again (archive.ts). */
     readonly archive: HerdrArchive;
     /** When each pane's chat was last used in this run: a turn, a look, a keystroke. */
@@ -746,6 +748,7 @@ export class HerdrService {
             return Object.keys(more).length ? more : undefined;
         });
         this.pins = new HerdrPins(path.join(options.dataDir, 'pinned-tabs.json'));
+        this.groups = new HerdrGroups(path.join(options.dataDir, 'thread-groups.json'));
         this.archive = new HerdrArchive(path.join(options.dataDir, 'archived-tabs.json'));
         // Chats the old idle sweep archived come back, asleep (restoreAutoArchived).
         if (!session) setInterval(() => void this.restoreAutoArchived(), 60_000).unref();
@@ -2524,6 +2527,10 @@ export class HerdrService {
         this.sleep.remove(paneId);
         this.lastUsed.delete(paneId);
         if (!others.length && this.pins.list().includes(p.tab_id)) this.pins.set(p.tab_id, false);
+        if (!others.length && this.groups.get(p.tab_id)) {
+            const list = this.groups.set(p.tab_id, null);
+            this.hub.notify({ type: 'groups', groups: list });
+        }
         if (agent && session) {
             for (const c of this.archive.list()) if (c.agent === agent && c.session === session) this.archive.remove(c.id);
             this.archive.hide(agent, session);
@@ -3334,10 +3341,12 @@ export class HerdrService {
         try {
             const tabRes = (await this.call('tab.create', { workspace_id: wsId, ...(cwd ? { cwd } : {}), focus: false }, 15_000)) as {
                 pane_id?: string;
-                pane?: { pane_id?: string };
-                tab?: { panes?: { pane_id?: string }[]; pane_id?: string };
+                tab_id?: string;
+                pane?: { pane_id?: string; tab_id?: string };
+                tab?: { tab_id?: string; panes?: { pane_id?: string }[]; pane_id?: string };
             };
             newPane = tabRes?.pane_id || tabRes?.pane?.pane_id || tabRes?.tab?.pane_id || tabRes?.tab?.panes?.[0]?.pane_id || '';
+            const newTab = tabRes?.tab_id || tabRes?.pane?.tab_id || tabRes?.tab?.tab_id || '';
             if (!newPane) throw new HerdrRpcError('branch_failed', 'could not open a new tab for the branch');
             const launchedAt = Date.now();
             const args = fork ? resumeArgs(agent, flags, fork.session) : flags;
@@ -3375,9 +3384,23 @@ export class HerdrService {
                           : piSessionReport(newPane, fork.sessionId, launchedAt * 1000, agent === 'omp' ? 'omp' : 'pi');
                 await this.call('pane.report_agent_session', report, 2_000).catch(err => log(`naming the branched session failed: ${err}`));
             }
+            const srcTabId = (p as PaneSession & { tab_id?: string }).tab_id;
+            if (srcTabId && newTab) {
+                const srcGroup = this.groups.get(srcTabId);
+                if (srcGroup) {
+                    const nextGroups = this.groups.set(newTab, srcGroup);
+                    this.hub.notify({ type: 'groups', groups: nextGroups });
+                }
+            }
             this.hub.kick();
             log(`${agent} branched into ${newPane}${fork ? ` (${fork.sessionId})` : ' (fresh)'}`);
-            return { ok: true, pane_id: newPane, ...(fork ? { session_id: fork.sessionId } : {}), ...(text !== undefined ? { text } : {}) };
+            return {
+                ok: true,
+                pane_id: newPane,
+                ...(newTab ? { tab_id: newTab } : {}),
+                ...(fork ? { session_id: fork.sessionId } : {}),
+                ...(text !== undefined ? { text } : {}),
+            };
         } catch (err) {
             if (fork) fs.rmSync(fork.file, { force: true });
             if (newPane) await this.call('pane.close', { pane_id: newPane }, 5_000).catch(() => {});
@@ -3799,6 +3822,17 @@ export function herdrPinsForGo(tabs: string[]): boolean {
     if (!service) return false;
     service.pins.replace(tabs);
     service.hub.notify({ type: 'pins', tabs: service.pins.list() });
+    return true;
+}
+
+/**
+ * go-bridge: the thread groups map the Go server wrote, sent on to every client
+ * on /ws/herdr.
+ */
+export function herdrGroupsForGo(groups: unknown): boolean {
+    if (!service) return false;
+    service.groups.replace(groups);
+    service.hub.notify({ type: 'groups', groups: service.groups.list() });
     return true;
 }
 
@@ -4321,6 +4355,66 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.json({ tabs: list });
     });
 
+    // User- or agent-defined thread groups on this computer, shared by every
+    // client; each change goes out on /ws/herdr.
+    app.get('/api/herdr/groups', (_req: Request, res: Response) => {
+        res.json({ groups: svc.groups.list() });
+    });
+
+    app.put('/api/herdr/groups', (req: Request, res: Response) => {
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        if ('groups' in b) {
+            if (!b.groups || typeof b.groups !== 'object' || Array.isArray(b.groups)) {
+                return res.status(400).json({ error: { code: 'bad_request', message: 'groups must be an object' } });
+            }
+            const next = svc.groups.setAll(b.groups);
+            svc.hub.notify({ type: 'groups', groups: next });
+            return res.json({ groups: next });
+        }
+        if ('rename' in b) {
+            const g = cleanThreadGroup(b.rename);
+            if (!g) return res.status(400).json({ error: { code: 'bad_request', message: 'rename requires valid {id, name}' } });
+            const next = svc.groups.rename(g.id, g.name);
+            svc.hub.notify({ type: 'groups', groups: next });
+            return res.json({ groups: next });
+        }
+        if ('dissolve' in b) {
+            const gid = typeof b.dissolve === 'string' ? b.dissolve.trim() : '';
+            if (!gid) return res.status(400).json({ error: { code: 'bad_request', message: 'dissolve requires a group id' } });
+            const next = svc.groups.dissolve(gid);
+            svc.hub.notify({ type: 'groups', groups: next });
+            return res.json({ groups: next });
+        }
+        let targetTabs: string[] = [];
+        if ('tabs' in b) {
+            if (!Array.isArray(b.tabs)) return res.status(400).json({ error: { code: 'bad_request', message: 'tabs must be an array of strings' } });
+            targetTabs = b.tabs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map(x => x.trim());
+            if (!targetTabs.length) return res.status(400).json({ error: { code: 'bad_request', message: 'tabs must not be empty' } });
+        } else if (typeof b.tab === 'string' && b.tab.trim()) {
+            targetTabs = [b.tab.trim()];
+        } else if (typeof b.pane === 'string' && b.pane.trim()) {
+            const pane = b.pane.trim();
+            const snapPane = svc.hub.currentSnapshot()?.panes.find(x => x.pane_id === pane);
+            if (!snapPane?.tab_id) return res.status(404).json({ error: { code: 'not_found', message: `no herdr pane ${pane}` } });
+            targetTabs = [snapPane.tab_id];
+        } else {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'tab, pane, tabs, rename, dissolve, or groups is required' } });
+        }
+        if (!('group' in b)) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'group is required (object or null)' } });
+        }
+        if (b.group === null) {
+            const next = svc.groups.setMany(targetTabs, null);
+            svc.hub.notify({ type: 'groups', groups: next });
+            return res.json({ groups: next });
+        }
+        const g = cleanThreadGroup(b.group);
+        if (!g) return res.status(400).json({ error: { code: 'bad_request', message: 'group must be null or {id, name}' } });
+        const next = svc.groups.setMany(targetTabs, g);
+        svc.hub.notify({ type: 'groups', groups: next });
+        return res.json({ groups: next });
+    });
+
     // The phone's Live Activity: its push token, while the activity lasts.
     app.put('/api/herdr/live-activity', (req: Request, res: Response) => {
         const token = typeof req.body?.token === 'string' ? req.body.token.toLowerCase() : '';
@@ -4360,6 +4454,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         sleep: ms => new Promise(r => setTimeout(r, ms)),
         randHex: () => crypto.randomBytes(4).toString('hex'),
         now: () => Date.now(),
+        setTabGroup: (tabId, group) => {
+            const next = svc.groups.set(tabId, group);
+            svc.hub.notify({ type: 'groups', groups: next });
+        },
     });
     app.post('/api/herdr/launch', async (req: Request, res: Response) => {
         const launch = launchRequest(req.body);
@@ -4434,6 +4532,18 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     markOpened(svc.spawnedFile, r.result.pane_id, SPAWNED_MAX);
                 } catch (err) {
                     console.warn('[herdr] remember spawned chat:', err instanceof Error ? err.message : err);
+                }
+            }
+            if (!r.result.reused && r.result.tab_id) {
+                const reqGroup = cleanThreadGroup(b.group);
+                let targetGroup = reqGroup;
+                if (!targetGroup && typeof b.caller_pane === 'string' && b.caller_pane.trim()) {
+                    const cp = svc.hub.currentSnapshot()?.panes.find(x => x.pane_id === b.caller_pane.trim());
+                    if (cp?.tab_id) targetGroup = svc.groups.get(cp.tab_id);
+                }
+                if (targetGroup) {
+                    const nextGroups = svc.groups.set(r.result.tab_id, targetGroup);
+                    svc.hub.notify({ type: 'groups', groups: nextGroups });
                 }
             }
             res.json(r);
@@ -5220,6 +5330,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
     send({ type: 'pins', tabs: svc.pins.list() });
+    send({ type: 'groups', groups: svc.groups.list() });
     send({ type: 'archived', count: svc.archivedCount() });
     send(svc.migrateMessage());
     svc.hub.kick();

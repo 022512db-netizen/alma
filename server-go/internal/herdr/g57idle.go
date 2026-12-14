@@ -124,6 +124,16 @@ func (s *Service) IdleEvents(ctx context.Context, phone bool) ([]*jsonx.Object, 
 	if !pinsOK {
 		return nil, false
 	}
+	s.groups.mu.Lock()
+	groupsOK := s.loadGroups()
+	var groupsMap *jsonx.Object
+	if groupsOK {
+		groupsMap = groupsToJSON(s.groups.byTab)
+	}
+	s.groups.mu.Unlock()
+	if !groupsOK {
+		return nil, false
+	}
 	archived, ok := s.archiveCount()
 	if !ok {
 		return nil, false
@@ -136,6 +146,9 @@ func (s *Service) IdleEvents(ctx context.Context, phone bool) ([]*jsonx.Object, 
 	pins := jsonx.NewRecord(2)
 	pins.Set("type", "pins")
 	pins.Set("tabs", tabs)
+	groups := jsonx.NewRecord(2)
+	groups.Set("type", "groups")
+	groups.Set("groups", groupsMap)
 	arch := jsonx.NewRecord(2)
 	arch.Set("type", "archived")
 	arch.Set("count", float64(archived))
@@ -146,5 +159,5 @@ func (s *Service) IdleEvents(ctx context.Context, phone bool) ([]*jsonx.Object, 
 	if _, err := os.Stat(filepath.Join(s.dir(), "herdr-migrate-auto")); err == nil {
 		migrate.Set("auto", true)
 	}
-	return []*jsonx.Object{hub.HerdrMessage(idleSetupState()), pins, arch, migrate}, true
+	return []*jsonx.Object{hub.HerdrMessage(idleSetupState()), pins, groups, arch, migrate}, true
 }

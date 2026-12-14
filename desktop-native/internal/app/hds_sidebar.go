@@ -881,6 +881,10 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 // hdsNewTab starts an agent in a new tab of ws, in the folder of its first
 // tab, and opens it.
 func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
+	a.hdsNewTabWithGroup(sel, ws, agent, nil)
+}
+
+func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup) {
 	s := &a.hds
 	if sel.Store == nil || sel.Host == nil || s.starting {
 		return
@@ -899,6 +903,11 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 	if w := snap.FindWorkspace(ws.ID); w != nil {
 		ws = *w
 	}
+	var groupCopy *herdr.ThreadGroup
+	if group != nil {
+		g := *group
+		groupCopy = &g
+	}
 	st, host := sel.Store, sel.Host.ID
 	if wt := hdsWorktreeOn(ws); wt || herdr.AgentHasChat(string(agent)) {
 		// Chat-capable agents open a ready-to-type chat page right away,
@@ -908,7 +917,7 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 		// composer, so they create the worktree immediately.
 		s.starting = false
 		lazy := herdr.AgentHasChat(string(agent))
-		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, cwd: cwd, worktree: wt, lazy: lazy}
+		cr := &hdsCreating{id: hdsCreatingID(), host: host, store: st, ws: ws, agent: agent, group: groupCopy, cwd: cwd, worktree: wt, lazy: lazy}
 		if lazy {
 			cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
 		}
@@ -927,6 +936,9 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 			if err != nil {
 				a.pushToast(toastError, i18n.T("herdr.newTab.failed", "Couldn't open a new tab: {{error}}", "error", err.Error()), "")
 				return
+			}
+			if groupCopy != nil && id != "" {
+				a.hdsSetPaneGroup(host, st, id, groupCopy)
 			}
 			// Open it now, not once the snapshot lists it: herdr has the
 			// pane, and its screen reads by id.
@@ -1446,6 +1458,23 @@ func (a *App) hdsSpaceRows(c *ui.Context, p *theme.Palette, sel hdsSel, ws herdr
 	// A unit is a row (hds_nest.go): a tab's further agents ride under its
 	// lead, and a drag moves them together.
 	units := hdsUnits(items)
+	if sel.Host != nil {
+		if groups := a.hdsTabGroups(sel.Host.ID); len(groups) > 0 {
+			hasGrouped := false
+			for _, u := range units {
+				if _, ok := groups[u.Lead.Tab.ID]; ok {
+					hasGrouped = true
+					break
+				}
+			}
+			if hasGrouped {
+				ui.Column(c.Key("rows:" + ws.ID)).Shrink(0).Children(func() {
+					a.hdsRenderBlocks(c, p, sel, "ws:"+ws.ID, units, false, activeTab, now, false, false)
+				})
+				return
+			}
+		}
+	}
 	canDrag := sel.Store != nil && len(units) >= 2
 	byID := map[string]hdsUnit{}
 	for _, u := range units {
@@ -1970,9 +1999,10 @@ func hdsLeaf(c *ui.Context, p *theme.Palette) ui.Element {
 
 func (a *App) hdsOpenCtx(m *hdsCtxMenu) {
 	a.hds.ctxMenu = m
+	a.hds.ctxSubOpen = ""
 }
 
-// hdsCtxMenuView is a row's or a chip's context menu: rename, mute, close.
+// hdsCtxMenuView is a row's, group's or chip's context menu: rename, group, mute, close.
 func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds
 	open := s.ctxMenu != nil
@@ -1989,7 +2019,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		x, y, dx := mrCtxPosC(c, m.x, m.y, w, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
 		panel.Absolute().Left(x).Top(y)
 		s.ctxPres.radix(panel, open, dx, 0, .5, .5)
+		var subAt ui.Rect
 		panel.Children(func() {
+			if m.group != nil {
+				a.hdsGroupCtxMenuItems(c, p, sel, m, open)
+				return
+			}
 			renameL, closeL := i18n.T("herdr.menu.renameTab", "Rename tab…"), i18n.T("herdr.menu.closeTab", "Close tab…")
 			muteL := i18n.T("herdr.menu.muteTab", "Mute notifications")
 			if m.muted {
@@ -2015,8 +2050,18 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					icon, iconFg, label = sbIPinFill, p.Primary, i18n.T("herdr.menu.unpin", "Unpin")
 				}
 				if sbMenuItem(c, p, "pin", icon, iconFg, label, p.Foreground, nil).Clicked() && open {
-					s.ctxMenu = nil
+					s.ctxMenu, s.ctxSubOpen = nil, ""
 					a.hdsSetPinned(sel.Host.ID, m.tab.ID, !m.pinned)
+				}
+				gb := sbMenuItem(c, p, "group", luLayers, p.Foreground, i18n.T("herdr.groups.addToGroup", "Group"), p.Foreground, func() {
+					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+				})
+				if s.ctxSubOpen == "group" {
+					gb.Background(p.Muted)
+					subAt = gb.Bounds()
+				}
+				if (gb.Clicked() || gb.Hovered()) && open {
+					s.ctxSubOpen = "group"
 				}
 			}
 			if m.pane != "" && sel.Host != nil {
@@ -2109,8 +2154,18 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 			}
 		})
-		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
-			s.ctxMenu = nil
+		var subPanel ui.Element
+		if open && s.ctxSubOpen == "group" && m.tab != nil && subAt.W > 0 {
+			subPanel = a.hdsGroupSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
+			m1SubPlace(c, "hds-ctx", "group", subPanel, subAt, x+w-4, subAt.Y)
+		} else {
+			m1SubGone("hds-ctx")
+		}
+		if open && panel.OverlayShortcut(0, ui.KeyEscape) {
+			s.ctxMenu, s.ctxSubOpen = nil, ""
+		}
+		if open && panel.PressedOutside() && (subPanel == ui.Element{} || subPanel.PressedOutside()) {
+			s.ctxMenu, s.ctxSubOpen = nil, ""
 		}
 	})
 }

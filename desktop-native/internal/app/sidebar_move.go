@@ -358,6 +358,7 @@ func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string
 	if len(a.mvProjects()) > 0 || a.mvAnyInProject(ids) {
 		sub("bmove", luFolderInput, mvLabel())
 	}
+	sub("bgroup", luLayers, i18n.T("sidebar.groups.group", "Group"))
 	if item("bfav", luStar, p.Foreground, sbSelFavLabel(a.sbAllFavorited(ids)), p.Foreground) {
 		a.sbFavoriteSelected(ids)
 		close()

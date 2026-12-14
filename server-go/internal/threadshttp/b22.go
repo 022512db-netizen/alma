@@ -1285,6 +1285,18 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		meta := jsonx.NewObject()
 		meta.Set("branchOf", srcID)
+		if srcMeta, ok := jsonx.AsObject(src.Val("metadata")); ok {
+			if tg, ok := jsonx.AsObject(srcMeta.Val("threadGroup")); ok {
+				if id, ok1 := tg.Val("id").(string); ok1 && strings.TrimSpace(id) != "" {
+					if name, ok2 := tg.Val("name").(string); ok2 && strings.TrimSpace(name) != "" {
+						tgCopy := jsonx.NewObject()
+						tgCopy.Set("id", strings.TrimSpace(id))
+						tgCopy.Set("name", strings.TrimSpace(name))
+						meta.Set("threadGroup", tgCopy)
+					}
+				}
+			}
+		}
 		if firstUser == 0 {
 			meta.Set("chronology", chron)
 		}

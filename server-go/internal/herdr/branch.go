@@ -187,6 +187,7 @@ func (r *Runtime) Branch(pane, message, mode string) (*jsonx.Object, error) {
 		return nil, err
 	}
 	newPane, _ := firstPaneID(made)
+	newTab, _ := firstTabID(made)
 	if newPane == "" {
 		cleanup("")
 		return nil, &RPCError{Code: "branch_failed", Message: "could not open a new tab for the branch"}
@@ -237,6 +238,9 @@ func (r *Runtime) Branch(pane, message, mode string) (*jsonx.Object, error) {
 	}
 	r.Hub.Kick()
 	out := obj("ok", true, "pane_id", newPane)
+	if newTab != "" {
+		out.Set("tab_id", newTab)
+	}
 	if fork != nil {
 		out.Set("session_id", fork.SessionID)
 	}
@@ -262,6 +266,7 @@ func (s *Service) branchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "expected {pane_id, message_id?, mode?}")
 		return nil
 	}
+	srcTab := s.tabIDForPane(pane)
 	s.Runtime.Transcripts.Prepare(pane)
 	out, err := s.Runtime.Branch(pane, message, mode)
 	if errors.Is(err, errRewindDefer) {
@@ -279,6 +284,13 @@ func (s *Service) branchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		}
 		rpcError(w, r, status, re.Code, re.Message)
 		return nil
+	}
+	if s.GroupsChanged != nil && srcTab != "" {
+		if newTab, ok := out.Val("tab_id").(string); ok && newTab != "" {
+			if g, ok := s.tabGroupOf(srcTab); ok {
+				s.setTabGroup(newTab, &g)
+			}
+		}
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil

@@ -4236,7 +4236,21 @@
             "filterEmpty": "Подходящих чатов нет"
         },
         "hideExternalChats": "Скрыть внешние чаты",
-        "showExternalChats": "Показать внешние чаты"
+        "showExternalChats": "Показать внешние чаты",
+        "groups": {
+            "group": "Группа",
+            "newGroup": "Новая группа…",
+            "newTitle": "Новая группа",
+            "renameTitle": "Переименовать группу",
+            "rename": "Переименовать группу…",
+            "namePlaceholder": "Название группы",
+            "emptyName": "Введите название группы",
+            "removeFromGroup": "Убрать из группы",
+            "newChat": "Новый чат в группе",
+            "archiveGroup": "Архивировать группу",
+            "ungroupAll": "Расформировать группу",
+            "menu": "Параметры группы"
+        }
     },
     "windowControls": {
         "minimize": "Свернуть",
@@ -7058,6 +7072,24 @@
             "dirty": "Незакоммиченные изменения в {{count}} файлах, ещё не в {{base}}",
             "ahead": "Не слито в {{base}}: новых коммитов — {{count}}",
             "landed": "Слито в {{base}}"
+        },
+        "groups": {
+            "addToGroup": "Группа",
+            "newGroup": "Новая группа…",
+            "newTitle": "Новая группа",
+            "renameTitle": "Переименовать группу",
+            "rename": "Переименовать группу…",
+            "namePlaceholder": "Название группы",
+            "emptyName": "Введите название группы",
+            "removeFromGroup": "Убрать из группы",
+            "newChat": "Новый чат в группе",
+            "pinGroup": "Закрепить группу",
+            "unpinGroup": "Открепить группу",
+            "ungroupAll": "Расформировать группу",
+            "menu": "Параметры группы",
+            "updateFailed": "Не удалось обновить группу: {{error}}",
+            "renameFailed": "Не удалось переименовать группу: {{error}}",
+            "dissolveFailed": "Не удалось расформировать группу: {{error}}"
         }
     },
     "themePicker": {

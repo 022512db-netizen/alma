@@ -24,6 +24,8 @@ export type HerdrHubMessage =
     | { type: 'status'; change: HerdrStatusChange }
     /** The pinned chats, in pin order: on connect and whenever they change. */
     | { type: 'pins'; tabs: string[] }
+    /** Thread groups (tabId -> {id, name}): on connect and whenever they change. */
+    | { type: 'groups'; groups: Record<string, { id: string; name: string }> }
     /** How many chats are archived (archive.ts): on connect and whenever it changes. */
     | { type: 'archived'; count: number }
     /**

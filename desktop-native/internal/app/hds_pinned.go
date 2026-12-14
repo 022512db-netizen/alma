@@ -184,20 +184,10 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 			blocked = true
 		}
 	}
-	snap := sel.State.Snapshot
 	units := hdsUnits(rows)
 	a.hdsFoldSection(c, p, "pn", i18n.T("herdr.sidebar.pinned", "Pinned"), len(units), blocked, &s.pinnedFolded, "alma.herdr.pinnedFolded", func() {
 		ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-			for _, u := range units {
-				u := u
-				space := ""
-				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Title()
-				}
-				ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-					a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
-				})
-			}
+			a.hdsRenderBlocks(c, p, sel, "pn", units, showProject, activeTab, now, false, false)
 		})
 	})
 }

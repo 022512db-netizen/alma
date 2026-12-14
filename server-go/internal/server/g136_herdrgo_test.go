@@ -65,6 +65,7 @@ func TestG136HerdrGo(t *testing.T) {
 	home, data := t.TempDir(), t.TempDir()
 	os.MkdirAll(filepath.Join(data, "herdr"), 0o755)
 	os.WriteFile(filepath.Join(data, "herdr", "pinned-tabs.json"), []byte(`["w1:t1"]`), 0o644)
+	os.WriteFile(filepath.Join(data, "herdr", "thread-groups.json"), []byte(`{"w1:t1":{"id":"grp_alpha","name":"Alpha"}}`), 0o644)
 	snap, _ := jsonx.Parse([]byte(`{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/w1"}]}`))
 	old := &g136Old{snap: snap.(*jsonx.Object)}
 	opts := herdr.RuntimeOptions{
@@ -166,8 +167,11 @@ func TestG136HerdrGo(t *testing.T) {
 		if m.Val("type") == "pins" && m.String() != `{"type":"pins","tabs":["w1:t1"]}` {
 			t.Fatal(m)
 		}
+		if m.Val("type") == "groups" && m.String() != `{"type":"groups","groups":{"w1:t1":{"id":"grp_alpha","name":"Alpha"}}}` {
+			t.Fatal(m)
+		}
 	}
-	if !strings.Contains(strings.Join(types, " "), "pins") {
+	if !strings.Contains(strings.Join(types, " "), "pins") || !strings.Contains(strings.Join(types, " "), "groups") {
 		t.Fatal(types)
 	}
 	// The pins a client sets reach the socket.
@@ -178,6 +182,19 @@ func TestG136HerdrGo(t *testing.T) {
 		m := read(ev)
 		if m.Val("type") == "pins" {
 			if m.String() != `{"type":"pins","tabs":["w2:t1"]}` {
+				t.Fatal(m)
+			}
+			break
+		}
+	}
+	// The groups a client sets reach the socket too.
+	if err := s.herdrSvc.GroupsChanged(ctx, map[string]herdr.ThreadGroup{"w2:t1": {ID: "grp_beta", Name: "Beta"}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		m := read(ev)
+		if m.Val("type") == "groups" {
+			if m.String() != `{"type":"groups","groups":{"w2:t1":{"id":"grp_beta","name":"Beta"}}}` {
 				t.Fatal(m)
 			}
 			break

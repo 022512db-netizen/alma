@@ -143,6 +143,18 @@ func (c *Client) HerdrPins(ctx context.Context, tabs []string) error {
 	return err
 }
 
+// HerdrGroups hands Node's herdr service the thread groups map Go just wrote,
+// for the clients on /ws/herdr.
+func (c *Client) HerdrGroups(ctx context.Context, groups *jsonx.Object) error {
+	if c.idleHerdr() {
+		return nil
+	}
+	b := jsonx.NewObject()
+	b.Set("groups", groups)
+	_, err := c.call(ctx, "/__alma_go/herdr/groups", b)
+	return err
+}
+
 // idleHerdr: the lazy child is idle, so no herdr service holds the lists
 // (a Node started later reads both files); G19b, killed by
 // ALMA_NODE_GEN_LAZY_HERDR=1.

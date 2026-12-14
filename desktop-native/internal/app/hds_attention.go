@@ -71,6 +71,10 @@ func hdsPrefFlag(key string, on bool) {
 // (Needs you has it). The open conversation's unit keeps the section it
 // was in when it was opened.
 func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) (working, settled []herdr.Conversation) {
+	return a.hdsSectionsGrouped(shown, urgent, activeTab, nil)
+}
+
+func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation) {
 	s := &a.hds
 	if activeTab != s.pinTab {
 		s.pinTab, s.pinSec = activeTab, ""
@@ -79,7 +83,27 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 	for _, cv := range urgent {
 		isUrgent[cv.RowID()] = true
 	}
-	for _, u := range hdsUnits(shown) {
+	units := hdsUnits(shown)
+	// Group cohesion: if any non-urgent unit in a ThreadGroup is Working,
+	// keep all non-urgent units of that group together in Working.
+	groupWorking := map[string]bool{}
+	if len(groups) > 0 {
+		for _, u := range units {
+			g, ok := groups[u.Lead.Tab.ID]
+			if !ok || g.ID == "" {
+				continue
+			}
+			asks, works := false, false
+			for _, cv := range u.rows() {
+				asks = asks || isUrgent[cv.RowID()]
+				works = works || (cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking)
+			}
+			if !asks && works {
+				groupWorking[g.ID] = true
+			}
+		}
+	}
+	for _, u := range units {
 		rows := u.rows()
 		asks, works, open := false, false, false
 		for _, cv := range rows {
@@ -96,6 +120,8 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 		}
 		sec := hdsSecSettled
 		if works {
+			sec = hdsSecWorking
+		} else if g, ok := groups[u.Lead.Tab.ID]; ok && groupWorking[g.ID] {
 			sec = hdsSecWorking
 		}
 		if open {
@@ -115,7 +141,12 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 
 func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent []herdr.Conversation, activeTab string, now int64) {
 	s := &a.hds
-	working, settled := a.hdsSections(shown, urgent, activeTab)
+	hostID := ""
+	if sel.Host != nil {
+		hostID = sel.Host.ID
+	}
+	groups := a.hdsTabGroups(hostID)
+	working, settled := a.hdsSectionsGrouped(shown, urgent, activeTab, groups)
 	if len(working) > 0 {
 		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(hdsUnits(working)), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
@@ -134,8 +165,8 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 		return
 	}
 	a.hdsScrubFeed(snap, project, settled, now) // hds_scrub.go
-	// By when each chat last moved, newest first.
-	for sec, rows := range hdsByTime(settled, time.UnixMilli(now)) {
+	// By when each chat last moved, newest first (grouped chats stay together in newest member's bucket).
+	for sec, rows := range hdsByTimeGrouped(settled, groups, time.UnixMilli(now)) {
 		if len(rows) == 0 {
 			continue
 		}
@@ -163,25 +194,9 @@ func (a *App) hdsTimeFold(sec int) (string, *bool, string) {
 // hdsTimeRows are a time section's chats, across spaces. Where each is is
 // kept for the scrubber to land on.
 func (a *App) hdsTimeRows(c *ui.Context, p *theme.Palette, sel hdsSel, key string, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
-	s := &a.hds
-	snap := sel.State.Snapshot
 	a.hds.accW = hdsAccWidth(c, rows, now)
 	ui.Column(c.Key(key+"-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-		for _, u := range hdsUnits(rows) {
-			u := u
-			id := u.Lead.RowID()
-			space := ""
-			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-				space = w.Title()
-			}
-			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
-			if r := el.LayoutBounds(); r.H > 0 {
-				s.rowAt[id] = r.Y
-			}
-			el.Children(func() {
-				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, false)
-			})
-		}
+		a.hdsRenderBlocks(c, p, sel, key, hdsUnits(rows), showProject, activeTab, now, false, true)
 	})
 }
 
@@ -259,18 +274,8 @@ func (a *App) hdsFoldHead(c *ui.Context, p *theme.Palette, key, label string, co
 // hdsWorkingRows are the agents at work, across spaces, newest first and
 // dimmed: nothing to do there yet. Hover or opening one lifts it.
 func (a *App) hdsWorkingRows(c *ui.Context, p *theme.Palette, sel hdsSel, rows []herdr.Conversation, showProject bool, activeTab string, now int64) {
-	snap := sel.State.Snapshot
 	a.hds.accW = hdsAccWidth(c, rows, now) // a section's own: Working's are spinners, not times
 	ui.Column(c.Key("wk-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
-		for _, u := range hdsUnits(rows) {
-			u := u
-			space := ""
-			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-				space = w.Title()
-			}
-			ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
-				a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, true)
-			})
-		}
+		a.hdsRenderBlocks(c, p, sel, "wk", hdsUnits(rows), showProject, activeTab, now, true, false)
 	})
 }
