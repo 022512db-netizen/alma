@@ -80,9 +80,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +95,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draganddrop.DragAndDropEvent
@@ -213,9 +216,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     var text by remember { mutableStateOf("") }
-    // What the field shows, with its caret; text set from outside (history,
-    // a restored draft) puts the caret at its end.
-    var field by remember { mutableStateOf(TextFieldValue("")) }
+    // TextFieldState backing BasicTextField so Modifier.contentReceiver
+    // accepts keyboard/clipboard image paste directly into attachments.
+    val fieldState = rememberTextFieldState(text)
+    var lastEmittedText by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<ComposerAttachment>>(emptyList()) }
     var showMenu by remember { mutableStateOf(false) }
     var showSendMenu by remember { mutableStateOf(false) }
@@ -494,6 +498,48 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
 
     fun pasteImages() {
         for (uri in clipboardImages()) addImageUri(uri)
+    }
+
+    val currentOnPasteImageBytes by rememberUpdatedState<(List<ByteArray>) -> Unit> { images ->
+        if (!hasVision) {
+            attachError = "This model can't read images."
+            return@rememberUpdatedState
+        }
+        for (bytes in images) addImage { AttachmentImage.jpeg(bytes) }
+    }
+    val imageReceiver = remember(context) {
+        ClipboardImagePaste.receiveContentListener(context) { images ->
+            currentOnPasteImageBytes(images)
+        }
+    }
+
+    LaunchedEffect(text) {
+        if (text != lastEmittedText && fieldState.text.toString() != text) {
+            lastEmittedText = text
+            fieldState.setTextAndPlaceCursorAtEnd(text)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { new ->
+            if (new == lastEmittedText && new == text) return@collect
+            when (justSent?.judge(new, android.os.SystemClock.uptimeMillis())) {
+                SentEcho.Verdict.Drop -> {
+                    justSent = null
+                    lastEmittedText = ""
+                    text = ""
+                    if (fieldState.text.isNotEmpty()) fieldState.setTextAndPlaceCursorAtEnd("")
+                }
+                SentEcho.Verdict.Disarm -> {
+                    justSent = null
+                    lastEmittedText = new
+                    text = new
+                }
+                else -> {
+                    lastEmittedText = new
+                    text = new
+                }
+            }
+        }
     }
 
     // A file the user copied (a PDF or Word document from another app's
@@ -1310,24 +1356,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 }
                 CompositionLocalProvider(LocalTextToolbar provides holdToolbar) {
                 BasicTextField(
-                    value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length)),
-                    onValueChange = { v ->
-                        field = v
-                        val new = v.text
-                        when (justSent?.judge(new, android.os.SystemClock.uptimeMillis())) {
-                            SentEcho.Verdict.Drop -> {
-                                justSent = null
-                                text = ""
-                            }
-                            SentEcho.Verdict.Disarm -> {
-                                justSent = null
-                                text = new
-                            }
-                            else -> text = new
-                        }
-                    },
+                    state = fieldState,
                     modifier = Modifier.fillMaxWidth().padding(end = if (micInField) 30.dp else 0.dp)
                         .alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
+                        .contentReceiver(imageReceiver)
                         .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
                         .onFocusChanged {
                         // A tap in the conversation clears the focus; the
@@ -1359,8 +1391,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                         },
                     textStyle = IosFont.message.copy(color = Theme.Personal.ink),
                     cursorBrush = SolidColor(Theme.accent),
-                    minLines = 1,
-                    maxLines = 6,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
                 )
                 }
                 // The empty field is the hold-to-talk button, keyboard up or

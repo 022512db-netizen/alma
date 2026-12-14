@@ -44,11 +44,11 @@ struct ComposerView: View {
     /// background never showed Paste File (Discord: deentu).
     @State private var pasteboardHasImages = false
     @State private var pasteboardHasFilesNow = false
-    /// Asks the field for the keyboard. Not read back: in the bottom bar
-    /// (`bottomBand`, a `safeAreaBar` on iOS 26.1+) it stays false while the
-    /// keyboard is up, so whether the field is being typed in comes from
-    /// UIKit (`editing`, see `FieldEditingProbe`).
-    @FocusState private var focused: Bool
+    /// Raised to ask the composer text view for the keyboard (`ChatComposerField`).
+    /// Whether the field is actively being typed in comes directly from UIKit's
+    /// `UITextViewDelegate` (`editing`), since `@FocusState` does not track a
+    /// field inside `safeAreaBar` on iOS 26.1+.
+    @State private var focusRequest = 0
     @State private var editing = false
     @Environment(\.personalChat) private var personalChat
     @Environment(Lightbox.self) private var lightbox: Lightbox?
@@ -215,7 +215,7 @@ struct ComposerView: View {
             Button {
                 Haptics.selection()
                 if text.isEmpty { setText("/") }
-                focused = true
+                requestFocus()
             } label: { Label(String(localized: "Skills"), systemImage: "sparkles") }
             if let more {
                 Divider()
@@ -372,48 +372,40 @@ struct ComposerView: View {
                         handsFree = false
                         sendSpoken()
                     } else {
-                        focused = true
+                        Task { @MainActor in focusRequest &+= 1 }
                     }
                 }, sendSymbol: handsFree ? "arrow.up" : "checkmark", sendLabel: handsFree ? "Send" : "Use these words", plain: true)
             } else {
-                TextField("", text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .font(.message)
-                    .foregroundStyle(Theme.Personal.ink)
-                    .focused($focused)
-                    .background(FieldEditingProbe(editing: $editing))
-                    .onKeyPress(.escape) {
+                ChatComposerField(
+                    text: $text,
+                    maxLines: 6,
+                    textColor: UIColor(Theme.Personal.ink),
+                    accessibilityLabel: model.editing != nil ? String(localized: "Edit message") : String(localized: "Message Alma"),
+                    accessibilityIdentifier: "composerField",
+                    focusRequest: focusRequest,
+                    onBeginEditing: { editing = true },
+                    onEndEditing: { editing = false },
+                    onReturn: {
+                        holdFocusUntil = Date().addingTimeInterval(0.6)
+                        if canSend { primaryAction(byKey: true) }
+                    },
+                    onEscape: {
                         if trigger != nil {
                             closeTrigger()
-                            return .handled
+                            return true
                         }
-                        guard model.replying != nil, model.editing == nil else { return .ignored }
+                        guard model.replying != nil, model.editing == nil else { return false }
                         cancelReply()
-                        return .handled
-                    }
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.isDisjoint(with: [.option, .control, .command]) else { return .ignored }
-                        holdFocusUntil = Date().addingTimeInterval(0.6)
-                        if TextComposition.isComposing {
-                            TextComposition.commitComposition()
-                            return .handled
-                        }
-                        TextComposition.keepEditing()
-                        if press.modifiers.contains(.shift) {
-                            TextComposition.insertNewline()
-                            return .handled
-                        }
-                        if canSend { primaryAction(byKey: true) }
-                        return .handled
-                    }
+                        return true
+                    },
+                    onDictate: startTapDictation,
+                    onPastePayloads: handlePastedImages
+                )
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
                     .padding(.leading, pieces ? 14 : card ? 12 : 4)
                     .padding(.trailing, (pieces ? 10 : 0) + (micShown ? Self.micWidth : 0))
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
-                    .accessibilityAction(named: "Dictate", startTapDictation)
-                    .accessibilityLabel(model.editing != nil ? "Edit message" : "Message Alma")
-                    .accessibilityIdentifier("composerField")
                     .overlay(alignment: .topLeading) {
                         if text.isEmpty {
                             let hint = model.editing != nil
@@ -446,7 +438,7 @@ struct ComposerView: View {
         .overlay(alignment: .bottomTrailing) { if micShown { fieldMic } }
         .overlay {
             if holdZone {
-                HoldToTalkZone(onTap: { focused = true },
+                HoldToTalkZone(onTap: { requestFocus() },
                                onHoldBegan: { beginHold(byZone: true) },
                                onMove: aimHold,
                                onRelease: endHold,
@@ -527,7 +519,7 @@ struct ComposerView: View {
                     PhraseSendButton(phrases: canSend || model.editing != nil ? [] : quickPhrases,
                                      onTap: {
                                          if stopping || guarded { return }
-                                         if live { primaryAction() } else { focused = true }
+                                         if live { primaryAction() } else { requestFocus() }
                                      },
                                      onPhrase: sendPhrase,
                                      size: sendSize) {
@@ -584,7 +576,7 @@ struct ComposerView: View {
         .composerGlassPiece(RoundedRectangle(cornerRadius: barRadius, style: .continuous),
                             id: "bar", in: glassSpace, on: !pieces)
         .contentShape(RoundedRectangle(cornerRadius: barRadius, style: .continuous))
-        .onTapGesture { focused = true }
+        .onTapGesture { requestFocus() }
         .overlay {
             RoundedRectangle(cornerRadius: barRadius, style: .continuous)
                 .strokeBorder(Theme.accent, lineWidth: 1.5)
@@ -631,9 +623,6 @@ struct ComposerView: View {
         }
         .onChange(of: text.isEmpty) { _, empty in
             if empty { heldWords = false }
-        }
-        .onChange(of: focused) { _, now in
-            if !now { closeTrigger() }
         }
         .onChange(of: hold == nil) { _, ended in
             if ended {
@@ -710,7 +699,7 @@ struct ComposerView: View {
                 justSent = nil
                 tokens = refs
                 setText(plain)
-                focused = true
+                requestFocus()
             }
         }
         .onChange(of: model.refill) { _, refill in
@@ -726,15 +715,15 @@ struct ComposerView: View {
                 setText(plain + "\n" + text)
             }
             attachments = refill.files.map(Self.attachment) + attachments
-            focused = true
+            requestFocus()
         }
         .onChange(of: model.replying) { old, new in
             // Picking Reply puts the cursor in the field, as in Messages.
-            if new != nil, new != old { focused = true }
+            if new != nil, new != old { requestFocus() }
         }
         .onChange(of: editing) { _, now in
-            focused = now
-            if !now, Date() < holdFocusUntil { focused = true }
+            if !now { closeTrigger() }
+            if !now, Date() < holdFocusUntil { requestFocus() }
         }
         .onChange(of: editing) { _, now in model.composerFocused = now }
         .onChange(of: model.isGenerating) { was, now in
@@ -881,10 +870,20 @@ struct ComposerView: View {
         attachments.append(ComposerAttachment(kind: .file(bytes: data.count), dataURL: "data:\(mime);base64," + data.base64EncodedString(), mediaType: mime, filename: filename))
     }
 
-    /// The edit menu offers no Paste for an image alone, so the + menu does.
+    /// Pastes clipboard images via the + menu (as well as keyboard/edit-menu
+    /// paste directly into `ChatComposerField`).
     private func pasteImages() {
-        for image in UIPasteboard.general.images ?? [] {
-            Task { await addImage { AttachmentImage.jpeg(from: image) } }
+        handlePastedImages(ClipboardImagePaste.extractImages(from: .general))
+    }
+
+    private func handlePastedImages(_ payloads: [PastedImage]) {
+        guard !payloads.isEmpty else { return }
+        guard hasVision else {
+            attachError = String(localized: "This model can't read images.")
+            return
+        }
+        for payload in payloads.prefix(8) {
+            Task { await addImage { payload.attachmentJPEG() } }
         }
     }
 
@@ -896,7 +895,7 @@ struct ComposerView: View {
     }
 
     private func readPasteboard() {
-        pasteboardHasImages = UIPasteboard.general.hasImages
+        pasteboardHasImages = ClipboardImagePaste.pasteboardHasImages()
         pasteboardHasFilesNow = Self.pasteboardHasFiles
     }
 
@@ -993,7 +992,20 @@ struct ComposerView: View {
         setText("")
         tokens = []
         restoreDraft()
-        focused = false
+        dismissFocus()
+    }
+
+    private func requestFocus() {
+        if tapDictating {
+            Task { @MainActor in focusRequest &+= 1 }
+        } else {
+            focusRequest &+= 1
+        }
+    }
+
+    private func dismissFocus() {
+        editing = false
+        hideKeyboard()
     }
 
     /// Put the thread's unsent text and attachments back into the field.
@@ -1022,6 +1034,7 @@ struct ComposerView: View {
     /// aborts in NSTextStorage — TestFlight crashes after a voice input
     /// method's echo was dropped or the draft was swapped. Forget it.
     private func setText(_ new: String) {
+        TextComposition.endComposition()
         text = new
         TextComposition.dropUndo()
     }
@@ -1165,7 +1178,7 @@ struct ComposerView: View {
     private func startTapDictation() {
         handsFree = false
         Haptics.impact(.light)
-        focused = false
+        dismissFocus()
         Task { await dictation.start() }
     }
 
@@ -1177,7 +1190,7 @@ struct ComposerView: View {
         holdByZone = byZone
         holdByMic = byMic
         // As in WeChat, the keyboard goes away for the recording.
-        focused = false
+        dismissFocus()
         holdNoteTask?.cancel()
         holdNote = nil
         holdAim = .none
@@ -1208,7 +1221,7 @@ struct ComposerView: View {
 
     private func endHold(_ outcome: HoldToTalk.Outcome) {
         if outcome == .tap {
-            focused = true
+            requestFocus()
             return
         }
         guard hold == .recording else { return }
@@ -1280,7 +1293,7 @@ struct ComposerView: View {
             let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             setText(typed.isEmpty ? words : text + (text.last?.isWhitespace == true ? "" : " ") + words)
             heldWords = true
-            focused = true
+            requestFocus()
         }
     }
 
@@ -1335,7 +1348,7 @@ struct ComposerView: View {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         setText(typed.isEmpty ? out : text + (text.last?.isWhitespace == true ? "" : " ") + out)
         heldWords = true
-        focused = true
+        requestFocus()
         if cleaned.isEmpty {
             Haptics.notify(.warning)
             note(HoldToTalkWords.polishFailed, for: 3)
@@ -1371,7 +1384,7 @@ struct ComposerView: View {
             }
         }
         ShareInbox.remove(p.id)
-        focused = true
+        requestFocus()
     }
 
     private func takeIntent() {
@@ -1396,7 +1409,7 @@ struct ComposerView: View {
     /// for it; a refused one gets the "Microphone is off" alert.
     private func listenForShortcut() {
         guard hold == nil, !dictation.isActive else { return }
-        focused = false
+        dismissFocus()
         holdNoteTask?.cancel()
         holdNote = nil
         if case .offline = app.status {
@@ -1800,50 +1813,6 @@ struct CameraPicker: UIViewControllerRepresentable {
             parent.onImage(nil)
             parent.dismiss()
         }
-    }
-}
-
-/// Whether the field it sits behind is being typed in, from UIKit's own
-/// begin/end editing: the field whose frame overlaps this view's.
-private struct FieldEditingProbe: UIViewRepresentable {
-    @Binding var editing: Bool
-
-    func makeUIView(context: Context) -> Probe {
-        let view = Probe()
-        view.isUserInteractionEnabled = false
-        view.onChange = { editing = $0 }
-        return view
-    }
-    func updateUIView(_ view: Probe, context: Context) { view.onChange = { editing = $0 } }
-
-    final class Probe: UIView {
-        var onChange: ((Bool) -> Void)?
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            let center = NotificationCenter.default
-            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
-                center.addObserver(self, selector: #selector(began(_:)), name: name, object: nil)
-            }
-            for name in [UITextView.textDidEndEditingNotification, UITextField.textDidEndEditingNotification] {
-                center.addObserver(self, selector: #selector(ended(_:)), name: name, object: nil)
-            }
-        }
-        required init?(coder: NSCoder) { nil }
-
-        /// The field over this view, in the same screen: a sheet's field
-        /// that happens to lie over the composer is not it.
-        private func mine(_ note: Notification) -> Bool {
-            guard let field = note.object as? UIView, let window, field.window === window,
-                  let screen = Self.controller(of: self), Self.controller(of: field) === screen else { return false }
-            return field.convert(field.bounds, to: nil).intersects(convert(bounds, to: nil))
-        }
-        private static func controller(of view: UIView) -> UIViewController? {
-            var next: UIResponder? = view
-            while let r = next { if let c = r as? UIViewController { return c }; next = r.next }
-            return nil
-        }
-        @objc private func began(_ note: Notification) { if mine(note) { onChange?(true) } }
-        @objc private func ended(_ note: Notification) { if mine(note) { onChange?(false) } }
     }
 }
 

@@ -1,10 +1,12 @@
 // The composer's text field. SwiftUI's TextField pastes text only, so a
 // screenshot on the clipboard could not reach the agent; this text view
-// takes images from Paste (the edit menu or a hardware ⌘V) as attachments
-// and grows with its text like the field it replaces.
+// takes images from Paste (the keyboard toolbar, edit menu, item providers
+// or a hardware ⌘V) as attachments and grows with its text like the field
+// it replaces.
 
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct AgentComposerField: UIViewRepresentable {
     @Binding var text: String
@@ -54,10 +56,15 @@ struct AgentComposerField: UIViewRepresentable {
         view.onEscape = onEscape
         if context.coordinator.focusRequest != focusRequest {
             context.coordinator.focusRequest = focusRequest
-            DispatchQueue.main.async { view.becomeFirstResponder() }
+            DispatchQueue.main.async {
+                if view.window != nil { view.becomeFirstResponder() }
+            }
         }
         view.placeholder.text = placeholder
-        if view.text != text {
+        view.updatePlaceholder()
+        let externalChange = text != context.coordinator.lastBoundText
+        context.coordinator.lastBoundText = text
+        if view.text != text, (view.markedTextRange == nil || externalChange) {
             view.text = text
             // Typing undo recorded against the old text must not outlive it:
             // undone after the text was set here (cleared after a send), it
@@ -65,6 +72,7 @@ struct AgentComposerField: UIViewRepresentable {
             // (TestFlight crash, iPad 26.7, the shortcut bar's Undo).
             view.undoManager?.removeAllActions()
             view.updatePlaceholder()
+            view.invalidateIntrinsicContentSize()
         }
     }
 
@@ -85,9 +93,11 @@ struct AgentComposerField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: AgentComposerField
         var focusRequest: Int
+        var lastBoundText: String
         init(parent: AgentComposerField) {
             self.parent = parent
             focusRequest = parent.focusRequest
+            lastBoundText = parent.text
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -111,14 +121,22 @@ struct AgentComposerField: UIViewRepresentable {
     }
 }
 
-final class PastingTextView: UITextView {
-    var onPasteImages: (([UIImage]) -> Void)?
+final class PastingTextView: UITextView, UITextPasteDelegate {
+    var pasteboard: UIPasteboard = .general
+    var onPastePayloads: (([PastedImage]) -> Void)? {
+        didSet { updatePasteConfiguration() }
+    }
+    var onPasteImages: (([UIImage]) -> Void)? {
+        didSet { updatePasteConfiguration() }
+    }
     var onEscape: (() -> Bool)?
     let placeholder = UILabel()
     /// A bare Return is down on a hardware keyboard, with no word being
     /// composed: the newline it is about to type is a send instead. While
     /// an input method composes, Return commits the word, not a newline.
     var hardwareReturn = false
+
+    private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if markedTextRange == nil, presses.contains(where: { $0.key?.keyCode == .keyboardEscape }), onEscape?() == true { return }
@@ -151,11 +169,31 @@ final class PastingTextView: UITextView {
             placeholder.topAnchor.constraint(equalTo: topAnchor),
             placeholder.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor),
         ])
+        pasteDelegate = self
+        updatePasteConfiguration()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func updatePlaceholder() { placeholder.isHidden = !text.isEmpty }
+    func updatePlaceholder() {
+        placeholder.isHidden = !text.isEmpty || (placeholder.text?.isEmpty ?? true)
+    }
+
+    private func updatePasteConfiguration() {
+        pasteConfiguration = ClipboardImagePaste.pasteConfiguration(acceptingImages: acceptsImages)
+    }
+
+    private func deliverPastedImages(_ payloads: [PastedImage]) {
+        guard !payloads.isEmpty else { return }
+        if let onPastePayloads {
+            onPastePayloads(payloads)
+            return
+        }
+        if let onPasteImages {
+            let images = payloads.compactMap { $0.uiImage() }
+            if !images.isEmpty { onPasteImages(images) }
+        }
+    }
 
     /// Scrolls exactly when the text is taller than the field as laid out.
     /// Deciding from the line cap left the field unscrollable whenever it was
@@ -181,19 +219,58 @@ final class PastingTextView: UITextView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        // `hasImages` doesn't read the clipboard, so it shows no paste notice.
-        if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }
+        // `pasteboardHasImages` inspects only `hasImages` and `types`, so iOS
+        // shows no paste permission notice.
+        if action == #selector(paste(_:)), acceptsImages, ClipboardImagePaste.pasteboardHasImages(pasteboard) {
+            return true
+        }
         return super.canPerformAction(action, withSender: sender)
     }
 
     override func paste(_ sender: Any?) {
-        let board = UIPasteboard.general
-        guard board.hasImages, let images = board.images, !images.isEmpty else {
-            super.paste(sender)
+        if acceptsImages, ClipboardImagePaste.pasteboardHasImages(pasteboard) {
+            let payloads = ClipboardImagePaste.extractImages(from: pasteboard)
+            if !payloads.isEmpty {
+                // A copied image often carries its file name or URL as text too;
+                // the image is what was meant.
+                deliverPastedImages(payloads)
+                return
+            }
+        }
+        super.paste(sender)
+    }
+
+    override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+        if acceptsImages, itemProviders.contains(where: ClipboardImagePaste.hasImage) {
+            return true
+        }
+        return super.canPaste(itemProviders)
+    }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+        if acceptsImages {
+            let imageProviders = itemProviders.filter(ClipboardImagePaste.hasImage)
+            if !imageProviders.isEmpty {
+                ClipboardImagePaste.loadImages(from: imageProviders) { [weak self] payloads in
+                    self?.deliverPastedImages(payloads)
+                }
+                return
+            }
+        }
+        super.paste(itemProviders: itemProviders)
+    }
+
+    func textPasteConfigurationSupporting(
+        _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
+        transform item: any UITextPasteItem
+    ) {
+        guard acceptsImages, ClipboardImagePaste.hasImage(item.itemProvider) else {
+            item.setDefaultResult()
             return
         }
-        // A copied image often carries its file name or URL as text too;
-        // the image is what was meant.
-        onPasteImages?(images)
+        item.setNoResult()
+        ClipboardImagePaste.loadImages(from: [item.itemProvider]) { [weak self] payloads in
+            self?.deliverPastedImages(payloads)
+        }
     }
 }
