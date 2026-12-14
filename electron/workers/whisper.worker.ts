@@ -8,21 +8,15 @@
  * here instead; whisper-service.ts talks to it through messages.
  */
 import { parentPort } from 'node:worker_threads';
-
-interface NativeWhisperContext {
-    transcribeData(
-        audioData: ArrayBuffer,
-        options?: { language?: string; maxThreads?: number }
-    ): {
-        stop: () => Promise<void>;
-        promise: Promise<{ result: string; isAborted: boolean }>;
-    };
-    release(): Promise<void>;
-}
+import {
+    buildTranscribeOptions,
+    initWhisperWithFallback,
+    type WhisperContext,
+} from '../whisper-loader';
 
 type WorkerRequest =
     | { id: number; type: 'init'; filePath: string; useGpu: boolean }
-    | { id: number; type: 'transcribe'; audio: ArrayBuffer; language?: string; maxThreads?: number }
+    | { id: number; type: 'transcribe'; audio: ArrayBuffer; language?: string; maxThreads?: number; prompt?: string }
     | { id: number; type: 'stop' }
     | { id: number; type: 'release' };
 
@@ -30,28 +24,28 @@ if (!parentPort) {
     throw new Error('whisper.worker must be run as a worker_thread');
 }
 
-/** Error prefix whisper-service.ts recognizes to fall back to loading on the main thread. */
-const MODULE_LOAD_FAILED = 'WHISPER_MODULE_LOAD_FAILED';
-
-let context: NativeWhisperContext | null = null;
+let context: WhisperContext | null = null;
+let loadedFilePath = '';
 let stopCurrent: (() => Promise<void>) | null = null;
 
 async function handle(req: WorkerRequest): Promise<unknown> {
     switch (req.type) {
         case 'init': {
-            const whisperModule = await import('@fugood/whisper.node').catch(err => {
-                throw new Error(`${MODULE_LOAD_FAILED}: ${err instanceof Error ? err.message : String(err)}`);
-            });
-            const initWhisper = whisperModule.initWhisper || whisperModule.default?.initWhisper;
-            if (!initWhisper) throw new Error('initWhisper function not found in whisper module');
             if (context) await context.release().catch(() => {});
             context = null;
-            context = (await initWhisper({ filePath: req.filePath, useGpu: req.useGpu })) as unknown as NativeWhisperContext;
-            return null;
+            loadedFilePath = '';
+            const initialized = await initWhisperWithFallback({ filePath: req.filePath, useGpu: req.useGpu });
+            context = initialized.context;
+            loadedFilePath = req.filePath;
+            return { variant: initialized.variant, useGpu: initialized.useGpu };
         }
         case 'transcribe': {
             if (!context) throw new Error('Whisper not initialized. Call initialize() first.');
-            const { stop, promise } = context.transcribeData(req.audio, { language: req.language, maxThreads: req.maxThreads });
+            const opts = buildTranscribeOptions(
+                { language: req.language, maxThreads: req.maxThreads, prompt: req.prompt },
+                loadedFilePath
+            );
+            const { stop, promise } = context.transcribeData(req.audio, opts);
             stopCurrent = stop;
             try {
                 const result = await promise;
@@ -66,6 +60,7 @@ async function handle(req: WorkerRequest): Promise<unknown> {
         case 'release':
             if (context) await context.release();
             context = null;
+            loadedFilePath = '';
             return null;
     }
 }

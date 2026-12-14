@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "dependencies": {
-    "@fugood/whisper.node": "1.0.11",
+    "@fugood/whisper.node": "1.1.3",
     "@napi-rs/canvas": "0.1.88",
     "better-sqlite3": "12.4.1",
     "node-pty": "1.1.0-beta43",

@@ -111,12 +111,15 @@ Alma.app/Contents/Resources/        (Windows/Linux: next to the executable)
   that, prebuilds for other platforms are pruned.
 - **Speech input**: `@fugood/whisper.node` and its default build for the
   target, `@fugood/node-whisper-<platform>-<arch>`, are pinned to the same
-  version. They live in `lib/node_modules`, where `spFindWhisper`
+  version (plus `@fugood/node-whisper-win32-<arch>-vulkan` on Windows for GPU
+  acceleration with automatic CPU fallback when Vulkan is absent or fails to
+  initialize). They live in `lib/node_modules`, where `spFindWhisper`
   (`internal/app/speech_whisper.go`) looks; `ALMA_WHISPER_NODE` and
-  `ALMA_WHISPER_MODULE` still override that lookup. npm also installs the
-  Vulkan and CUDA builds on Linux and Windows (50–165 MB each). Those are
-  removed because the helper never asks for a variant. A host build checks
-  that `loadWhisperModule()` resolves.
+  `ALMA_WHISPER_MODULE` still override that lookup. Unused GPU/browser builds
+  (CUDA and WASM everywhere, and Vulkan on non-Windows targets) are removed.
+  A host build checks that `loadWhisperModule()` resolves (and on Windows,
+  that `loadWhisperModule('vulkan')` loads Vulkan or falls back cleanly to
+  CPU).
 - **mygo.json** is generated:
   - name, slug, identifier and version, with `main` set to this module's import path;
   - the icon `resources/icon.png` and `urlSchemes: ["alma"]`;

@@ -201,7 +201,8 @@ func selfTestWhisper(ctx context.Context, bundle string, env []string) (map[stri
 	node = sidecar.Z1BundleNode(bundle, node)
 	module := filepath.Join(bundle, "lib", "node_modules", "@fugood", "whisper.node")
 	r := map[string]any{"node": node, "module": module}
-	cmd := exec.CommandContext(ctx, node, "-e", "require(process.env.ALMA_WHISPER_MODULE).loadWhisperModule().then(()=>console.log('ok'),e=>{console.error(String(e));process.exit(1)})")
+	script := "require(process.env.ALMA_WHISPER_MODULE).loadWhisperModule(process.platform === 'win32' ? 'vulkan' : undefined).then(()=>console.log('ok'),e=>{console.error(String(e));process.exit(1)})"
+	cmd := exec.CommandContext(ctx, node, "-e", script)
 	cmd.Env = append(append(os.Environ(), env...), "ALMA_WHISPER_MODULE="+module)
 	out, err := cmd.CombinedOutput()
 	r["output"] = strings.TrimSpace(string(out))

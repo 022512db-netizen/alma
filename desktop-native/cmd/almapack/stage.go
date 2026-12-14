@@ -42,9 +42,14 @@ const loadCheck = "const D=require('better-sqlite3');new D(':memory:').prepare('
 
 const whisperPkg = "@fugood/whisper.node"
 
-// whisperCheck loads whisper.node's binding the way the speech helper's
+// whisperCheck loads whisper.node's default binding the way the speech helper's
 // initWhisper does.
 const whisperCheck = "require('@fugood/whisper.node').loadWhisperModule().then(()=>console.log('whisper.node ok'),e=>{console.error(e);process.exit(1)})"
+
+// whisperVulkanCheck exercises whisper.node's Vulkan variant on Windows: loads
+// -vulkan when vulkan-1.dll is present, and proves automatic fallback to the
+// default CPU package on headless runners without a Vulkan runtime.
+const whisperVulkanCheck = "require('@fugood/whisper.node').loadWhisperModule('vulkan').then(()=>console.log('whisper.node vulkan/fallback ok'),e=>{console.error(e);process.exit(1)})"
 
 // whisperPlatformPkg is whisper.node's default build for the target.
 func (p *packer) whisperPlatformPkg() string {
@@ -53,11 +58,28 @@ func (p *packer) whisperPlatformPkg() string {
 	return "@fugood/node-whisper-" + platform + "-" + arch
 }
 
-// pruneWhisperVariants drops whisper.node's Vulkan and CUDA builds (50 and
-// 110-165 MB), which npm installs as optional dependencies on Linux and
-// Windows: the speech helper only loads the default one.
-func pruneWhisperVariants(nm string) {
-	for _, suf := range []string{"-vulkan", "-cuda"} {
+// whisperVulkanPkg is whisper.node's Vulkan GPU build when the target ships
+// one. Windows ships -vulkan alongside the default CPU build for GPU
+// acceleration across Intel Arc/Xe, AMD, and NVIDIA GPUs (with automatic CPU
+// fallback when Vulkan is absent or fails to initialize). macOS already ships
+// Metal in its default build, and Linux x64 ships the AVX2 CPU build.
+func (p *packer) whisperVulkanPkg() string {
+	if p.goos != "windows" {
+		return ""
+	}
+	return p.whisperPlatformPkg() + "-vulkan"
+}
+
+// pruneWhisperVariants drops unused whisper.node builds that npm installs as
+// optional dependencies: CUDA (110-165 MB) and browser WASM (9 MB) everywhere,
+// and Vulkan (50 MB) on non-Windows targets. Windows keeps its -vulkan build.
+func pruneWhisperVariants(nm, goos string) {
+	os.RemoveAll(filepath.Join(nm, "@fugood", "node-whisper-wasm"))
+	sufs := []string{"-cuda"}
+	if goos != "windows" {
+		sufs = append(sufs, "-vulkan")
+	}
+	for _, suf := range sufs {
 		matches, _ := filepath.Glob(filepath.Join(nm, "@fugood", "node-whisper-*"+suf))
 		for _, m := range matches {
 			os.RemoveAll(m)
@@ -375,13 +397,17 @@ func (p *packer) stage() error {
 	}
 	// Speech input (internal/app/speech_whisper.go) runs
 	// @fugood/whisper.node under this Node from lib/node_modules: the
-	// binding and its default build for the target. whisper.node pins its
-	// platform packages to its own version.
+	// binding, its default build for the target, and (on Windows) its Vulkan
+	// GPU build with safe runtime fallback to the CPU build. whisper.node
+	// pins its platform packages to its own version.
 	wv, err := p.pkgVersion(whisperPkg, manifest)
 	if err != nil {
 		return fmt.Errorf("speech input: %w", err)
 	}
 	deps[whisperPkg], deps[p.whisperPlatformPkg()] = wv, wv
+	if vk := p.whisperVulkanPkg(); vk != "" {
+		deps[vk] = wv
+	}
 	pj, _ := json.MarshalIndent(map[string]any{"name": "alma-server-runtime", "version": p.version, "private": true, "dependencies": deps}, "", "  ")
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), append(pj, '\n'), 0o644); err != nil {
 		return err
@@ -426,7 +452,13 @@ func (p *packer) stage() error {
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), []byte("{ \"type\": \"module\" }\n"), 0o644); err != nil {
 		return err
 	}
-	pruneWhisperVariants(filepath.Join(lib, "node_modules"))
+	pruneWhisperVariants(filepath.Join(lib, "node_modules"), p.goos)
+	if vk := p.whisperVulkanPkg(); vk != "" {
+		vkAddon := filepath.Join(lib, "node_modules", filepath.FromSlash(vk), "index.node")
+		if !exists(vkAddon) {
+			return fmt.Errorf("%s is missing after npm install (%s)", vk, vkAddon)
+		}
+	}
 	if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {
 		return err
 	}
@@ -444,6 +476,11 @@ func (p *packer) stage() error {
 		}
 		if err := command(lib, nil, node, "-e", whisperCheck); err != nil {
 			return fmt.Errorf("%s does not load under the bundled Node: %w", whisperPkg, err)
+		}
+		if p.whisperVulkanPkg() != "" {
+			if err := command(lib, nil, node, "-e", whisperVulkanCheck); err != nil {
+				return fmt.Errorf("%s vulkan/fallback check failed under the bundled Node: %w", whisperPkg, err)
+			}
 		}
 		if os.Getenv("ALMA_WHISPER_BINARY") != "" && p.goos == "linux" && p.goarch == "amd64" {
 			// whisperAddFast: the prebuilt build stays the one CPUs without AVX2 load.

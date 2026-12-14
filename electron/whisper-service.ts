@@ -3,26 +3,30 @@ import fs from 'fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { app } from './headless/electron-shim';
+import {
+    WHISPER_MODULE_LOAD_FAILED,
+    buildTranscribeOptions,
+    defaultWhisperThreads,
+    initWhisperWithFallback,
+    type WhisperContext,
+    type WhisperInitOptions,
+    type WhisperInitResult,
+} from './whisper-loader';
 
-// Types for @fugood/whisper.node
-interface WhisperContext {
-    transcribeData(
-        audioData: ArrayBuffer,
-        options?: {
-            language?: string;
-            maxThreads?: number;
-            onProgress?: (progress: number) => void;
-        }
-    ): {
-        stop: () => Promise<void>;
-        promise: Promise<{ result: string; segments: Array<{ text: string; t0: number; t1: number }>; isAborted: boolean }>;
-    };
-    release(): Promise<void>;
+export interface WhisperWorkerLike {
+    on(event: 'message', listener: (msg: { id: number; ok: boolean; value?: unknown; error?: string }) => void): unknown;
+    on(event: 'error', listener: (err: unknown) => void): unknown;
+    on(event: 'exit', listener: (code: number) => void): unknown;
+    postMessage(value: unknown, transferList?: ReadonlyArray<ArrayBuffer>): void;
+    terminate(): Promise<number>;
 }
 
-type InitWhisperFn = (options: { filePath: string; useGpu?: boolean }) => Promise<WhisperContext>;
-
-let initWhisper: InitWhisperFn | null = null;
+export interface WhisperServiceDeps {
+    modelsDir?: string;
+    spawnWorker?: () => WhisperWorkerLike;
+    initLocal?: (options: WhisperInitOptions) => Promise<WhisperInitResult>;
+    fileExists?: (filePath: string) => boolean;
+}
 
 /**
  * Load the model in a worker_thread (electron/workers/whisper.worker.ts). The
@@ -34,7 +38,7 @@ function spawnWhisperWorker(): Worker {
     return new Worker(path.join(path.dirname(fileURLToPath(import.meta.url)), 'whisper.worker.js'));
 }
 
-function createWorkerContext(worker: Worker, filePath: string, useGpu: boolean): Promise<WhisperContext> {
+function createWorkerContext(worker: WhisperWorkerLike, filePath: string, useGpu: boolean): Promise<WhisperContext> {
     let nextId = 1;
     const pending = new Map<number, { resolve: (value: unknown) => void; reject: (err: Error) => void }>();
     const failAll = (err: Error) => {
@@ -62,12 +66,19 @@ function createWorkerContext(worker: Worker, filePath: string, useGpu: boolean):
         transcribeData(audioData, options) {
             return {
                 stop: () => call({ type: 'stop' }).then(() => undefined),
-                promise: call({ type: 'transcribe', audio: audioData, language: options?.language, maxThreads: options?.maxThreads }, [audioData]).then(
-                    value => ({
-                        ...(value as { result: string; isAborted: boolean }),
-                        segments: [],
-                    })
-                ),
+                promise: call(
+                    {
+                        type: 'transcribe',
+                        audio: audioData,
+                        language: options?.language,
+                        maxThreads: options?.maxThreads,
+                        prompt: options?.prompt,
+                    },
+                    [audioData]
+                ).then(value => ({
+                    ...(value as { result: string; isAborted: boolean }),
+                    segments: [],
+                })),
             };
         },
         async release() {
@@ -114,35 +125,34 @@ function resampleAudio(audioData: Float32Array, fromSampleRate: number, toSample
     return result;
 }
 
-class WhisperService {
+function float32ToPcm16Buffer(audioData: Float32Array): ArrayBuffer {
+    const int16Data = new Int16Array(audioData.length);
+    for (let i = 0; i < audioData.length; i++) {
+        // Clamp and scale from [-1, 1] to [-32768, 32767]
+        const sample = Math.max(-1, Math.min(1, audioData[i]));
+        int16Data[i] = sample < 0 ? sample * 32768 : sample * 32767;
+    }
+    return int16Data.buffer;
+}
+
+export class WhisperService {
     private whisperContext: WhisperContext | null = null;
     private modelsDir: string;
     private currentModelId: string | null = null;
+    private currentModelPath: string | null = null;
     private currentLanguage: string = 'auto';
     private isInitializing: boolean = false;
+    private disableGpu: boolean = false;
+    private readonly spawnWorker: () => WhisperWorkerLike;
+    private readonly initLocal: (options: WhisperInitOptions) => Promise<WhisperInitResult>;
+    private readonly fileExists: (filePath: string) => boolean;
 
-    constructor() {
+    constructor(deps: WhisperServiceDeps = {}) {
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
-        this.modelsDir = path.join(userDataPath, 'whisper_models');
-    }
-
-    private async loadWhisperModule(): Promise<void> {
-        if (initWhisper) return;
-
-        try {
-            // Dynamic import of the native module
-            const whisperModule = await import('@fugood/whisper.node');
-            initWhisper = whisperModule.initWhisper || whisperModule.default?.initWhisper;
-
-            if (!initWhisper) {
-                throw new Error('initWhisper function not found in whisper module');
-            }
-
-            console.log('[WhisperService] Whisper module loaded successfully');
-        } catch (error) {
-            console.error('[WhisperService] Failed to load @fugood/whisper.node:', error);
-            throw new Error('Failed to load whisper module. Please ensure @fugood/whisper.node is installed correctly.');
-        }
+        this.modelsDir = deps.modelsDir ?? path.join(userDataPath, 'whisper_models');
+        this.spawnWorker = deps.spawnWorker ?? spawnWhisperWorker;
+        this.initLocal = deps.initLocal ?? (opts => initWhisperWithFallback(opts));
+        this.fileExists = deps.fileExists ?? (filePath => fs.existsSync(filePath));
     }
 
     getModelPath(modelId: string): string {
@@ -150,7 +160,7 @@ class WhisperService {
     }
 
     isModelDownloaded(modelId: string): boolean {
-        return fs.existsSync(this.getModelPath(modelId));
+        return this.fileExists(this.getModelPath(modelId));
     }
 
     getDownloadedModels(): string[] {
@@ -160,6 +170,56 @@ class WhisperService {
 
         const files = fs.readdirSync(this.modelsDir);
         return files.filter(f => f.startsWith('ggml-') && f.endsWith('.bin')).map(f => f.replace('ggml-', '').replace('.bin', ''));
+    }
+
+    private async initContext(modelPath: string): Promise<WhisperContext> {
+        let worker: WhisperWorkerLike | null = null;
+        try {
+            worker = this.spawnWorker();
+        } catch (error) {
+            console.warn('[WhisperService] Could not start the whisper worker, loading on the main thread:', error);
+        }
+
+        const useGpu = !this.disableGpu;
+
+        // Use GPU acceleration (Metal on macOS, Vulkan on Windows with safe CPU fallback).
+        if (worker) {
+            try {
+                return await createWorkerContext(worker, modelPath, useGpu);
+            } catch (error) {
+                if (useGpu && error instanceof Error && error.message === 'whisper worker exited') {
+                    console.warn('[WhisperService] Whisper worker exited during GPU init, retrying on CPU');
+                    this.disableGpu = true;
+                    const retryWorker = this.spawnWorker();
+                    try {
+                        return await createWorkerContext(retryWorker, modelPath, false);
+                    } catch (retryError) {
+                        if (!(retryError instanceof Error && retryError.message.startsWith(WHISPER_MODULE_LOAD_FAILED))) {
+                            throw retryError;
+                        }
+                        console.warn('[WhisperService] Whisper module unavailable in the worker, loading on the main thread:', retryError);
+                        worker = null;
+                    }
+                } else if (error instanceof Error && error.message.startsWith(WHISPER_MODULE_LOAD_FAILED)) {
+                    // The native module could not load inside the worker (packaging); keep speech input working.
+                    console.warn('[WhisperService] Whisper module unavailable in the worker, loading on the main thread:', error);
+                    worker = null;
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        try {
+            const initialized = await this.initLocal({ filePath: modelPath, useGpu: !this.disableGpu });
+            return initialized.context;
+        } catch (error) {
+            if (error instanceof Error && error.message.startsWith(WHISPER_MODULE_LOAD_FAILED)) {
+                console.error('[WhisperService] Failed to load @fugood/whisper.node:', error);
+                throw new Error('Failed to load whisper module. Please ensure @fugood/whisper.node is installed correctly.');
+            }
+            throw error;
+        }
     }
 
     async initialize(modelId: string, language: string = 'auto'): Promise<void> {
@@ -180,7 +240,7 @@ class WhisperService {
         try {
             const modelPath = this.getModelPath(modelId);
 
-            if (!fs.existsSync(modelPath)) {
+            if (!this.fileExists(modelPath)) {
                 throw new Error(`Model not found: ${modelPath}. Please download the model first.`);
             }
 
@@ -193,34 +253,14 @@ class WhisperService {
                 }
                 this.whisperContext = null;
                 this.currentModelId = null;
+                this.currentModelPath = null;
             }
 
             console.log('[WhisperService] Initializing with model:', modelPath);
 
-            let worker: Worker | null = null;
-            try {
-                worker = spawnWhisperWorker();
-            } catch (error) {
-                console.warn('[WhisperService] Could not start the whisper worker, loading on the main thread:', error);
-            }
-
-            // Use GPU acceleration on macOS (Metal)
-            if (worker) {
-                try {
-                    this.whisperContext = await createWorkerContext(worker, modelPath, true);
-                } catch (error) {
-                    // The native module could not load inside the worker (packaging); keep speech input working.
-                    if (!(error instanceof Error && error.message.startsWith('WHISPER_MODULE_LOAD_FAILED'))) throw error;
-                    console.warn('[WhisperService] Whisper module unavailable in the worker, loading on the main thread:', error);
-                    worker = null;
-                }
-            }
-            if (!worker) {
-                await this.loadWhisperModule();
-                this.whisperContext = await initWhisper!({ filePath: modelPath, useGpu: true });
-            }
-
+            this.whisperContext = await this.initContext(modelPath);
             this.currentModelId = modelId;
+            this.currentModelPath = modelPath;
             this.currentLanguage = language;
             console.log('[WhisperService] Initialized successfully');
         } catch (error) {
@@ -236,31 +276,23 @@ class WhisperService {
             throw new Error('Whisper not initialized. Call initialize() first.');
         }
 
-        try {
-            console.log('[WhisperService] Transcribing audio data, samples:', audioData.length, 'sampleRate:', sampleRate);
+        console.log('[WhisperService] Transcribing audio data, samples:', audioData.length, 'sampleRate:', sampleRate);
 
-            // Resample to 16kHz if needed
-            let processedAudio = audioData;
-            if (sampleRate !== WHISPER_SAMPLE_RATE) {
-                console.log('[WhisperService] Resampling from', sampleRate, 'to', WHISPER_SAMPLE_RATE);
-                processedAudio = resampleAudio(audioData, sampleRate, WHISPER_SAMPLE_RATE);
-                console.log('[WhisperService] Resampled to', processedAudio.length, 'samples');
-            }
+        // Resample to 16kHz if needed
+        let processedAudio = audioData;
+        if (sampleRate !== WHISPER_SAMPLE_RATE) {
+            console.log('[WhisperService] Resampling from', sampleRate, 'to', WHISPER_SAMPLE_RATE);
+            processedAudio = resampleAudio(audioData, sampleRate, WHISPER_SAMPLE_RATE);
+            console.log('[WhisperService] Resampled to', processedAudio.length, 'samples');
+        }
 
-            // Convert Float32Array (range -1 to 1) to Int16Array (16-bit PCM)
-            const int16Data = new Int16Array(processedAudio.length);
-            for (let i = 0; i < processedAudio.length; i++) {
-                // Clamp and scale from [-1, 1] to [-32768, 32767]
-                const sample = Math.max(-1, Math.min(1, processedAudio[i]));
-                int16Data[i] = sample < 0 ? sample * 32768 : sample * 32767;
-            }
-
-            // transcribeData expects ArrayBuffer
-            const { promise } = this.whisperContext.transcribeData(int16Data.buffer, {
-                language: this.currentLanguage === 'auto' ? undefined : this.currentLanguage,
-                maxThreads: 4,
-            });
-
+        const runOnce = async (): Promise<string> => {
+            const pcmBuffer = float32ToPcm16Buffer(processedAudio);
+            const opts = buildTranscribeOptions(
+                { language: this.currentLanguage, maxThreads: defaultWhisperThreads() },
+                this.currentModelPath ?? this.currentModelId ?? undefined
+            );
+            const { promise } = this.whisperContext!.transcribeData(pcmBuffer, opts);
             const result = await promise;
 
             if (result.isAborted) {
@@ -271,7 +303,18 @@ class WhisperService {
             const text = result.result?.trim() || '';
             console.log('[WhisperService] Transcription result:', text);
             return text;
+        };
+
+        try {
+            return await runOnce();
         } catch (error) {
+            if (!this.disableGpu && this.currentModelPath && error instanceof Error && error.message === 'whisper worker exited') {
+                console.warn('[WhisperService] Whisper worker exited during GPU transcription, retrying on CPU');
+                this.disableGpu = true;
+                this.whisperContext = null;
+                this.whisperContext = await this.initContext(this.currentModelPath);
+                return await runOnce();
+            }
             console.error('[WhisperService] Transcription failed:', error);
             throw error;
         }
@@ -294,6 +337,7 @@ class WhisperService {
             }
             this.whisperContext = null;
             this.currentModelId = null;
+            this.currentModelPath = null;
             this.currentLanguage = 'auto';
         }
     }

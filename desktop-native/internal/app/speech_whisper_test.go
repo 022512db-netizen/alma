@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -67,4 +68,237 @@ func TestWhisperLogWriterSendsWholeLines(t *testing.T) {
 	if strings.Join(got, "|") != "a|bc" {
 		t.Fatalf("lines %q", got)
 	}
+}
+
+func writeFakeWhisperPackages(t *testing.T, vkJS, cpuJS string) string {
+	t.Helper()
+	root := t.TempDir()
+	nm := filepath.Join(root, "node_modules", "@fugood")
+	for pkg, body := range map[string]string{
+		"whisper.node":                `module.exports = { initWhisper: async () => { throw new Error('unexpected wrapper fallback'); } };`,
+		"node-whisper-win32-x64-vulkan": vkJS,
+		"node-whisper-win32-x64":        cpuJS,
+	} {
+		dir := filepath.Join(nm, pkg)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"@fugood/`+pkg+`","version":"1.1.3","main":"index.js"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(nm, "whisper.node")
+}
+
+func TestWhisperHelperVulkanSelectionAndFallback(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	wav := spWAV(make([]float32, spWhisperRate/10), spWhisperRate)
+	makeBindingJS := func(tag string) string {
+		return `
+class WhisperContext {
+	constructor(opts) { this.opts = opts; }
+	transcribeData(_ab, opts) {
+		const keys = Object.keys(opts).join(',');
+		return { promise: Promise.resolve({ isAborted: false, result: '` + tag + `:gpu=' + this.opts.useGpu + ':lang=' + opts.language + ':keys=' + keys }) };
+	}
+	async release() {}
+}
+module.exports = { WhisperContext };
+`
+	}
+
+	t.Run("windows uses vulkan first and normalizes auto/explicit/.en languages", func(t *testing.T) {
+		mod := writeFakeWhisperPackages(t, makeBindingJS("vulkan"), makeBindingJS("cpu"))
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Transcribe(wav, "auto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "vulkan:gpu=true:lang=auto:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+		got, err = w.Transcribe(wav, "zh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "vulkan:gpu=true:lang=zh:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+		if err := w.Init("/models/ggml-base.en.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err = w.Transcribe(wav, "auto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "vulkan:gpu=true:lang=en:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("windows falls back to cpu when vulkan dll fails to load", func(t *testing.T) {
+		mod := writeFakeWhisperPackages(t, `throw new Error('ERR_DLOPEN_FAILED: vulkan-1.dll not found');`, makeBindingJS("cpu"))
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Transcribe(wav, "zh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "cpu:gpu=false:lang=zh:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("windows falls back to cpu package when vulkan WhisperContext init throws", func(t *testing.T) {
+		vkFail := `class WhisperContext { constructor() { throw new Error('vkCreateDevice failed'); } } module.exports = { WhisperContext };`
+		mod := writeFakeWhisperPackages(t, vkFail, makeBindingJS("cpu"))
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Transcribe(wav, "auto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "cpu:gpu=false:lang=auto:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("ALMA_WHISPER_CPU=1 skips vulkan completely", func(t *testing.T) {
+		mod := writeFakeWhisperPackages(t, `throw new Error('vulkan should not be loaded');`, makeBindingJS("cpu"))
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "1")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Transcribe(wav, "auto")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "cpu:gpu=false:lang=auto:keys=maxThreads,language" {
+			t.Fatalf("got %q", got)
+		}
+	})
+}
+
+func TestWhisperHelperCrashRecoversOnCPU(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	wav := spWAV(make([]float32, spWhisperRate/10), spWhisperRate)
+
+	t.Run("recovers when GPU helper crashes during init", func(t *testing.T) {
+		vkCrash := `process.exit(139);`
+		cpuOK := `
+class WhisperContext {
+	constructor(opts) { this.opts = opts; }
+	transcribeData(_ab, opts) { return { promise: Promise.resolve({ isAborted: false, result: 'cpu-after-init-crash:' + opts.language }) }; }
+	async release() {}
+}
+module.exports = { WhisperContext };
+`
+		mod := writeFakeWhisperPackages(t, vkCrash, cpuOK)
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatalf("Init should have recovered on CPU: %v", err)
+		}
+		if !w.disableGPU {
+			t.Fatal("expected disableGPU=true after GPU crash recovery")
+		}
+		got, err := w.Transcribe(wav, "zh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != "cpu-after-init-crash:zh" {
+			t.Fatalf("got %q", got)
+		}
+	})
+
+	t.Run("recovers when GPU helper crashes during transcribe", func(t *testing.T) {
+		vkCrashOnTranscribe := `
+class WhisperContext {
+	constructor() {}
+	transcribeData() { process.exit(139); }
+	async release() {}
+}
+module.exports = { WhisperContext };
+`
+		cpuOK := `
+class WhisperContext {
+	constructor() {}
+	transcribeData(_ab, opts) { return { promise: Promise.resolve({ isAborted: false, result: 'cpu-after-transcribe-crash:' + opts.language }) }; }
+	async release() {}
+}
+module.exports = { WhisperContext };
+`
+		mod := writeFakeWhisperPackages(t, vkCrashOnTranscribe, cpuOK)
+		t.Setenv("ALMA_WHISPER_NODE", node)
+		t.Setenv("ALMA_WHISPER_MODULE", mod)
+		t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+		t.Setenv("ALMA_WHISPER_ARCH", "x64")
+		t.Setenv("ALMA_WHISPER_CPU", "")
+
+		w := &spNodeWhisper{ctx: context.Background()}
+		defer w.Close()
+		if err := w.Init("/models/ggml-small.bin"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.Transcribe(wav, "zh")
+		if err != nil {
+			t.Fatalf("Transcribe should have recovered on CPU: %v", err)
+		}
+		if !w.disableGPU {
+			t.Fatal("expected disableGPU=true after GPU transcribe crash recovery")
+		}
+		if got != "cpu-after-transcribe-crash:zh" {
+			t.Fatalf("got %q", got)
+		}
+	})
 }

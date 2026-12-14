@@ -25,6 +25,18 @@ git remote add origin https://github.com/mybigday/whisper.node.git
 git fetch -q --depth 1 origin "$sha"
 git checkout -q FETCH_HEAD
 git submodule update -q --init --depth 1 whisper.cpp
+# whisper.node <= 1.1.3 sets CMAKE_SYSTEM_PROCESSOR to Node's "x64", which ggml
+# does not recognize as x86 (fixed upstream in 1.2.0-rc.2 / PR #16), causing
+# ggml-cpu to fall back to generic scalar kernels and ignore AVX2/FMA/F16C.
+if ! grep -q 'CMAKE_SYSTEM_PROCESSOR STREQUAL "x64"' CMakeLists.txt; then
+	node -e '
+const fs = require("fs");
+const s = fs.readFileSync("CMakeLists.txt", "utf8");
+const target = "set(CMAKE_SYSTEM_PROCESSOR ${NODE_ARCH})";
+if (!s.includes(target)) { console.error("unexpected CMakeLists.txt"); process.exit(1); }
+fs.writeFileSync("CMakeLists.txt", s.replace(target, target + "\nif (CMAKE_SYSTEM_PROCESSOR STREQUAL \"x64\")\n  set(CMAKE_SYSTEM_PROCESSOR x86_64)\nendif()"));
+'
+fi
 # CMakeLists.txt applies scripts/whisper.cpp.patch to the submodule itself.
 npm install --no-save --no-package-lock --no-audit --no-fund --ignore-scripts --loglevel=error cmake-js@7 node-addon-api@8
 npx --no-install cmake-js rebuild \
