@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"math"
 	"runtime"
 	"strconv"
@@ -505,13 +504,7 @@ func (a *App) sbEnterSelect(id string) {
 }
 
 func sbIsCron(t *api.Thread) bool {
-	var m struct {
-		IsCron bool `json:"isCron"`
-	}
-	if len(t.Metadata) > 0 {
-		_ = json.Unmarshal(t.Metadata, &m)
-	}
-	return m.IsCron
+	return sbThreadMeta(t).IsCron
 }
 
 // sbShareWithTeam is ShareWithTeamMenuItem's toggle.

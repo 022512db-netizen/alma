@@ -136,3 +136,70 @@ func TestMascotSettlesBehindOtherApps(t *testing.T) {
 		t.Error("turning to think: should be moving")
 	}
 }
+
+// Discord: Shovelry — when idle without sway the mascot stays settled, and
+// when dormant (unfocused or idle past mascotIdleSleep) she stops triggering
+// spontaneous blinks/glances and returns to neutral rest at 0 FPS.
+func TestMascotIdleSettlesWithoutSway(t *testing.T) {
+	now := time.Unix(2000, 0)
+	m := newMascotState(now)
+	m.setSway(false)
+	m.advance(now.Add(100 * time.Millisecond))
+	if !m.settled() {
+		t.Fatalf("idle mascot without sway should stay settled: yaw=%+v pitch=%+v roll=%+v", m.yaw, m.pitch, m.roll)
+	}
+
+	// Trigger a glance & blink, then go dormant (e.g. window unfocused).
+	m.advance(now.Add(3 * time.Second))
+	m.setDormant(true, now.Add(3*time.Second))
+	cur := now.Add(3 * time.Second)
+	for range 300 {
+		cur = cur.Add(33 * time.Millisecond)
+		m.advance(cur)
+	}
+	if !m.settled() {
+		t.Fatalf("dormant mascot did not settle: blink=%v yaw=%+v open=%+v", m.blinkPhase, m.yaw, m.open)
+	}
+	if m.gazeX != 0 || m.gazeY != 0 || m.open.t != 1 {
+		t.Fatalf("dormant mascot not neutral: gaze=(%.2f,%.2f) open.t=%.2f", m.gazeX, m.gazeY, m.open.t)
+	}
+	// Long after nextBlink/nextGaze deadlines, dormant mascot remains settled (0 FPS).
+	cur = cur.Add(30 * time.Second)
+	m.advance(cur)
+	if !m.settled() {
+		t.Fatalf("dormant mascot woke spontaneously after 30s: blink=%v gaze=(%.2f,%.2f)", m.blinkPhase, m.gazeX, m.gazeY)
+	}
+
+	// Full sbMascot view check: unfocused idle and focused idle past
+	// mascotIdleSleep both stop advancing (no AnimationFrameRate, no After wakes).
+	a, _ := liveApp()
+	a.sidebarShown = true
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.sbMascot(c, a.palette(c), false, false, sbMascotSize)
+	}, 100, 100)
+	tt.SetFocused(false)
+	tt.Frame()
+	// Let any initial settling finish, then verify 0 painter wakes over 30s unfocused.
+	tt.Advance(2 * time.Second)
+	lastUnfocused := a.sb.pers.mascot.last
+	tt.Advance(30 * time.Second)
+	if got := a.sb.pers.mascot.last; !got.Equal(lastUnfocused) || tt.FramePending() {
+		t.Fatalf("unfocused idle sbMascot woke during 30s (last %v -> %v, pending=%v), want true 0 FPS", lastUnfocused, got, tt.FramePending())
+	}
+
+	// Regaining focus wakes her: Painter.After fires within 6s.
+	tt.SetFocused(true)
+	tt.Frame()
+	lastFocus := a.sb.pers.mascot.last
+	tt.Advance(6 * time.Second)
+	if got := a.sb.pers.mascot.last; !got.After(lastFocus) {
+		t.Fatalf("re-focused sbMascot did not wake within 6s (last stayed %v)", got)
+	}
+	// Past mascotIdleSleep, focused idle settles and stops waking over 30s.
+	tt.Advance(mascotIdleSleep + 3*time.Second)
+	lastIdle := a.sb.pers.mascot.last
+	tt.Advance(30 * time.Second)
+	if got := a.sb.pers.mascot.last; !got.Equal(lastIdle) || tt.FramePending() {
+		t.Fatalf("focused idle sbMascot past mascotIdleSleep woke during 30s (last %v -> %v, pending=%v), want true 0 FPS", lastIdle, got, tt.FramePending())
+	}
+}

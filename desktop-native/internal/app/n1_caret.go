@@ -27,13 +27,13 @@ func n1CaretBlinkFrame(pt *ui.Painter, since time.Duration) float32 {
 		hold(at(0.4))
 		return 1
 	case t < 0.5:
-		pt.AnimationFrame()
+		pt.AnimationFrameRate(30)
 		return 1 - 0.7*mpCSSEaseInOut((t-0.4)/0.1) // mp_tips.go: CSS ease-in-out
 	case t < 0.9:
 		hold(at(0.9))
 		return 0.3
 	default:
-		pt.AnimationFrame()
+		pt.AnimationFrameRate(30)
 		return 0.3 + 0.7*mpCSSEaseInOut((t-0.9)/0.1)
 	}
 }

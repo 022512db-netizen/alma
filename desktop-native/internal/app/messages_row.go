@@ -6,14 +6,15 @@ package app
 // messages at all: the day divider and the compaction divider.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -146,26 +147,76 @@ func msgCopyOptions(dst, src *markdown.Options) {
 	dst.Reveal, dst.ShareSelection = src.Reveal, src.ShareSelection
 }
 
+var msgMetaMapCache = struct {
+	sync.RWMutex
+	m map[string]map[string]json.RawMessage
+}{m: map[string]map[string]json.RawMessage{}}
+
+// msgMetaRaw returns the raw JSON value for key from m.Metadata.Extra, else
+// from m.Message.Metadata (parsed once and cached by JSON text to avoid
+// repeated reflection/unmarshaling on every frame; Discord: Shovelry).
+func msgMetaRaw(m *api.Message, key string) (json.RawMessage, bool) {
+	if raw, ok := m.Metadata.Extra[key]; ok {
+		return raw, true
+	}
+	b := m.Message.Metadata
+	if len(b) == 0 {
+		return nil, false
+	}
+	msgMetaMapCache.RLock()
+	mm, hit := msgMetaMapCache.m[string(b)]
+	msgMetaMapCache.RUnlock()
+	if !hit {
+		if json.Unmarshal(b, &mm) != nil {
+			mm = nil
+		}
+		msgMetaMapCache.Lock()
+		if len(msgMetaMapCache.m) >= 4096 {
+			clear(msgMetaMapCache.m)
+		}
+		msgMetaMapCache.m[string(b)] = mm
+		msgMetaMapCache.Unlock()
+	}
+	if mm == nil {
+		return nil, false
+	}
+	raw, ok := mm[key]
+	return raw, ok
+}
+
 // msgMeta reads a metadata field: the row's, then the UIMessage's.
 func msgMeta(m *api.Message, key string, v any) bool {
-	if raw, ok := m.Metadata.Extra[key]; ok && json.Unmarshal(raw, v) == nil {
-		return true
+	raw, ok := msgMetaRaw(m, key)
+	if !ok {
+		return false
 	}
-	if len(m.Message.Metadata) > 0 {
-		var mm map[string]json.RawMessage
-		if json.Unmarshal(m.Message.Metadata, &mm) == nil {
-			if raw, ok := mm[key]; ok && json.Unmarshal(raw, v) == nil {
-				return true
-			}
+	switch dst := v.(type) {
+	case *bool:
+		t := bytes.TrimSpace(raw)
+		if bytes.Equal(t, []byte("true")) {
+			*dst = true
+			return true
+		}
+		if bytes.Equal(t, []byte("false")) {
+			*dst = false
+			return true
+		}
+	case *string:
+		t := bytes.TrimSpace(raw)
+		if len(t) >= 2 && t[0] == '"' && t[len(t)-1] == '"' && bytes.IndexByte(t[1:len(t)-1], '\\') < 0 {
+			*dst = string(t[1 : len(t)-1])
+			return true
 		}
 	}
-	return false
+	return json.Unmarshal(raw, v) == nil
 }
 
 func msgMetaBool(m *api.Message, key string) bool {
-	var b bool
-	msgMeta(m, key, &b)
-	return b
+	raw, ok := msgMetaRaw(m, key)
+	if !ok {
+		return false
+	}
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("true"))
 }
 
 // msgPlural is i18next's count suffix: English has _one, Chinese and

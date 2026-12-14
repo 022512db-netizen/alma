@@ -527,6 +527,12 @@ func (rt *engine) accessibilityOn() {
 	rt.host.updateAccessibility(rt.windowAccess(rt.accessTree()))
 }
 
+// accessibilityOff stops pushing accessibility trees every frame once the
+// platform reports assistive technology has gone idle.
+func (rt *engine) accessibilityOff() {
+	rt.access = false
+}
+
 // accessAction performs an action of assistive technology on an element
 // of the last frame, as the keyboard or the pointer would.
 func (rt *engine) accessAction(ev platform.SurfaceEvent) {

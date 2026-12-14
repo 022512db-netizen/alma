@@ -5,8 +5,8 @@ package darwin
 import (
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf16"
-
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
@@ -330,9 +330,25 @@ func (el *accessElement) apply(n platform.AccessNode, fresh bool) (valueChanged 
 	return valueChanged
 }
 
+// accessIdleTimeout is how long after the last external AX query before we
+// release the AX latch when VoiceOver is off (Discord: Shovelry — a one-off
+// query by a window manager or IME latched accessOn permanently and forced
+// every runFrame to rebuild and diff the full AX tree).
+const accessIdleTimeout = 15 * time.Second
+
+func voiceOverEnabled() bool {
+	ws := send(class("NSWorkspace"), "sharedWorkspace")
+	if ws == 0 || !sendBool(ws, "respondsToSelector:", uintptr(sel("isVoiceOverEnabled"))) {
+		return false
+	}
+	return sendBool(ws, "isVoiceOverEnabled")
+}
+
 // accessRequested starts the content describing its frames, the first
-// time AppKit asks about the surface.
+// time AppKit asks about the surface, and records the query timestamp so
+// idle one-off queries can release the latch later.
 func (s *surface) accessRequested() {
+	s.accessLast = time.Now()
 	if !s.accessOn {
 		s.accessOn = true
 		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
@@ -341,6 +357,11 @@ func (s *surface) accessRequested() {
 
 func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
 	if tree == nil || s.w.closed {
+		return
+	}
+	if s.accessOn && !s.accessLast.IsZero() && time.Since(s.accessLast) > accessIdleTimeout && !voiceOverEnabled() {
+		s.accessOn = false
+		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOff})
 		return
 	}
 	loadAccess()
@@ -533,6 +554,9 @@ func (b *Backend) accessElementOf(obj id) *accessElement {
 	el := b.byAccess[obj]
 	if el == nil || el.s.w.closed {
 		return nil
+	}
+	if !el.s.updating {
+		el.s.accessLast = time.Now()
 	}
 	return el
 }

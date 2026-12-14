@@ -284,6 +284,11 @@ const (
 	// surface: the content calls UpdateAccessibility at once and after
 	// every frame from then on.
 	AccessibilityOn
+	// AccessibilityOff reports that no assistive technology has queried
+	// the surface recently (and VoiceOver is off), so the content may stop
+	// rebuilding and pushing accessibility trees every frame until asked
+	// again (AccessibilityOn).
+	AccessibilityOff
 	// AccessAction performs Action on the element ID of the accessibility
 	// tree, with Text the value of AccessSetValue.
 	AccessAction

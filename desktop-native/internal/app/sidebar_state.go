@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"math"
 	"sort"
+	"sync"
 	"time"
 	"unsafe"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -495,18 +495,37 @@ type sbMeta struct {
 		What string `json:"what"`
 	} `json:"autoTodo"`
 	ConversationEnd any            `json:"lastConversationTime"`
-	AutoSettleOff   bool           `json:"autoSettleOff"` // ux25_autosettle.go
-	ThreadGroup     *sbThreadGroup `json:"threadGroup"`   // sb_groups.go
+	AutoSettleOff   bool           `json:"autoSettleOff"`   // ux25_autosettle.go
+	ThreadGroup     *sbThreadGroup `json:"threadGroup"`     // sb_groups.go
+	IsCron          bool           `json:"isCron"`          // sidebar_menu.go
+	ShowHiddenFiles bool           `json:"showHiddenFiles"` // artifacts_state.go
 }
 
+var sbThreadMetaCache = struct {
+	sync.RWMutex
+	m map[string]sbMeta
+}{m: map[string]sbMeta{}}
+
 func sbThreadMeta(t *api.Thread) sbMeta {
-	var m sbMeta
-	if len(t.Metadata) > 0 {
-		_ = json.Unmarshal(t.Metadata, &m)
+	if t == nil || len(t.Metadata) == 0 {
+		return sbMeta{GtdStatus: "inbox"}
 	}
+	sbThreadMetaCache.RLock()
+	m, ok := sbThreadMetaCache.m[string(t.Metadata)]
+	sbThreadMetaCache.RUnlock()
+	if ok {
+		return m
+	}
+	_ = json.Unmarshal(t.Metadata, &m)
 	if m.GtdStatus == "" {
 		m.GtdStatus = "inbox"
 	}
+	sbThreadMetaCache.Lock()
+	if len(sbThreadMetaCache.m) >= 4096 {
+		clear(sbThreadMetaCache.m)
+	}
+	sbThreadMetaCache.m[string(t.Metadata)] = m
+	sbThreadMetaCache.Unlock()
 	return m
 }
 

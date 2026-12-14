@@ -255,7 +255,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 		// frame around her picture.
 		rb := ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).ForceRadius(size/2+sbMascotRingGap+sbMascotRingWidth).
 			Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
-			a.sbMascot(c, p, working, size)
+			a.sbMascot(c, p, working, card.Hovered(), size)
 		})
 		if working && !still {
 			arc := p.Foreground.Alpha(0.85)
@@ -358,10 +358,12 @@ func sbMascotRing(p *theme.Palette, active, hovered bool) ui.Color {
 // sbMascotSize is her disc on the card: two lines of a row's title.
 const sbMascotSize = 2 * textSm * lhSm * 1.05
 
-// sbMascot draws her, moving at a calm rate while the window has focus
-// and only to finish a blink or a glance behind other apps; held still
-// when the system asks for less motion. Without her art, the app icon.
-func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool, size float32) {
+// sbMascot draws her: smooth 30fps while working, smiling, hovered, or
+// finishing a blink/glance; occasional blinks/glances for mascotIdleSleep
+// after focus or activity; then true 0 FPS (no Painter.After timer) when
+// unfocused or idle so Metal can pause and trim drawables (Discord: Shovelry).
+// Held still under ReduceMotion.
+func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, size float32) {
 	if !mascotLoad() {
 		hdsBitmaps()
 		if icon := hdsAlmaIcon(); icon != nil {
@@ -378,18 +380,27 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool, size float
 	m.setWorking(working, now)
 	still := c.Preferences().ReduceMotion
 	focused := c.WindowFocused()
+	active := working || hovered || m.activeMood(now)
+	if active || (focused && !m.wasFocused) {
+		m.wakeAt = now
+	}
+	m.wasFocused = focused
+	m.setSway(active)
 	disc := mascotDisc(p)
 	ui.Box(c.Key("sbMascot")).Size(size, size).Shrink(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
+		pnow := pt.Now()
+		awake := active || (focused && pnow.Sub(m.wakeAt) < mascotIdleSleep)
+		m.setDormant(!awake, pnow)
 		if !still {
-			m.advance(pt.Now())
+			m.advance(pnow)
 		}
 		m.paint(pt, r, disc)
 		switch {
 		case still:
-		case focused || !m.settled():
+		case active || !m.settled():
 			pt.AnimationFrameRate(mascotFPS)
-		default:
-			pt.After(m.untilNext(pt.Now()))
+		case awake:
+			pt.After(m.untilNext(pnow))
 		}
 	})
 }
@@ -397,6 +408,10 @@ func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working bool, size float
 // mascotFPS is her frame rate: her motion is slow and small, so a calm
 // rate looks as smooth as the display's.
 const mascotFPS = 30
+
+// mascotIdleSleep is how long an idle focused window keeps blinking/glancing
+// before settling to true 0 FPS until focus returns, hover, or work starts.
+const mascotIdleSleep = 15 * time.Second
 
 // mascotDisc is the soft disc behind her, as the phones' (Theme.Personal
 // .mascotDisc): grey, so her white line art never runs into the page.

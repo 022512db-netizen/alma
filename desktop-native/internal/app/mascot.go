@@ -115,15 +115,19 @@ type mascotState struct {
 	yaw, pitch, roll        mascotSpring
 	eyeX, eyeY, open, smile mascotSpring
 	nextBlink, blinkPhase   float64
-	double                  bool
-	gazeX, gazeY, nextGaze  float64
-	working                 bool
-	happyUntil              float64
+	double     bool
+	gazeX, gazeY, nextGaze float64
+	working    bool
+	sway       bool // continuous gentle idle sway only while actively working/hovered
+	dormant    bool // true when unfocused or idle past mascotIdleSleep: no new blinks/glances
+	wasFocused bool
+	wakeAt     time.Time
+	happyUntil float64
 }
 
 func newMascotState(now time.Time) *mascotState {
 	return &mascotState{
-		last: now, t0: now, rng: rand.New(rand.NewSource(now.UnixNano())),
+		last: now, t0: now, wakeAt: now, rng: rand.New(rand.NewSource(now.UnixNano())),
 		yaw: newMascotSpring(0, 0.55, 1), pitch: newMascotSpring(0, 0.55, 1), roll: newMascotSpring(0, 0.7, 1),
 		eyeX: newMascotSpring(0, 0.12, 1), eyeY: newMascotSpring(0, 0.12, 1),
 		open: newMascotSpring(1, 0.06, 1), smile: newMascotSpring(0, 0.25, 1),
@@ -138,6 +142,31 @@ func (m *mascotState) setWorking(on bool, now time.Time) {
 		m.happyUntil = now.Sub(m.t0).Seconds() + 2.4
 	}
 	m.working = on
+}
+
+func (m *mascotState) setSway(on bool) { m.sway = on }
+
+// setDormant pauses spontaneous blinks and glances (Discord: Shovelry) so the
+// mascot settles cleanly to neutral and stops scheduling Painter.After wakes.
+func (m *mascotState) setDormant(on bool, now time.Time) {
+	if m.dormant == on {
+		return
+	}
+	m.dormant = on
+	if !on {
+		t := now.Sub(m.t0).Seconds()
+		m.last = now
+		if m.nextBlink <= t {
+			m.nextBlink = t + 1.5 + m.rng.Float64()*2.5
+		}
+		if m.nextGaze <= t {
+			m.nextGaze = t + 2.0 + m.rng.Float64()*3.0
+		}
+	}
+}
+
+func (m *mascotState) activeMood(now time.Time) bool {
+	return m.working || now.Sub(m.t0).Seconds() < m.happyUntil
 }
 
 func (m *mascotState) mood(t float64) mascotMood {
@@ -159,8 +188,9 @@ func (m *mascotState) advance(now time.Time) {
 	}
 	t := now.Sub(m.t0).Seconds()
 	mood := m.mood(t)
-	if t > m.nextGaze {
-		// idle glances: mostly at you, now and then away
+	if m.dormant && mood == mascotIdle {
+		m.gazeX, m.gazeY = 0, 0
+	} else if t > m.nextGaze {
 		if m.rng.Float64() < 0.45 {
 			m.gazeX, m.gazeY = (m.rng.Float64()*2-1)*0.7, (m.rng.Float64()*2-1)*0.35
 			m.nextGaze = t + 0.9 + m.rng.Float64()*1.2
@@ -178,18 +208,25 @@ func (m *mascotState) advance(now time.Time) {
 	case mascotHappy:
 		smile, roll = 1, math.Sin(t*2.2)*0.05
 	default:
-		roll = math.Sin(t*0.21) * 0.02
+		if m.sway {
+			roll = math.Sin(t*0.21) * 0.02
+		}
 	}
 	m.eyeX.t, m.eyeY.t = gx, gy
-	m.yaw.t = gx*0.62 + math.Sin(t*0.37)*0.04
-	m.pitch.t = gy*0.45 + math.Sin(t*0.29+1)*0.03
+	if m.sway || mood != mascotIdle {
+		m.yaw.t = gx*0.62 + math.Sin(t*0.37)*0.04
+		m.pitch.t = gy*0.45 + math.Sin(t*0.29+1)*0.03
+	} else {
+		m.yaw.t = gx * 0.62
+		m.pitch.t = gy * 0.45
+	}
 	m.roll.t = roll
 	m.smile.t = smile
 	// blink: lids snap shut fast and open a bit slower; sometimes twice
 	if mood == mascotHappy {
 		m.open.t = 0
 	} else {
-		if m.blinkPhase < 0 && t > m.nextBlink {
+		if !m.dormant && m.blinkPhase < 0 && t > m.nextBlink {
 			m.blinkPhase, m.double = 0, m.rng.Float64() < 0.18
 		}
 		if m.blinkPhase >= 0 {
@@ -203,10 +240,11 @@ func (m *mascotState) advance(now time.Time) {
 			}
 			if m.blinkPhase > 0.22 {
 				m.blinkPhase = -1
-				if m.double {
+				if m.double && !m.dormant {
 					m.double = false
 					m.nextBlink = t + 0.08
 				} else {
+					m.double = false
 					m.nextBlink = t + 2.2 + m.rng.Float64()*3.5
 				}
 			}

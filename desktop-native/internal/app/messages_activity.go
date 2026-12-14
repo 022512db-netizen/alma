@@ -487,17 +487,33 @@ func msgPrettyName(n string) string {
 // to the column like the object does.
 func msgLongVerb(v string) bool { return utf8.RuneCountInString(v) > 24 }
 
+var msgInputKeysCache = struct {
+	sync.RWMutex
+	m map[string][]string
+}{m: map[string][]string{}}
+
 // msgInputKeys is the input object's keys in their JSON order, as
-// Object.entries gives them.
+// Object.entries gives them (cached by JSON text; Discord: Shovelry).
 func msgInputKeys(pt *api.Part) []string {
 	raw := pt.Input
+	if len(raw) == 0 {
+		return nil
+	}
+	msgInputKeysCache.RLock()
+	if cached, ok := msgInputKeysCache.m[string(raw)]; ok {
+		msgInputKeysCache.RUnlock()
+		return cached
+	}
+	msgInputKeysCache.RUnlock()
+
+	body := raw
 	var wrap map[string]json.RawMessage
-	if json.Unmarshal(raw, &wrap) == nil {
+	if json.Unmarshal(body, &wrap) == nil {
 		if a, ok := wrap["args"]; ok && len(a) > 0 && a[0] == '{' {
-			raw = a
+			body = a
 		}
 	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec := json.NewDecoder(strings.NewReader(string(body)))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
 		return nil
 	}
@@ -514,6 +530,12 @@ func msgInputKeys(pt *api.Part) []string {
 			break
 		}
 	}
+	msgInputKeysCache.Lock()
+	if len(msgInputKeysCache.m) >= 4096 {
+		clear(msgInputKeysCache.m)
+	}
+	msgInputKeysCache.m[string(raw)] = keys
+	msgInputKeysCache.Unlock()
 	return keys
 }
 
