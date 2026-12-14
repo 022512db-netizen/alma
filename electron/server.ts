@@ -790,6 +790,7 @@ import {
     resumeSubagentsVisibly,
     startRecoveryTurn,
 } from './startupRecovery';
+import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
 import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
