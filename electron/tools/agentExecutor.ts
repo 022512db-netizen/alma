@@ -2475,6 +2475,20 @@ export function trackGoAgentRun(taskId: string): (result: { success: boolean; re
 }
 
 /**
+ * Track an already-started agent execution promise in `runningAgents` and
+ * `noteTaskAgentRunning` so `isAgentRunning`, `waitForAgent`, `/api/subagents`,
+ * and Go's idle parker (`taskMirror.NodeRuns`) all observe it while it runs.
+ */
+export function trackRunningAgent(taskId: string, promise: Promise<{ success: boolean; result: string; error?: string }>): void {
+    runningAgents.set(taskId, promise);
+    noteTaskAgentRunning(taskId, true);
+    promise.finally(() => {
+        if (runningAgents.get(taskId) === promise) runningAgents.delete(taskId);
+        noteTaskAgentRunning(taskId, false);
+    });
+}
+
+/**
  * Wait for a background agent to complete
  */
 export async function waitForAgent(taskId: string, timeout: number = 30000): Promise<{ success: boolean; result: string; error?: string } | null> {

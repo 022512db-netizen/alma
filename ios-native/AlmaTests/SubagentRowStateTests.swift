@@ -39,4 +39,22 @@ final class SubagentRowStateTests: XCTestCase {
         XCTAssertEqual(subagentTasksToPoll(calls, tasks: ["t1": task("completed")], gone: []), ["t2"])
         XCTAssertEqual(subagentTasksToPoll(calls, tasks: ["t1": task("running")], gone: ["t2"]), ["t1"])
     }
+
+    func testStoppedAndInterruptedCallsCanResume() {
+        let stoppedByErrorText = call("output-error", "null", error: "Generation stopped")
+        XCTAssertTrue(stoppedByErrorText.stopped)
+        XCTAssertFalse(stoppedByErrorText.interrupted)
+        XCTAssertTrue(stoppedByErrorText.canResume)
+
+        let stoppedByOutput = call("output-available", #"{"error":"Generation stopped","taskId":"t1"}"#)
+        XCTAssertTrue(stoppedByOutput.stopped)
+        XCTAssertTrue(stoppedByOutput.canResume)
+
+        let restarted = call("output-error", "null", error: "Interrupted (app restarted)")
+        XCTAssertTrue(restarted.interrupted)
+        XCTAssertTrue(restarted.canResume)
+
+        let normalError = call("output-error", "null", error: "network timeout")
+        XCTAssertFalse(normalError.canResume)
+    }
 }

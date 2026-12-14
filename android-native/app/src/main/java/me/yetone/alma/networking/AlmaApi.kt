@@ -444,11 +444,23 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.post("/api/skill-suggestions/$messageId", JsonValue.of("accept" to accept)))
     }
 
-    suspend fun subagentMessages(threadId: String): List<Pair<String, ChatMessage>> =
+    private fun subagentTaskIdFromMessageId(messageId: String): String? {
+        val base = messageId.substringAfterLast("--")
+        if (!base.startsWith("subagent-")) return null
+        val tail = base.removePrefix("subagent-")
+        val lastDash = tail.lastIndexOf('-')
+        if (lastDash <= 0) return null
+        val ts = tail.substring(lastDash + 1)
+        if (ts.isEmpty() || !ts.all { it.isDigit() }) return null
+        return tail.substring(0, lastDash).takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun subagentMessages(threadId: String): List<SubagentRow> =
         check(backend.get("/api/threads/$threadId/subagent-messages")).json?.array.orEmpty().mapNotNull { row ->
             val call = row["parentToolCallId"]?.string ?: return@mapNotNull null
             val m = ChatMessage.from(row) ?: return@mapNotNull null
-            call to m
+            val taskId = row["metadata"]?.get("subagentTaskId")?.string ?: subagentTaskIdFromMessageId(m.id)
+            SubagentRow(call, taskId, m)
         }
 
     suspend fun liveSubagents(threadId: String): List<SubagentRow> =
@@ -466,8 +478,12 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         return SubagentTaskStatus.from(check(r).json?.get("task"))
     }
 
-    suspend fun resumeAgentTask(id: String) {
-        check(backend.post("/api/agents/tasks/$id/resume", JsonValue.Obj(emptyMap())))
+    data class ResumedAgentTask(val id: String?, val status: SubagentTaskStatus?)
+
+    suspend fun resumeAgentTask(id: String): ResumedAgentTask {
+        val r = check(backend.post("/api/agents/tasks/$id/resume", JsonValue.Obj(emptyMap())))
+        val taskJson = r.json?.get("task")
+        return ResumedAgentTask(taskJson?.get("id")?.string, SubagentTaskStatus.from(taskJson))
     }
 
     data class UploadedImage(val url: String, val filePath: String?)

@@ -135,3 +135,67 @@ func TestMergeSnapshotNeverRunsAFinishedToolAgain(t *testing.T) {
 		t.Fatalf("a terminal snapshot state is taken: %q", got)
 	}
 }
+
+// Discord (xiaoyumuxi): resuming a stopped/interrupted Task transitions the
+// parent tool-Task part from output-error ("Generation stopped") back to
+// input-available with a brand-new taskId and running status, clearing errorText.
+func TestMergeSnapshotAllowsResumedTaskTransition(t *testing.T) {
+	mkTask := func(raw string) Part {
+		var p Part
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Ahead path (mergeMetadataAndTools): output-error with no output -> resumed input-available.
+	a := NewAccumulator(asst("m",
+		Part{Type: "text", Text: "delegating"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"output-error","errorText":"Generation stopped","input":{"description":"work"}}`),
+	))
+	a.Apply([]Delta{{Type: "text_append", Seq: 1, PartIndex: 0, Text: " more"}})
+	resumedPart := mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"work"},"output":{"taskId":"task-new","status":"running","message":"Agent resumed from interruption point."}}`)
+	a.MergeSnapshot(asst("m", Part{Type: "text", Text: "delegating more"}, resumedPart))
+	got := a.Msg.Message.Parts[1]
+	if got.State != "input-available" || got.ErrorText != "" {
+		t.Fatalf("ahead resumed transition blocked: state=%q errorText=%q", got.State, got.ErrorText)
+	}
+	if id, st, _ := taskOutputMeta(got.Output); id != "task-new" || st != "running" {
+		t.Fatalf("ahead resumed output mismatch: id=%q status=%q", id, st)
+	}
+
+	// Replace path (preserveLiveToolParts): output-error with old taskId -> resumed input-available with new taskId.
+	b := NewAccumulator(asst("m",
+		Part{Type: "text", Text: "a"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"output-error","errorText":"Interrupted (app restarted)","input":{"description":"work"},"output":{"taskId":"task-old","status":"failed","updatedAt":"2026-12-15T00:00:00Z"}}`),
+	))
+	b.MergeSnapshot(asst("m",
+		Part{Type: "text", Text: "a longer"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"work"},"output":{"taskId":"task-new-2","status":"running","updatedAt":"2026-12-15T00:05:00Z"}}`),
+	))
+	gotB := b.Msg.Message.Parts[1]
+	if gotB.State != "input-available" || gotB.ErrorText != "" {
+		t.Fatalf("replace resumed transition blocked: state=%q errorText=%q", gotB.State, gotB.ErrorText)
+	}
+
+	// Stale snapshot for the SAME taskId must NOT regress a finished task back to running.
+	c := NewAccumulator(asst("m",
+		Part{Type: "text", Text: "done"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"output-available","input":{"description":"work"},"output":{"taskId":"task-new-2","status":"completed","result":"ok","updatedAt":"2026-12-15T00:10:00Z"}}`),
+	))
+	c.MergeSnapshot(asst("m",
+		Part{Type: "text", Text: "done!"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"work"},"output":{"taskId":"task-new-2","status":"running","updatedAt":"2026-12-15T00:05:00Z"}}`),
+	))
+	if gotC := c.Msg.Message.Parts[1]; gotC.State != "output-available" {
+		t.Fatalf("same-taskId snapshot regressed finished task: %q", gotC.State)
+	}
+	// Stale snapshot from an OLDER taskId must NOT overwrite a newer completed run.
+	c.MergeSnapshot(asst("m",
+		Part{Type: "text", Text: "done!!"},
+		mkTask(`{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"work"},"output":{"taskId":"task-old","status":"running","updatedAt":"2026-12-15T00:01:00Z"}}`),
+	))
+	if gotC := c.Msg.Message.Parts[1]; gotC.State != "output-available" {
+		t.Fatalf("older taskId snapshot regressed finished task: %q", gotC.State)
+	}
+}

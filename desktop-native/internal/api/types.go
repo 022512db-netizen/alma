@@ -177,7 +177,11 @@ func (p *Part) Merge(updates map[string]json.RawMessage) error {
 		return err
 	}
 	for k, v := range updates {
-		m[k] = v
+		if len(v) == 0 {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
 	}
 	b, err = json.Marshal(m)
 	if err != nil {

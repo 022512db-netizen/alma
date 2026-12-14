@@ -2,7 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { toolHooksContext } from './toolHooks';
 import { taskInputSchema, taskOutputSchema } from './taskSchema';
 import { isSubagentLive } from './subagentControl';
-import { createTask, resumeTask, getTask, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
+import { createTask, resumeTask, getTask, syncTaskFromDisk, updateTaskMetadata, updateTaskStatus, updateTaskResult, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel, isAgentRunning, promoteForegroundRun } from './agentExecutor';
 import { runPromotable, PROMOTED_TASK_MESSAGE, timeoutPromotedTaskMessage } from './foregroundTaskPromotion';
 import { getSubagentExecutionInfo } from './subagentContext';
@@ -171,7 +171,9 @@ export const taskTool = tool({
         if (resume) {
             // A resume of a run still going would start a second run over it
             // and cut the first (Discord: SongRenShuo): say so instead.
-            const running = getTask(resume);
+            // Refresh from tasks.json first in case Go ran and settled this task
+            // in a Node-less turn without pushing into Node's in-memory Map.
+            const running = syncTaskFromDisk(resume);
             if (running && (isAgentRunning(resume) || (await isSubagentLive(resume)))) {
                 return {
                     taskId: running.id,

@@ -402,13 +402,17 @@ func mergeMetadataAndTools(acc, snap *Message) {
 				continue
 			}
 			up := map[string]json.RawMessage{}
-			if ap.State != sp.State && !stateRegresses(ap.State, sp.State) {
+			allowStateUpdate := (ap.State != sp.State && (!stateRegresses(ap.State, sp.State) || isResumedTaskTransition(ap, &sp))) ||
+				isNewTaskRunOutcome(ap, &sp)
+			if allowStateUpdate {
 				up["state"], _ = json.Marshal(sp.State)
 				if len(sp.Output) > 0 {
 					up["output"] = sp.Output
 				}
 				if sp.ErrorText != "" {
 					up["errorText"], _ = json.Marshal(sp.ErrorText)
+				} else {
+					up["errorText"] = nil
 				}
 			}
 			var si map[string]any
@@ -446,7 +450,7 @@ func preserveLiveToolParts(acc, snap *Message) {
 		if old.Stream != nil && p.Stream == nil {
 			p.Stream = old.Stream
 		}
-		if stateRegresses(old.State, p.State) {
+		if stateRegresses(old.State, p.State) && !isResumedTaskTransition(old, p) {
 			up := map[string]json.RawMessage{}
 			up["state"], _ = json.Marshal(old.State)
 			if len(old.Output) > 0 {
@@ -590,4 +594,72 @@ func stateRegresses(from, to string) bool {
 
 func terminalToolState(s string) bool {
 	return s == "output-available" || s == "output-error" || s == "output-denied"
+}
+
+func isTaskToolPart(p *Part) bool {
+	if p == nil || !p.IsTool() {
+		return false
+	}
+	name := p.Tool()
+	return name == "Task" || name == "Agent"
+}
+
+func taskOutputMeta(raw json.RawMessage) (taskID, status, updatedAt string) {
+	if len(raw) == 0 || raw[0] != '{' {
+		return "", "", ""
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return "", "", ""
+	}
+	if id, _ := m["taskId"].(string); id != "" {
+		taskID = id
+	} else if id, _ := m["task_id"].(string); id != "" {
+		taskID = id
+	}
+	status, _ = m["status"].(string)
+	updatedAt, _ = m["updatedAt"].(string)
+	return taskID, status, updatedAt
+}
+
+func isNonTerminalTaskStatus(status string) bool {
+	return status == "running" || status == "resumed" || status == "created"
+}
+
+func taskTimestampNotOlder(oldAt, nextAt string) bool {
+	if oldAt == "" || nextAt == "" {
+		return true
+	}
+	return nextAt >= oldAt
+}
+
+// isResumedTaskTransition reports whether a server snapshot intentionally moved
+// a finished/errored Task tool part back to running with a brand-new resumed
+// taskId. A stale snapshot from before the previous run finished cannot carry a
+// different taskId with a running status and non-older timestamp.
+func isResumedTaskTransition(old, next *Part) bool {
+	if !isTaskToolPart(next) || !stateRegresses(old.State, next.State) {
+		return false
+	}
+	nextID, nextStatus, nextAt := taskOutputMeta(next.Output)
+	if nextID == "" || !isNonTerminalTaskStatus(nextStatus) {
+		return false
+	}
+	oldID, _, oldAt := taskOutputMeta(old.Output)
+	return nextID != oldID && taskTimestampNotOlder(oldAt, nextAt)
+}
+
+// isNewTaskRunOutcome reports a Task part whose terminal output moved to a
+// different, non-older taskId (e.g. a resumed run finishing with the same
+// terminal state as the prior run).
+func isNewTaskRunOutcome(old, next *Part) bool {
+	if !isTaskToolPart(next) || !terminalToolState(next.State) {
+		return false
+	}
+	nextID, _, nextAt := taskOutputMeta(next.Output)
+	if nextID == "" {
+		return false
+	}
+	oldID, _, oldAt := taskOutputMeta(old.Output)
+	return nextID != oldID && taskTimestampNotOlder(oldAt, nextAt)
 }

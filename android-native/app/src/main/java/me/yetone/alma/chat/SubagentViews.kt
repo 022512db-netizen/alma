@@ -112,6 +112,14 @@ val SubagentCall.interrupted: Boolean
     get() = (part.state == "output-error" && part.errorText == "Interrupted (app restarted)") ||
         part.output["error"]?.string == "Process terminated on app restart"
 
+/** Stopped before finishing: its record and transcript are kept so it can resume. */
+val SubagentCall.stopped: Boolean
+    get() = (part.state == "output-error" && part.errorText == "Generation stopped") ||
+        part.output["error"]?.string == "Generation stopped"
+
+val SubagentCall.canResume: Boolean
+    get() = interrupted || stopped
+
 /** What a subagent list row shows. */
 enum class SubagentRowState { Running, Interrupted, Failed, Done, Stopped }
 
@@ -182,8 +190,11 @@ class SubagentModel(val threadId: String, val toolCallId: String) {
                 liveTaskId = snapshot.taskId ?: liveTaskId
             } else if (live || !loaded || !running(call, generating)) {
                 // Just finished, first look, or the last read: the stored row.
-                val stored = try { api.subagentMessages(threadId).lastOrNull { it.first == toolCallId } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
-                if (stored != null) transcript = stored.second
+                val stored = try { api.subagentMessages(threadId).lastOrNull { it.toolCallId == toolCallId } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+                if (stored != null) {
+                    transcript = stored.message
+                    liveTaskId = stored.taskId ?: liveTaskId
+                }
             }
             live = snapshot != null
             val id = liveTaskId ?: call.taskId
@@ -200,8 +211,14 @@ class SubagentModel(val threadId: String, val toolCallId: String) {
         resuming = true
         resumeError = null
         try {
-            api.resumeAgentTask(taskId)
+            val resumed = api.resumeAgentTask(taskId)
+            resumed.id?.takeIf { it.isNotEmpty() }?.let { liveTaskId = it }
+            resumed.status?.let { task = it }
             Haptics.notify(Haptics.Notify.Success)
+            if (resumed.status?.isRunning != true) {
+                // Older servers may omit the running task payload; give the poll a beat to catch up.
+                delay(2000)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             resuming = false
             throw e
@@ -209,8 +226,6 @@ class SubagentModel(val threadId: String, val toolCallId: String) {
             resumeError = me.yetone.alma.support.ErrorText.of(e, e.toString())
             Haptics.notify(Haptics.Notify.Error)
         }
-        // The resumed run streams into the same call; the next poll picks it up.
-        delay(2000)
         resuming = false
     }
 }
@@ -263,8 +278,8 @@ fun SubagentDetailView(part: Part, threadId: String) {
             SubagentStatusLine(call, running, model)
         }
         val resumeId = model?.liveTaskId ?: call.taskId
-        if (call.interrupted && !running && resumeId != null) {
-            ResumeCard(resumeId, model, onResume = {
+        if (call.canResume && !running && resumeId != null) {
+            ResumeCard(resumeId, model, stopped = call.stopped && !call.interrupted, onResume = {
                 Haptics.impact(Haptics.Impact.Light)
                 val api = app?.api
                 val m = model
@@ -354,11 +369,12 @@ private fun SubagentStatusLine(call: SubagentCall, running: Boolean, model: Suba
 }
 
 @Composable
-private fun ResumeCard(taskId: String, model: SubagentModel?, onResume: () -> Unit) {
+private fun ResumeCard(taskId: String, model: SubagentModel?, stopped: Boolean, onResume: () -> Unit) {
     val app = LocalApp.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         T(
-            "The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.",
+            if (stopped) "This agent stopped before it finished. Resume it from where it stopped; its answer goes back to the chat."
+            else "The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.",
             IosFont.callout, Theme.Text.secondary,
         )
         val resuming = model?.resuming == true

@@ -42,6 +42,16 @@ export function clearSubagentContextForThread(threadId: string): void {
     threadContextMap.delete(threadId);
 }
 
+/**
+ * Clears this subagent context only if it is still the one registered for the
+ * thread (so an async resumed subagent never wipes a later turn's context).
+ */
+export function releaseSubagentContextForThread(threadId: string, context: SubagentRuntimeContext): void {
+    if (threadContextMap.get(threadId) === context) {
+        threadContextMap.delete(threadId);
+    }
+}
+
 // ============================================================================
 // Subagent execution options provider for Task tool
 // ============================================================================

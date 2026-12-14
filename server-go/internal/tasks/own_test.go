@@ -84,3 +84,38 @@ func TestSeedAndOwn(t *testing.T) {
 		t.Fatalf("Node's push after the run: %s", txt)
 	}
 }
+
+func TestSnapshotKeepsFinishedGoPinnedRecords(t *testing.T) {
+	dir := t.TempDir()
+	m := &Mirror{Dir: dir}
+	m.Seed(nil)
+
+	// Go runs a Node-less task to completion/abort and releases Own before Node
+	// pushes a stale snapshot (e.g. Node started mid-run with status=running,
+	// or a mirror retry sent a snapshot that lacks a Go-only task).
+	m.Own("g1", true)
+	if _, ok := m.Adopt("g1",
+		[]Field{{K: "id", V: json.RawMessage(`"g1"`)}, {K: "status", V: json.RawMessage(`"running"`)}, {K: "updatedAt", V: json.RawMessage(`"2099-01-02T00:00:00.000Z"`)}},
+		[]Field{{K: "status", V: json.RawMessage(`"failed"`)}, {K: "updatedAt", V: json.RawMessage(`"2099-01-02T00:01:00.000Z"`)}}); !ok {
+		t.Fatal("adopt g1")
+	}
+	m.Own("g1", false)
+
+	m.Own("g2", true)
+	if _, ok := m.Adopt("g2",
+		[]Field{{K: "id", V: json.RawMessage(`"g2"`)}, {K: "status", V: json.RawMessage(`"failed"`)}, {K: "updatedAt", V: json.RawMessage(`"2099-01-02T00:02:00.000Z"`)}},
+		nil); !ok {
+		t.Fatal("adopt g2")
+	}
+	m.Own("g2", false)
+
+	// Node sends a snapshot where g1 is stale (running) and g2 is absent.
+	post(t, m, `{"snapshot":true,"records":[{"id":"g1","text":"{\"id\":\"g1\",\"status\":\"running\",\"updatedAt\":\"2099-01-02T00:00:00.000Z\"}","listText":"{\"id\":\"g1\",\"status\":\"running\",\"updatedAt\":\"2099-01-02T00:00:00.000Z\"}","running":false}]}`)
+
+	if txt, ok := m.Get("g1"); !ok || !strings.Contains(txt, `"status":"failed"`) {
+		t.Fatalf("stale snapshot overwrote finished Go task g1: ok=%v txt=%s", ok, txt)
+	}
+	if txt, ok := m.Get("g2"); !ok || !strings.Contains(txt, `"status":"failed"`) {
+		t.Fatalf("snapshot dropped finished Go-only task g2: ok=%v txt=%s", ok, txt)
+	}
+}

@@ -126,6 +126,11 @@ func (m *Mirror) apply(p *push) {
 		cur := m.recs[pr.ID]
 		if cur == nil {
 			cur = &rec{}
+			if p.Snapshot {
+				if old := prev[pr.ID]; old != nil && len(old.pinned) > 0 {
+					cur.pinned, cur.pinKeys = old.pinned, old.pinKeys
+				}
+			}
 			m.recs[pr.ID] = cur
 			m.order = append(m.order, pr.ID)
 		}
@@ -140,10 +145,11 @@ func (m *Mirror) apply(p *push) {
 		}
 	}
 	if p.Snapshot {
-		// Go's runs Node's snapshot lacks (made after it loaded the file)
+		// Go's runs Node's snapshot lacks (made after it loaded the file,
+		// including runs that already finished before Node's snapshot arrived)
 		// stay, last as they were made last, in the copy's order.
 		for _, id := range prevOrder {
-			if m.own[id] && m.recs[id] == nil && prev[id] != nil {
+			if m.recs[id] == nil && prev[id] != nil && (m.own[id] || len(prev[id].pinned) > 0) {
 				m.recs[id] = prev[id]
 				m.order = append(m.order, id)
 			}

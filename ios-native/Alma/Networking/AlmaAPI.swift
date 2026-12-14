@@ -473,13 +473,26 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.post("/api/skill-suggestions/\(messageId)", json: ["accept": .bool(accept)]))
     }
 
+    /// Extract the task id from a persisted subagent message id (`subagent-<taskId>-<ts>`).
+    private static func subagentTaskId(from messageId: String) -> String? {
+        let base = messageId.components(separatedBy: "--").last ?? messageId
+        guard base.hasPrefix("subagent-") else { return nil }
+        let tail = base.dropFirst("subagent-".count)
+        guard let lastDash = tail.lastIndex(of: "-") else { return nil }
+        let ts = tail[tail.index(after: lastDash)...]
+        guard !ts.isEmpty, ts.allSatisfy(\.isNumber) else { return nil }
+        let id = String(tail[..<lastDash])
+        return id.isEmpty ? nil : id
+    }
+
     /// The transcripts of a thread's subagents, one message per agent, keyed
     /// to the Task call that started it (`parentToolCallId`).
-    func subagentMessages(threadId: String) async throws -> [(toolCallId: String, message: ChatMessage)] {
+    func subagentMessages(threadId: String) async throws -> [(toolCallId: String, taskId: String?, message: ChatMessage)] {
         let r = try check(await backend.get("/api/threads/\(threadId)/subagent-messages"))
         return (r.json?.array ?? []).compactMap { row in
             guard let call = row["parentToolCallId"]?.string, let m = ChatMessage(row) else { return nil }
-            return (call, m)
+            let taskId = row["metadata"]?["subagentTaskId"]?.string ?? Self.subagentTaskId(from: m.id)
+            return (call, taskId, m)
         }
     }
 
@@ -504,8 +517,11 @@ final class AlmaAPI: Sendable {
 
     /// Run an interrupted subagent again from its saved transcript; its
     /// result lands in the same Task call.
-    func resumeAgentTask(_ id: String) async throws {
-        _ = try check(await backend.post("/api/agents/tasks/\(id)/resume", json: .object([:])))
+    @discardableResult
+    func resumeAgentTask(_ id: String) async throws -> (id: String?, task: SubagentTaskStatus?) {
+        let r = try check(await backend.post("/api/agents/tasks/\(id)/resume", json: .object([:])))
+        let taskJson = r.json?["task"]
+        return (taskJson?["id"]?.string, SubagentTaskStatus(taskJson))
     }
 
     struct UploadedImage: Sendable {

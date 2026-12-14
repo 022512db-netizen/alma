@@ -37,4 +37,22 @@ class SubagentRowStateTest {
         assertEquals(listOf("t2"), subagentTasksToPoll(calls, mapOf("t1" to SubagentTaskStatus("completed", null, null)), emptySet()))
         assertEquals(listOf("t1"), subagentTasksToPoll(calls, mapOf("t1" to SubagentTaskStatus("running", null, null)), setOf("t2")))
     }
+
+    @Test fun stoppedAndInterruptedCallsCanResume() {
+        val stoppedByErrorText = call("output-error", JsonValue.Null, "Generation stopped")
+        assertEquals(true, stoppedByErrorText.stopped)
+        assertEquals(false, stoppedByErrorText.interrupted)
+        assertEquals(true, stoppedByErrorText.canResume)
+
+        val stoppedByOutput = call("output-available", JsonValue.of("error" to "Generation stopped", "taskId" to "t1"))
+        assertEquals(true, stoppedByOutput.stopped)
+        assertEquals(true, stoppedByOutput.canResume)
+
+        val restarted = call("output-error", JsonValue.Null, "Interrupted (app restarted)")
+        assertEquals(true, restarted.interrupted)
+        assertEquals(true, restarted.canResume)
+
+        val normalError = call("output-error", JsonValue.Null, "network timeout")
+        assertEquals(false, normalError.canResume)
+    }
 }

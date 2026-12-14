@@ -379,8 +379,64 @@ export function resumeTask(taskId: string, prompt: string, runInBackground?: boo
     return existing;
 }
 
+export function isTaskStatusActive(status: TaskStatus | undefined): boolean {
+    return status === 'running' || status === 'created' || status === 'resumed';
+}
+
 export function getTask(taskId: string): TaskRecord | undefined {
     return tasks.get(taskId);
+}
+
+/**
+ * Refresh a task record from ~/.config/alma/tasks/tasks.json when the Go server
+ * may have created or settled it without pushing into Node's in-memory Map
+ * (e.g. a Node-less turn's subagent when Node was already up or woke mid-run).
+ * Read-only with respect to disk: never overwrites a live Node run or newer
+ * in-memory state.
+ */
+export function syncTaskFromDisk(taskId: string): TaskRecord | undefined {
+    const existing = tasks.get(taskId);
+    let diskTask: TaskRecord | undefined;
+    try {
+        if (existsSync(TASKS_FILE)) {
+            const data = JSON.parse(readFileSync(TASKS_FILE, 'utf-8'));
+            if (Array.isArray(data)) {
+                // Match loadTasks() Map.set semantics: last record with matching id wins.
+                for (const item of data) {
+                    if (item && typeof item === 'object' && item.id === taskId) {
+                        diskTask = item as TaskRecord;
+                    }
+                }
+            }
+        }
+    } catch (err) {
+        console.warn(`[TaskManager] Failed to sync task ${taskId} from disk:`, err);
+    }
+
+    if (!diskTask) return existing;
+    if (!existing) {
+        tasks.set(taskId, diskTask);
+        return diskTask;
+    }
+
+    const diskMs = Date.parse(diskTask.updatedAt || '');
+    const memMs = Date.parse(existing.updatedAt || '');
+    const diskIsNewer = Number.isFinite(diskMs) && (!Number.isFinite(memMs) || diskMs > memMs);
+    const diskSettledStaleRunning =
+        !isTaskAgentRunning(taskId) &&
+        isTaskStatusActive(existing.status) &&
+        !isTaskStatusActive(diskTask.status) &&
+        (!Number.isFinite(diskMs) || !Number.isFinite(memMs) || diskMs >= memMs);
+
+    if (diskIsNewer || diskSettledStaleRunning) {
+        if ((!diskTask.messages || diskTask.messages.length === 0) && existing.messages && existing.messages.length > 0) {
+            diskTask.messages = existing.messages;
+        }
+        tasks.set(taskId, diskTask);
+        return diskTask;
+    }
+
+    return existing;
 }
 
 export function updateTaskMetadata(

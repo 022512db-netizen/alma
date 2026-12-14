@@ -61,6 +61,14 @@ struct SubagentCall {
         (part.state == "output-error" && part.errorText == "Interrupted (app restarted)")
             || part.output["error"]?.string == "Process terminated on app restart"
     }
+
+    /// Stopped before finishing: its record and transcript are kept so it can resume.
+    var stopped: Bool {
+        (part.state == "output-error" && part.errorText == "Generation stopped")
+            || part.output["error"]?.string == "Generation stopped"
+    }
+
+    var canResume: Bool { interrupted || stopped }
 }
 
 /// What a subagent list row shows.
@@ -141,6 +149,7 @@ final class SubagentModel {
                 // Just finished, first look, or the last read: the stored row.
                 if let stored = try? await api.subagentMessages(threadId: threadId).last(where: { $0.toolCallId == toolCallId }) {
                     transcript = stored.message
+                    liveTaskId = stored.taskId ?? liveTaskId
                 }
             }
             live = snapshot != nil
@@ -157,14 +166,22 @@ final class SubagentModel {
         resuming = true
         resumeError = nil
         do {
-            try await api.resumeAgentTask(taskId)
+            let resumed = try await api.resumeAgentTask(taskId)
+            if let newId = resumed.id, !newId.isEmpty {
+                liveTaskId = newId
+            }
+            if let st = resumed.task {
+                task = st
+            }
             Haptics.notify(.success)
+            if resumed.task?.isRunning != true {
+                // Older servers may omit the running task payload; give the poll a beat to catch up.
+                try? await Task.sleep(for: .seconds(2))
+            }
         } catch {
             resumeError = error.localizedDescription
             Haptics.notify(.error)
         }
-        // The resumed run streams into the same call; the next poll picks it up.
-        try? await Task.sleep(for: .seconds(2))
         resuming = false
     }
 }
@@ -200,8 +217,8 @@ struct SubagentDetailView: View {
                         .textSelection(.enabled)
                     statusLine(call, running: running)
                 }
-                if call.interrupted, !running, let id = model?.liveTaskId ?? call.taskId {
-                    resumeCard(taskId: id)
+                if call.canResume, !running, let id = model?.liveTaskId ?? call.taskId {
+                    resumeCard(taskId: id, stopped: call.stopped && !call.interrupted)
                 }
                 if let prompt = call.prompt, !prompt.isEmpty {
                     DisclosureGroup(isExpanded: $showPrompt) {
@@ -275,9 +292,13 @@ struct SubagentDetailView: View {
         .animation(Motion.snappy, value: running)
     }
 
-    private func resumeCard(taskId: String) -> some View {
+    private func resumeCard(taskId: String, stopped: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat.")
+            Text(
+                stopped
+                    ? "This agent stopped before it finished. Resume it from where it stopped; its answer goes back to the chat."
+                    : "The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat."
+            )
                 .font(.callout)
                 .foregroundStyle(Theme.Text.secondary)
                 .fixedSize(horizontal: false, vertical: true)

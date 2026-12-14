@@ -275,7 +275,19 @@ import { enterPlanMode, exitPlanMode, getPlanModeState } from './tools/planState
 import { setCreateThreadBroadcastCallback } from './tools/createThread';
 import { setDeleteThreadBroadcastCallback } from './tools/deleteThread';
 import { setCurrentModelContext, clearCurrentModelContext, releaseModelContext, type ModelContext } from './tools/modelRegistry';
-import { setSubagentContextForThread, clearSubagentContextForThread, getSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
+import {
+    setSubagentContextForThread,
+    clearSubagentContextForThread,
+    releaseSubagentContextForThread,
+    getSubagentContextForThread,
+    type SubagentRuntimeContext,
+} from './tools/subagentContext';
+import {
+    extractSubagentDbTranscriptMessages,
+    findTaskToolCallIdInParts,
+    isTaskToolPartRecord,
+    resolveResumeModelCandidates,
+} from './tools/subagentResumeHelpers';
 import {
     setBashStreamingContextForThread,
     clearBashStreamingContextForThread,
@@ -18437,27 +18449,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     }
 
     private findTaskToolCallIdForTask(message: UIMessage, taskId: string): string | null {
-        for (const part of message.parts || []) {
-            if (!part || typeof part !== 'object') {
-                continue;
-            }
-
-            const partRecord = part as Record<string, unknown>;
-            const isTaskToolPart =
-                (typeof partRecord.type === 'string' && partRecord.type === 'tool-Task') ||
-                (partRecord.type === 'dynamic-tool' && partRecord.toolName === 'Task');
-            if (!isTaskToolPart) {
-                continue;
-            }
-
-            const output = partRecord.output;
-            const outputRecord = output && typeof output === 'object' ? (output as Record<string, unknown>) : null;
-            if (outputRecord && outputRecord.taskId === taskId && typeof partRecord.toolCallId === 'string') {
-                return partRecord.toolCallId;
-            }
-        }
-
-        return null;
+        return findTaskToolCallIdInParts(message.parts, taskId);
     }
 
     private buildResumedTaskPrompt(
@@ -18533,10 +18525,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 return part;
             }
 
-            const isTaskToolPart =
-                (typeof partRecord.type === 'string' && partRecord.type === 'tool-Task') ||
-                (partRecord.type === 'dynamic-tool' && partRecord.toolName === 'Task');
-            if (!isTaskToolPart) {
+            if (!isTaskToolPartRecord(partRecord)) {
                 return part;
             }
 
@@ -37101,6 +37090,15 @@ ${memoryList}`;
      * JSONL transcript, re-executes it, and streams the result back into the
      * original parent tool-call slot. Returns a plain outcome instead of writing
      * to an HTTP response so it can be invoked headlessly (e.g. on app restart).
+     *
+     * For `trigger === 'user'` (POST /api/agents/tasks/:taskId/resume), all
+     * validation, model resolution, task creation, and initial running-state
+     * updates happen before returning `{ ok: true, task }` immediately, while
+     * the subagent itself runs asynchronously in the background (tracked via
+     * `trackRunningAgent` and waking the parent thread on completion). This
+     * prevents HTTP client timeouts (60s desktop / 30s mobile) on long runs.
+     * For `trigger === 'startup'`, execution is awaited so startup recovery
+     * finishes each subagent before the recovery turn reads its result.
      */
     private async resumeSubagentTaskById(
         taskId: string,
@@ -37111,18 +37109,45 @@ ${memoryList}`;
         let parentMessageId: string | undefined;
         let parentToolCallId: string | undefined;
         let resumedTaskId: string | undefined;
+        let updateTaskResultFn: typeof import('./tools/taskManager').updateTaskResult | undefined;
+        let getTaskFn: typeof import('./tools/taskManager').getTask | undefined;
+        let isTaskStatusActiveFn: typeof import('./tools/taskManager').isTaskStatusActive | undefined;
 
         try {
-            const { getTask, getTaskMessages, createTask, updateTaskMetadata } = await import('./tools/taskManager');
+            const {
+                getTask,
+                syncTaskFromDisk,
+                getTaskMessages,
+                createTask,
+                listTasks,
+                isTaskStatusActive,
+                updateTaskMetadata,
+                updateTaskStatus,
+                updateTaskResult,
+            } = await import('./tools/taskManager');
             const { registerTaskCrewContext } = await import('./tools/agentCrewService');
-            const { executeAgentWithCurrentModel } = await import('./tools/agentExecutor');
+            const { executeAgent, isAgentRunning, trackRunningAgent } = await import('./tools/agentExecutor');
+            updateTaskResultFn = updateTaskResult;
+            getTaskFn = getTask;
+            isTaskStatusActiveFn = isTaskStatusActive;
 
-            const originalTask = getTask(taskId);
+            // Refresh from ~/.config/alma/tasks/tasks.json so tasks created or
+            // settled by Go in a Node-less turn are visible and up to date here.
+            const originalTask = syncTaskFromDisk(taskId);
             if (!originalTask) {
                 return { ok: false, status: 404, error: 'Task not found' };
             }
 
-            if (originalTask.status === 'running' || originalTask.status === 'created' || originalTask.status === 'resumed') {
+            if (isTaskStatusActive(originalTask.status)) {
+                return { ok: false, status: 409, error: 'Task is already running' };
+            }
+
+            // Guard against double-resuming the same interrupted task while an
+            // earlier resumed child is still running in the background.
+            const activeChild = listTasks().find(
+                t => t.resumeFrom === originalTask.id && isTaskStatusActive(t.status) && isAgentRunning(t.id)
+            );
+            if (activeChild) {
                 return { ok: false, status: 409, error: 'Task is already running' };
             }
 
@@ -37143,7 +37168,43 @@ ${memoryList}`;
                 return { ok: false, status: 404, error: 'Parent thread not found' };
             }
 
-            const parentMessage = databaseService.getMessageById(parentMessageId);
+            let subagentMessagesCache: ReturnType<typeof databaseService.getSubagentMessagesByThreadId> | null = null;
+            const getThreadSubagentMessages = () => {
+                if (subagentMessagesCache === null) {
+                    subagentMessagesCache = databaseService.getSubagentMessagesByThreadId(threadId!);
+                }
+                return subagentMessagesCache;
+            };
+
+            let parentMessage = databaseService.getMessageById(parentMessageId);
+            if (!parentMessage && !parentMessageId.includes('--')) {
+                const prefixedId = `${threadId}--${parentMessageId}`;
+                const found = databaseService.getMessageById(prefixedId);
+                if (found) {
+                    parentMessage = found;
+                    parentMessageId = prefixedId;
+                }
+            }
+            if (!parentMessage) {
+                const matchingSubagent = getThreadSubagentMessages().find(message => {
+                    const metadataTaskId = message.metadata?.subagentTaskId;
+                    const inferredTaskId = metadataTaskId || this.parseTaskIdFromSubagentMessageId(message.message.id);
+                    return inferredTaskId === originalTask.id;
+                });
+                const fallbackParentId =
+                    typeof matchingSubagent?.metadata?.subagentParentMessageId === 'string'
+                        ? matchingSubagent.metadata.subagentParentMessageId
+                        : undefined;
+                if (fallbackParentId) {
+                    const found =
+                        databaseService.getMessageById(fallbackParentId) ||
+                        (!fallbackParentId.includes('--') ? databaseService.getMessageById(`${threadId}--${fallbackParentId}`) : undefined);
+                    if (found) {
+                        parentMessage = found;
+                        parentMessageId = found.id;
+                    }
+                }
+            }
             if (!parentMessage) {
                 return { ok: false, status: 404, error: 'Parent message not found' };
             }
@@ -37151,8 +37212,7 @@ ${memoryList}`;
             parentToolCallId = originalTask.parentToolCallId || this.findTaskToolCallIdForTask(parentMessage.message, originalTask.id) || undefined;
 
             if (!parentToolCallId) {
-                const subagentMessages = databaseService.getSubagentMessagesByThreadId(threadId);
-                const matchingSubagent = subagentMessages.find(message => {
+                const matchingSubagent = getThreadSubagentMessages().find(message => {
                     const metadataTaskId = message.metadata?.subagentTaskId;
                     const inferredTaskId = metadataTaskId || this.parseTaskIdFromSubagentMessageId(message.message.id);
                     return inferredTaskId === originalTask.id;
@@ -37168,42 +37228,115 @@ ${memoryList}`;
             const resumeParentMessageId = parentMessageId;
             const resumeParentToolCallId = parentToolCallId;
 
+            // Resume runs outside the workspace ALS context, so carry the
+            // original task's captured workspace; fall back to the parent
+            // thread's workspace (artifact workspace first, then tool workspace)
+            // for tasks created before this was tracked.
+            const resumeWorkspacePath =
+                originalTask.workspacePath ||
+                (thread.artifactWorkspaceId ? databaseService.getWorkspaceById(thread.artifactWorkspaceId)?.path : undefined) ||
+                (thread.workspaceId ? databaseService.getWorkspaceById(thread.workspaceId)?.path : undefined) ||
+                undefined;
+
+            // Resolve and validate the AI model BEFORE creating the resumed task
+            // or mutating the parent tool part so config/auth errors never strand
+            // a zombie 'resumed' task or corrupt the parent message.
+            const enabledModels = await this.listEnabledModelStrings();
+            const automatedFallbackModel = await this.resolveAutomatedTurnModel(resumeThreadId, 'SubagentResume', thread.model);
+            const candidates = resolveResumeModelCandidates({
+                originalTaskModel: originalTask.model,
+                threadModel: thread.model,
+                fallbackModel: automatedFallbackModel,
+                resolveUnprefixed: id => this.resolveUnprefixedModel(id),
+                enabledModels,
+            });
+
+            let aiModel: LanguageModel | null = null;
+            let resolvedCandidate: (typeof candidates)[number] | null = null;
+            let lastModelError: string | null = null;
+
+            for (const candidate of candidates) {
+                try {
+                    if (providerRegistry.isPluginProvider(candidate.providerId)) {
+                        // usage:false — the subagent runner records one row per run from its totals.
+                        const pluginModel = await getAIModelByProviderId(candidate.providerId, candidate.modelId, { usage: false });
+                        if (!pluginModel) {
+                            lastModelError = `Plugin provider not found or not authenticated: ${candidate.providerId}`;
+                            continue;
+                        }
+                        aiModel = pluginModel;
+                        resolvedCandidate = candidate;
+                        break;
+                    } else {
+                        const provider = databaseService.getProviderByIdFromDatabaseOnly(candidate.providerId);
+                        if (!provider) {
+                            lastModelError = `Provider not found: ${candidate.providerId}`;
+                            continue;
+                        }
+                        if (!provider.enabled) {
+                            lastModelError = `Provider is disabled: ${provider.name || candidate.providerId}`;
+                            continue;
+                        }
+                        aiModel = await this.getAIModel(provider, candidate.modelId, {
+                            threadId: resumeThreadId,
+                            workspacePath: resumeWorkspacePath,
+                            withTools: true,
+                        });
+                        resolvedCandidate = candidate;
+                        break;
+                    }
+                } catch (err) {
+                    lastModelError = err instanceof Error ? err.message : String(err);
+                }
+            }
+
+            if (!aiModel || !resolvedCandidate) {
+                const errMsg =
+                    lastModelError ||
+                    (originalTask.model || thread.model ? 'Invalid model format for task resume' : 'No model configured for this task resume');
+                return { ok: false, status: 409, error: errMsg };
+            }
+
             const taskLogMessages = getTaskMessages(originalTask.id);
             const taskMessages =
                 taskLogMessages.length > 0
                     ? taskLogMessages
-                    : (originalTask.messages || []).map(message => ({
-                          role: message.role,
-                          content: message.content,
-                          timestamp: message.timestamp,
-                      }));
+                    : (originalTask.messages || []).length > 0
+                      ? (originalTask.messages || []).map(message => ({
+                            role: message.role,
+                            content: message.content,
+                            timestamp: message.timestamp,
+                        }))
+                      : extractSubagentDbTranscriptMessages(getThreadSubagentMessages(), originalTask.id, id =>
+                            this.parseTaskIdFromSubagentMessageId(id)
+                        );
             const resumedPrompt = this.buildResumedTaskPrompt(originalTask, taskMessages);
+
+            // Preserve the original task's explicit model pin if it resolved
+            // cleanly; otherwise clear `model` so executeAgent inherits `aiModel`
+            // instead of re-attempting a deleted/disabled provider.
+            const resumedTaskModel = resolvedCandidate.fromOriginalTask ? resolvedCandidate.modelString : undefined;
 
             const resumedTask = createTask(
                 originalTask.description,
                 resumedPrompt,
                 originalTask.subagentType,
-                originalTask.model,
+                resumedTaskModel,
                 originalTask.id,
                 resumedRunWakesParent(trigger),
                 {
-                agentProfileId: originalTask.agentProfileId,
-                agentProfileName: originalTask.agentProfileName,
-                agentExecutionMode: originalTask.agentExecutionMode,
-                reasoningEffort: originalTask.reasoningEffort,
-                parentThreadId: resumeThreadId,
-                parentMessageId: resumeParentMessageId,
-                parentToolCallId: resumeParentToolCallId,
-                // Resume runs outside the workspace ALS context, so carry the
-                // original task's captured workspace; fall back to the parent
-                // thread's workspace (artifact workspace first, then tool workspace)
-                // for tasks created before this was tracked.
-                workspacePath:
-                    originalTask.workspacePath ||
-                    (thread.artifactWorkspaceId ? databaseService.getWorkspaceById(thread.artifactWorkspaceId)?.path : undefined) ||
-                    (thread.workspaceId ? databaseService.getWorkspaceById(thread.workspaceId)?.path : undefined) ||
-                    undefined,
-            });
+                    agentProfileId: originalTask.agentProfileId,
+                    agentProfileName: originalTask.agentProfileName,
+                    agentExecutionMode: originalTask.agentExecutionMode,
+                    reasoningEffort: originalTask.reasoningEffort,
+                    reasoningEffortFromCaller: originalTask.reasoningEffortFromCaller,
+                    maxSteps: originalTask.maxSteps,
+                    parentThreadId: resumeThreadId,
+                    parentMessageId: resumeParentMessageId,
+                    parentToolCallId: resumeParentToolCallId,
+                    workspacePath: resumeWorkspacePath,
+                }
+            );
             resumedTaskId = resumedTask.id;
 
             const crewContext = registerTaskCrewContext({
@@ -37215,7 +37348,7 @@ ${memoryList}`;
                 agentId: originalTask.agentProfileId || originalTask.subagentType,
                 agentName: originalTask.agentProfileName || originalTask.subagentType,
                 executionMode: originalTask.agentExecutionMode || originalTask.subagentType,
-                model: originalTask.model,
+                model: resumedTaskModel || resolvedCandidate.modelString,
             });
 
             updateTaskMetadata(resumedTask.id, {
@@ -37230,6 +37363,8 @@ ${memoryList}`;
                 parentToolCallId: resumeParentToolCallId,
             });
 
+            updateTaskStatus(resumedTask.id, 'running');
+
             const runningOutput = {
                 taskId: resumedTask.id,
                 status: 'running',
@@ -37243,42 +37378,13 @@ ${memoryList}`;
                 errorText: null,
             });
 
-            const modelString =
-                (typeof originalTask.model === 'string' && parseModelString(originalTask.model) ? originalTask.model : undefined) || thread.model;
-            if (!modelString) {
-                throw new Error('No model configured for this task resume');
-            }
-
-            const parsedModel = parseModelString(modelString);
-            if (!parsedModel) {
-                throw new Error('Invalid model format for task resume');
-            }
-
-            let aiModel: LanguageModel;
-            if (providerRegistry.isPluginProvider(parsedModel.providerId)) {
-                // usage:false — the subagent runner records one row per run from its totals.
-                const pluginModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId, { usage: false });
-                if (!pluginModel) {
-                    throw new Error('Plugin provider not found or not authenticated');
-                }
-                aiModel = pluginModel;
-            } else {
-                const provider = databaseService.getProviderByIdFromDatabaseOnly(parsedModel.providerId);
-                if (!provider) {
-                    throw new Error(`Provider not found: ${parsedModel.providerId}`);
-                }
-                aiModel = await this.getAIModel(provider, parsedModel.modelId, {
-                    threadId: resumeThreadId,
-                    withTools: true,
-                });
-            }
-
-            setCurrentModelContext({
+            const modelContext: ModelContext = {
                 model: aiModel,
-                providerId: parsedModel.providerId,
-                modelId: parsedModel.modelId,
+                providerId: resolvedCandidate.providerId,
+                modelId: resolvedCandidate.modelId,
                 threadId: resumeThreadId,
-            });
+            };
+            setCurrentModelContext(modelContext);
 
             const subagentRuntimeContext: SubagentRuntimeContext = {
                 threadId: resumeThreadId,
@@ -37290,39 +37396,78 @@ ${memoryList}`;
             };
             setSubagentContextForThread(resumeThreadId, subagentRuntimeContext);
 
-            let executionResult: { success: boolean; result: string; error?: string };
-            try {
-                executionResult = await executeAgentWithCurrentModel(resumedTask, {
-                    threadId: resumeThreadId,
-                    parentMessageId: resumeParentMessageId,
-                    parentToolCallId: resumeParentToolCallId,
-                    abortSignal,
-                    onStreamProgress: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
-                        this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
-                    },
-                });
-            } finally {
-                clearSubagentContextForThread(resumeThreadId);
-                clearCurrentModelContext(resumeThreadId);
+            const resolvedAiModel = aiModel;
+            const runPromise = (async (): Promise<{ success: boolean; result: string; error?: string }> => {
+                try {
+                    const executionResult = await executeAgent(resumedTask, resolvedAiModel, {
+                        threadId: resumeThreadId,
+                        parentMessageId: resumeParentMessageId,
+                        parentToolCallId: resumeParentToolCallId,
+                        abortSignal,
+                        onStreamProgress: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                            this.handleSubagentStreamEvent(resumeThreadId, eventType, payload);
+                        },
+                    });
+
+                    const latestTask = getTask(resumedTask.id) || resumedTask;
+                    const finalOutput = {
+                        taskId: latestTask.id,
+                        status: latestTask.status,
+                        result: executionResult.result || undefined,
+                        error: executionResult.error || undefined,
+                        createdAt: latestTask.createdAt,
+                        updatedAt: latestTask.updatedAt,
+                        message: executionResult.success
+                            ? 'Agent completed successfully.'
+                            : `Agent failed: ${executionResult.error || 'Unknown error'}`,
+                    };
+
+                    this.updateTaskToolPartMessage(resumeParentMessageId, resumeParentToolCallId, {
+                        state: executionResult.success ? 'output-available' : 'output-error',
+                        output: finalOutput,
+                        errorText: executionResult.success ? null : executionResult.error || finalOutput.message,
+                    });
+
+                    return executionResult;
+                } catch (err) {
+                    console.error('Error executing resumed agent task:', err);
+                    const message = err instanceof Error ? err.message : 'Failed to resume task';
+                    const current = getTask(resumedTask.id);
+                    if (!current || isTaskStatusActive(current.status)) {
+                        updateTaskResult(resumedTask.id, {
+                            success: false,
+                            result: '',
+                            error: message,
+                            completedAt: new Date().toISOString(),
+                        });
+                    }
+                    const latestTask = getTask(resumedTask.id) || resumedTask;
+                    this.updateTaskToolPartMessage(resumeParentMessageId, resumeParentToolCallId, {
+                        state: 'output-error',
+                        output: {
+                            taskId: latestTask.id,
+                            status: 'failed',
+                            error: message,
+                            createdAt: latestTask.createdAt,
+                            updatedAt: latestTask.updatedAt,
+                            message: `Agent failed: ${message}`,
+                        },
+                        errorText: message,
+                    });
+                    return { success: false, result: '', error: message };
+                } finally {
+                    releaseSubagentContextForThread(resumeThreadId, subagentRuntimeContext);
+                    releaseModelContext(modelContext);
+                }
+            })();
+
+            trackRunningAgent(resumedTask.id, runPromise);
+
+            if (trigger === 'startup') {
+                await runPromise;
             }
 
             const latestTask = getTask(resumedTask.id) || resumedTask;
-            const finalOutput = {
-                taskId: latestTask.id,
-                status: latestTask.status,
-                result: executionResult.result || undefined,
-                error: executionResult.error || undefined,
-                createdAt: latestTask.createdAt,
-                updatedAt: latestTask.updatedAt,
-                message: executionResult.success ? 'Agent completed successfully.' : `Agent failed: ${executionResult.error || 'Unknown error'}`,
-            };
-
-            this.updateTaskToolPartMessage(resumeParentMessageId, resumeParentToolCallId, {
-                state: executionResult.success ? 'output-available' : 'output-error',
-                output: finalOutput,
-                errorText: executionResult.success ? null : executionResult.error || finalOutput.message,
-            });
-
             return {
                 ok: true,
                 task: {
@@ -37340,20 +37485,33 @@ ${memoryList}`;
         } catch (error) {
             console.error('Error resuming agent task:', error);
 
-            if (threadId && parentMessageId && parentToolCallId && resumedTaskId) {
+            if (resumedTaskId) {
                 const message = error instanceof Error ? error.message : 'Failed to resume task';
-                this.updateTaskToolPartMessage(parentMessageId, parentToolCallId, {
-                    state: 'output-error',
-                    output: {
-                        taskId: resumedTaskId,
-                        status: 'failed',
-                        error: message,
-                        createdAt: new Date().toISOString(),
-                        updatedAt: new Date().toISOString(),
-                        message: `Agent failed: ${message}`,
-                    },
-                    errorText: message,
-                });
+                if (updateTaskResultFn && getTaskFn && isTaskStatusActiveFn) {
+                    const current = getTaskFn(resumedTaskId);
+                    if (!current || isTaskStatusActiveFn(current.status)) {
+                        updateTaskResultFn(resumedTaskId, {
+                            success: false,
+                            result: '',
+                            error: message,
+                            completedAt: new Date().toISOString(),
+                        });
+                    }
+                }
+                if (threadId && parentMessageId && parentToolCallId) {
+                    this.updateTaskToolPartMessage(parentMessageId, parentToolCallId, {
+                        state: 'output-error',
+                        output: {
+                            taskId: resumedTaskId,
+                            status: 'failed',
+                            error: message,
+                            createdAt: new Date().toISOString(),
+                            updatedAt: new Date().toISOString(),
+                            message: `Agent failed: ${message}`,
+                        },
+                        errorText: message,
+                    });
+                }
             }
 
             return { ok: false, status: 500, error: error instanceof Error ? error.message : 'Failed to resume task' };
@@ -37450,9 +37608,9 @@ ${memoryList}`;
     // Agent task detail — get messages/logs for a specific running or completed task
     private async getAgentTaskDetail(req: express.Request, res: express.Response) {
         try {
-            const { getTask, getTaskMessages } = await import('./tools/taskManager');
+            const { syncTaskFromDisk, getTaskMessages } = await import('./tools/taskManager');
             const taskId = req.params.taskId;
-            const task = getTask(taskId);
+            const task = syncTaskFromDisk(taskId);
             if (!task) {
                 return res.status(404).json({ error: 'Task not found' });
             }

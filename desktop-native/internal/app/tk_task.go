@@ -58,6 +58,9 @@ func tkTaskStatusInfo(raw json.RawMessage) *tkTaskStatus {
 		return nil
 	}
 	id, _ := m["task_id"].(string)
+	if id == "" {
+		id, _ = m["taskId"].(string)
+	}
 	at, _ := m["updatedAt"].(string)
 	return &tkTaskStatus{st, id, at}
 }
@@ -372,7 +375,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							section(i18n.T("taskTool.errorLabel", "Error"), func() {
 								tkTaskErrorBox(c, p, displayError)
 								if canResume {
-									a.tkResumeRow(c, p, resumeTaskID)
+									a.tkResumeRow(c, p, m, pt, resumeTaskID)
 								}
 							})
 						}
@@ -384,7 +387,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							section(i18n.T("taskTool.errorLabel", "Error"), func() {
 								tkTaskErrorBox(c, p, pt.ErrorText)
 								if canResume {
-									a.tkResumeRow(c, p, resumeTaskID)
+									a.tkResumeRow(c, p, m, pt, resumeTaskID)
 								}
 							})
 						}
@@ -520,7 +523,7 @@ func tkDotOpacity(ph float32) float32 {
 }
 
 // tkResumeRow is the "Resume as New Run" button and its hint.
-func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
+func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part, taskID string) {
 	busy := a.tk.resuming[taskID]
 	ui.Column(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
 		label := i18n.T("chat.taskResume.resumeAsNewRun", "Resume as New Run")
@@ -533,15 +536,101 @@ func (a *App) tkResumeRow(c *ui.Context, p *theme.Palette, taskID string) {
 		}
 		b := mgBtn(c.Key("tk-resume"), p, btnOpt{V: btnOutline, Sm: true, Icon: icon, Spin: busy, Label: label, Disabled: busy})
 		if b.Clicked() && !busy {
-			a.tkResumeTask(taskID)
+			var threadID, messageID, toolCallID string
+			if m != nil {
+				threadID, messageID = m.ThreadID, m.ID
+			}
+			if pt != nil {
+				toolCallID = pt.ToolCallID
+			}
+			a.tkResumeTask(taskID, threadID, messageID, toolCallID)
 		}
 		ui.Text(c, i18n.T("chat.taskResume.resumeHint", "Starts a fresh retry from this interruption point.")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	})
 }
 
+// tkResumeErrorMessage builds the user-facing error toast for a failed resume,
+// appending the concrete server error when available.
+func tkResumeErrorMessage(err error) string {
+	base := i18n.T("chat.taskResume.resumeFailed", "Failed to resume the interrupted task")
+	if err == nil {
+		return base
+	}
+	var ae *api.Error
+	detail := ""
+	if errors.As(err, &ae) {
+		detail = strings.TrimSpace(ae.Message)
+	}
+	if detail == "" {
+		detail = strings.TrimSpace(err.Error())
+	}
+	if detail == "" {
+		return base
+	}
+	return base + ": " + detail
+}
+
+// tkApplyResumedPart folds the newly started task into the parent Task tool
+// part through onMessage so the old error box clears immediately even before
+// the WebSocket message_updated frame arrives. If the resumed run has already
+// finished via WebSocket, Accumulator.ReconcileSnapshot keeps the terminal state.
+func (a *App) tkApplyResumedPart(threadID, messageID, toolCallID string, resumed *api.TkTask) {
+	if threadID == "" || messageID == "" || toolCallID == "" || resumed == nil || resumed.ID == "" {
+		return
+	}
+	ts := a.states[threadID]
+	if ts == nil {
+		return
+	}
+	var base *api.Message
+	if acc := ts.accs[messageID]; acc != nil {
+		m := acc.Msg.Clone()
+		base = &m
+	} else if ts.data != nil {
+		if idx := indexOf(ts.data.Messages, messageID); idx >= 0 {
+			m := ts.data.Messages[idx].Clone()
+			base = &m
+		}
+	}
+	if base == nil {
+		return
+	}
+	status := resumed.Status
+	if status == "" {
+		status = "running"
+	}
+	outBytes, err := json.Marshal(map[string]any{
+		"taskId":    resumed.ID,
+		"status":    status,
+		"updatedAt": resumed.UpdatedAt,
+		"message":   "Agent resumed from interruption point.",
+	})
+	if err != nil {
+		return
+	}
+	patched := false
+	for i := range base.Message.Parts {
+		pt := &base.Message.Parts[i]
+		if pt.ToolCallID != toolCallID {
+			continue
+		}
+		if pt.Merge(map[string]json.RawMessage{
+			"state":     json.RawMessage(`"input-available"`),
+			"output":    outBytes,
+			"errorText": nil,
+		}) == nil {
+			patched = true
+		}
+		break
+	}
+	if patched {
+		a.onMessage(*base, false)
+	}
+}
+
 // tkResumeTask is ChatMessageCard's handleResumeInterruptedTask.
-func (a *App) tkResumeTask(taskID string) {
+func (a *App) tkResumeTask(taskID, threadID, messageID, toolCallID string) {
 	if a.client == nil || a.tk.resuming[taskID] {
 		return
 	}
@@ -551,11 +640,23 @@ func (a *App) tkResumeTask(taskID string) {
 	a.tk.resuming[taskID] = true
 	cl, ctx := a.client, a.ctx
 	go func() {
-		err := cl.TkResumeAgentTask(ctx, taskID)
+		resumed, err := cl.TkResumeAgentTask(ctx, taskID)
 		a.update(func() {
 			delete(a.tk.resuming, taskID)
 			if err != nil {
-				a.showError(i18n.T("chat.taskResume.resumeFailed", "Failed to resume the interrupted task"))
+				a.showError(tkResumeErrorMessage(err))
+				return
+			}
+			delete(a.tk.live, taskID)
+			if resumed != nil && resumed.ID != "" {
+				delete(a.tk.live, resumed.ID)
+				a.tkApplyResumedPart(threadID, messageID, toolCallID, resumed)
+				if tkNonTerminal(resumed.Status) || resumed.Status == "" {
+					a.tkLivePoll(resumed.ID)
+				}
+			}
+			if threadID != "" {
+				a.msgSubFetchLive(threadID, false)
 			}
 		})
 	}()

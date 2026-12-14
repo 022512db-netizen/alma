@@ -43,9 +43,16 @@ func (c *Client) TkAgentTask(ctx context.Context, id string) (*TkTask, error) {
 }
 
 // TkResumeAgentTask is POST /api/agents/tasks/:taskId/resume: an
-// interrupted task runs again as a new run.
-func (c *Client) TkResumeAgentTask(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodPost, "/api/agents/tasks/"+url.PathEscape(id)+"/resume", map[string]any{}, nil)
+// interrupted task runs again as a new run. Returns the newly created
+// running task when the server includes it in the response body.
+func (c *Client) TkResumeAgentTask(ctx context.Context, id string) (*TkTask, error) {
+	var out struct {
+		Task *TkTask `json:"task"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/api/agents/tasks/"+url.PathEscape(id)+"/resume", map[string]any{}, &out); err != nil {
+		return nil, err
+	}
+	return out.Task, nil
 }
 
 // TkACPCommand is an ACP agent's slash command.
