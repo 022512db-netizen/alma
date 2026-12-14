@@ -65,18 +65,24 @@ func probeModelCount(resp *jsjson.Object) int {
 	n := 0
 	if v, _ := resp.Get("configOptions"); v != nil {
 		if opts, ok := v.([]any); ok {
+			var modelOpt *jsjson.Object
 			for _, x := range opts {
 				o, _ := x.(*jsjson.Object)
 				if o == nil {
 					continue
 				}
-				if c, _ := o.Get("category"); c != "model" {
-					continue
+				if c, _ := o.Get("category"); c == "model" {
+					modelOpt = o
+					break
 				}
-				if a, ok := getArray(o, "options"); ok {
-					n = len(a)
+				if id, _ := o.Get("id"); modelOpt == nil && id == "model" {
+					modelOpt = o
 				}
-				break
+			}
+			if modelOpt != nil {
+				if a, ok := getArray(modelOpt, "options"); ok {
+					n = countSelectOptions(a)
+				}
 			}
 		}
 	}
@@ -97,4 +103,20 @@ func getArray(o *jsjson.Object, key string) ([]any, bool) {
 	v, _ := o.Get(key)
 	a, ok := v.([]any)
 	return a, ok
+}
+
+// countSelectOptions counts flat choices and leaf choices inside
+// SessionConfigSelectGroup objects ({group, options: [...]}) (X: @CNSA0422).
+func countSelectOptions(opts []any) int {
+	n := 0
+	for _, x := range opts {
+		if o, ok := x.(*jsjson.Object); ok {
+			if g, ok := getArray(o, "options"); ok {
+				n += len(g)
+				continue
+			}
+		}
+		n++
+	}
+	return n
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, buildAcpEnv, clearAcpProbeCaches, resolveAcpLaunch } from './acp-launch';
+import { BUILTIN_ACP_AGENTS, acpAgentKeyEnv, buildAcpEnv, clearAcpProbeCaches, isDshCommand, resolveAcpLaunch } from './acp-launch';
 
 // DeepSeek Harness serves ACP itself: `dsh --profile acp` (Discord: ivan_lu).
 describe('DeepSeek Harness ACP launch', () => {
@@ -38,5 +38,12 @@ describe('DeepSeek Harness ACP launch', () => {
         expect(acpAgentKeyEnv('dsh', ' sk-ds ')).toEqual({ DEEPSEEK_API_KEY: 'sk-ds' });
         expect(buildAcpEnv('/usr/local/bin/dsh', acpAgentKeyEnv('dsh', 'sk-ds'), ['--profile', 'acp']).DEEPSEEK_API_KEY).toBe('sk-ds');
         expect(acpAgentKeyEnv('dsh', '')).toBeUndefined();
+    });
+
+    it('recognizes dsh commands across platforms so opaque tuple model IDs are kept verbatim', () => {
+        expect(isDshCommand('dsh')).toBe(true);
+        expect(isDshCommand('/opt/homebrew/bin/dsh')).toBe(true);
+        expect(isDshCommand('C:\\Users\\me\\AppData\\Roaming\\npm\\dsh.cmd')).toBe(true);
+        expect(isDshCommand('claude-code-acp')).toBe(false);
     });
 });

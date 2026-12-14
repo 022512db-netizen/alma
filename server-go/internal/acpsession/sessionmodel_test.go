@@ -95,6 +95,40 @@ func TestApplyConfigOption(t *testing.T) {
 	f.lastSet(t, setCall{"s1", "model", "default"})
 }
 
+func TestApplyGroupedConfigOptionDSH(t *testing.T) {
+	ctx := context.Background()
+	tuple := `["magpie","claude-opus-4-6"]`
+	f := &fakeModel{
+		sid: "dsh-1",
+		resp: &SessionResponse{
+			SessionID: "dsh-1",
+			ConfigOptions: []ConfigOption{{
+				ID:           "model",
+				Category:     "model",
+				Type:         "select",
+				CurrentValue: `["magpie","gpt-5.4"]`,
+				Options: []SelectValue{{
+					Options: []SelectValue{
+						{Value: `["magpie","gpt-5.4"]`},
+						{Value: tuple},
+					},
+				}},
+			}},
+		},
+	}
+	// DSH has no "default" option: requesting "default" skips cleanly.
+	if m, err := ApplySessionModel(ctx, f, "default"); m != ApplySkipped || err != nil {
+		t.Fatalf("default: m=%v err=%v", m, err)
+	}
+	if m, err := ApplySessionModel(ctx, f, tuple); m != AppliedConfigOption || err != nil {
+		t.Fatalf("ApplySessionModel=%v err=%v", m, err)
+	}
+	f.lastSet(t, setCall{"dsh-1", "model", tuple})
+	if len(f.setModel) != 0 || CurrentModel(f) != tuple {
+		t.Fatalf("setModel=%v current=%q", f.setModel, CurrentModel(f))
+	}
+}
+
 func TestApplyLegacy(t *testing.T) {
 	ctx := context.Background()
 	f := &fakeModel{sid: "c1", legacyOK: true, resp: &SessionResponse{SessionID: "c1", Models: &LegacyModels{CurrentModelID: "gpt-5"}}}

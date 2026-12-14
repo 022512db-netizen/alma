@@ -228,3 +228,71 @@ func TestG442KeepACPCaps(t *testing.T) {
 		t.Error("own depths replaced")
 	}
 }
+
+// Grouped SessionConfigSelectGroup choices (such as dsh --profile acp with
+// Magpie configured as a provider) are flattened instead of falling back to
+// a single Default model (X: @CNSA0422).
+func TestG442GroupedConfigOptionsDSH(t *testing.T) {
+	r := newRig(t)
+	r.svc.Caps = g442Caps{}
+	var session string
+	r.svc.ACPDiscover = func(_ context.Context, _ *sql.DB, _ *jsonx.Object) (func() ([]byte, error), bool) {
+		return func() ([]byte, error) {
+			return []byte(session), nil
+		}, true
+	}
+	t.Setenv("ALMA_NODE_ACP_FETCH", "")
+
+	// Single provider group (e.g. only Magpie configured in dsh).
+	session = `{"sessionId":"s1","configOptions":[
+		{"id":"model","name":"Model","category":"model","type":"select","currentValue":"[\"magpie\",\"claude-opus-4-6\"]","options":[
+			{"group":"magpie","name":"Magpie","options":[
+				{"value":"[\"magpie\",\"claude-opus-4-6\"]","name":"claude-opus-4-6"},
+				{"value":"[\"magpie\",\"Gemini 3.1 Pro (High)\"]","name":"Gemini 3.1 Pro (High)","description":"Reasoning"}
+			]}
+		]},
+		{"id":"reasoning","name":"Reasoning effort","category":"thought_level","type":"select","currentValue":"high","options":[
+			{"value":"low","name":"Low"},{"value":"high","name":"High"}
+		]}
+	]}`
+	r.insert(t, map[string]any{"id": "dsh-single", "type": "acp", "apiKey": "", "acpCommand": "dsh"})
+	code, o := r.fetchModels(t, "dsh-single")
+	if code != 200 || jsonx.MarshalString(o.Val("data")) != `["[\"magpie\",\"claude-opus-4-6\"]","[\"magpie\",\"Gemini 3.1 Pro (High)\"]"]` {
+		t.Fatalf("single group fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	stored := r.stored(t, "dsh-single")
+	if !strings.Contains(stored, `"name":"claude-opus-4-6"`) || !strings.Contains(stored, `"acpEffortLevels":["low","high"]`) {
+		t.Fatalf("single group stored unexpected: %s", stored)
+	}
+
+	// Multiple provider groups (DeepSeek + Magpie): names disambiguated with group name.
+	session = `{"sessionId":"s2","configOptions":[
+		{"id":"model","name":"Model","category":"model","type":"select","currentValue":"[\"magpie\",\"deepseek-chat\"]","options":[
+			{"group":"deepseek-official","name":"DeepSeek","options":[
+				{"value":"[\"deepseek-official\",\"deepseek-chat\"]","name":"deepseek-chat"}
+			]},
+			{"group":"magpie","name":"Magpie","options":[
+				{"value":"[\"magpie\",\"deepseek-chat\"]","name":"deepseek-chat"},
+				{"value":"[\"magpie\",\"Magpie Auto\"]","name":"Magpie Auto"}
+			]}
+		]}
+	]}`
+	r.insert(t, map[string]any{"id": "dsh-multi", "type": "acp", "apiKey": "", "acpCommand": "dsh"})
+	code, o = r.fetchModels(t, "dsh-multi")
+	if code != 200 || jsonx.MarshalString(o.Val("data")) != `["[\"deepseek-official\",\"deepseek-chat\"]","[\"magpie\",\"deepseek-chat\"]","[\"magpie\",\"Magpie Auto\"]"]` {
+		t.Fatalf("multi group fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	stored = r.stored(t, "dsh-multi")
+	for _, want := range []string{
+		`"name":"deepseek-chat (DeepSeek)"`,
+		`"name":"deepseek-chat (Magpie)"`,
+		`"name":"Magpie Auto"`,
+	} {
+		if !strings.Contains(stored, want) {
+			t.Errorf("multi group stored lacks %s: %s", want, stored)
+		}
+	}
+	if strings.Contains(stored, `"Magpie Auto (Magpie)"`) {
+		t.Errorf("should not duplicate group name already in model name: %s", stored)
+	}
+}

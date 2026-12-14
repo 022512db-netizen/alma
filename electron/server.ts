@@ -322,7 +322,7 @@ import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -11404,14 +11404,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         } finally {
                             agentExit.dispose();
                         }
-                        // Count models from configOptions (modern ACP) OR legacy models.availableModels.
+                        // Count models from configOptions (modern ACP, flat or grouped) OR legacy models.availableModels.
                         const sessionAny = session as unknown as {
                             models?: { availableModels?: unknown[] };
-                            configOptions?: Array<{ category?: string; options?: unknown[] }>;
+                            configOptions?: Array<{ id?: string; category?: string; options?: Array<{ options?: unknown[] } | unknown> }>;
                         };
-                        const configModelCount = Array.isArray(sessionAny.configOptions)
-                            ? (sessionAny.configOptions.find(opt => opt?.category === 'model')?.options?.length ?? 0)
-                            : 0;
+                        const modelOptForCount = Array.isArray(sessionAny.configOptions)
+                            ? (sessionAny.configOptions.find(opt => opt?.category === 'model') ??
+                                sessionAny.configOptions.find(opt => opt?.id === 'model'))
+                            : undefined;
+                        const configModelCount = (modelOptForCount?.options ?? []).reduce<number>((acc, entry) => {
+                            if (entry && typeof entry === 'object' && Array.isArray((entry as { options?: unknown[] }).options)) {
+                                return acc + ((entry as { options: unknown[] }).options.length);
+                            }
+                            return acc + 1;
+                        }, 0);
                         const modelCount = configModelCount || sessionAny.models?.availableModels?.length || 0;
                         testResult = {
                             success: true,
@@ -13183,12 +13190,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                             // their model list via a `configOptions` select with category "model" — the legacy
                             // `session.models.availableModels` is usually undefined for them (which is why only
                             // "default" showed up). Read configOptions first (like Lody), fall back to legacy.
+                            type AcpSelectOption = { value?: unknown; name?: unknown; description?: unknown; group?: unknown; options?: AcpSelectOption[] };
                             const sessionAny = session as unknown as {
                                 models?: { availableModels?: Array<Record<string, unknown>> };
-                                configOptions?: Array<{ category?: string; options?: Array<{ value?: unknown; name?: unknown; description?: unknown }> }>;
+                                configOptions?: Array<{ id?: string; category?: string; options?: AcpSelectOption[] }>;
                             };
                             const modelConfigOption = Array.isArray(sessionAny.configOptions)
-                                ? sessionAny.configOptions.find(opt => opt?.category === 'model')
+                                ? (sessionAny.configOptions.find(opt => opt?.category === 'model') ??
+                                    sessionAny.configOptions.find(opt => opt?.id === 'model'))
                                 : undefined;
                             // The session's thinking-depth option belongs to the model it runs now.
                             const currentAcpModel = (modelConfigOption as { currentValue?: unknown } | undefined)?.currentValue;
@@ -13196,13 +13205,42 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 ...acpEffortCapabilities(getAcpEffortValues(sessionAny as AcpSessionResponseLike)),
                                 ...(acpSupportsFast(sessionAny as AcpSessionResponseLike) ? { acpFastMode: true } : {}),
                             };
-                            const modelsFromConfigOptions = (modelConfigOption?.options ?? [])
-                                .filter(opt => typeof opt?.value === 'string')
-                                .map(opt => ({
-                                    modelId: opt.value as string,
-                                    name: typeof opt.name === 'string' ? opt.name : undefined,
+                            // Flatten both flat options ({value, name}) and grouped SessionConfigSelectGroup
+                            // entries ({group, name, options}) used by DeepSeek Harness (`dsh --profile acp`) (X: @CNSA0422).
+                            const rawModelOptions = modelConfigOption?.options ?? [];
+                            const nonEmptyGroupCount = rawModelOptions.filter(
+                                opt => opt && Array.isArray(opt.options) && opt.options.length > 0
+                            ).length;
+                            const modelsFromConfigOptions: Array<{ modelId: string; name?: string; description?: string }> = [];
+                            const pushSelectOption = (opt: AcpSelectOption, groupName: string) => {
+                                if (typeof opt?.value !== 'string') return;
+                                let name = typeof opt.name === 'string' ? opt.name : undefined;
+                                if (nonEmptyGroupCount > 1 && groupName) {
+                                    if (name) {
+                                        if (!name.includes(groupName)) name = `${name} (${groupName})`;
+                                    } else {
+                                        name = `${opt.value} (${groupName})`;
+                                    }
+                                }
+                                modelsFromConfigOptions.push({
+                                    modelId: opt.value,
+                                    name,
                                     description: typeof opt.description === 'string' ? opt.description : undefined,
-                                }));
+                                });
+                            };
+                            for (const opt of rawModelOptions) {
+                                if (opt && Array.isArray(opt.options)) {
+                                    const groupName =
+                                        typeof opt.name === 'string' && opt.name
+                                            ? opt.name
+                                            : typeof opt.group === 'string'
+                                              ? opt.group
+                                              : '';
+                                    for (const inner of opt.options) pushSelectOption(inner, groupName);
+                                } else {
+                                    pushSelectOption(opt, '');
+                                }
+                            }
                             const legacyModels = sessionAny.models?.availableModels || [];
                             const availableModels: Array<Record<string, unknown>> = modelsFromConfigOptions.length > 0 ? modelsFromConfigOptions : legacyModels;
                             console.log(
@@ -14303,8 +14341,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 // and that exact string is what session/set_config_option expects back.
                 const isAgyAcp = provider.acpCommand === 'agy-acp';
                 // The CLI's own `agy acp` too: its ids are what it listed, and the first word
-                // of one is another model or none (Discord: 思维怪怪).
-                const keepsModelId = isAgyCommand(provider.acpCommand);
+                // of one is another model or none (Discord: 思维怪怪). Same for `dsh` whose
+                // option values are opaque JSON tuples `["provider","model"]` (X: @CNSA0422).
+                const keepsModelId = isAgyCommand(provider.acpCommand) || isDshCommand(provider.acpCommand) || modelId.startsWith('[');
                 let normalizedModelId = modelId;
                 if (!keepsModelId && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
                     // Extract the first word and lowercase it

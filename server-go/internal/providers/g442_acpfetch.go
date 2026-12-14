@@ -287,6 +287,14 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 				break
 			}
 		}
+		if modelOpt == nil {
+			for _, x := range opts {
+				if o, ok := jsonx.AsObject(x); ok && o.Val("id") == "model" {
+					modelOpt = o
+					break
+				}
+			}
+		}
 	}
 	var current any
 	var fromOptions []any
@@ -297,24 +305,56 @@ func (s *Service) discoveredModels(ctx context.Context, b []byte, acpCommand str
 			if !ok {
 				return nil, httpx.DeferBecause("acp model options shape")
 			}
+			// ACP select configOptions may hold flat options ({value, name}) or
+			// grouped SessionConfigSelectGroup entries ({group, name, options})
+			// such as DeepSeek Harness (dsh --profile acp) (X: @CNSA0422).
+			nonEmptyGroups := 0
 			for _, x := range opts {
-				o, ok := jsonx.AsObject(x)
-				if !ok {
-					continue
+				if o, ok := jsonx.AsObject(x); ok {
+					if gopts, ok := o.Val("options").([]any); ok && len(gopts) > 0 {
+						nonEmptyGroups++
+					}
 				}
+			}
+			appendOpt := func(o *jsonx.Object, groupName string) {
 				val, ok := o.Val("value").(string)
 				if !ok {
-					continue
+					return
 				}
 				m := jsonx.NewObject()
 				m.Set("modelId", val)
-				if n, ok := o.Val("name").(string); ok {
-					m.Set("name", n)
+				name, _ := o.Val("name").(string)
+				if name != "" {
+					if nonEmptyGroups > 1 && groupName != "" && !strings.Contains(name, groupName) {
+						name = name + " (" + groupName + ")"
+					}
+					m.Set("name", name)
+				} else if nonEmptyGroups > 1 && groupName != "" {
+					m.Set("name", val+" ("+groupName+")")
 				}
 				if d, ok := o.Val("description").(string); ok {
 					m.Set("description", d)
 				}
 				fromOptions = append(fromOptions, m)
+			}
+			for _, x := range opts {
+				o, ok := jsonx.AsObject(x)
+				if !ok {
+					continue
+				}
+				if gopts, ok := o.Val("options").([]any); ok {
+					groupName, _ := o.Val("name").(string)
+					if groupName == "" {
+						groupName, _ = o.Val("group").(string)
+					}
+					for _, gx := range gopts {
+						if goObj, ok := jsonx.AsObject(gx); ok {
+							appendOpt(goObj, groupName)
+						}
+					}
+					continue
+				}
+				appendOpt(o, "")
 			}
 		}
 	}

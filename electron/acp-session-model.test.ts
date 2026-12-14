@@ -94,6 +94,51 @@ describe('acp-session-model', () => {
         expect(setSessionConfigOption).toHaveBeenLastCalledWith({ sessionId: 's1', configId: 'model', value: 'default' });
     });
 
+    it('switches a DSH session with grouped provider options via session/set_config_option', async () => {
+        const tuple = '["magpie","claude-opus-4-6"]';
+        const setSessionConfigOption = vi.fn(async ({ value }: { sessionId: string; configId: string; value: string }) => ({
+            configOptions: [
+                {
+                    id: 'model',
+                    category: 'model',
+                    type: 'select',
+                    currentValue: value,
+                    options: [
+                        {
+                            group: 'magpie',
+                            name: 'Magpie',
+                            options: [{ value: '["magpie","gpt-5.4"]' }, { value: tuple }],
+                        },
+                    ],
+                },
+            ],
+        }));
+        const model: AcpLanguageModelLike = {
+            sessionId: 'dsh-1',
+            sessionResponse: {
+                sessionId: 'dsh-1',
+                configOptions: [
+                    {
+                        id: 'model',
+                        category: 'model',
+                        type: 'select',
+                        currentValue: '["magpie","gpt-5.4"]',
+                        options: [
+                            {
+                                options: [{ value: '["magpie","gpt-5.4"]' }, { value: tuple }],
+                            },
+                        ],
+                    },
+                ],
+            },
+            connection: { setSessionConfigOption },
+        };
+        expect(await applyAcpSessionModel(model, tuple)).toBe('config_option');
+        expect(setSessionConfigOption).toHaveBeenCalledWith({ sessionId: 'dsh-1', configId: 'model', value: tuple });
+        expect(getAcpCurrentModel(model)).toBe(tuple);
+        expect(await applyAcpSessionModel(model, 'default')).toBe('skipped');
+    });
+
     it('falls back to session/set_model for agents that advertise the legacy models block', async () => {
         const setModel = vi.fn(async () => {});
         const model: AcpLanguageModelLike = {

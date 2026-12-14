@@ -386,6 +386,16 @@ export function isAgyCommand(command: string | null | undefined): boolean {
     return base === 'agy' || base === 'agy-acp';
 }
 
+/**
+ * Whether `command` invokes DeepSeek Harness (`dsh`), whose ACP model option
+ * values are opaque JSON tuples `["provider","model"]` that must never be
+ * normalized as display names (X: @CNSA0422).
+ */
+export function isDshCommand(command: string | null | undefined): boolean {
+    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    return base === 'dsh';
+}
+
 /** Isolated npm cache for `npx`-launched ACP agents (separate from the user's global cache). */
 export const ACP_NPM_CACHE_DIR = path.join(os.homedir(), '.alma', 'npm-cache');
 

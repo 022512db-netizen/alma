@@ -35,6 +35,14 @@ func IsAgyCommand(command string) bool {
 	return base == "agy" || base == "agy-acp"
 }
 
+// IsDshCommand reports whether command invokes DeepSeek Harness (`dsh`),
+// whose ACP model option values are opaque JSON tuples `["provider","model"]`
+// that must never be normalized as display names (X: @CNSA0422).
+func IsDshCommand(command string) bool {
+	base := shimExtRE.ReplaceAllString(lastPathSegment(command), "")
+	return base == "dsh"
+}
+
 // ReplayBudgetBytes is acpReplayBudgetBytes (0 = no byte limit).
 func ReplayBudgetBytes(isAgy bool, systemPrompt string) int {
 	if !isAgy {

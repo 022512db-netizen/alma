@@ -119,4 +119,17 @@ func TestG398ProbeSession(t *testing.T) {
 	if n := probeModelCount(resp); n != 1 {
 		t.Errorf("first model option empty, fallback: %d", n)
 	}
+	// Grouped SessionConfigSelectGroup choices (dsh --profile acp) count leaf models (X: @CNSA0422).
+	resp = jsjson.Obj("configOptions", []any{
+		jsjson.Obj("id", "model", "category", "model", "type", "select", "options", []any{
+			jsjson.Obj("group", "magpie", "name", "Magpie", "options", []any{
+				jsjson.Obj("value", `["magpie","claude-opus-4-6"]`, "name", "claude-opus-4-6"),
+				jsjson.Obj("value", `["magpie","gpt-5"]`, "name", "gpt-5"),
+			}),
+			jsjson.Obj("group", "empty", "name", "Empty", "options", []any{}),
+		}),
+	})
+	if n := probeModelCount(resp); n != 2 {
+		t.Errorf("grouped configOptions: %d, want 2", n)
+	}
 }

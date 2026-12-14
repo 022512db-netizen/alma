@@ -108,7 +108,7 @@ func SetConfigOption(ctx context.Context, m ModelTarget, configID, value string)
 // acp` and the agy-acp adapter alike: its ids are what it listed, and the
 // first word of one is another model or none (Discord: 思维怪怪).
 func NormalizeModelID(command, modelID string) string {
-	if IsAgyCommand(command) {
+	if IsAgyCommand(command) || IsDshCommand(command) || strings.HasPrefix(modelID, "[") {
 		return modelID
 	}
 	upper := modelID != "" && modelID[0] >= 'A' && modelID[0] <= 'Z'
