@@ -15,15 +15,18 @@ package herdr
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -340,8 +343,12 @@ func grokConfigPath() string {
 
 const piModelsTTL = 5 * time.Minute
 
-type piModelsRun struct {
+type cachedModels struct {
 	at     time.Time
+	models []AgentModel
+}
+
+type piModelsRun struct {
 	done   chan struct{}
 	models []AgentModel
 }
@@ -349,8 +356,12 @@ type piModelsRun struct {
 // modelsState is GET /api/herdr/models' cache of what the agents' own
 // commands list and, for tests, what it runs and reads.
 type modelsState struct {
-	mu   sync.Mutex
-	runs map[string]*piModelsRun
+	mu         sync.Mutex
+	cached     map[string]cachedModels
+	inflight   map[string]*piModelsRun
+	diskLoaded bool
+	// cachePath overrides <DataDir>/herdr/agent-models-cache.json in tests.
+	cachePath func() string
 	// listPi runs `pi --list-models` and list any other command (nil: the
 	// real ones); codexCatalog is codexCatalogPath() and grokCatalog
 	// grokCatalogPath() (nil: the real ones).
@@ -364,10 +375,88 @@ type modelsState struct {
 	roots func(cwd string) AgentConfigRoots
 }
 
+type modelsDiskModel struct {
+	ID            string    `json:"id"`
+	Label         string    `json:"label,omitempty"`
+	Group         string    `json:"group,omitempty"`
+	Description   string    `json:"description,omitempty"`
+	Efforts       *[]string `json:"efforts,omitempty"`
+	DefaultEffort string    `json:"defaultEffort,omitempty"`
+}
+
+type modelsDiskEntry struct {
+	At     int64             `json:"at"`
+	Models []modelsDiskModel `json:"models"`
+}
+
+type modelsDiskFile struct {
+	Version int                        `json:"version"`
+	Entries map[string]modelsDiskEntry `json:"entries"`
+}
+
+func withEnvVar(env []string, key, value string) []string {
+	out := make([]string, 0, len(env)+1)
+	replaced := false
+	for _, kv := range env {
+		k, _, ok := strings.Cut(kv, "=")
+		if ok && (k == key || (runtime.GOOS == "windows" && strings.EqualFold(k, key))) {
+			if !replaced {
+				out = append(out, key+"="+value)
+				replaced = true
+			}
+			continue
+		}
+		out = append(out, kv)
+	}
+	if !replaced {
+		out = append(out, key+"="+value)
+	}
+	return out
+}
+
+func resolveOnPath(name, pathVal string) string {
+	if filepath.IsAbs(name) {
+		return name
+	}
+	for _, dir := range filepath.SplitList(pathVal) {
+		if dir == "" {
+			continue
+		}
+		cand := filepath.Join(dir, name)
+		if runtime.GOOS == "windows" {
+			for _, ext := range []string{".cmd", ".exe", ".bat", ""} {
+				if fi, err := os.Stat(cand + ext); err == nil && !fi.IsDir() {
+					return cand + ext
+				}
+			}
+		} else if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+			return cand
+		}
+	}
+	return name
+}
+
 func runListCommand(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	home, _ := os.UserHomeDir()
+	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ}
+	pathKey, pathVal := host.AugmentedAcpPath()
+	bin := name
+	if name == "agy" {
+		if resolved := host.ResolveAgyCliPath(pathVal, map[string]string{"AGY_BIN": os.Getenv("AGY_BIN")}); resolved != "" {
+			bin = resolved
+		}
+	} else {
+		bin = resolveOnPath(name, pathVal)
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	env := withEnvVar(os.Environ(), pathKey, pathVal)
+	if name == "agy" {
+		// Avoid spawning agy's background auto-updater (and console flash on Windows).
+		env = withEnvVar(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+	}
+	cmd.Env = env
 	worktreeProcAttr(cmd)
 	out, err := cmd.Output()
 	if len(out) > 8<<20 {
@@ -386,59 +475,234 @@ func codexCatalogPath() string {
 	return filepath.Join(home, "models_cache.json")
 }
 
+func (s *Service) modelsCachePathLocked() string {
+	if s.models.cachePath != nil {
+		return s.models.cachePath()
+	}
+	if s.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(s.DataDir, "herdr", "agent-models-cache.json")
+}
+
+func (s *Service) loadModelsDiskCacheLocked() {
+	m := &s.models
+	if m.diskLoaded {
+		return
+	}
+	m.diskLoaded = true
+	p := s.modelsCachePathLocked()
+	if p == "" {
+		return
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var f modelsDiskFile
+	if err := json.Unmarshal(b, &f); err != nil || len(f.Entries) == 0 {
+		return
+	}
+	if m.cached == nil {
+		m.cached = map[string]cachedModels{}
+	}
+	for k, e := range f.Entries {
+		if len(e.Models) == 0 {
+			continue
+		}
+		if _, exists := m.cached[k]; exists {
+			continue
+		}
+		list := make([]AgentModel, 0, len(e.Models))
+		for _, dm := range e.Models {
+			if dm.ID == "" {
+				continue
+			}
+			am := AgentModel{
+				ID:            dm.ID,
+				Label:         dm.Label,
+				Group:         dm.Group,
+				Description:   dm.Description,
+				DefaultEffort: dm.DefaultEffort,
+			}
+			if dm.Efforts != nil {
+				am.HasEfforts = true
+				am.Efforts = append([]string{}, (*dm.Efforts)...)
+			}
+			list = append(list, am)
+		}
+		if len(list) > 0 {
+			m.cached[k] = cachedModels{at: time.UnixMilli(e.At), models: list}
+		}
+	}
+}
+
+func saveModelsDiskCache(p string, entries map[string]cachedModels) {
+	if p == "" || len(entries) == 0 {
+		return
+	}
+	f := modelsDiskFile{Version: 1, Entries: make(map[string]modelsDiskEntry, len(entries))}
+	for k, v := range entries {
+		if len(v.models) == 0 {
+			continue
+		}
+		list := make([]modelsDiskModel, 0, len(v.models))
+		for _, am := range v.models {
+			dm := modelsDiskModel{
+				ID:            am.ID,
+				Label:         am.Label,
+				Group:         am.Group,
+				Description:   am.Description,
+				DefaultEffort: am.DefaultEffort,
+			}
+			if am.HasEfforts {
+				eff := make([]string, len(am.Efforts))
+				copy(eff, am.Efforts)
+				dm.Efforts = &eff
+			}
+			list = append(list, dm)
+		}
+		f.Entries[k] = modelsDiskEntry{At: v.at.UnixMilli(), Models: list}
+	}
+	b, err := json.Marshal(f)
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp, err := os.CreateTemp(dir, "agent-models-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if err := os.Rename(tmpPath, p); err != nil {
+		_ = os.Remove(tmpPath)
+	}
+}
+
+func (s *Service) startModelsRefreshLocked(key string, parse func(string) []AgentModel, name string, args []string) *piModelsRun {
+	m := &s.models
+	if run := m.inflight[key]; run != nil {
+		return run
+	}
+	run := &piModelsRun{done: make(chan struct{})}
+	if m.inflight == nil {
+		m.inflight = map[string]*piModelsRun{}
+	}
+	m.inflight[key] = run
+	listFn := m.list
+	listPiFn := m.listPi
+	argsCopy := append([]string{}, args...)
+	go func() {
+		var out string
+		var err error
+		if name == "pi" && listPiFn != nil {
+			out, err = listPiFn()
+		} else if listFn != nil {
+			out, err = listFn(name, argsCopy...)
+		} else {
+			out, err = runListCommand(name, argsCopy...)
+		}
+		var parsed []AgentModel
+		if err != nil && out == "" {
+			parsed = []AgentModel{}
+		} else {
+			parsed = parse(out)
+		}
+		run.models = parsed
+		var toSave map[string]cachedModels
+		cachePath := ""
+		m.mu.Lock()
+		if m.inflight[key] == run {
+			delete(m.inflight, key)
+		}
+		if len(parsed) > 0 {
+			if m.cached == nil {
+				m.cached = map[string]cachedModels{}
+			}
+			m.cached[key] = cachedModels{at: s.clock(), models: parsed}
+			if cachePath = s.modelsCachePathLocked(); cachePath != "" {
+				toSave = make(map[string]cachedModels, len(m.cached))
+				for k, v := range m.cached {
+					toSave[k] = v
+				}
+			}
+		}
+		m.mu.Unlock()
+		close(run.done)
+		if toSave != nil {
+			saveModelsDiskCache(cachePath, toSave)
+		}
+	}()
+	return run
+}
+
 // listedModels is listedModels(): what an agent's own command lists, kept
-// 5 minutes; an empty list isn't kept, as the agent may be set up a minute
-// later.
-func (s *Service) listedModels(parse func(string) []AgentModel, name string, args ...string) []AgentModel {
+// 5 minutes in memory and persisted on disk across restarts. Stale entries
+// return immediately while refreshing in the background (stale-while-revalidate),
+// and failed refreshes keep the last good list. When fast is true on a cold
+// miss (nothing in memory or on disk yet), the fetch starts in the background
+// and loading=true is returned immediately so callers can render `current`
+// without blocking on slow CLIs like `agy models`.
+func (s *Service) listedModels(parse func(string) []AgentModel, fast bool, name string, args ...string) ([]AgentModel, bool) {
 	m := &s.models
 	key := strings.Join(append([]string{name}, args...), " ")
 	m.mu.Lock()
-	if run := m.runs[key]; run != nil && s.clock().Sub(run.at) < piModelsTTL {
-		m.mu.Unlock()
-		<-run.done
-		return run.models
-	}
-	run := &piModelsRun{at: s.clock(), done: make(chan struct{})}
-	if m.runs == nil {
-		m.runs = map[string]*piModelsRun{}
-	}
-	m.runs[key] = run
-	list := func() (string, error) {
-		if m.list != nil {
-			return m.list(name, args...)
+	s.loadModelsDiskCacheLocked()
+	if entry, ok := m.cached[key]; ok && len(entry.models) > 0 {
+		if s.clock().Sub(entry.at) >= piModelsTTL {
+			s.startModelsRefreshLocked(key, parse, name, args)
 		}
-		return runListCommand(name, args...)
+		models := entry.models
+		m.mu.Unlock()
+		return models, false
 	}
-	if name == "pi" && m.listPi != nil {
-		list = m.listPi
-	}
+	run := s.startModelsRefreshLocked(key, parse, name, args)
 	m.mu.Unlock()
-	out, err := list()
-	if err != nil && out == "" {
-		run.models = []AgentModel{}
-	} else {
-		run.models = parse(out)
+	if fast {
+		return []AgentModel{}, true
 	}
-	m.mu.Lock()
-	if len(run.models) == 0 && m.runs[key] == run {
-		delete(m.runs, key)
-	}
-	m.mu.Unlock()
-	close(run.done)
-	return run.models
+	<-run.done
+	return run.models, false
 }
 
 // piModels is piModels(): pi's list, kept 5 minutes.
 func (s *Service) piModels() []AgentModel {
-	return s.listedModels(PiListedModels, "pi", "--list-models")
+	models, _ := s.listedModels(PiListedModels, false, "pi", "--list-models")
+	return models
 }
 
-// AgentModels is agentModels: the models agent can start on here, empty
-// when it has no list.
-func (s *Service) AgentModels(agent string) []AgentModel {
+// WarmAgentModels starts non-blocking background refreshes for installed
+// CLI-listed agents (agy, omp, pi) whose catalog cache is missing or stale.
+func (s *Service) WarmAgentModels(installed []string) {
+	for _, agent := range installed {
+		switch agent {
+		case "agy":
+			_, _ = s.listedModels(AgyListedModels, true, "agy", "models")
+		case "omp":
+			_, _ = s.listedModels(OmpListedModels, true, "omp", "models", "--json")
+		case "pi":
+			_, _ = s.listedModels(PiListedModels, true, "pi", "--list-models")
+		}
+	}
+}
+
+// agentModels is AgentModels with optional non-blocking cold fast path.
+func (s *Service) agentModels(agent string, fast bool) ([]AgentModel, bool) {
 	switch agent {
 	case "claude":
-		return claudeModels
+		return claudeModels, false
 	case "codex":
 		path := codexCatalogPath()
 		if s.models.codexCatalog != nil {
@@ -446,15 +710,15 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return []AgentModel{}
+			return []AgentModel{}, false
 		}
-		return CodexCatalogModels(b)
+		return CodexCatalogModels(b), false
 	case "pi":
-		return s.piModels()
+		return s.listedModels(PiListedModels, fast, "pi", "--list-models")
 	case "omp":
-		return s.listedModels(OmpListedModels, "omp", "models", "--json")
+		return s.listedModels(OmpListedModels, fast, "omp", "models", "--json")
 	case "agy":
-		return s.listedModels(AgyListedModels, "agy", "models")
+		return s.listedModels(AgyListedModels, fast, "agy", "models")
 	case "grok":
 		catPath := grokCatalogPath()
 		cfgPath := grokConfigPath()
@@ -470,21 +734,28 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 			catalog = GrokCatalogModels(b)
 		}
 		if b, err := os.ReadFile(cfgPath); err == nil {
-			return GrokConfigModels(catalog, string(b))
+			return GrokConfigModels(catalog, string(b)), false
 		}
 		if catalog == nil {
-			return []AgentModel{}
+			return []AgentModel{}, false
 		}
-		return catalog
+		return catalog, false
 	}
-	return []AgentModel{}
+	return []AgentModel{}, false
+}
+
+// AgentModels is agentModels: the models agent can start on here, empty
+// when it has no list.
+func (s *Service) AgentModels(agent string) []AgentModel {
+	models, _ := s.agentModels(agent, false)
+	return models
 }
 
 // agentLaunchJS is agentLaunch(): the route's answer, the models with the
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
-func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
-	list := s.AgentModels(agent)
+func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
+	list, loading := s.agentModels(agent, fast)
 	models := make([]any, 0, len(list))
 	for _, m := range list {
 		models = append(models, m.JS())
@@ -500,6 +771,9 @@ func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
 		if cur != nil {
 			out.Set("current", cur)
 		}
+		if loading {
+			out.Set("loading", true)
+		}
 		return out
 	}
 	launch := jsonx.NewObject()
@@ -512,6 +786,9 @@ func (s *Service) agentLaunchJS(agent, cwd string) *jsonx.Object {
 	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
 	if cur != nil {
 		out.Set("current", cur)
+	}
+	if loading {
+		out.Set("loading", true)
 	}
 	return out
 }
@@ -532,6 +809,7 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 	if !filepath.IsAbs(cwd) {
 		cwd = ""
 	}
-	httpx.JSON(w, r, http.StatusOK, s.agentLaunchJS(agent, cwd))
+	fast := q["fast"] == "1" || q["fast"] == "true"
+	httpx.JSON(w, r, http.StatusOK, s.agentLaunchJS(agent, cwd, fast))
 	return nil
 }

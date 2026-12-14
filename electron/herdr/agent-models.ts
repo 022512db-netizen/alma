@@ -16,6 +16,7 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { augmentedAcpPath, resolveAgyCliPath } from '../acp-launch';
 import { codexCatalogPath } from '../codex-model-catalog';
 import { claudeModelConfig, claudeSettingsLayers } from './claude-models';
 
@@ -46,6 +47,8 @@ export interface AgentLaunch {
     launch?: { model?: string[]; effort?: string[] };
     /** What the agent starts on with no flags, as its own config says, so a new chat names it rather than "Default". */
     current?: AgentCurrent;
+    /** True when fast=1 returned early with `current` while a cold CLI model listing is still running in the background. */
+    loading?: boolean;
 }
 
 /** A model and a thinking level an agent's config starts it on; either may be unknown. */
@@ -60,6 +63,10 @@ export interface AgentConfigRoots {
     home?: string;
     cwd?: string | null;
     managed?: string | null;
+    /** Non-blocking cold path: return `current` + `loading: true` immediately if CLI listing isn't cached yet. */
+    fast?: boolean;
+    /** Optional disk cache file path for CLI-listed model catalogs (shared with Go server). */
+    cacheFile?: string;
 }
 
 const LAUNCH: Record<string, { efforts: string[]; model?: string[]; effort?: string[] }> = {
@@ -408,54 +415,182 @@ export function grokConfigModels(catalog: AgentModel[], configText: string): Age
 }
 
 const LIST_TTL_MS = 5 * 60_000;
-const listCache = new Map<string, { at: number; models: Promise<AgentModel[]> }>();
 
-/** What an agent's own command lists, kept 5 minutes. */
-function listedModels(cmd: string, args: string[], parse: (text: string) => AgentModel[]): Promise<AgentModel[]> {
-    const key = [cmd, ...args].join(' ');
-    const cached = listCache.get(key);
-    if (cached && Date.now() - cached.at < LIST_TTL_MS) return cached.models;
-    const models = new Promise<AgentModel[]>(resolve => {
-        execFile(cmd, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32' }, (err, stdout) =>
-            resolve(err && !stdout ? [] : parse(String(stdout)))
+interface CachedListEntry {
+    at: number;
+    models: AgentModel[];
+}
+
+const listCached = new Map<string, CachedListEntry>();
+const listInflight = new Map<string, Promise<AgentModel[]>>();
+const loadedDiskCacheFiles = new Set<string>();
+
+type ListRunner = (cmd: string, args: string[]) => Promise<string>;
+let customListRunner: ListRunner | null = null;
+let customClock: (() => number) | null = null;
+
+function nowMs(): number {
+    return customClock ? customClock() : Date.now();
+}
+
+/** Test hook: override CLI execution, clock, and reset caches. */
+export function _setAgentModelsTestHooks(opts: { runner?: ListRunner | null; now?: (() => number) | null; reset?: boolean }): void {
+    if (opts.runner !== undefined) customListRunner = opts.runner;
+    if (opts.now !== undefined) customClock = opts.now;
+    if (opts.reset) {
+        listCached.clear();
+        listInflight.clear();
+        loadedDiskCacheFiles.clear();
+    }
+}
+
+function resolveListCommand(cmd: string, pathVal: string): string {
+    if (cmd === 'agy') return resolveAgyCliPath(pathVal) ?? cmd;
+    if (path.isAbsolute(cmd)) return cmd;
+    const exts = process.platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
+    for (const dir of pathVal.split(path.delimiter)) {
+        if (!dir) continue;
+        for (const ext of exts) {
+            const cand = path.join(dir, cmd + ext);
+            try {
+                const st = fs.statSync(cand);
+                if (st.isFile() && (process.platform === 'win32' || (st.mode & 0o111) !== 0)) return cand;
+            } catch {
+                /* next */
+            }
+        }
+    }
+    return cmd;
+}
+
+function runListCli(cmd: string, args: string[]): Promise<string> {
+    if (customListRunner) return customListRunner(cmd, args);
+    const { key, value } = augmentedAcpPath();
+    const bin = resolveListCommand(cmd, value);
+    const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        [key]: value,
+        ...(cmd === 'agy' ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {}),
+    };
+    return new Promise<string>(resolve => {
+        execFile(bin, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32', env }, (err, stdout) =>
+            resolve(err && !stdout ? '' : String(stdout))
         );
     });
-    listCache.set(key, { at: Date.now(), models });
-    // A failure isn't kept: the agent may be set up a minute later.
-    void models.then(m => {
-        if (!m.length && listCache.get(key)?.models === models) listCache.delete(key);
-    });
-    return models;
 }
 
-function piModels(): Promise<AgentModel[]> {
-    return listedModels('pi', ['--list-models'], piListedModels);
+function loadDiskCache(cacheFile?: string): void {
+    if (!cacheFile || loadedDiskCacheFiles.has(cacheFile)) return;
+    loadedDiskCacheFiles.add(cacheFile);
+    try {
+        const parsed = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) as { entries?: Record<string, { at?: unknown; models?: unknown }> };
+        if (!parsed?.entries || typeof parsed.entries !== 'object') return;
+        for (const [k, e] of Object.entries(parsed.entries)) {
+            if (listCached.has(k) || !e || typeof e.at !== 'number' || !Array.isArray(e.models)) continue;
+            const models = e.models.filter((m): m is AgentModel => Boolean(m && typeof m === 'object' && typeof (m as AgentModel).id === 'string' && (m as AgentModel).id));
+            if (models.length) listCached.set(k, { at: e.at, models });
+        }
+    } catch {
+        /* no disk cache yet */
+    }
 }
 
-/** The models `agent` can start on here; empty when it has no list. */
-export async function agentModels(agent: string, roots: AgentConfigRoots = {}): Promise<AgentModel[]> {
+function saveDiskCache(cacheFile?: string): void {
+    if (!cacheFile || listCached.size === 0) return;
+    try {
+        const entries: Record<string, CachedListEntry> = {};
+        for (const [k, v] of listCached) {
+            if (v.models.length) entries[k] = { at: v.at, models: v.models };
+        }
+        const dir = path.dirname(cacheFile);
+        fs.mkdirSync(dir, { recursive: true });
+        const tmp = path.join(dir, `agent-models-${process.pid}-${Math.random().toString(36).slice(2)}.tmp`);
+        fs.writeFileSync(tmp, JSON.stringify({ version: 1, entries }));
+        fs.renameSync(tmp, cacheFile);
+    } catch {
+        /* non-fatal */
+    }
+}
+
+function startListedRefresh(key: string, cmd: string, args: string[], parse: (text: string) => AgentModel[], cacheFile?: string): Promise<AgentModel[]> {
+    const existing = listInflight.get(key);
+    if (existing) return existing;
+    const p = runListCli(cmd, args)
+        .then(stdout => (stdout ? parse(stdout) : []))
+        .catch(() => [] as AgentModel[])
+        .then(models => {
+            if (listInflight.get(key) === p) listInflight.delete(key);
+            if (models.length) {
+                listCached.set(key, { at: nowMs(), models });
+                saveDiskCache(cacheFile);
+            }
+            return models;
+        });
+    listInflight.set(key, p);
+    return p;
+}
+
+/**
+ * What an agent's own command lists, kept 5 minutes in memory and persisted
+ * on disk across restarts. Stale entries return immediately while refreshing
+ * in the background (stale-while-revalidate), and failed refreshes keep the
+ * last good list. With `fast: true` on a cold miss (nothing cached yet), the
+ * refresh starts in the background and `{ models: [], loading: true }` returns
+ * immediately so callers can render `current` without waiting on slow CLIs.
+ */
+async function listedModels(
+    cmd: string,
+    args: string[],
+    parse: (text: string) => AgentModel[],
+    opts: { fast?: boolean; cacheFile?: string } = {}
+): Promise<{ models: AgentModel[]; loading: boolean }> {
+    const key = [cmd, ...args].join(' ');
+    loadDiskCache(opts.cacheFile);
+    const cached = listCached.get(key);
+    if (cached && cached.models.length) {
+        if (nowMs() - cached.at >= LIST_TTL_MS) {
+            void startListedRefresh(key, cmd, args, parse, opts.cacheFile);
+        }
+        return { models: cached.models, loading: false };
+    }
+    const inflight = startListedRefresh(key, cmd, args, parse, opts.cacheFile);
+    if (opts.fast) return { models: [], loading: true };
+    return { models: await inflight, loading: false };
+}
+
+/** Starts non-blocking background refreshes for installed CLI-listed agents whose cache is missing or stale. */
+export function warmAgentModels(installed: readonly string[], cacheFile?: string): void {
+    for (const agent of installed) {
+        if (agent === 'agy') void listedModels('agy', ['models'], agyListedModels, { fast: true, cacheFile });
+        else if (agent === 'omp') void listedModels('omp', ['models', '--json'], ompListedModels, { fast: true, cacheFile });
+        else if (agent === 'pi') void listedModels('pi', ['--list-models'], piListedModels, { fast: true, cacheFile });
+    }
+}
+
+async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {}): Promise<{ models: AgentModel[]; loading: boolean }> {
     const hasRoots = roots.env !== undefined || roots.home !== undefined;
     const env = roots.env ?? process.env;
     const home = roots.home ?? os.homedir();
+    const listOpts = { fast: roots.fast, cacheFile: roots.cacheFile };
     switch (agent) {
         case 'claude':
-            return CLAUDE_MODELS;
+            return { models: CLAUDE_MODELS, loading: false };
         case 'codex': {
             const p = hasRoots
                 ? path.join(env.CODEX_HOME?.trim() ? expandHome(env.CODEX_HOME.trim(), home) : path.join(home, '.codex'), 'models_cache.json')
                 : codexCatalogPath();
             try {
-                return codexCatalogModels(await fs.promises.readFile(p, 'utf8'));
+                return { models: codexCatalogModels(await fs.promises.readFile(p, 'utf8')), loading: false };
             } catch {
-                return [];
+                return { models: [], loading: false };
             }
         }
         case 'pi':
-            return piModels();
+            return listedModels('pi', ['--list-models'], piListedModels, listOpts);
         case 'omp':
-            return listedModels('omp', ['models', '--json'], ompListedModels);
+            return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);
         case 'agy':
-            return listedModels('agy', ['models'], agyListedModels);
+            return listedModels('agy', ['models'], agyListedModels, listOpts);
         case 'grok': {
             const gHome = hasRoots ? grokHomeDir(env, home) : grokHomeDir();
             let catalog: AgentModel[] = [];
@@ -465,14 +600,19 @@ export async function agentModels(agent: string, roots: AgentConfigRoots = {}): 
                 /* no models_cache.json */
             }
             try {
-                return grokConfigModels(catalog, await fs.promises.readFile(path.join(gHome, 'config.toml'), 'utf8'));
+                return { models: grokConfigModels(catalog, await fs.promises.readFile(path.join(gHome, 'config.toml'), 'utf8')), loading: false };
             } catch {
-                return catalog;
+                return { models: catalog, loading: false };
             }
         }
         default:
-            return [];
+            return { models: [], loading: false };
     }
+}
+
+/** The models `agent` can start on here; empty when it has no list. */
+export async function agentModels(agent: string, roots: AgentConfigRoots = {}): Promise<AgentModel[]> {
+    return (await agentModelsWithLoading(agent, { ...roots, fast: false })).models;
 }
 
 /**
@@ -1121,14 +1261,15 @@ export function agentCurrent(agent: string, roots: AgentConfigRoots = {}, models
 
 /** GET /api/herdr/models' answer for agent; cwd is the chat's folder, for its project settings. */
 export async function agentLaunch(agent: string, roots: AgentConfigRoots = {}): Promise<AgentLaunch> {
-    const models = await agentModels(agent, roots);
+    const { models, loading } = await agentModelsWithLoading(agent, roots);
     const l = LAUNCH[agent];
     const current = agentCurrent(agent, roots, models);
-    if (!l) return { models, efforts: [], ...(current.model || current.effort ? { current } : {}) };
+    if (!l) return { models, efforts: [], ...(current.model || current.effort ? { current } : {}), ...(loading ? { loading: true } : {}) };
     return {
         models,
         efforts: l.efforts,
         launch: { ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}) },
         ...(current.model || current.effort ? { current } : {}),
+        ...(loading ? { loading: true } : {}),
     };
 }

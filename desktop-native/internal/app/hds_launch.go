@@ -29,8 +29,51 @@ type hdsLaunch struct {
 	asked    bool
 	loaded   bool
 	restored bool
+	touched  bool
 	// model and effort: "" is the agent's own default.
 	model, effort string
+}
+
+func hdsLaunchCacheKey(host, agent, cwd string) string {
+	return host + "\x00" + agent + "\x00" + cwd
+}
+
+func (a *App) hdsLaunchCached(host, agent, cwd string) (herdr.AgentLaunch, bool) {
+	if a.hds.launchCache == nil {
+		return herdr.AgentLaunch{}, false
+	}
+	if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, cwd)]; ok {
+		return opts, true
+	}
+	if cwd != "" {
+		if opts, ok := a.hds.launchCache[hdsLaunchCacheKey(host, agent, "")]; ok {
+			return opts, true
+		}
+	}
+	return herdr.AgentLaunch{}, false
+}
+
+func (a *App) hdsLaunchPut(host, agent, cwd string, opts herdr.AgentLaunch) {
+	if opts.Loading {
+		return
+	}
+	if a.hds.launchCache == nil {
+		a.hds.launchCache = map[string]herdr.AgentLaunch{}
+	}
+	// Never overwrite a populated catalog with an empty one on transient CLI failure.
+	kExact := hdsLaunchCacheKey(host, agent, cwd)
+	if len(opts.Models) == 0 && opts.CanPick() {
+		if prev, ok := a.hds.launchCache[kExact]; ok && len(prev.Models) > 0 {
+			return
+		}
+	}
+	a.hds.launchCache[kExact] = opts
+	kBase := hdsLaunchCacheKey(host, agent, "")
+	if cwd != "" {
+		if len(opts.Models) > 0 || !opts.CanPick() {
+			a.hds.launchCache[kBase] = opts
+		}
+	}
 }
 
 // hdsLaunchOf is cr's pickers, asking the host what the agent takes once.
@@ -39,28 +82,62 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 		return nil
 	}
 	if cr.launch == nil {
-		cr.launch = &hdsLaunch{agent: cr.agent, host: cr.host}
+		l := &hdsLaunch{agent: cr.agent, host: cr.host}
+		if cached, ok := a.hdsLaunchCached(cr.host, string(cr.agent), cr.cwd); ok {
+			opts := cached
+			if l.agent == "agy" {
+				opts = herdr.AgyLaunchModels(opts)
+			}
+			l.opts, l.loaded = opts, true
+			l.restore()
+		}
+		cr.launch = l
 	}
 	l := cr.launch
 	if !l.asked && b != nil {
 		l.asked = true
 		agent, cwd := string(cr.agent), cr.cwd
+		apply := func(opts herdr.AgentLaunch) {
+			a.hdsLaunchPut(l.host, agent, cwd, opts)
+			norm := opts
+			if l.agent == "agy" {
+				norm = herdr.AgyLaunchModels(norm)
+			}
+			// Keep an already-loaded full model list instead of downgrading to an empty loading preview.
+			if norm.Loading && l.loaded && len(l.opts.Models) > 0 && len(norm.Models) == 0 {
+				return
+			}
+			l.opts, l.loaded = norm, true
+			if !l.touched {
+				// Re-evaluate saved preferences once the full catalog arrives.
+				if !norm.Loading {
+					l.model, l.effort, l.restored = "", "", false
+				}
+				l.restore()
+			}
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
-			opts, ok := b.AgentLaunchOf(ctx, agent, cwd)
+			opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd)
 			cancel()
 			a.update(func() {
 				if !ok {
-					l.asked = false // asked again on a later frame, after a pause
-					time.AfterFunc(5*time.Second, func() { a.update(func() {}) })
+					if !l.loaded {
+						l.asked = false // asked again on a later frame, after a pause
+						time.AfterFunc(5*time.Second, func() { a.update(func() {}) })
+					}
 					return
 				}
-				if l.agent == "agy" {
-					opts = herdr.AgyLaunchModels(opts)
-				}
-				l.opts, l.loaded = opts, true
-				l.restore()
+				apply(opts)
 			})
+			if ok && opts.Loading {
+				ctx2, cancel2 := context.WithTimeout(a.ctx, 30*time.Second)
+				fullOpts, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
+				cancel2()
+				if ok2 {
+					a.update(func() { apply(fullOpts) })
+				}
+			}
 		}()
 	}
 	return l
@@ -112,6 +189,7 @@ func (l *hdsLaunch) Args() []string {
 }
 
 func (l *hdsLaunch) setModel(id string) {
+	l.touched = true
 	l.model = id
 	if l.effort != "" && !slices.Contains(l.opts.EffortsFor(id), l.effort) {
 		l.effort = ""
@@ -120,6 +198,7 @@ func (l *hdsLaunch) setModel(id string) {
 }
 
 func (l *hdsLaunch) setEffort(e string) {
+	l.touched = true
 	l.effort = e
 	l.remember()
 }

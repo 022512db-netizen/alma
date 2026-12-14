@@ -292,6 +292,30 @@ class AgentLaunchTest {
         agyChoice.chooseModel("gemini-pro-orchestrator-neon")
         assertEquals(emptyList<String>(), agyChoice.efforts)
         assertEquals(listOf("--model", "gemini-pro-orchestrator-neon"), agyChoice.args)
+        // Cold loading preview with display-only current model (spaces, empty catalog) still shows real model & effort and upgrades once full arrives.
+        AgentLaunchPrefs.save(AgentKind.Agy, AgentLaunchPick())
+        val agyCold = catalog(
+            """{"models":[],
+            "efforts":["low","medium","high","xhigh","max"],
+            "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+            "current":{"model":"Gemini 4 Neon","effort":"xhigh"},
+            "loading":true}""",
+        )
+        assertTrue(agyCold.loading)
+        assertTrue(agyCold.canPickModel)
+        val agyColdOnly = AgentLaunchChoice(AgentKind.Agy) { agyCold }
+        agyColdOnly.load(CoroutineScope(Dispatchers.Unconfined))
+        assertEquals("Gemini 4 Neon", agyColdOnly.modelLabel)
+        assertEquals("Gemini 4 Neon", agyColdOnly.checkedModel)
+        assertEquals("xhigh", agyColdOnly.effortLevel)
+        assertFalse(agyColdOnly.offersDefault)
+        assertEquals(emptyList<String>(), agyColdOnly.args)
+        val agyUpgrade = AgentLaunchChoice(AgentKind.Agy, fetchFull = { agyRaw }) { agyCold }
+        agyUpgrade.load(CoroutineScope(Dispatchers.Unconfined))
+        assertEquals("Gemini 4 Neon", agyUpgrade.modelLabel)
+        assertEquals("gemini-4-neon", agyUpgrade.checkedModel)
+        assertEquals("xhigh", agyUpgrade.effortLevel)
+        assertEquals(listOf("low", "high", "xhigh"), agyUpgrade.efforts)
         // An old computer: nothing known.
         assertNull(catalog(claude).currentModelName)
         assertNull(catalog(claude).currentEffort(null))

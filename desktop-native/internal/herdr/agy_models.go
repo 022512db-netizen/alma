@@ -39,12 +39,12 @@ func AgySplitModel(raw string) (base, level string) {
 // agyModelLevel splits a listed model into its name and level: the label's
 // "(High)", else the id's "-high"; level "" for a model with none.
 func agyModelLevel(m AgentModelOption) (name, level string) {
-	if g := reAgyLabelLevel.FindStringSubmatch(m.Label); g != nil && slices.Contains(AgyEfforts, strings.ToLower(g[2])) {
+	if g := reAgyLabelLevel.FindStringSubmatch(m.Label); g != nil && slices.Contains(agyAllEfforts, strings.ToLower(g[2])) {
 		name, level = g[1], strings.ToLower(g[2])
 	} else if m.Label != "" {
 		name = m.Label
 	}
-	if g := reAgyIDLevel.FindStringSubmatch(m.ID); g != nil && slices.Contains(AgyEfforts, g[2]) {
+	if g := reAgyIDLevel.FindStringSubmatch(m.ID); g != nil && slices.Contains(agyAllEfforts, g[2]) {
 		if name == "" {
 			name = g[1]
 		}
@@ -60,7 +60,7 @@ func agyModelLevel(m AgentModelOption) (name, level string) {
 
 // agyBaseID is the id with its level cut off.
 func agyBaseID(id string) string {
-	if g := reAgyIDLevel.FindStringSubmatch(id); g != nil && slices.Contains(AgyEfforts, g[2]) {
+	if g := reAgyIDLevel.FindStringSubmatch(id); g != nil && slices.Contains(agyAllEfforts, g[2]) {
 		return g[1]
 	}
 	return id

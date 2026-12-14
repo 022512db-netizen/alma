@@ -1163,19 +1163,23 @@ final class AgentsModel {
     /// and on what it starts with no flags, in `cwd` where it is known (a
     /// project's settings count); kept a few minutes per agent and folder:
     /// pi lists hundreds of models. Nil when the computer can't say.
-    func launchOptions(_ agent: AgentKind, cwd: String? = nil) async -> AgentLaunch? {
+    func launchOptions(_ agent: AgentKind, cwd: String? = nil, fast: Bool = false) async -> AgentLaunch? {
         let cwd = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
         let key = agent.rawValue + "\u{0}" + (cwd ?? "")
         if let hit = launchCache[key], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
         var c = URLComponents()
         c.path = "/api/herdr/models"
-        c.queryItems = [URLQueryItem(name: "agent", value: agent.rawValue)] + (cwd.map { [URLQueryItem(name: "cwd", value: $0)] } ?? [])
+        c.queryItems = [URLQueryItem(name: "agent", value: agent.rawValue)]
+            + (cwd.map { [URLQueryItem(name: "cwd", value: $0)] } ?? [])
+            + (fast ? [URLQueryItem(name: "fast", value: "1")] : [])
         // A "+" in a folder's name would read as a space.
         c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let path = c.string, let r = try? await backend.get(path), r.isOK,
               let j = r.json, j["models"]?.array != nil else { return nil }
         let launch = AgentLaunch(j)
-        launchCache[key] = (Date(), launch)
+        if !launch.loading && (!launch.models.isEmpty || !launch.canPick) {
+            launchCache[key] = (Date(), launch)
+        }
         return launch
     }
 

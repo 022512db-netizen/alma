@@ -281,6 +281,22 @@ final class AgentLaunchTests: XCTestCase {
         ap.choose(model: "gemini-pro-orchestrator-neon")
         XCTAssertEqual(ap.efforts, [])
         XCTAssertEqual(ap.args, ["--model", "gemini-pro-orchestrator-neon"])
+
+        // Cold loading preview with display-only current model (spaces, empty catalog) still names the real model and effort, never "Default".
+        let agyCold = AgentLaunch(json(#"""
+        {"models":[],
+         "efforts":["low","medium","high","xhigh","max"],
+         "launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},
+         "current":{"model":"Gemini 4 Neon","effort":"xhigh"},
+         "loading":true}
+        """#))
+        XCTAssertTrue(agyCold.loading)
+        let apCold = AgentLaunchPicker(agent: .agy, defaults: defaults(), launch: agyCold)
+        XCTAssertEqual(apCold.modelName, "Gemini 4 Neon")
+        XCTAssertEqual(apCold.effortName, L("Extra high"))
+        XCTAssertEqual(apCold.state.unlisted, "Gemini 4 Neon")
+        XCTAssertFalse(apCold.state.offersDefault)
+        XCTAssertEqual(apCold.args, [])
     }
 
     func testTypedCommandQuotesWhatTheShellWouldRead() {

@@ -222,7 +222,9 @@ func TestInstalledAgentsRoute(t *testing.T) {
 		"? wslDistroOfWorkspace(svc.hub.currentSnapshot(), ws, wslFolderHere)",
 		"? (wslGuestFolder(folder)?.distro ?? null)",
 		"if (inWsl) return res.json({ installed: inWsl, wsl: distro });",
-		"res.json({ installed: await installedAgentKinds(), ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });",
+		"const installed = await installedAgentKinds();",
+		"if (installed?.length && options.dataDir) warmAgentModels(installed, path.join(options.dataDir, 'agent-models-cache.json'));",
+		"res.json({ installed, ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });",
 	} {
 		if !strings.Contains(idx, line) {
 			t.Errorf("index.ts no longer has %q", line)

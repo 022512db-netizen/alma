@@ -86,6 +86,9 @@ type AgentLaunch struct {
 	Efforts                     []string
 	ModelArgs, EffortArgs       []string
 	CurrentModel, CurrentEffort string
+	// Loading is true when a fast=1 request returned `current` immediately while
+	// a cold CLI model listing (e.g. `agy models`) is still running in the background.
+	Loading bool
 }
 
 // CanPick is whether the agent can be started on a model of the person's choosing.
@@ -207,9 +210,23 @@ func (l AgentLaunch) Args(model, effort string) []string {
 // the host couldn't be asked. cwd ("" = none) is the folder the agent runs
 // in, so its project settings count in what it says the agent starts on.
 func (b *ChatBackend) AgentLaunchOf(ctx context.Context, agent, cwd string) (AgentLaunch, bool) {
+	return b.agentLaunchOf(ctx, agent, cwd, false)
+}
+
+// AgentLaunchOfFast asks GET /api/herdr/models?agent=&fast=1 so a cold CLI
+// model listing returns `current` + Loading=true immediately instead of
+// blocking the composer pickers.
+func (b *ChatBackend) AgentLaunchOfFast(ctx context.Context, agent, cwd string) (AgentLaunch, bool) {
+	return b.agentLaunchOf(ctx, agent, cwd, true)
+}
+
+func (b *ChatBackend) agentLaunchOf(ctx context.Context, agent, cwd string, fast bool) (AgentLaunch, bool) {
 	path := "/api/herdr/models?agent=" + chatEncodeURI(agent)
 	if cwd != "" {
 		path += "&cwd=" + chatEncodeURI(cwd)
+	}
+	if fast {
+		path += "&fast=1"
 	}
 	r, err := b.Get(ctx, path)
 	if err != nil || !r.OK {
@@ -221,7 +238,7 @@ func (b *ChatBackend) AgentLaunchOf(ctx context.Context, agent, cwd string) (Age
 // ParseAgentLaunch reads the route's answer.
 func ParseAgentLaunch(v any) AgentLaunch {
 	m := chatJmap(v)
-	l := AgentLaunch{Models: ParseAgentModels(m["models"])}
+	l := AgentLaunch{Models: ParseAgentModels(m["models"]), Loading: m["loading"] == true}
 	if e, ok := m["efforts"].([]any); ok {
 		l.Efforts = chatStrings(e)
 	}

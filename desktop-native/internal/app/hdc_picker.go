@@ -39,18 +39,39 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 		return
 	}
 	if k.askFor != key {
-		k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
+		if cached, ok := a.hdsLaunchCached(b.HostID, agent, cwd); ok {
+			k.opts = cached
+		} else {
+			k.opts = herdr.AgentLaunch{} // another agent's list never shows for this one
+		}
 	}
 	k.askFor, k.askAt = key, time.Now()
+	hostID := b.HostID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		opts, ok := b.AgentLaunchOf(ctx, agent, cwd)
+		opts, ok := b.AgentLaunchOfFast(ctx, agent, cwd)
 		cancel()
 		a.update(func() {
-			if k.askFor == key && ok {
-				k.opts = opts
+			if ok {
+				a.hdsLaunchPut(hostID, agent, cwd, opts)
+				if k.askFor == key && !(opts.Loading && len(k.opts.Models) > 0 && len(opts.Models) == 0) {
+					k.opts = opts
+				}
 			}
 		})
+		if ok && opts.Loading {
+			ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
+			fullOpts, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
+			cancel2()
+			if ok2 {
+				a.update(func() {
+					a.hdsLaunchPut(hostID, agent, cwd, fullOpts)
+					if k.askFor == key {
+						k.opts = fullOpts
+					}
+				})
+			}
+		}
 	}()
 }
 

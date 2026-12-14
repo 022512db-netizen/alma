@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -244,5 +246,73 @@ func TestHdsLaunchPickerNames(t *testing.T) {
 	l.opts.CurrentModel = "magpie/orch"
 	if tt := render(); !tt.HasText("orch") || tt.HasText("Extra high") || tt.HasText("Default") {
 		t.Errorf("pi non-thinking default: %q", tt.Texts())
+	}
+}
+
+// Antigravity new chat: when the host answers fast=1 with loading=true and
+// current from settings.json, the composer shows the real configured model
+// and effort immediately, upgrades seamlessly to the full model list once
+// `agy models` finishes, and caches it for instant frame-0 display on the
+// next new chat.
+func TestHdsLaunchAgyFastAndCache(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	gate := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("fast") == "1" {
+			select {
+			case <-gate:
+			default:
+				_, _ = w.Write([]byte(`{"models":[],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},"current":{"model":"Gemini 4 Neon","effort":"xhigh"},"loading":true}`))
+				return
+			}
+		}
+		<-gate
+		_, _ = w.Write([]byte(`{"models":[{"id":"gemini-4-neon-xhigh","label":"Gemini 4 Neon (XHigh)"},{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"},{"id":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]},"current":{"model":"gemini-4-neon-xhigh","effort":"xhigh"}}`))
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+	b := herdr.NewChatBackend("local", srv.URL)
+	cr := &hdsCreating{id: "~wt-1", host: "local", agent: "agy", cwd: "/w"}
+	l := a.hdsLaunchOf(cr, b)
+	deadline := time.Now().Add(2 * time.Second)
+	for !l.loaded && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !l.loaded || !l.opts.Loading {
+		t.Fatalf("expected immediate loading preview: loaded=%v opts=%+v", l.loaded, l.opts)
+	}
+	render := func(cur *hdsLaunch) *ui.Tester {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Row(c).Width(600).Children(func() { a.hdsLaunchPickers(c, p, cur, false) })
+		}, 700, 100)
+		tt.Frame()
+		return tt
+	}
+	if tt := render(l); !tt.HasText("Gemini 4 Neon") || !tt.HasText("Extra high") {
+		t.Fatalf("cold loading preview did not render real model/effort: %q", tt.Texts())
+	}
+
+	// Release full catalog: follow-up request upgrades l.opts and caches it.
+	close(gate)
+	deadline = time.Now().Add(2 * time.Second)
+	for (l.opts.Loading || len(l.opts.Models) == 0) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if l.opts.Loading || l.opts.CurrentModel != "gemini-4-neon" || len(l.opts.Models) != 2 {
+		t.Fatalf("follow-up did not upgrade catalog: %+v", l.opts)
+	}
+	if tt := render(l); !tt.HasText("Gemini 4 Neon") || !tt.HasText("Extra high") {
+		t.Fatalf("upgraded chips: %q", tt.Texts())
+	}
+
+	// A second new agy chat gets frame-0 loaded chips immediately from launchCache.
+	cr2 := &hdsCreating{id: "~wt-2", host: "local", agent: "agy", cwd: "/w"}
+	l2 := a.hdsLaunchOf(cr2, nil)
+	if !l2.loaded || l2.opts.CurrentModel != "gemini-4-neon" || l2.opts.CurrentEffort != "xhigh" {
+		t.Fatalf("second chat not seeded from launchCache: loaded=%v opts=%+v", l2.loaded, l2.opts)
 	}
 }

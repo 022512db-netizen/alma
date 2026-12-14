@@ -42,7 +42,7 @@ import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, Workt
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
 import { listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
-import { agentLaunch } from './agent-models';
+import { agentLaunch, warmAgentModels } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
 import { HerdrLaunches, launchRequest } from './launch';
@@ -5152,7 +5152,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const inWsl = await installedAgentKindsInWsl(distro);
             if (inWsl) return res.json({ installed: inWsl, wsl: distro });
         }
-        res.json({ installed: await installedAgentKinds(), ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });
+        const installed = await installedAgentKinds();
+        if (installed?.length && options.dataDir) warmAgentModels(installed, path.join(options.dataDir, 'agent-models-cache.json'));
+        res.json({ installed, ...(svc.agentSetup ? { installable: svc.agentSetup.installable() } : {}) });
     });
 
     // The models an agent can start on here (agent-models.ts), for a board's
@@ -5164,7 +5166,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/models', async (req: Request, res: Response) => {
         const asked = String(req.query.cwd ?? '');
         const cwd = path.isAbsolute(asked) ? asked : null;
-        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd }));
+        const fast = req.query.fast === '1' || req.query.fast === 'true';
+        const cacheFile = options.dataDir ? path.join(options.dataDir, 'agent-models-cache.json') : undefined;
+        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd, fast, cacheFile }));
     });
 
     // The agent's own slash commands and skills on this computer, for the

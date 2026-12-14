@@ -106,6 +106,9 @@ data class AgentLaunchCatalog(
     val effortArgs: List<String>? = null,
     /** What it starts on with nothing picked; null where the computer doesn't say. */
     val current: AgentLaunchCurrent? = null,
+    /** True when fast=1 returned `current` immediately while a cold CLI
+     *  model listing (e.g. `agy models`) is still running in the background. */
+    val loading: Boolean = false,
 ) {
     fun model(id: String?): AgentModelOption? = id?.let { m -> models.firstOrNull { it.id == m } }
 
@@ -141,7 +144,7 @@ data class AgentLaunchCatalog(
     }
 
     /** The model picker shows. */
-    val canPickModel: Boolean get() = modelArgs != null && models.isNotEmpty()
+    val canPickModel: Boolean get() = modelArgs != null && (models.isNotEmpty() || current?.model != null)
 
     /** The thinking levels [model] takes (null: the default model): its own
      *  when it says, the agent's otherwise. */
@@ -246,7 +249,14 @@ data class AgentLaunchCatalog(
                 val parts = a.map { it.string ?: return null }
                 return parts.takeIf { p -> p.isNotEmpty() && p.any { slot in it } }
             }
-            return AgentLaunchCatalog(models, efforts, template("model", "{model}"), template("effort", "{effort}"), AgentLaunchCurrent.from(j["current"]))
+            return AgentLaunchCatalog(
+                models,
+                efforts,
+                template("model", "{model}"),
+                template("effort", "{effort}"),
+                AgentLaunchCurrent.from(j["current"]),
+                loading = j["loading"]?.bool == true,
+            )
         }
 
         /** A Claude family's alias ("opus"): what a full id is matched by. */
@@ -262,6 +272,12 @@ data class AgentLaunchCatalog(
         /** A model id fit for a command line's argument, never read as a flag. */
         fun validModelId(id: String): Boolean =
             id.isNotEmpty() && !id.startsWith("-") && id.length <= 200 && id.none { it.isWhitespace() || it.isISOControl() }
+
+        /** A model string safe to display as the configured default (allows
+         *  spaces for display labels like `"Gemini 4 Neon"` while a cold catalog
+         *  loads; CLI args still validate with [validModelId]). */
+        fun validDisplayModel(id: String): Boolean =
+            id.isNotEmpty() && !id.startsWith("-") && id.length <= 200 && id.none { it == '\n' || it == '\r' || it.isISOControl() }
     }
 }
 
@@ -320,6 +336,7 @@ interface AgentModelPicking {
 /** One new chat's pick, while its page waits for the first message. */
 class AgentLaunchChoice(
     val agent: AgentKind,
+    private val fetchFull: (suspend () -> AgentLaunchCatalog?)? = null,
     private val fetch: suspend () -> AgentLaunchCatalog?,
 ) : AgentModelPicking {
     /** What the computer offers; null until it answers (or if it can't). */
@@ -338,9 +355,11 @@ class AgentLaunchChoice(
     val model: AgentModelOption? get() = catalog?.model(pick.model)
 
     /** The model the agent starts on with no flag, as the computer says. */
-    private val currentModel: String? get() = catalog?.current?.model?.takeIf { AgentLaunchCatalog.validModelId(it) }
+    private val currentModel: String? get() = catalog?.current?.model?.takeIf { AgentLaunchCatalog.validDisplayModel(it) }
 
-    override val checkedModel: String? get() = pick.model ?: currentModel?.let { catalog?.listed(it)?.id ?: it }
+    override val checkedModel: String? get() = pick.model ?: currentModel?.let { cur ->
+        catalog?.models?.firstOrNull { it.id.equals(cur, ignoreCase = true) }?.id ?: cur
+    }
     override val checkedEffort: String? get() = effortLevel?.takeIf { it in efforts }
     override val offersDefault: Boolean get() = currentModel == null
     /** The pick's name, else the model the agent starts on by itself. */
@@ -366,7 +385,8 @@ class AgentLaunchChoice(
         return c.restore(s)
     }
 
-    /** Asks the computer once (again after a failure). */
+    /** Asks the computer once (again after a failure), and follows up once
+     *  when a fast=1 cold response returns `loading = true`. */
     fun load(scope: CoroutineScope) {
         if (catalog != null || loading) return
         loading = true
@@ -375,6 +395,13 @@ class AgentLaunchChoice(
                 val c = fetch()?.let(::normalize) ?: return@launch
                 catalog = c
                 if (!touched) pick = restoreFor(c, AgentLaunchPrefs.load(agent))
+                if (c.loading && fetchFull != null) {
+                    val full = fetchFull.invoke()?.let(::normalize)
+                    if (full != null) {
+                        catalog = full
+                        if (!touched) pick = restoreFor(full, AgentLaunchPrefs.load(agent))
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {

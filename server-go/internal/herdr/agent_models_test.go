@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,10 +70,22 @@ func TestAgentModels(t *testing.T) {
 	dir := t.TempDir()
 	catalog := filepath.Join(dir, "models_cache.json")
 	os.WriteFile(catalog, []byte(text), 0o644)
+	var clockMu sync.Mutex
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
 	var runs atomic.Int32
+	var answerMu sync.Mutex
 	answer := ""
-	s := &Service{DataDir: dir, now: func() time.Time { return now }}
+	s := &Service{DataDir: dir, now: clock}
 	s.models.codexCatalog = func() string { return catalog }
 	none := ""
 	s.models.roots = func(cwd string) AgentConfigRoots {
@@ -88,10 +101,13 @@ func TestAgentModels(t *testing.T) {
 	}
 	s.models.listPi = func() (string, error) {
 		runs.Add(1)
-		if answer == "" {
+		answerMu.Lock()
+		a := answer
+		answerMu.Unlock()
+		if a == "" {
 			return "", errors.New("spawn pi ENOENT")
 		}
-		return answer, nil
+		return a, nil
 	}
 	get := func(q string) string {
 		w := httptest.NewRecorder()
@@ -113,20 +129,28 @@ func TestAgentModels(t *testing.T) {
 			t.Errorf("%q: %s", q, got)
 		}
 	}
-	// A failed list isn't kept; a good one is, for 5 minutes.
+	// A failed list isn't kept; a good one is, for 5 minutes, and refreshes in the background once stale.
+	answerMu.Lock()
 	answer = table
+	answerMu.Unlock()
 	want := `{"models":[{"id":"anthropic/claude-opus-5-5","label":"claude-opus-5-5","group":"anthropic"},{"id":"openrouter/z-ai/glm-5","label":"z-ai/glm-5","group":"openrouter","efforts":[]}],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`
 	if got := get("?agent=pi"); got != want || runs.Load() != 2 {
 		t.Fatal(got, runs.Load())
 	}
 	get("?agent=pi")
-	now = now.Add(4 * time.Minute)
+	advance(4 * time.Minute)
 	get("?agent=pi")
 	if runs.Load() != 2 {
 		t.Fatal(runs.Load())
 	}
-	now = now.Add(2 * time.Minute)
-	get("?agent=pi")
+	advance(2 * time.Minute)
+	if got := get("?agent=pi"); got != want {
+		t.Fatalf("stale-while-revalidate returned unexpected body: %s", got)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for runs.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if runs.Load() != 3 {
 		t.Fatal(runs.Load())
 	}
@@ -143,10 +167,11 @@ func TestAgentModels(t *testing.T) {
 		"...(levels ? { efforts: levels } : {}),",
 		"out.push({ id, label: model, group: provider, ...(thinking > 1 && cols[thinking] === 'no' ? { efforts: [] } : {}) });",
 		"const LIST_TTL_MS = 5 * 60_000;",
-		"execFile(cmd, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32' }, (err, stdout) =>",
-		"if (!m.length && listCache.get(key)?.models === models) listCache.delete(key);",
-		"return listedModels('omp', ['models', '--json'], ompListedModels);",
-		"return listedModels('agy', ['models'], agyListedModels);",
+		"if (cmd === 'agy') return resolveAgyCliPath(pathVal) ?? cmd;",
+		"AGY_CLI_DISABLE_AUTO_UPDATE: 'true'",
+		"execFile(bin, args, { timeout: 20_000, maxBuffer: 8 << 20, windowsHide: true, shell: process.platform === 'win32', env }, (err, stdout) =>",
+		"return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);",
+		"return listedModels('agy', ['models'], agyListedModels, listOpts);",
 		"codex: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
 		"grok: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['--reasoning-effort', '{effort}'] },",
 		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];",
@@ -214,7 +239,132 @@ func TestAgentModels(t *testing.T) {
 			t.Errorf("agent-models.ts no longer has %q", line)
 		}
 	}
-	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const cwd = path.isAbsolute(asked) ? asked : null;\n        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd }));") {
+	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const fast = req.query.fast === '1' || req.query.fast === 'true';") ||
+		!strings.Contains(idx, "res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd, fast, cacheFile }));") {
 		t.Error("index.ts /api/herdr/models changed")
+	}
+}
+
+func TestAgentModelsFastColdDiskCacheAndSWR(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	os.MkdirAll(filepath.Join(home, ".gemini", "antigravity-cli"), 0o755)
+	os.WriteFile(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), []byte(`{"model":"Gemini 4 Neon (XHigh)"}`), 0o644)
+
+	var clockMu sync.Mutex
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	var calls atomic.Int32
+	gate := make(chan struct{})
+	var replyMu sync.Mutex
+	reply := "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-neon-high\tGemini 4 Neon (High)\n"
+	none := ""
+	makeSvc := func() *Service {
+		s := &Service{DataDir: dir, now: clock}
+		s.models.roots = func(cwd string) AgentConfigRoots {
+			return AgentConfigRoots{Env: map[string]string{}, Home: home, Cwd: cwd, Managed: &none}
+		}
+		s.models.list = func(name string, args ...string) (string, error) {
+			calls.Add(1)
+			<-gate
+			replyMu.Lock()
+			out := reply
+			replyMu.Unlock()
+			if out == "" {
+				return "", errors.New("network error")
+			}
+			return out, nil
+		}
+		return s
+	}
+	get := func(s *Service, q string) string {
+		w := httptest.NewRecorder()
+		if err := s.agentModelsRoute(w, httptest.NewRequest("GET", "/api/herdr/models"+q, nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+
+	// 1. Truly cold fast=1 returns immediately with current from settings.json and loading=true.
+	s1 := makeSvc()
+	fastGot := get(s1, "?agent=agy&fast=1")
+	if !strings.Contains(fastGot, `"models":[]`) ||
+		!strings.Contains(fastGot, `"current":{"model":"Gemini 4 Neon","effort":"xhigh"}`) ||
+		!strings.Contains(fastGot, `"loading":true`) {
+		t.Fatalf("cold fast=1: %s", fastGot)
+	}
+
+	// 2. Follow-up full call joins the same in-flight run (single-flight: calls stays 1).
+	fullDone := make(chan string, 1)
+	go func() { fullDone <- get(s1, "?agent=agy") }()
+	time.Sleep(20 * time.Millisecond)
+	close(gate)
+	fullGot := <-fullDone
+	if calls.Load() != 1 {
+		t.Fatalf("expected single-flight calls=1, got %d", calls.Load())
+	}
+	if !strings.Contains(fullGot, `"id":"gemini-4-neon-xhigh"`) ||
+		!strings.Contains(fullGot, `"current":{"model":"gemini-4-neon-xhigh","effort":"xhigh"}`) ||
+		strings.Contains(fullGot, `"loading"`) {
+		t.Fatalf("full after cold: %s", fullGot)
+	}
+
+	// Wait briefly for disk cache write after run.done closes.
+	cacheFile := filepath.Join(dir, "herdr", "agent-models-cache.json")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(cacheFile); err == nil {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := os.Stat(cacheFile); err != nil {
+		t.Fatalf("disk cache not written: %v", err)
+	}
+
+	// 3. Fresh Service (simulated restart): loads from disk cache immediately with zero CLI calls.
+	gate = make(chan struct{})
+	s2 := makeSvc()
+	restartGot := get(s2, "?agent=agy&fast=1")
+	if calls.Load() != 1 {
+		t.Fatalf("fresh restart hit disk cache; expected calls=1, got %d", calls.Load())
+	}
+	if !strings.Contains(restartGot, `"id":"gemini-4-neon-xhigh"`) ||
+		!strings.Contains(restartGot, `"current":{"model":"gemini-4-neon-xhigh","effort":"xhigh"}`) ||
+		strings.Contains(restartGot, `"loading"`) {
+		t.Fatalf("restart from disk cache: %s", restartGot)
+	}
+
+	// 4. Stale (>5m): returns cached list immediately without waiting on gate, and failed refresh preserves good cache.
+	advance(6 * time.Minute)
+	replyMu.Lock()
+	reply = ""
+	replyMu.Unlock()
+	staleGot := get(s2, "?agent=agy&fast=1")
+	if !strings.Contains(staleGot, `"id":"gemini-4-neon-xhigh"`) || strings.Contains(staleGot, `"loading"`) {
+		t.Fatalf("stale-while-revalidate: %s", staleGot)
+	}
+	close(gate)
+	deadline = time.Now().Add(2 * time.Second)
+	for calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("expected background SWR call, got %d", calls.Load())
+	}
+	// Even after failed refresh, good cache is preserved!
+	afterFail := get(s2, "?agent=agy")
+	if !strings.Contains(afterFail, `"id":"gemini-4-neon-xhigh"`) {
+		t.Fatalf("failed refresh should keep previous good models: %s", afterFail)
 	}
 }

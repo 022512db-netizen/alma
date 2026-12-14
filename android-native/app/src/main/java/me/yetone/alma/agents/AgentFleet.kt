@@ -363,8 +363,8 @@ class AgentFleet(val members: List<Member>) {
     }
 
     /** What [agent] can be started on, on the workspace's computer. */
-    suspend fun launchCatalog(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null): AgentLaunchCatalog? =
-        member(ws.id)?.model?.launchCatalog(agent, cwd)
+    suspend fun launchCatalog(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null, fast: Boolean = false): AgentLaunchCatalog? =
+        member(ws.id)?.model?.launchCatalog(agent, cwd, fast)
 
     /** Saves follow-up text typed while a lazy worktree chat was being created. */
     fun saveDraft(text: String, scopedPaneId: String) {

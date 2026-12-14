@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
+import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -294,5 +294,75 @@ describe('agent models', () => {
         expect(t.get('t')!.get('b')).toBe('y');
         expect([...t.keys()]).toEqual(['', 't', 'q']);
         expect(t.get('q')!.get('d')).toBe('w"v');
+    });
+
+    it('uses fast=1 cold path, disk cache across restarts, and stale-while-revalidate for slow CLIs like agy', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-agy-cache-'));
+        const home = path.join(dir, 'home');
+        const cacheFile = path.join(dir, 'herdr', 'agent-models-cache.json');
+        fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+        fs.writeFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), JSON.stringify({ model: 'Gemini 4 Neon (XHigh)' }));
+
+        let clock = 1_700_000_000_000;
+        let calls = 0;
+        let release!: () => void;
+        let gate = new Promise<void>(r => {
+            release = r;
+        });
+        let reply = 'gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-neon-high\tGemini 4 Neon (High)\n';
+
+        _setAgentModelsTestHooks({
+            reset: true,
+            now: () => clock,
+            runner: async () => {
+                calls++;
+                await gate;
+                return reply;
+            },
+        });
+        try {
+            const roots = { env: {}, home, managed: null, cacheFile };
+            // 1. Cold fast=1 returns immediately with settings.json current + loading: true.
+            const fast = await agentLaunch('agy', { ...roots, fast: true });
+            expect(fast.models).toEqual([]);
+            expect(fast.current).toEqual({ model: 'Gemini 4 Neon', effort: 'xhigh' });
+            expect(fast.loading).toBe(true);
+
+            // 2. Follow-up full call shares the single-flight run and resolves full catalog.
+            const fullP = agentLaunch('agy', roots);
+            release();
+            const full = await fullP;
+            expect(calls).toBe(1);
+            expect(full.loading).toBeUndefined();
+            expect(full.models.map(m => m.id)).toEqual(['gemini-4-neon-xhigh', 'gemini-4-neon-high']);
+            expect(full.current).toEqual({ model: 'gemini-4-neon-xhigh', effort: 'xhigh' });
+            expect(fs.existsSync(cacheFile)).toBe(true);
+
+            // 3. Simulated restart loads from disk cache immediately with zero CLI calls.
+            gate = new Promise<void>(r => {
+                release = r;
+            });
+            _setAgentModelsTestHooks({ reset: true });
+            const fromDisk = await agentLaunch('agy', { ...roots, fast: true });
+            expect(calls).toBe(1);
+            expect(fromDisk.loading).toBeUndefined();
+            expect(fromDisk.models.map(m => m.id)).toEqual(['gemini-4-neon-xhigh', 'gemini-4-neon-high']);
+            expect(fromDisk.current).toEqual({ model: 'gemini-4-neon-xhigh', effort: 'xhigh' });
+
+            // 4. Stale (>5m) returns immediately while refreshing in background; failed refresh keeps good cache.
+            clock += 6 * 60_000;
+            reply = '';
+            const stale = await agentLaunch('agy', { ...roots, fast: true });
+            expect(stale.loading).toBeUndefined();
+            expect(stale.models.map(m => m.id)).toEqual(['gemini-4-neon-xhigh', 'gemini-4-neon-high']);
+            release();
+            await new Promise(r => setTimeout(r, 10));
+            expect(calls).toBe(2);
+            const afterFail = await agentLaunch('agy', roots);
+            expect(afterFail.models.map(m => m.id)).toEqual(['gemini-4-neon-xhigh', 'gemini-4-neon-high']);
+        } finally {
+            _setAgentModelsTestHooks({ runner: null, now: null, reset: true });
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

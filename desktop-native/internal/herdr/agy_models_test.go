@@ -91,4 +91,29 @@ func TestAgyLaunchModels(t *testing.T) {
 	if got := l.Args("gemini-pro-orchestrator-neon", "high"); !slices.Equal(got, []string{"--model", "gemini-pro-orchestrator-neon"}) {
 		t.Errorf("orchestrator args: %v", got)
 	}
+	// None variant splits identically to iOS/Android, and empty-catalog loading preview preserves display model + effort.
+	withNone := AgyLaunchModels(AgentLaunch{
+		Efforts:      AgyEfforts,
+		ModelArgs:    []string{"--model", "{model}"},
+		EffortArgs:   []string{"--effort", "{effort}"},
+		CurrentModel: "gemini-4-neon-none",
+		Models: []AgentModelOption{
+			{ID: "gemini-4-neon-none", Label: "Gemini 4 Neon (None)"},
+			{ID: "gemini-4-neon-high", Label: "Gemini 4 Neon (High)"},
+		},
+	})
+	if withNone.CurrentModel != "gemini-4-neon" || withNone.CurrentEffort != "none" || !slices.Equal(withNone.EffortsFor(""), []string{"none", "high"}) {
+		t.Errorf("none variant: cur=%q/%q efforts=%v", withNone.CurrentModel, withNone.CurrentEffort, withNone.EffortsFor(""))
+	}
+	cold := AgyLaunchModels(AgentLaunch{
+		Efforts:       AgyEfforts,
+		ModelArgs:     []string{"--model", "{model}"},
+		EffortArgs:    []string{"--effort", "{effort}"},
+		CurrentModel:  "Gemini 4 Neon (XHigh)",
+		CurrentEffort: "xhigh",
+		Loading:       true,
+	})
+	if cold.CurrentModel != "Gemini 4 Neon" || cold.CurrentEffort != "xhigh" || cold.ModelName(cold.StartModel("")) != "Gemini 4 Neon" || cold.StartEffort("", "") != "xhigh" {
+		t.Errorf("cold preview: %+v", cold)
+	}
 }

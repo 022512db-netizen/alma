@@ -56,6 +56,9 @@ struct AgentLaunch: Equatable, Sendable {
     /// What the agent starts on with no flags, as its own config says;
     /// nil where the host doesn't say (an older Alma).
     var current: Current?
+    /// True when fast=1 returned `current` immediately while a cold CLI
+    /// model listing (e.g. `agy models`) is still running in the background.
+    var loading = false
 
     /// The model (an id or alias as the config has it: "opus",
     /// "claude-opus-5-5") and the level (lowercase); either may be unknown.
@@ -79,12 +82,13 @@ struct AgentLaunch: Equatable, Sendable {
         }
     }
 
-    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = [], current: Current? = nil) {
+    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = [], current: Current? = nil, loading: Bool = false) {
         self.models = models
         self.efforts = efforts
         self.modelArgs = modelArgs.contains { $0.contains("{model}") } ? modelArgs : []
         self.effortArgs = effortArgs.contains { $0.contains("{effort}") } ? effortArgs : []
         self.current = current
+        self.loading = loading
     }
 
     /// The route's answer; an old host's `{models:[…]}` reads as no launch.
@@ -94,7 +98,7 @@ struct AgentLaunch: Equatable, Sendable {
         let strings = { (v: JSONValue?) in (v?.array ?? []).compactMap(\.string).filter { !$0.isEmpty } }
         let launch = j?["launch"]
         self.init(models: models, efforts: strings(j?["efforts"]), modelArgs: strings(launch?["model"]), effortArgs: strings(launch?["effort"]),
-                  current: Current(j?["current"]))
+                  current: Current(j?["current"]), loading: j?["loading"]?.bool == true)
     }
 
     /// Claude Code's own aliases and levels, for a running chat on a Mac
@@ -137,6 +141,15 @@ struct AgentLaunch: Equatable, Sendable {
     static func validModel(_ id: String) -> Bool {
         !id.isEmpty && id.count <= 200 && !id.hasPrefix("-") && !id.unicodeScalars.contains {
             CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+        }
+    }
+
+    /// Whether `id` can be displayed as the configured default model (allows
+    /// spaces for display labels like `"Gemini 4 Neon"` while a cold catalog
+    /// loads; CLI args still validate with `validModel`).
+    static func validDisplayModel(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 200 && !id.hasPrefix("-") && !id.unicodeScalars.contains {
+            CharacterSet.newlines.contains($0) || CharacterSet.controlCharacters.contains($0)
         }
     }
 
@@ -292,28 +305,38 @@ final class AgentLaunchPicker {
     private(set) var pick = AgentLaunchPick()
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let load: (() async -> AgentLaunch?)?
+    @ObservationIgnored private let loadFull: (() async -> AgentLaunch?)?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var touched = false
 
-    init(agent: AgentKind, defaults: UserDefaults = .standard, launch: AgentLaunch? = nil, load: (() async -> AgentLaunch?)? = nil) {
+    init(agent: AgentKind, defaults: UserDefaults = .standard, launch: AgentLaunch? = nil, load: (() async -> AgentLaunch?)? = nil, loadFull: (() async -> AgentLaunch?)? = nil) {
         self.agent = agent
         self.defaults = defaults
         self.load = load
+        self.loadFull = loadFull
         if let launch { took(launch) }
     }
 
-    /// Asks the host for its list, once.
+    /// Asks the host for its list, once (retries after a failure, and follows
+    /// up once when a fast=1 cold response returns `loading == true`).
     func start() {
         guard launch == nil, loading == nil, let load else { return }
         loading = Task { [weak self] in
+            defer { self?.loading = nil }
             let got = await load()
-            guard let self else { return }
-            if let got { withAnimation(Motion.enter) { self.took(got) } }
+            guard let self, let got else { return }
+            withAnimation(Motion.enter) { self.took(got) }
+            if got.loading, let loadFull = self.loadFull, let full = await loadFull() {
+                withAnimation(Motion.enter) { self.took(full) }
+            }
         }
     }
 
     private func took(_ l: AgentLaunch) {
         let norm = agent == .agy ? l.agyLaunchNormalized() : l
+        if norm.loading, let prev = launch, !prev.models.isEmpty, norm.models.isEmpty { return }
         launch = norm
+        guard !touched else { return }
         var saved = AgentLaunchPick.saved(agent.rawValue, in: defaults)
         if agent == .agy, let m = saved.model, norm.model(m) == nil {
             let (base, lv) = AgentPickerState.agySplit(m)
@@ -336,7 +359,7 @@ final class AgentLaunchPicker {
     /// "Default"; only a computer too old to say keeps a Default row.
     var state: AgentPickerState {
         let l = launch ?? AgentLaunch()
-        let current = l.current?.model.flatMap { AgentLaunch.validModel($0) ? $0 : nil }
+        let current = l.current?.model.flatMap { AgentLaunch.validDisplayModel($0) ? $0 : nil }
         let defaultID = current.flatMap { l.listed($0)?.id }
         let listed = l.model(pick.model) != nil
         let runs = pick.model ?? current
@@ -396,6 +419,7 @@ final class AgentLaunchPicker {
     }
 
     private func set(_ next: AgentLaunchPick) {
+        touched = true
         guard next != pick else { return }
         pick = next
         next.save(agent.rawValue, in: defaults)

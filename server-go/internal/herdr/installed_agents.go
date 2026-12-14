@@ -364,6 +364,9 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 	var installed any
 	if k := rt.Installed.Kinds(); k != nil {
 		installed = stringsAny(k)
+		if s.DataDir != "" {
+			s.WarmAgentModels(k)
+		}
 	}
 	out := obj("installed", installed)
 	if rt.AgentSetup != nil {

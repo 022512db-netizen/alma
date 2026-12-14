@@ -236,7 +236,11 @@ type hdsState struct {
 	freshUntil time.Time
 	// A tab whose worktree its computer is still making: its page shows
 	// at once, under a route of its own (hds_worktree.go).
-	creating  *hdsCreating
+	creating *hdsCreating
+	// Last raw /api/herdr/models answers by host+agent+cwd (and host+agent),
+	// so reopening a new chat or a running chat shows model & effort immediately
+	// while refreshing in the background (hds_launch.go, hdc_picker.go).
+	launchCache map[string]herdr.AgentLaunch
 	shownPane string // the pane the main area shows now
 	seen      string // pane+status last marked seen
 	routeWas  map[string]herdr.Route
