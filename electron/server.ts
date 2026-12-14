@@ -479,7 +479,7 @@ import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from 
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
 import { setHerdrCallRelay } from './herdr/client';
-import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
+import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, gatewayModelName, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
 import { modelDisplayName } from './model-display-name';
 import { imagePromptOf } from './image-prompt';
 import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
@@ -12093,7 +12093,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                     .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
                                     .map(async item => ({
                                         id: item.id,
-                                        name: item.id,
+                                        name: gatewayModelName(item, item.id),
                                         // An OpenAI-type provider pointed at a gateway (magpie, LiteLLM)
                                         // gets the gateway's own reasoning levels and limits, as custom does.
                                         capabilities: applyGatewayModelHints(await getModelCapabilitiesForApi(item.id, 'openai'), item, {
@@ -12698,7 +12698,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                         const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item);
                                         return {
                                             id: item.id,
-                                            name: item.id,
+                                            name: gatewayModelName(item, item.id),
                                             // The gateway's own hints (reasoning levels, context window) win over models.dev.
                                             capabilities: applyGatewayModelHints(
                                                 await getModelCapabilitiesForApi(item.id, provider.apiFormat === 'anthropic' ? 'anthropic' : 'custom'),
@@ -12965,7 +12965,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                         const models = data.data || data.models || [];
                                         modelsWithCapabilities = models.map((m: any) => ({
                                             id: m.id || m.name,
-                                            name: m.display_name || m.name || m.id,
+                                            name: gatewayModelName(m, m.id || m.name),
                                             capabilities: {
                                                 vision: m.id?.includes('vision') || false,
                                                 streaming: true,

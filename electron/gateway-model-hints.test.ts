@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, resolveCustomApiFormat } from './gateway-model-hints';
+import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, gatewayModelName, resolveCustomApiFormat } from './gateway-model-hints';
 
 describe('applyGatewayModelHints', () => {
     it('takes magpie-style reasoning levels and limits from the gateway', () => {
@@ -137,5 +137,26 @@ describe('firstOfEachId', () => {
         const image = { id: 'ai-studio/gemini-3.1-flash-image', name: 'image' };
         expect(firstOfEachId([chat, sol, image])).toEqual([chat, sol]);
         expect(firstOfEachId([])).toEqual([]);
+    });
+});
+
+// Discord: xinmm — Magpie /v1/models carries magpie_label and display_name; custom fetch used to overwrite name with id.
+describe('gatewayModelName', () => {
+    it('prefers magpie_label, then human name/display_name/displayName, falling back to id', () => {
+        expect(
+            gatewayModelName(
+                {
+                    id: 'siliconflow/Qwen/Qwen3.5-35B-A3B',
+                    display_name: 'Qwen3.5 35B-A3B',
+                    magpie_label: 'Qwen3.5 35B-A3B · SiliconFlow',
+                },
+                'siliconflow/Qwen/Qwen3.5-35B-A3B'
+            )
+        ).toBe('Qwen3.5 35B-A3B · SiliconFlow');
+        expect(gatewayModelName({ id: 'm1', name: 'm1', display_name: 'Model One' }, 'm1')).toBe('Model One');
+        expect(gatewayModelName({ id: 'm2', displayName: 'Model Two' }, 'm2')).toBe('Model Two');
+        expect(gatewayModelName({ id: 'm3', name: 'Model Three' }, 'm3')).toBe('Model Three');
+        expect(gatewayModelName({ id: 'm4', magpie_label: '   ' }, 'm4')).toBe('m4');
+        expect(gatewayModelName(null, 'm5')).toBe('m5');
     });
 });

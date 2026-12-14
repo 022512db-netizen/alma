@@ -113,6 +113,28 @@ func isMagpieItem(m *jsonx.Object) bool {
 	return by || label
 }
 
+// gatewayModelName picks the display name a gateway attaches to a /models item
+// (Magpie's magpie_label, else name / display_name / displayName differing
+// from fallbackID), falling back to fallbackID (Discord: xinmm).
+func gatewayModelName(m *jsonx.Object, fallbackID string) string {
+	if m == nil {
+		return fallbackID
+	}
+	if v, ok := m.Val("magpie_label").(string); ok {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	for _, k := range []string{"name", "display_name", "displayName"} {
+		if v, ok := m.Val(k).(string); ok {
+			if s := strings.TrimSpace(v); s != "" && s != fallbackID {
+				return s
+			}
+		}
+	}
+	return fallbackID
+}
+
 // saysTakesTools is gateway-model-hints.ts saysTakesTools: models.dev's
 // tool_call or OpenRouter's supported_parameters holding "tools".
 func saysTakesTools(m *jsonx.Object) bool {

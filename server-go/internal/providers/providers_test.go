@@ -312,6 +312,43 @@ func TestFetchKeepsOneModelPerID(t *testing.T) {
 	}
 }
 
+// Discord: xinmm — Magpie /v1/models returns magpie_label and display_name;
+// fetching a custom/OpenAI gateway provider keeps the label as name instead of id.
+func TestFetchCustomGatewayModelNames(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"data":[` +
+			`{"id":"siliconflow/Qwen/Qwen3.5-35B-A3B","display_name":"Qwen3.5 35B-A3B","magpie_label":"Qwen3.5 35B-A3B · SiliconFlow"},` +
+			`{"id":"custom/model-a","name":"custom/model-a","display_name":"Model A"},` +
+			`{"id":"custom/model-b","displayName":"Model B"},` +
+			`{"id":"custom/model-c"}]}`))
+	}
+	r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/v1", "apiKey": "magpie-alma"})
+	code, o := r.fetchModels(t, "magpie")
+	if code != 200 {
+		t.Fatalf("fetch: %d %s", code, jsonx.MarshalString(o))
+	}
+	models, _ := o.Val("models").([]any)
+	got := map[string]string{}
+	for _, e := range models {
+		m, _ := jsonx.AsObject(e)
+		id, _ := m.Val("id").(string)
+		name, _ := m.Val("name").(string)
+		got[id] = name
+	}
+	want := map[string]string{
+		"siliconflow/Qwen/Qwen3.5-35B-A3B": "Qwen3.5 35B-A3B · SiliconFlow",
+		"custom/model-a":                   "Model A",
+		"custom/model-b":                   "Model B",
+		"custom/model-c":                   "custom/model-c",
+	}
+	for id, wn := range want {
+		if got[id] != wn {
+			t.Errorf("model %q name = %q, want %q", id, got[id], wn)
+		}
+	}
+}
+
 func TestFetchStatusHandling(t *testing.T) {
 	r := newRig(t)
 	status := 401

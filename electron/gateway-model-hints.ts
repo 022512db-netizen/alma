@@ -36,6 +36,26 @@ function isMagpieItem(m: Record<string, unknown>): boolean {
     return typeof m.magpie_by === 'string' || typeof m.magpie_label === 'string';
 }
 
+/**
+ * Display name a gateway attaches to a /models item (Magpie's `magpie_label`,
+ * or `name` / `display_name` / `displayName`), falling back to `fallbackId`.
+ * Prefers a human label that differs from the raw ID when available.
+ */
+export function gatewayModelName(item: unknown, fallbackId: string): string {
+    if (!item || typeof item !== 'object') return fallbackId;
+    const m = item as Record<string, unknown>;
+    const label = typeof m.magpie_label === 'string' ? m.magpie_label.trim() : '';
+    if (label) return label;
+    for (const key of ['name', 'display_name', 'displayName'] as const) {
+        const v = m[key];
+        if (typeof v === 'string') {
+            const trimmed = v.trim();
+            if (trimmed && trimmed !== fallbackId) return trimmed;
+        }
+    }
+    return fallbackId;
+}
+
 /** The kinds of input a gateway item takes: `modalities.input` (Magpie, models.dev) or OpenRouter's `input_modalities`. */
 function inputModalities(m: Record<string, unknown>): unknown[] | undefined {
     const raw = (m.modalities as { input?: unknown } | undefined)?.input ?? m.input_modalities;

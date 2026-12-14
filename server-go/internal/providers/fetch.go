@@ -179,10 +179,12 @@ func itemsWithID(data any) ([]*jsonx.Object, error) {
 
 func (s *Service) gatewayModels(ctx context.Context, items []*jsonx.Object, typ string, magpie bool) ([]fetched, error) {
 	ids := make([]string, len(items))
+	names := make([]any, len(items))
 	for i, m := range items {
 		ids[i] = m.Val("id").(string)
+		names[i] = gatewayModelName(m, ids[i])
 	}
-	list, err := s.withCaps(ctx, ids, nil, typ)
+	list, err := s.withCaps(ctx, ids, names, typ)
 	if err != nil {
 		return nil, err
 	}
