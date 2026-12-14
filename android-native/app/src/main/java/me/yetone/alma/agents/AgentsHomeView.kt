@@ -1042,7 +1042,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
 
         @Composable
-        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab), snippet: String? = null, time: Boolean = false) {
+        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab), snippet: String? = null, time: Boolean = false, separatorStart: androidx.compose.ui.unit.Dp = HomeMargin) {
             val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
             // The pull request's pane as its own computer knows it, and that computer.
             val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
@@ -1051,6 +1051,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             TabListRow(
                 tab, snapshot,
                 separator = separator,
+                separatorStart = separatorStart,
                 computer = agents?.computer(tab.id),
                 offline = agents?.many == true && agents.isOffline(tab.id),
                 muted = agents?.isMuted(tab) == true,
@@ -1094,7 +1095,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
          *  again beside it. The finished ones fold into one row after them
          *  (AgentKidFold). */
         @Composable
-        fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false) {
+        fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false, dimmed: Boolean = false) {
             val sameTabPanes = if (editing) emptyList() else AgentAttention.furtherPanes(tab, snapshot)
             val workerTabs = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
             val all: List<Any> = sameTabPanes + workerTabs
@@ -1111,35 +1112,81 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 },
                 open,
             )
-            tabRow(tab, separator = separator || kids.isNotEmpty() || folded > 0, route = route, time = time)
+            val hasKids = kids.isNotEmpty() || folded > 0
+            val margin = HomeMargin
+            val treeInk = Theme.Text.primary.copy(alpha = 0.16f)
+            val parentMod = if (hasKids) Modifier.kidTreeLine(KidTreeRole.Parent, margin, treeInk) else Modifier
+            Box(parentMod) {
+                Box(Modifier.graphicsLayer { alpha = if (dimmed && route != openRoute) 0.55f else 1f }) {
+                    tabRow(
+                        tab,
+                        separator = separator || hasKids,
+                        route = route,
+                        time = time,
+                        separatorStart = if (hasKids) margin + WorkerIndent else margin,
+                    )
+                }
+            }
             kids.forEachIndexed { j, item ->
-                val hasSep = separator || j < kids.lastIndex || folded > 0
+                val role = KidTreeRole.child(index = j, count = kids.size, hasFoldRow = folded > 0)
+                val isLast = role == KidTreeRole.Last
+                val innerSep = !isLast
                 when (item) {
                     is HerdrPane -> key("pane:" + item.id) {
+                        val paneRoute = AgentRoute.pane(item.id)
                         val paneTitle = item.label?.takeIf { it.isNotBlank() }
                             ?: item.topicTitle
                             ?: item.turnTitle?.trim()?.takeIf { it.isNotEmpty() }
                             ?: item.displayName
                         val st = agents?.shownStatus(item) ?: item.agentStatus
-                        Box(Modifier.padding(start = WorkerIndent)) {
-                            IosRow(onClick = { nav?.push(AgentRoute.pane(item.id)) }, separator = hasSep) {
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    AgentGlyph(item.agent, Theme.Text.secondary, 12.dp)
-                                    T(paneTitle, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f))
-                                    StatusAccessory(st)
+                        Box(Modifier.fillMaxWidth().kidTreeLine(role, margin, treeInk)) {
+                            Box(
+                                Modifier
+                                    .padding(start = WorkerIndent)
+                                    .graphicsLayer { alpha = if (dimmed && paneRoute != openRoute) 0.55f else 1f },
+                            ) {
+                                IosRow(
+                                    onClick = { nav?.push(paneRoute) },
+                                    separator = innerSep,
+                                    separatorInset = margin,
+                                    contentPadding = PaddingValues(start = margin, end = margin, top = 12.dp, bottom = 12.dp),
+                                ) {
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        AgentGlyph(item.agent, Theme.Text.secondary, 12.dp)
+                                        T(paneTitle, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f))
+                                        StatusAccessory(st)
+                                    }
                                 }
                             }
+                            if (isLast && separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
                         }
                     }
                     is HerdrTab -> key(item.id) {
-                        Box(Modifier.padding(start = WorkerIndent)) { tabRow(item, separator = hasSep, time = time) }
+                        val childRoute = route(item)
+                        Box(Modifier.fillMaxWidth().kidTreeLine(role, margin, treeInk)) {
+                            Box(
+                                Modifier
+                                    .padding(start = WorkerIndent)
+                                    .graphicsLayer { alpha = if (dimmed && childRoute != openRoute) 0.55f else 1f },
+                            ) {
+                                tabRow(item, separator = innerSep, route = childRoute, time = time)
+                            }
+                            if (isLast && separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+                        }
                     }
                 }
             }
             if (folded > 0) {
                 key("kid-fold:" + tab.id) {
-                    Box(Modifier.padding(start = WorkerIndent)) {
-                        KidFoldRow(folded, open, separator) { if (open) kidsOpen.remove(tab.id) else kidsOpen[tab.id] = true }
+                    Box(Modifier.fillMaxWidth().kidTreeLine(KidTreeRole.Last, margin, treeInk)) {
+                        Box(
+                            Modifier
+                                .padding(start = WorkerIndent)
+                                .graphicsLayer { alpha = if (dimmed) 0.55f else 1f },
+                        ) {
+                            KidFoldRow(folded, open, separator = false) { if (open) kidsOpen.remove(tab.id) else kidsOpen[tab.id] = true }
+                        }
+                        if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
                     }
                 }
             }
@@ -1279,9 +1326,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         working.forEachIndexed { i, tab ->
                             key(tab.id) {
                                 val r = route(tab)
-                                Box(Modifier.graphicsLayer { alpha = if (r == openRoute) 1f else 0.55f }) {
-                                    Column { unitRows(tab, separator = i < working.lastIndex || starting != null, route = r) }
-                                }
+                                Column { unitRows(tab, separator = i < working.lastIndex || starting != null, route = r, dimmed = true) }
                             }
                         }
                     }
@@ -1438,6 +1483,7 @@ internal fun TabListRow(
     tab: HerdrTab,
     snapshot: HerdrSnapshot,
     separator: Boolean,
+    separatorStart: androidx.compose.ui.unit.Dp = HomeMargin,
     muted: Boolean,
     read: Boolean,
     note: RowNote?,
@@ -1490,7 +1536,7 @@ internal fun TabListRow(
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
-                if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+                if (separator) ListSeparator(Modifier.align(Alignment.BottomStart).padding(start = separatorStart))
             }
         }
         IosContextMenu(
@@ -2579,7 +2625,71 @@ internal fun RowScope.FormField(
  *  own margin. The space bar's chips and the Needs You cards start here too
  *  (5f61966f), in line with "Chats" and the rows. */
 /** How far a swarm's worker sits in from its coordinator's row, as on iOS. */
-private val WorkerIndent = 20.dp
+private val WorkerIndent = 22.dp
+
+/** A row's role in a parent-child agent tree, matching desktop `hdsKidLink`
+ *  and iOS `KidTreeRole`. */
+internal enum class KidTreeRole {
+    Parent,
+    Middle,
+    Last,
+    ;
+
+    companion object {
+        fun child(index: Int, count: Int, hasFoldRow: Boolean): KidTreeRole =
+            if (index == count - 1 && !hasFoldRow) Last else Middle
+    }
+}
+
+/** Hairline connector drawn over a parent/child unit row (`│`, `├`, `└`),
+ *  dropping from beneath the lead's agent mark to each child row. */
+private fun Modifier.kidTreeLine(
+    role: KidTreeRole,
+    leadX: androidx.compose.ui.unit.Dp,
+    ink: Color,
+): Modifier = drawWithContent {
+    drawContent()
+    if (size.width <= 0f || size.height <= 0f) return@drawWithContent
+    val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val rawX = (leadX + 5.5.dp).toPx()
+    val rawArmEnd = (leadX + WorkerIndent - 5.dp).toPx()
+    val x = if (rtl) size.width - rawX else rawX
+    val armEnd = if (rtl) size.width - rawArmEnd else rawArmEnd
+    val dir = if (rtl) -1f else 1f
+    val r = minOf(6.dp.toPx(), kotlin.math.abs(armEnd - x))
+    val midY = size.height / 2f
+    val path = androidx.compose.ui.graphics.Path().apply {
+        when (role) {
+            KidTreeRole.Parent -> {
+                val topY = (size.height - 11.dp.toPx()).coerceAtLeast(0f)
+                moveTo(x, topY)
+                lineTo(x, size.height)
+            }
+            KidTreeRole.Middle -> {
+                moveTo(x, 0f)
+                lineTo(x, size.height)
+                moveTo(x, (midY - r).coerceAtLeast(0f))
+                quadraticTo(x, midY, x + dir * r, midY)
+                lineTo(armEnd, midY)
+            }
+            KidTreeRole.Last -> {
+                moveTo(x, 0f)
+                lineTo(x, (midY - r).coerceAtLeast(0f))
+                quadraticTo(x, midY, x + dir * r, midY)
+                lineTo(armEnd, midY)
+            }
+        }
+    }
+    drawPath(
+        path = path,
+        color = ink,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = 1.dp.toPx(),
+            cap = androidx.compose.ui.graphics.StrokeCap.Butt,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round,
+        ),
+    )
+}
 
 // UIKit's layout margin: 16pt on a 402pt phone (measured on the iPhone 17
 // Pro: "Needs You" and the chips at 16.5), 20 from 414 up (Plus/Max).

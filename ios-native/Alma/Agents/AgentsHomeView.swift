@@ -187,6 +187,11 @@ struct AgentsHomeView: View {
     @State private var pin: (tab: String, working: Bool)?
     /// The leads whose finished agents are unfolded (agentRows).
     @State private var kidsOpen: Set<String> = []
+    /// Measured leading inset of a List row's content from its cell edge,
+    /// so the parent-child tree hairline in `listRowBackground` lines up
+    /// under the lead's agent mark on every device (iPhone, iPad sidebar, Duo).
+    @State private var listCellX: CGFloat = 0
+    @State private var listContentX: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var creatingWorkspace = false
     @State private var simulatorsShown = false
@@ -703,6 +708,7 @@ struct AgentsHomeView: View {
                     }
             }
         }
+        .coordinateSpace(.named("herdrList"))
         .onScrolledPast(trayEnd(urgent: urgent)) { gone in
             if gone != trayGone { withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.2)) { trayGone = gone } }
         }
@@ -803,12 +809,16 @@ struct AgentsHomeView: View {
     private func laterSection(_ snapshot: HerdrSnapshot) -> some View {
         let later = later
         let spaces = Set(shown(snapshot).map(\.id))
+        let nest = swarmNest(snapshot)
         let tabs = editMode.isEditing ? [] : later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }.filter { spaces.contains($0.workspaceID) }
         Section {
             if !laterFolded {
                 ForEach(tabs) { tab in
-                    tabRow(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later")
-                    agentRows(tab, snapshot: snapshot).opacity(0.55).foldingRow(folds, "later")
+                    let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
+                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: true, foldKey: "later")
+                        .foldingRow(folds, "later")
+                    agentRows(tab, kids: kids, dimmed: true, foldKey: "later")
                 }
             }
         } header: {
@@ -1018,12 +1028,17 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func pinnedSection(_ snapshot: HerdrSnapshot) -> some View {
         let later = later
+        let nest = swarmNest(snapshot)
         let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil }
         Section {
             if !pinnedFolded {
                 ForEach(tabs, id: \.agentsPinRowID) { tab in
-                    tabRow(tab, snapshot: snapshot).foldingRow(folds, "pinned").id(Self.pinRowID(tab.id))
-                    agentRows(tab, snapshot: snapshot).foldingRow(folds, "pinned")
+                    let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
+                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, foldKey: "pinned")
+                        .foldingRow(folds, "pinned")
+                        .id(Self.pinRowID(tab.id))
+                    agentRows(tab, kids: kids, foldKey: "pinned")
                 }
             }
         } header: {
@@ -1048,9 +1063,11 @@ struct AgentsHomeView: View {
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil }
                 ForEach(tabs, id: \.agentsRowID) { tab in
-                    tabRow(tab, snapshot: snapshot).id(Self.rowID(tab.id))
+                    let kids = editMode.isEditing ? (shown: [HerdrPane](), folded: 0) : visibleKids(tab, snapshot: snapshot, nest: nest)
+                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                    tabRow(tab, snapshot: snapshot, hasKids: hasKids).id(Self.rowID(tab.id))
                     // Reordering moves tabs: their further agents wait.
-                    if !editMode.isEditing { agentRows(tab, snapshot: snapshot) }
+                    if !editMode.isEditing { agentRows(tab, kids: kids) }
                 }
                     // Drag to reorder, in herdr's own order only.
                     .onMove(perform: chatSort == .herdr ? { from, to in move(tabs, from: from, to: to) } : nil)
@@ -1098,17 +1115,18 @@ struct AgentsHomeView: View {
     /// between them never adds or drops a section in the same update.
     @ViewBuilder
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot))
+        let nest = swarmNest(snapshot)
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: nest)
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
                 ForEach(split.working, id: \.agentsRowID) { tab in
-                    tabRow(tab, snapshot: snapshot)
-                        .opacity(route(for: tab, in: snapshot) == open ? 1 : 0.55)
+                    let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
+                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: route(for: tab, in: snapshot) != open, foldKey: "working")
                         .foldingRow(folds, "working")
                         .id(Self.rowID(tab.id))
-                    agentRows(tab, snapshot: snapshot, dimmed: true)
-                        .foldingRow(folds, "working")
+                    agentRows(tab, kids: kids, dimmed: true, foldKey: "working")
                 }
             }
             if starting != nil {
@@ -1135,8 +1153,12 @@ struct AgentsHomeView: View {
             Section {
                 if !folded.wrappedValue {
                     ForEach(tabs, id: \.agentsRowID) { tab in
-                        tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes).foldingRow(folds, key).id(Self.rowID(tab.id))
-                        agentRows(tab, snapshot: snapshot).foldingRow(folds, key)
+                        let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
+                        let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                        tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes, hasKids: hasKids, foldKey: key)
+                            .foldingRow(folds, key)
+                            .id(Self.rowID(tab.id))
+                        agentRows(tab, kids: kids, foldKey: key)
                     }
                 }
             } header: {
@@ -1286,7 +1308,7 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false) -> some View {
+    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false, hasKids: Bool = false, dimmed: Bool = false, foldKey: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let agents = fleet
         let waiting = later[tab.id] == nil ? agents?.needsYou.first { $0.tabID == tab.id } : nil
@@ -1298,7 +1320,9 @@ struct AgentsHomeView: View {
                    computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
                 .padding(.horizontal, rowInset)
         }
-            .listRowBackground(rowBackground(route))
+            .opacity(dimmed ? 0.55 : 1)
+            .alignmentGuide(.listRowSeparatorLeading) { d in hasKids ? d[.leading] + AgentPaneRow.indent : d[.leading] }
+            .listRowBackground(treeRowBackground(route: route, role: hasKids ? .parent : nil, foldKey: foldKey))
             // No destructive role: on a swipe that deletes the row at once,
             // before the alert is answered, and the list crashed when the
             // close then landed on a row it had already dropped.
@@ -1343,17 +1367,31 @@ struct AgentsHomeView: View {
     ///
     /// The finished agents another started fold into one row after them
     /// (AgentAttention.kidsShown), which opens them in place.
-    @ViewBuilder
-    private func agentRows(_ tab: HerdrTab, snapshot: HerdrSnapshot, dimmed: Bool = false) -> some View {
+    private func visibleKids(_ tab: HerdrTab, snapshot: HerdrSnapshot, nest: [String: String]) -> (shown: [HerdrPane], folded: Int) {
         let open = sidebarSelection?.wrappedValue
-        let nest = swarmNest(snapshot)
         let unfolded = kidsOpen.contains(tab.id)
-        let kids = AgentAttention.kidsShown(AgentAttention.furtherAgents(tab, snapshot, under: nest), under: nest, open: open, unfolded: unfolded)
-        ForEach(kids.shown) { pane in
+        return AgentAttention.kidsShown(AgentAttention.furtherAgents(tab, snapshot, under: nest), under: nest, open: open, unfolded: unfolded)
+    }
+
+    @ViewBuilder
+    private func agentRows(_ tab: HerdrTab, kids: (shown: [HerdrPane], folded: Int), dimmed: Bool = false, foldKey: String? = nil) -> some View {
+        let open = sidebarSelection?.wrappedValue
+        let unfolded = kidsOpen.contains(tab.id)
+        ForEach(Array(kids.shown.enumerated()), id: \.element.id) { idx, pane in
             let route = AgentRoute.pane(pane.id)
-            pick(route) { AgentPaneRow(pane: pane, status: fleet?.shownStatus(pane) ?? pane.agentStatus).padding(.horizontal, rowInset) }
-                .listRowBackground(rowBackground(route))
-                .opacity(dimmed && route != open ? 0.55 : 1)
+            let role = KidTreeRole.child(index: idx, count: kids.shown.count, hasFoldRow: kids.folded > 0)
+            let isLast = role == .last
+            pick(route) {
+                AgentPaneRow(pane: pane, status: fleet?.shownStatus(pane) ?? pane.agentStatus)
+                    .padding(.horizontal, rowInset)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX } action: { x in
+                        if abs(listContentX - x) > 0.5 { listContentX = x }
+                    }
+            }
+            .opacity(dimmed && route != open ? 0.55 : 1)
+            .alignmentGuide(.listRowSeparatorLeading) { d in isLast ? d[.leading] : d[.leading] + AgentPaneRow.indent }
+            .listRowBackground(treeRowBackground(route: route, role: role, foldKey: foldKey, measureCell: true))
+            .foldingRowIf(folds, foldKey)
         }
         if kids.folded > 0 {
             KidFoldRow(count: kids.folded, open: unfolded) {
@@ -1362,8 +1400,44 @@ struct AgentsHomeView: View {
                 }
             }
             .padding(.horizontal, rowInset)
-            .listRowBackground(Color.clear)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX } action: { x in
+                if abs(listContentX - x) > 0.5 { listContentX = x }
+            }
+            .opacity(dimmed ? 0.55 : 1)
+            .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] }
+            .listRowBackground(treeRowBackground(route: nil, role: .last, foldKey: foldKey, measureCell: true))
+            .foldingRowIf(folds, foldKey, hideTopSeparator: true)
             .id("kid-fold:" + tab.id)
+        }
+    }
+
+    /// Distance from the List cell's leading edge to a top-level row's content.
+    private var treeLeadX: CGFloat {
+        let measured = listContentX - listCellX
+        if measured > 1, measured < 60 { return measured + rowInset }
+        return (sidebarSelection != nil ? 20 : 16) + rowInset
+    }
+
+    @ViewBuilder
+    private func treeRowBackground(route: String?, role: KidTreeRole?, foldKey: String? = nil, measureCell: Bool = false) -> some View {
+        let hidden = foldKey.map { folds.hidden($0) } ?? false
+        if let role {
+            ZStack {
+                if let route {
+                    rowBackground(route)
+                } else {
+                    Color.clear
+                }
+                KidTreeLine(role: role, leadX: treeLeadX)
+                    .opacity(hidden ? 0 : 1)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX } action: { x in
+                if measureCell, abs(listCellX - x) > 0.5 { listCellX = x }
+            }
+        } else if let route {
+            rowBackground(route)
+        } else {
+            Color.clear
         }
     }
 
@@ -2279,13 +2353,97 @@ private struct TabRow: View {
     }
 }
 
+private extension View {
+    /// Applies `foldingRow` when the row lives in a foldable section, while
+    /// keeping a nested fold-summary row's top separator hidden so it never
+    /// cuts across the parent-child tree trunk.
+    @ViewBuilder
+    func foldingRowIf(_ folds: SectionFolds, _ key: String?, hideTopSeparator: Bool = false) -> some View {
+        let hidden = key.map { folds.hidden($0) } ?? false
+        opacity(hidden ? 0 : 1)
+            .listRowSeparator(hidden || hideTopSeparator ? .hidden : .automatic, edges: .top)
+            .listRowSeparator(hidden ? .hidden : .automatic, edges: .bottom)
+            .allowsHitTesting(!hidden)
+    }
+}
+
+/// A row's role in a parent-child agent tree, matching desktop `hdsKidLink`
+/// (`desktop-native/internal/app/hds_nest.go`): a short stem under the lead's
+/// mark, a full-height trunk + branch (`├`) for non-final children, and a
+/// rounded elbow (`└`) for the last child or the folded summary row.
+enum KidTreeRole: Equatable {
+    case parent
+    case middle
+    case last
+
+    static func child(index: Int, count: Int, hasFoldRow: Bool) -> KidTreeRole {
+        (index == count - 1 && !hasFoldRow) ? .last : .middle
+    }
+}
+
+/// Hairline connector drawn inside `listRowBackground` (edge-to-edge vertically,
+/// so adjacent rows meet with no gap across List row insets).
+private struct KidTreeLine: View {
+    let role: KidTreeRole
+    let leadX: CGFloat
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// Center of the 11pt `AgentGlyph` beneath the lead's title.
+    private static let trunkOffset: CGFloat = 5.5
+    private static let armGap: CGFloat = 5
+    private static let cornerRadius: CGFloat = 6
+    private static let parentStem: CGFloat = 8
+    private static let strokeWidth: CGFloat = 1
+
+    var body: some View {
+        Canvas { ctx, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let rawX = leadX + Self.trunkOffset
+            let rawArmEnd = leadX + AgentPaneRow.indent - Self.armGap
+            let rtl = layoutDirection == .rightToLeft
+            let x = rtl ? size.width - rawX : rawX
+            let armEnd = rtl ? size.width - rawArmEnd : rawArmEnd
+            let dir: CGFloat = rtl ? -1 : 1
+            let r = min(Self.cornerRadius, abs(armEnd - x))
+            let midY = size.height / 2
+
+            var path = Path()
+            switch role {
+            case .parent:
+                let topY = max(0, size.height - Self.parentStem)
+                path.move(to: CGPoint(x: x, y: topY))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+            case .middle:
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: size.height))
+                path.move(to: CGPoint(x: x, y: max(0, midY - r)))
+                path.addQuadCurve(to: CGPoint(x: x + dir * r, y: midY), control: CGPoint(x: x, y: midY))
+                path.addLine(to: CGPoint(x: armEnd, y: midY))
+            case .last:
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: max(0, midY - r)))
+                path.addQuadCurve(to: CGPoint(x: x + dir * r, y: midY), control: CGPoint(x: x, y: midY))
+                path.addLine(to: CGPoint(x: armEnd, y: midY))
+            }
+
+            ctx.stroke(
+                path,
+                with: .color(Theme.Text.primary.opacity(0.16)),
+                style: StrokeStyle(lineWidth: Self.strokeWidth, lineCap: .butt, lineJoin: .round)
+            )
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Another agent in a tab, indented under the tab's row: its own title
 /// and state.
 private struct AgentPaneRow: View {
     let pane: HerdrPane
     let status: AgentStatus
     /// How far a tab's further agent sits in from its tab's row.
-    static let indent: CGFloat = 20
+    static let indent: CGFloat = 22
 
     /// The pane's own name, else its topic, else its turn, else the agent's name.
     private var title: String {

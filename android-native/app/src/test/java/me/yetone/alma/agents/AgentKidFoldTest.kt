@@ -82,6 +82,14 @@ class AgentKidFoldTest {
         assertEquals("3 个已完成", AgentKidFold.label(3, zh = true))
     }
 
+    @Test fun kidTreeRoleAssignment() {
+        assertEquals(KidTreeRole.Last, KidTreeRole.child(index = 0, count = 1, hasFoldRow = false))
+        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 0, count = 1, hasFoldRow = true))
+        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 0, count = 2, hasFoldRow = false))
+        assertEquals(KidTreeRole.Last, KidTreeRole.child(index = 1, count = 2, hasFoldRow = false))
+        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 1, count = 2, hasFoldRow = true))
+    }
+
     @Test fun fiveAgentTreeMixedTabsAndLeadPanePriority() {
         fun pane(id: String, tab: String, ws: String = "w1", agent: String? = "omp", status: String = "idle", parent: String? = null): JsonValue {
             val fields = mutableListOf<Pair<String, Any?>>(

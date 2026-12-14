@@ -200,6 +200,26 @@ enum DevHerdrFixture {
             pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
             pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: true),
         ]
+        // ALMA_DEV_HERDR_TREE=1: nested child agents under Working chats
+        // (both direct children and a folded finished summary row).
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_TREE"] == "1" {
+            func kidPane(_ id: String, _ tab: String, _ ws: String, _ agent: String, _ status: String, _ cwd: String, _ title: String, _ parent: String) -> JSONValue {
+                ["pane_id": .string(id), "tab_id": .string(tab), "workspace_id": .string(ws), "agent": .string(agent),
+                 "agent_status": .string(status), "cwd": .string(cwd), "terminal_title_stripped": .string(title),
+                 "turn_title": .string(title), "parent_pane_id": .string(parent),
+                 "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("sess-\(id)")]]
+            }
+            tabs.append(tab("t4a", "w1", 20, "Fix iPad scroll", "working"))
+            tabs.append(tab("t4b", "w1", 21, "Fix herdr tree agent sync", "working"))
+            panes.append(kidPane("p4a", "t4a", "w1", "pi", "working", "/Users/me/alma", "Fix iPad scroll", "p4"))
+            panes.append(kidPane("p4b", "t4b", "w1", "pi", "working", "/Users/me/alma", "Fix herdr tree agent sync", "p4"))
+            tabs.append(tab("t5a", "w2", 22, "Index API docs", "working"))
+            tabs.append(tab("t5b", "w2", 23, "Index CLI docs", "done"))
+            tabs.append(tab("t5c", "w2", 24, "Index guides", "done"))
+            panes.append(kidPane("p5a", "t5a", "w2", "claude", "working", "/Users/me/magpie", "Index API docs", "p5"))
+            panes.append(kidPane("p5b", "t5b", "w2", "claude", "done", "/Users/me/magpie", "Index CLI docs", "p5"))
+            panes.append(kidPane("p5c", "t5c", "w2", "claude", "done", "/Users/me/magpie", "Index guides", "p5"))
+        }
         // ALMA_DEV_HERDR_MANY=1: a Mac with dozens of chats, unnamed tabs
         // (herdr's numbers), each saying when it last moved, over two months.
         if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MANY"] == "1" {

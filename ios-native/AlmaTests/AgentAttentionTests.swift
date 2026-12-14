@@ -266,4 +266,12 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(split.working.map(\.id), ["t-main"])
         XCTAssertTrue(split.settled.isEmpty)
     }
+
+    func testKidTreeRoleAssignment() {
+        XCTAssertEqual(KidTreeRole.child(index: 0, count: 1, hasFoldRow: false), .last)
+        XCTAssertEqual(KidTreeRole.child(index: 0, count: 1, hasFoldRow: true), .middle)
+        XCTAssertEqual(KidTreeRole.child(index: 0, count: 2, hasFoldRow: false), .middle)
+        XCTAssertEqual(KidTreeRole.child(index: 1, count: 2, hasFoldRow: false), .last)
+        XCTAssertEqual(KidTreeRole.child(index: 1, count: 2, hasFoldRow: true), .middle)
+    }
 }
