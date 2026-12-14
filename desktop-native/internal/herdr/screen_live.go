@@ -230,6 +230,9 @@ func (s *liveSocket) writer() {
 }
 
 func (s *liveSocket) close() {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	s.closed = true
 	if s.retry != nil {
@@ -251,7 +254,9 @@ func (s *liveSocket) close() {
 	}
 	s.cancel()
 	if ws != nil {
-		ws.Close(websocket.StatusNormalClosure, "")
+		// Never block the caller (which may be the UI main thread) on a
+		// 5 s WebSocket close handshake when the send queue is full.
+		go ws.Close(websocket.StatusNormalClosure, "")
 	}
 }
 

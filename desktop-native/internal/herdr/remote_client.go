@@ -387,7 +387,9 @@ func (c *RemoteClient) Close() {
 	c.emit(RemoteClosed, "")
 	c.drop("Client disconnected")
 	if conn != nil {
-		conn.Close(websocket.StatusNormalClosure, "")
+		// Never block the caller (may be the UI thread on disconnect/quit)
+		// waiting up to 5 s for an unreachable peer's close frame.
+		go conn.Close(websocket.StatusNormalClosure, "")
 	}
 }
 

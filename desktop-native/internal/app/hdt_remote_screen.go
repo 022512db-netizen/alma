@@ -5,6 +5,8 @@ package app
 // keyboard types there, and what is copied there lands on this clipboard.
 
 import (
+	"bytes"
+	"image"
 	"math"
 	"regexp"
 	"runtime"
@@ -183,15 +185,29 @@ func hdtLabelButton(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string,
 }
 
 // hdtStill is the latest still, decoded once per frame from the wire.
+// Reuses the existing *ui.Bitmap in place so JPEG fallback keeps a single GPU
+// texture instead of allocating a new texture on every frame.
 func hdtStill(img *ui.ImageSource, seq *uint64, w, h *float32, still []byte, stillSeq uint64) {
 	if stillSeq == *seq || len(still) == 0 {
 		return
 	}
 	*seq = stillSeq
-	if src, err := ui.DecodeImage(still); err == nil {
-		*img = src
-		*w, *h = ui.ImageSize(src)
+	dec, _, err := image.Decode(bytes.NewReader(still))
+	if err != nil {
+		if src, serr := ui.DecodeImage(still); serr == nil {
+			*img = src
+			*w, *h = ui.ImageSize(src)
+		}
+		return
 	}
+	if bmp, ok := (*img).(*ui.Bitmap); ok && bmp != nil {
+		bmp.Update(dec)
+		*w, *h = ui.ImageSize(bmp)
+		return
+	}
+	bmp := ui.NewBitmap(dec)
+	*img = bmp
+	*w, *h = ui.ImageSize(bmp)
 }
 
 // hdtFit fits a w×h picture inside the box, keeping its shape.

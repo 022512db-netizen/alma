@@ -216,12 +216,13 @@ const z4OpusPT = 111
 
 // Z4RTCSend is one video session.
 type Z4RTCSend struct {
-	h       Z4RTCHandlers
-	pc      *webrtc.PeerConnection
-	opts    Z4RTCOptions
-	track   *z4BoundTrack
-	audio   *webrtc.TrackLocalStaticSample // nil without sound
-	audioTx *webrtc.RTPSender
+	h         Z4RTCHandlers
+	pc        *webrtc.PeerConnection
+	cancelNet func()
+	opts      Z4RTCOptions
+	track     *z4BoundTrack
+	audio     *webrtc.TrackLocalStaticSample // nil without sound
+	audioTx   *webrtc.RTPSender
 	// audioOff: the phone's answer declined the sound (mu).
 	audioOff bool
 	// early: the phone's candidates that came before its answer (iceMu);
@@ -516,17 +517,25 @@ func Z4NewRTCSendWith(iceServers any, relayOnly bool, o Z4RTCOptions, h Z4RTCHan
 	if relayOnly {
 		cfg.ICETransportPolicy = webrtc.ICETransportPolicyRelay
 	}
-	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir)).NewPeerConnection(cfg)
+	se := webrtc.SettingEngine{}
+	rn, cancelNet := newRTCCancelNet()
+	if rn != nil {
+		se.SetNet(rn)
+	}
+	pc, err := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir), webrtc.WithSettingEngine(se)).NewPeerConnection(cfg)
 	if err != nil {
+		cancelNet()
 		return nil, err
 	}
 	s.pc = pc
+	s.cancelNet = cancelNet
 	select {
 	case s.bwe = <-bweCh:
 	default:
 	}
 	fail := func(err error) (*Z4RTCSend, error) {
-		pc.Close()
+		cancelNet()
+		go func() { _ = pc.Close() }()
 		return nil, err
 	}
 	inner, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: mime, ClockRate: 90000, SDPFmtpLine: best}, "video", "iab")
@@ -773,6 +782,8 @@ func (s *Z4RTCSend) Close() {
 	s.closed = true
 	enc := s.enc
 	s.enc = nil
+	cancelNet := s.cancelNet
+	s.cancelNet = nil
 	if s.nat != nil {
 		s.nat.Release()
 		s.nat = nil
@@ -780,6 +791,9 @@ func (s *Z4RTCSend) Close() {
 	frames, bytes, started := s.frames, s.bytes, s.started
 	refreshes := s.refreshes
 	s.mu.Unlock()
+	if cancelNet != nil {
+		cancelNet()
+	}
 	s.poke()
 	if enc != nil {
 		s.encMu.Lock() // a frame being encoded finishes first
@@ -794,7 +808,7 @@ func (s *Z4RTCSend) Close() {
 			strconv.Itoa(refreshes), " refreshes",
 		}, ""))
 	}
-	_ = s.pc.Close()
+	go func() { _ = s.pc.Close() }()
 }
 
 func (s *Z4RTCSend) poke() {

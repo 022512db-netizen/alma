@@ -50,8 +50,9 @@ type rtcPeer struct {
 	channel *webrtc.DataChannel
 	// motion is the negotiated unordered zero-retransmit channel (id 100) for
 	// pointer moves so a single lost packet never stalls the cursor behind SCTP.
-	motion *webrtc.DataChannel
-	closed bool
+	motion    *webrtc.DataChannel
+	cancelNet func()
+	closed    bool
 	// hevc: the host sends H.265 (HEVC 4:4:4).
 	hevc bool
 }
@@ -119,12 +120,18 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 	if err := webrtc.RegisterDefaultInterceptors(me, ir); err != nil {
 		return nil, err
 	}
-	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir))
+	se := webrtc.SettingEngine{}
+	rn, cancelNet := newRTCCancelNet()
+	if rn != nil {
+		se.SetNet(rn)
+	}
+	api := webrtc.NewAPI(webrtc.WithMediaEngine(me), webrtc.WithInterceptorRegistry(ir), webrtc.WithSettingEngine(se))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: iceServers, BundlePolicy: webrtc.BundlePolicyMaxBundle})
 	if err != nil {
+		cancelNet()
 		return nil, err
 	}
-	p := &rtcPeer{pc: pc, frames: frames, first: first, lost: lost, shown: shown}
+	p := &rtcPeer{pc: pc, frames: frames, first: first, lost: lost, shown: shown, cancelNet: cancelNet}
 	if motion {
 		unordered, never, neg, mid := false, uint16(0), true, uint16(Z4MotionChannelID)
 		if mc, merr := pc.CreateDataChannel("motion", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &never, Negotiated: &neg, ID: &mid}); merr == nil {
@@ -159,7 +166,8 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 		}
 	})
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
-		pc.Close()
+		cancelNet()
+		go func() { _ = pc.Close() }()
 		return nil, err
 	}
 	answer, err := pc.CreateAnswer(nil)
@@ -167,7 +175,8 @@ func rtcAnswer(offer string, iceServers []webrtc.ICEServer, frames *rtcFrames, s
 		err = pc.SetLocalDescription(answer)
 	}
 	if err != nil {
-		pc.Close()
+		cancelNet()
+		go func() { _ = pc.Close() }()
 		return nil, err
 	}
 	sdp := answer.SDP
@@ -293,8 +302,14 @@ func (p *rtcPeer) close() {
 		return
 	}
 	p.closed = true
+	cancelNet := p.cancelNet
+	p.cancelNet = nil
 	p.mu.Unlock()
+	if cancelNet != nil {
+		cancelNet()
+	}
+	// Close asynchronously so callers (including the UI main thread via
+	// ScreenLive.Close) never block on ICE gathering or DTLS/TURN teardown.
 	// The track's reader ends with the connection, and closes its decoder.
-	_ = p.pc.Close()
-
+	go func() { _ = p.pc.Close() }()
 }

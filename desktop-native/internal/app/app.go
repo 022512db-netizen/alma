@@ -274,7 +274,12 @@ func New() *App {
 }
 
 // Attach binds the window the app draws into.
-func (a *App) Attach(w *mygo.Window) { a.win = w }
+func (a *App) Attach(w *mygo.Window) {
+	a.win = w
+	// Start the UI stall watchdog in all modes (including client-only, where
+	// fa6PowerStart never runs because there is no local backend).
+	uiStallWatchStart()
+}
 
 // SetBackendError shows why the backend could not start.
 func (a *App) SetBackendError(err error) { a.backendErr = err.Error() }
@@ -450,7 +455,7 @@ func (a *App) fetchThreads() {
 			}
 			a.threads = live
 			a.threadsReady = true
-			a.ux25SettleLoaded() // ux25_autosettle.go
+			a.ux25SettleLoaded()  // ux25_autosettle.go
 			a.rsApplyReadAt(live) // rs_readsync.go
 			if !a.genSnapSeen {
 				for _, t := range ts {
@@ -611,7 +616,7 @@ func (a *App) openThread(id string) {
 	a.sbLeaveFresh(a.current, id) // sb_fresh.go: an untouched + chat goes
 	a.cv.page = ""
 	a.current = id
-	a.rsRead(id) // rs_readsync.go: read on every device
+	a.rsRead(id)  // rs_readsync.go: read on every device
 	ux36Held = "" // ux36_mark_unread.go: opening a thread reads it
 	if id == "" {
 		return
