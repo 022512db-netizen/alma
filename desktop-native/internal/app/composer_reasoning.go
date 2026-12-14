@@ -135,8 +135,8 @@ func cmpAction(c *ui.Context, p *theme.Palette, label string, disabled bool) ui.
 	return b
 }
 
-var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra"}
-var cmpEffortShort = map[string]string{"off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra"}
+var cmpEffortLabel = map[string]string{"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
+var cmpEffortShort = map[string]string{"off": "Off", "low": "Low", "medium": "Med", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persist"}
 
 type cmpEffortFg struct{}
 

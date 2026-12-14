@@ -1970,6 +1970,7 @@
 "Default · %@" = "默认 · %@";
 "Compact context" = "压缩上下文";
 "Ultra" = "极致";
+"Persistent" = "持久";
 "Couldn't start the chat" = "无法开始对话";
 
 /* Legion on the phone (LegionHomeView) */

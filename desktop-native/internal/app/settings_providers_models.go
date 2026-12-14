@@ -705,8 +705,8 @@ func (a *App) provToggleFavorite(v string) {
 var (
 	provPricingKeys    = []string{"input", "output", "cacheRead", "cacheWrite"}
 	provLevels         = []string{"low", "medium", "high", "xhigh", "max"}
-	provLevelOrder     = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
-	provLevelLabels    = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh", "max": "Max"}
+	provLevelOrder     = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	provLevelLabels    = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
 	provStandardLevels = []string{"low", "medium", "high", "xhigh"}
 	provCapBoolKeys    = []string{"vision", "imageOutput", "functionCalling", "reasoning", "embedding"}
 )
@@ -738,8 +738,12 @@ func provIdx(list []string, s string) int {
 	return -1
 }
 
-// provNormLevels is normalizeLevels.
+// provNormLevels is normalizeLevels against allowed (defaults to provLevelOrder).
 func provNormLevels(v any) []string {
+	return provNormLevelsIn(v, provLevelOrder)
+}
+
+func provNormLevelsIn(v any, allowed []string) []string {
 	var raw []string
 	switch x := v.(type) {
 	case []string:
@@ -752,8 +756,22 @@ func provNormLevels(v any) []string {
 		}
 	}
 	var out []string
-	for _, l := range provLevels {
+	for _, l := range allowed {
 		if provIdx(raw, l) >= 0 {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// configurableLevels returns the standard five levels plus any model-declared
+// extra levels (ultra, persistent) so models that don't support them never show them.
+func (d *provOptsDlg) configurableLevels() []string {
+	auto := provNormLevels(d.auto["reasoningLevels"])
+	caps := provNormLevels(d.caps["reasoningLevels"])
+	var out []string
+	for _, l := range provLevelOrder {
+		if provIdx(provLevels, l) >= 0 || provIdx(auto, l) >= 0 || provIdx(caps, l) >= 0 {
 			out = append(out, l)
 		}
 	}
@@ -802,14 +820,14 @@ func provSnapLevel(req string, levels []string) string {
 }
 
 func (d *provOptsDlg) autoLevels() []string {
-	if l := provNormLevels(d.auto["reasoningLevels"]); len(l) > 0 {
+	if l := provNormLevelsIn(d.auto["reasoningLevels"], d.configurableLevels()); len(l) > 0 {
 		return l
 	}
 	return provStandardLevels
 }
 
 func (d *provOptsDlg) editLevels() []string {
-	if l := provNormLevels(d.caps["reasoningLevels"]); len(l) > 0 {
+	if l := provNormLevelsIn(d.caps["reasoningLevels"], d.configurableLevels()); len(l) > 0 {
 		return l
 	}
 	return d.autoLevels()
@@ -1338,8 +1356,9 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 				ui.Text(c, provT("settings.providersUi.autoSuffix")).FontSize(10).LineHeight(1.4).TextColor(muted.Alpha(0.6))
 			}
 		})
+		levels := d.configurableLevels()
 		ui.Row(c.Key("chips")).Gap(sgTight).Wrap().Children(func() {
-			for _, l := range provLevels {
+			for _, l := range levels {
 				on := provIdx(edit, l) >= 0
 				dis := on && len(edit) == 1
 				b := ui.ButtonBase(c.Key(l)).Height(22.75).Padding(0, sgInlineX).Radius(radiusMd).AlignItems(ui.Center).Label(provLevelLabels[l]).Disabled(dis)
@@ -1359,7 +1378,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 					ui.Text(c, provLevelLabels[l]).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 				})
 				if b.Clicked() && !dis {
-					cur := provNormLevels(d.caps["reasoningLevels"])
+					cur := provNormLevelsIn(d.caps["reasoningLevels"], levels)
 					if _, ok := d.caps["reasoningLevels"]; !ok {
 						cur = d.autoLevels()
 					}
@@ -1369,7 +1388,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 					}
 					set[l] = !set[l]
 					var out []string
-					for _, x := range provLevels {
+					for _, x := range levels {
 						if set[x] {
 							out = append(out, x)
 						}
@@ -1379,12 +1398,16 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 			}
 		})
 		ui.Text(c, provT("settings.providersUi.reasoningLevelsHint")).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.8)).Wrap()
-		if len(edit) < len(provLevels) {
+		if len(edit) < len(levels) {
+			labelW := float32(45.5)
+			if provIdx(levels, "persistent") >= 0 {
+				labelW = 62
+			}
 			ui.Column(c.Key("mapping")).Gap(sgTextY).Padding(sgChipPadY, 0, 0, 0).Children(func() {
 				ui.Text(c, provT("settings.providersUi.reasoningLevelsMapping")).FontSize(textXs).LineHeight(lhXs).TextColor(muted.Alpha(0.8)).Wrap()
 				ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(0.6)).Children(func() {
 					var missing []string
-					for _, l := range provLevels {
+					for _, l := range levels {
 						if provIdx(edit, l) < 0 {
 							missing = append(missing, l)
 						}
@@ -1395,7 +1418,7 @@ func (a *App) provOptsLevels(c *ui.Context, p *theme.Palette, d *provOptsDlg) {
 							row.BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5))
 						}
 						row.Children(func() {
-							ui.Text(c, provLevelLabels[l]).Width(45.5).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
+							ui.Text(c, provLevelLabels[l]).Width(labelW).FontSize(textXs).LineHeight(lhXs).TextColor(muted)
 							ui.Icon(c, siProvArrowRight).Size(9.75, 9.75).TextColor(muted.Alpha(0.6))
 							ui.Text(c, provLevelLabels[provSnapLevel(l, edit)]).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
 						})

@@ -220,6 +220,8 @@ struct ModelPickerView: View {
         case "high": String(localized: "High")
         case "xhigh": String(localized: "Extra high")
         case "max": String(localized: "Max")
+        case "ultra": String(localized: "Ultra")
+        case "persistent": String(localized: "Persistent")
         default: level.capitalized
         }
     }

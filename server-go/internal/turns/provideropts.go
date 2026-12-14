@@ -161,7 +161,7 @@ func poMerge(o *jsjson.Object, key string, extra *jsjson.Object) error {
 	return nil
 }
 
-var reasoningLevelOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+var reasoningLevelOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 func poIndex(list []string, s string) int {
 	for i, l := range list {
@@ -242,7 +242,7 @@ func thinkingBudget(effort string) float64 {
 		return 131072
 	case "max":
 		return 196608
-	case "ultra":
+	case "ultra", "persistent":
 		return 262144
 	}
 	return 0
@@ -250,7 +250,7 @@ func thinkingBudget(effort string) float64 {
 
 func openAIReasoningEffort(effort string) string {
 	switch effort {
-	case "low", "medium", "high", "xhigh", "max", "ultra":
+	case "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
 		return effort
 	}
 	return ""
@@ -326,7 +326,7 @@ func anthropicThinkingOptions(modelID, effort string) *jsjson.Object {
 		if major >= 5 || (major == 4 && minor >= 7) {
 			e = "xhigh"
 		}
-	case "ultra":
+	case "ultra", "persistent":
 		e = "max"
 	default:
 		e = "medium"
@@ -370,7 +370,7 @@ func deepSeekProviderOptions(effort string) *jsjson.Object {
 		mapped = "low"
 	case "medium", "high", "xhigh":
 		mapped = "high"
-	case "max", "ultra":
+	case "max", "ultra", "persistent":
 		mapped = "max"
 	default:
 		return nil

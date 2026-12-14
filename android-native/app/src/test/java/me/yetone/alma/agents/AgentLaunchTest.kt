@@ -3,6 +3,9 @@ package me.yetone.alma.agents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import me.yetone.alma.chat.ModelInfo
+import me.yetone.alma.chat.effortLabel
+import me.yetone.alma.chat.modelLevels
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -485,5 +488,39 @@ class AgentLaunchTest {
         t.draft = "Hello"
         assertTrue(t.submit(CoroutineScope(Dispatchers.Unconfined)))
         assertEquals(listOf(false to "Hello"), calls)
+    }
+
+    @Test fun codexAstraPersistentEffortLaunchAndModelPicker() {
+        val c = catalog(
+            """{
+                "models":[
+                    {"id":"gpt-6.3-astra","label":"GPT-6.3-Astra","efforts":["low","medium","high","xhigh","max","ultra","persistent"],"defaultEffort":"medium"},
+                    {"id":"gpt-6.2-astra","label":"GPT-6.2-Astra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"}
+                ],
+                "efforts":["low","medium","high","xhigh"],
+                "launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}
+            }""",
+        )
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent"), c.efforts("gpt-6.3-astra"))
+        assertEquals(listOf("-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=persistent"), c.args(AgentLaunchPick("gpt-6.3-astra", "persistent")))
+        // Models without persistent drop the effort flag.
+        assertEquals(listOf("-m", "gpt-6.2-astra"), c.args(AgentLaunchPick("gpt-6.2-astra", "persistent")))
+        assertEquals("Persistent", launchEffortLabel("persistent"))
+        assertEquals("Persistent", effortLabel("persistent"))
+        assertEquals("Ultra", effortLabel("ultra"))
+
+        val astra = ModelInfo.from(
+            JsonValue.parse(
+                """{"providerId":"codex","providerType":"acp","id":"gpt-6.3-astra","name":"GPT-6.3-Astra",
+                "capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}""",
+            ),
+        )!!
+        val plain = ModelInfo.from(
+            JsonValue.parse(
+                """{"providerId":"openai","providerType":"openai","id":"gpt-5.4","name":"GPT-5.4","capabilities":{"reasoning":true}}""",
+            ),
+        )!!
+        assertEquals(listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent"), modelLevels(astra))
+        assertFalse("persistent" in modelLevels(plain))
     }
 }

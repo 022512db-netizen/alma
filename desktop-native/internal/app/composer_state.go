@@ -593,12 +593,12 @@ func (a *App) cmpPatchThread(key string, patch map[string]any) {
 
 // ---- reasoning effort ----
 
-var cmpEffortOrder = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var cmpEffortOrder = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 var cmpDefaultEfforts = []string{"low", "medium", "high", "xhigh"}
 
 // cmpLevelOrder is ChatComposer's EFFORT_ORDER: the levels besides Off.
-var cmpLevelOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+var cmpLevelOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // cmpAllowedEfforts is availableEfforts: the model's reasoningLevels in
 // EFFORT_ORDER, or the default four. Off is always offered on top.

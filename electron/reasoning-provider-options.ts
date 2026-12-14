@@ -15,7 +15,7 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { buildDeepSeekProviderOptions, isOpenCodeGoDeepSeek } from './deepseek-language-model';
 import type { ReasoningEffort } from './database-schema';
 
-export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+export const REASONING_EFFORT_VALUES: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
     return typeof value === 'string' && (REASONING_EFFORT_VALUES as readonly string[]).includes(value);
@@ -35,6 +35,7 @@ export function getThinkingBudget(effort: string): number {
         case 'max':
             return 196608;
         case 'ultra':
+        case 'persistent':
             return 262144;
         default:
             return 0;
@@ -166,6 +167,7 @@ export function getAnthropicThinkingOptions(modelId: string, effort: string): JS
             anthropicEffort = claudeSupportsXhighEffort(modelId) ? 'xhigh' : 'max';
             break;
         case 'ultra':
+        case 'persistent':
             anthropicEffort = 'max';
             break;
         default:
@@ -184,6 +186,7 @@ export function getOpenAIReasoningEffort(effort: string): string | undefined {
         case 'xhigh':
         case 'max':
         case 'ultra':
+        case 'persistent':
             return effort;
         default:
             return undefined;

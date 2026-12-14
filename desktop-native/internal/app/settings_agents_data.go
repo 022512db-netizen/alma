@@ -79,7 +79,7 @@ func agCategory(id string) agMeta {
 	return agMeta{"Custom", ""}
 }
 
-var agEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var agEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // agDefaults is DEFAULT_MANAGED_AGENT_PROFILES.
 var agDefaults = []agProfile{

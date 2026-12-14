@@ -98,7 +98,7 @@ var agentLaunches = map[string]agentLaunchSpec{
 }
 
 // effortOrder is EFFORT_ORDER: thinking levels from least to most.
-var effortOrder = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+var effortOrder = []string{"off", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // OrderEfforts is orderEfforts: levels as a picker lists them, least first
 // (Grok's catalog lists them the other way).

@@ -36,7 +36,7 @@ export interface ThreadSendInput {
     reasoningEffort?: ThreadSendEffort;
 }
 
-export const THREAD_SEND_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export const THREAD_SEND_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const;
 export type ThreadSendEffort = (typeof THREAD_SEND_EFFORTS)[number];
 
 export function parseThreadSend(body: unknown, targetThreadId: string): ThreadSendInput {

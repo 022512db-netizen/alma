@@ -89,7 +89,7 @@ const CLAUDE_MODELS: AgentModel[] = [
 ];
 
 /** Thinking levels from least to most, as a picker lists them (Grok's catalog lists them the other way). */
-const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export function orderEfforts(levels: string[]): string[] {
     const rank = (l: string) => {

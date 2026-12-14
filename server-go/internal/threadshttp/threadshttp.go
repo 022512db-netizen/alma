@@ -1047,7 +1047,7 @@ func (s *Service) sidebarPin(w http.ResponseWriter, r *http.Request, body []byte
 	return nil
 }
 
-var efforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true}
+var efforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true, "persistent": true}
 
 // projectRunDefaults is getProjectRunDefaults(workspaceId): model and
 // reasoningEffort from the project's config (nil/"" when unset).

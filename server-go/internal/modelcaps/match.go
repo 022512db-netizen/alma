@@ -46,7 +46,7 @@ var (
 	hcOpenAIImage = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)`)
 	hcModelRouter = regexp.MustCompile(`^model-router$`)
 
-	acpEffortSuffix = regexp.MustCompile(`/(?:none|minimal|low|medium|high|xhigh|max|ultra)$`)
+	acpEffortSuffix = regexp.MustCompile(`/(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$`)
 	claudeFamily    = regexp.MustCompile(`^(opus|sonnet|haiku|fable)` + jsSpace + `+(\d+(?:\.\d+)?)\b`)
 )
 

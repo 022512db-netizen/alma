@@ -85,3 +85,50 @@ func TestProviderOptionsChildEnv(t *testing.T) {
 		t.Errorf("kill switch env %v", env)
 	}
 }
+
+func TestProviderOptionsPersistent(t *testing.T) {
+	persistent := "persistent"
+	var req TurnProviderOptionsRequest
+	req.ThreadID = "thread-1"
+	req.ProviderID = "plug-openai"
+	req.ModelID = "gpt-6.3-astra"
+	req.IsPluginProvider = true
+	req.PluginSdkType = "openai"
+	req.PluginUsesResponsesAPI = true
+	req.ModelSupportsReasoning = true
+	req.Reasoning.Requested = &persistent
+	req.Reasoning.Levels = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+
+	got, err := ComputeProviderOptions(&req)
+	if err != nil {
+		t.Fatalf("ComputeProviderOptions persistent: %v", err)
+	}
+	if eff, _ := got.Get("effort"); eff != "persistent" {
+		t.Fatalf("effort = %v, want persistent", eff)
+	}
+	po, _ := got.Get("providerOptions")
+	if !strings.Contains(string(jsjson.MustMarshal(po)), `"reasoningEffort":"persistent"`) {
+		t.Fatalf("providerOptions missing reasoningEffort persistent: %s", jsjson.MustMarshal(po))
+	}
+
+	// Snaps to highest listed level when the model does not advertise persistent.
+	req.Reasoning.Levels = []string{"low", "medium", "high", "xhigh", "max"}
+	got2, err := ComputeProviderOptions(&req)
+	if err != nil {
+		t.Fatalf("ComputeProviderOptions snap: %v", err)
+	}
+	if eff, _ := got2.Get("effort"); eff != "max" {
+		t.Fatalf("snapped effort = %v, want max", eff)
+	}
+
+	// Budget / Anthropic / DeepSeek fallbacks never produce 0 or drop persistent.
+	if b := thinkingBudget("persistent"); b != 262144 {
+		t.Fatalf("thinkingBudget(persistent) = %v, want 262144", b)
+	}
+	if got := string(jsjson.MustMarshal(anthropicThinkingOptions("claude-opus-4-7", "persistent"))); !strings.Contains(got, `"effort":"max"`) {
+		t.Fatalf("anthropic(persistent) = %s", got)
+	}
+	if got := string(jsjson.MustMarshal(deepSeekProviderOptions("persistent"))); !strings.Contains(got, `"reasoningEffort":"max"`) {
+		t.Fatalf("deepseek(persistent) = %s", got)
+	}
+}

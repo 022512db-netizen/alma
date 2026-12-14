@@ -30,6 +30,18 @@ describe('buildReasoningProviderOptions', () => {
 
     it('maps OpenAI-style providers to reasoningEffort and omits it when off', () => {
         expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelId: 'o3' }, 'xhigh')).toEqual({ openai: { reasoningEffort: 'xhigh' } });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelId: 'gpt-6.3-astra' }, 'persistent')).toEqual({
+            openai: { reasoningEffort: 'persistent', forceReasoning: true, systemMessageMode: 'system' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, pluginSdkType: 'openai', modelId: 'gpt-6.3-astra' }, 'persistent')).toEqual({
+            openai: { reasoningEffort: 'persistent' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId: 'claude-opus-4-7' }, 'persistent')).toEqual({
+            anthropic: { thinking: { type: 'adaptive', display: 'summarized' }, effort: 'max' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'deepseek', modelId: 'deepseek-v4' }, 'persistent')).toEqual({
+            deepseek: { thinking: { type: 'enabled' }, reasoningEffort: 'max' },
+        });
         expect(buildReasoningProviderOptions({ ...base, providerType: 'openai' }, 'off')).toBeUndefined();
         expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat' }, 'low')).toEqual({
             openai: { reasoningEffort: 'low' },

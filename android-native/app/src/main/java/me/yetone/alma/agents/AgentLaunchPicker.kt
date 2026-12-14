@@ -28,9 +28,8 @@ import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 
-/** A thinking level's name ("ultra" too, which only agents have). */
-internal fun launchEffortLabel(level: String): String =
-    if (level == "ultra") L10n.tr("Ultra") else effortLabel(level)
+/** A thinking level's name (including agent levels like "ultra" and "persistent"). */
+internal fun launchEffortLabel(level: String): String = effortLabel(level)
 
 /** "Default · Opus", or "Default" when what it runs isn't known. */
 internal fun defaultLabel(runs: String?): String =

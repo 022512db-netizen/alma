@@ -407,4 +407,32 @@ final class AgentLaunchTests: XCTestCase {
         let t = s.begin(title: "app", base: "", lazy: false, picker: picker, make: { _, _, _ in ("p2", nil) }, open: { _, _ in }, failedAway: { _ in })
         XCTAssertNil(s.items[String(t.dropFirst(AgentRoute.creatingPrefix.count))]?.picker)
     }
+
+    func testCodexAstraPersistentEffortLaunchAndModelPicker() {
+        let astra = AgentLaunch(json("""
+        {"models":[
+            {"id":"gpt-6.3-astra","label":"GPT-6.3-Astra","efforts":["low","medium","high","xhigh","max","ultra","persistent"],"defaultEffort":"medium"},
+            {"id":"gpt-6.2-astra","label":"GPT-6.2-Astra","efforts":["low","medium","high","xhigh","max","ultra"],"defaultEffort":"low"}
+         ],
+         "efforts":["low","medium","high","xhigh"],
+         "launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}
+        """))
+        XCTAssertEqual(astra.efforts(for: "gpt-6.3-astra"), ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
+        XCTAssertEqual(astra.args(model: "gpt-6.3-astra", effort: "persistent"), ["-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=persistent"])
+        XCTAssertEqual(astra.args(model: "gpt-6.2-astra", effort: "persistent"), ["-m", "gpt-6.2-astra"], "models without persistent omit the effort flag")
+        XCTAssertEqual(AgentLaunch.effortName("persistent"), L("Persistent"))
+        XCTAssertEqual(ModelPickerView.label("persistent"), L("Persistent"))
+        XCTAssertEqual(ModelPickerView.label("ultra"), L("Ultra"))
+
+        let astraModel = ModelInfo(json("""
+        {"providerId":"codex","providerType":"acp","id":"gpt-6.3-astra","name":"GPT-6.3-Astra",
+         "capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}
+        """))!
+        let plainModel = ModelInfo(json("""
+        {"providerId":"openai","providerType":"openai","id":"gpt-5.4","name":"GPT-5.4",
+         "capabilities":{"reasoning":true}}
+        """))!
+        XCTAssertEqual(ModelPickerView.levels(astraModel), ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
+        XCTAssertFalse(ModelPickerView.levels(plainModel).contains("persistent"))
+    }
 }

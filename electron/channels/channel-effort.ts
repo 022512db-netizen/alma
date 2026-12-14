@@ -18,7 +18,7 @@ const CHANNEL_SECTION_BY_SOURCE: Record<string, string> = {
     raft: 'raft',
 };
 
-const EFFORTS: ReadonlySet<string> = new Set(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const EFFORTS: ReadonlySet<string> = new Set(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 
 /** `settings` is the parsed settings object, or a getter for it (read only for a channel's turn). */
 export function channelReasoningEffort(source: unknown, settings: unknown | (() => unknown)): ReasoningEffort | undefined {

@@ -138,7 +138,7 @@ export async function applyAcpSessionModel(model: AcpLanguageModelLike, modelId:
 // ---------------------------------------------------------------------------
 
 /** Alma's reasoning levels besides Off, lowest first. */
-export const ACP_ALMA_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+export const ACP_ALMA_EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const;
 
 const THOUGHT_LEVEL_IDS = ['reasoning_effort', 'effort', 'thought_level'];
 

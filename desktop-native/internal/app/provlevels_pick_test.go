@@ -17,7 +17,7 @@ func TestProvLevelsPickInComposer(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	t.Setenv("ALMA_DATA_DIR", t.TempDir())
 	t.Cleanup(cmpPrefsW.wg.Wait)
-	for _, levels := range [][]string{nil, {"low", "high"}, {"medium", "xhigh", "max"}} {
+	for _, levels := range [][]string{nil, {"low", "high"}, {"medium", "xhigh", "max"}, {"low", "medium", "high", "xhigh", "max", "persistent"}} {
 		a, ts := liveApp()
 		a.sidebarShown = true
 		a.cmp.models = []api.CmpModel{{ProviderID: "c", ProviderName: "Mine", ProviderType: "custom", ID: "m", Name: "M",
@@ -82,5 +82,25 @@ func TestProvSaveOptionsUnstoredModel(t *testing.T) {
 	}
 	if got := st.provCapsFor("c", "m"); got == nil || !provBool(got["isManual"]) {
 		t.Fatalf("avail %v", st.avail["c"])
+	}
+}
+
+func TestProvConfigurableLevelsOnlyAddsPersistentWhenDeclared(t *testing.T) {
+	plain := &provOptsDlg{auto: map[string]any{}, caps: map[string]any{}}
+	if got := plain.configurableLevels(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("plain configurable = %v", got)
+	}
+	astra := &provOptsDlg{
+		auto: map[string]any{"reasoningLevels": []any{"low", "medium", "high", "xhigh", "max", "persistent"}},
+		caps: map[string]any{},
+	}
+	if got := astra.configurableLevels(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max", "persistent"}) {
+		t.Fatalf("astra configurable = %v", got)
+	}
+	if got := astra.autoLevels(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max", "persistent"}) {
+		t.Fatalf("astra autoLevels = %v", got)
+	}
+	if got := provSnapLevel("persistent", []string{"low", "medium", "high", "xhigh", "max"}); got != "max" {
+		t.Fatalf("snap persistent = %q, want max", got)
 	}
 }

@@ -191,7 +191,7 @@ var nativeSchemas = map[string][]nvField{
 		nvOpt(nvField{name: "subagent_type", kind: nvString, enum: []string{"general-purpose", "statusline-setup", "Explore", "Plan", "alma-guide", "alma-operator", "coder"}}),
 		nvOpt(nvStr("agent_id")),
 		nvOpt(nvStr("model")),
-		nvOpt(nvField{name: "reasoning_effort", kind: nvString, enum: []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}}),
+		nvOpt(nvField{name: "reasoning_effort", kind: nvString, enum: []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}}),
 		nvOpt(nvStr("resume")),
 		nvOpt(nvField{name: "run_in_background", kind: nvBool}),
 		nvOpt(nvField{name: "max_steps", kind: nvNumber, positive: true, digits: true}),

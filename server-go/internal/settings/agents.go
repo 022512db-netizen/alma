@@ -34,7 +34,7 @@ var defaultProfiles = func() []*jsonx.Object {
 	return out
 }()
 
-var reasoningEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var reasoningEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // errAgentsThrow stands for a TypeError the TS code would throw (the caller
 // then saves `agents` as it is, like the try/catch in updateSettings).

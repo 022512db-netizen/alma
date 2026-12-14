@@ -42,7 +42,7 @@ func mapDeepSeekReasoningEffort(effort string) string {
 		return "low"
 	case "medium", "high", "xhigh":
 		return "high"
-	case "max", "ultra":
+	case "max", "ultra", "persistent":
 		return "max"
 	}
 	return ""

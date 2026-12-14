@@ -43,6 +43,7 @@ export function mapDeepSeekReasoningEffort(effort: string | undefined): DeepSeek
             return 'high';
         case 'max':
         case 'ultra':
+        case 'persistent':
             return 'max';
         default:
             return undefined;

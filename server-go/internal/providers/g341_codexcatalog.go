@@ -146,6 +146,28 @@ func withCodexCatalog(models []any, cat codexCatalog) []any {
 			continue // not an object: left as it is
 		}
 		if jsonx.Truthy(caps.Val("acpEffortLevels")) {
+			// Re-derive reasoningLevels when an already-recorded raw list holds a newly supported level (e.g. persistent).
+			if len(cat.effort) > 0 {
+				if rawArr, ok := caps.Val("acpEffortLevels").([]any); ok {
+					if _, hasRL := caps.Val("reasoningLevels").([]any); hasRL {
+						var rawLevels []string
+						for _, v := range rawArr {
+							if str, ok := v.(string); ok {
+								rawLevels = append(rawLevels, str)
+							}
+						}
+						if recomputed := acpsession.AlmaEffortLevels(rawLevels); len(recomputed) > 0 && !sameEffortLevels(caps.Val("reasoningLevels"), recomputed) {
+							changed = true
+							nc := caps.Clone()
+							nc.Set("reasoning", true)
+							nc.Set("reasoningLevels", strs(recomputed))
+							nm := o.Clone()
+							nm.Set("capabilities", nc)
+							next[i] = nm
+						}
+					}
+				}
+			}
 			continue
 		}
 		add := jsonx.NewObject()

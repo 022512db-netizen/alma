@@ -246,6 +246,7 @@ struct AgentLaunch: Equatable, Sendable {
         case "xhigh": String(localized: "Extra high")
         case "max": String(localized: "Max")
         case "ultra": String(localized: "Ultra")
+        case "persistent": String(localized: "Persistent")
         case "auto": String(localized: "Auto")
         default: level.prefix(1).uppercased() + level.dropFirst()
         }

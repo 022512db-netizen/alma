@@ -68,6 +68,7 @@ describe('taskInputSchema reasoning_effort (Discord: youngw)', () => {
 
     it('takes an effort for the subagent, with or without a model', () => {
         expect(taskInputSchema.parse({ ...base, reasoning_effort: 'high' }).reasoning_effort).toBe('high');
+        expect(taskInputSchema.parse({ ...base, reasoning_effort: 'persistent' }).reasoning_effort).toBe('persistent');
         expect(taskInputSchema.parse({ ...base, model: 'p:m', reasoning_effort: 'low' }).reasoning_effort).toBe('low');
         expect(taskInputSchema.parse(base).reasoning_effort).toBeUndefined();
         expect(() => taskInputSchema.parse({ ...base, reasoning_effort: 'extreme' })).toThrow();
@@ -76,5 +77,6 @@ describe('taskInputSchema reasoning_effort (Discord: youngw)', () => {
     it('is in the JSON schema the model sees', () => {
         const props = (taskInputJsonSchema as unknown as { jsonSchema: { properties?: Record<string, { enum?: string[] }> } }).jsonSchema.properties;
         expect(props?.reasoning_effort?.enum).toContain('xhigh');
+        expect(props?.reasoning_effort?.enum).toContain('persistent');
     });
 });

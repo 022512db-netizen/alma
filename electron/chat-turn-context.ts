@@ -81,7 +81,7 @@ export interface GenerateChatResponseOptions {
     /** Regenerate from the end of the conversation (no message named); supersedes a live turn */
     regenerate?: boolean;
     toolKeys?: string[];
-    reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+    reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent';
     /** Fast mode for this turn; undefined = the thread's setting */
     fastMode?: boolean;
     enabledMCPServerIds?: string[];

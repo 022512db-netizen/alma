@@ -85,7 +85,7 @@ func (a *App) chatNewChats(c *ui.Context, p *theme.Palette) {
 			}}))
 		eopts := []selOpt{{"", last}}
 		for _, e := range cmpEffortOrder {
-			if e != "ultra" {
+			if e != "ultra" && e != "persistent" {
 				eopts = append(eopts, selOpt{e, cmpEffortLabel[e]})
 			}
 		}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, piListedModels, tomlStrings } from './agent-models';
+import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, orderEfforts, piListedModels, tomlStrings } from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -25,6 +25,7 @@ describe('agent models', () => {
             { id: 'gpt-6-luna' },
         ]);
         expect(codexCatalogModels('not json')).toEqual([]);
+        expect(orderEfforts(['persistent', 'high', 'ultra', 'low'])).toEqual(['low', 'high', 'ultra', 'persistent']);
     });
 
     it("reads pi's model table as provider/model, and the ones that don't think", () => {

@@ -469,7 +469,7 @@ func (a *App) agEditor(c *ui.Context, p *theme.Palette, st *agState, o agSetting
 // ---- AgentModelSelector ----
 
 var agEffortLabels = map[string]string{
-	"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra",
+	"off": "Off", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max", "ultra": "Ultra", "persistent": "Persistent",
 }
 
 func (a *App) agLoadModels(st *agState) {

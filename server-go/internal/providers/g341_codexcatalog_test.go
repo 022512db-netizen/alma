@@ -123,6 +123,22 @@ func TestG341WithCodexCatalog(t *testing.T) {
 	if withCodexCatalog(models, codexCatalog{}) != nil {
 		t.Fatal("empty catalog changed something")
 	}
+
+	// gpt-6.3-astra carries persistent; stale stored models whose acpEffortLevels
+	// already held persistent (before Alma recognized it) refresh reasoningLevels.
+	astraCat := codexCatalog{
+		fast:   map[string]bool{"gpt-6.3-astra": true},
+		effort: map[string][]string{"gpt-6.3-astra": {"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}},
+	}
+	stale := g341Models(t, `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`)
+	healed := withCodexCatalog(stale, astraCat)
+	wantHealed := `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`
+	if got := jsonx.MarshalString(healed); got != wantHealed {
+		t.Fatalf("healed\n%s\nwant\n%s", got, wantHealed)
+	}
+	if withCodexCatalog(healed, astraCat) != nil {
+		t.Fatal("second pass on healed model changed something")
+	}
 }
 
 // The backfill: Codex ACP providers only, written once, no broadcast.

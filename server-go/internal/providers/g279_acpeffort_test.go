@@ -48,4 +48,18 @@ func TestG279ACPEffortLevels(t *testing.T) {
 	if got := stored(); got != want {
 		t.Fatalf("unknown model wrote: %s", got)
 	}
+
+	// Stored model whose acpEffortLevels already had persistent (from an older Alma)
+	// refreshes reasoningLevels when recorded again.
+	r.insert(t, map[string]any{"id": "acp2", "type": "acp",
+		"availableModels": `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`})
+	r.svc.RecordACPEffortLevels(ctx, "acp2", "gpt-6.3-astra", []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}, nil)
+	var astraStored string
+	if err := r.db.QueryRow(`SELECT available_models FROM providers WHERE id = 'acp2'`).Scan(&astraStored); err != nil {
+		t.Fatal(err)
+	}
+	wantAstra := `[{"id":"gpt-6.3-astra","capabilities":{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","ultra","persistent"],"acpEffortLevels":["low","medium","high","xhigh","max","ultra","persistent"]}}]`
+	if astraStored != wantAstra {
+		t.Fatalf("astraStored\n%s\nwant\n%s", astraStored, wantAstra)
+	}
 }

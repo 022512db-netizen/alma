@@ -900,7 +900,7 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
     },
 ];
 
-const ACP_EFFORT_SUFFIX = /\/(?:none|minimal|low|medium|high|xhigh|max|ultra)$/i;
+const ACP_EFFORT_SUFFIX = /\/(?:none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/i;
 const CLAUDE_FAMILY_IN_DESCRIPTION = /^(opus|sonnet|haiku|fable)\s+(\d+(?:\.\d+)?)\b/i;
 
 function isAcpProviderType(providerType: string | undefined): boolean {

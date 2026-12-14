@@ -257,6 +257,8 @@ describe('acp-session-model', () => {
             expect(resolveAcpEffortValue('off', CODEX_EFFORTS)).toBe('none');
             expect(resolveAcpEffortValue('max', CODEX_EFFORTS)).toBe('xhigh');
             expect(resolveAcpEffortValue('ultra', CLAUDE_EFFORTS)).toBe('max');
+            expect(resolveAcpEffortValue('persistent', [...CODEX_EFFORTS, 'max', 'ultra', 'persistent'])).toBe('persistent');
+            expect(resolveAcpEffortValue('persistent', CLAUDE_EFFORTS)).toBe('max');
             expect(resolveAcpEffortValue('low', ['medium', 'high'])).toBe('medium');
             expect(resolveAcpEffortValue('off', ['low', 'high'])).toBeUndefined();
             expect(resolveAcpEffortValue('high', ['fast', 'slow'])).toBeUndefined();
@@ -267,6 +269,12 @@ describe('acp-session-model', () => {
                 reasoning: true,
                 reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
                 acpEffortLevels: CLAUDE_EFFORTS,
+            });
+            const astraEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+            expect(acpEffortCapabilities(astraEfforts)).toEqual({
+                reasoning: true,
+                reasoningLevels: astraEfforts,
+                acpEffortLevels: astraEfforts,
             });
             expect(acpEffortCapabilities([])).toEqual({});
             expect(sameAcpEffortLevels(undefined, [])).toBe(true);

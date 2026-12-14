@@ -16,7 +16,7 @@ var channelEffortSections = map[string]string{
 }
 
 // channelEfforts is channel-effort.ts EFFORTS.
-var channelEfforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true}
+var channelEfforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true, "persistent": true}
 
 // ChannelEffortSource: source has a channel effort section (Feishu, Lark
 // and Raft too, which have no channel prompt section: ChannelSource).

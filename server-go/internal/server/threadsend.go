@@ -47,7 +47,7 @@ type threadSendInput struct {
 	effort string
 }
 
-var threadSendEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var threadSendEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // parseThreadSend is threadFanout.ts parseThreadSend; status != 0 is its
 // ThreadSendError.

@@ -47,7 +47,7 @@ export class LeadError extends Error {
 }
 
 /** The reasoning efforts `alma lead spawn --effort` takes. */
-export const LEAD_EFFORTS: readonly string[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+export const LEAD_EFFORTS: readonly string[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export interface LeadMessage {
     role: string;

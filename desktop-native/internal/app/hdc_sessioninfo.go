@@ -18,7 +18,7 @@ import (
 
 var (
 	hdcEfforts = map[string]string{"low": "low effort", "medium": "medium effort", "high": "high effort",
-		"xhigh": "extra high effort", "max": "max effort", "auto": "auto effort"}
+		"xhigh": "extra high effort", "max": "max effort", "ultra": "ultra effort", "persistent": "persistent mode", "auto": "auto effort"}
 	hdcModes = map[string]string{"plan": "plan mode", "acceptEdits": "accept edits", "bypassPermissions": "bypass permissions",
 		"auto": "auto mode", "dontAsk": "don't ask"}
 )

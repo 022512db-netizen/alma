@@ -3,9 +3,9 @@ export type ManagedAgentExecutionMode = 'general-purpose' | 'statusline-setup' |
 export type ManagedAgentCategory = 'design' | 'product' | 'engineering' | 'research' | 'operations' | 'custom';
 
 /** Mirrors ReasoningEffort in electron/database-schema.ts (kept local: this file is shared by both processes). */
-export type ManagedAgentReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+export type ManagedAgentReasoningEffort = 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent';
 export type SubagentFastMode = 'inherit' | 'on' | 'off';
-const MANAGED_AGENT_REASONING_EFFORTS: readonly ManagedAgentReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const MANAGED_AGENT_REASONING_EFFORTS: readonly ManagedAgentReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 export interface ManagedAgentProfile {
     id: string;

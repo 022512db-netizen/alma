@@ -199,7 +199,7 @@ func ApplySessionModel(ctx context.Context, m ModelTarget, modelID string) (Appl
 // option belongs to the current model, so it is applied after the model.
 
 // AlmaEffortOrder is ACP_ALMA_EFFORT_ORDER: Alma's levels besides Off.
-var AlmaEffortOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+var AlmaEffortOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 var thoughtLevelIDs = []string{"reasoning_effort", "effort", "thought_level"}
 

@@ -362,3 +362,17 @@ func TestPinSyncFast(t *testing.T) {
 		t.Fatalf("no option: %v %v %v", res, err, none.sets)
 	}
 }
+
+func TestPersistentEffortLevel(t *testing.T) {
+	astra := []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	got := AlmaEffortLevels(astra)
+	if len(got) != len(astra) || got[len(got)-1] != "persistent" {
+		t.Fatalf("AlmaEffortLevels(astra) = %v", got)
+	}
+	if v := ResolveEffortValue("persistent", astra); v != "persistent" {
+		t.Fatalf("ResolveEffortValue(persistent, astra) = %q, want persistent", v)
+	}
+	if v := ResolveEffortValue("persistent", []string{"default", "low", "medium", "high", "xhigh", "max"}); v != "max" {
+		t.Fatalf("ResolveEffortValue(persistent, claude) = %q, want max", v)
+	}
+}

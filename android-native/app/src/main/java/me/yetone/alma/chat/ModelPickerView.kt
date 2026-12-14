@@ -271,6 +271,8 @@ internal fun effortLabel(level: String): String = when (level) {
     "high" -> L10n.tr("High")
     "xhigh" -> L10n.tr("Extra high")
     "max" -> L10n.tr("Max")
+    "ultra" -> L10n.tr("Ultra")
+    "persistent" -> L10n.tr("Persistent")
     else -> level.replaceFirstChar { it.uppercase() }
 }
 

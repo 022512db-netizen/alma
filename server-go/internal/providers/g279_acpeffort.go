@@ -48,11 +48,13 @@ func (s *Service) RecordACPEffortLevels(ctx context.Context, providerID, modelID
 	}
 	// acpEffortCapabilities
 	var next []string
-	if len(acpsession.AlmaEffortLevels(values)) > 0 {
+	var alma []string
+	if levels := acpsession.AlmaEffortLevels(values); len(levels) > 0 {
 		next = values
+		alma = levels
 	}
 	fastSame := fast == nil || jsonx.Truthy(capVal("acpFastMode")) == *fast
-	effortSame := sameEffortLevels(capVal("acpEffortLevels"), next)
+	effortSame := sameEffortLevels(capVal("acpEffortLevels"), next) && (next == nil || sameEffortLevels(capVal("reasoningLevels"), alma))
 	if effortSame && fastSame {
 		return true
 	}

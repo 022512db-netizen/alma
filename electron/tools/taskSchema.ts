@@ -42,7 +42,7 @@ export const taskInputSchema = z
                 'Optional model ("providerId:modelId") to use for this agent. If not specified, inherits from parent. Ignored when agent_id names an agent the user pinned to a model. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
             ),
         reasoning_effort: z
-            .enum(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+            .enum(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
             .optional()
             .describe(
                 'Optional reasoning effort for this agent\'s model (on the model passed in `model`, or the inherited one). Leave unset to keep the agent\'s configured effort. Use it when the user asks for one, e.g. "run a subagent at high effort".'

@@ -191,7 +191,7 @@ func taskCallSteps(in *jsjson.Object) (int, bool) {
 }
 
 // taskEfforts is the schema's reasoning_effort enum.
-var taskEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var taskEfforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 // taskCallEffort is the call's reasoning_effort ("" when it has none), ok
 // false for a value outside the enum.

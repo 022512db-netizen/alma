@@ -18,7 +18,7 @@
 export type InheritableTurnSettings = {
     toolKeys?: string[];
     enabledMCPServerIds?: string[];
-    reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+    reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent';
     fastMode?: boolean;
 };
 

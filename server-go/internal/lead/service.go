@@ -55,7 +55,7 @@ type Thread struct {
 }
 
 // Efforts are the reasoning efforts alma lead spawn --effort takes.
-var Efforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra"}
+var Efforts = []string{"off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 func isEffort(e string) bool {
 	for _, x := range Efforts {

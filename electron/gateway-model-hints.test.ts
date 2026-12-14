@@ -22,6 +22,25 @@ describe('applyGatewayModelHints', () => {
         expect(caps.reasoningLevels).toEqual(['low', 'medium']);
     });
 
+    it('keeps persistent when a gateway advertises it (e.g. gpt-6.3-astra)', () => {
+        const caps = applyGatewayModelHints(
+            {},
+            {
+                id: 'gpt-6.3-astra',
+                supported_reasoning_levels: [
+                    { effort: 'low' },
+                    { effort: 'medium' },
+                    { effort: 'high' },
+                    { effort: 'xhigh' },
+                    { effort: 'max' },
+                    { effort: 'persistent' },
+                ],
+            }
+        );
+        expect(caps.reasoning).toBe(true);
+        expect(caps.reasoningLevels).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'persistent']);
+    });
+
     it('a missing or false hint never takes a capability away', () => {
         const base = { reasoning: true, contextWindow: 128_000 };
         expect(applyGatewayModelHints(base, { id: 'x', reasoning: false, supported_reasoning_levels: [] })).toEqual(base);

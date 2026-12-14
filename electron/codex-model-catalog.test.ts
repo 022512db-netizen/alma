@@ -105,4 +105,43 @@ describe('codex model catalog', () => {
         expect(next[3]).toBe(models[3]);
         expect(withCodexCatalog(next, cat)).toBeNull();
     });
+
+    it('preserves persistent for gpt-6.3-astra and refreshes stale reasoningLevels from existing acpEffortLevels', () => {
+        const astraLevels = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+        const file = catalog([
+            {
+                slug: 'gpt-6.3-astra',
+                service_tiers: [{ id: 'priority' }],
+                supported_reasoning_levels: astraLevels.map(effort => ({ effort })),
+            },
+        ]);
+        const cat = readCodexCatalog(file);
+        expect(cat.effort.get('gpt-6.3-astra')).toEqual(astraLevels);
+        const fresh = withCodexCatalog([{ id: 'gpt-6.3-astra', capabilities: { streaming: true } }], cat)!;
+        expect(fresh[0].capabilities).toEqual({
+            streaming: true,
+            acpFastMode: true,
+            reasoning: true,
+            reasoningLevels: astraLevels,
+            acpEffortLevels: astraLevels,
+        });
+        // Previously stored by an older Alma where acpEffortLevels held persistent but reasoningLevels filtered it out.
+        const stale = [
+            {
+                id: 'gpt-6.3-astra',
+                capabilities: {
+                    reasoning: true,
+                    reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+                    acpEffortLevels: astraLevels,
+                },
+            },
+        ];
+        const healed = withCodexCatalog(stale, cat)!;
+        expect(healed[0].capabilities).toEqual({
+            reasoning: true,
+            reasoningLevels: astraLevels,
+            acpEffortLevels: astraLevels,
+        });
+        expect(withCodexCatalog(healed, cat)).toBeNull();
+    });
 });

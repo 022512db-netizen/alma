@@ -21,4 +21,15 @@ describe('resolveReasoningEffort', () => {
         expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'off', levels: ['low', 'high'] })).toBe('off');
         expect(resolveReasoningEffort({ supportsReasoning: false, threadEffort: 'high' })).toBe('off');
     });
+    it('keeps persistent when supported and snaps to highest level otherwise', () => {
+        expect(
+            resolveReasoningEffort({
+                supportsReasoning: true,
+                requested: 'persistent',
+                levels: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+            })
+        ).toBe('persistent');
+        expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'persistent', levels: ['low', 'medium', 'high', 'xhigh', 'max'] })).toBe('max');
+        expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'persistent', levels: ['low', 'medium', 'high', 'xhigh'] })).toBe('xhigh');
+    });
 });

@@ -13917,7 +13917,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const next = acpEffortCapabilities(values);
             // fast undefined: the reporter did not look (an older Go server), keep what is stored.
             const fastSame = fast === undefined || !!stored.capabilities?.acpFastMode === fast;
-            const effortSame = sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? []);
+            const hasNext = (next.acpEffortLevels?.length ?? 0) > 0;
+            const effortSame =
+                sameAcpEffortLevels(stored.capabilities?.acpEffortLevels, next.acpEffortLevels ?? []) &&
+                (!hasNext || sameAcpEffortLevels(stored.capabilities?.reasoningLevels, next.reasoningLevels ?? []));
             if (effortSame && fastSame) return;
             const capabilities = { ...(stored.capabilities || {}) };
             if (!effortSame) {
@@ -16630,7 +16633,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // doesn't snap back to `medium` every time.
             const initialEffort =
                 projectDefaults?.reasoningEffort ??
-                (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].includes(reasoningEffort) ? reasoningEffort : undefined);
+                (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].includes(reasoningEffort) ? reasoningEffort : undefined);
             // The project's Fast default rides the same write.
             const initialUpdates: { reasoningEffort?: ReasoningEffort; fastMode?: boolean } = {};
             if (initialEffort && initialEffort !== thread.reasoningEffort) initialUpdates.reasoningEffort = initialEffort as ReasoningEffort;

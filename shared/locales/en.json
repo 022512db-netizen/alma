@@ -945,7 +945,8 @@
             "high": "Deep reasoning for complex tasks",
             "xhigh": "Extra high reasoning for the hardest tasks",
             "max": "Maximum reasoning depth",
-            "ultra": "Ultra-deep reasoning for the most demanding tasks"
+            "ultra": "Ultra-deep reasoning for the most demanding tasks",
+            "persistent": "Keep working on long-running tasks"
         }
     },
     "settings": {
@@ -6600,6 +6601,7 @@
                 "xhigh": "Extra high",
                 "max": "Max",
                 "ultra": "Ultra",
+                "persistent": "Persistent",
                 "auto": "Auto"
             }
         },
@@ -6824,6 +6826,8 @@
                 "high": "high effort",
                 "xhigh": "extra high effort",
                 "max": "max effort",
+                "ultra": "ultra effort",
+                "persistent": "persistent mode",
                 "auto": "auto effort"
             },
             "modeTitle": "Permission mode: {{mode}}",

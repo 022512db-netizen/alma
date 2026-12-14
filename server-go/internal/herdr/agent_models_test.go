@@ -26,6 +26,9 @@ func TestAgentModels(t *testing.T) {
 	if got := CodexCatalogModels([]byte("not json")); len(got) != 0 {
 		t.Fatal(got)
 	}
+	if got := OrderEfforts([]string{"persistent", "high", "ultra", "low"}); !reflect.DeepEqual(got, []string{"low", "high", "ultra", "persistent"}) {
+		t.Fatalf("OrderEfforts = %v", got)
+	}
 	// pi's table as provider/model.
 	table := strings.Join([]string{
 		"provider      model                 context  max-out  thinking  images",
@@ -174,7 +177,7 @@ func TestAgentModels(t *testing.T) {
 		"return listedModels('agy', ['models'], agyListedModels, listOpts);",
 		"codex: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['-c', 'model_reasoning_effort={effort}'] },",
 		"grok: { efforts: ['low', 'medium', 'high', 'xhigh'], model: ['-m', '{model}'], effort: ['--reasoning-effort', '{effort}'] },",
-		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];",
+		"const EFFORT_ORDER = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("agent-models.ts no longer has %q", line)

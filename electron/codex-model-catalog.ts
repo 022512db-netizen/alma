@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { acpEffortCapabilities } from './acp-session-model';
+import { acpAlmaEffortLevels, acpEffortCapabilities, sameAcpEffortLevels } from './acp-session-model';
 
 /**
  * Codex's own model catalog, `$CODEX_HOME/models_cache.json`, which the Codex
@@ -82,7 +82,18 @@ export function withCodexCatalog<T extends StoredModel>(models: readonly T[], ca
     const next = models.map(m => {
         if (!m || typeof m.id !== 'string') return m;
         const caps = m.capabilities ?? {};
-        if (caps.acpEffortLevels) return m;
+        if (caps.acpEffortLevels) {
+            // Re-derive reasoningLevels when an already-recorded raw list holds a newly supported level (e.g. persistent).
+            if (catalog.effort.size > 0 && Array.isArray(caps.acpEffortLevels) && Array.isArray(caps.reasoningLevels)) {
+                const rawLevels = caps.acpEffortLevels.filter((v): v is string => typeof v === 'string');
+                const recomputed = acpAlmaEffortLevels(rawLevels);
+                if (recomputed.length > 0 && !sameAcpEffortLevels(caps.reasoningLevels as readonly string[], recomputed)) {
+                    changed = true;
+                    return { ...m, capabilities: { ...caps, reasoning: true, reasoningLevels: recomputed } };
+                }
+            }
+            return m;
+        }
         const add: Record<string, unknown> = {};
         if (catalog.fast.has(m.id) && !caps.acpFastMode) add.acpFastMode = true;
         const values = catalog.effort.get(m.id);
