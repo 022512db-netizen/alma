@@ -229,7 +229,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 		}
 		if !st.editing {
 			if btn.build(c.Key("pv-close"), p, artFIX, i18n.T("artifactsUi.closeFile", "Close file")).Clicked() {
-				a.artCloseFile(s)
+				a.artUserCloseFile(s)
 			}
 		}
 	})

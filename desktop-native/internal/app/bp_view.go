@@ -193,7 +193,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 		w.active = t.id
 	}
 	if chip.MiddleClicked() { // middle-click closes, like a real browser
-		a.bpClose(w, t.id)
+		a.bpUserClose(w, t.id)
 	}
 	if chip.RightClicked() {
 		bb := chip.Bounds()
@@ -226,7 +226,7 @@ func (a *App) bpTabChip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs, t
 				x.Background(p.Muted)
 			}
 			if x.Clicked() {
-				a.bpClose(w, t.id)
+				a.bpUserClose(w, t.id)
 			}
 			x.Children(func() { ui.Icon(c, bpIX).Size(9.75, 9.75).TextColor(p.MutedForeground) })
 		}
@@ -350,7 +350,7 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 			menuSeparator(c, p)
 			cl := sbMenuItem(c, p, "close", bpIX, p.Foreground, i18n.T("artifactsUi.closeTab", "Close tab"), p.Foreground, nil).Margin(0).Disabled(t.pinned)
 			if cl.Clicked() && open && !t.pinned {
-				a.bpClose(w, t.id)
+				a.bpUserClose(w, t.id)
 				b.menu = nil
 			}
 			if (pin.Hovered() || cl.Hovered()) && m.sub {
