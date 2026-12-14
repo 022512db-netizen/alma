@@ -378,7 +378,26 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	})
 
 	h := &w.p
-	h.top = true
+	_, wh := c.Size()
+	ab := b.Bounds()
+	const wsMinComfortH float32 = 460
+	above := ab.Y - 10 - 16
+	below := wh - (ab.Y + ab.H) - 10 - 16
+	var maxH float32
+	switch {
+	case above >= wsMinComfortH:
+		h.top, h.beside = true, false
+		maxH = above
+	case below >= wsMinComfortH:
+		h.top, h.beside = false, false
+		maxH = below
+	default:
+		// On a new chat the composer sits near the vertical middle of the window,
+		// so neither strictly above nor below leaves enough room for the project
+		// list alongside the header, buttons, and toggles (X: @CaptainXTop).
+		h.top, h.beside = false, true
+		maxH = max(wh-32, 160)
+	}
 	in := (b.Hovered() && !disabled) || (h.open && w.in)
 	h.track(a, c, b, in, b.Clicked() && !disabled)
 	if disabled {
@@ -394,9 +413,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	}
 	w.wasOpen = h.open
 
-	ab := b.Bounds()
-	maxH := max(ab.Y-10-16, 160)
-	panel := a.cmpCard(c, p, b, h, 234, 10, func(panel ui.Element) {
+	panel := a.cmpCard(c, p, b, h, 264, 10, func(panel ui.Element) {
 		panel.MaxHeight(maxH)
 		panel.Children(func() { a.cmpWsBody(c, p, key, sel, cur, hasWs, hostID, hostDown) })
 	})
@@ -605,7 +622,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 	}
 
 	entering := w.p.pres.entering
-	ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Padding(9.75, 9.75, 3.25, 9.75).Children(func() {
+	ui.Scroll(c.Key("ws-list")).Grow(1).Shrink(1).MinHeight(0).MaxHeight(280).Padding(9.75, 9.75, 3.25, 9.75).Children(func() {
 		ui.Column(c).Gap(3.25).Children(func() {
 			if q == "" {
 				a.cmpWsRow(c.Key("ws-none"), p, cmpFolderX, i18n.T("workspace.noWorkspace", "No project"), "",

@@ -14,12 +14,13 @@ import (
 // (composer_cards.go), or a click popover (More, the goal card, the slash
 // and @ menus) opened and closed by its owner.
 type cmpHover struct {
-	open bool
-	want bool // the pointer is on the trigger or the open card
-	gen  int
-	pres presence
-	h    float32 // the card's measured height, for the side it opens on
-	top  bool    // side="top": over the anchor unless there is no room there
+	open   bool
+	want   bool // the pointer is on the trigger or the open card
+	gen    int
+	pres   presence
+	h      float32 // the card's measured height, for the side it opens on
+	top    bool    // side="top": over the anchor unless there is no room there
+	beside bool    // beside the anchor (AnchorEnd→AnchorStart), clamped into the window vertically
 	// owner is the composer (its thread key) the card belongs to: split
 	// panes build one composer each over these shared cards.
 	owner string
@@ -68,9 +69,12 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 	}
 	h.drawn = c.Frame()
 	panel := ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
-		if h.top {
+		switch {
+		case h.beside:
+			panel.AttachTo(anchor, ui.AnchorEnd, ui.AnchorStart).Margin(0, 0, 0, off)
+		case h.top:
 			panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, off, 0)
-		} else {
+		default:
 			panel.Margin(off, 0, 0, 0)
 		}
 		menuPanel(panel, p, w).Padding(0).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1))
@@ -83,14 +87,18 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 		if est == 0 {
 			est = 300
 		}
-		above := ab.Y+ab.H+off+est > wh
-		if h.top {
-			above = ab.Y-off-est >= 0
-		}
-		if above {
-			h.pres.menuPop(panel, open, 0, slide, 0, 1)
+		if h.beside {
+			h.pres.menuPop(panel, open, -slide, 0, 0, 0.5)
 		} else {
-			h.pres.menuPop(panel, open, 0, -slide, 0, 0)
+			above := ab.Y+ab.H+off+est > wh
+			if h.top {
+				above = ab.Y-off-est >= 0
+			}
+			if above {
+				h.pres.menuPop(panel, open, 0, slide, 0, 1)
+			} else {
+				h.pres.menuPop(panel, open, 0, -slide, 0, 0)
+			}
 		}
 		body(panel)
 	})
