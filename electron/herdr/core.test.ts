@@ -2094,6 +2094,27 @@ describe('HerdrCoreSource', () => {
         expect(core.typed).toEqual([]);
     });
 
+    it('types a one-line slash command instead of pasting it, which Claude Code would wrap in <pasted_content> (Discord: humorce)', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
+        core.readText = ['────────────', '❯ ', '────────────'].join('\n');
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/skill write the tests' }, 1_000)).toEqual({ typed: true });
+        expect(core.typed).toEqual(['/skill write the tests', '\r']);
+        expect(core.calls.some(c => c.method === 'terminal.send')).toBe(false);
+
+        // Not a command: a path, or more than one line, is still pasted.
+        core.typed = [];
+        core.sendResult = { started: true };
+        await source.call('agent.prompt', { target: 'hc:t1', text: '/u/a.png' }, 1_000);
+        await source.call('agent.prompt', { target: 'hc:t1', text: '/skill one\ntwo' }, 1_000);
+        expect(core.typed).toEqual([]);
+        expect(core.calls.filter(c => c.method === 'terminal.send').map(c => c.params.text)).toEqual(['/u/a.png', '/skill one\ntwo']);
+
+        // A question on screen would take it as its answer.
+        core.readText = ['⏺ Bash(rm -rf build)', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel'].join('\n');
+        await expect(source.call('agent.prompt', { target: 'hc:t1', text: '/compact' }, 1_000)).rejects.toMatchObject({ code: 'agent_blocked' });
+        expect(core.typed).toEqual([]);
+    });
+
     it('presses Enter again when images alone sat in the composer and the agent never started', async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
         const stuck = ['❯ earlier', '  ⎿  Interrupted', '────────────', '❯ [Image #1] [Image #2]', '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');

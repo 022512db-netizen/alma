@@ -396,7 +396,8 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	}
 	// A picker of omp's left open (the model chip sends a bare /model) would
 	// take the message as its search: close it.
-	if term, err := s.terminal(address); err == nil {
+	term, termErr := s.terminal(address)
+	if termErr == nil {
 		for i := 0; herdrtranscript.IsPiAgent(s.Claude.AgentOf(term)) && i < 3; i++ {
 			text, ok := s.readText(address, timeout)
 			if !ok || !PickerOpen(text) {
@@ -409,6 +410,22 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 		}
 	}
 	text := paramStr(p, "text")
+	// A one-line slash command is typed, not pasted: Claude Code wraps a
+	// paste in <pasted_content>, and the command never ran (submit.go).
+	if termErr == nil && TypedSlashCommand(text) {
+		if screen, ok := s.readText(address, timeout); ok && WaitsOnPerson(screen) {
+			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+		}
+		if err := s.typeInto(address, text, term); err != nil {
+			return nil, err
+		}
+		s.sleep(TypedSlashGapMS)
+		if err := s.typeInto(address, "\r", term); err != nil {
+			return nil, err
+		}
+		s.typed(address)
+		return obj("typed", true), nil
+	}
 	sent, err := s.client.Call("terminal.send", obj("terminal", address, "text", text), timeout)
 	if err != nil {
 		// The old herdr's code for an agent waiting on its own question.

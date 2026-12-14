@@ -197,3 +197,22 @@ func TestSubmitMirrorsNode(t *testing.T) {
 		}
 	}
 }
+
+// Discord: humorce — a pasted `/skill …` reached Claude Code wrapped in
+// <pasted_content> and never ran: a one-line command is typed instead.
+func TestTypedSlashCommand(t *testing.T) {
+	for text, want := range map[string]bool{
+		"/skill write the tests":         true,
+		"/compact":                       true,
+		"  /model opus":                  true,
+		"/u/a.png":                       false,
+		"/u/a.png /u/b.jpg":              false,
+		"/skill one\ntwo":                false,
+		"fix /this":                      false,
+		"/x " + strings.Repeat("a", 600): false,
+	} {
+		if got := TypedSlashCommand(text); got != want {
+			t.Errorf("TypedSlashCommand(%q) = %v, want %v", text, got, want)
+		}
+	}
+}

@@ -58,6 +58,19 @@ export interface SubmitIo {
 }
 
 /**
+ * Whether `text` is a one-line slash command, to be typed into the agent
+ * rather than pasted: Claude Code takes a bracketed paste as pasted text
+ * and wraps it in <pasted_content>, so a pasted `/skill …` reached the model
+ * as words instead of running the skill (Discord: humorce).
+ */
+/** The pause between a typed slash command and its Enter, so the Enter isn't read as part of a paste. */
+export const TYPED_SLASH_GAP_MS = 200;
+
+export function typedSlashCommand(text: string): boolean {
+    return text.length <= 500 && !/[\r\n]/.test(text) && /^\/[\w:-]+(?:\s|$)/.test(text.trimStart());
+}
+
+/**
  * Makes sure the Enter after `text` went: waits up to `settleMs` for the
  * input box to let go of it on its own, then presses Enter while it still
  * holds it, up to SUBMIT_TRIES times. True when Enter was pressed again

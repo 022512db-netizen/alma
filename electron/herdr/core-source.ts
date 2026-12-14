@@ -39,7 +39,7 @@ import {
 } from './pi-session';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
 import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
-import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
+import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, typedSlashCommand } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
@@ -2118,6 +2118,22 @@ export class HerdrCoreSource {
                     await sleep(150);
                 }
                 const text = String(params.text ?? '');
+                // A one-line slash command is typed, not pasted: Claude Code
+                // wraps a paste in <pasted_content>, and the command never
+                // ran (submit.ts).
+                if (term && typedSlashCommand(text)) {
+                    const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                        text?: string;
+                    } | null;
+                    if (r && waitsOnPerson(r.text ?? ''))
+                        throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
+                    const size = { cols: term.cols ?? 80, rows: term.rows ?? 24 };
+                    await this.client.type(address, text, size);
+                    await sleep(TYPED_SLASH_GAP_MS);
+                    await this.client.type(address, '\r', size);
+                    this.typedAt.set(address, Date.now());
+                    return { typed: true };
+                }
                 let sent: { started?: boolean } | null;
                 try {
                     sent = (await this.client.call('terminal.send', { terminal: address, text }, timeoutMs)) as { started?: boolean } | null;

@@ -122,6 +122,17 @@ func isSlashCommand(text string) bool {
 	return jsonx.IsJSSpace(r)
 }
 
+// TypedSlashCommand is typedSlashCommand: a one-line slash command, typed
+// into the agent rather than pasted. Claude Code takes a bracketed paste as
+// pasted text and wraps it in <pasted_content>, so a pasted `/skill …`
+// reached the model as words instead of running the skill (Discord: humorce).
+func TypedSlashCommand(text string) bool {
+	return len([]rune(text)) <= 500 && !strings.ContainsAny(text, "\r\n") && isSlashCommand(text)
+}
+
+// TypedSlashGapMS is the pause between a typed slash command and its Enter.
+const TypedSlashGapMS = 200
+
 // NotSubmittedMessage is the not_submitted error's message.
 const NotSubmittedMessage = "The message reached the agent's input box, but Enter didn't send it. It is still there: press Enter in the agent's terminal to send it."
 
