@@ -51,6 +51,11 @@ type (
 func leadDotView(c *ui.Context, p *theme.Palette, state string, size float32, phase float64) {
 	d := leadDotFor(state)
 	col := leadDotColor(p, d.role)
+	breathe := d.breathe && !c.Preferences().ReduceMotion
+	fps := float32(30)
+	if !d1Active(c) {
+		fps = d1ClockInactiveFPS
+	}
 	ui.Box(c).Size(size+6, size+6).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		switch {
@@ -59,12 +64,12 @@ func leadDotView(c *ui.Context, p *theme.Palette, state string, size float32, ph
 			path := new(ui.Path).MoveTo(cx-s, cy+.05*s).LineTo(cx-.3*s, cy+.72*s).LineTo(cx+s, cy-.62*s)
 			pt.StrokePath(path, 1.5, col)
 		case d.ring:
-			pt.StrokePath(new(ui.Path).Circle(cx, cy, size/2-.6), 1.25, col)
+			pt.Stroke(ui.Rect{X: cx - size/2, Y: cy - size/2, W: size, H: size}, col, size/2, 1.25)
 		default:
-			if d.breathe {
+			if breathe {
 				v := hdcSwarmPulse(pt.Now(), phase)
 				hdcSwarmCircle(pt, cx, cy, size/2+3*v, col.Alpha(.18*(1-v)))
-				pt.AnimationFrameRate(30)
+				pt.AnimationFrameRate(fps)
 			}
 			hdcSwarmCircle(pt, cx, cy, size/2, col)
 		}

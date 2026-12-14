@@ -1,0 +1,206 @@
+package app
+
+import (
+	"fmt"
+	"image"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+// Regression test for Lead sidebar icon & status dot flicker (Discord: chumyin):
+// with several threads in flight, pi / Claude Code glyphs and status dots must
+// remain stably rendered across sustained breathing ticks and repeated live
+// refreshes, while still reflecting state transitions cleanly.
+func TestLeadPanelIconsAndDotsStableAcrossRefreshes(t *testing.T) {
+	a := New()
+	defer a.Close()
+
+	now := time.Now().UnixMilli()
+	reply := "Working through tests"
+	kids := []api.LeadChild{
+		{Ref: "herdr:p1", N: 1, Agent: "pi", Kind: "herdr", Title: "Lead Thread Alpha", State: "working", LastReply: &reply, UpdatedAt: now},
+		{Ref: "herdr:p2", N: 2, Agent: "claude", Kind: "herdr", Title: "Lead Thread Beta", State: "working", LastReply: &reply, UpdatedAt: now},
+		{Ref: "herdr:p3", N: 3, Agent: "pi", Kind: "herdr", Title: "Lead Thread Gamma", State: "starting", UpdatedAt: now},
+		{Ref: "herdr:p4", N: 4, Agent: "claude", Kind: "herdr", Title: "Lead Thread Delta", State: "working", UpdatedAt: now},
+		{Ref: "herdr:p5", N: 5, Agent: "pi", Kind: "herdr", Title: "Lead Thread Epsilon", State: "needs_you", UpdatedAt: now},
+		{Ref: "herdr:p6", N: 6, Agent: "claude", Kind: "herdr", Title: "Lead Thread Zeta", State: "done", UpdatedAt: now},
+		{Ref: "herdr:p7", N: 7, Agent: "alma", Kind: "alma", Title: "Lead Thread Eta", State: "error", UpdatedAt: now},
+		{Ref: "herdr:p8", N: 8, Agent: "pi", Kind: "herdr", Title: "Lead Thread Theta", State: "working", UpdatedAt: now},
+	}
+
+	r := &leadRef{
+		ref: "alma:lead-1",
+		links: &api.LeadLinks{
+			Ref:      "alma:lead-1",
+			Lead:     &api.LeadInfo{Ref: "alma:lead-1", Title: "Main Lead", Goal: "Verify stability", Active: true},
+			Children: kids,
+		},
+	}
+	p := canvasPalette(theme.Dark())
+
+	const W, H = 960, 720
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Background(p.Background).Children(func() {
+			ui.Row(c).Fill().Children(func() {
+				ui.Column(c).Grow(1).FillHeight().Justify(ui.End).Padding(12).Children(func() {
+					a.leadStripBody(c, p, r)
+				})
+				ui.Column(c).Width(leadPanelW).FillHeight().Shrink(0).Children(func() {
+					a.leadPanelBody(c, p, r)
+				})
+			})
+		})
+	}, W, H)
+	tt.SetScale(2)
+	tt.SetRefreshRate(120)
+	tt.SetDark(true)
+	tt.SetFocused(true)
+	tt.Frame()
+
+	type probe struct {
+		title string
+		icon  image.Rectangle
+		dot   image.Rectangle
+	}
+	var probes []probe
+	for _, k := range kids {
+		matches := tt.FindAll(k.Title)
+		if len(matches) == 0 {
+			t.Fatalf("missing card %q", k.Title)
+		}
+		// FindAll returns both the ButtonBase (labeled with the title, full
+		// card width) and the inner Text node (sitting right of the 14px agent
+		// icon + 6.5px gap). Pick the narrowest match as the Text box and the
+		// widest as the card box.
+		cardBox, textBox := matches[0], matches[0]
+		for _, m := range matches[1:] {
+			if m.W > cardBox.W {
+				cardBox = m
+			}
+			if m.W < textBox.W {
+				textBox = m
+			}
+		}
+		probes = append(probes, probe{
+			title: k.Title,
+			icon:  image.Rect(int((textBox.X-21)*2), int((textBox.Y-1)*2), int((textBox.X-4)*2), int((textBox.Y+textBox.H+1)*2)),
+			dot:   image.Rect(int((cardBox.X+cardBox.W-26)*2), int((textBox.Y-2)*2), int((cardBox.X+cardBox.W-6)*2), int((textBox.Y+textBox.H+2)*2)),
+		})
+	}
+
+	base := tt.Image()
+	bg := base.RGBAAt((W-6)*2, 100*2)
+	inkCount := func(img *image.RGBA, rc image.Rectangle) int {
+		n := 0
+		for y := rc.Min.Y; y < rc.Max.Y; y++ {
+			for x := rc.Min.X; x < rc.Max.X; x++ {
+				px := img.RGBAAt(x, y)
+				dr := int(px.R) - int(bg.R)
+				dg := int(px.G) - int(bg.G)
+				db := int(px.B) - int(bg.B)
+				if dr*dr+dg*dg+db*db > 36 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	regionDiff := func(a, b *image.RGBA, rc image.Rectangle) int {
+		diff := 0
+		for y := rc.Min.Y; y < rc.Max.Y; y++ {
+			for x := rc.Min.X; x < rc.Max.X; x++ {
+				if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+					diff++
+				}
+			}
+		}
+		return diff
+	}
+
+	// Verify baseline icons and dots are all visibly painted.
+	for _, pr := range probes {
+		if ic := inkCount(base, pr.icon); ic < 35 {
+			t.Fatalf("baseline %s icon ink=%d, want >= 35", pr.title, ic)
+		}
+		if dt := inkCount(base, pr.dot); dt < 25 {
+			t.Fatalf("baseline %s dot ink=%d, want >= 25", pr.title, dt)
+		}
+	}
+
+	// Drive 120 breathing frames (~4 seconds) plus periodic poll refreshes.
+	for f := 0; f < 120; f++ {
+		if f%30 == 15 {
+			// Simulate a poll refresh replacing r.links with updated replies.
+			nextKids := append([]api.LeadChild(nil), r.links.Children...)
+			msg := fmt.Sprintf("Progress tick %d", f)
+			nextKids[0].LastReply = &msg
+			nextKids[1].LastReply = &msg
+			next := *r.links
+			next.Children = nextKids
+			r.links = &next
+			tt.Frame()
+		}
+		tt.Advance(33 * time.Millisecond)
+		img := tt.Image()
+		for _, pr := range probes {
+			if ic := inkCount(img, pr.icon); ic < 35 {
+				t.Fatalf("frame %d %s icon vanished (ink=%d)", f, pr.title, ic)
+			}
+			if d := regionDiff(base, img, pr.icon); d != 0 {
+				t.Fatalf("frame %d %s icon pixels drifted (%d pixels changed)", f, pr.title, d)
+			}
+			if dt := inkCount(img, pr.dot); dt < 25 {
+				t.Fatalf("frame %d %s dot vanished (ink=%d)", f, pr.title, dt)
+			}
+		}
+	}
+
+	// Verify live state transitions update dots cleanly (working -> needs_you -> done -> error).
+	beforeDot := tt.Image()
+	nextKids := append([]api.LeadChild(nil), r.links.Children...)
+	nextKids[0].State = "needs_you"
+	nextKids[1].State = "done"
+	nextKids[2].State = "error"
+	next := *r.links
+	next.Children = nextKids
+	r.links = &next
+	tt.Frame()
+	afterDot := tt.Image()
+
+	for i := 0; i < 3; i++ {
+		if d := regionDiff(beforeDot, afterDot, probes[i].dot); d == 0 {
+			t.Errorf("card %d (%s) dot did not visually update after state transition to %q", i, probes[i].title, nextKids[i].State)
+		}
+		if dt := inkCount(afterDot, probes[i].dot); dt < 25 {
+			t.Errorf("card %d (%s) dot blank after state transition to %q (ink=%d)", i, probes[i].title, nextKids[i].State, dt)
+		}
+	}
+	for _, pr := range probes {
+		if d := regionDiff(base, afterDot, pr.icon); d != 0 {
+			t.Errorf("%s icon changed during state transition (%d pixels)", pr.title, d)
+		}
+	}
+}
+
+// Under ReduceMotion, breathing Lead dots draw their solid dot cleanly and
+// do not keep requesting animation frames.
+func TestLeadDotReduceMotionStopsBreathing(t *testing.T) {
+	p := canvasPalette(theme.Dark())
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().Background(p.Background).Padding(16).Gap(8).Children(func() {
+			leadDotView(c.Key("d1"), p, "working", 6, 0)
+			leadDotView(c.Key("d2"), p, "starting", 6, 0.17)
+			hdcSwarmDot(c.Key("s1"), p, "working", 6, 0.34)
+		})
+	}, 160, 60)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("breathing dots kept requesting frames under ReduceMotion")
+	}
+}

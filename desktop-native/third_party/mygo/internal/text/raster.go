@@ -214,6 +214,9 @@ func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
 	for (need*2 > a.W*a.H || size.X > a.W || size.Y > a.H) && a.Grow() {
 	}
 	pos, ok := a.Repack(rects)
+	for !ok && a.Grow() {
+		pos, ok = a.Repack(rects)
+	}
 	if !ok && !color {
 		// What the frame draws does not fit: keep its glyphs, which every
 		// window's text draws, and let shapes go, which the frame draws

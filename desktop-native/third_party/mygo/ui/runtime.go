@@ -920,6 +920,14 @@ func (rt *engine) repaintFrame(w, h, scale float32) {
 	rt.repose()
 	if !rt.repaintParts() {
 		rt.paint(root, w, h, scale)
+	} else if rt.text.Full() {
+		// repaintParts only ran Draw callbacks, so glyphs and icons outside
+		// those callbacks were not marked used this frame: paint the whole
+		// window before MakeRoom so it preserves them and sizes the atlas
+		// for the full scene instead of evicting everything and looping.
+		rt.repainting, rt.repaintAt = false, time.Time{}
+		rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
+		rt.paint(root, w, h, scale)
 	}
 	for try := 0; try < 2 && rt.text.Full(); try++ {
 		rt.text.MakeRoom()

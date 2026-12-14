@@ -391,19 +391,31 @@ func hdcSwarmPulse(now time.Time, phase float64) float32 {
 	return float32(.5 - .5*math.Cos(2*math.Pi*t))
 }
 
+// hdcSwarmCircle draws a filled circle via the rounded-rect SDF (OpFill)
+// rather than rasterizing a Bezier path into the shared MaskAtlas: animated
+// breathing dots and swarm pulses otherwise allocate new masks every frame,
+// filling MaskAtlas and triggering MakeRoom evictions of icons and glyphs.
 func hdcSwarmCircle(pt *ui.Painter, x, y, r float32, col ui.Color) {
-	pt.FillPath(new(ui.Path).Circle(x, y, r), col)
+	if r <= 0 || col.A == 0 {
+		return
+	}
+	pt.Fill(ui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}, col, r)
 }
 
 // hdcSwarmDot is a member's state: a dot, breathing while it works.
 func hdcSwarmDot(c *ui.Context, p *theme.Palette, state string, size float32, phase float64) {
 	col := hdcSwarmStateColor(p, state)
+	breathe := state == "working" && !c.Preferences().ReduceMotion
+	fps := float32(30)
+	if !d1Active(c) {
+		fps = d1ClockInactiveFPS
+	}
 	ui.Box(c).Size(size+6, size+6).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
-		if state == "working" {
+		if breathe {
 			v := hdcSwarmPulse(pt.Now(), phase)
 			hdcSwarmCircle(pt, cx, cy, size/2+3*v, col.Alpha(.18*(1-v)))
-			pt.AnimationFrameRate(30)
+			pt.AnimationFrameRate(fps)
 		}
 		hdcSwarmCircle(pt, cx, cy, size/2, col)
 	})
