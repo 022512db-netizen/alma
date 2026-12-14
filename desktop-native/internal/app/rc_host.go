@@ -317,6 +317,7 @@ func (a *App) rcKid(id string) *App {
 // rcForget drops the remote chat of a forgotten computer.
 func (a *App) rcForget(id string) {
 	r := a.rcRoot()
+	r.lgForgetHost(id)
 	if k := r.rc.kids[id]; k != nil {
 		delete(r.rc.kids, id)
 		if k.sw.win != nil {
@@ -417,6 +418,7 @@ func (a *App) rcConnect(base string) {
 		a.update(func() {
 			a.connected = true
 			a.refreshAll()
+			a.lgOnConnected()
 			if a.sw.win != nil || a.sw.opening {
 				go a.rcLoadSettings() // its Settings opened before the computer answered
 			}

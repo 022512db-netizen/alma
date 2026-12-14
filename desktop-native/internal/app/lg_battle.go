@@ -123,6 +123,7 @@ func (a *App) lgOpWant(key string) *api.LegionOpView {
 }
 
 func (a *App) lgOpFetch(key string, e *lgOpEntry) {
+	st := a.lgb()
 	cl := a.lgClient()
 	e.fetching, e.stale = true, false
 	e.seq++
@@ -151,7 +152,7 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 				// Keep what was shown; try again on the next refresh.
 			default:
 				e.missing, e.view = false, v
-				a.lgOpShare(v)
+				lgOpShareOf(st, v)
 			}
 			if e.view != nil && e.view.Op.State == "active" {
 				time.AfterFunc(lgOpRefresh, func() { a.update(func() { e.stale = true }) })
@@ -163,10 +164,13 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 // lgOpShare puts a fresh view under every key that shows the same
 // operation, so an action's answer shows at once everywhere.
 func (a *App) lgOpShare(v *api.LegionOpView) {
-	if v == nil {
+	lgOpShareOf(a.lgb(), v)
+}
+
+func lgOpShareOf(st *lgBattleState, v *api.LegionOpView) {
+	if st == nil || v == nil {
 		return
 	}
-	st := a.lgb()
 	for k, e := range st.ops {
 		if e.view != nil && e.view.Op.ID == v.Op.ID || k == "op:"+v.Op.ID {
 			e.view, e.missing = v, false
@@ -180,7 +184,17 @@ func (a *App) lgOpShare(v *api.LegionOpView) {
 // lgOpStale marks every cached operation for a fetch when next shown (on
 // legion_changed).
 func (a *App) lgOpStale() {
-	for _, e := range a.lgb().ops {
+	a.lgOpStaleHost(a.lgHost())
+}
+
+func (a *App) lgOpStaleHost(host string) {
+	lgBattlesMu.Lock()
+	st := lgBattles[lgKey{a, host}]
+	lgBattlesMu.Unlock()
+	if st == nil {
+		return
+	}
+	for _, e := range st.ops {
 		e.stale = true
 	}
 }
@@ -205,7 +219,7 @@ func (a *App) lgOpDo(v *api.LegionOpView, busy, action string, body map[string]a
 				a.showError(lgErrText(err))
 				return
 			}
-			a.lgOpShare(out)
+			lgOpShareOf(st, out)
 			if done != nil {
 				done()
 			}
@@ -213,14 +227,25 @@ func (a *App) lgOpDo(v *api.LegionOpView, busy, action string, body map[string]a
 	}()
 }
 
-// lgHereRef is the chat on screen as a Lead ref: an Alma chat, or a herdr
-// pane.
+// lgRefForHost puts a Lead ref in the terms of host's server: a pane of
+// host's own herdr is "herdr:<pane>" there, not "herdr:<host>/<pane>".
+func lgRefForHost(ref, host string) string {
+	if host != "" {
+		if pane, ok := strings.CutPrefix(ref, "herdr:"+host+"/"); ok {
+			return "herdr:" + pane
+		}
+	}
+	return ref
+}
+
+// lgHereRef is the chat on screen as a Lead ref on its Legion server: an
+// Alma chat, or a herdr pane.
 func (a *App) lgHereRef() string {
 	if a.current != "" {
 		return leadAlmaRef(a.current)
 	}
 	if a.hdsOn() {
-		return leadSelRef(a.hdcSelection())
+		return lgRefForHost(leadSelRef(a.hdcSelection()), a.lgHost())
 	}
 	return ""
 }
@@ -244,7 +269,10 @@ func (a *App) lgHere() *api.LegionOpView {
 // On another computer's Legion a ref is that computer's: its Alma chat,
 // shown through its remote chat, or a pane of its herdr.
 func (a *App) lgOpenRef(ref string) {
-	on := a.lg().host
+	a.lgOpenRefOn(a.lg().host, ref)
+}
+
+func (a *App) lgOpenRefOn(on, ref string) {
 	switch {
 	case strings.HasPrefix(ref, "alma:"):
 		route := strings.TrimPrefix(ref, "alma:")
@@ -264,11 +292,13 @@ func (a *App) lgOpenRef(ref string) {
 		host := herdr.LocalHostID
 		if on != "" {
 			host = on
+		} else if a.rc.parent != nil && a.rc.host != "" {
+			host = a.rc.host
 		}
 		if i := strings.Index(rest, "/"); i > 0 {
 			host, rest = rest[:i], rest[i+1:]
 		}
-		a.hdsOpenPane(host, rest)
+		a.rcRoot().hdsOpenPane(host, rest)
 	}
 }
 
@@ -1365,6 +1395,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 	}
 	close := func() { st.perk = "" }
 	pick := func(choice string) {
+		lst := a.lg()
 		cl := a.lgClient()
 		if cl == nil || st.busy != "" || u == nil {
 			return
@@ -1382,7 +1413,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				close()
-				a.lgFetch()
+				a.lgFetchOf(lst)
 			})
 		}()
 	}
@@ -1436,6 +1467,7 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 	if ref == "" {
 		return false
 	}
+	ref = lgRefForHost(ref, a.lgHost())
 	v := a.lgOpWant("ref:" + ref)
 	if v == nil || v.Op.State != "active" {
 		return false

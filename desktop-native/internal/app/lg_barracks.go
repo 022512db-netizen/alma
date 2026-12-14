@@ -73,16 +73,17 @@ type lgRecruitForm struct {
 
 var (
 	lgxMu     sync.Mutex
-	lgxStates = map[*App]*lgxState{}
+	lgxStates = map[lgKey]*lgxState{}
 )
 
 func (a *App) lgx() *lgxState {
+	k := lgKey{a, a.lgHost()} // each computer's barracks, bases and editor state (lg_page.go)
 	lgxMu.Lock()
 	defer lgxMu.Unlock()
-	st := lgxStates[a]
+	st := lgxStates[k]
 	if st == nil {
 		st = &lgxState{view: lgViewSquad, filter: "all"}
-		lgxStates[a] = st
+		lgxStates[k] = st
 	}
 	return st
 }
@@ -126,6 +127,7 @@ func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad
 
 // lgSquadSet posts a squad change and puts its answer in place.
 func (a *App) lgSquadSet(s *api.LegionSquad, busy string, body map[string]any) {
+	st := a.lg()
 	id := s.ID
 	var out *api.LegionSquad
 	a.lgDo(busy, func(ctx context.Context, cl *api.Client) (err error) {
@@ -133,7 +135,7 @@ func (a *App) lgSquadSet(s *api.LegionSquad, busy string, body map[string]any) {
 		return err
 	}, func(err error) {
 		if err == nil && out != nil {
-			a.lgPut(out)
+			a.lgPutOf(st, out)
 		}
 	})
 }
@@ -928,27 +930,47 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// lgRecruitSources are the chats a unit can be taken from: the sidebar's
-// first threads.
+// lgRecruitSources are the chats on the Legion's computer a unit can be
+// taken from: its sidebar's first threads (or its loaded threads when its
+// Alma sidebar hasn't been drawn yet).
 func (a *App) lgRecruitSources() []selOpt {
 	out := []selOpt{{"", i18n.T("legion.unit.fromNone", "None, a fresh recruit")}}
+	target := a.lgApp()
+	if target == nil {
+		return out
+	}
 	n := 0
-	for _, t := range a.ux3.order {
+	for _, t := range target.ux3.order {
 		if t.Thread == "" { // a herdr agent in the merged sidebar (hds_merge.go)
 			continue
 		}
 		if n++; n > 12 {
 			break
 		}
-		out = append(out, selOpt{leadAlmaRef(t.Thread), a.lgRefTitle(leadAlmaRef(t.Thread))})
+		ref := leadAlmaRef(t.Thread)
+		out = append(out, selOpt{ref, a.lgRefTitle(ref)})
+	}
+	if n == 0 {
+		for _, t := range target.threads {
+			if hiddenFromThreadList(t) {
+				continue
+			}
+			if n++; n > 12 {
+				break
+			}
+			ref := leadAlmaRef(t.ID)
+			out = append(out, selOpt{ref, a.lgRefTitle(ref)})
+		}
 	}
 	return out
 }
 
 func (a *App) lgRefTitle(ref string) string {
 	if id, ok := strings.CutPrefix(ref, "alma:"); ok {
-		if t := a.threadByID(id); t != nil && t.Title != "" {
-			return t.Title
+		if target := a.lgApp(); target != nil {
+			if t := target.threadByID(id); t != nil && t.Title != "" {
+				return t.Title
+			}
 		}
 	}
 	return ref

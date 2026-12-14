@@ -90,23 +90,47 @@ var (
 // show the page is that computer's squads, not this one's — this one's
 // read as an empty Legion there (Discord: jym).
 func (a *App) lg() *lgState {
-	h := a.lgHost()
+	return a.lgStateFor(a.lgHost())
+}
+
+func (a *App) lgStateFor(host string) *lgState {
 	lgStatesMu.Lock()
 	defer lgStatesMu.Unlock()
-	st := lgStates[lgKey{a, h}]
+	st := lgStates[lgKey{a, host}]
 	if st == nil {
-		st = &lgState{host: h}
-		lgStates[lgKey{a, h}] = st
+		st = &lgState{host: host}
+		lgStates[lgKey{a, host}] = st
 	}
 	return st
 }
 
+func (a *App) lgStateExisting(host string) *lgState {
+	lgStatesMu.Lock()
+	defer lgStatesMu.Unlock()
+	return lgStates[lgKey{a, host}]
+}
+
 // lgHost is the computer whose Legion is in play: the one the herdr side
-// shows while it is on screen (the page, its sidebar); an Alma chat's
-// own computer's otherwise.
+// shows while it is on screen (the page, its sidebar, a pane route); an
+// Alma chat's own computer's otherwise.
 func (a *App) lgHost() string {
-	if !herdr.IsAgentsPath(a.cvRoute()) {
+	route := a.cvRoute()
+	if !herdr.IsAgentsPath(route) {
 		return ""
+	}
+	if h, _, ok := herdr.AgentsRoute(route); ok {
+		if h == herdr.LocalHostID {
+			return ""
+		}
+		return h
+	}
+	if a.hds.reg != nil {
+		if sel := a.hds.reg.State().Selected; sel != "" {
+			if sel == herdr.LocalHostID {
+				return ""
+			}
+			return sel
+		}
 	}
 	lgStatesMu.Lock()
 	defer lgStatesMu.Unlock()
@@ -123,38 +147,97 @@ func (a *App) lgUseHost(host string) {
 	lgStatesMu.Unlock()
 }
 
+// lgAppFor is the App of host: this one for "", or the remembered
+// computer's remote chat (rcKid); nil until it can be had.
+func (a *App) lgAppFor(host string) *App {
+	if host == "" {
+		return a
+	}
+	return a.rcRoot().rcKid(host)
+}
+
+// lgApp is the App of the computer whose Legion is shown: its client,
+// projects, models and chats all belong to that computer.
+func (a *App) lgApp() *App {
+	return a.lgAppFor(a.lgHost())
+}
+
 // lgClient is the server of the Legion shown: this computer's, or the
 // remembered computer's through its chat's tunnel; nil until it can be had.
 func (a *App) lgClient() *api.Client {
-	h := a.lg().host
-	if h == "" {
-		return a.client
-	}
-	if k := a.rcRoot().rcKid(h); k != nil {
-		return k.client
+	if target := a.lgApp(); target != nil {
+		return target.client
 	}
 	return nil
 }
 
-// ---- data ----
-
-// lgFetch refetches the squads and the roster.
-func (a *App) lgFetch() {
-	st := a.lg()
-	cl := a.lgClient()
-	if cl == nil || st.fetching {
+// lgForgetHost drops cached Legion state for a forgotten computer.
+func (a *App) lgForgetHost(host string) {
+	if host == "" {
 		return
 	}
+	k := lgKey{a, host}
+	lgStatesMu.Lock()
+	delete(lgStates, k)
+	lgStatesMu.Unlock()
+	lgxMu.Lock()
+	delete(lgxStates, k)
+	lgxMu.Unlock()
+	lgBattlesMu.Lock()
+	delete(lgBattles, k)
+	lgBattlesMu.Unlock()
+}
+
+// lgOnConnected refetches a remote computer's Legion once its chat tunnel
+// comes up, if the sidebar or page tried before it was ready.
+func (a *App) lgOnConnected() {
+	if a.rc.parent == nil || a.rc.host == "" {
+		return
+	}
+	r := a.rc.parent
+	if st := r.lgStateExisting(a.rc.host); st != nil && (!st.fetched || st.err != "") {
+		r.lgFetchOf(st)
+	}
+}
+
+// ---- data ----
+
+// lgFetch refetches the squads, roster and projects of the computer shown.
+func (a *App) lgFetch() {
+	a.lgFetchOf(a.lg())
+}
+
+func (a *App) lgFetchOf(st *lgState) {
+	if st == nil || st.fetching {
+		return
+	}
+	target := a.lgAppFor(st.host)
+	if target == nil || target.client == nil {
+		return
+	}
+	cl := target.client
 	st.fetching = true
 	st.seq++
 	seq := st.seq
+	if target != a && len(target.models) == 0 {
+		go target.loadModels(cl)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
 		squads, err := cl.LegionSquads(ctx)
 		var roster []api.LegionUnit
+		var workspaces []api.Workspace
+		var wsErr error
 		if err == nil {
 			roster, err = cl.LegionRoster(ctx)
+		}
+		if err == nil {
+			// A remote computer's projects aren't fetched until its Alma
+			// sidebar draws, so read them alongside Legion here; if the
+			// server doesn't answer (e.g. a bare Legion test double), keep
+			// whatever workspaces target already holds.
+			workspaces, wsErr = cl.Workspaces(ctx, true, true)
 		}
 		a.update(func() {
 			st.fetching = false
@@ -173,19 +256,33 @@ func (a *App) lgFetch() {
 			}
 			st.unsupported, st.err = false, ""
 			st.squads, st.roster = squads, roster
-			a.lgPick()
+			if wsErr == nil {
+				target.sb.workspaces = workspaces
+				target.sbTouch()
+			}
+			a.lgPickOf(st)
 		})
 	}()
+}
+
+func lgLastPrefKey(host string) string {
+	if host == "" {
+		return "alma.legion.last"
+	}
+	return "alma.legion.last." + host
 }
 
 // lgPick keeps the shown squad one that exists: the last one shown, else
 // the place's, else the first.
 func (a *App) lgPick() {
-	st := a.lg()
+	a.lgPickOf(a.lg())
+}
+
+func (a *App) lgPickOf(st *lgState) {
 	if !st.prefRead {
 		st.prefRead = true
 		if st.squadID == "" {
-			artPrefGet("alma.legion.last", &st.squadID)
+			artPrefGet(lgLastPrefKey(st.host), &st.squadID)
 		}
 	}
 	if st.squad() != nil {
@@ -213,14 +310,20 @@ func (st *lgState) squad() *api.LegionSquad {
 }
 
 func (a *App) lgSelect(id string) {
-	st := a.lg()
+	a.lgSelectOf(a.lg(), id)
+}
+
+func (a *App) lgSelectOf(st *lgState, id string) {
 	st.squadID, st.debrief, st.assembling = id, nil, false
-	artPrefSet("alma.legion.last", id)
+	artPrefSet(lgLastPrefKey(st.host), id)
 }
 
 // lgPut puts a squad the server answered with in the list and shows it.
 func (a *App) lgPut(s *api.LegionSquad) {
-	st := a.lg()
+	a.lgPutOf(a.lg(), s)
+}
+
+func (a *App) lgPutOf(st *lgState, s *api.LegionSquad) {
 	if s == nil {
 		return
 	}
@@ -230,7 +333,7 @@ func (a *App) lgPut(s *api.LegionSquad) {
 	} else {
 		st.squads = append(st.squads, *s)
 	}
-	a.lgSelect(s.ID)
+	a.lgSelectOf(st, s.ID)
 }
 
 // lgDo runs an action against the server off the UI thread, with busy set
@@ -254,7 +357,7 @@ func (a *App) lgDo(name string, run func(ctx context.Context, cl *api.Client) er
 			if done != nil {
 				done(err)
 			}
-			a.lgFetch()
+			a.lgFetchOf(st)
 		})
 	}()
 }
@@ -269,24 +372,39 @@ func lgErrText(err error) string {
 }
 
 // lgOnEvent refetches on legion_changed (a CLI edit, a debrief, a
-// promotion) while the page has been opened once.
+// promotion) while the page has been opened once. Events on a belong to
+// a's own server: this computer's (""), or on a remote chat (rcKid) both
+// its own Alma-side cache and the root window's Herdr-side Legion for
+// that computer.
 func (a *App) lgOnEvent(ev api.Event) {
 	if ev.Type != "legion_changed" {
 		return
 	}
-	a.lgOpStale() // lg_battle.go
-	if st := a.lg(); st.fetched {
-		a.lgFetch()
+	a.lgOpStaleHost("") // lg_battle.go
+	if st := a.lgStateExisting(""); st != nil && st.fetched {
+		a.lgFetchOf(st)
+	}
+	if a.rc.parent != nil && a.rc.host != "" {
+		r := a.rc.parent
+		r.lgOpStaleHost(a.rc.host)
+		if st := r.lgStateExisting(a.rc.host); st != nil && st.fetched {
+			r.lgFetchOf(st)
+		}
 	}
 }
 
 // ---- places ----
 
 // lgProjects are the projects a squad can be assembled for: local folders
-// the sidebar lists.
+// on the computer whose Legion is shown (never this computer's list when
+// showing another computer's Legion, where its IDs 404 as "project not found").
 func (a *App) lgProjects() []api.Workspace {
+	target := a.lgApp()
+	if target == nil {
+		return nil
+	}
 	var out []api.Workspace
-	for _, w := range a.sb.workspaces {
+	for _, w := range target.sb.workspaces {
 		if w.RemoteHostID != nil || w.IsTemporary || w.IsDefault || w.Path == "" || sbWsArchived(&w) || w.ParentWorkspaceID != nil {
 			continue
 		}
@@ -295,14 +413,46 @@ func (a *App) lgProjects() []api.Workspace {
 	return out
 }
 
-// lgOpen opens the page, with the project the person was in as the place
-// a new squad is for.
+// lgAddProject picks a folder on the computer whose Legion is shown and
+// adds it as a project there (the native picker here, the remote folder
+// browser on another computer).
+func (a *App) lgAddProject() {
+	st := a.lg()
+	target := a.lgApp()
+	if target == nil || target.client == nil {
+		return
+	}
+	c := target.client
+	target.rcPickDir(func(path string) {
+		name := rcBase(path)
+		if name == "" || name == "." {
+			name = path
+		}
+		ws, err := c.CreateWorkspace(target.ctx, path, name)
+		if err != nil && !strings.Contains(err.Error(), "already exists") {
+			a.update(func() { a.showError(err.Error()) })
+			return
+		}
+		a.update(func() {
+			if err == nil && ws != nil {
+				target.ux72Joined(ws.ID) // ux72_spaces.go: into the workspace in view
+				st.place = ws.ID
+			}
+			target.sbFetchWorkspaces()
+		})
+	}, nil)
+}
+
+// lgOpen opens the page, with the project the person was in on that
+// computer as the place a new squad is for.
 func (a *App) lgOpen() {
 	st := a.lg()
-	if id := a.ux53OpenProject(); id != "" {
-		st.place = id
-	} else if id := a.ux39Active(); id != "" {
-		st.place = id
+	if target := a.lgApp(); target != nil {
+		if id := target.ux53OpenProject(); id != "" {
+			st.place = id
+		} else if id := target.ux39Active(); id != "" {
+			st.place = id
+		}
 	}
 	if s := st.squadForPlace(); s != "" && !st.prefRead {
 		st.squadID = s
@@ -484,19 +634,27 @@ func (a *App) lgEntry(c *ui.Context, p *theme.Palette, sel hdsSel) {
 func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	st := a.lg()
 	a.hds.shownPane = ""
-	root := ui.Column(c.Key("lg-page")).Grow(1).MinHeight(0).FillWidth()
+	root := ui.Column(c.Key("lg-page:" + st.host)).Grow(1).MinHeight(0).FillWidth()
 	if g3Mounted(root) {
-		a.lgFetch() // entered: catch up
+		a.lgFetchOf(st) // entered (or switched computer): catch up
 	}
 	if !st.fetched && !st.fetching {
-		a.lgFetch()
+		a.lgFetchOf(st)
 	}
 	root.Children(func() {
 		switch {
-		case !st.fetched:
+		case !st.fetched || (st.fetching && st.err != "" && len(st.squads) == 0):
 			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
 		case st.unsupported:
 			hdsEmpty(c, p, lgIFlag, false, i18n.T("legion.unavailable", "Legion needs a newer Alma server"), "")
+		case st.err != "" && len(st.squads) == 0:
+			ui.Column(c.Key("lg-err")).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Gap(13).Padding(32).Children(func() {
+				ui.Icon(c, lgIFlag).Size(22, 22).TextColor(p.MutedForeground.Alpha(0.7))
+				ui.Text(c, st.err).MaxWidth(400).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center)
+				if g4Btn(c.Key("lg-retry"), p, g4B{v: g4Outline, label: i18n.T("common.retry", "Retry")}).Clicked() {
+					a.lgFetchOf(st)
+				}
+			})
 		case len(st.squads) == 0 || st.assembling:
 			a.lgAssemble(c, p)
 		default:
@@ -519,6 +677,11 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	a.lgPickDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
+	// Add Project on another computer opens its remote folder browser here
+	// (rcOverlays only runs rcBrowseDialog on the Alma side).
+	if target := a.lgApp(); target != nil && target.rcRemote() {
+		target.rcBrowseDialog(c, p)
+	}
 }
 
 // lgAssemble is the empty page: the project, and one click to assemble its
@@ -541,7 +704,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 					}
 				}
 				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add Project")}).Clicked() {
-					a.sbAddProject() // pick a folder; the page follows once the project list comes back
+					a.lgAddProject() // pick a folder on this computer or the remote one; the page follows once the project list comes back
 				}
 			})
 			return
@@ -554,7 +717,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 		}
 		pb.Transition(colorFade(hoverDuration)).Children(func() {
 			ui.Icon(c, bdIFolder).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-			ui.Text(c, place.Name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").MaxWidth(280)
+			ui.Text(c, sbWsName(place)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…").MaxWidth(280)
 			ui.Icon(c, bdIChevron).Size(11, 11).Shrink(0).TextColor(p.MutedForeground)
 		})
 		if pb.Clicked() {
@@ -563,7 +726,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 		hdsPopover(c, p, pb, &st.placeOpen, &st.placePres, 240, false, func() {
 			for _, w := range a.lgProjects() {
 				w := w
-				it := hdsPopItem(c, p, "lg-pl:"+w.ID, nil, w.Name, p.Foreground, false)
+				it := hdsPopItem(c, p, "lg-pl:"+w.ID, nil, sbWsName(&w), p.Foreground, false)
 				it.Children(func() {
 					if w.ID == st.place {
 						ui.Icon(c, bdICheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
@@ -589,7 +752,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 					return err
 				}, func(err error) {
 					if err == nil {
-						a.lgPut(made)
+						a.lgPutOf(st, made)
 					}
 				})
 			}
@@ -601,7 +764,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 					return err
 				}, func(err error) {
 					if err == nil {
-						a.lgPut(made)
+						a.lgPutOf(st, made)
 					}
 				})
 			}
@@ -781,7 +944,7 @@ func (a *App) lgScaffoldBar(c *ui.Context, p *theme.Palette, s *api.LegionSquad)
 				return err
 			}, func(err error) {
 				if err == nil {
-					a.lgPut(made)
+					a.lgPutOf(st, made)
 				}
 			})
 		}
@@ -791,7 +954,7 @@ func (a *App) lgScaffoldBar(c *ui.Context, p *theme.Palette, s *api.LegionSquad)
 				if err == nil {
 					st.squads = slices.DeleteFunc(st.squads, func(x api.LegionSquad) bool { return x.ID == id })
 					st.squadID = ""
-					a.lgPick()
+					a.lgPickOf(st)
 				}
 			})
 		}
@@ -983,7 +1146,7 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		f.busy, f.err = true, ""
-		cl, id, scout := a.lgClient(), s.ID, f.scoutOnly && lgHasScout(s)
+		host, cl, id, scout := st.host, a.lgClient(), s.ID, f.scoutOnly && lgHasScout(s)
 		go func() {
 			ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
 			defer cancel()
@@ -996,12 +1159,12 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 				}
 				close()
 				f.task = ""
-				a.lgFetch()
+				a.lgFetchOf(st)
+				ref := out.Lead
 				if out.ThreadID != "" {
-					a.navigate(out.ThreadID)
-				} else {
-					a.lgOpenLead(out.Lead)
+					ref = leadAlmaRef(out.ThreadID)
 				}
+				a.lgOpenRefOn(host, ref)
 			})
 		}()
 	}
@@ -1072,7 +1235,7 @@ func (a *App) lgDeleteDialog(c *ui.Context, p *theme.Palette) {
 						close()
 						st.squads = slices.DeleteFunc(st.squads, func(x api.LegionSquad) bool { return x.ID == id })
 						st.squadID = ""
-						a.lgPick()
+						a.lgPickOf(st)
 					}
 				})
 			}
@@ -1091,25 +1254,27 @@ func lgHasScout(s *api.LegionSquad) bool {
 }
 
 // lgAlmaModels is the model menu for an Alma unit: its chats run on one of
-// the models enabled in Alma (provider:model), so they are offered by name
-// instead of a box to type the id into (Discord: Asty). A model set before,
-// no longer enabled, stays listed so the menu still shows it.
+// the models enabled in that computer's Alma (provider:model), so they are
+// offered by name instead of a box to type the id into (Discord: Asty). A
+// model set before, no longer enabled, stays listed so the menu still shows it.
 func (a *App) lgAlmaModels(cur string) []selOpt {
 	opts := []selOpt{{"", i18n.T("legion.unit.modelDefault", "The agent's default")}}
 	have := false
-	for _, m := range a.models {
-		if m.ProviderType == "acp" {
-			continue
+	if target := a.lgApp(); target != nil {
+		for _, m := range target.models {
+			if m.ProviderType == "acp" {
+				continue
+			}
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			if m.ProviderName != "" {
+				name = m.ProviderName + " · " + name
+			}
+			opts = append(opts, selOpt{m.Key(), name})
+			have = have || m.Key() == cur
 		}
-		name := m.Name
-		if name == "" {
-			name = m.ID
-		}
-		if m.ProviderName != "" {
-			name = m.ProviderName + " · " + name
-		}
-		opts = append(opts, selOpt{m.Key(), name})
-		have = have || m.Key() == cur
 	}
 	if cur != "" && !have {
 		opts = append(opts, selOpt{cur, cur})
