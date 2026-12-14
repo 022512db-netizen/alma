@@ -1075,6 +1075,12 @@ private fun workSummary(message: ChatMessage): String {
 private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: Boolean, compaction: ChatMessage? = null) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
+    // The words the long press began on (GroupView's text and completion
+    // parts): Select Text and Quote show them, not every part of the turn,
+    // and in the messenger look the menu is the bubble's (Discord: tangcuyu).
+    var pressed by remember { mutableStateOf<String?>(null) }
+    var menuText by remember { mutableStateOf<String?>(null) }
+    val onTextPress = remember { { t: String -> pressed = t } }
     var deleting by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1113,13 +1119,17 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             })
             if (!workOnly) add(MenuItem.Divider)
         }
-        if (!workOnly) addAll(MessageMenu(message.plainText) { selecting = true })
+        if (!workOnly) addAll(MessageMenu(if (personalMenu) menuText ?: message.plainText else message.plainText) { selecting = true })
         if (quotable && !generating) addAll(deleteMenuItems { deleting = true })
     }
 
-    CompositionLocalProvider(LocalMarkdownSelectable provides false) {
+    CompositionLocalProvider(LocalMarkdownSelectable provides false, LocalOnTextPress provides onTextPress) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { if (menuItems.isNotEmpty()) menu = true },
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor)
+                // Before the parts (Initial goes outside in): a press off
+                // the words leaves no part behind from an earlier one.
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); pressed = null } }
+                .longPressMenu { if (menuItems.isNotEmpty()) { menuText = pressed; menu = true } },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val personal = LocalPersonalChat.current
@@ -1190,12 +1200,12 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             menuItems, alignEnd = false, anchor = anchor, onDismiss = { menu = false },
             header = if (thread != null && !streaming && !workOnly) { d -> ReactionPalette(message, d) } else null,
         ) {
-            MessagePreview(if (workOnly) workSummary(message) else message.plainText, user = false)
+            MessagePreview(if (workOnly) workSummary(message) else if (personalMenu) menuText ?: message.plainText else message.plainText, user = false)
         }
     }
     if (selecting) {
         SelectTextSheet(
-            message.plainText,
+            menuText?.takeIf { it.isNotBlank() } ?: message.plainText,
             onQuote = if (quotable) { s -> thread?.beginReply(message, s) } else null,
         ) { selecting = false }
     }
@@ -1378,8 +1388,9 @@ private fun GroupView(
             // A personal-agent notice links its run with a mention; the bar
             // below the text opens it instead.
             val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text else PersonalNoticeText.stripRunLink(group.p.text)
+            val text = MessageText.stripToolPlaceholderLines(raw)
             androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
-                MarkdownText(MessageText.stripToolPlaceholderLines(raw), streaming && group.p.state == "streaming")
+                Box(Modifier.notesTextPress(text)) { MarkdownText(text, streaming && group.p.state == "streaming") }
             }
         }
         is Group.Reasoning -> {
@@ -1412,7 +1423,8 @@ private fun GroupView(
         }
         is Group.Widget -> WidgetView(group.p, group.html)
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
-            MarkdownText(group.p.completionResult ?: "", streaming && group.p.state == "input-streaming")
+            val text = group.p.completionResult ?: ""
+            Box(Modifier.notesTextPress(text)) { MarkdownText(text, streaming && group.p.state == "input-streaming") }
         }
         is Group.Question -> QuestionCard(group.p.withThread(message.threadId))
         is Group.Image -> RemoteImage(group.p.url ?: "")
@@ -1584,6 +1596,22 @@ private fun DeleteMessageConfirm(message: ChatMessage, thread: ThreadModel?, isP
 internal fun Modifier.longPressMenu(onLongPress: () -> Unit): Modifier = composed {
     val scrolling = rememberUpdatedState(LocalListScrolling.current)
     pointerInput(Unit) { longPressGesture({ scrolling.value() }, onLongPress) }
+}
+
+/** Told which part's words a press in AssistantRow began on. */
+private val LocalOnTextPress = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** Tells AssistantRow a press began on [text], without taking the press:
+ *  links, the long press and scrolling all still get it. */
+@Composable
+private fun Modifier.notesTextPress(text: String): Modifier {
+    val note = LocalOnTextPress.current ?: return this
+    return pointerInput(text, note) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            note(text)
+        }
+    }
 }
 
 /** Whether the list a row sits in is scrolling (a fling a touch may stop). */

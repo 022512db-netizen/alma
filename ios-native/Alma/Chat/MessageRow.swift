@@ -891,6 +891,10 @@ private struct AssistantRow: View {
     var compaction: ChatMessage?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @State private var selecting = false
+    /// The bubble a long press in the messenger look began on: Select
+    /// Text, Copy and the lifted preview are its words, not every bubble
+    /// of the turn (Discord: tangcuyu). Nil: the whole message.
+    @State private var selectText: String?
     @State private var deleting = false
     /// Each activity segment's fold by the reader, by group id, where no
     /// thread holds it (TurnFold: the thread keeps it, so the user
@@ -968,39 +972,48 @@ private struct AssistantRow: View {
             store.disappeared()
         }
         .contextMenu {
-            let workOnly = workOnly
-            if personal, quotable { Text(ReplyTime.label(message.createdAt)) }
-            if let thread, !streaming, !workOnly {
-                ReactionPalette(message: message, thread: thread)
-            }
-            if let thread, quotable, !workOnly {
-                ReplyMenuItem(thread: thread, message: message, text: message.plainText)
-                if !message.plainText.isEmpty { QuoteMenuItem { selecting = true } }
-            }
-            if let thread, !generating || quotable {
-                if !generating {
-                    Button {
-                        Haptics.impact(.light)
-                        Task { await thread.retry(assistantMessageId: message.id) }
-                    } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                }
-                // Not the reply being written: Branch, whatever is running.
-                if quotable { BranchMenuItem(thread: thread, message: message) }
-                if !workOnly { Divider() }
-            }
-            if !workOnly {
-                MessageMenu(text: message.plainText) { selecting = true }
-            }
-            if quotable, !generating {
-                DeleteMenuItem { deleting = true }
-            }
+            menu(text: nil)
         } preview: {
             MessagePreview(text: workOnly ? workSummary : message.plainText, user: false)
         }
         .sheet(isPresented: $selecting) {
-            SelectTextSheet(text: message.plainText, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(message.plainText).string, at: s.range) } : nil)
+            let text = selectText ?? message.plainText
+            SelectTextSheet(text: text, onQuote: quotable ? { (s: QuotedSelection) -> Void in thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range) } : nil)
         }
         .modifier(DeleteMessageConfirm(message: message, thread: thread, isPresented: $deleting))
+    }
+
+    /// The long-press menu: of the whole message (text nil), or of one of
+    /// her bubbles in the messenger look, whose words Copy and Select Text
+    /// then take.
+    @ViewBuilder
+    private func menu(text: String?) -> some View {
+        let workOnly = workOnly
+        if personal, quotable { Text(ReplyTime.label(message.createdAt)) }
+        if let thread, !streaming, !workOnly {
+            ReactionPalette(message: message, thread: thread)
+        }
+        if let thread, quotable, !workOnly {
+            ReplyMenuItem(thread: thread, message: message, text: message.plainText)
+            if !message.plainText.isEmpty { QuoteMenuItem { selectText = text; selecting = true } }
+        }
+        if let thread, !generating || quotable {
+            if !generating {
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.retry(assistantMessageId: message.id) }
+                } label: { Label("Retry", systemImage: "arrow.clockwise") }
+            }
+            // Not the reply being written: Branch, whatever is running.
+            if quotable { BranchMenuItem(thread: thread, message: message) }
+            if !workOnly { Divider() }
+        }
+        if !workOnly {
+            MessageMenu(text: text ?? message.plainText) { selectText = text; selecting = true }
+        }
+        if quotable, !generating {
+            DeleteMenuItem { deleting = true }
+        }
     }
 
     /// The messenger look: she texts, she doesn't show her work. Thinking
@@ -1027,14 +1040,22 @@ private struct AssistantRow: View {
                 .modifier(PersonalBubble())
                 .transition(VoiceCapsule.arrivalTransition(reduceMotion: reduceMotion))
         }
+        // With several bubbles, each lifts on its own long press, with its
+        // own words to copy or select.
+        let bubbles = shown.filter { switch $0 { case .text, .completion: return true; default: return false } }.count
         SwiftUI.Group {
             ForEach(shown, id: \.id) { g in
                 SwiftUI.Group {
                     switch g {
                     case .text, .completion:
-                        groupView(g, isLast: false).modifier(PersonalBubble(
+                        let bubble = groupView(g, isLast: false).modifier(PersonalBubble(
                             fill: g.id == lastText,
                             accessory: g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil))
+                        if bubbles > 1, !workOnly, let words = bubbleText(g) {
+                            bubble.contextMenu { menu(text: words) } preview: { MessagePreview(text: words, user: false) }
+                        } else {
+                            bubble
+                        }
                     default: groupView(g, isLast: false)
                     }
                 }
@@ -1058,6 +1079,19 @@ private struct AssistantRow: View {
         }
         if (message.metadata.versionCount ?? 1) > 1 {
             VersionPager(message: message, locked: generating).padding(.leading, -8)
+        }
+    }
+
+    /// The words one of her bubbles shows, as groupView draws them.
+    private func bubbleText(_ g: Group) -> String? {
+        switch g {
+        case .text(let p):
+            let text = MessageText.stripToolPlaceholderLines(notice == nil ? p.text : PersonalNoticeBar.stripRunLink(p.text))
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        case .completion(let p):
+            guard let text = p.completionResult, !text.isEmpty else { return nil }
+            return text
+        default: return nil
         }
     }
 
