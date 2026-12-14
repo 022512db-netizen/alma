@@ -24,17 +24,18 @@ type leadHandoff struct {
 	pres presence
 	from string
 
-	targets  *api.LeadTargets
-	loading  bool
-	err      string
-	agent    string
-	computer string // "" = this computer
-	cwd      string
-	localCwd string // the folder the targets gave: this computer's
-	note     string
-	advanced bool
-	busy     bool
-	browsing bool // choosing a folder on h.computer (a.hds.browse)
+	targets      *api.LeadTargets
+	loading      bool
+	err          string
+	agent        string
+	computer     string // "" = this computer
+	fromComputer string // "" = this computer (where the source conversation lives)
+	cwd          string
+	sourceCwd    string // the folder the source conversation lives in (on fromComputer)
+	note         string
+	advanced     bool
+	busy         bool
+	browsing     bool // choosing a folder on h.computer (a.hds.browse)
 }
 
 // leadHandoffAgents are the agents offered: the installed ones.
@@ -93,6 +94,41 @@ func leadHandoffTo(agent, computer, cwd string) api.LeadTo {
 	return to
 }
 
+// leadRefComputer is the paired computer id of a herdr ref
+// (herdr:<computerId>/<pane>), or "" for a conversation on this computer.
+func leadRefComputer(ref string) string {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "herdr:")
+	if !ok {
+		return ""
+	}
+	host, pane, ok := strings.Cut(rest, "/")
+	if !ok || host == "" || pane == "" || host == herdr.LocalHostID {
+		return ""
+	}
+	return host
+}
+
+// leadRefPane is the pane id of a herdr ref (local or remote), or "".
+func leadRefPane(ref string) string {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(ref), "herdr:")
+	if !ok || rest == "" {
+		return ""
+	}
+	if _, pane, ok := strings.Cut(rest, "/"); ok {
+		return pane
+	}
+	return rest
+}
+
+func leadHasComputer(pcs []api.LeadTargetComputer, id string) bool {
+	for _, pc := range pcs {
+		if pc.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // leadRemoteCwd is a folder of this computer as another one should read it,
 // as remoteCwd in electron/lead/core.ts: one under home goes as ~/…, which
 // that computer takes as its own home (Discord: jym).
@@ -117,31 +153,155 @@ func leadRemoteCwd(cwd, home string) string {
 	return cwd
 }
 
+// leadOtherComputerCwd turns a folder from fromComputer into a portable
+// ~/… suggestion for a different computer. When fromComputer is "" (this
+// computer), localHome is exact; when fromComputer is another computer
+// whose home directory may differ, common macOS/Linux/Windows home
+// prefixes are mapped to ~/… too.
+func leadOtherComputerCwd(cwd, fromComputer, localHome string) string {
+	if cwd == "" {
+		return ""
+	}
+	if cwd == "~" || strings.HasPrefix(cwd, "~/") || strings.HasPrefix(cwd, `~\`) {
+		return strings.TrimRight(strings.ReplaceAll(cwd, `\`, "/"), "/")
+	}
+	if r := leadRemoteCwd(cwd, localHome); r != cwd {
+		return r
+	}
+	if fromComputer == "" {
+		return cwd
+	}
+	return leadGuessHomeCwd(cwd)
+}
+
+// leadGuessHomeCwd turns /Users/<u[/…]>, /home/<u[/…]> or
+// <Drive>:\Users\<u[\…]> into ~ or ~/… when we don't know that other
+// computer's home path.
+func leadGuessHomeCwd(cwd string) string {
+	norm := strings.ReplaceAll(cwd, `\`, "/")
+	var rest string
+	switch {
+	case strings.HasPrefix(norm, "/Users/"):
+		rest = norm[len("/Users/"):]
+	case strings.HasPrefix(norm, "/home/"):
+		rest = norm[len("/home/"):]
+	case len(norm) >= 9 && norm[1] == ':' && strings.EqualFold(norm[2:9], "/Users/"):
+		rest = norm[9:]
+	default:
+		return cwd
+	}
+	user, tail, hasTail := strings.Cut(rest, "/")
+	if user == "" || strings.EqualFold(user, "Shared") || strings.EqualFold(user, "Public") || strings.EqualFold(user, "Default") {
+		return cwd
+	}
+	tail = strings.TrimRight(tail, "/")
+	if !hasTail || tail == "" {
+		return "~"
+	}
+	return "~/" + tail
+}
+
+// applyTargets loads GET /api/lead/targets into the dialog: selects the
+// source conversation's own computer (when paired) and prefills its folder.
+func (h *leadHandoff) applyTargets(t *api.LeadTargets, fallbackCwd, localHome string) {
+	h.targets = t
+	h.agent = leadHandoffDefault(t)
+	fromComp := leadRefComputer(h.from)
+	if fromComp == "" && t != nil && t.Computer != nil {
+		c := strings.TrimSpace(*t.Computer)
+		if c != herdr.LocalHostID {
+			fromComp = c
+		}
+	}
+	cwd := ""
+	if t != nil && t.Cwd != nil {
+		cwd = strings.TrimSpace(*t.Cwd)
+	}
+	if cwd == "" {
+		cwd = strings.TrimSpace(fallbackCwd)
+	}
+	h.fromComputer = fromComp
+	h.sourceCwd = cwd
+	if fromComp != "" && leadHasComputer(leadHandoffComputers(t), fromComp) {
+		h.computer = fromComp
+		h.cwd = cwd
+		return
+	}
+	h.computer = ""
+	if fromComp != "" {
+		h.cwd = leadOtherComputerCwd(cwd, fromComp, localHome)
+	} else {
+		h.cwd = cwd
+	}
+}
+
 // setComputer picks where the agent runs. The folder the dialog came with
-// follows: as the other computer reads it there, back as it was here.
+// follows: exact on the source's own computer, ~/… on another; a folder
+// typed or chosen stays.
 func (h *leadHandoff) setComputer(id string) {
+	home, _ := os.UserHomeDir()
+	h.setComputerWithHome(id, home)
+}
+
+func (h *leadHandoff) setComputerWithHome(id, home string) {
 	if id == h.computer {
 		return
 	}
-	home, _ := os.UserHomeDir()
-	remote := leadRemoteCwd(h.localCwd, home)
+	other := leadOtherComputerCwd(h.sourceCwd, h.fromComputer, home)
 	switch {
-	case id == "" && h.cwd == remote:
-		h.cwd = h.localCwd
-	case id != "" && (h.cwd == h.localCwd || h.cwd == remote):
-		h.cwd = remote
+	case id == h.fromComputer && (h.cwd == other || h.cwd == h.sourceCwd):
+		h.cwd = h.sourceCwd
+	case id != h.fromComputer && (h.cwd == h.sourceCwd || h.cwd == other):
+		h.cwd = other
 	}
 	h.computer, h.browsing = id, false
 }
 
-// leadHandoffStore is the herdr store of computer id, which lists its
-// folders; nil before herdr starts.
+// leadRefCwd reads a herdr pane's folder from the registry's live snapshot,
+// as a fallback when /api/lead/targets had none (e.g. an older server or a
+// transient remote fetch failure).
+func (a *App) leadRefCwd(ref string) string {
+	paneID := leadRefPane(ref)
+	if paneID == "" || a.hds.reg == nil {
+		return ""
+	}
+	hostID := leadRefComputer(ref)
+	if hostID == "" {
+		hostID = herdr.LocalHostID
+	}
+	st := a.hds.reg.Store(hostID)
+	if st == nil {
+		return ""
+	}
+	snap := st.State().Snapshot
+	pn := snap.FindPane(paneID)
+	if pn == nil {
+		return ""
+	}
+	if pn.Cwd != "" {
+		return pn.Cwd
+	}
+	if pn.WorkspaceID != "" {
+		for _, p := range snap.Panes {
+			if p.WorkspaceID == pn.WorkspaceID && p.Cwd != "" {
+				return p.Cwd
+			}
+		}
+	}
+	return ""
+}
+
+// leadHandoffStore is the herdr store of computer id ("" = this computer),
+// which lists its folders; nil before herdr starts.
 func (a *App) leadHandoffStore(id string) *herdr.Store {
 	if leadHandoffStoreHook != nil {
 		return leadHandoffStoreHook(id)
 	}
-	if a.hds.reg == nil || id == "" {
+	if a.hds.reg == nil {
 		return nil
+	}
+	if id == "" {
+		return a.hds.reg.Store(herdr.LocalHostID)
 	}
 	return a.hds.reg.Store(id)
 }
@@ -186,11 +346,8 @@ func (a *App) leadHandoffOpen(ref string) {
 				h.err = leadErrText(err)
 				return
 			}
-			h.targets = t
-			h.agent = leadHandoffDefault(t)
-			if t.Cwd != nil {
-				h.cwd, h.localCwd = *t.Cwd, *t.Cwd
-			}
+			home, _ := os.UserHomeDir()
+			h.applyTargets(t, a.leadRefCwd(ref), home)
 		})
 	}()
 }
@@ -310,15 +467,17 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 					})
 				})
 			}
-			// On another computer the folder is its own: in view, typed or
-			// chosen from its folders, since this one's may not be there.
-			remote := h.computer != "" && leadCoding(h.agent)
-			if remote {
+			// Show the folder up front (with Choose…) on a remote computer or
+			// when handing off to a different computer from the source.
+			showFolder := leadCoding(h.agent) && (h.computer != "" || h.computer != h.fromComputer)
+			if showFolder {
 				leadField(c.Key("folder"), p, i18n.T("lead.handoff.folder", "Folder"), func() {
 					ui.Row(c.Key("folder-row")).FillWidth().Gap(6.5).AlignItems(ui.Center).Children(func() {
 						g3Input(c, p, &h.cwd, "~/src/project").Grow(1).Font(theme.FontMono)
-						if g4Btn(c, p, g4B{v: g4Outline, icon: cmpFolderOpen, iconSize: 11.375, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
-							a.leadHandoffBrowse()
+						if a.leadHandoffStore(h.computer) != nil {
+							if g4Btn(c, p, g4B{v: g4Outline, icon: cmpFolderOpen, iconSize: 11.375, label: i18n.T("herdr.newWorkspace.browse", "Choose…")}).Clicked() {
+								a.leadHandoffBrowse()
+							}
 						}
 					})
 				})
@@ -326,7 +485,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			leadField(c.Key("note"), p, i18n.T("lead.handoff.note", "Note"), func() {
 				g3Textarea(c, p, &h.note, i18n.T("lead.handoff.notePlaceholder", "Anything the next agent should know"), 6).FillWidth()
 			})
-			if leadCoding(h.agent) && !remote {
+			if leadCoding(h.agent) && !showFolder {
 				b := ui.ButtonBase(c.Key("adv")).AlignSelf(ui.Start).Justify(ui.Start).AlignItems(ui.Center).Gap(4.875).Height(22).Label(i18n.T("lead.handoff.advanced", "Advanced"))
 				fg := p.MutedForeground
 				if b.Hovered() {

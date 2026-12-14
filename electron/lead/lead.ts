@@ -301,21 +301,47 @@ export class LeadService {
     private snapPanes(): Map<string, { agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }> | null {
         const h = this.host.herdr();
         if (!h || !h.online()) return null;
-        const snap = h.snapshot() as { panes?: { pane_id: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }[] } | null;
+        const snap = h.snapshot() as {
+            workspaces?: { workspace_id: string; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
+            panes?: { pane_id: string; workspace_id?: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }[];
+        } | null;
         if (!snap?.panes) return null;
-        return new Map(snap.panes.map(p => [p.pane_id, p]));
+        const wsFolder = new Map<string, string>();
+        for (const ws of snap.workspaces ?? []) {
+            const root = ws.worktree?.checkout_path || ws.worktree?.repo_root;
+            if (ws.workspace_id && root) wsFolder.set(ws.workspace_id, root);
+        }
+        for (const p of snap.panes) {
+            if (p.workspace_id && p.cwd && !wsFolder.has(p.workspace_id)) wsFolder.set(p.workspace_id, p.cwd);
+        }
+        return new Map(
+            snap.panes.map(p => [p.pane_id, p.cwd || !p.workspace_id ? p : { ...p, cwd: wsFolder.get(p.workspace_id) ?? p.cwd }])
+        );
     }
 
-    /** A conversation's title and agent, as well as can be told. */
+    /** A conversation's title, agent and folder, as well as can be told synchronously (using cached remote info when available). */
     private describe(p: ParsedRef): { title: string; agent: LeadAgent; cwd: string | null; projectId: string | null } {
         if (p.kind === 'alma') {
             const t = this.host.thread(p.threadId);
             return { title: t?.title || 'Chat', agent: 'alma', cwd: t?.cwd ?? null, projectId: t?.projectId ?? null };
         }
-        if (p.computerId) return { title: 'Chat', agent: 'claude', cwd: null, projectId: null };
+        if (p.computerId) {
+            const chat = this.remoteChats.get(p.computerId)?.chats?.get(p.pane);
+            if (chat) {
+                const agent = isAgent(chat.agent) ? chat.agent : 'claude';
+                return { title: chat.title || AGENT_LABELS[agent], agent, cwd: chat.cwd ?? null, projectId: null };
+            }
+            return { title: 'Chat', agent: 'claude', cwd: null, projectId: null };
+        }
         const pane = this.snapPanes()?.get(p.pane);
         const agent = isAgent(pane?.agent) ? pane.agent : 'claude';
         return { title: pane?.turn_title || AGENT_LABELS[agent], agent, cwd: pane?.cwd ?? null, projectId: null };
+    }
+
+    /** Like describe, warming the remote computer's chat list first when p is on another computer. */
+    private async describeRef(p: ParsedRef): Promise<{ title: string; agent: LeadAgent; cwd: string | null; projectId: string | null }> {
+        if (p.kind === 'herdr' && p.computerId) await this.remotePanes(p.computerId);
+        return this.describe(p);
     }
 
     // ── Leads ────────────────────────────────────────────────────────
@@ -582,7 +608,7 @@ export class LeadService {
         const l = this.ensureLead(leadRef, leadP);
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const computer = await this.findComputer(b.computer);
-        const leadDesc = this.describe(leadP);
+        const leadDesc = await this.describeRef(leadP);
         const cwd = str(b.cwd);
         const workspace = str(b.workspace);
         let agent: LeadAgent;
@@ -621,9 +647,15 @@ export class LeadService {
             this.changed(leadRef, ref);
             return this.view(child);
         }
-        const where = cwd ?? (workspace ? undefined : (leadDesc.cwd ?? undefined));
+        const fromCompId = leadP.kind === 'herdr' ? (leadP.computerId ?? null) : null;
+        const sameComputer = fromCompId === (computer?.id ?? null);
+        const where = cwd ?? (workspace ? undefined : sameComputer || !fromCompId ? (leadDesc.cwd ?? undefined) : undefined);
         const args = model ? ['--model', model] : undefined;
-        const pane = await this.startHerdr(computer, { text, agent, title, ...(where ? { cwd: where } : {}), ...(workspace ? { workspace } : {}), ...(args ? { args } : {}) });
+        const pane = await this.startHerdr(
+            computer,
+            { text, agent, title, ...(where ? { cwd: where } : {}), ...(workspace ? { workspace } : {}), ...(args ? { args } : {}) },
+            !sameComputer
+        );
         ref = herdrRef(pane, computer?.id);
         const child = this.addChild(l, { ref, agent, computer, title, origin: 'spawn', brief });
         this.freshAt.set(ref, this.now());
@@ -636,10 +668,11 @@ export class LeadService {
     /** Opens a herdr chat with `text` here or on `computer`; its pane id. */
     private async startHerdr(
         computer: LeadComputer | null,
-        body: { text: string; agent: string; title: string; cwd?: string; workspace?: string; args?: string[] }
+        body: { text: string; agent: string; title: string; cwd?: string; workspace?: string; args?: string[] },
+        translateLocalCwd = true
     ): Promise<string> {
         if (computer) {
-            if (body.cwd) body = { ...body, cwd: remoteCwd(body.cwd, os.homedir()) };
+            if (body.cwd && translateLocalCwd) body = { ...body, cwd: remoteCwd(body.cwd, os.homedir()) };
             const r = await this.host.remote(computer.id, 'POST', 'task', body);
             const o = r.body as { result?: { pane_id?: string }; error?: { message?: string } } | null;
             if (o?.result?.pane_id) return o.result.pane_id;
@@ -716,7 +749,7 @@ export class LeadService {
         const { ref, p } = this.ref(b.child, 'child');
         if (ref === leadRef) throw new LeadError(400, 'a lead cannot lead itself');
         const l = this.ensureLead(leadRef, leadP);
-        const d = this.describe(p);
+        const d = await this.describeRef(p);
         const computer = p.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null;
         await this.refreshOne(ref, p, computer);
         const state = this.live.get(ref)?.state ?? 'idle';
@@ -746,16 +779,27 @@ export class LeadService {
         this.live.set(ref, { state, lastReply: reply, updatedAt: prev?.state === state ? prev.updatedAt : this.now(), ...(title ? { title } : {}) });
     }
 
-    private remoteChats = new Map<string, { at: number; chats: Map<string, { agent?: string | null; status?: string | null; title?: string }> | null }>();
+    private remoteChats = new Map<
+        string,
+        { at: number; chats: Map<string, { agent?: string | null; status?: string | null; title?: string; cwd?: string | null }> | null }
+    >();
 
-    private async remotePanes(computerId: string): Promise<Map<string, { agent?: string | null; status?: string | null; title?: string }> | null> {
+    private async remotePanes(
+        computerId: string
+    ): Promise<Map<string, { agent?: string | null; status?: string | null; title?: string; cwd?: string | null }> | null> {
         const cached = this.remoteChats.get(computerId);
         if (cached && this.now() - cached.at < 3_000) return cached.chats;
-        let chats: Map<string, { agent?: string | null; status?: string | null; title?: string }> | null = null;
+        let chats: Map<string, { agent?: string | null; status?: string | null; title?: string; cwd?: string | null }> | null = null;
         try {
             const r = await this.host.remote(computerId, 'GET', 'workspaces');
-            const ws = (r.body as { workspaces?: { chats?: { pane_id: string; agent?: string | null; status?: string; title?: string }[] }[] })?.workspaces;
-            if (Array.isArray(ws)) chats = new Map(ws.flatMap(w => (w.chats ?? []).map(c => [c.pane_id, c] as const)));
+            const ws = (
+                r.body as { workspaces?: { folder?: string | null; chats?: { pane_id: string; agent?: string | null; status?: string; title?: string; cwd?: string | null }[] }[] }
+            )?.workspaces;
+            if (Array.isArray(ws)) {
+                chats = new Map(
+                    ws.flatMap(w => (w.chats ?? []).map(c => [c.pane_id, { ...c, cwd: c.cwd || w.folder || null }] as const))
+                );
+            }
         } catch {
             chats = null;
         }
@@ -1035,12 +1079,17 @@ export class LeadService {
     async targets(q: Record<string, unknown>): Promise<Record<string, unknown>> {
         const installed = new Set(await this.host.installedAgents().catch(() => [] as string[]));
         const computers = await this.computers();
+        let computer: string | null = null;
         let cwd: string | null = null;
         let projectId: string | null = null;
-        if (typeof q.ref === 'string' && parseRef(q.ref)) {
-            const d = this.describe(parseRef(q.ref)!);
-            cwd = d.cwd;
-            projectId = d.projectId;
+        if (typeof q.ref === 'string') {
+            const p = parseRef(q.ref);
+            if (p) {
+                const d = await this.describeRef(p);
+                if (p.kind === 'herdr' && p.computerId) computer = p.computerId;
+                cwd = d.cwd;
+                projectId = d.projectId;
+            }
         }
         let defaultAgent: LeadAgent = 'alma';
         try {
@@ -1055,6 +1104,7 @@ export class LeadService {
                 ...CODING_AGENTS.map(a => ({ id: a, label: AGENT_LABELS[a], installed: installed.has(a) })),
             ],
             computers: computers.map(c => ({ id: c.id, label: c.label, state: c.state })),
+            computer,
             cwd,
             projectId,
             defaultAgent,
@@ -1070,7 +1120,7 @@ export class LeadService {
         const computer = await this.findComputer(to.computer);
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer');
         const note = typeof b.note === 'string' ? b.note.trim().slice(0, 8000) : '';
-        const d = this.describe(fromP);
+        const d = await this.describeRef(fromP);
         const fromComputer = fromP.kind === 'herdr' && fromP.computerId ? this.computerLabel(fromP.computerId) : null;
         const fromAgent: LeadAgent = d.agent;
         const fromTitle = d.title;
@@ -1105,17 +1155,21 @@ export class LeadService {
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
             this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });
         } else {
-            const cwd = str(to.cwd) ?? (computer ? undefined : (d.cwd ?? undefined));
+            const cwd = str(to.cwd) ?? (sameComputer ? (d.cwd ?? undefined) : undefined);
             const workspace = str(to.workspace);
             if (computer && !cwd && !workspace) throw new LeadError(400, `a folder on ${computer.label} is needed (cwd)`);
-            const pane = await this.startHerdr(computer, {
-                text: brief,
-                agent,
-                title,
-                ...(cwd ? { cwd } : {}),
-                ...(workspace ? { workspace } : {}),
-                ...(model ? { args: ['--model', model] } : {}),
-            });
+            const pane = await this.startHerdr(
+                computer,
+                {
+                    text: brief,
+                    agent,
+                    title,
+                    ...(cwd ? { cwd } : {}),
+                    ...(workspace ? { workspace } : {}),
+                    ...(model ? { args: ['--model', model] } : {}),
+                },
+                !sameComputer
+            );
             toRef = herdrRef(pane, computer?.id);
             this.freshAt.set(toRef, this.now());
             this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });

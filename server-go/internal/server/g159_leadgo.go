@@ -663,6 +663,39 @@ func (h leadHerdr) Panes() []lead.Pane {
 	if !ok {
 		return nil
 	}
+	wsFolder := map[string]string{}
+	if wss, ok := snap.Val("workspaces").([]any); ok {
+		for _, v := range wss {
+			o, ok := jsonx.AsObject(v)
+			if !ok {
+				continue
+			}
+			id, _ := o.Val("workspace_id").(string)
+			if id == "" {
+				continue
+			}
+			if wt, ok := jsonx.AsObject(o.Val("worktree")); ok {
+				if p, _ := wt.Val("checkout_path").(string); p != "" {
+					wsFolder[id] = p
+					continue
+				}
+				if p, _ := wt.Val("repo_root").(string); p != "" {
+					wsFolder[id] = p
+				}
+			}
+		}
+	}
+	for _, v := range list {
+		o, ok := jsonx.AsObject(v)
+		if !ok {
+			continue
+		}
+		wsID, _ := o.Val("workspace_id").(string)
+		cwd, _ := o.Val("cwd").(string)
+		if wsID != "" && cwd != "" && wsFolder[wsID] == "" {
+			wsFolder[wsID] = cwd
+		}
+	}
 	out := make([]lead.Pane, 0, len(list))
 	for _, v := range list {
 		o, ok := jsonx.AsObject(v)
@@ -670,7 +703,11 @@ func (h leadHerdr) Panes() []lead.Pane {
 			continue
 		}
 		str := func(k string) string { x, _ := o.Val(k).(string); return x }
-		out = append(out, lead.Pane{ID: str("pane_id"), Agent: str("agent"), AgentStatus: str("agent_status"), TurnTitle: str("turn_title"), Cwd: str("cwd")})
+		cwd := str("cwd")
+		if cwd == "" {
+			cwd = wsFolder[str("workspace_id")]
+		}
+		out = append(out, lead.Pane{ID: str("pane_id"), Agent: str("agent"), AgentStatus: str("agent_status"), TurnTitle: str("turn_title"), Cwd: cwd})
 	}
 	return out
 }

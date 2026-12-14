@@ -116,6 +116,7 @@ type LeadTargetComputer struct {
 type LeadTargets struct {
 	Agents       []LeadTargetAgent    `json:"agents"`
 	Computers    []LeadTargetComputer `json:"computers"`
+	Computer     *string              `json:"computer"`
 	Cwd          *string              `json:"cwd"`
 	ProjectID    *string              `json:"projectId"`
 	DefaultAgent string               `json:"defaultAgent"`

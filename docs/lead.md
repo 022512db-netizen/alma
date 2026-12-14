@@ -89,7 +89,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
 | POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
 | POST | `/api/lead/handoff` | `{from, to: {agent, computer?, cwd?, workspace?, projectId?, model?}, note?}` | `{target: LinkRef, child: Child\|null}` — starts the target with a brief made from the source and the note, records the handoff (source ↔ target), and when the source belongs to a lead, the target joins that lead (origin `handoff`). |
-| GET | `/api/lead/targets` | `ref?` | `{agents: [{id: Agent, label, installed}], computers: [{id, label, state}], cwd: string\|null, projectId: string\|null, defaultAgent: Agent}` — what the Hand off dialog offers, prefilled from the source. |
+| GET | `/api/lead/targets` | `ref?` | `{agents: [{id: Agent, label, installed}], computers: [{id, label, state}], computer: string\|null, cwd: string\|null, projectId: string\|null, defaultAgent: Agent}` — what the Hand off dialog offers, prefilled from the source. |
 
 State mapping:
 

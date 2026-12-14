@@ -143,7 +143,21 @@ function fakeHost() {
         remote: async (_id, method, p, body) => {
             if (method === 'POST' && p === 'task') sentRemote.push(body);
             if (method === 'POST' && p === 'task') return { status: 200, body: { result: { pane_id: 'w9:p1' } } };
-            if (p === 'workspaces') return { status: 200, body: { workspaces: [{ chats: [{ pane_id: 'w9:p1', agent: 'codex', status: 'working', title: 'Remote' }] }] } };
+            if (p === 'workspaces')
+                return {
+                    status: 200,
+                    body: {
+                        workspaces: [
+                            {
+                                folder: '/Users/me/workspace/alma',
+                                chats: [
+                                    { pane_id: 'w9:p1', agent: 'codex', status: 'working', title: 'Remote', cwd: '/Users/me/workspace/alma' },
+                                    { pane_id: 'w9:p2', agent: 'pi', status: 'idle', title: 'Fallback' },
+                                ],
+                            },
+                        ],
+                    },
+                };
             return { status: 200, body: { page: { items: [] } } };
         },
         installedAgents: async () => ['claude', 'codex'],
@@ -440,11 +454,31 @@ describe('LeadService', () => {
         f.threads.get('lead1')!.messages.push({ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' });
         const r = await svc.read({ child: 'alma:lead1' });
         expect(r.text).toBe('User: hi\n\nAssistant: hello');
-        const t = (await svc.targets({ ref: 'alma:lead1' })) as { agents: { id: string; installed: boolean }[]; cwd: string; defaultAgent: string };
+        const t = (await svc.targets({ ref: 'alma:lead1' })) as { agents: { id: string; installed: boolean }[]; computer: string | null; cwd: string; defaultAgent: string };
         expect(t.agents.find(a => a.id === 'codex')!.installed).toBe(true);
         expect(t.agents.find(a => a.id === 'pi')!.installed).toBe(false);
+        expect(t.computer).toBeNull();
         expect(t.cwd).toBe('/code/app');
         expect(t.defaultAgent).toBe('claude');
+
+        const rt = (await svc.targets({ ref: 'herdr:0123456789abcdef/w9:p1' })) as { computer: string | null; cwd: string | null };
+        expect(rt.computer).toBe('0123456789abcdef');
+        expect(rt.cwd).toBe('/Users/me/workspace/alma');
+        const rtFallback = (await svc.targets({ ref: 'herdr:0123456789abcdef/w9:p2' })) as { computer: string | null; cwd: string | null };
+        expect(rtFallback.computer).toBe('0123456789abcdef');
+        expect(rtFallback.cwd).toBe('/Users/me/workspace/alma');
+    });
+
+    it('auto-fills cwd on same remote computer handoff and does not leak remote cwd to local handoff', async () => {
+        const { f, svc } = make();
+        await svc.handoff({ from: 'herdr:0123456789abcdef/w9:p1', to: { agent: 'pi', computer: 'mac1' }, note: 'Continue on mac1' });
+        const same = f.sentRemote.at(-1) as { cwd?: string; title?: string; text?: string };
+        expect(same.cwd).toBe('/Users/me/workspace/alma');
+        expect(same.title).toBe('Remote');
+        expect(same.text).toContain('handed off from Codex: "Remote"');
+
+        await svc.handoff({ from: 'herdr:0123456789abcdef/w9:p1', to: { agent: 'codex' }, note: 'Bring it here' });
+        expect(f.herdrStarts.at(-1)!.cwd).toBeUndefined();
     });
 
     it('starts threads from a chat without putting it in lead mode, and still reports to it', async () => {

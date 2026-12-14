@@ -286,7 +286,7 @@ func (f *fake) Remote(_ context.Context, _, method, p string, body any) (int, an
 		return 200, parse(`{"result":{"pane_id":"w9:p1"}}`), nil
 	}
 	if p == "workspaces" {
-		return 200, parse(`{"workspaces":[{"chats":[{"pane_id":"w9:p1","agent":"codex","status":"working","title":"Remote"}]}]}`), nil
+		return 200, parse(`{"workspaces":[{"folder":"/Users/me/workspace/alma","chats":[{"pane_id":"w9:p1","agent":"codex","status":"working","title":"Remote","cwd":"/Users/me/workspace/alma"},{"pane_id":"w9:p2","agent":"pi","status":"idle","title":"Fallback"}]}]}`), nil
 	}
 	return 200, parse(`{"page":{"items":[]}}`), nil
 }
@@ -636,12 +636,39 @@ func TestHandoffNamesSessionFile(t *testing.T) {
 
 func TestHandoffNamesRemoteComputerLabel(t *testing.T) {
 	r := newRig(t)
-	// From a chat on mac1 to one here: the file is on mac1, named by its label.
+	// From a chat on mac1 to one here: the file is on mac1, named by its label,
+	// and mac1's folder is not handed to this computer when to.cwd is empty.
 	r.svc.computers(r.ctx)
 	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:0123456789abcdef/w9:p1","to":{"agent":"codex"},"note":"Here now"}`)))
 	ss := r.f.starts()
-	if b := str(ss[len(ss)-1].Val("text")); strings.Contains(b, "[object Object]") || strings.Contains(b, "session file") && !strings.Contains(b, "(on mac1)") {
+	last := ss[len(ss)-1]
+	if last.Val("cwd") != nil {
+		t.Errorf("local handoff inherited remote cwd: %v", last.Val("cwd"))
+	}
+	if b := str(last.Val("text")); strings.Contains(b, "[object Object]") || strings.Contains(b, "session file") && !strings.Contains(b, "(on mac1)") {
 		t.Errorf("brief:\n%s", b)
+	}
+}
+
+func TestHandoffSameRemoteComputerAutofillsCwd(t *testing.T) {
+	r := newRig(t)
+	// Even when this computer's home happens to share the prefix /Users/me,
+	// handing off on mac1 -> mac1 keeps mac1's exact folder verbatim and
+	// auto-fills it when to.cwd is omitted.
+	svc := r.open(Options{Home: "/Users/me"})
+	must(svc.Handoff(r.ctx, obj(t, `{"from":"herdr:0123456789abcdef/w9:p1","to":{"agent":"pi","computer":"mac1"},"note":"Continue on mac1"}`)))
+	if len(r.f.sentRemote) == 0 {
+		t.Fatal("expected remote start on mac1")
+	}
+	last := r.f.sentRemote[len(r.f.sentRemote)-1]
+	if got := str(last.Val("cwd")); got != "/Users/me/workspace/alma" {
+		t.Fatalf("same-computer remote cwd = %q, want /Users/me/workspace/alma", got)
+	}
+	if got := str(last.Val("title")); got != "Remote" {
+		t.Fatalf("remote source title = %q, want Remote", got)
+	}
+	if brief := str(last.Val("text")); !strings.Contains(brief, `handed off from Codex: "Remote"`) {
+		t.Fatalf("brief did not describe remote source agent/title:\n%s", brief)
 	}
 }
 
@@ -700,7 +727,12 @@ func TestReadAndTargets(t *testing.T) {
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
 	expectAt(t, tg, map[string]any{"agents.0.id": "alma", "agents.2.id": "codex", "agents.2.installed": true, "agents.3.id": "pi", "agents.3.installed": false,
-		"cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude", "computers.0.label": "mac1"})
+		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude", "computers.0.label": "mac1"})
+	// Remote herdr chat: returns its computer id and its folder (pane cwd, or workspace folder fallback).
+	rtg := r.svc.Targets(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p1"}`))
+	expectAt(t, rtg, map[string]any{"computer": "0123456789abcdef", "cwd": "/Users/me/workspace/alma"})
+	rtg2 := r.svc.Targets(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p2"}`))
+	expectAt(t, rtg2, map[string]any{"computer": "0123456789abcdef", "cwd": "/Users/me/workspace/alma"})
 }
 
 func TestSpawnWithoutLeadModeStillReports(t *testing.T) {

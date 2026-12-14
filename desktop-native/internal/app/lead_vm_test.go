@@ -257,7 +257,7 @@ func TestLeadHandoffRemoteFolder(t *testing.T) {
 		t.Skip("no home")
 	}
 	local := filepath.Join(home, "code", "app")
-	h := &leadHandoff{cwd: local, localCwd: local}
+	h := &leadHandoff{cwd: local, sourceCwd: local}
 	h.setComputer("ab12")
 	if h.computer != "ab12" || h.cwd != "~/code/app" {
 		t.Fatalf("remote: %+v", h)
@@ -271,6 +271,81 @@ func TestLeadHandoffRemoteFolder(t *testing.T) {
 	h.setComputer("cd34")
 	if h.cwd != "~/work/app" {
 		t.Fatalf("typed folder kept: %q", h.cwd)
+	}
+}
+
+// TestLeadHandoffSameComputerAndCwd: handing off a chat on a paired
+// computer (herdr:<host>/<pane>) auto-selects that same computer and
+// pre-fills its folder; switching to another computer maps home paths to
+// ~/…, and switching back restores the exact source folder.
+func TestLeadHandoffSameComputerAndCwd(t *testing.T) {
+	if got := leadRefComputer("herdr:hq1234567890abcd/w1:p2"); got != "hq1234567890abcd" {
+		t.Fatalf("leadRefComputer remote = %q", got)
+	}
+	if got := leadRefPane("herdr:hq1234567890abcd/w1:p2"); got != "w1:p2" {
+		t.Fatalf("leadRefPane remote = %q", got)
+	}
+	if got := leadRefComputer("herdr:w1:p2"); got != "" {
+		t.Fatalf("leadRefComputer local = %q", got)
+	}
+	if got := leadRefComputer("alma:t1"); got != "" {
+		t.Fatalf("leadRefComputer alma = %q", got)
+	}
+
+	for _, c := range [][2]string{
+		{"/Users/me/workspace/projects/alma", "~/workspace/projects/alma"},
+		{"/Users/me", "~"},
+		{"/home/me/src/alma/", "~/src/alma"},
+		{`C:\Users\joe\code\app`, "~/code/app"},
+		{"/Users/Shared/repo", "/Users/Shared/repo"},
+		{`C:\Users\Public\docs`, `C:\Users\Public\docs`},
+		{"/opt/src", "/opt/src"},
+	} {
+		if got := leadGuessHomeCwd(c[0]); got != c[1] {
+			t.Errorf("leadGuessHomeCwd(%q) = %q, want %q", c[0], got, c[1])
+		}
+	}
+
+	remoteDir := "/home/me/workspace/projects/alma"
+	hq := "hq1234567890abcd"
+	tg := &api.LeadTargets{
+		Agents:       []api.LeadTargetAgent{{ID: "alma", Installed: true}, {ID: "pi", Installed: true}},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}, {ID: "pc2", Label: "Studio"}},
+		Computer:     &hq,
+		Cwd:          &remoteDir,
+		DefaultAgent: "pi",
+	}
+	h := &leadHandoff{from: "herdr:" + hq + "/w1:p2"}
+	h.applyTargets(tg, "", "/Users/laptop")
+	if h.computer != hq || h.fromComputer != hq || h.cwd != remoteDir {
+		t.Fatalf("same remote computer not selected/filled: %+v", h)
+	}
+	// Switching from hq to This computer maps hq's home folder to ~/…
+	h.setComputerWithHome("", "/Users/laptop")
+	if h.computer != "" || h.cwd != "~/workspace/projects/alma" {
+		t.Fatalf("switch to local: %+v", h)
+	}
+	// Switching back to hq restores hq's exact folder.
+	h.setComputerWithHome(hq, "/Users/laptop")
+	if h.computer != hq || h.cwd != remoteDir {
+		t.Fatalf("switch back to hq: %+v", h)
+	}
+	// Switching to a third computer maps to ~/…
+	h.setComputerWithHome("pc2", "/Users/laptop")
+	if h.computer != "pc2" || h.cwd != "~/workspace/projects/alma" {
+		t.Fatalf("switch to pc2: %+v", h)
+	}
+
+	// Fallback cwd when an older server returns nil cwd and nil computer.
+	tgOld := &api.LeadTargets{
+		Agents:       []api.LeadTargetAgent{{ID: "pi", Installed: true}},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}},
+		DefaultAgent: "pi",
+	}
+	h2 := &leadHandoff{from: "herdr:" + hq + "/w1:p2"}
+	h2.applyTargets(tgOld, "/Users/me/workspace/alma", "/Users/laptop")
+	if h2.computer != hq || h2.cwd != "/Users/me/workspace/alma" {
+		t.Fatalf("fallback cwd + ref computer: %+v", h2)
 	}
 }
 

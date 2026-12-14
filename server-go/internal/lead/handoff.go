@@ -123,12 +123,13 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 		}
 	}
 	computers := s.computers(ctx)
-	var cwd, projectID any
+	var computer, cwd, projectID any
 	if r, ok := q.Val("ref").(string); ok {
 		if p := ParseRef(r); p != nil {
-			s.mu.Lock()
-			d := s.describe(ctx, p)
-			s.mu.Unlock()
+			d := s.describeRef(ctx, p)
+			if p.Kind == "herdr" && p.ComputerID != "" {
+				computer = p.ComputerID
+			}
 			cwd, projectID = nullIfEmpty(d.cwd), nullIfEmpty(d.projectID)
 		}
 	}
@@ -158,6 +159,7 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 	out := jsonx.NewObject()
 	out.Set("agents", agents)
 	out.Set("computers", comps)
+	out.Set("computer", computer)
 	out.Set("cwd", cwd)
 	out.Set("projectId", projectID)
 	out.Set("defaultAgent", def)
@@ -190,8 +192,8 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if n, ok := b.Val("note").(string); ok {
 		note = slice16(jsonx.TrimJS(n), 8000)
 	}
+	d := s.describeRef(ctx, fromP)
 	s.mu.Lock()
-	d := s.describe(ctx, fromP)
 	var fromComputer *Computer
 	if fromP.Kind == "herdr" && fromP.ComputerID != "" {
 		fromComputer = s.computerLabel(fromP.ComputerID)
@@ -230,8 +232,9 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if computer != nil {
 		toCompID = computer.ID
 	}
+	sameComputer := fromCompID == toCompID
 	sessionFileOn := ""
-	if fromCompID != toCompID {
+	if !sameComputer {
 		sessionFileOn = "the computer it was handed off from"
 		if fromComputer != nil {
 			sessionFileOn = fromComputer.Label
@@ -264,7 +267,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		s.mu.Unlock()
 	} else {
 		cwd := trimmed(to.Val("cwd"))
-		if cwd == "" && computer == nil {
+		if cwd == "" && sameComputer {
 			cwd = d.cwd
 		}
 		workspace := trimmed(to.Val("workspace"))
@@ -284,7 +287,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		if model != "" {
 			hb.Set("args", []any{"--model", model})
 		}
-		pane, err := s.startHerdr(ctx, computer, hb)
+		pane, err := s.startHerdr(ctx, computer, hb, !sameComputer)
 		if err != nil {
 			return nil, err
 		}

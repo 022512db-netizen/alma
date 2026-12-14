@@ -266,7 +266,7 @@ func (o *orderedStrings) del(k string) {
 }
 
 type remoteChat struct {
-	agent, status, title string
+	agent, status, title, cwd string
 }
 
 type remoteCache struct {
@@ -615,7 +615,9 @@ type desc struct {
 	title, agent, cwd, projectID string
 }
 
-// describe is a conversation's title and agent, as well as can be told.
+// describe is a conversation's title, agent and folder, as well as can be
+// told without waiting on another computer; s.mu held. Callers that can
+// wait should use describeRef so a chat on another computer is read too.
 func (s *Service) describe(ctx context.Context, p *Ref) desc {
 	if p.Kind == "alma" {
 		t := s.host().Thread(ctx, p.ThreadID)
@@ -629,6 +631,19 @@ func (s *Service) describe(ctx context.Context, p *Ref) desc {
 		return desc{title: title, agent: "alma", cwd: t.Cwd, projectID: t.ProjectID}
 	}
 	if p.ComputerID != "" {
+		if c := s.remote[p.ComputerID]; c != nil {
+			if chat, ok := c.chats[p.Pane]; ok {
+				agent := "claude"
+				if IsAgent(chat.agent) {
+					agent = chat.agent
+				}
+				title := chat.title
+				if title == "" {
+					title = AgentLabel(agent)
+				}
+				return desc{title: title, agent: agent, cwd: chat.cwd}
+			}
+		}
 		return desc{title: "Chat", agent: "claude"}
 	}
 	pane := s.snapPanes()[p.Pane]
@@ -644,6 +659,17 @@ func (s *Service) describe(ctx context.Context, p *Ref) desc {
 		d.cwd = pane.Cwd
 	}
 	return d
+}
+
+// describeRef is describe after warming the remote computer's chat list
+// when p is a herdr chat on another computer; s.mu must not be held.
+func (s *Service) describeRef(ctx context.Context, p *Ref) desc {
+	if p.Kind == "herdr" && p.ComputerID != "" {
+		s.remotePanes(ctx, p.ComputerID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.describe(ctx, p)
 }
 
 // ── Leads ────────────────────────────────────────────────────────
@@ -1185,9 +1211,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	leadDesc := s.describe(ctx, leadP)
-	s.mu.Unlock()
+	leadDesc := s.describeRef(ctx, leadP)
 	cwd, workspace := trimmed(b.Val("cwd")), trimmed(b.Val("workspace"))
 	var agent string
 	if b.Has("agent") {
@@ -1254,8 +1278,16 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		s.changed(leadRef, ref)
 		return s.view(ctx, child), nil
 	}
+	fromCompID, toCompID := "", ""
+	if leadP.Kind == "herdr" {
+		fromCompID = leadP.ComputerID
+	}
+	if computer != nil {
+		toCompID = computer.ID
+	}
+	sameComputer := fromCompID == toCompID
 	where := cwd
-	if where == "" && workspace == "" {
+	if where == "" && workspace == "" && (sameComputer || fromCompID == "") {
 		where = leadDesc.cwd
 	}
 	body := jsonx.NewObject()
@@ -1271,15 +1303,11 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if model != "" {
 		body.Set("args", []any{"--model", model})
 	}
-	pane, err := s.startHerdr(ctx, computer, body)
+	pane, err := s.startHerdr(ctx, computer, body, !sameComputer)
 	if err != nil {
 		return nil, err
 	}
-	compID := ""
-	if computer != nil {
-		compID = computer.ID
-	}
-	ref := HerdrRef(pane, compID)
+	ref := HerdrRef(pane, toCompID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	child, err := s.addChild(l, &childRec{Ref: ref, Agent: agent, Computer: computer, Title: title, Origin: "spawn", Brief: brief}, "")
@@ -1304,10 +1332,12 @@ func (s *Service) home() string {
 }
 
 // startHerdr opens a herdr chat with the body's text here or on computer;
-// its pane id.
-func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *jsonx.Object) (string, error) {
+// its pane id. translateLocalCwd turns a folder under this computer's home
+// into ~/… for another computer; false when the folder already belongs to
+// computer (e.g. handing off on that same computer).
+func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *jsonx.Object, translateLocalCwd bool) (string, error) {
 	if computer != nil {
-		if cwd, _ := body.Val("cwd").(string); cwd != "" {
+		if cwd, _ := body.Val("cwd").(string); cwd != "" && translateLocalCwd {
 			body = jsonx.DeepClone(body).(*jsonx.Object)
 			body.Set("cwd", remoteCwd(cwd, s.home()))
 		}
@@ -1496,9 +1526,9 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 	if ref == leadRef {
 		return nil, errf(400, "a lead cannot lead itself")
 	}
+	d := s.describeRef(ctx, p)
 	s.mu.Lock()
 	l := s.ensureLead(ctx, leadRef, leadP, "")
-	d := s.describe(ctx, p)
 	var computer *Computer
 	if p.Kind == "herdr" && p.ComputerID != "" {
 		computer = s.computerLabel(p.ComputerID)
