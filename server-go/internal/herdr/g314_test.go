@@ -77,8 +77,9 @@ func TestG314CodexMentions(t *testing.T) {
 		`{"name":"plan","description":"Bundled","source":"skill"}`+machine+`]}` {
 		t.Fatal(got)
 	}
-	// Another agent's mentions: none; an unknown agent's: none.
-	for _, target := range []string{"/api/herdr/commands?agent=claude&pane=p1&kind=mentions", "/api/herdr/commands?agent=x&kind=mentions"} {
+	// Another agent's mentions: none (Claude Code's are its subagents,
+	// G_ATAGENT); an unknown agent's: none.
+	for _, target := range []string{"/api/herdr/commands?agent=pi&pane=p1&kind=mentions", "/api/herdr/commands?agent=x&kind=mentions"} {
 		if got := get(target); got != `{"commands":[]}` {
 			t.Fatalf("%s: %s", target, got)
 		}

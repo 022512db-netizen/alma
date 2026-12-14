@@ -41,7 +41,7 @@ import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './works
 import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, WorktreeError } from './worktree';
 import { macDisplayName } from '../mobile-identity';
 import { sysInfo } from '../legion/sysinfo';
-import { listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
+import { listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
 import { agentLaunch } from './agent-models';
 import { HERDR_AGENT_KINDS, forgetInstalledAgents, installedAgentKinds, installedAgentKindsInWsl, wslDistroOfWorkspace } from './installed-agents';
 import { HerdrHub, type HerdrHubMessage, type HerdrStatusChange } from './hub';
@@ -4712,8 +4712,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
             codexHome: process.env.CODEX_HOME,
         };
-        // kind=mentions: the "$" list, codex's skills (Discord: xsw).
-        if (req.query.kind === 'mentions') return res.json({ commands: agent === 'codex' ? listCodexSkills(roots) : [] });
+        // kind=mentions: codex's "$" list, its skills (Discord: xsw); Claude
+        // Code's "@" one, its subagents (X: @Michael25651150).
+        if (req.query.kind === 'mentions')
+            return res.json({ commands: agent === 'codex' ? listCodexSkills(roots) : agent === 'claude' ? listClaudeAgents(roots) : [] });
         const commands = listAgentCommands(agent, roots);
         res.json({ commands });
     });

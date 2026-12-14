@@ -6836,6 +6836,7 @@
             "toBottom": "Scroll to bottom"
         },
         "composer": {
+            "subagents": "Subagents",
             "placeholder": "Message {{name}}",
             "attach": "Attach files",
             "send": "Send",

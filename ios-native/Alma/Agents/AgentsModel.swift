@@ -678,6 +678,17 @@ final class AgentsModel {
         return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
     }
 
+    /// What the pane's agent takes after "@" or "$" (Claude Code's
+    /// subagents, codex's skills), from its folders on the Mac; none from
+    /// one too old to say.
+    func mentions(for pane: HerdrPane) async -> [AgentCommand] {
+        var c = URLComponents()
+        c.path = "/api/herdr/commands"
+        c.queryItems = [URLQueryItem(name: "kind", value: "mentions"), URLQueryItem(name: "agent", value: pane.agent ?? ""), URLQueryItem(name: "pane", value: pane.id)]
+        guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
+        return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
+    }
+
     func sendText(_ pane: HerdrPane, _ text: String) async throws {
         _ = try await call("pane.send_text", ["pane_id": .string(pane.id), "text": .string(text)], keyed: true)
     }

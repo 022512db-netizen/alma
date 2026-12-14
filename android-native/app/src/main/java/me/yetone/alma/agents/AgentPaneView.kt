@@ -2891,15 +2891,24 @@ private fun AgentComposer(
     // The reader closed the list (Esc, a tap outside, Back): it stays
     // closed until the "/" is deleted and typed again. As on iOS.
     var slashClosed by remember { mutableStateOf(false) }
-    LaunchedEffect(text) { if (slashClosed && AgentCommand.slashQuery(text) == null) slashClosed = false }
+    /** What the agent takes after "@" or "$" (Claude Code's subagents,
+     *  codex's skills), read once it is typed (X: @Michael25651150). */
+    var mentions by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
+    val mentionSigil = AgentCommand.mentionSigil(pane.agent)
+    LaunchedEffect(text) {
+        if (slashClosed && AgentCommand.slashQuery(text) == null && mentionSigil?.let { AgentCommand.mentionQuery(text, it) } == null) slashClosed = false
+    }
     val slash = if (slashClosed) null else AgentCommand.slashQuery(text)
+    // The "@name" or "$name" being typed at the end, as on iOS.
+    val mention = if (slashClosed || slash != null || mentionSigil == null) null else AgentCommand.mentionQuery(text, mentionSigil)?.first
+    val listShown = slash != null || mention != null
     val imeUp = WindowInsets.isImeVisible
     var imeWasUp by remember { mutableStateOf(imeUp) }
     LaunchedEffect(imeUp) {
-        if (imeWasUp && !imeUp && slash != null) slashClosed = true
+        if (imeWasUp && !imeUp && listShown) slashClosed = true
         imeWasUp = imeUp
     }
-    BackHandler(enabled = slash != null) { slashClosed = true }
+    BackHandler(enabled = listShown) { slashClosed = true }
     // What was typed and attached here before, back as it was left.
     LaunchedEffect(pane.id) {
         val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
@@ -3346,6 +3355,19 @@ private fun AgentComposer(
                 }
             }
         }
+        AnimatedVisibility(mention != null && mentionSigil != null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf("") }
+            if (mention != null) last = mention
+            LaunchedEffect(pane.id) {
+                if (mentions == null) mentions = agents.mentions(pane)
+            }
+            val sigil = mentionSigil ?: '@'
+            SlashCommandList(AgentCommand.matchingMentions(last, mentions.orEmpty(), sigil), sigil.toString()) { command ->
+                Haptics.selection()
+                val at = AgentCommand.mentionQuery(text, sigil)?.second ?: return@SlashCommandList
+                text = text.substring(0, at) + AgentCommand.mentionText(command.name, sigil) + " "
+            }
+        }
         val shownError = error
         val shownNotice = notice
         if (shownError != null) {
@@ -3485,12 +3507,12 @@ private fun AgentComposer(
                 focusRequest = focusRequest + draftFocus,
                 onReturn = { if (canSend) submit() },
                 onEscape = {
-                    if (slash != null) {
+                    if (listShown) {
                         slashClosed = true
                         true
                     } else false
                 },
-                onFocusLost = { if (slash != null) slashClosed = true },
+                onFocusLost = { if (listShown) slashClosed = true },
             ) { images ->
                 for (image in images.take(6)) scope.launch { attach(image) }
             }
@@ -3609,7 +3631,7 @@ private class ComposerStash(val paneID: String, val text: String, val attachment
 
 /** The agent's slash commands above the field, narrowing as the name is typed. */
 @Composable
-private fun SlashCommandList(commands: List<AgentCommand>, pick: (AgentCommand) -> Unit) {
+private fun SlashCommandList(commands: List<AgentCommand>, sigil: String = "/", pick: (AgentCommand) -> Unit) {
     if (commands.isEmpty()) return
     Column(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
@@ -3628,7 +3650,7 @@ private fun SlashCommandList(commands: List<AgentCommand>, pick: (AgentCommand) 
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     T(
-                        "/${command.name}",
+                        sigil + command.name,
                         IosFont.subheadline.copy(fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace),
                         Theme.Text.primary, maxLines = 1,
                     )

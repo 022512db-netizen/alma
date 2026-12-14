@@ -1385,6 +1385,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 ["id": "s1", "kind": "user", "time": .string(Date.now.addingTimeInterval(-60).ISO8601Format()), "text": "Find every menu test"],
                 ["id": "s2", "kind": "assistant", "time": .string(Date.now.addingTimeInterval(-30).ISO8601Format()), "text": "Four menu tests, all in MenuUITests."],
             ]], "agent": ["type": "Explore", "finished": true]]
+        } else if path.hasPrefix("/api/herdr/commands"), path.contains("kind=mentions") {
+            // Claude Code's subagents, the "@" list (X: @Michael25651150).
+            json = ["commands": [
+                ["name": "code-reviewer", "description": "Reviews the diff for bugs before a commit", "source": "agent"],
+                ["name": "tools:tester", "description": "Writes and runs the tests", "source": "agent"],
+                ["name": "general-purpose", "description": "Researches complex questions, searches code and runs multi-step tasks", "source": "agent"],
+                ["name": "Explore", "description": "Explores a codebase fast: finds files, searches code, answers questions about it", "source": "agent"],
+            ]]
         } else if path.hasPrefix("/api/herdr/commands") {
             json = ["commands": [
                 ["name": "ship", "description": "Bump the version, tag and release", "source": "command"],

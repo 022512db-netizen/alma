@@ -14,7 +14,7 @@ export interface AgentCommand {
     description: string;
     /** What goes after the name (`<file>`), when the command says. */
     hint?: string;
-    source: 'command' | 'skill' | 'prompt';
+    source: 'command' | 'skill' | 'prompt' | 'agent';
 }
 
 const MAX_ENTRIES = 400;
@@ -222,6 +222,67 @@ export function listCodexSkills(roots: CommandRoots): AgentCommand[] {
     add(path.join(roots.home, '.agents', 'skills'));
     add(path.join(home, 'skills', '.system'));
     if (process.platform !== 'win32') add('/etc/codex/skills');
+    return found;
+}
+
+/** Claude Code's own subagents, which its "@" lists after the user's. */
+export const CLAUDE_BUILTIN_AGENTS: AgentCommand[] = [
+    { name: 'general-purpose', description: 'Researches complex questions, searches code and runs multi-step tasks', source: 'agent' },
+    { name: 'Explore', description: 'Explores a codebase fast: finds files, searches code, answers questions about it', source: 'agent' },
+    { name: 'Plan', description: 'Designs an implementation plan before any code is written', source: 'agent' },
+];
+
+/** A name Claude Code takes after `@agent-` (its own mention pattern is `[\w:.@-]+`). */
+const AGENT_NAME = /^[\w:.@-]+$/;
+
+/** Whether a file's YAML frontmatter has `key`, as Claude Code requires `name` and `description` of an agent. */
+function frontmatterHas(text: string, key: string): boolean {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+    return !!fm && fm[1].split(/\r?\n/).some(line => line.toLowerCase().startsWith(`${key}:`));
+}
+
+/**
+ * Claude Code's subagents, for the composer's "@" list: Claude Code runs
+ * the one a message names as `@agent-<name>`, and its own TUI lists them
+ * when "@" is typed (X: @Michael25651150). Where Claude Code looks, the
+ * first of a name winning: the project's .claude/agents from the pane's
+ * folder up to the repository's top (not the home folder, the user's),
+ * the user's (CLAUDE_CONFIG_DIR's and ~/.claude's), the plugins' as
+ * `plugin:name`, then its built-in ones. An agent is a Markdown file with
+ * `name` and `description` in its frontmatter, in the folder or one in it.
+ */
+export function listClaudeAgents(roots: CommandRoots): AgentCommand[] {
+    const found: AgentCommand[] = [];
+    const seen = new Set<string>();
+    const add = (dir: string, under: (n: string) => string = n => n) => {
+        for (const item of markdownCommands(dir, true)) {
+            if (found.length >= MAX_ENTRIES) return;
+            const text = head(item.file);
+            if (!frontmatterHas(text, 'description')) continue;
+            const d = describeCommand(text);
+            if (!d.name || !AGENT_NAME.test(d.name)) continue;
+            const name = under(d.name);
+            if (seen.has(name)) continue;
+            seen.add(name);
+            // A description often runs on into examples after a "\n".
+            found.push({ name, description: d.description.split('\\n')[0].trim(), source: 'agent' });
+        }
+    };
+    const home = path.resolve(roots.home);
+    if (roots.cwd) {
+        for (const dir of ancestorsToRepoTop(roots.cwd)) {
+            if (dir === home) break;
+            add(path.join(dir, '.claude', 'agents'));
+        }
+    }
+    const configs = [...new Set([roots.claudeConfigDir, path.join(roots.home, '.claude')].filter((d): d is string => !!d))];
+    for (const dir of configs) add(path.join(dir, 'agents'));
+    for (const dir of configs) {
+        for (const plugin of claudePlugins(dir, roots.cwd)) add(path.join(plugin.dir, 'agents'), n => `${plugin.name}:${n}`);
+    }
+    for (const a of CLAUDE_BUILTIN_AGENTS) {
+        if (!seen.has(a.name)) found.push(a);
+    }
     return found;
 }
 

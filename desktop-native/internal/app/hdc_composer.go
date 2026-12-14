@@ -55,7 +55,7 @@ type hdcDraft struct {
 	own    []herdr.SlashCommand
 	ownFor string
 	ownAt  time.Time // when ownFor's list was asked for (SWR's 60s dedupe)
-	// The "$" list: codex's skills, asked for as own is.
+	// The mention list ("$" codex's skills, "@" Claude Code's subagents), asked for as own is.
 	mentions    []herdr.SlashCommand
 	mentionsFor string
 	mentionsAt  time.Time
@@ -503,10 +503,12 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(builtins, d.own), query)
 	}
 	// The "$" list: codex's skills, while a "$name" is typed at the end, as
-	// codex's own composer lists them (Discord: xsw).
+	// codex's own composer lists them (Discord: xsw); the "@" list: Claude
+	// Code's subagents, as its own lists them (X: @Michael25651150).
+	mSigil := herdr.MentionSigil(agent)
 	mQuery, mAt, mAsked := "", 0, false
-	if !asked && agent == "codex" && len(d.atts) == 0 {
-		mQuery, mAt, mAsked = herdr.MentionQuery(d.text)
+	if !asked && mSigil != "" && len(d.atts) == 0 {
+		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
 	}
 	if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {
 		d.mentionsFor, d.mentionsAt = agent, time.Now()
@@ -524,7 +526,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	sigil := "/"
 	if mAsked {
-		sigil, matches = "$", herdr.MatchSlashCommands(d.mentions, mQuery)
+		sigil, matches = mSigil, herdr.MatchMentions(mSigil, d.mentions, mQuery)
 	}
 	if d.closed && d.closedAt != d.text {
 		d.closed = false
@@ -535,7 +537,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	pick := func(cmd herdr.SlashCommand) {
 		if mAsked {
-			d.text = d.text[:mAt] + "$" + cmd.Name + " "
+			d.text = d.text[:mAt] + herdr.MentionText(mSigil, cmd.Name) + " "
 		} else {
 			d.text = "/" + cmd.Name + " "
 		}
@@ -917,7 +919,7 @@ func (a *App) hdcAnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
 
 // hdcSlashPicker is the PromptsPicker of the agent's commands, over the box.
 // sigil is what the names are typed after: "/" for commands, "$" for
-// codex's skills.
+// codex's skills, "@" for Claude Code's subagents.
 func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, anchor ui.Element, matches []herdr.SlashCommand, open bool,
 	sigil string, pick func(herdr.SlashCommand)) {
 	if !open && !d.pop.open && !d.pop.pres.leaving {
@@ -933,8 +935,11 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 		panel.KeepFocus()
 		ui.Column(c).Radius(radiusMd).Border(1, p.Border).Background(p.Popover).Clip().Children(func() {
 			title := i18n.T("chat.commands", "Commands")
-			if sigil == "$" {
+			switch sigil {
+			case "$":
 				title = i18n.T("chat.skills.title", "Skills")
+			case "@":
+				title = i18n.T("herdr.composer.subagents", "Subagents")
 			}
 			ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground).Padding(4.875, 6.5)
 			ui.Scroll(c).MaxHeight(240).Padding(3.25).Children(func() {
@@ -953,7 +958,11 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 						row.Background(p.Foreground.Alpha(0.05))
 					}
 					row.Transition(colorFade(150 * time.Millisecond)).Children(func() {
-						ui.Icon(c, luTerminal).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+						icon := luTerminal
+						if sigil == "@" {
+							icon = luAtSign
+						}
+						ui.Icon(c, icon).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 							a.tkSlashLabel(c, p, it)
 							ui.Text(c, it.desc).FontSize(textXs).LineHeight(lhXs).TextColor(cmpGray500).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)

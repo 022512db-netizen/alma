@@ -6821,6 +6821,7 @@
             "toBottom": "滚动到底部"
         },
         "composer": {
+            "subagents": "子 Agent",
             "placeholder": "给 {{name}} 发消息",
             "attach": "添加文件",
             "send": "发送",

@@ -283,8 +283,10 @@ func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []Slas
 	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
 }
 
-// Mentions is GET /api/herdr/commands?kind=mentions: what "$" lists in the
-// agent's composer, codex's skills (Discord: xsw). nil for other agents.
+// Mentions is GET /api/herdr/commands?kind=mentions: what the agent's
+// composer lists after its MentionSigil, codex's skills on "$" (Discord:
+// xsw), Claude Code's subagents on "@" (X: @Michael25651150). nil for
+// other agents.
 func (b *ChatBackend) Mentions(ctx context.Context, paneID, agent string) []SlashCommand {
 	r, err := b.Get(ctx, "/api/herdr/commands?kind=mentions&pane="+chatEncodeURI(paneID)+"&agent="+chatEncodeURI(agent))
 	if err != nil || !r.OK {

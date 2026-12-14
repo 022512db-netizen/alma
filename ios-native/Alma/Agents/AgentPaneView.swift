@@ -3968,6 +3968,9 @@ private struct AgentComposer: View {
     @State private var claudeLaunch: AgentLaunch?
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
+    /// What the agent takes after "@" or "$" (Claude Code's subagents,
+    /// codex's skills), read once it is typed.
+    @State private var mentions: [AgentCommand]?
     /// The reader closed the list (Esc, a tap outside): it stays closed
     /// until the "/" is deleted and typed again.
     @State private var slashClosed = false
@@ -3994,6 +3997,18 @@ private struct AgentComposer: View {
         guard !slashClosed else { return nil }
         return AgentCommand.slashQuery(text)
     }
+
+    /// The "@name" (Claude Code's subagents) or "$name" (codex's skills)
+    /// being typed at the end of the draft, as the desktop lists them
+    /// (X: @Michael25651150).
+    private var mentionQuery: (query: String, sigil: Character)? {
+        guard !slashClosed, slashQuery == nil, let sigil = AgentCommand.mentionSigil(pane.agent),
+              let m = AgentCommand.mentionQuery(text, sigil: sigil) else { return nil }
+        return (m.query, sigil)
+    }
+
+    /// A list over the field is open: "/" commands or mentions.
+    private var listShown: Bool { slashQuery != nil || mentionQuery != nil }
 
     /// An empty composer offers the microphone where Send would be.
     private var showsMic: Bool {
@@ -4090,6 +4105,19 @@ private struct AgentComposer: View {
                     commands = AgentCommand.builtIn(pane.agent) + (await agents.commands(for: pane))
                 }
             }
+            if let m = mentionQuery {
+                SlashCommandList(commands: AgentCommand.matchingMentions(m.query, in: mentions ?? [], sigil: m.sigil), sigil: String(m.sigil)) { command in
+                    Haptics.selection()
+                    guard let now = AgentCommand.mentionQuery(text, sigil: m.sigil) else { return }
+                    text = String(text[..<now.start]) + AgentCommand.mentionText(command.name, sigil: m.sigil) + " "
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.floatUp)
+                .task {
+                    guard mentions == nil else { return }
+                    mentions = await agents.mentions(for: pane)
+                }
+            }
             if let error {
                 Text(error).font(.caption).foregroundStyle(Theme.Text.destructive)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Theme.Spacing.gutter)
@@ -4175,11 +4203,11 @@ private struct AgentComposer: View {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
                                        onReturn: { if canSend { submit() } },
                                        onEscape: {
-                                           guard slashQuery != nil else { return false }
+                                           guard listShown else { return false }
                                            slashClosed = true
                                            return true
                                        },
-                                       onEndEditing: { if slashQuery != nil { slashClosed = true } }) { images in
+                                       onEndEditing: { if listShown { slashClosed = true } }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
@@ -4247,6 +4275,7 @@ private struct AgentComposer: View {
         .animation(Motion.snappy, value: ships)
         .animation(Motion.snappy, value: text.isEmpty)
         .animation(Motion.snappy, value: slashQuery == nil)
+        .animation(Motion.snappy, value: mentionQuery == nil)
         .animation(Motion.snappy, value: attachments.map(\.id))
         .animation(Motion.snappy, value: error)
         .animation(Motion.snappy, value: notice)
@@ -4371,7 +4400,8 @@ private struct AgentComposer: View {
             }
             // An edit's words aren't the draft; the draft waits in the stash.
             if editing.wrappedValue == nil { AgentComposerDrafts.saveText(pane.id, now, mac: mac) }
-            if slashClosed, AgentCommand.slashQuery(now) == nil { slashClosed = false }
+            if slashClosed, AgentCommand.slashQuery(now) == nil,
+               AgentCommand.mentionSigil(pane.agent).flatMap({ AgentCommand.mentionQuery(now, sigil: $0) }) == nil { slashClosed = false }
         }
         .onDisappear {
             dictation.cancel()
@@ -5097,6 +5127,42 @@ struct AgentCommand: Identifiable, Equatable {
         return String(text.dropFirst())
     }
 
+    /// What the agent's composer lists mentions after (GET
+    /// /api/herdr/commands?kind=mentions): "$" for codex's skills, "@" for
+    /// Claude Code's subagents (X: @Michael25651150); nil for one with none.
+    static func mentionSigil(_ agent: String?) -> Character? {
+        switch agent {
+        case "codex": "$"
+        case "claude": "@"
+        default: nil
+        }
+    }
+
+    /// The "@name" (or "$name") being typed at the end of the text, at its
+    /// start or after a space (a mail address's "@" is none): the name so
+    /// far, and where the sigil is.
+    static func mentionQuery(_ text: String, sigil: Character) -> (query: String, start: String.Index)? {
+        guard let at = text.lastIndex(of: sigil) else { return nil }
+        if at > text.startIndex, !text[text.index(before: at)].isWhitespace { return nil }
+        let name = text[text.index(after: at)...]
+        guard name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_:.-".contains($0)) }) else { return nil }
+        return (String(name), at)
+    }
+
+    /// The mentions whose names match, "agent-" typed in front of a
+    /// subagent's or not.
+    static func matchingMentions(_ query: String, in all: [AgentCommand], sigil: Character) -> [AgentCommand] {
+        var q = query
+        if sigil == "@", q.lowercased().hasPrefix("agent-") { q = String(q.dropFirst(6)) }
+        return matching(q, in: all)
+    }
+
+    /// What a picked mention puts in the message: "@agent-<name>", the
+    /// form Claude Code takes typed or pasted, or codex's "$<name>".
+    static func mentionText(_ name: String, sigil: Character) -> String {
+        sigil == "@" ? "@agent-\(name)" : "\(sigil)\(name)"
+    }
+
     /// Names starting with what was typed first, then names containing it.
     static func matching(_ query: String, in all: [AgentCommand]) -> [AgentCommand] {
         let q = query.lowercased()
@@ -5110,6 +5176,8 @@ struct AgentCommand: Identifiable, Equatable {
 /// The agent's slash commands above the field, narrowing as the name is typed.
 private struct SlashCommandList: View {
     let commands: [AgentCommand]
+    /// What the names are typed after: "/", or "@" and "$" for mentions.
+    var sigil = "/"
     let pick: (AgentCommand) -> Void
 
     var body: some View {
@@ -5119,7 +5187,7 @@ private struct SlashCommandList: View {
                     ForEach(commands) { command in
                         Button { pick(command) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text("/\(command.name)")
+                                Text(verbatim: sigil + command.name)
                                     .font(.subheadline.weight(.semibold).monospaced())
                                     .foregroundStyle(Theme.Text.primary)
                                     .fixedSize()

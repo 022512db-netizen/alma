@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { describeCommand, listAgentCommands, listCodexSkills, wslCommandRoots } from './commands';
+import { CLAUDE_BUILTIN_AGENTS, describeCommand, listAgentCommands, listClaudeAgents, listCodexSkills, wslCommandRoots } from './commands';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-commands-')));
 const home = path.join(base, 'home');
@@ -153,6 +153,75 @@ describe("pi's shared .agents skills", () => {
         write(path.join(base, '.agents', 'skills', 'outside', 'SKILL.md'), '---\ndescription: Outside\n---\n');
         const names = listAgentCommands('pi', { home, cwd: sub }).map(c => c.name);
         expect(names).toEqual(['fix', 'skill:brave-search', 'skill:local', 'skill:repo-wide', 'skill:shared']);
+    });
+});
+
+describe("Claude Code's subagents, the @ list (X: @Michael25651150)", () => {
+    const abase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-agents-')));
+    const ahome = path.join(abase, 'home');
+    const config = path.join(abase, 'config');
+    const top = path.join(abase, 'repo');
+    const proj = path.join(top, 'pkg', 'app');
+    fs.mkdirSync(path.join(top, '.git'), { recursive: true });
+    write(path.join(proj, '.claude', 'agents', 'reviewer.md'), '---\nname: code-reviewer\ndescription: Reviews code for bugs\ntools: Read, Grep\n---\nYou review code.');
+    write(path.join(proj, '.claude', 'agents', 'nested', 'db.md'), '---\nname: db-expert\ndescription: "Knows the schema\\n\\nExamples: <example>…</example>"\n---\n');
+    write(path.join(proj, '.claude', 'agents', 'noname.md'), '---\ndescription: No name, not an agent\n---\n');
+    write(path.join(proj, '.claude', 'agents', 'nodesc.md'), '---\nname: no-desc\n---\nNo description, not an agent');
+    write(path.join(proj, '.claude', 'agents', 'plain.md'), 'Not an agent at all');
+    write(path.join(proj, '.claude', 'agents', 'odd.md'), '---\nname: odd name\ndescription: Odd\n---\n');
+    write(path.join(top, '.claude', 'agents', 'top.md'), '---\nname: top-agent\ndescription: From the top\n---\n');
+    write(path.join(abase, '.claude', 'agents', 'above.md'), '---\nname: above\ndescription: Above the repository\n---\n');
+    write(path.join(config, 'agents', 'reviewer.md'), "---\nname: code-reviewer\ndescription: The user's reviewer\n---\n");
+    write(path.join(config, 'agents', 'writer.md'), '---\nname: writer\ndescription: |\n  Writes docs\n---\nYou write docs.');
+    write(path.join(ahome, '.claude', 'agents', 'explore.md'), '---\nname: Explore\ndescription: My own Explore\n---\n');
+    const plugin = path.join(ahome, 'plugins', 'cache', 'tools');
+    write(
+        path.join(ahome, '.claude', 'plugins', 'installed_plugins.json'),
+        JSON.stringify({
+            version: 2,
+            plugins: {
+                'tools@market': [{ scope: 'user', installPath: plugin }],
+                'off@market': [{ scope: 'user', installPath: `${plugin}-off` }],
+            },
+        })
+    );
+    write(path.join(ahome, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'off@market': false } }));
+    write(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'tools' }));
+    write(path.join(plugin, 'agents', 'tester.md'), '---\nname: tester\ndescription: Writes tests\n---\n');
+    write(path.join(`${plugin}-off`, 'agents', 'hidden.md'), '---\nname: hidden\ndescription: Switched off\n---\n');
+    afterAll(() => fs.rmSync(abase, { recursive: true, force: true }));
+    const builtins = CLAUDE_BUILTIN_AGENTS.filter(a => a.name !== 'Explore');
+
+    it("lists the project's up to the repository's top, the user's, the plugins' and the built-in ones, the first of a name winning", () => {
+        expect(listClaudeAgents({ home: ahome, cwd: proj, claudeConfigDir: config })).toEqual([
+            { name: 'db-expert', description: 'Knows the schema', source: 'agent' },
+            { name: 'code-reviewer', description: 'Reviews code for bugs', source: 'agent' },
+            { name: 'top-agent', description: 'From the top', source: 'agent' },
+            { name: 'writer', description: 'You write docs.', source: 'agent' },
+            { name: 'Explore', description: 'My own Explore', source: 'agent' },
+            { name: 'tools:tester', description: 'Writes tests', source: 'agent' },
+            ...builtins,
+        ]);
+    });
+
+    it('lists the user\'s, the plugins\' and the built-in ones with no pane', () => {
+        expect(listClaudeAgents({ home: ahome, cwd: null, claudeConfigDir: config }).map(a => a.name)).toEqual([
+            'code-reviewer',
+            'writer',
+            'Explore',
+            'tools:tester',
+            ...builtins.map(a => a.name),
+        ]);
+    });
+
+    it('stops at the home folder, which holds the user\'s', () => {
+        const inHome = path.join(ahome, 'scratch');
+        fs.mkdirSync(inHome, { recursive: true });
+        expect(listClaudeAgents({ home: ahome, cwd: inHome }).map(a => a.name)).toEqual(['Explore', 'tools:tester', ...builtins.map(a => a.name)]);
+    });
+
+    it('keeps them out of the / list', () => {
+        expect(listAgentCommands('claude', { home: ahome, cwd: proj, claudeConfigDir: config })).toEqual([]);
     });
 });
 

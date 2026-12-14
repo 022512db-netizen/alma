@@ -730,6 +730,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         return r.json?.get("commands")?.array.orEmpty().mapNotNull { AgentCommand.from(it) }
     }
 
+    /** What the pane's agent takes after "@" or "$" (Claude Code's
+     *  subagents, codex's skills), from its folders on the computer; none
+     *  from one too old to say. */
+    suspend fun mentions(pane: HerdrPane): List<AgentCommand> {
+        val path = "/api/herdr/commands?kind=mentions&agent=" + queryEncode(pane.agent ?: "") + "&pane=" + queryEncode(pane.id)
+        val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (r == null || !r.isOK) return emptyList()
+        return r.json?.get("commands")?.array.orEmpty().mapNotNull { AgentCommand.from(it) }
+    }
+
     suspend fun sendText(pane: HerdrPane, text: String) {
         call("pane.send_text", mapOf("pane_id" to pane.id, "text" to text), keyed = true)
     }

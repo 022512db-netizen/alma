@@ -590,6 +590,108 @@ func codexSkills(roots commandRoots) ([]agentCommand, bool) {
 	return found, ok
 }
 
+// claudeBuiltinAgents is CLAUDE_BUILTIN_AGENTS: Claude Code's own
+// subagents, which its "@" lists after the user's.
+var claudeBuiltinAgents = []agentCommand{
+	{name: "general-purpose", description: "Researches complex questions, searches code and runs multi-step tasks", source: "agent"},
+	{name: "Explore", description: "Explores a codebase fast: finds files, searches code, answers questions about it", source: "agent"},
+	{name: "Plan", description: "Designs an implementation plan before any code is written", source: "agent"},
+}
+
+// agentName is AGENT_NAME: a name Claude Code takes after "@agent-".
+var agentName = regexp.MustCompile(`^[A-Za-z0-9_:.@-]+$`)
+
+// frontmatterHas is frontmatterHas: whether the frontmatter has key, as
+// Claude Code requires name and description of an agent.
+func frontmatterHas(text, key string) bool {
+	group, _, ok := frontmatter(text)
+	if !ok {
+		return false
+	}
+	for _, line := range splitLines(group) {
+		if strings.HasPrefix(strings.ToLower(line), key+":") {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeAgents is listClaudeAgents: Claude Code's subagents, the "@" list
+// of its TUI, which runs the one a message names as @agent-<name> (X:
+// @Michael25651150). The project's .claude/agents from the folder up to the
+// repository's top (not the home folder), the user's, the plugins' as
+// plugin:name, then the built-in ones; the first of a name wins. ok=false
+// when Go would not give Node's answer.
+func claudeAgents(roots commandRoots) ([]agentCommand, bool) {
+	var found []agentCommand
+	seen := map[string]bool{}
+	ok := true
+	add := func(dir string, under func(string) string) {
+		items, good := markdownCommands(dir, true, "", 0)
+		if !good {
+			ok = false
+		}
+		for _, it := range items {
+			if len(found) >= maxCommandEntries {
+				return
+			}
+			text := commandHead(it.file)
+			if !frontmatterHas(text, "description") {
+				continue
+			}
+			name, desc, _, fine := describeCommand(text)
+			if !fine {
+				ok = false
+			}
+			if name == "" || !agentName.MatchString(name) {
+				continue
+			}
+			if under != nil {
+				name = under(name)
+			}
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			// A description often runs on into examples after a "\n".
+			desc, _, _ = strings.Cut(desc, `\n`)
+			found = append(found, agentCommand{name: name, description: jsonx.TrimJS(desc), source: "agent"})
+		}
+	}
+	home, err := filepath.Abs(roots.home)
+	if err != nil {
+		home = filepath.Clean(roots.home)
+	}
+	if roots.cwd != "" {
+		for _, dir := range ancestorsToRepoTop(roots.cwd) {
+			if dir == home {
+				break
+			}
+			add(filepath.Join(dir, ".claude", "agents"), nil)
+		}
+	}
+	var configs []string
+	for _, d := range []string{roots.claudeConfigDir, filepath.Join(roots.home, ".claude")} {
+		if d != "" && !contains(configs, d) {
+			configs = append(configs, d)
+		}
+	}
+	for _, dir := range configs {
+		add(filepath.Join(dir, "agents"), nil)
+	}
+	for _, dir := range configs {
+		for _, pl := range claudePlugins(dir, roots.cwd) {
+			add(filepath.Join(pl.dir, "agents"), func(n string) string { return pl.name + ":" + n })
+		}
+	}
+	for _, a := range claudeBuiltinAgents {
+		if !seen[a.name] {
+			found = append(found, a)
+		}
+	}
+	return found, ok
+}
+
 func contains(xs []string, x string) bool {
 	for _, y := range xs {
 		if y == x {
@@ -640,11 +742,14 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 			return httpx.ErrDefer
 		}
 	}
-	// kind=mentions: the "$" list, codex's skills (Discord: xsw).
+	// kind=mentions: codex's "$" list, its skills (Discord: xsw); Claude
+	// Code's "@" one, its subagents (X: @Michael25651150).
 	list, ok := []agentCommand(nil), true
 	switch {
 	case q["kind"] == "mentions" && agent == "codex":
 		list, ok = codexSkills(roots)
+	case q["kind"] == "mentions" && agent == "claude":
+		list, ok = claudeAgents(roots)
 	case q["kind"] != "mentions":
 		list, ok = listAgentCommands(agent, roots)
 	}

@@ -6771,6 +6771,7 @@
             "toBottom": "一番下へ"
         },
         "composer": {
+            "subagents": "サブエージェント",
             "placeholder": "{{name}} にメッセージ",
             "attach": "ファイルを添付",
             "send": "送信",

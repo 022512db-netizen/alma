@@ -45,4 +45,33 @@ class AgentCommandTest {
             java.util.Locale.setDefault(was)
         }
     }
+
+    // X (@Michael25651150): "@" in a Claude Code chat lists its subagents,
+    // "$" in a codex chat its skills. As on iOS.
+    @Test fun mentionSigilPerAgent() {
+        assertEquals('@', AgentCommand.mentionSigil("claude"))
+        assertEquals('$', AgentCommand.mentionSigil("codex"))
+        assertNull(AgentCommand.mentionSigil("pi"))
+        assertNull(AgentCommand.mentionSigil(null))
+    }
+
+    @Test fun mentionQueryAtTheEnd() {
+        assertEquals("code" to 4, AgentCommand.mentionQuery("ask @code", '@'))
+        assertEquals("" to 0, AgentCommand.mentionQuery("@", '@'))
+        assertEquals("agent-tools:te" to 0, AgentCommand.mentionQuery("@agent-tools:te", '@'))
+        assertEquals("rev" to 4, AgentCommand.mentionQuery("use \$rev", '$'))
+        assertNull(AgentCommand.mentionQuery("mail me@example", '@'))
+        assertNull(AgentCommand.mentionQuery("@code-reviewer look", '@'))
+        assertNull(AgentCommand.mentionQuery("@x", '$'))
+        assertNull(AgentCommand.mentionQuery("@读", '@'))
+    }
+
+    @Test fun mentionsMatchByName() {
+        val all = listOf(AgentCommand("code-reviewer", "Reviews code"), AgentCommand("tools:tester", "Writes tests for the code"), AgentCommand("Explore", "Explores a codebase"))
+        assertEquals(listOf("tools:tester"), AgentCommand.matchingMentions("te", all, '@').map { it.name })
+        assertEquals(listOf("Explore"), AgentCommand.matchingMentions("agent-exp", all, '@').map { it.name })
+        assertEquals(listOf("code-reviewer"), AgentCommand.matchingMentions("code", all, '@').map { it.name })
+        assertEquals("@agent-tools:tester", AgentCommand.mentionText("tools:tester", '@'))
+        assertEquals("\$deploy", AgentCommand.mentionText("deploy", '$'))
+    }
 }

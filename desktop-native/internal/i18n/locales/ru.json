@@ -6891,6 +6891,7 @@
             "queued_many": "В очереди: {{count}}"
         },
         "composer": {
+            "subagents": "Субагенты",
             "placeholder": "Написать {{name}}",
             "attach": "Прикрепить файлы",
             "send": "Отправить",

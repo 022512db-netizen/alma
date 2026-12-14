@@ -272,5 +272,38 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             if (!text.startsWith("/") || text.any { it.isWhitespace() }) return null
             return text.drop(1)
         }
+
+        /** What the agent's composer lists mentions after (GET
+         *  /api/herdr/commands?kind=mentions): '$' for codex's skills, '@'
+         *  for Claude Code's subagents (X: @Michael25651150); null for one
+         *  with none. As on iOS. */
+        fun mentionSigil(agent: String?): Char? = when (agent) {
+            "codex" -> '$'
+            "claude" -> '@'
+            else -> null
+        }
+
+        /** The "@name" (or "$name") being typed at the end of the text, at
+         *  its start or after a space (a mail address's "@" is none): the
+         *  name so far, and the sigil's index. */
+        fun mentionQuery(text: String, sigil: Char): Pair<String, Int>? {
+            val at = text.lastIndexOf(sigil)
+            if (at < 0) return null
+            if (at > 0 && !text[at - 1].isWhitespace()) return null
+            val name = text.substring(at + 1)
+            if (!name.all { it.code < 128 && (it.isLetterOrDigit() || it in "_:.-") }) return null
+            return name to at
+        }
+
+        /** The mentions whose names match, "agent-" typed in front of a
+         *  subagent's or not. */
+        fun matchingMentions(query: String, all: List<AgentCommand>, sigil: Char): List<AgentCommand> {
+            val q = if (sigil == '@' && query.lowercase().startsWith("agent-")) query.drop(6) else query
+            return matching(q, all)
+        }
+
+        /** What a picked mention puts in the message: "@agent-<name>", the
+         *  form Claude Code takes typed or pasted, or codex's "$<name>". */
+        fun mentionText(name: String, sigil: Char): String = if (sigil == '@') "@agent-$name" else "$sigil$name"
     }
 }

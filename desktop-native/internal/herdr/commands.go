@@ -319,17 +319,76 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 
 var reSlashQuery = regexp.MustCompile(`^/([\w:.-]*)$`)
 
-var reMentionQuery = regexp.MustCompile(`(^|\s)\$([\w:.-]*)$`)
+var reMentionQuery = map[string]*regexp.Regexp{
+	"$": regexp.MustCompile(`(^|\s)\$([\w:.-]*)$`),
+	"@": regexp.MustCompile(`(^|\s)@([\w:.-]*)$`),
+}
+
+// MentionSigil is what the agent's composer lists mentions after (GET
+// /api/herdr/commands?kind=mentions): "$" for codex's skills (Discord:
+// xsw), "@" for Claude Code's subagents (X: @Michael25651150); "" for an
+// agent with none.
+func MentionSigil(agent string) string {
+	switch agent {
+	case "codex":
+		return "$"
+	case "claude":
+		return "@"
+	}
+	return ""
+}
 
 // MentionQuery is the "$name" being typed at the end of text, as codex's
 // composer lists its skills on "$": the query, and where its "$" starts (in
 // bytes). ok is false when the text doesn't end in one.
 func MentionQuery(text string) (query string, at int, ok bool) {
-	m := reMentionQuery.FindStringSubmatchIndex(text)
+	return MentionQueryOf("$", text)
+}
+
+// MentionQueryOf is MentionQuery for sigil ("$" or "@"): an "@name" at the
+// end of text, after a space or at its start, as Claude Code's composer
+// lists its subagents on "@" (a mail address's "@" is not one).
+func MentionQueryOf(sigil, text string) (query string, at int, ok bool) {
+	re := reMentionQuery[sigil]
+	if re == nil {
+		return "", 0, false
+	}
+	m := re.FindStringSubmatchIndex(text)
 	if m == nil {
 		return "", 0, false
 	}
 	return text[m[4]:m[5]], m[4] - 1, true
+}
+
+// MatchMentions is the mention list narrowed to query. Claude Code's
+// subagents match by name only, "agent-" typed in front or not: "@" starts
+// many a word that is no agent, and a description matching it would take
+// the Return that sends.
+func MatchMentions(sigil string, list []SlashCommand, query string) []SlashCommand {
+	if sigil != "@" {
+		return MatchSlashCommands(list, query)
+	}
+	q := strings.ToLower(query)
+	if len(q) >= 6 && q[:6] == "agent-" {
+		q = q[6:]
+	}
+	var out []SlashCommand
+	for _, c := range MatchSlashCommands(list, q) {
+		if strings.Contains(strings.ToLower(c.Name), q) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// MentionText is what a picked mention puts in the message: "$skill" for
+// codex, "@agent-<name>" for Claude Code, the form it takes typed or
+// pasted (its parser reads @agent-<name> and @"<name> (agent)").
+func MentionText(sigil, name string) string {
+	if sigil == "@" {
+		return "@agent-" + name
+	}
+	return sigil + name
 }
 
 // SlashQuery is slashQuery; ok is false when text isn't just a command name.
