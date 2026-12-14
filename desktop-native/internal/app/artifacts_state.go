@@ -91,6 +91,7 @@ type artState struct {
 	// pointer leaves it; widthSettled: the dock's width is at its target.
 	fillTipHold  bool
 	widthSettled bool
+	animating    bool
 	threadID     string // the thread the workspace is bound for
 	wsID           string
 	wsPath         string

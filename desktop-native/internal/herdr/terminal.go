@@ -521,7 +521,7 @@ var ruleRuns = regexp.MustCompile(`[─━═]{4,}`)
 func FittingRules(s string, columns int) string {
 	lines := strings.Split(s, "\n")
 	for li, line := range lines {
-		excess := len(Graphemes(StripAnsi(line))) - columns
+		excess := TextWidth(StripAnsi(line)) - columns
 		if excess <= 0 {
 			continue
 		}

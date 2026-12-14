@@ -92,13 +92,16 @@ func (a *App) sbLaidW() float32 {
 // artManualMax is dockManualMaxWidth (the legacy artifact panel's width is
 // artPanelW, 0 while it is closed).
 func (a *App) artManualMax(winW float32) float32 {
-	panel := a.artPanelW()
+	panel := a.artPanelW() + a.leadPanelW()
 	reserve := float32(artCollapsedReserve)
 	if a.sidebarShown {
 		reserve = a.artSidebarOccupied()
 	}
 	max := winW - (reserve + artMinChatColumn) - panel
 	floor := winW - panel
+	if a.sidebarShown {
+		floor -= a.artSidebarOccupied()
+	}
 	if floor < 0 {
 		floor = 0
 	}
@@ -110,6 +113,9 @@ func (a *App) artManualMax(winW float32) float32 {
 	}
 	return max
 }
+
+// artDockAnimating reports whether the dock's outer width is mid-slide.
+func (a *App) artDockAnimating() bool { return a.artS().animating }
 
 // artEffectiveWidth is resolveDockWidth outside focus mode.
 func (a *App) artEffectiveWidth(winW float32) float32 {
@@ -227,7 +233,14 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	if w < minW {
 		w = minW
 	}
+	wasAnimating := s.animating
 	s.widthSettled = w > target-0.5 && w < target+0.5
+	s.animating = !s.resizing && !s.widthSettled
+	if wasAnimating && !s.animating {
+		// artDock runs after main; request one settled frame so main panes
+		// (like hdtScreen) read their final laid-out width.
+		c.Invalidate()
+	}
 	op := float32(0)
 	if open {
 		op = 1
@@ -330,7 +343,7 @@ func (a *App) artContent(c *ui.Context, p *theme.Palette, s *artState) {
 		case artTabAgents:
 			a.artAgentsTab(c, p, s) // dock_agents.go
 		}
-		ui.Column(c.Key("art-term-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabTerminal).Children(func() {
+		ui.Column(c.Key("art-term-host")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Hidden(s.tab != artTabTerminal).Children(func() {
 			a.artTerminalTab(c, p, s, s.tab == artTabTerminal)
 		})
 		ui.Column(c.Key("art-brw-host")).Grow(1).FillWidth().MinHeight(0).Hidden(s.tab != artTabPreview).Children(func() {

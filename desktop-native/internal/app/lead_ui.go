@@ -217,17 +217,41 @@ func (h *leadHub) panelFollow() (*leadRef, bool) {
 // panelClose closes the panel by the person's hand: it stays closed.
 func (h *leadHub) panelClose() { h.panelRef, h.panelBack = "", "" }
 
+// leadPanelW is the Lead panel's target width in the window's row (0 while closed).
+func (a *App) leadPanelW() float32 {
+	leadHubsMu.Lock()
+	h := leadHubs[a]
+	leadHubsMu.Unlock()
+	if h == nil {
+		return 0
+	}
+	return h.panelTargetW
+}
+
+// leadPanelAnimating reports whether the Lead panel is mid-slide.
+func (a *App) leadPanelAnimating() bool {
+	leadHubsMu.Lock()
+	h := leadHubs[a]
+	leadHubsMu.Unlock()
+	return h != nil && h.panelAnimating
+}
+
 // leadPanel is the right panel of the conversation whose strip was
 // clicked: the goal, Lead mode (Alma chats, herdr chats here), a card a thread, the archived
 // ones folded. It closes with its X, Esc, the strip, or when its
 // conversation leaves the screen.
 func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	h := a.leadHub()
+	wasAnimating := h.panelAnimating
 	r, open := h.panelFollow()
 	if open {
 		h.panelShown = r
 	}
 	if !h.panelPres.shown(open) || h.panelShown == nil {
+		h.panelTargetW, h.panelAnimating = 0, false
+		if wasAnimating {
+			c.Invalidate()
+		}
 		return
 	}
 	r = h.panelShown
@@ -243,8 +267,14 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 		target, d = leadPanelW, leadEnterDur
 	}
 	w := box.AnimateWith(leadPanelWKey{}, target, d, leadEaseOut)
-	if !open && box.Settled(leadPanelWKey{}) {
+	settled := box.Settled(leadPanelWKey{})
+	if !open && settled {
 		h.panelPres.leaving = false
+	}
+	h.panelTargetW = target
+	h.panelAnimating = !settled
+	if wasAnimating && !h.panelAnimating {
+		c.Invalidate()
 	}
 	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
 	if p == paletteLightCanvas || vbMica {

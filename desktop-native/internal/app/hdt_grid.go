@@ -3,7 +3,24 @@ package app
 import "math"
 
 // hdtGridMax is the most cells a side the view asks a pane for.
-const hdtGridMax = 1000
+const (
+	hdtGridMax   = 1000
+	hdtGridSlack = 1e-3
+)
+
+// hdtGridCols is the column count viewport holds at fontSize in a face of
+// cell width per point: 0 when not laid out or too narrow for a terminal.
+func hdtGridCols(viewport, fontSize, cell float32) int {
+	if viewport <= 0 || fontSize <= 0 || cell <= 0 {
+		return 0
+	}
+	// A hair of slack: a width that is exactly n cells is n.
+	cols := int(math.Floor(float64(viewport/(fontSize*cell)) + hdtGridSlack))
+	if cols < 2 {
+		return 0
+	}
+	return min(cols, hdtGridMax)
+}
 
 // hdtGrid is the terminal grid a herdr screen view holds whole: viewport
 // is the text's width (the box's, less hdtViewInset and the bar's gutter),
@@ -15,22 +32,20 @@ const hdtGridMax = 1000
 // input box and status line) is on screen with no scrolling. 0, 0 when
 // the box isn't laid out yet or has no room for a terminal.
 func hdtGrid(viewport, height, fontSize, cell, dpr float32, fit bool) (cols, rows int) {
-	if viewport <= 0 || height <= 0 || fontSize <= 0 || cell <= 0 {
+	if height <= 0 {
 		return 0, 0
 	}
-	// A hair of slack: a width or height that is exactly n cells is n.
-	const slack = 1e-3
-	cols = int(math.Floor(float64(viewport/(fontSize*cell)) + slack))
-	if cols < 2 {
+	cols = hdtGridCols(viewport, fontSize, cell)
+	if cols == 0 {
 		return 0, 0
 	}
 	size := fontSize
 	if fit {
 		size = hdtClamp(viewport/(float32(cols)*cell), hdtFitMin, hdtSizeMax)
 	}
-	rows = int(math.Floor(float64((height-hdtPadTop-hdtPadBottom)/ga1RowPitch(size, dpr)) + slack))
+	rows = int(math.Floor(float64((height-hdtPadTop-hdtPadBottom)/ga1RowPitch(size, dpr)) + hdtGridSlack))
 	if rows < 2 {
 		return 0, 0
 	}
-	return min(cols, hdtGridMax), min(rows, hdtGridMax)
+	return cols, min(rows, hdtGridMax)
 }

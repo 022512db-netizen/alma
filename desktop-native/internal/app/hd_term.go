@@ -99,8 +99,8 @@ func (a *App) artHdAgentScreen(c *ui.Context, p *theme.Palette, s *artState, age
 		st.focusReq = false
 		a.hdtScreenFor(agent).focusReq = true
 	}
-	ui.Column(c.Key("art-term-agent")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		a.hdtScreen(c.Key("hdc-screen-"+agent.ID), p, agent)
+	ui.Column(c.Key("art-term-agent")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Children(func() {
+		a.hdtScreenIn(c.Key("hdc-screen-"+agent.ID), p, agent, true)
 	})
 }
 

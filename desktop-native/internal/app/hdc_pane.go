@@ -81,7 +81,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 				// Chat and screen hand over with a quick crossfade (AnimatePresence
 				// mode="wait": 0.08s out, then 0.18s in); moving between panes
 				// does not animate.
-				body := ui.Column(c.Key("hdc-body")).Grow(1).MinHeight(0).FillWidth()
+				body := ui.Column(c.Key("hdc-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
 				var o float32 = 1
 				if ps.shown != current {
 					o = body.AnimateWith(hdcModeFadeK{}, 0, 80*time.Millisecond, hdcEaseOut)

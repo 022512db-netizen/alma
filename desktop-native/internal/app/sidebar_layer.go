@@ -43,6 +43,7 @@ type sbFrameVals struct {
 	// mainTarget is where mainLeft goes, and restMainLeft where it was
 	// at rest last: sbHoldRow holds chat rows at their width to come.
 	mainTarget, restMainLeft float32
+	mainAnimating            bool
 }
 
 // sbClusterRest is the toggle's x at rest. On macOS: width-78 open,
@@ -113,6 +114,7 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 	if s.fv.mainTarget = mainT; s.fv.mainLeft == mainT {
 		s.fv.restMainLeft = mainT
 	}
+	s.fv.mainAnimating = !s.resizing && !outer.Settled(sbMainKey{})
 	s.fv.layerW = anim(sbLayerKey{}, layerT, sbLayerDur)
 	op := anim(sbOpKey{}, opT, sbMainDur)
 	s.fv.clusterX = anim(sbClusterKey{}, a.sbClusterRest(open), sbLayerDur)
@@ -159,6 +161,10 @@ func (a *App) sbHoldRow(row ui.Element, split bool) {
 		row.Width(w)
 	}
 }
+
+// sbAnimating reports whether the sidebar's main-pane offset is mid-slide
+// (not user-dragged).
+func (a *App) sbAnimating() bool { return a.sb.fv.mainAnimating }
 
 // sbTopBarStart is the main top bar's leading padding: back sits 91 right
 // of the toggle, whatever the margin under it — and no closer to the

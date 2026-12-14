@@ -66,9 +66,11 @@ type leadHub struct {
 
 	// The panel: the ref whose strip opened it, the one drawn while it
 	// leaves.
-	panelRef   string
-	panelShown *leadRef
-	panelPres  presence
+	panelRef       string
+	panelShown     *leadRef
+	panelPres      presence
+	panelTargetW   float32
+	panelAnimating bool
 	// panelBack: the panel's conversation while it is off the screen; the
 	// panel opens again when it comes back (leadHub.panelFollow).
 	panelBack string

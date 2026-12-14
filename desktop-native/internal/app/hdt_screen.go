@@ -344,6 +344,9 @@ type hdtScreenState struct {
 	hovered         bool
 	viewW, viewH    float32
 	focused         bool
+	wasAnimating    bool // enclosing chrome (sidebar/dock/lead) was sliding; settle once before SetSize
+	hadSize         bool // SetSize has been sent at least once for this feed
+	remounted       bool // element remounted after unmount; reclaim pane size once laid out
 	cancelHistories context.CancelFunc
 	n3b             n3bScreenX // n3b: cursor blink, uploads
 	ga1             ga1ScreenX // ga1: the redraw a key press answers is followed
@@ -529,8 +532,22 @@ func (a *App) hdtSetSize(v float32) {
 	artPrefSet(hdtPrefSize, s.size)
 }
 
-// hdtScreen is the pane's screen, filling what it is given.
+// hdtMainAnimating reports whether enclosing window chrome beside the main
+// pane is mid-transition, so a screen in main defers PTY resizes until the
+// settled width lands instead of emitting a SIGWINCH storm per frame.
+func (a *App) hdtMainAnimating() bool {
+	return a.sbAnimating() || a.artDockAnimating() || a.leadPanelAnimating()
+}
+
+// hdtScreen is the pane's screen in the main area, filling what it is given.
 func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
+	a.hdtScreenIn(c, p, pane, false)
+}
+
+// hdtScreenIn is hdtScreen; inDock marks a screen laid out inside the dock's
+// fixed settled-width content slot, where outer clip animations do not slide
+// the screen's own width frame by frame.
+func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock bool) {
 	s := a.hdt()
 	st := a.hdtScreenFor(pane)
 	if st.topReached {
@@ -539,11 +556,19 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 	}
 	fs := st.feed.State()
 	st.n3bHistoryFollows(fs) // the bottom of the view is the live screen
-	ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		g := ui.Box(c).Grow(1).Fill().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
+	ui.Box(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Children(func() {
+		g := ui.Box(c).Grow(1).Fill().MinWidth(0).MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
 			Label(i18n.T("herdr.screen.terminalInput", "Terminal input"))
-		b := g.Bounds()
-		// The layout follows the last frame's size, as the ResizeObserver.
+		b := g.LayoutBounds()
+		if b.W <= 0 || b.H <= 0 {
+			if st.hadSize {
+				st.remounted = true
+			}
+		}
+		// The layout follows the last frame's size, as the ResizeObserver;
+		// g.Draw invalidates once whenever the newly laid-out box differs so
+		// mount, sidebar toggle/drag, and window resizes never leave a stale
+		// width or clipped columns behind.
 		face := a.n3bFace()
 		fontSize := a.n3bSize(s)
 		cell := hdtCell(face.family)
@@ -556,15 +581,38 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		windowColumns := columns
 		if viewport > 0 {
 			fitSize = hdtClamp(viewport/(float32(columns)*cell), hdtFitMin, hdtSizeMax)
-			windowColumns = int(math.Floor(float64(viewport / (fontSize * cell))))
+			if wc := hdtGridCols(viewport, fontSize, cell); wc > 0 {
+				windowColumns = wc
+			} else {
+				windowColumns = max(1, int(math.Floor(float64(viewport/(fontSize*cell)))))
+			}
 		}
 		shownSize := fontSize
 		if s.mode == "fit" {
 			shownSize = fitSize
 		}
 		// The pane takes the grid this view holds (herdr-core keeps it there
-		// while the view is open), so its last row is in view.
-		st.feed.SetSize(hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), s.mode == "fit"))
+		// while the view is open), so its last row is in view. Wait for
+		// sidebar/dock slide animations to settle before sending PTY resizes.
+		animating := !inDock && a.hdtMainAnimating()
+		switch {
+		case animating:
+			st.wasAnimating = true
+		case st.wasAnimating:
+			st.wasAnimating = false
+			// b is still the last animating frame's width; request one more
+			// frame to read the settled box and send a single clean resize.
+			c.Invalidate()
+		default:
+			if cols, rows := hdtGrid(viewport, b.H, fontSize, cell, c.DeviceScale(), s.mode == "fit"); cols > 0 && rows > 0 {
+				st.feed.SetSize(cols, rows)
+				if st.remounted {
+					st.remounted = false
+					st.feed.ClaimSize()
+				}
+				st.hadSize = true
+			}
+		}
 		shown := fs.Text
 		if st.history != nil {
 			shown = *st.history
@@ -737,7 +785,11 @@ func (a *App) hdtScreen(c *ui.Context, p *theme.Palette, pane *hdtPane) {
 		look := a.n3bLookOf(st, face)
 		a.n3bDrop(g, st)
 		paintBg, paintFg, painted := st.paintColors(p)
+		services := c.Services()
 		g.Draw(func(pt *ui.Painter, r ui.Rect) {
+			if !animating && r.W > 0 && r.H > 0 && (math.Abs(float64(r.W-b.W)) > 0.5 || math.Abs(float64(r.H-b.H)) > 0.5) {
+				services.Invalidate()
+			}
 			if painted {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
 			}

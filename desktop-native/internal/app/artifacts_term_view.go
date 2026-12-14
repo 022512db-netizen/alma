@@ -192,11 +192,14 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 		ss.vt.colorOf = th.colorOf
 	}
 	blink := a.artTermSettingBool("cursorBlink", true)
-	g := ui.Box(c).Grow(1).FillWidth().MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
+	g := ui.Box(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Focusable().FocusRing(false).Cursor(ui.CursorText).
 		Label(artTermName(ss.name))
 	// Fit to last frame's box (FitAddon), then send the size when it
-	// changed, as fitInstance on open, visibility and container resize.
-	if b := g.Bounds(); b.W > 0 && b.H > 0 {
+	// changed, as fitInstance on open, visibility and container resize;
+	// g.Draw invalidates once when the laid-out box changed so the PTY
+	// never lags behind a sidebar/dock/window resize.
+	b := g.LayoutBounds()
+	if b.W > 0 && b.H > 0 {
 		cols := max(int((b.W-artTermScrollbarW)/m.cw), 2)
 		rows := max(int(b.H/m.ch), 1)
 		if cols != ss.fitCols || rows != ss.fitRows {
@@ -268,7 +271,11 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 	if ss.cacheKey != key {
 		ss.cacheKey, ss.rows = key, nil
 	}
+	services := c.Services()
 	g.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if r.W > 0 && r.H > 0 && (math.Abs(float64(r.W-b.W)) > 0.5 || math.Abs(float64(r.H-b.H)) > 0.5) {
+			services.Invalidate()
+		}
 		ss.draw(pt, r, m, th, focused, blink)
 	})
 }

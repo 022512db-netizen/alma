@@ -22,8 +22,10 @@ func (a *App) sbCramped(winW float32) bool {
 	if winW <= 0 || a.bpFocusActive() {
 		return false
 	}
-	room := winW - (a.sbLaidW() + 10) - a.artPanelW()
-	if s := a.artS(); s.open && a.current != "" {
+	w := a.sbLaidW()
+	side := w3Num(w+10, w)
+	room := winW - side - a.artPanelW() - a.leadPanelW()
+	if s := a.artS(); s.open && a.artOwner() != "" {
 		room -= artMinWidth
 	}
 	return room < artMinChatColumn

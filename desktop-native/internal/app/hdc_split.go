@@ -148,14 +148,14 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 	a.hdcSplitForget(tree, cur)
 	if tree == nil {
 		// A sidebar row dragged over it opens beside it (hdc_split_drag.go).
-		solo := ui.Column(c.Key("hdc-split-solo")).Grow(1).MinHeight(0).FillWidth()
+		solo := ui.Column(c.Key("hdc-split-solo")).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
 		solo.Children(func() {
 			body()
 			a.hdcSplitDropZone(c, p, solo, cur, cur)
 		})
 		return
 	}
-	ui.Column(c.Key("hdc-split")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+	ui.Column(c.Key("hdc-split")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Children(func() {
 		f := &splitFrame{
 			current: cur,
 			key:     func(id string) any { return a.hdcSplitPaneOf(id) },
@@ -350,7 +350,7 @@ func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
 				a.hdcSplitClose(id)
 			}
 		})
-		ui.Column(c.Key("hdc-split-body")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+		ui.Column(c.Key("hdc-split-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Children(func() {
 			if sel != nil && sel.Backend != nil {
 				a.hdcSplitBody(c, p, sp, sel)
 			}

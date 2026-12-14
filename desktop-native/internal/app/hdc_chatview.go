@@ -409,12 +409,21 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	renderGroup := func(g []herdr.ChatItem) { renderGroupEl(g) }
 
 	// pl-3 pb-3: the conversation and the composer fill the pane.
-	chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
-	ps.chatH = chatCol.LayoutBounds().H
+	chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
+	colB := chatCol.LayoutBounds()
+	ps.chatH = colB.H
 	// Chat Width (ccw_chatwidth.go), as Alma's chat: the transcript and the
 	// composer read as one column centred in the pane, their edges on the
 	// same lines.
-	rowsL, rowsR, botL, botR := a.hdcColumn(chatCol.LayoutBounds().W)
+	rowsL, rowsR, botL, botR := a.hdcColumn(colB.W)
+	if a.ccwMaxW() > 0 {
+		services := c.Services()
+		chatCol.Draw(func(_ *ui.Painter, r ui.Rect) {
+			if r.W > 0 && math.Abs(float64(r.W-colB.W)) > 0.5 {
+				services.Invalidate()
+			}
+		})
+	}
 	chatCol.Children(func() {
 		a.leadBannersView(c, p, leadSelRef(sel), rowsL, rowsR) // lead_ui.go
 		wrap := ui.Box(c.Key("hdc-scroll-wrap")).Grow(1).MinHeight(0).FillWidth()

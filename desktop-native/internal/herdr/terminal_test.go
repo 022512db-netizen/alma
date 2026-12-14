@@ -98,6 +98,15 @@ func TestParseAnsi(t *testing.T) {
 	if got := FittingRules("ab──────cd", 6); StripAnsi(got) != "ab──cd" {
 		t.Fatalf("rules %q", got)
 	}
+	// Wide CJK characters occupy 2 cells each; FittingRules must measure cell
+	// width rather than grapheme count so boxed headers stay on a single line.
+	cjk := "╭─ 中文标题测试项目 " + strings.Repeat("─", 40) + "╮"
+	if got := FittingRules(cjk, 36); TextWidth(StripAnsi(got)) != 36 {
+		t.Fatalf("cjk rules width = %d (%q), want 36", TextWidth(StripAnsi(got)), got)
+	}
+	if rows := strings.Split(Reflow(cjk, 62, 36), "\n"); len(rows) != 1 || TextWidth(StripAnsi(rows[0])) > 36 {
+		t.Fatalf("cjk reflowed box rows = %q, want single line <= 36 cells", rows)
+	}
 }
 
 func press(key, code string, mods ...string) *TerminalInput {

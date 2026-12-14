@@ -508,10 +508,10 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 		st.active = st.sessions[0].id
 		ss = st.sessions[0]
 	}
-	ui.Column(c.Key("art-term")).Grow(1).FillWidth().MinHeight(0).Children(func() {
+	ui.Column(c.Key("art-term")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Children(func() {
 		a.artTermToolbar(c, p, s, ss, agent, agentName)
 		a.artTermCloseDialog(c, p, s) // ux60_term_close.go
-		ui.Column(c.Key("art-term-area")).Grow(1).FillWidth().MinHeight(0).Background(p.Background).Clip().Children(func() {
+		ui.Column(c.Key("art-term-area")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(p.Background).Clip().Children(func() {
 			if onAgent {
 				a.artHdAgentScreen(c, p, s, agent)
 				return
@@ -520,7 +520,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 				a.artTermEmpty(c, p, s)
 				return
 			}
-			ui.Column(c.Key("art-term-inset")).Grow(1).FillWidth().MinHeight(0).Padding(3.25).Children(func() {
+			ui.Column(c.Key("art-term-inset")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Padding(3.25).Children(func() {
 				a.artTermGrid(c.Key("grid-"+ss.id), p, s, ss)
 			})
 		})

@@ -114,7 +114,7 @@ func (a *App) bpFocusDockWidth(winW float32) (float32, bool) {
 	if !a.bpFocusActive() {
 		return 0, false
 	}
-	return max(0, winW-a.artSidebarOccupied()-a.artPanelW()), true
+	return max(0, winW-a.artSidebarOccupied()-a.artPanelW()-a.leadPanelW()), true
 }
 
 // bpFocusBox is focusComposerBox: the floating composer's width and centre.
