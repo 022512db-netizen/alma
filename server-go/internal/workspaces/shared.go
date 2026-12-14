@@ -18,7 +18,8 @@ func DecodeUTF8(b []byte) string { return decodeUTF8(b) }
 // Tree is buildFileTree(root) for a local folder; ok=false when the root
 // cannot be read.
 func Tree(root string, showHidden bool) ([]any, bool) {
-	return buildTree(root, showHidden, treeMaxEntries)
+	res, err := buildTreeCached(context.Background(), root, showHidden, treeMaxEntries, -1, false)
+	return res.nodes, err == nil
 }
 
 // TreeAt is buildFileTree(root, rel, {showHiddenFiles, maxDepth}) for a

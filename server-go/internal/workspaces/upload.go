@@ -95,6 +95,7 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		httpx.Error(w, r, 500, "Failed to upload file: "+nodeErr(err, "open", full))
 		return nil
 	}
+	InvalidateTreeCache(root)
 	httpx.JSON(w, r, 200, obj("success", true, "path", target, "bytes", len(data)))
 	return nil
 }

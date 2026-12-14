@@ -30,6 +30,7 @@ type artFilesState struct {
 	tree     []*api.ArtFileNode
 	loaded   bool
 	loading  bool
+	loadErr  string
 	treeSeq  int
 	expanded map[string]bool
 	selected string
@@ -157,7 +158,7 @@ func (st *artFilesState) leave(a *App, s *artState) {
 	st.remember(s)
 	st.treeSeq++
 	st.view.seq++
-	st.tree, st.loaded, st.loading = nil, false, false
+	st.tree, st.loaded, st.loading, st.loadErr = nil, false, false, ""
 	st.view = artFileView{seq: st.view.seq}
 	st.selected = ""
 	st.editing, st.saving, st.saveErr = false, false, ""
@@ -192,6 +193,15 @@ func (st *artFilesState) fileChanged(a *App, s *artState, path, event string) {
 // artLoadTree fetches the tree over HTTP (the watcher's file_tree_sync
 // keeps it current after).
 func (a *App) artLoadTree(s *artState) {
+	a.artLoadTreeOpts(s, false)
+}
+
+// artLoadTreeRefresh forces a fresh tree fetch, bypassing the server's cache.
+func (a *App) artLoadTreeRefresh(s *artState) {
+	a.artLoadTreeOpts(s, true)
+}
+
+func (a *App) artLoadTreeOpts(s *artState, forceRefresh bool) {
 	st := &s.files
 	if s.cl(a) == nil || s.wsID == "" {
 		return
@@ -199,18 +209,33 @@ func (a *App) artLoadTree(s *artState) {
 	st.treeSeq++
 	seq, id, hidden := st.treeSeq, s.wsID, s.wsHidden
 	st.loading = true
+	st.loadErr = ""
 	c := s.cl(a)
 	go func() {
 		ctx, cancel := context.WithTimeout(artCtx(a), 30*time.Second)
 		defer cancel()
-		files, _, err := c.ArtFiles(ctx, id, hidden)
+		var (
+			files []*api.ArtFileNode
+			err   error
+		)
+		if forceRefresh {
+			files, _, err = c.ArtFilesRefresh(ctx, id, hidden)
+		} else {
+			files, _, err = c.ArtFiles(ctx, id, hidden)
+		}
 		a.update(func() {
 			if st.treeSeq != seq || s.wsID != id {
 				return
 			}
 			st.loading = false
 			if err != nil {
-				a.showError(err.Error())
+				st.loadErr = err.Error()
+				// Don't pop a disruptive global toast for slow/cancelled tree
+				// loads; the explorer renders an inline retry without blocking
+				// chat or agent actions.
+				if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+					a.showError(err.Error())
+				}
 				return
 			}
 			a.artSetTree(s, files)
@@ -223,6 +248,7 @@ func (a *App) artSetTree(s *artState, files []*api.ArtFileNode) {
 	st := &s.files
 	st.tree = files
 	st.loaded = true
+	st.loadErr = ""
 	if st.view.path != "" && !st.view.missing && !c1ArtIsAbs(st.view.path) && !ga1HiddenUnshown(s, st.view.path) && artFindNode(files, st.view.path) == nil && st.view.content != nil {
 		// Gone from the tree: the watcher's unlink may not have come (a
 		// rename of a parent outside the watch). Not proof either: the tree
@@ -437,6 +463,14 @@ func (a *App) artWorkspaceIsRemote(s *artState) bool {
 	return false
 }
 
+// artCanReveal reports whether local Finder / File Explorer reveal can show
+// s's files: local workspaces reveal on disk, and remote Alma/Herdr chats
+// download a local copy via artSide(s); SSH remote workspaces on a local
+// backend have no local path to open.
+func (a *App) artCanReveal(s *artState) bool {
+	return !a.artWorkspaceIsRemote(s) || a.artSide(s).remote
+}
+
 // artPathIsDir reports whether path is already known to be a directory
 // (from the loaded workspace tree, or from local disk on this computer)
 // before requesting its content over HTTP.
@@ -566,7 +600,7 @@ func (a *App) artFilesTab(c *ui.Context, p *theme.Palette, s *artState) {
 			s.explorerW = ew
 		}
 	}
-	if !st.loaded && !st.loading && s.wsID != "" && s.cl(a) != nil {
+	if !st.loaded && !st.loading && st.loadErr == "" && s.wsID != "" && s.cl(a) != nil {
 		a.artLoadTree(s)
 	}
 	a.artOpenPending(s)

@@ -1,6 +1,7 @@
 package fswatch
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,102 @@ import (
 	"testing"
 	"time"
 )
+
+func TestIsUNCPath(t *testing.T) {
+	cases := map[string]bool{
+		`\\wsl.localhost\Ubuntu\home\ray\repo`:  true,
+		`\\WSL.LOCALHOST\Ubuntu-24.04\home\ray`: true,
+		`//wsl.localhost/Ubuntu/home/ray/repo`:  true,
+		`\\wsl$\Ubuntu\home\ray\repo`:           true,
+		`//wsl$/Ubuntu/home/ray/repo`:           true,
+		`\\?\UNC\wsl.localhost\Ubuntu\home\ray`: true,
+		`\\fileserver\share\project`:            true,
+		`\\192.168.1.10\code\alma`:              true,
+		`C:\Users\ray\repo`:                     false,
+		`\\?\C:\Users\ray\repo`:                 false,
+		`\\.\PIPE\docker_engine`:                false,
+		`/Users/ray/repo`:                       false,
+		`//tmp/repo`:                            false,
+		``:                                      false,
+		`\\`:                                    false,
+		`\\serveronly`:                          false,
+	}
+	for p, want := range cases {
+		if got := IsUNCPath(p); got != want {
+			t.Errorf("IsUNCPath(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestManagerSkipsUNCPath(t *testing.T) {
+	f := &fakeTree{}
+	m := testManager(f)
+	s1, s2 := make(sink, 4), make(sink, 4)
+
+	sub1 := m.Start("wsl-1", `\\wsl.localhost\Ubuntu\home\ray\big-repo`, s1.fn)
+	sub2 := m.Start("wsl-1", `\\wsl.localhost\Ubuntu\home\ray\big-repo`, s2.fn)
+	sub3 := m.Start("wsl-2", `\\wsl$\Ubuntu\home\ray\big-repo`, s1.fn)
+
+	if starts, _ := f.counts(); starts != 0 {
+		t.Fatalf("Watch invoked %d times for UNC paths, want 0", starts)
+	}
+	if m.Watching("wsl-1") || m.Watching("wsl-2") {
+		t.Fatalf("UNC workspaces should not report Watching=true")
+	}
+
+	m.Remove("wsl-1", sub1)
+	m.Remove("wsl-1", sub2)
+	m.Remove("wsl-2", sub3)
+}
+
+func TestManagerDisablesOnUnsupportedWatchErr(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"ReadDirectoryChangesW Incorrect function", &os.SyscallError{Syscall: "ReadDirectoryChangesW", Err: errors.New("Incorrect function.")}},
+		{"ENOSYS", &os.SyscallError{Syscall: "watch", Err: syscall.ENOSYS}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeTree{}
+			m := testManager(f)
+			root := t.TempDir()
+			s := make(sink, 4)
+			sub1 := m.Start("w", root, s.fn)
+			if !m.Watching("w") {
+				t.Fatal("expected watcher to start")
+			}
+
+			f.onErr(tc.err)
+			deadline := time.Now().Add(5 * time.Second)
+			for m.Watching("w") && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if m.Watching("w") {
+				t.Fatalf("still watching after %v", tc.err)
+			}
+			deadline = time.Now().Add(5 * time.Second)
+			for {
+				_, closed := f.counts()
+				if closed == 1 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("closer not closed after %v", tc.err)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			// Additional subscribers must not retry the failed watcher.
+			sub2 := m.Start("w", root, s.fn)
+			if starts, _ := f.counts(); starts != 1 {
+				t.Fatalf("restarted after unsupported error: starts=%d, want 1", starts)
+			}
+			m.Remove("w", sub1)
+			m.Remove("w", sub2)
+		})
+	}
+}
 
 func TestShouldIgnore(t *testing.T) {
 	for p, want := range map[string]bool{

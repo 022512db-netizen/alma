@@ -811,7 +811,16 @@ import { liveSubagentIds, sendToSubagent, stopSubagent, subagentState, useGoSuba
 import { promoteForegroundTasks, setPendingSteerProbe } from './tools/foregroundTaskPromotion';
 import { getManagedAgentCatalogPrompt, subagentsEnabled, withoutSubagents } from './tools/managedAgents';
 import { normalizeManagedAgentsSettings, type AgentOrchestrationSettings } from '../shared/lib/managedAgents';
-import { workspaceFileWatcher, buildFileTreeShared, getFileContent, touchFile, writeTextFile, type FileChangeEvent } from './fileWatcher';
+import {
+    workspaceFileWatcher,
+    buildFileTreeShared,
+    getFileContent,
+    touchFile,
+    writeTextFile,
+    isUNCPath,
+    invalidateFileTreeCache,
+    type FileChangeEvent,
+} from './fileWatcher';
 import { relativeInsideWorkspace } from './workspaceShadow';
 import { provisionSessionWorkspaceOrTemporary, workspaceFailureText } from './workspace-provision';
 import { isPathWithin, isSafePathSegment, joinWithin, realPathWithin, resolveWorkspaceEntry, freeUploadName } from './pathContainment';
@@ -28103,8 +28112,11 @@ ${memoryList}`;
             `[Snapshot] Pre-check: workspacePath=${workspacePath ? 'present' : 'null'}, userMessage=${userMessage ? 'present' : 'null'}, savedUserMessageId=${savedUserMessageId ?? 'undefined'}`
         );
         let snapshotPromise: Promise<void> | null = null;
-        // Snapshots are local-git based; remote workspaces skip them for now.
-        if (workspacePath && !workspaceHostId && userMessage && typeof savedUserMessageId === 'string') {
+        // Snapshots are local-git based; remote and UNC/WSL2 9p workspaces skip
+        // them so starting an agent never blocks walking/hashing across 9p/SMB.
+        if (workspacePath && !workspaceHostId && isUNCPath(workspacePath) && userMessage && typeof savedUserMessageId === 'string') {
+            console.log(`[Snapshot] Skipping pre-generation snapshot for UNC/network workspace ${workspacePath}`);
+        } else if (workspacePath && !workspaceHostId && userMessage && typeof savedUserMessageId === 'string') {
             const capturedWorkspacePath = workspacePath;
             const capturedSavedUserMessageId = savedUserMessageId;
             snapshotPromise = (async () => {
@@ -38583,8 +38595,13 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            const rawDepth = typeof req.query.depth === 'string' ? req.query.depth : typeof req.query.maxDepth === 'string' ? req.query.maxDepth : undefined;
+            const parsedDepth = rawDepth ? parseInt(rawDepth, 10) : undefined;
+            const maxDepth = parsedDepth !== undefined && Number.isFinite(parsedDepth) && parsedDepth > 0 ? parsedDepth : undefined;
+            const refresh = req.query.refresh === 'true' || req.query.refresh === '1';
+
             console.log(`[getWorkspaceFiles] Building file tree for: ${workspace.path}`);
-            const fileTree = await buildFileTreeShared(workspace.path, { showHiddenFiles });
+            const fileTree = await buildFileTreeShared(workspace.path, { showHiddenFiles, maxDepth, refresh });
             console.log(`[getWorkspaceFiles] File tree built with ${fileTree.length} items`);
             res.json({ files: fileTree, workspacePath: workspace.path });
         } catch (error) {
@@ -38984,6 +39001,7 @@ ${memoryList}`;
             const full = this.resolveWorkspaceEntry(workspace, target);
             if (!full) return res.status(403).json({ error: 'Access denied: path traversal detected' });
             await wfsWriteFile(full, data, { mkdirp: true }, hostId);
+            if (!hostId) invalidateFileTreeCache(workspace.path);
             res.json({ success: true, path: target, bytes: data.length });
         } catch (error: any) {
             console.error('Error uploading file:', error);
@@ -39046,6 +39064,7 @@ ${memoryList}`;
             }
 
             await fs.promises.mkdir(fullPath, { recursive: true });
+            invalidateFileTreeCache(workspace.path);
             res.json({ success: true, path: dirPath });
         } catch (error: any) {
             console.error('Error creating directory:', error);
@@ -39083,6 +39102,7 @@ ${memoryList}`;
             }
 
             await fs.promises.rename(fullOldPath, fullNewPath);
+            invalidateFileTreeCache(workspace.path);
             res.json({ success: true, newPath: path.relative(workspace.path, fullNewPath) });
         } catch (error: any) {
             console.error('Error renaming file:', error);
@@ -39131,6 +39151,7 @@ ${memoryList}`;
                 await fs.promises.copyFile(fullSourcePath, fullDestPath);
             }
 
+            invalidateFileTreeCache(workspace.path);
             res.json({ success: true, destinationPath });
         } catch (error: any) {
             console.error('Error copying file:', error);
@@ -39167,6 +39188,7 @@ ${memoryList}`;
             }
 
             await fs.promises.rename(fullSourcePath, fullDestPath);
+            invalidateFileTreeCache(workspace.path);
             res.json({ success: true, destinationPath });
         } catch (error: any) {
             console.error('Error moving file:', error);
@@ -39208,6 +39230,7 @@ ${memoryList}`;
                 await fs.promises.unlink(fullPath);
             }
 
+            invalidateFileTreeCache(workspace.path);
             res.json({ success: true });
         } catch (error: any) {
             console.error('Error deleting file:', error);

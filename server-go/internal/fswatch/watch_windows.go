@@ -3,6 +3,7 @@
 package fswatch
 
 import (
+	"errors"
 	"io"
 	"os"
 	"sync"
@@ -10,6 +11,10 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+func isPlatformUnsupportedWatchErr(err error) bool {
+	return errors.Is(err, windows.ERROR_INVALID_FUNCTION) || errors.Is(err, windows.ERROR_NOT_SUPPORTED)
+}
 
 // libuv's fs.watch on Windows: ReadDirectoryChangesW over the subtree with
 // this filter; ADDED, REMOVED and both RENAMED halves are a rename,

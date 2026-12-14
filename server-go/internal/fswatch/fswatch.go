@@ -57,6 +57,55 @@ var ignoredDirNames = map[string]bool{
 	"__pycache__": true, "venv": true, "target": true, "out": true,
 }
 
+// IsUNCPath reports whether p is a Windows UNC / network share path
+// (including WSL2 9p paths like \\wsl.localhost\<distro>\... and
+// \\wsl$\<distro>\..., extended \\?\UNC\... paths, and \\server\share\...).
+// Forward-slash WSL UNC spellings (//wsl.localhost/..., //wsl$/...) are
+// matched too. Device paths (\\.\...) and extended drive paths (\\?\C:\...)
+// return false.
+func IsUNCPath(p string) bool {
+	if len(p) < 3 {
+		return false
+	}
+	lower := strings.ToLower(p)
+	if strings.HasPrefix(lower, `\\?\unc\`) || strings.HasPrefix(lower, `//?/unc/`) {
+		return true
+	}
+	if strings.HasPrefix(lower, `\\wsl.localhost\`) || strings.HasPrefix(lower, `//wsl.localhost/`) ||
+		strings.HasPrefix(lower, `\\wsl$\`) || strings.HasPrefix(lower, `//wsl$/`) {
+		return true
+	}
+	// General Windows UNC: \\host\share (excluding \\?\ and \\.\).
+	if strings.HasPrefix(p, `\\`) && p[2] != '?' && p[2] != '.' && p[2] != '\\' {
+		rest := p[2:]
+		if sep := strings.IndexAny(rest, `\/`); sep > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// isUnsupportedWatchErr reports whether err is a permanent watcher failure
+// (e.g. EMFILE, or ReadDirectoryChangesW returning ERROR_INVALID_FUNCTION /
+// "Incorrect function." on a 9p/UNC or network filesystem) where the watcher
+// must be closed and disabled instead of left broken or noisy.
+func isUnsupportedWatchErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENOSYS) ||
+		errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) ||
+		isPlatformUnsupportedWatchErr(err) {
+		return true
+	}
+	var se *os.SyscallError
+	if errors.As(err, &se) && se.Syscall == "ReadDirectoryChangesW" {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "incorrect function") || strings.Contains(msg, "not supported")
+}
+
 // ShouldIgnore is fileWatcher.ts's shouldIgnore: any segment (split on /
 // or \) that starts with "." or is a build folder's name.
 func ShouldIgnore(rel string) bool {
@@ -167,6 +216,15 @@ func (m *Manager) Start(workspaceID, workspacePath string, fn func(Event)) *Sub 
 	}
 	if w.failed {
 		log.Printf("[FileWatcher] Skipping watcher for %s due to previous failure", workspaceID)
+		return sub
+	}
+	// Windows ReadDirectoryChangesW does not support WSL2 9p / UNC paths
+	// (fails with ERROR_INVALID_FUNCTION: "Incorrect function."). Skip
+	// starting a recursive OS watcher cleanly with one informative log.
+	if IsUNCPath(workspacePath) {
+		w.root = workspacePath
+		w.failed = true
+		log.Printf("[FileWatcher] Skipping recursive OS file watcher for UNC/network path %s (workspace %s): unsupported by OS watcher", workspacePath, workspaceID)
 		return sub
 	}
 	watchFn := m.Watch
@@ -289,9 +347,8 @@ func (w *watch) loop() {
 			return
 		case ev := <-w.events:
 			if ev.err != nil {
-				log.Printf("[FileWatcher] Error for workspace %s: %v", w.id, ev.err)
-				if errors.Is(ev.err, syscall.EMFILE) {
-					log.Printf("[FileWatcher] Too many open files for workspace %s, disabling file watcher", w.id)
+				if isUnsupportedWatchErr(ev.err) {
+					log.Printf("[FileWatcher] Disabling file watcher for workspace %s: %v", w.id, ev.err)
 					m.mu.Lock()
 					w.failed = true
 					closer := w.closer
@@ -301,7 +358,9 @@ func (w *watch) loop() {
 						// Not here: its goroutine may be waiting on this loop.
 						go closer.Close()
 					}
+					continue
 				}
+				log.Printf("[FileWatcher] Error for workspace %s: %v", w.id, ev.err)
 				continue
 			}
 			rel := strings.ReplaceAll(ev.name, `\`, "/")

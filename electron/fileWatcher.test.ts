@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFileTree, getFileContent, shouldIgnore } from './fileWatcher';
+import { buildFileTree, getFileContent, invalidateFileTreeCache, isUNCPath, shouldIgnore, workspaceFileWatcher } from './fileWatcher';
 
 describe('file watcher ignore rules', () => {
     it('ignores build and VCS directories by whole segment', () => {
@@ -80,6 +80,54 @@ describe('buildFileTree', () => {
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }
+    });
+
+    it('omits per-file stat metadata when skipFileStat is set and respects timeBudgetMs', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'filetree-'));
+        try {
+            fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'top.txt'), 'hello');
+            fs.writeFileSync(path.join(root, 'src', 'nested.ts'), 'world');
+
+            const tree = await buildFileTree(root, '', { skipFileStat: true });
+            const topFile = tree.find(n => n.name === 'top.txt');
+            expect(topFile).toEqual({ name: 'top.txt', path: 'top.txt', type: 'file' });
+            expect(topFile?.size).toBeUndefined();
+            expect(topFile?.modifiedAt).toBeUndefined();
+
+            // A tiny time budget still returns the root entries cleanly without throwing.
+            const partial = await buildFileTree(root, '', { skipFileStat: true, timeBudgetMs: 1 });
+            expect(partial.map(n => n.name)).toEqual(['src', 'top.txt']);
+            invalidateFileTreeCache(root);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('UNC / WSL path detection and watcher fallback', () => {
+    it('detects WSL2 and Windows UNC paths across platforms', () => {
+        expect(isUNCPath('\\\\wsl.localhost\\Ubuntu\\home\\ray\\repo')).toBe(true);
+        expect(isUNCPath('\\\\WSL.LOCALHOST\\Ubuntu-24.04\\home\\ray')).toBe(true);
+        expect(isUNCPath('//wsl.localhost/Ubuntu/home/ray/repo')).toBe(true);
+        expect(isUNCPath('\\\\wsl$\\Ubuntu\\home\\ray\\repo')).toBe(true);
+        expect(isUNCPath('//wsl$/Ubuntu/home/ray/repo')).toBe(true);
+        expect(isUNCPath('\\\\?\\UNC\\wsl.localhost\\Ubuntu\\home\\ray')).toBe(true);
+        expect(isUNCPath('\\\\fileserver\\share\\project')).toBe(true);
+
+        expect(isUNCPath('C:\\Users\\ray\\repo')).toBe(false);
+        expect(isUNCPath('\\\\?\\C:\\Users\\ray\\repo')).toBe(false);
+        expect(isUNCPath('\\\\.\\PIPE\\docker')).toBe(false);
+        expect(isUNCPath('/Users/ray/repo')).toBe(false);
+        expect(isUNCPath('//tmp/repo')).toBe(false);
+        expect(isUNCPath('')).toBe(false);
+    });
+
+    it('skips starting an OS recursive watcher on UNC/WSL2 paths without erroring', () => {
+        const cb = () => {};
+        workspaceFileWatcher.startWatching('wsl-unc-test', '\\\\wsl.localhost\\Ubuntu\\home\\ray\\repo', cb);
+        expect(workspaceFileWatcher.isWatching('wsl-unc-test')).toBe(false);
+        workspaceFileWatcher.removeCallback('wsl-unc-test', cb);
     });
 });
 

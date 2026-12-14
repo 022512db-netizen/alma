@@ -32,6 +32,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/yetone/alma/server-go/internal/fswatch"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -343,9 +344,14 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 
 	// prepareTurn's snapshot: the workspace before the reply, on the user
 	// row (Node's snapshotPromise, awaited before the stream starts).
-	// Snapshots are local-git based: a remote workspace has none.
+	// Snapshots are local-git based: remote and UNC/WSL2 9p workspaces skip
+	// them so starting an agent never blocks walking/hashing across 9p/SMB.
 	if p.WorkspacePath != nil && *p.WorkspacePath != "" && in.RowID != "" && p.WorkspaceHostID == nil {
-		s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
+		if fswatch.IsUNCPath(*p.WorkspacePath) {
+			log.Printf("[Snapshot] Skipping pre-generation snapshot for UNC/network workspace %s", *p.WorkspacePath)
+		} else {
+			s.idleSnapshot(ctx, *p.WorkspacePath, in.RowID)
+		}
 	}
 	foldTaken()
 	return p.TurnID, func() { tr.RunPrepared(p) }, nil, ""

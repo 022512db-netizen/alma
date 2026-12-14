@@ -92,7 +92,7 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 			r := btn
 			r.spin = st.loading
 			if r.build(c.Key("ex-refresh"), p, artFIRefreshCw, i18n.T("common.refresh", "Refresh")).Clicked() {
-				a.artLoadTree(s)
+				a.artLoadTreeRefresh(s)
 			}
 			if btn.build(c.Key("ex-fold"), p, artFIPanelLeftClose, i18n.T("fileExplorer.collapse", "Collapse explorer")).Clicked() {
 				a.artSetExplorerCollapsed(s, true)
@@ -243,6 +243,14 @@ func (a *App) artTree(c *ui.Context, p *theme.Palette, s *artState) {
 			case filtering && len(rows) == 0:
 				ui.Text(c, i18n.T("fileExplorer.noMatches", "No files match")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
+			case !st.loaded && !st.loading && st.loadErr != "" && len(nodes) == 0:
+				ui.Column(c).FillWidth().Padding(26, 13).Gap(6.5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, i18n.T("fileExplorer.loadFailed", "Couldn't load workspace files.")).FontSize(textSm).
+						LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center)
+					if mgBtn(c.Key("ex-retry"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("common.retry", "Retry")}).Clicked() {
+						a.artLoadTreeRefresh(s)
+					}
+				})
 			case st.loaded && len(nodes) == 0:
 				ui.Text(c, i18n.T("artifactsUi.noFilesYet", "No files yet. AI will create files here.")).FontSize(textSm).
 					LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
@@ -393,7 +401,7 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 	if m.Item(i18n.T("fileExplorer.contextMenu.rename", "Rename")).Chosen() {
 		st.renameOpen, st.renamePath, st.renameVal = true, n.Path, n.Name
 	}
-	if m.Item(artRevealLabel()).Chosen() {
+	if a.artCanReveal(s) && m.Item(artRevealLabel()).Chosen() {
 		a.artRevealInFolder(s, n.Path)
 	}
 	m.Separator()
@@ -427,7 +435,7 @@ func (a *App) artRevealInFolder(s *artState, rel string) {
 		artRevealHook(rcJoin(wsPath, rel))
 		return
 	}
-	if !mygo.App.IsReady() || wsPath == "" {
+	if !mygo.App.IsReady() || wsPath == "" || !a.artCanReveal(s) {
 		return
 	}
 	a.sideReveal(a.artSide(s), rcJoin(wsPath, rel)) // rc_files.go: a remote workspace is there

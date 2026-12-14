@@ -232,9 +232,25 @@ func (c *Client) ArtWorkspaceForPath(ctx context.Context, path string) (*ArtWork
 
 // ArtFiles lists the workspace tree.
 func (c *Client) ArtFiles(ctx context.Context, id string, hidden bool) ([]*ArtFileNode, string, error) {
+	return c.artFiles(ctx, id, hidden, false)
+}
+
+// ArtFilesRefresh lists the workspace tree, bypassing any cached snapshot on the server.
+func (c *Client) ArtFilesRefresh(ctx context.Context, id string, hidden bool) ([]*ArtFileNode, string, error) {
+	return c.artFiles(ctx, id, hidden, true)
+}
+
+func (c *Client) artFiles(ctx context.Context, id string, hidden, refresh bool) ([]*ArtFileNode, string, error) {
 	p := artWS(id) + "/files"
+	q := url.Values{}
 	if hidden {
-		p += "?showHiddenFiles=true"
+		q.Set("showHiddenFiles", "true")
+	}
+	if refresh {
+		q.Set("refresh", "true")
+	}
+	if enc := q.Encode(); enc != "" {
+		p += "?" + enc
 	}
 	var out struct {
 		Files         []*ArtFileNode `json:"files"`

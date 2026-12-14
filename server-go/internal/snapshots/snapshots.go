@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"math/rand/v2"
 	"os"
@@ -444,6 +445,7 @@ func (s *Service) loadConfigGlobs() {
 
 type scanned struct {
 	full, rel string
+	entry     fs.DirEntry
 	size      int64
 	mtime     int64
 }
@@ -477,7 +479,7 @@ func (s *Service) scan() *jsonx.Object {
 			case e.IsDir():
 				dirs = append(dirs, full)
 			case e.Type().IsRegular():
-				here = append(here, scanned{full: full, rel: rel})
+				here = append(here, scanned{full: full, rel: rel, entry: e})
 			}
 		}
 		count += len(here)
@@ -486,7 +488,7 @@ func (s *Service) scan() *jsonx.Object {
 			return
 		}
 		for _, f := range here {
-			st, err := os.Stat(f.full)
+			st, err := f.entry.Info()
 			if err != nil {
 				continue
 			}

@@ -24,6 +24,7 @@ import (
 	"golang.org/x/text/collate"
 	"golang.org/x/text/language"
 
+	"github.com/yetone/alma/server-go/internal/fswatch"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
@@ -89,42 +90,99 @@ func nodesJSON(ns []*treeNode) []any {
 // breadth-first, capped at 20000 entries, directories first and then by
 // localeCompare. ok=false when the root cannot be read (Node answers 500).
 func buildTree(root string, showHidden bool, maxEntries int) ([]any, bool) {
-	tree, err := buildTreeAt(root, "", showHidden, maxEntries, -1)
-	return tree, err == nil
+	res, err := buildTreeWithOpts(root, "", treeOptions{
+		showHidden:   showHidden,
+		maxEntries:   maxEntries,
+		maxDepth:     -1,
+		skipFileStat: fswatch.IsUNCPath(root),
+	})
+	return res.nodes, err == nil
 }
 
 // buildTreeAt is buildFileTree(root, start, {maxDepth}): the tree below
 // root/start, at most maxDepth levels (-1: all). Paths use / on every OS
 // (#553). err is the start folder's read error.
 func buildTreeAt(root, start string, showHidden bool, maxEntries, maxDepth int) ([]any, error) {
+	unc := fswatch.IsUNCPath(root)
+	budget := defaultTreeLocalBudget
+	if unc {
+		budget = defaultTreeUNCBudget
+	}
+	res, err := buildTreeWithOpts(root, start, treeOptions{
+		showHidden:   showHidden,
+		maxEntries:   maxEntries,
+		maxDepth:     maxDepth,
+		budget:       budget,
+		skipFileStat: unc,
+	})
+	return res.nodes, err
+}
+
+func buildTreeWithOpts(root, start string, opts treeOptions) (treeResult, error) {
+	readDir := opts.readDir
+	if readDir == nil {
+		readDir = os.ReadDir
+	}
+	nowFn := opts.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	var deadline time.Time
+	if opts.budget > 0 {
+		deadline = nowFn().Add(opts.budget)
+	}
 	top := []*treeNode{}
 	type level struct {
 		rel   string
 		nodes *[]*treeNode
 	}
-	left := maxEntries
+	left := opts.maxEntries
+	if left <= 0 {
+		left = treeMaxEntries
+	}
+	maxDepth := opts.maxDepth
+	truncated := false
 	cur := []level{{start, &top}}
 	for len(cur) > 0 && left > 0 && maxDepth != 0 {
 		maxDepth--
 		var next []level
+		budgetExceeded := false
 		for _, dir := range cur {
 			if left <= 0 {
+				truncated = true
+				break
+			}
+			isRootLevel := dir.nodes == &top
+			if opts.ctx != nil && opts.ctx.Err() != nil {
+				if isRootLevel {
+					return treeResult{}, opts.ctx.Err()
+				}
+				truncated = true
+				budgetExceeded = true
+				break
+			}
+			if !deadline.IsZero() && !isRootLevel && !nowFn().Before(deadline) {
+				truncated = true
+				budgetExceeded = true
 				break
 			}
 			full := filepath.Join(root, dir.rel)
-			entries, err := os.ReadDir(full)
+			entries, err := readDir(full)
 			if err != nil {
-				if dir.nodes == &top {
-					return nil, err
+				if isRootLevel {
+					return treeResult{}, err
 				}
 				continue
 			}
 			for _, e := range entries {
 				if left <= 0 {
+					truncated = true
 					break
 				}
+				// Check entry name before Type()/Info() so heavy ignored folders
+				// (.git, node_modules, etc.) never trigger extra syscalls over 9p/UNC.
 				name := e.Name()
-				if !showHidden && strings.HasPrefix(name, ".") {
+				if !opts.showHidden && strings.HasPrefix(name, ".") {
 					continue
 				}
 				if alwaysSkipped[name] {
@@ -148,9 +206,13 @@ func buildTreeAt(root, start string, showHidden bool, maxEntries, maxDepth int) 
 				case t.IsRegular():
 					left--
 					o := obj("name", name, "path", rel, "type", "file")
-					if st, err := os.Stat(filepath.Join(full, name)); err == nil {
-						o.Set("size", st.Size())
-						o.Set("modifiedAt", st.ModTime().UTC().Format("2006-01-02T15:04:05.000Z"))
+					if !opts.skipFileStat {
+						// DirEntry.Info() avoids extra Stat syscalls on Windows
+						// where FindNextFile already populates size and modtime.
+						if st, err := e.Info(); err == nil {
+							o.Set("size", st.Size())
+							o.Set("modifiedAt", st.ModTime().UTC().Format("2006-01-02T15:04:05.000Z"))
+						}
 					}
 					*dir.nodes = append(*dir.nodes, &treeNode{name: name, obj: o})
 				}
@@ -165,9 +227,15 @@ func buildTreeAt(root, start string, showHidden bool, maxEntries, maxDepth int) 
 			})
 			treeCollators.Put(coll)
 		}
+		if budgetExceeded {
+			break
+		}
 		cur = next
 	}
-	return nodesJSON(top), nil
+	if left <= 0 && len(cur) > 0 {
+		truncated = true
+	}
+	return treeResult{nodes: nodesJSON(top), truncated: truncated}, nil
 }
 
 func (s *Service) files(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -186,11 +254,33 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if host := ws.RemoteHostID(); host != "" {
 		return s.remoteFiles(w, r, ws, host, qtrue(q, "showHiddenFiles"))
 	}
-	tree, ok := buildTree(ws.Path(), qtrue(q, "showHiddenFiles"), treeMaxEntries)
-	if !ok {
+	maxDepth := -1
+	for _, k := range []string{"depth", "maxDepth"} {
+		if raw, present, rep := qone(q, k); present && !rep && raw != "" {
+			if d, err := strconv.Atoi(raw); err == nil && d > 0 {
+				maxDepth = d
+				break
+			}
+		}
+	}
+	refresh := qtrue(q, "refresh")
+	if !refresh {
+		if raw, present, rep := qone(q, "refresh"); present && !rep && raw == "1" {
+			refresh = true
+		}
+	}
+	res, err := buildTreeCached(r.Context(), ws.Path(), qtrue(q, "showHiddenFiles"), treeMaxEntries, maxDepth, refresh)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil
+		}
 		return errDefer
 	}
-	httpx.JSON(w, r, 200, obj("files", tree, "workspacePath", ws.Path()))
+	out := obj("files", res.nodes, "workspacePath", ws.Path())
+	if res.truncated {
+		out.Set("truncated", true)
+	}
+	httpx.JSON(w, r, 200, out)
 	return nil
 }
 
@@ -956,6 +1046,7 @@ func (s *Service) saveFile(w http.ResponseWriter, r *http.Request, raw []byte, o
 		httpx.Error(w, r, 500, "Failed to save file: "+nodeErr(err, "open", full))
 		return nil
 	}
+	InvalidateTreeCache(ws.Path())
 	httpx.JSON(w, r, 200, obj("success", true, "bytes", len(content)))
 	return nil
 }
@@ -1010,6 +1101,7 @@ func (s *Service) touch(w http.ResponseWriter, r *http.Request, raw []byte, over
 		return nil
 	}
 	f.Close()
+	InvalidateTreeCache(ws.Path())
 	httpx.JSON(w, r, 200, obj("created", true))
 	return nil
 }
@@ -1058,6 +1150,7 @@ func (s *Service) mkdir(w http.ResponseWriter, r *http.Request, raw []byte, over
 		httpx.Error(w, r, 500, "Failed to create directory: "+nodeErr(err, "mkdir", full))
 		return nil
 	}
+	InvalidateTreeCache(ws.Path())
 	httpx.JSON(w, r, 200, obj("success", true, "path", dirPath))
 	return nil
 }
@@ -1125,6 +1218,7 @@ func (s *Service) rename(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	if err != nil {
 		rel = newFull
 	}
+	InvalidateTreeCache(root)
 	httpx.JSON(w, r, 200, obj("success", true, "newPath", rel))
 	return nil
 }
@@ -1188,6 +1282,7 @@ func (s *Service) copyOrMove(move bool) router.Handler {
 				httpx.Error(w, r, 500, prefix+nodeErr(err, "rename", srcFull, dstFull))
 				return nil
 			}
+			InvalidateTreeCache(root)
 			httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
 			return nil
 		}
@@ -1227,6 +1322,7 @@ func (s *Service) copyOrMove(move bool) router.Handler {
 				return nil
 			}
 		}
+		InvalidateTreeCache(root)
 		httpx.JSON(w, r, 200, obj("success", true, "destinationPath", dst))
 		return nil
 	}
@@ -1358,6 +1454,7 @@ func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request, _ []byte, _
 		httpx.Error(w, r, 500, "Failed to delete file: "+nodeErr(err, "unlink", full))
 		return nil
 	}
+	InvalidateTreeCache(root)
 	httpx.JSON(w, r, 200, obj("success", true))
 	return nil
 }

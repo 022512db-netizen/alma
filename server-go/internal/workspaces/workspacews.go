@@ -101,7 +101,8 @@ func (s *Service) WorkspaceSocket(fallback http.Handler) http.Handler {
 			return
 		}
 		if ws != nil {
-			wc := &workspaceConn{id: id, path: ws.Path(), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+			stopCtx, stopCancel := context.WithCancel(context.Background())
+			wc := &workspaceConn{id: id, path: ws.Path(), wake: make(chan struct{}, 1), stop: make(chan struct{}), stopCtx: stopCtx, stopCancel: stopCancel}
 			if host := ws.RemoteHostID(); host != "" {
 				ctx, cancel := context.WithCancel(context.Background())
 				wc.cancel = cancel
@@ -136,9 +137,11 @@ type workspaceConn struct {
 	hasTreeHash  bool
 	lastTreeHash [32]byte
 	closed       bool
-	wake    chan struct{}
-	stop    chan struct{}
-	stopped sync.WaitGroup
+	wake         chan struct{}
+	stop         chan struct{}
+	stopCtx      context.Context
+	stopCancel   context.CancelFunc
+	stopped      sync.WaitGroup
 }
 
 func (wc *workspaceConn) start() {
@@ -188,12 +191,14 @@ func (wc *workspaceConn) builder() {
 					continue
 				}
 			} else {
-				tree, ok := buildTree(wc.path, hidden, treeMaxEntries)
-				if !ok {
-					log.Printf("[Workspace WS] Failed to build file tree: %s cannot be read", wc.path)
+				res, err := buildTreeCached(wc.stopCtx, wc.path, hidden, treeMaxEntries, -1, false)
+				if err != nil {
+					if wc.stopCtx == nil || wc.stopCtx.Err() == nil {
+						log.Printf("[Workspace WS] Failed to build file tree: %s cannot be read", wc.path)
+					}
 					continue
 				}
-				files = tree
+				files = res.nodes
 			}
 			payload := []byte(jsonx.MarshalString(obj("type", "file_tree_sync", "files", files)))
 			if os.Getenv("ALMA_NO_WS_TREE_DEDUP") != "1" {
@@ -259,6 +264,9 @@ func (wc *workspaceConn) close() {
 	}
 	if wc.cancel != nil {
 		wc.cancel()
+	}
+	if wc.stopCancel != nil {
+		wc.stopCancel()
 	}
 	close(wc.stop)
 	wc.stopped.Wait()

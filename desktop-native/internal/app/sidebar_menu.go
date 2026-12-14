@@ -689,7 +689,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				menuSeparator(c, p)
 			}
-			canOpen := ws.RemoteHostID == nil
+			canOpen := ws.RemoteHostID == nil || *ws.RemoteHostID == ""
 			if canOpen {
 				label := i18n.T("workspace.openInExplorer", "Open in Explorer")
 				if runtime.GOOS == "darwin" {

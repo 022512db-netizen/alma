@@ -53,6 +53,41 @@ export function shouldIgnore(relativePath: string): boolean {
     return false;
 }
 
+/**
+ * Reports whether `p` is a Windows UNC / network share path (including WSL2 9p
+ * paths like `\\wsl.localhost\<distro>\...` and `\\wsl$\<distro>\...`, extended
+ * `\\?\UNC\...`, and `\\server\share\...`). Matches Go's `fswatch.IsUNCPath`.
+ */
+export function isUNCPath(p: string): boolean {
+    if (!p || p.length < 3) return false;
+    const lower = p.toLowerCase();
+    if (lower.startsWith('\\\\?\\unc\\') || lower.startsWith('//?/unc/')) return true;
+    if (
+        lower.startsWith('\\\\wsl.localhost\\') ||
+        lower.startsWith('//wsl.localhost/') ||
+        lower.startsWith('\\\\wsl$\\') ||
+        lower.startsWith('//wsl$/')
+    ) {
+        return true;
+    }
+    if (p.startsWith('\\\\') && p[2] !== '?' && p[2] !== '.' && p[2] !== '\\') {
+        const rest = p.slice(2);
+        const sep = rest.search(/[\\/]/);
+        if (sep > 0) return true;
+    }
+    return false;
+}
+
+function isUnsupportedWatchError(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const code = 'code' in error && typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : '';
+    if (code === 'EMFILE' || code === 'ENOSYS' || code === 'ENOTSUP' || code === 'EINVAL' || code === 'UNKNOWN') {
+        return true;
+    }
+    const msg = 'message' in error && typeof (error as { message?: unknown }).message === 'string' ? (error as { message: string }).message.toLowerCase() : '';
+    return msg.includes('incorrect function') || msg.includes('not supported');
+}
+
 // Pending per-path events above which a workspace switches to flood mode.
 const FLOOD_PENDING_CAP = 500;
 // Quiet period after the last event of a flood before the one coarse refresh.
@@ -187,6 +222,17 @@ class WorkspaceFileWatcher {
             return;
         }
 
+        // Windows ReadDirectoryChangesW does not support WSL2 9p / UNC paths
+        // (fails with ERROR_INVALID_FUNCTION: "Incorrect function."). Skip
+        // starting a recursive OS watcher cleanly with one informative log.
+        if (isUNCPath(workspacePath)) {
+            this.watcherFailed.set(workspaceId, true);
+            console.log(
+                `[FileWatcher] Skipping recursive OS file watcher for UNC/network path ${workspacePath} (workspace ${workspaceId}): unsupported by OS watcher`
+            );
+            return;
+        }
+
         try {
             // One recursive watch for the whole tree (see watchTree).
             const watcher = watchTree(workspacePath, (eventType, filename) => {
@@ -231,14 +277,14 @@ class WorkspaceFileWatcher {
             });
 
             watcher.on('error', error => {
-                console.error(`[FileWatcher] Error for workspace ${workspaceId}:`, error);
-                // Handle EMFILE error (too many open files) gracefully
-                if (error && typeof error === 'object' && 'code' in error && error.code === 'EMFILE') {
-                    console.warn(`[FileWatcher] Too many open files for workspace ${workspaceId}, disabling file watcher`);
+                if (isUnsupportedWatchError(error)) {
+                    console.warn(`[FileWatcher] Disabling file watcher for workspace ${workspaceId}:`, error);
                     this.watcherFailed.set(workspaceId, true);
                     watcher.close();
                     this.watchers.delete(workspaceId);
+                    return;
                 }
+                console.error(`[FileWatcher] Error for workspace ${workspaceId}:`, error);
             });
 
             this.watchers.set(workspaceId, watcher);
@@ -372,6 +418,13 @@ export interface BuildFileTreeOptions {
     /** Most levels read below the start (default all): 1 lists one folder,
      *  its subfolders' `children` left empty for a later read. */
     maxDepth?: number;
+    /** Wall-clock budget in milliseconds; stops expanding deeper folders cleanly
+     *  before hitting HTTP client deadlines (default 5s for UNC, 15s for local). */
+    timeBudgetMs?: number;
+    /** Skip per-file fs.stat() calls (default true for UNC/9p paths). */
+    skipFileStat?: boolean;
+    /** Bypass cached trees and force a fresh walk. */
+    refresh?: boolean;
 }
 
 // A tree is serialised whole and shipped to the renderer, and every watcher
@@ -379,32 +432,101 @@ export interface BuildFileTreeOptions {
 // rebuild a huge node/string graph in the main process. Past the cap the tree
 // is cut off: the sidebar is for browsing, not indexing.
 export const FILE_TREE_MAX_ENTRIES = 20_000;
+const UNC_TREE_BUDGET_MS = 5_000;
+const LOCAL_TREE_BUDGET_MS = 15_000;
+const UNC_TREE_FRESH_TTL_MS = 30_000;
+const UNC_TREE_STALE_TTL_MS = 5 * 60_000;
+const SLOW_TREE_FRESH_TTL_MS = 10_000;
+const SLOW_TREE_THRESHOLD_MS = 250;
+const TREE_CACHE_MAX = 64;
 
 // Bumped by the watcher on every change under a workspace, so a shared build
 // that started before a change is not handed to a caller asking after it.
 const fileTreeGenerations = new Map<string, number>();
 
+interface CachedTreeEntry {
+    nodes: FileTreeNode[];
+    generation: number;
+    builtAt: number;
+    unc: boolean;
+}
+
+const cachedFileTrees = new Map<string, CachedTreeEntry>();
+
 export function markFileTreeDirty(workspacePath: string): void {
     fileTreeGenerations.set(workspacePath, (fileTreeGenerations.get(workspacePath) ?? 0) + 1);
+}
+
+export function invalidateFileTreeCache(workspacePath: string): void {
+    markFileTreeDirty(workspacePath);
+    const needle = `|${workspacePath}|`;
+    for (const key of cachedFileTrees.keys()) {
+        if (key.includes(needle)) cachedFileTrees.delete(key);
+    }
 }
 
 const sharedTreeBuilds = new Map<string, { generation: number; promise: Promise<FileTreeNode[]> }>();
 
 /**
- * buildFileTree, but at most one build per (workspace, options) runs at a time.
- * The WebSocket push and the renderer's HTTP refresh both rebuild after every
- * burst; on a large workspace those overlapping full walks piled up in the
- * main heap. A caller joins the running build when nothing changed since it
- * started; otherwise one fresh build is queued behind it and shared.
+ * buildFileTree, but at most one build per (workspace, options) runs at a time,
+ * with TTL caching + stale-while-revalidate for UNC/WSL2 and slow workspaces.
  */
 export function buildFileTreeShared(workspacePath: string, options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
     // The host is part of the key: one path on two hosts is two trees.
-    const key = `${resolveHostIdForPath(workspacePath) ?? ''}|${workspacePath}|${options.showHiddenFiles ? 1 : 0}|${options.maxEntries ?? ''}`;
+    const hostId = resolveHostIdForPath(workspacePath) ?? '';
+    const key = `${hostId}|${workspacePath}|${options.showHiddenFiles ? 1 : 0}|${options.maxEntries ?? ''}|${options.maxDepth ?? ''}`;
     const generation = fileTreeGenerations.get(workspacePath) ?? 0;
-    const running = sharedTreeBuilds.get(key);
-    if (running && running.generation === generation) return running.promise;
+    const unc = !hostId && isUNCPath(workspacePath);
 
-    const start = () => buildFileTree(workspacePath, '', options);
+    if (!options.refresh && !hostId) {
+        const cached = cachedFileTrees.get(key);
+        if (cached) {
+            const age = Date.now() - cached.builtAt;
+            if (cached.unc) {
+                if (cached.generation === generation && age < UNC_TREE_FRESH_TTL_MS) {
+                    return Promise.resolve(cached.nodes);
+                }
+                if (age < UNC_TREE_STALE_TTL_MS) {
+                    // Serve stale UNC tree immediately and refresh in background.
+                    const running = sharedTreeBuilds.get(key);
+                    if (!running || running.generation !== generation) {
+                        void startSharedBuild(key, workspacePath, generation, unc, options).catch(() => {});
+                    }
+                    return Promise.resolve(cached.nodes);
+                }
+            } else if (cached.generation === generation && age < SLOW_TREE_FRESH_TTL_MS) {
+                return Promise.resolve(cached.nodes);
+            }
+        }
+    }
+
+    const running = sharedTreeBuilds.get(key);
+    if (!options.refresh && running && running.generation === generation) return running.promise;
+
+    return startSharedBuild(key, workspacePath, generation, unc, options);
+}
+
+function startSharedBuild(
+    key: string,
+    workspacePath: string,
+    generation: number,
+    unc: boolean,
+    options: BuildFileTreeOptions
+): Promise<FileTreeNode[]> {
+    const running = sharedTreeBuilds.get(key);
+    const start = async () => {
+        const startedAt = Date.now();
+        const nodes = await buildFileTree(workspacePath, '', options);
+        const dur = Date.now() - startedAt;
+        if (unc || dur >= SLOW_TREE_THRESHOLD_MS) {
+            if (!cachedFileTrees.has(key) && cachedFileTrees.size >= TREE_CACHE_MAX) {
+                const oldest = cachedFileTrees.keys().next().value;
+                if (oldest !== undefined) cachedFileTrees.delete(oldest);
+            }
+            cachedFileTrees.set(key, { nodes, generation, builtAt: Date.now(), unc });
+        }
+        return nodes;
+    };
     const promise = running ? running.promise.then(start, start) : start();
     const entry = { generation, promise };
     sharedTreeBuilds.set(key, entry);
@@ -433,14 +555,24 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
         }
     }
 
+    const unc = isUNCPath(workspacePath);
+    const skipFileStat = options.skipFileStat ?? unc;
+    const budgetMs = options.timeBudgetMs ?? (unc ? UNC_TREE_BUDGET_MS : LOCAL_TREE_BUDGET_MS);
+    const deadline = Number.isFinite(budgetMs) && budgetMs > 0 ? Date.now() + budgetMs : Infinity;
+
     const root: FileTreeNode[] = [];
     let left = maxEntries;
     let level: { relativePath: string; nodes: FileTreeNode[] }[] = [{ relativePath, nodes: root }];
     let levelsLeft = options.maxDepth ?? Infinity;
+    let budgetExceeded = false;
     while (level.length > 0 && left > 0 && levelsLeft-- > 0) {
         const next: typeof level = [];
         for (const dir of level) {
             if (left <= 0) break;
+            if (dir.nodes !== root && Date.now() >= deadline) {
+                budgetExceeded = true;
+                break;
+            }
             const fullPath = path.join(workspacePath, dir.relativePath);
             let entries: Dirent[];
             try {
@@ -453,7 +585,7 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
             for (const entry of entries) {
                 if (left <= 0) break;
 
-                // Skip hidden files unless showHiddenFiles is enabled
+                // Skip hidden files unless showHiddenFiles is enabled (before any stat/type checks).
                 if (!showHiddenFiles && entry.name.startsWith('.')) {
                     continue;
                 }
@@ -498,18 +630,22 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
                     next.push({ relativePath: entryRelativePath, nodes: children });
                 } else if (entry.isFile()) {
                     left--;
-                    try {
-                        const stats = await fs.stat(path.join(fullPath, entry.name));
-                        dir.nodes.push({
-                            name: entry.name,
-                            path: entryRelativePath,
-                            type: 'file',
-                            size: stats.size,
-                            modifiedAt: stats.mtime.toISOString(),
-                        });
-                    } catch {
-                        // Skip files we can't stat
+                    if (skipFileStat) {
                         dir.nodes.push({ name: entry.name, path: entryRelativePath, type: 'file' });
+                    } else {
+                        try {
+                            const stats = await fs.stat(path.join(fullPath, entry.name));
+                            dir.nodes.push({
+                                name: entry.name,
+                                path: entryRelativePath,
+                                type: 'file',
+                                size: stats.size,
+                                modifiedAt: stats.mtime.toISOString(),
+                            });
+                        } catch {
+                            // Skip files we can't stat
+                            dir.nodes.push({ name: entry.name, path: entryRelativePath, type: 'file' });
+                        }
                     }
                 }
             }
@@ -521,9 +657,14 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
                 return a.name.localeCompare(b.name);
             });
         }
+        if (budgetExceeded) break;
         level = next;
     }
-    if (left <= 0) console.warn(`[FileTree] ${workspacePath}: over ${maxEntries} entries, tree truncated`);
+    if (budgetExceeded) {
+        console.warn(`[FileTree] ${workspacePath}: time budget (${budgetMs}ms) reached, returning partial tree`);
+    } else if (left <= 0) {
+        console.warn(`[FileTree] ${workspacePath}: over ${maxEntries} entries, tree truncated`);
+    }
 
     return root;
 }
@@ -705,6 +846,7 @@ export async function writeTextFile(workspacePath: string, relativePath: string,
     }
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
     await fs.writeFile(fullPath, content, 'utf-8');
+    invalidateFileTreeCache(workspacePath);
     return { bytes: Buffer.byteLength(content, 'utf-8') };
 }
 
@@ -772,6 +914,7 @@ export async function touchFile(workspacePath: string, relativePath: string, opt
         return { created: false };
     }
 
+    invalidateFileTreeCache(workspacePath);
     return { created: true };
 }
 

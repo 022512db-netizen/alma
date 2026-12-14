@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -66,7 +68,9 @@ func (a *App) palLoadFiles() {
 		return
 	}
 	go func() {
-		res, err := cl.PalWorkspaceFiles(a.ctx, id, hidden)
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		res, err := cl.PalWorkspaceFiles(ctx, id, hidden)
 		if err != nil {
 			return // the dock logs it; the palette just has no files group
 		}

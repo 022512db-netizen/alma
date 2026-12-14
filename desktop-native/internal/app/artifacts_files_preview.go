@@ -141,7 +141,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Text(c, i18n.T("artifactsUi.fileTypeNotSupported", "File type .{{extension}} is not supported", "extension", strings.ToLower(base[i+1:]))).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 			}
-			if w1ShowReveal(s, v, false) && (!a.artWorkspaceIsRemote(s) || !artIsBundleExt(v.path)) {
+			if a.artCanReveal(s) && w1ShowReveal(s, v, false) && (!a.artWorkspaceIsRemote(s) || !artIsBundleExt(v.path)) {
 				b := mgBtn(c.Key("pv-reveal-unsup"), p, btnOpt{V: btnOutline, Sm: true, Label: artRevealLabel()}).
 					Margin(9.75, 0, 0, 0)
 				if b.Clicked() {
@@ -257,7 +257,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				}
 			}
 		}
-		if w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
+		if a.artCanReveal(s) && w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
 			if btn.build(c.Key("pv-reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
 				a.c1ArtReveal(s, v.path)
 			}

@@ -269,35 +269,54 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 		dot := func() {
 			ui.Text(c, "·").FontSize(textXs).LineHeight(lhXs).TextColor(z6rCrumbFg(p.MutedForeground, 0.5)).Shrink(0)
 		}
+		remote := a.cvWorkspaceIsRemote(ws)
 		if name != "" && name != "Default" {
-			dot()
 			title := ws.Path
 			if ws.IsWorktree {
 				title = i18n.T("workspace.worktree.badge", "Worktree") + " · " + ws.Path
 			}
-			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(title).Tooltip(title).Shrink(1)
-			fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
-			if b.Hovered() {
-				fg = p.Foreground
-			}
-			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-			b.Children(func() {
-				if ws.IsWorktree {
-					ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
-				} else {
-					ui.Icon(c, cviFolderOpen).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
-				}
+			if remote {
+				// Remote SSH workspaces live on another host: hide the local
+				// "Open folder" icon button so clicking it never opens the local
+				// Finder / Windows user folder.
 				if !crumbed {
-					ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+					dot()
+					ui.Row(c).Gap(3.25).AlignItems(ui.Center).Tooltip(title).Shrink(1).Children(func() {
+						if ws.IsWorktree {
+							ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
+						}
+						ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(z6rCrumbFg(p.MutedForeground, 0.8)).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+					})
+				} else if ws.Path != "" {
+					dot()
 				}
-			})
-			if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
-				a.rcReveal(ws.Path) // rc_files.go
+				a.ux35Crumb(c, p, ws.Path) // ux35_actions.go
+			} else {
+				dot()
+				b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(title).Tooltip(title).Shrink(1)
+				fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
+				if b.Hovered() {
+					fg = p.Foreground
+				}
+				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+				b.Children(func() {
+					if ws.IsWorktree {
+						ui.Icon(c, cviGitBranch).Size(10, 10).TextColor(p.Primary.Alpha(0.8)).Margin(1.5, 0, 0, 0)
+					} else {
+						ui.Icon(c, cviFolderOpen).Size(10, 10).TextColor(fg).Margin(1.5, 0, 0, 0)
+					}
+					if !crumbed {
+						ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxWidth(w3Num(80, 260)).MaxLines(1).Ellipsis("…")
+					}
+				})
+				if b.Clicked() && ws.Path != "" && mygo.App.IsReady() {
+					a.rcReveal(ws.Path) // rc_files.go
+				}
+				a.ux17EditorCrumb(c, p, ws.Path) // ux17_editor.go
+				a.ux35Crumb(c, p, ws.Path)       // ux35_actions.go
 			}
-			a.ux17EditorCrumb(c, p, ws.Path) // ux17_editor.go
-			a.ux35Crumb(c, p, ws.Path)       // ux35_actions.go
 		}
-		if ws.IsSession && ws.Path != "" {
+		if !remote && ws.IsSession && ws.Path != "" {
 			dot()
 			b := ui.ButtonBase(c).Gap(3.25).AlignItems(ui.Center).Label(i18n.T("workspace.outputs.label", "Outputs")).Shrink(0)
 			fg := z6rCrumbFg(p.MutedForeground, 0.8) // z6: #fff under retro
@@ -318,6 +337,29 @@ func (a *App) cvMeta(c *ui.Context, p *theme.Palette, incognito bool, ts *thread
 			}
 		}
 	})
+}
+
+// cvWorkspaceIsRemote reports whether ws lives on a remote SSH host where
+// opening ws.Path in the local Finder / File Explorer is impossible.
+func (a *App) cvWorkspaceIsRemote(ws *api.CVWorkspace) bool {
+	if ws == nil {
+		return false
+	}
+	if ws.RemoteHostID != nil && *ws.RemoteHostID != "" {
+		return true
+	}
+	if ws.ID != "" {
+		if w := a.sbWorkspace(ws.ID); w != nil && w.RemoteHostID != nil && *w.RemoteHostID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// cvShowWorkspaceFolderButton reports whether the header's local open-folder
+// button should be rendered for ws.
+func (a *App) cvShowWorkspaceFolderButton(ws *api.CVWorkspace) bool {
+	return ws != nil && ws.Name != "" && ws.Name != "Default" && !a.cvWorkspaceIsRemote(ws)
 }
 
 // cvThreadWorkspace is ChatLayout's workspace fetch for the open thread:
