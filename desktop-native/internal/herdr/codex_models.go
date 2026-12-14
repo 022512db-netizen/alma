@@ -173,7 +173,7 @@ func (l AgentLaunch) EffortsFor(model string) []string {
 	if len(l.EffortArgs) == 0 {
 		return nil
 	}
-	if m := l.Model(model); m != nil && m.HasEfforts {
+	if m := l.Listed(l.StartModel(model)); m != nil && m.HasEfforts {
 		return m.Efforts
 	}
 	return l.Efforts

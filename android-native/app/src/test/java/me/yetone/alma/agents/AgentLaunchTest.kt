@@ -257,6 +257,13 @@ class AgentLaunchTest {
         val bare = catalog("""{"models":[{"id":"haiku","label":"Haiku","defaultEffort":"low"}],"efforts":["low","high"],"current":{"model":"haiku"}}""")
         assertEquals("Haiku", bare.currentModelName)
         assertEquals("low", bare.currentEffort(null))
+        // A non-thinking default model hides the effort picker and reports no current effort.
+        val pi = catalog("""{"models":[{"id":"magpie/auto/gemini-4-neon","label":"auto/gemini-4-neon","group":"magpie"},{"id":"magpie/orch","label":"orch","group":"magpie","efforts":[]}],"efforts":["off","low","xhigh"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"current":{"model":"magpie/orch","effort":"xhigh"}}""")
+        assertEquals(emptyList<String>(), pi.efforts(null))
+        assertFalse(pi.canPickEffort(null))
+        assertNull(pi.currentEffort(null))
+        assertEquals(emptyList<String>(), pi.args(AgentLaunchPick(null, "xhigh")))
+        assertEquals(listOf("off", "low", "xhigh"), pi.efforts("magpie/auto/gemini-4-neon"))
         // An old computer: nothing known.
         assertNull(catalog(claude).currentModelName)
         assertNull(catalog(claude).currentEffort(null))

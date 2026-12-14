@@ -145,7 +145,7 @@ data class AgentLaunchCatalog(
 
     /** The thinking levels [model] takes (null: the default model): its own
      *  when it says, the agent's otherwise. */
-    fun efforts(model: String?): List<String> = model(model)?.efforts ?: efforts
+    fun efforts(model: String?): List<String> = (if (model != null) model(model) else listed(current?.model))?.efforts ?: efforts
 
     /** The thinking-level picker shows with [model] picked. */
     fun canPickEffort(model: String?): Boolean = effortArgs != null && efforts(model).isNotEmpty()

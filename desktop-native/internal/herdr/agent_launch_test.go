@@ -134,4 +134,26 @@ func TestAgentLaunchCurrent(t *testing.T) {
 	if l.CurrentModel != "" || l.CurrentEffort != "" || l.StartEffort("", "") != "" || l.StartEffort("gpt-6-luna", "") != "high" {
 		t.Errorf("older host: %+v", l)
 	}
+	// pi's provider/model default and non-thinking default model: EffortsFor("")
+	// follows CurrentModel, so a non-thinking default model offers no effort picker.
+	json.Unmarshal([]byte(`{"models":[
+		{"id":"magpie/auto/gemini-4-neon","label":"auto/gemini-4-neon","group":"magpie"},
+		{"id":"magpie/agy-tui/gemini-pro-orchestrator","label":"agy-tui/gemini-pro-orchestrator","group":"magpie","efforts":[]}],
+		"efforts":["off","minimal","low","medium","high","xhigh","max"],
+		"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},
+		"current":{"model":"magpie/auto/gemini-4-neon","effort":"xhigh"}}`), &v)
+	l = ParseAgentLaunch(v)
+	if l.ModelName(l.StartModel("")) != "auto/gemini-4-neon" || l.StartEffort("", "") != "xhigh" || len(l.EffortsFor("")) != 7 {
+		t.Errorf("pi thinking default: name=%q effort=%q levels=%v", l.ModelName(l.StartModel("")), l.StartEffort("", ""), l.EffortsFor(""))
+	}
+	l.CurrentModel = "magpie/agy-tui/gemini-pro-orchestrator"
+	if got := l.EffortsFor(""); len(got) != 0 {
+		t.Errorf("non-thinking default model efforts: %v", got)
+	}
+	if got := l.StartEffort("", ""); got != "" {
+		t.Errorf("non-thinking default model start effort: %q", got)
+	}
+	if got := l.Args("", "xhigh"); len(got) != 0 {
+		t.Errorf("non-thinking default model args: %v", got)
+	}
 }

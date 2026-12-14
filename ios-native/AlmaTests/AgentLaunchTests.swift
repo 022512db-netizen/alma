@@ -171,6 +171,12 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(l.name(of: "OPUS"), "Opus", "listed, its case aside")
         XCTAssertEqual(l.name(of: "claude-opus-5-5"), "Opus 5.5")
         XCTAssertEqual(l.name(of: "glm-4.6"), "glm-4.6")
+
+        // A non-thinking default model hides the thinking levels and drops --thinking.
+        let pi = AgentLaunch(json(#"{"models":[{"id":"magpie/auto/gemini-4-neon","label":"auto/gemini-4-neon","group":"magpie"},{"id":"magpie/orch","label":"orch","group":"magpie","efforts":[]}],"efforts":["off","low","xhigh"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"current":{"model":"magpie/orch","effort":"xhigh"}}"#))
+        XCTAssertEqual(pi.efforts(for: nil), [])
+        XCTAssertEqual(pi.args(model: nil, effort: "xhigh"), [])
+        XCTAssertEqual(pi.efforts(for: "magpie/auto/gemini-4-neon"), ["off", "low", "xhigh"])
     }
 
     func testTheMenuNamesWhatTheAgentStartsOnInsteadOfDefault() {

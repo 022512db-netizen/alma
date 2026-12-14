@@ -324,6 +324,23 @@ function readText(file: string): string | null {
     }
 }
 
+function expandHome(raw: string, home: string): string {
+    if (raw === '~') return home;
+    if (raw.startsWith('~/') || raw.startsWith('~\\')) return path.join(home, raw.slice(2));
+    return raw;
+}
+
+function readJsonObject(file: string): Record<string, unknown> | null {
+    const text = readText(file);
+    if (text == null) return null;
+    try {
+        const v: unknown = JSON.parse(text.replace(/^\uFEFF/, ''));
+        return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * What Codex starts on: `model` and `model_reasoning_effort` from
  * `$CODEX_HOME/config.toml`, then the folder's `.codex/config.toml`, a
@@ -368,10 +385,59 @@ export function claudeCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     return { ...(c?.start ? { model: c.start } : {}), ...(c?.effort ? { effort: c.effort } : {}) };
 }
 
+/**
+ * What pi starts on with no `--model` / `--thinking`: `defaultProvider` +
+ * `defaultModel` (joined as `provider/model`, as `pi --list-models` lists
+ * them) and `modelThinkingLevels["provider/model"]` over
+ * `defaultThinkingLevel`, from `$PI_CODING_AGENT_DIR/settings.json` (else
+ * `~/.pi/agent/settings.json`), then the folder's `.pi/settings.json`.
+ */
+export function piCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const envDir = env.PI_CODING_AGENT_DIR?.trim();
+    const agentDir = envDir ? expandHome(envDir, home) : path.join(home, '.pi', 'agent');
+    const files = [path.join(agentDir, 'settings.json')];
+    if (roots.cwd) files.push(path.join(roots.cwd, '.pi', 'settings.json'));
+    let defaultProvider: string | undefined;
+    let defaultModel: string | undefined;
+    let defaultThinkingLevel: string | undefined;
+    let modelThinkingLevels = new Map<string, string>();
+    for (const f of files) {
+        const obj = readJsonObject(f);
+        if (!obj) continue;
+        if (Object.prototype.hasOwnProperty.call(obj, 'defaultProvider')) {
+            defaultProvider = typeof obj.defaultProvider === 'string' ? obj.defaultProvider.trim() || undefined : undefined;
+        }
+        if (Object.prototype.hasOwnProperty.call(obj, 'defaultModel')) {
+            defaultModel = typeof obj.defaultModel === 'string' ? obj.defaultModel.trim() || undefined : undefined;
+        }
+        if (Object.prototype.hasOwnProperty.call(obj, 'defaultThinkingLevel')) {
+            defaultThinkingLevel = typeof obj.defaultThinkingLevel === 'string' ? obj.defaultThinkingLevel.trim().toLowerCase() || undefined : undefined;
+        }
+        if (Object.prototype.hasOwnProperty.call(obj, 'modelThinkingLevels')) {
+            const mtl = obj.modelThinkingLevels;
+            if (mtl && typeof mtl === 'object' && !Array.isArray(mtl)) {
+                for (const [k, v] of Object.entries(mtl as Record<string, unknown>)) {
+                    const lv = typeof v === 'string' ? v.trim().toLowerCase() : '';
+                    if (lv) modelThinkingLevels.set(k, lv);
+                    else modelThinkingLevels.delete(k);
+                }
+            } else {
+                modelThinkingLevels = new Map();
+            }
+        }
+    }
+    const model = defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;
+    const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || undefined;
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
 /** What agent starts on with no flags, where its config can be read. */
 export function agentCurrent(agent: string, roots: AgentConfigRoots = {}): AgentCurrent {
     if (agent === 'claude') return claudeCurrent(roots);
     if (agent === 'codex') return codexCurrent(roots);
+    if (agent === 'pi') return piCurrent(roots);
     return {};
 }
 

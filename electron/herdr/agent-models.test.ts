@@ -130,7 +130,39 @@ describe('agent models', () => {
         write(path.join(project, '.codex', 'config.toml'), 'profile = "fast"\n');
         expect(agentCurrent('codex', { ...roots, cwd: project })).toEqual({ model: 'gpt-5.5-mini', effort: 'high' });
         expect(agentCurrent('codex', { ...roots, env: { CODEX_HOME: path.join(home, 'none') } })).toEqual({});
+
+        // pi: ~/.pi/agent/settings.json, then <cwd>/.pi/settings.json; modelThinkingLevels["provider/model"] wins over defaultThinkingLevel; PI_CODING_AGENT_DIR moves global settings.
         expect(agentCurrent('pi', roots)).toEqual({});
+        write(
+            path.join(home, '.pi', 'agent', 'settings.json'),
+            '\uFEFF' + JSON.stringify({ defaultProvider: 'magpie', defaultModel: 'auto/gemini-4-neon', defaultThinkingLevel: 'XHigh' })
+        );
+        expect(agentCurrent('pi', roots)).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'xhigh' });
+        expect((await agentLaunch('pi', roots)).current).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'xhigh' });
+        write(
+            path.join(project, '.pi', 'settings.json'),
+            JSON.stringify({ defaultModel: 'auto/claude-opus-5-5', modelThinkingLevels: { 'magpie/auto/claude-opus-5-5': 'Low' } })
+        );
+        expect(agentCurrent('pi', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/claude-opus-5-5', effort: 'low' });
+        // Per-model thinking maps deep-merge across global and project settings; a broken project file leaves global intact.
+        write(
+            path.join(home, '.pi', 'agent', 'settings.json'),
+            JSON.stringify({
+                defaultProvider: 'magpie',
+                defaultModel: 'auto/gemini-4-neon',
+                defaultThinkingLevel: 'medium',
+                modelThinkingLevels: { 'magpie/auto/gemini-4-neon': 'high', 'magpie/auto/claude-opus-5-5': 'max' },
+            })
+        );
+        write(path.join(project, '.pi', 'settings.json'), JSON.stringify({ defaultModel: 'auto/claude-opus-5-5', modelThinkingLevels: { 'magpie/auto/gemini-4-neon': 'off' } }));
+        expect(agentCurrent('pi', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/claude-opus-5-5', effort: 'max' });
+        write(path.join(project, '.pi', 'settings.json'), '{not json');
+        expect(agentCurrent('pi', { ...roots, cwd: project })).toEqual({ model: 'magpie/auto/gemini-4-neon', effort: 'high' });
+        // PI_CODING_AGENT_DIR (including leading ~) moves global settings; defaultModel without defaultProvider names no model.
+        write(path.join(home, 'custom-pi', 'settings.json'), JSON.stringify({ defaultModel: 'auto/gemini-4-neon', defaultThinkingLevel: 'off' }));
+        expect(agentCurrent('pi', { ...roots, env: { PI_CODING_AGENT_DIR: '~/custom-pi' } })).toEqual({ effort: 'off' });
+        expect(agentCurrent('pi', { ...roots, env: { PI_CODING_AGENT_DIR: path.join(home, 'none') } })).toEqual({});
+        expect(agentCurrent('devin', roots)).toEqual({});
     });
 
     it('reads the strings of a TOML file by table', () => {

@@ -5,6 +5,8 @@ package herdr
 // agentCurrent), so a new chat names its model rather than "Default".
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -175,6 +177,106 @@ func ClaudeCurrent(r AgentConfigRoots) AgentCurrent {
 	return out
 }
 
+func expandConfigHome(raw, home string) string {
+	if raw == "~" {
+		return home
+	}
+	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		return filepath.Join(home, raw[2:])
+	}
+	return raw
+}
+
+func readJSONObject(file string) map[string]any {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil
+	}
+	return m
+}
+
+// PiCurrent is piCurrent: `defaultProvider` + `defaultModel` (joined as
+// `provider/model`, as `pi --list-models` lists them) and
+// `modelThinkingLevels["provider/model"]` over `defaultThinkingLevel`, from
+// $PI_CODING_AGENT_DIR/settings.json (else ~/.pi/agent/settings.json), then
+// the folder's .pi/settings.json.
+func PiCurrent(r AgentConfigRoots) AgentCurrent {
+	home := r.Home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	agentDir := jsonx.TrimJS(r.Env["PI_CODING_AGENT_DIR"])
+	if agentDir != "" {
+		agentDir = expandConfigHome(agentDir, home)
+	} else {
+		agentDir = filepath.Join(home, ".pi", "agent")
+	}
+	files := []string{filepath.Join(agentDir, "settings.json")}
+	if r.Cwd != "" {
+		files = append(files, filepath.Join(r.Cwd, ".pi", "settings.json"))
+	}
+	var defaultProvider, defaultModel, defaultThinkingLevel string
+	modelThinkingLevels := map[string]string{}
+	for _, f := range files {
+		obj := readJSONObject(f)
+		if obj == nil {
+			continue
+		}
+		if v, ok := obj["defaultProvider"]; ok {
+			if s, ok := v.(string); ok {
+				defaultProvider = strings.TrimSpace(s)
+			} else {
+				defaultProvider = ""
+			}
+		}
+		if v, ok := obj["defaultModel"]; ok {
+			if s, ok := v.(string); ok {
+				defaultModel = strings.TrimSpace(s)
+			} else {
+				defaultModel = ""
+			}
+		}
+		if v, ok := obj["defaultThinkingLevel"]; ok {
+			if s, ok := v.(string); ok {
+				defaultThinkingLevel = strings.ToLower(strings.TrimSpace(s))
+			} else {
+				defaultThinkingLevel = ""
+			}
+		}
+		if v, ok := obj["modelThinkingLevels"]; ok {
+			if mtl, ok := v.(map[string]any); ok {
+				for k, raw := range mtl {
+					if s, ok := raw.(string); ok {
+						if lv := strings.ToLower(strings.TrimSpace(s)); lv != "" {
+							modelThinkingLevels[k] = lv
+							continue
+						}
+					}
+					delete(modelThinkingLevels, k)
+				}
+			} else {
+				modelThinkingLevels = map[string]string{}
+			}
+		}
+	}
+	var model string
+	if defaultProvider != "" && defaultModel != "" {
+		model = defaultProvider + "/" + defaultModel
+	}
+	effort := defaultThinkingLevel
+	if model != "" {
+		if perModel := modelThinkingLevels[model]; perModel != "" {
+			effort = perModel
+		}
+	}
+	return AgentCurrent{Model: model, Effort: effort}
+}
+
 // AgentCurrentOf is agentCurrent: what agent starts on with no flags.
 func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
 	switch agent {
@@ -182,6 +284,8 @@ func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
 		return ClaudeCurrent(r)
 	case "codex":
 		return CodexCurrent(r)
+	case "pi":
+		return PiCurrent(r)
 	}
 	return AgentCurrent{}
 }

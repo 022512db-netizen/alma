@@ -128,7 +128,8 @@ struct AgentLaunch: Equatable, Sendable {
     /// can't be started on one.
     func efforts(for model: String?) -> [String] {
         guard !effortArgs.isEmpty else { return [] }
-        return self.model(model)?.efforts ?? efforts
+        let m = model != nil ? self.model(model) : current?.model.flatMap(listed)
+        return m?.efforts ?? efforts
     }
 
     /// Whether `id` can go on the agent's command line as one word, and not

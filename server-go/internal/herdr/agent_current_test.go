@@ -54,7 +54,22 @@ func TestAgentCurrent(t *testing.T) {
 	write(filepath.Join(project, ".codex", "config.toml"), "profile = \"fast\"\n")
 	check("codex", with(project, nil), AgentCurrent{"gpt-5.5-mini", "high"})
 	check("codex", with("", map[string]string{"CODEX_HOME": filepath.Join(home, "none")}), AgentCurrent{})
+
+	// pi: ~/.pi/agent/settings.json, then <cwd>/.pi/settings.json; modelThinkingLevels["provider/model"] over defaultThinkingLevel; PI_CODING_AGENT_DIR moves global settings.
 	check("pi", roots, AgentCurrent{})
+	write(filepath.Join(home, ".pi", "agent", "settings.json"), "\uFEFF"+`{"defaultProvider":"magpie","defaultModel":"auto/gemini-4-neon","defaultThinkingLevel":"XHigh"}`)
+	check("pi", roots, AgentCurrent{"magpie/auto/gemini-4-neon", "xhigh"})
+	write(filepath.Join(project, ".pi", "settings.json"), `{"defaultModel":"auto/claude-opus-5-5","modelThinkingLevels":{"magpie/auto/claude-opus-5-5":"Low"}}`)
+	check("pi", with(project, nil), AgentCurrent{"magpie/auto/claude-opus-5-5", "low"})
+	write(filepath.Join(home, ".pi", "agent", "settings.json"), `{"defaultProvider":"magpie","defaultModel":"auto/gemini-4-neon","defaultThinkingLevel":"medium","modelThinkingLevels":{"magpie/auto/gemini-4-neon":"high","magpie/auto/claude-opus-5-5":"max"}}`)
+	write(filepath.Join(project, ".pi", "settings.json"), `{"defaultModel":"auto/claude-opus-5-5","modelThinkingLevels":{"magpie/auto/gemini-4-neon":"off"}}`)
+	check("pi", with(project, nil), AgentCurrent{"magpie/auto/claude-opus-5-5", "max"})
+	write(filepath.Join(project, ".pi", "settings.json"), `{not json`)
+	check("pi", with(project, nil), AgentCurrent{"magpie/auto/gemini-4-neon", "high"})
+	write(filepath.Join(home, "custom-pi", "settings.json"), `{"defaultModel":"auto/gemini-4-neon","defaultThinkingLevel":"off"}`)
+	check("pi", with("", map[string]string{"PI_CODING_AGENT_DIR": "~/custom-pi"}), AgentCurrent{"", "off"})
+	check("pi", with("", map[string]string{"PI_CODING_AGENT_DIR": filepath.Join(home, "none")}), AgentCurrent{})
+	check("devin", roots, AgentCurrent{})
 }
 
 func TestTomlStrings(t *testing.T) {

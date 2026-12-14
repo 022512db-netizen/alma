@@ -212,4 +212,25 @@ func TestHdsLaunchPickerNames(t *testing.T) {
 	if got := hdsRowName(&v, hdsLaunchRow{def: true}); got != "Default model" {
 		t.Errorf("Default row, nothing known: %q", got)
 	}
+	// pi's provider/model and thinking level from settings.json, and a non-thinking default hiding effort.
+	l = &hdsLaunch{agent: "pi", loaded: true, opts: herdr.AgentLaunch{
+		Models: []herdr.AgentModelOption{
+			{ID: "magpie/auto/gemini-4-neon", Label: "auto/gemini-4-neon", Group: "magpie"},
+			{ID: "magpie/orch", Label: "orch", Group: "magpie", HasEfforts: true, Efforts: []string{}},
+		},
+		Efforts:   []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"},
+		ModelArgs: []string{"--model", "{model}"}, EffortArgs: []string{"--thinking", "{effort}"},
+		CurrentModel: "magpie/auto/gemini-4-neon", CurrentEffort: "xhigh",
+	}}
+	if tt := render(); !tt.HasText("auto/gemini-4-neon") || !tt.HasText("Extra high") || tt.HasText("Default") || tt.HasText("Default model") {
+		t.Errorf("pi config: %q", tt.Texts())
+	}
+	v = hdsPickerView{opts: l.opts, launch: true}
+	if got := hdsRowName(&v, hdsLaunchRow{def: true}); got != "Default · auto/gemini-4-neon" {
+		t.Errorf("pi Default row %q", got)
+	}
+	l.opts.CurrentModel = "magpie/orch"
+	if tt := render(); !tt.HasText("orch") || tt.HasText("Extra high") || tt.HasText("Default") {
+		t.Errorf("pi non-thinking default: %q", tt.Texts())
+	}
 }

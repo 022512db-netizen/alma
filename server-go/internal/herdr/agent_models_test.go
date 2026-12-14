@@ -170,9 +170,23 @@ func TestAgentModels(t *testing.T) {
 	if got := get("?agent=claude&cwd=rel"); !strings.HasSuffix(got, `"current":{"model":"opus","effort":"high"}}`) {
 		t.Error(got)
 	}
+	os.MkdirAll(filepath.Join(dir, "home", ".pi", "agent"), 0o755)
+	os.WriteFile(filepath.Join(dir, "home", ".pi", "agent", "settings.json"), []byte(`{"defaultProvider":"magpie","defaultModel":"auto/gemini-4-neon","defaultThinkingLevel":"xhigh"}`), 0o644)
+	os.MkdirAll(filepath.Join(proj, ".pi"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".pi", "settings.json"), []byte(`{"defaultModel":"auto/claude-opus-5-5","modelThinkingLevels":{"magpie/auto/claude-opus-5-5":"low"}}`), 0o644)
+	if got := get("?agent=pi"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"xhigh"}}`) {
+		t.Error(got)
+	}
+	if got := get("?agent=pi&cwd=" + url.QueryEscape(proj)); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/claude-opus-5-5","effort":"low"}}`) {
+		t.Error(got)
+	}
 	for _, line := range []string{
 		"...(current.model || current.effort ? { current } : {}),",
 		"if (agent === 'codex') return codexCurrent(roots);",
+		"if (agent === 'pi') return piCurrent(roots);",
+		"const agentDir = envDir ? expandHome(envDir, home) : path.join(home, '.pi', 'agent');",
+		"const model = defaultProvider && defaultModel ? `${defaultProvider}/${defaultModel}` : undefined;",
+		"const effort = (model ? modelThinkingLevels.get(model) : undefined) || defaultThinkingLevel || undefined;",
 		"const prof = profile ? merged.get(`profiles.${profile}`) : undefined;",
 		"const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;",
 		"const configDir = env.CLAUDE_CONFIG_DIR?.trim() || path.join(roots.home ?? os.homedir(), '.claude');",
