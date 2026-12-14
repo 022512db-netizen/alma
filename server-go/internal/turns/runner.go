@@ -1464,6 +1464,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	// Run limits (runlimits.go): the turn's time and cost caps.
 	limits := t.runLimits()
 	t.startModel = t.threadModelNow()
+	baseHeaders := turnHeaders(p)
+	supportsFast := slices.Contains(p.ModelServiceTiers, "priority") || baseHeaders["x-alma-service-tier"] != ""
+	initialFastVal, initialFastSet := t.threadFastNow()
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
@@ -1513,14 +1516,20 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			CallSettings:    ai.CallSettings{MaxOutputTokens: maxOut},
 			Tools:           tools,
 			ActiveTools:     activeTools,
-			Headers:         turnHeaders(p),
+			Headers:         baseHeaders,
 			ProviderOptions: providerOptions,
 			StopWhen:        stopWhen,
 			PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
 				wd.reset()
 				var res *ai.PrepareStepResult
+				if hdrs := t.stepFastHeaders(baseHeaders, supportsFast, initialFastVal, initialFastSet); hdrs != nil {
+					res = &ai.PrepareStepResult{Headers: hdrs}
+				}
 				if sanitized := stripUnpersistedResponseItemIDs(o.Messages, statelessKeys); len(o.Messages) > 0 && &sanitized[0] != &o.Messages[0] {
-					res = &ai.PrepareStepResult{Messages: sanitized}
+					if res == nil {
+						res = &ai.PrepareStepResult{}
+					}
+					res.Messages = sanitized
 				}
 				at, loaded := t.widenActiveTools(o)
 				if len(loaded) > 0 {
@@ -3363,6 +3372,47 @@ func turnHeaders(p *nodebridge.TurnPrepareResponse) map[string]string {
 	}
 	for k, v := range p.RequestHeaders {
 		h[k] = v
+	}
+	return h
+}
+
+// threadFastNow reads chat_threads.fast_mode (0/1/NULL) so a mid-turn Fast
+// toggle takes effect on the very next step without aborting (Discord: tangcuyu).
+func (t *turn) threadFastNow() (val bool, set bool) {
+	if t.r == nil || t.r.DB == nil || t.p == nil || t.p.ThreadID == "" {
+		return false, false
+	}
+	db := t.r.DB()
+	if db == nil {
+		return false, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepsTimeout)
+	defer cancel()
+	var fm sql.NullInt64
+	if err := db.QueryRowContext(ctx, `SELECT fast_mode FROM chat_threads WHERE id = ?`, t.p.ThreadID).Scan(&fm); err != nil || !fm.Valid {
+		return false, false
+	}
+	return fm.Int64 != 0, true
+}
+
+// stepFastHeaders returns updated step headers when the thread's fast_mode was
+// toggled after the turn started, else nil (keep baseHeaders).
+func (t *turn) stepFastHeaders(base map[string]string, supportsFast, initialVal, initialSet bool) map[string]string {
+	if !supportsFast {
+		return nil
+	}
+	curVal, curSet := t.threadFastNow()
+	if !curSet || (initialSet && curVal == initialVal) {
+		return nil
+	}
+	h := make(map[string]string, len(base)+1)
+	for k, v := range base {
+		h[k] = v
+	}
+	if curVal {
+		h["x-alma-service-tier"] = "priority"
+	} else {
+		h["x-alma-service-tier"] = "default"
 	}
 	return h
 }

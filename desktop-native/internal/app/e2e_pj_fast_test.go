@@ -46,7 +46,7 @@ func TestE2EPjDefaultFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !th.FastMode {
+	if th.FastMode == nil || !*th.FastMode {
 		t.Errorf("a chat started in the project is not in Fast mode: %+v", th)
 	}
 	// The home composer picks the project's default up as well.

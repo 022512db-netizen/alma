@@ -55,6 +55,7 @@ type PrepareStepResult struct {
 	Instructions    *Instructions
 	System          *Instructions
 	Messages        []ModelMessage
+	Headers         map[string]string
 	ProviderOptions provider.ProviderOptions
 }
 
@@ -592,12 +593,16 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 		stepInstr = ps.System
 	}
 	r.instructionsNext = stepInstr
+	stepHeaders := r.opts.Headers
+	if ps.Headers != nil {
+		stepHeaders = ps.Headers
+	}
 	providerOptions := mergeProviderOptions(r.opts.ProviderOptions, ps.ProviderOptions)
 	stepStart := r.now()
 
 	call, err := Retry(r.ctx, RetrySettings{MaxRetries: r.maxRetries, Sleep: r.opts.Internal.RetrySleep},
 		func() (*modelCall, error) {
-			return r.streamLanguageModelCall(stepModel, stepTools, toolOrder, toolChoice, stepInstr, stepMessages, providerOptions)
+			return r.streamLanguageModelCall(stepModel, stepTools, toolOrder, toolChoice, stepInstr, stepMessages, stepHeaders, providerOptions)
 		})
 	if err != nil {
 		return err
@@ -863,7 +868,7 @@ type modelCall struct {
 
 // streamLanguageModelCall mirrors streamLanguageModelCall.
 func (r *StreamTextResult) streamLanguageModelCall(model provider.LanguageModel, tools *ToolSet, toolOrder []string,
-	toolChoice *ToolChoice, instructions *Instructions, messages []ModelMessage, providerOptions provider.ProviderOptions) (*modelCall, error) {
+	toolChoice *ToolChoice, instructions *Instructions, messages []ModelMessage, headers map[string]string, providerOptions provider.ProviderOptions) (*modelCall, error) {
 	sp, err := StandardizePrompt(PromptOptions{Instructions: instructions, Messages: messages,
 		AllowSystemInMessages: r.opts.AllowSystemInMessages})
 	if err != nil {
@@ -874,6 +879,7 @@ func (r *StreamTextResult) streamLanguageModelCall(model provider.LanguageModel,
 		return nil, err
 	}
 	co := r.callSettings()
+	co.Headers = headers
 	co.Prompt = prompt
 	co.Tools = prepareTools(tools, toolOrder)
 	co.ToolChoice = prepareToolChoice(toolChoice)

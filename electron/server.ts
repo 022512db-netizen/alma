@@ -388,7 +388,7 @@ import {
 } from './channels/telegram-wire';
 import { useGoDiscord, handleGoDiscordRT, useGoDiscordBrain, handleGoDiscordBridge, goDiscordBrainEnabled, postGoDiscordBrain, setGoDiscordFallback } from './channels/discord-wire';
 import { goFeishuBrain, goWeixinBrain } from './channels/go-brain-wire';
-import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader } from './network-hints';
+import { ALMA_ACTIVITY_KEY_HEADER, ALMA_TIMEOUT_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, serviceTierHeader, withServiceTierOverride } from './network-hints';
 
 const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 /**
@@ -31480,6 +31480,16 @@ ${memoryList}`;
         console.log(`[Tools Debug] initialActiveTools (actual tools passed to LLM): ${initialActiveTools ? initialActiveTools.join(', ') : 'all tools'}`);
         console.log(`[Tools Debug] Has AttemptCompletion in activeTools: ${initialActiveTools ? initialActiveTools.includes('AttemptCompletion') : 'N/A'}`);
 
+        // Track the thread's fastMode at turn start so toggling Fast mid-turn
+        // takes effect on the next step (and on steering continuations) without
+        // aborting and re-sending (Discord: tangcuyu).
+        const initialThreadFastMode = databaseService.getThreadById(threadId)?.fastMode ?? null;
+        const resolveCurrentFastMode = (): boolean | null | undefined => {
+            const dbFast = databaseService.getThreadById(threadId)?.fastMode ?? null;
+            if (typeof dbFast === 'boolean' && dbFast !== initialThreadFastMode) return dbFast;
+            return opts?.fastMode ?? dbFast;
+        };
+
         while (attemptCompletionRetryLoop) {
             // Outer retries append the previous response to this array.
             // Sanitize again so they cannot reintroduce unpersisted IDs.
@@ -31680,6 +31690,7 @@ ${memoryList}`;
                     turnMessages = replay.messages;
                 }
             }
+            const activeFastMode = resolveCurrentFastMode();
             const streamTextOptions = {
                 model: aiModel,
                 instructions: systemWithCache,
@@ -31690,7 +31701,7 @@ ${memoryList}`;
                     // Names the conversation for gateways that group calls by
                     // session (Magpie shows "No session ID" without it).
                     'x-session-id': threadId,
-                    ...serviceTierHeader(modelServiceTiers, opts?.fastMode ?? databaseService.getThreadById(threadId)?.fastMode),
+                    ...serviceTierHeader(modelServiceTiers, activeFastMode),
                 },
                 // Defensive: v7 throws InvalidPromptError if any history
                 // entry carries role:'system' (legacy threads can) — that
@@ -31798,7 +31809,14 @@ ${memoryList}`;
                     if (bound.disableThinking) turn.thinkingDisabledForGeneration = true;
                     latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
                     turn.lastSentModelMessages = latestStepInputMessages;
-                    return turn.thinkingDisabledForGeneration ? { ...stepResult, providerOptions: THINKING_DISABLED_PROVIDER_OPTIONS } : stepResult;
+                    const nextFastMode = modelServiceTiers?.includes('priority') ? resolveCurrentFastMode() : activeFastMode;
+                    const stepModelOverride =
+                        nextFastMode !== activeFastMode ? { model: withServiceTierOverride(aiModel, modelServiceTiers, nextFastMode) } : {};
+                    return {
+                        ...stepResult,
+                        ...stepModelOverride,
+                        ...(turn.thinkingDisabledForGeneration ? { providerOptions: THINKING_DISABLED_PROVIDER_OPTIONS } : {}),
+                    };
                 },
             };
             console.log(`[Chat] streamTextOptions.maxOutputTokens=${'maxOutputTokens' in streamTextOptions ? streamTextOptions.maxOutputTokens : 'not set'}`);

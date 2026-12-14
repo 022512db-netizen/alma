@@ -52,3 +52,34 @@ export function applyServiceTierHint(headers: Headers, body: unknown): unknown {
         return body;
     }
 }
+
+/**
+ * Wraps a language model so its `doStream` / `doGenerate` calls override the
+ * `x-alma-service-tier` header for a single step. Used when the user toggles
+ * Fast mode mid-turn: AI SDK clones `streamText`'s `headers` once before step
+ * 0, so later steps only see the new tier through `prepareStep`'s `model`.
+ */
+export function withServiceTierOverride<T>(
+    model: T,
+    serviceTiers: readonly string[] | undefined,
+    fastMode: boolean | null | undefined,
+): T {
+    if (!model || typeof model !== 'object') return model;
+    const override = serviceTierHeader(serviceTiers, fastMode);
+    if (Object.keys(override).length === 0) return model;
+    return new Proxy(model as object, {
+        get(target, prop, receiver) {
+            const value = Reflect.get(target, prop, receiver);
+            if ((prop === 'doStream' || prop === 'doGenerate') && typeof value === 'function') {
+                return function (this: unknown, options: Record<string, unknown>, ...rest: unknown[]) {
+                    const nextOptions =
+                        options && typeof options === 'object'
+                            ? { ...options, headers: { ...(options.headers as Record<string, string | undefined> | undefined), ...override } }
+                            : options;
+                    return value.call(this === receiver ? target : this, nextOptions, ...rest);
+                };
+            }
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    }) as T;
+}

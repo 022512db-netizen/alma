@@ -690,9 +690,9 @@ func (a *App) cmpFastSet(key string) *bool {
 	if key == "" {
 		return a.cmp.lastFast
 	}
-	if d := a.cmpThreadData(key); d != nil && d.FastMode {
-		t := true
-		return &t
+	if d := a.cmpThreadData(key); d != nil && d.FastMode != nil {
+		v := *d.FastMode
+		return &v
 	}
 	return nil
 }
@@ -708,6 +708,18 @@ func (a *App) cmpFast(key string, m *api.CmpModel) bool {
 func (a *App) cmpSetFast(key string, v bool) {
 	a.cmp.fast[key] = &v
 	a.cmp.lastFast = &v
+	if key != "" {
+		if ts := a.states[key]; ts != nil && ts.data != nil {
+			next := *ts.data
+			b := v
+			next.FastMode = &b
+			ts.data = &next
+		}
+		if t := a.threadByID(key); t != nil {
+			b := v
+			t.FastMode = &b
+		}
+	}
 	a.cmpWritePrefs()
 	a.cmpPatchThread(key, map[string]any{"fastMode": v})
 }

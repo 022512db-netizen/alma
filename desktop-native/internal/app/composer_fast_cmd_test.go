@@ -73,3 +73,31 @@ func TestCmpFastCommand(t *testing.T) {
 		t.Fatalf("Enter on a typed /fast picks %+v", s.items)
 	}
 }
+
+// Turning Fast off on a model whose defaultServiceTier is "priority" stays off
+// after the thread reloads from the server (Discord: tangcuyu).
+func TestCmpFastExplicitFalseSurvivesPriorityDefault(t *testing.T) {
+	a, ts := liveApp()
+	a.cmpInit()
+	m := &api.CmpModel{
+		ProviderID: "p1",
+		ID:         "m-priority",
+		Capabilities: api.CmpCaps{
+			ServiceTiers:       []string{"priority"},
+			DefaultServiceTier: "priority",
+		},
+	}
+	// Before any choice, priority default makes Fast on.
+	if !a.cmpFast("t1", m) {
+		t.Fatal("priority-default model should start with Fast on")
+	}
+	// User turns Fast off, then in-memory cache is cleared (simulating reload).
+	a.cmpSetFast("t1", false)
+	delete(a.cmp.fast, "t1")
+	if ts.data.FastMode == nil || *ts.data.FastMode {
+		t.Fatalf("thread data FastMode = %v, want *false", ts.data.FastMode)
+	}
+	if a.cmpFast("t1", m) {
+		t.Fatal("explicit fastMode=false reverted to true on priority-default model")
+	}
+}

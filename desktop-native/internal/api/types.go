@@ -29,7 +29,7 @@ type Thread struct {
 	EnableArtifacts     bool            `json:"enableArtifacts,omitempty"`
 	ParentThreadID      *string         `json:"parentThreadId,omitempty"` // a branch's source, or the chat a channel's /new continued
 	ReasoningEffort     string          `json:"reasoningEffort,omitempty"`
-	FastMode            bool            `json:"fastMode,omitempty"`
+	FastMode            *bool           `json:"fastMode,omitempty"`
 	SkillIDs            json.RawMessage `json:"skillIds,omitempty"`
 	Metadata            json.RawMessage `json:"metadata,omitempty"`
 	CreatedAt           string          `json:"createdAt"`
