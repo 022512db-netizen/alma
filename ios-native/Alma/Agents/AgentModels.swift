@@ -286,12 +286,27 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         genericTitleRe.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
+    private static let leadGlyphs = Set<Character>([
+        "✳", "✽", "✻", "✶", "✢", "✴", "✵", "✸", "✹", "✷", "∗", "✦", "✧",
+        "·", "•", "●", "○", "◐", "◑", "◒", "◓", "★", "☆",
+        "▪", "▫", "▸", "▹", "▶", "▷", "◆", "◇", "❖", "⏳", "⌛"
+    ])
+
+    private static func isLeadGlyph(_ c: Character) -> Bool {
+        if c.isWhitespace { return true }
+        if leadGlyphs.contains(c) { return true }
+        if c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value, (0x2800...0x28FF).contains(v) {
+            return true
+        }
+        return false
+    }
+
     /// The terminal title when it names a topic, not only the agent, the
     /// shell or a path: on Windows a pi run from PowerShell leaves the
     /// shell's title up (the path to powershell.exe).
     var topicTitle: String? {
         guard let title else { return nil }
-        let t = String(title.drop { !$0.isLetter && !$0.isNumber && $0 != "π" }).trimmingCharacters(in: .whitespaces)
+        let t = String(title.drop(while: Self.isLeadGlyph)).trimmingCharacters(in: .whitespaces)
         if t.isEmpty || Self.isGenericTitle(t) {
             return nil
         }

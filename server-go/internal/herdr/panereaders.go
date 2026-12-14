@@ -37,17 +37,24 @@ type PaneReaders struct {
 	Spawn func(func())
 	After func(ms float64, f func())
 
-	mu          sync.Mutex
-	claudeFiles map[string]*claudeFileSeen
-	claudeTurns map[string]claudeTurnSeen
-	piScreens   map[string]*screenSeen
-	agyScreens  map[string]*screenSeen
-	piTurns     map[string]*transcriptSeen
-	agyTurns    map[string]*transcriptSeen
-	piGoals     map[string]*piGoalSeen
+	mu           sync.Mutex
+	claudeFiles  map[string]*claudeFileSeen
+	claudeTurns  map[string]claudeTurnSeen
+	piScreens    map[string]*screenSeen
+	agyScreens   map[string]*screenSeen
+	piTurns      map[string]*transcriptSeen
+	agyTurns     map[string]*transcriptSeen
+	piGoals      map[string]*piGoalSeen
+	piTitleFiles map[string]*piTitleFileSeen
 
 	// Ongoing is the runtime's OngoingScan (nil: one of its own).
 	Ongoing *herdrtranscript.OngoingScan
+}
+
+type piTitleFileSeen struct {
+	session string
+	file    string
+	at      float64
 }
 
 // piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
@@ -145,6 +152,9 @@ func (r *PaneReaders) init() {
 	}
 	if r.piGoals == nil {
 		r.piGoals = map[string]*piGoalSeen{}
+	}
+	if r.piTitleFiles == nil {
+		r.piTitleFiles = map[string]*piTitleFileSeen{}
 	}
 	if r.Ongoing == nil {
 		r.Ongoing = herdrtranscript.NewOngoingScan(r.now)
@@ -458,6 +468,62 @@ func (r *PaneReaders) AgyTurnOf(id string, p *jsonx.Object, session any) AgyTurn
 		Busy:    TranscriptBusy(e.turn, e.mtime, now),
 		Pending: e.turn != nil && e.turn.ToolPending && now-e.mtime < 10*60_000,
 	}
+}
+
+// SessionTitle is sessionTitle: the session's own title from its agent's
+// metadata on disk — agy's conversation_summaries.db / metadata cache, or
+// pi/omp's .jsonl session title — "" when unknown or remote (X: @Orz_C).
+func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) string {
+	agent := agentOf(p)
+	if agent != "agy" && !herdrtranscript.IsPiAgent(agent) {
+		return ""
+	}
+	if r.remote(id) {
+		return ""
+	}
+	if agent == "agy" {
+		sess, _ := session.(string)
+		if sess == "" {
+			return ""
+		}
+		return herdrtranscript.AgySessionTitle(sess, herdrtranscript.AgyDataDirs(r.home(), r.getenv))
+	}
+	if !herdrtranscript.IsPiAgent(agent) {
+		return ""
+	}
+	s := objOf(p.Val("agent_session"))
+	var value, kind string
+	if s != nil {
+		value, _ = s.Val("value").(string)
+		kind, _ = s.Val("kind").(string)
+	}
+	if value == "" || kind == "" {
+		return ""
+	}
+	r.mu.Lock()
+	r.init()
+	now := r.now()
+	e := r.piTitleFiles[id]
+	if e == nil || e.session != value || (e.file == "" && now-e.at > 30_000) {
+		e = &piTitleFileSeen{session: value, file: herdrtranscript.FindPiTranscript(kind, value, r.home()), at: now}
+		r.piTitleFiles[id] = e
+	}
+	file := e.file
+	r.mu.Unlock()
+	if file == "" {
+		return ""
+	}
+	title := herdrtranscript.PiSessionTitle(file)
+	if title == "" {
+		if _, err := os.Stat(file); err != nil {
+			r.mu.Lock()
+			if cur := r.piTitleFiles[id]; cur != nil && cur.file == file {
+				cur.file = ""
+			}
+			r.mu.Unlock()
+		}
+	}
+	return title
 }
 
 // PaneTurnTitles is turn-title.ts PaneTurnTitles: each agent pane's turn

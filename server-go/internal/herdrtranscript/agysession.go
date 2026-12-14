@@ -1260,9 +1260,15 @@ func AgyIndexEntry(transcript string) *AgyIndex {
 	return indexed
 }
 
+type agyTitleEntry struct {
+	title string
+	at    float64
+}
+
 type agyMetaCached struct {
-	stamp string
-	byID  map[string]AgyIndex
+	stamp  string
+	byID   map[string]AgyIndex
+	titles map[string]agyTitleEntry
 }
 
 var agyMeta = struct {
@@ -1270,9 +1276,7 @@ var agyMeta = struct {
 	m  map[string]*agyMetaCached
 }{m: map[string]*agyMetaCached{}}
 
-// agyMetaEntry is agyMetaEntry: what cache/conversation_metadata.json says
-// of a conversation (NumSteps, UpdatedAt), read again when it changes.
-func agyMetaEntry(root, conversation string) *AgyIndex {
+func agyMetaLoad(root string) *agyMetaCached {
 	file := filepath.Join(root, "cache", "conversation_metadata.json")
 	fi, err := os.Stat(file)
 	if err != nil {
@@ -1283,8 +1287,19 @@ func agyMetaEntry(root, conversation string) *AgyIndex {
 	defer agyMeta.mu.Unlock()
 	c := agyMeta.m[file]
 	if c == nil || c.stamp != stamp {
-		c = &agyMetaCached{stamp: stamp, byID: agyMetaRead(file)}
+		byID, titles := agyMetaRead(file)
+		c = &agyMetaCached{stamp: stamp, byID: byID, titles: titles}
 		agyMeta.m[file] = c
+	}
+	return c
+}
+
+// agyMetaEntry is agyMetaEntry: what cache/conversation_metadata.json says
+// of a conversation (NumSteps, UpdatedAt), read again when it changes.
+func agyMetaEntry(root, conversation string) *AgyIndex {
+	c := agyMetaLoad(root)
+	if c == nil {
+		return nil
 	}
 	if v, ok := c.byID[agyLower(conversation)]; ok {
 		return &v
@@ -1292,15 +1307,16 @@ func agyMetaEntry(root, conversation string) *AgyIndex {
 	return nil
 }
 
-func agyMetaRead(file string) map[string]AgyIndex {
+func agyMetaRead(file string) (map[string]AgyIndex, map[string]agyTitleEntry) {
 	byID := map[string]AgyIndex{}
+	titles := map[string]agyTitleEntry{}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return byID
+		return byID, titles
 	}
 	doc, err := jsonx.Parse([]byte(decode(b)))
 	if err != nil || doc == nil {
-		return byID
+		return byID, titles
 	}
 	all := get(doc, "conversations")
 	each := func(id string, c any) {
@@ -1308,16 +1324,26 @@ func agyMetaRead(file string) map[string]AgyIndex {
 		if !ok || summary == nil {
 			return
 		}
-		count, ok := get(summary, "NumSteps").(float64)
-		if !ok {
-			return
-		}
 		text := ""
 		if v, has := summary.Get("UpdatedAt"); has && v != nil {
 			text = jsonx.ToString(v)
 		}
-		if at := AgyTime(text); at > 0 {
-			byID[agyLower(id)] = AgyIndex{Count: count, At: at}
+		at := AgyTime(text)
+		if math.IsNaN(at) || at < 0 {
+			at = 0
+		}
+		key := agyLower(id)
+		if title, ok := get(summary, "Title").(string); ok {
+			if trimmed := jsonx.TrimJS(title); trimmed != "" {
+				titles[key] = agyTitleEntry{title: trimmed, at: at}
+			}
+		}
+		count, ok := get(summary, "NumSteps").(float64)
+		if !ok {
+			return
+		}
+		if at > 0 {
+			byID[key] = AgyIndex{Count: count, At: at}
 		}
 	}
 	switch all := all.(type) {
@@ -1332,7 +1358,111 @@ func agyMetaRead(file string) map[string]AgyIndex {
 			each(strconv.Itoa(i), c)
 		}
 	}
-	return byID
+	return byID, titles
+}
+
+type agyDBTitlesCached struct {
+	stamp  string
+	titles map[string]agyTitleEntry
+}
+
+var agyDBTitles = struct {
+	mu sync.Mutex
+	m  map[string]*agyDBTitlesCached
+}{m: map[string]*agyDBTitlesCached{}}
+
+func agyDBStamp(file string) (string, bool) {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return "", false
+	}
+	stamp := jsonx.FormatNumber(mtimeMs(fi)) + ":" + strconv.FormatInt(fi.Size(), 10)
+	if wal, err := os.Stat(file + "-wal"); err == nil {
+		stamp += "|" + jsonx.FormatNumber(mtimeMs(wal)) + ":" + strconv.FormatInt(wal.Size(), 10)
+	}
+	return stamp, true
+}
+
+func agyDBTitleMap(root string) map[string]agyTitleEntry {
+	file := filepath.Join(root, "conversation_summaries.db")
+	stamp, ok := agyDBStamp(file)
+	if !ok {
+		return nil
+	}
+	agyDBTitles.mu.Lock()
+	c := agyDBTitles.m[file]
+	if c != nil && c.stamp == stamp {
+		agyDBTitles.mu.Unlock()
+		return c.titles
+	}
+	agyDBTitles.mu.Unlock()
+
+	titles := map[string]agyTitleEntry{}
+	if db, err := store.OpenReadOnly(file); err == nil {
+		rows, err := db.QueryContext(context.Background(), "SELECT +conversation_id, +title, +last_modified_time FROM conversation_summaries WHERE title IS NOT NULL AND title != ''")
+		if err == nil {
+			for rows.Next() {
+				var id, title, at any
+				if rows.Scan(&id, &title, &at) != nil {
+					break
+				}
+				idStr := agyColString(id)
+				if !agyUUIDRe.MatchString(idStr) {
+					continue
+				}
+				t := jsonx.TrimJS(agyColString(title))
+				if t == "" {
+					continue
+				}
+				ts := AgyTime(agyColString(at))
+				if math.IsNaN(ts) || ts < 0 {
+					ts = 0
+				}
+				titles[agyLower(idStr)] = agyTitleEntry{title: t, at: ts}
+			}
+			_ = rows.Close()
+		}
+		_ = db.Close()
+	}
+
+	agyDBTitles.mu.Lock()
+	if len(agyDBTitles.m) > 64 {
+		agyDBTitles.m = map[string]*agyDBTitlesCached{}
+	}
+	agyDBTitles.m[file] = &agyDBTitlesCached{stamp: stamp, titles: titles}
+	agyDBTitles.mu.Unlock()
+	return titles
+}
+
+// AgySessionTitle is agySessionTitle: the title Antigravity gave conversation
+// id in conversation_summaries.db or cache/conversation_metadata.json
+// (whichever was updated last), "" when untitled or unknown (X: @Orz_C).
+func AgySessionTitle(id string, roots []string) string {
+	id = jsonx.TrimJS(id)
+	if !agyUUIDRe.MatchString(id) {
+		return ""
+	}
+	key := agyLower(id)
+	best := agyTitleEntry{}
+	consider := func(e agyTitleEntry, ok bool) {
+		if !ok || e.title == "" {
+			return
+		}
+		if best.title == "" || e.at > best.at {
+			best = e
+		}
+	}
+	for _, root := range roots {
+		if m := agyDBTitleMap(root); m != nil {
+			e, ok := m[key]
+			consider(e, ok)
+		}
+		if c := agyMetaLoad(root); c != nil {
+			e, ok := c.titles[key]
+			consider(e, ok)
+		}
+	}
+	return best.title
 }
 
 // agyLower is String.prototype.toLowerCase as far as file names go: a

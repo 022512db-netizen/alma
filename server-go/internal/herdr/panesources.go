@@ -165,6 +165,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			return id
 		},
 		TurnTitle:     s.Turns.Get,
+		SessionTitle:  s.Readers.SessionTitle,
 		LastActive:    s.Active.Minute,
 		RemoteAddress: s.RemoteAddress,
 	}

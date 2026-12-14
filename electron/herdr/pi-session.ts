@@ -510,3 +510,101 @@ export function parseLsofFiles(out: string): Map<number, string[]> {
     }
     return files;
 }
+
+const piTitleCache = new Map<string, { stamp: string; title: string | null }>();
+const PI_TITLE_WHOLE_MAX = 512 * 1024;
+const PI_TITLE_HEAD_READ = 16 * 1024;
+const PI_TITLE_TAIL_READ = 256 * 1024;
+
+/**
+ * The session's own title from a pi or omp `.jsonl` transcript (line-0
+ * `{"type":"title"}`, session header `title`, or the latest `title_change` /
+ * `session_info` name), or null when untitled or unreadable (X: @Orz_C).
+ */
+export function piSessionTitle(file: string): string | null {
+    if (!file) return null;
+    let st: fs.Stats;
+    try {
+        st = fs.statSync(file);
+        if (!st.isFile()) return null;
+    } catch {
+        return null;
+    }
+    const stamp = `${st.mtimeMs}:${st.size}`;
+    const cached = piTitleCache.get(file);
+    if (cached && cached.stamp === stamp) return cached.title;
+
+    const title = readPiSessionTitle(file, st.size);
+    if (piTitleCache.size > 2000) piTitleCache.clear();
+    piTitleCache.set(file, { stamp, title });
+    return title;
+}
+
+function readPiSessionTitle(file: string, size: number): string | null {
+    const chunks: string[] = [];
+    let fd = -1;
+    try {
+        if (size <= PI_TITLE_WHOLE_MAX) {
+            chunks.push(fs.readFileSync(file, 'utf8'));
+        } else {
+            fd = fs.openSync(file, 'r');
+            const head = Buffer.allocUnsafe(PI_TITLE_HEAD_READ);
+            const hn = fs.readSync(fd, head, 0, head.length, 0);
+            if (hn > 0) chunks.push(head.subarray(0, hn).toString('utf8'));
+            const tailOff = Math.max(0, size - PI_TITLE_TAIL_READ);
+            const tail = Buffer.allocUnsafe(size - tailOff);
+            const tn = fs.readSync(fd, tail, 0, tail.length, tailOff);
+            if (tn > 0) {
+                let s = tail.subarray(0, tn).toString('utf8');
+                if (tailOff > 0) {
+                    const nl = s.indexOf('\n');
+                    s = nl >= 0 ? s.slice(nl + 1) : '';
+                }
+                if (s) chunks.push(s);
+            }
+        }
+    } catch {
+        return null;
+    } finally {
+        if (fd >= 0) {
+            try {
+                fs.closeSync(fd);
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+
+    let headerTitle: string | null = null;
+    let latestChange: string | null = null;
+    for (const chunk of chunks) {
+        for (const line of chunk.split('\n')) {
+            if (!line.startsWith('{')) continue;
+            if (!line.includes('"title"') && !line.includes('"title_change"') && !line.includes('"session_info"')) continue;
+            let o: { type?: unknown; title?: unknown; name?: unknown };
+            try {
+                o = JSON.parse(line) as { type?: unknown; title?: unknown; name?: unknown };
+            } catch {
+                continue;
+            }
+            if (!o || typeof o !== 'object') continue;
+            if (o.type === 'title' || o.type === 'session') {
+                if (typeof o.title === 'string') {
+                    const t = o.title.trim();
+                    if (t) headerTitle = t;
+                }
+            } else if (o.type === 'title_change') {
+                if (typeof o.title === 'string') {
+                    const t = o.title.trim();
+                    if (t) latestChange = t;
+                }
+            } else if (o.type === 'session_info') {
+                if (typeof o.name === 'string') {
+                    const t = o.name.trim();
+                    if (t) latestChange = t;
+                }
+            }
+        }
+    }
+    return latestChange ?? headerTitle;
+}

@@ -6,12 +6,14 @@ package herdrtranscript
 
 import (
 	"encoding/json"
+	"io"
 	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -809,4 +811,133 @@ func ParseLsofFiles(out string) *LsofFiles {
 		}
 	}
 	return l
+}
+
+type piTitleCached struct {
+	stamp string
+	title string
+}
+
+var piTitleCache = struct {
+	mu sync.Mutex
+	m  map[string]piTitleCached
+}{m: map[string]piTitleCached{}}
+
+const (
+	piTitleWholeMax = 512 * 1024
+	piTitleHeadRead = 16 * 1024
+	piTitleTailRead = 256 * 1024
+)
+
+// PiSessionTitle is piSessionTitle: the session's own title from a pi or omp
+// .jsonl transcript (line-0 {"type":"title"}, session header title, or the
+// latest {"type":"title_change"} / {"type":"session_info"} name), "" when
+// untitled or unreadable (X: @Orz_C).
+func PiSessionTitle(file string) string {
+	if file == "" {
+		return ""
+	}
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	stamp := jsonx.FormatNumber(mtimeMs(st)) + ":" + strconv.FormatInt(st.Size(), 10)
+	piTitleCache.mu.Lock()
+	if c, ok := piTitleCache.m[file]; ok && c.stamp == stamp {
+		piTitleCache.mu.Unlock()
+		return c.title
+	}
+	piTitleCache.mu.Unlock()
+
+	title := readPiSessionTitle(file, st.Size())
+
+	piTitleCache.mu.Lock()
+	if len(piTitleCache.m) > 2000 {
+		piTitleCache.m = map[string]piTitleCached{}
+	}
+	piTitleCache.m[file] = piTitleCached{stamp: stamp, title: title}
+	piTitleCache.mu.Unlock()
+	return title
+}
+
+func readPiSessionTitle(file string, size int64) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var chunks []string
+	if size <= piTitleWholeMax {
+		b, err := io.ReadAll(f)
+		if err != nil {
+			return ""
+		}
+		chunks = append(chunks, string(b))
+	} else {
+		head := make([]byte, piTitleHeadRead)
+		if n, _ := f.ReadAt(head, 0); n > 0 {
+			chunks = append(chunks, string(head[:n]))
+		}
+		tailOff := size - piTitleTailRead
+		if tailOff < 0 {
+			tailOff = 0
+		}
+		tail := make([]byte, size-tailOff)
+		if n, _ := f.ReadAt(tail, tailOff); n > 0 {
+			s := string(tail[:n])
+			if tailOff > 0 {
+				if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+					s = s[nl+1:]
+				} else {
+					s = ""
+				}
+			}
+			if s != "" {
+				chunks = append(chunks, s)
+			}
+		}
+	}
+	var headerTitle, latestChange string
+	for _, chunk := range chunks {
+		for _, line := range strings.Split(chunk, "\n") {
+			if !strings.HasPrefix(line, "{") {
+				continue
+			}
+			if !strings.Contains(line, `"title"`) && !strings.Contains(line, `"title_change"`) && !strings.Contains(line, `"session_info"`) {
+				continue
+			}
+			v, err := jsonx.Parse([]byte(line))
+			if err != nil {
+				continue
+			}
+			o, ok := jsonx.AsObject(v)
+			if !ok {
+				continue
+			}
+			switch o.Val("type") {
+			case "title", "session":
+				if s, ok := o.Val("title").(string); ok {
+					if t := jsonx.TrimJS(s); t != "" {
+						headerTitle = t
+					}
+				}
+			case "title_change":
+				if s, ok := o.Val("title").(string); ok {
+					if t := jsonx.TrimJS(s); t != "" {
+						latestChange = t
+					}
+				}
+			case "session_info":
+				if s, ok := o.Val("name").(string); ok {
+					if t := jsonx.TrimJS(s); t != "" {
+						latestChange = t
+					}
+				}
+			}
+		}
+	}
+	if latestChange != "" {
+		return latestChange
+	}
+	return headerTitle
 }

@@ -265,3 +265,28 @@ func TestConversationTitleSkipsALeadModeNote(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// Leading emojis and punctuation in omp/agy session titles stay intact, while
+// Claude Code's spinner glyphs are still stripped (X: @Orz_C).
+func TestConversationTitleKeepsLeadingEmojiAndStripsSpinners(t *testing.T) {
+	s := ParseSnapshotJSON([]byte(`{"tabs":[{"tab_id":"t1","workspace_id":"w1","number":1,"label":"1"}],
+	"panes":[
+		{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"omp","terminal_title_stripped":"📡 MONIT: Monitor GitHub and Magpie Discord","turn_title":"检查日志"},
+		{"pane_id":"p2","workspace_id":"w1","tab_id":"t1","agent":"omp","terminal_title_stripped":"[WIP] Fix reconnect","turn_title":"fallback"},
+		{"pane_id":"p3","workspace_id":"w1","tab_id":"t1","agent":"claude","terminal_title_stripped":"⠋ Refactor auth","turn_title":"fallback"}
+	]}`))
+	wants := []string{
+		"📡 MONIT: Monitor GitHub and Magpie Discord",
+		"[WIP] Fix reconnect",
+		"Refactor auth",
+	}
+	for i, want := range wants {
+		if got := ConversationTitle(s, s.Panes[i]); got != want {
+			t.Fatalf("pane %d: got %q, want %q", i, got, want)
+		}
+	}
+	titles := SessionTitles(s, s.Tabs[0])
+	if len(titles) == 0 || titles[0] != "📡 MONIT: Monitor GitHub and Magpie Discord" {
+		t.Fatalf("SessionTitles = %v", titles)
+	}
+}

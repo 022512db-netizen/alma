@@ -42,10 +42,12 @@ type PaneExtras struct {
 	OpencodeSession func(cwd string, since float64) string
 	GrokSince       func(paneID string, agent any) float64
 	GrokSession     func(cwd string, since float64) string
-	// TurnTitle is paneTurns.get (session nil for none); LastActive is
-	// lastActiveMinute; RemoteAddress is remoteAddress ("" for this
-	// computer's).
+	// TurnTitle is paneTurns.get (session nil for none); SessionTitle is
+	// sessionTitle (the agent's own session name from disk for omp/pi/agy,
+	// "" for none); LastActive is lastActiveMinute; RemoteAddress is
+	// remoteAddress ("" for this computer's).
 	TurnTitle     func(paneID string, session any) string
+	SessionTitle  func(paneID string, p *jsonx.Object, session any) string
 	LastActive    func(paneID string) (float64, bool)
 	RemoteAddress func(paneID string) string
 }
@@ -163,15 +165,21 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 			omp.Set("agent", "pi")
 		}
 	}
-	// omp's terminal title as pi's, which the clients read.
-	ompName, hasOmpName := "", false
-	if agentStr == "omp" {
+	// omp/pi/agy's own session title from disk, falling back to omp's
+	// terminal title as pi's, which the clients read (X: @Orz_C).
+	titleOverride, hasTitleOverride := "", false
+	if x.SessionTitle != nil {
+		if sn := x.SessionTitle(id, p, session); sn != "" {
+			titleOverride, hasTitleOverride = sn, true
+		}
+	}
+	if !hasTitleOverride && agentStr == "omp" {
 		title, _ := pane.Val("terminal_title_stripped").(string)
 		cwd, _ := pane.Val("foreground_cwd").(string)
 		if cwd == "" {
 			cwd, _ = pane.Val("cwd").(string)
 		}
-		ompName, hasOmpName = herdrtranscript.OmpTitle(title, cwd)
+		titleOverride, hasTitleOverride = herdrtranscript.OmpTitle(title, cwd)
 	}
 	title := ""
 	if x.TurnTitle != nil {
@@ -187,7 +195,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if isCoreID(id) && x.CoreIds != nil {
 		machineID = x.CoreIds.Of(fromCoreID(id))
 	}
-	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasOmpName && overlay == nil && !hasActive && machineID == "" {
+	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" {
 		return nil
 	}
 	out := jsonx.NewObject()
@@ -203,8 +211,8 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if hasActive {
 		out.Set("last_active", active)
 	}
-	if hasOmpName && !jsSame(ompName, pane.Val("terminal_title_stripped")) {
-		out.Set("terminal_title_stripped", ompName)
+	if hasTitleOverride && !jsSame(titleOverride, pane.Val("terminal_title_stripped")) {
+		out.Set("terminal_title_stripped", titleOverride)
 	}
 	if title != "" {
 		out.Set("turn_title", title)

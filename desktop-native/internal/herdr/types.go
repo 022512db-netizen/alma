@@ -523,6 +523,29 @@ func ConversationTitle(s Snapshot, p Pane) string {
 	return conversationTitle(t.Label, t.Number, true, p.Label, p.Title, p.TurnTitle, PaneDisplayName(p))
 }
 
+// stripTitleLead removes leading whitespace and Claude Code's spinner/status
+// glyphs (Braille frames, dingbat stars, bullets) while keeping emojis and
+// punctuation that real omp/agy session titles start with (X: @Orz_C).
+func isTitleLeadGlyph(r rune) bool {
+	if unicode.IsSpace(r) {
+		return true
+	}
+	if r >= 0x2800 && r <= 0x28FF {
+		return true
+	}
+	switch r {
+	case '✳', '✽', '✻', '✶', '✢', '✴', '✵', '✸', '✹', '✷', '∗', '✦', '✧',
+		'·', '•', '●', '○', '◐', '◑', '◒', '◓', '★', '☆',
+		'▪', '▫', '▸', '▹', '▶', '▷', '◆', '◇', '❖', '⏳', '⌛':
+		return true
+	}
+	return false
+}
+
+func stripTitleLead(s string) string {
+	return strings.TrimSpace(strings.TrimLeftFunc(s, isTitleLeadGlyph))
+}
+
 func conversationTitle(label string, number int, hasTab bool, paneLabel, title, turn, fallback string) string {
 	label = strings.TrimSpace(label)
 	if label != "" && !genericLabel.MatchString(label) {
@@ -533,7 +556,7 @@ func conversationTitle(label string, number int, hasTab bool, paneLabel, title, 
 		return paneLabel
 	}
 	// Claude Code leads its title with a spinner glyph.
-	title = strings.TrimSpace(strings.TrimLeftFunc(title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
+	title = stripTitleLead(title)
 	if title != "" && !genericTitle.MatchString(title) {
 		return title
 	}
@@ -569,7 +592,7 @@ func SessionTitles(s Snapshot, t Tab) []string {
 	}
 	for _, p := range panes {
 		// Claude Code leads its title with a spinner glyph.
-		title := strings.TrimSpace(strings.TrimLeftFunc(p.Title, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) && r != 'π' }))
+		title := stripTitleLead(p.Title)
 		add(title)
 		add(strings.TrimSpace(p.TurnTitle))
 	}

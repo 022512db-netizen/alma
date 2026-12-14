@@ -199,7 +199,9 @@ data class HerdrPane(
      *  powershell.exe path up). */
     val topicTitle: String?
         get() {
-            val t = title?.trimStart { !it.isLetterOrDigit() && it != 'π' }?.trim() ?: return null
+            val t = title?.trimStart { c ->
+                c.isWhitespace() || c in '\u2800'..'\u28FF' || c in "✳✽✻✶✢✴✵✸✹✷∗✦✧·•●○◐◑◒◓★☆▪▫▸▹▶▷◆◇❖⏳⌛"
+            }?.trim() ?: return null
             return if (t.isEmpty() || GENERIC_TITLE.matches(t)) null else t
         }
 

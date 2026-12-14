@@ -1,0 +1,97 @@
+package herdr
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+
+	_ "github.com/ncruces/go-sqlite3/driver"
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+func TestPaneExtrasSessionTitleOmpAndAgy(t *testing.T) {
+	home := t.TempDir()
+
+	// Seed an agy conversation title in conversation_summaries.db.
+	agyRoot := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(agyRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agyID := "427f323a-977b-4b49-8d2f-587c294bbb71"
+	db, err := sql.Open("sqlite3", filepath.Join(agyRoot, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, step_count INTEGER, last_modified_time TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, 'Monitor Magpie Twitter Feedback', '[]', 4, '2026-12-14 09:00:00+00:00')`, agyID); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	// Seed an omp session transcript with a title_change.
+	ompDir := filepath.Join(home, ".omp", "agent", "sessions", "--tmp-proj--")
+	if err := os.MkdirAll(ompDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ompID := "01a274e6-9218-713d-94f3-8a5bdb55bb30"
+	ompFile := filepath.Join(ompDir, "2026-12-14T14-13-17-464Z_"+ompID+".jsonl")
+	if err := os.WriteFile(ompFile, []byte("{\"type\":\"title\",\"title\":\"📡 MONIT: Watch GitHub\"}\n{\"type\":\"session\",\"id\":\""+ompID+"\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	readers := &PaneReaders{
+		Home:   home,
+		Getenv: func(string) string { return "" },
+		Now:    func() float64 { return 1_700_000_000_000 },
+	}
+	extras := &PaneExtras{
+		Asleep:       NewHerdrSleep(t.TempDir(), nil),
+		SessionTitle: readers.SessionTitle,
+		Agy: func(id string) (string, bool, bool) {
+			if id == "p-agy" {
+				return agyID, true, true
+			}
+			return "", false, false
+		},
+	}
+
+	// agy pane whose terminal title is generic "agy" gets agy's real conversation title.
+	agyPane := jsonx.NewObject()
+	agyPane.Set("pane_id", "p-agy")
+	agyPane.Set("agent", "agy")
+	agyPane.Set("terminal_title_stripped", "agy")
+	gotAgy := extras.Extras("p-agy", agyPane)
+	if gotAgy == nil || gotAgy.Val("terminal_title_stripped") != "Monitor Magpie Twitter Feedback" {
+		t.Fatalf("agy extras = %v", gotAgy)
+	}
+
+	// omp pane whose terminal title is just folder ("π > proj") gets omp's .jsonl session title.
+	ompPane := jsonx.NewObject()
+	ompPane.Set("pane_id", "p-omp")
+	ompPane.Set("agent", "omp")
+	ompPane.Set("cwd", "/tmp/proj")
+	ompPane.Set("terminal_title_stripped", "π > proj")
+	ompSess := jsonx.NewObject()
+	ompSess.Set("agent", "omp")
+	ompSess.Set("kind", "id")
+	ompSess.Set("value", ompID)
+	ompPane.Set("agent_session", ompSess)
+	gotOmp := extras.Extras("p-omp", ompPane)
+	if gotOmp == nil || gotOmp.Val("terminal_title_stripped") != "📡 MONIT: Watch GitHub" {
+		t.Fatalf("omp extras = %v", gotOmp)
+	}
+
+	// Untitled omp pane falls back to OmpTitle(terminal_title_stripped, cwd).
+	ompUntitled := jsonx.NewObject()
+	ompUntitled.Set("pane_id", "p-omp-2")
+	ompUntitled.Set("agent", "omp")
+	ompUntitled.Set("cwd", "/tmp/proj")
+	ompUntitled.Set("terminal_title_stripped", "π: Fallback Title")
+	gotFallback := extras.Extras("p-omp-2", ompUntitled)
+	if gotFallback == nil || gotFallback.Val("terminal_title_stripped") != "Fallback Title" {
+		t.Fatalf("omp fallback extras = %v", gotFallback)
+	}
+}

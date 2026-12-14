@@ -31,11 +31,11 @@ import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models
 import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
 import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
-import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, heldPiSession, parseLsofFiles } from './pi-session';
+import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
 import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
 import { grokHistoryCopy, grokSessionFor } from './grok-history';
-import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, findAgyTranscript } from './agy-session';
+import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
 import { HerdrWorkspaceDirs, normalizeWorkspaceDirs, withAddDirs } from './workspace-dirs';
 import { GitRepoCache, HerdrWorktreeSettings, makeWorktree, normalizeBase, WorktreeError } from './worktree';
@@ -843,22 +843,25 @@ export class HerdrService {
                   : undefined;
             // omp's chat opens as pi's (see ompSessionAsPi).
             const omp = agy ? null : ompSessionAsPi((pane as unknown as PaneSession).agent_session);
-            // omp's terminal title as pi's, which the clients read (ompTitle).
+            // omp/pi/agy's own session title from disk, falling back to omp's
+            // terminal title as pi's, which the clients read (X: @Orz_C).
             const raw = pane as { terminal_title_stripped?: string | null; cwd?: string | null; foreground_cwd?: string | null };
-            const ompName = pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null;
+            const sessionName = this.sessionTitle(id, p, agy ?? (pane as unknown as PaneSession).agent_session?.value);
+            const titleOverride =
+                sessionName ?? (pane.agent === 'omp' ? ompTitle(raw.terminal_title_stripped, raw.foreground_cwd || raw.cwd) : null);
             const title = this.paneTurns.get(id, agy ?? (pane as unknown as PaneSession).agent_session?.value);
             const active = this.lastActiveMinute(id);
             // The core the terminal lives on: a phone paired with several
             // computers of one hc mesh lists it once (core-ids.ts, X: @Orz_C).
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && ompName === null && !zz.overlay && active === undefined && !machineId)
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId)
                 return undefined;
             return {
                 ...(zz.overlay ?? {}),
                 ...(machineId ? { machine_id: machineId } : {}),
                 ...(heldSession ? { agent_session: heldSession } : {}),
                 ...(active !== undefined ? { last_active: active } : {}),
-                ...(ompName !== null && ompName !== raw.terminal_title_stripped ? { terminal_title_stripped: ompName } : {}),
+                ...(titleOverride !== null && titleOverride !== raw.terminal_title_stripped ? { terminal_title_stripped: titleOverride } : {}),
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
                 ...(runs ? { agent_status: 'working' } : {}),
@@ -2046,6 +2049,36 @@ export class HerdrService {
 
     /** agy transcripts as last read, by pane, for agyTurnOf. */
     private readonly agyTurns = new Map<string, { session: string; file: string | null; at: number; mtime: number; size: number; turn: Turn | null }>();
+
+    /** pi/omp transcript paths cached by pane for sessionTitle. */
+    private readonly piTitleFiles = new Map<string, { session: string; file: string | null; at: number }>();
+
+    /**
+     * The session's own title from its agent's metadata on disk — agy's
+     * conversation_summaries.db / metadata cache, or pi/omp's .jsonl session
+     * title — null when unknown or remote (X: @Orz_C).
+     */
+    private sessionTitle(id: string, p: PaneSession, session: string | undefined): string | null {
+        if (p.agent !== 'agy' && !isPiAgent(p.agent)) return null;
+        if (this.remoteAddress(id)) return null;
+        if (p.agent === 'agy') {
+            if (!session) return null;
+            return agySessionTitle(session);
+        }
+        if (!isPiAgent(p.agent)) return null;
+        const s = p.agent_session;
+        if (!s?.value || !s.kind) return null;
+        const now = Date.now();
+        let e = this.piTitleFiles.get(id);
+        if (!e || e.session !== s.value || (!e.file && now - e.at > 30_000)) {
+            e = { session: s.value, file: findPiTranscript(s.kind, s.value), at: now };
+            this.piTitleFiles.set(id, e);
+        }
+        if (!e.file) return null;
+        const title = piSessionTitle(e.file);
+        if (!title && !fs.existsSync(e.file)) e.file = null;
+        return title;
+    }
 
     /**
      * What an agy pane on this computer's transcript says (agyTurn): a

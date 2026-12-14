@@ -493,17 +493,14 @@ export function agyIndexEntry(transcript: string): { count: number; at: number }
     }
 }
 
-const agyMetaCache = new Map<string, { stamp: string; byId: Map<string, { count: number; at: number }> }>();
+interface AgyTitleEntry {
+    title: string;
+    at: number;
+}
 
-/**
- * What agy's cache/conversation_metadata.json says about a conversation
- * (NumSteps, UpdatedAt). conversation_summaries.db can stay behind for
- * hours while agy keeps working: a 221-step conversation indexed at 102 had
- * its later steps cut as a rewind (Discord: xiangri1124). agyIndexEntry
- * takes whichever of the two changed last, so a real /rewind, which
- * writes the index first, still reads as one.
- */
-function agyMetaEntry(root: string, conversation: string): { count: number; at: number } | null {
+const agyMetaCache = new Map<string, { stamp: string; byId: Map<string, { count: number; at: number }>; titles: Map<string, AgyTitleEntry> }>();
+
+function agyMetaLoad(root: string): { byId: Map<string, { count: number; at: number }>; titles: Map<string, AgyTitleEntry> } | null {
     const file = path.join(root, 'cache', 'conversation_metadata.json');
     let stamp: string;
     try {
@@ -515,20 +512,112 @@ function agyMetaEntry(root: string, conversation: string): { count: number; at: 
     let cached = agyMetaCache.get(file);
     if (!cached || cached.stamp !== stamp) {
         const byId = new Map<string, { count: number; at: number }>();
+        const titles = new Map<string, AgyTitleEntry>();
         try {
-            const all = (JSON.parse(fs.readFileSync(file, 'utf8')) as { conversations?: Record<string, { summary?: { NumSteps?: unknown; UpdatedAt?: unknown } }> }).conversations ?? {};
+            const all =
+                (
+                    JSON.parse(fs.readFileSync(file, 'utf8')) as {
+                        conversations?: Record<string, { summary?: { NumSteps?: unknown; UpdatedAt?: unknown; Title?: unknown } }>;
+                    }
+                ).conversations ?? {};
             for (const [id, c] of Object.entries(all)) {
+                const key = id.toLowerCase();
+                const atRaw = agyTime(String(c?.summary?.UpdatedAt ?? ''));
+                const at = Number.isFinite(atRaw) && atRaw > 0 ? atRaw : 0;
+                const title = typeof c?.summary?.Title === 'string' ? c.summary.Title.trim() : '';
+                if (title) titles.set(key, { title, at });
                 const count = c?.summary?.NumSteps;
-                const at = agyTime(String(c?.summary?.UpdatedAt ?? ''));
-                if (typeof count === 'number' && at > 0) byId.set(id.toLowerCase(), { count, at });
+                if (typeof count === 'number' && at > 0) byId.set(key, { count, at });
             }
         } catch {
             /* half-written; the index alone */
         }
-        cached = { stamp, byId };
+        cached = { stamp, byId, titles };
         agyMetaCache.set(file, cached);
     }
-    return cached.byId.get(conversation.toLowerCase()) ?? null;
+    return cached;
+}
+
+/**
+ * What agy's cache/conversation_metadata.json says about a conversation
+ * (NumSteps, UpdatedAt). conversation_summaries.db can stay behind for
+ * hours while agy keeps working: a 221-step conversation indexed at 102 had
+ * its later steps cut as a rewind (Discord: xiangri1124). agyIndexEntry
+ * takes whichever of the two changed last, so a real /rewind, which
+ * writes the index first, still reads as one.
+ */
+function agyMetaEntry(root: string, conversation: string): { count: number; at: number } | null {
+    return agyMetaLoad(root)?.byId.get(conversation.toLowerCase()) ?? null;
+}
+
+const agyDbTitlesCache = new Map<string, { stamp: string; titles: Map<string, AgyTitleEntry> }>();
+
+function agyDbStamp(file: string): string | null {
+    try {
+        const st = fs.statSync(file);
+        let stamp = `${st.mtimeMs}:${st.size}`;
+        try {
+            const wal = fs.statSync(`${file}-wal`);
+            stamp += `|${wal.mtimeMs}:${wal.size}`;
+        } catch {
+            /* no wal */
+        }
+        return stamp;
+    } catch {
+        return null;
+    }
+}
+
+function agyDbTitleMap(root: string): Map<string, AgyTitleEntry> | null {
+    const file = path.join(root, 'conversation_summaries.db');
+    const stamp = agyDbStamp(file);
+    if (!stamp) return null;
+    const cached = agyDbTitlesCache.get(file);
+    if (cached && cached.stamp === stamp) return cached.titles;
+    const titles = new Map<string, AgyTitleEntry>();
+    let db: Database.Database | null = null;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true });
+        const rows = db
+            .prepare("SELECT conversation_id AS id, title, last_modified_time AS at FROM conversation_summaries WHERE title IS NOT NULL AND title != ''")
+            .all() as { id: string; title: string; at: string }[];
+        for (const row of rows) {
+            if (typeof row.id !== 'string' || !UUID.test(row.id)) continue;
+            const title = typeof row.title === 'string' ? row.title.trim() : '';
+            if (!title) continue;
+            const atRaw = agyTime(String(row.at ?? ''));
+            const at = Number.isFinite(atRaw) && atRaw > 0 ? atRaw : 0;
+            titles.set(row.id.toLowerCase(), { title, at });
+        }
+    } catch {
+        /* unreadable or schema differs */
+    } finally {
+        db?.close();
+    }
+    if (agyDbTitlesCache.size > 64) agyDbTitlesCache.clear();
+    agyDbTitlesCache.set(file, { stamp, titles });
+    return titles;
+}
+
+/**
+ * The title Antigravity gave conversation `id` in conversation_summaries.db
+ * or cache/conversation_metadata.json (whichever was updated last), or null
+ * when untitled or unknown (X: @Orz_C).
+ */
+export function agySessionTitle(id: string, roots = agyDataDirs()): string | null {
+    const trimmed = id.trim();
+    if (!UUID.test(trimmed)) return null;
+    const key = trimmed.toLowerCase();
+    let best: AgyTitleEntry | null = null;
+    const consider = (entry: AgyTitleEntry | undefined) => {
+        if (!entry || !entry.title) return;
+        if (!best || entry.at > best.at) best = entry;
+    };
+    for (const root of roots) {
+        consider(agyDbTitleMap(root)?.get(key));
+        consider(agyMetaLoad(root)?.titles.get(key));
+    }
+    return best ? (best as AgyTitleEntry).title : null;
 }
 
 /** A folder as compared: links resolved, no trailing separator, and case folded where the file system usually does. */
