@@ -128,7 +128,7 @@ class AppModel {
         if (r == route) return
         route = r
         if (r == null) return
-        if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay) movedToLocal = Instant.now()
+        if (r == TunnelRoute.Direct && lastRoute == TunnelRoute.Relay && LocalRouteNotice.on) movedToLocal = Instant.now()
         lastRoute = r
         // The tunnel is back or moved: sockets dial now, not after their backoff.
         agents?.redialNow()

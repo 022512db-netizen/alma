@@ -374,6 +374,8 @@
 "On" = "开";
 "On your computer, open Alma → Settings → Remote Access." = "在电脑上打开 Alma → 设置 → 远程访问。";
 "On your local Wi-Fi" = "在本地 Wi-Fi 中";
+"Don't show again" = "不再提示";
+"Local Wi-Fi notice" = "本地 Wi-Fi 提示";
 "Only the first %lld folders are shown." = "只显示前 %lld 个文件夹。";
 "Open Normally" = "正常打开";
 "Open Project" = "打开项目";

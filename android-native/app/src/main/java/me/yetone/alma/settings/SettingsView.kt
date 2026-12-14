@@ -260,7 +260,13 @@ private fun SettingsRoot(
 
             if (current != null) {
                 // Automatic: the LAN, then Tailscale, then the relay (iOS: Settings → Advanced).
-                IosSection { RoutePreferenceRow() }
+                IosSection {
+                    RoutePreferenceRow(separator = true)
+                    IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
+                        T("Local Wi-Fi notice", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+                        IosToggle(me.yetone.alma.app.LocalRouteNotice.on, { me.yetone.alma.app.LocalRouteNotice.set(it) })
+                    }
+                }
             }
 
             IosSection(header = "Notifications", footer = notificationsFooter(app)) {
@@ -562,7 +568,7 @@ internal fun LiveTranslateSection() {
 /** The road to the Mac: a menu row, as on iOS (four choices don't fit a
  *  segmented control on a phone; "Tailscale only", Discord: wk_apollo). */
 @Composable
-private fun RoutePreferenceRow() {
+private fun RoutePreferenceRow(separator: Boolean = false) {
     var pref by remember { mutableStateOf(me.yetone.alma.relay.RoutePreference.current) }
     var open by remember { mutableStateOf(false) }
     val label = { p: me.yetone.alma.relay.RoutePreference ->
@@ -574,7 +580,7 @@ private fun RoutePreferenceRow() {
         }
     }
     Box {
-        IosRow(onClick = { open = true }, separator = false) {
+        IosRow(onClick = { open = true }, separator = separator) {
             T("Connection route", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
             T(label(pref), IosFont.body, Sys.secondaryLabel, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.menuGlyphGapX))

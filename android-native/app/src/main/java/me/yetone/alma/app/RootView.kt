@@ -278,18 +278,33 @@ private fun ReconnectingNote(app: AppModel, place: TopChrome.Placement?) {
  * network: same Mac, a shorter road. It drops in under the status bar and
  * leaves on its own.
  */
+/** Preference for the "On your local Wi-Fi" toast (Discord: Steven; iOS: LocalRouteNotice). */
+object LocalRouteNotice {
+    const val KEY = "alma.localRouteNotice"
+    var on by mutableStateOf(if (me.yetone.alma.support.Defaults.contains(KEY)) me.yetone.alma.support.Defaults.bool(KEY) else true)
+        private set
+
+    fun set(value: Boolean) {
+        on = value
+        me.yetone.alma.support.Defaults.set(KEY, value)
+    }
+}
+
 @Composable
 private fun LocalRouteNote(app: AppModel) {
     var shown by remember { mutableStateOf<Instant?>(null) }
     val moved = app.movedToLocal
+    val enabled = LocalRouteNotice.on
     // The note for a screenshot run: ALMA_DEV_ROUTE_NOTE=1 (held for a minute).
     val devNote = me.yetone.alma.support.DevFlags.env("ALMA_DEV_ROUTE_NOTE") != null
     LaunchedEffect(Unit) { if (devNote) { delay(2000); app.movedToLocal = Instant.now() } }
+    LaunchedEffect(enabled) { if (!enabled && !devNote) shown = null }
     LaunchedEffect(moved) {
         val at = moved ?: return@LaunchedEffect
+        if (!LocalRouteNotice.on && !devNote) return@LaunchedEffect
         shown = at
         Haptics.selection()
-        delay(if (devNote) 60_000 else 3200)
+        delay(if (devNote) 60_000 else 4000)
         if (shown == at) shown = null
     }
     AnimatedVisibility(shown != null, enter = noteEnter, exit = noteExit) {
@@ -298,7 +313,7 @@ private fun LocalRouteNote(app: AppModel) {
                 .padding(top = 6.dp)
                 .floatingChrome(CircleShape)
                 .clickable(remember { MutableInteractionSource() }, null) { shown = null }
-                .padding(start = 16.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -307,6 +322,17 @@ private fun LocalRouteNote(app: AppModel) {
                 T("On your local Wi-Fi", IosFont.subheadline.semibold, Theme.Text.primary)
                 T("Straight to your computer. Faster and smoother.", IosFont.caption, Sys.secondaryLabel)
             }
+            Box(Modifier.width(1.dp).height(22.dp).background(Theme.Text.primary.copy(alpha = 0.14f)))
+            T(
+                "Don't show again",
+                IosFont.caption.medium,
+                Sys.secondaryLabel,
+                Modifier.clickable(remember { MutableInteractionSource() }, null) {
+                    LocalRouteNotice.set(false)
+                    shown = null
+                },
+                maxLines = 1,
+            )
         }
     }
 }

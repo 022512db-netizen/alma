@@ -59,8 +59,8 @@ final class AppModel {
     private(set) var route: TunnelRoute? {
         didSet {
             guard let route else { return }
-            // Off the relay and onto the Mac's own network: worth a word.
-            if route == .direct, lastRoute == .relay { movedToLocal = .now }
+            // Off the relay and onto the Mac's own network: worth a word (unless muted, Discord: Steven).
+            if route == .direct, lastRoute == .relay, LocalRouteNotice.isEnabled { movedToLocal = .now }
             lastRoute = route
             for fn in redialers.values { fn() }
             agents?.redialNow()
@@ -92,9 +92,8 @@ final class AppModel {
     /// The road before the last one, through the gaps of a switch.
     @ObservationIgnored private var lastRoute: TunnelRoute?
     /// When the tunnel last moved from the relay onto the local network;
-    /// the root shows a short note.
+    /// the root shows a short note unless muted via LocalRouteNotice.
     var movedToLocal: Date?
-    /// When a tapped herdr alert turned out to be about a chat closed
     /// since; the root says so where the reader is.
     var herdrChatClosedAt: Date?
     /// Bumped each time a backend is stood up. A chat page on screen

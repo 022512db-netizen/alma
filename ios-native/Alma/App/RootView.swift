@@ -555,8 +555,19 @@ private struct HerdrClosedNote: View {
 /// A short note when the link to the Mac leaves the relay for the local
 /// network: same Mac, a shorter road. It drops in under the status bar and
 /// leaves on its own.
+enum LocalRouteNotice {
+    static let key = "alma.localRouteNotice"
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: key) as? Bool ?? true
+    }
+    static func setEnabled(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: key)
+    }
+}
+
 private struct LocalRouteNote: View {
     @AppEnvironment private var app
+    @AppStorage(LocalRouteNotice.key) private var noticeEnabled = true
     @State private var shown: Date?
 
     var body: some View {
@@ -573,16 +584,30 @@ private struct LocalRouteNote: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Rectangle()
+                        .fill(Theme.Text.primary.opacity(0.14))
+                        .frame(width: 1, height: 22)
+                        .padding(.leading, 2)
+                    Button {
+                        noticeEnabled = false
+                        withAnimation(Motion.snappy) { shown = nil }
+                    } label: {
+                        Text("Don't show again")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
                 }
                 .foregroundStyle(Theme.Text.primary)
                 .padding(.leading, 16)
-                .padding(.trailing, 20)
+                .padding(.trailing, 14)
                 .padding(.vertical, 10)
                 .floatingChrome(Capsule(), interactive: false)
                 .padding(.top, 6)
                 .onTapGesture { withAnimation(Motion.snappy) { shown = nil } }
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.78), value: shown)
@@ -594,12 +619,15 @@ private struct LocalRouteNote: View {
             app.movedToLocal = .now
         }
         #endif
+        .onChange(of: noticeEnabled) { _, on in
+            if !on { withAnimation(Motion.snappy) { shown = nil } }
+        }
         .onChange(of: app.movedToLocal) { _, at in
-            guard let at else { return }
+            guard let at, noticeEnabled || ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE_NOTE"] != nil else { return }
             shown = at
             Haptics.selection()
             Task {
-                try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE_NOTE"] != nil ? 60 : 3.2))
+                try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_ROUTE_NOTE"] != nil ? 60 : 4.0))
                 if shown == at { shown = nil }
             }
         }

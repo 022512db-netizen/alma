@@ -26,6 +26,7 @@ struct SettingsView: View {
     @AppStorage(ChatWater.key) private var chatWater = ChatWater.defaultOn
     @AppStorage(TextSize.defaultsKey) private var textSize = TextSize.standard.rawValue
     @AppStorage(RoutePreference.defaultsKey) private var routePreference: RoutePreference = .automatic
+    @AppStorage(LocalRouteNotice.key) private var localRouteNotice = true
     @AppStorage(NotifyPrefs.levelKey) private var notifyLevel: NotifyLevel = .all
     @AppStorage(NotifyPrefs.soundKey) private var notifySound = true
     @AppStorage(NotifyPrefs.batchKey) private var notifyBatch = 0
@@ -363,6 +364,8 @@ struct SettingsView: View {
                         .onChange(of: routePreference) {
                             NotificationCenter.default.post(name: RoutePreference.changed, object: nil)
                         }
+                        Toggle("Local Wi-Fi notice", isOn: $localRouteNotice)
+                            .toggleStyle(.almaSwitch)
                     }
                 }
                 Section("About") {
