@@ -47,10 +47,17 @@ Wants=network-online.target
 [Service]
 User=alma
 ExecStart=/usr/local/bin/alma-server
-Restart=on-failure
+Restart=always
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
+```
+
+如果配置为用户级服务（`systemctl --user`，`~/.config/systemd/user/alma-server.service`），请同时开启 linger，避免 SSH 断开后被 `systemd --user` 自动停止：
+
+```bash
+sudo loginctl enable-linger "$USER"
 ```
 
 ## 添加服务商：网页界面

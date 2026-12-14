@@ -437,6 +437,7 @@ async function quit(deps: RestartDeps, paneId: string, group: number, shell: num
 
     // The whole job: the agent and the MCP servers it started.
     const signal = (s: NodeJS.Signals) => {
+        if (!Number.isInteger(group) || group <= 1) return;
         try {
             deps.kill(-group, s);
         } catch {

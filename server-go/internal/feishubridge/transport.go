@@ -356,6 +356,7 @@ func (t *transport) startConsumer() {
 	t.stopConsumer()
 	args := append(append([]string{}, t.b.profile...), "event", "consume", "im.message.receive_v1", "--as", "bot", "--quiet")
 	cmd := exec.Command(cli, args...)
+	isolateConsumer(cmd)
 	cmd.Env = feishu.ChildEnv()
 	stdin, err1 := cmd.StdinPipe()
 	stdout, err2 := cmd.StdoutPipe()

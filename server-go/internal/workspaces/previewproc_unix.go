@@ -16,5 +16,10 @@ func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// killGroup is process.kill(-pid, 'SIGTERM').
-func killGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGTERM) }
+// killGroup is process.kill(-pid, 'SIGTERM'), guarded against <= 1 or own pgid.
+func killGroup(pid int) {
+	if pid <= 1 || pid == syscall.Getpgrp() {
+		return
+	}
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+}

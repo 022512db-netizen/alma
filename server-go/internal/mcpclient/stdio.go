@@ -304,5 +304,5 @@ func (t *stdioTransport) close() {
 		return
 	case <-time.After(2 * time.Second):
 	}
-	_ = cmd.Process.Kill()
+	forceKill(cmd.Process)
 }

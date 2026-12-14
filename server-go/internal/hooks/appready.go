@@ -20,7 +20,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -282,6 +281,7 @@ func (c *capBuf) String() string {
 // decision of stdout's last JSON line.
 func execCommand(ctx context.Context, c Command, stdin []byte, env []string, logf func(string, ...any)) result {
 	cmd := exec.Command("sh", "-c", c.Command)
+	isolateHookProc(cmd)
 	cmd.Env = append(append([]string{}, env...), "ALMA_HOOK=true")
 	var stdout, stderr capBuf
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -306,14 +306,14 @@ func execCommand(ctx context.Context, c Command, stdin []byte, env []string, log
 			case <-ctx.Done():
 			case <-time.After(c.Timeout):
 			}
-			if cmd.Process.Signal(syscall.SIGTERM) != nil {
-				cmd.Process.Kill()
+			if terminateHookProc(cmd.Process) != nil {
+				killHookProc(cmd.Process)
 				return
 			}
 			select {
 			case <-done:
 			case <-time.After(500 * time.Millisecond):
-				cmd.Process.Kill()
+				killHookProc(cmd.Process)
 			}
 		}()
 	}

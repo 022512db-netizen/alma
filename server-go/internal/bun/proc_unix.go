@@ -28,6 +28,9 @@ func newProcTree(cmd *exec.Cmd) *procTree { return &procTree{pgid: cmd.Process.P
 
 // kill signals the group; true when the signal was sent (child.killed).
 func (t *procTree) kill(sig string) bool {
+	if t == nil || t.pgid <= 1 || t.pgid == syscall.Getpgrp() {
+		return false
+	}
 	s := syscall.SIGTERM
 	if sig == sigKill {
 		s = syscall.SIGKILL

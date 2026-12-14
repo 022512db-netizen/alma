@@ -17,3 +17,5 @@ func hideWindow(cmd *exec.Cmd) {
 
 // terminate is child.kill(): TerminateProcess on Windows.
 func terminate(p *os.Process) { _ = p.Kill() }
+
+func forceKill(p *os.Process) { _ = p.Kill() }

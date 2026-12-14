@@ -265,8 +265,11 @@ func main() {
 	}
 	log.Printf("[alma-server] Go server on http://127.0.0.1:%d; Go routes: %d (%s); the rest goes to Node", port, len(owned), strings.Join(owned, ", "))
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 30 * time.Second}
 	serveErr := make(chan error, 1)
@@ -280,17 +283,22 @@ func main() {
 	}()
 
 	select {
-	case <-ctx.Done():
+	case sig := <-sigCh:
+		log.Printf("[alma-server] Shutting down... (signal: %s)", sig)
+		stop()
 	case err := <-serveErr:
-		log.Printf("[alma-server] serve: %v", err)
+		log.Printf("[alma-server] Shutting down... (serve: %v)", err)
 		stop()
 	case <-runDone:
-		// Node exited to be started again from the newest version (the
-		// self-updater put one in place): the package's launcher does that
-		// on RelaunchExitCode.
+		// Node or Go's self-updater asked to restart into the newest version:
+		// the package's launcher does that on RelaunchExitCode.
+		if errors.Is(runErr, nodechild.ErrRelaunch) {
+			log.Printf("[alma-server] Shutting down... (self-update relaunch)")
+		} else {
+			log.Printf("[alma-server] Shutting down... (run: %v)", runErr)
+		}
 		stop()
 	}
-	log.Printf("[alma-server] Shutting down...")
 	// The services, the Node child and the database close in srv.Run
 	// meanwhile (bounded there). Requests in flight get 2 s; then whatever
 	// is still open (a stream) is closed. Shutdown does not wait for

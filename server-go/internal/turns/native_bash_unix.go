@@ -37,9 +37,15 @@ func bashEnvList(env map[string]string) []string {
 
 // bashKillTree is killProcessTree: the group, else the process.
 func bashKillTree(p *os.Process, sig syscall.Signal) {
-	if err := syscall.Kill(-p.Pid, sig); err != nil {
-		_ = p.Signal(sig)
+	if p == nil {
+		return
 	}
+	if p.Pid > 1 && p.Pid != syscall.Getpgrp() {
+		if err := syscall.Kill(-p.Pid, sig); err == nil {
+			return
+		}
+	}
+	_ = p.Signal(sig)
 }
 
 // bashSignalName: Node's close signal ("SIGTERM"), "" for a normal exit.

@@ -38,12 +38,16 @@ Wants=network-online.target
 [Service]
 User=alma
 ExecStart=/usr/local/bin/alma-server
-Restart=on-failure
+Restart=always
+RestartSec=3
 Environment=ALMA_TOOL_APPROVAL=auto
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+If you use a user service (`systemctl --user`), also run
+`sudo loginctl enable-linger "$USER"` so closing SSH does not stop the service.
 
 ```sh
 sudo systemctl daemon-reload && sudo systemctl enable --now alma
