@@ -5464,6 +5464,17 @@ export class DatabaseService {
     }
 
     /**
+     * Fetch the newest N messages of a thread in descending timestamp order
+     * (used by startup recovery's crash-loop guard).
+     */
+    getRecentMessagesByThreadId(threadId: string, limit: number): ChatMessage[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(desc(chatMessages.timestamp)).limit(limit).all();
+    }
+    /**
      * Fetch only the messages that can contribute to diff stats (Edit/Write tool
      * calls), including subagent messages. The SQL LIKE prefilter lets SQLite
      * scan the JSON in C instead of materialising and JSON-parsing every row in

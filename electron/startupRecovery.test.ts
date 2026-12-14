@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { keepGeneratingAcrossShutdown, resumeSubagentsVisibly, shouldResumeAfterRestart, startRecoveryTurn } from './startupRecovery';
-
+import {
+    RECOVERY_MAX_ATTEMPTS,
+    countRecentRecoveryAttempts,
+    keepGeneratingAcrossShutdown,
+    resumeSubagentsVisibly,
+    shouldResumeAfterRestart,
+    startRecoveryTurn,
+} from './startupRecovery';
 const now = Date.UTC(2026, 9, 27, 12);
 const min = 60 * 1000;
 const doneTool = { type: 'tool-Bash', state: 'output-available', input: { command: 'ls' }, output: 'ok' };
@@ -191,5 +197,47 @@ describe('resumeSubagentsVisibly (Discord: Lifesign — "an agent still running"
             })
         ).rejects.toThrow('boom');
         expect(controllers.size).toBe(0);
+    });
+});
+describe('countRecentRecoveryAttempts (Discord: radishzz, zvc — crash-loop circuit breaker)', () => {
+    const recovMsg = JSON.stringify({
+        role: 'user',
+        parts: [{ type: 'text', text: '[System: The app was restarted while you were in the middle of a task.]' }],
+    });
+    const recovMeta = JSON.stringify({ source: 'recovery', isRecoveryInjected: true });
+    const userMsg = JSON.stringify({ role: 'user', parts: [{ type: 'text', text: 'continue' }] });
+    const asstMsg = JSON.stringify({ role: 'assistant', parts: [{ type: 'text', text: 'partial' }] });
+    const iso = (minsAgo: number) => new Date(now - minsAgo * min).toISOString();
+
+    it('allows 0 or 1 recent recovery attempts', () => {
+        expect(countRecentRecoveryAttempts([{ message: recovMsg, metadata: recovMeta, timestamp: iso(1) }, { message: userMsg, timestamp: iso(5) }], now)).toBe(1);
+    });
+
+    it('trips once RECOVERY_MAX_ATTEMPTS recovery injections occur within 10m', () => {
+        const rows = [
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(1) },
+            { message: asstMsg, timestamp: iso(2) },
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(3) },
+            { message: userMsg, timestamp: iso(6) },
+        ];
+        expect(countRecentRecoveryAttempts(rows, now)).toBe(RECOVERY_MAX_ATTEMPTS);
+    });
+
+    it('resets when a real user message appears after prior recovery attempts', () => {
+        const rows = [
+            { message: userMsg, timestamp: iso(1) },
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(2) },
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(3) },
+        ];
+        expect(countRecentRecoveryAttempts(rows, now)).toBe(0);
+    });
+
+    it('ignores recovery injections older than the 10m window', () => {
+        const rows = [
+            { message: asstMsg, timestamp: iso(1) },
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(12) },
+            { message: recovMsg, metadata: recovMeta, timestamp: iso(15) },
+        ];
+        expect(countRecentRecoveryAttempts(rows, now)).toBe(0);
     });
 });

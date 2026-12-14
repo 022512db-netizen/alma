@@ -781,13 +781,15 @@ import {
 } from './tools/activeToolSet';
 import {
     INTERRUPTED_TOOL_WINDOW_MS,
+    RECOVERY_LOOP_SCAN,
+    RECOVERY_MAX_ATTEMPTS,
     STUCK_GENERATION_WINDOW_MS,
+    countRecentRecoveryAttempts,
     keepGeneratingAcrossShutdown,
     shouldResumeAfterRestart,
     resumeSubagentsVisibly,
     startRecoveryTurn,
 } from './startupRecovery';
-import { captureInteractiveTurnSettings, inheritTurnSettings, type InheritableTurnSettings } from './turnSettingsInheritance';
 import { isPickerlessSend, resolveClientToolSelection } from './clientToolSelection';
 import { resumedRunWakesParent, type SubagentResumeTrigger } from './tools/subagentResumeMode';
 import {
@@ -36209,6 +36211,13 @@ ${memoryList}`;
                 const lastMsg = databaseService.getLastMessageByThreadId(thread.id);
                 const msg = lastMsg ? (typeof lastMsg.message === 'string' ? JSON.parse(lastMsg.message) : lastMsg.message) : null;
                 if (shouldResumeAfterRestart({ wasGenerating, updatedAtMs, nowMs, lastMessage: msg }) && !threadsToResume.some(t => t.id === thread.id)) {
+                    const recentAttempts = countRecentRecoveryAttempts(databaseService.getRecentMessagesByThreadId(thread.id, RECOVERY_LOOP_SCAN), nowMs);
+                    if (recentAttempts >= RECOVERY_MAX_ATTEMPTS) {
+                        console.warn(
+                            `[StartupRecovery] Not resuming thread ${thread.id} ("${thread.title || 'Untitled'}"): crash-loop guard (${recentAttempts} recent recovery attempts in 10m)`
+                        );
+                        continue;
+                    }
                     threadsToResume.push({ id: thread.id, title: thread.title || 'Untitled', model: thread.model ?? undefined });
                 }
             }

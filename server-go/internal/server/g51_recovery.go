@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/startup"
 )
 
@@ -39,6 +40,12 @@ import (
 const (
 	stuckGenerationWindow = 2 * time.Hour
 	recoveryDelay         = 10 * time.Second
+	// Crash-loop circuit breaker (Discord: radishzz, zvc): stop auto-resuming
+	// a thread after this many recovery injections inside recoveryLoopWindow
+	// with no real user message in between.
+	recoveryLoopWindow  = 10 * time.Minute
+	recoveryMaxAttempts = 2
+	recoveryLoopScan    = 12
 )
 
 // recoveryInGo is whether Go takes the startup recovery of an idle launch.
@@ -236,10 +243,80 @@ func recoveryThreads(ctx context.Context, db *sql.DB, resets []startup.Reset, no
 			if c.t.title == "" {
 				c.t.title = "Untitled"
 			}
+			attempts, err := recentRecoveryAttempts(ctx, db, c.t.id, now)
+			if err != nil {
+				return nil, err
+			}
+			if attempts >= recoveryMaxAttempts {
+				log.Printf("[StartupRecovery] Not resuming thread %s (%q): crash-loop guard (%d recent recovery attempts in %v)",
+					c.t.id, c.t.title, attempts, recoveryLoopWindow)
+				continue
+			}
 			out = append(out, c.t)
 		}
 	}
 	return out, nil
+}
+
+// recentRecoveryAttempts counts startup-recovery user messages injected for
+// threadID within recoveryLoopWindow, scanning newest to oldest and stopping
+// at the first non-recovery user message or once timestamps fall outside the
+// window. Mirrors countRecentRecoveryAttempts in electron/startupRecovery.ts.
+func recentRecoveryAttempts(ctx context.Context, db *sql.DB, threadID string, now time.Time) (int, error) {
+	rows, err := db.QueryContext(ctx,
+		`SELECT message, metadata, timestamp FROM chat_messages WHERE thread_id = ? ORDER BY timestamp DESC LIMIT ?`,
+		threadID, recoveryLoopScan)
+	if err != nil {
+		log.Printf("[StartupRecovery] thread %s: recent messages: %v", threadID, err)
+		return 0, recoveryErr("recent messages unreadable")
+	}
+	defer rows.Close()
+	attempts := 0
+	for rows.Next() {
+		var raw string
+		var metaRaw, tsRaw sql.NullString
+		if err := rows.Scan(&raw, &metaRaw, &tsRaw); err != nil {
+			log.Printf("[StartupRecovery] thread %s: recent message scan: %v", threadID, err)
+			return 0, recoveryErr("recent messages unreadable")
+		}
+		if tsRaw.Valid && tsRaw.String != "" {
+			if ts, ok := jsDate(tsRaw.String); ok && now.Sub(ts) > recoveryLoopWindow {
+				break
+			}
+		}
+		v, err := jsonx.Parse([]byte(raw))
+		if err != nil {
+			continue
+		}
+		if str, ok := v.(string); ok {
+			if v, err = jsonx.Parse([]byte(str)); err != nil {
+				continue
+			}
+		}
+		msg, ok := jsonx.AsObject(v)
+		if !ok || msg.Val("role") != "user" {
+			continue
+		}
+		var meta any
+		if metaRaw.Valid && metaRaw.String != "" {
+			if mv, merr := jsonx.Parse([]byte(metaRaw.String)); merr == nil {
+				meta = mv
+			}
+		}
+		if recovery.Injected(msg, meta) {
+			attempts++
+			if attempts >= recoveryMaxAttempts {
+				return attempts, nil
+			}
+		} else {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("[StartupRecovery] thread %s: recent messages iter: %v", threadID, err)
+		return 0, recoveryErr("recent messages unreadable")
+	}
+	return attempts, nil
 }
 
 // recoveryErr is a recovery read's failure, a fixed phrase (G445).

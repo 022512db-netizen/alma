@@ -11,11 +11,16 @@
  * message looks like, so that flag alone is enough to resume it.
  */
 
+import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
+
 /** Interrupted tool calls only count when the thread was touched this recently. */
 export const INTERRUPTED_TOOL_WINDOW_MS = 30 * 60 * 1000;
 /** A thread left generating resumes within this window; older ones only get the flag cleared. */
 export const STUCK_GENERATION_WINDOW_MS = 2 * 60 * 60 * 1000;
-
+/** Crash-loop circuit breaker (Discord: radishzz, zvc): stop auto-resuming after N recovery injections inside this window with no real user message in between. */
+export const RECOVERY_LOOP_WINDOW_MS = 10 * 60 * 1000;
+export const RECOVERY_MAX_ATTEMPTS = 2;
+export const RECOVERY_LOOP_SCAN = 12;
 type Part = Record<string, unknown>;
 
 export function hasInterruptedToolCall(parts: Part[] | undefined): boolean {
@@ -41,6 +46,55 @@ export function shouldResumeAfterRestart(args: {
     return lastMessage.role === 'assistant' && hasInterruptedToolCall(lastMessage.parts);
 }
 
+export interface RecentRecoveryRow {
+    message: unknown;
+    metadata?: unknown;
+    timestamp?: string | number | null;
+}
+
+function parseMaybeJson(value: unknown): unknown {
+    if (typeof value !== 'string') return value;
+    try {
+        const parsed = JSON.parse(value);
+        if (typeof parsed === 'string') {
+            try {
+                return JSON.parse(parsed);
+            } catch {
+                return parsed;
+            }
+        }
+        return parsed;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Counts startup-recovery user messages injected within RECOVERY_LOOP_WINDOW_MS,
+ * walking newest-to-oldest rows and stopping at the first genuine user message
+ * or once timestamps age past the window. Mirrors recentRecoveryAttempts in
+ * server-go/internal/server/g51_recovery.go.
+ */
+export function countRecentRecoveryAttempts(rowsNewestFirst: RecentRecoveryRow[], nowMs: number): number {
+    let attempts = 0;
+    for (const row of rowsNewestFirst) {
+        if (row.timestamp !== undefined && row.timestamp !== null && row.timestamp !== '') {
+            const tsMs = typeof row.timestamp === 'number' ? row.timestamp : new Date(row.timestamp).getTime();
+            if (Number.isFinite(tsMs) && nowMs - tsMs > RECOVERY_LOOP_WINDOW_MS) break;
+        }
+        const msg = parseMaybeJson(row.message) as { role?: unknown; parts?: unknown; content?: unknown } | null | undefined;
+        if (!msg || typeof msg !== 'object' || msg.role !== 'user') continue;
+        const metaRaw = parseMaybeJson(row.metadata);
+        const meta = metaRaw && typeof metaRaw === 'object' ? (metaRaw as Record<string, unknown>) : undefined;
+        if (isRecoveryInjected(msg, meta)) {
+            attempts++;
+            if (attempts >= RECOVERY_MAX_ATTEMPTS) return attempts;
+        } else {
+            break;
+        }
+    }
+    return attempts;
+}
 /**
  * A quit (an update's relaunch included) aborts every running turn, and each
  * aborted turn's finalize writes isGenerating:false — the very flag startup

@@ -289,3 +289,68 @@ func TestG51State(t *testing.T) {
 		t.Fatal("installed after a Node start")
 	}
 }
+
+// Discord: radishzz, zvc — if a thread deterministically crashes the server
+// during startup recovery, stop auto-resuming after recoveryMaxAttempts
+// recovery injections inside recoveryLoopWindow instead of crash-looping forever.
+func TestG51RecoveryCrashLoopGuard(t *testing.T) {
+	db := routetest.DB(t, strings.Split(g49Schema, "INSERT")[0])
+	now := time.Now().UTC().Truncate(time.Second)
+	iso := func(d time.Duration) string { return now.Add(-d).Format("2006-01-02T15:04:05.000Z") }
+	th := func(id string) startup.Reset {
+		u := iso(time.Minute)
+		if _, err := db.Exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, ?, 'x', ?)`, id, id, u); err != nil {
+			t.Fatal(err)
+		}
+		return startup.Reset{ID: id, UpdatedAt: &u}
+	}
+	msg := func(tid, id, raw, meta string, at time.Duration) {
+		if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, message, metadata, timestamp, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'x', 'x')`,
+			id, tid, raw, meta, iso(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recovMsg := `{"role":"user","parts":[{"type":"text","text":"[System: The app was restarted while you were in the middle of a task.]"}]}`
+	recovMeta := `{"source":"recovery","isRecoveryInjected":true}`
+	userMsg := `{"role":"user","parts":[{"type":"text","text":"continue please"}]}`
+	asstMsg := `{"role":"assistant","parts":[{"type":"text","text":"working..."}]}`
+
+	// 1) One prior recovery attempt: still allowed to resume.
+	rOne := th("one")
+	msg("one", "o1", userMsg, `{}`, 5*time.Minute)
+	msg("one", "o2", recovMsg, recovMeta, 2*time.Minute)
+
+	// 2) Two recent recovery attempts (even with a partial assistant message): tripped.
+	rLoop := th("loop")
+	msg("loop", "l1", userMsg, `{}`, 8*time.Minute)
+	msg("loop", "l2", recovMsg, recovMeta, 3*time.Minute)
+	msg("loop", "l3", asstMsg, `{}`, 2*time.Minute+30*time.Second)
+	msg("loop", "l4", recovMsg, recovMeta, 1*time.Minute)
+
+	// 3) Real user message after two recovery attempts: resets streak, allowed to resume.
+	rUser := th("user-reset")
+	msg("user-reset", "u1", recovMsg, recovMeta, 4*time.Minute)
+	msg("user-reset", "u2", recovMsg, recovMeta, 3*time.Minute)
+	msg("user-reset", "u3", userMsg, `{}`, 1*time.Minute)
+
+	// 4) Two recovery attempts older than recoveryLoopWindow (10m): outside window, allowed to resume.
+	rOld := th("old-window")
+	msg("old-window", "w1", recovMsg, recovMeta, 15*time.Minute)
+	msg("old-window", "w2", recovMsg, recovMeta, 12*time.Minute)
+	msg("old-window", "w3", asstMsg, `{}`, 1*time.Minute)
+
+	got, err := recoveryThreads(context.Background(), db, []startup.Reset{rOne, rLoop, rUser, rOld}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, r := range got {
+		seen[r.id] = true
+	}
+	if !seen["one"] || !seen["user-reset"] || !seen["old-window"] {
+		t.Fatalf("expected one, user-reset, old-window to resume; got %v", seen)
+	}
+	if seen["loop"] {
+		t.Fatalf("expected loop thread to be tripped by crash-loop guard; got %v", seen)
+	}
+}
