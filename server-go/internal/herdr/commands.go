@@ -723,6 +723,14 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil || !found {
 		return httpx.ErrDefer
 	}
+	// A lazy new chat has no pane yet, so it passes its workspace folder
+	// (cwd=, absolute) to discover project/plugin slash commands before the
+	// first message is sent (Discord: humorce).
+	if cwd == "" {
+		if asked := q["cwd"]; asked != "" && filepath.IsAbs(asked) {
+			cwd = asked
+		}
+	}
 	roots := commandRoots{cwd: cwd, claudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), codexHome: os.Getenv("CODEX_HOME")}
 	// An agent inside WSL keeps its commands in the distro's home.
 	wsl := false

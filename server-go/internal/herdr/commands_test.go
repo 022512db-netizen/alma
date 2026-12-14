@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,6 +92,18 @@ func TestB62Commands(t *testing.T) {
 		`{"name":"web-search","description":"Search","source":"skill"},`+
 		`{"name":"user","description":"User","source":"command"}]}` {
 		t.Fatal(got)
+	}
+	// Lazy new chat has no pane yet: an absolute cwd= resolves project commands/skills (Discord: humorce).
+	if got := get("/api/herdr/commands?agent=claude&cwd=" + url.QueryEscape(proj)); got != `{"commands":[{"name":"fe:lint","description":"Lint","hint":"<path>","source":"command"},`+
+		`{"name":"review","description":"Review it","source":"command"},`+
+		`{"name":"bad","description":"Bad","source":"skill"},`+
+		`{"name":"web-search","description":"Search","source":"skill"},`+
+		`{"name":"user","description":"User","source":"command"}]}` {
+		t.Fatalf("cwd fallback: %s", got)
+	}
+	// Relative cwd is ignored (falls back to user-only commands).
+	if got := get("/api/herdr/commands?agent=claude&cwd=relative/dir"); got != `{"commands":[{"name":"review","description":"User review","source":"command"},{"name":"user","description":"User","source":"command"}]}` {
+		t.Fatalf("relative cwd should be ignored: %s", got)
 	}
 	if got := get("/api/herdr/commands?agent=codex"); got != `{"commands":[{"name":"prompts:p","description":"Prompt","source":"prompt"}]}` {
 		t.Fatal(got)

@@ -276,7 +276,17 @@ func (b *ChatBackend) RestartAgent(ctx context.Context, paneID, thenPrompt, name
 // Commands is GET /api/herdr/commands: the agent's own slash commands and
 // skills (Composer's SWR fetch).
 func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []SlashCommand {
-	r, err := b.Get(ctx, "/api/herdr/commands?pane="+chatEncodeURI(paneID)+"&agent="+chatEncodeURI(agent))
+	return b.CommandsAt(ctx, paneID, "", agent)
+}
+
+// CommandsAt is Commands with an optional folder cwd for a lazy new chat
+// whose pane does not exist yet (Discord: humorce).
+func (b *ChatBackend) CommandsAt(ctx context.Context, paneID, cwd, agent string) []SlashCommand {
+	q := "/api/herdr/commands?pane=" + chatEncodeURI(paneID) + "&agent=" + chatEncodeURI(agent)
+	if cwd != "" {
+		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	r, err := b.Get(ctx, q)
 	if err != nil || !r.OK {
 		return nil
 	}
@@ -288,7 +298,17 @@ func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []Slas
 // xsw), Claude Code's subagents on "@" (X: @Michael25651150). nil for
 // other agents.
 func (b *ChatBackend) Mentions(ctx context.Context, paneID, agent string) []SlashCommand {
-	r, err := b.Get(ctx, "/api/herdr/commands?kind=mentions&pane="+chatEncodeURI(paneID)+"&agent="+chatEncodeURI(agent))
+	return b.MentionsAt(ctx, paneID, "", agent)
+}
+
+// MentionsAt is Mentions with an optional folder cwd for a lazy new chat
+// whose pane does not exist yet.
+func (b *ChatBackend) MentionsAt(ctx context.Context, paneID, cwd, agent string) []SlashCommand {
+	q := "/api/herdr/commands?kind=mentions&pane=" + chatEncodeURI(paneID) + "&agent=" + chatEncodeURI(agent)
+	if cwd != "" {
+		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	r, err := b.Get(ctx, q)
 	if err != nil || !r.OK {
 		return nil
 	}

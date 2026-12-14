@@ -629,9 +629,55 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	if len(d.atts) == 0 {
 		query, asked = herdr.SlashQuery(d.text)
 	}
+	// Load custom, plugin and project slash commands before the first message
+	// is sent (Discord: humorce), passing the workspace cwd since the pane
+	// has not been created yet. Prefetch once on tab open and refresh after
+	// 60s when "/" is typed.
+	var backend *herdr.ChatBackend
+	if ps != nil && ps.sel != nil {
+		backend = ps.sel.Backend
+	}
+	ownKey := agent + "\x00" + cr.cwd
+	if backend != nil && agent != "" && len(builtins) > 0 && (d.ownFor != ownKey || (asked && time.Since(d.ownAt) >= time.Minute)) {
+		d.ownFor, d.ownAt = ownKey, time.Now()
+		b, cwd := backend, cr.cwd
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			own := b.CommandsAt(ctx, "", cwd, agent)
+			cancel()
+			a.update(func() {
+				if d.ownFor == ownKey {
+					d.own = own
+				}
+			})
+		}()
+	}
 	var matches []herdr.SlashCommand
 	if asked {
-		matches = herdr.MatchSlashCommands(builtins, query)
+		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(builtins, d.own), query)
+	}
+	mSigil := herdr.MentionSigil(agent)
+	mQuery, mAt, mAsked := "", 0, false
+	if !asked && mSigil != "" && len(d.atts) == 0 {
+		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
+	}
+	if backend != nil && mAsked && (d.mentionsFor != ownKey || time.Since(d.mentionsAt) >= time.Minute) {
+		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
+		b, cwd := backend, cr.cwd
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			list := b.MentionsAt(ctx, "", cwd, agent)
+			cancel()
+			a.update(func() {
+				if d.mentionsFor == ownKey {
+					d.mentions = list
+				}
+			})
+		}()
+	}
+	sigil := "/"
+	if mAsked {
+		sigil, matches = mSigil, herdr.MatchMentions(mSigil, d.mentions, mQuery)
 	}
 	if d.closed && d.closedAt != d.text {
 		d.closed = false
@@ -641,7 +687,11 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		d.sel = 0
 	}
 	pick := func(cmd herdr.SlashCommand) {
-		d.text = "/" + cmd.Name + " "
+		if mAsked {
+			d.text = d.text[:mAt] + herdr.MentionText(mSigil, cmd.Name) + " "
+		} else {
+			d.text = "/" + cmd.Name + " "
+		}
 		d.caret, d.focus = utf8.RuneCountInString(d.text), true
 	}
 
@@ -673,7 +723,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		card.Children(func() {
 			glEdgeOverlay(c, p, cardR, cr.busy && !dragging)
 			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
-			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, "/", pick)
+			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, sigil, pick)
 			hdcReveal(c, "atts", len(d.atts) > 0, func() {
 				ui.ScrollHorizontal(c.Key("atts-scroll")).FillWidth().Children(func() {
 					row := ui.Row(c.Key("atts-row")).Gap(6.5).Padding(9.75, 9.75, 0, 9.75)

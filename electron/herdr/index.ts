@@ -4840,7 +4840,9 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/commands', (req: Request, res: Response) => {
         const agent = String(req.query.agent ?? '');
         if (!['claude', 'codex', 'pi', 'omp'].includes(agent)) return res.json({ commands: [] });
-        const cwd = svc.cwdOf(String(req.query.pane ?? ''));
+        const paneCwd = svc.cwdOf(String(req.query.pane ?? ''));
+        const askedCwd = String(req.query.cwd ?? '');
+        const cwd = paneCwd || (path.isAbsolute(askedCwd) ? askedCwd : null);
         // An agent inside WSL keeps its commands in the distro's home.
         const wsl = process.platform === 'win32' ? wslCommandRoots(cwd, wslFolderHere, wslHomeOf) : null;
         const roots = wsl ?? {
