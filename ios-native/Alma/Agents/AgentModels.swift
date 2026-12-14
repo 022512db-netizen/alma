@@ -227,6 +227,20 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         return m.firstMatch(of: /^\/[A-Za-z][\w:.\-]*(\s|$)/) != nil
     }
 
+    /// Whether sending a command takes the person to the terminal: one the
+    /// chat can't follow, but not one pi's chat shows itself. A skill
+    /// (`/skill:<name>`, omp's too) goes into the session as the user's
+    /// message, and pi's `/model` switches at once or opens its list, which
+    /// the chat shows as a question. The chat flipped to the terminal for
+    /// them (X: @Oxidane1).
+    func commandOpensScreen(_ message: String) -> Bool {
+        guard commandShowsOnScreen(message) else { return false }
+        let m = message.drop { $0.isWhitespace }
+        if agent == "pi" || agent == "omp", m.firstMatch(of: /^\/skill:\S/) != nil { return false }
+        if agent == "pi", m.firstMatch(of: /^\/model(\s|$)/) != nil { return false }
+        return true
+    }
+
     /// Whether the Mac can quit the agent and open its session again (agy
     /// has no resume the Mac can run).
     var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" && agent != "grok" }

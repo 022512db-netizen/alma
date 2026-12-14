@@ -1436,7 +1436,7 @@ private struct AgentChatView: View {
                                   command: goalCommand,
                                   onGoalLoop: GoalCommand.supports(pane.agent) && agents.ongoingSupported ? { goalSheet = GoalSheetRequest(draft: GoalDraft()) } : nil,
                                   onBlocked: { refused = true }) { message in
-                        if pane.commandShowsOnScreen(message) { showScreen() }
+                        if pane.commandOpensScreen(message) { showScreen() }
                         suggestion = nil
                         sentCount += 1
                         ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))

@@ -2,6 +2,7 @@ package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,5 +25,23 @@ class OmpPaneTest {
         assertTrue(named.commandShowsOnScreen("/model"))
         assertTrue(named.titleIsAgentName)
         assertEquals(null, named.topicTitle)
+    }
+
+    /** pi's `/skill:<name>` and `/model` stay in the chat: the skill is the
+     *  user's message in the session, and /model's list shows as a question
+     *  in the chat. Sent from the chat, they flipped to the terminal
+     *  (X: @Oxidane1). */
+    @Test fun piSkillAndModelStayInChat() {
+        val pi = pane(""","agent":"pi","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.pi/agent/sessions/x.jsonl"}""")
+        for (m in listOf("/skill:review the last commit", " /skill:review", "/model", "/model openai/gpt-5.2")) {
+            assertTrue(m, pi.commandShowsOnScreen(m))
+            assertFalse(m, pi.commandOpensScreen(m))
+        }
+        for (m in listOf("/tree", "/settings", "/resume", "/skill:", "/modelx")) assertTrue(m, pi.commandOpensScreen(m))
+        assertFalse(pi.commandOpensScreen("fix /skill:review"))
+        val omp = pane(""","agent":"omp","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.omp/agent/sessions/x.jsonl"}""")
+        assertFalse(omp.commandOpensScreen("/skill:review"))
+        assertTrue(omp.commandOpensScreen("/model"))
+        assertTrue(pane(""","agent":"codex"""").commandOpensScreen("/model"))
     }
 }

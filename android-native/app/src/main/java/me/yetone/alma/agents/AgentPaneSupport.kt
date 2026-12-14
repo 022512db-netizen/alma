@@ -44,6 +44,24 @@ fun HerdrPane.commandShowsOnScreen(message: String): Boolean {
     return SLASH_CMD_RE.containsMatchIn(message.trimStart())
 }
 
+/** pi's commands the chat follows though they start with "/": a skill
+ *  (`/skill:<name>`, omp's too) goes into the session as the user's message,
+ *  and pi's `/model` switches at once or opens its list, which the chat
+ *  shows as a question. The chat flipped to the terminal for them
+ *  (X: @Oxidane1). */
+private val PI_CHAT_CMD_RE = Regex("""^/skill:\S""")
+private val PI_MODEL_CMD_RE = Regex("""^/model(\s|$)""")
+
+/** Whether sending a command takes the person to the terminal: one the
+ *  chat can't follow, but not one pi's chat shows itself. */
+fun HerdrPane.commandOpensScreen(message: String): Boolean {
+    if (!commandShowsOnScreen(message)) return false
+    val m = message.trimStart()
+    if ((agent == "pi" || agent == "omp") && PI_CHAT_CMD_RE.containsMatchIn(m)) return false
+    if (agent == "pi" && PI_MODEL_CMD_RE.containsMatchIn(m)) return false
+    return true
+}
+
 /** Whether the computer can quit the agent and open its session again (agy
  *  has no resume the computer can run). */
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode" && agent != "grok"

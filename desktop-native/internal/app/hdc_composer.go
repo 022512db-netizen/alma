@@ -463,7 +463,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	d := s.draft(ps.key)
 	dark := p.Dark
 	onSent := func(msg string) {
-		if pane.CommandShowsOnScreen(msg) {
+		if pane.CommandOpensScreen(msg) {
 			showScreen()
 		} else {
 			a.hdcEchoIfUnrecorded(s, ps, msg)

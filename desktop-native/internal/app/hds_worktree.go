@@ -353,7 +353,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					}
 					hdc.handedSending[key] = pid
 				}
-				if here && (herdr.ChatPane{Agent: string(cr.agent)}).CommandShowsOnScreen(prompt) {
+				if here && (herdr.ChatPane{Agent: string(cr.agent)}).CommandOpensScreen(prompt) {
 					a.hdcShowAgentTerm()
 				}
 			}

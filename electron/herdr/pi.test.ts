@@ -75,6 +75,35 @@ describe('pi sessions', () => {
         ]);
     });
 
+    it('keeps the talk around a /skill: run and a model switch mid-session (X: @Oxidane1)', () => {
+        const at = (n: number) => `2026-12-14T01:00:0${n}.000Z`;
+        const skill = '<skill name="review" location="/Users/u/.pi/agent/skills/review/SKILL.md">\nReview the diff.\n</skill>';
+        const t = writeSession(
+            JSON.stringify({ type: 'session', version: 3, id: 'abc', timestamp: at(0), cwd: '/x' }),
+            JSON.stringify({ type: 'model_change', id: 'm1', parentId: null, timestamp: at(0), provider: 'anthropic', modelId: 'claude-sonnet-4-5' }),
+            JSON.stringify({ type: 'thinking_level_change', id: 'l1', parentId: 'm1', timestamp: at(0), thinkingLevel: 'medium' }),
+            msg('u1', { role: 'user', content: [{ type: 'text', text: 'hi' }], timestamp: 1 }),
+            msg('a1', { role: 'assistant', content: [{ type: 'text', text: 'Hello.' }], timestamp: 2, model: 'claude-sonnet-4-5' }),
+            msg('u2', { role: 'user', content: [{ type: 'text', text: skill + '\n\nthe last commit' }], timestamp: 3 }),
+            msg('a2', { role: 'assistant', content: [{ type: 'text', text: 'Looks fine.' }], timestamp: 4, model: 'claude-sonnet-4-5' }),
+            JSON.stringify({ type: 'model_change', id: 'm2', parentId: 'a2', timestamp: at(5), provider: 'openai', modelId: 'gpt-5.2' }),
+            JSON.stringify({ type: 'thinking_level_change', id: 'l2', parentId: 'm2', timestamp: at(5), thinkingLevel: 'high' }),
+            msg('u3', { role: 'user', content: [{ type: 'text', text: 'again' }], timestamp: 6 }),
+            msg('a3', { role: 'assistant', content: [{ type: 'text', text: 'Still fine.' }], timestamp: 7, model: 'gpt-5.2' })
+        );
+        const items = t.readBefore(-1, 100).items;
+        expect(items.map(i => [i.kind, i.text])).toEqual([
+            ['user', 'hi'],
+            ['assistant', 'Hello.'],
+            ['notice', '/skill:review'],
+            ['user', 'the last commit'],
+            ['assistant', 'Looks fine.'],
+            ['user', 'again'],
+            ['assistant', 'Still fine.'],
+        ]);
+        expect(t.agentSettings()).toMatchObject({ model: 'gpt-5.2', effort: 'high' });
+    });
+
     it('attaches a result that arrives in a later read', () => {
         const t = writeSession(msg('a1', { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'read', arguments: { path: '/a.ts' } }] }));
         const tools = new Map<string, HerdrChatItem>();

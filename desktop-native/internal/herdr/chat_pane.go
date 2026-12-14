@@ -106,7 +106,10 @@ func (p ChatPane) ConversationTitle() string {
 
 var (
 	reShowsOnScreen = regexp.MustCompile(`(?i)^/[a-z][\w:.-]*(\s|$)`)
-	reLocalCommand  = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
+	// pi's commands its chat follows (CommandOpensScreen).
+	rePiSkill      = regexp.MustCompile(`^/skill:\S`)
+	rePiModel      = regexp.MustCompile(`^/model(\s|$)`)
+	reLocalCommand = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
 	// session's transcript records as /clear.
 	claudeRecorded = map[string]bool{"compact": true, "clear": true, "new": true, "reset": true, "init": true, "review": true, "security-review": true, "pr-comments": true, "exit": true, "quit": true}
@@ -121,6 +124,26 @@ func (p ChatPane) CommandShowsOnScreen(message string) bool {
 		return reShowsOnScreen.MatchString(strings.TrimLeftFunc(message, unicode.IsSpace))
 	}
 	return false
+}
+
+// CommandOpensScreen is commandOpensScreen: whether sending a command takes
+// the person to the terminal, one the chat can't follow but not one pi's
+// chat shows itself. A skill (`/skill:<name>`, omp's too) goes into the
+// session as the user's message, and pi's `/model` switches at once or opens
+// its list, which the chat shows as a question. The chat flipped to the
+// terminal for them (X: @Oxidane1).
+func (p ChatPane) CommandOpensScreen(message string) bool {
+	if !p.CommandShowsOnScreen(message) {
+		return false
+	}
+	m := strings.TrimLeftFunc(message, unicode.IsSpace)
+	switch SlashAgent(p.Agent, p.SessionAgent) {
+	case "pi":
+		return !rePiSkill.MatchString(m) && !rePiModel.MatchString(m)
+	case "omp":
+		return !rePiSkill.MatchString(m)
+	}
+	return true
 }
 
 // ClaudeLocalCommand is claudeLocalCommand; "" when it isn't one.

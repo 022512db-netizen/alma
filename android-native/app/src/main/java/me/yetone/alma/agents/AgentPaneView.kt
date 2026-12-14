@@ -1297,7 +1297,7 @@ private fun AgentChatView(
                     onCancelEdit = { editing = null },
                     onResend = { e -> resend(e.messageID, e.text, e.text).also { if (it) editing = null } },
                 ) { message ->
-                    if (pane.commandShowsOnScreen(message)) showScreen()
+                    if (pane.commandOpensScreen(message)) showScreen()
                     suggestion = null
                     sentCount += 1
                     ripple.fire()

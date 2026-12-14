@@ -34,3 +34,36 @@ func TestCommandShowsOnScreenBySession(t *testing.T) {
 		t.Fatal("claude session: /cost is a local command")
 	}
 }
+
+// pi's /skill:<name> and /model stay in the chat: the skill is the user's
+// message in the session, and /model's list shows as a question in the chat.
+// Sent from the chat, they flipped the pane to its terminal (X: @Oxidane1).
+func TestCommandOpensScreenPi(t *testing.T) {
+	pi := ChatPane{Agent: "pi", SessionAgent: "pi", SessionKind: "path"}
+	for _, m := range []string{"/skill:review the last commit", " /skill:review", "/model", "/model openai/gpt-5.2"} {
+		if !pi.CommandShowsOnScreen(m) {
+			t.Errorf("pi %q: still a command the session doesn't record as typed", m)
+		}
+		if pi.CommandOpensScreen(m) {
+			t.Errorf("pi %q opens the terminal", m)
+		}
+	}
+	for _, m := range []string{"/tree", "/settings", "/resume", "/skill:", "/modelx"} {
+		if !pi.CommandOpensScreen(m) {
+			t.Errorf("pi %q should open the terminal", m)
+		}
+	}
+	if pi.CommandOpensScreen("fix /skill:review") {
+		t.Error("a message is not a command")
+	}
+	omp := ChatPane{Agent: "omp", SessionAgent: "pi", SessionKind: "path"}
+	if omp.CommandOpensScreen("/skill:review") {
+		t.Error("omp's /skill: opens the terminal")
+	}
+	if !omp.CommandOpensScreen("/model") {
+		t.Error("omp's /model is its own full-screen view")
+	}
+	if !(ChatPane{SessionAgent: "codex", SessionKind: "id"}).CommandOpensScreen("/model") {
+		t.Error("codex's /model is answered on its screen")
+	}
+}

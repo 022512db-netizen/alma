@@ -826,6 +826,24 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(named?.commandShowsOnScreen("/model"), true)
     }
 
+    /// pi's `/skill:<name>` and `/model` stay in the chat: the skill is the
+    /// user's message in the session, and /model's list shows as a question
+    /// in the chat. Sent from the chat, they flipped to the terminal
+    /// (X: @Oxidane1).
+    func testPiSkillAndModelStayInChat() throws {
+        let pi = try XCTUnwrap(pane(#","agent":"pi","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.pi/agent/sessions/x.jsonl"}"#))
+        for m in ["/skill:review the last commit", " /skill:review", "/model", "/model openai/gpt-5.2"] {
+            XCTAssertTrue(pi.commandShowsOnScreen(m), m)
+            XCTAssertFalse(pi.commandOpensScreen(m), m)
+        }
+        for m in ["/tree", "/settings", "/resume", "/skill:", "/modelx"] { XCTAssertTrue(pi.commandOpensScreen(m), m) }
+        XCTAssertFalse(pi.commandOpensScreen("fix /skill:review"))
+        let omp = try XCTUnwrap(pane(#","agent":"omp","agent_session":{"agent":"pi","kind":"path","value":"/Users/u/.omp/agent/sessions/x.jsonl"}"#))
+        XCTAssertFalse(omp.commandOpensScreen("/skill:review"))
+        XCTAssertTrue(omp.commandOpensScreen("/model"))
+        XCTAssertEqual(pane(#","agent":"codex""#)?.commandOpensScreen("/model"), true)
+    }
+
     /// Devin's CLI is in the new-tab menu with its mark, and opens as its
     /// terminal: Alma reads no transcript of it (X: @deyun_ma).
     func testDevinIsKnownByName() {
