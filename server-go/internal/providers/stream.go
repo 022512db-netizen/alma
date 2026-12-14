@@ -115,6 +115,7 @@ type streamPlan struct {
 	timeoutMs float64
 	retries   int
 	perReq    bool // the timeout is the request's own (llmTimeoutMessage)
+	proxyDesc string
 }
 
 func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*streamPlan, error) {
@@ -135,6 +136,9 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 	ua := ""
 	if !loopback && !plain {
 		ua = set.UserAgent
+	}
+	if !loopback && shouldBypassProxyURL(u, set.Proxy.Bypass) {
+		set.Proxy = proxySettings{}
 	}
 	if !loopback && set.Proxy.Enabled && set.Proxy.Type == "system" && s.ResolveSystemProxy != nil {
 		set.Proxy = proxySettings{}
@@ -190,6 +194,9 @@ func (s *Streamer) plan(ctx context.Context, plain bool, req StreamRequest) (*st
 	tr, err := transportFor(set, loopback)
 	if err != nil {
 		return nil, err
+	}
+	if !loopback {
+		p.proxyDesc = describeProxyServer(set.Proxy)
 	}
 	p.client = &http.Client{Transport: tr, CheckRedirect: checkRedirect}
 	return p, nil
@@ -313,10 +320,16 @@ func (s *Streamer) attempt(ctx context.Context, p *streamPlan, body []byte) (*St
 			resp.Body.Close()
 		}
 		cancel()
+		var msg string
 		if p.perReq {
-			return nil, &fetchError{llmTimeoutMessage(p.timeoutMs)}
+			msg = llmTimeoutMessage(p.timeoutMs)
+		} else {
+			msg = timeoutMessage(p.timeoutMs)
 		}
-		return nil, &fetchError{timeoutMessage(p.timeoutMs)}
+		if p.proxyDesc != "" {
+			msg += " [via " + p.proxyDesc + "]"
+		}
+		return nil, &fetchError{msg}
 	}
 	if err != nil {
 		cancel()

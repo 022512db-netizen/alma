@@ -26,11 +26,16 @@ func defaultInheritedEnv() []string {
 	return []string{"HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER"}
 }
 
+// defaultStdioNoProxy keeps local and private LAN addresses direct when
+// Settings → Network's proxy is passed into a stdio MCP server.
+const defaultStdioNoProxy = "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,fc00::/7,fe80::/10,.local,.internal"
+
 // stdioEnv is { ...getDefaultEnvironment(), ...proxy, ...config.env } as an
 // ordered list of pairs (a later key replaces an earlier one). proxy is
 // Settings → Network's (ChildProxyURL, "" for none), so npx, uvx and the
-// server itself go through it, local addresses aside (Discord: xinmm).
-func stdioEnv(extra *jsonx.Object, proxy string) []string {
+// server itself go through it, local and private LAN addresses aside
+// (Discord: xinmm, yuancjun). The server's own env still wins.
+func stdioEnv(extra *jsonx.Object, proxy, noProxy string) []string {
 	type kv struct{ k, v string }
 	var list []kv
 	set := func(k, v string) {
@@ -57,8 +62,11 @@ func stdioEnv(extra *jsonx.Object, proxy string) []string {
 			set("ALL_PROXY", proxy)
 			set("all_proxy", proxy)
 		}
-		set("NO_PROXY", "localhost,127.0.0.1,::1")
-		set("no_proxy", "localhost,127.0.0.1,::1")
+		if strings.TrimSpace(noProxy) == "" {
+			noProxy = defaultStdioNoProxy
+		}
+		set("NO_PROXY", noProxy)
+		set("no_proxy", noProxy)
 	}
 	if extra != nil {
 		for _, k := range extra.Keys() {

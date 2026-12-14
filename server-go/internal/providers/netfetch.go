@@ -53,6 +53,7 @@ type proxySettings struct {
 	Port     int
 	Username string
 	Password string
+	Bypass   string
 }
 
 // netSettings is normalizeNetworkSettings' result (the fields fetch uses).
@@ -117,6 +118,11 @@ func normalizeProxy(v any) proxySettings {
 	}
 	if pw, ok := o.Val("password").(string); ok && pw != "" {
 		p.Password = pw
+	}
+	if b, ok := o.Val("bypass").(string); ok && jsonx.TrimJS(b) != "" {
+		p.Bypass = jsonx.TrimJS(b)
+	} else if b, ok := o.Val("noProxy").(string); ok && jsonx.TrimJS(b) != "" {
+		p.Bypass = jsonx.TrimJS(b)
 	}
 	return p
 }
@@ -301,6 +307,7 @@ func transportFor(s netSettings, loopback bool) (*http.Transport, error) {
 			if p.Port < 0 {
 				return nil, errSystemProxy
 			}
+			p.Bypass = ""
 			key.proxy = p
 		} else {
 			key.ipv4 = s.PreferIPv4
@@ -811,6 +818,9 @@ func (f *netFetcher) Do(ctx context.Context, method, rawURL string, headers []he
 	ua := ""
 	if !loopback && !f.Plain {
 		ua = s.UserAgent
+	}
+	if !loopback && shouldBypassProxyURL(u, s.Proxy.Bypass) {
+		s.Proxy = proxySettings{}
 	}
 	if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" && f.ResolveSystemProxy != nil {
 		s.Proxy = proxySettings{}

@@ -2051,6 +2051,11 @@ func New(cfg Config) *Server {
 			defer cancel()
 			return providers.ChildProxyURL(ctx, s.DB, s.systemProxy, "https://registry.npmjs.org/")
 		}
+		s.MCP.NoProxyEnv = func() string {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return providers.ChildNoProxy(ctx, s.DB)
+		}
 		mcpclient.Register(r, s.MCP)
 		mcpservers.Register(r, &mcpservers.Service{Manager: s.MCP, MigrateOAuth: oauthRows.migrateOAuth(s.Bridge.MCPMigrateOAuth)})
 		// B74: the reconnect after sign-in needs Go to own the connections.

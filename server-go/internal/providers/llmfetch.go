@@ -152,11 +152,18 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		} else if ua, ok := magpieAgentUA(req.Header); ok {
 			req.Header.Set("User-Agent", ua)
 		}
+		if !loopback && shouldBypassProxyURL(req.URL, s.Proxy.Bypass) {
+			s.Proxy = proxySettings{}
+		}
 		if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
 			s.Proxy = o.systemProxy(req)
 		}
 		if !loopback && invalidProxyURL(s.Proxy) {
 			return nil, errInvalidProxyURL
+		}
+		proxyDesc := ""
+		if !loopback {
+			proxyDesc = describeProxyServer(s.Proxy)
 		}
 		var rt http.RoundTripper = envTransport
 		if tr, err := transportFor(s, loopback); err == nil {
@@ -190,6 +197,9 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 		var logPrefix string
 		if s.RequestLog {
 			logPrefix = fmt.Sprintf("%s %s%s", strings.ToUpper(orGET(req.Method)), req.URL.Host, req.URL.Path)
+			if proxyDesc != "" {
+				logPrefix += " via=" + proxyDesc
+			}
 		}
 
 		ctx, cancel := context.WithCancel(req.Context())
@@ -223,7 +233,11 @@ func LLMFetch(o LLMFetchOptions) func(*http.Request) (*http.Response, error) {
 			cancel()
 			o.logRequest(logPrefix, fmt.Sprintf("attempt 1/1 timeout=%sms -> FAILED after %dms: header timeout", fmtMs(timeoutMs), elapsed))
 			// createAbortController's reason, which fetch rejects with.
-			return nil, errors.New(llmTimeoutMessage(timeoutMs))
+			msg := llmTimeoutMessage(timeoutMs)
+			if proxyDesc != "" {
+				msg += " [via " + proxyDesc + "]"
+			}
+			return nil, errors.New(msg)
 		}
 		if err != nil {
 			cancel()

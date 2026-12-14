@@ -11,6 +11,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 import { createRequire } from 'node:module';
 import { getProxyNodeAgent } from './network';
+import { isPrivateOrLocalHost } from './proxy-bypass';
 
 // Use require() to get the mutable CJS exports object.
 // ESM namespace objects (from `import * as ws`) are frozen/read-only.
@@ -21,8 +22,7 @@ const OriginalWebSocket = wsModule.WebSocket;
 function isLocalAddress(address: string | URL): boolean {
     try {
         const url = typeof address === 'string' ? new URL(address) : address;
-        const host = url.hostname;
-        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0';
+        return isPrivateOrLocalHost(url.hostname);
     } catch {
         return false;
     }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import * as fs from 'fs';
 import * as path from 'path';
 import { app } from './headless/electron-shim';
+import { buildChildNoProxy } from './proxy-bypass';
 import { EventEmitter } from 'events';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -308,7 +309,8 @@ export function mcpProxyEnv(proxy: unknown): Record<string, string> {
     const url = `${scheme}://${auth}${host.includes(':') ? `[${host}]` : host}:${port}`;
     const env: Record<string, string> = { HTTP_PROXY: url, HTTPS_PROXY: url, http_proxy: url, https_proxy: url };
     if (scheme === 'socks5') env.ALL_PROXY = env.all_proxy = url;
-    env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
+    const customBypass = typeof p.bypass === 'string' ? p.bypass : typeof p.noProxy === 'string' ? p.noProxy : undefined;
+    env.NO_PROXY = env.no_proxy = buildChildNoProxy(customBypass);
     return env;
 }
 

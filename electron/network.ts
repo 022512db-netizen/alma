@@ -9,6 +9,13 @@ import type * as tlsTypes from 'node:tls';
 import { resolveCaCertPath, loadCaBundle } from './services/customCa';
 import { createProxyNodeAgent } from './nodeProxyAgent';
 import { createProxyDispatcher } from './proxy-dispatcher';
+import {
+    buildChildNoProxy,
+    describeProxyServer,
+    isLoopbackHost,
+    resolveEnvProxy,
+    shouldBypassProxy,
+} from './proxy-bypass';
 import { magpieAgentUserAgent } from './magpie-agent';
 import { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER, applyServiceTierHint } from './network-hints';
 export { ALMA_ACTIVITY_KEY_HEADER, ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
@@ -51,6 +58,8 @@ export interface ProxySettings {
     port: number;
     username?: string;
     password?: string;
+    /** Comma/newline/semicolon-separated hosts, domains, wildcards, or CIDRs that bypass the proxy. */
+    bypass?: string;
 }
 
 export interface NetworkSettings {
@@ -192,7 +201,10 @@ export function normalizeProxySettings(proxy: unknown): ProxySettings {
         return { ...defaultNetworkSettings.proxy };
     }
 
-    const { enabled, type, host, port, username, password } = proxy as Partial<ProxySettings>;
+    const raw = proxy as Partial<ProxySettings> & { noProxy?: unknown };
+    const { enabled, type, host, port, username, password } = raw;
+    const bypassRaw = typeof raw.bypass === 'string' ? raw.bypass : typeof raw.noProxy === 'string' ? raw.noProxy : undefined;
+    const bypass = bypassRaw && bypassRaw.trim().length > 0 ? bypassRaw.trim() : undefined;
     return {
         enabled: Boolean(enabled),
         type: type === 'https' || type === 'socks5' || type === 'system' ? type : 'http',
@@ -200,6 +212,7 @@ export function normalizeProxySettings(proxy: unknown): ProxySettings {
         port: clamp(typeof port === 'number' ? port : Number(port), 1, 65535) || defaultNetworkSettings.proxy.port,
         username: typeof username === 'string' && username.length > 0 ? username : undefined,
         password: typeof password === 'string' && password.length > 0 ? password : undefined,
+        ...(bypass ? { bypass } : {}),
     };
 }
 
@@ -380,9 +393,13 @@ export function useGoSystemProxy(fn: ((target: string) => Promise<string | null>
 async function resolveSystemProxy(target: string): Promise<string | null> {
     try {
         if (goSystemProxy) return await goSystemProxy(target);
-        if (!app?.isReady?.()) return null;
-        const resolved = await session.defaultSession.resolveProxy(target);
-        return parseResolvedProxy(resolved);
+        if (app?.isReady?.()) {
+            const resolved = await session.defaultSession.resolveProxy(target);
+            return parseResolvedProxy(resolved);
+        }
+        // Headless alma-server (no Electron/Chromium, no Go proxy bridge): fall back
+        // to HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY instead of going direct.
+        return resolveEnvProxy(target, process.env, getNetworkSettings().proxy.bypass);
     } catch (error) {
         console.warn('[Network] system proxy lookup failed:', error);
         return null;
@@ -409,7 +426,7 @@ function httpEquivalent(target: string): URL | undefined {
 export async function warmSystemProxy(target: string): Promise<void> {
     try {
         const url = httpEquivalent(target);
-        if (!url || isLoopbackHost(url.hostname)) return;
+        if (!url || shouldBypassProxy(url, getNetworkSettings().proxy.bypass)) return;
         const uri = await resolveSystemProxy(url.href);
         systemProxyCache.set(url.hostname, { uri, at: Date.now() });
     } catch {
@@ -425,7 +442,7 @@ export async function warmSystemProxy(target: string): Promise<void> {
  */
 export async function resolveSystemProxyFor(target: string): Promise<string | null> {
     const url = httpEquivalent(target);
-    if (!url || isLoopbackHost(url.hostname)) return null;
+    if (!url || shouldBypassProxy(url, getNetworkSettings().proxy.bypass)) return null;
     const cached = systemProxyCache.get(url.hostname);
     if (cached && Date.now() - cached.at < SYSTEM_PROXY_TTL_MS) return cached.uri;
     const uri = await resolveSystemProxy(url.origin);
@@ -454,11 +471,13 @@ export async function workerNetworkFor(target: string): Promise<WorkerNetwork> {
     const ca = getCustomCa(settings);
     const p = settings.proxy;
     let proxy: ProxySettings | null = null;
-    if (p.enabled && p.type === 'system') {
-        const uri = await resolveSystemProxyFor(target).catch(() => null);
-        proxy = uri ? proxySettingsFromUri(uri) : null;
-    } else if (p.enabled && p.host && p.port) {
-        proxy = p;
+    if (!shouldBypassProxy(target, p.bypass)) {
+        if (p.enabled && p.type === 'system') {
+            const uri = await resolveSystemProxyFor(target).catch(() => null);
+            proxy = uri ? proxySettingsFromUri(uri) : null;
+        } else if (p.enabled && p.host && p.port) {
+            proxy = p;
+        }
     }
     return { proxy, ...(ca ? { ca } : {}) };
 }
@@ -510,7 +529,7 @@ class SystemProxyDispatcher extends Dispatcher {
             // Unparseable origin: undici will fail it anyway, just go direct.
             host = undefined;
         }
-        if (!origin || !host || isLoopbackHost(host)) {
+        if (!origin || !host || shouldBypassProxy(origin, getNetworkSettings().proxy.bypass)) {
             return this.direct.dispatch(options, handler);
         }
         const cached = systemProxyCache.get(host);
@@ -624,6 +643,19 @@ function getCaAgent(ca: string[], caKey: string): Agent {
     return cachedCaAgent;
 }
 
+/** Direct dispatcher without proxy (retains preferIpv4 and custom CA for intranet/bypassed hosts). */
+function getDirectDispatcher(settings: NetworkSettings): Dispatcher | undefined {
+    const ca = getCustomCa(settings);
+    const caKey = cachedCa?.path ?? null;
+    if (settings.preferIpv4) {
+        return getIpv4Agent(ca, caKey);
+    }
+    if (ca && caKey) {
+        return getCaAgent(ca, caKey);
+    }
+    return undefined;
+}
+
 /**
  * Get the appropriate undici Dispatcher for the current network settings.
  * Returns a proxy dispatcher if proxy is enabled, an IPv4-only agent if
@@ -634,15 +666,21 @@ function getDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     if (proxyDispatcher) {
         return proxyDispatcher;
     }
-    const ca = getCustomCa(settings);
-    const caKey = cachedCa?.path ?? null;
-    if (settings.preferIpv4) {
-        return getIpv4Agent(ca, caKey);
+    return getDirectDispatcher(settings);
+}
+
+function getDispatcherForTarget(settings: NetworkSettings, target: RequestInfo | URL): { dispatcher: Dispatcher | undefined; proxied: boolean } {
+    if (isLoopbackTarget(target)) {
+        return { dispatcher: undefined, proxied: false };
     }
-    if (ca && caKey) {
-        return getCaAgent(ca, caKey);
+    if (shouldBypassProxy(target, settings.proxy.bypass)) {
+        return { dispatcher: getDirectDispatcher(settings), proxied: false };
     }
-    return undefined;
+    const proxyDispatcher = getProxyDispatcher(settings);
+    if (proxyDispatcher) {
+        return { dispatcher: proxyDispatcher, proxied: true };
+    }
+    return { dispatcher: getDirectDispatcher(settings), proxied: false };
 }
 
 /**
@@ -661,6 +699,9 @@ export function getProxyUndiciDispatcher(): Dispatcher | undefined {
  */
 export function getProxyNodeAgent(target?: string): HttpAgent | undefined {
     const settings = getNetworkSettings();
+    if (target && shouldBypassProxy(target, settings.proxy.bypass)) {
+        return undefined;
+    }
     const ca = getCustomCa(settings);
     if (settings.proxy.enabled && settings.proxy.type === 'system') {
         // These callers cannot await, so they use the answer the dispatcher
@@ -783,11 +824,6 @@ function waitForRetry(ms: number, signal: AbortSignal | null | undefined): Promi
 
 function isAbortError(error: unknown): boolean {
     return Boolean(error && typeof error === 'object' && 'name' in error && (error as { name: string }).name === 'AbortError');
-}
-
-function isLoopbackHost(host: string): boolean {
-    const h = host.toLowerCase();
-    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
 }
 
 function isLoopbackTarget(input: RequestInfo | URL): boolean {
@@ -1010,7 +1046,8 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
         if (magpieUA) headers.set('User-Agent', magpieUA);
     }
 
-    const dispatcher = loopback ? undefined : getDispatcher(settings);
+    const { dispatcher, proxied } = getDispatcherForTarget(settings, input);
+    const proxyDesc = proxied ? describeProxyServer(settings.proxy) : null;
     // Allow callers (e.g. long-running image generation, the compaction summarizer)
     // to override the global network timeout / retry count via non-standard fields
     // on RequestInit or the x-alma-* hint headers (stripped above).
@@ -1026,12 +1063,13 @@ const networkFetchOnce: typeof fetch = async (input, init = {}) => {
                 ? 0
                 : clamp(timeoutOverride, 1_000, MAX_LLM_TIMER_MS)
             : clamp(settings.timeout, 1_000, 300_000);
-    const timeoutSource = describeTimeoutSource(overrides);
+    const baseTimeoutSource = describeTimeoutSource(overrides);
+    const timeoutSource = proxyDesc ? `${baseTimeoutSource}; via proxy ${proxyDesc}` : baseTimeoutSource;
     const requestDispatcher = withTransportTimeouts(
         dispatcher,
         transportTimeoutsFor(typeof timeoutOverride === 'number' ? timeoutMs : null, overrides.almaWatchedStream === true)
     );
-    const log = settings.requestLog ? describeRequest(input, init.method) : null;
+    const log = settings.requestLog ? `${describeRequest(input, init.method)}${proxyDesc ? ` [via ${proxyDesc}]` : ''}` : null;
 
     let attempt = 0;
     let lastError: unknown;
@@ -1115,7 +1153,7 @@ export function wrapFetchWithProxy(customFetch?: typeof fetch): typeof fetch {
     return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
         const settings = getNetworkSettings();
         const loopback = isLoopbackTarget(input);
-        const dispatcher = loopback ? undefined : getDispatcher(settings);
+        const { dispatcher } = getDispatcherForTarget(settings, input);
 
         // Add User-Agent if configured (skip for loopback so plugin proxies see clean headers)
         const headers = new Headers(init?.headers ?? undefined);
@@ -1174,7 +1212,11 @@ class GlobalProxyRoutingDispatcher extends Dispatcher {
         if (host && isLoopbackHost(host)) {
             return this.fallback;
         }
-        return getDispatcher(getNetworkSettings()) ?? this.fallback;
+        const settings = getNetworkSettings();
+        if (origin && shouldBypassProxy(origin, settings.proxy.bypass)) {
+            return getDirectDispatcher(settings) ?? this.fallback;
+        }
+        return getDispatcher(settings) ?? this.fallback;
     }
 
     dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
@@ -1271,6 +1313,7 @@ export function buildElectronProxyConfig(): Electron.ProxyConfig {
     return {
         mode: 'fixed_servers' as const,
         proxyRules: proxyUrl,
+        proxyBypassRules: buildChildNoProxy(proxy.bypass),
     };
 }
 

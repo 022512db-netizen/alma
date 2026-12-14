@@ -23,6 +23,7 @@ func init() {
 		"network.proxy.type":          "http",
 		"network.proxy.host":          "",
 		"network.proxy.port":          float64(8080),
+		"network.proxy.bypass":        "",
 		"network.timeout":             float64(30000),
 		"network.retryAttempts":       float64(3),
 		"network.llmTimeout":          float64(300000),
@@ -229,6 +230,13 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 			}, func() {
 				sFieldLabel(c, p, pass)
 				s.netSInput(c, p, prefix+".password", pass, true, true)
+			})
+		}
+		if !browser {
+			ui.Column(c).Children(func() {
+				sFieldLabel(c, p, T("settings.network.proxyBypass", "Bypass Proxy (Optional)"))
+				s.netSInput(c, p, prefix+".bypass", T("settings.network.proxyBypassPlaceholder", "e.g. *.corp.internal, 100.64.0.0/10"), false, true)
+				sDesc(c, p, T("settings.network.proxyBypassHint", "Localhost, private LAN IPs (10/8, 172.16/12, 192.168/16), .local/.internal, and NO_PROXY are always bypassed."), 0).Margin(sgTextY, 0, 0, 0)
 			})
 		}
 		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {

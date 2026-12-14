@@ -106,6 +106,9 @@ func (g GlobalTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if p, ok := ParseProxy(g.Proxy); ok && !loopback {
 		s.Proxy = p.p
 	}
+	if !loopback && shouldBypassProxyURL(req.URL, s.Proxy.Bypass) {
+		s.Proxy = proxySettings{}
+	}
 	tr, err := transportFor(s, loopback)
 	if err != nil {
 		return envTransport.RoundTrip(req)
@@ -217,7 +220,11 @@ func SystemProxy(ctx context.Context, db func() *sql.DB, host string) bool {
 	if d == nil {
 		return false
 	}
-	_, err := transportFor(loadNetSettings(ctx, d), false)
+	s := loadNetSettings(ctx, d)
+	if shouldBypassProxyHost(host, s.Proxy.Bypass) {
+		return false
+	}
+	_, err := transportFor(s, false)
 	return errors.Is(err, errSystemProxy)
 }
 
@@ -271,6 +278,9 @@ func (g SystemGlobalTransport) RoundTrip(req *http.Request) (*http.Response, err
 			s = loadNetSettings(req.Context(), db)
 		}
 	}
+	if !loopback && shouldBypassProxyURL(req.URL, s.Proxy.Bypass) {
+		s.Proxy = proxySettings{}
+	}
 	if !loopback && s.Proxy.Enabled && s.Proxy.Type == "system" {
 		s.Proxy = LLMFetchOptions{ResolveSystemProxy: g.Resolve}.systemProxy(req)
 	}
@@ -317,4 +327,17 @@ func ChildProxyURL(ctx context.Context, db func() *sql.DB, resolve func(ctx cont
 		u.User = url.UserPassword(p.Username, p.Password)
 	}
 	return u.String()
+}
+
+// ChildNoProxy is the NO_PROXY list given to child processes alongside
+// ChildProxyURL: loopback, private LAN CIDRs, .local/.internal, any process
+// NO_PROXY, and Settings → Network's network.proxy.bypass (Discord: yuancjun).
+func ChildNoProxy(ctx context.Context, db func() *sql.DB) string {
+	var custom string
+	if db != nil {
+		if d := db(); d != nil {
+			custom = loadNetSettings(ctx, d).Proxy.Bypass
+		}
+	}
+	return buildChildNoProxy(custom)
 }

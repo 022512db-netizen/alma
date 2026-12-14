@@ -120,6 +120,8 @@ type Manager struct {
 	// ProxyEnv is Settings → Network's proxy for a stdio server's
 	// HTTP(S)_PROXY ("" or nil: none); its own env still wins.
 	ProxyEnv func() string
+	// NoProxyEnv is the NO_PROXY list paired with ProxyEnv (nil: local + private LAN defaults).
+	NoProxyEnv func() string
 	// Plugins adds the servers of installed Agent Plugins to mcp.json's
 	// (agentplugins.Merge); nil: mcp.json's alone.
 	Plugins func(servers *jsonx.Object) *jsonx.Object
@@ -680,9 +682,13 @@ func (m *Manager) connectStdio(cfg *jsonx.Object, ring *stderrRing, secs float64
 	if m.ProxyEnv != nil {
 		proxy = m.ProxyEnv()
 	}
+	noProxy := ""
+	if m.NoProxyEnv != nil {
+		noProxy = m.NoProxyEnv()
+	}
 	conn := newRPC()
 	cwd, _ := cfg.Val("cwd").(string)
-	t := &stdioTransport{command: command, args: args, env: stdioEnv(env, proxy), cwd: cwd, h: conn.handlers(), onStderr: ring.push}
+	t := &stdioTransport{command: command, args: args, env: stdioEnv(env, proxy, noProxy), cwd: cwd, h: conn.handlers(), onStderr: ring.push}
 	conn.t = t
 	caps, err := m.connect(conn, secs)
 	if err != nil {
