@@ -516,12 +516,18 @@ func (a *App) artRevealPath(s *artState, path string) {
 // artOpenPending opens what artOpenFile asked for, once the tree is in.
 func (a *App) artOpenPending(s *artState) {
 	st := &s.files
-	if st.pending == "" || !st.loaded {
+	if st.pending == "" {
+		return
+	}
+	extNoWS := s.wsID == "" && c1ArtIsAbs(st.pending)
+	if !st.loaded && !extNoWS {
 		return
 	}
 	raw := st.pending
 	st.pending = ""
-	// Again now the workspace's path is known: a restored or early pick
+	if extNoWS {
+		a.artSetExplorerCollapsed(s, true)
+	}
 	// may climb out of it ("../../x.md"), which the workspace route refuses.
 	p := c1ArtDockPath(raw, s.wsPath)
 	a.artRevealPath(s, p)

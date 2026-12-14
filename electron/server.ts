@@ -9390,6 +9390,7 @@ export class APIServer {
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
         this.app.post('/api/workspaces', this.createWorkspace.bind(this));
         this.app.post('/api/workspaces/resolve-path', this.resolveWorkspacePath.bind(this));
+        this.app.post('/api/workspaces/session', this.createSessionWorkspaceRoute.bind(this));
 
         // A route under /api/workspaces/:id works on that workspace's host. The
         // file and git layers below take a bare path, and a path alone named the
@@ -38300,6 +38301,23 @@ ${memoryList}`;
         } catch (error) {
             console.error('Error creating workspace:', error);
             res.status(500).json({ error: `Failed to create workspace: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    // POST /api/workspaces/session {name?, slug?}: provisions a hidden per-chat
+    // date folder (<sessionRoot>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}) so moving
+    // a project thread to Uncategorized can transfer its outputs (Discord: Lifesign).
+    private async createSessionWorkspaceRoute(req: express.Request, res: express.Response) {
+        try {
+            const body = req.body ?? {};
+            const name = typeof body.name === 'string' ? body.name : undefined;
+            const slug = typeof body.slug === 'string' ? body.slug : undefined;
+            const workspace = databaseService.createSessionWorkspace(name, slug);
+            res.status(201).json(workspace);
+            this.broadcastThreadSync('workspace_created', workspace);
+        } catch (error) {
+            console.error('Error creating session workspace:', error);
+            res.status(500).json({ error: `Failed to create session workspace: ${error instanceof Error ? error.message : String(error)}` });
         }
     }
 

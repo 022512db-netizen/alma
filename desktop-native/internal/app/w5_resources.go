@@ -269,7 +269,7 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 			_ = a.rcOpenPath(path) // rc_files.go
 		}
 	}
-	canReview := ws != "" && !localDir
+	canReview := !localDir && (ws != "" || (c1ArtIsAbs(path) && !hdcRunsWhenOpened(path)))
 	openInSidebar := func() { a.w5ReviewInSidebar(path, rel, inWs, isDir) }
 	onOpen := openExternally
 	if localDir && hdcRunsWhenOpened(path) {

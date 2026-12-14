@@ -261,6 +261,12 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				if !a.artReady() {
+					if !s.hd && (s.tab == artTabOutputs && a.artChatThread(s) != "" ||
+						s.tab == artTabFiles && (c1ArtIsAbs(s.files.pending) || c1ArtIsAbs(s.files.view.path)) ||
+						s.tab == artTabPreview && s.wsID == "" && len(a.bpWorkspace("").tabs) > 0) {
+						a.artContent(c, p, s)
+						return
+					}
 					if a.artHdUnbound(c, p, s) { // hd_term.go
 						return
 					}

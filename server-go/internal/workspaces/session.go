@@ -11,14 +11,15 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
-
 // SessionHint is createSessionWorkspace's display name from a raw hint:
 // whitespace runs folded to one space, trimmed, the first 60 UTF-16 units.
 // ok=false when that cut splits a surrogate pair (Node would store half).
@@ -51,6 +52,67 @@ func sessionSlug(s string) string {
 		s = strings.TrimRight(string(r[:40]), "-")
 	}
 	return s
+}
+
+// slugifySession normalizes an arbitrary slug hint to ASCII [a-z0-9-] (at most
+// 40 chars), matching Node's databaseService.slugifySessionName.
+func slugifySession(raw string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return sessionSlug(b.String())
+}
+
+// createSession handles POST /api/workspaces/session {name?, slug?}: provisions
+// a hidden per-chat date folder (<sessionRoot>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp})
+// so moving a project thread back to Uncategorized can transfer its outputs
+// into the uncategorized date folder (Discord: Lifesign).
+func (s *Service) createSession(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
+	db := s.db()
+	if db == nil {
+		return errDefer
+	}
+	b, ok := body(r, raw, over)
+	if !ok {
+		return errDefer
+	}
+	rawName, _ := b.Val("name").(string)
+	rawSlug, _ := b.Val("slug").(string)
+	name, ok := SessionHint(rawName)
+	if !ok {
+		return errDefer
+	}
+	var root string
+	var err error
+	if s.SessionRoot != nil {
+		root, err = s.SessionRoot(r.Context(), db)
+	} else {
+		var home string
+		home, err = os.UserHomeDir()
+		if err == nil {
+			root = filepath.Join(home, "Documents", "Alma")
+		}
+	}
+	if err != nil {
+		httpx.Error(w, r, 500, "Failed to resolve session workspace root: "+err.Error())
+		return nil
+	}
+	ws, err := CreateSession(r.Context(), db, root, name, slugifySession(rawSlug))
+	if err != nil {
+		httpx.Error(w, r, 500, "Failed to create session workspace: "+err.Error())
+		return nil
+	}
+	httpx.JSON(w, r, 201, ws)
+	s.effect("workspace_created", ws)
+	return nil
 }
 
 // CreateSession is createSessionWorkspace(nameHint, slugOverride) under

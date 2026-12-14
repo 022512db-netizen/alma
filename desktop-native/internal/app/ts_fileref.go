@@ -244,7 +244,12 @@ func (a *App) tsOpenFileRef(raw string) {
 	}
 	abs, dirs := a.tsLeadFileRef(s, raw)
 	if abs != "" {
-		if s.wsID == "" { // no dock to show it in: as an agent's chat opens it
+		if s.wsID == "" { // no workspace: still preview files in the right dock for Alma chats (Discord: Lifesign)
+			if !s.hd && !hdcRunsWhenOpened(abs) {
+				a.artOpenChatFile(abs)
+				a.artSetExplorerCollapsed(s, true)
+				return
+			}
 			a.hdcOpenLocalFile(abs, 0, 0, 0)
 			return
 		}

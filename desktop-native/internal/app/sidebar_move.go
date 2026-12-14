@@ -22,6 +22,7 @@ package app
 
 import (
 	"errors"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -283,6 +284,12 @@ func (a *App) mvMove(ids []string, wsID string) {
 		}
 		if ws != nil && from != "" && from != wsID {
 			a.mvRefile(id, from, ws, a.mvShared(id, from), patch)
+		} else if ws == nil && from != "" {
+			var msgs []api.Message
+			if ts := a.states[id]; ts != nil && ts.data != nil {
+				msgs = append([]api.Message(nil), ts.data.Messages...)
+			}
+			a.mvRefileToUncategorized(id, t.Title, from, msgs)
 		} else {
 			a.sbUpdateThread(id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true})
 		}
@@ -392,7 +399,70 @@ func (a *App) mvRefile(id, from string, ws *api.Workspace, shared bool, patch an
 				a.showError(err.Error())
 				a.fetchThreads()
 			})
+			return
 		}
+		a.update(func() {
+			if a.current == id {
+				a.artBind(id)
+			}
+		})
+	}()
+}
+
+// mvRefileToUncategorized moves a thread out of a project into Uncategorized:
+// when the thread has generated outputs in a local project folder and the
+// server supports POST /api/workspaces/session, it provisions an uncategorized
+// date folder (<sessionRoot>/<YYYY-MM-DD>/<slug>), moves those outputs into
+// its outputs/ (leaving links behind), and assigns that session workspace to
+// the thread (Discord: Lifesign). Otherwise it clears workspaceId to null.
+func (a *App) mvRefileToUncategorized(id, title, from string, msgs []api.Message) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	go func() {
+		var patch any
+		var newWS *api.Workspace
+		if src, err := c.ArtWorkspace(a.ctx, from); err == nil && src != nil && src.RemoteHostID == nil && src.Path != "" {
+			if len(msgs) == 0 {
+				if tw, err := c.Thread(a.ctx, id); err == nil && tw != nil {
+					msgs = tw.Messages
+				}
+			}
+			if files := mvThreadOutputFiles(src.Path, msgs); len(files) > 0 {
+				if ws, err := c.CreateSessionWorkspace(a.ctx, title, ""); err == nil && ws != nil && ws.ID != "" && ws.Path != "" {
+					mvMoveFileList(src.Path, files, filepath.Join(ws.Path, mvOutputsDir))
+					patch = ws.ID
+					newWS = ws
+				}
+			}
+		}
+		if _, err := c.UpdateThread(a.ctx, id, map[string]any{"workspaceId": patch, "skipUpdatedAt": true}); err != nil {
+			a.update(func() {
+				a.showError(err.Error())
+				a.fetchThreads()
+			})
+			return
+		}
+		a.update(func() {
+			if newWS != nil {
+				sid := newWS.ID
+				if th := a.threadByID(id); th != nil {
+					th.WorkspaceID = &sid
+				}
+				if ts := a.states[id]; ts != nil && ts.data != nil {
+					next := *ts.data
+					next.WorkspaceID = &sid
+					ts.data = &next
+				}
+				if a.current == id {
+					a.artBind(id)
+				}
+			} else if s := a.artS(); !s.hd && s.threadID == id {
+				a.artWorkspaceLeft()
+				s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
+			}
+		})
 	}()
 }
 

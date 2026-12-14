@@ -518,13 +518,7 @@ func (a *App) artBind(id string) {
 
 // artThreadShowsHidden is thread.metadata.showHiddenFiles.
 func artThreadShowsHidden(t *api.Thread) bool {
-	var m struct {
-		ShowHiddenFiles bool `json:"showHiddenFiles"`
-	}
-	if len(t.Metadata) > 0 {
-		_ = json.Unmarshal(t.Metadata, &m)
-	}
-	return m.ShowHiddenFiles
+	return sbThreadMeta(t).ShowHiddenFiles
 }
 
 // artThread is the thread the dock belongs to: the routed one, also while

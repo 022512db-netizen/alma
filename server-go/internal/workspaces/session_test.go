@@ -3,12 +3,14 @@ package workspaces
 import (
 	"context"
 	"database/sql"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
@@ -115,5 +117,26 @@ func TestCreateTemporary(t *testing.T) {
 	}
 	if st, err := os.Stat(p); err != nil || !st.IsDir() {
 		t.Fatal(err)
+	}
+}
+
+func TestCreateSessionRoute(t *testing.T) {
+	db := sessionDB(t)
+	root := t.TempDir()
+	svc := &Service{
+		DB:          func() *sql.DB { return db },
+		SessionRoot: func(context.Context, *sql.DB) (string, error) { return root, nil },
+	}
+	r := router.New("")
+	svc.Register(r)
+
+	o := routetest.Obj(t, r, http.MethodPost, "/api/workspaces/session", `{"name":"  Report Chat ","slug":"Report Chat!"}`, 201)
+	day := time.Now().Format("2006-01-02")
+	wantPath := filepath.Join(root, day, "report-chat")
+	if o.Val("path") != wantPath || o.Val("name") != "Report Chat" || o.Val("isSession") != true || o.Val("showInList") != false {
+		t.Fatalf("session route row = %s", o.String())
+	}
+	if st, err := os.Stat(filepath.Join(wantPath, "outputs")); err != nil || !st.IsDir() {
+		t.Fatalf("outputs dir missing: %v", err)
 	}
 }

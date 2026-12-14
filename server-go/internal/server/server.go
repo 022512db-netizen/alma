@@ -1312,6 +1312,7 @@ func New(cfg Config) *Server {
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
 	wss.BunPath = s.bunPath      // G274: Go's resolveBunPath while Node is idle
+	wss.SessionRoot = threadshttp.SessionRoot
 	if s.remoteFS != nil {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
 		wss.RemoteTree = s.herdrRemoteTree   // G379: their file tree from the host's daemon

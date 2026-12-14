@@ -56,6 +56,20 @@ func (c *Client) CreateWorkspace(ctx context.Context, path, name string) (*Works
 	return &out, c.do(ctx, http.MethodPost, "/api/workspaces", map[string]any{"path": path, "name": name}, &out)
 }
 
+// CreateSessionWorkspace provisions a hidden per-chat date folder
+// (<sessionRoot>/<YYYY-MM-DD>/<slug>/{outputs,work,tmp}) for an uncategorized chat.
+func (c *Client) CreateSessionWorkspace(ctx context.Context, name, slug string) (*Workspace, error) {
+	body := map[string]any{}
+	if name != "" {
+		body["name"] = name
+	}
+	if slug != "" {
+		body["slug"] = slug
+	}
+	var out Workspace
+	return &out, c.do(ctx, http.MethodPost, "/api/workspaces/session", body, &out)
+}
+
 // MadeProject is POST /api/workspaces/:id/make-project's answer: the
 // project, how many entries moved to the folder picked and what stayed
 // behind (relative to the old folder).
