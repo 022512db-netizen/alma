@@ -869,6 +869,9 @@ type modelCall struct {
 // streamLanguageModelCall mirrors streamLanguageModelCall.
 func (r *StreamTextResult) streamLanguageModelCall(model provider.LanguageModel, tools *ToolSet, toolOrder []string,
 	toolChoice *ToolChoice, instructions *Instructions, messages []ModelMessage, headers map[string]string, providerOptions provider.ProviderOptions) (*modelCall, error) {
+	if model == nil {
+		return nil, fmt.Errorf("streamText: nil language model")
+	}
 	sp, err := StandardizePrompt(PromptOptions{Instructions: instructions, Messages: messages,
 		AllowSystemInMessages: r.opts.AllowSystemInMessages})
 	if err != nil {

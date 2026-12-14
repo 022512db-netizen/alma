@@ -1516,6 +1516,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		streamCtx, brokenLeak := withDSMLBroken(streamCtx)
 		result := ai.StreamText(streamCtx, ai.StreamTextOptions{
+			Model: model,
 			PromptOptions: ai.PromptOptions{
 				Instructions:          instructions,
 				Messages:              turnMessages,
