@@ -205,4 +205,43 @@ final class AgentChatClearRegressionTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.id), ["m1", "m2"], "healthy stream must have cleared missSince")
         XCTAssertEqual(model.phase, .ready)
     }
+
+    func testResumeShrinkAndSyncSessionRestartStream() async throws {
+        let backend = ScriptedBackend()
+        final class Box: @unchecked Sendable {
+            var session = "s1"
+            var shrank = false
+        }
+        let state = Box()
+        backend.handler = { path in
+            let hasSince = URLComponents(string: path)?.queryItems?.contains { $0.name == "since" } == true
+            if state.session == "s2" {
+                return Self.pageResponse(session: "s2", start: 0, end: 30, items: [Self.item("s2-1", "switched")])
+            }
+            if state.shrank {
+                return Self.pageResponse(session: "s1", start: 0, end: 40, items: [Self.item("n1", "replaced")])
+            }
+            if hasSince {
+                return Self.pageResponse(session: "s1", start: 100, end: 100, items: [])
+            }
+            return Self.pageResponse(session: "s1", start: 0, end: 100, items: [
+                Self.item("m1", "old1"), Self.item("m2", "old2"),
+            ])
+        }
+
+        let model = AgentChatModel(paneID: "p1")
+        runs.append(Task { await model.run(backend) })
+        await wait { model.items.count == 2 && !backend.sockets.isEmpty }
+
+        // Tick reporting end < current end signals shrink/replacement -> full reload replaces items.
+        state.shrank = true
+        backend.sockets.last?.emit(.object(["type": "tick", "end": 40]))
+        await wait { model.items.map(\.id) == ["n1"] && backend.sockets.count >= 2 }
+
+        // syncSession with a new non-empty session immediately closes active stream and reloads s2.
+        state.session = "s2"
+        model.syncSession("s2")
+        await wait { model.items.map(\.id) == ["s2-1"] }
+        XCTAssertEqual(model.items.map(\.id), ["s2-1"])
+    }
 }

@@ -79,6 +79,14 @@ type ChatState struct {
 	Sending []ChatItem
 }
 
+var (
+	// chatTickSilence is how long follow waits after seeing server ticks
+	// before assuming the WebSocket is dead and reconnecting.
+	chatTickSilence = 30 * time.Second
+	// chatUntickSilence is how long follow waits before any tick arrives.
+	chatUntickSilence = 90 * time.Second
+)
+
 // ChatStore follows one pane's conversation.
 type ChatStore struct {
 	Backend *ChatBackend
@@ -97,10 +105,13 @@ type ChatStore struct {
 	mustReplace bool
 	// n4 (4aafa602): the session the items on screen are from, as the
 	// computer said.
-	sessionID  string
-	generation int
-	nudges     int
-	cancel     context.CancelFunc
+	sessionID    string
+	generation   int
+	nudges       int
+	cancel       context.CancelFunc
+	followCancel context.CancelFunc
+	runDone      chan struct{}
+	nudgeCh      chan struct{}
 	// missSince: when the computer began saying, of a chat with messages
 	// on screen, that it has none (chatMissGrace).
 	missSince time.Time
@@ -108,7 +119,14 @@ type ChatStore struct {
 
 // NewChatStore makes a store; Start begins following.
 func NewChatStore(b *ChatBackend, paneID string) *ChatStore {
-	return &ChatStore{Backend: b, PaneID: paneID, state: ChatState{Phase: ChatPhase{Kind: "loading"}}, index: map[string]int{}, mustReplace: true}
+	return &ChatStore{
+		Backend:     b,
+		PaneID:      paneID,
+		state:       ChatState{Phase: ChatPhase{Kind: "loading"}},
+		index:       map[string]int{},
+		mustReplace: true,
+		nudgeCh:     make(chan struct{}, 1),
+	}
 }
 
 // State is the current state.
@@ -140,25 +158,72 @@ func (s *ChatStore) Start() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
+	prevDone := s.runDone
+	done := make(chan struct{})
+	s.runDone = done
+	if s.nudgeCh == nil {
+		s.nudgeCh = make(chan struct{}, 1)
+	}
 	s.mu.Unlock()
-	go s.run(ctx)
+	go s.run(ctx, prevDone, done)
 }
 
 // Stop ends following.
 func (s *ChatStore) Stop() {
 	s.mu.Lock()
-	if s.cancel != nil {
-		s.cancel()
-		s.cancel = nil
-	}
+	cancel := s.cancel
+	s.cancel = nil
+	followCancel := s.followCancel
+	s.followCancel = nil
 	s.mu.Unlock()
+	if followCancel != nil {
+		followCancel()
+	}
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // Nudge: something about the pane changed that may mean a transcript now exists.
 func (s *ChatStore) Nudge() {
 	s.mu.Lock()
 	s.nudges++
+	ch := s.nudgeCh
 	s.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// SyncSession immediately restarts the live stream when the snapshot names a
+// different non-empty session for this pane than the store currently shows.
+func (s *ChatStore) SyncSession(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.sessionID == "" || s.sessionID == sessionID {
+		s.mu.Unlock()
+		return
+	}
+	s.mustReplace = true
+	s.nudges++
+	followCancel := s.followCancel
+	s.followCancel = nil
+	ch := s.nudgeCh
+	s.mu.Unlock()
+	if followCancel != nil {
+		followCancel()
+	}
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func chatSleep(ctx context.Context, d time.Duration) {
@@ -170,7 +235,28 @@ func chatSleep(ctx context.Context, d time.Duration) {
 	}
 }
 
-func (s *ChatStore) run(ctx context.Context) {
+func (s *ChatStore) sleepOrNudge(ctx context.Context, d time.Duration) {
+	s.mu.Lock()
+	ch := s.nudgeCh
+	s.mu.Unlock()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-ch:
+	case <-t.C:
+	}
+}
+
+func (s *ChatStore) run(ctx context.Context, prevDone <-chan struct{}, done chan struct{}) {
+	defer close(done)
+	if prevDone != nil {
+		select {
+		case <-prevDone:
+		case <-ctx.Done():
+			return
+		}
+	}
 	for ctx.Err() == nil {
 		s.loadLatest(ctx)
 		if ctx.Err() != nil {
@@ -182,15 +268,27 @@ func (s *ChatStore) run(ctx context.Context) {
 			continue
 		}
 		if phase != "ready" {
-			chatSleep(ctx, 2*time.Second)
+			s.sleepOrNudge(ctx, 2*time.Second)
 			continue
 		}
-		if s.follow(ctx) {
+		res := s.follow(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		switch res {
+		case followReplace:
 			s.mu.Lock()
 			s.mustReplace = true
 			s.mu.Unlock()
-		} else {
-			chatSleep(ctx, time.Second)
+		case followCatchUp:
+			// Immediate reload to catch up on missed items.
+		default:
+			s.mu.Lock()
+			replace := s.mustReplace
+			s.mu.Unlock()
+			if !replace {
+				s.sleepOrNudge(ctx, time.Second)
+			}
 		}
 	}
 }
@@ -198,10 +296,19 @@ func (s *ChatStore) run(ctx context.Context) {
 func (s *ChatStore) waitForNudge(ctx context.Context) {
 	s.mu.Lock()
 	seen := s.nudges
+	ch := s.nudgeCh
 	s.mu.Unlock()
 	changed := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.nudges != seen }
-	for i := 0; i < 30 && !changed() && ctx.Err() == nil; i++ {
-		chatSleep(ctx, 500*time.Millisecond)
+	t := time.NewTimer(15 * time.Second)
+	defer t.Stop()
+	for !changed() && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			return
+		case <-ch:
+		}
 	}
 	if changed() {
 		chatSleep(ctx, 400*time.Millisecond)
@@ -263,6 +370,9 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 		})
 		return
 	}
+	if ctx.Err() != nil {
+		return
+	}
 	j := chatJmap(r.JSON)
 	if code, ok := chatJmap(j["error"])["code"].(string); ok {
 		// A chat with messages on screen keeps them through a miss that
@@ -303,10 +413,14 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 	queued := ParseQueued(j["queued"])
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
+	if ctx.Err() != nil {
+		return
+	}
 	refetch := false
 	s.mu.Lock()
 	sessionChanged := session != "" && s.sessionID != "" && session != s.sessionID
-	if resume && (s.mustReplace || sessionChanged || (s.end > 0 && page.Start > s.end && len(page.Items) == 0)) {
+	shrank := s.end > 0 && page.End < s.end
+	if resume && (s.mustReplace || sessionChanged || shrank || (s.end > 0 && page.Start > s.end && len(page.Items) == 0)) {
 		if sessionChanged {
 			s.sessionID = session
 		}
@@ -330,9 +444,9 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 			s.sessionID = session
 		}
 		// ux57: a store taken up again after a while away, the latest page
-		// past the end it has: merged, the chat would skip what came
-		// between.
-		if s.mustReplace || len(st.Items) == 0 || page.Start > s.end {
+		// past the end it has (or behind it after a file replacement): merged,
+		// the chat would skip what came between or keep stale items.
+		if s.mustReplace || len(st.Items) == 0 || page.Start > s.end || (s.end > 0 && page.End < s.end) {
 			// Another session is another file: following it from the old
 			// file's offset replayed its history at the bottom of the chat.
 			st.Items = s.indexed(page.Items)
@@ -359,22 +473,53 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 	})
 }
 
-// follow follows the transcript until the socket closes; true when the
-// pane moved to another session.
-func (s *ChatStore) follow(ctx context.Context) bool {
+type followResult int
+
+const (
+	followClosed followResult = iota
+	followCatchUp
+	followReplace
+)
+
+// follow follows the transcript until the socket closes, times out, or
+// detects offset/session drift.
+func (s *ChatStore) follow(ctx context.Context) followResult {
+	followCtx, followCancel := context.WithCancel(ctx)
 	s.mu.Lock()
+	if s.mustReplace {
+		s.mu.Unlock()
+		followCancel()
+		return followReplace
+	}
+	s.followCancel = followCancel
 	q := url.Values{"pane": {s.PaneID}, "from": {strconv.Itoa(s.end)}}
 	s.mu.Unlock()
-	conn, _, err := websocket.Dial(ctx, s.Backend.WSURL("/ws/herdr/chat?"+q.Encode()), nil)
+	defer func() {
+		followCancel()
+		s.mu.Lock()
+		s.followCancel = nil
+		s.mu.Unlock()
+	}()
+	conn, _, err := websocket.Dial(followCtx, s.Backend.WSURL("/ws/herdr/chat?"+q.Encode()), nil)
 	if err != nil {
-		return false
+		return followClosed
 	}
 	conn.SetReadLimit(64 << 20)
 	defer conn.CloseNow()
+	ticked := false
 	for {
-		_, data, err := conn.Read(ctx)
+		limit := chatUntickSilence
+		if ticked {
+			limit = chatTickSilence
+		}
+		readCtx, readCancel := context.WithTimeout(followCtx, limit)
+		_, data, err := conn.Read(readCtx)
+		readCancel()
 		if err != nil {
-			return false
+			return followClosed
+		}
+		if ctx.Err() != nil {
+			return followClosed
 		}
 		jv, err := ChatDecodeJSON(data)
 		j, _ := jv.(map[string]any)
@@ -383,9 +528,18 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 		}
 		switch j["type"] {
 		case "tick":
+			ticked = true
+			e, hasEnd := chatJnum(j["end"])
 			s.mu.Lock()
 			s.missSince = time.Time{}
+			curEnd := s.end
 			s.mu.Unlock()
+			if hasEnd && curEnd > 0 && int(e) < curEnd {
+				return followReplace
+			}
+			if hasEnd && int(e) > curEnd {
+				return followCatchUp
+			}
 		case "items":
 			list, _ := j["items"].([]any)
 			var fresh []ChatItem
@@ -427,8 +581,7 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 				s.OnStepSummary(key, sums)
 			}
 		case "session_changed":
-			conn.Close(websocket.StatusNormalClosure, "")
-			return true
+			return followReplace
 		}
 	}
 }

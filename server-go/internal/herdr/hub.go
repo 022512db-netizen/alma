@@ -287,6 +287,11 @@ func (h *HerdrHub) CurrentSnapshot() *jsonx.Object {
 	return h.state.Current()
 }
 
+// RawSnapshot is rawSnapshot() (nil before one). Lock-free like CurrentSnapshot.
+func (h *HerdrHub) RawSnapshot() *jsonx.Object {
+	return h.state.RawCurrent()
+}
+
 // Online is isOnline().
 func (h *HerdrHub) Online() bool {
 	h.mu.Lock()

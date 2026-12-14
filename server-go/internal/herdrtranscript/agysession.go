@@ -625,8 +625,9 @@ func AgyConversations(s AgyScan, processes func() []AgyPaneProcs) AgyLook {
 		}
 	}
 	if s.GOOS == "linux" {
+		bestPid := map[string]int{}
 		for _, pid := range pids {
-			s.linuxPid(pid, &out)
+			s.linuxPid(pid, &out, bestPid)
 		}
 		return out
 	}
@@ -653,10 +654,18 @@ func AgyConversations(s AgyScan, processes func() []AgyPaneProcs) AgyLook {
 	}
 	list := strings.Join(pids, ",")
 	held := ParseLsofPresence(s.Run("lsof", "-a", "-p", list, "-d", "0-999", "-Fpn"), nil)
+	bestPid := map[string]int{}
 	for _, p := range ParseAgyPs(s.Run("ps", "-ww", "-E", "-o", "pid=,command=", "-p", list)) {
 		out.addPane(p.Value)
 		if id, ok := agyPairGet(held, p.Key); ok && id != "" {
-			out.setConversation(p.Value, id)
+			n, err := strconv.Atoi(p.Key)
+			if err != nil || n <= 0 {
+				n = math.MaxInt
+			}
+			if had, ok := bestPid[p.Value]; !ok || n < had {
+				bestPid[p.Value] = n
+				out.setConversation(p.Value, id)
+			}
 		}
 	}
 	return out
@@ -664,7 +673,7 @@ func AgyConversations(s AgyScan, processes func() []AgyPaneProcs) AgyLook {
 
 // linuxPid is one pgrep pid on Linux: its pane from /proc/PID/environ, and
 // the lock among its open files written last.
-func (s AgyScan) linuxPid(pid string, out *AgyLook) {
+func (s AgyScan) linuxPid(pid string, out *AgyLook, bestPid map[string]int) {
 	dir := s.Proc + "/" + pid
 	env, err := os.ReadFile(dir + "/environ")
 	if err != nil {
@@ -697,7 +706,14 @@ func (s AgyScan) linuxPid(pid string, out *AgyLook) {
 		}
 	}
 	if best != "" {
-		out.setConversation(pane, best)
+		n, err := strconv.Atoi(pid)
+		if err != nil || n <= 0 {
+			n = math.MaxInt
+		}
+		if had, ok := bestPid[pane]; !ok || n < had {
+			bestPid[pane] = n
+			out.setConversation(pane, best)
+		}
 	}
 }
 
@@ -1612,13 +1628,14 @@ type AgySessions struct {
 	running bool
 	timer   func() // the next look's clearTimeout; nil for none
 	gen     int
-	wanted  []AgyPane
-	since   map[string]float64
+	wanted      []AgyPane
+	since       map[string]float64
+	everClaimed *omap[string]
 }
 
 // NewAgySessions is new AgySessions(changed, ...).
 func NewAgySessions(changed func(), o AgySessionsOpts) *AgySessions {
-	s := &AgySessions{changed: changed, look: o.Look, every: o.Every, recent: o.Recent, now: o.Now, spawn: o.Spawn, after: o.After, m: newOmap[AgyFound](), since: map[string]float64{}}
+	s := &AgySessions{changed: changed, look: o.Look, every: o.Every, recent: o.Recent, now: o.Now, spawn: o.Spawn, after: o.After, m: newOmap[AgyFound](), since: map[string]float64{}, everClaimed: newOmap[string]()}
 	if s.look == nil {
 		s.look = func() AgyLook { return AgyConversations(AgyScan{}, nil) }
 	}
@@ -1764,20 +1781,55 @@ func (s *AgySessions) run() {
 
 func (s *AgySessions) resolve(look AgyLook) *omap[AgyFound] {
 	next := newOmap[AgyFound]()
+	s.mu.Lock()
 	for _, c := range look.Conversations {
 		next.set(c.Key, AgyFound{c.Value, true})
+		s.everClaimed.set(c.Value, c.Key)
 	}
-	s.mu.Lock()
 	wanted := s.wanted
+	for _, p := range wanted {
+		if p.Session != "" {
+			s.everClaimed.set(p.Session, p.ID)
+		}
+	}
+	if len(s.everClaimed.keys) > 500 {
+		drop := len(s.everClaimed.keys) - 500
+		for _, k := range s.everClaimed.keys[:drop] {
+			delete(s.everClaimed.m, k)
+		}
+		s.everClaimed.keys = s.everClaimed.keys[drop:]
+	}
+	everClaimed := make(map[string]string, len(s.everClaimed.m))
+	for k, v := range s.everClaimed.m {
+		everClaimed[k] = v
+	}
 	since := map[string]float64{}
 	for k, v := range s.since {
 		since[k] = v
 	}
 	s.mu.Unlock()
-	// A pane no agy process names: its folder's newest conversation.
+	// A pane no agy process names: its folder's newest conversation, only
+	// when no other live agy pane shares the folder.
+	wantedKeys := map[string]string{}
+	for _, p := range wanted {
+		if p.Cwd != "" {
+			wantedKeys[p.ID] = agyFolderKey(p.Cwd)
+		}
+	}
 	var open []AgyPane
 	for _, p := range wanted {
-		if _, ok := look.Conversation(p.ID); !look.HasPane(p.ID) && !ok && p.Cwd != "" {
+		if _, ok := look.Conversation(p.ID); look.HasPane(p.ID) || ok || p.Cwd == "" {
+			continue
+		}
+		here := wantedKeys[p.ID]
+		shared := false
+		for _, o := range wanted {
+			if o.ID != p.ID && wantedKeys[o.ID] == here {
+				shared = true
+				break
+			}
+		}
+		if !shared {
 			open = append(open, p)
 		}
 	}
@@ -1802,6 +1854,11 @@ func (s *AgySessions) resolve(look AgyLook) *omap[AgyFound] {
 		for _, p := range wanted {
 			if p.ID != pane && p.Session != "" {
 				out[p.Session] = true
+			}
+		}
+		for id, owner := range everClaimed {
+			if owner != pane {
+				out[id] = true
 			}
 		}
 		return out

@@ -2068,7 +2068,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     continue
                 }
                 val changed = follow(backend)
-                if (changed) mustReplace = true else delay(1_000)
+                if (changed) {
+                    mustReplace = true
+                } else if (!mustReplace) {
+                    delay(1_000)
+                }
             }
         } finally {
             running = false
@@ -2092,6 +2096,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         nudge()
         val s = stream ?: return
         CoroutineScope(Dispatchers.IO).launch { runCatching { s.close() } }
+    }
+
+    /** Immediately restarts the live stream when the snapshot reports a
+     *  different non-empty session for this pane than the model holds. */
+    fun syncSession(id: String?) {
+        val current = session
+        if (id.isNullOrEmpty() || current == null || current == id) return
+        startOver()
     }
 
     /** Waits for a nudge, or a while in case none comes, before asking the
@@ -2162,12 +2174,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             }
             val incomingSession = json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }
             val sessionChanged = incomingSession != null && session != null && session != incomingSession
+            val shrank = end > 0L && page.end < end
             // A `since=` request asks for a delta after `end`, never a full
-            // page: if the session changed meanwhile, `startOver()` ran in
-            // flight, too many rows arrived, or an empty gap came back,
-            // replacing `items` with the delta would wipe the chat. Re-fetch
-            // the latest full page once without `since`.
-            if (resume && (mustReplace || sessionChanged || page.items.size > LIVE_MAX || (end > 0L && page.start > end && page.items.isEmpty()))) {
+            // page: if the session changed meanwhile, the file shrank/was replaced,
+            // `startOver()` ran in flight, too many rows arrived, or an empty gap
+            // came back, re-fetch the latest full page once without `since`.
+            if (resume && (mustReplace || sessionChanged || shrank || page.items.size > LIVE_MAX || (end > 0L && page.start > end && page.items.isEmpty()))) {
                 if (sessionChanged) {
                     session = incomingSession
                     turns = null
@@ -2190,7 +2202,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // messages between out with nothing to show they were missing.
             // Start over from the page, the older ones a scroll up.
             val gap = items.isNotEmpty() && end > 0 && page.start > end
-            if (mustReplace || items.isEmpty() || gap) {
+            if (mustReplace || items.isEmpty() || gap || shrank) {
                 replace(page.items)
                 if (gap) appendCount += 1
                 olderCount = 0
@@ -2286,9 +2298,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     "tick" -> {
                         missSince = 0L
                         ticks = true
-                        // The Mac has read further than this stream delivered.
+                        // File shrank/replaced under us, or the Mac has read further than this stream delivered.
                         val e = j["end"]?.double?.toLong()
-                        if (e != null && e > end) return false
+                        if (e != null) {
+                            if (end > 0L && e < end) return true
+                            if (e > end) return false
+                        }
                     }
                     "items" -> {
                         missSince = 0L

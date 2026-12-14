@@ -346,12 +346,39 @@ data class HerdrSnapshot(
         panes.any { it.lastActive != null }
     }
 
+    /** The lead pane a tab shows: a root agent pane in the tab (not a child
+     *  of another pane in the same tab, preferring one that is itself a
+     *  parent), else a parent pane in the tab, else any agent pane, else the
+     *  first pane. */
+    fun leadPane(tab: HerdrTab): HerdrPane? {
+        val list = panes(tab)
+        if (list.isEmpty()) return null
+        val inTab = list.map { it.id }.toHashSet()
+        val isParent = HashSet<String>()
+        for (p in list) {
+            val par = p.parentPaneID
+            if (par != null && par in inTab) isParent += par
+        }
+        var rootAgent: HerdrPane? = null
+        var parentPane: HerdrPane? = null
+        var anyAgent: HerdrPane? = null
+        for (p in list) {
+            val isRoot = p.parentPaneID == null || p.parentPaneID !in inTab
+            if (p.agent != null && isRoot) {
+                if (p.id in isParent) return p
+                if (rootAgent == null) rootAgent = p
+            }
+            if (p.id in isParent && parentPane == null) parentPane = p
+            if (p.agent != null && anyAgent == null) anyAgent = p
+        }
+        return rootAgent ?: parentPane ?: anyAgent ?: list.firstOrNull()
+    }
+
     /** The row's title: the tab's name when someone gave it one, else what
      *  its lead agent's chat is about (`name(pane)`), else its number. */
     fun title(tab: HerdrTab): String {
         if (tab.isNamed) return tab.label.trim()
-        val panes = panes(tab)
-        val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull() ?: return tab.displayName
+        val lead = leadPane(tab) ?: return tab.displayName
         return name(lead)
     }
 
@@ -360,7 +387,7 @@ data class HerdrSnapshot(
      *  agent or the shell: the names the rename sheet offers in a tap. */
     fun sessionTitles(tab: HerdrTab): List<String> {
         val panes = panes(tab)
-        val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+        val lead = leadPane(tab)
         val label = tab.label.trim()
         val seen = HashSet<String>()
         val out = ArrayList<String>()

@@ -481,10 +481,10 @@ data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
             }
         }
 
-        /** Each worker's tab, to the tab whose row it is listed under: its
-         *  coordinator's, or that one's own coordinator's when a worker leads
-         *  a swarm of its own. Only tabs in the snapshot, in one workspace; a
-         *  member in its coordinator's own tab is that tab's own agent. */
+        /** Each worker's or child terminal's tab, to the tab whose row it is
+         *  listed under: its coordinator's or parent pane's tab, followed up to
+         *  the top ancestor. A member in its parent's own tab is that tab's
+         *  further agent. */
         fun under(snapshot: HerdrSnapshot, teams: List<AgentSwarmTeam>): Map<String, String> {
             val direct = HashMap<String, String>()
             for (team in teams) {
@@ -497,15 +497,32 @@ data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
                     direct[p.tabID] = lead.tabID
                 }
             }
+            for (tab in snapshot.tabs) {
+                if (tab.id in direct) continue
+                val lead = snapshot.leadPane(tab) ?: continue
+                val parentID = lead.parentPaneID ?: continue
+                val parent = snapshot.pane(parentID) ?: continue
+                if (parent.tabID == tab.id || snapshot.tab(parent.tabID) == null) continue
+                direct[tab.id] = parent.tabID
+            }
             val out = HashMap<String, String>()
             for ((tab, first) in direct) {
                 var home = first
+                val seen = hashSetOf(tab)
+                var cycle = false
                 for (i in 0 until 8) {
+                    if (!seen.add(home)) {
+                        cycle = true
+                        break
+                    }
                     val up = direct[home] ?: break
-                    if (up == tab) break
+                    if (up == tab) {
+                        cycle = true
+                        break
+                    }
                     home = up
                 }
-                if (home != tab) out[tab] = home
+                if (!cycle && home != tab) out[tab] = home
             }
             return out
         }

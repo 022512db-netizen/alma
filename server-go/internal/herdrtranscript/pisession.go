@@ -668,7 +668,13 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 				peers = append(peers, q)
 			}
 		}
-		alone := len(peers) == 0
+		allPeers := 0
+		for _, q := range panes {
+			if q.Agent == agent && q.folder() == cwd && q.PaneID != p.PaneID {
+				allPeers++
+			}
+		}
+		alone := allPeers == 0
 		notOwn := make(map[string]bool, len(claimedBy))
 		for k, by := range claimedBy {
 			for id := range by {
@@ -678,7 +684,7 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 				}
 			}
 		}
-		if !alone {
+		if len(peers) > 0 {
 			// Not its own: a session another pi here began as it came up,
 			// nor one begun later while another pi here ran, which may be
 			// that one's `/new`.
@@ -694,6 +700,17 @@ func (f *PiSessionFinder) Find(panes []UnnamedPiPane, now float64) []PiFound {
 					if ranAt(q, s.At) {
 						notOwn[s.ID] = true
 						break
+					}
+				}
+			}
+		}
+		// A pane Alma already named never jumps to a session begun before
+		// its own session finished being written (X: @Orz_C).
+		if p.AlmaNamed != "" {
+			if hadWritten, ok := PiSessionWrittenAt(f.home, cwd, p.AlmaNamed, agent); ok {
+				for _, s := range PiSessionsIn(f.home, cwd, agent) {
+					if s.ID != p.AlmaNamed && s.At < hadWritten-1_000 {
+						notOwn[s.ID] = true
 					}
 				}
 			}
@@ -940,4 +957,216 @@ func readPiSessionTitle(file string, size int64) string {
 		return latestChange
 	}
 	return headerTitle
+}
+
+var piValueFlags = map[string]bool{
+	"-m": true, "--model": true, "--models": true, "--provider": true,
+	"--thinking": true, "--effort": true, "--session": true, "--session-id": true,
+	"--session-dir": true, "--cwd": true, "-C": true, "--mode": true,
+	"-e": true, "--extension": true, "--skill": true, "--add-dir": true,
+	"--tools": true, "--system-prompt": true, "--append-system-prompt": true,
+	"--api-key": true, "--fork": true, "-r": true, "--resume": true,
+}
+
+const (
+	piAskChars    = 160
+	piFirstAskMax = 64 * 1024
+)
+
+var (
+	rePiAskWS       = regexp.MustCompile(`\s+`)
+	rePiScriptExt   = regexp.MustCompile(`(?i)\.(js|mjs|cjs|exe)$`)
+	rePiPkgPath     = regexp.MustCompile(`[\\/]pi-coding-agent[\\/]`)
+	piFirstAskMu    sync.Mutex
+	piFirstAskCache = map[string]struct{ stamp, ask string }{}
+)
+
+func normPiAsk(text string) string {
+	s := strings.TrimSpace(rePiAskWS.ReplaceAllString(text, " "))
+	if s == "" {
+		return ""
+	}
+	rs := []rune(s)
+	if len(rs) > piAskChars {
+		return string(rs[:piAskChars])
+	}
+	return s
+}
+
+// PiArgvPrompt is piArgvPrompt: the initial task prompt passed on a pi/omp
+// command line (e.g. `hc run --bg omp "fix bug X"`), normalized for matching
+// against a session file's first user message when several child agents boot
+// at once in one folder (X: @Orz_C).
+func PiArgvPrompt(argv []string) string {
+	if len(argv) < 2 {
+		return ""
+	}
+	base := func(a string) string {
+		if i := strings.LastIndexAny(a, `/\`); i >= 0 {
+			a = a[i+1:]
+		}
+		return strings.ToLower(rePiScriptExt.ReplaceAllString(a, ""))
+	}
+	isPiWord := func(a string) bool {
+		b := base(a)
+		return b == "pi" || b == "omp" || rePiPkgPath.MatchString(a)
+	}
+	start := -1
+	lim := len(argv)
+	if lim > 4 {
+		lim = 4
+	}
+	for i := 0; i < lim; i++ {
+		if isPiWord(argv[i]) {
+			start = i + 1
+			break
+		}
+		b := base(argv[i])
+		if b != "node" && b != "bun" && b != "deno" && b != "npx" && b != "bunx" && b != "pnpx" && b != "env" && !strings.HasPrefix(argv[i], "-") {
+			break
+		}
+	}
+	if start < 0 || start >= len(argv) {
+		return ""
+	}
+	var words []string
+	literal := false
+	for i := start; i < len(argv); i++ {
+		a := argv[i]
+		if !literal {
+			if a == "--" {
+				literal = true
+				continue
+			}
+			if strings.HasPrefix(a, "-") {
+				if !strings.Contains(a, "=") && piValueFlags[a] {
+					i++
+				}
+				continue
+			}
+		}
+		if strings.TrimSpace(a) != "" {
+			words = append(words, a)
+		}
+	}
+	if len(words) == 0 {
+		return ""
+	}
+	return normPiAsk(strings.Join(words, " "))
+}
+
+// PiFirstAsk is piFirstAsk: the first user message in pi/omp session id in
+// cwd, normalized; "" when none yet.
+func PiFirstAsk(home, cwd, id, agent string) string {
+	dir := piSessionDir(home, cwd, agent)
+	files, _ := piSessionFiles(dir)
+	f := findPiFile(files, id)
+	if f == nil {
+		return ""
+	}
+	file := filepath.Join(dir, f.Name)
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return ""
+	}
+	stamp := strconv.FormatFloat(mtimeMs(st), 'g', -1, 64) + ":" + strconv.FormatInt(st.Size(), 10)
+	piFirstAskMu.Lock()
+	if c, ok := piFirstAskCache[file]; ok && c.stamp == stamp {
+		piFirstAskMu.Unlock()
+		return c.ask
+	}
+	piFirstAskMu.Unlock()
+
+	ask := readPiFirstAsk(file, st.Size())
+
+	piFirstAskMu.Lock()
+	if len(piFirstAskCache) > 2000 {
+		clear(piFirstAskCache)
+	}
+	piFirstAskCache[file] = struct{ stamp, ask string }{stamp, ask}
+	piFirstAskMu.Unlock()
+	return ask
+}
+
+func readPiFirstAsk(file string, size int64) string {
+	fd, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer fd.Close()
+	n := size
+	if n > piFirstAskMax {
+		n = piFirstAskMax
+	}
+	if n <= 0 {
+		return ""
+	}
+	buf := make([]byte, n)
+	got, err := io.ReadFull(fd, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return ""
+	}
+	for _, line := range strings.Split(string(buf[:got]), "\n") {
+		if !strings.HasPrefix(line, "{") || !strings.Contains(line, `"user"`) {
+			continue
+		}
+		v, err := jsonx.Parse([]byte(line))
+		if err != nil {
+			continue
+		}
+		o, ok := jsonx.AsObject(v)
+		if !ok || o.Val("type") != "message" {
+			continue
+		}
+		m, ok := jsonx.AsObject(o.Val("message"))
+		if !ok || m.Val("role") != "user" {
+			continue
+		}
+		var text string
+		switch c := m.Val("content").(type) {
+		case string:
+			text = c
+		case []any:
+			var parts []string
+			for _, b := range c {
+				bo, ok := jsonx.AsObject(b)
+				if ok && bo.Val("type") == "text" {
+					if s, ok := bo.Val("text").(string); ok && s != "" {
+						parts = append(parts, s)
+					}
+				}
+			}
+			text = strings.Join(parts, "\n")
+		}
+		if ask := normPiAsk(text); ask != "" {
+			return ask
+		}
+	}
+	return ""
+}
+
+// SamePiAsk is samePiAsk: whether a session's first user message matches a
+// pane's launch prompt.
+func SamePiAsk(first, ask string) bool {
+	if first == "" || ask == "" {
+		return false
+	}
+	fr, ar := []rune(first), []rune(ask)
+	n := len(fr)
+	if len(ar) < n {
+		n = len(ar)
+	}
+	minNeed := 12
+	if len(ar) < minNeed {
+		minNeed = len(ar)
+	}
+	if n < minNeed {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if fr[i] != ar[i] {
+			return false
+		}
+	}
+	return true
 }

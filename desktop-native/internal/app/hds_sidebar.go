@@ -1239,10 +1239,23 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 	if project != nil {
 		spaces = []herdr.Workspace{*project}
 	}
+	home := hdsHomes(shown)
+	homeWs := make(map[string]string, len(shown))
+	for _, cv := range shown {
+		if hdsIsLead(cv) {
+			if _, ok := homeWs[cv.Tab.ID]; !ok {
+				homeWs[cv.Tab.ID] = cv.Tab.WorkspaceID
+			}
+		}
+	}
 	for _, ws := range spaces {
 		var items []herdr.Conversation
 		for _, cv := range shown {
-			if ws.Has(cv.Tab.WorkspaceID) {
+			wsID := homeWs[home(cv)]
+			if wsID == "" {
+				wsID = cv.Tab.WorkspaceID
+			}
+			if ws.Has(wsID) {
 				items = append(items, cv)
 			}
 		}

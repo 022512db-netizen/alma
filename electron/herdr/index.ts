@@ -28,7 +28,7 @@ import { HerdrCoreSource, isCoreCall } from './core-source';
 import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
 import { coreEnv, HerdrCoreSetup, type HerdrSetupState } from './core-setup';
 import { ClaudeModelConfigReader, type ClaudeModelConfig } from './claude-models';
-import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport } from './claude-session';
+import { ClaudeSessionFinder, claudeConfigDirs, claudeSessionReport, samePath } from './claude-session';
 import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-session';
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
@@ -838,11 +838,16 @@ export class HerdrService {
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
             // OpenCode without herdr's plugin reports no session: the one it
             // last worked on in the pane's folder since the pane's OpenCode
-            // started, not the folder's session from before it.
+            // started, not the folder's session from before it. Guarded when
+            // several local OpenCode panes share the same folder.
             const ocSince = this.opencodeStarts.since(id, pane.agent);
+            const ocCwd = ((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '';
             const oc =
-                pane.agent === 'opencode' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
-                    ? opencodeSessionFor(((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '', ocSince)
+                pane.agent === 'opencode' &&
+                !this.remoteAddress(id) &&
+                !(pane as unknown as PaneSession).agent_session?.value &&
+                !this.hasSharedFolderAgent(id, 'opencode', ocCwd)
+                    ? opencodeSessionFor(ocCwd, ocSince)
                     : null;
             // Grok Build reports its session through herdr's grok hook; one
             // without the hook is found by its folder, as OpenCode's is.
@@ -852,7 +857,11 @@ export class HerdrService {
                 const grokAddr = this.remoteAddress(id);
                 if (!(pane as unknown as PaneSession).agent_session?.value) {
                     const grokCwd = ((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '';
-                    grok = grokAddr ? (this.core?.remoteGrokSession(grokAddr, grokCwd, grokSince) ?? null) : grokSessionFor(grokCwd, grokSince);
+                    grok = grokAddr
+                        ? (this.core?.remoteGrokSession(grokAddr, grokCwd, grokSince) ?? null)
+                        : !this.hasSharedFolderAgent(id, 'grok', grokCwd)
+                          ? grokSessionFor(grokCwd, grokSince)
+                          : null;
                 }
             }
             // agy's question (its ask_question tool) is in its transcript
@@ -972,6 +981,21 @@ export class HerdrService {
                 else if (online && this.hub.backends().core) void this.setup!.repairLostSession();
             });
         }
+    }
+
+    /** Whether another local pane of the same agent shares `cwd` in the current snapshot. */
+    private hasSharedFolderAgent(paneId: string, agent: string, cwd: string): boolean {
+        if (!cwd) return false;
+        const snap = (this.hub.rawSnapshot() ?? this.hub.currentSnapshot()) as { panes?: PaneSession[] } | null;
+        if (!snap?.panes) return false;
+        const key = samePath(cwd);
+        return snap.panes.some(
+            p =>
+                p.pane_id !== paneId &&
+                p.agent === agent &&
+                !this.remoteAddress(p.pane_id) &&
+                samePath(p.foreground_cwd || p.cwd || '') === key
+        );
     }
 
     /** Settings → General → Use Herdr, on unless it says no (or can't be read). */
@@ -5686,15 +5710,17 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     // session it was in before). Reading this one from the top would push its
     // whole history as new, below the latest messages; the client has just
     // loaded the latest page, so follow from the end.
-    const fileSize = () => {
+    const fileStat = () => {
         try {
-            return fs.statSync(transcript.path).size;
+            const st = fs.statSync(transcript.path);
+            return { size: st.size, ino: st.ino };
         } catch {
             return null;
         }
     };
-    const size = fileSize();
-    if (size !== null && offset > size) offset = size;
+    const initStat = fileStat();
+    const startIno = initStat && initStat.ino > 0 ? initStat.ino : 0;
+    if (initStat !== null && offset > initStat.size) offset = initStat.size;
     const tools = new Map<string, HerdrChatItem>();
     // Background subagents still running, watched until their meta file says they finished.
     const agents = new Map<string, HerdrChatItem>();
@@ -5775,6 +5801,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     checkModels();
     let agentTicks = 0;
     let modelTicks = 0;
+    let pathTicks = 0;
     // An agy conversation that is rewound keeps its transcript, and its later
     // steps start again from an earlier index: the client reloads to drop the
     // abandoned branch (Discord: OLIVERRRR).
@@ -5817,18 +5844,31 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             ws.close(1000, 'session changed');
             return;
         }
-        // The file was replaced under us: the client starts over rather than
-        // taking the new file's history as new items.
-        const now = fileSize();
+        // The file was replaced under us (shorter, inode replaced, or resolved
+        // transcript file moved): the client starts over rather than taking the
+        // new file's history as new items or tailing a dead file.
+        const now = fileStat();
+        const replacedIno = now !== null && startIno > 0 && now.ino > 0 && now.ino !== startIno;
+        const pathMoved =
+            ++pathTicks % AGENT_CHECK_TICKS === 0 &&
+            (() => {
+                const cur = svc.transcriptFor(pane);
+                return !('error' in cur) && cur.sessionId === sessionId && cur.transcript.path !== transcript.path;
+            })();
         // A copy of an agy conversation's database stands in until agy writes its own transcript.
         const ownFile = agy && isAgyHistoryCopy(transcript.path) && ++agyCopyTicks % AGY_INDEX_TICKS === 0 && findAgyTranscript(sessionId) !== null;
-        if ((now !== null && now < offset) || (agy && agyRewound()) || ownFile) {
+        if ((now !== null && now.size < offset) || replacedIno || pathMoved || (agy && agyRewound()) || ownFile) {
             send({ type: 'session_changed', session_id: sessionId });
             ws.close(1000, 'transcript replaced');
             return;
         }
         try {
             const read = transcript.readFrom(offset, tools);
+            if (read.offset < offset) {
+                send({ type: 'session_changed', session_id: sessionId });
+                ws.close(1000, 'transcript replaced');
+                return;
+            }
             if (read.items.length > 0 || read.offset !== offset) {
                 offset = read.offset;
                 watchAgents(read.items);

@@ -354,6 +354,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Sleep:           r.Sleep,
 		Redecorate:      r.Hub.Redecorate,
 		Snapshot:        r.Hub.CurrentSnapshot,
+		RawSnapshot:     r.Hub.RawSnapshot,
 		ClaudeDirs:      r.o.ClaudeDirs,
 		Lsof:            r.o.Lsof,
 		TranscriptPath:  r.o.TranscriptPath,

@@ -608,7 +608,8 @@ export class CodexSessionFinder {
                     !claimed.has(r.id) &&
                     !known?.get(r.id)?.archived &&
                     !known?.get(r.id)?.side &&
-                    (r.written ?? 0) > last + MOVE_MS
+                    (r.written ?? 0) > last + MOVE_MS &&
+                    !(r.started >= since && last > 0 && last > r.started + FOLLOW_MS)
             )
             .sort((a, b) => (b.written ?? 0) - (a.written ?? 0))[0];
         if (!r) return null;
@@ -619,7 +620,7 @@ export class CodexSessionFinder {
         );
         if (could.length === 0) return r;
         if (p.agent_status !== 'working') return null;
-        return could.some(o => o.agent_status == null || o.agent_status === 'working') ? null : r;
+        return could.some(o => !o.agent_session?.value || o.agent_status == null || o.agent_status === 'working' || o.agent_status === 'blocked') ? null : r;
     }
 
     /**

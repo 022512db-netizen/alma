@@ -468,6 +468,32 @@ struct HerdrSnapshot: Equatable, Sendable {
     func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { (at.tabsOf[workspace.id] ?? []).map { tabs[$0] } }
     func panes(in tab: HerdrTab) -> [HerdrPane] { panes(inTab: tab.id) }
     func panes(inTab id: String) -> [HerdrPane] { (at.panesOf[id] ?? []).map { panes[$0] } }
+    /// The lead pane a tab shows: a root agent pane in the tab (not a child
+    /// of another pane in the same tab, preferring one that is itself a
+    /// parent), else a parent pane in the tab, else any agent pane, else the
+    /// first pane.
+    func leadPane(in tab: HerdrTab) -> HerdrPane? {
+        let list = panes(in: tab)
+        guard !list.isEmpty else { return nil }
+        let inTab = Set(list.map(\.id))
+        var isParent = Set<String>()
+        for p in list {
+            if let par = p.parentPaneID, inTab.contains(par) { isParent.insert(par) }
+        }
+        var rootAgent: HerdrPane?
+        var parentPane: HerdrPane?
+        var anyAgent: HerdrPane?
+        for p in list {
+            let isRoot = p.parentPaneID.map { !inTab.contains($0) } ?? true
+            if p.agent != nil && isRoot {
+                if isParent.contains(p.id) { return p }
+                if rootAgent == nil { rootAgent = p }
+            }
+            if isParent.contains(p.id), parentPane == nil { parentPane = p }
+            if p.agent != nil, anyAgent == nil { anyAgent = p }
+        }
+        return rootAgent ?? parentPane ?? anyAgent ?? list.first
+    }
     /// A tab's status read from its agents' panes, as the desktop does:
     /// the Mac corrects a pane (a turn its transcript shows still running)
     /// where an older Mac leaves the tab's roll-up at herdr's word.
@@ -496,7 +522,7 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// agent or the shell: the names the rename sheet offers in a tap.
     func sessionTitles(of tab: HerdrTab) -> [String] {
         let panes = panes(in: tab)
-        let lead = panes.first { $0.agent != nil } ?? panes.first
+        let lead = leadPane(in: tab)
         let label = tab.label.trimmingCharacters(in: .whitespaces)
         var seen = Set<String>()
         var out: [String] = []
@@ -531,8 +557,7 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// its lead agent's chat is about (`name(of:)`), else its number.
     func title(of tab: HerdrTab) -> String {
         if tab.isNamed { return tab.label }
-        let panes = panes(in: tab)
-        guard let lead = panes.first(where: { $0.agent != nil }) ?? panes.first else { return tab.displayName }
+        guard let lead = leadPane(in: tab) else { return tab.displayName }
         return name(of: lead)
     }
 }
@@ -574,10 +599,10 @@ struct AgentSwarmTeam: Equatable, Sendable {
         }
     }
 
-    /// Each worker's tab, to the tab whose row it is listed under: its
-    /// coordinator's, or that one's own coordinator's when a worker leads
-    /// a swarm of its own. Only tabs in the snapshot, in one workspace; a
-    /// member in its coordinator's own tab is that tab's further agent.
+    /// Each worker's or child terminal's tab, to the tab whose row it is
+    /// listed under: its coordinator's or parent pane's tab, followed up to
+    /// the top ancestor. A member in its parent's own tab is that tab's
+    /// further agent.
     static func under(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
         var direct: [String: String] = [:]
         for team in teams {
@@ -588,14 +613,26 @@ struct AgentSwarmTeam: Equatable, Sendable {
                 direct[p.tabID] = lead.tabID
             }
         }
+        for tab in snapshot.tabs where direct[tab.id] == nil {
+            guard let lead = snapshot.leadPane(in: tab),
+                  let parentID = lead.parentPaneID,
+                  let parent = snapshot.pane(parentID),
+                  parent.tabID != tab.id,
+                  snapshot.tab(parent.tabID) != nil else { continue }
+            direct[tab.id] = parent.tabID
+        }
         var out: [String: String] = [:]
         for (tab, first) in direct {
             var home = first
+            var seen: Set<String> = [tab]
+            var cycle = false
             for _ in 0..<8 {
-                guard let up = direct[home], up != tab else { break }
+                if !seen.insert(home).inserted { cycle = true; break }
+                guard let up = direct[home] else { break }
+                if up == tab { cycle = true; break }
                 home = up
             }
-            if home != tab { out[tab] = home }
+            if !cycle && home != tab { out[tab] = home }
         }
         return out
     }

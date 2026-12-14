@@ -38,11 +38,12 @@ type PaneExtras struct {
 	// OpencodeSince and GrokSince are opencodeStarts.since and
 	// grokStarts.since; OpencodeSession and GrokSession opencodeSessionFor
 	// and grokSessionFor ("" for none).
-	OpencodeSince   func(paneID string, agent any) float64
-	OpencodeSession func(cwd string, since float64) string
-	GrokSince       func(paneID string, agent any) float64
-	GrokSession     func(cwd string, since float64) string
+	OpencodeSince     func(paneID string, agent any) float64
+	OpencodeSession   func(cwd string, since float64) string
+	GrokSince         func(paneID string, agent any) float64
+	GrokSession       func(cwd string, since float64) string
 	RemoteGrokSession func(paneID, cwd string, since float64) string
+	SharedFolderAgent func(paneID, agent, cwd string) bool
 	// TurnTitle is paneTurns.get (session nil for none); SessionTitle is
 	// sessionTitle (the agent's own session name from disk for omp/pi/agy,
 	// "" for none); LastActive is lastActiveMinute; RemoteAddress is
@@ -130,7 +131,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	oc := ""
 	if agentStr == "opencode" && !remote() && !jsonx.Truthy(value()) && x.OpencodeSession != nil {
-		oc = x.OpencodeSession(folder(), ocSince)
+		if f := folder(); x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "opencode", f) {
+			oc = x.OpencodeSession(f, ocSince)
+		}
 	}
 	if x.GrokSince != nil {
 		grokSince = x.GrokSince(id, agent)
@@ -139,7 +142,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if agentStr == "grok" {
 		if !remote() {
 			if !jsonx.Truthy(value()) && x.GrokSession != nil {
-				grok = x.GrokSession(folder(), grokSince)
+				if f := folder(); x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "grok", f) {
+					grok = x.GrokSession(f, grokSince)
+				}
 			}
 		} else if !jsonx.Truthy(value()) && x.RemoteGrokSession != nil {
 			grok = x.RemoteGrokSession(id, folder(), grokSince)

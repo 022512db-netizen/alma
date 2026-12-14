@@ -224,4 +224,46 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(one.folded, 0)
         XCTAssertEqual(one.shown.count, 2)
     }
+
+    /// X: @Orz_C — 1 main agent + 4 child agents (2 same-tab helpers + 2
+    /// separate-tab children) must all nest under main via parentPaneID, and
+    /// leadPane(in:) must keep main as the lead even if ordered after children.
+    func testFiveAgentTreeWithMixedTabsAndLeadPanePriority() {
+        func pane(_ id: String, tab: String, ws: String = "w1", agent: String? = "omp", status: String = "idle", parent: String? = nil) -> JSONValue {
+            var p: [String: JSONValue] = ["pane_id": .string(id), "workspace_id": .string(ws), "tab_id": .string(tab), "agent_status": .string(status)]
+            if let agent { p["agent"] = .string(agent) }
+            if let parent { p["parent_pane_id"] = .string(parent) }
+            return .object(p)
+        }
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([
+                .object(["workspace_id": "w1", "label": "proj"]),
+                .object(["workspace_id": "w2", "label": "other"]),
+            ]),
+            "tabs": .array([
+                .object(["tab_id": "t-c3", "workspace_id": "w1"]),
+                .object(["tab_id": "t-c4", "workspace_id": "w2"]),
+                .object(["tab_id": "t-main", "workspace_id": "w1"]),
+            ]),
+            "panes": .array([
+                pane("p-c1", tab: "t-main", status: "working", parent: "p-main"),
+                pane("p-main", tab: "t-main", status: "idle"),
+                pane("p-c2", tab: "t-main", status: "done", parent: "p-main"),
+                pane("p-c3", tab: "t-c3", status: "working", parent: "p-main"),
+                pane("p-c4", tab: "t-c4", ws: "w2", status: "done", parent: "p-main"),
+            ]),
+        ]))
+        XCTAssertEqual(snap.leadPane(in: snap.tab("t-main")!)?.id, "p-main")
+
+        // Separate-tab children nest under main even with no swarm/lead teams.
+        let under = AgentSwarmTeam.under(snap, [])
+        XCTAssertEqual(under, ["t-c3": "t-main", "t-c4": "t-main"])
+
+        let kids = AgentAttention.furtherAgents(snap.tab("t-main")!, snap, under: under)
+        XCTAssertEqual(kids.map(\.id), ["p-c1", "p-c2", "p-c3", "p-c4"])
+
+        let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: nil, under: under)
+        XCTAssertEqual(split.working.map(\.id), ["t-main"])
+        XCTAssertTrue(split.settled.isEmpty)
+    }
 }

@@ -387,11 +387,11 @@ func TestChatStreamNodeSource(t *testing.T) {
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
 		"let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);",
-		"if (size !== null && offset > size) offset = size;",
+		"if (initStat !== null && offset > initStat.size) offset = initStat.size;",
 		"const seed = transcript.readBefore(offset, 40).items;",
 		"if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane))) {",
 		"const ownFile = agy && isAgyHistoryCopy(transcript.path) && ++agyCopyTicks % AGY_INDEX_TICKS === 0 && findAgyTranscript(sessionId) !== null;",
-		"if ((now !== null && now < offset) || (agy && agyRewound()) || ownFile) {",
+		"if ((now !== null && now.size < offset) || replacedIno || pathMoved || (agy && agyRewound()) || ownFile) {",
 		"branch = transcript.agyRewindAfter(offset) && offset > 0 ? '?' : transcript.agyBranch();",
 		"if (agents.size > 0 && ++agentTicks % AGENT_CHECK_TICKS === 0) {",
 		"if (++modelTicks % MODEL_CHECK_TICKS === 0) checkModels();",

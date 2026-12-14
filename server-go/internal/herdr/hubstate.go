@@ -26,8 +26,9 @@ type HubState struct {
 	snapshotJSON *string
 	snapshot     *jsonx.Object
 	// current is snapshot, for readers outside the hub's lock (Current).
-	current atomic.Pointer[jsonx.Object]
-	raw     *jsonx.Object
+	current    atomic.Pointer[jsonx.Object]
+	rawCurrent atomic.Pointer[jsonx.Object]
+	raw        *jsonx.Object
 	agents  map[string]paneAgent
 	exited  map[string]*jsonx.Object
 	status  map[string]string
@@ -185,6 +186,7 @@ func includes(list []any, s string) bool {
 // Decorate is hub.ts decorate: Alma's fields on the panes, agent_exited on
 // a pane whose agent left mid-turn, the roll-up and the workspaces' fields.
 func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
+	h.rawCurrent.Store(raw)
 	rawPanes, ok := raw.Val("panes").([]any)
 	if !ok {
 		return raw
@@ -266,6 +268,7 @@ func (h *HubState) Decorate(raw *jsonx.Object, now float64) *jsonx.Object {
 // the last one sent, and the agents' status changes (none on the first).
 func (h *HubState) Apply(raw *jsonx.Object, now float64) (snap *jsonx.Object, changed bool, changes []*jsonx.Object) {
 	h.raw = raw
+	h.rawCurrent.Store(raw)
 	snap = h.Decorate(raw, now)
 	js := jsonx.MarshalString(snap)
 	changed = h.snapshotJSON == nil || *h.snapshotJSON != js
@@ -338,6 +341,9 @@ func (h *HubState) Snapshot() *jsonx.Object { return h.snapshot }
 // extras run under it and read the snapshot sent last, as Node's do
 // while decorating the next one.
 func (h *HubState) Current() *jsonx.Object { return h.current.Load() }
+
+// RawCurrent is the raw snapshot currently being decorated or last applied.
+func (h *HubState) RawCurrent() *jsonx.Object { return h.rawCurrent.Load() }
 
 // Online is isOnline.
 func (h *HubState) Online() bool { return h.online }

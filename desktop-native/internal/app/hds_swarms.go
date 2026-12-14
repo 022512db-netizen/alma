@@ -193,23 +193,71 @@ func hdsLeadPane(ref string) (host, pane string) {
 	return herdr.LocalHostID, rest
 }
 
-// hdsConversations is herdr.Conversations with each swarm worker's and
-// lead member's rows marked Under its coordinator's tab.
+// hdsParentUnder maps each tab whose primary pane was started by a pane in
+// another tab (`parent_pane_id`) to that parent pane's tab, so subagent
+// processes placed in tabs of their own still nest under their parent's row
+// instead of splitting into flat top-level rows (X: @Orz_C).
+func hdsParentUnder(snap herdr.Snapshot) map[string]string {
+	var under map[string]string
+	for _, t := range snap.Tabs {
+		p := herdr.PrimaryPane(snap, t)
+		if p == nil || p.Parent == "" {
+			continue
+		}
+		par := snap.FindPane(p.Parent)
+		if par == nil || par.TabID == "" || par.TabID == t.ID || snap.FindTab(par.TabID) == nil {
+			continue
+		}
+		if under == nil {
+			under = map[string]string{}
+		}
+		under[t.ID] = par.TabID
+	}
+	for id := range under {
+		seen := map[string]bool{id: true}
+		cur := under[id]
+		for cur != "" {
+			if seen[cur] {
+				delete(under, id)
+				break
+			}
+			seen[cur] = true
+			cur = under[cur]
+		}
+	}
+	return under
+}
+
+// hdsConversations is herdr.Conversations with each swarm worker's, lead
+// member's, and child terminal's rows marked Under its parent/coordinator tab.
 func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string) []herdr.Conversation {
 	a.hdsPollSwarms(sel)
 	list := herdr.Conversations(sel.State.Snapshot, act, pid)
-	if sel.Host == nil {
-		return list
-	}
 	var teams []hdsSwarmTeam
-	if h := a.hds.swarms[sel.Host.ID]; h != nil {
-		teams = append(teams, h.teams...)
+	if sel.Host != nil {
+		if h := a.hds.swarms[sel.Host.ID]; h != nil {
+			teams = append(teams, h.teams...)
+		}
+		teams = append(teams, hdsLeadTeams(a.leadHub().all, sel.Host.ID)...)
 	}
-	teams = append(teams, hdsLeadTeams(a.leadHub().all, sel.Host.ID)...)
-	if len(teams) == 0 {
+	var under map[string]string
+	if len(teams) > 0 {
+		under = hdsSwarmUnder(sel.State.Snapshot, teams)
+	}
+	if parentUnder := hdsParentUnder(sel.State.Snapshot); len(parentUnder) > 0 {
+		if under == nil {
+			under = parentUnder
+		} else {
+			for k, v := range parentUnder {
+				if _, ok := under[k]; !ok {
+					under[k] = v
+				}
+			}
+		}
+	}
+	if len(under) == 0 {
 		return list
 	}
-	under := hdsSwarmUnder(sel.State.Snapshot, teams)
 	for i := range list {
 		list[i].Under = under[list[i].Tab.ID]
 	}

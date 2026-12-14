@@ -57,6 +57,7 @@ type ChatStream struct {
 	mu       sync.Mutex
 	stopped  bool
 	offset   int64
+	startIno uint64
 	tools    map[string]*herdrtranscript.Item
 	agents   map[string]*herdrtranscript.Item
 	order    []string // agents' keys in the order they were first set (a Map's)
@@ -70,7 +71,7 @@ type ChatStream struct {
 	modelsAsking     bool
 	modelsDone       chan struct{} // the look under way, for tests
 
-	agentTicks, modelTicks int
+	agentTicks, modelTicks, pathTicks int
 
 	agy          bool
 	branch       string
@@ -120,8 +121,11 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 			c.offset = int64(n)
 		}
 	}
-	if size, ok := c.fileSize(); ok && c.offset > size {
-		c.offset = size
+	if size, ino, ok := c.fileStat(); ok {
+		c.startIno = ino
+		if c.offset > size {
+			c.offset = size
+		}
 	}
 	c.piLive = c.piLiveFollow()
 	// Seed recent tool calls so results that arrive later find their call,
@@ -182,12 +186,12 @@ func (c *ChatStream) out(msg *jsonx.Object) {
 	c.lastSent = c.r.o.Now()
 }
 
-func (c *ChatStream) fileSize() (int64, bool) {
+func (c *ChatStream) fileStat() (int64, uint64, bool) {
 	st, err := os.Stat(c.t.Path)
 	if err != nil {
-		return 0, false
+		return 0, 0, false
 	}
-	return st.Size(), true
+	return st.Size(), fileIno(st), true
 }
 
 // piLiveFollow is piLiveFollowFor: a pi session file on this computer
@@ -381,9 +385,17 @@ func (c *ChatStream) Tick() *ChatClose {
 		c.out(obj("type", "session_changed", "session_id", current))
 		return &ChatClose{1000, "session changed"}
 	}
-	// The file was replaced under us: the client starts over rather than
-	// taking the new file's history as new items.
-	size, sized := c.fileSize()
+	// The file was replaced under us (shorter, inode replaced, or resolved
+	// transcript file moved): the client starts over rather than taking the
+	// new file's history as new items or tailing a dead file.
+	size, ino, sized := c.fileStat()
+	replacedIno := sized && c.startIno > 0 && ino > 0 && ino != c.startIno
+	c.pathTicks++
+	pathMoved := false
+	if c.pathTicks%agentCheckTicks == 0 {
+		cur := c.r.Transcripts.For(c.pane)
+		pathMoved = cur.Code == "" && cur.SessionID == c.sessionID && cur.Path != c.t.Path
+	}
 	// A copy of an agy conversation's database stands in until agy writes its own transcript.
 	ownFile := false
 	if c.agy && herdrtranscript.IsAgyHistoryCopy(c.t.Path) {
@@ -391,11 +403,14 @@ func (c *ChatStream) Tick() *ChatClose {
 		ownFile = c.agyCopyTicks%agyIndexTicks == 0 &&
 			herdrtranscript.FindAgyTranscript(c.sessionID, herdrtranscript.AgyDataDirs(c.r.o.Home, c.r.o.Getenv)) != ""
 	}
-	if (sized && size < c.offset) || (c.agy && c.agyRewound()) || ownFile {
+	if (sized && size < c.offset) || replacedIno || pathMoved || (c.agy && c.agyRewound()) || ownFile {
 		c.out(obj("type", "session_changed", "session_id", c.sessionID))
 		return &ChatClose{1000, "transcript replaced"}
 	}
-	c.read()
+	if c.read() {
+		c.out(obj("type", "session_changed", "session_id", c.sessionID))
+		return &ChatClose{1000, "transcript replaced"}
+	}
 	if c.r.o.Now()-c.lastSent >= chatTickMS {
 		c.out(obj("type", "tick", "end", c.offset))
 	}
@@ -411,11 +426,14 @@ func (c *ChatStream) Tick() *ChatClose {
 }
 
 // read is the tick's try: a failure (the file mid-rotation) skips the
-// rest until the next tick.
-func (c *ChatStream) read() {
+// rest until the next tick. Returns true if the file shrank mid-tick.
+func (c *ChatStream) read() bool {
 	items, next, err := c.t.ReadFrom(c.offset, c.tools)
 	if err != nil {
-		return
+		return false
+	}
+	if next < c.offset {
+		return true
 	}
 	if len(items) > 0 || next != c.offset {
 		c.offset = next
@@ -432,7 +450,7 @@ func (c *ChatStream) read() {
 	// (/model, /effort, Shift+Tab): its log says, looked at every few ticks.
 	if c.agy && c.settings != "" && c.agyTicks%agyIndexTicks == 0 {
 		if err := c.sendSettings(); err != nil {
-			return
+			return false
 		}
 	}
 	c.modelTicks++
@@ -444,7 +462,7 @@ func (c *ChatStream) read() {
 		if c.agentTicks%agentCheckTicks == 0 {
 			settled, err := herdrtranscript.SettleBackgroundSubagents(c.t.Path, c.agentList(), time.UnixMilli(int64(c.r.o.Now())))
 			if err != nil {
-				return
+				return false
 			}
 			for _, it := range settled {
 				id := it.Tool.ID()
@@ -458,6 +476,7 @@ func (c *ChatStream) read() {
 			}
 		}
 	}
+	return false
 }
 
 // sendStepSummary pushes an async step-group summary update while the stream is open.

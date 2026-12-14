@@ -454,6 +454,16 @@ export function readPiLive(sessionId: string, home = os.homedir()): (PiLiveMessa
     }
 }
 
+/** The file's inode, change time and size, so atomic renames of equal size in one mtime tick are noticed. */
+function piLiveFollowStamp(sessionId: string, home = os.homedir()): string | null {
+    try {
+        const st = fs.statSync(path.join(piLiveDir(home), `${sessionId}.json`));
+        return `${st.ino}:${st.mtimeMs}:${st.size}`;
+    } catch {
+        return null;
+    }
+}
+
 /** The file's change time and size, or null when there is no message being written. */
 export function piLiveStamp(sessionId: string, home = os.homedir()): string | null {
     try {
@@ -521,7 +531,7 @@ export class PiLiveFollow {
     }
 
     next<T>(parse: (message: PiLiveMessage['message']) => T[]): T[] | null {
-        const stamp = piLiveStamp(this.sessionId, this.home);
+        const stamp = piLiveFollowStamp(this.sessionId, this.home);
         if (stamp === null || stamp === this.seen) return null;
         this.seen = stamp;
         const live = readPiLive(this.sessionId, this.home);

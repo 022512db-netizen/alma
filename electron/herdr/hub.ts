@@ -308,6 +308,10 @@ export class HerdrHub {
         return this.snapshot;
     }
 
+    rawSnapshot(): unknown {
+        return this.raw;
+    }
+
     isOnline(): boolean {
         return this.online;
     }

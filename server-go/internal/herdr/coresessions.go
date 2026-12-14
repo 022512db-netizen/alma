@@ -546,7 +546,12 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			delete(s.piLaunched, id)
 		}
 	}
-	var live []*jsonx.Object
+	var live, localAll []*jsonx.Object
+	for _, t := range terminals {
+		if MachineOf(addressOf(t)) == "" {
+			localAll = append(localAll, t)
+		}
+	}
 	for _, t := range all {
 		if MachineOf(addressOf(t)) == "" {
 			live = append(live, t)
@@ -557,11 +562,12 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		panes[i] = s.paneOf(t)
 	}
 	// A Codex thread a terminal shows stays its own while its Codex is not
-	// seen for a look, so a folder-mate is never moved onto it.
+	// seen for a look, or after its terminal finishes, so a folder-mate is
+	// never moved onto it.
 	held := func(ts []*jsonx.Object) map[string]bool {
 		out := map[string]bool{}
 		for _, t := range ts {
-			if s.d.Claude.AgentOf(t) == "codex" {
+			if isLiveTerminal(t) && s.d.Claude.AgentOf(t) == "codex" {
 				continue
 			}
 			label, _ := labelOf(t, SessionLabel)
@@ -570,6 +576,15 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			}
 		}
 		return out
+	}
+	for _, t := range terminals {
+		if isLiveTerminal(t) {
+			continue
+		}
+		label, _ := labelOf(t, SessionLabel)
+		if m := piOmpLabelRe.FindStringSubmatch(label); m != nil {
+			s.piHolders[MachineOf(addressOf(t))+"|"+m[1]+":"+m[2]] = addressOf(t)
+		}
 	}
 	for _, t := range all {
 		label, _ := labelOf(t, SessionLabel)
@@ -590,7 +605,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 	}
 	var found []foundLabel
 	if s.d.Codex != nil {
-		for _, f := range s.d.Codex.Find(codexPanes(panes), nil, nil, held(live)) {
+		for _, f := range s.d.Codex.Find(codexPanes(panes), nil, nil, held(localAll)) {
 			found = append(found, foundLabel{f.PaneID, "codex:id:" + f.SessionID, FoundBy, true})
 		}
 	}
@@ -600,7 +615,12 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			if !machine.Looked() {
 				continue
 			}
-			var mine []*jsonx.Object
+			var mine, mineAll []*jsonx.Object
+			for _, t := range terminals {
+				if MachineOf(addressOf(t)) == name {
+					mineAll = append(mineAll, t)
+				}
+			}
 			for _, t := range all {
 				if MachineOf(addressOf(t)) == name {
 					mine = append(mine, t)
@@ -610,7 +630,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			for i, t := range mine {
 				theirs[i] = s.paneOf(t)
 			}
-			for _, f := range machine.CodexFind(codexPanes(theirs), held(mine)) {
+			for _, f := range machine.CodexFind(codexPanes(theirs), held(mineAll)) {
 				found = append(found, foundLabel{f.PaneID, "codex:id:" + f.SessionID, FoundBy, true})
 			}
 			// A pi's or omp's, from that machine's session files (and alma-live.ts when present).
@@ -710,9 +730,6 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			claimed[v] = true
 		}
 	}
-	// With two pis in a folder, a session begun as one of them started is
-	// that one's: the other, seen first, took it, so one chat showed the
-	// other's talk and the other's stayed empty (X: Anthony25794594).
 	startOf := func(p *sessPane) (float64, bool) {
 		if p.pid == 0 {
 			return 0, false
@@ -720,18 +737,139 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		st := s.piStarts[p.pid]
 		return st.v, st.ok && st.v != 0
 	}
-	ownerOf := func(cwd, kind string, at float64) string {
-		owner, ownerStart := "", 0.0
+	home := s.d.Home
+	authByPane := make(map[string]string, len(extByPane))
+	for k, v := range extByPane {
+		authByPane[k] = v
+	}
+	for _, p := range piPanes {
+		if _, ok := authByPane[p.id]; ok {
+			continue
+		}
+		if named := herdrtranscript.PiArgvSession(p.argv); named != nil {
+			authByPane[p.id] = named.ID
+		} else if p.launched != "" {
+			authByPane[p.id] = p.launched
+		}
+	}
+	termArgv := func(t *jsonx.Object) []string {
+		raw, ok := t.Val("argv").([]any)
+		if !ok || len(raw) == 0 {
+			return nil
+		}
+		out := make([]string, 0, len(raw))
+		for _, v := range raw {
+			if s, ok := v.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	promptByPane := map[string]string{}
+	asksByPane := map[string]string{}
+	for _, p := range piPanes {
+		if _, ok := authByPane[p.id]; ok {
+			continue
+		}
+		ask := herdrtranscript.PiArgvPrompt(p.argv)
+		if ask == "" {
+			ask = herdrtranscript.PiArgvPrompt(termArgv(p.t))
+		}
+		if ask != "" {
+			asksByPane[p.id] = ask
+		}
+	}
+	authClaimed := map[string]bool{}
+	for _, v := range authByPane {
+		authClaimed[v] = true
+	}
+	for _, p := range piPanes {
+		ask, ok := asksByPane[p.id]
+		if !ok {
+			continue
+		}
+		kind := p.kind()
+		began, hasStart := startOf(p)
+		if !hasStart {
+			began = s.pi[p.id]
+		}
+		var hits []herdrtranscript.PiSessionFile
+		for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
+			if f.At < began-60_000 || authClaimed[f.ID] {
+				continue
+			}
+			first := herdrtranscript.PiFirstAsk(home, p.cwd, f.ID, kind)
+			if first != "" && herdrtranscript.SamePiAsk(first, ask) {
+				hits = append(hits, f)
+			}
+		}
+		if len(hits) != 1 {
+			continue
+		}
+		hit := hits[0]
+		firstAsk := herdrtranscript.PiFirstAsk(home, p.cwd, hit.ID, kind)
+		contested := false
+		for _, q := range piPanes {
+			if q.id == p.id || q.cwd != p.cwd || q.kind() != kind {
+				continue
+			}
+			if _, ok := authByPane[q.id]; ok {
+				continue
+			}
+			if qAsk, ok := asksByPane[q.id]; ok && herdrtranscript.SamePiAsk(firstAsk, qAsk) {
+				contested = true
+				break
+			}
+		}
+		if contested {
+			continue
+		}
+		promptByPane[p.id] = hit.ID
+		authByPane[p.id] = hit.ID
+		authClaimed[hit.ID] = true
+		claimed[hit.ID] = true
+		if p.value() != hit.ID {
+			found = append(found, foundLabel{address: p.id, value: kind + ":id:" + hit.ID})
+		}
+		delete(s.piPrev, p.id)
+	}
+	// With two pis in a folder, a session begun as one of them started is
+	// that one's: the other, seen first, took it, so one chat showed the
+	// other's talk and the other's stayed empty (X: Anthony25794594).
+	// When several start within piStartSlackMs of each other, start time is tied.
+	ownerOf := func(cwd, kind string, at float64, sessionID string) string {
+		type cand struct {
+			id    string
+			start float64
+		}
+		var cands []cand
 		for _, q := range piPanes {
 			start, ok := startOf(q)
 			if q.cwd != cwd || q.kind() != kind || !ok {
 				continue
 			}
-			if start-piStartSlackMs <= at && at <= start+piBootMs && (owner == "" || start > ownerStart) {
-				owner, ownerStart = q.id, start
+			if auth := authByPane[q.id]; sessionID != "" && auth != "" && auth != sessionID {
+				continue
+			}
+			if start-piStartSlackMs <= at && at <= start+piBootMs {
+				cands = append(cands, cand{q.id, start})
 			}
 		}
-		return owner
+		if len(cands) == 0 {
+			return ""
+		}
+		best := cands[0]
+		for _, c := range cands[1:] {
+			if c.start > best.start {
+				best = c
+			}
+		}
+		for _, c := range cands {
+			if c.id != best.id && best.start-c.start <= piStartSlackMs {
+				return ""
+			}
+		}
+		return best.id
 	}
 	// ranAt is whether pane q's pi was running when a session was begun at
 	// at, so the session may be its `/new`: from its process's start, or a
@@ -744,14 +882,16 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		seen := s.pi[q.id]
 		return seen <= s.piWatchFrom.v || at >= seen-60_000
 	}
-	home := s.d.Home
 	// Pre-pass: yield any guessed label whose session file began right as
 	// another live pi pane booted (taken during a boot tick before that
-	// peer appeared or its `ps` start returned), so the real owner can
-	// reclaim its session on the same snapshot.
+	// peer appeared or its `ps` start returned), or was matched to another
+	// pane by CLI prompt, so the real owner can reclaim it now.
 	stolen := map[string]bool{}
 	for _, p := range piPanes {
 		if _, ok := extByPane[p.id]; ok {
+			continue
+		}
+		if _, ok := promptByPane[p.id]; ok {
 			continue
 		}
 		kind, had := p.kind(), p.value()
@@ -761,11 +901,22 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		if herdrtranscript.PiArgvSession(p.argv) != nil || p.launched == had {
 			continue
 		}
+		promptOwner := false
+		for pid, sid := range promptByPane {
+			if pid != p.id && sid == had {
+				promptOwner = true
+				break
+			}
+		}
+		if promptOwner {
+			stolen[p.id] = true
+			continue
+		}
 		hadBegan, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, had, kind)
 		if !ok {
 			continue
 		}
-		owner := ownerOf(p.cwd, kind, hadBegan)
+		owner := ownerOf(p.cwd, kind, hadBegan, had)
 		if owner == "" || owner == p.id {
 			continue
 		}
@@ -781,6 +932,9 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 	}
 	for _, p := range piPanes {
 		if _, ok := extByPane[p.id]; ok {
+			continue
+		}
+		if _, ok := promptByPane[p.id]; ok {
 			continue
 		}
 		kind := p.kind()
@@ -800,7 +954,50 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 				peers = append(peers, q)
 			}
 		}
-		alone := len(peers) == 1
+		bootingPeer := false
+		for _, t := range live {
+			if addressOf(t) == p.id || cwdOf(t) != p.cwd {
+				continue
+			}
+			par, _ := strAt(t, "parent")
+			if par == p.id || (!IsShellTerminal(t) && CoreAgentOf(t) == "") {
+				bootingPeer = true
+				break
+			}
+		}
+		var finishedChildren []*jsonx.Object
+		for _, t := range localAll {
+			if addressOf(t) == p.id || isLiveTerminal(t) || cwdOf(t) != p.cwd {
+				continue
+			}
+			if par, _ := strAt(t, "parent"); par == p.id {
+				finishedChildren = append(finishedChildren, t)
+			}
+		}
+		alone := len(peers) == 1 && !bootingPeer
+		childSession := func(at float64) bool {
+			for _, c := range finishedChildren {
+				created, ok := numAt(c, "created_ms")
+				if !ok || created == 0 {
+					continue
+				}
+				end := created
+				if sm, ok := numAt(c, "status_ms"); ok && sm > created {
+					end = sm
+				}
+				if created-piStartSlackMs <= at && at <= end+piBootMs {
+					return true
+				}
+			}
+			return false
+		}
+		hasUnknownFinishedChild := false
+		for _, c := range finishedChildren {
+			if created, ok := numAt(c, "created_ms"); !ok || created == 0 {
+				hasUnknownFinishedChild = true
+				break
+			}
+		}
 		// A pi run with `--session <file>` is in that session, written yet or
 		// not, until it begins a later one (`/new`), looked for below. One
 		// Alma started on a session is too: its command line reads plain
@@ -903,6 +1100,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 				}
 				left, hasLeft = piLeftAt{pid: p.pid, id: had, from: from}, true
 				s.piLeft[p.id] = left
+				delete(s.piPrev, p.id)
 				had = ""
 				drop = true
 			}
@@ -916,15 +1114,21 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		if had != "" {
 			hadBegan, hasBegan = herdrtranscript.PiSessionBeganAt(home, p.cwd, had, kind)
 		}
+		aloneForSwitch := alone && !(had != "" && !hasLeft && hasUnknownFinishedChild)
 		// An omp that took up a session (`/resume`, `--resume`) is in it,
 		// though it began before the one it was in: omp writes that it
 		// activated it (Discord: SayaGoodBye).
-		if kind == "omp" && alone && !hasLeft {
+		if kind == "omp" && aloneForSwitch && !hasLeft {
 			others := make(map[string]bool, len(claimed))
 			for k := range claimed {
 				others[k] = true
 			}
 			delete(others, had)
+			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
+				if holder, ok := heldBy("", kind, f.ID); (ok && holder != p.id) || childSession(f.At) {
+					others[f.ID] = true
+				}
+			}
 			tookID, tookAt, took := herdrtranscript.OmpActivatedIn(home, p.cwd, began-piStartSlackMs, others)
 			if took && tookID != had && (!hasBegan || tookAt > hadBegan) {
 				claimed[tookID] = true
@@ -948,9 +1152,9 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		for k := range claimed {
 			notOwn[k] = true
 		}
-		if !alone {
+		if !aloneForSwitch {
 			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
-				owner := ownerOf(p.cwd, kind, f.At)
+				owner := ownerOf(p.cwd, kind, f.At, f.ID)
 				if (owner != "" && owner != p.id) || (had != "" && owner != p.id) {
 					notOwn[f.ID] = true
 				} else if owner == "" && had == "" && !hasLeft {
@@ -977,9 +1181,11 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 			for _, f := range herdrtranscript.PiSessionsIn(home, p.cwd, kind) {
 				if holder, ok := heldBy("", kind, f.ID); ok && holder != p.id {
 					notOwn[f.ID] = true
-				} else if hasWritten && f.At < hadWritten-piStartSlackMs {
+				} else if childSession(f.At) {
 					notOwn[f.ID] = true
-				} else if ownerOf(p.cwd, kind, f.At) != p.id && !herdrtranscript.PiSessionTouchedSince(home, p.cwd, f.ID, watched, kind) {
+				} else if hasWritten && f.At < hadWritten-1_000 {
+					notOwn[f.ID] = true
+				} else if ownerOf(p.cwd, kind, f.At, f.ID) != p.id && !herdrtranscript.PiSessionTouchedSince(home, p.cwd, f.ID, watched, kind) {
 					notOwn[f.ID] = true
 				}
 			}
@@ -1000,7 +1206,9 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		}
 		if id != "" {
 			if originalHad != "" && originalHad != id && !hasLeft && !drop {
-				s.piPrev[p.id] = piPrevAt{pid: p.pid, id: originalHad}
+				if prev, ok := s.piPrev[p.id]; !ok || prev.pid != p.pid {
+					s.piPrev[p.id] = piPrevAt{pid: p.pid, id: originalHad}
+				}
 			}
 			claimed[id] = true
 			found = append(found, foundLabel{address: p.id, value: kind + ":id:" + id})

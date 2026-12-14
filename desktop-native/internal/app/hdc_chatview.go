@@ -94,6 +94,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	if k := pane.AgentStatus + "|" + pane.SessionID + "|" + strconv.Itoa(ps.sent) + "|" + rph; ps.restartPh != k {
 		ps.restartPh = k
+		s.store.SyncSession(pane.SessionID)
 		s.store.Nudge()
 	}
 	lastID := ""

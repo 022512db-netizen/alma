@@ -230,15 +230,26 @@ function placeName(dir: string | null | undefined, home: string): string {
 }
 
 /**
- * Where a helper's parent is: `parent` is the core's own address, so a
- * helper on another machine (`m/t7`) has its parent beside it (`m/t3`).
+ * Where a helper's live parent is: `parent` is the core's own address, so a
+ * helper on another machine (`m/t7`) has its parent beside it (`m/t3`). If an
+ * intermediate parent finished, walk up `all` to the nearest live ancestor so
+ * grandchildren stay attached to the tree instead of splitting out (X: @Orz_C).
  */
-function parentIn(t: CoreTerminal, live: ReadonlyMap<string, CoreTerminal>): string | null {
-    const p = t.parent;
-    if (!p || p === t.address) return null;
-    const slash = t.address.lastIndexOf('/');
-    if (slash > 0 && !p.includes('/') && live.has(t.address.slice(0, slash + 1) + p)) return t.address.slice(0, slash + 1) + p;
-    return live.has(p) ? p : null;
+function parentIn(t: CoreTerminal, live: ReadonlyMap<string, CoreTerminal>, all: ReadonlyMap<string, CoreTerminal> = live): string | null {
+    const visited = new Set<string>([t.address]);
+    let cur: CoreTerminal | undefined = t;
+    for (let hops = 0; hops < 16 && cur; hops++) {
+        const p = cur.parent;
+        if (!p || p === cur.address) return null;
+        const slash = cur.address.lastIndexOf('/');
+        const sameMachine = slash > 0 && !p.includes('/') ? cur.address.slice(0, slash + 1) + p : null;
+        const resolved = sameMachine && (live.has(sameMachine) || all.has(sameMachine)) ? sameMachine : p;
+        if (visited.has(resolved)) return null;
+        visited.add(resolved);
+        if (live.has(resolved)) return resolved;
+        cur = all.get(resolved);
+    }
+    return null;
 }
 
 export function coreSnapshot(
@@ -251,8 +262,10 @@ export function coreSnapshot(
     /** hc machines that are this computer's own: a WSL distro on Windows. */
     wslMachines: ReadonlySet<string> = new Set()
 ): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
+    const allByAddr = new Map(terminals.map(t => [t.address, t]));
     const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
     const placed = new Set<string>();
+    const pendingParents: { pane: Record<string, unknown>; parent: string }[] = [];
     const workspaces: unknown[] = [];
     const tabs: unknown[] = [];
     const panes: unknown[] = [];
@@ -278,7 +291,7 @@ export function coreSnapshot(
     const helpers = new Map<string, string[]>();
     for (const t of live.values()) {
         if (laidOut.has(t.address) || t.labels?.[SPACE_LABEL]) continue;
-        const parent = parentIn(t, live);
+        const parent = parentIn(t, live, allByAddr);
         if (parent) helpers.set(parent, [...(helpers.get(parent) ?? []), t.address]);
     }
     const withHelpers = (addresses: string[]): string[] => {
@@ -323,8 +336,8 @@ export function coreSnapshot(
                 firstCwd ??= cwd;
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
                 const paneId = coreId(address);
-                const parent = parentIn(t, live);
-                panes.push({
+                const parent = parentIn(t, live, allByAddr);
+                const paneObj: Record<string, unknown> = {
                     pane_id: paneId,
                     terminal_id: address,
                     workspace_id: wsId,
@@ -341,7 +354,9 @@ export function coreSnapshot(
                     ...(status === 'blocked' ? { blocked_kind: t.status?.kind === 'ask' ? 'ask' : 'approve' } : {}),
                     agent_session: sessionOf(t, agent),
                     ...(parent && placed.has(parent) ? { parent_pane_id: coreId(parent) } : {}),
-                });
+                };
+                if (parent && !placed.has(parent)) pendingParents.push({ pane: paneObj, parent });
+                panes.push(paneObj);
                 statuses.push(status);
                 tabPanes.push(paneId);
             }
@@ -383,6 +398,10 @@ export function coreSnapshot(
             // (Discord: yuan2514); absent for this computer's.
             ...(machines.size === 1 && [...machines][0] ? { machine: [...machines][0] } : {}),
         });
+    }
+    // Emit parent_pane_id for children placed before their parent tab/space (X: @Orz_C).
+    for (const { pane, parent } of pendingParents) {
+        if (placed.has(parent)) pane.parent_pane_id = coreId(parent);
     }
     return { workspaces, tabs, panes, layouts };
 }

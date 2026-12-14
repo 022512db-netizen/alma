@@ -30,9 +30,11 @@ type PaneSourcesOptions struct {
 	HasCore bool
 	CoreIds *HerdrCoreIds
 	Sleep   *HerdrSleep
-	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot.
-	Redecorate func()
-	Snapshot   func() *jsonx.Object
+	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot;
+	// RawSnapshot is hub.rawSnapshot.
+	Redecorate  func()
+	Snapshot    func() *jsonx.Object
+	RawSnapshot func() *jsonx.Object
 	// ClaudeDirs is claudeConfigDirsNow; Lsof runs lsof (heldPi);
 	// TranscriptPath is transcriptFor's file (ok false for an error);
 	// LastUsed is lastUsed.get (0 for none).
@@ -173,6 +175,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			return id
 		},
 		RemoteGrokSession: o.RemoteGrokSession,
+		SharedFolderAgent: s.hasSharedFolderAgent,
 		TurnTitle:       s.Turns.Get,
 		SessionTitle:    s.Readers.SessionTitle,
 		LastActive:      s.Active.Minute,
@@ -187,6 +190,41 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 // isn't this one, "" otherwise.
 func (s *PaneSources) RemoteAddress(paneID string) string {
 	return CoreRemoteAddress(s.o.HasCore, paneID)
+}
+
+func (s *PaneSources) hasSharedFolderAgent(paneID, agent, cwd string) bool {
+	if cwd == "" {
+		return false
+	}
+	var snap *jsonx.Object
+	if s.o.RawSnapshot != nil {
+		snap = s.o.RawSnapshot()
+	}
+	if snap == nil && s.o.Snapshot != nil {
+		snap = s.o.Snapshot()
+	}
+	if snap == nil {
+		return false
+	}
+	want := herdrtranscript.SamePath(cwd)
+	for _, v := range asAnyList(ccGet(snap, "panes")) {
+		p := objOf(v)
+		if p == nil {
+			continue
+		}
+		pid, _ := p.Val("pane_id").(string)
+		if pid == "" || pid == paneID || s.RemoteAddress(pid) != "" {
+			continue
+		}
+		if a, _ := p.Val("agent").(string); a != agent {
+			continue
+		}
+		f, _ := paneFolderOf(p).(string)
+		if f != "" && herdrtranscript.SamePath(f) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // PaneSession is paneSession: the pane in the snapshot last sent, nil for

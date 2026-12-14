@@ -357,10 +357,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  it covers the list). It stays in the section it was opened from
      *  until another is opened: it never moves under you. */
     val openRoute = (nav as? SidebarPath)?.shown
-    /** Each swarm worker's tab to its coordinator's, for the workers listed
-     *  under their coordinator's row: not when either was put off until
-     *  later, which lists it on its own. */
-    val nest: Map<String, String> = agents?.swarmUnder.orEmpty().filter { (w, c) -> later[w] == null && later[c] == null }
+    /** Each swarm worker's or child terminal's tab to its coordinator's/parent's,
+     *  for those listed under their lead's row: only when neither was put off
+     *  until later and the lead's workspace is visible in the current filter. */
+    val shownSpaces = shown(snapshot).map { it.id }.toSet()
+    val nest: Map<String, String> = agents?.swarmUnder.orEmpty().filter { (w, c) ->
+        later[w] == null && later[c] == null && snapshot.tab(c)?.workspaceID in shownSpaces
+    }
     /** The leads whose finished children are unfolded (AgentKidFold);
      *  in memory only. */
     val kidsOpen = remember { mutableStateMapOf<String, Boolean>() }
@@ -459,7 +462,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
     fun route(tab: HerdrTab): String {
         val panes = snapshot.panes(tab)
         val only = panes.singleOrNull()
-        return if (only != null) AgentRoute.pane(only.id) else AgentRoute.tab(tab.id)
+        if (only != null) return AgentRoute.pane(only.id)
+        val lead = snapshot.leadPane(tab)
+        if (lead != null && panes.all { it.id == lead.id || it.agent != null }) {
+            return AgentRoute.pane(lead.id)
+        }
+        return AgentRoute.tab(tab.id)
     }
 
     // Search: one flat list of the chats that match, in the list's own
@@ -1061,7 +1069,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 archive = if (agents?.canArchive(tab.id) != true) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
                 // As desktop's sidebar menu: for the tab's agent, not a plain terminal.
                 handOff = if (agents == null || agents.isOffline(tab.id)) null else {
-                    val lead = snapshot.panes(tab).firstOrNull { it.agent != null }
+                    val lead = snapshot.leadPane(tab)?.takeIf { it.agent != null }
                     val member = agents.member(tab.id)
                     if (lead == null || member == null) null else { { handOff = member to HerdrScope.local(lead.id) } }
                 },
@@ -1081,19 +1089,51 @@ fun AgentsHomeView(workspaceID: String? = null) {
             )
         }
 
-        /** A chat's row and, indented under it, its swarm's workers' rows:
-         *  their tabs are listed there only, never again beside it. The
-         *  finished ones fold into one row after them (AgentKidFold). */
+        /** A chat's row and, indented under it, its same-tab further agents and
+         *  nested child/worker tabs: their tabs are listed there only, never
+         *  again beside it. The finished ones fold into one row after them
+         *  (AgentKidFold). */
         @Composable
         fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false) {
-            val all = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
+            val sameTabPanes = if (editing) emptyList() else AgentAttention.furtherPanes(tab, snapshot)
+            val workerTabs = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
+            val all: List<Any> = sameTabPanes + workerTabs
             val open = kidsOpen[tab.id] == true
             val openTab = AgentKidFold.openTab(openRoute, snapshot)
-            val (workers, folded) = AgentKidFold.shown(all, { AgentKidFold.done(it, snapshot, nest, openTab) }, open)
-            tabRow(tab, separator = separator || workers.isNotEmpty() || folded > 0, route = route, time = time)
-            workers.forEachIndexed { j, w ->
-                key(w.id) {
-                    Box(Modifier.padding(start = WorkerIndent)) { tabRow(w, separator = separator || j < workers.lastIndex || folded > 0, time = time) }
+            val (kids, folded) = AgentKidFold.shown(
+                all,
+                { item ->
+                    when (item) {
+                        is HerdrPane -> AgentKidFold.donePane(item, nest, openRoute)
+                        is HerdrTab -> AgentKidFold.done(item, snapshot, nest, openTab)
+                        else -> false
+                    }
+                },
+                open,
+            )
+            tabRow(tab, separator = separator || kids.isNotEmpty() || folded > 0, route = route, time = time)
+            kids.forEachIndexed { j, item ->
+                val hasSep = separator || j < kids.lastIndex || folded > 0
+                when (item) {
+                    is HerdrPane -> key("pane:" + item.id) {
+                        val paneTitle = item.label?.takeIf { it.isNotBlank() }
+                            ?: item.topicTitle
+                            ?: item.turnTitle?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: item.displayName
+                        val st = agents?.shownStatus(item) ?: item.agentStatus
+                        Box(Modifier.padding(start = WorkerIndent)) {
+                            IosRow(onClick = { nav?.push(AgentRoute.pane(item.id)) }, separator = hasSep) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    AgentGlyph(item.agent, Theme.Text.secondary, 12.dp)
+                                    T(paneTitle, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f))
+                                    StatusAccessory(st)
+                                }
+                            }
+                        }
+                    }
+                    is HerdrTab -> key(item.id) {
+                        Box(Modifier.padding(start = WorkerIndent)) { tabRow(item, separator = hasSep, time = time) }
+                    }
                 }
             }
             if (folded > 0) {
@@ -1547,7 +1587,7 @@ internal fun RowScope.TabRow(
     landed: HerdrLanded? = null,
 ) {
     val panes = snapshot.panes(tab)
-    val lead = panes.firstOrNull { it.agent != null } ?: panes.firstOrNull()
+    val lead = snapshot.leadPane(tab)
     val title = snapshot.title(tab)
     val status = if (read && tab.agentStatus == AgentStatus.Done) AgentStatus.Idle else tab.agentStatus
     // Greyed: its state is the last the computer sent.
@@ -2735,7 +2775,13 @@ object AgentAttention {
     /** The tab whose row a tab is listed under. */
     fun home(tab: String, under: Map<String, String>): String = under[tab] ?: tab
 
-    /** The swarm workers listed under a tab's row, in herdr's order. */
+    /** The tab's agent panes other than its lead pane, in herdr's order. */
+    fun furtherPanes(tab: HerdrTab, snapshot: HerdrSnapshot): List<HerdrPane> {
+        val leadID = snapshot.leadPane(tab)?.id
+        return snapshot.panes(tab).filter { it.agent != null && it.id != leadID }
+    }
+
+    /** The swarm workers and nested child tabs listed under a tab's row, in herdr's order. */
     fun workers(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String>): List<HerdrTab> =
         if (tab.id !in under.values) emptyList() else snapshot.tabs.filter { under[it.id] == tab.id }
 

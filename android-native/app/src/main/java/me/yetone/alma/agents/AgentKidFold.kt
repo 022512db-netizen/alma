@@ -23,6 +23,14 @@ object AgentKidFold {
         return panes.none { it.agentStatus == AgentStatus.Blocked || (it.agent != null && it.agentStatus == AgentStatus.Working) }
     }
 
+    /** Whether a same-tab child agent pane is finished and eligible to fold. */
+    fun donePane(pane: HerdrPane, under: Map<String, String>, openRoute: String?): Boolean {
+        val worker = under[pane.tabID] != null
+        if (!worker && pane.parentPaneID == null) return false
+        if (openRoute != null && openRoute == AgentRoute.pane(pane.id)) return false
+        return pane.agentStatus != AgentStatus.Blocked && pane.agentStatus != AgentStatus.Working
+    }
+
     /** The children drawn as rows, and how many finished ones fold under
      *  the lead (0 when none do). open: the fold is open. */
     fun <T> shown(kids: List<T>, done: (T) -> Boolean, open: Boolean): Pair<List<T>, Int> {

@@ -840,6 +840,19 @@ func (c *CoreClaude) findClaudeSessions(terminals []*jsonx.Object) {
 				}
 			}
 			resumed := ClaudeArg(u.command, "--resume")
+			peerInCwd := false
+			cwdKey := herdrtranscript.SamePath(cwd)
+			for _, o := range liveTerminals {
+				oAddr := addressOf(o)
+				if oAddr == addressOf(t) || herdrtranscript.SamePath(cwdOf(o)) != cwdKey {
+					continue
+				}
+				par, _ := strAt(o, "parent")
+				if par == addressOf(t) || (c.agentOf(o) == "claude" && c.claudeSession(pidOrFg(o)) == nil && c.found[oAddr] == "") {
+					peerInCwd = true
+					break
+				}
+			}
 			pick := ""
 			for _, f := range recent {
 				if f.id == resumed {
@@ -847,7 +860,7 @@ func (c *CoreClaude) findClaudeSessions(terminals []*jsonx.Object) {
 					break
 				}
 			}
-			if pick == "" && len(recent) > 0 {
+			if pick == "" && len(recent) == 1 && !peerInCwd {
 				pick = recent[0].id
 			}
 			if pick != "" {
@@ -1037,6 +1050,33 @@ func (c *CoreClaude) followWritten(terminals []*jsonx.Object) {
 			from = math.Max(start, at)
 		} else {
 			from = math.Max(start, 0)
+		}
+		hasPeerInCwd := false
+		cwdKey := herdrtranscript.SamePath(cwd)
+		for _, o := range terminals {
+			oAddr := addressOf(o)
+			if oAddr == address || MachineOf(oAddr) != "" {
+				continue
+			}
+			if herdrtranscript.SamePath(cwdOf(o)) != cwdKey {
+				continue
+			}
+			isLive := isLiveTerminal(o)
+			if par, _ := strAt(o, "parent"); par == address {
+				created, hasCreated := numAt(o, "created_ms")
+				if isLive || !hasCreated || created == 0 || created >= from-2_000 {
+					hasPeerInCwd = true
+					break
+				}
+			}
+			if isLive && c.agentOf(o) == "claude" && named[oAddr] == "" {
+				hasPeerInCwd = true
+				break
+			}
+		}
+		if hasPeerInCwd {
+			delete(c.written, address)
+			continue
 		}
 		var since []claudeTranscript
 		for _, f := range c.claudeTranscriptsSince(cwd, from-2_000) {

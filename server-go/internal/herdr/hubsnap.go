@@ -371,19 +371,36 @@ type termMap struct {
 
 func (m *termMap) has(a string) bool { _, ok := m.by[a]; return ok }
 
-// parentIn is core-snapshot.ts parentIn.
-func parentIn(t *jsonx.Object, live *termMap) string {
-	p, _ := t.Val("parent").(string)
+// parentIn is core-snapshot.ts parentIn: walks up finished intermediate
+// parents in all to find the nearest live ancestor (X: @Orz_C).
+func parentIn(t *jsonx.Object, live, all *termMap) string {
+	if all == nil {
+		all = live
+	}
 	addr, _ := t.Val("address").(string)
-	if p == "" || p == addr {
-		return ""
-	}
-	slash := strings.LastIndexByte(addr, '/')
-	if slash > 0 && !strings.Contains(p, "/") && live.has(addr[:slash+1]+p) {
-		return addr[:slash+1] + p
-	}
-	if live.has(p) {
-		return p
+	visited := map[string]bool{addr: true}
+	cur := t
+	for hops := 0; hops < 16 && cur != nil; hops++ {
+		p, _ := cur.Val("parent").(string)
+		caddr, _ := cur.Val("address").(string)
+		if p == "" || p == caddr {
+			return ""
+		}
+		resolved := p
+		if slash := strings.LastIndexByte(caddr, '/'); slash > 0 && !strings.Contains(p, "/") {
+			cand := caddr[:slash+1] + p
+			if live.has(cand) || all.has(cand) {
+				resolved = cand
+			}
+		}
+		if visited[resolved] {
+			return ""
+		}
+		visited[resolved] = true
+		if live.has(resolved) {
+			return resolved
+		}
+		cur = all.by[resolved]
 	}
 	return ""
 }
@@ -399,16 +416,21 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 	if agentOf == nil {
 		agentOf = CoreAgentOf
 	}
+	allByAddr := &termMap{by: map[string]*jsonx.Object{}}
 	live := &termMap{by: map[string]*jsonx.Object{}}
 	for _, v := range terminals {
 		t := objOf(v)
 		if t == nil {
 			continue
 		}
+		a, _ := t.Val("address").(string)
+		if !allByAddr.has(a) {
+			allByAddr.order = append(allByAddr.order, a)
+		}
+		allByAddr.by[a] = t
 		if st, has := t.Get("state"); has && st != "live" {
 			continue
 		}
-		a, _ := t.Val("address").(string)
 		if !live.has(a) {
 			live.order = append(live.order, a)
 		}
@@ -482,7 +504,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		if sp, _ := labelOf(t, SpaceLabel); laidOut[addrOf(t)] || sp != "" {
 			continue
 		}
-		if parent := parentIn(t, live); parent != "" {
+		if parent := parentIn(t, live, allByAddr); parent != "" {
 			helpers[parent] = append(helpers[parent], addrOf(t))
 		}
 	}
@@ -500,6 +522,11 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 
 	snap := CoreSnap{Workspaces: []any{}, Tabs: []any{}, Panes: []any{}, Layouts: []any{}}
 	placed := map[string]bool{}
+	type pendingParent struct {
+		pane   *jsonx.Object
+		parent string
+	}
+	var pendingParents []pendingParent
 	type stab struct {
 		id        string
 		name      any
@@ -595,7 +622,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					title = jsonx.ToString(tv)
 				}
 				paneID := CorePrefix + address
-				parent := parentIn(t, live)
+				parent := parentIn(t, live, allByAddr)
 				p := jsonx.NewRecord(15)
 				p.Set("pane_id", paneID)
 				p.Set("terminal_id", address)
@@ -631,8 +658,12 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					sess = sessionOf(t, agent)
 				}
 				p.Set("agent_session", sess)
-				if parent != "" && placed[parent] {
-					p.Set("parent_pane_id", CorePrefix+parent)
+				if parent != "" {
+					if placed[parent] {
+						p.Set("parent_pane_id", CorePrefix+parent)
+					} else {
+						pendingParents = append(pendingParents, pendingParent{pane: p, parent: parent})
+					}
 				}
 				snap.Panes = append(snap.Panes, p)
 				statuses = append(statuses, status)
@@ -720,6 +751,12 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 			w.Set("machine", machine)
 		}
 		snap.Workspaces = append(snap.Workspaces, w)
+	}
+	// Emit parent_pane_id for children placed before their parent tab/space (X: @Orz_C).
+	for _, pp := range pendingParents {
+		if placed[pp.parent] {
+			pp.pane.Set("parent_pane_id", CorePrefix+pp.parent)
+		}
 	}
 	return snap
 }

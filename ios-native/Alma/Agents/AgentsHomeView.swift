@@ -656,7 +656,7 @@ struct AgentsHomeView: View {
                 return once.insert(hit.tab.id).inserted ? hit : nil
             }
             guard once.insert(lead.id).inserted else { return nil }
-            let pane = snapshot.panes(in: hit.tab).first { $0.agent != nil }
+            let pane = snapshot.leadPane(in: hit.tab).flatMap { $0.agent != nil ? $0 : nil }
             return SearchHit(tab: lead, route: hit.route ?? pane.map { AgentRoute.pane($0.id) }, snippet: hit.snippet)
         }
     }
@@ -882,7 +882,7 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func handOffButton(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         if let agents = fleet, !agents.isOffline(tab.id),
-           let lead = snapshot.panes(in: tab).first(where: { $0.agent != nil }),
+           let lead = snapshot.leadPane(in: tab), lead.agent != nil,
            let context = LeadContext.herdr(pane: lead.id, scope: HerdrScope.split(lead.id).scope) {
             Button(String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), systemImage: "arrowshape.turn.up.right") {
                 handOff = context
@@ -897,7 +897,7 @@ struct AgentsHomeView: View {
     private func archiveButton(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> some View {
         let panes = snapshot.panes(in: tab)
         if let agents = fleet, agents.canArchive(tab.id),
-           let lead = panes.first(where: { $0.agent != nil }), HerdrArchivedChat.canArchive(lead.agent) {
+           let lead = snapshot.leadPane(in: tab), lead.agent != nil, HerdrArchivedChat.canArchive(lead.agent) {
             Button("Archive", systemImage: "archivebox") {
                 Haptics.selection()
                 Task {
@@ -992,13 +992,17 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// Each swarm worker's tab to its coordinator's, for the workers listed
-    /// under their coordinator's row: not when either was put off until
-    /// later, which lists it on its own.
+    /// Each swarm worker's or child terminal's tab to its coordinator's/parent's,
+    /// for those listed under their lead's row: only when neither was put off
+    /// until later and the lead's workspace is visible in the current filter.
     private func swarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
         guard let under = fleet?.swarmUnder, !under.isEmpty else { return [:] }
         let later = later
-        return under.filter { later[$0.key] == nil && later[$0.value] == nil }
+        let spaces = Set(shown(snapshot).map(\.id))
+        return under.filter { child, parent in
+            later[child] == nil && later[parent] == nil &&
+            snapshot.tab(parent).map { spaces.contains($0.workspaceID) } == true
+        }
     }
 
     /// The pinned chats of the spaces shown, in the order they were pinned.
@@ -1932,6 +1936,9 @@ struct AgentsHomeView: View {
     private func route(for tab: HerdrTab, in snapshot: HerdrSnapshot) -> String {
         let panes = snapshot.panes(in: tab)
         if panes.count == 1, let only = panes.first { return AgentRoute.pane(only.id) }
+        if let lead = snapshot.leadPane(in: tab), panes.allSatisfy({ $0.id == lead.id || $0.agent != nil }) {
+            return AgentRoute.pane(lead.id)
+        }
         return AgentRoute.tab(tab.id)
     }
 }
@@ -1970,11 +1977,11 @@ enum AgentAttention {
         }
     }
 
-    /// The tab's agents after its lead (the first agent pane, the one its
-    /// row shows), each a row of its own, as on the desktop; then its swarm
-    /// workers' agents, tab by tab.
+    /// The tab's agents other than its lead pane, each a row of its own, as on
+    /// the desktop; then its nested child/worker tabs' agents, tab by tab.
     static func furtherAgents(_ tab: HerdrTab, _ snapshot: HerdrSnapshot, under: [String: String] = [:]) -> [HerdrPane] {
-        var out = Array(snapshot.panes(in: tab).filter { $0.agent != nil }.dropFirst())
+        let leadID = snapshot.leadPane(in: tab)?.id
+        var out = snapshot.panes(in: tab).filter { $0.agent != nil && $0.id != leadID }
         guard under.values.contains(tab.id) else { return out }
         for worker in snapshot.tabs where under[worker.id] == tab.id {
             out += snapshot.panes(in: worker).filter { $0.agent != nil }
@@ -2170,7 +2177,7 @@ private struct TabRow: View {
 
     var body: some View {
         let panes = snapshot.panes(in: tab)
-        let lead = panes.first { $0.agent != nil } ?? panes.first
+        let lead = snapshot.leadPane(in: tab)
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {

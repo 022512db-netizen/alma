@@ -415,10 +415,11 @@ export class PiSessionFinder {
             // omp keeps its sessions apart from pi's, under ~/.omp.
             const agent = p.agent as PiAgent;
             const peers = missing.filter(q => q.agent === agent && folder(q) === folder(p) && q.pane_id !== p.pane_id);
-            const alone = peers.length === 0;
+            const allPeers = panes.filter(q => q.agent === agent && folder(q) === folder(p) && q.pane_id !== p.pane_id);
+            const alone = allPeers.length === 0;
             const notOwn = new Set<string>();
             for (const [key, by] of claimedBy) if ([...by].some(id => id !== p.pane_id)) notOwn.add(key);
-            if (!alone) {
+            if (peers.length > 0) {
                 // Not its own: a session another pi here began as it came up,
                 // nor one begun later while another pi here ran, which may be
                 // that one's `/new`. The first pi's next session went to an
@@ -427,6 +428,17 @@ export class PiSessionFinder {
                 for (const f of piSessionsIn(this.home, folder(p), agent)) {
                     const owner = ownerOf(agent, folder(p), f.at);
                     if (owner !== null ? owner !== p.pane_id : peers.some(q => ranAt(q, f.at))) notOwn.add(f.id);
+                }
+            }
+            // A pane Alma already named never jumps to a session begun before
+            // its own session finished being written (e.g. a child/sibling
+            // session written while this pane stayed active in alma_named; X: @Orz_C).
+            if (p.alma_named) {
+                const hadWritten = piSessionWrittenAt(this.home, folder(p), p.alma_named, agent);
+                if (hadWritten !== null) {
+                    for (const f of piSessionsIn(this.home, folder(p), agent)) {
+                        if (f.id !== p.alma_named && f.at < hadWritten - 1_000) notOwn.add(f.id);
+                    }
                 }
             }
             // A pi that came up while Alma watched is in no older session
@@ -607,4 +619,153 @@ function readPiSessionTitle(file: string, size: number): string | null {
         }
     }
     return latestChange ?? headerTitle;
+}
+
+const PI_VALUE_FLAGS = new Set([
+    '-m',
+    '--model',
+    '--models',
+    '--provider',
+    '--thinking',
+    '--effort',
+    '--session',
+    '--session-id',
+    '--session-dir',
+    '--cwd',
+    '-C',
+    '--mode',
+    '-e',
+    '--extension',
+    '--skill',
+    '--add-dir',
+    '--tools',
+    '--system-prompt',
+    '--append-system-prompt',
+    '--api-key',
+    '--fork',
+    '-r',
+    '--resume',
+]);
+
+const PI_ASK_CHARS = 160;
+const PI_FIRST_ASK_MAX = 64 * 1024;
+const piFirstAskCache = new Map<string, { stamp: string; ask: string | null }>();
+
+function normPiAsk(text: string): string | null {
+    const s = text.replace(/\s+/g, ' ').trim().slice(0, PI_ASK_CHARS);
+    return s || null;
+}
+
+/**
+ * The initial task prompt passed on a `pi` or `omp` command line (e.g.
+ * `hc run --bg omp "fix bug X"`), normalized for matching against a session
+ * file's first user message when several child agents boot at once in one
+ * folder (X: @Orz_C). Null for interactive shells or bare `pi`/`omp`.
+ */
+export function piArgvPrompt(argv: readonly string[] | null | undefined): string | null {
+    if (!argv || argv.length < 2) return null;
+    const base = (a: string) =>
+        (a.split(/[\\/]/).pop() ?? '')
+            .replace(/\.(js|mjs|cjs|exe)$/i, '')
+            .toLowerCase();
+    const isPiWord = (a: string) => {
+        const b = base(a);
+        return b === 'pi' || b === 'omp' || /[\\/]pi-coding-agent[\\/]/.test(a);
+    };
+    let start = -1;
+    for (let i = 0; i < Math.min(argv.length, 4); i++) {
+        if (isPiWord(argv[i])) {
+            start = i + 1;
+            break;
+        }
+        const b = base(argv[i]);
+        if (b !== 'node' && b !== 'bun' && b !== 'deno' && b !== 'npx' && b !== 'bunx' && b !== 'pnpx' && b !== 'env' && !argv[i].startsWith('-')) break;
+    }
+    if (start < 0 || start >= argv.length) return null;
+    const words: string[] = [];
+    let literal = false;
+    for (let i = start; i < argv.length; i++) {
+        const a = argv[i];
+        if (!literal) {
+            if (a === '--') {
+                literal = true;
+                continue;
+            }
+            if (a.startsWith('-')) {
+                if (!a.includes('=') && PI_VALUE_FLAGS.has(a)) i++;
+                continue;
+            }
+        }
+        if (a.trim()) words.push(a);
+    }
+    return words.length ? normPiAsk(words.join(' ')) : null;
+}
+
+/** The first user message written in pi/omp session `id` in `cwd`, normalized; null when none yet. */
+export function piFirstAsk(home: string, cwd: string, id: string, agent: PiAgent = 'pi'): string | null {
+    const dir = piSessionDir(home, cwd, agent);
+    const f = piSessionFiles(dir)?.find(x => x.id === id);
+    if (!f) return null;
+    const file = path.join(dir, f.name);
+    let st: fs.Stats;
+    try {
+        st = fs.statSync(file);
+        if (!st.isFile()) return null;
+    } catch {
+        return null;
+    }
+    const stamp = `${st.mtimeMs}:${st.size}`;
+    const cached = piFirstAskCache.get(file);
+    if (cached && cached.stamp === stamp) return cached.ask;
+    let ask: string | null = null;
+    let fd = -1;
+    try {
+        fd = fs.openSync(file, 'r');
+        const len = Math.min(st.size, PI_FIRST_ASK_MAX);
+        const buf = Buffer.allocUnsafe(len);
+        const n = fs.readSync(fd, buf, 0, len, 0);
+        if (n > 0) {
+            for (const line of buf.subarray(0, n).toString('utf8').split('\n')) {
+                if (!line.startsWith('{') || !line.includes('"user"')) continue;
+                let o: { type?: unknown; message?: { role?: unknown; content?: unknown } };
+                try {
+                    o = JSON.parse(line) as { type?: unknown; message?: { role?: unknown; content?: unknown } };
+                } catch {
+                    continue;
+                }
+                if (o?.type !== 'message' || o.message?.role !== 'user') continue;
+                const c = o.message.content;
+                let text = '';
+                if (typeof c === 'string') text = c;
+                else if (Array.isArray(c)) {
+                    text = c
+                        .map(b => (b && typeof b === 'object' && (b as { type?: unknown }).type === 'text' && typeof (b as { text?: unknown }).text === 'string' ? (b as { text: string }).text : ''))
+                        .filter(Boolean)
+                        .join('\n');
+                }
+                ask = normPiAsk(text);
+                if (ask) break;
+            }
+        }
+    } catch {
+        ask = null;
+    } finally {
+        if (fd >= 0) {
+            try {
+                fs.closeSync(fd);
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+    if (piFirstAskCache.size > 2000) piFirstAskCache.clear();
+    piFirstAskCache.set(file, { stamp, ask });
+    return ask;
+}
+
+/** Whether a session's first user message matches a pane's launch prompt. */
+export function samePiAsk(first: string | null, ask: string | null): boolean {
+    if (!first || !ask) return false;
+    const n = Math.min(first.length, ask.length);
+    return n >= Math.min(12, ask.length) && first.slice(0, n) === ask.slice(0, n);
 }

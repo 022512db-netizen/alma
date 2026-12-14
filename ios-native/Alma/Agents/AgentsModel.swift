@@ -2146,15 +2146,31 @@ final class AgentChatModel {
                 continue
             }
             let changed = await follow(backend)
-            if changed { mustReplace = true } else { try? await Task.sleep(for: .seconds(1)) }
+            if changed {
+                mustReplace = true
+            } else if !mustReplace {
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 
     private var nudges = 0
+    @ObservationIgnored private var activeSocket: (any BackendSocket)?
 
     /// Something about the pane changed (its session, its status, a message
     /// sent) that may mean a transcript now exists.
     func nudge() { nudges += 1 }
+
+    /// Immediately restarts the live stream when the snapshot reports a
+    /// different non-empty session for this pane than the model holds.
+    func syncSession(_ id: String?) {
+        guard let id, !id.isEmpty, let current = session, current != id else { return }
+        mustReplace = true
+        nudges += 1
+        let s = activeSocket
+        activeSocket = nil
+        if let s { Task { await s.close() } }
+    }
 
     /// Waits for a nudge, or a while in case none comes, before asking the
     /// Mac again; the snapshot already says when anything happens.
@@ -2224,12 +2240,13 @@ final class AgentChatModel {
             }
             let incomingSession = json?["session_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             let sessionChanged = incomingSession != nil && session != nil && session != incomingSession
+            let shrank = end > 0 && page.end < end
             // A `since=` request asks for a delta after `end`, never a full
             // page: if the session changed meanwhile (e.g. an agy rewind
-            // branch flip), a reset was requested in flight, too many rows
-            // arrived, or an empty gap came back, replacing `items` with the
-            // delta would wipe the chat. Re-fetch the latest full page once.
-            if resume && (mustReplace || sessionChanged || page.items.count > Self.liveMax || (end > 0 && page.start > end && page.items.isEmpty)) {
+            // branch flip), the file shrank/was replaced, a reset was requested
+            // in flight, too many rows arrived, or an empty gap came back,
+            // re-fetch the latest full page once.
+            if resume && (mustReplace || sessionChanged || shrank || page.items.count > Self.liveMax || (end > 0 && page.start > end && page.items.isEmpty)) {
                 if sessionChanged {
                     session = incomingSession
                     dropRecaps(unless: incomingSession)
@@ -2256,7 +2273,7 @@ final class AgentChatModel {
             // messages between out with nothing to show they were missing.
             // Start over from the page, the older ones a scroll up.
             let gap = !items.isEmpty && end > 0 && page.start > end
-            if mustReplace || items.isEmpty || gap {
+            if mustReplace || items.isEmpty || gap || shrank {
                 replace(with: page.items)
                 if gap { appendCount += 1 }
                 olderCount = 0
@@ -2312,6 +2329,7 @@ final class AgentChatModel {
         c.path = "/ws/herdr/chat"
         c.queryItems = [URLQueryItem(name: "pane", value: paneID), URLQueryItem(name: "from", value: String(end))]
         guard let s = try? await backend.socket(path: c.string ?? c.path) else { return false }
+        activeSocket = s
         // A Mac that ticks says something every 10s. Over the relay a stream
         // whose far side is gone stays open and silent (the tunnel's
         // heartbeat only reaches the relay), and the chat stopped showing new
@@ -2335,6 +2353,7 @@ final class AgentChatModel {
             }
         }
         defer {
+            if activeSocket === s { activeSocket = nil }
             watchdog.cancel()
             Task { await s.close() }
         }
@@ -2346,8 +2365,11 @@ final class AgentChatModel {
             case "tick":
                 missSince = nil
                 ticks = true
-                // The Mac has read further than this stream delivered.
-                if let e = j["end"]?.double, Int64(e) > end { return false }
+                // File shrank/replaced under us, or the Mac has read further than this stream delivered.
+                if let e = j["end"]?.double {
+                    if end > 0 && Int64(e) < end { return true }
+                    if Int64(e) > end { return false }
+                }
             case "items":
                 missSince = nil
                 let fresh = (j["items"]?.array ?? []).compactMap(HerdrChatItem.init)

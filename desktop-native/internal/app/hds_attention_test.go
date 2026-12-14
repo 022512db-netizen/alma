@@ -334,3 +334,60 @@ func TestHdsLeadTeams(t *testing.T) {
 		t.Fatalf("under %v", under)
 	}
 }
+
+// X: @Orz_C — 1 main agent + 4 child agents (2 same-tab helpers + 2 separate-tab
+// children) must all nest into one tree under main, PrimaryPane must keep main
+// as the lead even when ordered after children or briefly lacking Agent, and
+// pinning a child tab must not rip it out of its parent's tree.
+func TestHdsParentUnderFiveAgentTree(t *testing.T) {
+	snap := herdr.Snapshot{
+		Workspaces: []herdr.Workspace{{ID: "w1", Label: "proj"}, {ID: "w2", Label: "other"}},
+		Tabs: []herdr.Tab{
+			{ID: "t-c3", WorkspaceID: "w1"},
+			{ID: "t-c4", WorkspaceID: "w2"},
+			{ID: "t-main", WorkspaceID: "w1"},
+		},
+		Panes: []herdr.Pane{
+			// Child c1 appears BEFORE main in the same tab!
+			{ID: "p-c1", TabID: "t-main", WorkspaceID: "w1", Agent: "omp", AgentStatus: herdr.StatusWorking, Parent: "p-main"},
+			{ID: "p-main", TabID: "t-main", WorkspaceID: "w1", Agent: "omp", AgentStatus: herdr.StatusIdle},
+			{ID: "p-c2", TabID: "t-main", WorkspaceID: "w1", Agent: "omp", AgentStatus: herdr.StatusDone, Parent: "p-main"},
+			{ID: "p-c3", TabID: "t-c3", WorkspaceID: "w1", Agent: "omp", AgentStatus: herdr.StatusWorking, Parent: "p-main"},
+			{ID: "p-c4", TabID: "t-c4", WorkspaceID: "w2", Agent: "omp", AgentStatus: herdr.StatusDone, Parent: "p-main"},
+		},
+	}
+	if lead := herdr.PrimaryPane(snap, snap.Tabs[2]); lead == nil || lead.ID != "p-main" {
+		t.Fatalf("PrimaryPane = %+v, want p-main", lead)
+	}
+	// Even if main temporarily has empty Agent while restarting, it remains lead over its children.
+	restarting := snap
+	restarting.Panes = append([]herdr.Pane(nil), snap.Panes...)
+	restarting.Panes[1].Agent = ""
+	if lead := herdr.PrimaryPane(restarting, snap.Tabs[2]); lead == nil || lead.ID != "p-main" {
+		t.Fatalf("PrimaryPane while restarting = %+v, want p-main", lead)
+	}
+
+	under := hdsParentUnder(snap)
+	if len(under) != 2 || under["t-c3"] != "t-main" || under["t-c4"] != "t-main" {
+		t.Fatalf("hdsParentUnder = %v", under)
+	}
+	rows := herdr.Conversations(snap, nil, "")
+	for i := range rows {
+		rows[i].Under = under[rows[i].Tab.ID]
+	}
+	units := hdsUnits(rows)
+	if got := hdsUnitIDs(units); got != "t-main[t-c3 t-main/p-c1 t-main/p-c2 t-c4]" {
+		t.Fatalf("5-agent tree split: got %q", got)
+	}
+
+	// Pinning a child tab alone must NOT tear it out of its parent's tree.
+	pinned, rest := hdsSplitPinned([]string{"t-c3"}, rows)
+	if len(pinned) != 0 || hdsUnitIDs(hdsUnits(rest)) != "t-main[t-c3 t-main/p-c1 t-main/p-c2 t-c4]" {
+		t.Fatalf("pinning child tore tree: pinned=%d rest=%q", len(pinned), hdsUnitIDs(hdsUnits(rest)))
+	}
+	// Pinning main takes all 4 children along.
+	pinned, rest = hdsSplitPinned([]string{"t-main"}, rows)
+	if len(rest) != 0 || hdsUnitIDs(hdsUnits(pinned)) != "t-main[t-c3 t-main/p-c1 t-main/p-c2 t-c4]" {
+		t.Fatalf("pinning main lost children: pinned=%q rest=%d", hdsUnitIDs(hdsUnits(pinned)), len(rest))
+	}
+}

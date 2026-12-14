@@ -1595,7 +1595,10 @@ private struct AgentChatView: View {
         .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
         .task(id: pane.agentStatus) { await readStatusLine() }
         .onChange(of: pane.agentStatus) { model.nudge() }
-        .onChange(of: pane.sessionID) { model.nudge() }
+        .onChange(of: pane.sessionID) {
+            model.syncSession(pane.sessionID)
+            model.nudge()
+        }
         .onChange(of: sentCount) { model.nudge() }
         .onChange(of: restart?.started, initial: true) {
             agents.anchorRestart(pane.id, after: model.items.last?.id)

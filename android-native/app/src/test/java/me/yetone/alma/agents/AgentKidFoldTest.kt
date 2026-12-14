@@ -81,4 +81,65 @@ class AgentKidFoldTest {
         assertEquals("3 finished", AgentKidFold.label(3, zh = false))
         assertEquals("3 个已完成", AgentKidFold.label(3, zh = true))
     }
+
+    @Test fun fiveAgentTreeMixedTabsAndLeadPanePriority() {
+        fun pane(id: String, tab: String, ws: String = "w1", agent: String? = "omp", status: String = "idle", parent: String? = null): JsonValue {
+            val fields = mutableListOf<Pair<String, Any?>>(
+                "pane_id" to id, "workspace_id" to ws, "tab_id" to tab, "agent_status" to status,
+            )
+            if (agent != null) fields += "agent" to agent
+            if (parent != null) fields += "parent_pane_id" to parent
+            return JsonValue.of(*fields.toTypedArray())
+        }
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(listOf(
+                    JsonValue.of("workspace_id" to "w1", "label" to "proj"),
+                    JsonValue.of("workspace_id" to "w2", "label" to "other"),
+                )),
+                "tabs" to JsonValue.Arr(listOf(
+                    JsonValue.of("tab_id" to "t-c3", "workspace_id" to "w1"),
+                    JsonValue.of("tab_id" to "t-c4", "workspace_id" to "w2"),
+                    JsonValue.of("tab_id" to "t-main", "workspace_id" to "w1"),
+                )),
+                "panes" to JsonValue.Arr(listOf(
+                    pane("p-c1", "t-main", status = "working", parent = "p-main"),
+                    pane("p-main", "t-main", status = "idle"),
+                    pane("p-c2", "t-main", status = "done", parent = "p-main"),
+                    pane("p-c3", "t-c3", status = "working", parent = "p-main"),
+                    pane("p-c4", "t-c4", ws = "w2", status = "done", parent = "p-main"),
+                )),
+            ),
+        )
+        val mainTab = snap.tab("t-main")!!
+        assertEquals("p-main", snap.leadPane(mainTab)?.id)
+
+        val under = AgentSwarmTeam.under(snap, emptyList())
+        assertEquals(mapOf("t-c3" to "t-main", "t-c4" to "t-main"), under)
+
+        val sameTabKids = AgentAttention.furtherPanes(mainTab, snap)
+        assertEquals(listOf("p-c1", "p-c2"), sameTabKids.map { it.id })
+        val workerTabs = AgentAttention.workers(mainTab, snap, under)
+        assertEquals(listOf("t-c3", "t-c4"), workerTabs.map { it.id })
+
+        val (working, settled) = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, emptyList(), null, emptySet(), under)
+        assertEquals(listOf("t-main"), working.map { it.id })
+        assertTrue(settled.isEmpty())
+
+        // Finished same-tab helper + finished separate-tab child fold together (2 finished -> folded=2).
+        val combined: List<Any> = sameTabKids + workerTabs
+        val (shown, folded) = AgentKidFold.shown(
+            combined,
+            { item ->
+                when (item) {
+                    is HerdrPane -> AgentKidFold.donePane(item, under, null)
+                    is HerdrTab -> AgentKidFold.done(item, snap, under, null)
+                    else -> false
+                }
+            },
+            open = false,
+        )
+        assertEquals(2, folded)
+        assertEquals(2, shown.size)
+    }
 }

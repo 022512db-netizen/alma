@@ -993,7 +993,10 @@ private fun AgentChatView(
             delay(if (working) 2000 else if (next != null) 1000 else 600)
         }
     }
-    LaunchedEffect(pane.sessionID) { model.nudge() }
+    LaunchedEffect(pane.sessionID) {
+        model.syncSession(pane.sessionID)
+        model.nudge()
+    }
     LaunchedEffect(sentCount) { if (sentCount > 0) model.nudge() }
     // The new process writes to the same session; read it promptly.
     LaunchedEffect(restart?.phase) { if (restart != null) model.nudge() }

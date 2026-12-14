@@ -353,6 +353,7 @@ export async function agyConversations(processes?: () => Map<string, AgyProcess[
     };
     const pids = new Set((await stdout('pgrep', ['-f', AGY_COMMAND])).split('\n').filter(Boolean));
     if (process.platform === 'linux') {
+        const bestPid = new Map<string, number>();
         for (const pid of pids) {
             try {
                 const env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').join(' ');
@@ -373,7 +374,14 @@ export async function agyConversations(processes?: () => Map<string, AgyProcess[
                     const at = mtime(target);
                     if (!best || at > best.at) best = { id, at };
                 }
-                if (best) out.conversations.set(pane, best.id);
+                if (best) {
+                    const n = Number(pid);
+                    const hadPid = bestPid.get(pane);
+                    if (hadPid === undefined || (Number.isFinite(n) && n > 0 && n < hadPid)) {
+                        bestPid.set(pane, Number.isFinite(n) && n > 0 ? n : Number.MAX_SAFE_INTEGER);
+                        out.conversations.set(pane, best.id);
+                    }
+                }
             } catch {
                 /* gone, or not ours */
             }
@@ -394,10 +402,18 @@ export async function agyConversations(processes?: () => Map<string, AgyProcess[
     if (pids.size === 0) return out;
     const held = parseLsofPresence(await stdout('lsof', ['-a', '-p', [...pids].join(','), '-d', '0-999', '-Fpn']));
     const panes = parseAgyPs(await stdout('ps', ['-ww', '-E', '-o', 'pid=,command=', '-p', [...pids].join(',')]));
+    const bestPid = new Map<string, number>();
     for (const [pid, pane] of panes) {
         out.panes.add(pane);
         const id = held.get(pid);
-        if (id) out.conversations.set(pane, id);
+        if (id) {
+            const n = Number(pid);
+            const hadPid = bestPid.get(pane);
+            if (hadPid === undefined || (Number.isFinite(n) && n > 0 && n < hadPid)) {
+                bestPid.set(pane, Number.isFinite(n) && n > 0 ? n : Number.MAX_SAFE_INTEGER);
+                out.conversations.set(pane, id);
+            }
+        }
     }
     return out;
 }
@@ -693,6 +709,8 @@ export class AgySessions {
     private wanted: AgyPane[] = [];
     /** When each pane was first seen running agy. */
     private since = new Map<string, number>();
+    /** Conversations previously held by another pane (e.g. a finished child), never guessed onto a folder-mate. */
+    private everClaimed = new Map<string, string>();
 
     constructor(
         private readonly changed: () => void,
@@ -766,9 +784,30 @@ export class AgySessions {
 
     private resolve(look: AgyLook): Map<string, AgyFound> {
         const next = new Map<string, AgyFound>();
-        for (const [pane, id] of look.conversations) next.set(pane, { id, sure: true });
-        // A pane no agy process names: its folder's newest conversation.
-        const open = this.wanted.filter(p => !look.panes.has(p.id) && !look.conversations.has(p.id) && p.cwd);
+        for (const [pane, id] of look.conversations) {
+            next.set(pane, { id, sure: true });
+            this.everClaimed.set(id, pane);
+        }
+        for (const p of this.wanted) {
+            if (p.session) this.everClaimed.set(p.session, p.id);
+        }
+        if (this.everClaimed.size > 500) {
+            const drop = this.everClaimed.size - 500;
+            let n = 0;
+            for (const k of this.everClaimed.keys()) {
+                this.everClaimed.delete(k);
+                if (++n >= drop) break;
+            }
+        }
+        // A pane no agy process names: its folder's newest conversation, only
+        // when no other live agy pane shares the folder.
+        const wantedKeys = new Map<string, string>();
+        for (const p of this.wanted) if (p.cwd) wantedKeys.set(p.id, folderKey(p.cwd));
+        const open = this.wanted.filter(p => {
+            if (look.panes.has(p.id) || look.conversations.has(p.id) || !p.cwd) return false;
+            const here = wantedKeys.get(p.id);
+            return !this.wanted.some(o => o.id !== p.id && wantedKeys.get(o.id) === here);
+        });
         if (open.length === 0) return next;
         let recent: AgyRecent[];
         try {
@@ -780,6 +819,7 @@ export class AgySessions {
             new Set([
                 ...[...next].filter(([p]) => p !== pane).map(([, f]) => f.id),
                 ...this.wanted.filter(p => p.id !== pane && p.session).map(p => p.session as string),
+                ...[...this.everClaimed].filter(([, owner]) => owner !== pane).map(([id]) => id),
             ]);
         const guesses = guessAgyConversations(
             open.map(p => ({ id: p.id, cwd: p.cwd as string, since: this.since.get(p.id) ?? this.now() })),

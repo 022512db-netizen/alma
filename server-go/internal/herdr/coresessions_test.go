@@ -378,7 +378,7 @@ func TestCoreSessionsMirrorsNode(t *testing.T) {
 		"execFile('ps', ['-o', 'etime=', '-p', String(pid)], { timeout: 2_000 }, (err, out) => {",
 		"const unchecked = agent === 'codex' && t.labels?.[FOUND_BY_LABEL] !== FOUND_BY;",
 		"const known = start ?? (this.piWatchFrom !== null && seen > this.piWatchFrom ? seen - 60_000 : null);",
-		"if (start - PI_START_SLACK_MS <= at && at <= start + PI_BOOT_MS && (!owner || start > owner.start)) owner = { pane_id: q.pane_id, start };",
+		"if (start - PI_START_SLACK_MS <= at && at <= start + PI_BOOT_MS) cands.push({ pane_id: q.pane_id, start });",
 		"? piSessionIn(this.home, p.cwd!, Math.max(began - 60_000, left.from + 1), notOwn, alone, left.from + 1, kind)",
 		"if (by === undefined && t?.labels?.[FOUND_BY_LABEL]?.startsWith('pi-ext:')) labels[FOUND_BY_LABEL] = '';",
 		"const flags = kind === 'omp' ? ['--session', '--resume'] : ['--session'];",

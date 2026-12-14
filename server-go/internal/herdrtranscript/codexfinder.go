@@ -957,7 +957,7 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 	var best *Rollout
 	for i, r := range list {
 		k, isKnown := known[r.ID]
-		if r.TUI && r.Cwd == p.Cwd && r.ID != current && !claimed[r.ID] && !(isKnown && k.Archived) && !(isKnown && k.Side) && r.Written > last+codexMoveMs {
+		if r.TUI && r.Cwd == p.Cwd && r.ID != current && !claimed[r.ID] && !(isKnown && k.Archived) && !(isKnown && k.Side) && r.Written > last+codexMoveMs && !(r.Started >= since && last > 0 && last > r.Started+codexFollowMs) {
 			if best == nil || r.Written > best.Written {
 				best = &list[i]
 			}
@@ -980,7 +980,7 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 		return nil
 	}
 	for _, o := range could {
-		if o.Status == "" || o.Status == "working" {
+		if o.session() == "" || o.Status == "" || o.Status == "working" || o.Status == "blocked" {
 			return nil
 		}
 	}

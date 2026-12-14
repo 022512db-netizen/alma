@@ -681,22 +681,62 @@ func NeedsYou(s Snapshot) []Pane {
 	return out
 }
 
-// PrimaryPane is the pane a tab shows: the one with an agent, else the first.
+// PrimaryPane is the pane a tab shows: a root agent pane in the tab (not a
+// child of another pane in the same tab, preferring one that is itself a
+// parent), else a parent pane in the tab, else any agent pane, else the first.
 func PrimaryPane(s Snapshot, t Tab) *Pane {
-	var first *Pane
+	var panes []*Pane
+	var inTab map[string]bool
 	for i := range s.Panes {
 		p := &s.Panes[i]
 		if p.TabID != t.ID {
 			continue
 		}
-		if p.Agent != "" {
-			return p
+		panes = append(panes, p)
+		if inTab == nil {
+			inTab = map[string]bool{}
 		}
-		if first == nil {
-			first = p
+		inTab[p.ID] = true
+	}
+	if len(panes) == 0 {
+		return nil
+	}
+	var isParent map[string]bool
+	for _, p := range panes {
+		if p.Parent != "" && inTab[p.Parent] {
+			if isParent == nil {
+				isParent = map[string]bool{}
+			}
+			isParent[p.Parent] = true
 		}
 	}
-	return first
+	var rootAgent, parentPane, anyAgent *Pane
+	for _, p := range panes {
+		if p.Agent != "" && !inTab[p.Parent] {
+			if isParent[p.ID] {
+				return p
+			}
+			if rootAgent == nil {
+				rootAgent = p
+			}
+		}
+		if isParent[p.ID] && parentPane == nil {
+			parentPane = p
+		}
+		if p.Agent != "" && anyAgent == nil {
+			anyAgent = p
+		}
+	}
+	if rootAgent != nil {
+		return rootAgent
+	}
+	if parentPane != nil {
+		return parentPane
+	}
+	if anyAgent != nil {
+		return anyAgent
+	}
+	return panes[0]
 }
 
 // Moving returns ids with moved put at offset among those inGroup, the rest

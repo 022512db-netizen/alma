@@ -217,4 +217,39 @@ class AgentChatClearRegressionTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test fun resumeShrinkAndSyncSessionRestartStream() = runBlocking {
+        val session = AtomicReference("s1")
+        val shrank = java.util.concurrent.atomic.AtomicBoolean(false)
+        val backend = ScriptedBackend { path ->
+            if (session.get() == "s2") {
+                pageResp("s2", 0, 30, listOf("s2-1" to "switched"))
+            } else if (shrank.get()) {
+                pageResp("s1", 0, 40, listOf("n1" to "replaced"))
+            } else if ("since=" in path) {
+                pageResp("s1", 100, 100, emptyList())
+            } else {
+                pageResp("s1", 0, 100, listOf("m1" to "old1", "m2" to "old2"))
+            }
+        }
+
+        val model = AgentChatModel("p1")
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.items.size == 2 && backend.sockets.isNotEmpty() }
+
+            // Tick reporting end < current end signals replacement -> full reload replaces items.
+            shrank.set(true)
+            backend.sockets.last().emit("""{"type":"tick","end":40}""")
+            waitUntil { model.items.map { it.id } == listOf("n1") && backend.sockets.size >= 2 }
+
+            // syncSession immediately restarts stream on new session.
+            session.set("s2")
+            model.syncSession("s2")
+            waitUntil { model.items.map { it.id } == listOf("s2-1") }
+            assertEquals(listOf("s2-1"), model.items.map { it.id })
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }
