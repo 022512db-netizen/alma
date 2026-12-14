@@ -119,7 +119,7 @@ func webPage(wasm, loader string) string {
     <meta name="apple-mobile-web-app-title" content="Alma" />
     <style>
       html { -webkit-tap-highlight-color: transparent; }
-      html, body { margin: 0; height: 100%%; background: light-dark(#ffffff, #282c34); }
+      html, body { margin: 0; height: 100%%; overflow: hidden; overscroll-behavior: none; background: light-dark(#ffffff, #282c34); }
       body { display: flex; align-items: center; justify-content: center; color: #8e8e93;
         font: 13px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
       .spinner { width: 24px; height: 24px; animation: spin .8s steps(12) infinite; }

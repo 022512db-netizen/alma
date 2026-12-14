@@ -29,7 +29,7 @@ type window struct {
 const css = `
 .mygo-window{position:absolute;inset:0;overflow:hidden;contain:strict}
 body>.mygo-window{position:fixed}
-.mygo-window>canvas{display:block;width:100%;height:100%;touch-action:none;outline:none;user-select:none;-webkit-user-select:none}
+.mygo-window>canvas{display:block;width:100%;height:100%;touch-action:none;overscroll-behavior:none;outline:none;user-select:none;-webkit-user-select:none}
 .mygo-window>textarea{position:absolute;left:0;top:0;width:1px;height:1em;padding:0;margin:0;border:0;outline:none;resize:none;overflow:hidden;opacity:0;color:transparent;background:transparent;caret-color:transparent;white-space:pre;font-size:16px;z-index:-1}
 `
 

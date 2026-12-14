@@ -199,6 +199,9 @@ func (g *TouchGesture) Cancel() []SurfaceEvent {
 // Has reports whether finger id is down.
 func (g *TouchGesture) Has(id uint64) bool { return g.find(id) >= 0 }
 
+// Fingers reports how many fingers are currently down.
+func (g *TouchGesture) Fingers() int { return len(g.fingers) }
+
 // Coasting reports whether the content coasts on after a flick, which
 // Coast moves on at each of the display's refreshes, or a timer's.
 func (g *TouchGesture) Coasting() bool { return g.coasting }

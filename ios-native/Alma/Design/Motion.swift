@@ -258,16 +258,15 @@ extension View {
         }
     }
 
-    /// Reports a finger taking hold of the scroll view (true) and the
-    /// scroll coming to rest after it (false). Nothing before iOS 18.
+    /// Reports a finger, trackpad or mouse wheel taking hold of the scroll
+    /// view (true) and the scroll coming to rest after it (false). Nothing
+    /// before iOS 18.
     @ViewBuilder
     func onScrollDrag(_ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18, *) {
             self.onScrollPhaseChange { old, new in
-                if new == .interacting {
-                    action(true)
-                } else if new == .idle, old == .interacting || old == .decelerating {
-                    action(false)
+                if let held = ScrollDragPhase.transition(old: old, new: new) {
+                    action(held)
                 }
             }
         } else {
@@ -343,6 +342,20 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+/// Maps `ScrollPhase` transitions to user-scroll start (`true`) and rest
+/// (`false`). Touch drags and trackpad swipes enter `.interacting`; on iPadOS
+/// a discrete mouse scroll wheel can enter `.decelerating` directly from
+/// `.idle` or `.tracking`, so that transition also counts as user scrolling.
+@available(iOS 18, *)
+enum ScrollDragPhase {
+    static func transition(old: ScrollPhase, new: ScrollPhase) -> Bool? {
+        if new == .interacting { return true }
+        if new == .decelerating, old != .interacting, old != .animating { return true }
+        if new == .idle, old == .interacting || old == .decelerating { return false }
+        return nil
     }
 }
 

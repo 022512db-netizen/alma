@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -857,6 +859,21 @@ fun ChatView(
                         .onSizeChanged { listHeight = it.height.toFloat() }
                         .pinsOnInset(listState, { composerHeight }) { if (follow && !dragging) pinIndex() else null }
                         .interactiveKeyboardDismiss()
+                        // A mouse wheel or trackpad scroll upward lets go of auto-follow
+                        // immediately without waiting to leave the bottom slack zone.
+                        .pointerInput(listState) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Scroll && event.changes.any { it.scrollDelta.y < 0f }) {
+                                        memo.userInteracted = true
+                                        memo.interactionGen += 1
+                                        pinToBubble = false
+                                        if (follow) follow = false
+                                    }
+                                }
+                            }
+                        }
                         // A tap anywhere in the conversation puts the keyboard away.
                         .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
                     state = listState,

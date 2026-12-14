@@ -1088,9 +1088,13 @@ private struct AgentChatView: View {
     }
     final class Gap {
         var value: CGFloat = 0
-        /// Where the end sits in the scroll view, to measure again when the
-        /// reading area changes and the end doesn't move.
+        /// Where the top and end sit in the scroll view, to measure again
+        /// when the reading area changes and to catch upward scrolls from any
+        /// input (touch, trackpad, mouse wheel).
+        var topY: CGFloat = 0
         var endY: CGFloat = 0
+        var hasFrame = false
+        var resizedUntil = Date.distantPast
     }
     /// What Claude Code offers to send next, read off its prompt line.
     @State private var suggestion: String?
@@ -2177,11 +2181,26 @@ private struct AgentChatView: View {
                         blankWatch.attach($0)
                     }
                 }
-                // Where the end of the conversation sits in the reading area,
+                // Where the conversation sits in the reading area,
                 // on every scroll and every growth.
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("agentChat")).maxY } action: { maxY in
-                    endGap.endY = maxY
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("agentChat")) } action: { frame in
+                    let prevTop = endGap.topY
+                    let had = endGap.hasFrame
+                    endGap.topY = frame.minY
+                    endGap.endY = frame.maxY
+                    endGap.hasFrame = true
                     measureEnd()
+                    // Safety net alongside `onScrollDrag`: the top edge moving
+                    // DOWN while the end is out of reach can only be the reader
+                    // scrolling up (touch, trackpad, mouse wheel, or scrollbar),
+                    // never growth at the bottom.
+                    let farAboveEnd = viewport > 0 && endGap.value > Self.bottomSlack * 3
+                    let pulledUp = had && frame.minY > prevTop + 1 && (Date() >= endGap.resizedUntil || farAboveEnd)
+                    if following, !atBottom, pulledUp, !prependHold.isHolding {
+                        railJumpTask?.cancel()
+                        railJumpTask = nil
+                        following = false
+                    }
                 }
             }
             .coordinateSpace(.named("agentChat"))
@@ -2189,8 +2208,11 @@ private struct AgentChatView: View {
             // inset is outside it.
             // A short conversation sits at the top and doesn't move as the
             // reading area settles, so its end is measured again from here.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                viewport = $0
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                if viewport > 0, abs(h - viewport) > 1 {
+                    endGap.resizedUntil = Date().addingTimeInterval(1.5)
+                }
+                viewport = h
                 measureEnd()
             }
             .chatScrollAnchor(following: following)
@@ -2295,6 +2317,9 @@ private struct AgentChatView: View {
             }
             .onChange(of: pane.id) { _, _ in
                 unseenBelow = 0
+                endGap.hasFrame = false
+                endGap.topY = 0
+                endGap.endY = 0
                 railJumpTask?.cancel()
                 railJumpTask = nil
                 railTracker.reset()

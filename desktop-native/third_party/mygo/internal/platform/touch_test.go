@@ -212,6 +212,35 @@ func TestTouchCancel(t *testing.T) {
 	}
 }
 
+// Fingers tracks active touch points across begin, pinch, lift and cancel
+// so Safari gesture handlers avoid double-zooming two-finger touch pinches.
+func TestTouchFingers(t *testing.T) {
+	var g TouchGesture
+	if g.Fingers() != 0 {
+		t.Fatalf("initial Fingers = %d, want 0", g.Fingers())
+	}
+	g.Begin(1, 100, 100, at(0))
+	if g.Fingers() != 1 {
+		t.Fatalf("after 1st Begin: Fingers = %d, want 1", g.Fingers())
+	}
+	g.Begin(1, 100, 100, at(5)) // duplicate id ignored
+	if g.Fingers() != 1 {
+		t.Fatalf("after duplicate Begin: Fingers = %d, want 1", g.Fingers())
+	}
+	g.Begin(2, 200, 100, at(10))
+	if g.Fingers() != 2 {
+		t.Fatalf("after 2nd Begin: Fingers = %d, want 2", g.Fingers())
+	}
+	g.End(2, 200, 100, at(20), false)
+	if g.Fingers() != 1 {
+		t.Fatalf("after lifting 2nd finger: Fingers = %d, want 1", g.Fingers())
+	}
+	g.Cancel()
+	if g.Fingers() != 0 {
+		t.Fatalf("after Cancel: Fingers = %d, want 0", g.Fingers())
+	}
+}
+
 func equalKinds(a, b []SurfaceEventKind) bool {
 	if len(a) != len(b) {
 		return false

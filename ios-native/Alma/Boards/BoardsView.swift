@@ -480,6 +480,7 @@ private struct BoardColumnsView<CardMenu: View>: View {
                 .padding(.bottom, 40)
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .top)
             }
+            .scrollDisabled(false)
             .scrollClipDisabled()
         }
         .padding(6)

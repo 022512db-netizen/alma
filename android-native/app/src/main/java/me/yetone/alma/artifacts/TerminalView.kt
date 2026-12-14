@@ -1156,27 +1156,7 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (selecting) return true
             if (swipeIsWheel && distanceY != 0f && abs(distanceY) >= abs(distanceX)) {
-                // A program that reads the mouse (vim, tmux, less) scrolls
-                // itself; one on the alternate screen without the mouse (a
-                // full-screen TUI) has no scrollback, and takes the wheel as
-                // arrow keys, as a desktop terminal's alternate scroll sends.
-                wheelCarry += distanceY
-                val (col, row) = cellAt(e2.x, e2.y)
-                while (abs(wheelCarry) >= cellH) {
-                    val up = wheelCarry < 0
-                    wheelCarry += if (up) cellH else -cellH
-                    if (emulator.isMouseTrackingActive) {
-                        withForwardedWrites {
-                            emulator.sendMouseEvent(
-                                if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
-                                col + 1, row - topRow + 1, true,
-                            )
-                        }
-                    } else {
-                        val app = emulator.isCursorKeysApplicationMode
-                        onInput?.invoke(if (up) (if (app) "\u001bOA" else "\u001b[A") else (if (app) "\u001bOB" else "\u001b[B"))
-                    }
-                }
+                sendWheelDelta(distanceY, e2.x, e2.y)
                 return true
             }
             scrollXPx += distanceX
@@ -1253,6 +1233,53 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
             return true
         }
         return gestures.onTouchEvent(event) || super.onTouchEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val vscroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val hscroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            if (vscroll != 0f || hscroll != 0f) {
+                // Android AXIS_VSCROLL > 0 means scroll up (away from user),
+                // which corresponds to negative distanceY / negative scrollYPx delta.
+                val (dx, dy) = TerminalWheelScroll.deltaPx(hscroll, vscroll, cellW, cellH)
+                if (swipeIsWheel && dy != 0f && abs(dy) >= abs(dx)) {
+                    sendWheelDelta(dy, event.x, event.y)
+                } else {
+                    scroller.forceFinished(true)
+                    scrollXPx += dx
+                    scrollYPx += dy
+                    clampScroll()
+                    invalidate()
+                }
+                return true
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    private fun sendWheelDelta(distanceY: Float, x: Float, y: Float) {
+        // A program that reads the mouse (vim, tmux, less) scrolls
+        // itself; one on the alternate screen without the mouse (a
+        // full-screen TUI) has no scrollback, and takes the wheel as
+        // arrow keys, as a desktop terminal's alternate scroll sends.
+        wheelCarry += distanceY
+        val (col, row) = cellAt(x, y)
+        while (abs(wheelCarry) >= cellH) {
+            val up = wheelCarry < 0
+            wheelCarry += if (up) cellH else -cellH
+            if (emulator.isMouseTrackingActive) {
+                withForwardedWrites {
+                    emulator.sendMouseEvent(
+                        if (up) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON,
+                        col + 1, row - topRow + 1, true,
+                    )
+                }
+            } else {
+                val app = emulator.isCursorKeysApplicationMode
+                onInput?.invoke(if (up) (if (app) "\u001bOA" else "\u001b[A") else (if (app) "\u001bOB" else "\u001b[B"))
+            }
+        }
     }
 
     private inline fun withForwardedWrites(block: () -> Unit) {
@@ -1440,3 +1467,14 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         const val KeyCharacterMapCombining = android.view.KeyCharacterMap.COMBINING_ACCENT
     }
 }
+
+/** Converts Android [MotionEvent.AXIS_HSCROLL]/[MotionEvent.AXIS_VSCROLL]
+ *  wheel deltas into pixel scroll deltas matching [GestureDetector.OnGestureListener.onScroll]
+ *  (positive AXIS_VSCROLL scrolls up -> negative dy). */
+internal object TerminalWheelScroll {
+    const val LINES_PER_NOTCH = 3f
+
+    fun deltaPx(hScroll: Float, vScroll: Float, cellW: Float, cellH: Float): Pair<Float, Float> =
+        (hScroll * cellW * LINES_PER_NOTCH) to (-vScroll * cellH * LINES_PER_NOTCH)
+}
+

@@ -1315,7 +1315,12 @@ struct ChatView: View {
                             // `.interacting -> .decelerating -> .idle` lifecycle.
                             // Ending here on finger-lift while decelerating upward
                             // flipped `follow` back on while still near bottom (Discord: jujuxia).
-                            if #available(iOS 18, *) { return }
+                            // If the scroll view never started moving (e.g. a sideways
+                            // drag on iPad), clear `dragging` so pins aren't left blocked.
+                            if #available(iOS 18, *) {
+                                if !scrollMemo.scrolling { dragging = false }
+                                return
+                            }
                             dragging = false
                             if railHeld { return }
                             if scrollMemo.atRestEnd(viewport: viewport), !follow { withAnimation(Motion.snappy) { follow = true } }

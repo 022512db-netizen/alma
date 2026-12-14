@@ -2368,6 +2368,16 @@ struct AgentScreenView: View {
                         TerminalGrid(lines: feed.styled(paneColumns: columns, phoneColumns: nil, font: font, scheme: scheme), fontSize: shownSize, columns: columns, selectable: !stripShown)
                     }
                     Color.clear.frame(width: 1, height: 1).id("end")
+                        .background {
+                            AgentScreenIndirectWheel(
+                                active: feed.wheel && !arrowing,
+                                step: max(1, font.lineHeight * 1.5)
+                            ) { up, turns in
+                                feed.sendWheel(agents, paneID: pane.id, up: up, turns: turns)
+                            }
+                            .frame(width: 0, height: 0)
+                            .allowsHitTesting(false)
+                        }
                 }
                 .padding(Self.inset)
                 .frame(minWidth: viewport.width, alignment: .leading)
@@ -3354,6 +3364,128 @@ private struct KeepPlaceAboveHistory: ViewModifier {
     /// the content grew from `old.height` to `newHeight` above them.
     nonisolated static func kept(old: (height: CGFloat, y: CGFloat), newHeight: CGFloat) -> CGFloat {
         newHeight - (old.height - old.y)
+    }
+}
+
+/// Accumulates vertical scroll deltas into discrete terminal wheel turns
+/// (positive delta pulls earlier lines into view: `up == true`).
+struct TerminalWheelAccumulator {
+    private(set) var carry: CGFloat = 0
+
+    mutating func reset() { carry = 0 }
+
+    mutating func consume(deltaY: CGFloat, step: CGFloat) -> (up: Bool, turns: Int)? {
+        let s = max(1, step)
+        carry += deltaY
+        let turns = Int(carry / s)
+        guard turns != 0 else { return nil }
+        carry -= CGFloat(turns) * s
+        return (up: turns > 0, turns: abs(turns))
+    }
+}
+
+/// Attaches an indirect-scroll pan recognizer (trackpad two-finger scroll and
+/// mouse scroll wheel on iPad) to the enclosing `UIScrollView`, active only
+/// while `feed.wheel` handles scrolling for full-screen terminal programs.
+/// Direct touch stays untouched (`allowedTouchTypes = []`).
+struct AgentScreenIndirectWheel: UIViewRepresentable {
+    let active: Bool
+    let step: CGFloat
+    let onWheel: (Bool, Int) -> Void
+
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe()
+        v.isUserInteractionEnabled = false
+        v.update(active: active, step: step, onWheel: onWheel)
+        return v
+    }
+
+    func updateUIView(_ v: Probe, context: Context) {
+        v.update(active: active, step: step, onWheel: onWheel)
+    }
+
+    static func dismantleUIView(_ v: Probe, coordinator: ()) {
+        v.detach()
+    }
+
+    @MainActor final class Probe: UIView, UIGestureRecognizerDelegate {
+        private var active = false
+        private var step: CGFloat = 24
+        private var onWheel: ((Bool, Int) -> Void)?
+        private var acc = TerminalWheelAccumulator()
+        private weak var scrollView: UIScrollView?
+        private var recognizer: UIPanGestureRecognizer?
+
+        func update(active: Bool, step: CGFloat, onWheel: @escaping (Bool, Int) -> Void) {
+            self.active = active
+            self.step = max(1, step)
+            self.onWheel = onWheel
+            recognizer?.isEnabled = active
+            if window != nil, recognizer == nil { attach() }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { attach() } else { detach() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if window != nil, recognizer == nil { attach() }
+        }
+
+        private func attach() {
+            var cur = superview
+            while let v = cur, !(v is UIScrollView) { cur = v.superview }
+            guard let sv = cur as? UIScrollView else { return }
+            if scrollView === sv, recognizer != nil { return }
+            detach()
+            let g = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+            g.allowedScrollTypesMask = .all
+            g.allowedTouchTypes = []
+            g.cancelsTouchesInView = false
+            g.isEnabled = active
+            g.delegate = self
+            sv.addGestureRecognizer(g)
+            scrollView = sv
+            recognizer = g
+        }
+
+        func detach() {
+            if let g = recognizer {
+                g.view?.removeGestureRecognizer(g)
+                recognizer = nil
+            }
+            scrollView = nil
+            acc.reset()
+        }
+
+        override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard g === recognizer else { return super.gestureRecognizerShouldBegin(g) }
+            guard active, let pan = g as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            let d = v == .zero ? pan.translation(in: pan.view) : v
+            return abs(d.y) >= abs(d.x)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other !== scrollView?.panGestureRecognizer
+        }
+
+        @objc private func panned(_ g: UIPanGestureRecognizer) {
+            switch g.state {
+            case .began:
+                acc.reset()
+            case .changed:
+                let dy = g.translation(in: g.view).y
+                g.setTranslation(.zero, in: g.view)
+                if let (up, turns) = acc.consume(deltaY: dy, step: step) {
+                    onWheel?(up, turns)
+                }
+            default:
+                acc.reset()
+            }
+        }
     }
 }
 

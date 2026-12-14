@@ -958,6 +958,7 @@ final class MirrorTerminalView: TerminalView {
         smartDashesType = .no
         smartInsertDeleteType = .no
         addGestureRecognizer(wheelPan)
+        addGestureRecognizer(indirectWheelPan)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -1057,6 +1058,14 @@ final class MirrorTerminalView: TerminalView {
         g.maximumNumberOfTouches = 1
         return g
     }()
+    /// Trackpad two-finger scroll and mouse scroll wheel on iPad when a
+    /// full-screen TUI (`swipeIsWheel`) owns scrolling.
+    private(set) lazy var indirectWheelPan: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(wheelPanned(_:)))
+        g.allowedScrollTypesMask = .all
+        g.allowedTouchTypes = []
+        return g
+    }()
     private var wheelCarry: CGFloat = 0
 
     /// SwiftTerm's own pan sends a left-button drag to a program that reads
@@ -1064,10 +1073,11 @@ final class MirrorTerminalView: TerminalView {
     override func mouseModeChanged(source: Terminal) {}
 
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-        if g === wheelPan {
-            guard swipeIsWheel else { return false }
-            let v = wheelPan.velocity(in: self)
-            return abs(v.y) >= abs(v.x)
+        if g === wheelPan || g === indirectWheelPan {
+            guard swipeIsWheel, let pan = g as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: self)
+            let d = v == .zero ? pan.translation(in: self) : v
+            return abs(d.y) >= abs(d.x)
         }
         // The scrollback stays put while the swipe is the program's.
         if g === panGestureRecognizer, swipeIsWheel { return false }

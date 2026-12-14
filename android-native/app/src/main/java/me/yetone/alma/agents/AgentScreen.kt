@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.layout.layout
@@ -2809,6 +2810,28 @@ fun AgentScreenView(
                             }
                         }
                     }
+                    // Indirect wheel/trackpad scrolls (tablet keyboard/mouse) turn the
+                    // same wheel when the app owns its own scrolling (feed.wheel == true).
+                    .pointerInput(feed.wheel) {
+                        if (!feed.wheel) return@pointerInput
+                        var carry = 0f
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type != PointerEventType.Scroll) continue
+                                var dy = 0f
+                                event.changes.forEach { ch ->
+                                    dy += ch.scrollDelta.y
+                                    ch.consume()
+                                }
+                                val (turns, nextCarry) = AgentScreenWheel.step(carry, dy)
+                                carry = nextCarry
+                                if (turns != 0) {
+                                    feed.sendWheel(up = turns < 0, turns = abs(turns))
+                                }
+                            }
+                        }
+                    }
                     .keepsBottomOnResize(vScroll)
                     .verticalScroll(vScroll, enabled = !feed.wheel || pansSideways)
                     .then(if (pansSideways) Modifier.horizontalScroll(hScroll) else Modifier),
@@ -3083,3 +3106,16 @@ fun AgentKeyStrip(
     val currentLock by rememberUpdatedState(onCtrlLockedChange)
     DisposableEffect(Unit) { onDispose { currentChange(false); currentLock(false) } }
 }
+
+/** Accumulates Compose [PointerEventType.Scroll] deltas (negative = scroll up)
+ *  into discrete terminal wheel turns while keeping sub-notch remainder for
+ *  smooth trackpad scrolling. */
+internal object AgentScreenWheel {
+    fun step(carry: Float, deltaY: Float): Pair<Int, Float> {
+        if (!deltaY.isFinite() || deltaY == 0f) return 0 to carry
+        val next = carry + deltaY
+        val turns = next.toInt()
+        return turns to (next - turns)
+    }
+}
+

@@ -73,6 +73,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -1461,8 +1463,10 @@ private fun AgentTranscript(
         }
     }
     LaunchedEffect(list) {
-        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling && !following) following = endGap() <= with(density) { 2.dp.toPx() }
+        snapshotFlow { Triple(list.isScrollInProgress, list.lastScrolledBackward, endGap()) }.collect { (scrolling, backward, gap) ->
+            val threshold = with(density) { 2.dp.toPx() }
+            if (scrolling && backward && gap > threshold && following) following = false
+            if (!scrolling && !following) following = gap <= threshold
         }
     }
     // The end stays in view while following, as rows arrive and grow. (The
@@ -1716,7 +1720,20 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss().pointerInput(Unit) {
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss()
+                // A mouse wheel or trackpad scroll upward disengages auto-follow
+                // on the first notch without emitting DragInteraction.Start.
+                .pointerInput(list) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Scroll && event.changes.any { it.scrollDelta.y < 0f }) {
+                                following = false
+                            }
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
                 // A tap on the conversation puts the keyboard away, as in Alma's own chats.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)

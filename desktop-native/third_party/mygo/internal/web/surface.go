@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"syscall/js"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/gpu/gl"
@@ -49,6 +50,14 @@ type surface struct {
 	// downX and downY place the last press, where a context menu opens.
 	downX, downY float64
 	clicks       platform.ClickCounter
+
+	// touch turns fingers on a touchscreen (iPadOS Safari, tablets,
+	// touch laptops) into phased scroll gestures, taps and pinches, so
+	// swiping scrolls content instead of selecting text (alma patch).
+	touch        platform.TouchGesture
+	coastPending bool
+	coastReq     js.Value
+	coastFrame   js.Func
 }
 
 func newSurface(w *window) (*surface, error) {
@@ -71,6 +80,10 @@ func newSurface(w *window) (*surface, error) {
 	}
 	s.frame = js.FuncOf(func(js.Value, []js.Value) any {
 		w.b.sync(s.drawFrame)
+		return nil
+	})
+	s.coastFrame = js.FuncOf(func(js.Value, []js.Value) any {
+		w.b.sync(s.touchCoast)
 		return nil
 	})
 	s.listen()
@@ -126,10 +139,13 @@ func (s *surface) listen() {
 		}
 	})
 	s.on(js.Global().Get("document"), "visibilitychange", true, func(js.Value) {
-		if !s.Occluded() {
-			s.send(platform.SurfaceEvent{Kind: platform.SurfaceShown})
-			s.RequestFrame()
+		if s.Occluded() {
+			s.stopTouchCoast()
+			s.touchSend(s.touch.Cancel(), 0, 0)
+			return
 		}
+		s.send(platform.SurfaceEvent{Kind: platform.SurfaceShown})
+		s.RequestFrame()
 	})
 	if s.gl != nil {
 		s.on(c, "webglcontextlost", false, func(e js.Value) { e.Call("preventDefault") })
@@ -142,12 +158,22 @@ func (s *surface) listen() {
 
 	s.on(c, "pointermove", true, func(e js.Value) {
 		x, y := s.point(e)
+		if isTouch(e) || s.touch.Has(touchID(e)) {
+			s.touchSend(s.touch.Move(touchID(e), x, y, time.Now()), s.mods(e), uint32(e.Get("timeStamp").Float()))
+			return
+		}
 		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: x, Y: y, Mods: s.mods(e)})
 	})
 	s.on(c, "pointerdown", false, func(e js.Value) {
 		e.Call("preventDefault")
-		s.focus()
 		x, y := s.point(e)
+		if isTouch(e) {
+			capturePointer(c, e.Get("pointerId"))
+			s.stopTouchCoast()
+			s.touchSend(s.touch.Begin(touchID(e), x, y, time.Now()), s.mods(e), uint32(e.Get("timeStamp").Float()))
+			return
+		}
+		s.focus()
 		button := e.Get("button").Int()
 		switch button {
 		case 3, 4:
@@ -159,13 +185,21 @@ func (s *surface) listen() {
 			s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: k, Mods: s.mods(e)})
 			return
 		}
-		c.Call("setPointerCapture", e.Get("pointerId"))
+		capturePointer(c, e.Get("pointerId"))
 		b := buttonOf(button)
 		s.downX, s.downY = x, y
 		clicks := s.clicks.Press(b, x, y, uint32(e.Get("timeStamp").Float()), platform.DefaultDoubleClick) // browsers tell no double-click settings
 		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: x, Y: y, Button: b, Clicks: clicks, Mods: s.mods(e)})
 	})
 	s.on(c, "pointerup", true, func(e js.Value) {
+		if isTouch(e) || s.touch.Has(touchID(e)) {
+			x, y := s.point(e)
+			s.touchSend(s.touch.End(touchID(e), x, y, time.Now(), false), s.mods(e), uint32(e.Get("timeStamp").Float()))
+			if s.touch.Coasting() {
+				s.scheduleTouchCoast()
+			}
+			return
+		}
 		button := e.Get("button").Int()
 		if button == 3 || button == 4 {
 			return
@@ -174,10 +208,18 @@ func (s *surface) listen() {
 		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: x, Y: y, Button: buttonOf(button), Mods: s.mods(e)})
 	})
 	s.on(c, "pointercancel", true, func(e js.Value) {
+		if isTouch(e) || s.touch.Has(touchID(e)) {
+			x, y := s.point(e)
+			s.touchSend(s.touch.End(touchID(e), x, y, time.Now(), true), s.mods(e), uint32(e.Get("timeStamp").Float()))
+			return
+		}
 		x, y := s.point(e)
 		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: x, Y: y, Button: buttonOf(e.Get("button").Int()), Mods: s.mods(e)})
 	})
-	s.on(c, "pointerleave", true, func(js.Value) {
+	s.on(c, "pointerleave", true, func(e js.Value) {
+		if isTouch(e) {
+			return
+		}
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave})
 	})
 	// iOS sends a tap's mouse events even though its pointerdown was
@@ -216,6 +258,12 @@ func (s *surface) listen() {
 	pinch := 1.0
 	gesture := func(e js.Value) {
 		e.Call("preventDefault")
+		if s.touch.Fingers() >= 2 {
+			// TouchGesture already emits PointerZoom for two-finger
+			// touchscreen pinches; keep preventDefault so Safari does
+			// not zoom the page, without zooming the content twice.
+			return
+		}
 		scale := e.Get("scale").Float()
 		if e.Get("type").String() == "gesturestart" {
 			pinch = 1
@@ -399,6 +447,62 @@ func (s *surface) copy(e js.Value, cmd string) {
 				data.Call("setData", string(f), string(b))
 			}
 		}
+	}
+}
+
+func isTouch(e js.Value) bool { return e.Get("pointerType").String() == "touch" }
+
+func touchID(e js.Value) uint64 { return uint64(uint32(e.Get("pointerId").Int())) }
+
+// capturePointer calls setPointerCapture without letting WebKit's
+// multi-touch or synthetic-event errors unwind the WASM runtime.
+func capturePointer(el, id js.Value) {
+	defer func() { _ = recover() }()
+	el.Call("setPointerCapture", id)
+}
+
+func (s *surface) touchSend(evs []platform.SurfaceEvent, mods platform.Modifiers, ts uint32) {
+	for _, ev := range evs {
+		ev.Mods = mods
+		if ev.Kind == platform.PointerDown {
+			s.focus()
+			s.downX, s.downY = ev.X, ev.Y
+			ev.Clicks = s.clicks.Press(ev.Button, ev.X, ev.Y, ts, platform.DefaultDoubleClick)
+		}
+		s.send(ev)
+		if ev.Kind == platform.PointerDown && s.text.Active {
+			// Re-focus synchronously after SetTextInput flips inputmode
+			// to "text" so iPadOS/iOS Safari opens the touch keyboard on
+			// the first tap.
+			s.focus()
+		}
+	}
+}
+
+func (s *surface) scheduleTouchCoast() {
+	if s.coastPending || s.closed || !s.touch.Coasting() {
+		return
+	}
+	s.coastPending = true
+	s.coastReq = js.Global().Call("requestAnimationFrame", s.coastFrame)
+}
+
+func (s *surface) stopTouchCoast() {
+	if s.coastPending {
+		s.coastPending = false
+		js.Global().Call("cancelAnimationFrame", s.coastReq)
+	}
+}
+
+func (s *surface) touchCoast() {
+	s.coastPending = false
+	if s.closed || !s.w.visible {
+		s.touchSend(s.touch.Cancel(), 0, 0)
+		return
+	}
+	s.touchSend(s.touch.Coast(time.Now()), 0, 0)
+	if s.touch.Coasting() {
+		s.scheduleTouchCoast()
 	}
 }
 
@@ -701,6 +805,7 @@ func (s *surface) close() {
 	if s.pending {
 		js.Global().Call("cancelAnimationFrame", s.request)
 	}
+	s.stopTouchCoast()
 	if !s.observer.IsUndefined() {
 		s.observer.Call("disconnect")
 	}
@@ -709,13 +814,14 @@ func (s *surface) close() {
 	}
 	// The functions may still be called back once: they find the surface
 	// closed. They are released after the frame.
-	funcs, frame := s.funcs, s.frame
+	funcs, frame, coastFrame := s.funcs, s.frame, s.coastFrame
 	var release js.Func
 	release = js.FuncOf(func(js.Value, []js.Value) any {
 		for _, f := range funcs {
 			f.Release()
 		}
 		frame.Release()
+		coastFrame.Release()
 		release.Release()
 		return nil
 	})
