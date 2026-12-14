@@ -81,6 +81,10 @@ func TestE2EDockAgents(t *testing.T) {
 			shot(t, tt, "dock-agents-hover-"+scheme)
 
 			// A click opens the subagent's log.
+			closes := map[ui.Rect]bool{}
+			for _, c := range tt.FindAll("Close") {
+				closes[c] = true
+			}
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			e.idle(300 * time.Millisecond)
 			hs := e.a.hdcSt()
@@ -88,8 +92,22 @@ func TestE2EDockAgents(t *testing.T) {
 			if !ps.subDlg.open || ps.subDlg.tool == nil || ps.subDlg.tool.ID != "g1" {
 				t.Fatalf("the click did not open g1's log: %+v", ps.subDlg)
 			}
-			ps.subDlg.open = false
+			shot(t, tt, "dock-agents-log-"+scheme)
+			// Its header has a close button that closes it (Discord: earthchen).
+			var x []ui.Rect
+			for _, c := range tt.FindAll("Close") {
+				if !closes[c] {
+					x = append(x, c)
+				}
+			}
+			if len(x) != 1 {
+				t.Fatalf("want one new close button in the log, got %v", x)
+			}
+			tt.ClickAt(x[0].X+x[0].W/2, x[0].Y+x[0].H/2)
 			e.idle(500 * time.Millisecond)
+			if ps.subDlg.open {
+				t.Fatalf("the close button left the log open")
+			}
 
 			// Its outputs glyph moves to Outputs, on that subagent.
 			e.a.artAgentsShowOutputs(s, "g2")

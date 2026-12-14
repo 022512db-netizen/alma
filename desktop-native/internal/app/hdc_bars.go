@@ -1168,7 +1168,7 @@ func hdcDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 				TextColor(fg).Shadow(0, 8, 24, -8, shadow).TransformOrigin(0.5, 0.5).Clip() // p1: the soft shadow
 			pres.dialogPanel(panel, open)
 			panel.Children(func() {
-				p1HdcDialogHead(c, p, key, title) // p1: ui/dialog.tsx's header, no close button (p1_dialog.go)
+				p1HdcDialogHead(c, p, key, title, onClose)
 				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
 			})
 		})

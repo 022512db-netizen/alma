@@ -6906,7 +6906,7 @@
             "done": "已完成",
             "calls_other": "{{count}} 次工具调用",
             "outdated": "请更新电脑上的 Alma 以查看子 Agent 的每一步。它的结果如下。",
-            "missing": "这个版本的 Claude Code 不保存子 Agent 的记录。",
+            "missing": "没有找到这个子 Agent 的记录。",
             "loadFailed": "无法加载子 Agent",
             "pill_one": "{{count}} 个子 Agent 在工作",
             "noun_one": "个子 Agent",

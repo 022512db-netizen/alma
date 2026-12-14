@@ -591,7 +591,7 @@
 "These models run entirely on this device; your voice never leaves it." = "这些模型完全在本机运行，你的语音不会离开设备。";
 "Thinking" = "思考";
 "Thinking…" = "正在思考…";
-"This Claude Code version keeps no transcript for the subagent." = "这个版本的 Claude Code 不保存子 Agent 的记录。";
+"No transcript was found for this subagent." = "没有找到这个子 Agent 的记录。";
 "This chat isn't in a project, so there are no files to browse." = "这个对话不属于任何项目，没有可浏览的文件。";
 "This chat isn't in a project, so there is nowhere to open a terminal." = "这个对话不属于任何项目，无法打开终端。";
 "This pane is no longer open on your computer." = "这个窗格已不在电脑上打开。";

@@ -487,7 +487,7 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 				})
 			case "missing", "outdated":
 				ui.Column(c.Key("miss")).FillWidth().Gap(9.75).Children(func() {
-					msg := i18n.T("herdr.subagent.missing", "This Claude Code version keeps no transcript for the subagent.")
+					msg := i18n.T("herdr.subagent.missing", "No transcript was found for this subagent.")
 					if d.phase == "outdated" {
 						msg = i18n.T("herdr.subagent.outdated", "Update Alma on your computer to follow the subagent's own steps. Its result is below.")
 					}

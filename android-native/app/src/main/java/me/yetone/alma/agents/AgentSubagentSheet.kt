@@ -145,7 +145,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                         T(
                             if (phase == AgentSubagentModel.Phase.Outdated)
                                 "Update Alma on your computer to follow the subagent's own steps. Its result is below."
-                            else "This Claude Code version keeps no transcript for the subagent.",
+                            else "No transcript was found for this subagent.",
                             IosFont.footnote,
                             Theme.Text.secondary,
                         )

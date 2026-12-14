@@ -3,17 +3,19 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // p1: origin's ui/dialog.tsx (every herdr dialog: annotate, subagent,
-// pane screen) has no close button. DialogHeader is px-5 pt-5 pb-3 (the
+// pane screen) had no close button; these have one at the header's end.
+// DialogHeader is px-5 pt-5 pb-3 (the
 // annotate dialog widens it to px-6); DialogTitle is text-base (13px)
 // font-medium leading-none text-gray-700 / dark:text-gray-200.
 // Escape and a backdrop click still close it.
 
 // p1HdcDialogHead draws the header row for hdcDialog's key.
-func p1HdcDialogHead(c *ui.Context, p *theme.Palette, key, title string) {
+func p1HdcDialogHead(c *ui.Context, p *theme.Palette, key, title string, onClose func()) {
 	padX := float32(16.25)
 	if key == "e1-anno" || key == "hdc-subagent" {
 		padX = 19.5
@@ -25,6 +27,13 @@ func p1HdcDialogHead(c *ui.Context, p *theme.Palette, key, title string) {
 	ui.Row(c.Key("head")).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(16.25, padX, 9.75, padX).Children(func() {
 		ui.Text(c, title).FontSize(textBody).FontWeight(500).LineHeight(1).TextColor(fg).Grow(1).MinWidth(0).
 			TextAlign(ui.Start).SingleLine().Ellipsis("…")
+		// A way out that shows: Esc and a click outside also close it, but a
+		// dialog over the whole chat read as one with no way back (Discord:
+		// earthchen).
+		if onClose != nil && (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground, hoverFg: p.Foreground}).
+			build(c.Key("close"), p, hdciX, i18n.T("common.close", "Close")).Margin(-3.25, -3.25, -3.25, 6.5).Clicked() {
+			onClose()
+		}
 	})
 }
 

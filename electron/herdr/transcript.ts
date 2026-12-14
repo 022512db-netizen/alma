@@ -2940,6 +2940,140 @@ export function findClaudeSubagent(sessionFile: string, toolUseId: string): Clau
     return null;
 }
 
+interface PiAgentRecord {
+    id: string;
+    type?: unknown;
+    description?: unknown;
+    status?: unknown;
+    sessionFile?: unknown;
+}
+
+const piStr = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+/**
+ * The transcript of the subagent pi-subagents ran for tool call `toolCallId`
+ * in the pi session `sessionFile`. Each subagent is a pi session of its own,
+ * whose header names the parent session; the parent records it as a
+ * `subagents:record` entry (id, status, sessionFile), and the Agent call's
+ * result carries the agent's id in its details. A run with no record yet (a
+ * foreground one still at work) is found by its header and its prompt.
+ */
+export function findPiSubagent(sessionFile: string, toolCallId: string): ClaudeSubagent | null {
+    if (!toolCallId || toolCallId.length > 200) return null;
+    let text: string;
+    try {
+        text = fs.readFileSync(sessionFile, 'utf8');
+    } catch {
+        return null;
+    }
+    const quoted = JSON.stringify(toolCallId);
+    let sessionId: string | undefined;
+    let args: Record<string, unknown> | undefined;
+    let agentId: string | undefined;
+    let answered = false;
+    let background = false;
+    const records = new Map<string, PiAgentRecord>();
+    let first = true;
+    for (const line of text.split('\n')) {
+        const head = first;
+        first = false;
+        if (!head && !line.includes(quoted) && !line.includes('"subagents:record"')) continue;
+        let e: any;
+        try {
+            e = JSON.parse(line);
+        } catch {
+            continue;
+        }
+        if (head) {
+            if (e?.type === 'session') sessionId = piStr(e.id);
+            continue;
+        }
+        if (e?.type === 'custom' && e.customType === 'subagents:record') {
+            if (typeof e.data?.id === 'string') records.set(e.data.id, e.data);
+            continue;
+        }
+        const m = e?.message;
+        if (m?.role === 'assistant' && Array.isArray(m.content)) {
+            for (const c of m.content) {
+                if (c?.type === 'toolCall' && c.id === toolCallId && c.arguments && typeof c.arguments === 'object') args = c.arguments;
+            }
+        } else if (m?.role === 'toolResult' && m.toolCallId === toolCallId) {
+            answered = true;
+            agentId = piStr(m.details?.agentId) ?? agentId;
+            background = m.details?.status === 'background';
+        }
+    }
+    if (!args && !answered) return null;
+    const id = agentId ?? piStr(args?.resume);
+    const record = id ? records.get(id) : undefined;
+    let file = piStr(record?.sessionFile);
+    if (file && !fs.existsSync(file)) file = undefined;
+    file ??= piChildSession(sessionFile, sessionId, piStr(args?.prompt)) ?? undefined;
+    if (!file) return null;
+    const running = record?.status === 'queued' || record?.status === 'running';
+    return {
+        file,
+        agentType: piStr(record?.type) ?? piStr(args?.subagent_type),
+        description: piStr(record?.description) ?? piStr(args?.description),
+        finished: record ? !running : answered && !background,
+    };
+}
+
+/** The newest pi session, beside `sessionFile` or in its per-parent folder, that `sessionFile` started with `prompt`. */
+function piChildSession(sessionFile: string, sessionId: string | undefined, prompt: string | undefined): string | null {
+    const want = prompt ? JSON.stringify(Array.from(prompt.trim()).slice(0, 200).join('')).slice(1, -1) : '';
+    if (!want) return null;
+    const parent = path.resolve(sessionFile);
+    const dirs = sessionId ? [path.join(path.dirname(sessionFile), sessionId), path.dirname(sessionFile)] : [path.dirname(sessionFile)];
+    let best: { file: string; at: number } | null = null;
+    for (const dir of dirs) {
+        let names: string[];
+        try {
+            names = fs.readdirSync(dir);
+        } catch {
+            continue;
+        }
+        for (const name of names) {
+            if (!name.endsWith('.jsonl')) continue;
+            const file = path.join(dir, name);
+            if (path.resolve(file) === parent) continue;
+            const head = readFileHead(file, 4096);
+            const nl = head.indexOf('\n');
+            let header: any;
+            try {
+                header = JSON.parse(nl < 0 ? head : head.slice(0, nl));
+            } catch {
+                continue;
+            }
+            if (header?.type !== 'session' || typeof header.parentSession !== 'string' || path.resolve(header.parentSession) !== parent) continue;
+            if (!readFileHead(file, 256 * 1024).includes(want)) continue;
+            let at = 0;
+            try {
+                at = fs.statSync(file).mtimeMs;
+            } catch {
+                continue;
+            }
+            if (!best || at > best.at) best = { file, at };
+        }
+    }
+    return best?.file ?? null;
+}
+
+/** Up to `max` bytes from the start of `file`, as text; '' when it can't be read. */
+function readFileHead(file: string, max: number): string {
+    let fd: number | undefined;
+    try {
+        fd = fs.openSync(file, 'r');
+        const buf = Buffer.alloc(max);
+        const n = fs.readSync(fd, buf, 0, max, 0);
+        return buf.subarray(0, n).toString('utf8');
+    } catch {
+        return '';
+    } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+    }
+}
+
 /** How long a background subagent's file may sit unchanged before it counts as gone (a killed session never marks it finished). */
 const SUBAGENT_STALE_MS = 30 * 60 * 1000;
 

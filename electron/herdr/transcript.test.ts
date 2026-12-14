@@ -8,6 +8,7 @@ import {
     HerdrTranscript,
     claudeConfigDirOf,
     findClaudeSubagent,
+    findPiSubagent,
     findClaudeTranscript,
     findCodexTranscript,
     gitBranchOf,
@@ -313,6 +314,47 @@ describe('findClaudeSubagent', () => {
         const items = new HerdrTranscript(agent.file, null, true).readBefore(-1, 10).items;
         expect(items.map(i => i.kind).join(',')).toBe('user,assistant');
         expect(new HerdrTranscript(agent.file, null).readBefore(-1, 10).items).toHaveLength(0);
+    });
+});
+
+describe('findPiSubagent', () => {
+    it("finds a pi-subagents run's own session, by its record or by its header and prompt", () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-pi-subagent-'));
+        dirs.push(dir);
+        const session = path.join(dir, 'main.jsonl');
+        const child = (file: string, prompt: string) => {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(
+                file,
+                [
+                    JSON.stringify({ type: 'session', version: 3, id: path.basename(file), cwd: dir, parentSession: session }),
+                    JSON.stringify({ type: 'message', id: 'm1', parentId: null, message: { role: 'user', content: [{ type: 'text', text: prompt }], timestamp: 1 } }),
+                    JSON.stringify({ type: 'message', id: 'm2', parentId: 'm1', message: { role: 'assistant', content: [{ type: 'text', text: 'found it' }], timestamp: 2 } }),
+                ].join('\n') + '\n'
+            );
+        };
+        const bg = path.join(dir, 'S1', 'bg.jsonl');
+        const fg = path.join(dir, 'S1', 'fg.jsonl');
+        child(bg, 'look for x');
+        child(fg, 'scan y');
+        const call = (id: string, args: object) => JSON.stringify({ type: 'message', id: 'a' + id, message: { role: 'assistant', content: [{ type: 'toolCall', id, name: 'Agent', arguments: args }] } });
+        const record = (status: string) =>
+            JSON.stringify({ type: 'custom', customType: 'subagents:record', data: { id: 'ag1', type: 'Explore', description: 'Dig', status, startedAt: 1, sessionFile: bg } });
+        const lines = [
+            JSON.stringify({ type: 'session', version: 3, id: 'S1', cwd: dir }),
+            call('call_bg', { description: 'Dig', prompt: 'look for x', subagent_type: 'Explore', run_in_background: true }),
+            JSON.stringify({ type: 'message', id: 'r1', message: { role: 'toolResult', toolCallId: 'call_bg', toolName: 'Agent', content: [{ type: 'text', text: 'Agent started in background.' }], details: { agentId: 'ag1', status: 'background' } } }),
+            record('running'),
+            call('call_fg', { description: 'Scan', prompt: 'scan y', subagent_type: 'general-purpose' }),
+        ];
+        fs.writeFileSync(session, lines.join('\n') + '\n');
+        expect(findPiSubagent(session, 'call_none')).toBeNull();
+        expect(findPiSubagent(session, 'call_bg')).toEqual({ file: bg, agentType: 'Explore', description: 'Dig', finished: false });
+        expect(findPiSubagent(session, 'call_fg')).toEqual({ file: fg, agentType: 'general-purpose', description: 'Scan', finished: false });
+        fs.appendFileSync(session, record('completed') + '\n');
+        expect(findPiSubagent(session, 'call_bg')?.finished).toBe(true);
+        const items = new HerdrTranscript(bg, null, false, 'pi').readBefore(-1, 10).items;
+        expect(items.map(i => i.kind).join(',')).toBe('user,assistant');
     });
 });
 

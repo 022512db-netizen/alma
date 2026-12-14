@@ -102,6 +102,7 @@ import {
     HerdrImageStore,
     HerdrTranscript,
     findClaudeSubagent,
+    findPiSubagent,
     settleBackgroundSubagents,
     findClaudeTranscript,
     claudeProcessConfigDirsAsync,
@@ -4591,11 +4592,15 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         await svc.prepareTranscript(pane);
         const found = svc.transcriptFor(pane);
         if ('error' in found) return res.json({ error: { code: found.error, message: 'no chat transcript for this pane' } });
-        const agent = findClaudeSubagent(found.transcript.path, String(req.query.tool ?? ''));
+        // pi's subagents (pi-subagents) are pi sessions of their own; Claude Code's are sidechain files.
+        const pi = found.transcript.format === 'pi';
+        const tool = String(req.query.tool ?? '');
+        const agent = pi ? findPiSubagent(found.transcript.path, tool) : findClaudeSubagent(found.transcript.path, tool);
         if (!agent) return res.json({ error: { code: 'subagent_not_found', message: 'no transcript for this subagent' } });
         const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
         try {
-            const page = new HerdrTranscript(agent.file, svc.images, true).readBefore(
+            const sub = pi ? new HerdrTranscript(agent.file, svc.images, false, 'pi') : new HerdrTranscript(agent.file, svc.images, true);
+            const page = sub.readBefore(
                 Number.isFinite(before) ? before : -1,
                 clampInt(req.query.limit, 200, 1, 400)
             );

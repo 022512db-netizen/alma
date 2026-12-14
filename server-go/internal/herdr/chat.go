@@ -212,7 +212,14 @@ func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte,
 	if t == nil {
 		return nil
 	}
-	agent, err := herdrtranscript.FindClaudeSubagent(t.Path, q["tool"])
+	// pi's subagents (pi-subagents) are pi sessions of their own; Claude
+	// Code's are sidechain files.
+	pi := t.Format == herdrtranscript.Pi
+	find := herdrtranscript.FindClaudeSubagent
+	if pi {
+		find = herdrtranscript.FindPiSubagent
+	}
+	agent, err := find(t.Path, q["tool"])
 	if err != nil {
 		return readFailed(w, r, err)
 	}
@@ -221,6 +228,9 @@ func (s *Service) subagentPage(w http.ResponseWriter, r *http.Request, _ []byte,
 		return nil
 	}
 	sub := &herdrtranscript.Transcript{Path: agent.File, Sidechain: true, Images: s.chat.images}
+	if pi {
+		sub = &herdrtranscript.Transcript{Path: agent.File, Format: herdrtranscript.Pi, Images: s.chat.images}
+	}
 	page, err := sub.ReadBefore(beforeOf(q), clampInt(q, "limit", 200, 1, 400))
 	if err != nil {
 		return readFailed(w, r, err)

@@ -135,7 +135,7 @@ struct AgentSubagentSheet: View {
                     header
                     Text(model.phase == .outdated
                          ? "Update Alma on your computer to follow the subagent's own steps. Its result is below."
-                         : "This Claude Code version keeps no transcript for the subagent.")
+                         : "No transcript was found for this subagent.")
                         .font(.footnote)
                         .foregroundStyle(Theme.Text.secondary)
                     if let result = tool.result, !result.isEmpty { MarkdownText(text: result) }
