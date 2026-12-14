@@ -537,10 +537,14 @@ extension MarkdownUI.Theme {
         }
         // A cite that jumped here marks its passage in the paragraph.
         .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() }.sendRippleLeaf() }
-        .heading1 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4).sendRippleLeaf() }
-        .heading2 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2).sendRippleLeaf() }
-        .heading3 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) }.sendRippleLeaf() }
-        .heading4 { cfg in cfg.label.markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
+        // Headings must also wrap vertically without truncating to a single
+        // ellipsized line inside ScrollView/LazyVStack (Discord: watsonldac).
+        .heading1 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4).sendRippleLeaf() }
+        .heading2 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2).sendRippleLeaf() }
+        .heading3 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) }.sendRippleLeaf() }
+        .heading4 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
+        .heading5 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
+        .heading6 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
         .link { ForegroundColor(Theme.accent) }
         .blockquote { cfg in
             cfg.label
