@@ -457,17 +457,13 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	a.hdcSend(ps, d, msg, onSent)
 }
 
-func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, st herdr.ChatState, showScreen func()) {
+func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, st herdr.ChatState) {
 	sel := ps.sel
 	pane := sel.Pane
 	d := s.draft(ps.key)
 	dark := p.Dark
 	onSent := func(msg string) {
-		if pane.CommandOpensScreen(msg) {
-			showScreen()
-		} else {
-			a.hdcEchoIfUnrecorded(s, ps, msg)
-		}
+		a.hdcEchoIfUnrecorded(s, ps, msg)
 		ps.suggestion = ""
 		ps.sent++
 		ps.following, ps.wheelLeft = true, false
@@ -729,7 +725,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				// hdc_picker.go: the same model and thinking pickers as a new
 				// chat's; hdc_sessioninfo.go: model · effort for an agent that
 				// can't switch them from here.
-				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent, showScreen) {
+				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
 					hdcComposerInfo(c, p, st.Settings, onModel)
 				}
 				hdcModeChip(c, p, st.Settings) // the permission mode

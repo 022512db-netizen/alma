@@ -175,7 +175,7 @@ func TestHerdrComposerHistoryKeys(t *testing.T) {
 	s := &hdcState{panes: map[string]*hdcPaneSt{}, drafts: map[string]*hdcDraft{}}
 	ps := &hdcPaneSt{key: "h:p1", sel: &hdcSel{Pane: herdr.ChatPane{ID: "p1"}}, focusComposer: true}
 	tt := ui.NewTester(func(c *ui.Context) {
-		a.hdcComposer(c, p, s, ps, herdr.ChatState{}, func() {})
+		a.hdcComposer(c, p, s, ps, herdr.ChatState{})
 	}, 600, 300)
 	tt.Frame()
 	tt.Frame()

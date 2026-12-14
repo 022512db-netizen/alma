@@ -172,8 +172,9 @@ type artState struct {
 	hdWantSig   uint64
 	hdBad       map[string]bool
 	hdTrees     []string
-	hdTerms     map[string]artHdTerm // chats with terminals, by owner (artHdReap)
-	hdReapAt    time.Time
+	hdTerms      map[string]artHdTerm // chats with terminals, by owner (artHdReap)
+	hdReapAt     time.Time
+	hdNoAutoTerm string // fresh lazy chat owner: never auto-open a saved Terminal tab on bind
 }
 
 var (
@@ -368,6 +369,7 @@ func (a *App) artSetTab(tab string) {
 	s := a.artS()
 	s.tab = tab
 	s.tabMenuOpen = false
+	s.hdNoAutoTerm = ""
 	artSaveTab(s.wsID, tab)
 }
 

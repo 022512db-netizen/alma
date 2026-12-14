@@ -86,7 +86,7 @@ func TestHdcModelPickersNames(t *testing.T) {
 		drew := false
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Row(c).Width(600).Children(func() {
-				drew = a.hdcModelPickers(c, p, ps, d, pane, st, onModel, nil, func(string) {}, func() {})
+				drew = a.hdcModelPickers(c, p, ps, d, pane, st, onModel, nil, func(string) {})
 			})
 		}, 700, 100)
 		tt.Frame()

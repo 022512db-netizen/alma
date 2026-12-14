@@ -27,7 +27,7 @@ func TestHerdrTypeToFocus(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).FillWidth().Children(func() {
 			ui.Text(c.Key("reply"), "a reply from the agent").Selectable()
-			a.hdcComposer(c, p, s, ps, herdr.ChatState{}, func() {})
+			a.hdcComposer(c, p, s, ps, herdr.ChatState{})
 		})
 	}, 600, 400)
 	tt.Frame()

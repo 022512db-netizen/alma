@@ -306,6 +306,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					}
 					d.err = err.Error()
 					if here {
+						a.artHdGuardNewChat("hd:" + cr.host + ":" + id)
 						a.hdsReplace(herdr.PaneRoute(cr.host, id))
 						a.hdsFollowPane(cr.host, id)
 						n3bRequestNewPaneFocus(id, time.Now())
@@ -353,11 +354,11 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					}
 					hdc.handedSending[key] = pid
 				}
-				if here && (herdr.ChatPane{Agent: string(cr.agent)}).CommandOpensScreen(prompt) {
-					a.hdcShowAgentTerm()
-				}
 			}
 			if here {
+				if lazy {
+					a.artHdGuardNewChat("hd:" + cr.host + ":" + id)
+				}
 				a.hdsReplace(herdr.PaneRoute(cr.host, id))
 				a.hdsFollowPane(cr.host, id)
 				n3bRequestNewPaneFocus(id, time.Now())

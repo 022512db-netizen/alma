@@ -262,9 +262,7 @@ func (a *App) bpFloating(c *ui.Context, p *theme.Palette) {
 				Background(p.Background.Alpha(0.75)).BackdropBlur(24).Padding(8).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 			card.Children(func() {
 				if hps != nil {
-					// A command that shows on the agent's screen shows in
-					// the chat's screen mode, there once the dock lets go.
-					a.hdcComposer(c, p, hs, hps, hs.store.State(), func() { hps.mode = "screen" })
+					a.hdcComposer(c, p, hs, hps, hs.store.State())
 					return
 				}
 				a.composer(c, p, false)

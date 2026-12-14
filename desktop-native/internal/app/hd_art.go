@@ -171,6 +171,24 @@ func (a *App) artHdSwitch() {
 	a.artBind(owner)
 }
 
+// artHdGuardNewChat keeps a newly sent Herdr chat from auto-opening the
+// right sidebar Terminal when handing over from the new-chat page (where the
+// dock was hidden because no pane existed yet). If the dock was left open on
+// Terminal it closes now; otherwise owner is remembered so artHdBind will not
+// pop open a saved Terminal tab once the workspace resolves.
+func (a *App) artHdGuardNewChat(owner string) {
+	s := a.artS()
+	if !s.hd || !s.open {
+		return
+	}
+	if s.tab == artTabTerminal {
+		s.hdNoAutoTerm = ""
+		a.artSetOpen(false)
+		return
+	}
+	s.hdNoAutoTerm = owner
+}
+
 // artHdClient is the client for a pane's computer, made once per host.
 func (a *App) artHdClient(s *artState, sel *hdcSel) (*api.Client, error) {
 	if !sel.Remote {
@@ -258,6 +276,10 @@ func (a *App) artHdBind(owner string) {
 				return
 			}
 			same := s.wsID == ws.ID && s.client == cl
+			noAutoTerm := s.hdNoAutoTerm == owner
+			if noAutoTerm {
+				s.hdNoAutoTerm = ""
+			}
 			s.threadID, s.hdCwd = owner, cwd
 			a.bpSetHost(ws.ID, host)
 			if same {
@@ -276,7 +298,11 @@ func (a *App) artHdBind(owner string) {
 			a.artHdLoadTrees(s, ws.ID) // hd_workdir.go
 			s.pollAt = time.Time{}
 			if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
-				s.tab = t
+				if noAutoTerm && t == artTabTerminal {
+					a.artSetOpen(false)
+				} else {
+					s.tab = t
+				}
 			}
 			a.artWatch(ws.ID)
 			a.artWorkspaceBound()

@@ -39,7 +39,7 @@ func TestHdcAgyComposerRow(t *testing.T) {
 		d.picker.opts, d.picker.askFor, d.picker.askAt = opts, "local\x00agy\x00/w", time.Now()
 		tt := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Width(640).Padding(16).Background(p.Background).Children(func() {
-				a.hdcComposer(c, p, s, ps, st, func() {})
+				a.hdcComposer(c, p, s, ps, st)
 			})
 		}, 672, 150)
 		tt.SetScale(2)

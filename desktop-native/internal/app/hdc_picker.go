@@ -120,7 +120,7 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 // chip stays hdcComposerInfo's. While the agent works (onModel nil) the
 // chips still name its model, and take no click.
 func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, pane herdr.ChatPane, st *herdr.AgentSettings,
-	onModel, onCompact func(), onSent func(string), showScreen func()) bool {
+	onModel, onCompact func(), onSent func(string)) bool {
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
 	if (agent != "claude" && agent != "codex" && agent != "agy") || ps.sel == nil || ps.sel.Backend == nil {
 		return false
@@ -191,7 +191,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		if cur != "" {
 			v.levels = opts.Levels(cur, herdr.CodexEfforts) // /model needs the model a level goes with
 		}
-		switchTo := a.hdcCodexSwitch(ps, opts, showScreen)
+		switchTo := a.hdcCodexSwitch(ps, opts)
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
 			switchTo(id, "")
@@ -209,10 +209,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 }
 
 // hdcCodexSwitch sends Codex's "/model <slug> --reasoning=<level>", which
-// codex takes without opening its picker. When codex doesn't say it
-// switched (an older codex takes no argument), the terminal shows what it
-// said; More in Codex… still opens codex's own picker.
-func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch, showScreen func()) func(model, effort string) {
+// codex takes without opening its picker; More in Codex… opens codex's own
+// picker without popping open the sidebar terminal.
+func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string) {
 	return func(model, effort string) {
 		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
 		cmd := herdr.CodexModelCommand(model, effort)
@@ -242,7 +241,6 @@ func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch, showScreen f
 						}
 						a.update(func() {
 							if !ok {
-								showScreen()
 								return
 							}
 							name := opts.ModelName(model)
