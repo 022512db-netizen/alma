@@ -80,34 +80,69 @@ func (h *NodeHost) defaultModelGo(ctx context.Context) (string, bool) {
 // null when parts is not an array; ok false asks Node (a read error, a
 // message column that is not JSON: drizzle throws there).
 func (h *NodeHost) messageTextGo(ctx context.Context, id string) (string, bool) {
+	parts, ok := h.messagePartsGo(ctx, id)
+	if !ok {
+		return "", false
+	}
+	return FinalReplyText(parts), true
+}
+
+// EndedOnCompletion is endedOnCompletion for a stored reply: whether it
+// handed its answer over through AttemptCompletion.
+func (h *NodeHost) EndedOnCompletion(ctx context.Context, id string) bool {
+	if parts, ok := h.messagePartsGo(ctx, id); ok {
+		return EndedOnCompletion(parts)
+	}
+	return h.quick(ctx, "endedOnCompletion", "messageId", id) == true
+}
+
+// messagePartsGo is a stored message's parts (nil for none), ok false when
+// the database can't be read here.
+func (h *NodeHost) messagePartsGo(ctx context.Context, id string) ([]any, bool) {
 	db := h.readDB()
 	if db == nil {
-		return "", false
+		return nil, false
 	}
 	var msg sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT message FROM chat_messages WHERE id = ?`, id).Scan(&msg)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", true
+		return nil, true
 	}
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	if !msg.Valid {
-		return "", true
+		return nil, true
 	}
 	v, err := jsonx.Parse([]byte(msg.String))
 	if err != nil {
-		return "", false
+		return nil, false
 	}
 	o, _ := jsonx.AsObject(v)
 	if o == nil {
-		return "", true
+		return nil, true
 	}
-	parts, ok := o.Val("parts").([]any)
-	if !ok {
-		return "", true
+	parts, _ := o.Val("parts").([]any)
+	return parts, true
+}
+
+// EndedOnCompletion is endedOnCompletion: whether a reply's last tool part
+// is an AttemptCompletion with a result. Its last step then reports
+// tool_calls (the completion is a tool call), which TurnEndFailure took for
+// a run left on a tool call: a Gemini run's finished report was dropped as
+// "stopped on a tool call" (Discord: iamguantik).
+func EndedOnCompletion(parts []any) bool {
+	var last *jsonx.Object
+	for _, p := range parts {
+		o, ok := jsonx.AsObject(p)
+		if !ok {
+			continue
+		}
+		if t, _ := o.Val("type").(string); t == "dynamic-tool" || strings.HasPrefix(t, "tool-") {
+			last = o
+		}
 	}
-	return FinalReplyText(parts), true
+	return last != nil && last.Val("type") == "tool-AttemptCompletion" && attemptCompletionResult(last) != ""
 }
 
 // FinalReplyText ports policy.ts finalReplyText (getFinalResponseText): the

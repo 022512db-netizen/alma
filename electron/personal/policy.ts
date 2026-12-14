@@ -542,6 +542,28 @@ export function systemReminder(...lines: string[]): string {
  * reading text parts only fell back to that same opening (X: Xezn_w).
  * A run that ends on any other tool call, with nothing said after it, keeps all its text.
  */
+/**
+ * Whether a reply's last tool part is an AttemptCompletion with a result:
+ * its last step then reports tool_calls (the completion is a tool call),
+ * which turnEndFailure took for a run left on a tool call, so a Gemini
+ * run's finished report was dropped (Discord: iamguantik).
+ */
+export function endedOnCompletion(parts: readonly unknown[]): boolean {
+    let last: Record<string, unknown> | null = null;
+    for (const p of parts) {
+        if (p === null || typeof p !== 'object') continue;
+        const o = p as Record<string, unknown>;
+        const t = typeof o.type === 'string' ? o.type : '';
+        if (t === 'dynamic-tool' || t.startsWith('tool-')) last = o;
+    }
+    if (!last || last.type !== 'tool-AttemptCompletion') return false;
+    const pick = (v: unknown) => {
+        const r = v && typeof v === 'object' ? (v as Record<string, unknown>).result : undefined;
+        return typeof r === 'string' ? r.trim() : '';
+    };
+    return !!(pick(last.output) || pick(last.input));
+}
+
 export function finalReplyText(parts: readonly unknown[]): string {
     const objects = parts.filter(p => p !== null && typeof p === 'object');
     return getFinalResponseText({ parts: objects as UIMessage['parts'] });
@@ -823,13 +845,16 @@ function safeStringify(v: unknown): string {
  * output limit were all marked done, with the provider's stock sentence
  * or "Nothing to report" as the conclusion (Discord: 南京最清纯).
  */
-export function turnEndFailure(reason: string | null | undefined, zh: boolean): string | null {
+export function turnEndFailure(reason: string | null | undefined, zh: boolean, endedOnCompletion = false): string | null {
     const r = (reason ?? '').trim().toLowerCase().replace(/-/g, '_');
     if (!r) return null;
     if (/^(content_filter|safety|prohibited_content|blocklist|spii|recitation|refusal|image_safety|sensitive)$/.test(r)) {
         return zh ? `被服务商的内容过滤中断（${reason}），没有得出结论` : `the provider's content filter stopped it (${reason}) before it reached a conclusion`;
     }
     if (/^(tool_calls|tool_use|function_call)$/.test(r)) {
+        // A run that handed its answer over through AttemptCompletion ends
+        // on that tool call, yet it finished (Discord: iamguantik).
+        if (endedOnCompletion) return null;
         return zh ? `停在了工具调用上（${reason}），没有得出结论` : `it stopped on a tool call (${reason}) before it reached a conclusion`;
     }
     if (/^(length|max_tokens|max_output_tokens)$/.test(r)) {

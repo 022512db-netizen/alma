@@ -720,7 +720,7 @@ import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
 import { latestUserText, pickReplyTarget, repeatedReply } from './personal/replyTarget';
-import { builtinCoderChosen, codingGoesToHerdr, finalReplyText, withoutPersonalVoice } from './personal/policy';
+import { builtinCoderChosen, codingGoesToHerdr, endedOnCompletion, finalReplyText, withoutPersonalVoice } from './personal/policy';
 import { mobileRelayLogFile, relayLog, setMobileRelayLogDir } from './mobile-relay-log';
 import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
@@ -43008,6 +43008,10 @@ ${result.logs}
                 const parts = databaseService.getMessageById(messageId)?.message?.parts;
                 if (!Array.isArray(parts)) return null;
                 return finalReplyText(parts);
+            },
+            endedOnCompletion: messageId => {
+                const parts = databaseService.getMessageById(messageId)?.message?.parts;
+                return Array.isArray(parts) && endedOnCompletion(parts);
             },
             stopGeneration: threadId => this.stopGeneration(threadId),
             pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),

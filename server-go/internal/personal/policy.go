@@ -934,6 +934,17 @@ var (
 // the provider's stock sentence or "Nothing to report" as the conclusion
 // (Discord: 南京最清纯).
 func TurnEndFailure(reason string, zh bool) string {
+	return turnEndFailure(reason, zh, false)
+}
+
+// TurnEndFailureOf is TurnEndFailure for a run whose reply endedOnCompletion
+// or not: one that handed its answer over through AttemptCompletion did
+// not stop on a tool call, though its last step says tool_calls.
+func TurnEndFailureOf(reason string, zh, endedOnCompletion bool) string {
+	return turnEndFailure(reason, zh, endedOnCompletion)
+}
+
+func turnEndFailure(reason string, zh, endedOnCompletion bool) string {
 	r := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(reason)), "-", "_")
 	switch {
 	case r == "":
@@ -944,6 +955,9 @@ func TurnEndFailure(reason string, zh bool) string {
 		}
 		return "the provider's content filter stopped it (" + reason + ") before it reached a conclusion"
 	case turnEndToolRE.MatchString(r):
+		if endedOnCompletion {
+			return ""
+		}
 		if zh {
 			return "停在了工具调用上（" + reason + "），没有得出结论"
 		}

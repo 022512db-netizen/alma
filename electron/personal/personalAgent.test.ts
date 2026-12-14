@@ -14,6 +14,7 @@ import {
     mainThreadContextText,
     withoutPersonalVoice,
     finalReplyText,
+    endedOnCompletion,
     decide,
     DEFAULT_PERSONAL_SETTINGS,
     escapeMarkdown,
@@ -466,6 +467,23 @@ describe('PersonalAgent', () => {
         const other = await agent.herdrStopped({ watch: { ...watch, paneId: 'w1:p3' }, status: 'done', lastReply: 'Done.', question: null, prompt: null });
         agent.onThreadEvent('generation_completed', { threadId: other!.threadId!, source: 'dispatch', turnEndReason: 'tool-calls' });
         expect(agent.getRun(other!.id)).toMatchObject({ status: 'failed', error: expect.stringContaining('tool call') });
+    });
+
+    it('a run that ended through AttemptCompletion is done though its last step says tool_calls (Discord: iamguantik)', async () => {
+        const parts = [
+            { type: 'text', text: 'Looking.' },
+            { type: 'tool-Bash', state: 'output-available', input: {}, output: 'ok' },
+            { type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Found 3 flights under $400.' }, output: { result: 'Found 3 flights under $400.' } },
+        ];
+        expect(endedOnCompletion(parts)).toBe(true);
+        expect(endedOnCompletion(parts.slice(0, 2))).toBe(false);
+        expect(endedOnCompletion([parts[2], parts[1]])).toBe(false);
+        expect(endedOnCompletion([{ type: 'tool-AttemptCompletion', input: {} }])).toBe(false);
+        const { agent, posted } = setup({ messageText: () => 'Found 3 flights under $400.', endedOnCompletion: () => true });
+        const run = await agent.dispatch({ title: 'Flights', task: 'Find flights' });
+        agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'a1', turnEndReason: 'tool_calls' });
+        expect(agent.getRun(run.id)).toMatchObject({ status: 'done' });
+        expect(posted.at(-1)?.text).toMatch(/Found 3 flights/);
     });
 
     it("names the herdr chat on a follow-up's messages, so the phone can open the chat itself", async () => {

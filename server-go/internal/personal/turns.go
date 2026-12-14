@@ -1635,7 +1635,16 @@ func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
 	}
 	// A turn cut short (a content filter, left on a tool call, the output
 	// limit) failed: its words are no conclusion, and it says why.
-	if cut := TurnEndFailure(sv(data, "turnEndReason"), a.speaksCJKLocked(ctx, jsonx.ToString(run.Val("title")))); cut != "" {
+	reason := sv(data, "turnEndReason")
+	completed := false
+	if turnEndToolRE.MatchString(strings.ReplaceAll(strings.ToLower(strings.TrimSpace(reason)), "-", "_")) {
+		if h, ok := a.host.(interface {
+			EndedOnCompletion(ctx context.Context, messageID string) bool
+		}); ok && sv(data, "assistantMessageId") != "" {
+			completed = h.EndedOnCompletion(ctx, sv(data, "assistantMessageId"))
+		}
+	}
+	if cut := TurnEndFailureOf(reason, a.speaksCJKLocked(ctx, jsonx.ToString(run.Val("title"))), completed); cut != "" {
 		var sum *string
 		if !IsQuietRunReply(text) {
 			sum = sp(ReportOf(text, 1500))

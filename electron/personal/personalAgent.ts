@@ -252,6 +252,8 @@ export interface PersonalHost {
     /** Start a turn (or fold into the running one). */
     startTurn(threadId: string, model: string, text: string, source: string, metadata?: Record<string, unknown>): Promise<void>;
     messageText(messageId: string): string | null;
+    /** Whether the stored reply ended through AttemptCompletion with a result. */
+    endedOnCompletion?(messageId: string): boolean;
     /** Abort the thread's running turn, as the Stop button does. */
     stopGeneration?(threadId: string): void;
     pushPhone(threadId: string, title: string, body: string): void;
@@ -1579,7 +1581,8 @@ export class PersonalAgent implements PersonalAgentApi {
         const text = data.assistantMessageId ? host.messageText(data.assistantMessageId) : null;
         // A turn cut short (a content filter, left on a tool call, the
         // output limit) failed: its words are no conclusion, and it says why.
-        const cut = turnEndFailure(data.turnEndReason, this.speaksCJK(run.title));
+        const completed = !!data.assistantMessageId && !!host.endedOnCompletion?.(data.assistantMessageId);
+        const cut = turnEndFailure(data.turnEndReason, this.speaksCJK(run.title), completed);
         if (cut) {
             this.finishRun(run, 'failed', isQuietRunReply(text) ? undefined : reportOf(text), cut, true);
             return;
