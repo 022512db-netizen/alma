@@ -1179,7 +1179,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
 		})
 		a.sbDraftPen(c, p, id, 12)
-		if a.generating[id] {
+		if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		}
 	})
@@ -1220,7 +1220,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		lit.lightAll(pin)
 		a.gwcRedact(tt, fg, gwcBar)
 		lit.lightAll(a.sbDraftPen(c, p, id, 12))
-		if a.generating[id] {
+		if a.sbBusy(id) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		} else {
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
@@ -1532,8 +1532,26 @@ func sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	s := &a.sb
 	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
+	unread, failed, working := false, false, false
+	if closed {
+		for _, ti := range g.threads {
+			id := a.sbThread(ti).ID
+			if id == a.current && !a.selectMode {
+				// The open chat stays visible under its shut project and draws
+				// its own working / unread mark there; counting it again on the
+				// header puts a duplicate mark right above it.
+				continue
+			}
+			unread = unread || a.unread[id]
+			failed = failed || a.ux26Failed(id)
+			working = working || a.sbBusy(id)
+		}
+	}
 	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(2, 3.25), 0)).Children(func() {
-		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(mgRowH, 23.5)).Radius(mgRowRadius).PaddingStart(6.5).PaddingEnd(w3Num(8, 6.5)).Gap(4.875).AlignItems(ui.Center).Label(g.name)
+		// In modern mode h carries a 1px transparent border, so PaddingEnd(7)
+		// (and Right(7) inside the padding box) lands at R - 8, lining up its
+		// spinner, unread dot and hover buttons with the thread rows below.
+		h := ui.ButtonBase(c.Key("hdr")).Height(w3Num(mgRowH, 23.5)).Radius(mgRowRadius).PaddingStart(6.5).PaddingEnd(w3Num(7, 6.5)).Gap(4.875).AlignItems(ui.Center).Label(g.name)
 		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
@@ -1545,11 +1563,95 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		a.w8ProjHeaderDrag(h, g) // w8_dnd.go: project reorder
 		h.Transition(colorFade(200 * time.Millisecond))
 		w3TreeHeader(h) // w3_tree.go
+		ho := float32(0)
+		if hov || a.w8PlusLive(c, g) { // w8_dnd.go: the "+" stays while it drags
+			ho = 1
+		}
+		ho = fadeValue(h, sbHoverKey{}, ho, 200*time.Millisecond)
 		newClicked, cardClicked := false, false
+		drawUnreadDot := func() {
+			dot := sbSky.Alpha(0.7)
+			if failed {
+				dot = p.Destructive.Alpha(0.85)
+			}
+			ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+		}
+		drawProposal := func() {
+			dot := sbAmber.Alpha(0.85)
+			if p.Dark {
+				dot = ui.Hex("#d3bf95").Alpha(0.85)
+			}
+			pb := ui.ButtonBase(c.Key("prop")).Size(9.75, 18).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("projectCard.proposalWaiting", "A proposal is waiting")).Shrink(0)
+			pb.Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(dot) })
+			cardClicked = cardClicked || pb.Clicked()
+		}
+		drawHoverBtns := func() {
+			btn := func(key string, icon *ui.SVG, label string) bool {
+				b := ui.ButtonBase(c.Key(key)).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+				fg := p.MutedForeground.Alpha(0.7)
+				if b.Hovered() {
+					fg = p.Foreground
+				}
+				b.Children(func() {
+					ic := ui.Icon(c, icon).Size(12, 12).TextColor(fg)
+					a.w8PlusChip(c, p, b, ic, key, g) // w8_dnd.go: newThreadDragProps
+				})
+				a.w8PlusStay(c, b, key, icon, fg) // w8_dnd.go
+				return b.Clicked()
+			}
+			if g.ws != nil {
+				lbl := i18n.T("projectCard.open", "Project card")
+				if g.proposal {
+					lbl = i18n.T("projectCard.proposalWaiting", "A proposal is waiting")
+				}
+				cardClicked = btn("card", sbIIdCard, lbl) || cardClicked
+			}
+			newClicked = btn("new", sbIPlus, i18n.T("chat.newChatDragHint", "New chat (drag onto a chat to split)"))
+		}
 		h.Children(func() {
 			// MinWidth 0: a long name ellipsizes instead of pushing the
 			// count and New chat past the sidebar's edge (Discord: Sloan).
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(w3Num(9, 6.5)).AlignItems(ui.Center).Children(func() {
+			left := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(w3Num(9, 6.5)).AlignItems(ui.Center)
+			var restW float32
+			if !w3On() {
+				addRest := func(w float32) {
+					if restW > 0 {
+						restW += 6
+					}
+					restW += w
+				}
+				if g.remote {
+					addRest(10)
+				}
+				if g.proposal {
+					addRest(9.75)
+				}
+				if unread {
+					addRest(6)
+				}
+				if working {
+					addRest(mrBrailleSize)
+				}
+				if g.filtered {
+					digits := len(strconv.Itoa(len(g.shown)))
+					addRest(11 + 3.25 + float32(digits)*7)
+				}
+				reserve := float32(0)
+				if restW > 0 {
+					reserve = restW + 6
+				}
+				if hov || a.w8PlusLive(c, g) || ho > 0 {
+					btnW := float32(18)
+					if g.ws != nil {
+						btnW = sbProjCountW
+					}
+					reserve = max(reserve, btnW+6)
+				}
+				if reserve > 0 {
+					left.PaddingEnd(reserve)
+				}
+			}
+			left.Children(func() {
 				// Magpie's side-nav row: the tile where its icon is, the name 9
 				// after it; a project shut shows its chevron after the name.
 				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.5)).Shrink(0).Hidden(!w3On())
@@ -1586,89 +1688,78 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				if closed && !w3On() {
 					ui.Icon(c.Key("shut"), sbIChevronRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0).MarginStart(-4)
 				}
-				ui.Spacer(c)
-				if g.remote {
-					ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
-				}
-				if closed {
-					unread, failed, working := false, false, false
-					for _, ti := range g.threads {
-						id := a.sbThread(ti).ID
-						unread = unread || a.unread[id]
-						failed = failed || a.ux26Failed(id)
-						working = working || a.generating[id]
+				if w3On() {
+					ui.Spacer(c)
+					if g.remote {
+						ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
 					}
 					if unread {
-						dot := sbSky.Alpha(0.7)
-						if failed {
-							dot = p.Destructive.Alpha(0.85)
-						}
-						ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+						drawUnreadDot()
 					}
 					if working {
 						p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 					}
-				}
-				if g.proposal {
-					dot := sbAmber.Alpha(0.85)
-					if p.Dark {
-						dot = ui.Hex("#d3bf95").Alpha(0.85)
+					if g.proposal {
+						drawProposal()
 					}
-					pb := ui.ButtonBase(c.Key("prop")).Size(9.75, 18).Justify(ui.Center).AlignItems(ui.Center).Label(i18n.T("projectCard.proposalWaiting", "A proposal is waiting")).Shrink(0)
-					pb.Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(dot) })
-					cardClicked = cardClicked || pb.Clicked()
 				}
 			})
-			slot := ui.Row(c).Width(sbProjCountW).Height(18).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
-			ho := float32(0)
-			if hov || a.w8PlusLive(c, g) { // w8_dnd.go: the "+" stays while it drags
-				ho = 1
-			}
-			ho = fadeValue(slot, sbHoverKey{}, ho, 200*time.Millisecond)
-			slot.Children(func() {
-				if ho < 1 && (g.filtered || w3On()) { // the bare total is noise; a filter's matches are not
-					n := len(g.threads)
-					if g.filtered { // sb_filter.go: what the filter keeps, marked
-						n = len(g.shown)
-					}
-					ui.Row(c).Opacity(1 - ho).Gap(3.25).AlignItems(ui.Center).Children(func() {
-						if g.filtered {
-							ui.Icon(c.Key("filt"), luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
+			if w3On() {
+				slot := ui.Row(c).Width(sbProjCountW).Height(18).Shrink(0).Justify(ui.End).AlignItems(ui.Center)
+				slot.Children(func() {
+					if ho < 1 {
+						n := len(g.threads)
+						if g.filtered { // sb_filter.go: what the filter keeps, marked
+							n = len(g.shown)
 						}
-						if w3On() {
+						ui.Row(c).Opacity(1 - ho).Gap(3.25).AlignItems(ui.Center).Children(func() {
+							if g.filtered {
+								ui.Icon(c.Key("filt"), luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
+							}
 							sbCountBadge(c, p, strconv.Itoa(n), p.MutedForeground.Alpha(0.7)).Padding(0, 4.875)
-						} else { // .nav-sub em: bare figures
-							ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
-								TextColor(p.MutedForeground.Alpha(0.8)).NoWrap()
-						}
-					})
-				}
+						})
+					}
+					if ho > 0 {
+						ui.Row(c).Absolute().Right(0).Top(0).Bottom(0).Gap(3.25).AlignItems(ui.Center).Opacity(ho).Children(drawHoverBtns)
+					}
+				})
+				return
+			}
+			// Modern mode has no bare thread count at rest, so trailing marks
+			// sit flush at the row's right edge (aligned with thread rows'
+			// spinners and unread dots) and crossfade with the hover buttons.
+			if ho < 1 && restW > 0 {
+				rest := ui.Row(c).Absolute().Right(7).Top(0).Bottom(0).Gap(6).AlignItems(ui.Center).Opacity(1 - ho).PassThrough()
 				if ho > 0 {
-					ui.Row(c).Absolute().Right(0).Top(0).Bottom(0).Gap(3.25).AlignItems(ui.Center).Opacity(ho).Children(func() {
-						btn := func(key string, icon *ui.SVG, label string) bool {
-							b := ui.ButtonBase(c.Key(key)).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
-							fg := p.MutedForeground.Alpha(0.7)
-							if b.Hovered() {
-								fg = p.Foreground
-							}
-							b.Children(func() {
-								ic := ui.Icon(c, icon).Size(12, 12).TextColor(fg)
-								a.w8PlusChip(c, p, b, ic, key, g) // w8_dnd.go: newThreadDragProps
-							})
-							a.w8PlusStay(c, b, key, icon, fg) // w8_dnd.go
-							return b.Clicked()
-						}
-						if g.ws != nil {
-							lbl := i18n.T("projectCard.open", "Project card")
-							if g.proposal {
-								lbl = i18n.T("projectCard.proposalWaiting", "A proposal is waiting")
-							}
-							cardClicked = btn("card", sbIIdCard, lbl) || cardClicked
-						}
-						newClicked = btn("new", sbIPlus, i18n.T("chat.newChatDragHint", "New chat (drag onto a chat to split)"))
-					})
+					rest.IgnoreInput(true)
 				}
-			})
+				rest.Children(func() {
+					if g.remote {
+						ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
+					}
+					if g.proposal {
+						drawProposal()
+					}
+					if unread {
+						drawUnreadDot()
+					}
+					if working {
+						p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+					}
+					if g.filtered {
+						ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c.Key("filt"), luListFilter).Size(11, 11).TextColor(p.Primary).Shrink(0)
+							ui.Text(c, strconv.Itoa(len(g.shown))).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
+								TextColor(p.MutedForeground.Alpha(0.8)).NoWrap()
+						})
+					}
+				})
+			}
+			if ho > 0 {
+				ui.Row(c).Absolute().Right(7).Top(0).Bottom(0).AlignItems(ui.Center).Opacity(ho).Children(func() {
+					ui.Row(c).Height(18).Gap(3.25).AlignItems(ui.Center).Children(drawHoverBtns)
+				})
+			}
 		})
 		switch {
 		case newClicked:
@@ -1810,13 +1901,13 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		case renaming:
 		case split:
 			if a.unread[id] && !hovered {
-				ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Absolute().Right(w3Num(8, 8.125)).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id))
 				})
 			}
 			_, delClicked = a.sbUngroupButton(c, p, id, hovered, 13)
 		case a.sbBusy(id): // ProjectSidebar.tsx: WorkingIndicator, hovered or not
-			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Absolute().Right(w3Num(8, 8.125)).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case show:
@@ -1828,7 +1919,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				delClicked = a.deleteButton(c, p, id) || delClicked
 			})
 		case a.unread[id]:
-			ui.Row(c).Absolute().Right(8.125).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Absolute().Right(w3Num(8, 8.125)).Top(0).Bottom(0).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
