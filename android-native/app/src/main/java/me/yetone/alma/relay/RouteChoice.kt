@@ -38,6 +38,13 @@ object RelayFallback {
         if (!allowsDirect || net == null || c == null) return null
         // "Skip Tailscale" drops the tailnet; the Mac's public addresses stay.
         val allowed = if (allowsTailnet) c else c.withoutTailnet()
+        // Hotspot with no upstream Wi-Fi/VPN: only probe hosts on the hotspot
+        // subnet (plus public hosts over the cellular upstream if present).
+        if (net.hotspotOnly) {
+            val matched = net.hotspotCandidates(allowed)
+            if (matched.isNotEmpty()) return Plan(allowed.copy(hosts = matched), lanOnly = false)
+            return if ((net.network ?: net.upstream) != null && allowed.publicHosts.isNotEmpty()) Plan(allowed.publicOnly(), lanOnly = false) else null
+        }
         // Off Wi-Fi with no VPN the phone reaches neither the LAN nor the
         // tailnet (Tailscale on Android is a VPN): only the public road, over cellular.
         if (!net.local) return if (net.network != null && allowed.publicHosts.isNotEmpty()) Plan(allowed.publicOnly(), lanOnly = false) else null

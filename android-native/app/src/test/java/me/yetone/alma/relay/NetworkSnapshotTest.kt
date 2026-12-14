@@ -56,4 +56,50 @@ class NetworkSnapshotTest {
         assertEquals(RelayTunnel.LAN_PROBE_TIMEOUT, RelayTunnel.probeTimeout(beside))
         assertEquals("local (Wi-Fi beside a cellular default) [wlan0,gw,192.168.31.1]", beside.toString())
     }
+
+    @Test fun hotspotSubnetMatchingAndInterfaceNames() {
+        val ap = Ipv4Subnet("ap0", "192.168.43.1", 24)
+        assertTrue(ap.contains("192.168.43.100"))
+        assertFalse(ap.contains("192.168.1.5"))
+        assertFalse(ap.contains("mac.local"))
+        assertFalse(ap.contains("fe80::1"))
+
+        val ios = Ipv4Subnet("bridge100", "172.20.10.1", 28)
+        assertTrue(ios.contains("172.20.10.2"))
+        assertTrue(ios.contains("172.20.10.14"))
+        assertFalse(ios.contains("172.20.10.16"))
+
+        assertTrue(Ipv4Subnet.isHotspotInterfaceName("ap0"))
+        assertTrue(Ipv4Subnet.isHotspotInterfaceName("swlan0"))
+        assertTrue(Ipv4Subnet.isHotspotInterfaceName("wlan1"))
+        assertTrue(Ipv4Subnet.isHotspotInterfaceName("rndis0"))
+        assertTrue(Ipv4Subnet.isHotspotInterfaceName("ap_br_wlan2"))
+        assertFalse(Ipv4Subnet.isHotspotInterfaceName("rmnet_data0"))
+        assertFalse(Ipv4Subnet.isHotspotInterfaceName("iwlan0"))
+        assertFalse(Ipv4Subnet.isHotspotInterfaceName("tun0"))
+        assertFalse(Ipv4Subnet.isHotspotInterfaceName("lo"))
+    }
+
+    @Test fun mobileHotspotOnCellularIsLocalAndFiltersToHotspotSubnet() {
+        val hs = listOf(Ipv4Subnet("swlan0", "192.168.137.1", 24))
+        val s = NetworkSnapshot.make(null, usesLan = false, usesVpn = false, lanUnderVpn = false, iface = "rmnet0", gateways = listOf("10.0.0.1"), hotspotSubnets = hs)
+        assertTrue(s.local)
+        assertTrue(s.hotspot)
+        assertTrue(s.hotspotOnly)
+        assertFalse(s.tunnelOnly)
+        assertEquals("hotspot,swlan0,192.168.137.1/24", s.key)
+        assertEquals(RelayTunnel.LAN_PROBE_TIMEOUT, RelayTunnel.probeTimeout(s))
+        val c = LanCandidates(23019, listOf("mac.local", "192.168.1.5", "192.168.137.42"))
+        assertEquals(listOf("192.168.137.42"), s.hotspotCandidates(c))
+    }
+
+    @Test fun hotspotWithVpnOnCellularIsNotTunnelOnly() {
+        val hs = listOf(Ipv4Subnet("ap0", "192.168.43.1", 24))
+        val s = NetworkSnapshot.make(null, usesLan = false, usesVpn = true, lanUnderVpn = false, iface = "tun0", gateways = listOf("10.8.0.1"), hotspotSubnets = hs)
+        assertTrue(s.local)
+        assertTrue(s.hotspot)
+        assertFalse(s.hotspotOnly)
+        assertFalse(s.tunnelOnly)
+        assertEquals("hotspot,ap0,192.168.43.1/24,tunnel,tun0", s.key)
+    }
 }

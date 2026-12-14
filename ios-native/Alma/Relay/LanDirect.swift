@@ -288,25 +288,115 @@ extension Duration {
     }
 }
 
+/// An active IPv4 subnet on a local Personal Hotspot interface (`bridge100`, `ap1`).
+/// Used to recognize Mac candidates sitting on this iPhone's hotspot and keep
+/// unrelated private addresses off cellular (Discord: flydreamu2).
+struct Ipv4Subnet: Sendable, Equatable, Hashable {
+    let iface: String
+    let address: String
+    let prefixLength: Int
+
+    func contains(_ host: String) -> Bool {
+        guard (1...32).contains(prefixLength),
+              let net = Self.parseIpv4(address),
+              let target = Self.parseIpv4(host) else { return false }
+        let mask: UInt32 = prefixLength == 32 ? UInt32.max : (UInt32.max << UInt32(32 - prefixLength))
+        return (net & mask) == (target & mask)
+    }
+
+    static func isHotspotInterfaceName(_ name: String) -> Bool {
+        guard let r = name.range(of: #"^(bridge\d+|ap\d+)$"#, options: [.regularExpression, .caseInsensitive]) else { return false }
+        return r == name.startIndex..<name.endIndex
+    }
+
+    static func parseIpv4(_ host: String) -> UInt32? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var out: UInt32 = 0
+        for p in parts {
+            guard !p.isEmpty, p.count <= 3, let n = UInt32(p), n <= 255 else { return nil }
+            out = (out << 8) | n
+        }
+        return out
+    }
+
+    static func isPrivateIpv4(_ ip: UInt32) -> Bool {
+        let a = (ip >> 24) & 0xff
+        let b = (ip >> 16) & 0xff
+        return a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+    }
+
+    static func activeHotspotSubnets() -> [Ipv4Subnet] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(first) }
+        var out: [Ipv4Subnet] = []
+        var cur: UnsafeMutablePointer<ifaddrs>? = first
+        while let ptr = cur {
+            defer { cur = ptr.pointee.ifa_next }
+            let flags = Int32(ptr.pointee.ifa_flags)
+            guard (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING),
+                  (flags & IFF_LOOPBACK) == 0,
+                  let namePtr = ptr.pointee.ifa_name,
+                  let addrPtr = ptr.pointee.ifa_addr,
+                  addrPtr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: namePtr)
+            guard isHotspotInterfaceName(name) else { continue }
+            let sinAddr = addrPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+            let ip = UInt32(bigEndian: sinAddr)
+            guard isPrivateIpv4(ip) else { continue }
+            let ipStr = "\((ip >> 24) & 0xff).\((ip >> 16) & 0xff).\((ip >> 8) & 0xff).\(ip & 0xff)"
+            var prefix = 24
+            if let maskPtr = ptr.pointee.ifa_netmask, maskPtr.pointee.sa_family == UInt8(AF_INET) {
+                let maskNet = maskPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr }
+                let maskHost = UInt32(bigEndian: maskNet)
+                prefix = maskHost.nonzeroBitCount
+            }
+            if (8...30).contains(prefix) {
+                out.append(Ipv4Subnet(iface: name, address: ipStr, prefixLength: prefix))
+            }
+        }
+        out.sort { ($0.iface, $0.address, $0.prefixLength) < ($1.iface, $1.address, $1.prefixLength) }
+        return out
+    }
+}
+
 /// The phone's current network, as far as LAN-direct cares.
 struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
     /// The Mac may be reachable directly: the path runs over Wi-Fi or wired
-    /// Ethernet, or through a VPN on the phone (Surge, Clash, Tailscale, a
-    /// WireGuard tunnel; its `.other` interface sits on the path). A VPN over
-    /// Wi-Fi still has the Wi-Fi under it; one over cellular may route to
-    /// the Mac's network (Surge's Ponte, a home WireGuard), so it is worth a
-    /// probe too. Cellular alone never is.
+    /// Ethernet, through a VPN on the phone (Surge, Clash, Tailscale, a
+    /// WireGuard tunnel; its `.other` interface sits on the path), or while
+    /// Personal Hotspot is serving a local bridge (`bridge100`). Cellular
+    /// alone never is.
     let local: Bool
-    /// Through a VPN with no Wi-Fi/Ethernet under it: the direct road, if
-    /// any, rides cellular, so its sockets must be allowed onto it.
+    /// Through a VPN with no Wi-Fi/Ethernet or hotspot under it: the direct
+    /// road, if any, rides cellular, so its sockets must be allowed onto it.
     let tunnelOnly: Bool
+    /// Active Personal Hotspot IPv4 subnets on this phone.
+    let hotspotSubnets: [Ipv4Subnet]
+    /// Personal Hotspot is the only local LAN (no Wi-Fi/Ethernet or VPN).
+    let hotspotOnly: Bool
+    /// No Wi-Fi/Ethernet STA interface is on the path, so direct sockets
+    /// (VPN-on-cellular, hotspot-on-cellular, or split-tunnel tailnet) must
+    /// not set `allowsCellularAccess = false` / prohibit `.cellular`.
+    let allowsCellularDirect: Bool
     /// Tells one network from another: the local interfaces and their
     /// gateways. SSIDs need an entitlement; a gateway change is close enough.
     let key: String
     /// Online at all.
     let online: Bool
 
-    /// Online, but neither on Wi-Fi/Ethernet nor behind a VPN on the path:
+    var hotspot: Bool { !hotspotSubnets.isEmpty }
+
+    func matchesHotspot(_ host: String) -> Bool {
+        hotspotSubnets.contains { $0.contains(host) }
+    }
+
+    func hotspotCandidates(_ c: LanCandidates) -> [String] {
+        hotspotSubnets.isEmpty ? [] : c.hosts.filter { matchesHotspot($0) }
+    }
+
+    /// Online, but neither on Wi-Fi/Ethernet nor behind a VPN or hotspot:
     /// only the Mac's tailnet addresses can still answer. Tailscale with no
     /// exit node is a split tunnel that carries 100.64.0.0/10 alone, so the
     /// path stays plain cellular and never reads as `local`; away from home
@@ -319,17 +409,30 @@ struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
             interfaces: path.availableInterfaces.map { ($0.type, $0.name) },
             usesLan: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet),
             usesTunnel: path.usesInterfaceType(.other),
-            gateways: path.gateways.map { "\($0)" }
+            gateways: path.gateways.map { "\($0)" },
+            hotspotSubnets: Ipv4Subnet.activeHotspotSubnets()
         )
     }
 
-    init(satisfied: Bool, interfaces: [(NWInterface.InterfaceType, String)], usesLan: Bool, usesTunnel: Bool, gateways: [String]) {
+    init(satisfied: Bool, interfaces: [(NWInterface.InterfaceType, String)], usesLan: Bool, usesTunnel: Bool, gateways: [String], hotspotSubnets: [Ipv4Subnet] = []) {
         let lan = interfaces.filter { $0.0 == .wifi || $0.0 == .wiredEthernet }.map(\.1)
+        let hs = satisfied ? hotspotSubnets : []
+        let hasHotspot = !hs.isEmpty
         online = satisfied
-        tunnelOnly = satisfied && usesTunnel && lan.isEmpty
-        local = satisfied && (usesLan || usesTunnel)
+        self.hotspotSubnets = hs
+        hotspotOnly = satisfied && hasHotspot && lan.isEmpty && !usesLan && !usesTunnel
+        tunnelOnly = satisfied && usesTunnel && lan.isEmpty && !hasHotspot
+        local = satisfied && (usesLan || usesTunnel || hasHotspot)
+        allowsCellularDirect = satisfied && ((lan.isEmpty && !usesLan) && (usesTunnel || hasHotspot || !local))
         if !satisfied {
             key = "offline"
+        } else if hasHotspot && lan.isEmpty && !usesLan {
+            let hsKeys = ["hotspot"] + hs.map { "\($0.iface),\($0.address)/\($0.prefixLength)" }
+            if usesTunnel {
+                key = (hsKeys + ["tunnel"] + interfaces.filter { $0.0 == .other }.map(\.1)).joined(separator: ",")
+            } else {
+                key = hsKeys.joined(separator: ",")
+            }
         } else if tunnelOnly {
             key = (["tunnel"] + interfaces.filter { $0.0 == .other }.map(\.1)).joined(separator: ",")
         } else {
@@ -337,7 +440,7 @@ struct NetworkSnapshot: Sendable, Equatable, CustomStringConvertible {
         }
     }
 
-    var description: String { "\(local ? "local" : "not local") [\(key)]" }
+    var description: String { "\(local ? "local" : "not local")\(hotspot ? " (hotspot)" : "") [\(key)]" }
 }
 
 /// NWPathMonitor behind a lock: the latest snapshot is readable from any
@@ -346,10 +449,15 @@ final class NetworkWatch: @unchecked Sendable {
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
     private var latest: NetworkSnapshot?
+    private var lastPath: NWPath?
     private var handler: (@Sendable (NetworkSnapshot) -> Void)?
 
     init() {
-        monitor.pathUpdateHandler = { [weak self] path in self?.update(NetworkSnapshot(path)) }
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let snap = NetworkSnapshot(path)
+            self.update(snap, path: path)
+        }
         monitor.start(queue: DispatchQueue(label: "alma.network-watch", qos: .utility))
     }
 
@@ -360,6 +468,21 @@ final class NetworkWatch: @unchecked Sendable {
     }
 
     var current: NetworkSnapshot? { lock.lock(); defer { lock.unlock() }; return latest }
+
+    /// Re-reads Personal Hotspot interfaces (`getifaddrs`): turning hotspot on
+    /// or a Mac joining it does not fire `NWPathMonitor` because the upstream
+    /// default route stays cellular.
+    @discardableResult
+    func refresh() -> NetworkSnapshot? {
+        lock.lock()
+        let path = lastPath
+        let cur = latest
+        lock.unlock()
+        guard let path else { return cur }
+        let snap = NetworkSnapshot(path)
+        update(snap, path: path)
+        return snap
+    }
 
     /// The monitor's first answer lands a few milliseconds after start; a
     /// connect right at launch waits that long rather than guessing.
@@ -372,8 +495,9 @@ final class NetworkWatch: @unchecked Sendable {
         return current
     }
 
-    private func update(_ s: NetworkSnapshot) {
+    private func update(_ s: NetworkSnapshot, path: NWPath) {
         lock.lock()
+        lastPath = path
         let changed = latest != s
         latest = s
         let h = handler
@@ -425,7 +549,19 @@ struct DirectProbePlan: Equatable {
     /// ago); otherwise only the tailnet ones, which a split-tunnel Tailscale
     /// routes over cellular.
     static func make(_ net: NetworkSnapshot, _ c: LanCandidates, tailnetSlow: Bool) -> DirectProbePlan? {
-        if net.local { return DirectProbePlan(candidates: c, overCellular: net.tunnelOnly, lanOnly: tailnetSlow) }
+        if net.hotspotOnly {
+            let matched = net.hotspotCandidates(c)
+            if !matched.isEmpty {
+                return DirectProbePlan(
+                    candidates: LanCandidates(port: c.port, hosts: matched, tailnet: c.tailnet, publicHosts: c.publicHosts),
+                    overCellular: true,
+                    lanOnly: tailnetSlow
+                )
+            }
+            guard !tailnetSlow, !c.remote.isEmpty else { return nil }
+            return DirectProbePlan(candidates: c.remoteOnly, overCellular: true, lanOnly: false)
+        }
+        if net.local { return DirectProbePlan(candidates: c, overCellular: net.allowsCellularDirect, lanOnly: tailnetSlow) }
         guard net.tailnetOnly, !tailnetSlow, !c.remote.isEmpty else { return nil }
         return DirectProbePlan(candidates: c.remoteOnly, overCellular: true, lanOnly: false)
     }

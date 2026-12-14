@@ -300,4 +300,51 @@ final class LanDirectTests: XCTestCase {
         XCTAssertEqual(Duration.milliseconds(1500).ms, "1500ms")
         XCTAssertEqual(Duration.seconds(2).ms, "2000ms")
     }
+
+    func testPersonalHotspotOnCellularProbesMatchedSubnetOverCellular() {
+        let bridge = Ipv4Subnet(iface: "bridge100", address: "172.20.10.1", prefixLength: 28)
+        XCTAssertTrue(bridge.contains("172.20.10.2"))
+        XCTAssertTrue(bridge.contains("172.20.10.14"))
+        XCTAssertFalse(bridge.contains("172.20.10.16"))
+        XCTAssertFalse(bridge.contains("192.168.1.5"))
+        XCTAssertFalse(bridge.contains("mac.local"))
+        XCTAssertTrue(Ipv4Subnet.isHotspotInterfaceName("bridge100"))
+        XCTAssertTrue(Ipv4Subnet.isHotspotInterfaceName("ap1"))
+        XCTAssertFalse(Ipv4Subnet.isHotspotInterfaceName("pdp_ip0"))
+        XCTAssertFalse(Ipv4Subnet.isHotspotInterfaceName("en0"))
+        XCTAssertFalse(Ipv4Subnet.isHotspotInterfaceName("utun4"))
+
+        let hs = NetworkSnapshot(
+            satisfied: true,
+            interfaces: [(.cellular, "pdp_ip0")],
+            usesLan: false,
+            usesTunnel: false,
+            gateways: ["10.0.0.1"],
+            hotspotSubnets: [bridge]
+        )
+        XCTAssertTrue(hs.local)
+        XCTAssertTrue(hs.hotspot)
+        XCTAssertTrue(hs.hotspotOnly)
+        XCTAssertFalse(hs.tunnelOnly)
+        XCTAssertTrue(hs.allowsCellularDirect)
+        XCTAssertEqual(hs.key, "hotspot,bridge100,172.20.10.1/28")
+
+        // Mac joined the iPhone's hotspot: probe only the matched hotspot IP (with overCellular: true so URLSession/NWConnection doesn't reject on cellular default route).
+        let onHotspot = LanCandidates(port: 23019, hosts: ["mac.local", "192.168.1.5", "172.20.10.2"], tailnet: ["100.101.1.2"])
+        let plan = DirectProbePlan.make(hs, onHotspot, tailnetSlow: false)
+        XCTAssertEqual(plan, DirectProbePlan(
+            candidates: LanCandidates(port: 23019, hosts: ["172.20.10.2"], tailnet: ["100.101.1.2"]),
+            overCellular: true,
+            lanOnly: false
+        ))
+
+        // Mac is NOT on the hotspot subnet: stale private LAN IPs are never probed; only remote/tailnet if present.
+        let notOnHotspot = LanCandidates(port: 23019, hosts: ["mac.local", "192.168.1.5"])
+        XCTAssertNil(DirectProbePlan.make(hs, notOnHotspot, tailnetSlow: false))
+        let remoteOnly = LanCandidates(port: 23019, hosts: ["mac.local", "192.168.1.5"], tailnet: ["100.101.1.2"])
+        XCTAssertEqual(
+            DirectProbePlan.make(hs, remoteOnly, tailnetSlow: false),
+            DirectProbePlan(candidates: remoteOnly.remoteOnly, overCellular: true, lanOnly: false)
+        )
+    }
 }

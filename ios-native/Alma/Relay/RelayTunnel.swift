@@ -445,7 +445,13 @@ actor RelayTunnel {
     private func dialTunnel(epoch myEpoch: Int) async throws {
         watchNetwork()
         let started = ContinuousClock.now
-        let net = await network.current(waitingUpTo: .milliseconds(300))
+        let refreshed = network.refresh()
+        let net: NetworkSnapshot?
+        if let refreshed {
+            net = refreshed
+        } else {
+            net = await network.current(waitingUpTo: .milliseconds(300))
+        }
         let plan = directPlan(net)
         // "Tailscale only": the relay is never dialed, so a tailnet that
         // doesn't answer ends the connect with that reason.
@@ -611,13 +617,23 @@ actor RelayTunnel {
         // TCP for any address, so a direct try there could hold a connect
         // for seconds. The relay first; `tryDirect` moves over once ready.
         if net.tunnelOnly { return DirectPlan(direct: nil, note: "relay first (VPN on cellular; direct is checked once ready)") }
+        let effectiveCandidates: LanCandidates
+        if net.hotspotOnly {
+            let matched = net.hotspotCandidates(candidates)
+            guard !matched.isEmpty else {
+                return DirectPlan(direct: nil, note: "relay (hotspot active, no Mac address on hotspot subnet yet; direct is checked once ready)")
+            }
+            effectiveCandidates = LanCandidates(port: candidates.port, hosts: matched, tailnet: candidates.tailnet, publicHosts: candidates.publicHosts)
+        } else {
+            effectiveCandidates = candidates
+        }
         let last = RouteMemory.last(code: code, network: net.key)
         if let last, last.route == .relay {
             return DirectPlan(direct: nil, note: "relay (the road last time on this network, \(last.age); direct is checked once ready)")
         }
-        let remembered = last?.host.flatMap { h in candidates.allHosts.contains(h) ? h : nil }
-        let order = remembered.map { "direct via \($0) (last time on this network)" } ?? "direct probe \(candidates.allHosts.joined(separator: ", ")):\(candidates.port)"
-        return DirectPlan(direct: .init(candidates: candidates, remembered: remembered), note: "racing \(order) against the relay")
+        let remembered = last?.host.flatMap { h in effectiveCandidates.allHosts.contains(h) ? h : nil }
+        let order = remembered.map { "direct via \($0) (last time on this network)" } ?? "direct probe \(effectiveCandidates.allHosts.joined(separator: ", ")):\(effectiveCandidates.port)"
+        return DirectPlan(direct: .init(candidates: effectiveCandidates, remembered: remembered), note: "racing \(order) against the relay")
     }
 
     private var relayURL: URL? {
@@ -719,7 +735,7 @@ actor RelayTunnel {
             reach = LanReach(host: host, tailnet: candidates.remote.contains(host))
             if reach.tailnet, tailnetLeftOut(net) { return nil }
         } else {
-            guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.tunnelOnly || net.tailnetOnly, lanOnly: tailnetLeftOut(net)) else {
+            guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.allowsCellularDirect, lanOnly: tailnetLeftOut(net)) else {
                 guard !Task.isCancelled else { return nil }
                 let suspended = AppPresence.wasBackgrounded(since: dialPresence)
                 Log.relay.info("route: Mac not reachable on the LAN (\(candidates.allHosts.joined(separator: ", ")):\(candidates.port)), probed in \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : "")")
@@ -732,7 +748,7 @@ actor RelayTunnel {
             let host = reach.host
             guard epoch == myEpoch, !Task.isCancelled, let url = candidates.url(host: host) else { return nil }
             do {
-                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.tunnelOnly || net.tailnetOnly)
+                var link = try await dial(url, route: .direct, timeout: Self.handshakeTimeout(net, tailnet: reach.tailnet), overCellular: net.allowsCellularDirect)
                 link.tailnet = reach.tailnet
                 link.host = host
                 lanFailures[net.key] = nil
@@ -750,7 +766,7 @@ actor RelayTunnel {
                 Log.relay.info("route: direct handshake with \(host) failed after \((ContinuousClock.now - started).ms)\(suspended ? " (suspended)" : ""): \(Self.describe(error))")
                 if !suspended {
                     if plan.remembered == host { RouteMemory.forget(code: code, network: net.key) }
-                    if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: net.tunnelOnly || net.tailnetOnly, leftOut: tailnetLeftOut(net)),
+                    if let next = await tailnetAfterLanMiss(reach, candidates, net: net, overCellular: net.allowsCellularDirect, leftOut: tailnetLeftOut(net)),
                        epoch == myEpoch, !Task.isCancelled {
                         reach = next
                         continue
@@ -1510,6 +1526,7 @@ actor RelayTunnel {
             let candidates = json.flatMap(LanCandidates.init(json:))
             if candidates != LanCandidateStore.load(code: code) {
                 Log.relay.info("LAN candidates: \(candidates.map { "\($0.allHosts.joined(separator: ", ")):\($0.port)" } ?? "none")")
+                lanFailures.removeAll()
             }
             LanCandidateStore.save(candidates, code: code)
         } catch {
@@ -1530,12 +1547,16 @@ actor RelayTunnel {
     /// The Mac's own addresses (LAN, tailnet, public); see `tryDirect`.
     private func tryAddresses(trigger: String) async {
         guard case .ready = state, route == .relay, !tryingDirect, RoutePreference.current.allowsDirect else { return }
-        guard let net = network.current, let candidates = directCandidates(),
+        guard let net = network.refresh() ?? network.current else { return }
+        if trigger != "ready", net.local || net.tailnetOnly {
+            await refreshLanCandidates()
+        }
+        guard let candidates = directCandidates(),
               let plan = DirectProbePlan.make(net, candidates, tailnetSlow: tailnetLeftOut(net)) else { return }
         // Over cellular (a VPN on it, or the tailnet from it), a road that
         // just failed is left alone for a while: the check costs mobile data
         // and a few seconds of radio.
-        if plan.overCellular, let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory { return }
+        if plan.overCellular, !net.hotspotOnly, let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory { return }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
@@ -1990,12 +2011,27 @@ actor RelayTunnel {
     private func dropRelayDialIfMacNearby() async {
         lanFailures.removeAll()
         guard case .connecting = state, relayDialEpoch == epoch, !tryingDirect,
-              let candidates = LanCandidateStore.load(code: code),
-              let net = await network.current(waitingUpTo: .milliseconds(300)), net.local, !net.tunnelOnly else { return }
+              let candidates = LanCandidateStore.load(code: code) else { return }
+        let refreshed = network.refresh()
+        let maybeNet: NetworkSnapshot?
+        if let refreshed {
+            maybeNet = refreshed
+        } else {
+            maybeNet = await network.current(waitingUpTo: .milliseconds(300))
+        }
+        guard let net = maybeNet, net.local, !net.tunnelOnly else { return }
+        let probeCandidates: LanCandidates
+        if net.hotspotOnly {
+            let matched = net.hotspotCandidates(candidates)
+            guard !matched.isEmpty else { return }
+            probeCandidates = LanCandidates(port: candidates.port, hosts: matched)
+        } else {
+            probeCandidates = candidates
+        }
         tryingDirect = true
         defer { tryingDirect = false }
         let myEpoch = epoch
-        guard let host = await LanProbe.reach(candidates, timeout: Self.lanProbeTimeout, lanOnly: true)?.host,
+        guard let host = await LanProbe.reach(probeCandidates, timeout: Self.lanProbeTimeout, overCellular: net.allowsCellularDirect, lanOnly: true)?.host,
               epoch == myEpoch else { return }
         Log.relay.info("route: Mac answers at \(host) on the LAN; dropping the pending relay dial")
         teardown(reason: Self.routeSwitchReason, cause: .routeSwitch, detail: "Mac found on the LAN while the relay dialled")

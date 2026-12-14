@@ -28,10 +28,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
+import javax.net.SocketFactory
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -188,16 +192,85 @@ object RouteMemory {
 }
 
 /**
+ * An active IPv4 subnet on a local hotspot/tethering interface (e.g. `ap0`
+ * `192.168.43.1/24`, `swlan0`, `wlan1`, `rndis0`). Used to recognize Mac
+ * candidates sitting on this phone's own hotspot and keep unrelated private
+ * addresses off cellular (Discord: flydreamu2).
+ */
+data class Ipv4Subnet(val iface: String, val address: String, val prefixLength: Int) {
+    fun contains(host: String): Boolean {
+        if (prefixLength !in 1..32) return false
+        val net = parseIpv4(address) ?: return false
+        val target = parseIpv4(host) ?: return false
+        val mask = if (prefixLength == 32) -1 else (-1 shl (32 - prefixLength))
+        return (net and mask) == (target and mask)
+    }
+
+    companion object {
+        private val HOTSPOT_IFACE_RE = Regex(
+            """^(wlan\d+|swlan\d+|softap\d*|sap\d+|ap\d+|ap_br_\w+|rndis\d+|usb\d+|ncm\d+|bt-pan|tether\w*|bridge\d+)$""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        fun isHotspotInterfaceName(name: String): Boolean = HOTSPOT_IFACE_RE.matches(name)
+
+        fun parseIpv4(host: String): Int? {
+            val parts = host.split('.')
+            if (parts.size != 4) return null
+            var out = 0
+            for (p in parts) {
+                if (p.isEmpty() || p.length > 3) return null
+                val n = p.toIntOrNull() ?: return null
+                if (n !in 0..255) return null
+                out = (out shl 8) or n
+            }
+            return out
+        }
+
+        fun isPrivateIpv4(ip: Int): Boolean {
+            val a = (ip ushr 24) and 0xff
+            val b = (ip ushr 16) and 0xff
+            return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
+        }
+
+        /** Active private IPv4 subnets on hotspot/tethering interfaces not already
+         *  owned by ConnectivityManager's upstream Wi-Fi/Ethernet STA networks. */
+        fun activeHotspotSubnets(excludeIfaces: Set<String> = emptySet()): List<Ipv4Subnet> = runCatching {
+            val out = mutableListOf<Ipv4Subnet>()
+            val en = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            while (en.hasMoreElements()) {
+                val nif = en.nextElement()
+                val name = nif.name ?: continue
+                if (name in excludeIfaces || !isHotspotInterfaceName(name)) continue
+                if (!nif.isUp || nif.isLoopback || nif.isVirtual) continue
+                for (ia in nif.interfaceAddresses) {
+                    val addr = ia.address as? Inet4Address ?: continue
+                    val host = addr.hostAddress ?: continue
+                    val ip = parseIpv4(host) ?: continue
+                    val prefix = ia.networkPrefixLength.toInt()
+                    if (isPrivateIpv4(ip) && prefix in 8..30) {
+                        out += Ipv4Subnet(name, host, prefix)
+                    }
+                }
+            }
+            out.sortWith(compareBy<Ipv4Subnet> { it.iface }.thenBy { it.address }.thenBy { it.prefixLength })
+            out
+        }.getOrDefault(emptyList())
+    }
+}
+
+/**
  * The phone's current network, as far as LAN-direct cares.
  *
  * [local]: the Mac may be reachable directly: the default network runs over
  * Wi-Fi or Ethernet, or through a VPN on the phone (Surge, Clash, Tailscale,
- * a WireGuard tunnel). A VPN over Wi-Fi still has the Wi-Fi under it; one
+ * a WireGuard tunnel), or the phone is hosting a Mobile Hotspot / USB tether
+ * ([hotspotSubnets]). A VPN over Wi-Fi still has the Wi-Fi under it; one
  * over cellular may route to the Mac's network (Surge's Ponte, a home
  * WireGuard), so it is worth a probe too. Cellular alone never is.
  *
- * [tunnelOnly]: through a VPN with no Wi-Fi/Ethernet under it. The direct
- * road, if any, rides the VPN over cellular, so [network] is the VPN itself.
+ * [tunnelOnly]: through a VPN with no Wi-Fi/Ethernet or hotspot under it. The
+ * direct road, if any, rides the VPN over cellular, so [network] is the VPN itself.
  */
 data class NetworkSnapshot(
     val local: Boolean,
@@ -214,12 +287,29 @@ data class NetworkSnapshot(
      *  means Google's check URL is unreachable, or "switch to mobile data"
      *  judged it slow). The LAN is still there; iOS keeps using it. */
     val besideDefault: Boolean = false,
+    /** Active Mobile Hotspot / tethering IPv4 subnets on this phone. */
+    val hotspotSubnets: List<Ipv4Subnet> = emptyList(),
+    /** Hotspot is the only local LAN (no upstream Wi-Fi/Ethernet or VPN). */
+    val hotspotOnly: Boolean = false,
+    /** The default upstream network (cellular) when [network] is left null
+     *  for hotspot-only LAN sockets so public hosts still have a road. */
+    val upstream: Network? = null,
 ) {
+    val hotspot: Boolean get() = hotspotSubnets.isNotEmpty()
+
+    fun matchesHotspot(host: String): Boolean = hotspotSubnets.any { it.contains(host) }
+
+    fun hotspotCandidates(c: LanCandidates): List<String> =
+        if (hotspotSubnets.isEmpty()) emptyList() else c.hosts.filter { matchesHotspot(it) }
+
     override fun equals(other: Any?): Boolean =
-        other is NetworkSnapshot && other.local == local && other.key == key && other.tunnelOnly == tunnelOnly && other.besideDefault == besideDefault
-    override fun hashCode(): Int = (key.hashCode() * 31 + local.hashCode()) * 31 + tunnelOnly.hashCode()
+        other is NetworkSnapshot && other.local == local && other.key == key &&
+            other.tunnelOnly == tunnelOnly && other.besideDefault == besideDefault &&
+            other.hotspotOnly == hotspotOnly && other.hotspotSubnets == hotspotSubnets
+    override fun hashCode(): Int =
+        (((key.hashCode() * 31 + local.hashCode()) * 31 + tunnelOnly.hashCode()) * 31 + hotspotSubnets.hashCode())
     override fun toString(): String =
-        "${if (local) "local" else "not local"}${if (tunnelOnly) " (VPN on cellular)" else ""}${if (besideDefault) " (Wi-Fi beside a cellular default)" else ""} [$key]"
+        "${if (local) "local" else "not local"}${if (tunnelOnly) " (VPN on cellular)" else ""}${if (besideDefault) " (Wi-Fi beside a cellular default)" else ""}${if (hotspot) " (hotspot)" else ""} [$key]"
 
     companion object {
         val offline = NetworkSnapshot(false, "offline", null)
@@ -229,7 +319,13 @@ data class NetworkSnapshot(
          *  still on the LAN, so it counts as local; the probe keeps cellular
          *  out (iOS d6ff4843). A VPN with no LAN under it counts as local too,
          *  [tunnelOnly] (iOS 8cafc10e5). */
-        fun of(network: Network?, caps: NetworkCapabilities?, props: LinkProperties?, lanUnderVpn: Boolean = false): NetworkSnapshot {
+        fun of(
+            network: Network?,
+            caps: NetworkCapabilities?,
+            props: LinkProperties?,
+            lanUnderVpn: Boolean = false,
+            hotspotSubnets: List<Ipv4Subnet> = emptyList(),
+        ): NetworkSnapshot {
             if (network == null || caps == null) return offline
             val gateways = props?.routes?.filter { it.hasGateway() }?.map { it.gateway?.hostAddress ?: "" } ?: emptyList()
             return make(
@@ -239,16 +335,43 @@ data class NetworkSnapshot(
                 lanUnderVpn = lanUnderVpn,
                 iface = props?.interfaceName,
                 gateways = gateways,
+                hotspotSubnets = hotspotSubnets,
             )
         }
 
         /** [of] without the Android types, for tests. */
-        fun make(network: Network?, usesLan: Boolean, usesVpn: Boolean, lanUnderVpn: Boolean, iface: String?, gateways: List<String>): NetworkSnapshot {
-            val tunnelOnly = usesVpn && !usesLan && !lanUnderVpn
-            val local = usesLan || usesVpn
-            val key = if (tunnelOnly) (listOf("tunnel") + listOfNotNull(iface)).joinToString(",")
-            else (listOfNotNull(if (local) iface else null) + "gw" + gateways.sorted()).joinToString(",")
-            return NetworkSnapshot(local, key, network, tunnelOnly)
+        fun make(
+            network: Network?,
+            usesLan: Boolean,
+            usesVpn: Boolean,
+            lanUnderVpn: Boolean,
+            iface: String?,
+            gateways: List<String>,
+            hotspotSubnets: List<Ipv4Subnet> = emptyList(),
+        ): NetworkSnapshot {
+            val hasHotspot = hotspotSubnets.isNotEmpty()
+            val hotspotOnly = hasHotspot && !usesLan && !usesVpn
+            val tunnelOnly = usesVpn && !usesLan && !lanUnderVpn && !hasHotspot
+            val local = usesLan || usesVpn || hasHotspot
+            val key = when {
+                hasHotspot && !usesLan && !lanUnderVpn -> {
+                    val hs = listOf("hotspot") + hotspotSubnets.map { "${it.iface},${it.address}/${it.prefixLength}" }
+                    if (usesVpn) (hs + listOf("tunnel") + listOfNotNull(iface)).joinToString(",")
+                    else hs.joinToString(",")
+                }
+                tunnelOnly -> (listOf("tunnel") + listOfNotNull(iface)).joinToString(",")
+                else -> (listOfNotNull(if (local) iface else null) + "gw" + gateways.sorted()).joinToString(",")
+            }
+            val useUnboundHotspot = hasHotspot && !usesLan && !lanUnderVpn
+            return NetworkSnapshot(
+                local = local,
+                key = key,
+                network = if (useUnboundHotspot) null else network,
+                tunnelOnly = tunnelOnly,
+                hotspotSubnets = hotspotSubnets,
+                hotspotOnly = hotspotOnly,
+                upstream = if (useUnboundHotspot) network else null,
+            )
         }
     }
 }
@@ -302,22 +425,38 @@ class NetworkWatch {
 
     private fun publish() {
         val lan = lanUnderVpn()
-        var s = NetworkSnapshot.of(network, caps, props, lan != null)
+        val beside = if (lan == null && caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) lanBesideDefault() else null
+        val staIfaces = buildSet {
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true || caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) {
+                props?.interfaceName?.let { add(it) }
+            }
+            lan?.let { cm.getLinkProperties(it)?.interfaceName?.let { name -> add(name) } }
+            beside?.let { cm.getLinkProperties(it)?.interfaceName?.let { name -> add(name) } }
+        }
+        val hotspots = Ipv4Subnet.activeHotspotSubnets(excludeIfaces = staIfaces)
+        var s = NetworkSnapshot.of(network, caps, props, lan != null, hotspots)
         // Under a VPN the probe and the direct socket go out on the Wi-Fi
         // itself first: through the VPN a proxy app may send 192.168.x.x to
         // its server, or nowhere. The VPN is the second road (see
         // LanProbe.lanRoads), for one that keeps apps off the Wi-Fi.
-        if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan, vpn = network)
-        else if (s.tunnelOnly) s = s.copy(vpn = network)
-        else if (!s.local) lanBesideDefault()?.let { n ->
+        if (lan != null && s.local) s = NetworkSnapshot(true, s.key, lan, vpn = network, hotspotSubnets = hotspots)
+        else if (s.tunnelOnly || (s.hotspot && caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)) s = s.copy(vpn = network)
+        else if (!s.local && beside != null) {
             // Cellular is the default, but the Wi-Fi is still up: the probe
             // and the direct socket go out on it, bound to it.
-            val beside = NetworkSnapshot.of(n, cm.getNetworkCapabilities(n), cm.getLinkProperties(n))
-            if (beside.local) s = beside.copy(besideDefault = true)
+            val besideSnap = NetworkSnapshot.of(beside, cm.getNetworkCapabilities(beside), cm.getLinkProperties(beside), hotspotSubnets = hotspots)
+            if (besideSnap.local) s = besideSnap.copy(besideDefault = true)
         }
-        val changed = current != s || current?.network != s.network || current?.vpn != s.vpn
+        val changed = current != s || current?.network != s.network || current?.vpn != s.vpn || current?.upstream != s.upstream
         current = s
         if (changed) handler?.invoke(s)
+    }
+
+    /** Re-reads local hotspot/tethering interfaces (toggling Mobile Hotspot does
+     *  not fire ConnectivityManager callbacks because the upstream stays cellular). */
+    fun refresh(): NetworkSnapshot? = synchronized(this) {
+        if (network != null || caps != null) publish()
+        current
     }
 
     /** The Wi-Fi or Ethernet network up under a VPN that is the default network. */
@@ -365,7 +504,7 @@ class NetworkWatch {
 object LanProbe {
     /** Where the direct road goes: the host that answered, and the network to reach it on. */
     /** [tailnet]: the host is across the internet (the Mac's tailnet or public address). */
-    data class Reach(val host: String, val network: Network, val tailnet: Boolean = false, val address: String? = null) {
+    data class Reach(val host: String, val network: Network?, val tailnet: Boolean = false, val address: String? = null) {
         /** What the direct socket dials: [address] when [host] is a name. */
         val dialHost: String get() = address ?: host
     }
@@ -416,6 +555,7 @@ object LanProbe {
         failures: MutableList<String>? = null,
     ): Reach? {
         val roads = lanRoads(net.network, net.vpn)
+        val hotspotHosts = net.hotspotCandidates(c)
         val vpn = net.vpn
         val far = mutableListOf<suspend () -> Reach?>()
         if (!lanOnly && vpn != null && c.tailnet.isNotEmpty()) far += {
@@ -423,7 +563,7 @@ object LanProbe {
             if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("tailnet")) } }
             p.answer?.let { Reach(it.host, vpn, tailnet = true, address = it.address) }
         }
-        val publicRoad = vpn ?: net.network
+        val publicRoad = vpn ?: net.network ?: net.upstream
         if (!lanOnly && publicRoad != null && c.publicHosts.isNotEmpty()) far += {
             val p = firstReachable(c.copy(hosts = c.publicHosts), publicRoad, tailnetTimeout(timeoutMs))
             if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe("public")) } }
@@ -436,6 +576,13 @@ object LanProbe {
         }
         return lanBeforeTailnet(
             lan = {
+                if (hotspotHosts.isNotEmpty()) {
+                    val p = firstReachableUnbound(c.copy(hosts = hotspotHosts), timeoutMs)
+                    if (p.answer != null) {
+                        return@lanBeforeTailnet Reach(p.answer.host, null, address = p.answer.address)
+                    }
+                    failures?.let { f -> synchronized(f) { f.addAll(p.describe("hotspot")) } }
+                }
                 firstOnRoads(roads) { n ->
                     val p = firstReachable(c, n, timeoutMs)
                     if (p.answer == null) failures?.let { f -> synchronized(f) { f.addAll(p.describe(if (roads.size > 1 && n == net.vpn) "via the VPN" else null)) } }
@@ -498,6 +645,12 @@ object LanProbe {
         if (network == null) return Probed(null, c.hosts.associateWith { "no local network to try it on" })
         return firstAnswering(c.hosts, timeoutMs) { host -> reachable(host, c.port, network, timeoutMs) }
     }
+
+    /** Probes hotspot subnet hosts over an unbound default socket: Android's
+     *  tethering/SoftAP interface has no ConnectivityManager Network handle, and
+     *  binding to the cellular Network would bypass the local hotspot route. */
+    suspend fun firstReachableUnbound(c: LanCandidates, timeoutMs: Long): Probed<Answer> =
+        firstAnswering(c.hosts, timeoutMs) { host -> reachableUnbound(host, c.port, timeoutMs) }
 
     /**
      * Runs [probe] on every host at once; the first to return [Outcome.Ok]
@@ -564,6 +717,15 @@ object LanProbe {
         val addr = network.getAllByName(host).firstOrNull() ?: return@withContext Outcome.Failed("name not resolved")
         if (isProxyStandIn(addr)) return@withContext Outcome.Failed("resolved to ${addr.hostAddress}, a proxy's stand-in address")
         network.socketFactory.createSocket().use { s ->
+            knock(s, InetSocketAddress(addr, port), host, timeoutMs.toInt())?.let { return@withContext Outcome.Failed(it) }
+        }
+        Outcome.Ok(Answer(host, addr.hostAddress?.takeIf { it != host }))
+    }
+
+    private suspend fun reachableUnbound(host: String, port: Int, timeoutMs: Long): Outcome<Answer> = withContext(Dispatchers.IO) {
+        val addr = InetAddress.getAllByName(host).firstOrNull() ?: return@withContext Outcome.Failed("name not resolved")
+        if (isProxyStandIn(addr)) return@withContext Outcome.Failed("resolved to ${addr.hostAddress}, a proxy's stand-in address")
+        SocketFactory.getDefault().createSocket().use { s ->
             knock(s, InetSocketAddress(addr, port), host, timeoutMs.toInt())?.let { return@withContext Outcome.Failed(it) }
         }
         Outcome.Ok(Answer(host, addr.hostAddress?.takeIf { it != host }))

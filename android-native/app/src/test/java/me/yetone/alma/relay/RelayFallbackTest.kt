@@ -93,4 +93,23 @@ class RelayFallbackTest {
         assertNull(LanProbe.lanBeforeTailnet<String>(lan = { null }, tailnet = { null }))
         assertEquals("mac.local", LanProbe.lanBeforeTailnet(lan = { "mac.local" }, tailnet = null))
     }
+
+    @Test fun hotspotFallbackOnlyProbesMatchedSubnetHosts() {
+        val hs = NetworkSnapshot.make(
+            null,
+            usesLan = false,
+            usesVpn = false,
+            lanUnderVpn = false,
+            iface = "rmnet0",
+            gateways = listOf("10.0.0.1"),
+            hotspotSubnets = listOf(Ipv4Subnet("ap0", "192.168.43.1", 24)),
+        )
+        val onHotspot = LanCandidates(23019, listOf("mac.local", "192.168.1.5", "192.168.43.88"), listOf("100.101.1.2"))
+        assertEquals(
+            RelayFallback.Plan(LanCandidates(23019, listOf("192.168.43.88"), listOf("100.101.1.2")), lanOnly = false),
+            RelayFallback.plan(hs, onHotspot, allowsDirect = true, allowsTailnet = true),
+        )
+        // Mac is NOT on the phone's hotspot subnet: do not leak stale private IPs onto cellular.
+        assertNull(RelayFallback.plan(hs, c, allowsDirect = true, allowsTailnet = true))
+    }
 }
