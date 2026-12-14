@@ -272,17 +272,21 @@ const SETTLE_MS = 5_000;
  * `thenPrompt` once it's back. Throws HerdrRpcError with a code the phone
  * shows: no_agent_session, unsupported_agent, quit_timeout, start_failed.
  */
-export async function restartAgent(deps: RestartDeps, paneId: string, thenPrompt?: string): Promise<RestartResult> {
+export async function restartAgent(
+    deps: RestartDeps,
+    paneId: string,
+    thenPrompt?: string,
+    fallback?: { agent?: string; sessionId?: string }
+): Promise<RestartResult> {
     const log = deps.log ?? (() => {});
     const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
     if (!pane) throw new HerdrRpcError('pane_not_found', 'no such pane');
     // omp's session file goes out as pi's (ompSessionAsPi); omp opens it.
-    const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? undefined);
-    const session = sessionIn(deps, pane, agent);
+    const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? fallback?.agent ?? undefined);
+    const session = sessionIn(deps, pane, agent) || fallback?.sessionId || null;
     if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
     if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
-
-    const proc = await processInfo(deps, paneId);
+    const proc = pane.agent ? await processInfo(deps, paneId) : await processInfo(deps, paneId).catch(() => undefined);
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     const flags = keptFlags(agent, leader?.argv ?? []);

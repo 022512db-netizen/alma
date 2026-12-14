@@ -6693,7 +6693,22 @@
             "working": "Working",
             "done": "Done",
             "idle": "Idle",
+            "usageLimit": "Usage limit",
+            "disconnected": "Disconnected",
             "unknown": "—"
+        },
+        "health": {
+            "usageLimitTitle": "Usage limit reached",
+            "usageLimitResets": "Usage limit reached · Resets at {{time}}",
+            "resumesAt": "Scheduled to resume automatically at {{time}}",
+            "switchModel": "Switch model",
+            "resumeAt": "Resume at {{time}}",
+            "cancelResume": "Don't auto-resume",
+            "resumeScheduled": "Will resume at {{time}}",
+            "dismiss": "Handle manually",
+            "disconnectedTitle": "{{name}} disconnected",
+            "resume": "Resume {{name}}",
+            "resumeAndSend": "Resume & Send"
         },
         "page": {
             "pick": "Agents on {{name}}",
@@ -6828,7 +6843,8 @@
             "modelSection": "Model",
             "effortSection": "Thinking effort",
             "customModel": "Custom model…",
-            "moreModels": "More in Codex…"
+            "moreModels": "More in Codex…",
+            "moreModelsAgent": "More in {{name}}…"
         },
         "chat": {
             "loadEarlier": "Load earlier messages",

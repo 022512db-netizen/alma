@@ -7284,7 +7284,14 @@ Without --squad: the squad for this folder, or the only one.`;
                     // A pane with no agent is listed too: a just-opened chat whose
                     // agent exited (e.g. answered "No" on its trust screen) must not vanish.
                     const grp = c.tab_id && tabGroups[c.tab_id] ? tabGroups[c.tab_id] : null;
-                    console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent ? c.status : 'no agent (a shell, or its agent exited)').padEnd(8)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${grp?.name ? `  [group: ${grp.name}]` : ''}${c.followed ? '  [followed]' : ''}`);
+                    const healthTag = c.status === 'disconnected'
+                        ? `  [disconnected${c.disconnected?.command ? `: ${c.disconnected.command}` : ''}]`
+                        : c.status === 'usage_limited'
+                          ? `  [usage limit${c.usage_limit?.reset_text ? `: resets ${c.usage_limit.reset_text}` : ''}]`
+                          : c.sleeping
+                            ? '  [sleeping]'
+                            : '';
+                    console.log(`    ${c.pane_id.padEnd(10)} ${(c.agent || 'none').padEnd(6)} ${(c.agent || c.status === 'disconnected' ? c.status : 'no agent (a shell, or its agent exited)').padEnd(13)} ${c.tab}${c.title ? ` — ${c.title}` : ''}${c.cwd && c.cwd !== w.folder ? `  (${short(c.cwd)})` : ''}${healthTag}${grp?.name ? `  [group: ${grp.name}]` : ''}${c.followed ? '  [followed]' : ''}`);
                 }
             }
             return;

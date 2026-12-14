@@ -137,6 +137,35 @@ type Pane struct {
 	// Parent is the pane of the agent that started this one (parent_pane_id:
 	// Herdr Core's `hc run --bg` helpers), "" for one a person opened.
 	Parent string
+	// BlockedKind narrows StatusBlocked: "ask", "approve", "usage_limit", or "disconnected".
+	BlockedKind string
+	// UsageLimit is set when the agent hit a provider/plan quota limit.
+	UsageLimit *PaneUsageLimit
+	// Disconnected is set when the agent exited to a bare shell with a resume hint.
+	Disconnected *PaneDisconnected
+	// ScheduledResume is set when an auto-resume "Continue" send is armed on the server.
+	ScheduledResume *PaneScheduledResume
+}
+
+// PaneUsageLimit mirrors the server's usage_limit pane field.
+type PaneUsageLimit struct {
+	Message   string
+	ResetText string
+	ResetAt   int64 // Unix ms; 0 when unknown
+}
+
+// PaneDisconnected mirrors the server's disconnected pane field.
+type PaneDisconnected struct {
+	Agent     string
+	SessionID string
+	Command   string
+	Reason    string
+}
+
+// PaneScheduledResume mirrors the server's scheduled_resume pane field.
+type PaneScheduledResume struct {
+	SendAt int64 // Unix ms
+	Text   string
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -244,13 +273,41 @@ func ParseSnapshot(v any) Snapshot {
 		if n, ok := jnum(jobj(p["scroll"]), "max_offset_from_bottom"); ok {
 			sb = n
 		}
+		var usageLimit *PaneUsageLimit
+		if ul := jobj(p["usage_limit"]); ul != nil {
+			if msg := jstr(ul, "message"); msg != "" {
+				usageLimit = &PaneUsageLimit{
+					Message:   msg,
+					ResetText: jstr(ul, "reset_text"),
+					ResetAt:   jms(ul, "reset_at"),
+				}
+			}
+		}
+		var disc *PaneDisconnected
+		if dc := jobj(p["disconnected"]); dc != nil {
+			if ag := jstr(dc, "agent"); ag != "" {
+				disc = &PaneDisconnected{
+					Agent:     ag,
+					SessionID: jstr(dc, "session_id"),
+					Command:   jstr(dc, "command"),
+					Reason:    jstr(dc, "reason"),
+				}
+			}
+		}
+		var schedResume *PaneScheduledResume
+		if sr := jobj(p["scheduled_resume"]); sr != nil {
+			if at := jms(sr, "send_at"); at > 0 {
+				schedResume = &PaneScheduledResume{SendAt: at, Text: jstr(sr, "text")}
+			}
+		}
 		s.Panes = append(s.Panes, Pane{
 			ID: id, WorkspaceID: ws, TabID: tab,
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: jstr(p, "terminal_title_stripped"),
 			TurnTitle: jstr(p, "turn_title"), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
 			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
-			Parent: jstr(p, "parent_pane_id"),
+			Parent:      jstr(p, "parent_pane_id"),
+			BlockedKind: jstr(p, "blocked_kind"), UsageLimit: usageLimit, Disconnected: disc, ScheduledResume: schedResume,
 		})
 	}
 	return s
@@ -272,7 +329,7 @@ func PaneHasChat(p Pane) bool {
 
 // PaneOpensAsChat is a pane with a transcript, or an agent that will have one.
 func PaneOpensAsChat(p Pane) bool {
-	if PaneHasChat(p) {
+	if PaneHasChat(p) || p.Disconnected != nil {
 		return true
 	}
 	if p.SessionID != "" {
@@ -295,6 +352,10 @@ func AgentHasChat(agent string) bool {
 // PaneCanRestart is whether the computer can quit the agent and reopen it
 // (agy has no resume Alma can run).
 func PaneCanRestart(p Pane) bool {
+	if p.Disconnected != nil && p.Disconnected.SessionID != "" {
+		a := p.Disconnected.Agent
+		return a == "claude" || a == "codex" || a == "pi" || a == "omp"
+	}
 	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
 }
 

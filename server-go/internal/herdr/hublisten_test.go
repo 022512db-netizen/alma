@@ -114,6 +114,7 @@ func TestHubListenerMirrorsNode(t *testing.T) {
 		"if (message.type === 'status') {",
 		"this.used(message.change.pane_id);",
 		"this.statusChanged(message.change);",
+		"if (message.change.to === 'working') this.cancelScheduledResume(message.change.pane_id);",
 		"if (message.type === 'snapshot') {",
 		"this.announceMigrate();",
 		"this.noteUse(message.snapshot);",
@@ -134,7 +135,7 @@ func TestHubListenerMirrorsNode(t *testing.T) {
 		}
 		at += k + len(line)
 	}
-	if n := strings.Count(block, "this."); n != 14 {
-		t.Fatalf("the join block makes %d calls on the service, 14 when Handle was ported: port what changed", n)
+	if n := strings.Count(block, "this."); n != 15 {
+		t.Fatalf("the join block makes %d calls on the service, 15 when Handle was ported: port what changed", n)
 	}
 }

@@ -120,13 +120,23 @@ func hdcSubtitle(pane herdr.ChatPane) string {
 	if pane.WorkspaceLabel != "" {
 		parts = append(parts, pane.WorkspaceLabel)
 	}
-	if pane.Agent != "" {
-		parts = append(parts, hdcStatusLabel(pane.AgentStatus))
+	if pane.Agent != "" || pane.Disconnected != nil {
+		parts = append(parts, hdcPaneStatusLabel(pane))
 	}
 	if cwd := herdr.ChatShortCwd(pane.Cwd); cwd != "" {
 		parts = append(parts, cwd)
 	}
 	return strings.Join(parts, " · ")
+}
+
+func hdcPaneStatusLabel(pane herdr.ChatPane) string {
+	if pane.Disconnected != nil {
+		return i18n.T("herdr.status.disconnected", "Disconnected")
+	}
+	if pane.UsageLimit != nil {
+		return i18n.T("herdr.status.usageLimit", "Usage limit")
+	}
+	return hdcStatusLabel(pane.AgentStatus)
 }
 
 func hdcStatusLabel(status string) string {

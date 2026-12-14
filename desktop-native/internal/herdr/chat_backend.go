@@ -273,6 +273,40 @@ func (b *ChatBackend) RestartAgent(ctx context.Context, paneID, thenPrompt, name
 	return "", false
 }
 
+// ScheduleResume arms an automatic resume send ("Continue") on the server for
+// a usage-limited pane at sendAtMs (Unix ms).
+func (b *ChatBackend) ScheduleResume(ctx context.Context, paneID string, sendAtMs int64, text string) error {
+	body := map[string]any{"pane_id": paneID, "send_at": sendAtMs}
+	if text != "" {
+		body["text"] = text
+	}
+	r, err := b.Post(ctx, "/api/herdr/schedule-resume", body)
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
+			if m, _ := e["message"].(string); m != "" {
+				return &ChatAgentError{Msg: m}
+			}
+		}
+		return fmt.Errorf("HTTP %d", r.Status)
+	}
+	return nil
+}
+
+// CancelScheduledResume cancels a pending auto-resume send for paneID.
+func (b *ChatBackend) CancelScheduledResume(ctx context.Context, paneID string) error {
+	r, err := b.Request(ctx, http.MethodDelete, "/api/herdr/schedule-resume?pane_id="+chatEncodeURI(paneID), nil, "")
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		return fmt.Errorf("HTTP %d", r.Status)
+	}
+	return nil
+}
+
 // Commands is GET /api/herdr/commands: the agent's own slash commands and
 // skills (Composer's SWR fetch).
 func (b *ChatBackend) Commands(ctx context.Context, paneID, agent string) []SlashCommand {

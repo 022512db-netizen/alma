@@ -1691,7 +1691,11 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if showProject && space != "" {
 		tip = append(tip, space)
 	}
-	if cv.Pane.Sleeping {
+	if cv.Pane.Disconnected != nil {
+		tip = append([]string{i18n.T("herdr.status.disconnected", "Disconnected")}, tip...)
+	} else if cv.Pane.UsageLimit != nil {
+		tip = append([]string{i18n.T("herdr.status.usageLimit", "Usage limit")}, tip...)
+	} else if cv.Pane.Sleeping {
 		tip = append([]string{hdsAsleepLabel()}, tip...)
 	}
 	if sc := herdr.ShortCwd(cv.Pane.Cwd); sc != "" {

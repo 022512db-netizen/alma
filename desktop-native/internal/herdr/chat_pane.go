@@ -13,18 +13,22 @@ import (
 
 // ChatPane is one pane as the chat sees it.
 type ChatPane struct {
-	ID           string
-	WorkspaceID  string
-	TabID        string
-	Cwd          string
-	Agent        string // "" for a shell
-	Title        string // terminal_title_stripped
-	TurnTitle    string // what the latest turn was about
-	Label        string // the name someone gave the pane in herdr
-	AgentStatus  string // blocked | working | done | idle | unknown
-	SessionAgent string
-	SessionKind  string
-	SessionID    string
+	ID              string
+	WorkspaceID     string
+	TabID           string
+	Cwd             string
+	Agent           string // "" for a shell
+	Title           string // terminal_title_stripped
+	TurnTitle       string // what the latest turn was about
+	Label           string // the name someone gave the pane in herdr
+	AgentStatus     string // blocked | working | done | idle | unknown
+	SessionAgent    string
+	SessionKind     string
+	SessionID       string
+	BlockedKind     string
+	UsageLimit      *PaneUsageLimit
+	Disconnected    *PaneDisconnected
+	ScheduledResume *PaneScheduledResume
 	// From the snapshot: the tab's label and number, the workspace's label.
 	TabLabel       string
 	TabNumber      int
@@ -39,12 +43,16 @@ func (p ChatPane) HasChat() bool {
 
 // OpensAsChat is paneOpensAsChat.
 func (p ChatPane) OpensAsChat() bool {
-	return p.HasChat() || (p.SessionID == "" && AgentHasChat(p.Agent))
+	return p.HasChat() || p.Disconnected != nil || (p.SessionID == "" && AgentHasChat(p.Agent))
 }
 
 // CanRestart is paneCanRestart. agy has no resume Alma can run; omp's
 // session reopens with `omp --resume <file>`.
 func (p ChatPane) CanRestart() bool {
+	if p.Disconnected != nil && p.Disconnected.SessionID != "" {
+		a := p.Disconnected.Agent
+		return a == "claude" || a == "codex" || a == "pi" || a == "omp"
+	}
 	return p.HasChat() && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
@@ -110,6 +118,9 @@ var (
 	rePiSkill      = regexp.MustCompile(`^/skill:\S`)
 	rePiModel      = regexp.MustCompile(`^/model(\s|$)`)
 	reOmpSwitch    = regexp.MustCompile(`^/switch(\s|$)`)
+	rePiThinking   = regexp.MustCompile(`^/thinking(\s|$)`)
+	reOmpEffort    = regexp.MustCompile(`^/effort(\s|$)`)
+	reGrokModel    = regexp.MustCompile(`^/(?:model|effort)(\s|$)`)
 	reLocalCommand = regexp.MustCompile(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
 	// session's transcript records as /clear.
@@ -142,9 +153,11 @@ func (p ChatPane) CommandOpensScreen(message string) bool {
 	m := strings.TrimLeftFunc(message, unicode.IsSpace)
 	switch SlashAgent(p.Agent, p.SessionAgent) {
 	case "pi":
-		return !rePiSkill.MatchString(m) && !rePiModel.MatchString(m)
+		return !rePiSkill.MatchString(m) && !rePiModel.MatchString(m) && !rePiThinking.MatchString(m)
 	case "omp":
-		return !rePiSkill.MatchString(m) && !reOmpSwitch.MatchString(m)
+		return !rePiSkill.MatchString(m) && !reOmpSwitch.MatchString(m) && !reOmpEffort.MatchString(m)
+	case "grok":
+		return !reGrokModel.MatchString(m)
 	}
 	return true
 }
@@ -185,18 +198,22 @@ var reHomeCwd = regexp.MustCompile(`^/(?:Users|home)/[^/]+(/.*)?$`)
 // in snap.
 func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 	cp := ChatPane{
-		ID:           p.ID,
-		WorkspaceID:  p.WorkspaceID,
-		TabID:        p.TabID,
-		Cwd:          p.Cwd,
-		Agent:        p.Agent,
-		Title:        p.Title,
-		TurnTitle:    p.TurnTitle,
-		Label:        p.Label,
-		AgentStatus:  string(p.AgentStatus),
-		SessionAgent: p.SessionAgent,
-		SessionKind:  p.SessionKind,
-		SessionID:    p.SessionID,
+		ID:              p.ID,
+		WorkspaceID:     p.WorkspaceID,
+		TabID:           p.TabID,
+		Cwd:             p.Cwd,
+		Agent:           p.Agent,
+		Title:           p.Title,
+		TurnTitle:       p.TurnTitle,
+		Label:           p.Label,
+		AgentStatus:     string(p.AgentStatus),
+		SessionAgent:    p.SessionAgent,
+		SessionKind:     p.SessionKind,
+		SessionID:       p.SessionID,
+		BlockedKind:     p.BlockedKind,
+		UsageLimit:      p.UsageLimit,
+		Disconnected:    p.Disconnected,
+		ScheduledResume: p.ScheduledResume,
 	}
 	if t := snap.FindTab(p.TabID); t != nil {
 		cp.HasTab = true

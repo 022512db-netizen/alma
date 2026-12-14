@@ -6679,7 +6679,22 @@
             "working": "工作中",
             "done": "已完成",
             "idle": "空闲",
+            "usageLimit": "额度已用完",
+            "disconnected": "已断开",
             "unknown": "—"
+        },
+        "health": {
+            "usageLimitTitle": "额度已用完",
+            "usageLimitResets": "额度已用完 · {{time}} 重置",
+            "resumesAt": "已排程在 {{time}} 自动继续",
+            "switchModel": "换模型继续",
+            "resumeAt": "{{time}} 自动继续",
+            "cancelResume": "取消自动继续",
+            "resumeScheduled": "已排程在 {{time}} 自动继续",
+            "dismiss": "手动处理",
+            "disconnectedTitle": "{{name}} 已断开，需恢复",
+            "resume": "恢复 {{name}}",
+            "resumeAndSend": "恢复并发送"
         },
         "page": {
             "pick": "{{name}} 上的 Agent",
@@ -6814,7 +6829,8 @@
             "modelSection": "模型",
             "effortSection": "思考强度",
             "customModel": "自定义模型…",
-            "moreModels": "在 Codex 里选更多…"
+            "moreModels": "在 Codex 里选更多…",
+            "moreModelsAgent": "在 {{name}} 里选更多…"
         },
         "chat": {
             "loadEarlier": "加载更早的消息",

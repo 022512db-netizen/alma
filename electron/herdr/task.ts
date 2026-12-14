@@ -59,6 +59,9 @@ interface SnapPane {
     agent_status?: string | null;
     terminal_title_stripped?: string | null;
     turn_title?: string | null;
+    sleeping?: boolean;
+    usage_limit?: { message: string; reset_text?: string; reset_at?: number } | null;
+    disconnected?: { agent: string; session_id?: string; command?: string; reason?: string } | null;
 }
 interface Snapshot {
     workspaces?: SnapWorkspace[];
@@ -74,6 +77,9 @@ export interface ChatSummary {
     status: string;
     title: string;
     cwd: string | null;
+    sleeping?: boolean;
+    usage_limit?: { message: string; reset_text?: string; reset_at?: number };
+    disconnected?: { agent: string; session_id?: string; command?: string; reason?: string };
 }
 
 export interface WorkspaceSummary {
@@ -138,14 +144,22 @@ export function listWorkspaces(snapshot: unknown): WorkspaceSummary[] {
             .filter(p => p.workspace_id === ws.workspace_id)
             .map(p => {
                 const tab = tabs.get(p.tab_id);
+                const status = p.disconnected
+                    ? 'disconnected'
+                    : p.usage_limit && p.agent_status !== 'working'
+                      ? 'usage_limited'
+                      : p.agent_status || 'unknown';
                 return {
                     pane_id: p.pane_id,
                     tab_id: p.tab_id,
                     tab: tab?.label || (tab?.number ? `Tab ${tab.number}` : p.tab_id),
                     agent: p.agent || null,
-                    status: p.agent_status || 'unknown',
+                    status,
                     title: p.turn_title || p.terminal_title_stripped || '',
                     cwd: p.cwd ? trimSlash(p.cwd) : null,
+                    ...(p.sleeping && !p.disconnected ? { sleeping: true } : {}),
+                    ...(p.usage_limit ? { usage_limit: p.usage_limit } : {}),
+                    ...(p.disconnected ? { disconnected: p.disconnected } : {}),
                 };
             }),
     }));

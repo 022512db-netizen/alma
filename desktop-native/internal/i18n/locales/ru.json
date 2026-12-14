@@ -6731,7 +6731,22 @@
             "working": "Работает",
             "done": "Готово",
             "idle": "Простой",
+            "usageLimit": "Лимит исчерпан",
+            "disconnected": "Отключён",
             "unknown": "—"
+        },
+        "health": {
+            "usageLimitTitle": "Лимит использования исчерпан",
+            "usageLimitResets": "Лимит исчерпан · сброс в {{time}}",
+            "resumesAt": "Автоматическое продолжение запланировано на {{time}}",
+            "switchModel": "Сменить модель",
+            "resumeAt": "Продолжить в {{time}}",
+            "cancelResume": "Отменить автопродолжение",
+            "resumeScheduled": "Продолжит в {{time}}",
+            "dismiss": "Обработать вручную",
+            "disconnectedTitle": "{{name}} отключён",
+            "resume": "Возобновить {{name}}",
+            "resumeAndSend": "Возобновить и отправить"
         },
         "page": {
             "pick": "Агенты на {{name}}",
@@ -6865,7 +6880,8 @@
             "modelSection": "Модель",
             "effortSection": "Усилие мышления",
             "customModel": "Своя модель…",
-            "moreModels": "Больше в Codex…"
+            "moreModels": "Больше в Codex…",
+            "moreModelsAgent": "Больше в {{name}}…"
         },
         "chat": {
             "loadEarlier": "Загрузить более ранние сообщения",

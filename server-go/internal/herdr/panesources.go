@@ -50,6 +50,10 @@ type PaneSourcesOptions struct {
 	Now   func() float64
 	Spawn func(func())
 	After func(ms float64, f func()) (stop func())
+	// EnableHealth activates usage-limit and disconnected-agent detection on panes.
+	EnableHealth bool
+	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
+	ScheduledResume func(paneID string) *ScheduledResume
 }
 
 // PaneSources is HerdrService's pane readers: Extras is the function the
@@ -91,15 +95,17 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		}
 	}
 	s.Readers = &PaneReaders{
-		Call:          o.Call,
-		Redecorate:    redecorate,
-		RemoteAddress: s.RemoteAddress,
-		ClaudeDirs:    o.ClaudeDirs,
-		Home:          o.Home,
-		Getenv:        o.Getenv,
-		Now:           o.Now,
-		Spawn:         o.Spawn,
-		After:         func(ms float64, f func()) { o.After(ms, f) },
+		Call:           o.Call,
+		Redecorate:     redecorate,
+		RemoteAddress:  s.RemoteAddress,
+		ClaudeDirs:     o.ClaudeDirs,
+		Home:           o.Home,
+		Getenv:         o.Getenv,
+		Now:            o.Now,
+		Spawn:          o.Spawn,
+		After:          func(ms float64, f func()) { o.After(ms, f) },
+		TranscriptPath: o.TranscriptPath,
+		EnableHealth:   o.EnableHealth,
 	}
 	s.Held = &HeldPi{
 		CallDirect:    o.CallDirect,
@@ -164,10 +170,12 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 			id, _ := herdrtranscript.GrokSessionFor(cwd, since, dir, o.Now())
 			return id
 		},
-		TurnTitle:     s.Turns.Get,
-		SessionTitle:  s.Readers.SessionTitle,
-		LastActive:    s.Active.Minute,
-		RemoteAddress: s.RemoteAddress,
+		TurnTitle:       s.Turns.Get,
+		SessionTitle:    s.Readers.SessionTitle,
+		LastActive:      s.Active.Minute,
+		RemoteAddress:   s.RemoteAddress,
+		PaneHealth:      s.Readers.PaneHealth,
+		ScheduledResume: o.ScheduledResume,
 	}
 	return s
 }

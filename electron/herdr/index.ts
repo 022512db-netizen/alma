@@ -58,6 +58,15 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
+import {
+    parseScreenDisconnected,
+    parseScreenUsageLimit,
+    sameDisconnected,
+    sameUsageLimit,
+    transcriptUsageLimit,
+    type DisconnectedInfo,
+    type UsageLimitInfo,
+} from './pane-health';
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
@@ -612,6 +621,22 @@ export class HerdrService {
     private exitsChecking = false;
     /** Panes whose agent is being restarted on purpose (/api/herdr/restart-agent). */
     readonly restarting = new Set<string>();
+    /** Cached usage-limit / disconnected state per pane (Discord: Taichi94). */
+    private readonly paneHealthCache = new Map<
+        string,
+        {
+            at: number;
+            sig: string;
+            limit: UsageLimitInfo | null;
+            disc: DisconnectedInfo | null;
+            trFile?: string;
+            trMtime?: number;
+            trSize?: number;
+            trLimit?: UsageLimitInfo | null;
+        }
+    >();
+    /** Scheduled auto-resume sends for usage-limited panes. */
+    private readonly scheduledResumes = new Map<string, { send_at: number; text: string; timer: NodeJS.Timeout }>();
     /** Snapshots of the worktrees agents work in, for rewinding code (checkpoints.ts). */
     readonly checkpoints: HerdrCheckpoints;
     /** One rewind per pane at a time. */
@@ -854,7 +879,9 @@ export class HerdrService {
             // The core the terminal lives on: a phone paired with several
             // computers of one hc mesh lists it once (core-ids.ts, X: @Orz_C).
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId)
+            const health = this.paneHealthOf(id, pane);
+            const schedResume = this.scheduledResumeOf(id);
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume)
                 return undefined;
             return {
                 ...(zz.overlay ?? {}),
@@ -871,12 +898,32 @@ export class HerdrService {
                 ...(omp ? { agent_session: omp } : {}),
                 ...(oc ? { agent_session: { agent: 'opencode', kind: 'id', value: oc } } : {}),
                 ...(grok ? { agent_session: { agent: 'grok', kind: 'id', value: grok } } : {}),
+                ...(health.disc
+                    ? {
+                          sleeping: undefined,
+                          ...(health.disc.agent ? { agent: health.disc.agent } : {}),
+                          ...(health.disc.session_id && !(pane as unknown as PaneSession).agent_session?.value
+                              ? { agent_session: { agent: health.disc.agent, kind: 'id', value: health.disc.session_id } }
+                              : {}),
+                          agent_status: 'blocked',
+                          blocked_kind: 'disconnected',
+                          disconnected: health.disc,
+                      }
+                    : health.limit && p.agent_status !== 'working' && !runs && !asks
+                      ? {
+                            agent_status: 'blocked',
+                            blocked_kind: 'usage_limit',
+                            usage_limit: health.limit,
+                        }
+                      : {}),
+                ...(schedResume ? { scheduled_resume: schedResume } : {}),
             };
         });
         this.hub.join(message => {
             if (message.type === 'status') {
                 this.used(message.change.pane_id);
                 this.statusChanged(message.change);
+                if (message.change.to === 'working') this.cancelScheduledResume(message.change.pane_id);
             }
             if (message.type === 'snapshot') {
                 this.announceMigrate();
@@ -1820,6 +1867,122 @@ export class HerdrService {
                 .catch(() => {});
         }
         return seen?.asks ?? false;
+    }
+
+    clearPaneHealth(paneId: string): void {
+        this.paneHealthCache.delete(paneId);
+    }
+
+    scheduledResumeOf(paneId: string): { send_at: number; text: string } | null {
+        const e = this.scheduledResumes.get(paneId);
+        return e ? { send_at: e.send_at, text: e.text } : null;
+    }
+
+    scheduleResume(paneId: string, sendAt: number, text = 'Continue'): { send_at: number; text: string } {
+        const prev = this.scheduledResumes.get(paneId);
+        if (prev) clearTimeout(prev.timer);
+        const target = Math.max(sendAt, Date.now() + 1_000);
+        const delay = Math.min(target - Date.now(), 2_147_483_647);
+        const entry = {
+            send_at: target,
+            text,
+            timer: setTimeout(() => {
+                const cur = this.scheduledResumes.get(paneId);
+                if (!cur || cur !== entry) return;
+                this.scheduledResumes.delete(paneId);
+                this.hub.redecorate();
+                void this.call('agent.prompt', { target: paneId, text }, 15_000).catch(err => {
+                    console.warn(`[herdr] scheduled resume ${paneId} failed:`, err instanceof Error ? err.message : String(err));
+                });
+            }, delay),
+        };
+        entry.timer.unref?.();
+        this.scheduledResumes.set(paneId, entry);
+        this.hub.redecorate();
+        return { send_at: target, text };
+    }
+
+    cancelScheduledResume(paneId: string): boolean {
+        const prev = this.scheduledResumes.get(paneId);
+        if (!prev) return false;
+        clearTimeout(prev.timer);
+        this.scheduledResumes.delete(paneId);
+        this.hub.redecorate();
+        return true;
+    }
+
+    private paneHealthOf(
+        id: string,
+        pane: Record<string, unknown> & { agent?: string | null }
+    ): { limit: UsageLimitInfo | null; disc: DisconnectedInfo | null } {
+        const status = typeof pane.agent_status === 'string' ? pane.agent_status : '';
+        if (status === 'working' || pane.sleeping === true) {
+            const prev = this.paneHealthCache.get(id);
+            if (prev && (prev.limit || prev.disc || prev.trLimit)) {
+                prev.limit = null;
+                prev.disc = null;
+                prev.trLimit = null;
+            }
+            return { limit: null, disc: null };
+        }
+        const agent = typeof pane.agent === 'string' ? pane.agent : '';
+        const sessObj = pane.agent_session && typeof pane.agent_session === 'object' ? (pane.agent_session as Record<string, unknown>) : null;
+        const sessVal = typeof sessObj?.value === 'string' ? sessObj.value : '';
+        const title = typeof pane.terminal_title_stripped === 'string' ? pane.terminal_title_stripped : '';
+        const sig = `${agent}|${status}|${sessVal}|${title}`;
+        const now = Date.now();
+
+        let entry = this.paneHealthCache.get(id);
+        if (!entry) {
+            entry = { at: 0, sig: '', limit: null, disc: null };
+            this.paneHealthCache.set(id, entry);
+        }
+
+        let trLimit: UsageLimitInfo | null = null;
+        if ((agent === 'claude' || agent === 'codex' || agent === 'pi' || agent === 'omp') && !this.remoteAddress(id)) {
+            const found = this.transcriptFor(id);
+            const file = 'transcript' in found ? found.transcript.path : '';
+            if (file) {
+                try {
+                    const st = fs.statSync(file);
+                    if (entry.trFile === file && entry.trMtime === st.mtimeMs && entry.trSize === st.size) {
+                        trLimit = entry.trLimit ?? null;
+                    } else {
+                        const lines = tailLines(file, 64 * 1024);
+                        trLimit = transcriptUsageLimit(agent, lines, now);
+                        entry.trFile = file;
+                        entry.trMtime = st.mtimeMs;
+                        entry.trSize = st.size;
+                        entry.trLimit = trLimit;
+                    }
+                } catch {
+                    /* transcript vanished or unreadable */
+                }
+            }
+        }
+
+        if (entry.sig !== sig || now - entry.at >= 4_000) {
+            entry.at = now;
+            entry.sig = sig;
+            this.call('pane.read', { pane_id: id, source: 'visible', format: 'text' }, 3_000)
+                .then(r => {
+                    const readObj = r && typeof r === 'object' && 'read' in r ? (r as { read?: { text?: unknown } }).read : undefined;
+                    const text = typeof readObj?.text === 'string' ? readObj.text : '';
+                    const disc = parseScreenDisconnected(text);
+                    const lim = !disc && agent ? parseScreenUsageLimit(text, Date.now()) : null;
+                    const cur = this.paneHealthCache.get(id);
+                    if (!cur) return;
+                    if (!sameUsageLimit(cur.limit, lim) || !sameDisconnected(cur.disc, disc)) {
+                        cur.limit = lim;
+                        cur.disc = disc;
+                        this.hub.redecorate();
+                    }
+                })
+                .catch(() => {});
+        }
+
+        if (entry.disc) return { limit: null, disc: entry.disc };
+        return { limit: trLimit ?? entry.limit, disc: null };
     }
 
     /** What blocked agy panes' screens last said: whether they end in agy's input box. */
@@ -4705,9 +4868,13 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.post('/api/herdr/restart-agent', async (req: Request, res: Response) => {
         const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
         const thenPrompt = typeof req.body?.then_prompt === 'string' && req.body.then_prompt.trim() ? req.body.then_prompt : undefined;
+        const fallbackAgent = typeof req.body?.agent === 'string' && req.body.agent.trim() ? req.body.agent.trim() : undefined;
+        const fallbackSession = typeof req.body?.session_id === 'string' && req.body.session_id.trim() ? req.body.session_id.trim() : undefined;
         if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, then_prompt?}' } });
         let run = restarting.get(pane);
         if (!run) {
+            svc.clearPaneHealth(pane);
+            svc.sleep.wake(pane);
             run = restartAgent(
                 {
                     call: (m, p, t) => svc.call(m, p, t),
@@ -4717,7 +4884,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     sessionOf: id => svc.agySessionOf(id),
                 },
                 pane,
-                thenPrompt
+                thenPrompt,
+                fallbackAgent || fallbackSession ? { agent: fallbackAgent, sessionId: fallbackSession } : undefined
             ).finally(() => {
                 restarting.delete(pane);
                 svc.restarting.delete(pane);
@@ -4733,6 +4901,27 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             console.warn(`[herdr] restart ${pane} failed: ${e.code} ${e.message}`);
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
         }
+    });
+
+    app.post('/api/herdr/schedule-resume', (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        const sendAt = typeof req.body?.send_at === 'number' ? req.body.send_at : 0;
+        const text = typeof req.body?.text === 'string' && req.body.text.trim() ? req.body.text.trim() : 'Continue';
+        if (!pane || !Number.isFinite(sendAt) || sendAt <= 0) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, send_at, text?}' } });
+        }
+        const result = svc.scheduleResume(pane, sendAt, text);
+        res.json({ result });
+    });
+
+    app.delete('/api/herdr/schedule-resume', (req: Request, res: Response) => {
+        const pane =
+            (typeof req.query.pane_id === 'string' && req.query.pane_id) ||
+            (typeof req.query.pane === 'string' && req.query.pane) ||
+            (typeof req.body?.pane_id === 'string' && req.body.pane_id) ||
+            '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane_id=' } });
+        res.json({ cancelled: svc.cancelScheduledResume(pane) });
     });
 
     // Rewinding a chat to before one of the user's messages, as Claude Code's /rewind (rewind.ts).

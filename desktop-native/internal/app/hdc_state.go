@@ -115,21 +115,21 @@ type hdcPaneSt struct {
 	newID    string
 	newPut   bool
 	// hdc_turnjump.go: where each message you sent was on screen.
-	tl        hdcTlSt // hdc_timeline.go
-	turnY     map[string]float32
-	turnIDs   []string
+	tl          hdcTlSt // hdc_timeline.go
+	turnY       map[string]float32
+	turnIDs     []string
 	toBottom    presence
-	unseenBelow int       // new non-user groups arrived while scrolled away from bottom
-	jumpFlashID string    // row lit with a quiet monochrome impact frame after turn/timeline jump
+	unseenBelow int    // new non-user groups arrived while scrolled away from bottom
+	jumpFlashID string // row lit with a quiet monochrome impact frame after turn/timeline jump
 	jumpFlashAt time.Time
 	stoppingAt  time.Time // when Stop was clicked in hdcWorkingBar (0-frame Stopping… + patience timer)
 	errOpen     bool      // hdcFailureRow progressive-disclosure state
 	errKey      string
 	firstID     string
-	gen       int
-	anchor    *[2]float32 // MaxY and Y when older history was asked for
-	oldHold   int         // groups of an older page measured out of sight this frame (hdc_layout.go)
-	oldStandH float32     // the height of the group standing in for one held (hdcOlderHold's cut)
+	gen         int
+	anchor      *[2]float32 // MaxY and Y when older history was asked for
+	oldHold     int         // groups of an older page measured out of sight this frame (hdc_layout.go)
+	oldStandH   float32     // the height of the group standing in for one held (hdcOlderHold's cut)
 	// winFirst is the first item the chat builds, winTop that it builds from
 	// the first one loaded (hdc_window.go).
 	winFirst string
@@ -152,13 +152,15 @@ type hdcPaneSt struct {
 	// streamedAt: when each reply was last seen still being written (a pi reply, pi-live.ts).
 	streamedAt map[string]time.Time
 
-	echoes      []herdr.LocalCommandEcho
-	suggestion  string
-	statusLine  *herdr.StatusLine
-	failure     *herdr.ScreenFailure // hdc_failure.go: what agy printed only on its screen
-	elapsedFrom time.Time
-	sent        int
-	restartPh   string
+	echoes          []herdr.LocalCommandEcho
+	suggestion      string
+	statusLine      *herdr.StatusLine
+	failure         *herdr.ScreenFailure // hdc_failure.go: what agy printed only on its screen
+	dismissedHealth string               // hdc_health.go: dismissed usage-limit key
+	schedBusy       bool                 // hdc_health.go: schedule/cancel resume request in flight
+	elapsedFrom     time.Time
+	sent            int
+	restartPh       string
 
 	// The queued stack as last shown, and whether the chat has shown one
 	// (hdcQueuedStack).

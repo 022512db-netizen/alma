@@ -306,25 +306,30 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// A message sent from here and not in the transcript yet is the newest
 	// word too: the agent is on to it (X: @Orz_C, his sat dimmed under the card).
 	busy := herdr.ChatBusy(append(slices.Clone(st.Items), st.Sending...), time.Now())
+	healthBlocked := pane.BlockedKind == "usage_limit" || pane.BlockedKind == "disconnected"
 	switch {
 	case restart != nil && restart.Phase != hdcRestartDone:
 		bar = "restart"
+	case pane.Disconnected != nil:
+		bar = "disconnected"
+	case pane.UsageLimit != nil && ps.dismissedHealth != hdcHealthKey(pane):
+		bar = "usage_limit"
 	// herdr refused a message: the agent waits on the person, whatever
 	// the screen or the chat say (hdcBlockedError, X: @_Orion0o).
-	case pane.AgentStatus == "blocked" && ps.refused:
+	case pane.AgentStatus == "blocked" && !healthBlocked && ps.refused:
 		bar = "prompt"
 	// Blocked with a dialog on its screen: the question is up, whatever the
 	// chat says. An AskUserQuestion missing from the chat left its last
 	// word, the person's message, at work, so only "Needs input" showed
 	// (yetone/alma-releases#963).
-	case pane.AgentStatus == "blocked" && ps.screenAsk:
+	case pane.AgentStatus == "blocked" && !healthBlocked && ps.screenAsk:
 		bar = "prompt"
 	// The chat, from the agent's session file, has the last word: at work on
 	// its next step with no call waiting, it asks nothing, whatever the
 	// screen or an Alma reading it says (herdr.ChatBusy, X: @Orz_C).
-	case (pane.AgentStatus == "blocked" && !ps.boxShows || ps.screenAsk) && !busy:
+	case ((pane.AgentStatus == "blocked" && !healthBlocked && !ps.boxShows) || ps.screenAsk) && !busy:
 		bar = "prompt"
-	case showsWorking || len(subagents) > 0 || pane.AgentStatus == "blocked" && busy:
+	case showsWorking || len(subagents) > 0 || (pane.AgentStatus == "blocked" && !healthBlocked && busy):
 		bar = "working"
 	}
 

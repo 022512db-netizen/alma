@@ -101,6 +101,23 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 	if m := l.Listed(cur); m != nil {
 		return m.ID
 	}
+	// pi/omp catalogs use "provider/model"; match a bare model name when unique.
+	if !strings.Contains(cur, "/") {
+		suffix := "/" + strings.ToLower(cur)
+		match := ""
+		for _, m := range l.Models {
+			if strings.HasSuffix(strings.ToLower(m.ID), suffix) {
+				if match != "" {
+					match = ""
+					break
+				}
+				match = m.ID
+			}
+		}
+		if match != "" {
+			return match
+		}
+	}
 	if claude {
 		s := *st
 		s.Model = cur
@@ -115,14 +132,15 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 	return cur
 }
 
-// hdcModelPickers draws the running chat's pickers for an agent that can
-// switch model mid-chat (Claude Code, Codex, agy); false for any other, whose
-// chip stays hdcComposerInfo's. While the agent works (onModel nil) the
-// chips still name its model, and take no click.
+// hdcModelPickers draws the running chat's pickers for any agent with an
+// in-session model-switch capability (Claude Code, Codex, agy, pi, omp, grok;
+// Discord: Taichi94); false for any other, whose chip stays hdcComposerInfo's.
+// While the agent works (onModel nil) the chips still name its model, and take no click.
 func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft, pane herdr.ChatPane, st *herdr.AgentSettings,
 	onModel, onCompact func(), onSent func(string)) bool {
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
-	if (agent != "claude" && agent != "codex" && agent != "agy") || ps.sel == nil || ps.sel.Backend == nil {
+	spec, ok := herdr.AgentModelSwitch(agent)
+	if !ok || ps.sel == nil || ps.sel.Backend == nil {
 		return false
 	}
 	if st == nil {
@@ -169,27 +187,27 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		if v.checked != "" {
 			v.model = v.checked
 		} else if effort != "" {
-			v.levels = herdr.AgyEfforts // a model agy doesn't list (yet)
+			v.levels = spec.DefaultEfforts // a model agy doesn't list (yet)
 		}
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
-			send("/model " + id)
+			send(spec.ModelCommand(id))
 		}
-		v.setEffort = func(lv string) { send("/effort " + lv) }
+		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
 	case "claude":
 		v.opts = hdcClaudeModels(opts, st)
 		v.checked = hdcCheckedModel(v.opts, st, cur, true)
-		v.levels = herdr.ClaudeEfforts // what /effort takes
+		v.levels = spec.DefaultEfforts // what /effort takes
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
-			send("/model " + id)
+			send(spec.ModelCommand(id))
 		}
-		v.setEffort = func(lv string) { send("/effort " + lv) }
-	default:
+		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
+	case "codex":
 		v.opts = opts
 		v.checked = hdcCheckedModel(opts, st, cur, false)
 		if cur != "" {
-			v.levels = opts.Levels(cur, herdr.CodexEfforts) // /model needs the model a level goes with
+			v.levels = opts.Levels(cur, spec.DefaultEfforts) // /model needs the model a level goes with
 		}
 		switchTo := a.hdcCodexSwitch(ps, opts)
 		v.setModel = func(id string) {
@@ -199,6 +217,24 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		v.setEffort = func(lv string) { switchTo(cur, lv) }
 		if onModel != nil {
 			v.actions = append(v.actions, hdsPickerAction{key: "more", label: i18n.T("herdr.info.moreModels", "More in Codex…"), icon: hdciSquareTerminal, do: onModel})
+		}
+	default:
+		// Unified native scrollable/searchable model & thinking picker for pi, omp, grok.
+		v.opts = opts
+		v.checked = hdcCheckedModel(opts, st, cur, false)
+		v.levels = opts.Levels(v.checked, spec.DefaultEfforts)
+		v.setModel = func(id string) {
+			hdsRememberRecent(v.agent, id)
+			send(spec.ModelCommand(id))
+		}
+		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
+		if spec.MoreInAgent && onModel != nil {
+			v.actions = append(v.actions, hdsPickerAction{
+				key:   "more",
+				label: i18n.T("herdr.info.moreModelsAgent", "More in {{name}}…", "name", pane.AgentName()),
+				icon:  hdciSquareTerminal,
+				do:    onModel,
+			})
 		}
 	}
 	if onCompact != nil {

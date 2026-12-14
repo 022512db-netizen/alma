@@ -19,21 +19,21 @@ import (
 // hdcPromptSt is PromptBanner's state; gen stands for the mounted banner,
 // so a read that lands after it went away changes nothing.
 type hdcPromptSt struct {
-	gen        int
-	mounted    bool
-	prompt     *herdr.PendingPrompt
-	screen     string
-	showScreen bool
-	screenPres presence
+	gen           int
+	mounted       bool
+	prompt        *herdr.PendingPrompt
+	screen        string
+	showScreen    bool
+	screenPres    presence
 	chosen        string          // the choice just sent, ticked until the agent moves on
 	pendingChecks map[string]bool // optimistic checkbox overrides while toggle RPC is in flight
 	cmdOpen       string          // the command shown whole ("Show all"); another one folds again
-	submitting bool
-	editing    string // the "Type something" row being written in
-	draft      string
-	editFocus  bool
-	ghost      bool      // a handed-over banner fading out: reads nothing
-	shownAt    time.Time // keys answer it only after ux1TypingGuard (ux1_keys.go)
+	submitting    bool
+	editing       string // the "Type something" row being written in
+	draft         string
+	editFocus     bool
+	ghost         bool      // a handed-over banner fading out: reads nothing
+	shownAt       time.Time // keys answer it only after ux1TypingGuard (ux1_keys.go)
 	// kb is the row ↑/↓ moved to, plus one; 0 follows the agent's own
 	// cursor. kbScroll brings that row into the list's view once.
 	kb       int
@@ -129,6 +129,10 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 			switch {
 			case shown == "restart" && restart != nil:
 				a.hdcRestartBar(c.Key("restart"), p, sel, restart, showScreen)
+			case shown == "disconnected":
+				a.hdcDisconnectedBar(c.Key("disconnected"), p, s, ps, showScreen)
+			case shown == "usage_limit":
+				a.hdcUsageLimitBar(c.Key("usage-limit"), p, s, ps)
 			case shown == "prompt":
 				a.hdcPromptBanner(c.Key("prompt"), p, ps, func() { ps.focusComposer = true })
 			case shown == "working":

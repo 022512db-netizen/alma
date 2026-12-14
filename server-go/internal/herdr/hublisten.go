@@ -39,6 +39,8 @@ type HubListenerParts struct {
 	Namers *SessionNamers
 	// Sources is checkHeldPi and agy.panes.
 	Sources *PaneSources
+	// Resume is the auto-resume scheduler; working panes cancel any armed send.
+	Resume *ResumeScheduler
 	// Now is Date.now (nil: the clock).
 	Now func() float64
 }
@@ -56,6 +58,11 @@ func (p HubListenerParts) Handle(msg *jsonx.Object) {
 		}
 		if p.Status != nil {
 			p.Status.Changed(change)
+		}
+		if p.Resume != nil && change.Val("to") == "working" {
+			if pid, ok := change.Val("pane_id").(string); ok && pid != "" {
+				p.Resume.Cancel(pid)
+			}
 		}
 	case "snapshot":
 		snap := msg.Val("snapshot")

@@ -236,7 +236,7 @@ func TestPaneExtrasMirrorsNode(t *testing.T) {
 			"const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';",
 			"const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));",
 			"const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;",
-			"if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId)",
+			"if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume)",
 			"...(machineId ? { machine_id: machineId } : {}),",
 			"...(grok ? { agent_session: { agent: 'grok', kind: 'id', value: grok } } : {}),",
 		},

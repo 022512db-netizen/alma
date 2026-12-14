@@ -130,9 +130,21 @@ func TestHdcModelPickersNames(t *testing.T) {
 	if tt, drew := render("agy", &herdr.AgentSettings{Model: "Gemini 4 Neon", Effort: "high", PermissionMode: "auto"}, agy, onModel); !drew || !tt.HasText("Gemini 4 Neon") || !tt.HasText("High") || tt.HasText("Gemini 4 Neon (High)") {
 		t.Errorf("agy: %s", texts(tt))
 	}
-	// An agent that can't switch mid-chat keeps hdcComposerInfo.
-	if _, drew := render("pi", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
-		t.Errorf("pi got the pickers")
+	// pi, omp, and grok now use the unified native model & thinking picker (Discord: Taichi94).
+	piOpts := herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "anthropic/claude-opus-5-5", Label: "claude-opus-5-5", Group: "anthropic"}}, Efforts: herdr.PiEfforts}
+	if tt, drew := render("pi", &herdr.AgentSettings{Model: "anthropic/claude-opus-5-5", Effort: "high"}, piOpts, onModel); !drew || !tt.HasText("claude-opus-5-5") || !tt.HasText("High") {
+		t.Errorf("pi picker: drew=%v texts=%s", drew, texts(tt))
+	}
+	if tt, drew := render("omp", &herdr.AgentSettings{Model: "anthropic/claude-opus-5-5", Effort: "medium"}, piOpts, onModel); !drew || !tt.HasText("claude-opus-5-5") || !tt.HasText("Medium") {
+		t.Errorf("omp picker: drew=%v texts=%s", drew, texts(tt))
+	}
+	grokOpts := herdr.AgentLaunch{Models: []herdr.AgentModelOption{{ID: "grok-4.7", Label: "Grok 4.7"}}, Efforts: herdr.GrokEfforts}
+	if tt, drew := render("grok", &herdr.AgentSettings{Model: "grok-4.7", Effort: "high"}, grokOpts, onModel); !drew || !tt.HasText("Grok 4.7") || !tt.HasText("High") {
+		t.Errorf("grok picker: drew=%v texts=%s", drew, texts(tt))
+	}
+	// An agent without in-session CLI model switching keeps hdcComposerInfo.
+	if _, drew := render("opencode", &herdr.AgentSettings{Model: "x"}, opts, onModel); drew {
+		t.Errorf("opencode got the pickers")
 	}
 }
 

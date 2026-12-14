@@ -454,6 +454,14 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 		a.hdcSendEdit(ps, d, msg, onSent)
 		return
 	}
+	// Sending a message to a disconnected agent automatically resumes the
+	// session and delivers the message once ready (Discord: Taichi94).
+	if ps.sel != nil && ps.sel.Pane.Disconnected != nil && ps.sel.Pane.CanRestart() {
+		d.text, d.atts, d.cites, d.quote, d.caret, d.interrupt = "", nil, nil, nil, 0, false
+		hdcPrefDel(hdcDraftKey(ps.key))
+		a.hdcRestartAgent(ps.sel, msg)
+		return
+	}
 	a.hdcSend(ps, d, msg, onSent)
 }
 
@@ -1000,7 +1008,7 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 // or a question; nil for one it hasn't. They send the command as typing
 // it would (Discord: -。-).
 func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []herdr.SlashCommand, onSent func(string)) (onModel, onCompact func()) {
-	if ps.sel == nil || ps.sel.Backend == nil || pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {
+	if ps.sel == nil || ps.sel.Backend == nil || pane.AgentStatus == "working" || (pane.AgentStatus == "blocked" && pane.BlockedKind != "usage_limit") {
 		return nil, nil
 	}
 	send := func(cmd string) func() {
@@ -1017,7 +1025,13 @@ func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []he
 	for _, b := range builtins {
 		switch b.Name {
 		case "model":
-			onModel = send("/model")
+			if herdr.SlashAgent(pane.Agent, pane.SessionAgent) != "omp" {
+				onModel = send("/model")
+			}
+		case "switch":
+			if herdr.SlashAgent(pane.Agent, pane.SessionAgent) == "omp" {
+				onModel = send("/switch")
+			}
 		case "compact":
 			onCompact = send("/compact")
 		}

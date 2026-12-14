@@ -49,6 +49,9 @@ type RuntimeOptions struct {
 	// (Core only without a Session). NoCore leaves herdr-core out.
 	Old, Core Backend
 	NoCore    bool
+	// EnableHealth forces abnormal-state screen/transcript detection on even
+	// when Old or Core is injected (tests); production enables it by default.
+	EnableHealth bool
 	// Hub is the hub's probe, home and clock.
 	Hub HerdrHubOptions
 
@@ -177,6 +180,8 @@ type Runtime struct {
 	// (runtime_sleep.go).
 	Sweeper *SleepSweep
 
+	// Resume schedules auto-resume "Continue" sends for usage-limited panes.
+	Resume *ResumeScheduler
 	// The auto-archived chats tried this run, and a restore under way
 	// (runtime_restore.go).
 	restoreMu    sync.Mutex
@@ -330,24 +335,34 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.TranscriptPath = r.transcriptPath
 	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now}
+	r.Resume = &ResumeScheduler{
+		Send: func(paneID, text string) error {
+			_, err := r.Calls.Call("agent.prompt", obj("target", paneID, "text", text), 15*time.Second)
+			return err
+		},
+		Redecorate: r.Hub.Redecorate,
+		Now:        func() time.Time { return time.UnixMilli(int64(r.o.Now())) },
+	}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
-		Home:           r.o.Home,
-		Getenv:         r.o.Getenv,
-		GOOS:           runtime.GOOS,
-		Call:           r.Calls.Call,
-		CallDirect:     r.Router.CallDirect,
-		HasCore:        r.hasCore,
-		CoreIds:        r.CoreIds,
-		Sleep:          r.Sleep,
-		Redecorate:     r.Hub.Redecorate,
-		Snapshot:       r.Hub.CurrentSnapshot,
-		ClaudeDirs:     r.o.ClaudeDirs,
-		Lsof:           r.o.Lsof,
-		TranscriptPath: r.o.TranscriptPath,
-		LastUsed:       r.Use.LastUsed,
-		AgyLook:        r.agyLook(),
-		Now:            r.o.Now,
-		After:          r.o.After,
+		Home:            r.o.Home,
+		Getenv:          r.o.Getenv,
+		GOOS:            runtime.GOOS,
+		Call:            r.Calls.Call,
+		CallDirect:      r.Router.CallDirect,
+		HasCore:         r.hasCore,
+		CoreIds:         r.CoreIds,
+		Sleep:           r.Sleep,
+		Redecorate:      r.Hub.Redecorate,
+		Snapshot:        r.Hub.CurrentSnapshot,
+		ClaudeDirs:      r.o.ClaudeDirs,
+		Lsof:            r.o.Lsof,
+		TranscriptPath:  r.o.TranscriptPath,
+		LastUsed:        r.Use.LastUsed,
+		AgyLook:         r.agyLook(),
+		Now:             r.o.Now,
+		After:           r.o.After,
+		EnableHealth:    o.EnableHealth || (o.Old == nil && o.Core == nil),
+		ScheduledResume: r.Resume.Get,
 	})
 	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
 	if o.Finders != nil {
@@ -460,7 +475,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.Hub.SetSetup(r.SetupState)
 	}
 	r.Migration = r.newMigration()
-	parts := HubListenerParts{Migration: r.Migration, Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Now: r.o.Now}
+	parts := HubListenerParts{Migration: r.Migration, Use: r.Use, Status: r.Status, Turns: r.Turns, PhoneAlerts: r.PhoneAlerts, Activity: r.Activity, Namers: r.Namers, Sources: r.Sources, Resume: r.Resume, Now: r.o.Now}
 	r.Listener = NewHubListener(parts.Handle)
 	return r
 }
@@ -593,6 +608,9 @@ func (r *Runtime) Stop() {
 	}
 	if leave != nil {
 		leave()
+	}
+	if r.Resume != nil {
+		r.Resume.StopAll()
 	}
 	r.Hub.Stop()
 	r.Listener.Wait()

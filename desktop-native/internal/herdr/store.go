@@ -877,6 +877,14 @@ func (s *Store) RestartAgent(p Pane, thenPrompt string) {
 		if thenPrompt != "" {
 			body["then_prompt"] = thenPrompt
 		}
+		if p.Disconnected != nil {
+			if p.Disconnected.Agent != "" {
+				body["agent"] = p.Disconnected.Agent
+			}
+			if p.Disconnected.SessionID != "" {
+				body["session_id"] = p.Disconnected.SessionID
+			}
+		}
 		r, err := s.Backend.Post(context.Background(), "/api/herdr/restart-agent", body)
 		if err != nil {
 			// The host carries on without us: follow it in the snapshot.

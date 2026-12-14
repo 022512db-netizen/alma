@@ -36,6 +36,10 @@ type PaneReaders struct {
 	Now   func() float64
 	Spawn func(func())
 	After func(ms float64, f func())
+	// TranscriptPath resolves a pane's transcript file path (optional; used by PaneHealth).
+	TranscriptPath func(paneID string) (string, bool)
+	// EnableHealth turns on abnormal-state detection (usage limit & disconnected agent).
+	EnableHealth bool
 
 	mu           sync.Mutex
 	claudeFiles  map[string]*claudeFileSeen
@@ -46,6 +50,7 @@ type PaneReaders struct {
 	agyTurns     map[string]*transcriptSeen
 	piGoals      map[string]*piGoalSeen
 	piTitleFiles map[string]*piTitleFileSeen
+	health       map[string]*paneHealthSeen
 
 	// Ongoing is the runtime's OngoingScan (nil: one of its own).
 	Ongoing *herdrtranscript.OngoingScan
@@ -55,6 +60,17 @@ type piTitleFileSeen struct {
 	session string
 	file    string
 	at      float64
+}
+
+type paneHealthSeen struct {
+	at      float64
+	limit   *UsageLimitInfo
+	disc    *DisconnectedInfo
+	sig     string
+	trFile  string
+	trMtime float64
+	trSize  int64
+	trLimit *UsageLimitInfo
 }
 
 // piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
@@ -155,6 +171,9 @@ func (r *PaneReaders) init() {
 	}
 	if r.piTitleFiles == nil {
 		r.piTitleFiles = map[string]*piTitleFileSeen{}
+	}
+	if r.health == nil {
+		r.health = map[string]*paneHealthSeen{}
 	}
 	if r.Ongoing == nil {
 		r.Ongoing = herdrtranscript.NewOngoingScan(r.now)
@@ -524,6 +543,135 @@ func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) stri
 		}
 	}
 	return title
+}
+
+// ClearPaneHealth drops cached usage-limit / disconnected state for paneID
+// (e.g. right before resuming a disconnected agent).
+func (r *PaneReaders) ClearPaneHealth(paneID string) {
+	if r == nil || paneID == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.health, paneID)
+	r.mu.Unlock()
+}
+
+// PaneHealth detects abnormal states on a non-working pane:
+//  1. Usage limit reached (from transcript error/synthetic record or terminal screen tail)
+//  2. Disconnected/exited agent (terminal screen ends in a shell prompt with a reconnect command)
+//
+// Reads are cached by transcript mtime/size and screen-throttled to at most once every 4s.
+func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo) {
+	if r == nil || !r.EnableHealth || p == nil || id == "" {
+		return nil, nil
+	}
+	status, _ := p.Val("agent_status").(string)
+	sleeping := p.Val("sleeping") == true
+	if status == "working" || sleeping {
+		r.mu.Lock()
+		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil) {
+			h.limit, h.disc, h.trLimit = nil, nil, nil
+		}
+		r.mu.Unlock()
+		return nil, nil
+	}
+
+	agent := agentOf(p)
+	sessVal, _ := routeField(p, "agent_session", "value").(string)
+	title, _ := p.Val("terminal_title_stripped").(string)
+	sig := agent + "|" + status + "|" + sessVal + "|" + title
+	now := r.now()
+	nowTime := time.UnixMilli(int64(now))
+
+	// 1. Transcript check (fast, mtime+size cached, zero IPC).
+	var trLimit *UsageLimitInfo
+	if (agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp") && r.TranscriptPath != nil && !r.remote(id) {
+		if file, ok := r.TranscriptPath(id); ok && file != "" {
+			if fi, err := os.Stat(file); err == nil {
+				mt := mtimeOf(fi)
+				sz := fi.Size()
+				r.mu.Lock()
+				r.init()
+				h := r.health[id]
+				if h == nil {
+					h = &paneHealthSeen{}
+					r.health[id] = h
+				}
+				cached := h.trFile == file && h.trMtime == mt && h.trSize == sz
+				if cached {
+					trLimit = h.trLimit
+				}
+				r.mu.Unlock()
+				if !cached {
+					found := TranscriptUsageLimit(agent, TailLines(file, 64*1024), nowTime)
+					r.mu.Lock()
+					h := r.health[id]
+					if h == nil {
+						h = &paneHealthSeen{}
+						r.health[id] = h
+					}
+					h.trFile, h.trMtime, h.trSize, h.trLimit = file, mt, sz, found
+					trLimit = found
+					r.mu.Unlock()
+				}
+			}
+		}
+	}
+
+	// 2. Screen check (async, throttled to every 4s or when pane signature changes).
+	r.mu.Lock()
+	r.init()
+	h := r.health[id]
+	if h == nil {
+		h = &paneHealthSeen{}
+		r.health[id] = h
+	}
+	screenLimit, screenDisc := h.limit, h.disc
+	shouldRead := r.Call != nil && (h.sig != sig || now-h.at >= 4_000)
+	if shouldRead {
+		h.at = now
+		h.sig = sig
+	}
+	r.mu.Unlock()
+
+	if shouldRead {
+		r.spawn(func() {
+			res, err := r.Call("pane.read", obj("pane_id", id, "source", "visible", "format", "text"), 3*time.Second)
+			if err != nil {
+				return
+			}
+			text, ok := paneReadText(res)
+			if !ok {
+				return
+			}
+			nowT := time.UnixMilli(int64(r.now()))
+			disc := ParseScreenDisconnected(text)
+			var lim *UsageLimitInfo
+			if disc == nil && agent != "" {
+				lim = ParseScreenUsageLimit(text, nowT)
+			}
+			r.mu.Lock()
+			cur := r.health[id]
+			if cur == nil {
+				cur = &paneHealthSeen{}
+				r.health[id] = cur
+			}
+			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc)
+			cur.limit, cur.disc = lim, disc
+			r.mu.Unlock()
+			if changed {
+				r.redecorate()
+			}
+		})
+	}
+
+	if screenDisc != nil {
+		return nil, screenDisc
+	}
+	if trLimit != nil {
+		return trLimit, nil
+	}
+	return screenLimit, nil
 }
 
 // PaneTurnTitles is turn-title.ts PaneTurnTitles: each agent pane's turn

@@ -342,6 +342,10 @@ func (h *hubSession) processInfo(pane string, strict bool) (*procInfo, error) {
 // restartAgent quits the agent in pane and opens its session again, then
 // sends thenPrompt ("" for none). The session id is what it answers.
 func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
+	return h.restartAgentWithFallback(paneID, thenPrompt, "", "")
+}
+
+func (h *hubSession) restartAgentWithFallback(paneID, thenPrompt, fallbackAgent, fallbackSession string) (string, error) {
 	pane, err := h.paneGet(paneID, true)
 	if err != nil {
 		return "", err
@@ -357,6 +361,12 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 	if pane.agent != nil && *pane.agent == "omp" {
 		agentPtr = pane.agent
 	}
+	// Fallback for a disconnected/exited pane that returned to a bare shell
+	// (Discord: Taichi94): resume using the disconnected agent + session_id.
+	if (agentPtr == nil || *agentPtr == "") && fallbackAgent != "" {
+		fa := fallbackAgent
+		agentPtr = &fa
+	}
 	// agy's live conversation is read from its lock by the Node server
 	// (agy-session.ts); herdr's own report of it can be stale, so this port
 	// doesn't restart agy.
@@ -368,13 +378,18 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 		return "", rpcErr("unsupported_agent", name+" can't be restarted from here")
 	}
 	agent := *agentPtr
-	if pane.session == nil || *pane.session == "" {
+	session := ""
+	if pane.session != nil && *pane.session != "" {
+		session = *pane.session
+	} else if fallbackSession != "" {
+		session = fallbackSession
+	}
+	if session == "" {
 		return "", rpcErr("no_agent_session", "the agent has no session to open again")
 	}
-	session := *pane.session
-
-	proc, err := h.processInfo(paneID, true)
-	if err != nil {
+	hasLiveAgent := pane.agent != nil && *pane.agent != ""
+	proc, err := h.processInfo(paneID, hasLiveAgent)
+	if err != nil && hasLiveAgent {
 		return "", err
 	}
 	var group, shell *float64

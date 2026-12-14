@@ -35,6 +35,9 @@ type snapTab struct {
 type snapPane struct {
 	id, workspace, tab                       string
 	cwd, agent, status, termTitle, turnTitle string
+	sleeping                                 bool
+	usageLimit                               *jsonx.Object
+	disconnected                             *jsonx.Object
 }
 
 type herdrSnap struct {
@@ -156,6 +159,9 @@ func parseSnap(v any) (*herdrSnap, bool) {
 				return nil, false
 			}
 		}
+		x.sleeping = p.Val("sleeping") == true
+		x.usageLimit = objOf(p.Val("usage_limit"))
+		x.disconnected = objOf(p.Val("disconnected"))
 		if slashesOnly(x.cwd) {
 			return nil, false
 		}
@@ -178,6 +184,9 @@ type chatSummary struct {
 	agent            string // "" is null
 	status, title    string
 	cwd              string // "" is null
+	sleeping         bool
+	usageLimit       *jsonx.Object
+	disconnected     *jsonx.Object
 }
 
 type workspaceSummary struct {
@@ -203,6 +212,15 @@ func (c chatSummary) json(followed bool) *jsonx.Object {
 	o.Set("cwd", nullable(c.cwd))
 	if followed {
 		o.Set("followed", true)
+	}
+	if c.sleeping && c.disconnected == nil {
+		o.Set("sleeping", true)
+	}
+	if c.usageLimit != nil {
+		o.Set("usage_limit", c.usageLimit)
+	}
+	if c.disconnected != nil {
+		o.Set("disconnected", c.disconnected)
 	}
 	return o
 }
@@ -264,7 +282,7 @@ func listWorkspaces(s *herdrSnap) []workspaceSummary {
 			if p.workspace != ws.id {
 				continue
 			}
-			c := chatSummary{pane: p.id, tabID: p.tab, agent: p.agent, status: p.status, title: p.turnTitle}
+			c := chatSummary{pane: p.id, tabID: p.tab, agent: p.agent, status: p.status, title: p.turnTitle, sleeping: p.sleeping, usageLimit: p.usageLimit, disconnected: p.disconnected}
 			t, ok := tabs[p.tab]
 			switch {
 			case ok && t.label != "":
@@ -276,6 +294,11 @@ func listWorkspaces(s *herdrSnap) []workspaceSummary {
 			}
 			if c.status == "" {
 				c.status = "unknown"
+			}
+			if p.disconnected != nil {
+				c.status = "disconnected"
+			} else if p.usageLimit != nil && c.status != "working" {
+				c.status = "usage_limited"
 			}
 			if c.title == "" {
 				c.title = p.termTitle

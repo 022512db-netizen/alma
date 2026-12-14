@@ -6629,7 +6629,22 @@
             "working": "作業中",
             "done": "完了",
             "idle": "待機中",
+            "usageLimit": "利用上限",
+            "disconnected": "切断済み",
             "unknown": "—"
+        },
+        "health": {
+            "usageLimitTitle": "利用上限に達しました",
+            "usageLimitResets": "利用上限に達しました · {{time}} にリセット",
+            "resumesAt": "{{time}} に自動再開を予定しています",
+            "switchModel": "モデルを切替えて続行",
+            "resumeAt": "{{time}} に自動再開",
+            "cancelResume": "自動再開をキャンセル",
+            "resumeScheduled": "{{time}} に自動再開を予約しました",
+            "dismiss": "手動で対応",
+            "disconnectedTitle": "{{name}} が切断されました",
+            "resume": "{{name}} を再開",
+            "resumeAndSend": "再開して送信"
         },
         "page": {
             "pick": "{{name}} のエージェント",
@@ -6764,7 +6779,8 @@
             "modelSection": "モデル",
             "effortSection": "思考の強さ",
             "customModel": "カスタムモデル…",
-            "moreModels": "Codex でさらに選ぶ…"
+            "moreModels": "Codex でさらに選ぶ…",
+            "moreModelsAgent": "{{name}} でさらに選ぶ…"
         },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",

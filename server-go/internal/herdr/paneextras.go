@@ -50,6 +50,10 @@ type PaneExtras struct {
 	SessionTitle  func(paneID string, p *jsonx.Object, session any) string
 	LastActive    func(paneID string) (float64, bool)
 	RemoteAddress func(paneID string) string
+	// PaneHealth reports abnormal states (usage limit, disconnected agent).
+	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// ScheduledResume reports a pending auto-resume send for a usage-limited pane.
+	ScheduledResume func(paneID string) *ScheduledResume
 }
 
 func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
@@ -195,7 +199,16 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if isCoreID(id) && x.CoreIds != nil {
 		machineID = x.CoreIds.Of(fromCoreID(id))
 	}
-	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" {
+	var usageLimit *UsageLimitInfo
+	var disconnected *DisconnectedInfo
+	if x.PaneHealth != nil {
+		usageLimit, disconnected = x.PaneHealth(id, p)
+	}
+	var schedResume *ScheduledResume
+	if x.ScheduledResume != nil {
+		schedResume = x.ScheduledResume(id)
+	}
+	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil {
 		return nil
 	}
 	out := jsonx.NewObject()
@@ -240,6 +253,25 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if grok != "" {
 		out.Set("agent_session", obj("agent", "grok", "kind", "id", "value", grok))
+	}
+	if disconnected != nil {
+		out.Delete("sleeping")
+		if disconnected.Agent != "" {
+			out.Set("agent", disconnected.Agent)
+		}
+		if disconnected.SessionID != "" && !jsonx.Truthy(value()) {
+			out.Set("agent_session", obj("agent", disconnected.Agent, "kind", "id", "value", disconnected.SessionID))
+		}
+		out.Set("agent_status", "blocked")
+		out.Set("blocked_kind", "disconnected")
+		out.Set("disconnected", disconnected.JSON())
+	} else if usageLimit != nil && status != "working" && !runs && !asks {
+		out.Set("agent_status", "blocked")
+		out.Set("blocked_kind", "usage_limit")
+		out.Set("usage_limit", usageLimit.JSON())
+	}
+	if schedResume != nil {
+		out.Set("scheduled_resume", schedResume.JSON())
 	}
 	return out
 }
