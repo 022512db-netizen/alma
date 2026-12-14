@@ -638,3 +638,56 @@ func TestAttachEndsRunsARestartCutOff(t *testing.T) {
 		t.Fatalf("waiting run: %v", got)
 	}
 }
+
+// A herdr follow-up run always reports its result to the main conversation even
+// when reportResults is off, records reportStatus/reportSkipReason so delivery
+// state is visible, and flushes queued reports as soon as main finishes a turn
+// (Discord: 南京最清纯).
+func TestHerdrFollowAlwaysReportsAndTracksDelivery(t *testing.T) {
+	ctx := context.Background()
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main","reportResults":false}}`)
+	w := HerdrWatch{ThreadID: "main", PaneID: "hc:t6", WorkspaceID: "ws1", Workspace: "alma", Task: "push git"}
+	run := a.HerdrStopped(ctx, "codex finished pushing", w, "")
+	if run == nil {
+		t.Fatal("expected herdr follow-up run")
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+
+	// Simulate main thread busy when the follow-up completes: report is queued.
+	h.mu.Lock()
+	h.busy = true
+	h.mu.Unlock()
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(run, "threadId"), "source", "dispatch", "assistantMessageId", "a1"))
+	got := a.GetRun(sv(run, "id"))
+	if got.Val("status") != "done" || got.Val("reportStatus") != "queued" || got.Val("reportMessageId") != nil {
+		t.Fatalf("expected queued delivery while main is busy: %s", jsonx.MarshalString(got))
+	}
+
+	// Main finishes its turn: queued report flushes immediately without waiting for timer.
+	h.mu.Lock()
+	h.busy = false
+	h.mu.Unlock()
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", "main", "assistantMessageId", "m1"))
+	got = a.GetRun(sv(run, "id"))
+	if got.Val("reportStatus") != "delivered" || sv(got, "reportMessageId") == "" {
+		t.Fatalf("expected delivered after main turn ends: %s", jsonx.MarshalString(got))
+	}
+	if len(h.notices) != 1 || !strings.Contains(h.notices[0], "All done: the report is shipped.") {
+		t.Fatalf("notices: %v", h.notices)
+	}
+
+	// Control: a non-herdr dispatch run with reportResults:false records why it skipped.
+	plain, err := a.Dispatch(ctx, DispatchInput{Title: "Side task", Task: "do something"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(plain, "threadId"), "source", "dispatch", "assistantMessageId", "a2"))
+	gotPlain := a.GetRun(sv(plain, "id"))
+	if gotPlain.Val("reportStatus") != "skipped" || gotPlain.Val("reportSkipReason") != "report_results_off" {
+		t.Fatalf("expected skipped report_results_off: %s", jsonx.MarshalString(gotPlain))
+	}
+	if len(h.notices) != 1 {
+		t.Fatalf("plain run should not have posted: %v", h.notices)
+	}
+}

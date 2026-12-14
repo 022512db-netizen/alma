@@ -1533,5 +1533,41 @@ describe('PersonalAgent', () => {
             agent.onThreadEvent('generation_completed', { threadId: run.threadId!, source: 'dispatch', assistantMessageId: 'r1' });
             expect(posted).toHaveLength(1);
         });
+
+        it('herdr follow-up always reports even with reportResults off, tracks reportStatus, and flushes when main finishes (Discord: 南京最清纯)', async () => {
+            let busy = true;
+            const { agent, posted } = setup({
+                messageText: () => '已推送到 origin/main。',
+                postNotice: (threadId, text, meta, replyTo) => {
+                    if (busy) return null;
+                    posted.push({ threadId, text, meta, replyTo });
+                    return `n${posted.length}`;
+                },
+            });
+            agent.updateSettings({ reportResults: false });
+            const run = await agent.herdrStopped({
+                watch: { paneId: 'hc:t6', threadId: 'main', task: 'push git', workspace: 'alma', workspaceId: 'ws1', agent: 'codex', stops: 1, startedAt: Date.now() },
+                status: 'done',
+                lastReply: 'pushed',
+                question: null,
+                prompt: null,
+            });
+            expect(run).not.toBeNull();
+            agent.onThreadEvent('generation_completed', { threadId: run!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+            expect(agent.getRun(run!.id)).toMatchObject({ status: 'done', reportStatus: 'queued' });
+            expect(posted).toHaveLength(0);
+
+            busy = false;
+            agent.onThreadEvent('generation_completed', { threadId: 'main', assistantMessageId: 'm1' });
+            expect(agent.getRun(run!.id)).toMatchObject({ status: 'done', reportStatus: 'delivered', reportMessageId: 'n1' });
+            expect(posted).toHaveLength(1);
+            expect(posted[0].text).toContain('已推送到 origin/main');
+
+            // Control: non-herdr dispatch with reportResults:false records why delivery was skipped.
+            const plain = await agent.dispatch({ task: 'side work' });
+            agent.onThreadEvent('generation_completed', { threadId: plain.threadId!, source: 'dispatch', assistantMessageId: 'a2' });
+            expect(agent.getRun(plain.id)).toMatchObject({ status: 'done', reportStatus: 'skipped', reportSkipReason: 'report_results_off' });
+            expect(posted).toHaveLength(1);
+        });
     });
 });

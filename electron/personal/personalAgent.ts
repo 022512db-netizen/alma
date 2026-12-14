@@ -100,6 +100,10 @@ export interface BackgroundRun {
     stopped?: boolean;
     /** The report message in the main conversation, once posted. */
     reportMessageId?: string;
+    /** Whether the run's report reached the main conversation (`delivered`), is waiting (`queued`), or was skipped (`skipped`). */
+    reportStatus?: 'queued' | 'delivered' | 'skipped';
+    /** Why a finished run did not post a report (`quiet`, `report_results_off`, `no_main_thread`, `suppressed`). */
+    reportSkipReason?: string;
     /** Tool calls the run has made so far. */
     steps?: number;
     /** Dispatch only: the source conversation, exported for the run to read (`<snapshots>/<thread>-<run>.md`). */
@@ -1028,6 +1032,9 @@ export class PersonalAgent implements PersonalAgentApi {
             delete run.summary;
             delete run.error;
             delete run.stopped;
+            delete run.reportMessageId;
+            delete run.reportStatus;
+            delete run.reportSkipReason;
             this.save();
             this.updateProgress(run, true);
         }
@@ -1177,6 +1184,9 @@ export class PersonalAgent implements PersonalAgentApi {
             delete run.summary;
             delete run.error;
             delete run.stopped;
+            delete run.reportMessageId;
+            delete run.reportStatus;
+            delete run.reportSkipReason;
             const main = this.mainThreadId();
             if (main && (input.sourceThreadId ?? main) === main) {
                 const replyTo = this.replyTarget(main, { before: input.sourceMessageId, always: true });
@@ -1525,16 +1535,22 @@ export class PersonalAgent implements PersonalAgentApi {
     /** Fed every thread broadcast (cheap: only two event types matter). */
     onThreadEvent(type: string, data: ThreadEventData | null | undefined): void {
         if (!this.host || !data?.threadId) return;
-        if (type === 'generation_completed') {
-            this.onCompleted(data);
-            // A reply that only restates the one before it is hidden, and
-            // neither quotes anything nor earns a follow-up of its own.
-            if (this.hideIfRepeat(data)) return;
-            this.tagReply(data);
-            this.voiceReply(data);
-            this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
-        } else if (type === 'generation_error') this.onError(data);
-        else if (type === 'generation_stopped') this.onStopped(data);
+        try {
+            if (type === 'generation_completed') {
+                this.onCompleted(data);
+                // A reply that only restates the one before it is hidden, and
+                // neither quotes anything nor earns a follow-up of its own.
+                if (this.hideIfRepeat(data)) return;
+                this.tagReply(data);
+                this.voiceReply(data);
+                this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
+            } else if (type === 'generation_error') this.onError(data);
+            else if (type === 'generation_stopped') this.onStopped(data);
+        } finally {
+            if (this.state.queue.length > 0 && data.threadId === this.mainThreadId()) {
+                this.flush();
+            }
+        }
     }
 
     /** A user stop sends neither completed nor error; without this the run stays "running" forever. */
@@ -1740,11 +1756,36 @@ export class PersonalAgent implements PersonalAgentApi {
         this.changed();
         // A milestone still waiting for the main conversation is old news now.
         this.state.queue = this.state.queue.filter(n => !(n.meta.runId === run.id && n.meta.status === 'progress'));
-        // A routine run via the agent asked to be told, whatever Report results says.
-        if (!report || (!this.settings().reportResults && !run.viaAgent) || !this.mainThreadId()) return;
+        // A routine run via the agent, or a herdr follow-up watching work the
+        // main conversation handed off, always reports back whatever Report
+        // results says (Discord: Aice, 南京最清纯).
+        const alwaysReport = Boolean(run.viaAgent || run.herdr);
+        const skipReport = (reason: string, logSkip: boolean) => {
+            run.reportStatus = 'skipped';
+            run.reportSkipReason = reason;
+            this.save();
+            if (logSkip) console.log(`[Personal] run ${run.id} (${run.kind}): skipped report to main thread (${reason})`);
+        };
+        if (!report) {
+            skipReport(status !== 'failed' && isQuietRunReply(summary) ? 'quiet' : 'suppressed', false);
+            return;
+        }
+        if (!this.settings().reportResults && !alwaysReport) {
+            skipReport('report_results_off', true);
+            return;
+        }
+        if (!this.mainThreadId()) {
+            skipReport('no_main_thread', true);
+            return;
+        }
         // A success with nothing to say posts nothing: no placeholder bubble.
         // A failure always speaks, so the user can see why.
-        if (status !== 'failed' && isQuietRunReply(summary)) return;
+        if (status !== 'failed' && isQuietRunReply(summary)) {
+            skipReport('quiet', false);
+            return;
+        }
+        run.reportStatus = 'queued';
+        delete run.reportSkipReason;
         // Told as Alma would text it: what came of it, not a report about a
         // run. Just the message — no link in the text, no buttons under it.
         const zh = this.speaksCJK(run.title);
@@ -1821,6 +1862,9 @@ export class PersonalAgent implements PersonalAgentApi {
         this.state.queue.push({ text, meta, push, onPosted, ...(quote ? { replyTo: quote } : {}) });
         this.save();
         this.flush();
+        if (this.state.queue.length > 0) {
+            console.log(`[Personal] notice for main thread ${main} queued (${this.state.queue.length} pending); will retry`);
+        }
     }
 
     private flush(): void {
@@ -1834,7 +1878,11 @@ export class PersonalAgent implements PersonalAgentApi {
             this.state.queue.shift();
             if (n.onPosted?.startsWith('run:')) {
                 const run = this.getRun(n.onPosted.slice(4));
-                if (run) run.reportMessageId = id;
+                if (run) {
+                    run.reportMessageId = id;
+                    run.reportStatus = 'delivered';
+                    delete run.reportSkipReason;
+                }
             } else if (n.onPosted?.startsWith('approval:')) {
                 const a = this.state.approvals.find(x => x.id === n.onPosted!.slice(9));
                 if (a) a.messageId = id;

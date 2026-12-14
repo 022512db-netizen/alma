@@ -454,6 +454,9 @@ func (a *Agent) notifyLocked(ctx context.Context, text string, meta, push *jsonx
 	a.st.queue = append(a.st.queue, n)
 	a.save()
 	a.flushLocked(ctx)
+	if len(a.st.queue) > 0 {
+		log.Printf("[Personal] notice for main thread %s queued (%d pending); will retry", main, len(a.st.queue))
+	}
 }
 
 func (a *Agent) flushLocked(ctx context.Context) {
@@ -484,6 +487,9 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		}
 		id, err := a.host.PostNotice(ctx, main, jsonx.ToString(n.Val("text")), key, meta, replyTo)
 		if id == "" {
+			if err != nil {
+				log.Printf("[Personal] flush notice to main thread %s failed (%d pending): %v", main, len(a.st.queue), err)
+			}
 			failed = err != nil
 			break
 		}
@@ -492,6 +498,8 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		if strings.HasPrefix(on, "run:") {
 			if r := a.getRunLocked(on[4:]); r != nil {
 				r.Set("reportMessageId", id)
+				r.Set("reportStatus", "delivered")
+				r.Delete("reportSkipReason")
 			}
 		} else if strings.HasPrefix(on, "approval:") {
 			for _, x := range a.st.approvals {
@@ -569,17 +577,44 @@ func (a *Agent) finishRunLocked(ctx context.Context, run *jsonx.Object, status s
 		kept = append(kept, n)
 	}
 	a.st.queue = kept
-	// A routine run via the agent asked to be told, whatever Report results says.
-	if !report || (!a.settingsLocked().ReportResults && !jsonx.Truthy(run.Val("viaAgent"))) || a.mainThreadIDLocked(ctx) == "" {
-		return
-	}
 	sum := ""
 	if summary != nil {
 		sum = *summary
 	}
-	if status != "failed" && IsQuietRunReply(sum) {
+	// A routine run via the agent, or a herdr follow-up watching work the
+	// main conversation handed off, always reports back whatever Report
+	// results says (Discord: Aice, 南京最清纯).
+	alwaysReport := jsonx.Truthy(run.Val("viaAgent")) || jsonx.Truthy(run.Val("herdr"))
+	skipReport := func(reason string, logSkip bool) {
+		run.Set("reportStatus", "skipped")
+		run.Set("reportSkipReason", reason)
+		a.save()
+		if logSkip {
+			log.Printf("[Personal] run %s (%s): skipped report to main thread (%s)", rid, run.Val("kind"), reason)
+		}
+	}
+	if !report {
+		reason := "suppressed"
+		if status != "failed" && IsQuietRunReply(sum) {
+			reason = "quiet"
+		}
+		skipReport(reason, false)
 		return
 	}
+	if !a.settingsLocked().ReportResults && !alwaysReport {
+		skipReport("report_results_off", true)
+		return
+	}
+	if a.mainThreadIDLocked(ctx) == "" {
+		skipReport("no_main_thread", true)
+		return
+	}
+	if status != "failed" && IsQuietRunReply(sum) {
+		skipReport("quiet", false)
+		return
+	}
+	run.Set("reportStatus", "queued")
+	run.Delete("reportSkipReason")
 	title := jsonx.ToString(run.Val("title"))
 	said := sum
 	if len(full) > 0 && full[0] != "" {
@@ -986,6 +1021,9 @@ func (a *Agent) Send(ctx context.Context, in SendInput) (run *jsonx.Object, stee
 		r.Delete("summary")
 		r.Delete("error")
 		r.Delete("stopped")
+		r.Delete("reportMessageId")
+		r.Delete("reportStatus")
+		r.Delete("reportSkipReason")
 		if main := a.mainThreadIDLocked(ctx); main != "" && (in.SourceThreadID == "" || in.SourceThreadID == main) {
 			if rt := a.replyTargetLocked(ctx, main, obj("before?", in.SourceMessageID, "always", true)); rt != nil {
 				r.Set("replyTo", rt)
@@ -1186,6 +1224,9 @@ func (a *Agent) followUpAgainLocked(ctx context.Context, r *jsonx.Object, task s
 		r.Delete("summary")
 		r.Delete("error")
 		r.Delete("stopped")
+		r.Delete("reportMessageId")
+		r.Delete("reportStatus")
+		r.Delete("reportSkipReason")
 		a.save()
 		a.updateProgressLocked(r, true)
 	}
@@ -1555,6 +1596,13 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer func() {
+		// When the main conversation finishes a turn, flush any notices
+		// that waited while it was busy without waiting for the retry timer.
+		if len(a.st.queue) > 0 && threadID == a.mainThreadIDLocked(ctx) {
+			a.flushLocked(ctx)
+		}
+	}()
 	switch typ {
 	case "generation_completed":
 		a.onCompletedLocked(ctx, data)
