@@ -86,7 +86,9 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
 @androidx.compose.runtime.Immutable
 class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
     val id: String get() = items[0].id
-    val isSteps: Boolean get() = items[0].isStep
+    /** A group is a steps run when it contains at least one non-question tool
+     *  call. Pure-thinking runs stay standalone thinking rows. */
+    val isSteps: Boolean get() = items.any { it.isStep }
 
     // Grouped again on every transcript update: a group with the same items
     // is the same group, so its row is skipped instead of composed again —
@@ -96,11 +98,14 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
     override fun hashCode(): Int = items.hashCode() * 31 + run
 
     companion object {
+        /** Merge contiguous thinking and tool items between messages into one
+         *  collapsed work unit so long multi-step turns fold into a single
+         *  human-readable summary instead of stacked "Thought · 1 other step" rows. */
         fun grouping(items: Iterable<HerdrChatItem>): List<AgentChatGroup> {
             val out = ArrayList<MutableList<HerdrChatItem>>()
             for (item in items) {
                 val last = out.lastOrNull()
-                if (item.isStep && last != null && last[0].isStep) last.add(item)
+                if (item.isStepOrThinking && last != null && last[0].isStepOrThinking) last.add(item)
                 else out.add(mutableListOf(item))
             }
             val runs = CommandRuns.of(out.flatten())
@@ -133,11 +138,21 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
             if (!working) return emptySet()
             val start = items.indexOfLast { it.kind == HerdrChatItem.Kind.User && !it.queued }
             var last: String? = null
-            var prevStep = false
+            var runStart: String? = null
+            var runHasTool = false
             for (i in (start + 1) until items.size) {
-                val step = items[i].isStep
-                if (step && !prevStep) last = items[i].id
-                prevStep = step
+                val it = items[i]
+                if (it.isStepOrThinking) {
+                    if (runStart == null) {
+                        runStart = it.id
+                        runHasTool = false
+                    }
+                    if (it.isStep) runHasTool = true
+                    if (runHasTool) last = runStart
+                } else {
+                    runStart = null
+                    runHasTool = false
+                }
             }
             return if (last == null) emptySet() else setOf(last)
         }
@@ -147,7 +162,13 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
 @Composable
 fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false) {
     if (!group.isSteps) {
-        AgentChatItemView(group.items[0], group.run)
+        if (group.items.size == 1) {
+            AgentChatItemView(group.items[0], group.run)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                group.items.forEach { key(it.id) { AgentChatItemView(it) } }
+            }
+        }
         return
     }
     // What its calls sent with `alma send` shows under the group, folded or not.
@@ -169,9 +190,9 @@ private fun Chevron(open: Boolean, tint: Color) {
     Sym("chevron.right", IosFont.caption2.semibold, tint, Modifier.rotate(angle))
 }
 
-/** A run of tool calls and thinking, folded to one quiet line ("Ran 4
- *  commands, edited 2 files"); open, it shows each call as before. The
- *  desktop's StepsGroup. */
+/** A run of tool calls and thinking, folded to one quiet line — showing the
+ *  persisted tool-model summary when settled, or a crisp deterministic
+ *  fallback while loading / offline. The desktop's StepsGroup. */
 @Composable
 private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
     var open by remember { mutableStateOf(false) }
@@ -187,6 +208,14 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
     // Live: the steps stay in view while they run, the last few under the
     // count so far, and fold to the line once the turn is done.
     val live = running != null || held
+    val aiSummary = if (live) null else me.yetone.alma.chat.ToolGroupSummaryStore.summary(me.yetone.alma.chat.ToolGroupSummaries.herdrKey(items))
+    val hasThinking = items.any { it.kind == HerdrChatItem.Kind.Thinking }
+    val headerText = when {
+        live -> if (tools.any { it.done }) StepsSummary.summary(tools.filter { it.done }) else "Working…"
+        !aiSummary.isNullOrEmpty() -> aiSummary
+        hasThinking -> "${me.yetone.alma.support.L10n.tr("Thought")} · ${StepsSummary.summary(tools)}"
+        else -> StepsSummary.summary(tools)
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.clickable(remember { MutableInteractionSource() }, null) { open = !open },
@@ -195,23 +224,33 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
         ) {
             if (running != null) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
             T(
-                if (live) {
-                    if (tools.any { it.done }) StepsSummary.summary(tools.filter { it.done }) else "Working…"
-                } else {
-                    StepsSummary.summary(tools)
-                },
+                headerText,
                 IosFont.footnote,
                 Theme.Text.secondary,
                 Modifier.weight(1f, fill = false), // no shimmer: the spinner says a step runs; the working bar is the page's one shimmer
                 maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
+                overflow = if (!aiSummary.isNullOrEmpty()) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
             )
             if (running == null && tools.any { it.isError }) Sym("exclamationmark.circle", IosFont.caption, Theme.Text.secondary)
             Chevron(open, Theme.Text.secondary)
         }
         AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
-            Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.forEach { key(it.id) { AgentChatItemView(it) } }
+            val rule = Theme.Text.primary.copy(alpha = 0.1f)
+            Column(
+                Modifier.padding(bottom = 4.dp)
+                    .drawBehind { drawRoundRect(rule, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx())) }
+                    .padding(start = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items.forEach {
+                    key(it.id) {
+                        if (it.kind == HerdrChatItem.Kind.Thinking) {
+                            InlineStepThinkingView(it.text ?: "")
+                        } else {
+                            AgentChatItemView(it)
+                        }
+                    }
+                }
             }
         }
         AnimatedVisibility(!open && live, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
@@ -233,20 +272,53 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
     }
 }
 
+@Composable
+private fun InlineStepThinkingView(text: String) {
+    val trimmed = text.trim()
+    if (trimmed.isNotEmpty()) {
+        SelectionContainer {
+            T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+        }
+    }
+}
+
 /** How many of the latest steps show while they run. */
 private const val LIVE_TAIL = 4
 
-private object StepsSummary {
+internal object StepsSummary {
     enum class Kind { Command, Edit, Read, Search, Web, Agent, Other }
 
-    fun kind(name: String): Kind = when (name.lowercase()) {
-        "bash", "bashoutput", "shell", "exec_command", "local_shell" -> Kind.Command
-        "edit", "multiedit", "write", "notebookedit", "apply_patch" -> Kind.Edit
-        "read", "view", "read_file" -> Kind.Read
-        "grep", "glob", "ls", "find", "search" -> Kind.Search
-        "webfetch", "websearch", "web_search" -> Kind.Web
-        "task", "agent" -> Kind.Agent
-        else -> Kind.Other
+    fun normalizeName(raw: String): String {
+        val s = raw.trim()
+        val lower = s.lowercase()
+        for (prefix in listOf("default_api:", "functions.", "mcp_tools_")) {
+            if (lower.startsWith(prefix)) return s.substring(prefix.length)
+        }
+        return s
+    }
+
+    fun prettyName(raw: String): String {
+        var s = normalizeName(raw)
+        if (s.startsWith("mcp__")) {
+            val parts = s.split("__")
+            if (parts.size >= 3 && parts.last().isNotEmpty()) s = parts.last()
+        }
+        val words = s.replace('_', ' ').replace('-', ' ').trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        if (words.isEmpty()) return ""
+        return words.take(1).uppercase() + words.drop(1)
+    }
+
+    fun kind(name: String): Kind {
+        val n = normalizeName(name).lowercase()
+        return when (n) {
+            "bash", "bashoutput", "killshell", "shell", "exec_command", "local_shell", "run_command", "run_script", "command_status", "send_command_input", "read_terminal", "terminal" -> Kind.Command
+            "edit", "multiedit", "write", "notebookedit", "apply_patch", "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content" -> Kind.Edit
+            "read", "view", "read_file", "view_file", "view_file_outline", "view_code_item", "read_thread", "read_resource", "list_dir" -> Kind.Read
+            "grep", "glob", "ls", "find", "search", "grep_search", "find_by_name", "search_files", "ripgrep", "list_resources", "search_thread", "toolsearch" -> Kind.Search
+            "webfetch", "websearch", "web_search", "search_web", "read_url_content", "fetch_url" -> Kind.Web
+            "task", "agent", "invoke_subagent", "subagent" -> Kind.Agent
+            else -> Kind.Other
+        }
     }
 
     fun phrase(kind: Kind, n: Int): String {
@@ -262,29 +334,54 @@ private object StepsSummary {
         }
     }
 
+    private fun otherLabel(others: List<HerdrToolCall>): String? {
+        if (others.isEmpty()) return null
+        if (others.size == 1) {
+            val sum = others[0].summary?.trim()
+            if (!sum.isNullOrEmpty()) {
+                val compact = sum.split(Regex("\\s+")).joinToString(" ")
+                return if (compact.length > 56) compact.take(56) + "…" else compact
+            }
+            return prettyName(others[0].name).ifEmpty { null }
+        }
+        val first = prettyName(others[0].name)
+        if (first.isEmpty()) return null
+        if (others.drop(1).all { prettyName(it.name) == first }) {
+            return "$first ×${others.size}"
+        }
+        return null
+    }
+
     /** What a run of tool calls did, in a line; a file edited twice counts once. */
     fun summary(tools: List<HerdrToolCall>): String {
         val counts = HashMap<Kind, Int>()
         val files = HashSet<String>()
+        val others = ArrayList<HerdrToolCall>()
         for (tool in tools) {
-            val kind = kind(tool.name)
-            if (kind == Kind.Edit) {
-                val path = tool.string("file_path") ?: tool.string("path")
+            val k = kind(tool.name)
+            if (k == Kind.Edit) {
+                val path = tool.string("file_path") ?: tool.string("path") ?: tool.string("TargetFile")
                 if (path != null && !files.add(path)) continue
             }
-            counts[kind] = (counts[kind] ?: 0) + 1
+            if (k == Kind.Other) others.add(tool)
+            counts[k] = (counts[k] ?: 0) + 1
         }
-        val line = Kind.entries.mapNotNull { k -> counts[k]?.let { phrase(k, it) } }.joinToString(", ")
+        val line = Kind.entries.mapNotNull { k ->
+            val n = counts[k] ?: return@mapNotNull null
+            if (k == Kind.Other) otherLabel(others) ?: phrase(k, n) else phrase(k, n)
+        }.joinToString(", ")
         return line.take(1).uppercase() + line.drop(1)
     }
 }
 
-/** A question to the person stands on its own, as in Alma's chat; so does
- *  the agent's thinking, read between its calls, not counted in with them
- *  (Orz_C on X: an hour of DeepSeek's thinking in omp showed as "ran 120
- *  commands" and the answer). */
+/** A question to the person stands on its own, as in Alma's chat. */
 val HerdrChatItem.isStep: Boolean
     get() = kind == HerdrChatItem.Kind.Tool && tool?.askPart == null
+
+/** Thinking and non-question tool calls between two messages fold together
+ *  into one work unit when the run contains at least one tool call. */
+val HerdrChatItem.isStepOrThinking: Boolean
+    get() = isStep || kind == HerdrChatItem.Kind.Thinking
 
 /** The row's images in the order it shows them, for paging in the lightbox. */
 val HerdrChatItem.imageURLs: List<String>

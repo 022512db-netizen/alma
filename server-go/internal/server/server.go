@@ -303,9 +303,10 @@ type Server struct {
 	taskSweep  sync.Mutex           // G29: held while Go settles tasks.json before Node may start
 	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
 	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
-	titles     *threadshttp.Service // go-bridge(title): threadshttp.TitleSchedulePath
-	afterTurn  *afterturn.Service   // G5c: a Go turn's after-turn pipelines
-	slugs      *threadshttp.Service // turn begin S1: threadshttp.SlugPath
+	titles             *threadshttp.Service       // go-bridge(title): threadshttp.TitleSchedulePath
+	afterTurn          *afterturn.Service         // G5c: a Go turn's after-turn pipelines
+	toolGroupSummaries *toolgroupsummary.Service  // persisted human-readable step summaries (Alma + Herdr)
+	slugs              *threadshttp.Service       // turn begin S1: threadshttp.SlugPath
 	snapshots  bool                 // turn begin S2: threadshttp.SnapshotPath
 	worktrees  *threadshttp.Service // turn begin S3: threadshttp.WorktreePath
 	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
@@ -1330,7 +1331,8 @@ func New(cfg Config) *Server {
 		}}
 	workspaces.RegisterAbs(r)
 	(&promptapps.Service{DB: s.DB}).Register(r)
-	toolgroupsummary.Register(r, s.DB)
+	s.toolGroupSummaries = s.newToolGroupSummaryService()
+	s.toolGroupSummaries.Register(r)
 	toolmodel.Register(r, s.DB)
 	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 	analysisRelay := func() (bool, bool) {
@@ -1364,7 +1366,7 @@ func New(cfg Config) *Server {
 			o.Set(k, goObj)
 		}
 		return s.Bridge.HerdrGroups(ctx, o)
-	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo()} // G22: Idle; G120: SysInfo
+	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo(), StepSummaries: s.toolGroupSummaries} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
@@ -3498,6 +3500,9 @@ func (h afterTurnHost) Run(threadID string, at *nodebridge.TurnAfterTurn, steps 
 	if h.s.afterTurn != nil {
 		h.s.openDB()
 		h.s.afterTurn.Run(threadID, at, steps)
+	}
+	if h.s.toolGroupSummaries != nil && at != nil && at.MessageID != "" {
+		go h.s.toolGroupSummaries.EnqueueMessage(threadID, at.MessageID)
 	}
 }
 

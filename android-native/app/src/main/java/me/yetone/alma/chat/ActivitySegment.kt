@@ -247,8 +247,13 @@ fun ActivitySegment(
                         ActivityLabel(verb, rest)
                     }
                     else -> {
-                        val n = ActivityPhase.units(phases)
-                        ActivityLabel(if (n == 1) "1 tool used" else "$n tools used", "")
+                        val aiSummary = ToolGroupSummaryStore.summary(ToolGroupSummaries.almaKey(parts))
+                        if (!aiSummary.isNullOrEmpty()) {
+                            ActivityLabel(aiSummary, "", Modifier.weight(1f, fill = false))
+                        } else {
+                            val n = ActivityPhase.units(phases)
+                            ActivityLabel(if (n == 1) "1 tool used" else "$n tools used", "", Modifier.weight(1f, fill = false))
+                        }
                     }
                 }
                 Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(chevron))
@@ -313,8 +318,8 @@ fun ActivitySegment(
 @Composable
 private fun ActivityLabel(verb: String, rest: String, modifier: Modifier = Modifier, emphasis: Float = 1f) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(verb, IosFont.subheadline.medium, Theme.Text.primary.copy(alpha = emphasis), maxLines = 1)
-        if (rest.isNotEmpty()) T(rest, IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+        T(verb, IosFont.subheadline.medium, Theme.Text.primary.copy(alpha = emphasis), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (rest.isNotEmpty()) T(rest, IosFont.subheadline, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

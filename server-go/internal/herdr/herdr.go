@@ -44,6 +44,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf16"
@@ -52,6 +53,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 )
 
 // Group is the route group's kill-switch name.
@@ -99,6 +101,12 @@ type Service struct {
 	// SysInfo is sysInfo(macDisplayName()), GET /api/herdr/sysinfo; nil
 	// leaves it to Node.
 	SysInfo func(ctx context.Context) any
+	// StepSummaries persists and generates human-readable step group titles
+	// for Herdr chats (POST /api/herdr/step-summaries).
+	StepSummaries *toolgroupsummary.Service
+
+	chatStreamsMu sync.Mutex
+	chatStreams   map[*ChatStream]struct{}
 
 	mutes  muteState
 	pins   pinState
@@ -127,6 +135,9 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/dirs", Group, false, s.listDirs)
 	r.Handle(http.MethodPost, "/api/herdr/dirs", Group, true, s.makeDir)
 	r.Handle(http.MethodPost, "/api/herdr/put", Group, true, s.put) // G23: no herdr, Node idle (g23put.go)
+	if s.StepSummaries != nil {
+		r.Handle(http.MethodPost, "/api/herdr/step-summaries", Group, true, s.stepSummariesRoute)
+	}
 	if s.RPC != nil {
 		r.Handle(http.MethodPost, "/api/herdr/rpc", Group, true, s.rpc)
 		r.Handle(http.MethodPost, "/api/herdr/launch", Group, true, s.launchRoute)

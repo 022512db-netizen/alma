@@ -654,6 +654,7 @@ final class ThreadModel {
             refreshRetries = 0
             refreshRetry?.cancel()
             saveCache()
+            scheduleToolGroupSummaries()
             if firstLoad { restoreOutbox(snapshot: snapshot) }
             await settleUnacked(snapshot: snapshot, requestedAt: requestedAt)
         } catch {
@@ -712,6 +713,7 @@ final class ThreadModel {
             messages = add + messages
             prependedCount += add.count
             earlierCount = offset
+            scheduleToolGroupSummaries()
             Log.chat.info("earlier \(self.threadId): +\(add.count), \(offset) still on the Mac")
             return add.count
         } catch {
@@ -1580,6 +1582,9 @@ final class ThreadModel {
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
             turnEndTick &+= 1
             scheduleCacheSave()
+            scheduleToolGroupSummaries()
+        case "tool_group_summary":
+            ToolGroupSummaryStore.shared.applyJSON(key: e.data["segmentKey"]?.string, json: e.data["summaries"])
         case "title_generated":
             if let title = e.data["title"]?.string { thread?.title = title }
         case "context_compaction_started":
@@ -1613,6 +1618,15 @@ final class ThreadModel {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             self?.saveCache()
+        }
+    }
+
+    private func scheduleToolGroupSummaries() {
+        guard draftId == nil, let backend = api?.backend else { return }
+        let tid = threadId
+        let snapshot = messages
+        Task {
+            await ToolGroupSummaryStore.shared.resolveAlma(backend: backend, threadId: tid, messages: snapshot)
         }
     }
 

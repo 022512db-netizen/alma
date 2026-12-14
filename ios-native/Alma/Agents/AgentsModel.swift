@@ -2366,6 +2366,9 @@ final class AgentChatModel {
             case "settings":
                 missSince = nil
                 settings = HerdrAgentSettings(j["settings"])
+            case "step_summary":
+                missSince = nil
+                ToolGroupSummaryStore.shared.applyJSON(key: j["segment_key"]?.string, json: j["summaries"])
             case "session_changed":
                 return true
             default:
@@ -2373,6 +2376,16 @@ final class AgentChatModel {
             }
         }
         return false
+    }
+
+    func resolveStepSummaries(_ backend: any Backend, groups: [AgentChatGroup], working: Bool) async {
+        await ToolGroupSummaryStore.shared.resolveHerdr(
+            backend: backend,
+            paneId: paneID,
+            sessionId: session,
+            groups: groups,
+            working: working
+        )
     }
 
     func loadOlder(_ backend: any Backend, limit: Int = 60) async {

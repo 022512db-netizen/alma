@@ -1339,6 +1339,16 @@ private struct AssistantRow: View {
     }
 }
 
+extension MessageRow {
+    static func activitySegments(of message: ChatMessage) -> [[Part]] {
+        let cut = CompactionInline.cut(message)
+        return AssistantRow.foldedActivity(AssistantRow.groupedParts(message.parts, cut: cut), cut: cut).compactMap { g in
+            if case .activity(let parts) = g { return parts }
+            return nil
+        }
+    }
+}
+
 /// "Reply" in a message's long-press menu: the composer quotes it.
 private struct ReplyMenuItem: View {
     let thread: ThreadModel

@@ -7764,6 +7764,26 @@ export class DatabaseService {
         return this.db.select().from(toolGroupSummaries).where(eq(toolGroupSummaries.segmentKey, segmentKey)).get();
     }
 
+    getToolGroupSummariesBatch(segmentKeys: string[]): Record<string, ToolGroupSummaryText> {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const out: Record<string, ToolGroupSummaryText> = {};
+        const unique = [...new Set(segmentKeys.filter(Boolean))];
+        const chunk = 200;
+        for (let i = 0; i < unique.length; i += chunk) {
+            const rows = this.db
+                .select()
+                .from(toolGroupSummaries)
+                .where(inArray(toolGroupSummaries.segmentKey, unique.slice(i, i + chunk)))
+                .all();
+            for (const row of rows) {
+                if (row.summaries) out[row.segmentKey] = row.summaries;
+            }
+        }
+        return out;
+    }
+
     upsertToolGroupSummary(entry: {
         segmentKey: string;
         threadId: string;

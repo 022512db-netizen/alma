@@ -865,7 +865,11 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 					}
 					a.msgLabel(c, p, i18n.T("activity.phase.thought", "Thought"), rest, labelFg, false)
 				} else {
-					ui.Text(c, msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)).
+					title := a.tgsAlmaFor(m, g, !live && !turnStreaming)
+					if title == "" {
+						title = msgPlural("activity.toolsUsed", "{{count}} tool used", "{{count}} tools used", units)
+					}
+					ui.Text(c, title).
 						FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(labelFg).MaxLines(1).Ellipsis("…").Shrink(1)
 				}
 				ic := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).Shrink(0).TextColor(p.MutedForeground.Alpha(.6))

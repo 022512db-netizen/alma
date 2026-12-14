@@ -130,6 +130,7 @@ import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
 import {
     boardHerdrHost,
+    broadcastHerdrStepSummary,
     followedHerdrChats,
     handleHerdrSocket,
     herdrAvailable,
@@ -481,6 +482,7 @@ import { createScheduledSend, decideScheduledSend, nextCheckDelay, readScheduled
 import { parseModelString, extractModelId } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
+import { ToolGroupSummaryManager, toolGroupSegmentKey } from './tool-group-summary';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { withUsageTracking } from './usage-tracking';
 import { goCallSession, runInLlmSession } from './llm-session';
@@ -4397,6 +4399,14 @@ export class APIServer {
     private port: number;
     private wss: WebSocketServer | null = null;
     private threadSyncClients = new Set<WebSocket>();
+    private toolGroupSummaries = new ToolGroupSummaryManager({
+        onAlmaSummary: ({ threadId, messageId, segmentKey, summaries }) => {
+            this.broadcastThreadSync('tool_group_summary', { segmentKey, messageId, threadId, summaries });
+        },
+        onHerdrSummary: ({ paneId, sessionId, segmentKey, summaries }) => {
+            broadcastHerdrStepSummary(paneId, sessionId, segmentKey, summaries);
+        },
+    });
     // Anti-thrash breaker for auto-compaction (Hermes pattern). When a thread's
     // steady-state context (system prompt + tools + kept turns + the rolling
     // summary) sits ABOVE the threshold, compaction can never bring it under —
@@ -6205,6 +6215,7 @@ export class APIServer {
         this.app.delete('/api/threads/:id/scheduled-send', this.clearScheduledSendApi.bind(this));
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
+        this.app.post('/api/tool-group-summary/batch', this.handleToolGroupSummaryBatch.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.put('/api/threads/:id/sidebar-pin', this.setThreadSidebarPin.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
@@ -9622,6 +9633,8 @@ export class APIServer {
             dataDir: path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'herdr'),
             onAgentNeedsYou: firePhoneAgentNotification,
             onLiveActivity: push => mobilePush?.updateActivity(push),
+            resolveStepSummaries: (paneId, sessionId, groups, generate) =>
+                this.toolGroupSummaries.resolveHerdrBatch(paneId, sessionId, groups, generate),
             // A task handed over from a conversation names the files the user sent with it.
             turnAttachments: (threadId, messageId) => this.recordTurnAttachments(threadId, messageId),
             // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
@@ -26082,6 +26095,37 @@ English only. Match the storage format. No quotes around output.`,
         }
     }
 
+    private async handleToolGroupSummaryBatch(req: express.Request, res: express.Response) {
+        try {
+            const body = (req.body ?? {}) as Record<string, unknown>;
+            if (!Array.isArray(body.segments)) {
+                return res.status(400).json({ error: 'segments[] is required' });
+            }
+            const threadId = typeof body.threadId === 'string' ? body.threadId : '';
+            const generate = typeof body.generate === 'boolean' ? body.generate : true;
+            const segments = body.segments
+                .slice(0, 100)
+                .map((item: unknown) => {
+                    if (!item || typeof item !== 'object') return null;
+                    const s = item as Record<string, unknown>;
+                    const messageId = typeof s.messageId === 'string' ? s.messageId : '';
+                    const toolCallIds = Array.isArray(s.toolCallIds)
+                        ? s.toolCallIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map(x => x.trim())
+                        : [];
+                    let segmentKey = typeof s.segmentKey === 'string' ? s.segmentKey.trim() : '';
+                    if (!segmentKey && toolCallIds.length > 0) segmentKey = toolGroupSegmentKey('alma', toolCallIds);
+                    if (!segmentKey) return null;
+                    return { segmentKey, messageId, toolCallIds };
+                })
+                .filter((s): s is NonNullable<typeof s> => s !== null);
+            const result = await this.toolGroupSummaries.resolveAlmaBatch(threadId, segments, generate);
+            res.json(result);
+        } catch (error) {
+            console.error('Error resolving batch tool group summaries:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+        }
+    }
+
     /** A board card's title from its details, by the tool model (null when there is none or it fails): a card added with only details. */
     private async nameBoardCard(details: string): Promise<string | null> {
         const tool = await getEffectiveToolModel();
@@ -30913,6 +30957,11 @@ ${memoryList}`;
         if (!afterTurnInGo('skill')) {
             this.analyzeAndExtractSkill(threadId, postGenerationMessageId).catch(err => {
                 console.error('[SkillExtraction] Background skill extraction failed:', err);
+            });
+        }
+        if (!afterTurnByGo) {
+            void this.toolGroupSummaries.enqueueMessage(threadId, postGenerationMessageId).catch(err => {
+                console.warn('[ToolGroupSummary] Background enqueue failed:', err);
             });
         }
 

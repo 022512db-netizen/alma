@@ -85,6 +85,9 @@ type ChatStore struct {
 	PaneID  string
 	// OnChange is called after every change, from any goroutine.
 	OnChange func()
+	// OnStepSummary is called when /ws/herdr/chat pushes a generated step-group
+	// summary, from the stream goroutine.
+	OnStepSummary func(segmentKey string, summaries map[string]any)
 
 	mu          sync.Mutex
 	state       ChatState
@@ -417,6 +420,12 @@ func (s *ChatStore) follow(ctx context.Context) bool {
 				s.missSince = time.Time{}
 				st.Settings = st2
 			})
+		case "step_summary":
+			key, _ := j["segment_key"].(string)
+			sums, _ := j["summaries"].(map[string]any)
+			if key != "" && len(sums) > 0 && s.OnStepSummary != nil {
+				s.OnStepSummary(key, sums)
+			}
 		case "session_changed":
 			conn.Close(websocket.StatusNormalClosure, "")
 			return true

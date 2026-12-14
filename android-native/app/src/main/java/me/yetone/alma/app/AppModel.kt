@@ -1909,6 +1909,9 @@ class AppModel {
                 val title = e.data["title"]?.string
                 if (id != null && title != null) patchThread(id) { it.copy(title = title) }
             }
+            "tool_group_summary" -> {
+                me.yetone.alma.chat.ToolGroupSummaryStore.applyJson(e.data["segmentKey"]?.string, e.data["summaries"])
+            }
             // A run started, moved on, finished or is waiting: the chips refetch.
             "personal_state_changed" -> personalRuns.changed(api)
             // A card moved, a chat it follows changed, a board was added: refetch.

@@ -1060,6 +1060,7 @@ export interface ToolGroupSummaryText {
     en: string;
     zh: string;
     ja: string;
+    ru?: string;
 }
 
 // Persisted, model-generated summaries for tool-call groups. Keyed by a stable

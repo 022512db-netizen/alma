@@ -47,7 +47,7 @@ func TestE2EHdcToolExpand(t *testing.T) {
 			e.until(t, "p2 transcript", func() bool { return tt.HasText("Done.") })
 			// Always opens the runs too; otherwise each is unfolded by hand.
 			if c.mode != "always" {
-				for _, l := range []string{"Ran 1 command", "1 other step"} {
+				for _, l := range []string{"Ran 1 command", "Config"} {
 					if err := tt.Click(l); err != nil {
 						t.Fatalf("%v; texts: %v", err, tt.Texts())
 					}

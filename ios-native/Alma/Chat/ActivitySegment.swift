@@ -203,8 +203,9 @@ struct ActivitySegment: View {
                         let l = first.label(live: false, seconds: seconds(first, in: phases))
                         labelText(l.verb, l.rest)
                     } else {
+                        let ai = ToolGroupSummaryStore.shared.summary(for: ToolGroupSummaries.almaKey(for: parts))
                         let n = ActivityPhase.units(phases)
-                        labelText(n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used"), "")
+                        labelText(ai ?? (n == 1 ? String(localized: "1 tool used") : String(localized: "\(n) tools used")), "")
                     }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))

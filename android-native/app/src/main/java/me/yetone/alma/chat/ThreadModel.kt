@@ -586,6 +586,7 @@ class ThreadModel private constructor(
             loadError = null
             stale = false
             saveCache()
+            scheduleToolGroupSummaries()
             if (firstLoad) restoreOutbox(snapshot)
             settleUnacked(snapshot, requestedAt)
         } catch (e: CancellationException) {
@@ -664,6 +665,7 @@ class ThreadModel private constructor(
             val add = page.messages.filter { it.id !in held && !ledger.isTombstoned(it.id) }
             messages = add + messages
             earlierCount = offset
+            scheduleToolGroupSummaries()
             Log.chat.info("earlier $threadId: +${add.size}, $offset still on the computer")
             return add.size
         } catch (e: CancellationException) {
@@ -1441,7 +1443,9 @@ class ThreadModel private constructor(
                 e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
                 turnEndTick += 1
                 scheduleCacheSave()
+                scheduleToolGroupSummaries()
             }
+            "tool_group_summary" -> ToolGroupSummaryStore.applyJson(e.data["segmentKey"]?.string, e.data["summaries"])
             "title_generated" -> e.data["title"]?.string?.let { thread = thread?.copy(title = it) }
             "context_compaction_started" -> updateCompaction(Compaction.Running)
             "context_compacted" -> {
@@ -1472,6 +1476,16 @@ class ThreadModel private constructor(
         cacheSave = app.scope.launch {
             delay(1000)
             saveCache()
+        }
+    }
+
+    private fun scheduleToolGroupSummaries() {
+        if (draftId != null) return
+        val backend = liveApi?.backend ?: return
+        val tid = threadId
+        val snapshot = messages
+        app.scope.launch {
+            ToolGroupSummaryStore.resolveAlma(backend, tid, snapshot, pollScope = app.scope)
         }
     }
 

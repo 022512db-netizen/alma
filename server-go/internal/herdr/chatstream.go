@@ -108,6 +108,7 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 	}
 	// Open on a client: not idle, so it stays awake (sleep.ts).
 	c.release = r.Use.Viewing(pane)
+	s.registerChatStream(c)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// An offset past the end is another file's (a client still holding the
@@ -459,6 +460,16 @@ func (c *ChatStream) read() {
 	}
 }
 
+// sendStepSummary pushes an async step-group summary update while the stream is open.
+func (c *ChatStream) sendStepSummary(msg *jsonx.Object) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped {
+		return
+	}
+	c.out(msg)
+}
+
 // Stop ends the stream: the pane no longer counts as viewed.
 func (c *ChatStream) Stop() {
 	c.mu.Lock()
@@ -468,6 +479,9 @@ func (c *ChatStream) Stop() {
 	}
 	c.stopped = true
 	c.mu.Unlock()
+	if c.s != nil {
+		c.s.unregisterChatStream(c)
+	}
 	if c.release != nil {
 		c.release()
 	}

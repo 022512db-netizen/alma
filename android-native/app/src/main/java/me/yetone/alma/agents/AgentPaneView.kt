@@ -1389,6 +1389,27 @@ private fun AgentTranscript(
     val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    val settledStepSig = remember(groups, working, model.paneID) {
+        val trailingId = if (working) groups.lastOrNull()?.id else null
+        var count = 0
+        var toolCount = 0
+        var lastId = ""
+        for (g in groups) {
+            if (!g.isSteps || g.id == trailingId) continue
+            val tools = g.items.mapNotNull { it.tool }
+            if (tools.isNotEmpty() && tools.all { it.done }) {
+                count += 1
+                toolCount += tools.size
+                lastId = g.id
+            }
+        }
+        "${model.paneID}|$count|$toolCount|$lastId"
+    }
+    LaunchedEffect(settledStepSig, computer) {
+        val backend = app.backend(computer) ?: return@LaunchedEffect
+        delay(60)
+        model.resolveStepSummaries(backend, groups, working, pollScope = scope)
+    }
     // Each recap under the group holding the item it follows, inside that
     // group's row: no row of its own, so the list's rows stay the groups.
     val recapRows = remember(groups, model.recaps, model.session) {

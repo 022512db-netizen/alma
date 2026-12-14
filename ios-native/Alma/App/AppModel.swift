@@ -1990,6 +1990,8 @@ final class AppModel {
         case "title_generated":
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].title = title }
+        case "tool_group_summary":
+            ToolGroupSummaryStore.shared.applyJSON(key: e.data["segmentKey"]?.string, json: e.data["summaries"])
         case "personal_state_changed":
             // A run started, moved on, finished or is waiting: the chips and
             // the header's running-tasks list both refetch.

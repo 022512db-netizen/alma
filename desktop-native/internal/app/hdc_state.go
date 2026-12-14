@@ -267,6 +267,7 @@ func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
 		s.key = key
 		s.store = s.ux57Take(sel.Backend, sel.Pane.ID)
 		s.store.OnChange = func() { a.update(func() {}) }
+		s.store.OnStepSummary = func(key string, sums map[string]any) { a.tgsOnHerdrEvent(key, sums) }
 		s.store.Start()
 		ps := s.pane(sel)
 		ps.mode, ps.shown, ps.menuOpen = "", "", false

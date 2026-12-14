@@ -2307,6 +2307,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         missSince = 0L
                         settings = HerdrAgentSettings.from(j["settings"])
                     }
+                    "step_summary" -> {
+                        missSince = 0L
+                        me.yetone.alma.chat.ToolGroupSummaryStore.applyJson(j["segment_key"]?.string, j["summaries"])
+                    }
                     "session_changed" -> return true
                 }
             }
@@ -2318,6 +2322,17 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             withContext(NonCancellable + Dispatchers.IO) { runCatching { s.close() } }
         }
         return false
+    }
+
+    suspend fun resolveStepSummaries(backend: Backend, groups: List<AgentChatGroup>, working: Boolean, pollScope: CoroutineScope? = null) {
+        me.yetone.alma.chat.ToolGroupSummaryStore.resolveHerdr(
+            backend = backend,
+            paneId = paneID,
+            sessionId = session,
+            groups = groups,
+            working = working,
+            pollScope = pollScope,
+        )
     }
 
     /** Asks the computer for every message of the session ([turns]). A

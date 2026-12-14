@@ -1183,15 +1183,35 @@ const hdcToolIndent = 6.5 + 11.375 + 6.5
 var hdcStepOrder = []string{"command", "edit", "read", "search", "web", "agent", "other"}
 
 var (
-	hdcStepCommand = regexp.MustCompile(`^(bash|bashoutput|shell|exec_command|local_shell)$`)
-	hdcStepEdit    = regexp.MustCompile(`^(edit|multiedit|write|notebookedit|apply_patch)$`)
-	hdcStepRead    = regexp.MustCompile(`^(read|view|read_file)$`)
-	hdcStepSearch  = regexp.MustCompile(`^(grep|glob|ls|find|search)$`)
-	hdcStepWeb     = regexp.MustCompile(`^(webfetch|websearch|web_search)$`)
+	hdcStepPrefix  = regexp.MustCompile(`^(?:default_api:|functions\.|mcp_tools_)`)
+	hdcStepMCP     = regexp.MustCompile(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
+	hdcStepCommand = regexp.MustCompile(`^(bash|bashoutput|shell|exec_command|local_shell|run_command|terminal)$`)
+	hdcStepEdit    = regexp.MustCompile(`^(edit|multiedit|write|notebookedit|apply_patch|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$`)
+	hdcStepRead    = regexp.MustCompile(`^(read|view|read_file|view_file|view_file_outline|view_code_item|list_dir)$`)
+	hdcStepSearch  = regexp.MustCompile(`^(grep|glob|ls|find|search|grep_search|find_by_name|search_files|ripgrep)$`)
+	hdcStepWeb     = regexp.MustCompile(`^(webfetch|websearch|web_search|search_web|read_url_content|fetch_url)$`)
 )
 
+func hdcNormalizeStepTool(name string) string {
+	s := strings.TrimSpace(name)
+	s = hdcStepPrefix.ReplaceAllString(s, "")
+	return s
+}
+
+func hdcPrettyStepToolName(name string) string {
+	s := hdcNormalizeStepTool(name)
+	if m := hdcStepMCP.FindStringSubmatch(s); m != nil {
+		s = m[2]
+	}
+	s = strings.NewReplacer("_", " ", "-", " ").Replace(strings.TrimSpace(s))
+	if r := []rune(s); len(r) > 0 {
+		return strings.ToUpper(string(r[0])) + string(r[1:])
+	}
+	return s
+}
+
 func hdcStepKind(name string) string {
-	n := strings.ToLower(name)
+	n := strings.ToLower(hdcNormalizeStepTool(name))
 	switch {
 	case hdcStepCommand.MatchString(n):
 		return "command"
@@ -1203,7 +1223,7 @@ func hdcStepKind(name string) string {
 		return "search"
 	case hdcStepWeb.MatchString(n):
 		return "web"
-	case n == "task" || n == "agent":
+	case n == "task" || n == "agent" || n == "invoke_subagent" || n == "subagent":
 		return "agent"
 	}
 	return "other"
@@ -1220,9 +1240,12 @@ var hdcStepEnglish = map[string][2]string{
 }
 
 // hdcStepsSummary is useStepsSummary: "Ran 4 commands, edited 2 files".
+// Unclassified tools surface their own concise summary or prettified name
+// instead of an opaque "1 other step" whenever possible.
 func hdcStepsSummary(tools []*herdr.ToolCall) string {
 	counts := map[string]int{}
 	files := map[string]bool{}
+	var others []*herdr.ToolCall
 	for _, t := range tools {
 		k := hdcStepKind(t.Name)
 		if k == "edit" {
@@ -1237,11 +1260,20 @@ func hdcStepsSummary(tools []*herdr.ToolCall) string {
 				files[path] = true
 			}
 		}
+		if k == "other" {
+			others = append(others, t)
+		}
 		counts[k]++
 	}
 	var parts []string
 	for _, k := range hdcStepOrder {
 		if n := counts[k]; n > 0 {
+			if k == "other" {
+				if lbl := hdcOtherStepsLabel(others); lbl != "" {
+					parts = append(parts, lbl)
+					continue
+				}
+			}
 			e := hdcStepEnglish[k]
 			parts = append(parts, hdcPlural("herdr.steps."+k, e[0], e[1], n))
 		}
@@ -1251,6 +1283,31 @@ func hdcStepsSummary(tools []*herdr.ToolCall) string {
 		return strings.ToUpper(string(r[0])) + string(r[1:])
 	}
 	return line
+}
+
+func hdcOtherStepsLabel(others []*herdr.ToolCall) string {
+	if len(others) == 0 {
+		return ""
+	}
+	if len(others) == 1 {
+		if s := strings.TrimSpace(others[0].Summary); s != "" {
+			return hdcClip(strings.Join(strings.Fields(s), " "), 56)
+		}
+		if nm := hdcPrettyStepToolName(others[0].Name); nm != "" {
+			return nm
+		}
+		return ""
+	}
+	first := hdcPrettyStepToolName(others[0].Name)
+	if first == "" {
+		return ""
+	}
+	for _, t := range others[1:] {
+		if hdcPrettyStepToolName(t.Name) != first {
+			return ""
+		}
+	}
+	return first + " ×" + strconv.Itoa(len(others))
 }
 
 // A subagent is no step: it stands on a line of its own, so two at work
@@ -1263,16 +1320,11 @@ func hdcIsStep(it herdr.ChatItem) bool {
 	if it.Kind == herdr.KindTool && hdcIsAsk(it.Tool) && hdcAskPart(it.Tool) != nil {
 		return false
 	}
-	// The agent's thinking stands between its calls, read, not counted in
-	// with them (Orz_C on X: an hour of DeepSeek's thinking in omp showed as
-	// "Ran 120 commands" and the answer).
 	return it.Kind == herdr.KindTool
 }
 
-// hdcStepHead is whether the calls after it fold in with it: a step, or
-// the thinking that led to them, so a turn's "Thought for 4s" and "Ran 2
-// commands" are one line, not two (Discord: czr, a long task was a
-// screenful of the pair).
+// hdcStepHead is whether an item belongs to an activity run: a step tool call,
+// or the agent's thinking interleaved with step calls.
 func hdcStepHead(it herdr.ChatItem) bool {
 	return hdcIsStep(it) || it.Kind == herdr.KindThinking
 }
@@ -1282,12 +1334,15 @@ func hdcIsStepsGroup(g []herdr.ChatItem) bool {
 	return len(g) > 1 || hdcIsStep(g[0])
 }
 
-// hdcStepGroups folds the tool calls between two messages into one group,
-// for a line of their own, led by the thinking just before them if any.
+// hdcStepGroups folds every contiguous run of thinking and step tool calls
+// between messages into one group (mirroring Alma Chat's ActivitySegment),
+// so a multi-step agent turn collapses into one readable summary line instead
+// of dozens of stacked "Thought for Ns · 1 other step" rows. Pure-thinking
+// runs with no tools still render as standalone thinking.
 func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	var groups [][]herdr.ChatItem
 	for _, it := range items {
-		if n := len(groups); hdcIsStep(it) && n > 0 && hdcStepHead(groups[n-1][0]) {
+		if n := len(groups); hdcStepHead(it) && n > 0 && hdcStepHead(groups[n-1][0]) {
 			groups[n-1] = append(groups[n-1], it)
 		} else {
 			groups = append(groups, []herdr.ChatItem{it})
@@ -1296,13 +1351,23 @@ func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	return groups
 }
 
-// hdcStepsGroup is StepsGroup: a run of tool calls folded to one quiet
-// line.
-func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem) {
+// hdcStepsGroup is StepsGroup: a run of thinking and tool calls folded to one
+// quiet line — showing the persisted tool-model summary when settled, or a
+// clean deterministic fallback while loading / offline.
+func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem, settled bool) {
 	var tools []*herdr.ToolCall
+	thoughtCount := 0
+	thoughtSecs := 0
 	for i := range items {
-		if items[i].Kind == herdr.KindTool && items[i].Tool != nil {
-			tools = append(tools, items[i].Tool)
+		switch items[i].Kind {
+		case herdr.KindTool:
+			if items[i].Tool != nil {
+				tools = append(tools, items[i].Tool)
+			}
+		case herdr.KindThinking:
+			thoughtCount++
+			_, secs := hdcThinkLive(ps, &items[i])
+			thoughtSecs += secs
 		}
 	}
 	if len(tools) == 0 {
@@ -1313,11 +1378,11 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		})
 		return
 	}
-	// The thinking that led to the calls leads the line; opened, it reads
-	// above them.
-	var thought *herdr.ChatItem
-	if items[0].Kind == herdr.KindThinking {
-		thought = &items[0]
+	var liveThought *herdr.ChatItem
+	if last := &items[len(items)-1]; last.Kind == herdr.KindThinking {
+		if live, _ := hdcThinkLive(ps, last); live {
+			liveThought = last
+		}
 	}
 	id := "steps:" + items[0].ID
 	// Always opens the run as well, so each tool in it shows.
@@ -1332,6 +1397,7 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		failed = failed || t.IsError
 		images = append(images, t.ResultImages...)
 	}
+	groupSettled := settled && running == nil && liveThought == nil
 	ui.Column(c.Key("steps")).FillWidth().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
 		fg := p.MutedForeground
@@ -1340,29 +1406,45 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
-			label := hdcStepsSummary(tools)
-			if running != nil {
+			var label string
+			switch {
+			case running != nil:
 				hdcSpin(c, 9.75, fg).Margin(0, 1.625, 0, 0)
 				label = running.Summary
 				if label == "" {
-					label = running.Name
+					label = hdcPrettyStepToolName(running.Name)
 				}
-			} else {
+			case liveThought != nil:
+				hdcSpin(c, 9.75, fg).Margin(0, 1.625, 0, 0)
+				label = i18n.T("herdr.chat.thinking", "Thinking")
+			default:
 				// One glyph leads the folded run, so the line reads as the
 				// work at a glance, apart from the reply's prose.
 				ui.Icon(c.Key("lead"), hdciWrench).Size(11.375, 11.375).TextColor(fg).Shrink(0).Margin(0, 1.625, 0, 0)
-				if thought != nil {
-					label = hdcThoughtLabel(ps, thought) + " · " + label
+				if ai := a.tgsHerdrFor(ps.sel, items, groupSettled); ai != "" {
+					label = ai
+				} else {
+					label = hdcStepsSummary(tools)
+					if thoughtCount > 0 {
+						label = hdcThoughtFor(thoughtSecs) + " · " + label
+					}
 				}
 			}
 			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
-			if failed && running == nil {
+			if failed && running == nil && liveThought == nil {
 				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
 			}
 			hdcChevron(c, "chev", open, 9.75, fg)
 		})
 		if b.Clicked() {
 			hdcToggle(ps, id)
+		}
+		if !open && liveThought != nil && !truthy(a.settingAt("chat.autoCollapseReasoning")) {
+			ui.Column(c.Key("live-think")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
+				ui.Column(c).FillWidth().Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+					hdcThoughtBody(c, p, liveThought, &a.hdcMarkdown(p).think)
+				})
+			})
 		}
 		hdcReveal(c, "items", open, func() {
 			// The run hangs off the header on a hairline under its glyph, the
@@ -1373,8 +1455,14 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			ui.Column(c).FillWidth().Padding(6, 0, 3, 5).Children(func() {
 				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
 					for i := range items {
-						if thought == &items[i] {
-							ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { hdcThoughtBody(c, p, thought, &a.hdcMarkdown(p).think) })
+						if items[i].Kind == herdr.KindThinking {
+							it := &items[i]
+							ui.Column(c.Key(it.ID)).FillWidth().Gap(3.25).Children(func() {
+								if thoughtCount > 1 || i > 0 {
+									ui.Text(c, hdcThoughtLabel(ps, it)).FontSize(12).TextColor(p.MutedForeground.Alpha(.8))
+								}
+								hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
+							})
 							continue
 						}
 						ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })

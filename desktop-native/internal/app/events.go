@@ -221,6 +221,9 @@ func (a *App) handleEvent(ev api.Event) {
 			ts.data = &next
 		}
 
+	case "tool_group_summary":
+		a.tgsOnAlmaEvent(ev.Data)
+
 	case "context_usage_update":
 		var d struct {
 			ThreadID string `json:"threadId"`

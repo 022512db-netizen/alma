@@ -164,6 +164,18 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                     // (Discord: tangcuyu).
                     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
                     val held = remember(model.items, running) { AgentChatGroup.held(model.items, running) }
+                    val subagentScope = rememberCoroutineScope()
+                    LaunchedEffect(groups.size, running, paneID, tool.id) {
+                        val backend = app?.backend ?: return@LaunchedEffect
+                        me.yetone.alma.chat.ToolGroupSummaryStore.resolveHerdr(
+                            backend = backend,
+                            paneId = paneID,
+                            sessionId = "subagent:${tool.id}",
+                            groups = groups,
+                            working = running,
+                            pollScope = subagentScope,
+                        )
+                    }
                     // Header, the groups, the spinner while it runs, the inset.
                     val last = groups.size + (if (running) 2 else 1)
                     // `.defaultScrollAnchor(.bottom)`: it opens at its tail,

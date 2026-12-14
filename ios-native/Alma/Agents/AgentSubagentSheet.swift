@@ -145,6 +145,9 @@ struct AgentSubagentSheet: View {
         case .failed(let message):
             ContentUnavailableView("Couldn't load the subagent", systemImage: "exclamationmark.triangle", description: Text(message))
         case .ready:
+            let groups = AgentChatGroup.grouping(model.items)
+            let held = AgentChatGroup.held(model.items, working: running)
+            let subagentSig = "\(paneID)|\(tool.id)|\(groups.count)|\(running)"
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     header
@@ -152,8 +155,7 @@ struct AgentSubagentSheet: View {
                     // one line, as in the pane: drawn one by one, a long
                     // subagent was a wall of cards to scroll through
                     // (Discord: tangcuyu).
-                    let held = AgentChatGroup.held(model.items, working: running)
-                    ForEach(AgentChatGroup.grouping(model.items)) { group in
+                    ForEach(groups) { group in
                         AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id)).id(group.id)
                     }
                     if running {
@@ -166,6 +168,16 @@ struct AgentSubagentSheet: View {
             // It opens at its tail, where the latest steps and its answer are.
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            .task(id: subagentSig) {
+                guard let backend = app.backend(on: computer) else { return }
+                await ToolGroupSummaryStore.shared.resolveHerdr(
+                    backend: backend,
+                    paneId: paneID,
+                    sessionId: "subagent:\(tool.id)",
+                    groups: groups,
+                    working: running
+                )
+            }
         }
     }
 

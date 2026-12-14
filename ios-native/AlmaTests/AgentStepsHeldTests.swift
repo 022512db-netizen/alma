@@ -20,14 +20,17 @@ final class AgentStepsHeldTests: XCTestCase {
 
     func testTheTurnStillGoingKeepsOnlyItsLastStepsGroup() {
         XCTAssertEqual(AgentChatGroup.held(codexTurn, working: true), ["t3"])
-        XCTAssertEqual(AgentChatGroup.grouping(codexTurn).filter(\.isSteps).map(\.id), ["t0", "t1", "t2", "t3"])
+        XCTAssertEqual(AgentChatGroup.grouping(codexTurn).filter(\.isSteps).map(\.id), ["t0", "t1", "k2", "t3"])
     }
 
-    /// Thinking stands between the calls, not folded in with them (Orz_C on X).
-    func testThinkingIsNotFoldedIntoTheCalls() {
-        let turn = [item("u0", .user), item("k0", .thinking), item("t0", .tool), item("t1", .tool), item("k1", .thinking), item("t2", .tool), item("a0", .assistant)]
-        XCTAssertEqual(AgentChatGroup.grouping(turn).map(\.id), ["u0", "k0", "t0", "k1", "t2", "a0"])
-        XCTAssertEqual(AgentChatGroup.grouping(turn).filter(\.isSteps).map { $0.items.map(\.id) }, [["t0", "t1"], ["t2"]])
+    /// Contiguous thinking and tool calls fold into one unified steps group,
+    /// while pure-thinking runs with no tools stay standalone thinking rows.
+    func testThinkingAndToolsFoldIntoOneStepsGroup() {
+        let turn = [item("u0", .user), item("k0", .thinking), item("t0", .tool), item("t1", .tool), item("k1", .thinking), item("t2", .tool), item("a0", .assistant), item("k2", .thinking), item("a1", .assistant)]
+        let groups = AgentChatGroup.grouping(turn)
+        XCTAssertEqual(groups.map(\.id), ["u0", "k0", "a0", "k2", "a1"])
+        XCTAssertEqual(groups.filter(\.isSteps).map { $0.items.map(\.id) }, [["k0", "t0", "t1", "k1", "t2"]])
+        XCTAssertFalse(groups.first(where: { $0.id == "k2" })!.isSteps)
     }
 
     func testNothingIsHeldOnceTheTurnEnds() {

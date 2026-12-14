@@ -30,14 +30,15 @@ class AgentStepsHeldTest {
     @Test
     fun theTurnStillGoingKeepsOnlyItsLastStepsGroup() {
         assertEquals(setOf("t3"), AgentChatGroup.held(codexTurn, working = true))
-        // The ids are the groups' ids.
+        // The ids are the groups' ids (k2 + t2 merge into k2).
         val groups = AgentChatGroup.grouping(codexTurn).filter { it.isSteps }.map { it.id }
-        assertEquals(listOf("t0", "t1", "t2", "t3"), groups)
+        assertEquals(listOf("t0", "t1", "k2", "t3"), groups)
     }
 
-    /** Thinking stands between the calls, not folded in with them (Orz_C on X). */
+    /** Contiguous thinking and tool calls fold into one unified steps group,
+     *  while pure-thinking runs with no tools stay standalone thinking rows. */
     @Test
-    fun thinkingIsNotFoldedIntoTheCalls() {
+    fun thinkingAndToolsFoldIntoOneStepsGroup() {
         val turn = listOf(
             item("u0", HerdrChatItem.Kind.User),
             item("k0", HerdrChatItem.Kind.Thinking),
@@ -46,9 +47,13 @@ class AgentStepsHeldTest {
             item("k1", HerdrChatItem.Kind.Thinking),
             item("t2", HerdrChatItem.Kind.Tool),
             item("a0", HerdrChatItem.Kind.Assistant),
+            item("k2", HerdrChatItem.Kind.Thinking),
+            item("a1", HerdrChatItem.Kind.Assistant),
         )
-        assertEquals(listOf("u0", "k0", "t0", "k1", "t2", "a0"), AgentChatGroup.grouping(turn).map { it.id })
-        assertEquals(listOf(listOf("t0", "t1"), listOf("t2")), AgentChatGroup.grouping(turn).filter { it.isSteps }.map { g -> g.items.map { it.id } })
+        val groups = AgentChatGroup.grouping(turn)
+        assertEquals(listOf("u0", "k0", "a0", "k2", "a1"), groups.map { it.id })
+        assertEquals(listOf(listOf("k0", "t0", "t1", "k1", "t2")), groups.filter { it.isSteps }.map { g -> g.items.map { it.id } })
+        assertEquals(false, groups.first { it.id == "k2" }.isSteps)
     }
 
     @Test

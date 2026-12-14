@@ -990,6 +990,13 @@ private fun foldedActivity(groups: List<Group>, cut: Int? = null): List<Group> {
     return out
 }
 
+internal fun activitySegmentsOf(message: ChatMessage): List<List<Part>> {
+    val cut = CompactionInline.cut(message)
+    return foldedActivity(groupedParts(message, cut), cut)
+        .filterIsInstance<Group.Activity>()
+        .map { it.ps }
+}
+
 /**
  * Each user message's turn: the activity segments of every reply up to the
  * next user message, keyed as the replies key their folds. The turn still

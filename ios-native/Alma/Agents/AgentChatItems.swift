@@ -27,12 +27,17 @@ struct AgentChatItemView: View {
 struct AgentChatGroup: Identifiable {
     var items: [HerdrChatItem]
     var id: String { items[0].id }
-    var isSteps: Bool { items[0].isStep }
+    /// A group is a steps run when it contains at least one non-question tool
+    /// call. Pure-thinking runs stay standalone thinking items.
+    var isSteps: Bool { items.contains(where: \.isStep) }
 
+    /// Merge contiguous thinking and tool items between messages into one
+    /// collapsed work unit so long multi-step turns fold into a single
+    /// human-readable summary instead of stacked "Thought · 1 other step" rows.
     static func grouping(_ items: some Sequence<HerdrChatItem>) -> [AgentChatGroup] {
         var out: [AgentChatGroup] = []
         for item in items {
-            if item.isStep, let last = out.last, last.isSteps {
+            if item.isStepOrThinking, let last = out.last, last.items.first?.isStepOrThinking == true {
                 out[out.count - 1].items.append(item)
             } else {
                 out.append(AgentChatGroup(items: [item]))
@@ -66,10 +71,20 @@ struct AgentChatGroup: Identifiable {
         guard working else { return [] }
         let start = items.lastIndex { $0.kind == .user && !$0.queued } ?? -1
         var last: String?
-        var prevStep = false
+        var runStart: String?
+        var runHasTool = false
         for item in items[(start + 1)...] {
-            if item.isStep, !prevStep { last = item.id }
-            prevStep = item.isStep
+            if item.isStepOrThinking {
+                if runStart == nil {
+                    runStart = item.id
+                    runHasTool = false
+                }
+                if item.isStep { runHasTool = true }
+                if runHasTool { last = runStart }
+            } else {
+                runStart = nil
+                runHasTool = false
+            }
         }
         return last.map { [$0] } ?? []
     }
@@ -82,15 +97,126 @@ struct AgentChatGroupView: View {
     var body: some View {
         if group.isSteps {
             AgentStepsGroup(items: group.items, held: held)
-        } else {
+        } else if group.items.count == 1 {
             AgentChatItemView(item: group.items[0])
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(group.items) { AgentChatItemView(item: $0) }
+            }
         }
     }
 }
 
-/// A run of tool calls, folded to one quiet line ("Ran 4
-/// commands, edited 2 files"); open, it shows each call as before. The
-/// desktop's StepsGroup.
+/// Deterministic readable fallback classifier and labeler for a run of Herdr
+/// tool calls, used while live or before a persisted tool-model summary lands.
+enum AgentStepsSummary {
+    enum Kind: CaseIterable { case command, edit, read, search, web, agent, other }
+
+    static func normalizeName(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = s.lowercased()
+        for prefix in ["default_api:", "functions.", "mcp_tools_"] {
+            if lower.hasPrefix(prefix) {
+                s = String(s.dropFirst(prefix.count))
+                break
+            }
+        }
+        return s
+    }
+
+    static func prettyName(_ raw: String) -> String {
+        var s = normalizeName(raw)
+        if s.hasPrefix("mcp__") {
+            let parts = s.components(separatedBy: "__")
+            if parts.count >= 3, let last = parts.last, !last.isEmpty {
+                s = last
+            }
+        }
+        let words = s.replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        guard !words.isEmpty else { return "" }
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    static func kind(_ name: String) -> Kind {
+        let n = normalizeName(name).lowercased()
+        switch n {
+        case "bash", "bashoutput", "killshell", "shell", "exec_command", "local_shell", "run_command", "run_script", "command_status", "send_command_input", "read_terminal", "terminal":
+            return .command
+        case "edit", "multiedit", "write", "notebookedit", "apply_patch", "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content":
+            return .edit
+        case "read", "view", "read_file", "view_file", "view_file_outline", "view_code_item", "read_thread", "read_resource", "list_dir":
+            return .read
+        case "grep", "glob", "ls", "find", "search", "grep_search", "find_by_name", "search_files", "ripgrep", "list_resources", "search_thread", "toolsearch":
+            return .search
+        case "webfetch", "websearch", "web_search", "search_web", "read_url_content", "fetch_url":
+            return .web
+        case "task", "agent", "invoke_subagent", "subagent":
+            return .agent
+        default:
+            return .other
+        }
+    }
+
+    private static func phrase(_ kind: Kind, _ n: Int) -> String {
+        let one = n == 1
+        return switch kind {
+        case .command: one ? String(localized: "ran 1 command") : String(localized: "ran \(n) commands")
+        case .edit: one ? String(localized: "edited 1 file") : String(localized: "edited \(n) files")
+        case .read: one ? String(localized: "read 1 file") : String(localized: "read \(n) files")
+        case .search: one ? String(localized: "searched once") : String(localized: "searched \(n) times")
+        case .web: one ? String(localized: "looked up 1 page") : String(localized: "looked up \(n) pages")
+        case .agent: one ? String(localized: "ran 1 subagent") : String(localized: "ran \(n) subagents")
+        case .other: one ? String(localized: "1 other step") : String(localized: "\(n) other steps")
+        }
+    }
+
+    private static func otherLabel(_ others: [HerdrToolCall]) -> String? {
+        guard !others.isEmpty else { return nil }
+        if others.count == 1 {
+            if let s = others[0].summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                let compact = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                return compact.count > 56 ? String(compact.prefix(56)) + "…" : compact
+            }
+            let nm = prettyName(others[0].name)
+            return nm.isEmpty ? nil : nm
+        }
+        let first = prettyName(others[0].name)
+        guard !first.isEmpty else { return nil }
+        if others.dropFirst().allSatisfy({ prettyName($0.name) == first }) {
+            return "\(first) ×\(others.count)"
+        }
+        return nil
+    }
+
+    /// What a run of tool calls did, in a line; a file edited twice counts once.
+    static func summary(_ tools: [HerdrToolCall]) -> String {
+        var counts: [Kind: Int] = [:]
+        var files = Set<String>()
+        var others: [HerdrToolCall] = []
+        for tool in tools {
+            let k = kind(tool.name)
+            if k == .edit, let path = tool.string("file_path") ?? tool.string("path") ?? tool.string("TargetFile") {
+                if !files.insert(path).inserted { continue }
+            }
+            if k == .other { others.append(tool) }
+            counts[k, default: 0] += 1
+        }
+        let line = Kind.allCases.compactMap { k -> String? in
+            guard let n = counts[k], n > 0 else { return nil }
+            if k == .other, let lbl = otherLabel(others) { return lbl }
+            return phrase(k, n)
+        }.joined(separator: String(localized: ", "))
+        guard !line.isEmpty else { return "" }
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+}
+
+/// A run of thinking and tool calls, folded to one quiet line — showing the
+/// persisted tool-model summary when settled, or a crisp deterministic
+/// fallback while loading / offline. The desktop's StepsGroup.
 private struct AgentStepsGroup: View {
     let items: [HerdrChatItem]
     var held = false
@@ -114,15 +240,27 @@ private struct AgentStepsGroup: View {
             // under the count so far, and fold to the line once the turn
             // is done.
             let live = running != nil || held
+            let aiSummary = live ? nil : ToolGroupSummaryStore.shared.summary(for: ToolGroupSummaries.herdrKey(for: items))
+            let hasThinking = items.contains { $0.kind == .thinking }
+            let headerText: String = {
+                if live {
+                    return tools.contains(where: \.done)
+                        ? AgentStepsSummary.summary(tools.filter(\.done))
+                        : String(localized: "Working…")
+                }
+                if let aiSummary, !aiSummary.isEmpty { return aiSummary }
+                let base = AgentStepsSummary.summary(tools)
+                return hasThinking ? "\(String(localized: "Thought")) · \(base)" : base
+            }()
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     withAnimation(Motion.snappy) { open.toggle() }
                 } label: {
                     HStack(spacing: 5) {
                         if running != nil { Spinner(size: .mini) }
-                        Text(live ? (tools.contains(where: \.done) ? Self.summary(tools.filter(\.done)) : String(localized: "Working…")) : running.map { $0.summary ?? $0.name } ?? Self.summary(tools))
+                        Text(headerText)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(aiSummary != nil ? .tail : .middle)
                             // No shimmer: the spinner says a step runs, and the
                             // working bar below is the page's one shimmer.
                         if running == nil, tools.contains(where: \.isError) {
@@ -140,7 +278,17 @@ private struct AgentStepsGroup: View {
 
                 if open {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(items) { AgentChatItemView(item: $0) }
+                        ForEach(items) { item in
+                            if item.kind == .thinking {
+                                InlineStepThinkingView(text: item.text ?? "")
+                            } else {
+                                AgentChatItemView(item: item)
+                            }
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Theme.Text.primary.opacity(0.1)).frame(width: 2)
                     }
                     .padding(.bottom, 4)
                     .transition(.opacity)
@@ -166,56 +314,30 @@ private struct AgentStepsGroup: View {
 
     /// How many of the latest steps show while they run.
     private static let liveTail = 4
+}
 
-    private enum Kind: CaseIterable { case command, edit, read, search, web, agent, other }
+private struct InlineStepThinkingView: View {
+    let text: String
 
-    private static func kind(_ name: String) -> Kind {
-        switch name.lowercased() {
-        case "bash", "bashoutput", "shell", "exec_command", "local_shell": .command
-        case "edit", "multiedit", "write", "notebookedit", "apply_patch": .edit
-        case "read", "view", "read_file": .read
-        case "grep", "glob", "ls", "find", "search": .search
-        case "webfetch", "websearch", "web_search": .web
-        case "task", "agent": .agent
-        default: .other
+    var body: some View {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            Text(trimmed)
+                .font(.footnote)
+                .italic()
+                .foregroundStyle(Theme.Text.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private static func phrase(_ kind: Kind, _ n: Int) -> String {
-        let one = n == 1
-        return switch kind {
-        case .command: one ? String(localized: "ran 1 command") : String(localized: "ran \(n) commands")
-        case .edit: one ? String(localized: "edited 1 file") : String(localized: "edited \(n) files")
-        case .read: one ? String(localized: "read 1 file") : String(localized: "read \(n) files")
-        case .search: one ? String(localized: "searched once") : String(localized: "searched \(n) times")
-        case .web: one ? String(localized: "looked up 1 page") : String(localized: "looked up \(n) pages")
-        case .agent: one ? String(localized: "ran 1 subagent") : String(localized: "ran \(n) subagents")
-        case .other: one ? String(localized: "1 other step") : String(localized: "\(n) other steps")
-        }
-    }
-
-    /// What a run of tool calls did, in a line; a file edited twice counts once.
-    static func summary(_ tools: [HerdrToolCall]) -> String {
-        var counts: [Kind: Int] = [:]
-        var files = Set<String>()
-        for tool in tools {
-            let kind = kind(tool.name)
-            if kind == .edit, let path = tool.string("file_path") ?? tool.string("path") {
-                if !files.insert(path).inserted { continue }
-            }
-            counts[kind, default: 0] += 1
-        }
-        let line = Kind.allCases.compactMap { k in counts[k].map { phrase(k, $0) } }.joined(separator: String(localized: ", "))
-        return line.prefix(1).uppercased() + line.dropFirst()
     }
 }
 
 extension HerdrChatItem {
-    /// A question to the person stands on its own, as in Alma's chat; so
-    /// does the agent's thinking, read between its calls, not counted in
-    /// with them (Orz_C on X: an hour of DeepSeek's thinking in omp showed as
-    /// "ran 120 commands" and the answer).
+    /// A question to the person stands on its own, as in Alma's chat.
     var isStep: Bool { kind == .tool && tool?.askPart == nil }
+    /// Thinking and non-question tool calls between two messages fold together
+    /// into one work unit when the run contains at least one tool call.
+    var isStepOrThinking: Bool { isStep || kind == .thinking }
 
     /// The row's images in the order it shows them, for paging in the lightbox.
     var imageURLs: [String] {

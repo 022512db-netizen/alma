@@ -353,6 +353,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	turnUsers := ux58TurnUsers(all[from:wEnd])
 	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
 	inScroll := false    // the held older page is measured out of sight
+	trailingGroupID := ""
+	if showsWorking && wEnd == len(all) && len(groups) > 0 {
+		trailingGroupID = groups[len(groups)-1][0].ID
+	}
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
 		id := g[0].ID
 		_, arrived := ps.arrivedAt[id]
@@ -373,7 +377,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			hdcCiteRow(c, p, ps, id, col) // hdc_cite.go: a cite's jump lands here
 			col.Children(func() {
 				if hdcIsStepsGroup(g) {
-					a.hdcStepsGroup(c.Key("steps"), p, ps, g)
+					a.hdcStepsGroup(c.Key("steps"), p, ps, g, id != trailingGroupID)
 					a.hdcSentCards(c, p, ps, g) // hdc_filecards.go
 				} else {
 					a.hdcItemView(c.Key("item"), p, ps, &g[0], showScreen)

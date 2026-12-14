@@ -457,6 +457,19 @@ export interface HerdrOptions {
     agentSkills?: () => boolean;
     /** Settings → General: agents the server starts skip permission prompts (task.ts withSkipPermissions). */
     skipPermissions?: () => boolean;
+    /** Resolves and optionally schedules background step-group summaries for Herdr chats. */
+    resolveStepSummaries?: (
+        paneId: string,
+        sessionId: string,
+        groups: Array<{
+            segmentKey: string;
+            firstItemId?: string;
+            tools: Array<{ id?: string; name: string; summary?: string; arg?: string; isError?: boolean }>;
+            thinking?: string[];
+            context?: string;
+        }>,
+        generate: boolean
+    ) => Promise<{ summaries: Record<string, unknown>; pending: string[] }>;
     /** Settings → General → Use Herdr: off, Herdr Core is not started with Alma (Discord: OverStep). */
     herdrEnabled?: () => boolean;
     /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
@@ -5316,6 +5329,62 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.get('/api/herdr/recap', recapRoute(false));
     app.post('/api/herdr/recap', recapRoute(true));
 
+    app.post('/api/herdr/step-summaries', async (req: Request, res: Response) => {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (!Array.isArray(body.groups)) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'groups[] is required' } });
+        }
+        if (!options.resolveStepSummaries) {
+            return res.json({ summaries: {}, pending: [] });
+        }
+        const paneId = typeof body.pane_id === 'string' ? body.pane_id : '';
+        const sessionId = typeof body.session_id === 'string' ? body.session_id : '';
+        const generate = typeof body.generate === 'boolean' ? body.generate : true;
+        const groups = body.groups
+            .slice(0, 100)
+            .map((item: unknown) => {
+                if (!item || typeof item !== 'object') return null;
+                const g = item as Record<string, unknown>;
+                const rawTools = Array.isArray(g.tools) ? g.tools : [];
+                const tools = rawTools
+                    .map((ti: unknown) => {
+                        if (!ti || typeof ti !== 'object') return null;
+                        const t = ti as Record<string, unknown>;
+                        const name = typeof t.name === 'string' ? t.name : '';
+                        const summary = typeof t.summary === 'string' ? t.summary : undefined;
+                        const arg = typeof t.arg === 'string' ? t.arg : undefined;
+                        if (!name && !summary && !arg) return null;
+                        return {
+                            id: typeof t.id === 'string' ? t.id : undefined,
+                            name,
+                            summary,
+                            arg,
+                            isError: t.is_error === true,
+                        };
+                    })
+                    .filter((t): t is NonNullable<typeof t> => t !== null);
+                const segmentKey = typeof g.segment_key === 'string' ? g.segment_key.trim() : '';
+                if (!segmentKey) return null;
+                const thinking = Array.isArray(g.thinking)
+                    ? g.thinking.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                    : undefined;
+                return {
+                    segmentKey,
+                    firstItemId: typeof g.first_item_id === 'string' ? g.first_item_id : undefined,
+                    tools,
+                    thinking,
+                    context: typeof g.context === 'string' ? g.context : undefined,
+                };
+            })
+            .filter((g): g is NonNullable<typeof g> => g !== null);
+        try {
+            const out = await options.resolveStepSummaries(paneId, sessionId, groups, generate);
+            res.json(out);
+        } catch (err) {
+            res.status(500).json({ error: { code: 'summary_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
     app.post('/api/herdr/pr/merge', async (req: Request, res: Response) => {
         const { pane, number } = (req.body ?? {}) as { pane?: unknown; number?: unknown };
         if (typeof pane !== 'string' || typeof number !== 'number' || !Number.isInteger(number) || number <= 0) {
@@ -5793,11 +5862,27 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     } catch {
         /* the next tick retries */
     }
+    const sink = { pane, sessionId, send };
+    chatSummarySinks.add(sink);
     const stopPing = keepAlive(ws);
     ws.on('close', () => {
+        chatSummarySinks.delete(sink);
         clearInterval(timer);
         stopPing();
     });
+}
+
+const chatSummarySinks = new Set<{ pane: string; sessionId: string; send: (message: unknown) => void }>();
+
+/** Pushes an async step-group summary update to open /ws/herdr/chat streams watching the pane or session. */
+export function broadcastHerdrStepSummary(paneId: string | undefined, sessionId: string | undefined, segmentKey: string, summaries: unknown): void {
+    if (!segmentKey || !summaries) return;
+    const msg = { type: 'step_summary', segment_key: segmentKey, summaries };
+    for (const sink of chatSummarySinks) {
+        if ((paneId && sink.pane === paneId) || (sessionId && sink.sessionId === sessionId)) {
+            sink.send(msg);
+        }
+    }
 }
 
 /** The screen streams open now, by pane, so input to a pane can hurry its own. */

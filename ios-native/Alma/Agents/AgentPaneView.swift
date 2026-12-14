@@ -2028,7 +2028,7 @@ private struct AgentChatView: View {
         guard following, !prependHold.isHolding, live - settledLive > Self.eagerMax else { return }
         var cut = items.startIndex + older + live - Self.eagerKeep
         let floor = items.startIndex + older + settledLive
-        while cut > floor, items[cut].isStep, items[cut - 1].isStep { cut -= 1 }
+        while cut > floor, items[cut].isStepOrThinking, items[cut - 1].isStepOrThinking { cut -= 1 }
         settledLive = max(settledLive, cut - items.startIndex - older)
     }
 
@@ -2055,6 +2055,29 @@ private struct AgentChatView: View {
         let firstLoadedUserId = derived.firstLoadedUserId
         let firstOlderID = derived.olderGroups.first?.id
         let marksKey = TurnRailMarksKey(marks)
+        let settledStepSig: String = {
+            let trailingID = working ? (derived.liveGroups.last ?? derived.olderGroups.last)?.id : nil
+            var count = 0
+            var toolCount = 0
+            var lastId = ""
+            for g in derived.olderGroups where g.isSteps && g.id != trailingID {
+                let tools = g.items.compactMap(\.tool)
+                if !tools.isEmpty && tools.allSatisfy(\.done) {
+                    count += 1
+                    toolCount += tools.count
+                    lastId = g.id
+                }
+            }
+            for g in derived.liveGroups where g.isSteps && g.id != trailingID {
+                let tools = g.items.compactMap(\.tool)
+                if !tools.isEmpty && tools.allSatisfy(\.done) {
+                    count += 1
+                    toolCount += tools.count
+                    lastId = g.id
+                }
+            }
+            return "\(model.paneID)|\(count)|\(toolCount)|\(lastId)"
+        }()
         // What BlankWatch counts as rows that should show.
         let watchGen = pageGeneration
         blankWatch.rows = derived.olderGroups.count + derived.liveGroups.count + model.sending.count
@@ -2207,6 +2230,11 @@ private struct AgentChatView: View {
             .environment(model.flight)
             .environment(\.openHerdrSubagent, actions.onOpenSubagent)
             .environment(\.herdrSendPrompt, actions.onSendPrompt)
+            .task(id: settledStepSig) {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard !Task.isCancelled else { return }
+                await model.resolveStepSummaries(agents.backend, groups: derived.olderGroups + derived.liveGroups, working: working)
+            }
             let scrollLive = scrollBase
             #if DEBUG
             .onAppear {
