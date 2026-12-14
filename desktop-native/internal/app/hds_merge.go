@@ -52,8 +52,10 @@ func (a *App) hdsMergeHeld() bool {
 	if !a.hds.mergeStay {
 		return false
 	}
-	_, pane, screen := hdsRouteOf(a.cvRoute())
-	return pane != "" && !screen && a.hdsMergeOn()
+	route := a.cvRoute()
+	_, pane, screen := hdsRouteOf(route)
+	_, archID, isArch := herdr.ArchivePreviewRoute(route)
+	return ((pane != "" && !screen) || (isArch && archID != "")) && a.hdsMergeOn()
 }
 
 // hdsSidebarOn: the window's sidebar is the herdr side's.

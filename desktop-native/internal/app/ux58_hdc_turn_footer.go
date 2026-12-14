@@ -136,6 +136,21 @@ func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 	menuKey := "ux58:" + id
 	mm := &a.hdcSt().msgMenu
 	acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
+	if ps != nil && ps.readOnly {
+		toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey))
+		acts.Children(func() {
+			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+			a.ux58Copy(c, p, copyKey, text)
+			a.hdcReadAloud(c, p, btn, ttsKey, text)
+			a.ltButton(c, p, btn)
+			if !at.IsZero() {
+				ui.Row(c).MarginStart(3.25).AlignItems(ui.Center).Children(func() {
+					ux58Time(c, p, at)
+				})
+			}
+		})
+		return
+	}
 	toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey)
 	acts.Children(func() {
 		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
@@ -242,6 +257,14 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 	key := "ux58u:" + it.ID
 	mm := &a.hdcSt().msgMenu
 	row := ui.Row(c.Key("ux58-user")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-1.625, -3.25, 0, 0)
+	if ps != nil && ps.readOnly {
+		toolbarFade(row, hovered || a.ux21Copied(c, key))
+		row.Children(func() {
+			ux58Time(c, p, it.Time)
+			a.ux58Copy(c, p, key, hdcUserText(it.Text))
+		})
+		return
+	}
 	toolbarFade(row, hovered || a.ux21Copied(c, key) || mm.open == key)
 	row.Children(func() {
 		ux58Time(c, p, it.Time)

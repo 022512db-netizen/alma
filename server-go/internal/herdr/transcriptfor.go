@@ -7,6 +7,7 @@ package herdr
 
 import (
 	"errors"
+	"path/filepath"
 	"sync"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
@@ -62,6 +63,8 @@ type PaneTranscriptsOptions struct {
 	Getenv func(string) string
 	// ClaudeDirs is claudeConfigDirsNow.
 	ClaudeDirs func() []string
+	// CodexHomes overrides CodexHomes(home, ...) when set.
+	CodexHomes func() []string
 	// Remote copies: RemoteTranscript is core.remoteTranscript (nil: Core's).
 	RemoteTranscript func(address, agent, sessionID string) (file, home string, err error)
 }
@@ -252,6 +255,60 @@ func (t *PaneTranscripts) For(paneID string) PaneTranscript {
 		file = herdrtranscript.FindClaudeTranscript(s.value, cwd, home, t.o.ClaudeDirs(), envDir)
 	}
 	return found(file, herdrtranscript.Claude)
+}
+
+// ForSession resolves a local agent's transcript file directly from its
+// agent kind, session value and working folder, without a live pane.
+func (t *PaneTranscripts) ForSession(agent, session, cwd string) PaneTranscript {
+	if session == "" {
+		return PaneTranscript{Code: "no_agent_session"}
+	}
+	found := func(file, format string) PaneTranscript {
+		if file == "" {
+			return PaneTranscript{Code: "transcript_not_found"}
+		}
+		return PaneTranscript{Path: file, Format: format, SessionID: session}
+	}
+	home := t.o.Home
+	if herdrtranscript.IsPiAgent(agent) {
+		kind := "id"
+		if filepath.IsAbs(session) {
+			kind = "path"
+		}
+		return found(herdrtranscript.FindPiTranscript(kind, session, home), herdrtranscript.Pi)
+	}
+	switch agent {
+	case "agy":
+		roots := herdrtranscript.AgyDataDirs(home, t.o.Getenv)
+		file := herdrtranscript.FindAgyTranscript(session, roots)
+		if file == "" {
+			file, _ = herdrtranscript.AgyHistoryCopy(session, roots, herdrtranscript.AgyCopiesDir())
+		}
+		return found(file, "agy")
+	case "opencode":
+		file, _ := t.opencodeCopy(session)
+		return found(file, "opencode")
+	case "grok":
+		file, _ := t.grokCopy(session)
+		return found(file, "grok")
+	case "codex":
+		var homes []string
+		if t.o.CodexHomes != nil {
+			homes = t.o.CodexHomes()
+		} else {
+			homes = herdrtranscript.CodexHomes(home, home, t.o.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
+		}
+		return found(herdrtranscript.FindCodexTranscript(session, homes), herdrtranscript.Codex)
+	case "claude":
+		envDir := t.o.Getenv("CLAUDE_CONFIG_DIR")
+		file := herdrtranscript.FindClaudeTranscript(session, cwd, home, nil, envDir)
+		if file == "" && t.o.ClaudeDirs != nil {
+			file = herdrtranscript.FindClaudeTranscript(session, cwd, home, t.o.ClaudeDirs(), envDir)
+		}
+		return found(file, herdrtranscript.Claude)
+	default:
+		return PaneTranscript{Code: "unsupported_agent"}
+	}
 }
 
 // remoteFor is remoteTranscriptFor: the copy Prepare made.

@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -19,6 +20,8 @@ import (
 
 func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/herdr/archive", Group, false, s.archiveList)
+	r.Handle(http.MethodGet, "/api/herdr/archive/chat", Group, false, s.archiveChatPage)
+	r.Handle(http.MethodGet, "/api/herdr/archive/subagent", Group, false, s.archiveSubagentPage)
 	r.Handle(http.MethodPut, "/api/herdr/archive/settings", Group, true, s.archiveSettings)
 	r.Handle(http.MethodPost, "/api/herdr/archive", Group, true, s.archiveChat)
 	r.Handle(http.MethodPost, "/api/herdr/delete", Group, true, s.deleteChat)
@@ -166,6 +169,144 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 	return nil
 }
 
+// findArchived returns the archived chat or past session with id, or nil.
+func (rt *Runtime) findArchived(id string) *jsonx.Object {
+	if id == "" {
+		return nil
+	}
+	if chat := rt.Archive.Get(id); chat != nil {
+		return chat
+	}
+	if IsPastID(id) {
+		for _, c := range rt.PastChats() {
+			if jsSame(c.Val("id"), id) {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+// archiveTranscript resolves an archived chat's transcript file on disk
+// without starting a terminal or changing archived state.
+func (s *Service) archiveTranscript(w http.ResponseWriter, r *http.Request) (q map[string]string, t *herdrtranscript.Transcript, sessionID string, ok bool) {
+	q, ok = paneQuery(r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	rt := s.Runtime
+	chat := rt.findArchived(q["id"])
+	if chat == nil {
+		rpcError(w, r, http.StatusNotFound, "not_found", "no such archived chat")
+		return nil, nil, "", true
+	}
+	agent := jsonx.ToString(chat.Val("agent"))
+	session, _ := chat.Val("session").(string)
+	where, _ := firstTruthy(chat.Val("cwd"), chat.Val("folder"), "").(string)
+	found := rt.Transcripts.ForSession(agent, session, where)
+	if found.Code != "" {
+		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", found.Code, "message", "no chat transcript for this archived chat")))
+		return nil, nil, "", true
+	}
+	if !chatFormat(found.Format) {
+		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "unsupported_agent", "message", "no chat transcript for this archived chat")))
+		return nil, nil, "", true
+	}
+	s.chatInit()
+	return q, &herdrtranscript.Transcript{Path: found.Path, Format: found.Format, Images: s.chat.images}, found.SessionID, true
+}
+
+func archiveReadFailed(w http.ResponseWriter, r *http.Request, err error) error {
+	msg := "read failed"
+	if err != nil {
+		msg = err.Error()
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "read_failed", "message", msg)))
+	return nil
+}
+
+// archiveChatPage is GET /api/herdr/archive/chat?id=&before=&limit=: reads
+// an archived chat's transcript from disk, read-only.
+func (s *Service) archiveChatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	q, t, sessionID, ok := s.archiveTranscript(w, r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if t == nil {
+		return nil
+	}
+	h := s.Runtime.o.Home
+	if h == "" {
+		h = home()
+	}
+	if h == "" {
+		return archiveReadFailed(w, r, errors.New("no home folder"))
+	}
+	if t.Format == herdrtranscript.Agy {
+		if _, err := t.AgyIndexed(herdrtranscript.AgyIndexEntry(t.Path), nil); err != nil {
+			return archiveReadFailed(w, r, err)
+		}
+	}
+	page, err := t.ReadBefore(beforeOf(q), clampInt(q, "limit", 60, 1, 400))
+	if err != nil {
+		return archiveReadFailed(w, r, err)
+	}
+	if t.Format == herdrtranscript.Claude {
+		if _, err := herdrtranscript.SettleBackgroundSubagents(t.Path, page.Items, s.clock()); err != nil {
+			return archiveReadFailed(w, r, err)
+		}
+	}
+	settings, err := t.AgentSettings()
+	if err != nil {
+		return archiveReadFailed(w, r, err)
+	}
+	if sessionID, err = branchSession(t, sessionID); err != nil {
+		return archiveReadFailed(w, r, err)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj(
+		"session_id", sessionID,
+		"page", page.JS(),
+		"settings", settings.JS(nil),
+		"home", h,
+		"file", t.Path,
+	))
+	return nil
+}
+
+// archiveSubagentPage is GET /api/herdr/archive/subagent?id=&tool=&before=&limit=.
+func (s *Service) archiveSubagentPage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	q, t, _, ok := s.archiveTranscript(w, r)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if t == nil {
+		return nil
+	}
+	pi := t.Format == herdrtranscript.Pi
+	find := herdrtranscript.FindClaudeSubagent
+	if pi {
+		find = herdrtranscript.FindPiSubagent
+	}
+	agent, err := find(t.Path, q["tool"])
+	if err != nil {
+		return archiveReadFailed(w, r, err)
+	}
+	if agent == nil {
+		httpx.JSON(w, r, http.StatusOK, obj("error", obj("code", "subagent_not_found", "message", "no transcript for this subagent")))
+		return nil
+	}
+	sub := &herdrtranscript.Transcript{Path: agent.File, Sidechain: true, Images: s.chat.images}
+	if pi {
+		sub = &herdrtranscript.Transcript{Path: agent.File, Format: herdrtranscript.Pi, Images: s.chat.images}
+	}
+	page, err := sub.ReadBefore(beforeOf(q), clampInt(q, "limit", 200, 1, 400))
+	if err != nil {
+		return archiveReadFailed(w, r, err)
+	}
+	httpx.JSON(w, r, http.StatusOK, obj("agent", agent.JS(), "page", page.JS()))
+	return nil
+}
+
 func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
@@ -173,17 +314,7 @@ func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []b
 	}
 	rt := s.Runtime
 	id, _ := b.Val("id").(string)
-	var chat *jsonx.Object
-	if id != "" {
-		if chat = rt.Archive.Get(id); chat == nil && IsPastID(id) {
-			for _, c := range rt.PastChats() {
-				if jsSame(c.Val("id"), id) {
-					chat = c
-					break
-				}
-			}
-		}
-	}
+	chat := rt.findArchived(id)
 	if chat == nil {
 		rpcError(w, r, http.StatusNotFound, "not_found", "no such archived chat")
 		return nil

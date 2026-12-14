@@ -6505,7 +6505,15 @@
             "failed": "无法归档：{{error}}",
             "reopenFailed": "无法重新打开：{{error}}",
             "noWorkspace": "其他",
-            "cant": "这个对话不能归档"
+            "cant": "这个对话不能归档",
+            "previewTip": "只读预览历史记录",
+            "readOnlyBadge": "已归档 · 只读预览",
+            "backToList": "以往的对话",
+            "previewEmpty": "这段对话暂无消息记录",
+            "previewUnavailable": "磁盘上已找不到这段对话的历史记录。",
+            "previewOutdated": "请先更新该电脑上的 Alma 以预览以往的对话。",
+            "previewNotFound": "该归档对话已不在列表中。",
+            "previewFailed": "无法加载对话历史"
         },
         "menu": {
             "archive": "归档",

@@ -6455,7 +6455,15 @@
             "failed": "アーカイブできませんでした: {{error}}",
             "reopenFailed": "再度開けませんでした: {{error}}",
             "noWorkspace": "その他",
-            "cant": "このチャットはアーカイブできません"
+            "cant": "このチャットはアーカイブできません",
+            "previewTip": "履歴を読み取り専用でプレビュー",
+            "readOnlyBadge": "アーカイブ済み · 読み取り専用",
+            "backToList": "過去のチャット",
+            "previewEmpty": "この会話にはメッセージがありません",
+            "previewUnavailable": "このチャットの履歴ファイルがディスク上に見つかりません。",
+            "previewOutdated": "過去のチャットをプレビューするには、そのコンピューターの Alma を更新してください。",
+            "previewNotFound": "このアーカイブ済みチャットはリストにありません。",
+            "previewFailed": "チャット履歴を読み込めませんでした"
         },
         "menu": {
             "archive": "アーカイブ",

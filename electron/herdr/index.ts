@@ -3368,6 +3368,45 @@ export class HerdrService {
         return { transcript: new HerdrTranscript(file, this.images), sessionId: s.value };
     }
 
+    /** Looks up a local archived chat's transcript file directly without spawning a pane or CLI. */
+    transcriptForSession(
+        agent: string,
+        session: string,
+        cwd?: string
+    ): { transcript: HerdrTranscript; sessionId: string } | { error: string } {
+        if (!session) return { error: 'no_agent_session' };
+        if (isPiAgent(agent)) {
+            const kind = path.isAbsolute(session) ? 'path' : 'id';
+            const file = findPiTranscript(kind, session);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'pi'), sessionId: session };
+        }
+        if (agent === 'agy') {
+            const file = findAgyTranscript(session) ?? agyHistoryCopy(session, agyDataDirs());
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'agy'), sessionId: session };
+        }
+        if (agent === 'opencode') {
+            const file = opencodeHistoryCopy(session);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'opencode'), sessionId: session };
+        }
+        if (agent === 'grok') {
+            const file = grokHistoryCopy(session);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'grok'), sessionId: session };
+        }
+        if (agent === 'codex') {
+            const file = findCodexTranscript(session);
+            if (!file) return { error: 'transcript_not_found' };
+            return { transcript: new HerdrTranscript(file, this.images, false, 'codex'), sessionId: session };
+        }
+        if (agent !== 'claude') return { error: 'unsupported_agent' };
+        const file = findClaudeTranscript(session, cwd) ?? findClaudeTranscript(session, cwd, undefined, this.claudeConfigDirsNow());
+        if (!file) return { error: 'transcript_not_found' };
+        return { transcript: new HerdrTranscript(file, this.images), sessionId: session };
+    }
+
     /**
      * Snapshots a local chat's worktree as a turn starts and as it ends, so
      * its code can be rewound to where it stood before any message.
@@ -4391,6 +4430,63 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         // `enabled: false`: apps from before auto-archive was removed read a
         // missing switch as on.
         res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: [...svc.archive.list(), ...svc.pastChats()] });
+    });
+
+    // Read-only preview of an archived chat's transcript on disk without
+    // starting a terminal or changing archived status.
+    const findArchivedTranscript = (req: Request, res: Response): { transcript: HerdrTranscript; sessionId: string } | null => {
+        const id = String(req.query.id ?? '');
+        const chat = id ? (svc.archive.get(id) ?? (isPastId(id) ? svc.pastChats().find(c => c.id === id) : undefined)) : undefined;
+        if (!chat) {
+            res.status(404).json({ error: { code: 'not_found', message: 'no such archived chat' } });
+            return null;
+        }
+        const where = chat.cwd || chat.folder || undefined;
+        const found = svc.transcriptForSession(chat.agent, chat.session, where);
+        if ('error' in found) {
+            res.json({ error: { code: found.error, message: 'no chat transcript for this archived chat' } });
+            return null;
+        }
+        return found;
+    };
+
+    app.get('/api/herdr/archive/chat', (req: Request, res: Response) => {
+        const found = findArchivedTranscript(req, res);
+        if (!found) return;
+        const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
+        try {
+            if (found.transcript.format === 'agy') found.transcript.agyIndexed(agyIndexEntry(found.transcript.path));
+            const page = found.transcript.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 60, 1, 400));
+            if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
+            const settings = found.transcript.agentSettings();
+            const branch = found.transcript.agyBranch();
+            res.json({
+                session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId,
+                page,
+                settings,
+                home: os.homedir(),
+                file: found.transcript.path,
+            });
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
+    });
+
+    app.get('/api/herdr/archive/subagent', (req: Request, res: Response) => {
+        const found = findArchivedTranscript(req, res);
+        if (!found) return;
+        const pi = found.transcript.format === 'pi';
+        const tool = String(req.query.tool ?? '');
+        const agent = pi ? findPiSubagent(found.transcript.path, tool) : findClaudeSubagent(found.transcript.path, tool);
+        if (!agent) return res.json({ error: { code: 'subagent_not_found', message: 'no transcript for this subagent' } });
+        const before = req.query.before !== undefined ? Number.parseInt(String(req.query.before), 10) : -1;
+        try {
+            const sub = pi ? new HerdrTranscript(agent.file, svc.images, false, 'pi') : new HerdrTranscript(agent.file, svc.images, true);
+            const page = sub.readBefore(Number.isFinite(before) ? before : -1, clampInt(req.query.limit, 200, 1, 400));
+            res.json({ agent: { type: agent.agentType, description: agent.description, finished: agent.finished }, page });
+        } catch (err) {
+            res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });
+        }
     });
 
     app.put('/api/herdr/archive/settings', (req: Request, res: Response) => {

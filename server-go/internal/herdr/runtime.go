@@ -330,6 +330,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Home:       r.o.Home,
 		Getenv:     r.o.Getenv,
 		ClaudeDirs: r.o.ClaudeDirs,
+		CodexHomes: r.o.CodexHomes,
 	})
 	if r.o.TranscriptPath == nil {
 		r.o.TranscriptPath = r.transcriptPath

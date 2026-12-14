@@ -256,7 +256,7 @@ func (a *App) rcCommit(id string) {
 		hid = herdr.LocalHostID
 	}
 	if reg := r.hds.reg; reg != nil && reg.State().Selected != hid {
-		if h, _, _ := hdsRouteOf(r.hds.lastAgents); h != "" && h != hid {
+		if h := hdsRouteHost(r.hds.lastAgents); h != "" && h != hid {
 			r.hds.lastAgents = "" // the other computer's pane
 		}
 		reg.Select(hid)
@@ -400,7 +400,7 @@ func (a *App) rcAlign(st herdr.HostsState) {
 	if alma != herdr.LocalHostID && a.rcHost(alma) == nil {
 		return // gone: rcSync falls back to this computer
 	}
-	if h, _, _ := hdsRouteOf(a.hds.lastAgents); h != "" && h != alma {
+	if h := hdsRouteHost(a.hds.lastAgents); h != "" && h != alma {
 		a.hds.lastAgents = ""
 	}
 	a.hds.reg.Select(alma)

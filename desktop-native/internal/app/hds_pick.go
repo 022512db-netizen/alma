@@ -21,7 +21,9 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	if id == "" || sel.Store == nil || sel.Activity == nil || screen {
 		return
 	}
-	if _, _, ok := herdr.AgentsRoute(route); !ok && route != "/agents" {
+	_, _, isPane := herdr.AgentsRoute(route)
+	_, _, isArch := herdr.ArchivePreviewRoute(route)
+	if !isPane && !isArch && route != "/agents" {
 		return
 	}
 	act := sel.Activity.State()

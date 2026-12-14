@@ -53,7 +53,7 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 	if dest == "" || strings.HasPrefix(dest, "#") || brWebLink(dest) {
 		return
 	}
-	sel := a.hdcSelection()
+	sel := a.hdcFileSelection()
 	if sel == nil || sel.Remote {
 		return
 	}
@@ -66,7 +66,7 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 // chat, false for any other link.
 func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 	if raw, ok := strings.CutPrefix(link, hdcFileScheme); ok {
-		if sel := a.hdcSelection(); sel != nil && !sel.Remote {
+		if sel := a.hdcFileSelection(); sel != nil && !sel.Remote {
 			if d := hdcFolderLinkPath(link, hdcHome()); d != "" {
 				return mxDirLinkMenu(d), true
 			}
@@ -76,7 +76,7 @@ func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 		if p, err := url.PathUnescape(raw); err == nil {
 			raw = p
 		}
-		if _, _, _, tried := hdcFileLinkPathIn(link, a.hdcLinkDirs(a.hdcSelection()), hdcHome()); len(tried) > 0 {
+		if _, _, _, tried := hdcFileLinkPathIn(link, a.hdcLinkDirs(a.hdcFileSelection()), hdcHome()); len(tried) > 0 {
 			raw = tried[0]
 		}
 		return []ui.LinkMenuItem{{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(raw) }}}, true

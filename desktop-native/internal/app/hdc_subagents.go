@@ -434,10 +434,36 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 	sel := ps.sel
 	dep := ""
 	if d.open {
-		dep = sel.Pane.ID + "|" + t.ID
+		if ps.readOnly && ps.archiveID != "" {
+			dep = "arch:" + ps.archiveID + "|" + t.ID
+		} else {
+			dep = sel.Pane.ID + "|" + t.ID
+		}
 	}
+	readOnly, archID := ps.readOnly, ps.archiveID
 	ps.effect("subagent", dep, func(ctx context.Context) {
-		if dep == "" {
+		if dep == "" || sel == nil || sel.Backend == nil {
+			return
+		}
+		if readOnly && archID != "" {
+			r := sel.Backend.ArchiveSubagent(ctx, archID, opened.ID, 400)
+			if ctx.Err() != nil {
+				return
+			}
+			a.update(func() {
+				if ps.subDlg.tool != opened {
+					return
+				}
+				switch r.Phase {
+				case "ready":
+					ps.subDlg.items, ps.subDlg.typ, ps.subDlg.finished, ps.subDlg.phase = r.Items, r.Type, true, "ready"
+				default:
+					ps.subDlg.phase, ps.subDlg.message = r.Phase, r.Message
+					if r.Phase == "failed" && r.Message == "" && r.Status != 0 {
+						ps.subDlg.message = i18n.T("herdr.errors.http", "The computer answered with HTTP {{status}}.", "status", strconv.Itoa(r.Status))
+					}
+				}
+			})
 			return
 		}
 		got := false
@@ -473,8 +499,10 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 	})
 	// TaskDetail reads the tool from the live transcript each render: its
 	// result and done state land while the dialog is open.
-	if lt := hdcLiveTool(s, d.tool.ID); lt != nil {
-		t = lt
+	if s != nil {
+		if lt := hdcLiveTool(s, d.tool.ID); lt != nil {
+			t = lt
+		}
 	}
 	typ := d.typ
 	if typ == "" {

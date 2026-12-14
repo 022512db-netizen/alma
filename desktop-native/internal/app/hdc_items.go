@@ -314,6 +314,9 @@ func (a *App) hdcImageIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src str
 		if pic.src != nil {
 			ui.Image(c, pic.src).Absolute().Left(0).Top(0).Right(0).Bottom(0).Fit(ui.Contain)
 		}
+		if ps.readOnly {
+			return
+		}
 		// The hover "Annotate" pill, top-2 right-2 of what shows of the picture.
 		pill := ui.ButtonBase(c.Key("anno")).Absolute().Top(6.5).Right(hdcPillRight(box.Bounds(), vp, 6.5)).Radius(100).Padding(3.25, 8.125).Gap(3.25).AlignItems(ui.Center).
 			BackdropBlur(4).Label(i18n.T("herdr.annotate.action", "Annotate"))
@@ -1070,7 +1073,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		return
 	}
 	id := "tool:" + t.ID
-	open := hdcOpenAs(ps, id, func() bool { return !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
+	open := hdcOpenAs(ps, id, func() bool { return !ps.readOnly && !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
 	// A line, not a card ("你不要用卡片，设计的精致一点"): glyph, name, the
 	// call's gist in mono, the status at the end; a soft wash on hover, and
 	// the detail opens indented under the name, with no box around it.
@@ -1385,8 +1388,9 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		}
 	}
 	id := "steps:" + items[0].ID
-	// Always opens the run as well, so each tool in it shows.
-	open := hdcOpenAs(ps, id, func() bool { return a.ux25ToolExpandMode() == "always" })
+	// Always opens the run as well, so each tool in it shows; read-only
+	// archive preview keeps tool runs collapsed by default.
+	open := hdcOpenAs(ps, id, func() bool { return !ps.readOnly && a.ux25ToolExpandMode() == "always" })
 	var running *herdr.ToolCall
 	failed := false
 	var images []herdr.ChatImage

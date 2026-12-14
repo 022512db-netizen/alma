@@ -444,7 +444,7 @@ func hdcPreviewsInDock(abs string) bool {
 // folder. Cmd/Ctrl-click always takes the file to the editor. Right-click
 // offers the rest (hdc_linkmenu.go).
 func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
-	sel := a.hdcSelection()
+	sel := a.hdcFileSelection()
 	if sel == nil || sel.Remote {
 		return false
 	}

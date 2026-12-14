@@ -3,10 +3,15 @@ package herdr
 import (
 	"errors"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -201,6 +206,8 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 	for _, line := range []string{
 		"const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));\n        res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });",
 		"res.json({ settings: { ...svc.archive.settings(), enabled: false }, chats: [...svc.archive.list(), ...svc.pastChats()] });",
+		"app.get('/api/herdr/archive/chat', (req: Request, res: Response) => {",
+		"app.get('/api/herdr/archive/subagent', (req: Request, res: Response) => {",
 		"if (typeof b.sleep_enabled === 'boolean') change.sleep_enabled = b.sleep_enabled;",
 		"if (typeof b.reap_minutes === 'number') change.reap_minutes = b.reap_minutes;",
 		"void svc.sweepSleep();",
@@ -230,5 +237,164 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 		if !strings.Contains(task, line) {
 			t.Errorf("task.ts no longer has %q", line)
 		}
+	}
+}
+
+func TestArchiveChatPreviewRoutes(t *testing.T) {
+	dir, home, code := t.TempDir(), t.TempDir(), t.TempDir()
+	// Write a Claude Code session transcript with user prompt, tool call,
+	// tool result, assistant reply, and a sidechain subagent file.
+	claudeSID := "11111111-1111-4111-8111-111111111111"
+	claudeDir := filepath.Join(home, ".claude", "projects", herdrtranscript.ClaudeProjectDir(code))
+	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	claudeFile := filepath.Join(claudeDir, claudeSID+".jsonl")
+	claudeLines := strings.Join([]string{
+		`{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00Z","cwd":` + js(code) + `,"message":{"role":"user","content":"Review the auth middleware changes"}}`,
+		`{"type":"assistant","uuid":"a1","timestamp":"2026-12-01T10:00:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"git diff auth.go"}}]}}`,
+		`{"type":"user","uuid":"u2","timestamp":"2026-12-01T10:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"diff --git a/auth.go b/auth.go\n+checkToken()"}]}}`,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-12-01T10:00:10Z","message":{"role":"assistant","content":[{"type":"text","text":"Review conclusion: token expiry check looks solid."}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(claudeFile, []byte(claudeLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subDir := filepath.Join(claudeDir, claudeSID, "subagents")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "agent-sub1.meta.json"), []byte(`{"toolUseId":"toolu_sub","agentType":"Explore","description":"Scan routes","finished":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subLines := `{"type":"user","uuid":"su1","isSidechain":true,"timestamp":"2026-12-01T10:00:02Z","message":{"role":"user","content":"Find route handlers"}}` + "\n" +
+		`{"type":"assistant","uuid":"sa1","isSidechain":true,"timestamp":"2026-12-01T10:00:04Z","message":{"role":"assistant","content":[{"type":"text","text":"Found 3 handlers."}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(subDir, "agent-sub1.jsonl"), []byte(subLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write a pi session transcript under ~/.pi/agent/sessions.
+	piSID := "22222222-2222-4222-8222-222222222222"
+	piDir := filepath.Join(home, ".pi", "agent", "sessions", "proj")
+	if err := os.MkdirAll(piDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	piFile := filepath.Join(piDir, "2026-12-01T10-00-00-000Z_"+piSID+".jsonl")
+	piLines := strings.Join([]string{
+		`{"type":"session","id":` + js(piSID) + `,"cwd":` + js(code) + `,"timestamp":"2026-12-01T10:00:00Z"}`,
+		`{"type":"message","id":"m1","timestamp":"2026-12-01T10:00:01Z","message":{"role":"user","content":[{"type":"text","text":"Check pi cache"}]}}`,
+		`{"type":"message","id":"m2","timestamp":"2026-12-01T10:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"Pi cache looks clean."}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(piFile, []byte(piLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write an unarchived past Claude session for the workspace folder.
+	pastSID := "33333333-3333-4333-8333-333333333333"
+	pastFile := filepath.Join(claudeDir, pastSID+".jsonl")
+	if err := os.WriteFile(pastFile, []byte(`{"type":"user","uuid":"pu1","timestamp":"2026-12-01T11:00:00Z","cwd":`+js(code)+`,"message":{"role":"user","content":"Audit SQLite indexes"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep hub offline first to prove read-only preview never needs herdr
+	// online and never invokes any RPC.
+	snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"app","worktree":{"checkout_path":`+js(code)+`}}],"tabs":[],"panes":[]}`)
+	b := &archiveBackend{fakeBackend: snapsClient(snap)}
+	clock := newFakeClock()
+	timers := &runtimeTimers{}
+	online := false
+	nowMs := float64(time.Now().UnixMilli())
+	r := NewRuntime(RuntimeOptions{
+		DataDir:         dir,
+		Old:             b,
+		NoCore:          true,
+		Hub:             HerdrHubOptions{Present: func(s string) bool { return online && s == hereSock }, Home: home, Clock: clock},
+		Now:             func() float64 { return nowMs },
+		After:           timers.after,
+		Every:           timers.everyMs,
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            noLsof,
+		ClaudeProcesses: noClaudes,
+		ClaudeDirs:      func() []string { return []string{filepath.Join(home, ".claude")} },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
+	})
+
+	claudeEntry := r.Archive.Add(obj("agent", "claude", "session", claudeSID, "cwd", code, "workspace_id", "w1", "workspace", "app", "title", "Auth review"))
+	piEntry := r.Archive.Add(obj("agent", "pi", "session", piFile, "cwd", code, "workspace_id", "w1", "workspace", "app", "title", "Pi check"))
+	missingEntry := r.Archive.Add(obj("agent", "claude", "session", "99999999-9999-4999-8999-999999999999", "cwd", code))
+	shellEntry := r.Archive.Add(obj("agent", "bash", "session", "x"))
+
+	reg := router.New("")
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+	s.Register(reg)
+
+	// Missing or unknown archived chat ID -> 404.
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat", "", 404), `{"error":{"code":"not_found","message":"no such archived chat"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id=nope", "", 404), `{"error":{"code":"not_found","message":"no such archived chat"}}`)
+
+	// Archived Claude chat: reads all messages without touching archive state or RPC.
+	claudeID := jsonx.ToString(claudeEntry.Val("id"))
+	got := routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(claudeID)+"&limit=60", "", 200)
+	if got.Val("session_id") != claudeSID {
+		t.Fatalf("session_id = %v, want %s", got.Val("session_id"), claudeSID)
+	}
+	page := objOf(got.Val("page"))
+	items := asAnyList(page.Val("items"))
+	if len(items) != 3 { // user, tool (with merged result), assistant
+		t.Fatalf("got %d items: %s", len(items), js(items))
+	}
+	if got.Val("home") != home {
+		t.Fatalf("home = %v, want %s", got.Val("home"), home)
+	}
+
+	// Pagination with before=<byteOffset> reads only messages before cut.
+	cut := strings.Index(claudeLines, "\n") + 1
+	p1 := routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(claudeID)+"&before="+strconv.Itoa(cut)+"&limit=60", "", 200)
+	p1Page := objOf(p1.Val("page"))
+	if len(asAnyList(p1Page.Val("items"))) != 1 {
+		t.Fatalf("expected 1 earlier item before offset %d, got %s", cut, js(p1Page))
+	}
+
+	// Pi archived chat (stored by absolute session file path).
+	piID := jsonx.ToString(piEntry.Val("id"))
+	piGot := routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(piID), "", 200)
+	if len(asAnyList(objOf(piGot.Val("page")).Val("items"))) != 2 {
+		t.Fatalf("pi preview items = %s", js(piGot))
+	}
+
+	// Missing transcript file on disk and unsupported agent.
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(jsonx.ToString(missingEntry.Val("id"))), "", 200),
+		`{"error":{"code":"transcript_not_found","message":"no chat transcript for this archived chat"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(jsonx.ToString(shellEntry.Val("id"))), "", 200),
+		`{"error":{"code":"unsupported_agent","message":"no chat transcript for this archived chat"}}`)
+
+	// Subagent transcript inside an archived chat.
+	subGot := routetest.Obj(t, reg, "GET", "/api/herdr/archive/subagent?id="+url.QueryEscape(claudeID)+"&tool=toolu_sub", "", 200)
+	if objOf(subGot.Val("agent")).Val("description") != "Scan routes" || len(asAnyList(objOf(subGot.Val("page")).Val("items"))) != 2 {
+		t.Fatalf("subagent preview = %s", js(subGot))
+	}
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/archive/subagent?id="+url.QueryEscape(claudeID)+"&tool=nope", "", 200),
+		`{"error":{"code":"subagent_not_found","message":"no transcript for this subagent"}}`)
+
+	// Past session row (past:claude:<sid>) once the snapshot knows its workspace.
+	online = true
+	r.Start()
+	defer r.Stop()
+	clock.Advance(2 * time.Second)
+	r.Listener.Wait()
+	b.calls() // drain initial snapshot poll
+	r.ArchiveChanged()
+	pastGot := routetest.Obj(t, reg, "GET", "/api/herdr/archive/chat?id="+url.QueryEscape(PastID("claude", pastSID)), "", 200)
+	if len(asAnyList(objOf(pastGot.Val("page")).Val("items"))) != 1 {
+		t.Fatalf("past session preview = %s", js(pastGot))
+	}
+
+	// Invariants: archived chats remain archived and zero herdr RPCs fired.
+	if r.Archive.Get(claudeID) == nil || r.Archive.Get(piID) == nil {
+		t.Fatal("preview mutated archived list")
+	}
+	if calls := b.calls(); len(calls) != 0 {
+		t.Fatalf("preview triggered herdr RPC calls: %v", calls)
 	}
 }

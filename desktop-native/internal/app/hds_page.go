@@ -43,14 +43,17 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	rv := a.hdsFollowRoute()
-	route, routeHost, paneID, screen := rv.route, rv.routeHost, rv.paneID, rv.screen
+	route, routeHost, paneID, archiveID, screen := rv.route, rv.routeHost, rv.paneID, rv.archiveID, rv.screen
 	hosts, hostKnown, sel, pane := rv.hosts, rv.hostKnown, rv.sel, rv.pane
 	a.hdsDirectToast(sel)
+	if archiveID == "" {
+		a.hdsArchivePreviewLeave()
+	}
 
 	// No conversation chosen: open the one on top, in the project the
 	// sidebar shows.
 	var top *herdr.Conversation
-	if !screen && paneID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
+	if !screen && paneID == "" && archiveID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
 		pid := a.hdsProject(sel.Host.ID)
 		list := a.hdsConversations(sel, &act, pid)
@@ -78,6 +81,14 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		// This computer's screen too, from its own server.
 		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
 			a.hdsRemoteScreen(c, p, sel)
+			return
+		}
+		connecting()
+		return
+	}
+	if archiveID != "" {
+		if sel.Host != nil && sel.Store != nil && sel.Store.Backend != nil {
+			a.hdsArchivePreview(c, p, sel, archiveID)
 			return
 		}
 		connecting()
@@ -135,12 +146,12 @@ func (a *App) hdsDirectToast(sel hdsSel) {
 
 // hdsRouteView is the route read against the computers and their panes.
 type hdsRouteView struct {
-	route             string
-	routeHost, paneID string
-	screen, hostKnown bool
-	hosts             herdr.HostsState
-	sel               hdsSel
-	pane              *herdr.Pane
+	route                        string
+	routeHost, paneID, archiveID string
+	screen, hostKnown            bool
+	hosts                        herdr.HostsState
+	sel                          hdsSel
+	pane                         *herdr.Pane
 }
 
 // hdsFollowRoute points the selection at the route's computer and pane.
@@ -155,6 +166,10 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 	}
 	route := a.cvRoute()
 	routeHost, paneID, screen := hdsRouteOf(route)
+	archiveID := ""
+	if h, aid, ok := herdr.ArchivePreviewRoute(route); ok {
+		routeHost, archiveID = h, aid
+	}
 	hosts := s.reg.State()
 	hostKnown := false
 	for _, h := range hosts.Hosts {
@@ -203,5 +218,5 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 	} else {
 		s.shownPane = ""
 	}
-	return hdsRouteView{route: route, routeHost: routeHost, paneID: paneID, screen: screen, hostKnown: hostKnown, hosts: hosts, sel: sel, pane: pane}
+	return hdsRouteView{route: route, routeHost: routeHost, paneID: paneID, archiveID: archiveID, screen: screen, hostKnown: hostKnown, hosts: hosts, sel: sel, pane: pane}
 }

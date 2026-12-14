@@ -113,14 +113,18 @@ func (a *App) hdcFindBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items [
 	f := &a.find
 	f.hdcNow = ps
 	key := hdcFindKey(ps)
-	if f.open && f.thread != key {
+	if !f.open {
+		f.thread = key
+		return
+	}
+	if f.thread != key {
 		if f.thread != "" {
 			a.findClose()
 		}
 		f.thread = key
-	}
-	if !f.open {
-		return
+		if !f.open {
+			return
+		}
 	}
 	f.dark = p.Dark
 	a.hdcFindUpdate(ps, items)

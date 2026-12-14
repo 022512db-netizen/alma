@@ -66,6 +66,12 @@ type hdcEffect struct {
 type hdcPaneSt struct {
 	key string
 	sel *hdcSel
+	// readOnly is true for an archived chat's read-only history preview
+	// (hdc_archive_preview.go): tools stay collapsed by default, mutating
+	// actions and composer controls stay hidden, and subagents load via
+	// /api/herdr/archive/subagent without polling.
+	readOnly  bool
+	archiveID string
 	// chatH: the chat column's height last frame, which a long question's
 	// choices scroll within half of (hdcPromptBanner).
 	chatH float32

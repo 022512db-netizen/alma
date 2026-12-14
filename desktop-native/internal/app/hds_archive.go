@@ -33,6 +33,7 @@ type hdsArchive struct {
 	err  string
 	list []herdr.ArchivedChat
 	busy map[string]bool // chats being reopened or forgotten
+	prev hdsArchPreview  // read-only history preview (hdc_archive_preview.go)
 }
 
 // hdsArchivablePane is the pane a tab's Archive acts on: the tab's only
@@ -183,12 +184,19 @@ func (a *App) hdsArchiveDrop(id string) {
 // hdsArchiveReopen opens a chat again in a new tab and shows it.
 func (a *App) hdsArchiveReopen(ch herdr.ArchivedChat) {
 	s := &a.hds.arch
-	st, host := s.store, s.host
-	if st == nil || s.busy[ch.ID] {
+	a.hdsArchiveReopenOn(s.store, s.host, ch, false)
+}
+
+func (a *App) hdsArchiveReopenOn(st *herdr.Store, host string, ch herdr.ArchivedChat, fromPreview bool) {
+	s := &a.hds.arch
+	if st == nil || host == "" || s.busy[ch.ID] {
 		return
 	}
 	a.hdsArchiveBusy(ch.ID, true)
 	s.err = ""
+	if fromPreview {
+		s.prev.reopenErr = ""
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
 		defer cancel()
@@ -197,7 +205,12 @@ func (a *App) hdsArchiveReopen(ch herdr.ArchivedChat) {
 			a.hdsArchiveBusy(ch.ID, false)
 			if err != nil {
 				headline, _ := uxSplitError(err.Error())
-				s.err = i18n.T("herdr.archive.reopenFailed", "Couldn't open it again: {{error}}", "error", headline)
+				msg := i18n.T("herdr.archive.reopenFailed", "Couldn't open it again: {{error}}", "error", headline)
+				if fromPreview {
+					s.prev.reopenErr = msg
+				} else {
+					s.err = msg
+				}
 				return
 			}
 			if s.store == st {
@@ -206,6 +219,12 @@ func (a *App) hdsArchiveReopen(ch herdr.ArchivedChat) {
 				a.hdsArchiveDrop(ch.ID)
 			}
 			s.open = false
+			if _, archID, isArch := herdr.ArchivePreviewRoute(a.cvRoute()); isArch && archID == ch.ID {
+				n3bRequestPaneFocus(pane, time.Now())
+				a.hdsReplace(herdr.PaneRoute(host, pane))
+				a.hdsFollowPane(host, pane)
+				return
+			}
 			a.hdsOpenPane(host, pane)
 		})
 	}()
@@ -259,6 +278,9 @@ func (a *App) hdsArchiveForget(ch herdr.ArchivedChat) {
 				}
 				s.err, _ = uxSplitError(err.Error())
 				return
+			}
+			if host, archID, isArch := herdr.ArchivePreviewRoute(a.cvRoute()); isArch && archID == ch.ID {
+				a.hdsArchiveClosePreview(host)
 			}
 		})
 	}()
@@ -445,12 +467,17 @@ func (a *App) hdsArchiveItem(c *ui.Context, p *theme.Palette, ch herdr.ArchivedC
 	}
 	row.Transition(colorFade(hoverDuration))
 	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1.625).Children(func() {
+		preview := ui.ButtonBase(c.Key("preview")).Column().Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Gap(1.625).
+			Label(ch.Name()).Tooltip(i18n.T("herdr.archive.previewTip", "Preview read-only history"))
+		preview.Children(func() {
 			ui.Text(c, ch.Name()).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 			// The workspace is the heading above it, or the dialog's.
 			meta := hdsShortTime(ch.ArchivedAt.UnixMilli(), now)
 			g4Xs(c, meta, p.MutedForeground).MaxLines(1).Ellipsis("…")
 		})
+		if preview.Clicked() && open {
+			a.hdsArchiveOpenPreview(ch)
+		}
 		if g4Btn(c.Key("reopen"), p, g4B{v: g4Outline, sm: true, icon: artGIArchiveRestore,
 			label: i18n.T("herdr.archive.reopen", "Reopen"), disabled: busy}).Clicked() && open {
 			a.hdsArchiveReopen(ch)

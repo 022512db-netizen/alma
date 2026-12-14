@@ -16,7 +16,10 @@ import (
 // IsAgentsPath is a route of the Herdr side: /agents or below it.
 func IsAgentsPath(path string) bool { return path == "/agents" || strings.HasPrefix(path, "/agents/") }
 
-var agentsRouteRe = regexp.MustCompile(`^/agents/([^/]+)/([^/]+)/?$`)
+var (
+	agentsRouteRe  = regexp.MustCompile(`^/agents/([^/]+)/([^/]+)/?$`)
+	archiveRouteRe = regexp.MustCompile(`^/agents/([^/]+)/archive/([^/]+)/?$`)
+)
 
 // AgentsRoute is the host and pane a route shows (/agents/<host>/<pane>).
 func AgentsRoute(path string) (host, pane string, ok bool) {
@@ -32,6 +35,20 @@ func AgentsRoute(path string) (host, pane string, ok bool) {
 	return h, p, true
 }
 
+// ArchivePreviewRoute splits an /agents/<host>/archive/<id> route.
+func ArchivePreviewRoute(path string) (host, id string, ok bool) {
+	m := archiveRouteRe.FindStringSubmatch(path)
+	if m == nil {
+		return "", "", false
+	}
+	h, err1 := url.PathUnescape(m[1])
+	id, err2 := url.PathUnescape(m[2])
+	if err1 != nil || err2 != nil || h == "" || id == "" {
+		return "", "", false
+	}
+	return h, id, true
+}
+
 // encodeURIComponent as JS has it.
 func encodeURIComponent(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
@@ -40,6 +57,11 @@ func encodeURIComponent(s string) string {
 // PaneRoute is the route that shows a pane.
 func PaneRoute(host, pane string) string {
 	return "/agents/" + encodeURIComponent(host) + "/" + encodeURIComponent(pane)
+}
+
+// ArchiveRoute is the route that shows an archived chat's read-only preview.
+func ArchiveRoute(host, id string) string {
+	return "/agents/" + encodeURIComponent(host) + "/archive/" + encodeURIComponent(id)
 }
 
 // ScreenRoute is a remote computer's whole screen.

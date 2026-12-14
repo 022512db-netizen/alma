@@ -6519,7 +6519,15 @@
             "failed": "Couldn't archive it: {{error}}",
             "reopenFailed": "Couldn't open it again: {{error}}",
             "noWorkspace": "Other",
-            "cant": "This chat can't be archived"
+            "cant": "This chat can't be archived",
+            "previewTip": "Preview read-only history",
+            "readOnlyBadge": "Archived · Read-only",
+            "backToList": "Past chats",
+            "previewEmpty": "No messages in this conversation",
+            "previewUnavailable": "This chat's transcript is no longer on disk.",
+            "previewOutdated": "Update Alma on that computer to preview past chats.",
+            "previewNotFound": "This archived chat is no longer in the list.",
+            "previewFailed": "Couldn't load chat history"
         },
         "menu": {
             "archive": "Archive",
