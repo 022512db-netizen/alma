@@ -203,6 +203,9 @@
     "ChromeRelayForward": [
       "tabId"
     ],
+    "ChromeRelayCloseTab": [
+      "tabId"
+    ],
     "BrowserScreenshot": [],
     "BrowserRead": [],
     "BrowserBack": [],
@@ -2567,6 +2570,22 @@
     },
     {
       "tool": "ChromeRelayForward",
+      "input": {
+        "tabId": "1"
+      },
+      "output": null
+    },
+    {
+      "tool": "ChromeRelayCloseTab",
+      "input": {
+        "tabId": 1
+      },
+      "output": {
+        "tabId": 1
+      }
+    },
+    {
+      "tool": "ChromeRelayCloseTab",
       "input": {
         "tabId": "1"
       },

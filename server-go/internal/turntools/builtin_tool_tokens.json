@@ -222,6 +222,12 @@
       "units": 893,
       "cjk": 0
     },
+    "ChromeRelayCloseTab": {
+      "name": "ChromeRelayCloseTab",
+      "digest": "a1200a0e63c26477",
+      "units": 542,
+      "cjk": 0
+    },
     "widgetReadme": {
       "name": "widgetReadme",
       "digest": "0c545058d9f0e8df",

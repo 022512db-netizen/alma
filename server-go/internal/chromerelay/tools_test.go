@@ -3,6 +3,8 @@ package chromerelay
 import (
 	"context"
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -64,6 +66,8 @@ func TestRunTool(t *testing.T) {
 			return `[{"id":1,"url":"https://a.example/","title":"A","active":true}]`
 		case "tabs.create":
 			return `null`
+		case "tabs.close":
+			return `{"success":true,"tabId":1}`
 		case "tabs.navigate":
 			if params.Val("tabId") == 2.0 {
 				return `"ab"`
@@ -95,6 +99,7 @@ func TestRunTool(t *testing.T) {
 		{"ChromeRelayScroll", `{"tabId":1,"direction":"up","amount":500}`, `{"success":true}`, ""},
 		{"ChromeRelayBack", `{"tabId":1}`, `{"success":true}`, ""},
 		{"ChromeRelayForward", `{"tabId":1}`, `{"success":true}`, ""},
+		{"ChromeRelayCloseTab", `{"tabId":1}`, `{"success":true,"tabId":1}`, ""},
 		{"ChromeRelayEval", `{"tabId":1,"code":"boom"}`, `{"result":"","error":"cdp failed"}`, ""},
 		{"ChromeRelayScreenshot", `{"tabId":9}`, `{"success":false,"error":"Screenshot failed"}`, ""},
 	} {
@@ -121,6 +126,7 @@ func TestRunTool(t *testing.T) {
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"window.scrollBy(0, -500)","returnByValue":true}}`,
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"history.back()","returnByValue":true}}`,
 		`treq_ cdp.send {"tabId":1,"method":"Runtime.evaluate","params":{"expression":"history.forward()","returnByValue":true}}`,
+		`treq_ tabs.close {"tabId":1}`,
 	} {
 		if !strings.Contains(joined, w) {
 			t.Errorf("no request %s in\n%s", w, joined)
@@ -166,5 +172,39 @@ func TestRunToolHung(t *testing.T) {
 	_, err := f.hub.RunTool(context.Background(), "ChromeRelayListTabs", []byte(`{}`))
 	if !f.hub.Hung(err) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func TestCloseTabRoute(t *testing.T) {
+	f := newFixture(t, Config{})
+	call := func(body string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/chrome-relay/tabs/close", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		if err := f.hub.closeTab(rec, req, []byte(body), false); err != nil {
+			t.Fatalf("closeTab returned unexpected error: %v", err)
+		}
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	if code, body := call(`{}`); code != 400 || !strings.Contains(body, "tabId is required") {
+		t.Fatalf("missing tabId: %d %s", code, body)
+	}
+	if code, body := call(`{"tabId":42}`); code != 500 || !strings.Contains(body, "not connected") {
+		t.Fatalf("disconnected: %d %s", code, body)
+	}
+	e := connected(t, f)
+	x := &toolExt{}
+	go x.serve(e, func(method string, params *jsonx.Object) string {
+		if method == "tabs.close" && params.Val("tabId") == 42.0 {
+			return `{"success":true,"tabId":42}`
+		}
+		return "!unexpected " + method
+	})
+	if code, body := call(`{"tabId":42}`); code != 200 || body != `{"success":true,"tabId":42}` {
+		t.Fatalf("connected closeTab: %d %s", code, body)
+	}
+	if reqs := x.take(); len(reqs) != 1 || reqs[0] != `req_ tabs.close {"tabId":42}` {
+		t.Fatalf("requests = %v", reqs)
 	}
 }

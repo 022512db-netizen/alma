@@ -31,7 +31,7 @@ func ToolKind(name string) bool {
 	switch name {
 	case "ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot",
 		"ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayUpload",
-		"ChromeRelayBack", "ChromeRelayForward":
+		"ChromeRelayBack", "ChromeRelayForward", "ChromeRelayCloseTab":
 		return true
 	}
 	return false
@@ -118,6 +118,17 @@ func (h *Hub) runTool(ctx context.Context, name string, in *jsonx.Object) (*json
 			return nil, err
 		}
 		return success(), nil
+	case "ChromeRelayCloseTab":
+		tabID := arg("tabId")
+		params := jsonx.NewObject()
+		setDef(params, "tabId", tabID)
+		if _, err := h.Request("tabs.close", params); err != nil {
+			return nil, err
+		}
+		o := jsonx.NewObject()
+		o.Set("success", true)
+		setDef(o, "tabId", tabID)
+		return o, nil
 	}
 	return nil, errors.New("chromerelay: unknown tool " + name)
 }

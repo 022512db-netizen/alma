@@ -410,6 +410,27 @@ export const chromeRelayForwardTool = tool({
     },
 });
 
+// ---- ChromeRelayCloseTab ----
+
+const chromeRelayCloseTabInput = z.object({
+    tabId: z.number().describe('Tab ID to close'),
+});
+
+const chromeRelayCloseTabOutput = z.object({
+    success: z.boolean(),
+    tabId: z.number(),
+});
+
+export const chromeRelayCloseTabTool = tool({
+    description: "Close a tab in the user's Chrome browser by tabId.",
+    inputSchema: zodSchema(chromeRelayCloseTabInput),
+    outputSchema: zodSchema(chromeRelayCloseTabOutput),
+    execute: async ({ tabId }) => {
+        await chromeRelayManager.closeTab(tabId);
+        return { success: true, tabId };
+    },
+});
+
 // go-bridge(turns): when the Go server owns the extension's socket
 // (chromeRelayManager.goMode), native_chromerelay.go runs these on its hub.
 tagNativeTool(chromeRelayListTabsTool, 'ChromeRelayListTabs');
@@ -424,3 +445,4 @@ tagNativeTool(chromeRelayScrollTool, 'ChromeRelayScroll');
 tagNativeTool(chromeRelayUploadTool, 'ChromeRelayUpload');
 tagNativeTool(chromeRelayBackTool, 'ChromeRelayBack');
 tagNativeTool(chromeRelayForwardTool, 'ChromeRelayForward');
+tagNativeTool(chromeRelayCloseTabTool, 'ChromeRelayCloseTab');

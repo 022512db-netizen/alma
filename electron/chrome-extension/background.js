@@ -292,6 +292,9 @@ async function executeCommand(method, params) {
         case 'tabs.create':
             return handleTabsCreate(params);
 
+        case 'tabs.close':
+            return handleTabsClose(params);
+
         case 'tabs.navigate':
             return handleTabsNavigate(params);
 
@@ -339,6 +342,23 @@ async function handleTabsCreate(params) {
         title: tab.title,
         windowId: tab.windowId,
     };
+}
+
+async function handleTabsClose(params) {
+    if (params?.tabId === undefined || params?.tabId === null) {
+        throw new Error('tabId is required');
+    }
+    const tabId = params.tabId;
+    if (attachedTabs.has(tabId)) {
+        try {
+            await chrome.debugger.detach({ tabId });
+        } catch {
+            // Tab may already be closing or detached
+        }
+        attachedTabs.delete(tabId);
+    }
+    await chrome.tabs.remove(tabId);
+    return { success: true, tabId };
 }
 
 async function handleTabsNavigate(params) {

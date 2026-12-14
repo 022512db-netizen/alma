@@ -6655,6 +6655,19 @@ export class APIServer {
                 res.status(500).json({ error: error.message || 'Failed to create tab' });
             }
         });
+        this.app.post('/api/chrome-relay/tabs/close', async (req, res) => {
+            try {
+                const { tabId } = req.body || {};
+                if (typeof tabId !== 'number' || !Number.isFinite(tabId)) {
+                    res.status(400).json({ error: 'tabId is required' });
+                    return;
+                }
+                const result = await chromeRelayManager.closeTab(tabId);
+                res.json(result);
+            } catch (error: any) {
+                res.status(500).json({ error: error.message || 'Failed to close tab' });
+            }
+        });
         this.app.post('/api/chrome-relay/navigate', async (req, res) => {
             try {
                 const { tabId, url } = req.body;

@@ -320,7 +320,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		run = func(c context.Context) (any, error) { return browserRun(c, b, kind, in) }
 	case "ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayScreenshot",
 		"ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval", "ChromeRelayScroll", "ChromeRelayUpload",
-		"ChromeRelayBack", "ChromeRelayForward":
+		"ChromeRelayBack", "ChromeRelayForward", "ChromeRelayCloseTab":
 		h := t.chromeRelayHost()
 		if kind == "ChromeRelayScreenshot" {
 			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {

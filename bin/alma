@@ -10894,6 +10894,7 @@ Options:
   alma browser status                   Connection status
   alma browser tabs                     List open tabs
   alma browser open [url]               Open new tab
+  alma browser close <tabId>            Close tab
   alma browser goto <tabId> <url>       Navigate tab to URL
   alma browser click <tabId> <selector> Click element
   alma browser type <tabId> <sel> <text> [--enter]  Type text
@@ -10933,6 +10934,21 @@ Options:
             const data = await api('POST', '/api/chrome-relay/tabs/create', url ? { url } : {});
             console.log(`Tab created: [${data.id}] ${data.title || ''}`);
             if (data.url) console.log(`  ${data.url}`);
+            return;
+        }
+
+        if (subcmd === 'close') {
+            const tabId = parseInt(args[2], 10);
+            if (!tabId) {
+                console.error('Usage: alma browser close <tabId>');
+                process.exit(1);
+            }
+            const data = await api('POST', '/api/chrome-relay/tabs/close', { tabId });
+            if (data.success !== false) console.log(`Tab closed: [${tabId}]`);
+            else {
+                console.error('Close failed:', data.error || 'unknown error');
+                process.exit(1);
+            }
             return;
         }
 

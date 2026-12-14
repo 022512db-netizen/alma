@@ -432,6 +432,10 @@ class ChromeRelayManager {
         return last;
     }
 
+    async closeTab(tabId: number): Promise<{ success: boolean; tabId: number }> {
+        return this.sendRequest('tabs.close', { tabId });
+    }
+
     async navigate(tabId: number, url: string): Promise<{ url: string; title: string }> {
         return this.sendRequest('tabs.navigate', { tabId, url });
     }

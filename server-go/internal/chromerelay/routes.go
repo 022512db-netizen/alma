@@ -30,6 +30,7 @@ func Register(r *router.Registry, h *Hub) {
 	get("/api/chrome-relay/extension-path", h.extensionPath)
 	post("/api/chrome-relay/tabs", h.tabs)
 	post("/api/chrome-relay/tabs/create", h.createTab)
+	post("/api/chrome-relay/tabs/close", h.closeTab)
 	post("/api/chrome-relay/navigate", h.navigate)
 	post("/api/chrome-relay/click", h.click)
 	post("/api/chrome-relay/type", h.typeText)
@@ -205,6 +206,28 @@ func (h *Hub) createTab(w http.ResponseWriter, r *http.Request, body []byte, ove
 		return fail(w, r, 500, err, "Failed to create tab")
 	}
 	sendJSON(w, r, http.StatusOK, tab)
+	return nil
+}
+
+func (h *Hub) closeTab(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := reqBody(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	tabID, ok := field(b, "tabId").(float64)
+	if !ok || math.IsNaN(tabID) || math.IsInf(tabID, 0) {
+		o := jsonx.NewObject()
+		o.Set("error", "tabId is required")
+		httpx.JSON(w, r, http.StatusBadRequest, o)
+		return nil
+	}
+	params := jsonx.NewObject()
+	params.Set("tabId", tabID)
+	res, err := h.Request("tabs.close", params)
+	if err != nil {
+		return fail(w, r, 500, err, "Failed to close tab")
+	}
+	sendJSON(w, r, http.StatusOK, res)
 	return nil
 }
 

@@ -54,7 +54,7 @@ var byLower = func() map[string]string {
 var chromeRelayFill = []string{
 	"ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType",
 	"ChromeRelayScreenshot", "ChromeRelayRead", "ChromeRelayReadDom", "ChromeRelayEval",
-	"ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward",
+	"ChromeRelayScroll", "ChromeRelayBack", "ChromeRelayForward", "ChromeRelayCloseTab",
 }
 
 // MCPTool is MCPToolInfo.

@@ -41,6 +41,7 @@ import {
     chromeRelayBackTool,
     chromeRelayForwardTool,
     chromeRelayUploadTool,
+    chromeRelayCloseTabTool,
 } from './chromeRelay';
 // Screenshot is now a skill (uses Bash + screencapture), not a built-in tool
 import { widgetReadmeTool, widgetRendererTool, pieChartTool, barChartTool } from './generativeUI';
@@ -108,6 +109,7 @@ const rawBuiltInTools = {
     ChromeRelayBack: chromeRelayBackTool,
     ChromeRelayForward: chromeRelayForwardTool,
     ChromeRelayUpload: chromeRelayUploadTool,
+    ChromeRelayCloseTab: chromeRelayCloseTabTool,
     // Generative UI (interactive visualizations in chat)
     widgetReadme: widgetReadmeTool,
     widgetRenderer: widgetRendererTool,

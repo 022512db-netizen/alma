@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Alma Browser Relay",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "description": "Connect your Chrome browser to Alma for AI-powered browser control",
     "permissions": ["debugger", "tabs", "activeTab", "storage", "alarms"],
     "host_permissions": ["<all_urls>", "http://127.0.0.1/*", "http://localhost/*"],

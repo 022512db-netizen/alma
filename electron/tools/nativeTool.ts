@@ -58,6 +58,7 @@ export function tagNativeTool<T extends object>(
         | 'ChromeRelayUpload'
         | 'ChromeRelayBack'
         | 'ChromeRelayForward'
+        | 'ChromeRelayCloseTab'
         | 'run_script'
 ): T {
     (tool as any)[NATIVE_TOOL] = kind;
@@ -128,6 +129,7 @@ const WINDOWS_NATIVE_KINDS: ReadonlySet<string> = new Set([
     'ChromeRelayUpload',
     'ChromeRelayBack',
     'ChromeRelayForward',
+    'ChromeRelayCloseTab',
 ]);
 
 /** Go may run this kind on this platform. */

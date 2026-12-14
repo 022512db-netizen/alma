@@ -247,7 +247,7 @@ var windowsNativeKinds = map[string]bool{
 	"ChromeRelayListTabs": true, "ChromeRelayNavigate": true, "ChromeRelayClick": true,
 	"ChromeRelayType": true, "ChromeRelayScreenshot": true, "ChromeRelayRead": true,
 	"ChromeRelayReadDom": true, "ChromeRelayEval": true, "ChromeRelayScroll": true,
-	"ChromeRelayUpload": true, "ChromeRelayBack": true, "ChromeRelayForward": true,
+	"ChromeRelayUpload": true, "ChromeRelayBack": true, "ChromeRelayForward": true, "ChromeRelayCloseTab": true,
 }
 
 // NativeKindOnPlatform is nativeKindOnPlatform: on Windows Go runs only
@@ -332,7 +332,7 @@ var nativeKinds = map[string]bool{
 	"ChromeRelayListTabs": true, "ChromeRelayNavigate": true, "ChromeRelayClick": true,
 	"ChromeRelayType": true, "ChromeRelayScreenshot": true, "ChromeRelayRead": true,
 	"ChromeRelayReadDom": true, "ChromeRelayEval": true, "ChromeRelayScroll": true,
-	"ChromeRelayUpload": true, "ChromeRelayBack": true, "ChromeRelayForward": true, "run_script": true,
+	"ChromeRelayUpload": true, "ChromeRelayBack": true, "ChromeRelayForward": true, "ChromeRelayCloseTab": true, "run_script": true,
 }
 
 // NativeKind is the kind a built-in named name is tagged with ("" none).

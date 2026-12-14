@@ -1039,6 +1039,25 @@
       }
     },
     {
+      "name": "ChromeRelayCloseTab",
+      "type": "function",
+      "description": "Close a tab in the user's Chrome browser by tabId.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number",
+            "description": "Tab ID to close"
+          }
+        },
+        "required": [
+          "tabId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "widgetReadme",
       "type": "function",
       "description": "Returns design guidelines for widgetRenderer (CSS patterns, colors, typography, layout rules, examples). Call once before your first widgetRenderer call. Do NOT mention this call to the user — it is an internal setup step.",

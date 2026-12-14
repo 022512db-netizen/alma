@@ -47,5 +47,6 @@ var descriptions = []struct{ Name, Desc, Mac string }{
 	{"ChromeRelayBack", "Go back in a Chrome browser tab history", ""},
 	{"ChromeRelayForward", "Go forward in a Chrome browser tab history", ""},
 	{"ChromeRelayUpload", "Upload a file to a file input element in a Chrome tab (for attaching images to tweets, etc.)", ""},
+	{"ChromeRelayCloseTab", "Close a tab in the user's Chrome browser", ""},
 	{"ToolSearch", "Search and discover available tools by name or description - useful when user asks what tools are available, wants to find specific MCP tools, or needs to explore tool capabilities", ""},
 }

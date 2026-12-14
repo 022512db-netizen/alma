@@ -25,6 +25,7 @@ import { bashOutputTool } from './bashOutput';
 import {
     chromeRelayBackTool,
     chromeRelayClickTool,
+    chromeRelayCloseTabTool,
     chromeRelayEvalTool,
     chromeRelayForwardTool,
     chromeRelayListTabsTool,
@@ -112,6 +113,7 @@ const tools = {
     ChromeRelayUpload: chromeRelayUploadTool,
     ChromeRelayBack: chromeRelayBackTool,
     ChromeRelayForward: chromeRelayForwardTool,
+    ChromeRelayCloseTab: chromeRelayCloseTabTool,
 } as Record<string, { inputSchema: unknown }>;
 
 describe('native tool input validation fixture (Go native_validate.go)', () => {
