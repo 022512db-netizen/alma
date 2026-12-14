@@ -1551,6 +1551,15 @@ private fun AgentTranscript(
         find.index = if (atBottom) hits.size - 1 else 0
         find.reveal += 1
     }
+    // Find moved to another match (not more letters typed on the same
+    // one): its mark pops once; Reduce Motion keeps it still, marked.
+    val findPopKey = if (find.open && find.trimmed.isNotEmpty()) AgentFind.popKey(find.current) else null
+    LaunchedEffect(findPopKey) {
+        if (findPopKey == null || reduceMotion) return@LaunchedEffect
+        find.pop.snapTo(0f)
+        find.pop.animateTo(1f, tween(AgentFind.POP_MILLIS, easing = LinearEasing))
+        find.pop.snapTo(0f)
+    }
     var findSeen by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     LaunchedEffect(find.open, find.trimmed, model.items) {
         val key = find.open to find.trimmed
@@ -1701,7 +1710,7 @@ private fun AgentTranscript(
                 val citeMarks: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
                 // Only what was said and what the agent answered is searched.
                 val findMark = find.mark(group.id)?.takeIf { !group.isSteps && group.items[0].kind.let { it == HerdrChatItem.Kind.User || it == HerdrChatItem.Kind.Assistant } }
-                val findMarks: TextMarker? = remember(findMark, dark) { findMark?.let { AgentFind.marker(it, dark) } }
+                val findMarks: TextMarker? = remember(findMark, dark) { findMark?.let { AgentFind.marker(it, dark) { find.pop.value } } }
                 // A passage the cite marks wins over the matches in it.
                 val marker: TextMarker? = remember(citeMarks, findMarks) {
                     when {

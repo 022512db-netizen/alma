@@ -61,4 +61,27 @@ class AgentFindTest {
         val other = AgentFind.marker(AgentFindMark("ship", hit), dark = false).marks(me.yetone.alma.markdown.MarkText("We ship."))
         assertEquals(listOf(AgentFind.allColor(false)), other.map { it.color })
     }
+
+    /** Every match's words dark on its mark; the current one pops once
+     *  (X: @JonahFu): up 8% fast, back to rest, still at either end. */
+    @Test fun currentMatchPopsOnce() {
+        val hit = AgentFindHit("a1", "We ship it, then ship again.", 1, 0.0)
+        var progress = 80f / 230f
+        val marks = AgentFind.marker(AgentFindMark("ship", hit), dark = true) { progress }
+            .marks(me.yetone.alma.markdown.MarkText("We ship it, then ship again."))
+        assertEquals(listOf(AgentFind.allColor(true), AgentFind.currentColor(true)), marks.map { it.color })
+        assertEquals(listOf(AgentFind.ink, AgentFind.ink), marks.map { it.ink })
+        assertEquals("only the current one grows", 1f, marks[0].scale(), 0f)
+        assertEquals("the peak, 80ms in", 1.08f, marks[1].scale(), 0.001f)
+        progress = 0f
+        assertEquals(1f, marks[1].scale(), 0f)
+        progress = 1f
+        assertEquals("at rest after", 1f, marks[1].scale(), 0f)
+        assertTrue("it rises fast", AgentFind.popScale(0.1f) > 1.04f)
+        assertTrue("and settles", AgentFind.popScale(0.95f) < 1.001f)
+        val samples = (0..100).map { AgentFind.popScale(it / 100f) }
+        assertTrue("never past 8%, never smaller", samples.all { it in 1f..1.0801f })
+        assertEquals("more letters on the same match keep its key", AgentFind.popKey(hit), AgentFind.popKey(hit.copy()))
+        assertFalse(AgentFind.popKey(hit) == AgentFind.popKey(hit.copy(occ = 0)))
+    }
 }

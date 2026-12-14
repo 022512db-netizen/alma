@@ -43,4 +43,17 @@ final class AgentFindTests: XCTestCase {
         XCTAssertTrue(AgentFind.isLine("• One more build.", "One more build."), "a list item's marker")
         XCTAssertFalse(AgentFind.isLine("One more build.", "Another build."))
     }
+
+    /// The current match pops once (X: @JonahFu): up 8% fast, back to rest,
+    /// still at every whole step.
+    func testCurrentMatchPopsOnce() {
+        XCTAssertEqual(AgentFind.popScale(0), 1)
+        XCTAssertEqual(AgentFind.popScale(3), 1, "at rest between pops")
+        XCTAssertEqual(AgentFind.popScale(80.0 / 230.0), 1.08, accuracy: 0.001, "the peak, 80ms in")
+        XCTAssertGreaterThan(AgentFind.popScale(0.1), 1.04, "it rises fast")
+        XCTAssertLessThan(AgentFind.popScale(0.95), 1.001, "and settles")
+        let samples = stride(from: 0.0, through: 1.0, by: 0.01).map(AgentFind.popScale)
+        XCTAssertLessThanOrEqual(samples.max()!, 1.08 + 1e-9, "never past 8%")
+        XCTAssertGreaterThanOrEqual(samples.min()!, 1, "never smaller")
+    }
 }

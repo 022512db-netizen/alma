@@ -485,6 +485,10 @@ struct CiteMarkable: ViewModifier {
     /// An agent chat's find bar is open: its matches are marked too.
     @Environment(\.agentFindMark) private var find
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The current match's pop, as a count: each whole step is one pop
+    /// (AgentFind.popScale).
+    @State private var popPhase: Double = 0
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *), let mark, let range = mark.cite.markRange(in: text()) {
@@ -495,11 +499,25 @@ struct CiteMarkable: ViewModifier {
         } else if #available(iOS 18.0, *), let find, case let shown = text(), case let ranges = AgentFind.ranges(of: find.query, in: shown), !ranges.isEmpty {
             let current = find.current.flatMap { AgentFind.isLine($0.line, shown) ? min($0.occ, ranges.count - 1) : nil }
             content
-                .textRenderer(AgentFindRenderer(ranges: ranges, current: current))
+                .textRenderer(AgentFindRenderer(ranges: ranges, current: current, pop: popPhase))
                 .accessibilityIdentifier(current == nil ? "findMark" : "findMarkCurrent")
+                // Find moved onto this paragraph's match: it pops once. Built
+                // only now (scrolled into view for it), it pops if the move
+                // was a moment ago.
+                .onChange(of: find.pop) { if current != nil { pop() } }
+                .onAppear { if current != nil, Date().timeIntervalSince(find.popAt) < AgentFind.popLate { pop() } }
         } else {
             content
         }
+    }
+}
+
+private extension CiteMarkable {
+    /// One pop of the current match's mark; with Reduce Motion it stays
+    /// still, marked.
+    func pop() {
+        guard !reduceMotion else { return }
+        withAnimation(.linear(duration: AgentFind.popDuration)) { popPhase = popPhase.rounded(.down) + 1 }
     }
 }
 

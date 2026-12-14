@@ -7,6 +7,7 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -202,19 +203,48 @@ object AgentFind {
         }
     }
 
-    /** The marks, as the desktop's: every match soft amber, the current one orange. */
-    fun allColor(dark: Boolean) = if (dark) Color(0xFFF59E0B).copy(alpha = 0.3f) else Color(0xFFFDE68A)
-    fun currentColor(dark: Boolean) = if (dark) Color(0xFFF97316).copy(alpha = 0.75f) else Color(0xFFFB923C)
+    /** The marks, as iOS's and the desktop's: every match a clear yellow,
+     *  the current one orange, bright in a dark theme so each shows at a
+     *  glance (X: @JonahFu) and softer in a light one; the words on them
+     *  are dark in both. */
+    fun allColor(dark: Boolean) = if (dark) Color(0xFFFACC15) else Color(0xFFFEF08A)
+    fun currentColor(dark: Boolean) = if (dark) Color(0xFFFB923C) else Color(0xFFFDBA74)
+    val ink = Color(0xFF1C1917)
 
-    /** Marks every match of a row's texts, the current one stronger. */
-    fun marker(mark: AgentFindMark, dark: Boolean): TextMarker {
+    /** The current match's pop, 230ms: up 8% in the first 80ms, back over
+     *  the rest, both on a strong ease-out (quint, near cubic-bezier(.23,
+     *  1, .32, 1)). [t] is its progress, 0..1; at either end it is at rest. */
+    const val POP_MILLIS = 230
+
+    fun popScale(t: Float): Float {
+        if (t <= 0f || t >= 1f) return 1f
+        val up = 80f / 230f
+        fun out(x: Float): Float {
+            val y = 1f - x.coerceIn(0f, 1f)
+            return 1f - y * y * y * y * y
+        }
+        val k = if (t < up) out(t / up) else 1f - out((t - up) / (1f - up))
+        return 1f + 0.08f * k
+    }
+
+    /** Which match is current: its item, paragraph and place there, which
+     *  more letters typed on it keep. */
+    fun popKey(hit: AgentFindHit?): String? = hit?.let { "${it.item}\u0000${it.line}\u0000${it.occ}" }
+
+    /** Marks every match of a row's texts, the current one stronger and
+     *  growing by its pop ([pop], its progress, read while drawing). */
+    fun marker(mark: AgentFindMark, dark: Boolean, pop: () -> Float = { 0f }): TextMarker {
         val all = allColor(dark)
         val strong = currentColor(dark)
+        val grow = { popScale(pop()) }
         return TextMarker { t ->
             val ranges = ranges(mark.query, t.plain)
             if (ranges.isEmpty()) return@TextMarker emptyList()
             val current = mark.current?.let { if (isLine(it.line, t.plain)) minOf(it.occ, ranges.size - 1) else null }
-            ranges.mapIndexedNotNull { i, r -> t.mark(r.first, r.last + 1, if (i == current) strong else all) }
+            ranges.mapIndexedNotNull { i, r ->
+                if (i == current) t.mark(r.first, r.last + 1, strong, ink = ink, scale = grow)
+                else t.mark(r.first, r.last + 1, all, ink = ink)
+            }
         }
     }
 }
@@ -233,6 +263,9 @@ class AgentFindState {
     var reveal by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
     val cache = AgentFind.ShownCache()
+    /** The current match's pop, its progress 0..1 (AgentFind.popScale):
+     *  run once each time find moves to another match. */
+    val pop = Animatable(0f)
     /** Up (-1) or down (1) a match; the transcript sets it, as going up past
      *  the first match reads earlier messages there. */
     var stepper: ((Int) -> Unit)? = null

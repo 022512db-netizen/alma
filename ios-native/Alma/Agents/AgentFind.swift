@@ -19,10 +19,13 @@ struct AgentFindHit: Equatable {
 }
 
 /// Set on the transcript while the bar is open; on the current match's row
-/// it carries that match.
+/// it carries that match, and how many times the current match changed
+/// (`pop`, last at `popAt`): its mark pops once each time.
 struct AgentFindMark: Equatable {
     var query: String
     var current: AgentFindHit?
+    var pop = 0
+    var popAt = Date.distantPast
 }
 
 extension EnvironmentValues {
@@ -120,21 +123,56 @@ enum AgentFind {
         }
     }
 
-    /// The marks, as the desktop's: every match soft amber, the current one orange.
-    static let all = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xF59E0B).withAlphaComponent(0.3) : UIColor(hex: 0xFDE68A) })
-    static let current = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xF97316).withAlphaComponent(0.75) : UIColor(hex: 0xFB923C) })
+    /// The marks, as the desktop's (ux12_find.go): every match a clear
+    /// yellow, the current one orange, bright in a dark theme so each shows
+    /// at a glance (X: @JonahFu) and softer in a light one; the text on
+    /// them is dark in both.
+    static let all = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xFACC15) : UIColor(hex: 0xFEF08A) })
+    static let current = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xFB923C) : UIColor(hex: 0xFDBA74) })
+    static let ink = UIColor(hex: 0x1C1917)
+
+    /// How long the current match's pop takes, and how long after the
+    /// match changed a paragraph built only then (scrolled into view) may
+    /// still start it.
+    static let popDuration = 0.23
+    static let popLate = 0.4
+
+    /// The current mark's size at `phase` of its pop: up 8% in the first
+    /// 80ms, back over the rest, both on a strong ease-out (quint, near
+    /// cubic-bezier(.23, 1, .32, 1)). Whole numbers are at rest.
+    static func popScale(_ phase: Double) -> CGFloat {
+        let t = phase - phase.rounded(.down)
+        guard t > 0 else { return 1 }
+        let up = 80.0 / 230.0
+        func out(_ x: Double) -> Double { 1 - pow(1 - min(max(x, 0), 1), 5) }
+        let k = t < up ? out(t / up) : 1 - out((t - up) / (1 - up))
+        return 1 + 0.08 * k
+    }
 }
 
 /// Draws a rounded block behind each match of a text, the current one in
-/// the stronger colour, then the text over it.
+/// the stronger colour, then the text over it, dark on the marks. The
+/// current block, its words with it, grows by `popScale(pop)`.
 @available(iOS 18.0, *)
 struct AgentFindRenderer: TextRenderer {
     var ranges: [NSRange]
     var current: Int?
+    var pop: Double = 0
+
+    var animatableData: Double {
+        get { pop }
+        set { pop = newValue }
+    }
+
+    /// Room for the current mark to grow past the text's bounds.
+    var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6) }
 
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         let origin = layout.first?.first?.characterIndices.min()
+        // Each glyph (a run's element is a one-glyph slice) with the match
+        // it is in, -1 for none, and each match's block a line.
         var blocks: [(CGRect, Int)] = []
+        var glyphs: [(Text.Layout.RunSlice, Int)] = []
         for line in layout {
             var rect: CGRect?, owner = -1
             func flush() {
@@ -155,16 +193,50 @@ struct AgentFindRenderer: TextRenderer {
                         rect = rect.map { $0.union(b) } ?? b
                         owner = at
                     }
+                    glyphs.append((g, at))
                 }
             }
             flush()
         }
-        for (r, i) in blocks where r.width > 0 {
-            ctx.fill(RoundedRectangle(cornerRadius: 3, style: .continuous).path(in: r.insetBy(dx: -1.5, dy: -1)),
-                     with: .color(i == current ? AgentFind.current : AgentFind.all))
+        var inked = ctx
+        let ink = Self.ink
+        inked.addFilter(.colorMatrix(ink))
+        let scale = AgentFind.popScale(pop)
+        let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
+        func mark(_ r: CGRect) -> CGRect { r.insetBy(dx: -1.5, dy: -1) }
+        for (r, i) in blocks where r.width > 0 && i != current {
+            ctx.fill(shape.path(in: mark(r)), with: .color(AgentFind.all))
         }
-        for line in layout { ctx.draw(line) }
+        for (g, o) in glyphs where o != current {
+            if o >= 0 { inked.draw(g) } else { ctx.draw(g) }
+        }
+        // The current match last, over its neighbours while it is bigger,
+        // each of its blocks (one a line) grown about its middle.
+        for (r, i) in blocks where r.width > 0 && i == current {
+            var c = ctx
+            if scale != 1 {
+                c.translateBy(x: r.midX, y: r.midY)
+                c.scaleBy(x: scale, y: scale)
+                c.translateBy(x: -r.midX, y: -r.midY)
+            }
+            c.fill(shape.path(in: mark(r)), with: .color(AgentFind.current))
+            c.addFilter(.colorMatrix(ink))
+            for (g, o) in glyphs where o == i && r.contains(CGPoint(x: g.typographicBounds.rect.midX, y: g.typographicBounds.rect.midY)) {
+                c.draw(g)
+            }
+        }
     }
+
+    /// The marks' text: every colour drawn as the ink, its coverage kept.
+    private static let ink: ColorMatrix = {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        AgentFind.ink.getRed(&r, green: &g, blue: &b, alpha: &a)
+        var m = ColorMatrix()
+        m.r1 = 0; m.r2 = 0; m.r3 = 0; m.r4 = 0; m.r5 = Float(r)
+        m.g1 = 0; m.g2 = 0; m.g3 = 0; m.g4 = 0; m.g5 = Float(g)
+        m.b1 = 0; m.b2 = 0; m.b3 = 0; m.b4 = 0; m.b5 = Float(b)
+        return m
+    }()
 }
 
 /// The bar at the foot of the chat while finding.

@@ -1146,6 +1146,10 @@ private struct AgentChatView: View {
     @State private var findFocus = 0
     /// Bumped to scroll the current match into view.
     @State private var findReveal = 0
+    /// Times the current match changed, the last at findPopAt: its mark
+    /// pops once each time (AgentFindRenderer).
+    @State private var findPop = 0
+    @State private var findPopAt = Date.distantPast
     @State private var findLoading = false
     @State private var findCache = AgentFind.ShownCache()
     /// The swarm this pane is in (AgentSwarm*.swift), and its sheet.
@@ -2259,6 +2263,12 @@ private struct AgentChatView: View {
                 self.jump(jump, proxy)
             }
             .onChange(of: findReveal) { revealFind(proxy) }
+            .onChange(of: currentFindKey) { _, key in
+                // Another match, not more letters typed on the same one.
+                guard key != nil else { return }
+                findPop += 1
+                findPopAt = Date()
+            }
             .onChange(of: atBottom) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
             .onChange(of: viewport) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
             .onChange(of: marksKey, initial: true) { syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId) }
@@ -2514,8 +2524,15 @@ private struct AgentChatView: View {
     /// current match on its row.
     private func findMark(_ row: String) -> AgentFindMark? {
         guard finding, case let q = findQuery.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty else { return nil }
-        let current = currentFind
-        return AgentFindMark(query: q, current: current?.item == row ? current : nil)
+        guard let current = currentFind, current.item == row else { return AgentFindMark(query: q, current: nil) }
+        return AgentFindMark(query: q, current: current, pop: findPop, popAt: findPopAt)
+    }
+
+    /// Which match is current: its item, paragraph and place there, which
+    /// more letters typed on it keep.
+    private var currentFindKey: String? {
+        guard finding, !findQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let c = currentFind else { return nil }
+        return "\(c.item)\u{0}\(c.line)\u{0}\(c.occ)"
     }
 
     private func openFind() {
