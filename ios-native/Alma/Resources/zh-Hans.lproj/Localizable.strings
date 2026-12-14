@@ -1988,3 +1988,9 @@
 "5 hours" = "5 小时";
 "Cancel Scheduled Send" = "取消定时发送";
 "Sends “%@” at %@" = "%2$@ 发送“%1$@”";
+
+/* Herdr chat message card alignment */
+"Copy as Plain Text" = "复制为纯文本";
+"Update Alma on that computer to branch a chat." = "请更新那台电脑上的 Alma 以创建对话分支。";
+"Couldn't create the branch." = "无法创建分支。";
+"Lost touch with the computer while branching. Check the chat." = "创建分支时与电脑断开连接，请检查对话。";

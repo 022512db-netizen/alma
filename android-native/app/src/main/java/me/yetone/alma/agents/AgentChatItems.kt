@@ -39,15 +39,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
+import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
 import me.yetone.alma.chat.SelectTextSheet
+import me.yetone.alma.chat.SpeechText
+import me.yetone.alma.chat.VoiceOut
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.chat.longPressMenu
 import me.yetone.alma.markdown.CodeBlockView
@@ -300,8 +305,17 @@ private fun AssistantText(text: String, id: String = "") {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
     var selecting by remember { mutableStateOf(false) }
-    // A long press is the message's menu (Copy, Select Text, Share), so the
-    // markdown hosts no selection of its own; Select Text picks any part.
+    val context = LocalContext.current
+    val app = LocalApp.current
+    val quote = LocalHerdrQuote.current?.takeIf { id.isNotEmpty() }
+    val paneID = LocalHerdrPaneID.current
+    val resend = LocalHerdrResend.current
+    val rewind = LocalHerdrRewind.current
+    val branch = LocalHerdrBranch.current
+    val turnUser = if (id.isNotEmpty()) LocalHerdrTurnUsers.current[id] else null
+    // A long press is the message's menu (Reply, Quote, Read Aloud, Retry,
+    // Branch, Copy, Select Text, Share), so the markdown hosts no selection
+    // of its own; Select Text picks any part.
     // chat/LiveTranslate.kt: an agent's reply may show its translation.
     CompositionLocalProvider(LocalMarkdownSelectable provides false, me.yetone.alma.chat.LocalLiveTranslatable provides true) {
         Column(Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -310,13 +324,57 @@ private fun AssistantText(text: String, id: String = "") {
         }
     }
     if (menu) {
-        // Made when it opens: its links are read from the whole text, which
-        // every row did on every frame of a scroll or a streamed word.
-        val items = MessageMenu(text) { selecting = true }
+        val speakID = "hdc:${id.ifEmpty { text.hashCode().toString() }}"
+        val speaking = VoiceOut.phase(speakID) != VoiceOut.Phase.Idle
+        val plain = HerdrQuote.plainText(text)
+        val items = buildList {
+            if (quote != null) {
+                HerdrQuote.replyQuote(id, text, paneID ?: "")?.let { reply ->
+                    add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                        Haptics.selection()
+                        quote(reply)
+                    })
+                }
+                if (text.isNotEmpty()) {
+                    add(MenuItem("Quote…", "text.quote") { selecting = true })
+                }
+            }
+            if (SpeechText.hasContent(text)) {
+                add(MenuItem(if (speaking) "Stop Reading" else "Read Aloud", if (speaking) "stop.fill" else "speaker.wave.2") {
+                    Haptics.selection()
+                    VoiceOut.toggle(speakID, text, app?.api?.let { MacVoice(it.backend) })
+                })
+            }
+            val hasTurnActions = (resend != null && turnUser != null) || (branch != null && id.isNotEmpty()) || (rewind != null && turnUser != null)
+            if (hasTurnActions) {
+                if (isNotEmpty()) add(MenuItem.Divider)
+                if (resend != null && turnUser != null) {
+                    add(MenuItem("Retry", "arrow.clockwise") {
+                        Haptics.impact(Haptics.Impact.Light)
+                        resend.retry(turnUser)
+                    })
+                }
+                if (branch != null && id.isNotEmpty()) {
+                    add(MenuItem(if (branch.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !branch.branching) {
+                        Haptics.selection()
+                        branch.branch(id, "after")
+                    })
+                }
+                if (rewind != null && turnUser != null) {
+                    add(MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(turnUser.messageID) })
+                }
+            }
+            if (isNotEmpty()) add(MenuItem.Divider)
+            addAll(MessageMenu(text) { selecting = true })
+            if (plain.isNotEmpty() && plain != text.trim()) {
+                add(MenuItem("Copy as Plain Text", "doc.text") {
+                    copyToClipboard(context, plain)
+                    Haptics.impact(Haptics.Impact.Light)
+                })
+            }
+        }
         MessageContextMenu(items, alignEnd = false, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = false) }
     }
-    val quote = LocalHerdrQuote.current?.takeIf { id.isNotEmpty() }
-    val paneID = LocalHerdrPaneID.current
     if (selecting) SelectTextSheet(
         text,
         onQuoteSelection = quote?.let { q ->
@@ -346,16 +404,21 @@ private fun UserBubble(item: HerdrChatItem) {
                 var menu by remember { mutableStateOf(false) }
                 val anchor = rememberContextMenuAnchor()
                 var selecting by remember { mutableStateOf(false) }
+                val context = LocalContext.current
+                val quote = LocalHerdrQuote.current?.takeIf { !item.id.startsWith("sending-") }
+                val paneID = LocalHerdrPaneID.current
                 // A sent message the chat can go back to before (AgentRewind.kt);
                 // not one still on its way.
                 val rewind = LocalHerdrRewind.current?.takeIf { !item.id.startsWith("sending-") }
                 // Edit and Retry go back to before it as well, and send it
                 // again (AgentResend.kt); not one waiting behind a turn.
                 val resend = LocalHerdrResend.current?.takeIf { HerdrResend.offered(item.id, item.queued) }
+                val branch = LocalHerdrBranch.current?.takeIf { HerdrResend.offered(item.id, item.queued) }
                 // The quotes on top read as their cards, one a quote, the
                 // rest below them.
                 val cites = LocalHerdrCites.current[item.id].orEmpty()
                 val rest = if (cites.isEmpty()) text else HerdrQuote.splitAll(text)?.second ?: text
+                val bodyText = rest.ifEmpty { text }
                 // Measured before its fill and padding: the flight lands on
                 // the whole pill (design/SendFlight.kt).
                 val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
@@ -376,26 +439,62 @@ private fun UserBubble(item: HerdrChatItem) {
                     }
                 }
                 if (menu) {
-                    val items = MessageMenu(text) { selecting = true }.let { base ->
-                        // Edit: the words as typed, what the bubble shows;
-                        // Retry: the message as it went, unless the rewind
-                        // gives it back.
-                        val sent = item.text ?: text
-                        val again = if (resend == null) emptyList() else listOf(
-                            MenuItem("Edit", "pencil") {
-                                Haptics.selection()
-                                resend.edit(HerdrEdit(item.id, text))
-                            },
-                            MenuItem("Retry", "arrow.clockwise") {
+                    val sent = item.text ?: text
+                    val plain = HerdrQuote.plainText(text)
+                    val items = buildList {
+                        if (quote != null) {
+                            HerdrQuote.replyQuote(item.id, bodyText, paneID ?: "")?.let { reply ->
+                                add(MenuItem("Reply", "arrowshape.turn.up.left") {
+                                    Haptics.selection()
+                                    quote(reply)
+                                })
+                            }
+                            add(MenuItem("Quote…", "text.quote") { selecting = true })
+                        }
+                        if (resend != null || branch != null || rewind != null) {
+                            if (isNotEmpty()) add(MenuItem.Divider)
+                            if (resend != null) {
+                                add(MenuItem("Edit", "pencil") {
+                                    Haptics.selection()
+                                    resend.edit(HerdrEdit(item.id, text))
+                                })
+                                add(MenuItem("Retry", "arrow.clockwise") {
+                                    Haptics.impact(Haptics.Impact.Light)
+                                    resend.retry(HerdrEdit(item.id, sent))
+                                })
+                            }
+                            if (branch != null) {
+                                add(MenuItem(if (branch.branching) "Branching…" else "Branch", "arrow.triangle.branch", enabled = !branch.branching) {
+                                    Haptics.selection()
+                                    branch.branch(item.id, "before")
+                                })
+                            }
+                            if (rewind != null) {
+                                add(MenuItem("Rewind to here", "arrow.uturn.backward") { rewind(item.id) })
+                            }
+                        }
+                        if (isNotEmpty()) add(MenuItem.Divider)
+                        addAll(MessageMenu(text) { selecting = true })
+                        if (plain.isNotEmpty() && plain != text.trim()) {
+                            add(MenuItem("Copy as Plain Text", "doc.text") {
+                                copyToClipboard(context, plain)
                                 Haptics.impact(Haptics.Impact.Light)
-                                resend.retry(HerdrEdit(item.id, sent))
-                            },
-                        )
-                        base + again + listOfNotNull(rewind?.let { r -> MenuItem("Rewind to here", "arrow.uturn.backward") { r(item.id) } })
+                            })
+                        }
                     }
                     MessageContextMenu(items, alignEnd = true, anchor = anchor, onDismiss = { menu = false }) { MessagePreview(text, user = true) }
                 }
-                if (selecting) SelectTextSheet(text) { selecting = false }
+                if (selecting) SelectTextSheet(
+                    bodyText,
+                    onQuoteSelection = quote?.let { q ->
+                        { s: me.yetone.alma.chat.QuotedSelection ->
+                            val shown = HerdrQuote.shown(bodyText)
+                            Cite.quoting(s.text, shown, s.start, s.end, messageId = item.id, threadId = paneID ?: "")?.let { cite ->
+                                q(AgentQuote(cite, s.text.trim()))
+                            }
+                        }
+                    },
+                ) { selecting = false }
             }
             if (boardContext != null) BoardContextFold(boardContext)
             if (item.queued) {

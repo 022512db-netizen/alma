@@ -54,9 +54,15 @@ type hdcRewindSt struct {
 	focused string
 }
 
-// hdcRewindable tells a chat whose messages can be rewound to.
+// hdcRewindable tells a chat whose messages can be rewound to (local or
+// paired remote computer — ChatBackend proxies /api/herdr/rewind* to it).
 func hdcRewindable(sel *hdcSel) bool {
-	return sel != nil && sel.Backend != nil && !sel.Remote && herdr.BuiltinSlashCommands(herdr.SlashAgent(sel.Pane.Agent, sel.Pane.SessionAgent)) != nil
+	return sel != nil && sel.Backend != nil && herdr.BuiltinSlashCommands(herdr.SlashAgent(sel.Pane.Agent, sel.Pane.SessionAgent)) != nil
+}
+
+// hdcBranchable tells a chat whose session can be forked into a new tab.
+func hdcBranchable(sel *hdcSel) bool {
+	return sel != nil && sel.Backend != nil && herdr.BranchableAgent(herdr.SlashAgent(sel.Pane.Agent, sel.Pane.SessionAgent))
 }
 
 // hdcOpenRewind opens the dialog on the pane's chat: at msgID, or, with

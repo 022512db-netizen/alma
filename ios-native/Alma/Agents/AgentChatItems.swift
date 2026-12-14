@@ -230,14 +230,25 @@ extension HerdrChatItem {
     }
 }
 
+extension EnvironmentValues {
+    /// Maps each assistant chat item id to the user message id that opened its turn.
+    @Entry var herdrTurnUsers: [String: String] = [:]
+}
+
 private struct AssistantText: View {
     /// The chat item it shows; none (a subagent's report) has nothing to quote.
     var id: String = ""
     let text: String
     @State private var selecting = false
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
     @Environment(\.herdrArrivals) private var arrivals
+    @Environment(\.herdrTurnUsers) private var turnUsers
+    @Environment(\.herdrRetry) private var retry
+    @Environment(\.herdrRewind) private var rewind
+    @Environment(\.herdrBranch) private var branch
+    @Environment(\.herdrBranching) private var branching
 
     var body: some View {
         #if DEBUG
@@ -259,7 +270,60 @@ private struct AssistantText: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Markdown only copies a whole block; the sheet picks any part.
         .contextMenu {
-            MessageMenu(text: text) { selecting = true }
+            let turnUserID = id.isEmpty ? nil : turnUsers[id]
+            let speakID = "hdc:\(id.isEmpty ? String(text.hashValue) : id)"
+            let speaking = VoiceOut.shared.phase(of: speakID) != .idle
+            let plain = HerdrQuote.plainText(text)
+            if !id.isEmpty, let quote {
+                if let reply = HerdrQuote.replyQuote(id: id, text: text, paneID: paneID ?? "") {
+                    Button {
+                        Haptics.selection()
+                        quote(reply)
+                    } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                }
+                if !text.isEmpty {
+                    Button { selecting = true } label: { Label("Quote…", systemImage: "text.quote") }
+                }
+            }
+            if SpeechText.hasContent(text) {
+                Button {
+                    Haptics.selection()
+                    VoiceOut.shared.toggle(id: speakID, text: text, source: app?.api.map { MacVoice(backend: $0.backend) })
+                } label: {
+                    Label(speaking ? LocalizedStringKey("Stop Reading") : LocalizedStringKey("Read Aloud"), systemImage: speaking ? "stop.fill" : "speaker.wave.2")
+                }
+            }
+            if (retry != nil && turnUserID != nil) || (branch != nil && !id.isEmpty) || (rewind != nil && turnUserID != nil) {
+                Section {
+                    if let retry, let turnUserID {
+                        Button("Retry", systemImage: "arrow.clockwise") {
+                            Haptics.impact(.light)
+                            retry(turnUserID)
+                        }
+                    }
+                    if let branch, !id.isEmpty {
+                        Button {
+                            Haptics.selection()
+                            branch(id, .after)
+                        } label: {
+                            Label(branching ? LocalizedStringKey("Branching…") : LocalizedStringKey("Branch"), systemImage: "arrow.triangle.branch")
+                        }
+                        .disabled(branching)
+                    }
+                    if let rewind, let turnUserID {
+                        Button("Rewind to here", systemImage: "arrow.counterclockwise") { rewind(turnUserID) }
+                    }
+                }
+            }
+            Section {
+                MessageMenu(text: text) { selecting = true }
+                if !plain.isEmpty, plain != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    Button {
+                        UIPasteboard.general.string = plain
+                        Haptics.impact(.light)
+                    } label: { Label("Copy as Plain Text", systemImage: "doc.plaintext") }
+                }
+            }
         } preview: {
             MessagePreview(text: text, user: false)
         }
@@ -277,11 +341,16 @@ private struct UserBubble: View {
     let item: HerdrChatItem
     @State private var selecting = false
     @Environment(\.herdrCites) private var cites
+    @Environment(\.herdrQuote) private var quote
+    @Environment(\.herdrPaneID) private var paneID
     /// Rewind to before this message (AgentRewind.swift), where the chat can be.
     @Environment(\.herdrRewind) private var rewind
     /// Edit and Retry (AgentResend.swift): the message again, changed or not.
     @Environment(\.herdrEdit) private var edit
     @Environment(\.herdrRetry) private var retry
+    /// Branch into a new chat before this message.
+    @Environment(\.herdrBranch) private var branch
+    @Environment(\.herdrBranching) private var branching
 
     var body: some View {
         #if DEBUG
@@ -299,6 +368,7 @@ private struct UserBubble: View {
                     // A quote on top reads as its card, the rest below it.
                     let cite = cites[item.id] ?? []
                     let rest = cite.isEmpty ? text : HerdrQuote.splitAll(text)?.rest ?? text
+                    let bodyText = rest.isEmpty ? text : rest
                     LinkedText(text: rest)
                         .citeMarkable { rest }
                         .font(.message)
@@ -314,30 +384,70 @@ private struct UserBubble: View {
                         .sendFlightTarget(item.id)
                         .sendRippleLeaf()
                         .contextMenu {
-                            MessageMenu(text: text) { selecting = true }
+                            let plain = HerdrQuote.plainText(text)
+                            if let quote, !item.id.hasPrefix("sending-") {
+                                if let reply = HerdrQuote.replyQuote(id: item.id, text: bodyText, paneID: paneID ?? "") {
+                                    Button {
+                                        Haptics.selection()
+                                        quote(reply)
+                                    } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                                }
+                                Button { selecting = true } label: { Label("Quote…", systemImage: "text.quote") }
+                            }
                             // Not one still on its way: the Mac has no id for it yet.
-                            if let rewind, !item.id.hasPrefix("sending-") {
+                            if !item.id.hasPrefix("sending-") {
                                 // Not one queued behind a turn: it hasn't been sent to the agent yet.
-                                if !item.queued, let edit, let retry {
+                                if !item.queued, (edit != nil || retry != nil || branch != nil) {
                                     Section {
-                                        Button("Edit", systemImage: "pencil") {
-                                            Haptics.selection()
-                                            edit(item.id)
+                                        if let edit {
+                                            Button("Edit", systemImage: "pencil") {
+                                                Haptics.selection()
+                                                edit(item.id)
+                                            }
                                         }
-                                        Button("Retry", systemImage: "arrow.clockwise") {
-                                            Haptics.impact(.light)
-                                            retry(item.id)
+                                        if let retry {
+                                            Button("Retry", systemImage: "arrow.clockwise") {
+                                                Haptics.impact(.light)
+                                                retry(item.id)
+                                            }
+                                        }
+                                        if let branch {
+                                            Button {
+                                                Haptics.selection()
+                                                branch(item.id, .before)
+                                            } label: {
+                                                Label(branching ? LocalizedStringKey("Branching…") : LocalizedStringKey("Branch"), systemImage: "arrow.triangle.branch")
+                                            }
+                                            .disabled(branching)
                                         }
                                     }
                                 }
-                                Section {
-                                    Button("Rewind to here", systemImage: "arrow.counterclockwise") { rewind(item.id) }
+                                if let rewind {
+                                    Section {
+                                        Button("Rewind to here", systemImage: "arrow.counterclockwise") { rewind(item.id) }
+                                    }
+                                }
+                            }
+                            Section {
+                                MessageMenu(text: text) { selecting = true }
+                                if !plain.isEmpty, plain != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                                    Button {
+                                        UIPasteboard.general.string = plain
+                                        Haptics.impact(.light)
+                                    } label: { Label("Copy as Plain Text", systemImage: "doc.plaintext") }
                                 }
                             }
                         } preview: {
                             MessagePreview(text: text, user: true)
                         }
-                        .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
+                        .sheet(isPresented: $selecting) {
+                            SelectTextSheet(text: bodyText, onQuote: (item.id.hasPrefix("sending-") ? nil : quote).map { quote in { s in
+                                let shown = SelectableText.styled(bodyText).string
+                                if let c = Cite(quoting: s.text, in: shown, selected: s.range, messageId: item.id, threadId: paneID ?? "") {
+                                    quote(AgentQuote(cite: c, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
+                                }
+                            } })
+                        }
                 }
                 if let boardContext { BoardContextFold(context: boardContext) }
                 if item.queued {
@@ -1202,11 +1312,14 @@ private struct AgentJobDetail: View {
 /// Where a finished turn ends: its last reply's id, all its replies'
 /// text, and how long it worked. The desktop's ux58Ends.
 struct AgentTurnEnd: Equatable {
+    var id: String = ""
     var text: String
     var worked: TimeInterval
     var at: Date?
     /// The turn's edit tool calls, which its changes are read from.
     var edits: [HerdrToolCall] = []
+    /// The sent user message id that opened this turn (for Retry on the reply).
+    var userID: String? = nil
 
     /// Each finished turn, keyed by its last reply. A turn starts at a
     /// message the user sent (not one queued mid-turn); while the agent
@@ -1218,10 +1331,11 @@ struct AgentTurnEnd: Equatable {
         var lastID: String?
         var lastTime: Date?
         var edits: [HerdrToolCall] = []
+        var turnUserID: String?
         func close() {
             if let id = lastID, !texts.isEmpty {
                 let worked = start.flatMap { s in lastTime.map { $0.timeIntervalSince(s) } } ?? 0
-                out[id] = AgentTurnEnd(text: texts.joined(separator: "\n\n"), worked: max(0, worked), at: lastTime, edits: edits)
+                out[id] = AgentTurnEnd(id: id, text: texts.joined(separator: "\n\n"), worked: max(0, worked), at: lastTime, edits: edits, userID: turnUserID)
             }
             texts = []; lastID = nil; lastTime = nil; edits = []
         }
@@ -1229,6 +1343,7 @@ struct AgentTurnEnd: Equatable {
             if item.kind == .user, !item.queued {
                 close()
                 start = item.time
+                turnUserID = item.id.hasPrefix("sending-") ? nil : item.id
                 continue
             }
             if let t = item.time { lastTime = t }
@@ -1241,17 +1356,42 @@ struct AgentTurnEnd: Equatable {
         if !working { close() }
         return out
     }
+
+    /// Maps every assistant item id to the non-queued, non-sending user message
+    /// id that opened its turn.
+    static func turnUsers(_ items: [HerdrChatItem]) -> [String: String] {
+        var out: [String: String] = [:]
+        var current: String?
+        for item in items {
+            if item.kind == .user, !item.queued {
+                current = item.id.hasPrefix("sending-") ? nil : item.id
+                continue
+            }
+            if item.kind == .assistant, let current {
+                out[item.id] = current
+            }
+        }
+        return out
+    }
 }
 
 /// The quiet line under a finished turn: how long it worked, when it
-/// ended, Copy for the whole reply, and at the end what it changed.
+/// ended, Copy / Read Aloud / Reply / Retry for the reply, and at the end
+/// what it changed.
 struct AgentTurnFooter: View {
     let end: AgentTurnEnd
     @State private var copied = false
     @State private var showingChanges = false
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.herdrQuote) private var quote
+    @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.herdrRetry) private var retry
+    private let voice = VoiceOut.shared
 
     var body: some View {
-        HStack(spacing: 10) {
+        let speakID = "hdc:\(end.id.isEmpty ? String(end.text.hashValue) : end.id)"
+        let phase = voice.phase(of: speakID)
+        HStack(spacing: 8) {
             if end.worked >= 10 {
                 Label {
                     Text("Worked for \(Self.duration(end.worked))")
@@ -1259,28 +1399,77 @@ struct AgentTurnFooter: View {
                     Image(systemName: "waveform.path.ecg")
                 }
                 .labelStyle(.titleAndIcon)
+                .lineLimit(1)
             }
             if let at = end.at {
                 Text(at, format: .dateTime.hour().minute())
+                    .lineLimit(1)
             }
-            Button {
-                UIPasteboard.general.string = end.text
-                Haptics.impact(.light)
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .foregroundStyle(copied ? Color.green : Theme.Text.tertiary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+            HStack(spacing: 2) {
+                Button {
+                    UIPasteboard.general.string = end.text
+                    Haptics.impact(.light)
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .foregroundStyle(copied ? Color.green : Theme.Text.tertiary)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copied ? "Copied" : "Copy")
+                if SpeechText.hasContent(end.text) {
+                    Button {
+                        Haptics.selection()
+                        voice.toggle(id: speakID, text: end.text, source: app?.api.map { MacVoice(backend: $0.backend) })
+                    } label: {
+                        ZStack {
+                            switch phase {
+                            case .idle: Image(systemName: "speaker.wave.2")
+                            case .loading: Spinner(size: .mini)
+                            case .speaking: Image(systemName: "stop.fill")
+                            }
+                        }
+                        .foregroundStyle(phase == .idle ? Theme.Text.tertiary : Theme.accent)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(phase == .idle ? "Read Aloud" : "Stop Reading")
+                }
+                if let quote, let reply = HerdrQuote.replyQuote(id: end.id, text: end.text, paneID: paneID ?? "") {
+                    Button {
+                        Haptics.selection()
+                        quote(reply)
+                    } label: {
+                        Image(systemName: "arrowshape.turn.up.left")
+                            .foregroundStyle(Theme.Text.tertiary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Reply")
+                }
+                if let retry, let userID = end.userID {
+                    Button {
+                        Haptics.impact(.light)
+                        retry(userID)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(Theme.Text.tertiary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Retry")
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(copied ? "Copied" : "Copy")
             if !end.edits.isEmpty {
                 let changes = AgentTurnChanges.of(end.edits)
                 if !changes.isEmpty {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
                     AgentTurnChangesButton(changes: changes, showing: $showingChanges)
                 }
             }

@@ -20,9 +20,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import me.yetone.alma.app.LocalApp
 import me.yetone.alma.artifacts.DiffCount
 import me.yetone.alma.artifacts.DiffView
 import me.yetone.alma.artifacts.LineDiff
+import me.yetone.alma.chat.MacVoice
+import me.yetone.alma.chat.SpeechText
+import me.yetone.alma.chat.VoiceOut
 import me.yetone.alma.chat.copyToClipboard
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
@@ -33,14 +37,23 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** Where a finished turn ends: all its replies' text, how long it worked,
- *  when it ended, and its edit tool calls. */
+ *  when it ended, its edit tool calls, and the sent user message that opened it. */
 data class AgentTurnEnd(
     val text: String,
     val worked: Duration,
     val at: Instant?,
     val edits: List<HerdrToolCall> = emptyList(),
+    val id: String = "",
+    val user: HerdrEdit? = null,
 ) {
     companion object {
+        private fun turnUserOf(item: HerdrChatItem): HerdrEdit? =
+            if (item.kind == HerdrChatItem.Kind.User && HerdrResend.offered(item.id, item.queued)) {
+                HerdrEdit(item.id, item.text ?: "")
+            } else {
+                null
+            }
+
         /** Each finished turn, keyed by its last reply. A turn starts at a
          *  message the user sent (not one queued mid-turn); while the agent
          *  works, the last turn isn't finished. */
@@ -51,13 +64,14 @@ data class AgentTurnEnd(
             var lastID: String? = null
             var lastTime: Instant? = null
             var edits = ArrayList<HerdrToolCall>()
+            var turnUser: HerdrEdit? = null
             fun close() {
                 val id = lastID
                 if (id != null && texts.isNotEmpty()) {
                     val s = start
                     val e = lastTime
                     val worked = if (s != null && e != null && e.isAfter(s)) Duration.between(s, e) else Duration.ZERO
-                    out[id] = AgentTurnEnd(texts.joinToString("\n\n"), worked, lastTime, edits)
+                    out[id] = AgentTurnEnd(texts.joinToString("\n\n"), worked, lastTime, edits, id = id, user = turnUser)
                 }
                 texts.clear(); lastID = null; lastTime = null; edits = ArrayList()
             }
@@ -65,6 +79,7 @@ data class AgentTurnEnd(
                 if (item.kind == HerdrChatItem.Kind.User && !item.queued) {
                     close()
                     start = item.time
+                    turnUser = turnUserOf(item)
                     continue
                 }
                 item.time?.let { lastTime = it }
@@ -76,6 +91,22 @@ data class AgentTurnEnd(
                 }
             }
             if (!working) close()
+            return out
+        }
+
+        /** Maps every assistant item id to the sent user message that opened its turn. */
+        fun turnUsers(items: List<HerdrChatItem>): Map<String, HerdrEdit> {
+            val out = HashMap<String, HerdrEdit>()
+            var current: HerdrEdit? = null
+            for (item in items) {
+                if (item.kind == HerdrChatItem.Kind.User && !item.queued) {
+                    current = turnUserOf(item)
+                    continue
+                }
+                if (item.kind == HerdrChatItem.Kind.Assistant && current != null) {
+                    out[item.id] = current
+                }
+            }
             return out
         }
 
@@ -189,17 +220,25 @@ class AgentTurnChanges(tools: List<HerdrToolCall>) {
 private val footerTime = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 /** The quiet line under a finished turn: how long it worked, when it
- *  ended, Copy for the whole reply, and at the end what it changed. */
+ *  ended, Copy / Read Aloud / Reply / Retry for the reply, and at the end
+ *  what it changed. */
 @Composable
 fun AgentTurnFooter(end: AgentTurnEnd, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val app = LocalApp.current
+    val quote = LocalHerdrQuote.current
+    val paneID = LocalHerdrPaneID.current ?: ""
+    val resend = LocalHerdrResend.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) { delay(1500); copied = false }
     }
+    val speakID = "hdc:${end.id.ifEmpty { end.text.hashCode().toString() }}"
+    val speakPhase = VoiceOut.phase(speakID)
+    val canSpeak = remember(end.text) { SpeechText.hasContent(end.text) }
     val changes = remember(end.edits) { if (end.edits.isEmpty()) null else AgentTurnChanges.of(end.edits).takeIf { !it.isEmpty } }
     var showing by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth().offset(y = (-6).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth().offset(y = (-6).dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (end.worked.seconds >= 10) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Sym("waveform.path.ecg", 12.dp, Theme.Text.tertiary)
@@ -207,17 +246,66 @@ fun AgentTurnFooter(end: AgentTurnEnd, modifier: Modifier = Modifier) {
             }
         }
         end.at?.let { T(footerTime.format(it.atZone(ZoneId.systemDefault())), IosFont.caption, Theme.Text.tertiary, maxLines = 1) }
-        Box(
-            Modifier.size(28.dp)
-                .pressable {
-                    copyToClipboard(context, end.text)
-                    Haptics.impact(Haptics.Impact.Light)
-                    copied = true
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Box(
+                Modifier.size(28.dp)
+                    .pressable {
+                        copyToClipboard(context, end.text)
+                        Haptics.impact(Haptics.Impact.Light)
+                        copied = true
+                    }
+                    .semantics { contentDescription = if (copied) "Copied" else "Copy" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym(if (copied) "checkmark" else "doc.on.doc", 12.dp, if (copied) Sys.green else Theme.Text.tertiary)
+            }
+            if (canSpeak) {
+                Box(
+                    Modifier.size(28.dp)
+                        .pressable {
+                            Haptics.selection()
+                            VoiceOut.toggle(speakID, end.text, app?.api?.let { MacVoice(it.backend) })
+                        }
+                        .semantics { contentDescription = if (speakPhase == VoiceOut.Phase.Idle) "Read Aloud" else "Stop Reading" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val tint = if (speakPhase == VoiceOut.Phase.Idle) Theme.Text.tertiary else Theme.accent
+                    when (speakPhase) {
+                        VoiceOut.Phase.Idle -> Sym("speaker.wave.2", 12.dp, tint)
+                        VoiceOut.Phase.Loading -> Spinner(size = 12.dp, color = tint)
+                        VoiceOut.Phase.Speaking -> Sym("stop.fill", 10.dp, tint)
+                    }
                 }
-                .semantics { contentDescription = if (copied) "Copied" else "Copy" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Sym(if (copied) "checkmark" else "doc.on.doc", 12.dp, if (copied) Sys.green else Theme.Text.tertiary)
+            }
+            if (quote != null) {
+                val reply = remember(end.id, end.text, paneID) { HerdrQuote.replyQuote(end.id, end.text, paneID) }
+                if (reply != null) {
+                    Box(
+                        Modifier.size(28.dp)
+                            .pressable {
+                                Haptics.selection()
+                                quote(reply)
+                            }
+                            .semantics { contentDescription = "Reply" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Sym("arrowshape.turn.up.left", 12.dp, Theme.Text.tertiary)
+                    }
+                }
+            }
+            if (resend != null && end.user != null) {
+                Box(
+                    Modifier.size(28.dp)
+                        .pressable {
+                            Haptics.impact(Haptics.Impact.Light)
+                            resend.retry(end.user)
+                        }
+                        .semantics { contentDescription = "Retry" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Sym("arrow.clockwise", 12.dp, Theme.Text.tertiary)
+                }
+            }
         }
         if (changes != null) {
             Spacer(Modifier.weight(1f))

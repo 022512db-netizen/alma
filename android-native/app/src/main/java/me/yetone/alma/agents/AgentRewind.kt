@@ -53,6 +53,9 @@ data class HerdrRewindChanges(val files: Int, val insertions: Int, val deletions
  *  code rewind changed. */
 data class HerdrRewindResult(val text: String, val files: Int?, val sessionID: String?)
 
+/** What POST /api/herdr/branch answered on success. */
+data class HerdrBranchResult(val paneID: String, val sessionID: String?, val text: String?)
+
 /** The computer's Alma has no rewind, or said why it couldn't; `code`
  *  is its error code (agent_busy…), when it gave one. */
 class HerdrRewindError(override val message: String, val code: String? = null) : Exception(message)
@@ -75,11 +78,35 @@ object HerdrRewind {
     /** The agents whose chats rewind (the desktop's BuiltinSlashCommands):
      *  the session's agent, or omp's own, whose sessions read as pi's. */
     private val agents = setOf("claude", "codex", "pi", "omp", "agy")
+    /** The agents whose sessions can be forked into a new tab. */
+    private val branchAgents = setOf("claude", "codex", "pi", "omp")
+
+    const val BRANCH_TOO_OLD = "Update Alma on that computer to branch a chat."
+    const val BRANCH_LOST = "Lost touch with the computer while branching. Check the chat."
 
     fun agentOf(pane: HerdrPane): String? =
         if (pane.agent == "omp") "omp" else pane.sessionAgent?.takeIf { it.isNotEmpty() } ?: pane.agent
 
     fun rewindable(pane: HerdrPane): Boolean = agentOf(pane) in agents
+
+    fun branchable(pane: HerdrPane): Boolean = agentOf(pane) in branchAgents
+
+    /** The answer to POST /api/herdr/branch: the result, or the error as a sentence. */
+    fun parseBranchResult(status: Int, json: JsonValue?): Result<HerdrBranchResult> {
+        if (status == 404) return Result.failure(HerdrRewindError(BRANCH_TOO_OLD))
+        json?.get("error")?.let { e ->
+            val code = e["code"]?.string ?: ""
+            val detail = e["message"]?.string?.trim() ?: ""
+            val msg = if (detail.isNotEmpty()) capitalize(detail) else "Couldn't create the branch."
+            return Result.failure(HerdrRewindError(msg, code.ifEmpty { null }))
+        }
+        if (status !in 200..299 || json?.get("ok")?.bool != true) {
+            return Result.failure(HerdrRewindError("The computer answered with HTTP $status."))
+        }
+        val paneID = json["pane_id"]?.string?.takeIf { it.isNotEmpty() }
+            ?: return Result.failure(HerdrRewindError("Couldn't create the branch."))
+        return Result.success(HerdrBranchResult(paneID, json["session_id"]?.string, json["text"]?.string))
+    }
 
     /** A message that is just /rewind. */
     fun isCommand(text: String): Boolean = text.trim() == "/rewind"
@@ -220,6 +247,32 @@ suspend fun Backend.rewind(paneID: String, messageID: String, mode: String, pati
             continue
         }
         return HerdrRewind.parseResult(r.status, r.json).getOrThrow()
+    }
+}
+
+/** Forks the pane's chat at [messageID] into a new tab (POST /api/herdr/branch). */
+suspend fun Backend.branch(
+    paneID: String,
+    messageID: String,
+    mode: String,
+    patienceMs: Long = HerdrRewind.PATIENCE_MS,
+    backoffMs: Long = 1_000,
+): HerdrBranchResult {
+    val body = JsonValue.of("pane_id" to paneID, "message_id" to messageID, "mode" to mode)
+    val key = Idempotency.newKey()
+    val deadline = System.currentTimeMillis() + patienceMs
+    while (true) {
+        val r = try {
+            post("/api/herdr/branch", body, key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            if (!HerdrRewind.retryable(e)) throw e
+            if (System.currentTimeMillis() + backoffMs > deadline) throw HerdrRewindError(HerdrRewind.BRANCH_LOST)
+            delay(backoffMs)
+            continue
+        }
+        return HerdrRewind.parseBranchResult(r.status, r.json).getOrThrow()
     }
 }
 

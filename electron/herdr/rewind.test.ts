@@ -4,7 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HerdrTranscript } from './transcript';
-import { agyRewindKeys, agyRowMatches, agySelectedRow, chatTurns, checkpointWindow, forkClaude, forkCodex, forkPi, rewindPoints } from './rewind';
+import { agyRewindKeys, agyRowMatches, agySelectedRow, chatTurns, checkpointWindow, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints } from './rewind';
 import { checkpointFor, HerdrCheckpoints } from './checkpoints';
 
 let dir: string;
@@ -266,5 +266,25 @@ describe('checkpoints', () => {
         fs.mkdirSync(path.join(dir, 'plain'));
         expect(await cps.snapshot(path.join(dir, 'plain'))).toBeNull();
         expect(await cps.list(path.join(dir, 'plain'))).toEqual([]);
+    });
+});
+
+describe('forkPiTail', () => {
+    it('keeps every entry up to and including the latest leaf', () => {
+        const file = path.join(dir, 'pi.jsonl');
+        fs.writeFileSync(
+            file,
+            [
+                JSON.stringify({ type: 'session', version: 3, id: 'orig', timestamp: '2026-12-01T00:00:00.000Z', cwd: '/tmp' }),
+                JSON.stringify({ type: 'message', id: 'm1', parentId: null, message: { role: 'user', content: [{ type: 'text', text: 'first' }] } }),
+                JSON.stringify({ type: 'message', id: 'm2', parentId: 'm1', message: { role: 'assistant', content: [{ type: 'text', text: 'reply' }] } }),
+            ].join('\n') + '\n'
+        );
+        const forked = forkPiTail(file, 'new-tail-id', new Date('2026-12-14T10:00:00.000Z'));
+        expect(forked.sessionId).toBe('new-tail-id');
+        const out = lines(forked.file);
+        expect(out).toHaveLength(3);
+        expect(out[0]).toMatchObject({ id: 'new-tail-id', parentSession: file });
+        expect(out.slice(1).map(x => x.id)).toEqual(['m1', 'm2']);
     });
 });

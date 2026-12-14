@@ -342,27 +342,33 @@ interface PiEntry {
     parentId?: string | null;
 }
 
-/** pi's (or omp's) session `file` branched off just before `messageId`, as a new session file beside it. */
-export function forkPi(file: string, messageId: string, newId: string = crypto.randomUUID(), now = new Date()): Fork {
+/** pi's (or omp's) session `file` branched off at `messageId` (`before`: exclude it; else include it), or at the latest leaf when `messageId` is null. */
+export function forkPi(file: string, messageId: string | null, newId: string = crypto.randomUUID(), now = new Date(), includeTarget = false): Fork {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
     let header = -1;
     const entries = new Map<string, { i: number; e: PiEntry }>();
+    let lastId: string | null = null;
     const parsed: (PiEntry | null)[] = lines.map((line, i) => {
         if (!line.trim()) return null;
         try {
             const e = JSON.parse(line) as PiEntry;
             if (e?.type === 'session' && header < 0) header = i;
-            else if (typeof e?.id === 'string') entries.set(e.id, { i, e });
+            else if (typeof e?.id === 'string') {
+                entries.set(e.id, { i, e });
+                lastId = e.id;
+            }
             return e;
         } catch {
             return null;
         }
     });
     if (header < 0) throw new Error('the session has no header');
-    const target = entries.get(messageId);
+    const targetId = messageId ?? lastId;
+    const target = targetId ? entries.get(targetId) : undefined;
     if (!target) throw new Error('the message is not in the session');
     const chain: number[] = [];
-    const seen = new Set<string>();
+    if (includeTarget || messageId === null) chain.push(target.i);
+    const seen = new Set<string>(targetId ? [targetId] : []);
     for (let id = target.e.parentId ?? null; id && !seen.has(id); ) {
         seen.add(id);
         const hit = entries.get(id);
@@ -383,6 +389,11 @@ export function forkPi(file: string, messageId: string, newId: string = crypto.r
     const dest = path.join(path.dirname(file), `${now.toISOString().replace(/[:.]/g, '-')}_${newId}.jsonl`);
     writeNew(dest, out.join('\n') + '\n');
     return { session: dest, sessionId: newId, file: dest };
+}
+
+/** pi's (or omp's) session `file` branched off at its latest entry (the whole conversation up to now). */
+export function forkPiTail(file: string, newId: string = crypto.randomUUID(), now = new Date()): Fork {
+    return forkPi(file, null, newId, now, true);
 }
 
 /**

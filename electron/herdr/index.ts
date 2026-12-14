@@ -60,7 +60,7 @@ import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSessi
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
-import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
+import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
 import { AgentExits, backgroundWork, claimSweep, followKeepsAwake, herdrSharedDir, HerdrSleep, parsePs, pickSleepable, pidAlive, sideFolderMtime, sleepLimit, wakeTarget } from './sleep';
 import { alertText, type AlertSnapshot } from './alert-text';
@@ -527,6 +527,14 @@ export interface HerdrRewindResult {
     session_id?: string;
     /** Files the code rewind changed. */
     files?: number;
+}
+
+export interface HerdrBranchResult {
+    ok: true;
+    pane_id: string;
+    session_id?: string;
+    /** For a user-message branch (`mode: 'before'`), its text for the new chat's composer. */
+    text?: string;
 }
 
 export class HerdrService {
@@ -3267,6 +3275,116 @@ export class HerdrService {
         return { ...result, session_id: fork.sessionId, files };
     }
 
+    /**
+     * Branches a chat into a new tab at a message boundary (POST /api/herdr/branch),
+     * leaving the original pane untouched. `mode: 'after'` (default) keeps turns
+     * through `messageId` (or the whole session when empty / last turn); `mode: 'before'`
+     * cuts just before user message `messageId` and returns its text for the composer.
+     */
+    async branch(paneId: string, messageId: string, mode: 'after' | 'before' = 'after'): Promise<HerdrBranchResult> {
+        const p = this.paneSession(paneId);
+        if (!p) throw new HerdrRpcError('pane_not_found', 'no such pane');
+        if (this.remoteAddress(paneId)) throw new HerdrRpcError('unsupported', "chats on another computer can't be branched yet");
+        const agent = this.rewindAgent(p);
+        if (!agent || !isResumable(agent) || agent === 'agy') {
+            throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be branched`);
+        }
+        const t = this.transcriptFor(paneId);
+        if ('error' in t) throw new HerdrRpcError(t.error, 'the chat has no session to branch');
+        const points = rewindPoints(t.transcript);
+        let cutBefore: RewindPoint | null = null;
+        let fresh = false;
+        let text: string | undefined;
+        if (mode === 'before') {
+            const idx = points.findIndex(x => x.id === messageId);
+            if (idx < 0) throw new HerdrRpcError('message_not_found', 'that message is not in the chat any more');
+            text = points[idx].text;
+            if (idx === 0) fresh = true;
+            else cutBefore = points[idx];
+        } else if (messageId) {
+            const idx = points.findIndex(x => x.id === messageId);
+            if (idx >= 0) {
+                if (idx + 1 < points.length) cutBefore = points[idx + 1];
+            } else {
+                const items = t.transcript.readBefore(-1, Number.MAX_SAFE_INTEGER).items;
+                const pos = items.findIndex(x => x.id === messageId);
+                if (pos < 0) throw new HerdrRpcError('message_not_found', 'that message is not in the chat any more');
+                const nextUser = items.slice(pos + 1).find(x => x.kind === 'user' && !x.queued);
+                if (nextUser) cutBefore = points.find(x => x.id === nextUser.id) ?? null;
+            }
+        }
+        const log = (m: string) => console.log(`[herdr] branch ${paneId}: ${m}`);
+        const { flags, cwd: liveCwd } = await launchOf((m, q, ms) => this.call(m, q, ms), paneId, agent);
+        const cwd = liveCwd || p.foreground_cwd || p.cwd || null;
+        const wsId = (p as PaneSession & { workspace_id?: string }).workspace_id ?? (await this.workspaceOfPane(paneId));
+        if (!wsId) throw new HerdrRpcError('branch_failed', 'no workspace for this chat');
+
+        const file = t.transcript.path;
+        let fork: { session: string; sessionId: string; file: string } | null = null;
+        if (!fresh) {
+            if (t.transcript.format === 'pi') {
+                fork = cutBefore ? forkPi(file, cutBefore.id) : forkPiTail(file);
+            } else {
+                const cutAt = cutBefore ? cutBefore.at : fs.statSync(file).size;
+                fork = t.transcript.format === 'codex' ? forkCodex(file, cutAt) : forkClaude(file, cutAt);
+            }
+            log(`${agent} forked ${path.basename(file)} → ${path.basename(fork.file)}`);
+        }
+        let newPane = '';
+        try {
+            const tabRes = (await this.call('tab.create', { workspace_id: wsId, ...(cwd ? { cwd } : {}), focus: false }, 15_000)) as {
+                pane_id?: string;
+                pane?: { pane_id?: string };
+                tab?: { panes?: { pane_id?: string }[]; pane_id?: string };
+            };
+            newPane = tabRes?.pane_id || tabRes?.pane?.pane_id || tabRes?.tab?.pane_id || tabRes?.tab?.panes?.[0]?.pane_id || '';
+            if (!newPane) throw new HerdrRpcError('branch_failed', 'could not open a new tab for the branch');
+            const launchedAt = Date.now();
+            const args = fork ? resumeArgs(agent, flags, fork.session) : flags;
+            const startParams = {
+                name: `${agent}-${crypto.randomBytes(4).toString('hex')}`,
+                kind: agent,
+                pane_id: newPane,
+                ...(args.length ? { args } : {}),
+                timeout_ms: 15_000,
+            };
+            let started = false;
+            let lastErr: unknown;
+            for (let attempt = 0; attempt < 30; attempt++) {
+                try {
+                    await this.call('agent.start', startParams, 25_000);
+                    started = true;
+                    break;
+                } catch (err) {
+                    lastErr = err;
+                    const msg = err instanceof Error ? err.message : String(err);
+                    if (/not an available shell/i.test(msg) && attempt < 29) {
+                        await new Promise(r => setTimeout(r, 500));
+                        continue;
+                    }
+                    throw err;
+                }
+            }
+            if (!started) throw lastErr ?? new HerdrRpcError('start_failed', 'agent did not start');
+            if (fork) {
+                const report =
+                    agent === 'claude'
+                        ? claudeSessionReport(newPane, fork.sessionId)
+                        : agent === 'codex'
+                          ? { pane_id: newPane, source: 'herdr:codex', agent: 'codex', seq: Date.now() * 1_000_000, agent_session_id: fork.sessionId }
+                          : piSessionReport(newPane, fork.sessionId, launchedAt * 1000, agent === 'omp' ? 'omp' : 'pi');
+                await this.call('pane.report_agent_session', report, 2_000).catch(err => log(`naming the branched session failed: ${err}`));
+            }
+            this.hub.kick();
+            log(`${agent} branched into ${newPane}${fork ? ` (${fork.sessionId})` : ' (fresh)'}`);
+            return { ok: true, pane_id: newPane, ...(fork ? { session_id: fork.sessionId } : {}), ...(text !== undefined ? { text } : {}) };
+        } catch (err) {
+            if (fork) fs.rmSync(fork.file, { force: true });
+            if (newPane) await this.call('pane.close', { pane_id: newPane }, 5_000).catch(() => {});
+            throw err;
+        }
+    }
+
     /** Drives agy's own /rewind to the message `back` from the end, checking the row it lands on. */
     private async agyRewind(paneId: string, back: number, text: string): Promise<void> {
         const send = (keys: string[]) => this.call('pane.send_keys', { pane_id: paneId, keys });
@@ -4506,6 +4624,20 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         } catch (err) {
             const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('rewind_failed', err instanceof Error ? err.message : String(err));
             console.warn(`[herdr] rewind ${pane} failed: ${e.code} ${e.message}`);
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
+    app.post('/api/herdr/branch', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        const message = typeof req.body?.message_id === 'string' ? req.body.message_id : '';
+        const mode = req.body?.mode === 'before' ? 'before' : 'after';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, message_id?, mode?}' } });
+        try {
+            await svc.prepareTranscript(pane);
+            res.json(await svc.branch(pane, message, mode));
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('branch_failed', err instanceof Error ? err.message : String(err));
+            console.warn(`[herdr] branch ${pane} failed: ${e.code} ${e.message}`);
             res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
         }
     });

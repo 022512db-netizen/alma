@@ -227,8 +227,27 @@ func hdcCiteSplit(text string) (quote, rest string, ok bool) {
 // hdcCiteRefKey is citeRefs' key for a quote.
 func hdcCiteRefKey(quote string) string { return string(hdcCiteQuoteNorm(quote)) }
 
-// hdcCiteLocate finds quote in the replies before items[upto]: the one
-// ref names when it holds that showing, else the nearest that holds the
+// hdcCiteItemText is the citable body of an assistant reply or user message
+// (empty for other kinds). User bubbles strip board context and leading cites.
+func hdcCiteItemText(it *herdr.ChatItem) string {
+	switch it.Kind {
+	case herdr.KindAssistant:
+		return it.Text
+	case herdr.KindUser:
+		if it.Queued {
+			return ""
+		}
+		shown, _ := bdSplitContext(hdcDisplayQueued(hdcUserText(it.Text)))
+		if _, rest, cited := hdcCiteSplitAll(shown); cited {
+			return rest
+		}
+		return shown
+	}
+	return ""
+}
+
+// hdcCiteLocate finds quote in the replies or messages before items[upto]: the
+// one ref names when it holds that showing, else the nearest that holds the
 // passage (its first showing). A cut quote ("…") is looked for by its head.
 func hdcCiteLocate(items []herdr.ChatItem, upto int, quote string, ref *hdcCiteRef) (idx, occ int, ok bool) {
 	q := hdcCiteQuoteNorm(quote)
@@ -237,10 +256,11 @@ func hdcCiteLocate(items []herdr.ChatItem, upto int, quote string, ref *hdcCiteR
 	}
 	upto = min(max(upto, 0), len(items))
 	count := func(i int, q []rune) int {
-		if items[i].Kind != herdr.KindAssistant {
+		src := hdcCiteItemText(&items[i])
+		if src == "" {
 			return 0
 		}
-		n, _ := hdcCiteNorm(hdcCitePlain(items[i].Text))
+		n, _ := hdcCiteNorm(hdcCitePlain(src))
 		return len(hdcRunesIndexAll(n, q))
 	}
 	if ref != nil {
@@ -347,8 +367,8 @@ func hdcCiteOcc(src string, q []rune, pre, post string, frac float32) int {
 }
 
 // hdcCiteFromSel is the cite a Quote of text (the selection's parts, over
-// r on screen) makes, when it is in one of the agent's replies; nil when
-// it is elsewhere (a tool's output, your own message).
+// r on screen) makes, when it is in a reply or user message; nil when
+// it is elsewhere (a tool's output).
 func (a *App) hdcCiteFromSel(ps *hdcPaneSt, text string, parts []ui.SelectedText, r ui.Rect) *hdcCite {
 	q := hdcCiteQuoteNorm(text)
 	if len(q) == 0 {
@@ -357,10 +377,11 @@ func (a *App) hdcCiteFromSel(ps *hdcPaneSt, text string, parts []ui.SelectedText
 	best, area := -1, float32(-1)
 	for i := range ps.citeItems {
 		it := &ps.citeItems[i]
-		if it.Kind != herdr.KindAssistant {
+		src := hdcCiteItemText(it)
+		if src == "" {
 			continue
 		}
-		n, _ := hdcCiteNorm(hdcCitePlain(it.Text))
+		n, _ := hdcCiteNorm(hdcCitePlain(src))
 		if len(hdcRunesIndexAll(n, q)) == 0 {
 			continue
 		}
@@ -368,7 +389,7 @@ func (a *App) hdcCiteFromSel(ps *hdcPaneSt, text string, parts []ui.SelectedText
 		if rr, ok := ps.citeRects[it.ID]; ok {
 			ov = x1RectOverlap(rr, r)
 		}
-		if ov >= area { // the reply under the selection; the latest of those that hold it
+		if ov >= area { // the message under the selection; the latest of those that hold it
 			best, area = i, ov
 		}
 	}
@@ -376,6 +397,7 @@ func (a *App) hdcCiteFromSel(ps *hdcPaneSt, text string, parts []ui.SelectedText
 		return nil
 	}
 	it := &ps.citeItems[best]
+	src := hdcCiteItemText(it)
 	pre, post := "", ""
 	if len(parts) > 0 {
 		first, last := parts[0], parts[len(parts)-1]
@@ -387,27 +409,27 @@ func (a *App) hdcCiteFromSel(ps *hdcPaneSt, text string, parts []ui.SelectedText
 	if rr, ok := ps.citeRects[it.ID]; ok && rr.H > 0 && r.H > 0 {
 		frac = min(max((r.Y+r.H/2-rr.Y)/rr.H, 0), 1)
 	}
-	occ := hdcCiteOcc(it.Text, q, pre, post, frac)
+	occ := hdcCiteOcc(src, q, pre, post, frac)
 	return hdcCiteMake(it, text, occ, parts)
 }
 
-// hdcCiteMake is the cite of showing occ of text in reply it.
+// hdcCiteMake is the cite of showing occ of text in message it.
 func hdcCiteMake(it *herdr.ChatItem, text string, occ int, parts []ui.SelectedText) *hdcCite {
 	text = strings.TrimSpace(text)
 	if r := []rune(text); len(r) > ctTextMax {
 		text = string(r[:ctTextMax-1]) + "…"
 	}
-	pre, suf := hdcCiteContext(it.Text, text, occ)
+	pre, suf := hdcCiteContext(hdcCiteItemText(it), text, occ)
 	if pre == "" && suf == "" && len(parts) > 0 {
 		pre, suf = ctContext(parts)
 	}
 	return &hdcCite{ct: msgCite{MessageID: it.ID, Text: text, Prefix: pre, Suffix: suf}, occ: occ}
 }
 
-// hdcCiteReply is Reply on a reply: the composer cites it whole (as
-// Alma's chat quotes a message: its excerpt).
+// hdcCiteReply is Reply on a reply or sent message: the composer cites it
+// whole (as Alma's chat quotes a message: its excerpt).
 func (a *App) hdcCiteReply(s *hdcState, ps *hdcPaneSt, it *herdr.ChatItem) {
-	ex := n3aReplyExcerpt(hdcCitePlain(it.Text))
+	ex := n3aReplyExcerpt(hdcCitePlain(hdcCiteItemText(it)))
 	if ex == "" {
 		return
 	}
@@ -448,7 +470,7 @@ func (a *App) hdcCiteHitFor(ps *hdcPaneSt, it *herdr.ChatItem, quote string) *hd
 	h := &hdcCiteHit{key: key, ct: msgCite{Text: quote}}
 	if idx, occ, ok := hdcCiteLocate(items, upto, quote, ref); ok {
 		h.ct.MessageID, h.occ, h.listed = items[idx].ID, occ, true
-		h.ct.Prefix, h.ct.Suffix = hdcCiteContext(items[idx].Text, quote, occ)
+		h.ct.Prefix, h.ct.Suffix = hdcCiteContext(hdcCiteItemText(&items[idx]), quote, occ)
 	}
 	if ps.citeHits == nil {
 		ps.citeHits = map[string]*hdcCiteHit{}

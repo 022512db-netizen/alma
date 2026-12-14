@@ -131,9 +131,13 @@ func TestHdcCiteDuplicatePassage(t *testing.T) {
 	if !h.listed || h.ct.MessageID != "a0" || h.occ != 1 {
 		t.Fatalf("hit = %+v", h)
 	}
-	// Selection outside any reply (your own message): no cite.
-	if (&App{}).hdcCiteFromSel(ps, "which ones", nil, ui.Rect{}) != nil {
-		t.Fatal("a passage of your own message is not a reply's cite")
+	// Selection in your own message cites that user message; selection
+	// outside any user/assistant message returns nil.
+	if ucs := (&App{}).hdcCiteFromSel(ps, "which ones", nil, ui.Rect{}); ucs == nil || ucs.ct.MessageID != "u1" {
+		t.Fatalf("user message cite = %+v, want u1", ucs)
+	}
+	if (&App{}).hdcCiteFromSel(ps, "text from a tool output not in any message", nil, ui.Rect{}) != nil {
+		t.Fatal("text outside user/assistant messages should not cite")
 	}
 }
 

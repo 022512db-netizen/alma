@@ -330,36 +330,82 @@ object HerdrQuote {
         return quote to lines.drop(i).joinToString("\n").trim()
     }
 
+    private val fenceOpenRe = Regex("```[A-Za-z0-9_+.-]*\\n?")
+    private val inlineCodeRe = Regex("`([^`]+)`")
+    private val imgRe = Regex("!\\[[^\\]]*\\]\\([^)]*\\)")
+    private val linkRe = Regex("\\[([^\\]]+)\\]\\(([^)]+)\\)")
+    private val blockquoteRe = Regex("(?m)^>\\s?")
+    private val headingRe = Regex("(?m)^#{1,6}\\s*")
+    private val emphasisRe = Regex("[*_]{1,3}([^*_]+)[*_]{1,3}")
+    private val bulletRe = Regex("(?m)^-\\s+")
+    private val orderedRe = Regex("(?m)^(\\d+)\\.\\s+")
+
+    /** Strips common Markdown syntax for "Copy as Plain Text" (mirrors desktop markdownToPlain). */
+    fun plainText(markdown: String): String {
+        var s = markdown.replace("\r\n", "\n").replace("\r", "")
+        s = fenceOpenRe.replace(s, "").replace("```", "")
+        s = inlineCodeRe.replace(s, "$1")
+        s = imgRe.replace(s, "")
+        s = linkRe.replace(s, "$1")
+        s = blockquoteRe.replace(s, "")
+        s = headingRe.replace(s, "")
+        s = emphasisRe.replace(s, "$1")
+        s = bulletRe.replace(s, "• ")
+        s = orderedRe.replace(s, "$1) ")
+        return s.trim()
+    }
+
+    /** Whole-message Reply excerpt for the composer's cite card (as Alma's Reply does). */
+    fun replyQuote(id: String, text: String, paneID: String): AgentQuote? {
+        val compact = Cite.flat(plainText(text)).trim()
+        if (compact.isEmpty()) return null
+        val excerpt = Cite.kept(compact)
+        return AgentQuote(Cite(id, paneID, excerpt), excerpt)
+    }
+
+    /** The citable body of an assistant reply or sent user message (stripping board context and leading cites). */
+    fun citableText(item: HerdrChatItem): String? {
+        val raw = item.text?.takeIf { it.isNotEmpty() } ?: return null
+        return when (item.kind) {
+            HerdrChatItem.Kind.Assistant -> raw
+            HerdrChatItem.Kind.User -> {
+                if (item.queued) return null
+                val said = BoardContext.split(raw).first
+                val body = splitAll(said)?.second ?: said
+                body.ifEmpty { null }
+            }
+            else -> null
+        }
+    }
+
     /** The cites of each message that quotes, by its id, one a quote: from
-     *  the latest earlier agent message holding the whole passage, with its
+     *  the latest earlier agent or user message holding the whole passage, with its
      *  context there; with no such message, a cite with no source (no jump). */
     fun cites(items: List<HerdrChatItem>, paneID: String): Map<String, List<Cite>> {
         val out = HashMap<String, List<Cite>>()
-        var assistantCount = 0
-        var lastAssistantId = ""
-        var lastAssistantHash = 0
+        var sourceCount = 0
+        var lastSourceId = ""
+        var lastSourceHash = 0
         items.forEachIndexed { i, item ->
-            if (item.kind == HerdrChatItem.Kind.Assistant) {
-                val t = item.text
-                if (!t.isNullOrEmpty()) {
-                    assistantCount++
-                    lastAssistantId = item.id
-                    lastAssistantHash = t.hashCode()
+            if (item.kind == HerdrChatItem.Kind.User) {
+                val text = item.text
+                if (text != null && mayStartWithQuote(text)) {
+                    splitAll(text)?.first?.let { qs ->
+                        out[item.id] = qs.map { q ->
+                            val cacheKey = CiteCacheKey(paneID, item.id, q, sourceCount, lastSourceId, lastSourceHash)
+                            synchronized(citeCache) { citeCache[cacheKey] } ?: run {
+                                val c = cite(q, items.subList(0, i), paneID)
+                                synchronized(citeCache) { citeCache[cacheKey] = c }
+                                c
+                            }
+                        }
+                    }
                 }
-                return@forEachIndexed
             }
-            if (item.kind != HerdrChatItem.Kind.User) return@forEachIndexed
-            val text = item.text ?: return@forEachIndexed
-            // Fast skip: a quote always starts with '>' after optional leading newlines.
-            if (!mayStartWithQuote(text)) return@forEachIndexed
-            val qs = splitAll(text)?.first ?: return@forEachIndexed
-            out[item.id] = qs.map { q ->
-                val cacheKey = CiteCacheKey(paneID, item.id, q, assistantCount, lastAssistantId, lastAssistantHash)
-                synchronized(citeCache) { citeCache[cacheKey] } ?: run {
-                    val c = cite(q, items.subList(0, i), paneID)
-                    synchronized(citeCache) { citeCache[cacheKey] = c }
-                    c
-                }
+            citableText(item)?.let { body ->
+                sourceCount++
+                lastSourceId = item.id
+                lastSourceHash = body.hashCode()
             }
         }
         return out
@@ -388,8 +434,7 @@ object HerdrQuote {
     fun cite(quote: String, earlier: List<HerdrChatItem>, paneID: String): Cite {
         val want = Cite.flat(quote)
         for (item in earlier.asReversed()) {
-            if (item.kind != HerdrChatItem.Kind.Assistant) continue
-            val text = item.text?.takeIf { it.isNotEmpty() } ?: continue
+            val text = citableText(item) ?: continue
             val (shown, flat) = shownAndFlat(text)
             if (!flat.contains(want)) continue
             Cite.quoting(quote, shown, messageId = item.id, threadId = paneID)?.let { return it }

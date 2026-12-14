@@ -974,6 +974,7 @@ private struct AgentChatView: View {
         var rewind: (String) -> Void = { _ in }
         var edit: (String) -> Void = { _ in }
         var retry: (String) -> Void = { _ in }
+        var branch: (String, HerdrRewind.BranchMode) -> Void = { _, _ in }
         var isListed: (String) -> Bool = { _ in false }
         var jump: (Cite) -> Void = { _ in }
         var openSubagent: (HerdrToolCall) -> Void = { _ in }
@@ -983,6 +984,7 @@ private struct AgentChatView: View {
         private(set) lazy var onRewind: (String) -> Void = { [weak self] in self?.rewind($0) }
         private(set) lazy var onEdit: (String) -> Void = { [weak self] in self?.edit($0) }
         private(set) lazy var onRetry: (String) -> Void = { [weak self] in self?.retry($0) }
+        private(set) lazy var onBranch: (String, HerdrRewind.BranchMode) -> Void = { [weak self] in self?.branch($0, $1) }
         private(set) lazy var jumper = CiteJumper(isListed: { [weak self] in self?.isListed($0) ?? false }, jump: { [weak self] in self?.jump($0) })
         private(set) lazy var onOpenSubagent: (HerdrToolCall) -> Void = { [weak self] in self?.openSubagent($0) }
         private(set) lazy var onSendPrompt: (String) -> Void = { [weak self] in self?.sendPrompt($0) }
@@ -994,6 +996,7 @@ private struct AgentChatView: View {
             let olderGroups: [AgentChatGroup]
             let liveGroups: [AgentChatGroup]
             let ends: [String: AgentTurnEnd]
+            let turnUsers: [String: String]
             let held: Set<String>
             let marks: [TurnRailMark]
             let firstLoadedUserId: String?
@@ -1043,6 +1046,8 @@ private struct AgentChatView: View {
             #endif
             let turn = AgentChatGroup.turn(items, sending: sending, opening: openers)
             let ends = AgentTurnEnd.ends(turn, working: working)
+            var turnUsers = AgentTurnEnd.turnUsers(turn)
+            if let old = cached?.turnUsers, old == turnUsers { turnUsers = old }
             let held = AgentChatGroup.held(turn, working: working)
             let marks = AgentRail.marks(items, sending: sending, all: turns)
             let firstLoadedUserId = items.first(where: { $0.kind == .user })?.id ?? sending.first?.id
@@ -1062,6 +1067,7 @@ private struct AgentChatView: View {
                 olderGroups: olderGroups,
                 liveGroups: liveGroups,
                 ends: ends,
+                turnUsers: turnUsers,
                 held: held,
                 marks: marks,
                 firstLoadedUserId: firstLoadedUserId,
@@ -1127,6 +1133,7 @@ private struct AgentChatView: View {
     /// to change, a resend under way (one at a time), one that didn't go.
     @State private var editing: HerdrEdit?
     @State private var resending = false
+    @State private var branching = false
     @State private var resendFailure: ResendFailure?
     /// A cite card tapped: the jump to its source, and the source's
     /// passage marked (or, not found there, the row lit) for a moment.
@@ -1622,6 +1629,29 @@ private struct AgentChatView: View {
 
     /// Its messages can be rewound to (AgentRewind.swift), as on the desktop.
     private var rewindable: Bool { HerdrRewind.rewindable(pane) }
+    /// Its session can be forked into a new tab (POST /api/herdr/branch).
+    private var branchable: Bool { HerdrRewind.branchable(pane) }
+
+    /// Branch: fork the session at `messageID` into a new tab and open it.
+    private func branch(_ messageID: String, mode: HerdrRewind.BranchMode) {
+        guard !branching else { return }
+        branching = true
+        Task {
+            defer { branching = false }
+            do {
+                let done = try await HerdrRewind.branch(agents.backend, pane: pane.id, message: messageID, mode: mode)
+                if let text = done.text, !text.isEmpty {
+                    AgentComposerDrafts.saveText(done.paneID, text, mac: computer ?? MacScope.current)
+                }
+                Haptics.impact(.light)
+                app.requestedPush = true
+                app.requestedThreadId = AgentRoute.pane(HerdrScope.scoped(done.paneID, computer))
+            } catch {
+                Haptics.notify(.error)
+                resendFailure = ResendFailure(message: error.localizedDescription, text: nil)
+            }
+        }
+    }
 
     /// Edit: the message back in the composer, its quote over it, as a
     /// rewind brings it back; sent, it goes in its own place (resend).
@@ -2094,10 +2124,13 @@ private struct AgentChatView: View {
                 }
                 .environment(\.commandRuns, derived.runs)
                 .environment(\.herdrCites, derived.cites)
+                .environment(\.herdrTurnUsers, derived.turnUsers)
                 .environment(\.herdrQuote, actions.onQuote)
                 .environment(\.herdrRewind, rewindable ? actions.onRewind : nil)
                 .environment(\.herdrEdit, rewindable ? actions.onEdit : nil)
                 .environment(\.herdrRetry, rewindable ? actions.onRetry : nil)
+                .environment(\.herdrBranch, branchable ? actions.onBranch : nil)
+                .environment(\.herdrBranching, branching)
                 .environment(\.citeJumper, actions.jumper)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .readableColumn()
@@ -2412,6 +2445,7 @@ private struct AgentChatView: View {
         actions.rewind = { id in rewinding = RewindRequest(messageID: id) }
         actions.edit = { id in beginEdit(id) }
         actions.retry = { id in resend(id) }
+        actions.branch = { id, mode in branch(id, mode: mode) }
         actions.isListed = { [model] id in model.items.contains { $0.id == id } }
         actions.jump = { cite in citeJump = AgentCiteJump(cite: cite) }
         actions.openSubagent = { openSubagent = $0 }

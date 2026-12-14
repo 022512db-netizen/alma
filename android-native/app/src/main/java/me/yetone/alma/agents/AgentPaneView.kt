@@ -689,7 +689,35 @@ private fun AgentChatView(
     /** Rewind (AgentRewind.kt): from a message's menu or /rewind. */
     val rewind = remember(pane.id) { AgentRewindState(pageScope) }
     val canRewind = HerdrRewind.rewindable(pane)
+    val canBranch = HerdrRewind.branchable(pane)
     val openRewind: (String?) -> Unit = { message -> rewind.open(agents.backend, pane.id, message) }
+    var branching by remember(pane.id) { mutableStateOf(false) }
+    val nav = LocalNav.current
+    fun branch(messageID: String, mode: String) {
+        if (branching) return
+        val p = latestPane
+        branching = true
+        sendScope.launch {
+            try {
+                val res = agents.backend.branch(p.id, messageID, mode)
+                if (!res.text.isNullOrEmpty()) {
+                    AgentComposerDrafts.saveText(agents.pairingId, res.paneID, res.text)
+                }
+                Haptics.impact(Haptics.Impact.Light)
+                nav?.push(AgentRoute.pane(HerdrScope.scoped(res.paneID, computer)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Haptics.notify(Haptics.Notify.Error)
+                restoredPrompt = RestoredPrompt("", replace = true, error = HerdrResend.errorText(e))
+            } finally {
+                branching = false
+            }
+        }
+    }
+    val branchActions = remember(pane.id, canBranch, branching) {
+        if (!canBranch) null else HerdrBranchActions(branching) { id, mode -> branch(id, mode) }
+    }
     /** A sent message being rewritten in the composer (its menu's Edit). */
     var editing by remember(pane.id) { mutableStateOf<HerdrEdit?>(null) }
     /** Retry, or an edit sent (AgentResend.kt): the conversation back to
@@ -1111,7 +1139,7 @@ private fun AgentChatView(
                 Box(Modifier.fillMaxSize().padding(top = top).bottomInset(insetDp), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't load the chat", "wifi.exclamationmark", phase.message)
                 }
-            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions) {
+            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -1382,6 +1410,7 @@ private fun AgentTranscript(
     }
     val turn = remember(model.items, model.sending, turnOpeners) { AgentChatGroup.turn(model.items, model.sending, turnOpeners) }
     val ends = remember(turn, working) { AgentTurnEnd.ends(turn, working) }
+    val turnUsers = remember(turn) { AgentTurnEnd.turnUsers(turn) }
     val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
     val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
 
@@ -1657,6 +1686,7 @@ private fun AgentTranscript(
     CompositionLocalProvider(
         LocalHerdrPaneID provides model.paneID,
         LocalHerdrCites provides cites,
+        LocalHerdrTurnUsers provides turnUsers,
         LocalHerdrQuote provides onQuote,
         LocalCiteJumper provides jumper,
         // The same lambda each time: a new one, through a static local,

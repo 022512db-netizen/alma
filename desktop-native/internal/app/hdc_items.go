@@ -454,6 +454,12 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				rest = shown
 			}
 			bubble := ui.Column(c.Key("bubble")).MaxWidthPercent(100).Shrink(1).Radius(13).Background(p.Muted).Padding(8.125, 11.375).Selectable()
+			if it.ID != "" {
+				if ps.citeRects == nil {
+					ps.citeRects = map[string]ui.Rect{}
+				}
+				ps.citeRects[it.ID] = bubble.Bounds()
+			}
 			w3Bubble(bubble, p) // w3_retro.go: the retro bubble, as Alma's user messages
 			bubble.Children(func() {
 				for i, quote := range quotes {
@@ -466,6 +472,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 					return
 				}
 				defer a.findMD(&md.user, it.ID, "u")() // hdc_find.go
+				defer a.hdcCiteMarkMD(c, p, ps, &md.user, it.ID)()
 				markdown.View(c, hdcLinkedMarkdown(rest), &md.user)
 			})
 			if shown == "" && !cited {

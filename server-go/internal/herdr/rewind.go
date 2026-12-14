@@ -522,6 +522,16 @@ func isoUTC(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000
 // ForkPi is forkPi: pi's (or omp's) session file branched off just before
 // messageID, as a new session file beside it.
 func ForkPi(file, messageID, newID string, now time.Time) (Fork, error) {
+	return forkPiAt(file, messageID, newID, now, false)
+}
+
+// ForkPiTail is forkPiTail: pi's (or omp's) session file branched off at
+// its latest entry (keeping the whole conversation up to now).
+func ForkPiTail(file, newID string, now time.Time) (Fork, error) {
+	return forkPiAt(file, "", newID, now, true)
+}
+
+func forkPiAt(file, messageID, newID string, now time.Time, includeTarget bool) (Fork, error) {
 	if newID == "" {
 		newID = randomUUID()
 	}
@@ -536,6 +546,7 @@ func ForkPi(file, messageID, newID string, now time.Time) (Fork, error) {
 		e *jsonx.Object
 	}
 	entries := map[string]entry{}
+	lastID := ""
 	parsed := make([]any, len(lines))
 	has := make([]bool, len(lines))
 	for i, line := range lines {
@@ -555,17 +566,26 @@ func ForkPi(file, messageID, newID string, now time.Time) (Fork, error) {
 			header = i
 		} else if id, ok := e.Val("id").(string); ok {
 			entries[id] = entry{i, e}
+			lastID = id
 		}
 	}
 	if header < 0 {
 		return Fork{}, errors.New("the session has no header")
 	}
-	target, ok := entries[messageID]
+	targetID := messageID
+	if targetID == "" {
+		targetID = lastID
+		includeTarget = true
+	}
+	target, ok := entries[targetID]
 	if !ok {
 		return Fork{}, errors.New("the message is not in the session")
 	}
 	var chain []int
-	seen := map[string]bool{}
+	if includeTarget {
+		chain = append(chain, target.i)
+	}
+	seen := map[string]bool{targetID: true}
 	for id, _ := target.e.Val("parentId").(string); id != "" && !seen[id]; {
 		seen[id] = true
 		hit, ok := entries[id]

@@ -36,6 +36,8 @@ type hdcState struct {
 	handedSending map[string]string
 	// rewind: the Rewind dialog (hdc_rewind.go).
 	rewind hdcRewindSt
+	// msgMenu: the per-message "More" menu (hdc_msgmenu.go).
+	msgMenu hdcMsgMenuSt
 }
 
 var (

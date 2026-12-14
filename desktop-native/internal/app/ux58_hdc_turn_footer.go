@@ -1,14 +1,17 @@
 package app
 
-// ---- ux58: a herdr chat turn's footer ----
+// ---- ux58: a herdr chat turn's footer & message card actions ----
 //
-// T3Code ends an agent's reply with a copy button and when it was said,
-// and the turn with how long it worked; Alma's own chat does the same. A
-// herdr chat's text could only be selected by hand, its times weren't
-// shown, and the stopwatch went with the working bar. Now the last reply
-// of a finished turn carries "Worked for 4m 12s" and, on hover, Copy (the
-// turn's whole reply) and the time; a sent message shows Copy and its
-// time on hover too.
+// Aligns herdr chat's user and assistant message cards with Alma's own
+// ChatMessageCard:
+//   - Finished turn footer: "+N −M" changes (persistent), hover actions
+//     (Reply, Copy, Read Aloud, Live Translate, Retry, More menu, Time),
+//     and the centred "Worked for" divider below.
+//   - Intermediate assistant replies (before tool calls in a multi-step
+//     turn): their own compact hover action row (Reply, Copy, Read Aloud,
+//     Live Translate, Retry, More menu, Time).
+//   - User bubbles: hover actions (Time, Reply, Copy, Retry, Edit,
+//     Rewind to here, More menu).
 
 import (
 	"strings"
@@ -27,6 +30,15 @@ type ux58End struct {
 	worked time.Duration    // from the message that started it to its last item
 	at     time.Time        // the last reply's time
 	files  []hdcChangedFile // what the turn changed (hdc_changed.go)
+	user   *herdr.ChatItem  // the sent message that started this turn (nil if none)
+}
+
+func ux58TurnUserItem(it *herdr.ChatItem) *herdr.ChatItem {
+	if it == nil || it.Kind != herdr.KindUser || it.Queued || strings.HasPrefix(it.ID, "sending:") || it.ID == "" {
+		return nil
+	}
+	cp := *it
+	return &cp
 }
 
 // ux58Ends maps the last reply of each finished turn to the turn. The turn
@@ -38,9 +50,10 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 	lastID := ""
 	var lastAt time.Time
 	var chg hdcChanges
+	var turnUser *herdr.ChatItem
 	flush := func() {
 		if lastID != "" {
-			e := ux58End{text: strings.Join(texts, "\n\n"), at: lastAt, files: chg.files}
+			e := ux58End{text: strings.Join(texts, "\n\n"), at: lastAt, files: chg.files, user: turnUser}
 			if !start.IsZero() && last.After(start) {
 				e.worked = last.Sub(start)
 			}
@@ -53,6 +66,7 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 		if it.Kind == herdr.KindUser && !it.Queued {
 			flush()
 			start, last = it.Time, time.Time{}
+			turnUser = ux58TurnUserItem(it)
 			continue
 		}
 		if !it.Time.IsZero() {
@@ -70,6 +84,24 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 		flush()
 	}
 	return ends
+}
+
+// ux58TurnUsers maps every assistant item ID in items to the non-queued,
+// non-sending user message that opened its turn.
+func ux58TurnUsers(items []herdr.ChatItem) map[string]*herdr.ChatItem {
+	out := map[string]*herdr.ChatItem{}
+	var cur *herdr.ChatItem
+	for i := range items {
+		it := &items[i]
+		if it.Kind == herdr.KindUser && !it.Queued {
+			cur = ux58TurnUserItem(it)
+			continue
+		}
+		if it.Kind == herdr.KindAssistant && cur != nil {
+			out[it.ID] = cur
+		}
+	}
+	return out
 }
 
 // ux58Copy is the copy button: a check and green for a moment once it has.
@@ -96,40 +128,97 @@ func ux58Time(c *ui.Context, p *theme.Palette, t time.Time) {
 	ui.MarkBlock(ui.Text(c, clockTime(at)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Tooltip(fxSentAtFull(at)), true)
 }
 
+// ux58ReplyActions builds the shared assistant-reply hover action cluster
+// (Reply, Copy, Read Aloud, Live Translate, Retry, More, Time).
+func (a *App) ux58ReplyActions(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, text string, at time.Time, turnUser *herdr.ChatItem, hovered bool, reply func()) {
+	copyKey := "ux58:" + id
+	ttsKey := "hdc:" + id
+	menuKey := "ux58:" + id
+	mm := &a.hdcSt().msgMenu
+	acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
+	toolbarFade(acts, hovered || a.ux21Copied(c, copyKey) || a.hdcTTSActive(ttsKey) || mm.open == menuKey)
+	acts.Children(func() {
+		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		if reply != nil {
+			if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
+				reply()
+			}
+		}
+		a.ux58Copy(c, p, copyKey, text)
+		a.hdcReadAloud(c, p, btn, ttsKey, text)
+		a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
+		canRewind := ps != nil && hdcRewindable(ps.sel) && turnUser != nil
+		if canRewind {
+			busy := a.hdcSt().draft(ps.key).sending
+			rb := btn
+			rb.disabled = busy
+			if rb.build(c.Key("ux58-retry"), p, hdciRotateCw, i18n.T("common.retry", "Retry")).Clicked() && !busy {
+				a.hdcRetry(ps, turnUser)
+			}
+		}
+		more := btn.build(c.Key("ux58-more"), p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+		if more.Clicked() {
+			mm.open = menuKey
+		}
+		rewindID := ""
+		branchID := id
+		if turnUser != nil {
+			rewindID = turnUser.ID
+		}
+		a.hdcMessageMenu(c, p, ps, more, hdcMsgMenuOpts{
+			key:        menuKey,
+			text:       text,
+			at:         at,
+			isUser:     false,
+			ttsKey:     ttsKey,
+			reply:      reply,
+			retryUser:  turnUser,
+			rewindID:   rewindID,
+			branchID:   branchID,
+			branchMode: "after",
+		})
+		if !at.IsZero() {
+			ui.Row(c).MarginStart(3.25).AlignItems(ui.Center).Children(func() {
+				ux58Time(c, p, at)
+			})
+		}
+	})
+}
+
 // ux58Footer is what closes a finished turn, under its last reply: the
 // reply's actions on hover, with the turn's "+N −M" (hdc_changed.go) when
 // it changed files, then Worked for as a centred divider, hairlines either
 // side, that sets the turn apart from the next one.
-// reply, when set, is Reply among the hover actions (hdc_cite.go).
-func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, id string, e ux58End, hovered bool, reply, changes func()) {
+func (a *App) ux58Footer(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, e ux58End, hovered bool, reply, changes func()) {
 	worked := e.worked >= 10*time.Second
 	ui.Column(c.Key("ux58-end")).FillWidth().Children(func() {
-		// The changes stat lasts; Copy and the time fade in after it on
-		// hover, so nothing moves.
+		// The changes stat lasts; actions fade in after it on hover, so nothing moves.
 		ui.Row(c.Key("ux58-foot")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
 			if changes != nil {
 				changes()
 			}
-			acts := ui.Row(c.Key("acts")).Gap(3.25).AlignItems(ui.Center)
+			wrap := ui.Row(c.Key("acts-wrap")).AlignItems(ui.Center)
 			if len(e.files) > 0 {
-				acts.MarginStart(6.5)
+				wrap.MarginStart(6.5)
 			}
-			toolbarFade(acts, hovered || a.ux21Copied(c, "ux58:"+id))
-			acts.Children(func() {
-				ux58Time(c, p, e.at)
-				a.ux58Copy(c, p, "ux58:"+id, e.text)
-				btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
-				a.ltButton(c, p, btn) // lt_live.go: Original → Bilingual → Translation
-				if reply != nil {
-					if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
-						reply()
-					}
-				}
+			wrap.Children(func() {
+				a.ux58ReplyActions(c, p, ps, id, e.text, e.at, e.user, hovered, reply)
 			})
 		})
 		if worked {
 			ux58WorkedDivider(c, p, e.worked)
 		}
+	})
+}
+
+// ux58AssistantActs is the hover toolbar under an intermediate assistant
+// reply (one followed by tool calls or another reply in the same turn).
+func (a *App) ux58AssistantActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, turnUser *herdr.ChatItem, hovered bool, reply func()) {
+	if it == nil || strings.TrimSpace(it.Text) == "" {
+		return
+	}
+	ui.Row(c.Key("ux58-mid")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-6.5, 0, 0, 0).Children(func() {
+		a.ux58ReplyActions(c, p, ps, it.ID, it.Text, it.Time, turnUser, hovered, reply)
 	})
 }
 
@@ -147,18 +236,28 @@ func ux58WorkedDivider(c *ui.Context, p *theme.Palette, d time.Duration) {
 	})
 }
 
-// ux58UserActs is a sent message's time, Copy, Retry and Edit
-// (hdc_resend.go), Rewind (hdc_rewind.go), on hover, under it — as
-// Alma's own chat has them.
+// ux58UserActs is a sent message's time, Reply, Copy, Retry, Edit, Rewind
+// and More menu, on hover, under it — aligned with Alma's own msgUser.
 func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, hovered bool) {
 	key := "ux58u:" + it.ID
+	mm := &a.hdcSt().msgMenu
 	row := ui.Row(c.Key("ux58-user")).Height(iconBtn).Gap(3.25).AlignItems(ui.Center).Margin(-1.625, -3.25, 0, 0)
-	toolbarFade(row, hovered || a.ux21Copied(c, key))
+	toolbarFade(row, hovered || a.ux21Copied(c, key) || mm.open == key)
 	row.Children(func() {
 		ux58Time(c, p, it.Time)
-		a.ux58Copy(c, p, key, hdcUserText(it.Text))
-		if ps != nil && hdcRewindable(ps.sel) && !strings.HasPrefix(it.ID, "sending:") && !it.Queued {
-			btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		btn := ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)}
+		var reply func()
+		if ps != nil && hdcCiteItemText(it) != "" {
+			reply = func() { a.hdcCiteReply(a.hdcSt(), ps, it) }
+			if btn.build(c.Key("ux58-reply"), p, n3aIcReply, i18n.T("chat.reply.action", "Reply")).Clicked() {
+				reply()
+			}
+		}
+		text := hdcUserText(it.Text)
+		a.ux58Copy(c, p, key, text)
+		sent := !strings.HasPrefix(it.ID, "sending:") && !it.Queued
+		canRewind := ps != nil && hdcRewindable(ps.sel) && sent
+		if canRewind {
 			busy := a.hdcSt().draft(ps.key).sending
 			rb := btn
 			rb.disabled = busy
@@ -172,5 +271,26 @@ func (a *App) ux58UserActs(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *h
 				a.hdcOpenRewind(a.hdcSt(), ps, it.ID)
 			}
 		}
+		more := btn.build(c.Key("ux58-more"), p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
+		if more.Clicked() {
+			mm.open = key
+		}
+		var retryItem, editItem *herdr.ChatItem
+		rewindID, branchID := "", ""
+		if sent {
+			retryItem, editItem, rewindID, branchID = it, it, it.ID, it.ID
+		}
+		a.hdcMessageMenu(c, p, ps, more, hdcMsgMenuOpts{
+			key:        key,
+			text:       text,
+			at:         it.Time,
+			isUser:     true,
+			reply:      reply,
+			retryUser:  retryItem,
+			editUser:   editItem,
+			rewindID:   rewindID,
+			branchID:   branchID,
+			branchMode: "before",
+		})
 	})
 }

@@ -87,30 +87,67 @@ enum HerdrQuote {
         return (quote, lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// Strips common Markdown syntax for "Copy as Plain Text" (mirrors desktop markdownToPlain).
+    static func plainText(_ markdown: String) -> String {
+        var s = markdown.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "")
+        s = s.replacingOccurrences(of: "```[A-Za-z0-9_+.-]*\\n?", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "```", with: "")
+        s = s.replacingOccurrences(of: "`([^`]+)`", with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: "!\\[[^\\]]*\\]\\([^)]*\\)", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\[([^\\]]+)\\]\\(([^)]+)\\)", with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(?m)^>\\s?", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(?m)^#{1,6}\\s*", with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "[*_]{1,3}([^*_]+)[*_]{1,3}", with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(?m)^-\\s+", with: "• ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "(?m)^(\\d+)\\.\\s+", with: "$1) ", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whole-message Reply excerpt for the composer's cite card (as Alma's Reply does).
+    static func replyQuote(id: String, text: String, paneID: String) -> AgentQuote? {
+        let plain = plainText(text)
+        let compact = Cite.flat(plain)
+        guard !compact.isEmpty else { return nil }
+        let excerpt = compact.count > Cite.textMax ? String(compact.prefix(Cite.textMax - 1)) + "…" : compact
+        return AgentQuote(cite: Cite(messageId: id, threadId: paneID, text: excerpt), text: excerpt)
+    }
+
+    /// The citable body of an assistant reply or user message (stripping board context and leading cites).
+    static func citableText(_ item: HerdrChatItem) -> String? {
+        guard let raw = item.text, !raw.isEmpty else { return nil }
+        switch item.kind {
+        case .assistant: return raw
+        case .user:
+            guard !item.queued else { return nil }
+            let (said, _) = BoardContext.split(raw)
+            let body = splitAll(said)?.rest ?? said
+            return body.isEmpty ? nil : body
+        default: return nil
+        }
+    }
+
     /// The cite of each message that quotes, by its id: from the latest
-    /// earlier agent message holding the whole passage, with its context
+    /// earlier agent or user message holding the whole passage, with its context
     /// there; with no such message, a cite with no source (no jump).
     @MainActor static func cites(in items: [HerdrChatItem], paneID: String) -> [String: [Cite]] {
         var out: [String: [Cite]] = [:]
-        var assistantCount = 0
-        var lastAssistantId = ""
-        var lastAssistantHash = 0
+        var sourceCount = 0
+        var lastSourceId = ""
+        var lastSourceHash = 0
         for (i, item) in items.enumerated() {
-            if item.kind == .assistant {
-                if let t = item.text, !t.isEmpty {
-                    assistantCount += 1
-                    lastAssistantId = item.id
-                    lastAssistantHash = t.hashValue
+            if item.kind == .user, let text = item.text, mayStartWithQuote(text), let qs = splitAll(text)?.quotes {
+                out[item.id] = qs.map { q in
+                    let key = "\(paneID)\0\(item.id)\0\(q)\0\(sourceCount)\0\(lastSourceId)\0\(lastSourceHash)" as NSString
+                    if let hit = citeCache.object(forKey: key) { return hit.cite }
+                    let resolved = cite(quote: q, in: items[..<i], paneID: paneID)
+                    citeCache.setObject(CiteBox(resolved), forKey: key)
+                    return resolved
                 }
-                continue
             }
-            guard item.kind == .user, let text = item.text, mayStartWithQuote(text), let qs = splitAll(text)?.quotes else { continue }
-            out[item.id] = qs.map { q in
-                let key = "\(paneID)\0\(item.id)\0\(q)\0\(assistantCount)\0\(lastAssistantId)\0\(lastAssistantHash)" as NSString
-                if let hit = citeCache.object(forKey: key) { return hit.cite }
-                let resolved = cite(quote: q, in: items[..<i], paneID: paneID)
-                citeCache.setObject(CiteBox(resolved), forKey: key)
-                return resolved
+            if let body = citableText(item) {
+                sourceCount += 1
+                lastSourceId = item.id
+                lastSourceHash = body.hashValue
             }
         }
         return out
@@ -133,8 +170,8 @@ enum HerdrQuote {
 
     @MainActor static func cite(quote: String, in earlier: ArraySlice<HerdrChatItem>, paneID: String) -> Cite {
         let want = Cite.flat(quote)
-        for item in earlier.reversed() where item.kind == .assistant {
-            guard let text = item.text, !text.isEmpty else { continue }
+        for item in earlier.reversed() {
+            guard let text = citableText(item) else { continue }
             let entry = Self.shownEntry(text)
             guard entry.flat.contains(want) else { continue }
             if let c = Cite(quoting: quote, in: entry.shown, messageId: item.id, threadId: paneID) { return c }

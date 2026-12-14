@@ -345,6 +345,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		from--
 	}
 	ends := ux58Ends(all[from:wEnd], showsWorking && wEnd == len(all))
+	turnUsers := ux58TurnUsers(all[from:wEnd])
 	a.hdcTurnKeys(c, ps) // hdc_turnjump.go
 	inScroll := false    // the held older page is measured out of sight
 	renderGroupEl := func(g []herdr.ChatItem) (el ui.Element) {
@@ -378,8 +379,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						reply = func() { a.hdcCiteReply(s, ps, it) } // hdc_cite.go
 					}
 					// ux58_hdc_turn_footer.go, its "+N −M" and the files it shows from hdc_changed.go
-					a.ux58Footer(c, p, id, e, hov, reply, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
+					a.ux58Footer(c, p, ps, id, e, hov, reply, func() { a.hdcChangedStat(c, p, ps, id, e.files) })
 					a.hdcChangedCard(c, p, ps, id, e.files)
+				} else if it := &g[0]; !hdcIsStepsGroup(g) && it.Kind == herdr.KindAssistant && strings.TrimSpace(it.Text) != "" && !hdcStreaming(ps, it) {
+					reply := func() { a.hdcCiteReply(s, ps, it) }
+					a.ux58AssistantActs(c, p, ps, it, turnUsers[id], hov, reply)
 				}
 				if anchored != nil {
 					for _, it := range g {

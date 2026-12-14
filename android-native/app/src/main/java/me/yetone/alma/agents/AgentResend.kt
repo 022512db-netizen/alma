@@ -38,6 +38,14 @@ class HerdrResendActions(val edit: (HerdrEdit) -> Unit, val retry: (HerdrEdit) -
 
 val LocalHerdrResend = compositionLocalOf<HerdrResendActions?> { null }
 
+/** Branching a chat into a new tab at a message; null where unsupported. */
+class HerdrBranchActions(val branching: Boolean, val branch: (messageID: String, mode: String) -> Unit)
+
+val LocalHerdrBranch = compositionLocalOf<HerdrBranchActions?> { null }
+
+/** Maps each assistant item id to the user message that opened its turn. */
+val LocalHerdrTurnUsers = compositionLocalOf<Map<String, HerdrEdit>> { emptyMap() }
+
 object HerdrResend {
     /** How long a resend waits for a stopped agent to settle, and for the
      *  reopened one to take a message. */

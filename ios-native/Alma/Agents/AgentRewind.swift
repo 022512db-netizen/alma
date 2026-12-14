@@ -134,6 +134,8 @@ enum HerdrRewind {
     /// Whose chats can be rewound: the agents the desktop's builtin slash
     /// commands know (herdr.SlashAgent, BuiltinSlashCommands).
     static let agents: Set<String> = ["claude", "codex", "pi", "omp", "agy"]
+    /// Whose chats can be branched into a new tab (file-forkable sessions).
+    static let branchAgents: Set<String> = ["claude", "codex", "pi", "omp"]
 
     static func rewindable(_ pane: HerdrPane) -> Bool {
         rewindable(agent: pane.agent, sessionAgent: pane.sessionAgent)
@@ -143,6 +145,61 @@ enum HerdrRewind {
         // omp gives its sessions out as pi's.
         let who = agent == "omp" ? "omp" : (sessionAgent?.isEmpty == false ? sessionAgent : agent)
         return agents.contains(who ?? "")
+    }
+
+    static func branchable(_ pane: HerdrPane) -> Bool {
+        branchable(agent: pane.agent, sessionAgent: pane.sessionAgent)
+    }
+
+    static func branchable(agent: String?, sessionAgent: String?) -> Bool {
+        let who = agent == "omp" ? "omp" : (sessionAgent?.isEmpty == false ? sessionAgent : agent)
+        return branchAgents.contains(who ?? "")
+    }
+
+    enum BranchMode: String, Sendable {
+        case after, before
+    }
+
+    struct BranchDone: Equatable, Sendable {
+        let paneID: String
+        let sessionID: String?
+        let text: String?
+    }
+
+    static var branchTooOld: Failure { Failure(message: String(localized: "Update Alma on that computer to branch a chat.")) }
+
+    static func branchDone(status: Int, json: JSONValue?) throws -> BranchDone {
+        if status == 404 { throw branchTooOld }
+        if let e = json?["error"], e.object != nil {
+            let detail = e["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let msg = detail.isEmpty ? String(localized: "Couldn't create the branch.") : capitalized(detail)
+            throw Failure(message: msg, code: e["code"]?.string)
+        }
+        guard (200..<300).contains(status) else { throw Failure(message: String(localized: "The computer answered with HTTP \(status).")) }
+        guard let paneID = json?["pane_id"]?.string, !paneID.isEmpty else {
+            throw Failure(message: String(localized: "Couldn't create the branch."))
+        }
+        return BranchDone(paneID: paneID, sessionID: json?["session_id"]?.string, text: json?["text"]?.string)
+    }
+
+    /// Forks the pane's chat at `message` into a new tab (POST /api/herdr/branch).
+    static func branch(_ backend: any Backend, pane: String, message: String, mode: BranchMode) async throws -> BranchDone {
+        let key = Idempotency.newKey()
+        let body: JSONValue = .object(["pane_id": .string(pane), "message_id": .string(message), "mode": .string(mode.rawValue)])
+        let deadline = ContinuousClock.now + patience
+        while true {
+            do {
+                let r = try await backend.post("/api/herdr/branch", json: body, idempotencyKey: key)
+                return try branchDone(status: r.status, json: r.json)
+            } catch let failure as Failure {
+                throw failure
+            } catch {
+                guard error.isLinkDrop, !Task.isCancelled, ContinuousClock.now < deadline else {
+                    throw error.isLinkDrop ? Failure(message: String(localized: "Lost touch with the computer while branching. Check the chat.")) : error
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     /// The Mac's rewind error, as a sentence.
@@ -261,6 +318,10 @@ extension EnvironmentValues {
     /// Opens Rewind at a sent message (by its chat item id); nil where the
     /// chat can't be rewound.
     @Entry var herdrRewind: ((String) -> Void)? = nil
+    /// Branches the chat into a new tab at a message (id, mode); nil where unsupported.
+    @Entry var herdrBranch: ((String, HerdrRewind.BranchMode) -> Void)? = nil
+    /// Whether a branch request is currently in flight.
+    @Entry var herdrBranching: Bool = false
 }
 
 /// The rewind a chat asked for: at a message, or (nil) at the list of them.
