@@ -10,28 +10,67 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// frontmostAppNative is the PowerShell probe's answer read in-process:
-// the foreground window's process name (Get-Process's ProcessName, the
-// image's file name without ".exe"); "" with no foreground window (a
-// desktop switch). A PowerShell started every 3 s compiled its Add-Type
-// each time, took longer than the 2.5 s it was given on a busy machine and
-// was killed, and the app never changed (Discord: bennyshi2020).
-func frontmostAppNative() (string, bool, error) {
+var (
+	user32                   = windows.NewLazySystemDLL("user32.dll")
+	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
+)
+
+const maxWindowTitleChars = 4096
+
+// frontmostWindowNative reads the foreground window's process name
+// (Get-Process's ProcessName, the image's file name without ".exe") and
+// window title in-process via user32.dll; app is "" with no foreground
+// window (a desktop switch). A PowerShell started every 3 s compiled its
+// Add-Type each time, took longer than the 2.5 s it was given on a busy
+// machine and was killed, and the app never changed (Discord: bennyshi2020).
+func frontmostWindowNative() (string, string, bool, error) {
 	hwnd := windows.GetForegroundWindow()
 	if hwnd == 0 {
-		return "", true, nil
+		return "", "", true, nil
 	}
 	var pid uint32
 	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil {
-		return "", true, err
+		return "", "", true, err
 	}
 	if pid == 0 {
-		return "", true, nil
+		return "", "", true, nil
 	}
+	title := windowText(hwnd)
 	if name := processImageName(pid); name != "" {
-		return name, true, nil
+		return name, title, true, nil
 	}
-	return processSnapshotName(pid), true, nil
+	return processSnapshotName(pid), title, true, nil
+}
+
+// windowText reads a window's title bar text directly via GetWindowTextW.
+// Across processes Win32 reads the title from the window's internal state
+// without sending WM_GETTEXT, so it does not hang on unresponsive apps.
+func windowText(hwnd windows.HWND) string {
+	if hwnd == 0 {
+		return ""
+	}
+	n, _, _ := procGetWindowTextLengthW.Call(uintptr(hwnd))
+	if n == 0 {
+		return ""
+	}
+	bufLen := int(n) + 1
+	if bufLen > maxWindowTitleChars+1 {
+		bufLen = maxWindowTitleChars + 1
+	}
+	buf := make([]uint16, bufLen)
+	copied, _, _ := procGetWindowTextW.Call(
+		uintptr(hwnd),
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+	)
+	if copied == 0 {
+		return ""
+	}
+	if int(copied) > len(buf) {
+		copied = uintptr(len(buf))
+	}
+	return strings.TrimSpace(windows.UTF16ToString(buf[:copied]))
 }
 
 func processImageName(pid uint32) string {

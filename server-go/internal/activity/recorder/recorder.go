@@ -121,6 +121,9 @@ type Options struct {
 	// OCRBinary, InputMonitorBinary and BrowserTabBinary stand in for the
 	// compiled Swift helpers (tests); empty compiles them with swiftc.
 	OCRBinary, InputMonitorBinary, BrowserTabBinary string
+	// OCRFunc overrides platform OCR (tests). When set it runs in place of
+	// the macOS Swift helper and the Windows WinRT OcrEngine.
+	OCRFunc func(ctx context.Context, imagePath, langs string) (string, error)
 	// PrebuiltDir is the packaged helpers (resources/activity-helpers,
 	// cmd/activity-helpers): NAME beside the NAME.swift it was built from,
 	// used while that source is this one, so a Mac without swiftc (no
@@ -128,6 +131,9 @@ type Options struct {
 	PrebuiltDir string
 	// FocusPoll stands in for the PowerShell/xdotool probe off macOS.
 	FocusPoll func(ctx context.Context) (string, error)
+	// FocusWindowPoll stands in for the native app + window title probe
+	// off macOS (tests).
+	FocusWindowPoll func(ctx context.Context) (appName, windowTitle string, err error)
 	// Wlroots is the compositor on Linux (linuxscreen.Tools): grim's
 	// picture of the focused monitor and the focused window, where the X11
 	// grab and xdotool see no Wayland window. Nil: none.
@@ -166,6 +172,7 @@ type browserVisit struct {
 
 type windowTitleSeen struct {
 	app, title string
+	unrecorded bool
 }
 
 // Recorder is ActivityRecorderService.
@@ -222,6 +229,8 @@ type Recorder struct {
 	lastSensitiveAt     float64
 	focusPollWarned     bool
 	ocrBinary           string
+	winOcr              *winOcrRunner
+	closingWinOcr       []*winOcrRunner
 	inputMonitorBinary  string
 	browserTabCompiling bool
 }
@@ -416,10 +425,15 @@ func (r *Recorder) Close() {
 		r.disarm(t)
 	}
 	r.closed = true
+	closingOcr := r.closingWinOcr
+	r.closingWinOcr = nil
 	r.mu.Unlock()
 	r.cancel()
 	r.rot.close()
 	r.wg.Wait()
+	for _, w := range closingOcr {
+		w.wait()
+	}
 }
 
 // PowerEvent is the powerMonitor hooks: lock-screen and suspend lock,
@@ -509,6 +523,16 @@ func (r *Recorder) startLocked() {
 		}
 	} else {
 		r.startFocusPoller()
+		if p == "win32" && r.cfg.enableOcr && r.opt.OCRFunc == nil && winOcrSupported() {
+			runner := newWinOcrRunner(r.logf)
+			r.winOcr = runner
+			langs := r.cfg.ocrLanguages
+			r.async(func() {
+				ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
+				defer cancel()
+				_, _ = runner.Init(ctx, langs)
+			})
+		}
 	}
 
 	// Battery, Low Power Mode and thermal throttling slow or pause the
@@ -592,6 +616,7 @@ func (r *Recorder) stopLocked() {
 	r.flushPendingKeypresses()
 	r.clearAllTimers()
 	r.stopInputMonitor()
+	r.stopWinOcrLocked()
 	r.disarm(&r.focusPoll)
 	r.rot.stop()
 	r.closeCurrentSession("shutdown")
@@ -1099,9 +1124,12 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 	n := r.cfg.ocrN() * float64(r.pace(r.nowMs()).ocrStride)
 	r.snapshotsSinceOcr++
 	ocrBin := r.ocrBinary
+	ocrFn := r.opt.OCRFunc
+	winOcr := r.winOcr
 	// A heartbeat of an unchanged screen reads the same text again: skip it.
 	sameAsLast := dup != nil && dup.isDup
-	shouldOcr := r.cfg.enableOcr && ocrBin != "" && !sameAsLast && (n == 1 || float64(r.snapshotsSinceOcr) >= n)
+	hasOcr := ocrFn != nil || ocrBin != "" || winOcr != nil
+	shouldOcr := r.cfg.enableOcr && hasOcr && !sameAsLast && (n == 1 || float64(r.snapshotsSinceOcr) >= n)
 	langs := r.cfg.ocrLanguages
 	if shouldOcr {
 		r.snapshotsSinceOcr = 0
@@ -1110,9 +1138,23 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 	if !shouldOcr {
 		return nil
 	}
-	text, err := r.runOcr(ocrBin, filePath, langs)
+	var text string
+	switch {
+	case ocrFn != nil:
+		ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
+		text, err = ocrFn(ctx, filePath, langs)
+		cancel()
+	case ocrBin != "":
+		text, err = r.runOcr(ocrBin, filePath, langs)
+	case winOcr != nil:
+		ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
+		text, err = winOcr.Recognize(ctx, img, filePath, langs)
+		cancel()
+	}
 	if err != nil {
-		r.logf("[ActivityRecorder] OCR error: %v", err)
+		if !errors.Is(err, errWinOCRUnavailable) && !errors.Is(err, errWinOCRClosed) {
+			r.logf("[ActivityRecorder] OCR error: %v", err)
+		}
 		return nil
 	}
 	if t := jsonx.TrimJS(text); t != "" {
@@ -1460,7 +1502,7 @@ func (r *Recorder) startFocusPoller() {
 
 func (r *Recorder) pollFrontmostWindow() {
 	p := r.platform()
-	if p != "win32" && p != "linux" && r.opt.FocusPoll == nil {
+	if p != "win32" && p != "linux" && r.opt.FocusPoll == nil && r.opt.FocusWindowPoll == nil {
 		return
 	}
 	r.async(func() {
@@ -1471,14 +1513,16 @@ func (r *Recorder) pollFrontmostWindow() {
 		}
 		ctx, cancel := context.WithTimeout(r.ctx, focusPollTimeout)
 		defer cancel()
-		var out string
+		var out, titleOut string
 		var err error
 		native := false
-		if r.opt.FocusPoll == nil && p == "win32" {
-			out, native, err = frontmostAppNative() // focus_windows.go
+		if r.opt.FocusWindowPoll == nil && r.opt.FocusPoll == nil && p == "win32" {
+			out, titleOut, native, err = frontmostWindowNative() // focus_windows.go
 		}
 		switch {
 		case native:
+		case r.opt.FocusWindowPoll != nil:
+			out, titleOut, err = r.opt.FocusWindowPoll(ctx)
 		case r.opt.FocusPoll != nil:
 			out, err = r.opt.FocusPoll(ctx)
 		case p == "win32":
@@ -1499,7 +1543,7 @@ func (r *Recorder) pollFrontmostWindow() {
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.closed {
+		if r.closed || r.screenLocked {
 			return
 		}
 		if err != nil {
@@ -1514,10 +1558,55 @@ func (r *Recorder) pollFrontmostWindow() {
 			return
 		}
 		name := jsonx.TrimJS(out)
-		if name != "" && !sameValue(name, r.front.appName) {
+		if name == "" {
+			return
+		}
+		if !sameValue(name, r.front.appName) {
 			r.onFrontmostChanged(name, name)
 		}
+		r.recordPolledWindowTitle(name, jsonx.TrimJS(titleOut))
 	})
+}
+
+func (r *Recorder) recordPolledWindowTitle(app, title string) {
+	if title == "" || r.cfg.sensitive(app) {
+		return
+	}
+	prev := r.lastWindowTitle
+	if prev != nil && prev.app == app && prev.title == title && (!prev.unrecorded || r.sessionID == "") {
+		return
+	}
+	if r.sessionID == "" {
+		// Keep the latest title for the next snapshot even while idle; once a
+		// session is open, emit the window_title event too.
+		r.lastWindowTitle = &windowTitleSeen{app: app, title: title, unrecorded: true}
+		return
+	}
+	d := jsonx.NewObject()
+	d.Set("title", title)
+	d.Set("bundleId", app)
+	d.Set("source", "window")
+	if err := r.st.insertEvent(r.sessionID, r.nowMs(), "window_title", app, d); err != nil {
+		return
+	}
+	r.lastWindowTitle = &windowTitleSeen{app: app, title: title}
+}
+
+func (r *Recorder) stopWinOcrLocked() {
+	if r.winOcr != nil {
+		r.winOcr.closeAsync()
+		r.closingWinOcr = append(r.closingWinOcr, r.winOcr)
+		r.winOcr = nil
+	}
+	if len(r.closingWinOcr) > 0 {
+		keep := r.closingWinOcr[:0]
+		for _, w := range r.closingWinOcr {
+			if !w.isDone() {
+				keep = append(keep, w)
+			}
+		}
+		r.closingWinOcr = keep
+	}
 }
 
 func runOut(ctx context.Context, name string, args ...string) (string, error) {
