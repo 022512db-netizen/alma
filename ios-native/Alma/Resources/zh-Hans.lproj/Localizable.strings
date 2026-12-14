@@ -1672,6 +1672,12 @@
 "lead.unpaired" = "先把 %@ 和这台手机配对，才能打开它。";
 "lead.open" = "查看线程";
 "lead.mode" = "Lead 模式";
+"lead.threadsHeader" = "线程";
+"lead.sort" = "排序";
+"lead.sort.running" = "运行中优先";
+"lead.sort.newest" = "最新创建";
+"lead.sort.oldest" = "最早创建";
+"lead.sort.recent" = "最近活跃";
 "lead.archived" = "已归档（%lld）";
 "lead.unarchive" = "取消归档";
 "lead.failed" = "没能修改 Lead";

@@ -1,6 +1,7 @@
 package me.yetone.alma.lead
 
 import me.yetone.alma.networking.LeadAgentOption
+import me.yetone.alma.networking.LeadChild
 import me.yetone.alma.networking.LeadComputer
 import me.yetone.alma.networking.LeadHandoffTo
 import me.yetone.alma.networking.LeadJson
@@ -178,5 +179,126 @@ class LeadTest {
         // A computer this phone isn't paired with, or nothing to open.
         assertNull(Lead.target(LeadOpen(pane = "p1", computer = LeadComputer("0000000000000000", "Elsewhere")), null, known))
         assertNull(Lead.target(LeadOpen(), null, known))
+    }
+
+    private fun child(ref: String, n: Int, state: String, updatedAt: Long = 0L, archived: Boolean = false) = LeadChild(
+        ref = ref,
+        n = n,
+        agent = "claude",
+        kind = "herdr",
+        computer = null,
+        title = "Thread $n",
+        origin = "spawn",
+        state = state,
+        lastReply = null,
+        updatedAt = updatedAt,
+        archived = archived,
+        open = LeadOpen(pane = ref),
+    )
+
+    @Test fun threadSortRunningFirst() {
+        val children = listOf(
+            child("herdr:p1", 1, "done", now + 100),
+            child("herdr:p2", 2, "needs_you", now + 50),
+            child("herdr:p3", 3, "working", now + 200),
+            child("herdr:p4", 4, "error", now + 300),
+            child("herdr:p5", 5, "starting", now + 10),
+            child("herdr:p6", 6, "needs_you", now + 1),
+            child("herdr:p7", 7, "idle", now + 400),
+            child("herdr:p8", 8, "working", now + 20),
+            child("herdr:p9", 9, "stopped", now + 500),
+            child("herdr:p10", 10, "missing", now + 600),
+            child("herdr:p11", 11, "future_state", now + 700),
+        )
+        // needs_you (6, 2) -> working/starting (8, 5, 3) -> error (4) -> finished/other (11, 10, 9, 7, 1)
+        assertEquals(listOf(6, 2, 8, 5, 3, 4, 11, 10, 9, 7, 1), LeadThreadSort.Running.sort(children).map { it.n })
+    }
+
+    @Test fun threadSortNewestAndOldest() {
+        val children = listOf(
+            child("herdr:p2", 2, "done", now + 500),
+            child("herdr:p5", 5, "working", now + 100),
+            child("herdr:p1", 1, "needs_you", now + 900),
+            child("herdr:p4", 4, "starting", now + 200),
+        )
+        assertEquals(listOf(5, 4, 2, 1), LeadThreadSort.Newest.sort(children).map { it.n })
+        assertEquals(listOf(1, 2, 4, 5), LeadThreadSort.Oldest.sort(children).map { it.n })
+    }
+
+    @Test fun threadSortRecentlyActive() {
+        val children = listOf(
+            child("herdr:p1", 1, "done", now + 900),
+            child("herdr:p2", 2, "working", now + 500),
+            child("herdr:p3", 3, "starting", now + 500),
+            child("herdr:p4", 4, "needs_you", 0L),
+        )
+        // Higher updatedAt first; tie breaks by higher n; missing updatedAt (0L) last.
+        assertEquals(listOf(1, 3, 2, 4), LeadThreadSort.Recent.sort(children).map { it.n })
+    }
+
+    @Test fun threadSortTieBreakersAndLinksHelpers() {
+        val ties = listOf(
+            child("herdr:b", 0, "working", now),
+            child("herdr:a", 0, "working", now),
+            child("herdr:c", 0, "working", now + 100),
+        )
+        assertEquals(listOf("herdr:c", "herdr:a", "herdr:b"), LeadThreadSort.Newest.sort(ties).map { it.ref })
+        assertEquals(listOf("herdr:a", "herdr:b", "herdr:c"), LeadThreadSort.Oldest.sort(ties).map { it.ref })
+        assertEquals(listOf("herdr:c", "herdr:a", "herdr:b"), LeadThreadSort.Running.sort(ties).map { it.ref })
+        assertEquals(listOf("herdr:c", "herdr:a", "herdr:b"), LeadThreadSort.Recent.sort(ties).map { it.ref })
+
+        val l = links(fixture)
+        // Fixture shown: n=1 (working, now-30s), n=2 (needs_you, now-180s), n=4 (done, now-90000s); archived: n=3.
+        assertEquals(listOf(2, 1, 4), l.shown(LeadThreadSort.Running).map { it.n })
+        assertEquals(listOf(4, 2, 1), l.shown(LeadThreadSort.Newest).map { it.n })
+        assertEquals(listOf(1, 2, 4), l.shown(LeadThreadSort.Oldest).map { it.n })
+        assertEquals(listOf(1, 2, 4), l.shown(LeadThreadSort.Recent).map { it.n })
+        assertEquals(listOf(3), l.archived(LeadThreadSort.Newest).map { it.n })
+    }
+
+    @Test fun threadSortPersistenceAndLocalization() {
+        val prevReader = LeadPrefs.reader
+        val prevWriter = LeadPrefs.writer
+        val store = mutableMapOf<String, String>()
+        try {
+            LeadPrefs.reader = { store[it] }
+            LeadPrefs.writer = { k, v -> if (v == null) store.remove(k) else store[k] = v }
+
+            LeadPrefs.reload()
+            assertEquals(LeadThreadSort.Running, LeadPrefs.sort)
+            for (mode in LeadThreadSort.entries) {
+                LeadPrefs.updateSort(mode)
+                assertEquals(mode.raw, store[LeadThreadSort.DEFAULTS_KEY])
+                LeadPrefs.reload()
+                assertEquals(mode, LeadPrefs.sort)
+            }
+            store[LeadThreadSort.DEFAULTS_KEY] = "unknown_future_mode"
+            LeadPrefs.reload()
+            assertEquals(LeadThreadSort.Default, LeadPrefs.sort)
+        } finally {
+            LeadPrefs.reader = prevReader
+            LeadPrefs.writer = prevWriter
+            LeadPrefs.reload()
+        }
+
+        // English (from @Before)
+        assertEquals("Running First", LeadThreadSort.Running.title)
+        assertEquals("Newest First", LeadThreadSort.Newest.title)
+        assertEquals("Oldest First", LeadThreadSort.Oldest.title)
+        assertEquals("Recently Active", LeadThreadSort.Recent.title)
+
+        // Chinese
+        Locale.setDefault(Locale.SIMPLIFIED_CHINESE)
+        assertEquals("运行中优先", LeadThreadSort.Running.title)
+        assertEquals("最新创建", LeadThreadSort.Newest.title)
+        assertEquals("最早创建", LeadThreadSort.Oldest.title)
+        assertEquals("最近活跃", LeadThreadSort.Recent.title)
+
+        // Japanese
+        Locale.setDefault(Locale.JAPAN)
+        assertEquals("実行中を先に", LeadThreadSort.Running.title)
+        assertEquals("新しい順", LeadThreadSort.Newest.title)
+        assertEquals("古い順", LeadThreadSort.Oldest.title)
+        assertEquals("最近の更新順", LeadThreadSort.Recent.title)
     }
 }

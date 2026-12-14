@@ -207,6 +207,103 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(backend.calls.last?.path, "/api/lead/start")
         XCTAssertEqual(model.error, Lead.unsupported)
     }
+
+    private func makeChild(ref: String, n: Int, state: String, updatedAtMs: Double? = nil, archived: Bool = false) throws -> LeadChild {
+        var obj: [String: JSONValue] = [
+            "ref": .string(ref),
+            "n": .number(Double(n)),
+            "agent": "claude",
+            "kind": "herdr",
+            "title": .string("Thread \(n)"),
+            "origin": "spawn",
+            "state": .string(state),
+            "archived": .bool(archived),
+            "open": ["pane": .string(ref)],
+        ]
+        if let updatedAtMs { obj["updatedAt"] = .number(updatedAtMs) }
+        return try XCTUnwrap(LeadChild(.object(obj)))
+    }
+
+    func testThreadSortRunningFirst() throws {
+        let base = 1_765_000_000_000.0
+        let children = try [
+            makeChild(ref: "herdr:p1", n: 1, state: "done", updatedAtMs: base + 100),
+            makeChild(ref: "herdr:p2", n: 2, state: "needs_you", updatedAtMs: base + 50),
+            makeChild(ref: "herdr:p3", n: 3, state: "working", updatedAtMs: base + 200),
+            makeChild(ref: "herdr:p4", n: 4, state: "error", updatedAtMs: base + 300),
+            makeChild(ref: "herdr:p5", n: 5, state: "starting", updatedAtMs: base + 10),
+            makeChild(ref: "herdr:p6", n: 6, state: "needs_you", updatedAtMs: base + 1),
+            makeChild(ref: "herdr:p7", n: 7, state: "idle", updatedAtMs: base + 400),
+            makeChild(ref: "herdr:p8", n: 8, state: "working", updatedAtMs: base + 20),
+            makeChild(ref: "herdr:p9", n: 9, state: "stopped", updatedAtMs: base + 500),
+            makeChild(ref: "herdr:p10", n: 10, state: "missing", updatedAtMs: base + 600),
+        ]
+        // needs_you (6, 2) -> working/starting (8, 5, 3) -> error (4) -> idle/done/stopped/missing (10, 9, 7, 1)
+        XCTAssertEqual(LeadThreadSort.running.sort(children).map(\.n), [6, 2, 8, 5, 3, 4, 10, 9, 7, 1])
+    }
+
+    func testThreadSortNewestAndOldest() throws {
+        let base = 1_765_000_000_000.0
+        let children = try [
+            makeChild(ref: "herdr:p2", n: 2, state: "done", updatedAtMs: base + 500),
+            makeChild(ref: "herdr:p5", n: 5, state: "working", updatedAtMs: base + 100),
+            makeChild(ref: "herdr:p1", n: 1, state: "needs_you", updatedAtMs: base + 900),
+            makeChild(ref: "herdr:p4", n: 4, state: "starting", updatedAtMs: base + 200),
+        ]
+        XCTAssertEqual(LeadThreadSort.newest.sort(children).map(\.n), [5, 4, 2, 1])
+        XCTAssertEqual(LeadThreadSort.oldest.sort(children).map(\.n), [1, 2, 4, 5])
+    }
+
+    func testThreadSortRecentlyActive() throws {
+        let base = 1_765_000_000_000.0
+        let children = try [
+            makeChild(ref: "herdr:p1", n: 1, state: "done", updatedAtMs: base + 900),
+            makeChild(ref: "herdr:p2", n: 2, state: "working", updatedAtMs: base + 500),
+            makeChild(ref: "herdr:p3", n: 3, state: "starting", updatedAtMs: base + 500),
+            makeChild(ref: "herdr:p4", n: 4, state: "needs_you", updatedAtMs: nil),
+        ]
+        // Higher updatedAt first; tie breaks by higher n; missing updatedAt last.
+        XCTAssertEqual(LeadThreadSort.recent.sort(children).map(\.n), [1, 3, 2, 4])
+    }
+
+    func testThreadSortTieBreakersAndLinksHelpers() throws {
+        let base = 1_765_000_000_000.0
+        let ties = try [
+            makeChild(ref: "herdr:b", n: 0, state: "working", updatedAtMs: base),
+            makeChild(ref: "herdr:a", n: 0, state: "working", updatedAtMs: base),
+            makeChild(ref: "herdr:c", n: 0, state: "working", updatedAtMs: base + 100),
+        ]
+        XCTAssertEqual(LeadThreadSort.newest.sort(ties).map(\.ref), ["herdr:c", "herdr:a", "herdr:b"])
+        XCTAssertEqual(LeadThreadSort.oldest.sort(ties).map(\.ref), ["herdr:a", "herdr:b", "herdr:c"])
+        XCTAssertEqual(LeadThreadSort.running.sort(ties).map(\.ref), ["herdr:c", "herdr:a", "herdr:b"])
+        XCTAssertEqual(LeadThreadSort.recent.sort(ties).map(\.ref), ["herdr:c", "herdr:a", "herdr:b"])
+
+        let l = try links()
+        // Fixture shown: n=1 (needs_you), n=2 (working), n=4 (starting), n=5 (done); archived: n=3.
+        XCTAssertEqual(l.shown(sortedBy: .running).map(\.n), [1, 4, 2, 5])
+        XCTAssertEqual(l.shown(sortedBy: .newest).map(\.n), [5, 4, 2, 1])
+        XCTAssertEqual(l.shown(sortedBy: .oldest).map(\.n), [1, 2, 4, 5])
+        XCTAssertEqual(l.archived(sortedBy: .newest).map(\.n), [3])
+    }
+
+    func testThreadSortPersistenceAndLabels() throws {
+        let suiteName = "LeadTests.sort.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(LeadThreadSort.load(from: defaults), .running)
+        for mode in LeadThreadSort.allCases {
+            LeadThreadSort.save(mode, to: defaults)
+            XCTAssertEqual(LeadThreadSort.load(from: defaults), mode)
+        }
+        defaults.set("unknown_future_mode", forKey: LeadThreadSort.defaultsKey)
+        XCTAssertEqual(LeadThreadSort.load(from: defaults), .default)
+
+        XCTAssertEqual(LeadThreadSort.running.title, w("Running First", "运行中优先"))
+        XCTAssertEqual(LeadThreadSort.newest.title, w("Newest First", "最新创建"))
+        XCTAssertEqual(LeadThreadSort.oldest.title, w("Oldest First", "最早创建"))
+        XCTAssertEqual(LeadThreadSort.recent.title, w("Recently Active", "最近活跃"))
+    }
 }
 
 private final class StubLeadBackend: Backend, @unchecked Sendable {

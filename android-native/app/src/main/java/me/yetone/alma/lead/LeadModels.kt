@@ -18,6 +18,7 @@ import me.yetone.alma.networking.LeadLinkRef
 import me.yetone.alma.networking.LeadLinks
 import me.yetone.alma.networking.LeadLinksReply
 import me.yetone.alma.networking.LeadOpen
+import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.L10n
 import java.util.Locale
@@ -168,6 +169,97 @@ object Lead {
     fun takesFolder(agent: String) = agent != "alma"
 }
 
+/** How a lead's threads are ordered in the strip and panel (Discord: CHENTUOYAN). */
+enum class LeadThreadSort(val raw: String) {
+    /** Needs you first, then active (working / starting), then errors, then
+     *  finished; newest created first within each group. */
+    Running("running"),
+    /** Newest created first (descending `#n`). */
+    Newest("newest"),
+    /** Oldest created first (ascending `#n`, original chronological order). */
+    Oldest("oldest"),
+    /** Most recently active first (descending `updatedAt`). */
+    Recent("recent");
+
+    val title: String
+        get() = when (this) {
+            Running -> LeadL.sortRunning
+            Newest -> LeadL.sortNewest
+            Oldest -> LeadL.sortOldest
+            Recent -> LeadL.sortRecent
+        }
+
+    val symbol: String
+        get() = when (this) {
+            Running -> "waveform.path.ecg"
+            Newest -> "arrow.down"
+            Oldest -> "arrow.up"
+            Recent -> "clock"
+        }
+
+    /** Orders [children] by this mode with deterministic tie-breaking. */
+    fun sort(children: List<LeadChild>): List<LeadChild> =
+        children.sortedWith(comparator(this))
+
+    companion object {
+        const val DEFAULTS_KEY = "lead.threadSort"
+        val Default: LeadThreadSort = Running
+
+        fun of(raw: String?): LeadThreadSort = entries.firstOrNull { it.raw == raw } ?: Default
+
+        /** Lower sorts first in [Running] mode: what needs the person, then
+         *  active threads, then errors, then finished / idle. */
+        fun statusRank(state: String): Int = when (state) {
+            "needs_you" -> 0
+            "working", "starting" -> 1
+            "error" -> 2
+            else -> 3
+        }
+
+        fun comparator(mode: LeadThreadSort): Comparator<LeadChild> = Comparator { a, b ->
+            when (mode) {
+                Running -> {
+                    val r = statusRank(a.state).compareTo(statusRank(b.state))
+                    if (r != 0) r
+                    else b.n.compareTo(a.n).takeIf { it != 0 }
+                        ?: b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 }
+                        ?: a.ref.compareTo(b.ref)
+                }
+                Newest -> b.n.compareTo(a.n).takeIf { it != 0 }
+                    ?: b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 }
+                    ?: a.ref.compareTo(b.ref)
+                Oldest -> a.n.compareTo(b.n).takeIf { it != 0 }
+                    ?: a.updatedAt.compareTo(b.updatedAt).takeIf { it != 0 }
+                    ?: a.ref.compareTo(b.ref)
+                Recent -> b.updatedAt.compareTo(a.updatedAt).takeIf { it != 0 }
+                    ?: b.n.compareTo(a.n).takeIf { it != 0 }
+                    ?: a.ref.compareTo(b.ref)
+            }
+        }
+    }
+}
+
+fun LeadLinks.shown(sort: LeadThreadSort): List<LeadChild> = sort.sort(shown)
+fun LeadLinks.archived(sort: LeadThreadSort): List<LeadChild> = sort.sort(archived)
+
+/** Stored Lead UI preferences, observed by [LeadStrip] and [LeadPanel]. */
+object LeadPrefs {
+    internal var reader: (String) -> String? = { k -> runCatching { Defaults.string(k) }.getOrNull() }
+    internal var writer: (String, String?) -> Unit = { k, v -> runCatching { Defaults.set(k, v) } }
+
+    var sort by mutableStateOf(LeadThreadSort.of(reader(LeadThreadSort.DEFAULTS_KEY)))
+        private set
+
+    fun updateSort(mode: LeadThreadSort) {
+        sort = mode
+        writer(LeadThreadSort.DEFAULTS_KEY, mode.raw)
+    }
+
+    internal fun reload() {
+        sort = LeadThreadSort.of(reader(LeadThreadSort.DEFAULTS_KEY))
+    }
+}
+
 // ---- Words (en, zh, ja) ----
 
 object LeadL {
@@ -188,6 +280,12 @@ object LeadL {
     val goal get() = p("Goal", "目标", "ゴール")
     val save get() = p("Save", "保存", "保存")
     val leadMode get() = p("Lead mode", "Lead 模式", "リードモード")
+    val threadsHeader get() = p("Threads", "线程", "スレッド")
+    val sort get() = p("Sort", "排序", "並び替え")
+    val sortRunning get() = p("Running First", "运行中优先", "実行中を先に")
+    val sortNewest get() = p("Newest First", "最新创建", "新しい順")
+    val sortOldest get() = p("Oldest First", "最早创建", "古い順")
+    val sortRecent get() = p("Recently Active", "最近活跃", "最近の更新順")
     val failed get() = p("Couldn't change the lead", "没能修改 Lead", "リードを変更できませんでした")
     val unsupported get() = p(
         "The Alma on this computer doesn't have Lead yet. Update it, then try again.",

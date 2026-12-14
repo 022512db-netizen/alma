@@ -18,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -216,7 +217,8 @@ fun LeadBar(
 
 @Composable
 fun LeadStrip(links: LeadLinks, onOpen: () -> Unit) {
-    val shown = links.shown
+    val sort = LeadPrefs.sort
+    val shown = remember(links.children, sort) { links.shown(sort) }
     val needs = Lead.needsYou(shown)
     val muted = Theme.Palette.mutedForeground
     Row(
@@ -253,6 +255,9 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
     val l = model.links ?: return
     val scope = rememberCoroutineScope()
     val leadRef = l.lead?.ref ?: model.ref
+    val sort = LeadPrefs.sort
+    val shown = remember(l.children, sort) { l.shown(sort) }
+    val archived = remember(l.children, sort) { l.archived(sort) }
     var showArchived by remember { mutableStateOf(false) }
     val archive = { c: LeadChild ->
         scope.launch { model.call { api.archive(leadRef, c.ref, !c.archived) } }
@@ -260,8 +265,18 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
     }
     LazyColumn(modifier.imePadding()) {
         item("head") { LeadPanelHead(model, l, api, modeSwitch) }
-        items(l.shown, key = { it.ref }) { c -> LeadCard(c, onOpen = { onOpen(c.open) }, onArchive = { archive(c) }) }
-        val archived = l.archived
+        if (l.children.isNotEmpty()) {
+            item("threads-header") {
+                LeadThreadsHeader(sort) { next ->
+                    if (next != sort) LeadPrefs.updateSort(next)
+                }
+            }
+        }
+        items(shown, key = { it.ref }) { c ->
+            Box(Modifier.animateItem()) {
+                LeadCard(c, onOpen = { onOpen(c.open) }, onArchive = { archive(c) })
+            }
+        }
         if (archived.isNotEmpty()) {
             item("archived") {
                 val turn by animateFloatAsState(if (showArchived) 90f else 0f, tween(200, easing = Motion.enter), label = "lead-fold")
@@ -287,6 +302,54 @@ fun LeadPanel(model: LeadLinksModel, api: LeadApi, modeSwitch: Boolean, onOpen: 
             }
         }
         item("end") { Spacer(Modifier.height(32.dp)) }
+    }
+}
+
+@Composable
+private fun LeadThreadsHeader(sort: LeadThreadSort, onSelect: (LeadThreadSort) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T(
+            LeadL.threadsHeader,
+            IosFont.footnote.semibold,
+            Theme.Palette.mutedForeground,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        Box {
+            Row(
+                Modifier
+                    .height(26.dp)
+                    .clip(CircleShape)
+                    .background(Theme.Palette.muted)
+                    .border(0.5.dp, Theme.Palette.border, CircleShape)
+                    .pressable(scale = 0.97f) { Haptics.selection(); menu = true }
+                    .semantics { contentDescription = "${LeadL.sort}: ${sort.title}" }
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Sym("arrow.up.arrow.down", 11.dp, Theme.Palette.mutedForeground)
+                T(sort.title, sysFont(12, FontWeight.Medium), Theme.Palette.foreground, maxLines = 1)
+            }
+            IosMenu(
+                menu, { menu = false },
+                LeadThreadSort.entries.map { mode ->
+                    MenuItem(mode.title, mode.symbol, checked = sort == mode) {
+                        Haptics.selection()
+                        onSelect(mode)
+                    }
+                },
+                alignment = Alignment.TopEnd,
+                offset = DpOffset(0.dp, 30.dp),
+                width = 228.dp,
+                tint = Sys.label,
+            )
+        }
     }
 }
 

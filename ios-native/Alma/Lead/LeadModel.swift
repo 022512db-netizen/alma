@@ -138,6 +138,98 @@ final class LeadModel {
     }
 }
 
+/// How a lead's threads are ordered in the strip and sheet (Discord: CHENTUOYAN).
+enum LeadThreadSort: String, CaseIterable, Identifiable, Sendable {
+    /// Needs you first, then active (working / starting), then errors, then
+    /// finished; newest created first within each group.
+    case running
+    /// Newest created first (descending `#n`).
+    case newest
+    /// Oldest created first (ascending `#n`, original chronological order).
+    case oldest
+    /// Most recently active first (descending `updatedAt`).
+    case recent
+
+    static let defaultsKey = "lead.threadSort"
+    static let `default`: Self = .running
+
+    var id: String { rawValue }
+
+    init(rawValueOrDefault raw: String?) {
+        self = raw.flatMap(Self.init(rawValue:)) ?? .default
+    }
+
+    var title: String {
+        switch self {
+        case .running: String(localized: "lead.sort.running", defaultValue: "Running First")
+        case .newest: String(localized: "lead.sort.newest", defaultValue: "Newest First")
+        case .oldest: String(localized: "lead.sort.oldest", defaultValue: "Oldest First")
+        case .recent: String(localized: "lead.sort.recent", defaultValue: "Recently Active")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .running: "waveform.path.ecg"
+        case .newest: "arrow.down"
+        case .oldest: "arrow.up"
+        case .recent: "clock"
+        }
+    }
+
+    /// Lower sorts first in `running` mode: what needs the person, then
+    /// active threads, then errors, then finished / idle.
+    static func statusRank(_ state: LeadState) -> Int {
+        switch state {
+        case .needsYou: 0
+        case .working, .starting: 1
+        case .error: 2
+        case .idle, .done, .stopped, .missing: 3
+        }
+    }
+
+    /// Orders `children` by this mode with deterministic tie-breaking.
+    func sort(_ children: [LeadChild]) -> [LeadChild] {
+        children.sorted { Self.comesBefore($0, $1, by: self) }
+    }
+
+    static func comesBefore(_ a: LeadChild, _ b: LeadChild, by mode: Self) -> Bool {
+        switch mode {
+        case .running:
+            let ra = statusRank(a.state), rb = statusRank(b.state)
+            if ra != rb { return ra < rb }
+            if a.n != b.n { return a.n > b.n }
+            if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
+            return a.ref < b.ref
+        case .newest:
+            if a.n != b.n { return a.n > b.n }
+            if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
+            return a.ref < b.ref
+        case .oldest:
+            if a.n != b.n { return a.n < b.n }
+            if a.updatedAt != b.updatedAt { return a.updatedAt < b.updatedAt }
+            return a.ref < b.ref
+        case .recent:
+            if a.updatedAt != b.updatedAt { return a.updatedAt > b.updatedAt }
+            if a.n != b.n { return a.n > b.n }
+            return a.ref < b.ref
+        }
+    }
+
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        Self(rawValueOrDefault: defaults.string(forKey: defaultsKey))
+    }
+
+    static func save(_ mode: Self, to defaults: UserDefaults = .standard) {
+        defaults.set(mode.rawValue, forKey: defaultsKey)
+    }
+}
+
+extension LeadLinks {
+    func shown(sortedBy sort: LeadThreadSort) -> [LeadChild] { sort.sort(shown) }
+    func archived(sortedBy sort: LeadThreadSort) -> [LeadChild] { sort.sort(archived) }
+}
+
 // MARK: - Words and places
 
 enum Lead {

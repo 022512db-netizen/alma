@@ -77,9 +77,10 @@ struct LeadAgentMark: View {
 struct LeadStrip: View {
     let links: LeadLinks
     let open: () -> Void
+    @AppStorage(LeadThreadSort.defaultsKey) private var sort = LeadThreadSort.default
 
     var body: some View {
-        let shown = links.shown
+        let shown = links.shown(sortedBy: sort)
         let ask = links.needsYou
         HStack(spacing: 8) {
             HStack(spacing: -1) {
@@ -196,6 +197,7 @@ struct LeadSheet: View {
     /// Opens a thread; the sheet goes first.
     let open: (LeadChild) -> Void
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(LeadThreadSort.defaultsKey) private var sort = LeadThreadSort.default
     @State private var goal = ""
     @State private var goalLoaded = false
     @FocusState private var goalFocused: Bool
@@ -214,18 +216,32 @@ struct LeadSheet: View {
                             .listRowBackground(Theme.Surface.background)
                     }
                 }
-                if let links = model.links {
+                if let links = model.links, !links.children.isEmpty {
+                    let shown = links.shown(sortedBy: sort)
+                    let archived = links.archived(sortedBy: sort)
                     Section {
-                        ForEach(links.shown) { c in card(c) }
+                        ForEach(shown) { c in card(c) }
+                    } header: {
+                        HStack(spacing: 8) {
+                            Text(shown.isEmpty
+                                 ? String(localized: "lead.threadsHeader", defaultValue: "Threads")
+                                 : Lead.threads(shown.count))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Text.secondary)
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            sortMenu
+                        }
+                        .textCase(nil)
                     }
-                    if !links.archived.isEmpty {
+                    if !archived.isEmpty {
                         Section {
                             Button {
                                 Haptics.selection()
                                 withAnimation(Lead.enter) { archivedShown.toggle() }
                             } label: {
                                 HStack(spacing: 6) {
-                                    Text(String(localized: "lead.archived", defaultValue: "Archived (\(links.archived.count))"))
+                                    Text(String(localized: "lead.archived", defaultValue: "Archived (\(archived.count))"))
                                         .font(.footnote.weight(.semibold))
                                         .foregroundStyle(Theme.Text.secondary)
                                     Image(systemName: "chevron.right")
@@ -240,7 +256,7 @@ struct LeadSheet: View {
                             .listRowBackground(Theme.Surface.background)
                             .listRowSeparator(.hidden, edges: .top)
                             if archivedShown {
-                                ForEach(links.archived) { c in card(c).opacity(0.6) }
+                                ForEach(archived) { c in card(c).opacity(0.6) }
                             }
                         }
                     }
@@ -273,6 +289,45 @@ struct LeadSheet: View {
         .onChange(of: goalFocused) { _, focused in if !focused { saveGoal() } }
         .onDisappear { saveGoal() }
         .onChange(of: model.links?.lead?.active) { _, _ in modeOverride = nil }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker(String(localized: "lead.sort", defaultValue: "Sort"), selection: sortBinding) {
+                ForEach(LeadThreadSort.allCases) { mode in
+                    Label(mode.title, systemImage: mode.symbol).tag(mode)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.Text.secondary)
+                Text(sort.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.Text.primary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Theme.Palette.muted, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.Palette.border, lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .tint(Theme.Text.primary)
+        .fixedSize()
+        .accessibilityLabel(String(localized: "lead.sort", defaultValue: "Sort"))
+        .accessibilityValue(sort.title)
+        .accessibilityIdentifier("leadSortMenu")
+    }
+
+    private var sortBinding: Binding<LeadThreadSort> {
+        Binding(get: { sort }, set: { next in
+            guard next != sort else { return }
+            Haptics.selection()
+            withAnimation(Lead.enter) { sort = next }
+        })
     }
 
     private var goalSection: some View {
