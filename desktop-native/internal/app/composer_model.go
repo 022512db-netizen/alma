@@ -436,7 +436,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			}
 			kbd := a.cmp.modelKbd
 			a.cmp.modelKbd = false
-			listH := float32(math.Min(float64(len(items))*45, 300))
+			listH := cmpModelListH(items)
 			// A List, not a Scroll of every row: with a few hundred models
 			// (OpenRouter) building them all each frame made the picker lag.
 			a.cmp.modelRows = items
@@ -557,26 +557,60 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 
 // cmpGroupRow is a group's row (cmpCascade): its logo, its name and the
 // chevron of the models it opens beside it, the check where the selected
-// model is among them.
+// model is among them. Leading logos line up on the same left axis as
+// search and provider headers (Discord: Shovelry).
 func (a *App) cmpGroupRow(c *ui.Context, p *theme.Palette, it cmpModelItem, highlighted, open bool) ui.Element {
 	outer := ui.ButtonBase(c).Padding(1, 0).Label(it.header).Justify(ui.Start).AlignItems(ui.Stretch)
 	outer.Children(func() {
 		inner := ui.Row(c).Grow(1).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Center)
+		if strings.Contains(it.group, "\x00") {
+			// A router's vendor group sits nested under its provider header.
+			inner.Padding(4.875, 6.5, 4.875, 6.5+19.5)
+		}
 		if highlighted || open {
 			inner.Background(p.Muted.Alpha(0.5))
 		}
 		inner.Children(func() {
-			ck := ui.Icon(c, luCheck).Size(13, 13).TextColor(p.PopoverForeground).Shrink(0)
-			if !it.hasCur {
-				ck.Opacity(0)
-			}
 			cmpGroupLogo(c, p, it, 13)
 			ui.Text(c, it.header).FontSize(textSm).LineHeight(lhSm).TextColor(p.PopoverForeground).
 				MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			if it.hasCur {
+				ui.Icon(c, luCheck).Size(13, 13).TextColor(p.PopoverForeground).Shrink(0)
+			}
 			ui.Icon(c, luChevronRight).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 		})
 	})
 	return outer
+}
+
+func cmpModelRowH(m *api.CmpModel) float32 {
+	if d, ok := m.Description.(string); ok && d != "" {
+		return 64
+	}
+	return 46
+}
+
+func cmpModelListH(items []cmpModelItem) float32 {
+	total := float32(6.5)
+	for _, it := range items {
+		switch {
+		case it.m != nil:
+			total += cmpModelRowH(it.m)
+		case it.group != "":
+			total += 29
+		default:
+			total += 27
+		}
+	}
+	return min(total, 300)
+}
+
+func cmpModelSubH(ms []*api.CmpModel) float32 {
+	total := float32(6.5)
+	for _, m := range ms {
+		total += cmpModelRowH(m)
+	}
+	return min(total, 300)
 }
 
 // cmpGroupLogo is a provider's logo, or a vendor's brand where there is one.
@@ -615,7 +649,7 @@ func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, ke
 			a.cmp.modelSubList.ScrollIntoView(a.cmp.modelSubHi)
 		}
 		panel.Children(func() {
-			listH := float32(math.Min(float64(len(ms))*45+6.5, 300))
+			listH := cmpModelSubH(ms)
 			ui.List(c.Key("model-sub-list"), &a.cmp.modelSubList, len(ms), func(i int) {
 				if i >= len(ms) {
 					return
@@ -669,7 +703,7 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 		hdr.Padding(4.875, 6.5, 1.625, 6.5+19.5)
 	}
 	hdr.Children(func() {
-		ui.Row(c).Height(16.5).Gap(4.875).Grow(1).AlignItems(ui.Center).Margin(0, 0, 0, -1.625).Children(func() {
+		ui.Row(c).Height(16.5).Gap(6.5).Grow(1).AlignItems(ui.Center).Children(func() {
 			switch {
 			case it.fav:
 				ui.Box(c).Size(13, 13).Padding(1.625).Shrink(0).Children(func() {

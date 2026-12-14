@@ -405,3 +405,81 @@ func TestModelPickerCascadeHoverSlide(t *testing.T) {
 		t.Fatalf("sliding opened only %d groups: %v", len(opened), opened)
 	}
 }
+
+// Top-level provider rows and router headers share one left axis, and a
+// submenu of models with descriptions is tall enough not to clip the last
+// model (Discord: Shovelry).
+func TestModelPickerAlignmentAndSubmenuHeight(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	a, _ := liveApp()
+	defer a.Close()
+	a.client = api.NewClient(srv.URL)
+	a.post = func(func()) {}
+	a.cmp.models = []api.CmpModel{
+		{ProviderID: "cc", ProviderName: "Claude Code (ACP)", ProviderType: "acp", ID: "opus", Name: "Opus 5.5", Description: "For complex work and everyday tasks"},
+		{ProviderID: "cc", ProviderName: "Claude Code (ACP)", ProviderType: "acp", ID: "sonnet", Name: "Sonnet 5.5", Description: "Everyday coding tasks"},
+		{ProviderID: "cx", ProviderName: "Codex CLI (ACP)", ProviderType: "acp", ID: "codex-1", Name: "Codex 1"},
+		{ProviderID: "gg", ProviderName: "Google Gemini", ProviderType: "google", ID: "gemini-2.5", Name: "Gemini 2.5"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "openai/gpt-5", Name: "GPT-5"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "anthropic/claude-5", Name: "Claude 5"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "google/gemini-4", Name: "Gemini 4 Neon"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "deepseek/r1", Name: "DeepSeek R1"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "x-ai/grok-4", Name: "Grok 4"},
+		{ProviderID: "agy", ProviderName: "agy", ProviderType: "acp", ID: "qwen/qwen3", Name: "Qwen 3"},
+	}
+	a.collapsedProv = []string{"agy"}
+	a.states["t1"].data.Model = "agy:google/gemini-4"
+
+	tt := ui.NewTester(a.View, 1280, 820)
+	frames := func(n int) {
+		for range n {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames(20)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	frames(30)
+	if !a.cmp.modelOpen {
+		t.Fatal("⌘⇧M did not open the model menu")
+	}
+
+	cc, ok := tt.Find("Claude Code (ACP)")
+	if !ok {
+		t.Fatalf("missing Claude Code (ACP): %q", tt.Texts())
+	}
+	agy, ok := tt.Find("agy")
+	if !ok {
+		t.Fatalf("missing agy: %q", tt.Texts())
+	}
+	if diff := cc.X - agy.X; diff < -1 || diff > 1 {
+		t.Fatalf("provider label X misaligned: Claude Code (ACP) at %.2f vs agy at %.2f (diff %.2f)", cc.X, agy.X, diff)
+	}
+
+	// Open Claude Code (ACP) submenu: both models with descriptions must fit unclipped.
+	tt.Move(cc.X+cc.W/2, cc.Y+cc.H/2)
+	frames(30)
+	if a.cmp.modelSub != "cc" {
+		t.Fatalf("hovering Claude Code (ACP) opened %q", a.cmp.modelSub)
+	}
+	desc, ok := tt.Find("Everyday coding tasks")
+	if !ok {
+		t.Fatalf("Sonnet 5.5 description missing: %q", tt.Texts())
+	}
+	idRect, ok := tt.Find("sonnet")
+	if !ok {
+		t.Fatalf("Sonnet 5.5 id missing: %q", tt.Texts())
+	}
+	sub := a.cmp.modelCoyote.subRect
+	if sub.H <= 0 {
+		t.Fatalf("submenu bounds empty: %+v", sub)
+	}
+	if idRect.Y+idRect.H > sub.Y+sub.H+0.5 {
+		t.Fatalf("Sonnet 5.5 clipped by submenu: id bottom %.2f (desc %.2f) > submenu bottom %.2f (sub %+v)",
+			idRect.Y+idRect.H, desc.Y+desc.H, sub.Y+sub.H, sub)
+	}
+}
