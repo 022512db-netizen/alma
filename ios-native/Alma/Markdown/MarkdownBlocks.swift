@@ -339,30 +339,95 @@ enum CJKStrong {
                                     let after: Character? = (closeEnd < end && utf8[closeEnd] != 0x60) ? text[closeEnd] : nil
                                     var lead = Substring("")
                                     var trail = Substring("")
+                                    var movedImage = false
                                     if isPunct(inner.last), isLetter(after) {
-                                        let cut = inner.lastIndex(where: { !isPunct($0) }).map { inner.index(after: $0) } ?? inner.startIndex
-                                        trail = inner[cut...]
-                                        inner = inner[..<cut]
-                                    }
-                                    if isPunct(inner.first), isLetter(before) {
-                                        let cut = inner.firstIndex(where: { !isPunct($0) }) ?? inner.endIndex
-                                        lead = inner[..<cut]
-                                        inner = inner[cut...]
-                                    }
-                                    if (!lead.isEmpty || !trail.isEmpty), !inner.isEmpty,
-                                       inner.first?.isWhitespace == false, inner.last?.isWhitespace == false {
-                                        if out == nil {
-                                            var buf = ""
-                                            buf.reserveCapacity(utf8.count)
-                                            out = buf
+                                        var cut = inner.endIndex
+                                        var movedPunct = false
+                                        while cut > inner.startIndex {
+                                            let prev = inner.index(before: cut)
+                                            let ch = inner[prev]
+                                            guard isPunct(ch) else { break }
+                                            if ch == ")", let span = markdownSpanEnding(at: cut, in: inner) {
+                                                if movedPunct {
+                                                    // Already stepped past trailing punctuation (e.g. `，` after `![math](...)`).
+                                                    // Closing `**` sits between `)` and `，`, which is valid right-flanking.
+                                                    break
+                                                }
+                                                if span.isImage {
+                                                    // Move the whole `![...](...)` image (plus preceding spaces) outside `**`
+                                                    // instead of splitting inside its URL.
+                                                    cut = span.start
+                                                    while cut > inner.startIndex {
+                                                        let sp = inner.index(before: cut)
+                                                        if inner[sp] == " " || inner[sp] == "\t" { cut = sp } else { break }
+                                                    }
+                                                    movedImage = true
+                                                }
+                                                break
+                                            }
+                                            cut = prev
+                                            movedPunct = true
                                         }
-                                        out!.append(contentsOf: text[emitCursor..<openStart])
-                                        out!.append(contentsOf: lead)
-                                        out!.append("**")
-                                        out!.append(contentsOf: inner)
-                                        out!.append("**")
-                                        out!.append(contentsOf: trail)
-                                        emitCursor = closeEnd
+                                        if cut < inner.endIndex {
+                                            trail = inner[cut...]
+                                            inner = inner[..<cut]
+                                        }
+                                    }
+                                    if !inner.isEmpty, isPunct(inner.first), isLetter(before) {
+                                        var cut = inner.startIndex
+                                        var movedPunct = false
+                                        while cut < inner.endIndex {
+                                            let ch = inner[cut]
+                                            guard isPunct(ch) else { break }
+                                            if (ch == "!" || ch == "["), let span = markdownSpanStarting(at: cut, in: inner) {
+                                                if movedPunct {
+                                                    break
+                                                }
+                                                if span.isImage {
+                                                    cut = span.end
+                                                    while cut < inner.endIndex, inner[cut] == " " || inner[cut] == "\t" {
+                                                        cut = inner.index(after: cut)
+                                                    }
+                                                    movedImage = true
+                                                }
+                                                break
+                                            }
+                                            cut = inner.index(after: cut)
+                                            movedPunct = true
+                                        }
+                                        if cut > inner.startIndex {
+                                            lead = inner[..<cut]
+                                            inner = inner[cut...]
+                                        }
+                                    }
+                                    if (!lead.isEmpty || !trail.isEmpty) {
+                                        if !inner.isEmpty,
+                                           inner.first?.isWhitespace == false, inner.last?.isWhitespace == false {
+                                            if out == nil {
+                                                var buf = ""
+                                                buf.reserveCapacity(utf8.count)
+                                                out = buf
+                                            }
+                                            out!.append(contentsOf: text[emitCursor..<openStart])
+                                            out!.append(contentsOf: lead)
+                                            out!.append("**")
+                                            out!.append(contentsOf: inner)
+                                            out!.append("**")
+                                            out!.append(contentsOf: trail)
+                                            emitCursor = closeEnd
+                                        } else if inner.isEmpty, movedImage {
+                                            // Bold span contained only inline image(s) (e.g. `**$H$**这样`):
+                                            // drop the non-flanking `**` so the image renders instead of literal `**`.
+                                            if out == nil {
+                                                var buf = ""
+                                                buf.reserveCapacity(utf8.count)
+                                                out = buf
+                                            }
+                                            out!.append(contentsOf: text[emitCursor..<openStart])
+                                            out!.append(contentsOf: lead)
+                                            out!.append(contentsOf: trail)
+                                            emitCursor = closeEnd
+                                        }
                                     }
                                 }
                                 i = closeEnd
@@ -389,6 +454,76 @@ enum CJKStrong {
 
     private static func isPunct(_ c: Character?) -> Bool { c.map { $0.isPunctuation || $0.isSymbol } ?? false }
     private static func isLetter(_ c: Character?) -> Bool { c.map { !$0.isWhitespace && !isPunct($0) } ?? false }
+
+    /// Matches a Markdown inline image `![alt](url)` or link `[label](url)` ending
+    /// at `end` inside `s`, respecting balanced parentheses inside the URL.
+    private static func markdownSpanEnding(at end: String.Index, in s: Substring) -> (start: String.Index, isImage: Bool)? {
+        guard end > s.startIndex else { return nil }
+        var p = s.index(before: end)
+        guard s[p] == ")" else { return nil }
+        var depth = 1
+        while p > s.startIndex && depth > 0 {
+            p = s.index(before: p)
+            let c = s[p]
+            if c == "\n" { return nil }
+            if c == ")" { depth += 1 } else if c == "(" { depth -= 1 }
+        }
+        guard depth == 0, p > s.startIndex else { return nil }
+        var b = s.index(before: p)
+        guard s[b] == "]" else { return nil }
+        while b > s.startIndex {
+            b = s.index(before: b)
+            let c = s[b]
+            if c == "\n" || c == "]" { return nil }
+            if c == "[" {
+                if b > s.startIndex {
+                    let before = s.index(before: b)
+                    if s[before] == "!" { return (before, true) }
+                }
+                return (b, false)
+            }
+        }
+        return nil
+    }
+
+    /// Matches a Markdown inline image `![alt](url)` or link `[label](url)` starting
+    /// at `start` inside `s`, respecting balanced parentheses inside the URL.
+    private static func markdownSpanStarting(at start: String.Index, in s: Substring) -> (end: String.Index, isImage: Bool)? {
+        guard start < s.endIndex else { return nil }
+        let isImage: Bool
+        let bracket: String.Index
+        if s[start] == "!" {
+            let next = s.index(after: start)
+            guard next < s.endIndex, s[next] == "[" else { return nil }
+            isImage = true
+            bracket = next
+        } else if s[start] == "[" {
+            isImage = false
+            bracket = start
+        } else {
+            return nil
+        }
+        var p = s.index(after: bracket)
+        while p < s.endIndex {
+            let c = s[p]
+            if c == "\n" || c == "[" { return nil }
+            if c == "]" { break }
+            p = s.index(after: p)
+        }
+        guard p < s.endIndex, s[p] == "]" else { return nil }
+        let openParen = s.index(after: p)
+        guard openParen < s.endIndex, s[openParen] == "(" else { return nil }
+        var depth = 1
+        var q = s.index(after: openParen)
+        while q < s.endIndex && depth > 0 {
+            let c = s[q]
+            if c == "\n" { return nil }
+            if c == "(" { depth += 1 } else if c == ")" { depth -= 1 }
+            q = s.index(after: q)
+        }
+        guard depth == 0 else { return nil }
+        return (q, isImage)
+    }
 }
 
 /// Parsed markdown, kept between renders. A long conversation realizes
@@ -435,7 +570,8 @@ enum MarkdownCache {
     static func content(_ block: String, store: Bool = true) -> MarkdownContent {
         let key = block as NSString
         if let hit = contents.object(forKey: key) { return hit.value }
-        let value = MarkdownContent(WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(WinPaths.protect(InlineHTML.rewrite(block))))))
+        let rewritten = WebLinks.decorate(CodeURL.linkCode(CJKStrong.rescue(WinPaths.protect(InlineHTML.rewrite(block)))))
+        let value = MarkdownInlineImages.content(rewritten)
         if store { contents.setObject(Content(value), forKey: key) }
         return value
     }
@@ -492,8 +628,8 @@ struct MarkdownText: View, Equatable {
                     LiveProse(text: block.text, live: live) {
                         Markdown(MarkdownCache.content(block.text, store: !live))
                             .markdownTheme(.alma(typeSize))
-                            .markdownImageProvider(AlmaImageProvider())
-                            .markdownInlineImageProvider(AlmaInlineImageProvider())
+                            .markdownImageProvider(AlmaImageProvider(fontSize: typeSize.markdownBody))
+                            .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: typeSize.markdownBody))
                             // Per block, not on the stack: selection turns its
                             // host into one backing layer, and a long reply is
                             // taller than a layer can be (16384 px, ~5400 pt at
@@ -521,13 +657,15 @@ extension MarkdownUI.Theme {
     /// MarkdownUI (DynamicTypeSize.markdownThemePoints).
     @MainActor static func alma(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
         if let theme = almaSized[typeSize] { return theme }
-        let theme = almaTheme(typeSize.markdownThemePoints(typeSize.markdownBody))
+        let body = typeSize.markdownBody
+        let theme = almaTheme(typeSize.markdownThemePoints(body), bodySize: body)
         almaSized[typeSize] = theme
         return theme
     }
 
-    @MainActor private static func almaTheme(_ size: CGFloat) -> MarkdownUI.Theme {
-        MarkdownUI.Theme()
+    @MainActor private static func almaTheme(_ size: CGFloat, bodySize: CGFloat) -> MarkdownUI.Theme {
+        let cellMathSize = round(bodySize * 15.0 / 17.0)
+        return MarkdownUI.Theme()
         .text { FontSize(size) }
         // In the theme: a `.markdownTextStyle(\.code)` outside
         // `.markdownTheme` is overwritten by the theme's own, so code spans
@@ -542,9 +680,9 @@ extension MarkdownUI.Theme {
         .paragraph { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).lineSpacing(3).citeMarkable { cfg.content.renderPlainText() }.sendRippleLeaf() }
         // Headings must also wrap vertically without truncating to a single
         // ellipsized line inside ScrollView/LazyVStack (Discord: watsonldac).
-        .heading1 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.padding(.top, 4).sendRippleLeaf() }
-        .heading2 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.padding(.top, 2).sendRippleLeaf() }
-        .heading3 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) }.sendRippleLeaf() }
+        .heading1 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.35)) }.markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: round(bodySize * 1.35))).padding(.top, 4).sendRippleLeaf() }
+        .heading2 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.2)) }.markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: round(bodySize * 1.2))).padding(.top, 2).sendRippleLeaf() }
+        .heading3 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.05)) }.markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: round(bodySize * 1.05))).sendRippleLeaf() }
         .heading4 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
         .heading5 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
         .heading6 { cfg in cfg.label.fixedSize(horizontal: false, vertical: true).markdownTextStyle { FontWeight(.semibold) }.sendRippleLeaf() }
@@ -567,6 +705,8 @@ extension MarkdownUI.Theme {
                     FontSize(.em(15.0 / 17))
                     if cfg.row == 0 { FontWeight(.semibold) }
                 }
+                .markdownImageProvider(AlmaImageProvider(fontSize: cellMathSize))
+                .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: cellMathSize))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -1036,8 +1176,31 @@ final class Highlighter: @unchecked Sendable {
 
 /// Markdown images go through the same tunnel-aware loader as attachments,
 /// so `![](http://localhost:23001/api/gallery/...)` works from the phone.
+/// Standalone inline math (e.g. `**$F(T)$**` or a math-only table cell) is
+/// routed by MarkdownUI through `ImageProvider` instead of `InlineImageProvider`,
+/// so handle `alma-math:` here too.
 struct AlmaImageProvider: ImageProvider {
+    var fontSize: CGFloat = 17
+
     func makeImage(url: URL?) -> some View {
-        RemoteImage(url: url?.absoluteString ?? "")
+        AlmaMarkdownImageView(url: url, fontSize: fontSize)
+    }
+}
+
+private struct AlmaMarkdownImageView: View {
+    let url: URL?
+    let fontSize: CGFloat
+
+    nonisolated init(url: URL?, fontSize: CGFloat) {
+        self.url = url
+        self.fontSize = fontSize
+    }
+
+    var body: some View {
+        if let url, let latex = MathImages.latex(from: url) {
+            MathInlineBlockView(latex: latex, fontSize: fontSize)
+        } else {
+            RemoteImage(url: url?.absoluteString ?? "")
+        }
     }
 }

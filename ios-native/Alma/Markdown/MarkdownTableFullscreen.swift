@@ -733,11 +733,12 @@ private struct TableFullscreenView: View {
                 .coordinateSpace(name: "tableFullScroll")
             }
         } else {
+            let mathSize = round(typeSize.markdownBody * 15 / 17)
             ScrollView([.horizontal, .vertical], showsIndicators: true) {
                 Markdown(item.content)
                     .markdownTheme(.almaFullscreenTable(typeSize))
-                    .markdownImageProvider(AlmaImageProvider())
-                    .markdownInlineImageProvider(AlmaInlineImageProvider())
+                    .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
+                    .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
                     .padding(16)
             }
         }
@@ -825,14 +826,15 @@ private struct FullscreenTableCellView: View {
 
     var body: some View {
         let safeMarkdown = MarkdownTableModel.inlineCellMarkdown(markdown)
+        let mathSize = round(typeSize.markdownBody * 15 / 17)
         Group {
             if safeMarkdown.isEmpty {
                 Color.clear.frame(height: 1)
             } else {
-                Markdown(MarkdownContent(safeMarkdown))
+                Markdown(MarkdownInlineImages.content(safeMarkdown))
                     .markdownTheme(.almaTableCell(typeSize, isHeader: isHeader))
-                    .markdownImageProvider(AlmaImageProvider())
-                    .markdownInlineImageProvider(AlmaInlineImageProvider())
+                    .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
+                    .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
                     .multilineTextAlignment(alignment.textAlignment)
                     .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(safeMarkdown)))
             }

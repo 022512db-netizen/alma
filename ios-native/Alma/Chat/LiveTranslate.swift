@@ -747,9 +747,12 @@ private struct LiveTranslationText: View {
     }
 
     var body: some View {
+        let mathSize = muted ? max(12, typeSize.markdownBody - 1) : typeSize.markdownBody
         // In the theme: a text style outside it is overwritten by the theme's.
         let md = Markdown(MarkdownCache.content(text))
             .markdownTheme(muted ? Self.muted(typeSize) : .alma(typeSize))
+            .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
+            .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
             .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         if muted {
             md

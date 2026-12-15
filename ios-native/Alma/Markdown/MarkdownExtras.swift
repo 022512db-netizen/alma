@@ -134,8 +134,9 @@ enum InlineHTML {
     private static let mathDouble = re(#"\$\$(.+?)\$\$"#)
     // Pandoc's rule, so prices stay prices: the opening $ is followed by a
     // non-space, the closing one follows a non-space and is not followed by
-    // a digit ("$5 and $10" is not math).
-    private static let mathDollar = re(#"(?<![\\$\w])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![$\d])"#)
+    // a digit ("$5 and $10" is not math). Use ASCII word chars rather than
+    // ICU `\w` so CJK characters directly before `$x$` still open math.
+    private static let mathDollar = re(#"(?<![\\$A-Za-z0-9_])\$(?=[^\s$])([^$\n]*?[^\s$\\])\$(?![$\d])"#)
     private static let mathParen = re(#"\\\((.+?)\\\)"#)
 
     private static func rewriteSegment(_ s: String, inTable: Bool, lastLine: Bool) -> String {
@@ -329,6 +330,23 @@ enum MathImages {
     }
 }
 
+/// Standalone inline math (a paragraph or table cell containing only math,
+/// such as `**$F(T)$**` or `| **$x$** |`), which MarkdownUI routes through
+/// `ImageProvider` (`ImageView`/`ImageFlow`) rather than `InlineImageProvider`.
+struct MathInlineBlockView: View {
+    let latex: String
+    var fontSize: CGFloat = 17
+
+    var body: some View {
+        if let image = MathImages.image(latex, size: fontSize, display: false) {
+            Image(uiImage: image)
+                .accessibilityLabel(latex)
+        } else {
+            Text(latex).font(.code).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// A `$$…$$` / `\[…\]` block, centred; scrolls sideways when wider than
 /// the column. LaTeX SwiftMath can't parse shows as its source.
 struct MathBlockView: View {
@@ -421,11 +439,13 @@ struct FootnotesView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let mathSize = round(typeSize.markdownBody * 14 / 17)
         VStack(alignment: .leading, spacing: 8) {
             Divider()
             Markdown(MarkdownCache.content(text))
                 .markdownTheme(.almaFootnotes(typeSize))
-                .markdownInlineImageProvider(AlmaInlineImageProvider())
+                .markdownImageProvider(AlmaImageProvider(fontSize: mathSize))
+                .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: mathSize))
                 .modifier(SelectableUnlessLinked(linked: MarkdownCache.hasLink(text)))
         }
     }
