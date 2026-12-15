@@ -7250,6 +7250,14 @@
         "editGoal": "目標を編集",
         "goalPlaceholder": "スレッドで何を達成しますか？",
         "noThreads": "スレッドはまだありません",
+        "threadsHeader": "スレッド",
+        "sort": {
+            "label": "並び替え",
+            "running": "実行中を優先",
+            "newest": "新しい順",
+            "oldest": "古い順",
+            "recent": "最近のアクティビティ順"
+        },
         "archived": "アーカイブ済み（{{count}}）",
         "showThreads": "スレッドを表示",
         "hideThreads": "スレッドを隠す",

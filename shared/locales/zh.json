@@ -7300,6 +7300,14 @@
         "editGoal": "编辑目标",
         "goalPlaceholder": "这些线程要完成什么？",
         "noThreads": "还没有线程",
+        "threadsHeader": "线程",
+        "sort": {
+            "label": "排序",
+            "running": "运行中优先",
+            "newest": "最新创建",
+            "oldest": "最早创建",
+            "recent": "最近活跃"
+        },
         "archived": "已归档（{{count}}）",
         "showThreads": "展开子会话",
         "hideThreads": "收起子会话",

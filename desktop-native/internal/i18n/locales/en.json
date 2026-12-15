@@ -7323,6 +7323,14 @@
         "editGoal": "Edit the goal",
         "goalPlaceholder": "What should the threads get done?",
         "noThreads": "No threads yet",
+        "threadsHeader": "Threads",
+        "sort": {
+            "label": "Sort",
+            "running": "Running First",
+            "newest": "Newest First",
+            "oldest": "Oldest First",
+            "recent": "Recently Active"
+        },
         "archived": "Archived ({{count}})",
         "showThreads": "Show its threads",
         "hideThreads": "Hide its threads",

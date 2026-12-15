@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -79,6 +80,13 @@ type leadHub struct {
 
 	handoff leadHandoff
 	newMenu struct {
+		open bool
+		x, y float32
+		pres presence
+	}
+	sortLoaded bool
+	sort       leadThreadSort
+	sortMenu   struct {
 		open bool
 		x, y float32
 		pres presence
@@ -531,6 +539,166 @@ func leadKids(l *api.LeadLinks) (live, archived []api.LeadChild) {
 		}
 	}
 	return live, archived
+}
+
+// ---- Thread sort (Discord: CHENTUOYAN) ----
+
+// leadThreadSort controls how a lead's threads are ordered in the strip and
+// right-hand panel, matching iOS/Android LeadThreadSort.
+type leadThreadSort string
+
+const (
+	leadSortRunning leadThreadSort = "running"
+	leadSortNewest  leadThreadSort = "newest"
+	leadSortOldest  leadThreadSort = "oldest"
+	leadSortRecent  leadThreadSort = "recent"
+
+	leadSortPrefKey = "lead.threadSort"
+)
+
+var leadSortModes = []leadThreadSort{
+	leadSortRunning,
+	leadSortNewest,
+	leadSortOldest,
+	leadSortRecent,
+}
+
+func parseLeadSort(raw string) leadThreadSort {
+	switch leadThreadSort(raw) {
+	case leadSortRunning, leadSortNewest, leadSortOldest, leadSortRecent:
+		return leadThreadSort(raw)
+	default:
+		return leadSortRunning
+	}
+}
+
+func leadSortTitle(mode leadThreadSort) string {
+	switch mode {
+	case leadSortNewest:
+		return i18n.T("lead.sort.newest", "Newest First")
+	case leadSortOldest:
+		return i18n.T("lead.sort.oldest", "Oldest First")
+	case leadSortRecent:
+		return i18n.T("lead.sort.recent", "Recently Active")
+	default:
+		return i18n.T("lead.sort.running", "Running First")
+	}
+}
+
+func leadSortStatusRank(state string) int {
+	switch state {
+	case "needs_you":
+		return 0
+	case "working", "starting":
+		return 1
+	case "error":
+		return 2
+	default:
+		return 3
+	}
+}
+
+func leadSortCmp(a, b api.LeadChild, mode leadThreadSort) int {
+	switch mode {
+	case leadSortNewest:
+		if a.N != b.N {
+			if a.N > b.N {
+				return -1
+			}
+			return 1
+		}
+		if a.UpdatedAt != b.UpdatedAt {
+			if a.UpdatedAt > b.UpdatedAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	case leadSortOldest:
+		if a.N != b.N {
+			if a.N < b.N {
+				return -1
+			}
+			return 1
+		}
+		if a.UpdatedAt != b.UpdatedAt {
+			if a.UpdatedAt < b.UpdatedAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	case leadSortRecent:
+		if a.UpdatedAt != b.UpdatedAt {
+			if a.UpdatedAt > b.UpdatedAt {
+				return -1
+			}
+			return 1
+		}
+		if a.N != b.N {
+			if a.N > b.N {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	default: // leadSortRunning
+		ra, rb := leadSortStatusRank(a.State), leadSortStatusRank(b.State)
+		if ra != rb {
+			if ra < rb {
+				return -1
+			}
+			return 1
+		}
+		if a.N != b.N {
+			if a.N > b.N {
+				return -1
+			}
+			return 1
+		}
+		if a.UpdatedAt != b.UpdatedAt {
+			if a.UpdatedAt > b.UpdatedAt {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	}
+}
+
+func leadSortInPlace(kids []api.LeadChild, mode leadThreadSort) {
+	if len(kids) <= 1 {
+		return
+	}
+	slices.SortStableFunc(kids, func(a, b api.LeadChild) int {
+		return leadSortCmp(a, b, mode)
+	})
+}
+
+// leadKidsSorted splits a lead's threads into live and archived and sorts each
+// group according to mode.
+func leadKidsSorted(l *api.LeadLinks, mode leadThreadSort) (live, archived []api.LeadChild) {
+	live, archived = leadKids(l)
+	leadSortInPlace(live, mode)
+	leadSortInPlace(archived, mode)
+	return live, archived
+}
+
+func (h *leadHub) threadSort() leadThreadSort {
+	if !h.sortLoaded {
+		var raw string
+		artPrefGet(leadSortPrefKey, &raw)
+		h.sort = parseLeadSort(raw)
+		h.sortLoaded = true
+	}
+	return h.sort
+}
+
+func (h *leadHub) setThreadSort(mode leadThreadSort) {
+	mode = parseLeadSort(string(mode))
+	h.sort = mode
+	h.sortLoaded = true
+	artPrefSet(leadSortPrefKey, string(mode))
 }
 
 // leadStripShown: the strip shows over a chat that leads a thread not

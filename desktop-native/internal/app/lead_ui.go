@@ -28,6 +28,10 @@ var (
 	leadIcArchive  = lucide(`<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>`)
 	leadIcOpen     = lucide(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
 	leadIcChevronR = lucide(`<path d="m9 18 6-6-6-6"/>`)
+	leadIcSort      = lucide(`<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>`)
+	leadIcArrowDown = lucide(`<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`)
+	leadIcArrowUp   = lucide(`<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>`)
+	leadIcClock     = lucide(`<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`)
 )
 
 // leadEaseOut is the strong ease-out every lead view enters on.
@@ -110,10 +114,10 @@ func (a *App) leadStrip(c *ui.Context, p *theme.Palette, ref string, side float3
 }
 
 func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
-	live, _ := leadKids(r.links)
+	h := a.leadHub()
+	live, _ := leadKidsSorted(r.links, h.threadSort())
 	n := leadCount(live)
 	summary, needs := leadStripText(n)
-	h := a.leadHub()
 	open := h.panelRef == r.ref
 	b := ui.ButtonBase(c.Key("lead-strip")).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(8.125).Radius(12).
 		Padding(4.875, 9.75, 4.875, 9.75).Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Label(i18n.T("lead.openPanel", "Open the lead")).
@@ -260,7 +264,7 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	r = h.panelShown
-	if open && c.Shortcut(0, ui.KeyEscape) {
+	if open && !h.sortMenu.open && r.menu == "" && c.Shortcut(0, ui.KeyEscape) {
 		h.panelClose()
 	}
 	box := ui.Column(c.Key("lead-panel")).FillHeight().Shrink(0).Clip()
@@ -316,7 +320,8 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 			gwmCtlDivider(c, p) // apart from the window's own close
 		}
 	})
-	live, archived := leadKids(l)
+	sortMode := h.threadSort()
+	live, archived := leadKidsSorted(l, sortMode)
 	ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("col")).FillWidth().Padding(0, 9.75, 19.5, 9.75).Children(func() {
 			a.leadGoalView(c, p, r, li)
@@ -331,6 +336,9 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 			ui.Column(c.Key("hair")).FillWidth().Padding(6.5).Children(func() {
 				ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(.7))
 			})
+			if len(live)+len(archived) > 0 {
+				a.leadThreadsHeader(c, p, h, len(live), sortMode)
+			}
 			if len(live) == 0 {
 				ui.Text(c.Key("none"), i18n.T("lead.noThreads", "No threads yet")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).Padding(9.75, 6.5).TextAlign(ui.Start)
@@ -345,6 +353,89 @@ func (a *App) leadPanelBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 		})
 	})
 	a.leadCardMenu(c, p, r)
+	a.leadSortMenu(c, p, h)
+}
+
+func leadSortIcon(mode leadThreadSort) *ui.SVG {
+	switch mode {
+	case leadSortNewest:
+		return leadIcArrowDown
+	case leadSortOldest:
+		return leadIcArrowUp
+	case leadSortRecent:
+		return leadIcClock
+	default:
+		return luActivity
+	}
+}
+
+// leadThreadsHeader shows the thread count on the left and a quiet sort
+// switcher on the right (Discord: CHENTUOYAN).
+func (a *App) leadThreadsHeader(c *ui.Context, p *theme.Palette, h *leadHub, liveCount int, mode leadThreadSort) {
+	title := i18n.T("lead.threadsHeader", "Threads")
+	if liveCount > 0 {
+		title = hdcPlural("lead.threads", "{{count}} thread", "{{count}} threads", liveCount)
+	}
+	ui.Row(c.Key("threads-head")).FillWidth().Height(28).Padding(0, 6.5, 4, 6.5).AlignItems(ui.Center).Gap(6.5).Children(func() {
+		ui.Text(c.Key("cnt"), title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
+		b := ui.ButtonBase(c.Key("lead-sort-btn")).Height(24).Padding(0, 7.5).Radius(radiusMd).
+			AlignItems(ui.Center).Gap(4.5).Border(1, p.Border.Alpha(.6)).Shrink(0).
+			Label(i18n.T("lead.sort.label", "Sort"))
+		bg := p.Muted.Alpha(.32)
+		if b.Hovered() || h.sortMenu.open {
+			bg = p.Muted.Alpha(.72)
+		}
+		b.Background(bg).Transition(colorFade(hoverDuration))
+		b.Children(func() {
+			ui.Icon(c, leadIcSort).Size(11.5, 11.5).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, leadSortTitle(mode)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground.Alpha(.88)).SingleLine()
+		})
+		if b.Clicked() {
+			if h.sortMenu.open {
+				h.sortMenu.open = false
+			} else {
+				bb := b.Bounds()
+				h.sortMenu.open = true
+				h.sortMenu.x = bb.X + bb.W
+				h.sortMenu.y = bb.Y + bb.H + 4
+			}
+		}
+	})
+}
+
+// leadSortMenu is the dropdown choosing how a lead's threads are ordered.
+func (a *App) leadSortMenu(c *ui.Context, p *theme.Palette, h *leadHub) {
+	m := &h.sortMenu
+	if !m.pres.shown(m.open) {
+		return
+	}
+	open := m.open
+	cur := h.threadSort()
+	const w = 172
+	ui.Overlay(c, func() {
+		panel := menuPanel(ui.Column(c.Key("lead-sort-menu")), p, w)
+		x, y, dx := mrCtxPosC(c, m.x-w, m.y, w, panel.LayoutBounds().H)
+		panel.Absolute().Left(x).Top(y)
+		m.pres.radix(panel, open, dx, 0, .5, .5)
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			m.open = false
+		}
+		panel.FocusGroup(ui.Vertical)
+		panel.Children(func() {
+			for _, mode := range leadSortModes {
+				var trailing func()
+				if mode == cur {
+					trailing = func() {
+						ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0)
+					}
+				}
+				if sbMenuItem(c, p, "sort-"+string(mode), leadSortIcon(mode), p.MutedForeground, leadSortTitle(mode), p.Foreground, trailing).Clicked() && open {
+					m.open = false
+					h.setThreadSort(mode)
+				}
+			}
+		})
+	})
 }
 
 // leadGoalView is the goal: its text, a click edits it in place.

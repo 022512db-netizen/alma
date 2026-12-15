@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,9 +18,12 @@ import (
 // remain stably rendered across sustained breathing ticks and repeated live
 // refreshes, while still reflecting state transitions cleanly.
 func TestLeadPanelIconsAndDotsStableAcrossRefreshes(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	a := New()
 	defer a.Close()
-
+	// Pin chronological order here so fixed screen-rect pixel probes below stay
+	// aligned with each card across live state transitions.
+	a.leadHub().setThreadSort(leadSortOldest)
 	now := time.Now().UnixMilli()
 	reply := "Working through tests"
 	kids := []api.LeadChild{
