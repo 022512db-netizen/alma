@@ -91,6 +91,7 @@ struct AlmaApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 AppPresence.becameActive()
+                AppIconStore.shared.refresh()
                 app.resume()
                 app.takeShares()
             }

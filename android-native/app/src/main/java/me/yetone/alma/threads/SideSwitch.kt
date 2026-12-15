@@ -42,7 +42,7 @@ fun SideSwitch(side: SidebarSide, modifier: Modifier = Modifier, herdr: Boolean 
             // The desktop's toggle: the app's icon, herdr's mark, a monitor.
             when (s) {
                 SidebarSide.Alma -> androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(if (LocalDark.current) me.yetone.alma.R.drawable.app_icon_display_dark else me.yetone.alma.R.drawable.app_icon_display),
+                    androidx.compose.ui.res.painterResource(me.yetone.alma.app.AppIconManager.displayDrawableRes(LocalDark.current)),
                     null, Modifier.size(16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.6.dp)),
                 )
                 SidebarSide.Herdr -> androidx.compose.material3.Icon(

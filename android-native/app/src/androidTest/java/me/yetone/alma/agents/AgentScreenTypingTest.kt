@@ -10,7 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -105,7 +105,7 @@ class AgentScreenTypingTest {
         val pane = HerdrPane("p1", "w1", "t1", "/Users/me/alma", "shell", "zsh", AgentStatus.Idle, null, null)
         // In MainActivity, as the app runs: edge to edge and resized for the
         // keyboard, so the strip sits where it does on a phone.
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent {
                     CompositionLocalProvider(LocalApp provides app) {

@@ -215,7 +215,7 @@ class AgentsOngoing : Service() {
                     }
                 )
             }
-            val tap = Intent(c, MainActivity::class.java)
+            val tap = Intent(c, AlmaActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .let { i -> s.paneID?.let { PushInfo(AgentRoute.pane(it), "agent", null).into(i.setAction(PushInfo.ACTION_OPEN)) } ?: i }
             val big = NotificationCompat.InboxStyle()

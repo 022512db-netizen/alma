@@ -44,7 +44,7 @@ object Appearance {
     fun pin(v: String) { raw = v }
 }
 
-class MainActivity : ComponentActivity() {
+class AlmaActivity : ComponentActivity() {
     private val app get() = AlmaApplication.app
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

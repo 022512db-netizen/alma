@@ -41,7 +41,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.R
 import me.yetone.alma.app.AlmaApplication
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.app.NotificationChime
 import me.yetone.alma.app.NotifyGate
 import me.yetone.alma.app.NotifySettings
@@ -220,7 +220,7 @@ object AgentNotifications {
         val tag = AgentAlertKeys.tag(key.computer, key.pane, key.mesh)
         val nid = id(tag)
         val tap = PushInfo(AgentRoute.pane(paneId), "agent", mac, System.currentTimeMillis(), mesh = key.mesh).into(
-            Intent(context, MainActivity::class.java)
+            Intent(context, AlmaActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )
@@ -341,7 +341,7 @@ object AgentNotifications {
         val t = tag ?: AgentAlertKeys.tag(AgentAlertKeys.computer(mac, null), paneID, null)
         val nid = id(t)
         val tap = PushInfo(AgentRoute.pane(paneID), "agent", mac).into(
-            Intent(context, MainActivity::class.java)
+            Intent(context, AlmaActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )

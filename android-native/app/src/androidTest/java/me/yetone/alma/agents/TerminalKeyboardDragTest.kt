@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -203,7 +203,7 @@ class TerminalKeyboardDragTest {
         inject(MotionEvent.ACTION_UP, down, x, y)
     }
 
-    private var scenarioRef: ActivityScenario<MainActivity>? = null
+    private var scenarioRef: ActivityScenario<AlmaActivity>? = null
     private fun imeShown(): Boolean {
         var up = false
         scenarioRef?.onActivity { a ->
@@ -228,7 +228,7 @@ class TerminalKeyboardDragTest {
         val pane = HerdrPane("p1", "w1", "t1", "/Users/me/alma", "agy", "agy", AgentStatus.Working, null, null)
         // The emulator has a hardware keyboard: show the soft one anyway.
         automation.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenarioRef = scenario
             val frames: MutableList<Pair<String, Frame>> = Collections.synchronizedList(mutableListOf())
             val phaseRef = java.util.concurrent.atomic.AtomicReference("open")

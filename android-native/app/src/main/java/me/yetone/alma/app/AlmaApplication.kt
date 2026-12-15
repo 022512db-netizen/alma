@@ -13,6 +13,7 @@ class AlmaApplication : Application() {
         // First: a crash anywhere after this leaves its report for the next launch.
         me.yetone.alma.support.CrashLog.install(this)
         Platform.init(this)
+        AppIconManager.refresh(this)
         me.yetone.alma.support.CrashLog.carryIntoLog()
         PushCenter.setup(this)
         Log.app.info("launch · ${Log.deviceLine}")

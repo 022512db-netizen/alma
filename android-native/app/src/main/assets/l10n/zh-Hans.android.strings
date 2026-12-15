@@ -390,3 +390,7 @@
 "Sync with Project" = "与 Project 同步";
 "No projects" = "没有 Project";
 "Add to Project" = "加入 Project";
+
+/* Custom App Icon (app/AppIconManager.kt, settings/AppIconSettings.kt) */
+"Classic line art with themed icon support" = "经典线稿，支持壁纸取色主题图标";
+"Changes Alma's icon on your Home Screen and in the app. Your launcher may take a moment to update." = "更改主屏幕和应用内的 Alma 图标，桌面可能需要片刻才会刷新。";

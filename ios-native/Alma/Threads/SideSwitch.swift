@@ -147,7 +147,7 @@ struct SideSwitch: View {
     private func icon(_ s: SidebarSide) -> some View {
         switch s {
         case .alma:
-            Image("AppIcon-Display")
+            Image(AppIconStore.shared.current.displayAssetName)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)

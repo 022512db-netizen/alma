@@ -16,7 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -65,7 +65,7 @@ class TerminalHistoryScrollTest {
         val app = AppModel()
         app.useBackendForTesting(mac)
         val pane = HerdrPane("p1", "w1", "t1", "/Users/me/alma", "shell", "zsh", AgentStatus.Idle, null, null)
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent {
                     CompositionLocalProvider(LocalApp provides app) {

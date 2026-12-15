@@ -16,7 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import me.yetone.alma.app.AlmaApplication
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.design.IosSheet
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.OrientationLock
@@ -57,7 +57,7 @@ class ScreenRotateHoldTest {
         val before = shell("wm user-rotation").trim()
         shell("wm user-rotation $lock")
         try {
-            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
                 val app = AlmaApplication.app
                 val live = ScreenLiveModel(app)
                 scenario.onActivity { a ->

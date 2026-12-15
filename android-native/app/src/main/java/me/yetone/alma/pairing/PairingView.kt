@@ -49,7 +49,7 @@ fun PairingView(app: AppModel, onDone: (() -> Unit)? = null) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Image(
-                painterResource(if (LocalDark.current) R.drawable.app_icon_display_dark else R.drawable.app_icon_display),
+                painterResource(me.yetone.alma.app.AppIconManager.displayDrawableRes(LocalDark.current)),
                 contentDescription = null,
                 modifier = Modifier.size(88.dp).clip(RoundedCornerShape(22.dp)),
             )

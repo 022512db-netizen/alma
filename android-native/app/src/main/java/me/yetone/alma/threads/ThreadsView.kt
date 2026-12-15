@@ -150,7 +150,7 @@ fun ThreadsView(app: AppModel) {
     }
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
-            "settings", "addmac", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
+            "settings", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
             "newproject" -> creatingProject = true
             // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.

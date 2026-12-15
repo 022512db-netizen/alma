@@ -23,7 +23,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -131,7 +131,7 @@ class TerminalKeyboardScrollTest {
         val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
         // The emulator has a hardware keyboard: show the soft one anyway.
         shell.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1").close()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             val frames: MutableList<Frame> = Collections.synchronizedList(mutableListOf())
             val recording = java.util.concurrent.atomic.AtomicBoolean(false)
             scenario.onActivity { a ->

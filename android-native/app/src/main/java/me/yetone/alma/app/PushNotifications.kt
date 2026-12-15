@@ -303,7 +303,7 @@ object PushCenter {
         val collapse = tag ?: ("${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: ""))
         val id = collapse.hashCode()
         val tap = info.into(
-            Intent(context, MainActivity::class.java)
+            Intent(context, AlmaActivity::class.java)
                 .setAction(PushInfo.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         )

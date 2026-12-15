@@ -22,7 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -191,7 +191,7 @@ class HerdrFileQuoteTest {
         val agents = AgentsModel(mac, CoroutineScope(SupervisorJob() + Dispatchers.Main))
         app.useAgentsForTesting(agents)
         agents.start()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent { CompositionLocalProvider(LocalApp provides app) { AgentPaneView("p3") } }
             }

@@ -44,3 +44,15 @@
 "Removed %lld duplicate replies" = "Removed %lld duplicate replies";
 "No duplicate replies found" = "No duplicate replies found";
 "Couldn't remove duplicate replies" = "Couldn't remove duplicate replies";
+
+/* Custom App Icon (Settings/AppIconSettings.swift) */
+"App Icon" = "App Icon";
+"Default" = "Default";
+"Colorful" = "Colorful";
+"Dark" = "Dark";
+"Adapts to light, dark, and tinted home screens" = "Adapts to light, dark, and tinted home screens";
+"Full-color portrait, matching desktop" = "Full-color portrait, matching desktop";
+"White portrait on a dark slate tile" = "White portrait on a dark slate tile";
+"Changes Alma's icon on your Home Screen and in the app." = "Changes Alma's icon on your Home Screen and in the app.";
+"This device doesn't support custom app icons." = "This device doesn't support custom app icons.";
+"Couldn't change app icon" = "Couldn't change app icon";

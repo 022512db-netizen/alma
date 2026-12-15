@@ -25,7 +25,7 @@ import me.yetone.alma.agents.AgentPaneView
 import me.yetone.alma.agents.AgentsModel
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
-import me.yetone.alma.app.MainActivity
+import me.yetone.alma.app.AlmaActivity
 import me.yetone.alma.design.ProvideGlass
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
@@ -170,7 +170,7 @@ The archive passes again; 其它的 target 本来就没问题。
 
     private class Frame(val phase: String, val ui: Double, val total: Double, val late: Boolean)
 
-    private fun run(chat: String, show: (MainActivity) -> Unit) {
+    private fun run(chat: String, show: (AlmaActivity) -> Unit) {
         val frames = java.util.Collections.synchronizedList(ArrayList<Frame>())
         val phase = java.util.concurrent.atomic.AtomicReference<String?>(null)
         // Composition passes applied in each phase: a count, so unlike frame
@@ -195,7 +195,7 @@ The archive passes again; 其它的 target 本来就没问题。
             val deadline = if (android.os.Build.VERSION.SDK_INT >= 31) ns(FrameMetrics.DEADLINE) else 16.67
             frames += Frame(p, ui, total, total > deadline)
         }
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        ActivityScenario.launch(AlmaActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 show(a)
                 a.window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))

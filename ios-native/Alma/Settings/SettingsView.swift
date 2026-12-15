@@ -263,6 +263,18 @@ struct SettingsView: View {
                         Text("Dark").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    NavigationLink {
+                        AppIconPicker()
+                    } label: {
+                        LabeledContent("App Icon") {
+                            HStack(spacing: SettingsGrid.inlineGapX) {
+                                Text(AppIconStore.shared.current.title)
+                                    .foregroundStyle(.secondary)
+                                AppIconThumbnail(choice: AppIconStore.shared.current, size: 24)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("settings.appIcon")
                     Picker("Text Size", selection: $textSize) {
                         ForEach(TextSize.allCases) { Text($0.title).tag($0.rawValue) }
                     }
@@ -428,6 +440,7 @@ struct SettingsView: View {
         }
         .presentationDetents([.large])
         .task {
+            AppIconStore.shared.refresh()
             #if DEBUG
             if ProcessInfo.processInfo.environment["ALMA_DEV_SCREEN"] == "addmac" { adding = true }
             #endif

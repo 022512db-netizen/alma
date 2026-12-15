@@ -17,7 +17,7 @@ struct PairingView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image("AppIcon-Display")
+            Image(AppIconStore.shared.current.displayAssetName)
                 .resizable()
                 .frame(width: 88, height: 88)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

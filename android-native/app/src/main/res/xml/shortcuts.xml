@@ -10,7 +10,7 @@
         <intent
             android:action="me.yetone.alma.action.VOICE_CHAT"
             android:targetPackage="me.yetone.alma"
-            android:targetClass="me.yetone.alma.app.MainActivity" />
+            android:targetClass="me.yetone.alma.app.AlmaActivity" />
     </shortcut>
     <shortcut
         android:shortcutId="new_chat"
@@ -21,6 +21,6 @@
         <intent
             android:action="me.yetone.alma.action.NEW_CHAT"
             android:targetPackage="me.yetone.alma"
-            android:targetClass="me.yetone.alma.app.MainActivity" />
+            android:targetClass="me.yetone.alma.app.AlmaActivity" />
     </shortcut>
 </shortcuts>

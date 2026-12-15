@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import me.yetone.alma.app.AppIconManager
 import me.yetone.alma.app.Appearance
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.ConnectionStatus
@@ -66,6 +67,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 private object SettingsPage {
+    const val APP_ICON = "app.icon"
     const val FONT = "terminal.font"
     const val SCHEME = "terminal.scheme"
     const val LOG = "connection.log"
@@ -93,6 +95,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
     // Dev: open straight onto Settings → Voice Input.
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
+            "appicon" -> path.push(SettingsPage.APP_ICON)
             "voiceinput" -> path.push(SettingsPage.VOICE)
             "termfont" -> path.push(SettingsPage.FONT)
             "scheme" -> path.push(SettingsPage.SCHEME)
@@ -100,8 +103,11 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
         }
         if (DevFlags.env("ALMA_DEV_CONFIRM") == "forget") forgetting = app.pairing ?: app.pairings.firstOrNull()
     }
-    // Coming back from the system's notification settings.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { PushCenter.refresh() }
+    // Coming back from the system's notification settings or launcher.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        PushCenter.refresh()
+        AppIconManager.refresh()
+    }
 
     IosSheet(onDismiss = onDismiss, state = sheet, background = Theme.Surface.grouped, grabber = false) {
         androidx.compose.runtime.CompositionLocalProvider(me.yetone.alma.design.LocalSectionFill provides Sys.tertiarySystemBackground) {
@@ -120,6 +126,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                 },
                 page = { id ->
                     when (id) {
+                        SettingsPage.APP_ICON -> AppIconPicker()
                         SettingsPage.FONT -> TerminalFontPicker()
                         SettingsPage.SCHEME -> TerminalSchemePicker()
                         SettingsPage.LOG -> ConnectionLogView(app)
@@ -345,6 +352,16 @@ private fun SettingsRoot(
                         { when (it) { "light" -> "Light"; "dark" -> "Dark"; else -> "System" } },
                         { Appearance.set(it) },
                     )
+                }
+                ListSeparator(Modifier.padding(horizontal = SettingsGrid.cardPadX))
+                IosRow(onClick = { push(SettingsPage.APP_ICON) }) {
+                    T("App Icon", IosFont.body, Theme.Text.primary, maxLines = 1)
+                    Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
+                    T(AppIconManager.current.title, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+                    Spacer(Modifier.width(SettingsGrid.inlineGapX))
+                    AppIconThumbnail(AppIconManager.current, 24.dp)
+                    Spacer(Modifier.width(SettingsGrid.accessoryGapX))
+                    Disclosure()
                 }
                 // Text Size (Discord: Sam, EC): every text in Alma a step smaller or larger.
                 Column(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
@@ -759,7 +776,7 @@ private fun dateTime(i: Instant): String {
 
 /** A pushed page in the settings stack: the grouped list under an inline bar with a back button. */
 @Composable
-private fun SettingsPageScaffold(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPageScaffold(title: String, content: @Composable ColumnScope.() -> Unit) {
     val nav = LocalNav.current
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
