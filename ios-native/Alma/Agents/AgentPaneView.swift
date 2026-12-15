@@ -1308,9 +1308,16 @@ private struct AgentChatView: View {
         LegionContext.herdr(pane: pane.id, scope: computer, computerId: computer.flatMap { id in app.pairings.first { $0.id == id }?.pushKey })
     }
 
+    #if DEBUG
+    /// ALMA_DEV_HERDR_PICKER_TICK=1: the page redraws four times a second,
+    /// as it does while an agent works (AgentPickerMenuScrollUITests).
+    @State private var devRedraw = 0
+    #endif
+
     var body: some View {
         #if DEBUG
         let _ = DevPerf.chat()
+        let _ = devRedraw
         #endif
         let content = Group {
             switch model.phase {
@@ -1689,6 +1696,13 @@ private struct AgentChatView: View {
         .onChange(of: restart?.phase) { model.nudge() }
         .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
         #if DEBUG
+        .task {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PICKER_TICK"] == "1" else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                devRedraw &+= 1
+            }
+        }
         .task {
             await devEdit()
             // A restart for a simulator run: ALMA_DEV_RESTART=1, or =continue.
@@ -4593,7 +4607,7 @@ private struct AgentComposer: View {
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Attach")
                 if let picker = modelPicker {
-                    AgentPickerMenu(state: picker, onModel: switchModel, onEffort: switchEffort) {
+                    AgentPickerMenu(state: picker, extraKey: permissionKey, onModel: switchModel, onEffort: switchEffort) {
                         permissionSection
                         Section {
                             Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
@@ -5248,6 +5262,11 @@ private struct AgentComposer: View {
 
     /// Switch model (the agent's own picker, which shows as its question)
     /// and Compact context, a tap away.
+    /// What permissionSection shows, so the brain menu redraws when it changes.
+    private var permissionKey: [String?] {
+        [pane.id, pane.canSetPermission ? pane.effectivePermissionMode : "-", agents.restarts[pane.id]?.running == true ? "busy" : nil]
+    }
+
     @ViewBuilder
     private var permissionSection: some View {
         if pane.canSetPermission {
