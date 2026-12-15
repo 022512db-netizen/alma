@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decideTurnStartCompactionInNode, isCrossModelFamily, modelTokenizerFamily } from './turn-compact-decide';
+import {
+    decideTurnStartCompactionInNode,
+    isCrossModelFamily,
+    modelTokenizerFamily,
+    thrashReArmGrowthTokens,
+    thrashReArmThresholdTokens,
+} from './turn-compact-decide';
 
 describe('turn-compact-decide cross-model and anti-thrash', () => {
     it('classifies tokenizer families and detects cross-family switches', () => {
@@ -64,6 +70,103 @@ describe('turn-compact-decide cross-model and anti-thrash', () => {
         });
         expect(decision.shouldCompact).toBe(false);
         expect(decision.thrash).toBe('suspended');
+        expect(decision.thrashSuspendedAtTokens).toBe(765_000);
+    });
+
+    it('re-arms suspended auto-compaction when context grows meaningfully instead of letting it reach 97% (Discord: Fragile Heart)', () => {
+        // Growth margin: 10% of context window capped at 50k
+        expect(thrashReArmGrowthTokens(272_000)).toBe(27_200);
+        expect(thrashReArmGrowthTokens(1_000_000)).toBe(50_000);
+        expect(thrashReArmThresholdTokens(272_000, 180_000)).toBe(207_200);
+        // High baseline (245k/272k = 90%) caps at 95% ceiling (258,400)
+        expect(thrashReArmThresholdTokens(272_000, 245_000)).toBe(258_400);
+        // Very high baseline (255k/272k = 93.8%) still requires >= 25% of growth margin (6,800)
+        expect(thrashReArmThresholdTokens(272_000, 255_000)).toBe(261_800);
+
+        const baseMessages = Array.from({ length: 5 }, (_, i) => [
+            { id: `u${i}`, role: 'user' as const, parts: [{ type: 'text' as const, text: `question ${i} ${'lorem ipsum '.repeat(40)}` }] },
+            { id: `a${i}`, role: 'assistant' as const, parts: [{ type: 'text' as const, text: `answer ${i} ${'dolor sit '.repeat(40)}` }] },
+        ])
+            .flat()
+            .concat([{ id: 'u5', role: 'user' as const, parts: [{ type: 'text' as const, text: 'next question' }] }]);
+        const makeRows = (inputTokens: number) =>
+            baseMessages.map(m => ({
+                id: `row-${m.id}`,
+                uiId: m.id,
+                role: m.role,
+                metadata: m.id === 'a4' ? { usage: { inputTokens, outputTokens: 0 } } : {},
+            }));
+        const baseInput = {
+            threadId: 'th-fragileheart',
+            messages: baseMessages,
+            systemPrompt: 'You are helpful.',
+            toolDefinitionTokens: 1_500,
+            fixedOverheadTokens: 1_510,
+            contextWindow: 272_000,
+            threshold: 65,
+            configuredKeepRecentMessages: 2,
+            wireRatio: 1,
+        };
+
+        // 1. Verify still >= 65% suspends and captures 180k baseline
+        const verify = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(180_000),
+            thrash: 'verify',
+        });
+        expect(verify.shouldCompact).toBe(false);
+        expect(verify.thrash).toBe('suspended');
+        expect(verify.thrashSuspendedAtTokens).toBe(180_000);
+
+        // 2. While flat below re-arm threshold (195k < 207.2k), stay suspended
+        const flat = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(195_000),
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180_000,
+        });
+        expect(flat.shouldCompact).toBe(false);
+        expect(flat.thrash).toBe('keep');
+
+        // 3. Once grown past re-arm threshold (210k >= 207.2k), re-arm and compact
+        const grew = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(210_000),
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180_000,
+        });
+        expect(grew.shouldCompact).toBe(true);
+        expect(grew.thrash).toBe('delete');
+
+        // 4. Baseline-less legacy suspension still re-arms at the 90% safety ceiling (264,933 / 272k = 97.4%)
+        const safetyCeiling = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(264_933),
+            thrash: 'suspended',
+        });
+        expect(safetyCeiling.shouldCompact).toBe(true);
+        expect(safetyCeiling.thrash).toBe('delete');
+
+        // 5. Cross-model switch re-arms immediately
+        const crossModel = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(185_000),
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180_000,
+            crossModelFamily: true,
+        });
+        expect(crossModel.shouldCompact).toBe(true);
+        expect(crossModel.thrash).toBe('delete');
+
+        // 6. Verify with a huge appended prompt past re-arm threshold compacts immediately instead of suspending
+        const hugeAppend = decideTurnStartCompactionInNode({
+            ...baseInput,
+            rows: makeRows(180_000),
+            messages: [...baseMessages.slice(0, -1), { id: 'u5', role: 'user', parts: [{ type: 'text', text: 'x'.repeat(140_000) }] }],
+            thrash: 'verify',
+        });
+        expect(hugeAppend.shouldCompact).toBe(true);
+        expect(hugeAppend.thrash).toBe('delete');
     });
 
     it('does not falsely trigger auto-compaction for 4 large base64 PNG screenshots on a 272k window (Discord: tangcuyu)', () => {

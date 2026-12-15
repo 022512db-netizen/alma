@@ -553,6 +553,8 @@ export interface StepCompactionState {
     verifyAfterCompaction?: boolean;
     /** Mid-turn auto-compaction suspended for this turn after failure or non-convergence. */
     suspended?: boolean;
+    /** Token baseline at which mid-turn auto-compaction was suspended (used to re-arm on growth). */
+    suspendedAtTokens?: number;
 }
 
 /** What prepareStep knows when it considers compacting. */

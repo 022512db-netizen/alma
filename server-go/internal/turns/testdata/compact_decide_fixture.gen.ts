@@ -216,6 +216,87 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
             excludedImageTokenDelta: -4800,
         })
     );
+    // Discord: Fragile Heart — 65% auto-compact threshold on 272k window:
+    // suspension records baseline, stays quiet while flat, re-arms on +10%
+    // growth, high-baseline 95% ceiling, baseline-less 90% safety valve,
+    // cross-model switch, or a huge prompt appended during verify.
+    const fhMsgs = [...turns(5, 'fh', 50), userMsg('fh-now')];
+    add(
+        'fragileheart-65pct-verify-suspends',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(179500, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'verify',
+        })
+    );
+    add(
+        'fragileheart-65pct-suspended-flat',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(194500, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180000,
+        })
+    );
+    add(
+        'fragileheart-65pct-suspended-grew-rearm',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(209500, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180000,
+        })
+    );
+    add(
+        'fragileheart-suspended-high-baseline-ceiling',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(258500, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 80,
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 245000,
+        })
+    );
+    add(
+        'fragileheart-65pct-suspended-no-baseline-safety',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(264433, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'suspended',
+        })
+    );
+    add(
+        'fragileheart-suspended-cross-model-rearm',
+        base({
+            rows: rowsOf(fhMsgs, { 'fh-a4': { usage: usage(184500, 500) } }),
+            messages: fhMsgs,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'suspended',
+            thrashSuspendedAtTokens: 180000,
+            crossModelFamily: true,
+        })
+    );
+    const fhHugeAppend = [...turns(5, 'fhv', 50), userMsg('fhv-now', 5000)];
+    add(
+        'fragileheart-verify-huge-append-bypasses',
+        base({
+            rows: rowsOf(fhHugeAppend, { 'fhv-a4': { usage: usage(179500, 500) } }),
+            messages: fhHugeAppend,
+            contextWindow: 272000,
+            threshold: 65,
+            thrash: 'verify',
+        })
+    );
     return out;
 }
 

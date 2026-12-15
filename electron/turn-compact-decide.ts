@@ -50,6 +50,8 @@ export interface TurnCompactDecideInput {
     wireRatio: number;
     /** compactionThrashState.get(threadId)?.phase */
     thrash: 'verify' | 'suspended' | null;
+    /** Token baseline at which auto-compaction was suspended (omitted unless suspended with a known baseline). */
+    thrashSuspendedAtTokens?: number;
     /** True when switching between distinct tokenizer families (e.g. Gemini -> Claude). */
     crossModelFamily?: boolean;
     /**
@@ -85,6 +87,33 @@ export function isCrossModelFamily(prevModel: string | null | undefined, nextMod
     return pf !== '' && nf !== '' && pf !== nf;
 }
 
+/**
+ * Token growth above a suspended anti-thrash baseline needed to re-arm
+ * auto-compaction: 10% of the context window, capped at 50k tokens (floor 1).
+ * Prevents per-send/per-step thrashing when steady-state sits near the
+ * threshold while still allowing a growing conversation to compact before
+ * reaching overflow (Discord: Fragile Heart).
+ */
+export function thrashReArmGrowthTokens(contextWindow: number): number {
+    if (!Number.isFinite(contextWindow) || contextWindow <= 0) return 0;
+    return Math.min(50_000, Math.max(1, Math.floor(contextWindow * 0.1)));
+}
+
+/**
+ * Token count at which a suspended anti-thrash state re-arms: normally
+ * `suspendedAtTokens + thrashReArmGrowthTokens(contextWindow)` (+10% of the
+ * window, capped at 50k), capped at a 95% window ceiling (while still
+ * requiring at least 25% of the growth margin so a high baseline never
+ * thrashes on the very next send).
+ */
+export function thrashReArmThresholdTokens(contextWindow: number, suspendedAtTokens: number): number {
+    const growth = thrashReArmGrowthTokens(contextWindow);
+    if (growth <= 0 || !Number.isFinite(suspendedAtTokens) || suspendedAtTokens <= 0) return 0;
+    const minGrowth = Math.max(1, Math.floor(growth * 0.25));
+    const ceiling = Math.floor(contextWindow * 0.95);
+    return Math.min(suspendedAtTokens + growth, Math.max(suspendedAtTokens + minGrowth, ceiling));
+}
+
 export interface TurnCompactDecision {
     shouldCompact: boolean;
     /** The ratio the compaction budget uses from here on. */
@@ -93,6 +122,8 @@ export interface TurnCompactDecision {
     rememberWireRatio: boolean;
     /** compactionThrashState: leave it, set it to suspended, or delete it. */
     thrash: 'keep' | 'suspended' | 'delete';
+    /** Token count at which auto-compaction was suspended (only present when thrash === 'suspended'). */
+    thrashSuspendedAtTokens?: number;
     logs: Array<{ level: 'log' | 'warn'; text: string }>;
 }
 
@@ -100,8 +131,13 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
     const { rows, messages: messagesWithMemory, systemPrompt, contextWindow, threshold, fixedOverheadTokens, toolDefinitionTokens } = input;
     const logs: TurnCompactDecision['logs'] = [];
     let thrashUpdate: TurnCompactDecision['thrash'] = 'keep';
+    let thrashSuspendedAtTokens = 0;
     let rememberWireRatio = false;
     let shouldDoCompact = false;
+    const suspendedAt =
+        typeof input.thrashSuspendedAtTokens === 'number' && Number.isFinite(input.thrashSuspendedAtTokens) && input.thrashSuspendedAtTokens > 0
+            ? input.thrashSuspendedAtTokens
+            : 0;
 
     // Mirror the context gauge (GET /context-usage): the last bubble that
     // was generated on the CURRENT context is the wire truth. A compaction
@@ -218,23 +254,54 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
         // burns an LLM call and flashes "Compacting…" at the user.
         if (input.thrash === 'verify') {
             if ((count / contextWindow) * 100 >= threshold) {
-                thrashUpdate = 'suspended';
-                shouldDoCompact = false;
-                logs.push({
-                    level: 'warn',
-                    text:
-                        `[AutoCompact] Post-compaction usage is still ${((count / contextWindow) * 100).toFixed(1)}% >= ${threshold}% — ` +
-                        `steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread ${input.threadId}`,
-                });
+                const verifyReArmAt = thrashReArmThresholdTokens(contextWindow, count);
+                if (verifyReArmAt > 0 && effectiveCount >= verifyReArmAt) {
+                    // Post-compaction baseline stayed over threshold, but this new turn's
+                    // appended input already pushed well past it — compact instead of
+                    // sending an oversized uncompacted request.
+                    thrashUpdate = 'delete';
+                } else {
+                    thrashUpdate = 'suspended';
+                    thrashSuspendedAtTokens = count;
+                    shouldDoCompact = false;
+                    logs.push({
+                        level: 'warn',
+                        text:
+                            `[AutoCompact] Post-compaction usage is still ${((count / contextWindow) * 100).toFixed(1)}% >= ${threshold}% — ` +
+                            `steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread ${input.threadId}`,
+                    });
+                }
             } else {
                 thrashUpdate = 'delete';
             }
         } else if (input.thrash === 'suspended') {
-            // Recover only when usage falls CLEARLY below the threshold
-            // (something structural changed: turns deleted, bigger window,
-            // manual compact, smaller prompt).
+            const reArmAt = thrashReArmThresholdTokens(contextWindow, suspendedAt);
             if (usagePercent < threshold - 10) {
+                // Structural drop: turns deleted, bigger window, manual compact, smaller prompt.
                 thrashUpdate = 'delete';
+            } else if (crossModel) {
+                // Switching model families invalidates the previous model's steady-state baseline.
+                thrashUpdate = 'delete';
+            } else if (reArmAt > 0 && effectiveCount >= reArmAt) {
+                // Context grew meaningfully above the suspended baseline — re-arm instead
+                // of deadlocking until overflow (Discord: Fragile Heart).
+                thrashUpdate = 'delete';
+                logs.push({
+                    level: 'log',
+                    text:
+                        `[AutoCompact] Context grew to ${Math.round(effectiveCount)} tokens ` +
+                        `(suspended at ${Math.round(suspendedAt)}, re-arm at ${Math.round(reArmAt)}); ` +
+                        `re-arming auto-compaction for thread ${input.threadId}`,
+                });
+            } else if (suspendedAt <= 0 && usagePercent >= 90 && usagePercent >= threshold + 10) {
+                // Baseline-less suspension safety valve: never walk blindly into overflow.
+                thrashUpdate = 'delete';
+                logs.push({
+                    level: 'log',
+                    text:
+                        `[AutoCompact] Usage reached ${usagePercent.toFixed(1)}% (>= 90% safety ceiling); ` +
+                        `re-arming suspended auto-compaction for thread ${input.threadId}`,
+                });
             } else {
                 shouldDoCompact = false;
             }
@@ -258,7 +325,7 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
     // Re-running compaction then just flashes a new "Context Compacted"
     // result at the user on every send without freeing any tokens.
     if (shouldDoCompact) {
-        const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
+        const prospectiveTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio, threshold);
         const prospectiveKeepIndex = getBudgetAwareKeepIndex(messagesWithMemory, input.configuredKeepRecentMessages, prospectiveTarget);
         // A thread whose very first turn is one giant agentic assistant row
         // has keepIndex 0 but IS compactable inside that row (PM-248); only
@@ -269,7 +336,14 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
         }
     }
 
-    return { shouldCompact: shouldDoCompact, wireRatio, rememberWireRatio, thrash: thrashUpdate, logs };
+    return {
+        shouldCompact: shouldDoCompact,
+        wireRatio,
+        rememberWireRatio,
+        thrash: thrashUpdate,
+        ...(thrashUpdate === 'suspended' && thrashSuspendedAtTokens > 0 ? { thrashSuspendedAtTokens } : {}),
+        logs,
+    };
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -286,6 +360,7 @@ function validDecision(r: unknown): r is TurnCompactDecision {
         typeof d.wireRatio === 'number' &&
         typeof d.rememberWireRatio === 'boolean' &&
         (d.thrash === 'keep' || d.thrash === 'suspended' || d.thrash === 'delete') &&
+        (d.thrashSuspendedAtTokens === undefined || (typeof d.thrashSuspendedAtTokens === 'number' && Number.isFinite(d.thrashSuspendedAtTokens))) &&
         Array.isArray(d.logs) &&
         d.logs.every(l => !!l && (l.level === 'log' || l.level === 'warn') && typeof l.text === 'string')
     );

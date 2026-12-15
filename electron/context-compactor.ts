@@ -322,12 +322,21 @@ function budgetAwareKeepIndex<T extends { role: string }>(
  * message budget below 15% of the window — a compaction still has to keep a
  * usable recent tail.
  */
-export function compactionTargetTokenLimit(contextWindow: number, fixedOverheadTokens = 0, wireRatio = 1): number {
+export function compactionTargetTokenLimit(contextWindow: number, fixedOverheadTokens = 0, wireRatio = 1, thresholdPercent?: number): number {
     // Every budget in the compactor is counted by the character estimator; the
     // window is counted by the provider. Scale the window into estimator units.
+    // Also cap the target well below a user-configured threshold (e.g. 65% ->
+    // 48.75% instead of 60%) so post-compaction usage has real headroom and
+    // doesn't immediately trip the post-compaction convergence breaker
+    // (Discord: Fragile Heart). At the default 80%+ threshold, targetRatio is
+    // still 0.6 and floorRatio is still 0.15.
     const ratio = clampWireRatio(wireRatio);
-    const target = Math.floor((contextWindow * 0.6) / ratio);
-    const floor = Math.floor((contextWindow * 0.15) / ratio);
+    const effectiveThreshold =
+        typeof thresholdPercent === 'number' && Number.isFinite(thresholdPercent) && thresholdPercent > 0 ? Math.max(5, Math.min(thresholdPercent, 95)) : 80;
+    const targetRatio = Math.min(0.6, (effectiveThreshold / 100) * 0.75);
+    const floorRatio = Math.min(0.15, targetRatio * 0.5);
+    const target = Math.floor((contextWindow * targetRatio) / ratio);
+    const floor = Math.floor((contextWindow * floorRatio) / ratio);
     return Math.max(floor, target - Math.max(0, Math.floor(fixedOverheadTokens)));
 }
 

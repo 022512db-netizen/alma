@@ -543,6 +543,63 @@ describe('GoTurnBridge', () => {
         expect(seen).toHaveLength(1);
     });
 
+    it('preserves mid-turn thrash state across compact() and syncs compactionThrash on finish()', async () => {
+        const seenState: any[] = [];
+        const thrashCalls: Array<{ threadId: string; phase: string; suspendedAtTokens?: number }> = [];
+        const h = makeHarness({
+            tools: echoTools(),
+            prepareStepCompaction: async (_ctx, state, input) => {
+                seenState.push({ ...state });
+                state.verifyAfterCompaction = false;
+                state.suspended = true;
+                state.suspendedAtTokens = 180_000;
+                state.lastCompactionStep = input.stepNumber;
+                return { kind: 'none' };
+            },
+            recordCompactionThrash: (threadId, phase, suspendedAtTokens) => {
+                thrashCalls.push({ threadId, phase, suspendedAtTokens });
+            },
+        });
+        const prep = (await h.bridge.prepare({ threadId: 't1', model: 'p1:gpt-x', userMessage })).body as any;
+        const wireState = {
+            lastCompactionStep: 1,
+            allowOneExtraStep: false,
+            rewroteModelList: true,
+            turnStepsBeforeThisCall: 0,
+            streamCallIndex: 0,
+            verifyAfterCompaction: true,
+            suspended: true,
+            suspendedAtTokens: 175_000,
+        };
+        const input = { stepNumber: 2, stepCount: 2, usage: { inputTokens: 180_000 }, lastStepToolMessages: [], activeToolNames: ['Echo'] };
+        const r = await h.bridge.compact({ turnId: prep.turnId, state: wireState, input });
+        expect(r.status).toBe(200);
+        expect(seenState[0]).toMatchObject({
+            verifyAfterCompaction: true,
+            suspended: true,
+            suspendedAtTokens: 175_000,
+        });
+        expect((r.body as any).state).toMatchObject({
+            verifyAfterCompaction: false,
+            suspended: true,
+            suspendedAtTokens: 180_000,
+        });
+
+        const fin = await h.bridge.finish({
+            turnId: prep.turnId,
+            compactionThrash: { phase: 'suspended', suspendedAtTokens: 180_000 },
+            outcome: {
+                finalText: 'ok',
+                parts: [{ type: 'text', text: 'ok' }],
+                uiMessageId: 'u-fin',
+                totalUsage: { inputTokens: 180_000, outputTokens: 50, totalTokens: 180_050 },
+                finishReason: 'stop',
+            },
+        });
+        expect(fin.status).toBe(200);
+        expect(thrashCalls).toEqual([{ threadId: 't1', phase: 'suspended', suspendedAtTokens: 180_000 }]);
+    });
+
     it('C4: hands Go the archive settings and applies the step compaction Go made', async () => {
         const applied: any[] = [];
         const h = makeHarness({

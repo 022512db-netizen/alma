@@ -32,6 +32,7 @@ func (t *turn) turnFinish(ctx context.Context, req nodebridge.TurnFinishRequest)
 	// no trace) hands the state over here.
 	req.Presend = t.takePresendState()
 	req.ContextRejection = t.takeContextRejection()
+	req.CompactionThrash = t.takeThrashUpdate()
 	// G7 (d) step 2 part 3: Go's recordRejection against Node's.
 	shadow := t.startRejectionShadow(req.ContextRejection)
 	if !t.finishPush() {

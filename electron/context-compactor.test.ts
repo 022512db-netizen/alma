@@ -176,6 +176,25 @@ describe('compactionTargetTokenLimit', () => {
         expect(compactionTargetTokenLimit(200_000, 0, Number.NaN)).toBe(120_000);
         expect(compactionTargetTokenLimit(300_000, 0, 50)).toBe(60_000);
     });
+
+    it('scales the compaction target below lower user thresholds (Discord: Fragile Heart)', () => {
+        // 65% threshold on 272k window: target ratio = 0.65 * 0.75 = 48.75% (leaves real headroom below 65%)
+        expect(compactionTargetTokenLimit(272_000, 0, 1, 65)).toBe(132_600);
+        expect(compactionTargetTokenLimit(272_000, 10_000, 1, 65)).toBe(122_600);
+        expect(compactionTargetTokenLimit(272_000, 10_000, 2, 65)).toBe(56_300);
+
+        // Threshold >= 80% keeps the existing 60% target unchanged
+        expect(compactionTargetTokenLimit(200_000, 0, 1, 80)).toBe(120_000);
+        expect(compactionTargetTokenLimit(200_000, 0, 1, 90)).toBe(120_000);
+
+        // Very low threshold scales the message floor proportionally (min(0.15, targetRatio * 0.5))
+        // 20% threshold -> targetRatio 0.15 -> floorRatio 0.075 (15,000 on 200k)
+        expect(compactionTargetTokenLimit(200_000, 40_000, 1, 20)).toBe(15_000);
+
+        // Missing / non-positive / NaN threshold falls back to 80%
+        expect(compactionTargetTokenLimit(200_000, 0, 1, 0)).toBe(120_000);
+        expect(compactionTargetTokenLimit(200_000, 0, 1, Number.NaN)).toBe(120_000);
+    });
 });
 
 describe('wireToEstimateRatio', () => {

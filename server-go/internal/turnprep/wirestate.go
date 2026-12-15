@@ -43,9 +43,10 @@ func genKilled(k string) bool {
 }
 
 type wireState struct {
-	ratio    float64
-	hasRatio bool
-	thrash   string // "", "verify", or "suspended"
+	ratio       float64
+	hasRatio    bool
+	thrash      string  // "", "verify", or "suspended"
+	suspendedAt float64 // token baseline when thrash == "suspended" (> 0 when known)
 }
 
 var wireStates = struct {
@@ -58,6 +59,13 @@ var wireStates = struct {
 // rememberWireRatio keeps the ratio rounded to hundredths; thrash
 // "verify" or "suspended" sets the phase, "delete" clears it.
 func RecordPresendState(threadID string, ratio float64, remember bool, thrash string) {
+	RecordPresendStateWithBaseline(threadID, ratio, remember, thrash, 0)
+}
+
+// RecordPresendStateWithBaseline extends RecordPresendState with the token
+// baseline at which thrash entered "suspended", so growth past that baseline
+// can automatically re-arm auto-compaction (Discord: Fragile Heart).
+func RecordPresendStateWithBaseline(threadID string, ratio float64, remember bool, thrash string, suspendedAt float64) {
 	if threadID == "" {
 		return
 	}
@@ -68,10 +76,19 @@ func RecordPresendState(threadID string, ratio float64, remember bool, thrash st
 		s.ratio, s.hasRatio = math.Round(ratio*100)/100, true
 	}
 	switch thrash {
-	case "verify", "suspended":
-		s.thrash = thrash
+	case "verify":
+		s.thrash = "verify"
+		s.suspendedAt = 0
+	case "suspended":
+		s.thrash = "suspended"
+		if !math.IsNaN(suspendedAt) && !math.IsInf(suspendedAt, 0) && suspendedAt > 0 {
+			s.suspendedAt = suspendedAt
+		} else {
+			s.suspendedAt = 0
+		}
 	case "delete":
 		s.thrash = ""
+		s.suspendedAt = 0
 	}
 	wireStates.m[threadID] = s
 }
@@ -99,6 +116,18 @@ func ThrashFor(threadID string) any {
 		return s
 	}
 	return nil
+}
+
+// ThrashSuspendedAtFor returns the token baseline recorded when thrash entered
+// "suspended" (0 if not suspended or no baseline was recorded).
+func ThrashSuspendedAtFor(threadID string) float64 {
+	wireStates.Lock()
+	defer wireStates.Unlock()
+	s := wireStates.m[threadID]
+	if s.thrash == "suspended" && s.suspendedAt > 0 {
+		return s.suspendedAt
+	}
+	return 0
 }
 
 // ModelTokenizerFamily classifies a model string into a coarse tokenizer
@@ -153,7 +182,7 @@ func ForgetWireStates() {
 // turns before it, which Go's memory-only copy lost. It reports whether
 // it seeded; a thread Go already has an entry for is never seeded, so
 // from the second compare on Go's copy is checked strictly.
-func seedWireState(threadID string, stored, nodeRatio, nodeThrash any) bool {
+func seedWireState(threadID string, stored, nodeRatio, nodeThrash any, nodeSuspendedAt ...any) bool {
 	wireStates.Lock()
 	defer wireStates.Unlock()
 	if _, ok := wireStates.m[threadID]; ok || threadID == "" {
@@ -170,6 +199,11 @@ func seedWireState(threadID string, stored, nodeRatio, nodeThrash any) bool {
 	}
 	if ph, ok := nodeThrash.(string); ok && (ph == "suspended" || ph == "verify") {
 		s.thrash, seeded = ph, true
+		if ph == "suspended" && len(nodeSuspendedAt) > 0 {
+			if f, ok := nodeSuspendedAt[0].(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) && f > 0 {
+				s.suspendedAt = f
+			}
+		}
 	}
 	wireStates.m[threadID] = s
 	return seeded

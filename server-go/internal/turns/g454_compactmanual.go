@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/turnprep"
 )
 
 // ManualCompactInput is compactThread's inputs past its checks.
@@ -26,6 +27,7 @@ type ManualCompactInput struct {
 	Window         float64 // the conversation model's effective window
 	Fixed          float64 // fixedOverheadFor(threadId)
 	Ratio          float64 // wireRatioFor(threadId)
+	Threshold      float64 // autoCompactSettings.threshold (0 = default 80)
 	KeepConfigured float64 // autoCompactSettings.keepRecentMessages || 4
 	Summary        TurnStartSummaryModel
 	Archive        nodebridge.CompactionArchive
@@ -54,7 +56,7 @@ func (r *Runner) PlanManualCompact(threadID string, in ManualCompactInput) (*Man
 		return nil, "compact: messages"
 	}
 	ti := &TurnStartInput{
-		TargetTokenLimit: compactionTargetTokenLimit(in.Window, in.Fixed, in.Ratio), KeepRecentMessages: keep,
+		TargetTokenLimit: compactionTargetTokenLimitWithThreshold(in.Window, in.Fixed, in.Ratio, in.Threshold), KeepRecentMessages: keep,
 		Summary: in.Summary, Archive: in.Archive,
 	}
 	ui, sum, ok := r.planCompactFrom(threadID, ti, in.Messages, "[ManualCompact]")
@@ -130,6 +132,9 @@ func (m *ManualCompact) Run(ctx context.Context) (int, *jsonx.Object) {
 	usage.Set("totalTokens", comp)
 	usage.Set("contextWindow", in.Window)
 	broadcast("context_usage_update", usage)
+	if res.Success {
+		turnprep.RecordPresendState(threadID, 0, false, "delete")
+	}
 	out := jsonx.NewObject()
 	out.Set("success", res.Success)
 	out.Set("compactedCount", res.CompactedMessageCount)

@@ -195,6 +195,8 @@ export interface GoTurnHost {
      * on its finish frame.
      */
     recordContextRejection?(prepared: PreparedTurnRequest, rejected: number): void;
+    /** Sync a mid-turn compaction thrash state update from Go into Node's thread map. */
+    recordCompactionThrash?(threadId: string, phase: 'suspended' | 'delete', suspendedAtTokens?: number): void;
     /** B4: streamText's onAbort for a watchdog abort: the trace ends aborted, naming the cause. */
     finalizeTraceAborted?(messageStorageId: string, reason: string): void;
     /**
@@ -2252,6 +2254,11 @@ export class GoTurnBridge {
             liveCompaction: isRecord(w.liveCompaction) ? (w.liveCompaction as unknown as StreamTurnOutcome['liveCompaction']) : null,
             turnStepsBeforeThisCall: typeof w.turnStepsBeforeThisCall === 'number' ? w.turnStepsBeforeThisCall : 0,
             streamCallIndex: typeof w.streamCallIndex === 'number' ? w.streamCallIndex : 0,
+            ...(w.verifyAfterCompaction === true ? { verifyAfterCompaction: true } : {}),
+            ...(w.suspended === true ? { suspended: true } : {}),
+            ...(typeof w.suspendedAtTokens === 'number' && Number.isFinite(w.suspendedAtTokens) && w.suspendedAtTokens > 0
+                ? { suspendedAtTokens: w.suspendedAtTokens }
+                : {}),
         };
         const i = body.input;
         const input: StepCompactionInput = {
@@ -2434,6 +2441,16 @@ export class GoTurnBridge {
         this.adoptFinishState(bt, body.state);
         // G4a: a context-window rejection Go read off the turn's stream errors.
         if (typeof body.contextRejection === 'number' && body.contextRejection > 0) this.host.recordContextRejection?.(bt.prepared, body.contextRejection);
+        // Keep Node's compactionThrashState in sync with Go's mid-turn suspend/re-arm updates.
+        if (isRecord(body.compactionThrash) && (body.compactionThrash.phase === 'suspended' || body.compactionThrash.phase === 'delete')) {
+            const at =
+                typeof body.compactionThrash.suspendedAtTokens === 'number' &&
+                Number.isFinite(body.compactionThrash.suspendedAtTokens) &&
+                body.compactionThrash.suspendedAtTokens > 0
+                    ? body.compactionThrash.suspendedAtTokens
+                    : undefined;
+            this.host.recordCompactionThrash?.(bt.turn.threadId, body.compactionThrash.phase, at);
+        }
         // Lifecycle slice C: Go wrote the finalize and held its window until
         // now; from here to the end of finalizeTurn's broadcasts the window's
         // tail is Node's (finishTurn drops the turn, so no stop gate would ask).

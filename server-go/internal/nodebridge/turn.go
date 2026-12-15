@@ -845,6 +845,13 @@ type TurnError struct {
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// TurnThrashUpdate carries a mid-turn auto-compaction thrash transition
+// ("suspended" with optional baseline, or "delete" when re-armed) back to Node.
+type TurnThrashUpdate struct {
+	Phase             string  `json:"phase"`
+	SuspendedAtTokens float64 `json:"suspendedAtTokens,omitempty"`
+}
+
 // TurnFinishRequest ends a Go-owned turn: exactly one of Outcome or Error.
 type TurnFinishRequest struct {
 	TurnID string `json:"turnId"`
@@ -854,9 +861,12 @@ type TurnFinishRequest struct {
 	// ContextRejection (G4a): the smallest context-window size a stream
 	// error of the turn named; Node records it (recordRejection under the
 	// prepared modelId) before it handles the finish.
-	ContextRejection float64      `json:"contextRejection,omitempty"`
-	Outcome          *TurnOutcome `json:"outcome,omitempty"`
-	Error            *TurnError   `json:"error,omitempty"`
+	ContextRejection float64 `json:"contextRejection,omitempty"`
+	// CompactionThrash carries a mid-turn thrash state change (suspend or
+	// re-arm delete) decided in Go so Node's thread map stays in sync.
+	CompactionThrash *TurnThrashUpdate `json:"compactionThrash,omitempty"`
+	Outcome          *TurnOutcome      `json:"outcome,omitempty"`
+	Error            *TurnError        `json:"error,omitempty"`
 	// CapturedError (B3) is the turn's last stream error even when the turn
 	// produced output (finalize ends such a turn as generation_error).
 	CapturedError *TurnError `json:"capturedError,omitempty"`
@@ -1775,6 +1785,7 @@ type TurnCompactState struct {
 	StreamCallIndex         int             `json:"streamCallIndex"`
 	VerifyAfterCompaction   bool            `json:"verifyAfterCompaction,omitempty"`
 	Suspended               bool            `json:"suspended,omitempty"`
+	SuspendedAtTokens       float64         `json:"suspendedAtTokens,omitempty"`
 }
 
 // TurnCompactInput is StepCompactionInput. Messages is omitted (nil) when

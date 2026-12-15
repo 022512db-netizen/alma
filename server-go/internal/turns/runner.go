@@ -1106,6 +1106,9 @@ type turn struct {
 	// contextRejection (G4a): the smallest context-window rejection a stream
 	// error named, for the finish frame (under presendMu).
 	contextRejection float64
+	// compactionThrash: the latest mid-turn thrash update (suspend or re-arm
+	// delete) to sync into Node's compactionThrashState at finish (under presendMu).
+	compactionThrash *nodebridge.TurnThrashUpdate
 	// localAbortReason (localbridge.go): a Node-less turn's watchdog reason,
 	// bt.abortReason.
 	localAbortReason string
@@ -1730,7 +1733,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				}
 				// Mid-turn compaction (Node's prepareStepCompaction), on the
 				// step's messages before the wrapper, as streamTurn orders it.
-				if compaction.due(o.StepNumber) {
+				if compaction.shouldCheckStep(o.StepNumber) {
 					names := activeTools
 					if res != nil && res.ActiveTools != nil {
 						names = res.ActiveTools

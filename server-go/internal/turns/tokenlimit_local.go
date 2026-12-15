@@ -378,7 +378,8 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 	if meta != nil {
 		storedRatio = meta.Val("wireTokenRatio")
 	}
-	target := compactionTargetTokenLimit(cw, overhead, turnprep.WireRatioFor(threadID, storedRatio))
+	threshold, _ := settings.Val("threshold").(float64)
+	target := compactionTargetTokenLimitWithThreshold(cw, overhead, turnprep.WireRatioFor(threadID, storedRatio), threshold)
 	in := &TurnStartInput{
 		SystemPrompt: t.tokenRecovery.system, TargetTokenLimit: target, KeepRecentMessages: keep,
 		Summary: *t.summaryModel, Archive: t.tokenRecovery.archive,
@@ -454,6 +455,8 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 	usage.Set("totalTokens", comp)
 	usage.Set("contextWindow", cw)
 	t.tokenLimitBroadcast(ctx, "context_usage_update", usage)
+	turnprep.RecordPresendState(threadID, 0, false, "delete")
+	t.noteThrashUpdate("delete", 0)
 	log.Printf("[TokenLimit] Compaction successful, retrying with %d messages", len(compacted))
 	return &enabled, ""
 }

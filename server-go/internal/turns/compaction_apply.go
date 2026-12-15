@@ -186,7 +186,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	pl.rawEstimate = float64(sum) + overhead + 50
 	pl.ratio = wireToEstimateRatio(v.measured, pl.rawEstimate-float64(toolTokens))
 	pl.totalTokens = math.Max(v.measured, v.current)
-	pl.target = compactionTargetTokenLimit(c.gate.contextWindow, overhead, pl.ratio)
+	pl.target = compactionTargetTokenLimitWithThreshold(c.gate.contextWindow, overhead, pl.ratio, c.gate.threshold)
 
 	var clear func([]any) ([]any, bool)
 	if a.archive.Enabled && a.threadID != "" {
@@ -479,6 +479,8 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	c.state.LastCompactionStep = &step
 	c.state.AllowOneExtraStep = true
 	c.state.VerifyAfterCompaction = true
+	c.state.Suspended = false
+	c.state.SuspendedAtTokens = 0
 	split := pl.splitWithinTurn || c.state.RewroteModelList || len(pl.toCompact) >= a.turnHistoryModelCount
 	c.state.RewroteModelList = true
 	var live *jsonx.Object
@@ -604,9 +606,13 @@ func (c *midTurnCompaction) abandonCompaction(threadID string, stepNumber int, t
 	c.state.LastCompactionStep = &step
 	c.state.VerifyAfterCompaction = false
 	c.state.Suspended = true
+	c.state.SuspendedAtTokens = totalTokens
 	c.mu.Unlock()
 	if threadID != "" {
-		turnprep.RecordPresendState(threadID, 0, false, "suspended")
+		turnprep.RecordPresendStateWithBaseline(threadID, 0, false, "suspended", totalTokens)
+	}
+	if c.onThrash != nil {
+		c.onThrash("suspended", totalTokens)
 	}
 	log.Printf("[AutoCompact:prepareStep] Step %d: compaction failed or produced no reduction — suspending mid-turn auto-compaction for thread %s", stepNumber, threadID)
 	c.broadcast("context_compacted", jsjson.Obj("threadId", threadID, "compactedMessageCount", 0,

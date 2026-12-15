@@ -9,6 +9,7 @@ package turns
 // anything was broadcast or written.
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -453,11 +454,25 @@ func keptBudgetOf(target float64) float64 {
 	return b
 }
 
-// compactionTargetTokenLimit is context-compactor's.
+// compactionTargetTokenLimit is context-compactor's (default 80% threshold).
 func compactionTargetTokenLimit(contextWindow, overhead, ratio float64) float64 {
+	return compactionTargetTokenLimitWithThreshold(contextWindow, overhead, ratio, 0)
+}
+
+// compactionTargetTokenLimitWithThreshold scales the compaction target below a
+// user-configured threshold (e.g. 65% -> 48.75% instead of 60%) so post-compaction
+// usage has real headroom below the trigger (Discord: Fragile Heart). At 80%+
+// threshold (or <= 0 default), targetRatio is 0.6 and floorRatio is 0.15.
+func compactionTargetTokenLimitWithThreshold(contextWindow, overhead, ratio, thresholdPercent float64) float64 {
 	r := clampWireRatio(ratio)
-	target := floorF(contextWindow * 0.6 / r)
-	floor := floorF(contextWindow * 0.15 / r)
+	effectiveThreshold := 80.0
+	if !math.IsNaN(thresholdPercent) && !math.IsInf(thresholdPercent, 0) && thresholdPercent > 0 {
+		effectiveThreshold = math.Max(5, math.Min(thresholdPercent, 95))
+	}
+	targetRatio := math.Min(0.6, (effectiveThreshold/100)*0.75)
+	floorRatio := math.Min(0.15, targetRatio*0.5)
+	target := floorF(contextWindow * targetRatio / r)
+	floor := floorF(contextWindow * floorRatio / r)
 	o := floorF(overhead)
 	if o < 0 {
 		o = 0

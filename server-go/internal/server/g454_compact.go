@@ -207,9 +207,10 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 			return node("compact: keep count not a number")
 		}
 	}
+	threshold, _ := settings.Val("threshold").(float64)
 	in := turns.ManualCompactInput{
 		Messages: msgs, Rows: rows, Window: window, Fixed: fixed,
-		Ratio: turnprep.WireRatioFor(threadID, stored), KeepConfigured: keep, Summary: sum,
+		Ratio: turnprep.WireRatioFor(threadID, stored), Threshold: threshold, KeepConfigured: keep, Summary: sum,
 		Archive: nodebridge.CompactionArchive{Root: turnprep.ArchiveRoot(home), Enabled: s.nodeGetenv("ALMA_COMPACTION_ARCHIVE") != "0"},
 	}
 	plan, why := s.turns.PlanManualCompact(threadID, in)

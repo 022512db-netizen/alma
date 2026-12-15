@@ -139,7 +139,13 @@ import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOut
 import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
 import { buildTurnHistory, turnHistoryForGo, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
-import { decideTurnStartCompaction, isCrossModelFamily, useGoTurnCompactDecide, type TurnCompactDecideInput } from './turn-compact-decide';
+import {
+    decideTurnStartCompaction,
+    isCrossModelFamily,
+    thrashReArmThresholdTokens,
+    useGoTurnCompactDecide,
+    type TurnCompactDecideInput,
+} from './turn-compact-decide';
 import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
@@ -4281,7 +4287,7 @@ export class APIServer {
     // verify against the next turn's REAL usage; if it is still over the
     // threshold, usage-triggered auto-compaction for that thread is suspended
     // until usage falls clearly below the threshold again.
-    private compactionThrashState = new Map<string, { phase: 'verify' | 'suspended' }>();
+    private compactionThrashState = new Map<string, { phase: 'verify' | 'suspended'; suspendedAtTokens?: number }>();
     // Per-thread single-flight compaction gate (Discord: iamguantik): prevents
     // concurrent compactions and ensures a new turn waits for an in-flight
     // compaction to finish & persist before reading history or triggering another.
@@ -17626,7 +17632,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Perform compaction. The budget is for the kept rows only; the system
             // prompt and tool definitions ride along on every send.
             const fixedOverheadTokens = this.fixedOverheadFor(threadId);
-            const manualTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId));
+            const manualTarget = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, this.wireRatioFor(threadId), autoCompactSettings?.threshold);
             // go-bridge(compaction) C6: Go makes the call when it builds the summary model.
             const goManual = await this.goCompactManual(threadId, messages, manualTarget, keepRecentMessages, summaryParsed, summaryAiModel);
             const compactionResult =
@@ -19903,6 +19909,16 @@ Write it in the same language as the user's message (or the agent's reply if the
                     console.warn(`[AutoCompact] ${prepared.modelId} rejected ${rejected} tokens — clamping its context window below that from now on`);
                 } catch {
                     // Never let bookkeeping break error handling.
+                }
+            },
+            recordCompactionThrash: (threadId, phase, suspendedAtTokens) => {
+                if (phase === 'suspended') {
+                    this.compactionThrashState.set(threadId, {
+                        phase: 'suspended',
+                        ...(suspendedAtTokens && suspendedAtTokens > 0 ? { suspendedAtTokens } : {}),
+                    });
+                } else if (phase === 'delete') {
+                    this.compactionThrashState.delete(threadId);
                 }
             },
             finalizeTraceAborted: (messageStorageId, reason) => {
@@ -29438,6 +29454,10 @@ ${memoryList}`;
                         configuredKeepRecentMessages,
                         wireRatio: this.wireRatioFor(threadId),
                         thrash: this.compactionThrashState.get(threadId)?.phase ?? null,
+                        ...(this.compactionThrashState.get(threadId)?.phase === 'suspended' &&
+                        (this.compactionThrashState.get(threadId)?.suspendedAtTokens ?? 0) > 0
+                            ? { thrashSuspendedAtTokens: this.compactionThrashState.get(threadId)!.suspendedAtTokens }
+                            : {}),
                         ...(isCrossModelFamily(threadRow?.model, model) ? { crossModelFamily: true } : {}),
                         ...(excludedImageTokenDelta !== 0 ? { excludedImageTokenDelta } : {}),
                     };
@@ -29466,8 +29486,14 @@ ${memoryList}`;
                     });
                     const wireRatio = decision.wireRatio;
                     if (decision.rememberWireRatio) this.rememberWireRatio(threadId, wireRatio);
-                    if (decision.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
-                    else if (decision.thrash === 'delete') this.compactionThrashState.delete(threadId);
+                    if (decision.thrash === 'suspended') {
+                        this.compactionThrashState.set(threadId, {
+                            phase: 'suspended',
+                            ...(decision.thrashSuspendedAtTokens && decision.thrashSuspendedAtTokens > 0
+                                ? { suspendedAtTokens: decision.thrashSuspendedAtTokens }
+                                : {}),
+                        });
+                    } else if (decision.thrash === 'delete') this.compactionThrashState.delete(threadId);
                     const shouldDoCompact = decision.shouldCompact;
 
                     // Check if we should compact
@@ -29484,7 +29510,12 @@ ${memoryList}`;
                                 messageCount: messagesWithMemory.length,
                             });
 
-                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio);
+                            const targetTokenLimit = compactionTargetTokenLimit(
+                                contextWindow,
+                                fixedOverheadTokens,
+                                wireRatio,
+                                autoCompactSettings.threshold || 80
+                            );
                             const keepRecentMessages = compactableKeepTurns(messagesWithMemory, configuredKeepRecentMessages);
 
                             try {
@@ -29606,14 +29637,34 @@ ${memoryList}`;
                                 // Arm anti-thrash verification on the next turn's REAL usage.
                                 this.compactionThrashState.set(threadId, { phase: 'verify' });
                             } else {
+                                const failedBaseline = compactionResult.originalTokenCount;
                                 compactionResult = null;
-                                this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                                this.compactionThrashState.set(threadId, {
+                                    phase: 'suspended',
+                                    ...(failedBaseline > 0 ? { suspendedAtTokens: failedBaseline } : {}),
+                                });
                                 console.warn(
                                     `[AutoCompact] Skipping persistence for ineffective compaction — suspending usage-triggered auto-compaction for thread ${threadId}`
                                 );
                             }
                         } else {
-                            this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                            let failedBaseline = compactionResult?.originalTokenCount ?? 0;
+                            const dbMessages = databaseService.getActivePathMessages(threadId);
+                            for (let i = dbMessages.length - 1; i >= 0; i--) {
+                                const usage = dbMessages[i].metadata?.usage;
+                                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                                    failedBaseline = Math.max(
+                                        failedBaseline,
+                                        computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0)
+                                    );
+                                    break;
+                                }
+                            }
+                            failedBaseline = Math.max(failedBaseline, estimateTotalContextTokens(systemPrompt, messagesWithMemory) + toolDefinitionTokens);
+                            this.compactionThrashState.set(threadId, {
+                                phase: 'suspended',
+                                ...(failedBaseline > 0 ? { suspendedAtTokens: failedBaseline } : {}),
+                            });
                             console.warn(`[AutoCompact] Compaction failed or unavailable — suspending usage-triggered auto-compaction for thread ${threadId}`);
                         }
 
@@ -30499,8 +30550,15 @@ ${memoryList}`;
                           presendCompaction = undefined;
                           if (state.rememberWireRatio === true && typeof state.wireRatio === 'number') this.rememberWireRatio(threadId, state.wireRatio);
                           if (state.thrash === 'verify') this.compactionThrashState.set(threadId, { phase: 'verify' });
-                          else if (state.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
-                          else if (state.thrash === 'delete') this.compactionThrashState.delete(threadId);
+                          else if (state.thrash === 'suspended') {
+                              const at =
+                                  typeof state.thrashSuspendedAtTokens === 'number' &&
+                                  Number.isFinite(state.thrashSuspendedAtTokens) &&
+                                  state.thrashSuspendedAtTokens > 0
+                                      ? state.thrashSuspendedAtTokens
+                                      : undefined;
+                              this.compactionThrashState.set(threadId, { phase: 'suspended', ...(at ? { suspendedAtTokens: at } : {}) });
+                          } else if (state.thrash === 'delete') this.compactionThrashState.delete(threadId);
                           const signatures = Array.isArray(state.signatures) ? state.signatures.filter((x): x is string => typeof x === 'string' && x !== '') : [];
                           // The kept messages now sit behind a summary: their thinking is bound to the old prefix.
                           if (signatures.length > 0) thinkingBindingLedger.invalidate(signatures);
@@ -31601,9 +31659,6 @@ ${memoryList}`;
         if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
             return none;
         }
-        if (state.suspended) {
-            return none;
-        }
 
         // The previous step's usage describes the request
         // BEFORE its newly produced tool result. Price the
@@ -31619,29 +31674,73 @@ ${memoryList}`;
               }
             : undefined;
 
+        const thresholdPercent = Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95));
+        const tryReArmSuspended = (currentTokens: number): boolean => {
+            const usagePct = (currentTokens / contextWindow) * 100;
+            const suspendedAt =
+                typeof state.suspendedAtTokens === 'number' && Number.isFinite(state.suspendedAtTokens) && state.suspendedAtTokens > 0
+                    ? state.suspendedAtTokens
+                    : 0;
+            const reArmAt = thrashReArmThresholdTokens(contextWindow, suspendedAt);
+            if (usagePct < thresholdPercent - 10) {
+                state.suspended = false;
+                state.suspendedAtTokens = undefined;
+                this.compactionThrashState.delete(threadId);
+                return true;
+            }
+            if (reArmAt > 0 && currentTokens >= reArmAt) {
+                state.suspended = false;
+                state.suspendedAtTokens = undefined;
+                this.compactionThrashState.delete(threadId);
+                console.log(
+                    `[AutoCompact:prepareStep] Step ${stepNumber}: context grew to ${Math.round(currentTokens)} tokens ` +
+                        `(suspended at ${Math.round(suspendedAt)}, re-arm at ${Math.round(reArmAt)}); re-arming mid-turn auto-compaction for thread ${threadId}`
+                );
+                return true;
+            }
+            if (suspendedAt <= 0 && usagePct >= 90 && usagePct >= thresholdPercent + 10) {
+                state.suspended = false;
+                state.suspendedAtTokens = undefined;
+                this.compactionThrashState.delete(threadId);
+                console.log(
+                    `[AutoCompact:prepareStep] Step ${stepNumber}: usage reached ${usagePct.toFixed(1)}% (>= 90% safety ceiling); ` +
+                        `re-arming suspended mid-turn auto-compaction for thread ${threadId}`
+                );
+                return true;
+            }
+            return false;
+        };
+
         // Verify post-compaction convergence on the very next measured step
         // (even during the 2-step cooldown, which is the exact step carrying
         // the post-compaction request's actual usage — Discord: iamguantik).
         if (tokenUsage && state.verifyAfterCompaction) {
             const verifyCaps = await resolveModelCapabilities(providerId, modelId);
             const verifyReserve = Math.min(verifyCaps.maxOutputTokens ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
-            const verifyTrigger = Math.floor(
-                Math.max(1, Math.min(contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100), contextWindow - verifyReserve))
-            );
+            const verifyTrigger = Math.floor(Math.max(1, Math.min(contextWindow * (thresholdPercent / 100), contextWindow - verifyReserve)));
             const actualAfter = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
             state.verifyAfterCompaction = false;
             if (actualAfter >= verifyTrigger) {
                 state.suspended = true;
-                this.compactionThrashState.set(threadId, { phase: 'suspended' });
+                state.suspendedAtTokens = actualAfter;
+                this.compactionThrashState.set(threadId, { phase: 'suspended', suspendedAtTokens: actualAfter });
                 console.warn(
                     `[AutoCompact:prepareStep] Step ${stepNumber}: post-compaction usage is still ${actualAfter} of ${contextWindow} ` +
                         `(>= trigger ${verifyTrigger}) — suspending mid-turn auto-compaction for thread ${threadId} to prevent thrashing`
                 );
                 return none;
             }
+            this.compactionThrashState.delete(threadId);
         }
         if (stepNumber - state.lastCompactionStep < MIN_STEPS_BETWEEN_COMPACTIONS) {
             return none;
+        }
+        if (state.suspended && tokenUsage) {
+            const actualPrev = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
+            const toolDelta = estimateModelMessagesTokens(input.lastStepToolMessages, useWireSafeBinaryCompactionEstimate);
+            if (!tryReArmSuspended(actualPrev + toolDelta + 50)) {
+                return none;
+            }
         }
         if (!tokenUsage && !input.messages) return { kind: 'need-messages' };
 
@@ -31682,6 +31781,9 @@ ${memoryList}`;
         // under-counts dense JSON), so the trigger tracks the wire.
         const lastStepToolTokens = estimateModelMessagesTokens(input.lastStepToolMessages, useWireSafeBinaryCompactionEstimate);
         const estimatedCurrentTokens = tokenUsage ? actualPreviousTokens + lastStepToolTokens + 50 : rawEstimate(input.messages!);
+        if (state.suspended && !tryReArmSuspended(estimatedCurrentTokens)) {
+            return none;
+        }
         const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
         const thresholdTokens = Math.floor(
             Math.max(1, Math.min(contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100), contextWindow - outputReserve))
@@ -31743,7 +31845,8 @@ ${memoryList}`;
             const stepTargetTokenLimit = compactionTargetTokenLimit(
                 contextWindow,
                 estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
-                stepWireRatio
+                stepWireRatio,
+                autoCompactSettings.threshold || 80
             );
             const compactionResult = await compactModelMessages(messagesForCompaction, systemPrompt, {
                 targetTokenLimit: stepTargetTokenLimit,
@@ -31762,6 +31865,8 @@ ${memoryList}`;
                 state.lastCompactionStep = stepNumber;
                 state.allowOneExtraStep = true;
                 state.verifyAfterCompaction = true;
+                state.suspended = false;
+                state.suspendedAtTokens = undefined;
 
                 // Real measurements from the compactor. The API's own count for the
                 // pre-compaction context (totalTokens) outranks the estimate when
@@ -31878,6 +31983,8 @@ ${memoryList}`;
                 state.allowOneExtraStep = true;
                 state.rewroteModelList = true;
                 state.verifyAfterCompaction = true;
+                state.suspended = false;
+                state.suspendedAtTokens = undefined;
                 return { kind: 'compacted', messages: sanitizeStatelessResponseMessages(truncatedMessages), staleSignatures };
             }
         } finally {
@@ -31900,7 +32007,11 @@ ${memoryList}`;
         state.lastCompactionStep = stepNumber;
         state.verifyAfterCompaction = false;
         state.suspended = true;
-        this.compactionThrashState.set(threadId, { phase: 'suspended' });
+        state.suspendedAtTokens = totalTokens > 0 ? totalTokens : undefined;
+        this.compactionThrashState.set(threadId, {
+            phase: 'suspended',
+            ...(totalTokens > 0 ? { suspendedAtTokens: totalTokens } : {}),
+        });
         return none;
     }
 
@@ -32007,7 +32118,9 @@ ${memoryList}`;
         let previousCallLastStep: StepResult<ToolSet> | undefined;
         let compactionRewroteModelList = false;
         let compactionVerifyAfter = false;
-        let compactionSuspended = false;
+        const initialThrash = this.compactionThrashState.get(threadId);
+        let compactionSuspended = initialThrash?.phase === 'suspended';
+        let compactionSuspendedAtTokens: number | undefined = initialThrash?.phase === 'suspended' ? initialThrash.suspendedAtTokens : undefined;
         let liveCompaction: LiveTurnCompaction | null = null;
 
         // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
@@ -32235,6 +32348,7 @@ ${memoryList}`;
                     streamCallIndex,
                     verifyAfterCompaction: compactionVerifyAfter,
                     suspended: compactionSuspended,
+                    suspendedAtTokens: compactionSuspendedAtTokens,
                 };
                 const lastStepForCompaction = stepAnchor;
                 const compaction = await this.prepareStepCompaction(
@@ -32254,6 +32368,7 @@ ${memoryList}`;
                 compactionRewroteModelList = compactionState.rewroteModelList;
                 compactionVerifyAfter = Boolean(compactionState.verifyAfterCompaction);
                 compactionSuspended = Boolean(compactionState.suspended);
+                compactionSuspendedAtTokens = compactionState.suspendedAtTokens;
                 liveCompaction = compactionState.liveCompaction;
                 if (compaction.kind === 'compacted') result.messages = compaction.messages;
 
@@ -34240,7 +34355,12 @@ ${memoryList}`;
                             // Token limit recovery should be aggressive to break compaction loops.
                             // However, we still want to try keeping the user-configured number of messages if possible.
                             const keepRecentMessages = Math.min(autoCompactSettings.keepRecentMessages || 4, Math.max(turn.messages.length - 1, 1));
-                            const targetTokenLimit = compactionTargetTokenLimit(contextWindow, this.fixedOverheadFor(threadId), this.wireRatioFor(threadId));
+                            const targetTokenLimit = compactionTargetTokenLimit(
+                                contextWindow,
+                                this.fixedOverheadFor(threadId),
+                                this.wireRatioFor(threadId),
+                                autoCompactSettings.threshold || 80
+                            );
 
                             // Pass the real system prompt: the effectiveness gate below compares
                             // compactedTokenCount against targetTokenLimit, and an under-count that
@@ -34303,6 +34423,7 @@ ${memoryList}`;
                                     totalTokens: compactionResult.compactedTokenCount,
                                     contextWindow,
                                 });
+                                this.compactionThrashState.delete(threadId);
 
                                 // Use compacted messages for retry (don't reload from DB since we only marked messages, not deleted)
                                 turn.messages = compactionResult.compactedMessages;

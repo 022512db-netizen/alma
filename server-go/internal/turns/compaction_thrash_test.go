@@ -126,6 +126,192 @@ func TestMidTurnCompactionConvergenceCircuitBreaker(t *testing.T) {
 	if got := turnprep.ThrashFor(tid); got != "suspended" {
 		t.Fatalf("expected thread thrash state suspended, got %v", got)
 	}
+	if got := turnprep.ThrashSuspendedAtFor(tid); got != 766_000 {
+		t.Fatalf("expected suspended baseline 766000, got %v", got)
+	}
+}
+
+// Threshold-aware compaction target mirrors electron/context-compactor.ts so
+// lower user thresholds (e.g. 65%) leave real headroom below the threshold
+// instead of targeting 60% and tripping the breaker (Discord: Fragile Heart).
+func TestCompactionTargetTokenLimitWithThreshold(t *testing.T) {
+	cases := []struct {
+		name      string
+		cw, fixed float64
+		ratio     float64
+		threshold float64
+		want      float64
+	}{
+		{"65% on 272k no overhead", 272_000, 0, 1, 65, 132_600},
+		{"65% on 272k with overhead", 272_000, 10_000, 1, 65, 122_600},
+		{"65% on 272k with 2x ratio", 272_000, 10_000, 2, 65, 56_300},
+		{"80% unchanged", 200_000, 0, 1, 80, 120_000},
+		{"90% unchanged", 200_000, 0, 1, 90, 120_000},
+		{"20% floor scales down", 200_000, 40_000, 1, 20, 15_000},
+		{"0 defaults to 80%", 200_000, 0, 1, 0, 120_000},
+	}
+	for _, tc := range cases {
+		if got := compactionTargetTokenLimitWithThreshold(tc.cw, tc.fixed, tc.ratio, tc.threshold); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Mid-turn convergence verification runs during the 2-step cooldown (step 2
+// after compacting at step 1), suspends with baseline on failure, clears stale
+// thrash on convergence, and re-arms once context grows meaningfully above the
+// suspended baseline (Discord: Fragile Heart).
+func TestMidTurnVerifyCooldownAndSuspendedReArm(t *testing.T) {
+	turnprep.ForgetWireStates()
+	defer turnprep.ForgetWireStates()
+
+	const tid = "th-midturn-rearm"
+	cw := 272_000.0
+	gate := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false)
+	if gate == nil {
+		t.Fatal("nil gate")
+	}
+	var thrashEvents []struct {
+		phase string
+		at    float64
+	}
+	last := 1.0
+	bridgeCalls := 0
+	c := &midTurnCompaction{
+		turnID:   "turn-rearm",
+		threadID: tid,
+		enabled:  true,
+		gate:     gate,
+		overhead: &overheadModel{systemTokens: 1000},
+		onThrash: func(phase string, suspendedAt float64) {
+			thrashEvents = append(thrashEvents, struct {
+				phase string
+				at    float64
+			}{phase, suspendedAt})
+		},
+		bridge: &fakeCompactBridge{answers: []func(nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse{
+			func(nodebridge.TurnCompactRequest) *nodebridge.TurnCompactResponse {
+				bridgeCalls++
+				return &nodebridge.TurnCompactResponse{Kind: "none"}
+			},
+		}},
+		state: nodebridge.TurnCompactState{
+			LastCompactionStep:    &last,
+			VerifyAfterCompaction: true,
+		},
+	}
+
+	// Step 2 is inside the 2-step cooldown (2-1 < 2), so due(2) is false,
+	// yet shouldCheckStep(2) MUST be true so VerifyAfterCompaction runs.
+	if c.due(2) {
+		t.Fatal("expected due(2) to be false inside 2-step cooldown")
+	}
+	if !c.shouldCheckStep(2) {
+		t.Fatal("expected shouldCheckStep(2) to be true when VerifyAfterCompaction is set")
+	}
+
+	// Step 2 measures 180k (>= 65% of 272k = 176,800): trips breaker with baseline 180k.
+	in180 := 180_000
+	out0 := 0
+	c.step(context.Background(), ai.PrepareStepOptions{
+		StepNumber: 2,
+		Steps:      []*ai.StepResult{{Usage: ai.Usage{InputTokens: &in180, OutputTokens: &out0}}},
+	}, []ai.ModelMessage{{Role: "user", Content: "hi"}}, nil, func() {})
+	if !c.state.Suspended || c.state.SuspendedAtTokens != 180_000 || c.state.VerifyAfterCompaction {
+		t.Fatalf("expected suspended at 180000, got %+v", c.state)
+	}
+	if turnprep.ThrashFor(tid) != "suspended" || turnprep.ThrashSuspendedAtFor(tid) != 180_000 {
+		t.Fatalf("unexpected thread thrash state: %v @ %v", turnprep.ThrashFor(tid), turnprep.ThrashSuspendedAtFor(tid))
+	}
+	if len(thrashEvents) != 1 || thrashEvents[0].phase != "suspended" || thrashEvents[0].at != 180_000 {
+		t.Fatalf("unexpected onThrash events: %+v", thrashEvents)
+	}
+
+	// Step 3 (past cooldown) is flat at 195k (< re-arm threshold 207,200): stays suspended, zero bridge calls.
+	if !c.shouldCheckStep(3) {
+		t.Fatal("expected shouldCheckStep(3) to be true past cooldown even while suspended")
+	}
+	in195 := 195_000
+	c.step(context.Background(), ai.PrepareStepOptions{
+		StepNumber: 3,
+		Steps:      []*ai.StepResult{{Usage: ai.Usage{InputTokens: &in195, OutputTokens: &out0}}},
+	}, []ai.ModelMessage{{Role: "user", Content: "hi"}}, nil, func() {})
+	if !c.state.Suspended || bridgeCalls != 0 {
+		t.Fatalf("expected still suspended with 0 bridge calls, suspended=%v calls=%d", c.state.Suspended, bridgeCalls)
+	}
+
+	// Step 4 grew to 210k (>= 207,200): re-arms, deletes thread thrash, and proceeds to compaction bridge.
+	in210 := 210_000
+	c.step(context.Background(), ai.PrepareStepOptions{
+		StepNumber: 4,
+		Steps:      []*ai.StepResult{{Usage: ai.Usage{InputTokens: &in210, OutputTokens: &out0}}},
+	}, []ai.ModelMessage{{Role: "user", Content: "hi"}}, nil, func() {})
+	if c.state.Suspended || c.state.SuspendedAtTokens != 0 {
+		t.Fatalf("expected re-armed after growth, got %+v", c.state)
+	}
+	if bridgeCalls != 1 {
+		t.Fatalf("expected compaction bridge call after re-arm, got %d", bridgeCalls)
+	}
+	if turnprep.ThrashFor(tid) != nil || turnprep.ThrashSuspendedAtFor(tid) != 0 {
+		t.Fatalf("expected thread thrash cleared, got %v @ %v", turnprep.ThrashFor(tid), turnprep.ThrashSuspendedAtFor(tid))
+	}
+	if len(thrashEvents) != 2 || thrashEvents[1].phase != "delete" {
+		t.Fatalf("expected delete thrash event, got %+v", thrashEvents)
+	}
+
+	// When VerifyAfterCompaction succeeds (< trigger), stale thread thrash is cleared.
+	turnprep.RecordPresendStateWithBaseline(tid, 0, false, "suspended", 180_000)
+	c.state.VerifyAfterCompaction = true
+	in120 := 120_000
+	c.step(context.Background(), ai.PrepareStepOptions{
+		StepNumber: 5,
+		Steps:      []*ai.StepResult{{Usage: ai.Usage{InputTokens: &in120, OutputTokens: &out0}}},
+	}, []ai.ModelMessage{{Role: "user", Content: "hi"}}, nil, func() {})
+	if c.state.VerifyAfterCompaction || c.state.Suspended {
+		t.Fatalf("expected clean verification, got %+v", c.state)
+	}
+	if turnprep.ThrashFor(tid) != nil {
+		t.Fatalf("expected stale thread thrash cleared on verify pass, got %v", turnprep.ThrashFor(tid))
+	}
+}
+
+func TestTurnNoteAndTakeThrashUpdate(t *testing.T) {
+	tr := &turn{p: &nodebridge.TurnPrepareResponse{TurnID: "t1"}}
+	tr.noteThrashUpdate("suspended", 180_000)
+	got := tr.takeThrashUpdate()
+	if got == nil || got.Phase != "suspended" || got.SuspendedAtTokens != 180_000 {
+		t.Fatalf("unexpected thrash update: %+v", got)
+	}
+	if again := tr.takeThrashUpdate(); again != nil {
+		t.Fatalf("expected takeThrashUpdate to consume once, got %+v", again)
+	}
+	tr.noteThrashUpdate("delete", 0)
+	got = tr.takeThrashUpdate()
+	if got == nil || got.Phase != "delete" || got.SuspendedAtTokens != 0 {
+		t.Fatalf("unexpected delete thrash update: %+v", got)
+	}
+}
+
+func TestNewCompactionSeedsThreadSuspendedState(t *testing.T) {
+	tid := "thrash-seed-midturn"
+	turnprep.RecordPresendStateWithBaseline(tid, 0, false, "suspended", 180_000)
+	t.Cleanup(func() { turnprep.RecordPresendState(tid, 0, false, "delete") })
+
+	cw := 272_000.0
+	tr := &turn{
+		r: &Runner{Bridge: &fakeCompactBridge{}},
+		p: &nodebridge.TurnPrepareResponse{
+			TurnID:              "turn-seed",
+			ThreadID:            tid,
+			AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":65}`),
+			ContextWindow:       &cw,
+			HasSummaryModel:     true,
+		},
+	}
+	c := tr.newCompaction(nil, nil)
+	if !c.state.Suspended || c.state.SuspendedAtTokens != 180_000 {
+		t.Fatalf("expected newCompaction to seed suspended@180000 from thread state, got %+v", c.state)
+	}
 }
 
 // Cross-model family switch (e.g. Gemini 510k -> Claude Opus ~750k heuristic on

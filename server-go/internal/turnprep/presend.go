@@ -29,8 +29,8 @@ type PresendInputs struct {
 	ArchiveEnabled bool
 	// G7 4.3 step 3 (wirestate.go): the row's metadata.wireTokenRatio
 	// (StoredWireRatio) and the summary block (PresendSummary), or why not.
-	StoredWireRatio  any
-	WireWhy          string
+	StoredWireRatio         any
+	WireWhy                 string
 	Summary                 *jsonx.Object
 	SummaryWhy              string
 	CrossModelFamily        bool
@@ -101,7 +101,7 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 	// decide always has its wireRatio; the compose shadow's (an empty
 	// decide) has none and must not leave an empty entry behind.
 	if !genKilled("ALMA_NODE_GEN_WIRE_RATIO") && q.Presend.WireWhy == "" && !genKilled("ALMA_NODE_GEN_PRESEND_LEFTOVERS") && nd.Has("wireRatio") &&
-		seedWireState(q.ThreadID, q.Presend.StoredWireRatio, nd.Val("wireRatio"), nd.Val("thrash")) {
+		seedWireState(q.ThreadID, q.Presend.StoredWireRatio, nd.Val("wireRatio"), nd.Val("thrash"), nd.Val("thrashSuspendedAtTokens")) {
 		log.Printf("[GoPrepare] thread %s: wire ratio and thrash seeded from Node (Go's copy had no entry: a Go-only restart)", q.ThreadID)
 	}
 	switch {
@@ -115,8 +115,14 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 	leftovers := genKilled("ALMA_NODE_GEN_PRESEND_LEFTOVERS")
 	if leftovers {
 		borrow("thrash", "ALMA_NODE_GEN_PRESEND_LEFTOVERS")
+		if nd.Has("thrashSuspendedAtTokens") {
+			borrow("thrashSuspendedAtTokens", "ALMA_NODE_GEN_PRESEND_LEFTOVERS")
+		}
 	} else {
 		d.Set("thrash", ThrashFor(q.ThreadID))
+		if at := ThrashSuspendedAtFor(q.ThreadID); at > 0 {
+			d.Set("thrashSuspendedAtTokens", at)
+		}
 	}
 	if q.Presend.CrossModelFamily {
 		d.Set("crossModelFamily", true)

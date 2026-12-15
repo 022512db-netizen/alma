@@ -58,13 +58,41 @@ type decideLog struct {
 	level, text string
 }
 
+// thrashReArmGrowthTokens mirrors turn-compact-decide.ts: 10% of the context
+// window, capped at 50k tokens (floor 1), so a suspended thread stays quiet
+// while steady-state is flat but re-arms as context grows (Discord: Fragile Heart).
+func thrashReArmGrowthTokens(contextWindow float64) float64 {
+	if math.IsNaN(contextWindow) || math.IsInf(contextWindow, 0) || contextWindow <= 0 {
+		return 0
+	}
+	return math.Min(50_000, math.Max(1, floorF(contextWindow*0.1)))
+}
+
+// thrashReArmThresholdTokens mirrors turn-compact-decide.ts: normally
+// suspendedAt + thrashReArmGrowthTokens, capped at 95% of the window while
+// still requiring at least 25% of the growth margin above suspendedAt.
+func thrashReArmThresholdTokens(contextWindow, suspendedAtTokens float64) float64 {
+	growth := thrashReArmGrowthTokens(contextWindow)
+	if growth <= 0 || math.IsNaN(suspendedAtTokens) || math.IsInf(suspendedAtTokens, 0) || suspendedAtTokens <= 0 {
+		return 0
+	}
+	minGrowth := math.Max(1, floorF(growth*0.25))
+	ceiling := floorF(contextWindow * 0.95)
+	return math.Min(suspendedAtTokens+growth, math.Max(suspendedAtTokens+minGrowth, ceiling))
+}
+
 // CompactDecision is decideTurnStartCompactionInNode's answer.
 type CompactDecision struct {
-	ShouldCompact     bool
-	WireRatio         float64
-	RememberWireRatio bool
-	Thrash            string // keep | suspended | delete
-	Logs              []decideLog
+	ShouldCompact           bool
+	WireRatio               float64
+	RememberWireRatio       bool
+	Thrash                  string  // keep | suspended | delete
+	ThrashSuspendedAtTokens float64 // token baseline when Thrash == "suspended"
+	// EffectiveTokens is the decision's current token estimate (not serialized
+	// on the wire); presendInGo uses it as the suspension baseline if compaction
+	// fails or yields no reduction.
+	EffectiveTokens float64
+	Logs            []decideLog
 }
 
 func decideNum(o *jsonx.Object, k string) (float64, error) {
@@ -135,6 +163,19 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 			return nil, errDecideFallback
 		}
 		thrash = v
+	default:
+		return nil, errDecideFallback
+	}
+	suspendedAt := 0.0
+	switch v := in.Val("thrashSuspendedAtTokens").(type) {
+	case nil:
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, errDecideFallback
+		}
+		if v > 0 {
+			suspendedAt = v
+		}
 	default:
 		return nil, errDecideFallback
 	}
@@ -232,6 +273,7 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 
 	switch {
 	case lastAssistantIsSummary && !haveUsage:
+		d.EffectiveTokens = estimatedCurrentCount * wireRatio
 		usagePercent := ((estimatedCurrentCount * wireRatio) / contextWindow) * 100
 		shouldDoCompact = usagePercent >= threshold
 		if shouldDoCompact {
@@ -293,23 +335,43 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 		} else {
 			effectiveCount = math.Max(count, estimatedCurrentCount)
 		}
+		d.EffectiveTokens = effectiveCount
 		usagePercent := (effectiveCount / contextWindow) * 100
 		shouldDoCompact = usagePercent >= threshold
 
 		switch thrash {
 		case "verify":
 			if (count/contextWindow)*100 >= threshold {
-				d.Thrash = "suspended"
-				shouldDoCompact = false
-				logf("warn", "[AutoCompact] Post-compaction usage is still "+jsToFixed((count/contextWindow)*100, 1)+"% >= "+thresholdText+"% — "+
-					"steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread "+threadID)
+				verifyReArmAt := thrashReArmThresholdTokens(contextWindow, count)
+				if verifyReArmAt > 0 && effectiveCount >= verifyReArmAt {
+					d.Thrash = "delete"
+				} else {
+					d.Thrash = "suspended"
+					d.ThrashSuspendedAtTokens = count
+					shouldDoCompact = false
+					logf("warn", "[AutoCompact] Post-compaction usage is still "+jsToFixed((count/contextWindow)*100, 1)+"% >= "+thresholdText+"% — "+
+						"steady-state context exceeds the threshold for this window; suspending usage-triggered auto-compaction for thread "+threadID)
+				}
 			} else {
 				d.Thrash = "delete"
 			}
 		case "suspended":
-			if usagePercent < threshold-10 {
+			reArmAt := thrashReArmThresholdTokens(contextWindow, suspendedAt)
+			switch {
+			case usagePercent < threshold-10:
 				d.Thrash = "delete"
-			} else {
+			case crossModel:
+				d.Thrash = "delete"
+			case reArmAt > 0 && effectiveCount >= reArmAt:
+				d.Thrash = "delete"
+				logf("log", "[AutoCompact] Context grew to "+jsonx.FormatNumber(jsRound(effectiveCount))+" tokens "+
+					"(suspended at "+jsonx.FormatNumber(jsRound(suspendedAt))+", re-arm at "+jsonx.FormatNumber(jsRound(reArmAt))+"); "+
+					"re-arming auto-compaction for thread "+threadID)
+			case suspendedAt <= 0 && usagePercent >= 90 && usagePercent >= threshold+10:
+				d.Thrash = "delete"
+				logf("log", "[AutoCompact] Usage reached "+jsToFixed(usagePercent, 1)+"% (>= 90% safety ceiling); "+
+					"re-arming suspended auto-compaction for thread "+threadID)
+			default:
 				shouldDoCompact = false
 			}
 		}
@@ -328,13 +390,14 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 			"; heuristic "+jsonx.FormatNumber(estimatedCurrentCount)+", wire/estimate "+jsToFixed(wireRatio, 2)+"); threshold "+thresholdText+"%"+exceeded)
 	default:
 		// shouldCompact: calculateContextUsagePercent capped at 100.
+		d.EffectiveTokens = float64(est)
 		if len(msgs) > 0 {
 			shouldDoCompact = math.Min(100, (float64(est)/contextWindow)*100) >= threshold
 		}
 	}
 
 	if shouldDoCompact {
-		target := compactionTargetTokenLimit(contextWindow, fixedOverheadTokens, wireRatio)
+		target := compactionTargetTokenLimitWithThreshold(contextWindow, fixedOverheadTokens, wireRatio, threshold)
 		tokens := make([]int, len(msgs))
 		for i, m := range msgs {
 			if tokens[i], err = estimateUIMessageTokens(m); err != nil {
@@ -367,13 +430,17 @@ func (d *CompactDecision) object() *jsjson.Object {
 	for i, l := range d.Logs {
 		logs[i] = jsjson.Obj("level", l.level, "text", l.text)
 	}
-	return jsjson.Obj(
+	o := jsjson.Obj(
 		"shouldCompact", d.ShouldCompact,
 		"wireRatio", d.WireRatio,
 		"rememberWireRatio", d.RememberWireRatio,
 		"thrash", d.Thrash,
-		"logs", logs,
 	)
+	if d.Thrash == "suspended" && d.ThrashSuspendedAtTokens > 0 {
+		o.Set("thrashSuspendedAtTokens", d.ThrashSuspendedAtTokens)
+	}
+	o.Set("logs", logs)
+	return o
 }
 
 func ServeCompactDecide(w http.ResponseWriter, r *http.Request) {
@@ -404,9 +471,25 @@ func ServeCompactDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("[compactdecide] turn-start compaction decided in Go: %v", d.ShouldCompact)
 	// G7 4.3 step 3: Node applies this decision to its wire ratio and thrash
-	// state (presendCompaction); Go's copy follows.
+	// state (presendCompaction); Go's copy follows. When the decision keeps
+	// Node's existing thrash phase, mirror what Node sent so Go's per-thread
+	// map stays synced after any Node-side suspend/clear.
 	if tid, ok := in.Val("threadId").(string); ok {
-		turnprep.RecordPresendState(tid, d.WireRatio, d.RememberWireRatio, d.Thrash)
+		thrash, baseline := d.Thrash, d.ThrashSuspendedAtTokens
+		if thrash == "keep" {
+			switch in.Val("thrash") {
+			case "suspended":
+				thrash = "suspended"
+				if f, ok := in.Val("thrashSuspendedAtTokens").(float64); ok && f > 0 {
+					baseline = f
+				}
+			case "verify":
+				thrash = "verify"
+			case nil:
+				thrash = "delete"
+			}
+		}
+		turnprep.RecordPresendStateWithBaseline(tid, d.WireRatio, d.RememberWireRatio, thrash, baseline)
 	}
 	_, _ = w.Write(b)
 }

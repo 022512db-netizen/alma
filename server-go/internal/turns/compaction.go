@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -31,9 +32,11 @@ var compactionHeartbeatEvery = 5 * time.Second
 // POST /turn/compact) so it stays the only writer of compaction rows and
 // broadcasts; Go holds the per-turn state Node's closure variables held.
 type midTurnCompaction struct {
-	bridge  compactBridge
-	turnID  string
-	enabled bool
+	bridge   compactBridge
+	turnID   string
+	threadID string
+	enabled  bool
+	onThrash func(phase string, suspendedAt float64)
 	// wireSafe (go-bridge(turnaimodel)) goes with each step request when
 	// prepare left the model to Go.
 	wireSafe *bool
@@ -97,6 +100,11 @@ func (t *turn) newCompaction(sink SSEDebugSink, statelessKeys []string) *midTurn
 	c.summarize = t.compactionSummarizer(sink)
 	c.remember = t.overheadRememberer()
 	c.systemSent = func() { t.tailAdopted.Store(true) }
+	c.onThrash = t.noteThrashUpdate
+	if p.ThreadID != "" && turnprep.ThrashFor(p.ThreadID) == "suspended" {
+		c.state.Suspended = true
+		c.state.SuspendedAtTokens = turnprep.ThrashSuspendedAtFor(p.ThreadID)
+	}
 	if c.gate != nil && c.overhead != nil && c.summarize != nil {
 		c.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)
@@ -114,7 +122,7 @@ func (t *turn) newCompaction(sink SSEDebugSink, statelessKeys []string) *midTurn
 // plus provider-native context management (streamTurn skips the client
 // summarizer for it), so those turns make no bridge calls.
 func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnCompaction {
-	c := &midTurnCompaction{turnID: p.TurnID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
+	c := &midTurnCompaction{turnID: p.TurnID, threadID: p.ThreadID, state: nodebridge.TurnCompactState{StreamCallIndex: -1}}
 	// G7 step 2: the tool definitions priced in Go, when it can price them all.
 	goTools := goToolOverhead(p)
 	c.historyCount = p.HistoryModelCount
@@ -218,6 +226,130 @@ func (c *midTurnCompaction) due(stepNumber int) bool {
 	return c.state.LastCompactionStep == nil || float64(stepNumber)-*c.state.LastCompactionStep >= minStepsBetweenCompactions
 }
 
+// shouldCheckStep reports whether the runner should invoke step() for this
+// step: true whenever compaction is due, when post-compaction verification is
+// pending (even during the 2-step cooldown), or when mid-turn compaction is
+// suspended past the 2-step cooldown so growth past the suspended baseline can
+// re-arm it.
+func (c *midTurnCompaction) shouldCheckStep(stepNumber int) bool {
+	if c == nil || !c.enabled {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if stepNumber == 0 && (c.state.StreamCallIndex <= 0 || c.previousCallLast == nil) {
+		return false
+	}
+	if c.state.VerifyAfterCompaction {
+		return true
+	}
+	return c.state.LastCompactionStep == nil || float64(stepNumber)-*c.state.LastCompactionStep >= minStepsBetweenCompactions
+}
+
+// spacingMet reports whether stepNumber is past step-0 gating and the 2-step
+// cooldown (caller must not hold c.mu).
+func (c *midTurnCompaction) spacingMet(stepNumber int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if stepNumber == 0 && (c.state.StreamCallIndex <= 0 || c.previousCallLast == nil) {
+		return false
+	}
+	return c.state.LastCompactionStep == nil || float64(stepNumber)-*c.state.LastCompactionStep >= minStepsBetweenCompactions
+}
+
+// threadIDForState returns the thread ID for thread-level thrash persistence.
+func (c *midTurnCompaction) threadIDForState() string {
+	if c.threadID != "" {
+		return c.threadID
+	}
+	if c.apply != nil {
+		return c.apply.threadID
+	}
+	return ""
+}
+
+// recordThrash updates Go's thread-level thrash copy and queues the change for
+// Node's compactionThrashState at turn finish.
+func (c *midTurnCompaction) recordThrash(phase string, suspendedAt float64) {
+	if tid := c.threadIDForState(); tid != "" {
+		turnprep.RecordPresendStateWithBaseline(tid, 0, false, phase, suspendedAt)
+	}
+	if c.onThrash != nil {
+		c.onThrash(phase, suspendedAt)
+	}
+}
+
+// noteThrashUpdate queues a mid-turn thrash state update for TurnFinish so
+// Node's compactionThrashState matches Go's on the next turn.
+func (t *turn) noteThrashUpdate(phase string, suspendedAt float64) {
+	if t == nil || t.nodeLess() {
+		return
+	}
+	if phase != "suspended" && phase != "delete" {
+		return
+	}
+	upd := &nodebridge.TurnThrashUpdate{Phase: phase}
+	if phase == "suspended" && !math.IsNaN(suspendedAt) && !math.IsInf(suspendedAt, 0) && suspendedAt > 0 {
+		upd.SuspendedAtTokens = suspendedAt
+	}
+	t.presendMu.Lock()
+	t.compactionThrash = upd
+	t.presendMu.Unlock()
+}
+
+func (t *turn) takeThrashUpdate() *nodebridge.TurnThrashUpdate {
+	t.presendMu.Lock()
+	defer t.presendMu.Unlock()
+	u := t.compactionThrash
+	t.compactionThrash = nil
+	return u
+}
+
+// tryReArmSuspended checks whether a suspended mid-turn compaction should
+// re-arm because context dropped structurally, grew meaningfully above its
+// suspended baseline, or hit the 90% baseline-less safety ceiling
+// (Discord: Fragile Heart).
+func (c *midTurnCompaction) tryReArmSuspended(stepNumber int, currentTokens float64) bool {
+	if c.gate == nil || c.gate.contextWindow <= 0 {
+		return false
+	}
+	c.mu.Lock()
+	if !c.state.Suspended {
+		c.mu.Unlock()
+		return true
+	}
+	suspendedAt := c.state.SuspendedAtTokens
+	c.mu.Unlock()
+
+	cw := c.gate.contextWindow
+	thresholdPct := math.Max(1, math.Min(c.gate.threshold, 95))
+	usagePct := (currentTokens / cw) * 100
+	reArmAt := thrashReArmThresholdTokens(cw, suspendedAt)
+
+	reArmed := false
+	switch {
+	case usagePct < thresholdPct-10:
+		reArmed = true
+	case reArmAt > 0 && currentTokens >= reArmAt:
+		reArmed = true
+		log.Printf("[AutoCompact:prepareStep] Step %d: context grew to %s tokens (suspended at %s, re-arm at %s); re-arming mid-turn auto-compaction",
+			stepNumber, jsonx.FormatNumber(jsRound(currentTokens)), jsonx.FormatNumber(jsRound(suspendedAt)), jsonx.FormatNumber(jsRound(reArmAt)))
+	case suspendedAt <= 0 && usagePct >= 90 && usagePct >= thresholdPct+10:
+		reArmed = true
+		log.Printf("[AutoCompact:prepareStep] Step %d: usage reached %s%% (>= 90%% safety ceiling); re-arming suspended mid-turn auto-compaction",
+			stepNumber, jsToFixed(usagePct, 1))
+	}
+	if !reArmed {
+		return false
+	}
+	c.mu.Lock()
+	c.state.Suspended = false
+	c.state.SuspendedAtTokens = 0
+	c.mu.Unlock()
+	c.recordThrash("delete", 0)
+	return true
+}
+
 // step runs prepareStep's compaction for one step. messages are what the step
 // would be sent with; the result is the replacement list and the thinking
 // signatures it unbound, or nil when nothing was compacted. heartbeat keeps
@@ -266,30 +398,68 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 			suspendedNow := measured >= trigger
 			if suspendedNow {
 				c.state.Suspended = true
+				c.state.SuspendedAtTokens = measured
 			}
 			c.mu.Unlock()
 			if suspendedNow {
-				if c.apply != nil && c.apply.threadID != "" {
-					turnprep.RecordPresendState(c.apply.threadID, 0, false, "suspended")
-				}
+				c.recordThrash("suspended", measured)
 				log.Printf("[AutoCompact:prepareStep] Step %d: post-compaction usage is still %s of %s (>= trigger %s) — suspending mid-turn auto-compaction to prevent thrashing",
 					o.StepNumber, jsonx.FormatNumber(measured), jsonx.FormatNumber(c.gate.contextWindow), jsonx.FormatNumber(trigger))
 				return nil, nil
 			}
+			c.recordThrash("delete", 0)
 		}
 	}
-	if !c.due(o.StepNumber) {
-		return nil, nil
-	}
-	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
 	tools := []ai.ModelMessage{}
 	if last != nil {
-		in.Usage = last.Usage
 		for _, m := range last.Response.Messages {
 			if m.Role == "tool" {
 				tools = append(tools, m)
 			}
 		}
+	}
+	c.mu.Lock()
+	suspended := c.state.Suspended
+	c.mu.Unlock()
+	if c.gate != nil {
+		if !c.spacingMet(o.StepNumber) {
+			return nil, nil
+		}
+		if suspended {
+			if usageKnown {
+				inTok := float64(*usage.InputTokens)
+				outTok, cacheTok := 0.0, 0.0
+				if usage.OutputTokens != nil {
+					outTok = float64(*usage.OutputTokens)
+				}
+				if usage.InputTokenDetails.CacheReadTokens != nil {
+					cacheTok = float64(*usage.InputTokenDetails.CacheReadTokens)
+				}
+				current := computeTotalContextTokens(inTok, outTok, cacheTok)
+				if toolTok, err := estimateToolMessagesTokens(tools, c.gate.wireSafe); err == nil {
+					current += float64(toolTok) + 50
+				}
+				if !c.tryReArmSuspended(o.StepNumber, current) {
+					return nil, nil
+				}
+			} else if c.overhead != nil {
+				if v, ok := c.gate.decideFull(usage, tools, messages, c.overhead.tokens(activeTools)); ok {
+					if !c.tryReArmSuspended(o.StepNumber, v.current) {
+						return nil, nil
+					}
+				} else {
+					return nil, nil
+				}
+			} else if c.nodeLess {
+				return nil, nil
+			}
+		}
+	} else if !c.shouldCheckStep(o.StepNumber) {
+		return nil, nil
+	}
+	in := nodebridge.TurnCompactInput{StepNumber: o.StepNumber, StepCount: len(o.Steps), ActiveToolNames: activeTools}
+	if last != nil {
+		in.Usage = last.Usage
 	}
 	in.LastStepToolMessages = tools
 	// With the provider's own count the trigger needs no messages: send them
@@ -374,6 +544,9 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		return nil, nil
 	}
 	c.mu.Lock()
+	wasSuspended := c.state.Suspended
+	wasBaseline := c.state.SuspendedAtTokens
+	wasVerify := c.state.VerifyAfterCompaction
 	c.state = resp.State
 	if rememberAs != nil {
 		c.rememberedOverhead = rememberAs
@@ -387,6 +560,14 @@ func (c *midTurnCompaction) step(ctx context.Context, o ai.PrepareStepOptions, m
 		}
 	}
 	c.mu.Unlock()
+	if tid := c.threadIDForState(); tid != "" {
+		switch {
+		case resp.State.Suspended && (!wasSuspended || resp.State.SuspendedAtTokens != wasBaseline):
+			turnprep.RecordPresendStateWithBaseline(tid, 0, false, "suspended", resp.State.SuspendedAtTokens)
+		case !resp.State.Suspended && (wasSuspended || (wasVerify && !resp.State.VerifyAfterCompaction)):
+			turnprep.RecordPresendState(tid, 0, false, "delete")
+		}
+	}
 	if resp.Kind != "compacted" {
 		return nil, nil
 	}

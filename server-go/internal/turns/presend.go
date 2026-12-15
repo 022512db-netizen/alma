@@ -181,7 +181,11 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 	state.Set("wireRatio", d.WireRatio)
 	state.Set("rememberWireRatio", d.RememberWireRatio)
 	thrashAfter := d.Thrash
+	thrashSuspendedAt := d.ThrashSuspendedAtTokens
 	state.Set("thrash", thrashAfter)
+	if thrashAfter == "suspended" && thrashSuspendedAt > 0 {
+		state.Set("thrashSuspendedAtTokens", thrashSuspendedAt)
+	}
 	ctx := t.ctx
 	var compacted []any
 	if d.ShouldCompact {
@@ -197,11 +201,11 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 			if compacted, err = rebuildCompacted(msgs, res); err != nil {
 				return err
 			}
-			state.Set("signatures", uiThinkingSignatures(compacted))
 		} else if res != nil && !res.Success {
 			log.Printf("[AutoCompact] Compaction returned unsuccessful: %s", orUnknown(res.Error))
 		}
 		orig, comp, count, success := 0.0, 0.0, 0, false
+		failedOrig := 0.0
 		persisted := false
 		if res != nil && res.CompactedMessageCount > 0 && res.Success {
 			rows, _ := in.Val("rows").([]any)
@@ -210,9 +214,11 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 				if err := t.presendPersist(ctx, threadID, res, orig, rows); err != nil {
 					return err
 				}
+				state.Set("signatures", uiThinkingSignatures(compacted))
 				persisted = true
 			} else {
-				res, orig = nil, 0
+				failedOrig = orig
+				res, orig, compacted = nil, 0, nil
 				log.Printf("[AutoCompact] Skipping persistence for ineffective compaction")
 			}
 		}
@@ -220,11 +226,19 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 			// Arm post-compaction verification so the next turn's real usage
 			// checks convergence and suspends auto-compact if still over threshold.
 			thrashAfter = "verify"
+			thrashSuspendedAt = 0
 		} else {
 			thrashAfter = "suspended"
+			thrashSuspendedAt = math.Max(failedOrig, d.EffectiveTokens)
+			if res != nil && float64(res.OriginalTokenCount) > thrashSuspendedAt {
+				thrashSuspendedAt = float64(res.OriginalTokenCount)
+			}
 			log.Printf("[AutoCompact] Compaction failed or ineffective — suspending usage-triggered auto-compaction for thread %s", threadID)
 		}
 		state.Set("thrash", thrashAfter)
+		if thrashAfter == "suspended" && thrashSuspendedAt > 0 {
+			state.Set("thrashSuspendedAtTokens", thrashSuspendedAt)
+		}
 		if res != nil {
 			if res.CompactedMessageCount == 0 || !res.Success {
 				orig = float64(res.OriginalTokenCount)
@@ -257,7 +271,7 @@ func (t *turn) presendInGo(raw json.RawMessage) error {
 	// messages — or the finish): nothing in Node reads them before.
 	t.setPresendState(json.RawMessage(jsonx.Marshal(state)))
 	// G7 4.3 step 3: Node applies this state (applyPresendFromGo); Go's copy follows.
-	turnprep.RecordPresendState(threadID, d.WireRatio, d.RememberWireRatio, thrashAfter)
+	turnprep.RecordPresendStateWithBaseline(threadID, d.WireRatio, d.RememberWireRatio, thrashAfter, thrashSuspendedAt)
 	log.Printf("[turns] go turn %s: pre-send compaction in Go (compact=%v)", p.TurnID, d.ShouldCompact)
 	return nil
 }
@@ -284,6 +298,10 @@ func (r *Runner) planPresend(threadID string, in *jsonx.Object, msgs []any, wire
 	if err != nil {
 		return nil, errPresendNode
 	}
+	threshold, err := decideNum(in, "threshold")
+	if err != nil {
+		return nil, errPresendNode
+	}
 	keepCfg, err := decideNum(in, "configuredKeepRecentMessages")
 	if err != nil {
 		return nil, errPresendNode
@@ -297,7 +315,7 @@ func (r *Runner) planPresend(threadID string, in *jsonx.Object, msgs []any, wire
 		return nil, errPresendNode
 	}
 	ti := &TurnStartInput{
-		SystemPrompt: system, TargetTokenLimit: compactionTargetTokenLimit(cw, fixed, wireRatio), KeepRecentMessages: keep,
+		SystemPrompt: system, TargetTokenLimit: compactionTargetTokenLimitWithThreshold(cw, fixed, wireRatio, threshold), KeepRecentMessages: keep,
 		Summary: w.Summary, Archive: w.Archive,
 	}
 	ui, sum, ok := r.planCompactFrom(threadID, ti, msgs, "[AutoCompact]")
