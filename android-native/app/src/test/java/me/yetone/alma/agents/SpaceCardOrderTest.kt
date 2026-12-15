@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -40,5 +41,28 @@ class SpaceCardOrderTest {
         val open = order(left, listOf("w0", "w1", "w2", "w3", "w4", "w8"), "w8", true)
         assertEquals(listOf("w0", "w1", "w3", "w4", "w8"), open.take(5))
         assertEquals(left.size, open.size)
+    }
+
+    @Test fun pinnedWorkspacesLeadEverySortMode() {
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to listOf(
+                    JsonValue.of("workspace_id" to "w1", "label" to "web10", "tab_count" to 1),
+                    JsonValue.of("workspace_id" to "w2", "label" to "Api", "tab_count" to 1),
+                    JsonValue.of("workspace_id" to "hc:w3", "label" to "web9", "tab_count" to 1),
+                    JsonValue.of("workspace_id" to "w4", "label" to "web9", "tab_count" to 0),
+                    JsonValue.of("workspace_id" to "w5", "label" to "docs", "tab_count" to 1),
+                ),
+                "tabs" to emptyList<JsonValue>(),
+                "panes" to listOf(
+                    JsonValue.of("pane_id" to "p1", "workspace_id" to "w1", "tab_id" to "t1", "agent" to "claude", "agent_status" to "working"),
+                    JsonValue.of("pane_id" to "p2", "workspace_id" to "w2", "tab_id" to "t2", "agent" to "codex", "agent_status" to "done"),
+                    JsonValue.of("pane_id" to "p3", "workspace_id" to "w4", "tab_id" to "t3", "agent" to "pi", "agent_status" to "blocked"),
+                ),
+            ),
+        )
+        assertEquals(listOf("w5", "w2", "w1", "hc:w3"), snap.workspaces(AgentSort.Herdr, listOf("w5", "w2")).map { it.id })
+        assertEquals(listOf("w5", "w1", "hc:w3", "w2"), snap.workspaces(AgentSort.Status, listOf("w5", "w1")).map { it.id })
+        assertEquals(listOf("w1", "hc:w3", "w2", "w5"), snap.workspaces(AgentSort.Name, listOf("w1", "w4")).map { it.id })
     }
 }

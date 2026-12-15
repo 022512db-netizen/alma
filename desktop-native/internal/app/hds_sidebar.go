@@ -398,7 +398,7 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 				_, winH := c.Size()
 				ui.Scroll(c.Key("hds-space-menu")).FillWidth().MaxHeight(winH * 0.6).Role(ui.RoleMenu).Children(func() {
 					ui.Column(c).FillWidth().Children(func() {
-						spaces := hdsWsSpaces(snap, s.spaceSort) // All first
+						spaces := a.hdsWsSpacesOf(sel) // All first, then pinned workspaces
 						for _, ws := range spaces {
 							id, name, machine := "", all, ""
 							if ws != nil {
@@ -427,6 +427,9 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 								}
 								if ws == nil {
 									return
+								}
+								if sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws) {
+									ui.Icon(c, sbIPinFill).Size(10.5, 10.5).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
 								}
 								for _, pn := range snap.Panes {
 									if ws.Has(pn.WorkspaceID) && pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
@@ -701,6 +704,17 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			ws := *project
 			hdsPopSep(c, p)
 			hdsSection(c, p, hdsWsTitle(sel.State.Snapshot, sel.Host, &ws), 3.25)
+			if sel.Host != nil {
+				pinned := a.hdsIsWorkspacePinned(sel.Host.ID, ws)
+				icon, label := sbIPin, i18n.T("herdr.menu.pin", "Pin")
+				if pinned {
+					icon, label = sbIPinFill, i18n.T("herdr.menu.unpin", "Unpin")
+				}
+				if hdsPopItem(c, p, "pinws", icon, label, p.Foreground, false).Clicked() && s.moreMenu {
+					s.moreMenu = false
+					a.hdsSetWorkspacePinned(sel.Host.ID, ws, !pinned)
+				}
+			}
 			if hdsPopItem(c, p, "rename", hdsIPencil, i18n.T("herdr.menu.renameWorkspace", "Rename workspace…"), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				a.hdsAsk(&hdsPending{kind: "renameWorkspace", ws: ws})
@@ -859,7 +873,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			hdsPopSep(c, p)
 			hdsSection(c, p, i18n.T("herdr.newTab.elsewhere", "In another workspace"), 3.25)
 			ui.Scroll(c.Key("elsewhere")).FillWidth().MaxHeight(156).Children(func() {
-				for _, w := range snap.Workspaces {
+				for _, w := range a.hdsSortedSpaces(sel) {
 					if w.ID == ws.ID {
 						continue
 					}
@@ -1252,7 +1266,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown []herdr.Conversation, activeTab string, first bool, now int64) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	spaces := hdsSortSpaces(snap, s.spaceSort)
+	spaces := a.hdsSortedSpaces(sel)
 	if project != nil {
 		spaces = []herdr.Workspace{*project}
 	}
@@ -1286,18 +1300,39 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 		first = false
 		ws := ws
 		ui.Column(c.Key("ws:" + ws.ID)).Shrink(0).Transition(a.hdsGroupMotion()).Children(func() {
+			wsPinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, ws)
 			if project != nil {
 				ui.Box(c).Height(8).Shrink(0)
-			} else if w3On() {
-				ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(0).Padding(top, 8, 5, 8).FontSize(11.5).LineHeight(17.0 / 11.5).
-					TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			} else if s.byWorkspace { // .nav-gl: padding 14px 8px 4px
-				hdsGroupLabel(c, p, hdsWsTitle(snap, sel.Host, &ws), p.MutedForeground).Shrink(0).Padding(top, 8, 4, 8)
 			} else {
-				// Under Settled's own .nav-gl a space is a step down: 400,
-				// no tracking, fainter, so the two don't read as peers.
-				ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(0).Padding(top-4, 8, 2, 8).FontSize(mgTextLabel).LineHeight(1.43).
-					TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+				var head ui.Element
+				switch {
+				case w3On():
+					head = ui.Row(c.Key("wshead:"+ws.ID)).Shrink(0).Gap(4).Padding(top, 8, 5, 8).AlignItems(ui.Center).Children(func() {
+						if wsPinned {
+							ui.Icon(c, sbIPinFill).Size(10, 10).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+						}
+						ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(1).MinWidth(0).FontSize(11.5).LineHeight(17.0 / 11.5).
+							TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					})
+				case s.byWorkspace: // .nav-gl: padding 14px 8px 4px
+					head = ui.Row(c.Key("wshead:"+ws.ID)).Shrink(0).Gap(4).Padding(top, 8, 4, 8).AlignItems(ui.Center).Children(func() {
+						if wsPinned {
+							ui.Icon(c, sbIPinFill).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
+						}
+						hdsGroupLabel(c, p, hdsWsTitle(snap, sel.Host, &ws), p.MutedForeground).Shrink(1).MinWidth(0)
+					})
+				default:
+					// Under Settled's own .nav-gl a space is a step down: 400,
+					// no tracking, fainter, so the two don't read as peers.
+					head = ui.Row(c.Key("wshead:"+ws.ID)).Shrink(0).Gap(4).Padding(top-4, 8, 2, 8).AlignItems(ui.Center).Children(func() {
+						if wsPinned {
+							ui.Icon(c, sbIPinFill).Size(9.5, 9.5).Shrink(0).TextColor(p.MutedForeground.Alpha(0.75))
+						}
+						ui.Text(c, hdsWsTitle(snap, sel.Host, &ws)).Shrink(1).MinWidth(0).FontSize(mgTextLabel).LineHeight(1.43).
+							TextColor(p.MutedForeground.Alpha(0.75)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+					})
+				}
+				a.hdsWsMenu(sel, head, &ws)
 			}
 			var tabIDs []string
 			for _, t := range snap.SpaceTabs(ws) {
@@ -1339,15 +1374,16 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 		a.hds.barBottom, a.hds.barIn = r.Y+r.H, true
 	}
 	bar.Children(func() {
-		a.hdsChip(c, p, sel, nil, selected == "", false, false)
-		for _, ws := range hdsSortSpaces(snap, a.hds.spaceSort) {
+		a.hdsChip(c, p, sel, nil, selected == "", false, false, false)
+		for _, ws := range a.hdsSortedSpaces(sel) {
 			ws := ws
-			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID])
+			pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, ws)
+			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID], pinned)
 		}
 	})
 }
 
-func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on, waiting, muted bool) {
+func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on, waiting, muted, pinned bool) {
 	id, label, title, machine := "", i18n.T("herdr.sidebar.all", "All"), i18n.T("herdr.sidebar.all", "All"), ""
 	if ws != nil {
 		id, label = ws.ID, ws.Label
@@ -1390,6 +1426,15 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		if waiting {
 			hdsStatusDot(c, p, herdr.StatusBlocked, "chip:"+id)
 		}
+		if pinned {
+			pc := p.Foreground.Alpha(0.45)
+			if !retro {
+				pc = p.MutedForeground
+			} else if on {
+				pc = p.Background.Alpha(0.75)
+			}
+			ui.Icon(c, sbIPinFill).Size(10, 10).Shrink(0).TextColor(pc)
+		}
 		ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(fg).MaxLines(1).Ellipsis("…")
 		if machine != "" {
 			mc := p.Foreground.Alpha(0.42)
@@ -1430,10 +1475,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		a.hdsPickProject(sel, id)
 	}
 	if ws != nil && b.RightClicked() {
-		bb := b.Bounds()
-		x, y, _ := b.PointerPosition()
-		w := *ws
-		a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil})
+		a.hdsWsMenu(sel, b, ws)
 	}
 }
 
@@ -2134,6 +2176,16 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
 			}
 			a.hdsSplitMenuItems(c, p, sel, m, open) // hdc_split.go
+			if m.ws != nil && sel.Host != nil {
+				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
+				if m.pinned {
+					icon, iconFg, label = sbIPinFill, p.Primary, i18n.T("herdr.menu.unpin", "Unpin")
+				}
+				if sbMenuItem(c, p, "pin", icon, iconFg, label, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu, s.ctxSubOpen = nil, ""
+					a.hdsSetWorkspacePinned(sel.Host.ID, *m.ws, !m.pinned)
+				}
+			}
 			if m.tab != nil && sel.Host != nil {
 				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
 				if m.pinned {

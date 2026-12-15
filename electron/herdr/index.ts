@@ -4356,14 +4356,14 @@ export function herdrMutesForGo(list: HerdrMuteList): boolean {
 }
 
 /**
- * go-bridge: the pin list the Go server wrote, sent on to every client on
+ * go-bridge: the pin lists the Go server wrote, sent on to every client on
  * /ws/herdr; false before the herdr routes are registered (the service
- * reads the file when it starts).
+ * reads the files when it starts).
  */
-export function herdrPinsForGo(tabs: string[]): boolean {
+export function herdrPinsForGo(tabs: string[], workspaces?: string[]): boolean {
     if (!service) return false;
-    service.pins.replace(tabs);
-    service.hub.notify({ type: 'pins', tabs: service.pins.list() });
+    service.pins.replace(tabs, workspaces);
+    service.hub.notify({ type: 'pins', tabs: service.pins.list(), workspaces: service.pins.listWorkspaces() });
     return true;
 }
 
@@ -4938,20 +4938,36 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         res.json({ workspace, ...set });
     });
 
-    // The chats pinned to the top of the agents list, shared by every
-    // client of this computer; each change goes out on /ws/herdr.
+    // The chats and workspaces pinned to the top of the agents list, shared by
+    // every client of this computer; each change goes out on /ws/herdr.
     app.get('/api/herdr/pins', (_req: Request, res: Response) => {
-        res.json({ tabs: svc.pins.list() });
+        res.json({ tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });
     });
 
     app.put('/api/herdr/pins', (req: Request, res: Response) => {
-        const { tab, tabs } = req.body ?? {};
-        let list: string[];
-        if (typeof tab === 'string' && tab) list = svc.pins.set(tab, req.body?.pinned !== false);
-        else if (Array.isArray(tabs)) list = svc.pins.setAll(tabs);
-        else return res.status(400).json({ error: { code: 'bad_request', message: 'tab or tabs is required' } });
-        svc.hub.notify({ type: 'pins', tabs: list });
-        res.json({ tabs: list });
+        const { tab, tabs, workspace, workspaces } = req.body ?? {};
+        const pinned = req.body?.pinned !== false;
+        let touched = false;
+        if (typeof tab === 'string' && tab) {
+            svc.pins.set(tab, pinned);
+            touched = true;
+        } else if (Array.isArray(tabs)) {
+            svc.pins.setAll(tabs);
+            touched = true;
+        }
+        if (typeof workspace === 'string' && workspace) {
+            svc.pins.setWorkspace(workspace, pinned);
+            touched = true;
+        } else if (Array.isArray(workspaces)) {
+            svc.pins.setAllWorkspaces(workspaces);
+            touched = true;
+        }
+        if (!touched) {
+            return res.status(400).json({ error: { code: 'bad_request', message: 'tab, tabs, workspace, or workspaces is required' } });
+        }
+        const out = { tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() };
+        svc.hub.notify({ type: 'pins', ...out });
+        res.json(out);
     });
 
     // User- or agent-defined thread groups on this computer, shared by every
@@ -6101,7 +6117,7 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
     const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : sendDeduped;
     const { initial, leave } = svc.hub.join(send);
     initial.forEach(send);
-    send({ type: 'pins', tabs: svc.pins.list() });
+    send({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });
     send({ type: 'groups', groups: svc.groups.list() });
     send({ type: 'archived', count: svc.archivedCount() });
     send(svc.migrateMessage());

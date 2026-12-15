@@ -44,4 +44,28 @@ final class WorkspaceCardOrderTests: XCTestCase {
         XCTAssertEqual(Array(ids(open).prefix(5)), ["w0", "w1", "w3", "w4", "w8"])
         XCTAssertEqual(open.count, all.count)
     }
+
+    func testPinnedWorkspacesLeadEverySortMode() {
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([
+                .object(["workspace_id": "w1", "label": "web10", "tab_count": 1]),
+                .object(["workspace_id": "w2", "label": "Api", "tab_count": 1]),
+                .object(["workspace_id": "hc:w3", "label": "web9", "tab_count": 1]),
+                .object(["workspace_id": "w4", "label": "web9", "tab_count": 0]),
+                .object(["workspace_id": "w5", "label": "docs", "tab_count": 1]),
+            ]),
+            "tabs": .array([]),
+            "panes": .array([
+                .object(["pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "agent_status": "working"]),
+                .object(["pane_id": "p2", "workspace_id": "w2", "tab_id": "t2", "agent": "codex", "agent_status": "done"]),
+                .object(["pane_id": "p3", "workspace_id": "w4", "tab_id": "t3", "agent": "pi", "agent_status": "blocked"]),
+            ]),
+        ]))
+        XCTAssertEqual(snap.workspaces(sortedBy: .herdr, pinned: ["w5", "w2"]).map(\.id), ["w5", "w2", "w1", "hc:w3"])
+        XCTAssertEqual(snap.workspaces(sortedBy: .status, pinned: ["w5", "w1"]).map(\.id), ["w5", "w1", "hc:w3", "w2"])
+        XCTAssertEqual(snap.workspaces(sortedBy: .name, pinned: ["w1", "w4"]).map(\.id), ["w1", "hc:w3", "w2", "w5"])
+        let faces = WorkspaceFace.all(snap, muted: [], sort: .name, pinned: ["w4"])
+        XCTAssertEqual(faces.map(\.id), ["", "hc:w3", "w2", "w5", "w1"])
+        XCTAssertEqual(faces.map(\.pinned), [false, true, false, false, false])
+    }
 }

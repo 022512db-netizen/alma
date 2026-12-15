@@ -198,20 +198,22 @@ func TestRuntimeBridge(t *testing.T) {
 	os.MkdirAll(s.dir(), 0o755)
 	os.WriteFile(s.mutesFile(), []byte(`{"workspaces":["w2"],"tabs":["w1:t1"]}`), 0o644)
 	os.WriteFile(s.pinsFile(), []byte(`["w1:t1"]`), 0o644)
+	os.WriteFile(s.wsPinsFile(), []byte(`["w2"]`), 0o644)
 	s = &Service{DataDir: dir, Runtime: r}
 	if !s.Muted("w9", "w1:t1") || !s.Muted("w2", "") || s.Muted("w1", "w1:t2") || s.Muted("", "") {
 		t.Fatal("Muted")
 	}
 	wantJSON(t, s.PinnedTabs(), `["w1:t1"]`)
+	wantJSON(t, s.PinnedWorkspaces(), `["w2"]`)
 	if RuntimeMutes(ctx, nil, nil) != nil {
 		t.Fatal("RuntimeMutes")
 	}
-	if err := r.RuntimePins()(ctx, []string{"w1:t1", "w2:t1"}); err != nil {
+	if err := r.RuntimePins()(ctx, []string{"w1:t1", "w2:t1"}, []string{"w2"}); err != nil {
 		t.Fatal(err)
 	}
 	heardMu.Lock()
 	defer heardMu.Unlock()
-	if len(heard) == 0 || heard[len(heard)-1] != `{"type":"pins","tabs":["w1:t1","w2:t1"]}` {
+	if len(heard) == 0 || heard[len(heard)-1] != `{"type":"pins","tabs":["w1:t1","w2:t1"],"workspaces":["w2"]}` {
 		t.Fatal(heard)
 	}
 }
@@ -228,7 +230,7 @@ func TestRuntimeBridgeNodeSource(t *testing.T) {
 		"const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));",
 		"return { status: e.code === 'herdr_unavailable' ? 502 : 200, body: { error: { code: e.code, message: e.message } } };",
 		"return { cwd: service.cwdOf(pane) };",
-		"service.hub.notify({ type: 'pins', tabs: service.pins.list() });",
+		"service.hub.notify({ type: 'pins', tabs: service.pins.list(), workspaces: service.pins.listWorkspaces() });",
 		"error: { code: found.error, message: 'no chat transcript for this pane', ...(found.detail ? { detail: found.detail } : {}) },",
 	} {
 		if !strings.Contains(src, line) {

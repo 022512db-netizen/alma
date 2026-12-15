@@ -61,7 +61,7 @@ func TestDeleteChatRoute(t *testing.T) {
 	r, b := routeRuntime(t, dir, home, snap, func(ms int) { paused = append(paused, ms) })
 	reg := router.New("")
 	var told [][]string
-	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r, PinsChanged: func(_ context.Context, tabs []string) error { told = append(told, tabs); return nil }}
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r, PinsChanged: func(_ context.Context, tabs, _ []string) error { told = append(told, tabs); return nil }}
 	s.sleep = func(int) {}
 	s.kill = func(float64, string) {}
 	s.Register(reg)
@@ -77,7 +77,7 @@ func TestDeleteChatRoute(t *testing.T) {
 
 	// The tab's last pane: the tab closes, its pin goes, and so does the
 	// chat's archived copy and, asked to, its session's record.
-	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/pins", `{"tabs":["w1:t1","w9:t1"]}`, 200), `{"tabs":["w1:t1","w9:t1"]}`)
+	wantJSON(t, routetest.Obj(t, reg, "PUT", "/api/herdr/pins", `{"tabs":["w1:t1","w9:t1"]}`, 200), `{"tabs":["w1:t1","w9:t1"],"workspaces":[]}`)
 	r.Archive.Add(obj("agent", "claude", "session", "sess-1"))
 	r.Archive.Add(obj("agent", "claude", "session", "sess-2"))
 	r.Use.Used("w1:p1")
@@ -101,7 +101,7 @@ func TestDeleteChatRoute(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(project, "sess-2.jsonl")); err != nil {
 		t.Fatal("deleted another session")
 	}
-	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/pins", "", 200), `{"tabs":["w9:t1"]}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/pins", "", 200), `{"tabs":["w9:t1"],"workspaces":[]}`)
 	if len(told) != 2 || js(stringsAny(told[1])) != `["w9:t1"]` {
 		t.Fatal("Node told", told)
 	}

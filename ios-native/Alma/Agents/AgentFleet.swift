@@ -242,8 +242,18 @@ struct AgentFleet {
         return keeping.flatMap { m in (m.model.pinned ?? []).map { HerdrScope.scoped($0, m.scope) } }
     }
 
+    /// nil when no computer listed keeps workspace pins (older Alma everywhere).
+    var pinnedWorkspaces: [String]? {
+        let keeping = members.filter { $0.model.pinnedWorkspaces != nil }
+        guard !keeping.isEmpty else { return nil }
+        return keeping.flatMap { m in (m.model.pinnedWorkspaces ?? []).map { HerdrScope.scoped($0, m.scope) } }
+    }
+
     /// Whether the computer of this tab keeps its pins.
     func keepsPins(_ tabID: String) -> Bool { member(for: tabID)?.model.pinned != nil }
+
+    /// Whether the computer of this workspace keeps its workspace pins.
+    func keepsWorkspacePins(_ wsID: String) -> Bool { member(for: wsID)?.model.pinnedWorkspaces != nil }
 
     var swarmUnder: [String: String] {
         var out: [String: String] = [:]
@@ -369,6 +379,10 @@ struct AgentFleet {
 
     func setPinned(_ tabID: String, _ on: Bool) async throws {
         try await member(for: tabID)?.model.setPinned(HerdrScope.local(tabID), on)
+    }
+
+    func setWorkspacePinned(_ ws: HerdrWorkspace, _ on: Bool) async throws {
+        try await member(for: ws.id)?.model.setWorkspacePinned(ws.local, on)
     }
 
     /// Whether the computer of this id is answering with its own snapshot:

@@ -166,11 +166,13 @@ struct AgentsHomeView: View {
     /// pinned (tab ids, one per line): kept here only for a Mac whose Alma
     /// doesn't keep them (AgentsModel.pinned); a newer one takes them once.
     @AppStorage(MacScope.active("agents.pinned")) private var pinnedRaw = ""
+    @AppStorage(MacScope.active("agents.pinnedWorkspaces")) private var pinnedWorkspacesRaw = ""
     @AppStorage("agents.pinnedFolded") private var pinnedFolded = false
     /// The pairings whose note about moving into Herdr Core was closed, one per line.
     @AppStorage("agents.migrateClosed") private var migrateClosed = ""
     /// The phone's own pins are on their way to the Mac.
     @State private var pinsMoving = false
+    @State private var wsPinsMoving = false
     /// Chats put off until later, per computer: tab id and when it comes
     /// back (seconds since 1970), one per line.
     @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
@@ -277,6 +279,13 @@ struct AgentsHomeView: View {
             pinsMoving = true
             let old = pinnedRaw.split(separator: "\n").map(String.init)
             Task { if (try? await here.setPins(old)) != nil { pinnedRaw = "" } }
+        }
+        .onChange(of: agents?.here?.model.pinnedWorkspaces, initial: true) { _, pins in
+            guard let here = agents?.here?.model, let pins, !pinnedWorkspacesRaw.isEmpty, !wsPinsMoving else { return }
+            guard pins.isEmpty else { pinnedWorkspacesRaw = ""; return }
+            wsPinsMoving = true
+            let old = pinnedWorkspacesRaw.split(separator: "\n").map(String.init)
+            Task { if (try? await here.setWorkspacePins(old)) != nil { pinnedWorkspacesRaw = "" } }
         }
         .onChange(of: snapshot, initial: true) { _, snap in
             guard let agents, !laterRaw.isEmpty else { return }
@@ -1051,6 +1060,36 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// The Mac's pinned workspaces, or the phone's own for an older Alma.
+    private var pinnedWorkspaceIDs: [String] {
+        get { fleet?.pinnedWorkspaces ?? pinnedWorkspacesRaw.split(separator: "\n").map(String.init) }
+        nonmutating set { pinnedWorkspacesRaw = newValue.joined(separator: "\n") }
+    }
+
+    private func isWorkspacePinned(_ ws: HerdrWorkspace) -> Bool {
+        let ids = Set(pinnedWorkspaceIDs)
+        return ws.ids.contains(where: ids.contains)
+    }
+
+    private func setWorkspacePinned(_ ws: HerdrWorkspace, _ on: Bool) {
+        Haptics.selection()
+        if let agents = fleet, agents.keepsWorkspacePins(ws.id) {
+            Task {
+                do { try await agents.setWorkspacePinned(ws, on) } catch { Haptics.notify(.error) }
+            }
+            return
+        }
+        let ids = Set(ws.ids)
+        withAnimation(Motion.snappy) {
+            pinnedWorkspaceIDs = pinnedWorkspaceIDs.filter { !ids.contains($0) } + (on ? [ws.id] : [])
+        }
+    }
+
+    private func pinWorkspaceButton(_ ws: HerdrWorkspace) -> some View {
+        let on = isWorkspacePinned(ws)
+        return Button(on ? "Unpin" : "Pin", systemImage: on ? "pin.slash" : "pin") { setWorkspacePinned(ws, !on) }
+    }
+
     /// Each swarm worker's or child terminal's tab to its coordinator's/parent's,
     /// for those listed under their lead's row: only when neither was put off
     /// until later and the lead's workspace is visible in the current filter.
@@ -1136,9 +1175,17 @@ struct AgentsHomeView: View {
                         if let computer = heads[ws.id] {
                             ComputerHeader(title: computer, offline: agents?.isOffline(ws.id) == true)
                         }
-                        Text(current(snapshot) == nil ? (agents?.many == true ? ws.title : (agents?.workspaceTitle(ws, in: snapshot) ?? ws.title)) : String(localized: "Chats"))
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.Text.secondary)
+                        HStack(spacing: 5) {
+                            if current(snapshot) == nil, isWorkspacePinned(ws) {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.Text.secondary)
+                            }
+                            Text(current(snapshot) == nil ? (agents?.many == true ? ws.title : (agents?.workspaceTitle(ws, in: snapshot) ?? ws.title)) : String(localized: "Chats"))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Text.secondary)
+                        }
+                        .contextMenu { if current(snapshot) == nil { workspaceMenu(ws) } }
                     }
                     .textCase(nil)
                 }
@@ -1656,9 +1703,10 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// A workspace's own items: its notifications, and the folders it spans.
+    /// A workspace's own items: pin, notifications, and the folders it spans.
     @ViewBuilder
     private func workspaceMenu(_ ws: HerdrWorkspace) -> some View {
+        pinWorkspaceButton(ws)
         muteButton(ws)
         if fleet?.isLive(ws.id) == true {
             Button("Folders…", systemImage: "folder.badge.gearshape") { foldersOf = ws }
@@ -1703,20 +1751,31 @@ struct AgentsHomeView: View {
             withAnimation(Motion.snappy) { selected = id }
         })) {
             Text("All").tag("")
-            ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
-                spaceRow(ws, machine: fleet?.machine(of: ws, in: snapshot) ?? ws.machine, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count)
+            ForEach(snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs)) { ws in
+                spaceRow(ws, machine: fleet?.machine(of: ws, in: snapshot) ?? ws.machine, waiting: snapshot.panes.filter { $0.workspaceID == ws.id && $0.agentStatus == .blocked }.count, pinned: isWorkspacePinned(ws))
                     .tag(ws.id)
             }
         }
     }
 
     /// A space in the title menu, with its machine and how many of its agents wait on you.
-    private func spaceRow(_ ws: HerdrWorkspace, machine: String?, waiting: Int) -> some View {
+    private func spaceRow(_ ws: HerdrWorkspace, machine: String?, waiting: Int, pinned: Bool = false) -> some View {
         let wait = waiting > 0 ? (waiting == 1 ? String(localized: "Needs input") : String(localized: "\(waiting) need input")) : nil
         let sub = [machine, wait].compactMap { $0 }.joined(separator: " · ")
-        return VStack {
-            Text(ws.label)
-            if !sub.isEmpty { Text(sub) }
+        return Group {
+            if pinned {
+                Label {
+                    Text(ws.label)
+                    if !sub.isEmpty { Text(sub) }
+                } icon: {
+                    Image(systemName: "pin.fill")
+                }
+            } else {
+                VStack {
+                    Text(ws.label)
+                    if !sub.isEmpty { Text(sub) }
+                }
+            }
         }
     }
 
@@ -2090,20 +2149,21 @@ struct AgentsHomeView: View {
     /// The chosen workspace while it still exists.
     private func current(_ snapshot: HerdrSnapshot) -> HerdrWorkspace? { snapshot.workspace(workspaceID ?? selected) }
 
-    private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort) }
+    private func shown(_ snapshot: HerdrSnapshot) -> [HerdrWorkspace] { current(snapshot).map { [$0] } ?? snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs) }
 
     /// The workspaces above the list, as the user chose to see them
     /// (More › Workspace Style).
     @ViewBuilder
     private func workspaces(_ snapshot: HerdrSnapshot) -> some View {
         let machine: (HerdrWorkspace) -> String? = { fleet?.machine(of: $0, in: snapshot) ?? $0.machine }
+        let pinnedWs = pinnedWorkspaceIDs
         switch workspaceStyle {
         case .chips:
-            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], inset: boxGutter, machine: machine) { workspaceMenu($0) }
+            WorkspaceBar(snapshot: snapshot, selected: $selected, muted: fleet?.muted ?? [], pinned: pinnedWs, inset: boxGutter, machine: machine) { workspaceMenu($0) }
         case .cards:
-            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceCards(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, icons: fleet?.workspaceIcons ?? [:], machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         case .deck:
-            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
+            WorkspaceDeck(faces: WorkspaceFace.all(snapshot, muted: fleet?.muted ?? [], sort: spaceSort, pinned: pinnedWs, machine: machine), selected: $selected, inset: boxGutter) { workspaceMenu($0) }
         }
     }
 
@@ -2628,18 +2688,20 @@ private struct WorkspaceBar<Menu: View>: View {
     let snapshot: HerdrSnapshot
     @Binding var selected: String
     var muted: Set<String>
+    var pinned: [String] = []
     var inset: CGFloat = Theme.Spacing.gutter
     var machine: (HerdrWorkspace) -> String? = { $0.machine }
     @ViewBuilder var menu: (HerdrWorkspace) -> Menu
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
 
     var body: some View {
+        let pinnedSet = Set(pinned)
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip(String(localized: "All"), id: "", waiting: false)
-                    ForEach(snapshot.workspaces(sortedBy: spaceSort)) { ws in
-                        chip(ws.label, machine: machine(ws), id: ws.id, muted: ws.ids.contains(where: muted.contains), waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
+                    ForEach(snapshot.workspaces(sortedBy: spaceSort, pinned: pinned)) { ws in
+                        chip(ws.label, machine: machine(ws), id: ws.id, muted: ws.ids.contains(where: muted.contains), pinned: ws.ids.contains(where: pinnedSet.contains), waiting: snapshot.panes.contains { $0.workspaceID == ws.id && $0.agentStatus == .blocked })
                             .contextMenu { menu(ws) }
                     }
                 }
@@ -2654,7 +2716,7 @@ private struct WorkspaceBar<Menu: View>: View {
         }
     }
 
-    private func chip(_ title: String, machine: String? = nil, id: String, muted isMuted: Bool = false, waiting: Bool) -> some View {
+    private func chip(_ title: String, machine: String? = nil, id: String, muted isMuted: Bool = false, pinned isPinned: Bool = false, waiting: Bool) -> some View {
         let on = selected == id
         return Button {
             Haptics.selection()
@@ -2662,6 +2724,7 @@ private struct WorkspaceBar<Menu: View>: View {
         } label: {
             HStack(spacing: 6) {
                 if waiting { AgentStatusDot(status: .blocked) }
+                if isPinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(on ? Theme.Surface.background.opacity(0.8) : Theme.Text.secondary) }
                 Text(title).lineLimit(1)
                 if let machine, !machine.isEmpty {
                     Text(machine)

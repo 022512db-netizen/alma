@@ -42,6 +42,7 @@ func TestMovedTo(t *testing.T) {
 func TestMovedKeepsPinAndMutes(t *testing.T) {
 	var mu sync.Mutex
 	pins := []any{"w1:t0", "w1:t1", "w1:t2"}
+	wsPins := []any{"w0", "w1", "w2"}
 	var muted []map[string]any
 	msgs := make(chan any, 8)
 	mux := http.NewServeMux()
@@ -52,9 +53,14 @@ func TestMovedKeepsPinAndMutes(t *testing.T) {
 		if r.Method == http.MethodPut {
 			var b map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&b)
-			pins, _ = b["tabs"].([]any)
+			if t, ok := b["tabs"].([]any); ok {
+				pins = t
+			}
+			if ws, ok := b["workspaces"].([]any); ok {
+				wsPins = ws
+			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"tabs": pins})
+		_ = json.NewEncoder(w).Encode(map[string]any{"tabs": pins, "workspaces": wsPins})
 	})
 	mux.HandleFunc("/api/herdr/mutes", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -97,6 +103,7 @@ func TestMovedKeepsPinAndMutes(t *testing.T) {
 	s.Start()
 	t.Cleanup(s.Stop)
 	waitPins(t, s, []string{"w1:t0", "w1:t1", "w1:t2"})
+	waitWsPins(t, s, []string{"w0", "w1", "w2"})
 	for end := time.Now().Add(5 * time.Second); !s.State().MutedTabs["w1:t1"]; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("mutes never came")
@@ -108,6 +115,7 @@ func TestMovedKeepsPinAndMutes(t *testing.T) {
 		"from_pane": "w1:p1", "from_tab": "w1:t1", "from_workspace": "w1", "to_pane": "hc:p5", "to_tab": "hc:t5", "to_workspace": "hc:w4",
 	}}
 	waitPins(t, s, []string{"w1:t0", "hc:t5", "w1:t2"})
+	waitWsPins(t, s, []string{"w0", "hc:w4", "w2"})
 	for end := time.Now().Add(5 * time.Second); !(s.State().MutedTabs["hc:t5"] && s.State().Muted["hc:w4"]); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("mutes %v %v", s.State().MutedTabs, s.State().Muted)

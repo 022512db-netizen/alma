@@ -35,6 +35,7 @@ struct WorkspaceFace: Identifiable, Equatable {
     var working: Int
     var waiting: Bool
     var muted: Bool
+    var pinned: Bool = false
     /// The project's own logo, shown in place of the letter.
     var icon: UIImage? = nil
 
@@ -48,21 +49,23 @@ struct WorkspaceFace: Identifiable, Equatable {
         tabs == 1 ? String(localized: "1 tab") : String(localized: "\(tabs) tabs")
     }
 
-    /// All, then each workspace in the bar's order.
+    /// All, then each workspace in the bar's order (pinned first).
     static func all(
         _ snapshot: HerdrSnapshot,
         muted: Set<String>,
         sort: AgentSort,
+        pinned: [String] = [],
         icons: [String: UIImage] = [:],
         machine: (HerdrWorkspace) -> String? = { $0.machine }
     ) -> [WorkspaceFace] {
         let agents = snapshot.panes.filter { $0.agent != nil }
+        let pinnedSet = Set(pinned)
         var faces = [WorkspaceFace(
             id: "", label: String(localized: "All"), ws: nil, tabs: snapshot.tabs.count,
             working: agents.filter { $0.agentStatus == .working }.count,
             waiting: agents.contains { $0.agentStatus == .blocked }, muted: false
         )]
-        for ws in snapshot.workspaces(sortedBy: sort) {
+        for ws in snapshot.workspaces(sortedBy: sort, pinned: pinned) {
             let ids = Set(ws.ids)
             let mine = agents.filter { ids.contains($0.workspaceID) }
             faces.append(WorkspaceFace(
@@ -71,6 +74,7 @@ struct WorkspaceFace: Identifiable, Equatable {
                 working: mine.filter { $0.agentStatus == .working }.count,
                 waiting: mine.contains { $0.agentStatus == .blocked },
                 muted: ws.ids.contains(where: muted.contains),
+                pinned: ws.ids.contains(where: pinnedSet.contains),
                 icon: ws.ids.lazy.compactMap { icons[$0] }.first
             ))
         }
@@ -175,6 +179,9 @@ struct WorkspaceCards<Menu: View>: View {
         }
         .padding(.horizontal, inset)
         .padding(.vertical, 2)
+        .onChange(of: faces.filter(\.pinned).map(\.id)) { _, _ in
+            head = []
+        }
         #if DEBUG
         // ALMA_DEV_HERDR_CARDS_TOGGLE=1: "N More" is tapped every 2.5s, for
         // filming what the shown cards do (they must hold still).
@@ -248,6 +255,9 @@ struct WorkspaceCards<Menu: View>: View {
                             .foregroundStyle(on ? Theme.Text.primary : Theme.Text.primary.opacity(0.8))
                             .lineLimit(1)
                             .truncationMode(.tail)
+                        if f.pinned {
+                            Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
+                        }
                         if f.muted {
                             Image(systemName: "bell.slash").font(.system(size: 9)).foregroundStyle(Theme.Text.tertiary)
                         }
@@ -339,11 +349,16 @@ struct WorkspaceDeck<Menu: View>: View {
     private func card(_ f: WorkspaceFace, at i: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(f.ws == nil ? String(localized: "All Workspaces") : f.label)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 6) {
+                    Text(f.ws == nil ? String(localized: "All Workspaces") : f.label)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if f.pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.Text.tertiary)
+                    }
+                }
                 Spacer(minLength: 8)
                 Text(String(format: "%02d / %02d", i, max(faces.count - 1, 0)))
                     .font(.system(size: 11))

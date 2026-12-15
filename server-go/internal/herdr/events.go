@@ -122,11 +122,13 @@ type EventsOptions struct {
 	Phone, Deltas bool
 	// Send writes a message to the socket; false when it was skipped.
 	Send func(raw []byte) bool
-	// Pins is pins.list() (nil: none); Groups is TabGroups() (nil: none);
+	// Pins is pins.list() (nil: none); PinnedWorkspaces is
+	// pins.listWorkspaces() (nil: none); Groups is TabGroups() (nil: none);
 	// Archived is archivedCount() (nil: the runtime's ArchivedCount).
-	Pins     func() []any
-	Groups   func() *jsonx.Object
-	Archived func() int
+	Pins             func() []any
+	PinnedWorkspaces func() []any
+	Groups           func() *jsonx.Object
+	Archived         func() int
 }
 
 // JoinEvents is serveEvents without the socket: the client joins the
@@ -143,6 +145,12 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	if o.Pins != nil {
 		if l := o.Pins(); l != nil {
 			tabs = l
+		}
+	}
+	workspaces := []any{}
+	if o.PinnedWorkspaces != nil {
+		if l := o.PinnedWorkspaces(); l != nil {
+			workspaces = l
 		}
 	}
 	var groups *jsonx.Object
@@ -170,7 +178,7 @@ func (r *Runtime) JoinEvents(o EventsOptions) (leave func()) {
 	for _, m := range initial {
 		out(m)
 	}
-	out(obj("type", "pins", "tabs", tabs))
+	out(obj("type", "pins", "tabs", tabs, "workspaces", workspaces))
 	if groups != nil {
 		out(obj("type", "groups", "groups", groups))
 	}

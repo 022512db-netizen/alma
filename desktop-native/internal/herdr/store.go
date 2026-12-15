@@ -306,6 +306,10 @@ type State struct {
 	// kept by the host's Alma for all its clients; nil when it doesn't keep
 	// them (an older one), and the app keeps its own.
 	Pins []string
+	// PinnedWorkspaces are the workspaces pinned to the front of the workspace
+	// list, in pin order, kept by the host's Alma alongside Pins; nil when an
+	// older Alma doesn't keep workspace pins yet.
+	PinnedWorkspaces []string
 	// Groups maps tab ID → ThreadGroup on this host; nil when the host is
 	// an older Alma that doesn't keep groups (the app falls back to local prefs).
 	Groups   map[string]ThreadGroup
@@ -1726,7 +1730,8 @@ func (s *Store) loadPins(ctx context.Context) {
 }
 
 func (s *Store) takePins(v any) bool {
-	l, ok := jobj(v)["tabs"].([]any)
+	o := jobj(v)
+	l, ok := o["tabs"].([]any)
 	if !ok {
 		return false
 	}
@@ -1736,14 +1741,33 @@ func (s *Store) takePins(v any) bool {
 			pins = append(pins, id)
 		}
 	}
-	s.update(func(st *State) { st.Pins = pins })
+	var wsPins []string
+	hasWs := false
+	if wl, ok := o["workspaces"].([]any); ok {
+		hasWs = true
+		wsPins = make([]string, 0, len(wl))
+		for _, x := range wl {
+			if id, ok := x.(string); ok {
+				wsPins = append(wsPins, id)
+			}
+		}
+	}
+	s.update(func(st *State) {
+		st.Pins = pins
+		if hasWs {
+			st.PinnedWorkspaces = wsPins
+		}
+	})
 	return true
 }
 
 // SetPinned pins a tab last or unpins it. The list changes here at once;
 // if the host refuses, it is read again.
 func (s *Store) SetPinned(ctx context.Context, tabID string, on bool) error {
+	var prevTabs, prevWs []string
 	s.update(func(st *State) {
+		prevTabs = st.Pins
+		prevWs = st.PinnedWorkspaces
 		next := make([]string, 0, len(st.Pins)+1)
 		for _, id := range st.Pins {
 			if id != tabID {
@@ -1757,21 +1781,76 @@ func (s *Store) SetPinned(ctx context.Context, tabID string, on bool) error {
 		}
 		st.Pins = next
 	})
-	return s.putPins(ctx, map[string]any{"tab": tabID, "pinned": on})
+	return s.putPins(ctx, map[string]any{"tab": tabID, "pinned": on}, prevTabs, prevWs)
 }
 
-// SetPins replaces the whole list (pins of tabs that are gone left out,
+// SetPins replaces the whole tab list (pins of tabs that are gone left out,
 // or the pins this app kept itself before the host kept them).
 func (s *Store) SetPins(ctx context.Context, tabs []string) error {
-	s.update(func(st *State) { st.Pins = append([]string{}, tabs...) })
-	return s.putPins(ctx, map[string]any{"tabs": tabs})
+	var prevTabs, prevWs []string
+	s.update(func(st *State) {
+		prevTabs = st.Pins
+		prevWs = st.PinnedWorkspaces
+		st.Pins = append([]string{}, tabs...)
+	})
+	return s.putPins(ctx, map[string]any{"tabs": tabs}, prevTabs, prevWs)
 }
 
-func (s *Store) putPins(ctx context.Context, body map[string]any) error {
+// SetWorkspacePinned pins a workspace last or unpins it (including any folded
+// legacy IDs in ws.Also). The list changes here at once; if the host refuses,
+// it rolls back and reads the list again.
+func (s *Store) SetWorkspacePinned(ctx context.Context, ws Workspace, on bool) error {
+	var prevTabs, prevWs, next []string
+	already := false
+	s.update(func(st *State) {
+		prevTabs = st.Pins
+		prevWs = st.PinnedWorkspaces
+		next = make([]string, 0, len(st.PinnedWorkspaces)+1)
+		for _, id := range st.PinnedWorkspaces {
+			if ws.Has(id) {
+				if on {
+					already = true
+					return
+				}
+				continue
+			}
+			next = append(next, id)
+		}
+		if on {
+			next = append(next, ws.ID)
+		}
+		st.PinnedWorkspaces = next
+	})
+	if already {
+		return nil
+	}
+	body := map[string]any{"workspace": ws.ID, "pinned": on}
+	if !on && len(ws.Also) > 0 {
+		body = map[string]any{"workspaces": next}
+	}
+	return s.putPins(ctx, body, prevTabs, prevWs)
+}
+
+// SetPinnedWorkspaces replaces the whole pinned workspaces list.
+func (s *Store) SetPinnedWorkspaces(ctx context.Context, workspaces []string) error {
+	var prevTabs, prevWs []string
+	s.update(func(st *State) {
+		prevTabs = st.Pins
+		prevWs = st.PinnedWorkspaces
+		st.PinnedWorkspaces = append([]string{}, workspaces...)
+	})
+	return s.putPins(ctx, map[string]any{"workspaces": workspaces}, prevTabs, prevWs)
+}
+
+func (s *Store) putPins(ctx context.Context, body map[string]any, prevTabs, prevWs []string) error {
 	r, err := s.Backend.Put(ctx, "/api/herdr/pins", body)
 	if err == nil && r.OK && s.takePins(r.JSON) {
 		return nil
 	}
+	s.update(func(st *State) {
+		st.Pins = prevTabs
+		st.PinnedWorkspaces = prevWs
+	})
 	s.loadPins(ctx)
 	if err != nil {
 		return err

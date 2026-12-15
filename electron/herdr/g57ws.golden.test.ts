@@ -57,7 +57,7 @@ async function connect(c: Case, i: number): Promise<HerdrHubMessage[]> {
         const sent: HerdrHubMessage[] = [];
         const { initial, leave } = svc.hub.join(m => sent.push(m));
         const out = [...initial];
-        out.push({ type: 'pins', tabs: svc.pins.list() });
+        out.push({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });
         out.push({ type: 'groups', groups: svc.groups.list() });
         out.push({ type: 'archived', count: svc.archivedCount() });
         out.push(svc.migrateMessage());

@@ -88,6 +88,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  the Mac, so every phone and computer on it shows the same; null when
      *  its Alma can't keep them. */
     var pinned by mutableStateOf<List<String>?>(null); private set
+    /** The workspaces pinned to the front of the workspace list, in the order
+     *  they were pinned; null when an older Alma doesn't keep workspace pins. */
+    var pinnedWorkspaces by mutableStateOf<List<String>?>(null); private set
     /** User- or agent-defined tab groups kept by the host (/api/herdr/groups);
      *  null when the host is an older Alma without groups. */
     var groups by mutableStateOf<Map<String, me.yetone.alma.chat.ThreadGroup>?>(null); private set
@@ -641,8 +644,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     live = false
                 }
             }
-            // Another phone or computer pinned or unpinned a chat.
-            "pins" -> j["tabs"]?.array?.let { takePins(it) }
+            // Another phone or computer pinned or unpinned a chat or workspace.
+            "pins" -> takePins(j)
             // Another phone, computer or agent updated chat groups.
             "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
             // Moving the old herdr's chats into Herdr Core: on connect and as it goes.
@@ -1556,26 +1559,55 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = try { backend.get("/api/herdr/pins") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (seq != pinsSeq) return
         // An older Mac answers 404, or its web app: no pins there.
-        r?.takeIf { it.isOK }?.json?.get("tabs")?.array?.let { takePins(it) }
+        r?.takeIf { it.isOK }?.json?.let { takePins(it) }
     }
 
-    private fun takePins(list: List<JsonValue>) {
-        pinned = list.mapNotNull { it.string }.distinct()
+    private fun takePins(json: JsonValue?): Boolean {
+        val tabs = json?.get("tabs")?.array ?: return false
+        pinned = tabs.mapNotNull { it.string }.distinct()
+        json["workspaces"]?.array?.let { ws ->
+            pinnedWorkspaces = ws.mapNotNull { it.string }.distinct()
+        }
+        return true
     }
 
     fun isPinned(tab: HerdrTab): Boolean = pinned?.contains(tab.id) == true
 
+    fun isWorkspacePinned(ws: HerdrWorkspace): Boolean {
+        val list = pinnedWorkspaces ?: return false
+        return ws.ids.any { it in list }
+    }
+
     /** Pins the chat (last in Pinned) or unpins it. It shows at once; the
      *  Mac's answer, or its list read again after a failure, settles it. */
     fun setPinned(tab: HerdrTab, on: Boolean) {
-        val prev = pinned ?: return
+        val prevTabs = pinned ?: return
+        val prevWs = pinnedWorkspaces
         pinsSeq += 1
         pinned = when {
-            on && tab.id in prev -> prev
-            on -> prev + tab.id
-            else -> prev - tab.id
+            on && tab.id in prevTabs -> prevTabs
+            on -> prevTabs + tab.id
+            else -> prevTabs - tab.id
         }
-        putPins(JsonValue.of("tab" to tab.id, "pinned" to on), rollback = prev)
+        putPins(JsonValue.of("tab" to tab.id, "pinned" to on), rollbackTabs = prevTabs, rollbackWs = prevWs)
+    }
+
+    /** Pins the workspace (last among pinned workspaces) or unpins it,
+     *  including any folded legacy IDs in `ws.also`. */
+    fun setWorkspacePinned(ws: HerdrWorkspace, on: Boolean) {
+        val prevWs = pinnedWorkspaces ?: return
+        val prevTabs = pinned
+        val ids = ws.ids.toSet()
+        if (on && prevWs.any { it in ids }) return
+        val next = prevWs.filterNot { it in ids } + if (on) listOf(ws.id) else emptyList()
+        pinsSeq += 1
+        pinnedWorkspaces = next
+        val body = if (!on && ws.also.isNotEmpty()) {
+            JsonValue.of("workspaces" to next)
+        } else {
+            JsonValue.of("workspace" to ws.id, "pinned" to on)
+        }
+        putPins(body, rollbackTabs = prevTabs, rollbackWs = prevWs)
     }
 
     /** The pane a chat moved to, or null; a chat moved twice ends where it ended. */
@@ -1590,13 +1622,18 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  after it: the new tab takes the old one's place among the pins. */
     private fun takeMoved(m: HerdrMoved) {
         moves = moves + (m.fromPane to m.toPane)
+        val nowWs = pinnedWorkspaces
+        if (m.toWorkspace.isNotEmpty() && nowWs != null && m.fromWorkspace in nowWs) {
+            val wsPins = nowWs.map { if (it == m.fromWorkspace) m.toWorkspace else it }.distinct()
+            pinnedWorkspaces = wsPins
+            putPins(JsonValue.of("workspaces" to wsPins))
+        }
         if (m.toTab.isEmpty()) return
         val now = pinned
-        val repin = now?.contains(m.fromTab) == true
         val movedGroup = if (m.fromTab != m.toTab) groups?.get(m.fromTab) else null
         val muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
         val muteSpace = m.toWorkspace.isNotEmpty() && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
-        if (repin && now != null) {
+        if (now != null && m.fromTab in now) {
             val pins = now.map { if (it == m.fromTab) m.toTab else it }.distinct()
             pinned = pins
             putPins(JsonValue.of("tabs" to pins))
@@ -1643,16 +1680,19 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     // dropped: Herdr Core shows no tab until its terminals are back, so
     // pruning by snapshot unpinned every chat each time it restarted.
 
-    private fun putPins(body: JsonValue, rollback: List<String>? = null) {
+    private fun putPins(body: JsonValue, rollbackTabs: List<String>? = null, rollbackWs: List<String>? = null) {
         val seq = pinsSeq
         scope.launch {
             val r = try { backend.put("/api/herdr/pins", body) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-            val list = r?.takeIf { it.isOK }?.json?.get("tabs")?.array
-            if (list != null) {
-                if (seq == pinsSeq) takePins(list)
+            val json = r?.takeIf { it.isOK }?.json
+            if (json?.get("tabs")?.array != null) {
+                if (seq == pinsSeq) takePins(json)
             } else {
                 // Immediate exact rollback so offline failures don't leave unpersisted pins.
-                if (rollback != null && seq == pinsSeq) pinned = rollback
+                if (seq == pinsSeq) {
+                    if (rollbackTabs != null) pinned = rollbackTabs
+                    if (rollbackWs != null) pinnedWorkspaces = rollbackWs
+                }
                 loadPins()
             }
         }

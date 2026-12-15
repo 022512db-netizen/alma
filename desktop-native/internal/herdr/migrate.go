@@ -135,8 +135,8 @@ func (st State) MovedTo(pane string) string {
 // takeMoved notes a move and moves the chat's pin and mutes after it:
 // the new tab takes the old one's place among the pins.
 func (s *Store) takeMoved(m Moved) {
-	var pins []string
-	repin := false
+	var pins, wsPins []string
+	repin, repinWs := false, false
 	var movedGroup *ThreadGroup
 	muteTab, muteWs := false, false
 	s.update(func(st *State) {
@@ -146,6 +146,19 @@ func (s *Store) takeMoved(m Moved) {
 		}
 		next[m.FromPane] = m.ToPane
 		st.Moves = next
+		if m.ToWorkspace != "" {
+			for _, id := range st.PinnedWorkspaces {
+				if id == m.FromWorkspace {
+					id, repinWs = m.ToWorkspace, true
+				}
+				if !contains(wsPins, id) {
+					wsPins = append(wsPins, id)
+				}
+			}
+			if repinWs {
+				st.PinnedWorkspaces = wsPins
+			}
+		}
 		if m.ToTab == "" {
 			return
 		}
@@ -171,7 +184,7 @@ func (s *Store) takeMoved(m Moved) {
 		muteTab = st.MutedTabs[m.FromTab] && !st.MutedTabs[m.ToTab]
 		muteWs = m.ToWorkspace != "" && st.Muted[m.FromWorkspace] && !st.Muted[m.ToWorkspace]
 	})
-	if !repin && movedGroup == nil && !muteTab && !muteWs {
+	if !repin && !repinWs && movedGroup == nil && !muteTab && !muteWs {
 		return
 	}
 	go func() {
@@ -179,6 +192,9 @@ func (s *Store) takeMoved(m Moved) {
 		defer cancel()
 		if repin {
 			_ = s.SetPins(ctx, pins)
+		}
+		if repinWs {
+			_ = s.SetPinnedWorkspaces(ctx, wsPins)
 		}
 		if movedGroup != nil {
 			_ = s.SetTabGroup(ctx, m.ToTab, movedGroup)

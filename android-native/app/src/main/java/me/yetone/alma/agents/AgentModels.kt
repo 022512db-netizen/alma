@@ -477,11 +477,18 @@ data class HerdrSnapshot(
         return out
     }
 
-    fun workspaces(sort: AgentSort): List<HerdrWorkspace> = when (sort) {
-        // sortedWith is stable: ties keep their order.
-        AgentSort.Herdr -> workspaces
-        AgentSort.Status -> workspaces.sortedWith(compareBy { status(it).rank })
-        AgentSort.Name -> workspaces.sortedWith { a, b -> localizedStandardCompare(a.label, b.label) }
+    fun workspaces(sort: AgentSort, pinned: List<String> = emptyList()): List<HerdrWorkspace> {
+        val base = when (sort) {
+            // sortedWith is stable: ties keep their order.
+            AgentSort.Herdr -> workspaces
+            AgentSort.Status -> workspaces.sortedWith(compareBy { status(it).rank })
+            AgentSort.Name -> workspaces.sortedWith { a, b -> localizedStandardCompare(a.label, b.label) }
+        }
+        if (pinned.isEmpty()) return base
+        val rank = HashMap<String, Int>(pinned.size)
+        pinned.forEachIndexed { i, id -> rank.putIfAbsent(id, i) }
+        fun wsRank(ws: HerdrWorkspace): Int = ws.ids.mapNotNull { rank[it] }.minOrNull() ?: Int.MAX_VALUE
+        return base.sortedWith(compareBy { wsRank(it) })
     }
 
     fun tabs(workspace: HerdrWorkspace, sort: AgentSort): List<HerdrTab> {

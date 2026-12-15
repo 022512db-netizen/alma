@@ -1337,12 +1337,26 @@ enum AgentSort: String, CaseIterable, Identifiable {
 }
 
 extension HerdrSnapshot {
-    func workspaces(sortedBy sort: AgentSort) -> [HerdrWorkspace] {
-        switch sort {
+    func workspaces(sortedBy sort: AgentSort, pinned: [String] = []) -> [HerdrWorkspace] {
+        var out: [HerdrWorkspace] = switch sort {
         case .herdr: workspaces
         case .status: workspaces.stableSorted { status(of: $0) < status(of: $1) }
         case .name: workspaces.stableSorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
         }
+        guard !pinned.isEmpty else { return out }
+        var rank: [String: Int] = [:]
+        for (i, id) in pinned.enumerated() where rank[id] == nil { rank[id] = i }
+        func wsRank(_ ws: HerdrWorkspace) -> Int? {
+            ws.ids.compactMap { rank[$0] }.min()
+        }
+        out = out.stableSorted { a, b in
+            switch (wsRank(a), wsRank(b)) {
+            case let (ra?, rb?): ra < rb
+            case (_?, nil): true
+            case (nil, _): false
+            }
+        }
+        return out
     }
 
     func tabs(in workspace: HerdrWorkspace, sortedBy sort: AgentSort) -> [HerdrTab] {

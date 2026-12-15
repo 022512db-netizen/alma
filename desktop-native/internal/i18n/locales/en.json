@@ -6555,6 +6555,7 @@
             "closeTab": "Close tab…",
             "muteFailed": "Couldn't change notifications: {{error}}",
             "pinFailed": "Couldn't change pinned chats: {{error}}",
+            "pinWorkspaceFailed": "Couldn't change pinned workspaces: {{error}}",
             "moveFailed": "Couldn't move it: {{error}}",
             "worktree": "Worktree…"
         },

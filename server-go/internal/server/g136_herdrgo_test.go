@@ -164,7 +164,7 @@ func TestG136HerdrGo(t *testing.T) {
 	for !strings.Contains(strings.Join(types, " "), "archived") {
 		m := read(ev)
 		types = append(types, jsonx.ToString(m.Val("type")))
-		if m.Val("type") == "pins" && m.String() != `{"type":"pins","tabs":["w1:t1"]}` {
+		if m.Val("type") == "pins" && m.String() != `{"type":"pins","tabs":["w1:t1"],"workspaces":[]}` {
 			t.Fatal(m)
 		}
 		if m.Val("type") == "groups" && m.String() != `{"type":"groups","groups":{"w1:t1":{"id":"grp_alpha","name":"Alpha"}}}` {
@@ -175,13 +175,13 @@ func TestG136HerdrGo(t *testing.T) {
 		t.Fatal(types)
 	}
 	// The pins a client sets reach the socket.
-	if err := s.herdrSvc.PinsChanged(ctx, []string{"w2:t1"}); err != nil {
+	if err := s.herdrSvc.PinsChanged(ctx, []string{"w2:t1"}, []string{"w2"}); err != nil {
 		t.Fatal(err)
 	}
 	for {
 		m := read(ev)
 		if m.Val("type") == "pins" {
-			if m.String() != `{"type":"pins","tabs":["w2:t1"]}` {
+			if m.String() != `{"type":"pins","tabs":["w2:t1"],"workspaces":["w2"]}` {
 				t.Fatal(m)
 			}
 			break

@@ -177,8 +177,9 @@ func hdsPopTick(c *ui.Context, p *theme.Palette, key, label string, on bool) ui.
 }
 
 // hdsSortSpaces is the spaces in the chosen order; ties keep herdr's.
+// Pinned workspaces always lead in pin order, regardless of sort mode.
 // A space's status is its most pressing agent's, as on iOS.
-func hdsSortSpaces(snap herdr.Snapshot, by string) []herdr.Workspace {
+func hdsSortSpaces(snap herdr.Snapshot, by string, pinned ...string) []herdr.Workspace {
 	out := append([]herdr.Workspace(nil), snap.Workspaces...)
 	switch by {
 	case hdsSortStatus:
@@ -204,6 +205,33 @@ func hdsSortSpaces(snap herdr.Snapshot, by string) []herdr.Workspace {
 		sort.SliceStable(out, func(i, j int) bool { return herdr.CompareStatus(of(out[i].ID), of(out[j].ID)) < 0 })
 	case hdsSortName:
 		sort.SliceStable(out, func(i, j int) bool { return hdsNameLess(out[i].Label, out[j].Label) })
+	}
+	if len(pinned) > 0 {
+		rank := make(map[string]int, len(pinned))
+		for i, id := range pinned {
+			if _, exists := rank[id]; !exists {
+				rank[id] = i
+			}
+		}
+		wsRank := func(w herdr.Workspace) int {
+			best := -1
+			if r, ok := rank[w.ID]; ok {
+				best = r
+			}
+			for _, id := range w.Also {
+				if r, ok := rank[id]; ok && (best < 0 || r < best) {
+					best = r
+				}
+			}
+			return best
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			ri, rj := wsRank(out[i]), wsRank(out[j])
+			if ri >= 0 && rj >= 0 {
+				return ri < rj
+			}
+			return ri >= 0 && rj < 0
+		})
 	}
 	return out
 }
@@ -243,10 +271,10 @@ func hdsDigits(s string) string {
 	return s
 }
 
-// hdsWsSpaces is All, then every space, in the chosen order.
-func hdsWsSpaces(snap herdr.Snapshot, by string) []*herdr.Workspace {
+// hdsWsSpaces is All, then every space, in pin-first + chosen order.
+func hdsWsSpaces(snap herdr.Snapshot, by string, pinned ...string) []*herdr.Workspace {
 	out := []*herdr.Workspace{nil}
-	spaces := hdsSortSpaces(snap, by)
+	spaces := hdsSortSpaces(snap, by, pinned...)
 	for i := range spaces {
 		out = append(out, &spaces[i])
 	}
@@ -269,7 +297,8 @@ func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
 	x, y, _ := b.PointerPosition()
 	w := *ws
 	muted := sel.State.Muted != nil && sel.State.Muted[ws.ID]
-	a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil})
+	pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)
+	a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil, pinned: pinned})
 }
 
 // hdsWsPress is a card's press: a little smaller while held.
@@ -293,6 +322,10 @@ func hdsWsWaitDot(c *ui.Context) ui.Element {
 
 func hdsWsBell(c *ui.Context, p *theme.Palette) {
 	ui.Icon(c, hdsIBellOff).Size(10, 10).Shrink(0).TextColor(p.Foreground.Alpha(0.32))
+}
+
+func hdsWsPin(c *ui.Context, p *theme.Palette) {
+	ui.Icon(c, sbIPinFill).Size(9.5, 9.5).Shrink(0).TextColor(p.Foreground.Alpha(0.38))
 }
 
 // hdsWsRecordBottom keeps where the filter ends, as the chips' bar does,
@@ -330,9 +363,10 @@ const (
 )
 
 // hdsWsCanMove: a card moves only in herdr's own order, the one a move
-// changes, and not while spaces of the same name are folded into one,
-// where a place among the cards is no place in herdr's list.
-func hdsWsCanMove(sel hdsSel, by string) bool {
+// changes, and not while spaces of the same name are folded into one or
+// pinned workspaces lead the grid, where a place among the cards is no place
+// in herdr's list.
+func hdsWsCanMove(sel hdsSel, by string, pinned []string) bool {
 	if sel.Store == nil || by != hdsSortHerdr {
 		return false
 	}
@@ -343,6 +377,11 @@ func hdsWsCanMove(sel hdsSel, by string) bool {
 	for _, w := range snap.Workspaces {
 		if len(w.Also) > 0 {
 			return false
+		}
+		for _, id := range pinned {
+			if w.Has(id) {
+				return false
+			}
 		}
 	}
 	return true
@@ -430,7 +469,11 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 	s := &a.hds
 	snap := sel.State.Snapshot
 	stats := hdsWsStats(snap)
-	spaces := hdsWsSpaces(snap, s.spaceSort)
+	var pinnedWs []string
+	if sel.Host != nil {
+		pinnedWs = a.hdsPinnedWorkspaces(sel.Host.ID)
+	}
+	spaces := hdsWsSpaces(snap, s.spaceSort, pinnedWs...)
 	shown := spaces
 	more := 0
 	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
@@ -450,7 +493,7 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 		}
 		more = len(spaces) - hdsWsCardsFolded
 	}
-	canMove := hdsWsCanMove(sel, s.spaceSort)
+	canMove := hdsWsCanMove(sel, s.spaceSort, pinnedWs)
 	if !canMove {
 		s.wsDrag = nil
 	}
@@ -508,6 +551,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	on := id == selected
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
+	pinned := ws != nil && sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)
 	d := s.wsDrag
 	if d != nil && d.id != id {
 		d = nil
@@ -598,6 +642,9 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 					weight = 600
 				}
 				ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(12.5).FontWeight(weight).LineHeight(1.35).TextColor(name).MaxLines(1).Ellipsis("…")
+				if pinned {
+					hdsWsPin(c, p)
+				}
 				if muted {
 					hdsWsBell(c, p)
 				}
@@ -686,7 +733,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	s := &a.hds
 	snap := sel.State.Snapshot
 	stats := hdsWsStats(snap)
-	spaces := hdsWsSpaces(snap, s.spaceSort)
+	spaces := a.hdsWsSpacesOf(sel)
 	at := 0
 	for i, w := range spaces {
 		if hdsWsID(w) == selected {
@@ -710,6 +757,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 	}
 	st := stats[id]
 	muted := ws != nil && sel.State.Muted != nil && sel.State.Muted[id]
+	pinned := ws != nil && sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)
 	const cardH = 80
 
 	col := ui.Column(c.Key("hds-chips")).Shrink(0).Gap(10).Padding(4, 0, 2, 0)
@@ -737,8 +785,13 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 					Transition(ui.ElementTransition{Enter: &ui.Motion{Y: 4, Animation: &ui.Animation{Duration: 220 * time.Millisecond, Ease: hdsWsCurve}}}).
 					Children(func() {
 						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Baseline).Children(func() {
-							ui.Text(c, label).Grow(1).Shrink(1).MinWidth(0).FontSize(16).FontWeight(600).LineHeight(1.3).
-								TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+							ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, label).Shrink(1).MinWidth(0).FontSize(16).FontWeight(600).LineHeight(1.3).
+									TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+								if pinned {
+									hdsWsPin(c, p)
+								}
+							})
 							ui.Text(c, fmt.Sprintf("%02d / %02d", at, len(spaces)-1)).Shrink(0).FontSize(11).FontFeatures("tnum").
 								TextColor(mgCtlFg(p)).NoWrap()
 						})

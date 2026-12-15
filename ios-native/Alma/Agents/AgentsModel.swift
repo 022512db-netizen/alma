@@ -103,6 +103,10 @@ final class AgentsModel {
     /// Mac for all its clients; nil when its Alma doesn't keep them (an
     /// older one), and the phone keeps its own.
     private(set) var pinned: [String]?
+    /// The workspaces pinned to the front of the workspace list, in pin order,
+    /// kept by the Mac alongside `pinned`; nil when an older Alma doesn't keep
+    /// workspace pins yet.
+    private(set) var pinnedWorkspaces: [String]?
     /// User- or agent-defined tab groups kept by the host (/api/herdr/groups);
     /// nil when the host is an older Alma without groups.
     private(set) var groups: [String: ThreadGroup]?
@@ -1684,13 +1688,16 @@ final class AgentsModel {
     private func takePins(_ json: JSONValue?) -> Bool {
         guard let list = json?["tabs"]?.array else { return false }
         pinned = list.compactMap(\.string)
+        if let wsList = json?["workspaces"]?.array {
+            pinnedWorkspaces = wsList.compactMap(\.string)
+        }
         return true
     }
 
     /// Pins a tab last or unpins it. The list changes here at once; if the
     /// Mac refuses, it is read again.
     func setPinned(_ tabID: String, _ on: Bool) async throws {
-        let prev = pinned
+        let prevTabs = pinned, prevWs = pinnedWorkspaces
         var next = (pinned ?? []).filter { $0 != tabID }
         if on {
             if pinned?.contains(tabID) == true { return }
@@ -1698,26 +1705,53 @@ final class AgentsModel {
         }
         pinsSeq += 1
         pinned = next
-        try await putPins(["tab": .string(tabID), "pinned": .bool(on)], rollback: prev)
+        try await putPins(["tab": .string(tabID), "pinned": .bool(on)], rollbackTabs: prevTabs, rollbackWorkspaces: prevWs)
+    }
+
+    /// Pins a workspace last or unpins it (including any folded legacy IDs in
+    /// `ws.also`). The list changes here at once; if the Mac refuses, it rolls
+    /// back and reads the list again.
+    func setWorkspacePinned(_ ws: HerdrWorkspace, _ on: Bool) async throws {
+        let prevTabs = pinned, prevWs = pinnedWorkspaces
+        let ids = Set(ws.ids)
+        if on, (pinnedWorkspaces ?? []).contains(where: ids.contains) { return }
+        var next = (pinnedWorkspaces ?? []).filter { !ids.contains($0) }
+        if on { next.append(ws.id) }
+        pinsSeq += 1
+        pinnedWorkspaces = next
+        let body: JSONValue = (!on && !ws.also.isEmpty)
+            ? ["workspaces": .array(next.map(JSONValue.string))]
+            : ["workspace": .string(ws.id), "pinned": .bool(on)]
+        try await putPins(body, rollbackTabs: prevTabs, rollbackWorkspaces: prevWs)
     }
 
     /// Notes a chat that moved into Herdr Core and moves its pin and mutes
     /// after it: the new tab takes the old one's place among the pins.
     func takeMoved(_ m: HerdrMoved) {
         moves[m.fromPane] = m.toPane
-        guard !m.toTab.isEmpty else { return }
-        let repin = pinned?.contains(m.fromTab) == true
-        var pins: [String] = []
-        for id in pinned ?? [] {
-            let id = id == m.fromTab ? m.toTab : id
-            if !pins.contains(id) { pins.append(id) }
+        let repinWs = !m.toWorkspace.isEmpty && pinnedWorkspaces?.contains(m.fromWorkspace) == true
+        var wsPins: [String] = []
+        if repinWs {
+            for id in pinnedWorkspaces ?? [] {
+                let id = id == m.fromWorkspace ? m.toWorkspace : id
+                if !wsPins.contains(id) { wsPins.append(id) }
+            }
         }
-        let movedGroup: ThreadGroup? = (m.fromTab != m.toTab) ? groups?[m.fromTab] : nil
-        let muteTab = mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
+        let repin = !m.toTab.isEmpty && pinned?.contains(m.fromTab) == true
+        var pins: [String] = []
+        if repin {
+            for id in pinned ?? [] {
+                let id = id == m.fromTab ? m.toTab : id
+                if !pins.contains(id) { pins.append(id) }
+            }
+        }
+        let movedGroup: ThreadGroup? = (!m.toTab.isEmpty && m.fromTab != m.toTab) ? groups?[m.fromTab] : nil
+        let muteTab = !m.toTab.isEmpty && mutedTabs?.contains(m.fromTab) == true && mutedTabs?.contains(m.toTab) != true
         let muteSpace = !m.toWorkspace.isEmpty && muted?.contains(m.fromWorkspace) == true && muted?.contains(m.toWorkspace) != true
-        guard repin || movedGroup != nil || muteTab || muteSpace else { return }
+        guard repin || repinWs || movedGroup != nil || muteTab || muteSpace else { return }
         Task {
             if repin { try? await setPins(pins) }
+            if repinWs { try? await setWorkspacePins(wsPins) }
             if let movedGroup {
                 try? await setTabGroup(m.toTab, movedGroup)
                 try? await setTabGroup(m.fromTab, nil)
@@ -1727,22 +1761,31 @@ final class AgentsModel {
         }
     }
 
-    /// Replaces the whole list: pins of tabs that are gone left out, or the
+    /// Replaces the whole tab list: pins of tabs that are gone left out, or the
     /// pins the phone kept itself before the Mac kept them.
     func setPins(_ tabs: [String]) async throws {
-        let prev = pinned
+        let prevTabs = pinned, prevWs = pinnedWorkspaces
         pinsSeq += 1
         pinned = tabs
-        try await putPins(["tabs": .array(tabs.map(JSONValue.string))], rollback: prev)
+        try await putPins(["tabs": .array(tabs.map(JSONValue.string))], rollbackTabs: prevTabs, rollbackWorkspaces: prevWs)
     }
 
-    private func putPins(_ body: JSONValue, rollback prev: [String]?) async throws {
+    /// Replaces the whole workspace pin list.
+    func setWorkspacePins(_ workspaces: [String]) async throws {
+        let prevTabs = pinned, prevWs = pinnedWorkspaces
+        pinsSeq += 1
+        pinnedWorkspaces = workspaces
+        try await putPins(["workspaces": .array(workspaces.map(JSONValue.string))], rollbackTabs: prevTabs, rollbackWorkspaces: prevWs)
+    }
+
+    private func putPins(_ body: JSONValue, rollbackTabs prevTabs: [String]?, rollbackWorkspaces prevWs: [String]?) async throws {
         do {
             let r = try await backend.put("/api/herdr/pins", json: body)
             guard r.isOK, takePins(r.json) else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         } catch {
             // Immediate exact rollback so offline failures never keep unpersisted pins.
-            pinned = prev
+            pinned = prevTabs
+            pinnedWorkspaces = prevWs
             await loadPins()
             throw error
         }

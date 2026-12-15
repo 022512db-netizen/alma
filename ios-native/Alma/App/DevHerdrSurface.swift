@@ -1016,8 +1016,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         self.snapshot = snapshot
         displayName = name
     }
-    /// The Mac's pinned chats.
+    /// The Mac's pinned chats and workspaces.
     private var pins: [String] = []
+    private var workspacePins: [String] = []
     /// The Mac's archived chats, newest first.
     private var archived: [JSONValue] = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ARCHIVED"] == "0" ? [] : DevHerdrFixture.archived
     /// The archive's settings: when idle chats sleep (Settings → Advanced).
@@ -1241,7 +1242,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = ["workspace": put?["workspace"] ?? .null, "dirs": .array(dirs.map(JSONValue.string))]
         } else if path.hasPrefix("/api/herdr/pins") {
             let put = method == "PUT" ? body.flatMap { JSONValue.parse($0) } : nil
-            json = ["tabs": .array(lock.withLock {
+            let (tabs, workspaces): ([JSONValue], [JSONValue]) = lock.withLock {
                 if let tab = put?["tab"]?.string {
                     if put?["pinned"]?.bool == false {
                         pins.removeAll { $0 == tab }
@@ -1251,8 +1252,18 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 } else if let tabs = put?["tabs"]?.array {
                     pins = tabs.compactMap(\.string)
                 }
-                return pins.map(JSONValue.string)
-            })]
+                if let ws = put?["workspace"]?.string {
+                    if put?["pinned"]?.bool == false {
+                        workspacePins.removeAll { $0 == ws }
+                    } else if !workspacePins.contains(ws) {
+                        workspacePins.append(ws)
+                    }
+                } else if let wss = put?["workspaces"]?.array {
+                    workspacePins = wss.compactMap(\.string)
+                }
+                return (pins.map(JSONValue.string), workspacePins.map(JSONValue.string))
+            }
+            json = ["tabs": .array(tabs), "workspaces": .array(workspaces)]
             if Self.coreRestart, let tab = put?["tab"]?.string, put?["pinned"]?.bool != false { restartCore(away: tab) }
         } else if path.hasPrefix("/api/herdr/archive") {
             json = archiveRoute(method, path, body: body.flatMap { JSONValue.parse($0) })

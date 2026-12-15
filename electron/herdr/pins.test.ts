@@ -47,8 +47,32 @@ describe('HerdrPins', () => {
         const file = tmp();
         const a = new HerdrPins(file);
         a.set('t1', true);
-        a.replace(['t9', 't8']);
+        a.setWorkspace('w1', true);
+        a.replace(['t9', 't8'], ['w9', 'w8']);
         expect(a.list()).toEqual(['t9', 't8']);
-        expect(new HerdrPins(file).list()).toEqual(['t1']);
+        expect(a.listWorkspaces()).toEqual(['w9', 'w8']);
+        const b = new HerdrPins(file);
+        expect(b.list()).toEqual(['t1']);
+        expect(b.listWorkspaces()).toEqual(['w1']);
+    });
+
+    it('keeps pinned workspaces in order across restarts in a separate file', () => {
+        const file = tmp();
+        const wsFile = path.join(path.dirname(file), 'pinned-workspaces.json');
+        const a = new HerdrPins(file);
+        expect(a.listWorkspaces()).toEqual([]);
+        expect(a.setWorkspace('w2', true)).toEqual(['w2']);
+        expect(a.setWorkspace('w1', true)).toEqual(['w2', 'w1']);
+        expect(a.setWorkspace('w2', true)).toEqual(['w2', 'w1']);
+        expect(a.setWorkspace('w3', true)).toEqual(['w2', 'w1', 'w3']);
+        expect(a.setWorkspace('w1', false)).toEqual(['w2', 'w3']);
+        expect(a.setWorkspace('nope', false)).toEqual(['w2', 'w3']);
+        expect(new HerdrPins(file).listWorkspaces()).toEqual(['w2', 'w3']);
+        expect(JSON.parse(fs.readFileSync(wsFile, 'utf8'))).toEqual(['w2', 'w3']);
+        expect(a.setAllWorkspaces(['w3', 1, 'w1', '', 'w3', null])).toEqual(['w3', 'w1']);
+        expect(new HerdrPins(file).listWorkspaces()).toEqual(['w3', 'w1']);
+        // Tabs file remains untouched.
+        expect(a.list()).toEqual([]);
+        expect(fs.existsSync(file)).toBe(false);
     });
 });

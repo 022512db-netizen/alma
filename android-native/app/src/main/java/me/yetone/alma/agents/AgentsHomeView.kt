@@ -263,7 +263,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (archivedTotal <= 0) return@LaunchedEffect
         runCatching { agents?.loadArchive(ws) }
     }
-    fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort)
+    val pinnedWorkspaces = agents?.pinnedWorkspaces.orEmpty()
+    fun shown(s: HerdrSnapshot): List<HerdrWorkspace> = current(s)?.let { listOf(it) } ?: s.workspaces(spaceSort, pinnedWorkspaces)
 
     // Questions first, then agents that quit: a finished agent waits in
     // Settled with its dot. A pinned chat stays in Pinned, whatever its
@@ -694,6 +695,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             ) { creatingWorkspace = true },
         )
         current(snapshot)?.let { ws ->
+            pinWorkspaceItem(agents, ws)?.let { add(it) }
             muteItem(agents, ws, scope)?.let { add(it) }
             foldersItem(agents, ws) { foldersOf = it }?.let { add(it) }
             worktreeItem(agents, ws) { worktreeOf = it }?.let { add(it) }
@@ -854,10 +856,11 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         }
                         val currentID = current(snapshot)?.id ?: ""
                         add(MenuItem("All", checked = currentID == "") { select("") })
-                        for (ws in snapshot.workspaces(spaceSort)) {
+                        for (ws in snapshot.workspaces(spaceSort, pinnedWorkspaces)) {
                             // iOS's Picker shows only a row's first Text: the
                             // waiting count in spaceRow never reaches the menu.
-                            add(MenuItem(agents?.workspaceTitle(ws, snapshot) ?: ws.title, checked = currentID == ws.id) { select(ws.id) })
+                            val pinIcon = if (agents?.isWorkspacePinned(ws) == true) "pin.fill" else null
+                            add(MenuItem(agents?.workspaceTitle(ws, snapshot) ?: ws.title, symbol = pinIcon, checked = currentID == ws.id) { select(ws.id) })
                         }
                     },
                     // Over the title, as iOS opens a title menu.
@@ -1049,12 +1052,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
             if (workspaceID == null && snapshot.workspaces.size > 1) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
-                    val menu = { ws: HerdrWorkspace -> listOfNotNull(muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it }) }
+                    val menu = { ws: HerdrWorkspace -> listOfNotNull(pinWorkspaceItem(agents, ws), muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it }) }
                     val machineOf: (HerdrWorkspace) -> String? = { agents?.machine(it, snapshot) ?: it.machine }
                     when (workspaceStyle) {
-                        WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, menu, machineOf) { select(it) }
-                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu) { select(it) }
-                        WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted, machineOf = machineOf), selected, menu) { select(it) }
+                        WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, pinnedWorkspaces, menu, machineOf) { select(it) }
+                        WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu) { select(it) }
+                        WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, machineOf = machineOf), selected, menu) { select(it) }
                     }
                 }
             }
@@ -1351,7 +1354,13 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
-                    HomeSection(header = if (lone) "Chats" else if (agents?.many == true) ws.title else (agents?.workspaceTitle(ws, snapshot) ?: ws.title), modifier = foldingSection()) {
+                    val wsMenu = if (lone) emptyList() else listOfNotNull(pinWorkspaceItem(agents, ws), muteItem(agents, ws, scope), foldersItem(agents, ws) { foldersOf = it }, worktreeItem(agents, ws) { worktreeOf = it })
+                    HomeSection(
+                        header = if (lone) "Chats" else if (agents?.many == true) ws.title else (agents?.workspaceTitle(ws, snapshot) ?: ws.title),
+                        pinned = !lone && agents?.isWorkspacePinned(ws) == true,
+                        menuItems = wsMenu,
+                        modifier = foldingSection(),
+                    ) {
                         if (editing && chatSort == AgentSort.Herdr) {
                             // Drag to reorder, in herdr's own order only.
                             AgentReorderRows(tabs, { it.id }, onMove = { from, offset ->
@@ -1825,6 +1834,7 @@ private fun WorkspaceBar(
     selected: String,
     spaceSort: AgentSort,
     muted: Set<String>,
+    pinned: List<String> = emptyList(),
     menu: (HerdrWorkspace) -> List<MenuItem>,
     machineOf: (HerdrWorkspace) -> String? = { it.machine },
     select: (String) -> Unit,
@@ -1833,6 +1843,7 @@ private fun WorkspaceBar(
     val density = LocalDensity.current
     val positions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var barWidth by remember { mutableIntStateOf(0) }
+    val pinnedSet = remember(pinned) { pinned.toSet() }
 
     fun center(id: String): Int? {
         val (x, w) = positions[id] ?: return null
@@ -1854,7 +1865,7 @@ private fun WorkspaceBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         @Composable
-        fun chip(title: String, id: String, waiting: Boolean, items: List<MenuItem> = emptyList(), isMuted: Boolean = id in muted, machine: String? = null) {
+        fun chip(title: String, id: String, waiting: Boolean, items: List<MenuItem> = emptyList(), isMuted: Boolean = id in muted, isPinned: Boolean = false, machine: String? = null) {
             val on = selected == id
             var shown by remember { mutableStateOf(false) }
             val anchor = rememberContextMenuAnchor()
@@ -1866,6 +1877,7 @@ private fun WorkspaceBar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (waiting) AgentStatusDot(AgentStatus.Blocked)
+                if (isPinned) Sym("pin.fill", IosFont.caption2, if (on) Theme.Surface.background.copy(alpha = 0.8f) else Theme.Text.secondary)
                 T(
                     title,
                     if (on) IosFont.subheadline.semibold else IosFont.subheadline,
@@ -1901,9 +1913,9 @@ private fun WorkspaceBar(
             ) { face(Modifier.fillMaxSize()) }
         }
         chip("All", "", false)
-        for (ws in snapshot.workspaces(spaceSort)) {
+        for (ws in snapshot.workspaces(spaceSort, pinned)) {
             key(ws.id) {
-                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted }, machineOf(ws))
+                chip(ws.label, ws.id, snapshot.panes.any { it.workspaceID == ws.id && it.agentStatus == AgentStatus.Blocked }, menu(ws), ws.ids.any { it in muted }, ws.ids.any { it in pinnedSet }, machineOf(ws))
             }
         }
     }
@@ -1929,6 +1941,7 @@ private class SpaceFace(
     val working: Int,
     val waiting: Boolean,
     val muted: Boolean,
+    val pinned: Boolean = false,
     /** The project's own logo, shown in place of the letter. */
     val icon: androidx.compose.ui.graphics.ImageBitmap? = null,
     val machine: String? = null,
@@ -1936,17 +1949,21 @@ private class SpaceFace(
 
 private fun spaceFaces(
     snapshot: HerdrSnapshot, sort: AgentSort, muted: Set<String>,
+    pinned: List<String> = emptyList(),
     icons: Map<String, androidx.compose.ui.graphics.ImageBitmap> = emptyMap(),
     machineOf: (HerdrWorkspace) -> String? = { it.machine },
 ): List<SpaceFace> {
     fun working(ids: Collection<String>?) = snapshot.panes.count { (ids == null || it.workspaceID in ids) && it.agent != null && it.agentStatus == AgentStatus.Working }
     fun waiting(ids: Collection<String>?) = snapshot.panes.any { (ids == null || it.workspaceID in ids) && it.agentStatus == AgentStatus.Blocked }
+    val pinnedSet = pinned.toSet()
     val all = SpaceFace("", "All", null, snapshot.tabs.size, working(null), waiting(null), false)
-    return listOf(all) + snapshot.workspaces(sort).map { ws ->
+    return listOf(all) + snapshot.workspaces(sort, pinned).map { ws ->
         val ids = ws.ids.toSet()
         SpaceFace(
             ws.id, ws.label, ws, snapshot.tabs.count { it.workspaceID in ids }, working(ids), waiting(ids), ws.ids.any { it in muted },
-            ws.ids.firstNotNullOfOrNull { icons[it] }, machineOf(ws),
+            pinned = ws.ids.any { it in pinnedSet },
+            icon = ws.ids.firstNotNullOfOrNull { icons[it] },
+            machine = machineOf(ws),
         )
     }
 }
@@ -2044,6 +2061,8 @@ private fun WorkspaceCards(
     // went back to its own when the grid opened, and every card after it
     // shuffled along (iOS: WorkspaceCards.head).
     var head by remember { mutableStateOf(emptyList<String>()) }
+    val pinnedKey = faces.filter { it.pinned }.map { it.id }
+    LaunchedEffect(pinnedKey) { head = emptyList() }
     val limit = 6
     val folded = spaceCardOrder(faces, { it.id }, head, selected, expanded = false, limit)
     val shown = spaceCardOrder(faces, { it.id }, head, selected, expanded, limit)
@@ -2074,6 +2093,7 @@ private fun WorkspaceCards(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         T(f.title, IosFont.footnote.medium, fg.copy(alpha = if (on) .95f else .78f), Modifier.weight(1f, fill = false), maxLines = 1)
+                                        if (f.pinned) Sym("pin.fill", 9.dp, fg.copy(alpha = .35f))
                                         if (f.muted) Sym("bell.slash", 10.dp, fg.copy(alpha = .3f))
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -2161,12 +2181,15 @@ private fun WorkspaceDeck(
                             Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
                             verticalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                T(
-                                    if (f.ws == null) "All Workspaces" else f.title,
-                                    IosFont.headline,
-                                    fg, Modifier.weight(1f), maxLines = 1,
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    T(
+                                        if (f.ws == null) "All Workspaces" else f.title,
+                                        IosFont.headline,
+                                        fg, Modifier.weight(1f, fill = false), maxLines = 1,
+                                    )
+                                    if (f.pinned) Sym("pin.fill", 10.dp, fg.copy(alpha = .38f))
+                                }
                                 androidx.compose.material3.Text(
                                     "%02d / %02d".format(idx, faces.size - 1),
                                     style = IosFont.caption2.copy(fontFeatureSettings = "tnum"),
@@ -2794,10 +2817,37 @@ private val HomeHeaderBottom = 25.dp
 /** A `.grouped` Section with `.listSectionSeparator(.hidden)`: a footnote
  *  header and rows straight on the page, no card (deb79d54). */
 @Composable
-private fun HomeSection(header: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun HomeSection(
+    header: String?,
+    modifier: Modifier = Modifier,
+    pinned: Boolean = false,
+    menuItems: List<MenuItem> = emptyList(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(modifier.fillMaxWidth()) {
         if (header != null) {
-            T(header, IosFont.footnote.semibold, Theme.Text.secondary, Modifier.padding(start = HomeMargin, end = HomeMargin, top = 17.dp, bottom = 10.dp), maxLines = 1)
+            var menuShown by remember { mutableStateOf(false) }
+            val anchor = rememberContextMenuAnchor()
+            @Composable
+            fun headRow(m: Modifier) = Row(
+                m.padding(start = HomeMargin, end = HomeMargin, top = 17.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (pinned) Sym("pin.fill", 10.dp, Theme.Text.secondary)
+                T(header, IosFont.footnote.semibold, Theme.Text.secondary, maxLines = 1)
+            }
+            if (menuItems.isEmpty()) {
+                headRow(Modifier)
+            } else {
+                headRow(
+                    Modifier.contextMenuAnchor(anchor).pressable(
+                        scale = 1f,
+                        onLongClick = { Haptics.impact(Haptics.Impact.Light); menuShown = true },
+                    ) {},
+                )
+                IosContextMenu(menuShown, { menuShown = false }, menuItems, anchor) { headRow(Modifier) }
+            }
         }
         content()
         Spacer(Modifier.height(18.dp))
@@ -2858,6 +2908,15 @@ private fun pinItem(agents: AgentFleet?, tab: HerdrTab): MenuItem? {
     return MenuItem(if (on) "Unpin" else "Pin", if (on) "pin.slash" else "pin") {
         Haptics.selection()
         agents.setPinned(tab, !on)
+    }
+}
+
+private fun pinWorkspaceItem(agents: AgentFleet?, ws: HerdrWorkspace): MenuItem? {
+    if (agents == null || !agents.keepsWorkspacePins(ws.id)) return null
+    val on = agents.isWorkspacePinned(ws)
+    return MenuItem(if (on) "Unpin" else "Pin", if (on) "pin.slash" else "pin") {
+        Haptics.selection()
+        agents.setWorkspacePinned(ws, !on)
     }
 }
 

@@ -103,12 +103,13 @@ export function registerB33GoBridge(app: express.Express, authorized: (req: expr
         res.json({ found: herdrMutesForGo({ workspaces, tabs }) });
     });
 
-    // The pin list Go just wrote, for the clients on /ws/herdr.
+    // The pin lists Go just wrote, for the clients on /ws/herdr.
     app.post('/__alma_go/herdr/pins', (req, res) => {
         if (!authorized(req)) return res.status(403).end();
-        const { tabs } = asRecord(req.body);
-        if (!Array.isArray(tabs) || !tabs.every(x => typeof x === 'string')) return res.status(400).json({ error: 'bad bridge request' });
-        res.json({ found: herdrPinsForGo(tabs) });
+        const { tabs, workspaces } = asRecord(req.body);
+        const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+        if (!strings(tabs) || (workspaces !== undefined && !strings(workspaces))) return res.status(400).json({ error: 'bad bridge request' });
+        res.json({ found: herdrPinsForGo(tabs, workspaces) });
     });
 
     // The thread groups map Go just wrote, for the clients on /ws/herdr.

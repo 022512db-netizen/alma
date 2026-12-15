@@ -130,20 +130,25 @@ func TestCtHerdrPins(t *testing.T) {
 	c := newClient(t)
 	// route: GET /api/herdr/pins
 	before := c.get("/api/herdr/pins").Want(200).Obj()
-	assertShape(t, "pins", before, obj{"tabs": arr{"string"}})
-	t.Cleanup(func() { c.put("/api/herdr/pins", map[string]any{"tabs": before["tabs"]}) })
+	assertShape(t, "pins", before, obj{"tabs": arr{"string"}, "workspaces": arr{"string"}})
+	t.Cleanup(func() { c.put("/api/herdr/pins", map[string]any{"tabs": before["tabs"], "workspaces": before["workspaces"]}) })
 
 	// route: PUT /api/herdr/pins
-	for _, bad := range []any{map[string]any{}, map[string]any{"tab": ""}, map[string]any{"tab": 3}, map[string]any{"tabs": "t"}} {
+	for _, bad := range []any{map[string]any{}, map[string]any{"tab": ""}, map[string]any{"tab": 3}, map[string]any{"tabs": "t"}, map[string]any{"workspace": ""}, map[string]any{"workspace": 3}, map[string]any{"workspaces": "w"}} {
 		r := c.put("/api/herdr/pins", bad).Want(400).Obj()
-		assertShape(t, "pins bad", r, obj{"error": obj{"code": "bad_request", "message": "tab or tabs is required"}})
+		assertShape(t, "pins bad", r, obj{"error": obj{"code": "bad_request", "message": "tab, tabs, workspace, or workspaces is required"}})
 	}
 	list := func(o map[string]any) string {
 		b, _ := json.Marshal(o["tabs"])
 		return string(b)
 	}
+	wsList := func(o map[string]any) string {
+		b, _ := json.Marshal(o["workspaces"])
+		return string(b)
+	}
 	a, b := uniq("tab"), uniq("tab")
-	if got := list(c.put("/api/herdr/pins", map[string]any{"tabs": []any{}}).Want(200).Obj()); got != `[]` {
+	wa, wb := uniq("ws"), uniq("ws")
+	if got := list(c.put("/api/herdr/pins", map[string]any{"tabs": []any{}, "workspaces": []any{}}).Want(200).Obj()); got != `[]` {
 		t.Fatalf("cleared: %s", got)
 	}
 	// Each socket hears the list when it connects and whenever it changes.
@@ -159,7 +164,7 @@ func TestCtHerdrPins(t *testing.T) {
 	m := w.waitFor(mark, 5*time.Second, "pins broadcast", func(m map[string]any) bool {
 		return m["type"] == "pins" && list(m) == `["`+b+`","`+a+`"]`
 	})
-	assertShape(t, "pins message", m, obj{"type": "pins", "tabs": arr{"string"}})
+	assertShape(t, "pins message", m, obj{"type": "pins", "tabs": arr{"string"}, "workspaces": arr{"string"}})
 	if got := list(c.get("/api/herdr/pins").Want(200).Obj()); got != `["`+b+`","`+a+`"]` {
 		t.Fatalf("GET after PUT: %s", got)
 	}
@@ -169,6 +174,22 @@ func TestCtHerdrPins(t *testing.T) {
 	// The whole list: strings only, each once.
 	if got := list(c.put("/api/herdr/pins", map[string]any{"tabs": []any{b, 1, a, b, ""}}).Want(200).Obj()); got != `["`+b+`","`+a+`"]` {
 		t.Fatalf("replaced: %s", got)
+	}
+	// Workspace pins round-trip and broadcast alongside tabs.
+	markWs := w.mark()
+	c.put("/api/herdr/pins", map[string]any{"workspace": wb}).Want(200)
+	if got := wsList(c.put("/api/herdr/pins", map[string]any{"workspace": wa, "pinned": true}).Want(200).Obj()); got != `["`+wb+`","`+wa+`"]` {
+		t.Fatalf("pinned ws: %s", got)
+	}
+	mw := w.waitFor(markWs, 5*time.Second, "workspace pins broadcast", func(m map[string]any) bool {
+		return m["type"] == "pins" && wsList(m) == `["`+wb+`","`+wa+`"]`
+	})
+	assertShape(t, "pins ws message", mw, obj{"type": "pins", "tabs": arr{"string"}, "workspaces": arr{"string"}})
+	if got := wsList(c.put("/api/herdr/pins", map[string]any{"workspace": wb, "pinned": false}).Want(200).Obj()); got != `["`+wa+`"]` {
+		t.Fatalf("unpinned ws: %s", got)
+	}
+	if got := wsList(c.put("/api/herdr/pins", map[string]any{"workspaces": []any{wb, 1, wa, wb, ""}}).Want(200).Obj()); got != `["`+wb+`","`+wa+`"]` {
+		t.Fatalf("replaced ws: %s", got)
 	}
 }
 

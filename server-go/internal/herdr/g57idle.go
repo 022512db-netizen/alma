@@ -116,9 +116,10 @@ func (s *Service) IdleEvents(ctx context.Context, phone bool) ([]*jsonx.Object, 
 	}
 	s.pins.mu.Lock()
 	pinsOK := s.loadPins()
-	var tabs []any
+	var tabs, workspaces []any
 	if pinsOK {
 		tabs = stringsAny(s.pins.tabs)
+		workspaces = stringsAny(s.pins.workspaces)
 	}
 	s.pins.mu.Unlock()
 	if !pinsOK {
@@ -143,9 +144,10 @@ func (s *Service) IdleEvents(ctx context.Context, phone bool) ([]*jsonx.Object, 
 	}
 	var hub HubState
 	hub.SetOnline(false, &reason)
-	pins := jsonx.NewRecord(2)
+	pins := jsonx.NewRecord(3)
 	pins.Set("type", "pins")
 	pins.Set("tabs", tabs)
+	pins.Set("workspaces", workspaces)
 	groups := jsonx.NewRecord(2)
 	groups.Set("type", "groups")
 	groups.Set("groups", groupsMap)

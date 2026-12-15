@@ -90,8 +90,8 @@ func (a *App) hdncWorkspace(sel hdsSel) herdr.Workspace {
 			return *w
 		}
 	}
-	if len(snap.Workspaces) > 0 {
-		return snap.Workspaces[0]
+	if spaces := a.hdsSortedSpaces(sel); len(spaces) > 0 {
+		return spaces[0]
 	}
 	return herdr.Workspace{}
 }
@@ -159,9 +159,10 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 	snap := sel.State.Snapshot
 	rows := hdncRows(sel.State.Installed)
 	s.nc.sel = min(max(s.nc.sel, 0), len(rows)-1)
+	spaces := a.hdsSortedSpaces(sel)
 	ws := snap.FindWorkspace(s.nc.ws)
-	if ws == nil && len(snap.Workspaces) > 0 {
-		ws = &snap.Workspaces[0]
+	if ws == nil && len(spaces) > 0 {
+		ws = &spaces[0]
 		s.nc.ws = ws.ID
 	}
 	if open && s.nc.asked != s.nc.ws {
@@ -191,7 +192,7 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 			root.Opacity(v)
 		}
 		if open {
-			a.hdncKeys(root, sel, rows, snap.Workspaces)
+			a.hdncKeys(root, sel, rows, spaces)
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.2))
@@ -228,7 +229,7 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 			}
 			panel.Children(func() {
 				ui.Column(c).Width(pw - 2).Radius(radiusMd).Background(p.Popover).Clip().TextColor(p.PopoverForeground).Children(func() {
-					a.hdncHeader(c, p, sel, ws, snap.Workspaces, open)
+					a.hdncHeader(c, p, sel, ws, spaces, open)
 					ui.Box(c).Height(1).Shrink(0).Background(p.Border)
 					ui.Column(c.Key("rows")).Padding(4.875).Children(func() {
 						for i, k := range rows {
@@ -240,7 +241,7 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 							}
 						}
 					})
-					a.hdncFooter(c, p, len(snap.Workspaces) > 1)
+					a.hdncFooter(c, p, len(spaces) > 1)
 				})
 			})
 		})

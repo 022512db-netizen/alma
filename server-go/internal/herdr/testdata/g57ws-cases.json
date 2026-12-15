@@ -1,7 +1,7 @@
 [
     { "name": "empty", "files": {} },
-    { "name": "pins", "files": { "pinned-tabs.json": "[\"w1:t2\", \"w1:t1\", 3, \"w1:t2\", \"\"]" } },
-    { "name": "pins not a list", "files": { "pinned-tabs.json": "{\"tabs\": [\"w1:t1\"]}" } },
+    { "name": "pins", "files": { "pinned-tabs.json": "[\"w1:t2\", \"w1:t1\", 3, \"w1:t2\", \"\"]", "pinned-workspaces.json": "[\"w2\", \"w1\", 3, \"w2\", \"\"]" } },
+    { "name": "pins not a list", "files": { "pinned-tabs.json": "{\"tabs\": [\"w1:t1\"]}", "pinned-workspaces.json": "{\"workspaces\": [\"w1\"]}" } },
     {
         "name": "archive",
         "files": {
@@ -16,6 +16,7 @@
         "name": "all",
         "files": {
             "pinned-tabs.json": "[\"w2:t9\"]",
+            "pinned-workspaces.json": "[\"w2\"]",
             "archived-tabs.json": "{\"chats\": [{\"id\": \"a1\", \"agent\": \"claude\", \"session\": \"s1\"}, {\"id\": \"a2\", \"agent\": \"codex\", \"session\": \"s2\"}]}",
             "herdr-migrate-auto": ""
         }

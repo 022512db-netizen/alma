@@ -22,7 +22,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func hdsPinnedKey(host string) string { return "alma.herdr.pinned." + host }
+func hdsPinnedKey(host string) string           { return "alma.herdr.pinned." + host }
+func hdsPinnedWorkspacesKey(host string) string { return "alma.herdr.pinnedWorkspaces." + host }
 
 // hdsPinStore is host's store when its Alma keeps the pins, else nil.
 func (a *App) hdsPinStore(host string) (*herdr.Store, []string) {
@@ -34,6 +35,22 @@ func (a *App) hdsPinStore(host string) (*herdr.Store, []string) {
 		return nil, nil
 	}
 	pins := st.State().Pins
+	if pins == nil {
+		return nil, nil
+	}
+	return st, pins
+}
+
+// hdsWsPinStore is host's store when its Alma keeps workspace pins, else nil.
+func (a *App) hdsWsPinStore(host string) (*herdr.Store, []string) {
+	if a.hds.reg == nil {
+		return nil, nil
+	}
+	st := a.hds.reg.Running(host)
+	if st == nil {
+		return nil, nil
+	}
+	pins := st.State().PinnedWorkspaces
 	if pins == nil {
 		return nil, nil
 	}
@@ -61,8 +78,116 @@ func (a *App) hdsSaveLocalPins(host string, pins []string) {
 	artPrefSet(hdsPinnedKey(host), pins)
 }
 
+// hdsLocalWsPins is the workspace pins this app keeps itself for host.
+func (a *App) hdsLocalWsPins(host string) []string {
+	s := &a.hds
+	if s.pinnedWs == nil {
+		s.pinnedWs = map[string][]string{}
+	}
+	if v, ok := s.pinnedWs[host]; ok {
+		return v
+	}
+	var v []string
+	artPrefGet(hdsPinnedWorkspacesKey(host), &v)
+	s.pinnedWs[host] = v
+	return v
+}
+
+func (a *App) hdsSaveLocalWsPins(host string, pins []string) {
+	a.hdsLocalWsPins(host)
+	a.hds.pinnedWs[host] = pins
+	artPrefSet(hdsPinnedWorkspacesKey(host), pins)
+}
+
 func hdsPinCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+// hdsPinnedWorkspaces is host's pinned workspace ids, in the order they were pinned.
+func (a *App) hdsPinnedWorkspaces(host string) []string {
+	if host == "" {
+		return nil
+	}
+	st, pins := a.hdsWsPinStore(host)
+	if st == nil {
+		return a.hdsLocalWsPins(host)
+	}
+	if s := &a.hds; !s.pinWsMoved[host] {
+		if s.pinWsMoved == nil {
+			s.pinWsMoved = map[string]bool{}
+		}
+		s.pinWsMoved[host] = true
+		if old := a.hdsLocalWsPins(host); len(old) > 0 && len(pins) > 0 {
+			a.hdsSaveLocalWsPins(host, nil)
+		} else if len(old) > 0 {
+			go func() {
+				ctx, cancel := hdsPinCtx()
+				defer cancel()
+				if st.SetPinnedWorkspaces(ctx, old) == nil {
+					a.update(func() { a.hdsSaveLocalWsPins(host, nil) })
+				}
+			}()
+		}
+	}
+	return pins
+}
+
+func (a *App) hdsIsWorkspacePinned(host string, ws herdr.Workspace) bool {
+	for _, id := range a.hdsPinnedWorkspaces(host) {
+		if ws.Has(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// hdsSetWorkspacePinned pins ws on host (last among pinned workspaces) or unpins it.
+func (a *App) hdsSetWorkspacePinned(host string, ws herdr.Workspace, on bool) {
+	if host == "" || ws.ID == "" {
+		return
+	}
+	if st, _ := a.hdsWsPinStore(host); st != nil {
+		go func() {
+			ctx, cancel := hdsPinCtx()
+			defer cancel()
+			if err := st.SetWorkspacePinned(ctx, ws, on); err != nil {
+				a.hdsFail("herdr.menu.pinWorkspaceFailed", "Couldn't change pinned workspaces: {{error}}", err)
+			}
+		}()
+		return
+	}
+	var next []string
+	for _, id := range a.hdsLocalWsPins(host) {
+		if ws.Has(id) {
+			if on {
+				return
+			}
+			continue
+		}
+		next = append(next, id)
+	}
+	if on {
+		next = append(next, ws.ID)
+	}
+	a.hdsSaveLocalWsPins(host, next)
+}
+
+// hdsSortedSpaces returns sel's workspaces in pin-first + chosen sort order.
+func (a *App) hdsSortedSpaces(sel hdsSel) []herdr.Workspace {
+	var pins []string
+	if sel.Host != nil {
+		pins = a.hdsPinnedWorkspaces(sel.Host.ID)
+	}
+	return hdsSortSpaces(sel.State.Snapshot, a.hds.spaceSort, pins...)
+}
+
+// hdsWsSpacesOf returns All (nil), then sel's workspaces in pin-first + chosen sort order.
+func (a *App) hdsWsSpacesOf(sel hdsSel) []*herdr.Workspace {
+	var pins []string
+	if sel.Host != nil {
+		pins = a.hdsPinnedWorkspaces(sel.Host.ID)
+	}
+	return hdsWsSpaces(sel.State.Snapshot, a.hds.spaceSort, pins...)
 }
 
 // hdsPinnedTabs is host's pinned tab ids, in the order they were pinned.

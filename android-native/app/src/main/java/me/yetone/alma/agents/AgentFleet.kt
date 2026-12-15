@@ -237,7 +237,20 @@ class AgentFleet(val members: List<Member>) {
     /** Whether the computer of this tab keeps its pins. */
     fun keepsPins(tabID: String): Boolean = member(tabID)?.model?.pinned != null
 
+    /** Whether the computer of this workspace keeps workspace pins. */
+    fun keepsWorkspacePins(wsID: String): Boolean = member(wsID)?.model?.pinnedWorkspaces != null
+
     fun isPinned(tab: HerdrTab): Boolean = member(tab.id)?.model?.isPinned(tab.local) == true
+
+    fun isWorkspacePinned(ws: HerdrWorkspace): Boolean = member(ws.id)?.model?.isWorkspacePinned(ws.local) == true
+
+    /** Scoped pinned workspace IDs across every computer that keeps them; null if none do. */
+    val pinnedWorkspaces: List<String>?
+        get() {
+            val keeping = members.filter { it.model.pinnedWorkspaces != null }
+            if (keeping.isEmpty()) return null
+            return keeping.flatMap { m -> m.model.pinnedWorkspaces.orEmpty().map { HerdrScope.scoped(it, m.scope) } }
+        }
 
     /** The pull request a tab's folder is on, its pane as the list knows it. */
     fun pr(tab: HerdrTab): Pair<HerdrPR, HerdrPane>? {
@@ -342,6 +355,8 @@ class AgentFleet(val members: List<Member>) {
     fun unmarkHandled(key: String) { member(key)?.model?.unmarkHandled(HerdrScope.local(key)) }
 
     fun setPinned(tab: HerdrTab, on: Boolean) { member(tab.id)?.model?.setPinned(tab.local, on) }
+
+    fun setWorkspacePinned(ws: HerdrWorkspace, on: Boolean) { member(ws.id)?.model?.setWorkspacePinned(ws.local, on) }
 
     /** Whether the computer of this id is answering with its own snapshot:
      *  what the phone keeps about its tabs can be tidied. */

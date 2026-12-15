@@ -62,7 +62,7 @@ func TestRuntimeEvents(t *testing.T) {
 	}
 
 	phone, desktop := NewEventQueue(), NewEventQueue()
-	leavePhone := r.JoinEvents(EventsOptions{Phone: true, Send: phone.Send, Pins: func() []any { return []any{"w1:t1"} }, Archived: func() int { return 3 }})
+	leavePhone := r.JoinEvents(EventsOptions{Phone: true, Send: phone.Send, Pins: func() []any { return []any{"w1:t1"} }, PinnedWorkspaces: func() []any { return []any{"w2"} }, Archived: func() int { return 3 }})
 	leaveDesktop := r.JoinEvents(EventsOptions{Deltas: true, Send: desktop.Send})
 	defer leaveDesktop()
 	if _, err := os.Stat(filepath.Join(dir, "phone-seen")); err != nil {
@@ -82,9 +82,9 @@ func TestRuntimeEvents(t *testing.T) {
 					t.Fatalf("herdr %s", jsonx.MarshalString(m))
 				}
 			case "pins":
-				want := `{"type":"pins","tabs":["w1:t1"]}`
+				want := `{"type":"pins","tabs":["w1:t1"],"workspaces":["w2"]}`
 				if q == desktop {
-					want = `{"type":"pins","tabs":[]}`
+					want = `{"type":"pins","tabs":[],"workspaces":[]}`
 				}
 				if got := jsonx.MarshalString(m); got != want {
 					t.Fatalf("pins %s", got)
@@ -249,7 +249,7 @@ func TestEventsMirrorNode(t *testing.T) {
 		"if (message.type === 'snapshot' && process.env.ALMA_NO_WS_SNAPSHOT_DEDUP !== '1') {",
 		"if (hash === lastSnapshotHash) return;",
 		"const send: (message: HerdrHubMessage) => void = deltas ? snapshotSender(sendJson) : sendDeduped;",
-		"const { initial, leave } = svc.hub.join(send);\n    initial.forEach(send);\n    send({ type: 'pins', tabs: svc.pins.list() });\n    send({ type: 'groups', groups: svc.groups.list() });\n    send({ type: 'archived', count: svc.archivedCount() });\n    send(svc.migrateMessage());\n    svc.hub.kick();",
+		"const { initial, leave } = svc.hub.join(send);\n    initial.forEach(send);\n    send({ type: 'pins', tabs: svc.pins.list(), workspaces: svc.pins.listWorkspaces() });\n    send({ type: 'groups', groups: svc.groups.list() });\n    send({ type: 'archived', count: svc.archivedCount() });\n    send(svc.migrateMessage());\n    svc.hub.kick();",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

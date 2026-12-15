@@ -195,8 +195,9 @@ func (s *Server) herdrSocketGo(w http.ResponseWriter, r *http.Request) bool {
 			Phone:  q.Get("client") != "desktop",
 			Deltas: q.Get("delta") == "1",
 			Send:   sock.q.Send,
-			Pins:   s.herdrSvc.PinnedTabs,
-			Groups: s.herdrSvc.TabGroups,
+			Pins:             s.herdrSvc.PinnedTabs,
+			PinnedWorkspaces: s.herdrSvc.PinnedWorkspaces,
+			Groups:           s.herdrSvc.TabGroups,
 		})
 		defer leave()
 	case "/ws/herdr/chat":

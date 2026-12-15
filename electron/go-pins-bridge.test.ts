@@ -35,14 +35,16 @@ describe('herdr pins in go mode', () => {
         expect((await post({ tabs: [] }, 'nope')).status).toBe(403);
         expect((await post({})).status).toBe(400);
         expect((await post({ tabs: ['a', 1] })).status).toBe(400);
+        expect((await post({ tabs: [], workspaces: ['w1', 2] })).status).toBe(400);
         expect(herdrPinsForGo).not.toHaveBeenCalled();
     });
 
     it('hands the list to the herdr service', async () => {
-        expect(await (await post({ tabs: ['t2', 't1'] })).json()).toEqual({ found: true });
-        expect(herdrPinsForGo).toHaveBeenCalledWith(['t2', 't1']);
+        expect(await (await post({ tabs: ['t2', 't1'], workspaces: ['w2', 'w1'] })).json()).toEqual({ found: true });
+        expect(herdrPinsForGo).toHaveBeenCalledWith(['t2', 't1'], ['w2', 'w1']);
         herdrPinsForGo.mockReturnValueOnce(false);
         expect(await (await post({ tabs: [] })).json()).toEqual({ found: false });
+        expect(herdrPinsForGo).toHaveBeenLastCalledWith([], undefined);
     });
 
     const postGroups = (body: unknown, secret = 's3cret') =>

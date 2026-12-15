@@ -133,15 +133,25 @@ func (s *Service) PinnedTabs() []any {
 	return stringsAny(s.pins.tabs)
 }
 
+// PinnedWorkspaces is pins.listWorkspaces().
+func (s *Service) PinnedWorkspaces() []any {
+	s.pins.mu.Lock()
+	defer s.pins.mu.Unlock()
+	if !s.loadPins() {
+		return []any{}
+	}
+	return stringsAny(s.pins.workspaces)
+}
+
 // RuntimeMutes is MutesChanged once the runtime decides each alert from
 // the Go list (Service.Muted): nothing to hand over.
 func RuntimeMutes(context.Context, []string, []string) error { return nil }
 
 // RuntimePins is PinsChanged on the runtime: the clients on /ws/herdr hear
-// the new list (herdrPinsForGo's hub.notify).
+// the new lists (herdrPinsForGo's hub.notify).
 func (r *Runtime) RuntimePins() PinsChanged {
-	return func(_ context.Context, tabs []string) error {
-		r.Hub.Notify(obj("type", "pins", "tabs", stringsAny(tabs)))
+	return func(_ context.Context, tabs, workspaces []string) error {
+		r.Hub.Notify(obj("type", "pins", "tabs", stringsAny(tabs), "workspaces", stringsAny(workspaces)))
 		return nil
 	}
 }

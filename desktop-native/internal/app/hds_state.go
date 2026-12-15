@@ -41,7 +41,7 @@ type hdsCtxMenu struct {
 	x, y   float32
 	muted  bool // tab/workspace muted now
 	canMu  bool // the host's Alma can mute it
-	pinned bool // tab pinned now
+	pinned bool // tab or workspace pinned now
 	// Mark as Unread / Read (ux36): pane is the tab's agent, finished and
 	// not the one open; unread whether it is news now.
 	pane   string
@@ -169,11 +169,13 @@ type hdsState struct {
 	deckDX                       float32
 	workingFolded, settledFolded, snoozedFolded bool
 	pinTab, pinSec               string
-	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order,
-	// kept here only for a host whose Alma doesn't keep them; pinMoved is
-	// the hosts whose old pins went up to their Alma.
+	// Pinned chats and workspaces (hds_pinned.go): per host, the tab/workspace
+	// ids in pin order, kept here only for a host whose Alma doesn't keep them;
+	// pinMoved / pinWsMoved are the hosts whose old local pins went up to Alma.
 	pinned       map[string][]string
 	pinMoved     map[string]bool
+	pinnedWs     map[string][]string
+	pinWsMoved   map[string]bool
 	pinnedFolded bool
 	// Thread groups (hds_groups.go): local fallback map per host and
 	// collapsed group IDs per host.

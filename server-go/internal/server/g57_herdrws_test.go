@@ -89,7 +89,7 @@ func TestG57HerdrSocketIdle(t *testing.T) {
 				t.Fatalf("herdr %s", b)
 			}
 		case "pins":
-			if string(b) != `{"type":"pins","tabs":["w1:t1"]}` {
+			if string(b) != `{"type":"pins","tabs":["w1:t1"],"workspaces":[]}` {
 				t.Fatalf("pins %s", b)
 			}
 		case "groups":
