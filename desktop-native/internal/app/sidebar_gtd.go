@@ -303,7 +303,7 @@ func (a *App) sbGtdBuild() {
 				return
 			}
 			id := a.threads[fr.rowIdx].ID
-			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, flat: len(flat), nest: sbNestMark{fr.depth, fr.kids}})
+			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, flat: len(flat), nest: sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}})
 			flat = append(flat, fr.rowIdx)
 		}
 		hidden := 0
@@ -675,7 +675,9 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 		case lgFlatAgent:
 			a.lgAgentRow(c, p, it.lgRow.agent, ind)
 		case lgFlatHerdr:
-			a.lgHerdrSessionRow(c, p, it.lgRow.session, ind)
+			ind = sbGtdRowX() + lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, denGap)
+			lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.lgRow.leaf.baseDepth, denGap), it.lgRow.leaf.last)
+			a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, 0, it.lgRow.leaf.last)
 		}
 	case sbGKMore:
 		label := i18n.T("sidebar.gtd.showMore", "Show {{count}} more", "count", it.more)
@@ -774,10 +776,15 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id && (a.sb.menu.inst == nil || a.sb.menu.inst == it.key)
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
 	sbGtdRule(c, p, it)
+	if it.nest.isLgLeaf {
+		lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.nest.lgLeaf.baseDepth, denGap), it.nest.lgLeaf.last)
+	}
 	ui.Box(c.Key(it.key)).Padding(0, sbGtdInset, 0, sbGtdRowX()).Children(func() {
 		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(11.7).PaddingY(denPY).Gap(denGap)
 		row.AlignItems(ui.Center).Label(title)
-		if it.nest.depth > 0 {
+		if it.nest.isLgLeaf {
+			row.MarginStart(lgLeafIndent(it.nest.lgLeaf.baseDepth, it.nest.lgLeaf.sessDepth, denGap)) // legion_nest.go
+		} else if it.nest.depth > 0 {
 			row.MarginStart(leadNestIndent(it.nest.depth, denGap)) // fork_nest.go
 		}
 		fold := false

@@ -25,6 +25,20 @@ import (
 // hdsKidIndent puts a child's mark under its lead's title.
 const hdsKidIndent = 19
 
+// hdsLegionLeafIndent & hdsLegionLeafLinkX place innermost Legion Level-2
+// sub-sessions (which omit the redundant leading agent/chat-bubble icon)
+// directly under their Level-1 parent agent's label text, with the tree
+// hairline dropping from under Level-1's 13px agent mark (Discord: 毛丁):
+//   Level-1 hdsLegionAgentRow (inside L1's hdsKidIndent wrapper):
+//     padding(8) + chev(11|12) + gap(8|7) = 27 → agentMark(13) at [27..40] (center 33.5)
+//     agentMark(13) + gap(8|7) → agent label at 48 (modern) / 47 (retro)
+//   Level-2 leaf wrapper (PaddingStart = 40) + row Padding(0, 8):
+//     leaf title starts at 48 (strictly past Level-1's icon column [27..40]).
+const (
+	hdsLegionLeafIndent = 40
+	hdsLegionLeafLinkX  = 27 + 13.0/2 // 33.5: center of Level-1's 13px agent mark
+)
+
 // A hairline ties each child to its lead, so the indent reads as nesting
 // and not as a row out of line: it drops from under the lead's mark and
 // bends into the child's (├ for a child with more below it, └ for the
@@ -35,23 +49,35 @@ const (
 	hdsLinkGap  = 3         // the room left either side of a mark
 )
 
-// hdsKidLink draws a child's piece of the line, inside its indented
-// wrapper. above is how far it reaches up past the wrapper's top: under
-// the first child, to just below the lead's mark; under the rest, none (the
-// one above carried it down).
-func hdsKidLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
+// hdsTreeLink draws one child's tree connector at linkX bending into a row
+// indented by indent (with 8px inner padding).
+func hdsTreeLink(c *ui.Context, p *theme.Palette, linkX, indent, above float32, last bool) {
 	ink := p.Foreground.Alpha(0.16)
-	mid := w3Num(mgRowH, 32) / 2 // the child's mark's middle
-	w := float32(hdsKidIndent + 8 - hdsLinkX - hdsLinkGap)
-	if last { // └: down from above and round into the mark
-		ui.Box(c.Key("link")).Absolute().Left(hdsLinkX).Top(-above).Height(above+mid+.5).Width(w).
+	mid := w3Num(mgRowH, 32) / 2 // the child's mark/title middle
+	w := indent + 8 - linkX - hdsLinkGap
+	if last { // └: down from above and round into the row
+		ui.Box(c.Key("link")).Absolute().Left(linkX).Top(-above).Height(above+mid+.5).Width(w).
 			BorderWidth(0, 0, 1, 1).BorderColor(ink).Radius(0, 0, 0, 6).PassThrough()
 		return
 	}
 	// ├: the trunk runs straight on to the next child, a branch off it to
 	// this one (one line each, so no stretch of it is drawn twice, darker).
-	ui.Box(c.Key("link-on")).Absolute().Left(hdsLinkX).Top(-above).Bottom(0).Width(1).Background(ink).PassThrough()
-	ui.Box(c.Key("link")).Absolute().Left(hdsLinkX + 1).Top(mid - .5).Height(1).Width(w - 1).Background(ink).PassThrough()
+	ui.Box(c.Key("link-on")).Absolute().Left(linkX).Top(-above).Bottom(0).Width(1).Background(ink).PassThrough()
+	ui.Box(c.Key("link")).Absolute().Left(linkX + 1).Top(mid - .5).Height(1).Width(w - 1).Background(ink).PassThrough()
+}
+
+// hdsKidLink draws a child's piece of the line, inside its indented
+// wrapper. above is how far it reaches up past the wrapper's top: under
+// the first child, to just below the lead's mark; under the rest, none (the
+// one above carried it down).
+func hdsKidLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
+	hdsTreeLink(c, p, hdsLinkX, hdsKidIndent, above, last)
+}
+
+// hdsLegionLeafLink draws the Level-2 Legion sub-session connector dropping
+// straight from under Level-1's agent icon into the indented Level-2 text.
+func hdsLegionLeafLink(c *ui.Context, p *theme.Palette, above float32, last bool) {
+	hdsTreeLink(c, p, hdsLegionLeafLinkX, hdsLegionLeafIndent, above, last)
 }
 
 // hdsLinkAbove is how far the first child's line reaches up into its
@@ -293,7 +319,10 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 					tip:     tip,
 					onClick: func() { a.lgToggleFold(tree.FoldKey, true) },
 				})
-				a.hdsRenderLegionGroups(c, p, lead, groups, cmdOpen, activeTab, one)
+				oneLeaf := func(cv herdr.Conversation) ui.Element {
+					return oneFold(cv, &hdsRowFold{hideMark: true})
+				}
+				a.hdsRenderLegionGroups(c, p, lead, groups, cmdOpen, activeTab, oneLeaf)
 				return lead
 			}
 		}
@@ -431,12 +460,12 @@ func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.E
 				cv := cv
 				subAbove := float32(0)
 				if idx == 0 {
-					subAbove = 6
+					subAbove = 5.5
 				}
 				isLast := idx == total-1
 				idx++
-				ui.Column(c.Key("lgsess:"+cv.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-					hdsKidLink(c, p, subAbove, isLast)
+				ui.Column(c.Key("lgsess:"+cv.RowID())).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Transition(hdsItem()).Children(func() {
+					hdsLegionLeafLink(c, p, subAbove, isLast)
 					one(cv)
 				})
 			}
@@ -444,12 +473,12 @@ func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.E
 				s := s
 				subAbove := float32(0)
 				if idx == 0 {
-					subAbove = 6
+					subAbove = 5.5
 				}
 				isLast := idx == total-1
 				idx++
-				ui.Column(c.Key("lgsess:"+s.Ref)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
-					hdsKidLink(c, p, subAbove, isLast)
+				ui.Column(c.Key("lgsess:"+s.Ref)).Shrink(0).Padding(0, 0, 0, hdsLegionLeafIndent).Transition(hdsItem()).Children(func() {
+					hdsLegionLeafLink(c, p, subAbove, isLast)
 					a.hdsLegionAlmaRow(c, p, s)
 				})
 			}

@@ -23,8 +23,9 @@ type leadNest struct {
 	folded map[string]bool   // leads the person folded (true) or opened (false); the rest follow leadFoldDefault
 
 	// The list drawn now.
-	depth map[string]int // a row's depth
-	kids  map[string]int // a lead's threads in the list (shown or folded)
+	depth  map[string]int        // a row's depth
+	kids   map[string]int        // a lead's threads in the list (shown or folded)
+	lgLeaf map[string]lgLeafInfo // Legion Level-2+ leaf sub-sessions (Discord: 毛丁)
 
 	// fork_nest.go: the leads' threads and the forks, together.
 	allKey sbForkKey

@@ -54,11 +54,13 @@ type sbSimpleItem struct {
 	inGroup bool // indented under a group header
 	tgFirst bool
 	tgLast  bool
-	lgKind  lgFlatKind // lgFlatCmd / lgFlatAgent / lgFlatHerdr for 2-level Legion rows
-	lgDepth int
-	lgTree  *lgNestTree
-	lgAgent *lgNestAgent
-	lgSess  *lgNestSession
+	lgKind     lgFlatKind // lgFlatCmd / lgFlatAgent / lgFlatHerdr for 2-level Legion rows
+	lgDepth    int
+	lgTree     *lgNestTree
+	lgAgent    *lgNestAgent
+	lgSess     *lgNestSession
+	lgIsLeaf   bool
+	lgLeafInfo lgLeafInfo
 }
 
 // sbGroupOf returns t's validated thread group, or nil when ungrouped.
@@ -272,13 +274,13 @@ func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
 		case lgFlatAgent:
 			return sbSimpleItem{key: "lgag:" + fr.agent.Key, lgKind: lgFlatAgent, lgDepth: fr.depth, lgTree: fr.tree, lgAgent: fr.agent}
 		case lgFlatHerdr:
-			return sbSimpleItem{key: "lgh:" + fr.session.Ref, lgKind: lgFlatHerdr, lgDepth: fr.depth, lgTree: fr.tree, lgAgent: fr.agent, lgSess: fr.session}
+			return sbSimpleItem{key: "lgh:" + fr.session.Ref, lgKind: lgFlatHerdr, lgDepth: fr.depth, lgTree: fr.tree, lgAgent: fr.agent, lgSess: fr.session, lgIsLeaf: fr.isLeaf, lgLeafInfo: fr.leaf}
 		default:
 			k := strconv.Itoa(fr.rowIdx)
 			if t := a.sbThread(fr.rowIdx); t != nil {
 				k = t.ID
 			}
-			return sbSimpleItem{key: k, rowIdx: fr.rowIdx, lgDepth: fr.depth}
+			return sbSimpleItem{key: k, rowIdx: fr.rowIdx, lgDepth: fr.depth, lgIsLeaf: fr.isLeaf, lgLeafInfo: fr.leaf}
 		}
 	}
 	if !hasAny {
@@ -298,7 +300,7 @@ func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
 	idx := map[string]int{}
 	for i := range flat {
 		fr := flat[i]
-		if fr.kind != lgFlatThread {
+		if fr.kind != lgFlatThread || fr.isLeaf {
 			frCopy := fr
 			blocks = append(blocks, blk{single: &frCopy})
 			continue

@@ -878,7 +878,7 @@ func (a *App) sbProjBuild() {
 				list = append(list, fr.rowIdx)
 				if fr.depth > 0 || fr.kids > 0 {
 					if t := a.sbThread(fr.rowIdx); t != nil {
-						marks[t.ID] = sbNestMark{fr.depth, fr.kids}
+						marks[t.ID] = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
 					}
 				}
 			}
@@ -905,7 +905,7 @@ func (a *App) sbProjBuild() {
 		emitFlat := func(fr lgFlatRow, k int) {
 			if fr.kind == lgFlatThread {
 				it := row(gi, fr.rowIdx, k)
-				it.nest = sbNestMark{fr.depth, fr.kids}
+				it.nest = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
 				items = append(items, it)
 				return
 			}
@@ -1546,7 +1546,9 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 			case lgFlatAgent:
 				a.lgAgentRow(c, p, it.lgRow.agent, ind)
 			case lgFlatHerdr:
-				a.lgHerdrSessionRow(c, p, it.lgRow.session, ind)
+				ind = lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, rowGap)
+				guideX := lgLeafGuideX(it.lgRow.leaf.baseDepth, rowGap)
+				a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, guideX, it.lgRow.leaf.last)
 			}
 		})
 	case sbPKRow:
@@ -1567,6 +1569,9 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), pitch)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
+			if it.nest.isLgLeaf && !it.inTG {
+				lgLeafGuidePad(c, p, leftPad+lgLeafGuideX(it.nest.lgLeaf.baseDepth, w3Num(6, 4.875)), sbLastGap(it), it.nest.lgLeaf.last)
+			}
 			renderInner := func() {
 				switch g := a.sbGhostAt(it.ti); {
 				case a.selectMode:
@@ -1957,7 +1962,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
 	}
 	rowGap := w3Num(6, 4.875)
-	if it.nest.depth > 0 {
+	if it.nest.isLgLeaf {
+		row.MarginStart(lgLeafIndent(it.nest.lgLeaf.baseDepth, it.nest.lgLeaf.sessDepth, rowGap)) // legion_nest.go
+	} else if it.nest.depth > 0 {
 		row.MarginStart(leadNestIndent(it.nest.depth, rowGap)) // fork_nest.go
 	}
 	a.sbFleeting(c, row, id)

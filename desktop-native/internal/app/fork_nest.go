@@ -167,9 +167,13 @@ func (a *App) sbNestParents() map[string]string {
 	return all
 }
 
-// sbNestMark is a row's place in a nested list: how deep it sits and how
-// many rows it has under it.
-type sbNestMark struct{ depth, kids int }
+// sbNestMark is a row's place in a nested list: how deep it sits, how many
+// rows it has under it, and whether it is a Legion Level-2+ leaf sub-session.
+type sbNestMark struct {
+	depth, kids int
+	isLgLeaf    bool
+	lgLeaf      lgLeafInfo
+}
 
 // sbNestList nests list's forks (and leads' threads) under their rows, for
 // the layouts that build their rows ahead (GTD, Projects): marks gets each
@@ -178,7 +182,7 @@ type sbNestMark struct{ depth, kids int }
 func (a *App) sbNestList(list []int, keepCurrent bool, marks map[string]sbNestMark) []int {
 	return a.sbNestOrder(list, a.sbNestParents(), keepCurrent, func(id string, d, kids int) {
 		if d > 0 || kids > 0 {
-			marks[id] = sbNestMark{d, kids}
+			marks[id] = sbNestMark{depth: d, kids: kids}
 		}
 	})
 }

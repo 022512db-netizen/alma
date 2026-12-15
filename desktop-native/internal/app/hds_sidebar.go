@@ -1746,11 +1746,13 @@ func hdsRowStatus(cv herdr.Conversation) herdr.AgentStatus {
 }
 
 // hdsRowFold adds an inline fold chevron to an hdsRow (for Legion commanders
-// and multi-level nested agents).
+// and multi-level nested agents) and/or hides the redundant leading agent icon
+// on innermost Legion Level-2 leaf sub-sessions (Discord: 毛丁).
 type hdsRowFold struct {
-	open    bool
-	tip     string
-	onClick func()
+	open     bool
+	tip      string
+	onClick  func()
+	hideMark bool
 }
 
 // hdsRow is ConversationRow.
@@ -1858,7 +1860,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
 		var lit *sbLit // the torch lights the row's icons with its title
-		if fold != nil {
+		if fold != nil && fold.onClick != nil {
 			cb := ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
 			if twoLine {
 				cb.Margin(2.5, 0, 0, 0)
@@ -1876,14 +1878,15 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			})
 			if cb.Clicked() {
 				actClicked = true
-				if fold.onClick != nil {
-					fold.onClick()
-				}
+				fold.onClick()
 			}
 		}
-		m := hdsAgentMark(c, p, agent, true, !active)
-		if twoLine {
-			m.Margin(4.5, 0, 0, 0)
+		var m ui.Element
+		if fold == nil || !fold.hideMark {
+			m = hdsAgentMark(c, p, agent, true, !active)
+			if twoLine {
+				m.Margin(4.5, 0, 0, 0)
+			}
 		}
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			// A muted chat's bell follows its title, as a workspace card's

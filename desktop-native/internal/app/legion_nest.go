@@ -70,6 +70,14 @@ const (
 	lgFlatHerdr                    // Level-2 Herdr session row inside Alma sidebar
 )
 
+// lgLeafInfo describes an innermost (Level-2+) Legion sub-session's placement
+// under its Level-1 member agent row (Discord: 毛丁).
+type lgLeafInfo struct {
+	baseDepth int  // Commander's nesting depth (normally 0)
+	sessDepth int  // 2 for primary member session, 3+ for sub-fork under it
+	last      bool // last visible session under its Level-1 parent agent
+}
+
 // lgFlatRow is one flattened sidebar row produced by sbExpandTree.
 type lgFlatRow struct {
 	kind    lgFlatKind
@@ -79,6 +87,8 @@ type lgFlatRow struct {
 	tree    *lgNestTree    // lgFlatCmd
 	agent   *lgNestAgent   // lgFlatAgent
 	session *lgNestSession // lgFlatHerdr
+	isLeaf  bool           // true for Level-2+ Legion leaf sub-sessions (Alma or Herdr)
+	leaf    lgLeafInfo     // placement under parent Level-1 agent when isLeaf
 }
 
 type lgNestIdx struct {
@@ -733,8 +743,12 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 	if recordLeadNest {
 		clear(n.depth)
 		clear(n.kids)
+		clear(n.lgLeaf)
 		if n.depth == nil {
 			n.depth, n.kids = map[string]int{}, map[string]int{}
+		}
+		if n.lgLeaf == nil {
+			n.lgLeaf = map[string]lgLeafInfo{}
 		}
 	}
 	if len(rows) == 0 {
@@ -747,7 +761,7 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 		marks := map[string]sbNestMark{}
 		ordered := a.sbNestOrder(rows, parent, keepCurrent, func(id string, d, kids int) {
 			if d > 0 || kids > 0 {
-				marks[id] = sbNestMark{d, kids}
+				marks[id] = sbNestMark{depth: d, kids: kids}
 			}
 			if recordLeadNest {
 				if d > 0 {
@@ -793,7 +807,7 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 	marks := map[string]sbNestMark{}
 	ordered := a.sbNestOrder(base, plainParent, keepCurrent, func(id string, d, kids int) {
 		if d > 0 || kids > 0 {
-			marks[id] = sbNestMark{d, kids}
+			marks[id] = sbNestMark{depth: d, kids: kids}
 		}
 	})
 
@@ -813,32 +827,50 @@ func (a *App) sbExpandTree(rows []int, keepCurrent bool, recordLeadNest bool) []
 				agent: ag,
 			})
 			agFolded := a.lgFolded(ag.Key, true)
+			var vis []*lgNestSession
 			for j := range ag.Sessions {
 				s := &ag.Sessions[j]
 				sActive := keepCurrent && a.lgSessionIsActive(*s, activeHost, activePane)
 				if agFolded && !sActive {
 					continue
 				}
+				if (s.ThreadID != "" && s.RowIdx >= 0) || s.PaneID != "" {
+					vis = append(vis, s)
+				}
+			}
+			for k, s := range vis {
+				info := lgLeafInfo{
+					baseDepth: baseDepth,
+					sessDepth: s.Depth,
+					last:      k == len(vis)-1,
+				}
 				if s.ThreadID != "" && s.RowIdx >= 0 {
-					// +1 step aligns Alma session titles directly under the Level-1 agent's
-					// label (past both its chevron and agent mark).
+					// +1 step keeps depth >= 3 for Level-2 Alma sub-sessions; exact pixel
+					// alignment uses lgLeafIndent via lgLeafInfo (Discord: 毛丁).
 					d := min(baseDepth+s.Depth+1, leadNestMax)
-					if recordLeadNest && d > 0 {
-						n.depth[s.ThreadID] = d
+					if recordLeadNest {
+						if d > 0 {
+							n.depth[s.ThreadID] = d
+						}
+						n.lgLeaf[s.ThreadID] = info
 					}
 					out = append(out, lgFlatRow{
 						kind:   lgFlatThread,
 						rowIdx: s.RowIdx,
 						depth:  d,
+						isLeaf: true,
+						leaf:   info,
 					})
 				} else if s.PaneID != "" {
-					d := min(baseDepth+s.Depth, leadNestMax)
+					d := min(baseDepth+s.Depth+1, leadNestMax)
 					out = append(out, lgFlatRow{
 						kind:    lgFlatHerdr,
 						depth:   d,
 						tree:    tree,
 						agent:   ag,
 						session: s,
+						isLeaf:  true,
+						leaf:    info,
 					})
 				}
 			}
@@ -1005,50 +1037,123 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 	}
 }
 
+const (
+	lgAgentChevW = 12 // chevron width in lgAgentRow
+	lgAgentMarkW = 13 // leadAgentMark box width in lgAgentRow
+)
+
+// lgLeafOf returns the Legion Level-2+ leaf placement metadata for Alma thread
+// id in the currently expanded sidebar tree.
+func (a *App) lgLeafOf(id string) (lgLeafInfo, bool) {
+	if id == "" {
+		return lgLeafInfo{}, false
+	}
+	info, ok := a.leadHub().nest.lgLeaf[id]
+	return info, ok
+}
+
+// lgIsLeafThread reports whether Alma thread id is currently rendered as an
+// innermost (Level-2+) Legion leaf sub-session under a Level-1 member agent
+// (Discord: 毛丁). Top-level threads, Legion commanders, and plain Lead/Fork
+// child threads return false.
+func (a *App) lgIsLeafThread(id string) bool {
+	_, ok := a.lgLeafOf(id)
+	return ok
+}
+
+// lgLeafIndent computes the MarginStart for a Level-2+ Legion leaf sub-session
+// row (without a leading agent/chat-bubble icon) so its title aligns cleanly
+// with its parent Level-1 agent's label text — strictly past Level-1's agent
+// icon across all densities and themes — with Level-3+ sub-forks stepped one
+// clear level further right (Discord: 毛丁).
+func lgLeafIndent(baseDepth, sessDepth int, rowGap float32) float32 {
+	_, _, _, denGap := p1DenRow()
+	ind := leadNestIndent(baseDepth+1, rowGap) + lgAgentChevW + denGap + lgAgentMarkW + denGap
+	if extra := sessDepth - 2; extra > 0 {
+		ind += float32(extra) * (lgAgentChevW + rowGap)
+	}
+	return ind
+}
+
+// lgLeafGuideX returns the X offset (in the same coordinate space as
+// lgLeafIndent) directly beneath the center of Level-1's agent icon, where the
+// subtle vertical nesting hairline runs beside Level-2+ leaves.
+func lgLeafGuideX(baseDepth int, rowGap float32) float32 {
+	_, denPS, _, denGap := p1DenRow()
+	return leadNestIndent(baseDepth+1, rowGap) + denPS + lgAgentChevW + denGap + lgAgentMarkW/2.0
+}
+
+// lgLeafGuide draws the subtle 1px vertical nesting hairline beneath Level-1's
+// agent icon beside a Level-2+ Legion sub-session row (outside the row's
+// hover/selected pill, matching Magpie's .nav-sub rail).
+func lgLeafGuide(c *ui.Context, p *theme.Palette, x float32, last bool) {
+	lgLeafGuidePad(c, p, x, 0, last)
+}
+
+func lgLeafGuidePad(c *ui.Context, p *theme.Palette, x, extraBottom float32, last bool) {
+	col := lineSoft(p)
+	if w3On() {
+		col = w3Cur.t.shadow.Alpha(0.55)
+	}
+	bottom := extraBottom
+	if last {
+		bottom += 6
+	}
+	ui.Box(c.Key("lg-guide")).Absolute().Left(x).Top(0).Bottom(bottom).Width(1).Background(col).PassThrough()
+}
+
 // lgHerdrSessionRow renders a Level-2 Herdr pane session inside Alma's sidebar.
-// Clicking jumps straight to that Herdr pane.
-func (a *App) lgHerdrSessionRow(c *ui.Context, p *theme.Palette, s *lgNestSession, indent float32) {
+// Omits the redundant leading agent/chat-bubble icon (its parent Level-1
+// lgAgentRow already displays it) and aligns cleanly past Level-1's icon column
+// with a subtle vertical guide rail (Discord: 毛丁). Clicking jumps straight to
+// that Herdr pane.
+func (a *App) lgHerdrSessionRow(c *ui.Context, p *theme.Palette, s *lgNestSession, indent, guideX float32, last bool) {
 	if s == nil {
 		return
 	}
 	denH, denPS, _, denGap := p1DenRow()
 	activeHost, activePane := a.lgActiveHerdrTarget()
 	active := a.lgSessionIsActive(*s, activeHost, activePane)
-	row := ui.ButtonBase(c.Key("lgh:"+s.Ref)).Radius(mgRowRadius).Height(denH).
-		PaddingStart(denPS).PaddingEnd(6).Gap(denGap).AlignItems(ui.Center).
-		Margin(0, 0, float32(int(denH+3.75))-denH, indent).Label(s.Title)
-	switch {
-	case active:
-		sbOnLook(row, p)
-	case row.Hovered():
-		row.Background(sbHoverFill(p))
-	}
-	row.Transition(colorFade(rowDuration))
-	fg := p.SidebarForeground
-	if !w3On() {
-		fg = mgCtlFg(p)
-		if active || row.Hovered() {
-			fg = p.Foreground
+	ui.Box(c.Key("lgh-wrap:" + s.Ref)).Children(func() {
+		if guideX > 0 {
+			lgLeafGuide(c, p, guideX, last)
 		}
-	} else if active {
-		fg = p.SidebarAccFg
-	}
-	fg = fadeColor(row, fgKey{}, fg, rowDuration)
+		row := ui.ButtonBase(c.Key("lgh:"+s.Ref)).Radius(mgRowRadius).Height(denH).
+			PaddingStart(denPS).PaddingEnd(6).Gap(denGap).AlignItems(ui.Center).
+			Margin(0, 0, float32(int(denH+3.75))-denH, indent).Label(s.Title)
+		switch {
+		case active:
+			sbOnLook(row, p)
+		case row.Hovered():
+			row.Background(sbHoverFill(p))
+		}
+		fg := p.SidebarForeground
+		if !w3On() {
+			fg = mgCtlFg(p)
+			if active || row.Hovered() {
+				fg = p.Foreground
+			}
+		} else if active {
+			fg = p.SidebarAccFg
+		}
+		fg = w3SideRow(c, row, active, fg)
+		row.Transition(colorFade(rowDuration))
+		fg = fadeColor(row, fgKey{}, fg, rowDuration)
 
-	row.Children(func() {
-		leadAgentMark(c, p, s.Agent, 13)
-		ui.Text(c, s.Title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-			FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
-		switch s.State {
-		case "working", "starting":
-			hdsWorking(c, p.MutedForeground.Alpha(.7), 11)
-		case "needs_you":
-			leadDotView(c, p, "needs_you", 5.5, 0)
+		row.Children(func() {
+			ui.Text(c, s.Title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+				FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active)).TextColor(fg)
+			switch s.State {
+			case "working", "starting":
+				hdsWorking(c, p.MutedForeground.Alpha(.7), 11)
+			case "needs_you":
+				leadDotView(c, p, "needs_you", 5.5, 0)
+			}
+		})
+		if row.Clicked() {
+			a.leadOpen(s.Open)
 		}
 	})
-	if row.Clicked() {
-		a.leadOpen(s.Open)
-	}
 }
 
 func lgRoleShort(r string) string {
@@ -1171,7 +1276,10 @@ func (a *App) hdsLegionAgentRow(c *ui.Context, p *theme.Palette, ag lgNestAgent,
 }
 
 // hdsLegionAlmaRow renders a clickable Level-2 Alma thread row inside Herdr's
-// sidebar (when a Herdr Legion commander has Alma member sessions).
+// sidebar (when a Herdr Legion commander has Alma member sessions). Omits the
+// redundant leading chat-bubble icon because its parent Level-1 agent row
+// already displays it, while keeping live status visible on the trailing side
+// (Discord: 毛丁).
 func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession) {
 	active := s.ThreadID != "" && a.current == s.ThreadID
 	b := ui.ButtonBase(c.Key("lga:"+s.Ref)).FillWidth().Shrink(0).Gap(w3Num(9, 8)).Radius(mgRowRadius).
@@ -1186,16 +1294,18 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 	} else if hov && w3On() {
 		b.Background(p.Foreground.Alpha(.035))
 	}
+	fg = w3SideRow(c, b, active, fg)
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {
-		leadAgentMark(c, p, "alma", 13)
 		ui.Text(c, s.Title).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		switch s.State {
-		case "working", "starting":
-			hdsWorking(c, hdsPick(p.MutedForeground, p.Foreground.Alpha(.4)), 11)
-		case "needs_you":
+		switch {
+		case s.State == "needs_you":
 			hdsStatusDot(c, p, herdr.StatusBlocked, "lga:"+s.Ref)
+		case s.State == "working" || s.State == "starting" || (s.ThreadID != "" && a.sbBusy(s.ThreadID)):
+			hdsWorking(c, hdsPick(p.MutedForeground, p.Foreground.Alpha(.4)), 11)
+		case s.ThreadID != "" && a.unread[s.ThreadID]:
+			hdsStatusDot(c, p, herdr.StatusDone)
 		}
 	})
 	if b.Clicked() && s.ThreadID != "" {

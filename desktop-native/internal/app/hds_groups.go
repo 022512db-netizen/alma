@@ -473,7 +473,7 @@ func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsS
 			space = w.Title()
 		}
 		active := cv.RowID() == activeTab
-		row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
+		row := a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, &hdsRowFold{hideMark: true})
 		if dim {
 			op := float32(.55)
 			if active || row.Hovered() {

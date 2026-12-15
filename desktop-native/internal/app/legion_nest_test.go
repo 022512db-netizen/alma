@@ -1,6 +1,11 @@
 package app
 
 import (
+	"bytes"
+	"context"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,6 +14,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Discord: 毛丁 — Legion commander folds all squad members inside it in a
@@ -431,5 +437,488 @@ func TestLegionNestHerdrHelpers(t *testing.T) {
 	topKids, subs := hdsUnitDirectTree(u)
 	if len(topKids) != 1 || topKids[0].RowID() != "w" || len(subs["w"]) != 1 || subs["w"][0].RowID() != "h" {
 		t.Fatalf("direct tree = top:%+v subs:%+v", topKids, subs)
+	}
+}
+
+func saveLegionTestShot(tt *ui.Tester, name string) {
+	dir := os.Getenv("ALMA_LEGION_SHOTS")
+	if dir == "" {
+		return
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, tt.Image())
+	_ = os.WriteFile(filepath.Join(dir, name+".png"), buf.Bytes(), 0o644)
+}
+
+// Discord: 毛丁 — Level-2+ Legion leaf Alma threads are recognized by
+// lgIsLeafThread (including Level-3 forks under them), while top-level chats,
+// Legion commanders, and plain non-Legion Lead/Fork child threads are NOT.
+func TestLegionLeafRecognitionAndNonLegionUntouched(t *testing.T) {
+	a := New()
+	a.threadsReady = true
+	now := time.Now().UTC().Format(time.RFC3339)
+	a.threads = []api.Thread{
+		{ID: "cmd1", Title: "Legion Commander", UpdatedAt: now},
+		{ID: "b1", Title: "Bolt: step one", UpdatedAt: now},
+		{ID: "b1f", Title: "Branch of Bolt step one", UpdatedAt: now, Metadata: []byte(`{"branchOf":"b1"}`)},
+		{ID: "lead1", Title: "Plain Lead", UpdatedAt: now},
+		{ID: "lk1", Title: "Plain Lead Child", UpdatedAt: now},
+		{ID: "top1", Title: "Regular Chat", UpdatedAt: now},
+		{ID: "top1f", Title: "Branch of Regular Chat", UpdatedAt: now, Metadata: []byte(`{"branchOf":"top1"}`)},
+	}
+	h := a.leadHub()
+	h.all = map[string]api.LeadSummary{
+		"alma:cmd1": {
+			Ref: "alma:cmd1", Title: "Legion Commander", Active: true,
+			Children: []string{"alma:b1"},
+			ChildItems: []api.LeadSummaryChild{
+				{Ref: "alma:b1", N: 1, Agent: "alma", Kind: "alma", Title: "Bolt: step one", State: "done"},
+			},
+		},
+		"alma:lead1": {
+			Ref: "alma:lead1", Title: "Plain Lead", Active: true,
+			Children: []string{"alma:lk1"},
+		},
+	}
+	h.legionOps = map[string]api.LegionOp{
+		"alma:cmd1": {
+			ID: "op1", Lead: "alma:cmd1", State: "active",
+			Members: []api.LegionMember{
+				{Callsign: "bolt", Role: "eng", Agent: "alma", Ref: "alma:b1"},
+			},
+		},
+	}
+	h.allVer++
+
+	// Expand Commander and Bolt so Level-2/3 leaves are emitted.
+	a.lgToggleFold("cmd1", true)
+	a.lgToggleFold(lgAgentFoldKey("alma:cmd1", "bolt"), true)
+	flat := a.sbExpandTree([]int{0, 1, 2, 3, 4, 5, 6}, true, true)
+	if len(flat) == 0 {
+		t.Fatal("empty flat tree")
+	}
+
+	// Legion Level-2 leaf and its Level-3 fork MUST be marked as Legion leaves.
+	for _, leafID := range []string{"b1", "b1f"} {
+		if !a.lgIsLeafThread(leafID) {
+			t.Errorf("lgIsLeafThread(%q) = false, want true", leafID)
+		}
+	}
+	b1Info, _ := a.lgLeafOf("b1")
+	b1fInfo, _ := a.lgLeafOf("b1f")
+	if b1Info.sessDepth != 2 || b1Info.last {
+		t.Errorf("b1 leaf info = %+v, want sessDepth=2 last=false", b1Info)
+	}
+	if b1fInfo.sessDepth != 3 || !b1fInfo.last {
+		t.Errorf("b1f leaf info = %+v, want sessDepth=3 last=true", b1fInfo)
+	}
+
+	// Commander, regular top-level threads, and plain non-Legion Lead/Fork
+	// children MUST NOT be marked as Legion leaves.
+	for _, nonLeafID := range []string{"cmd1", "lead1", "lk1", "top1", "top1f"} {
+		if a.lgIsLeafThread(nonLeafID) {
+			t.Errorf("lgIsLeafThread(%q) = true, want false", nonLeafID)
+		}
+	}
+}
+
+// Discord: 毛丁 — Level-2 Legion leaf indent places leaf text strictly past
+// Level-1's agent icon column (aligned with Level-1's label text) across all
+// UI densities and both Simple/Project gaps, with Level-3 forks indented one
+// clear step further right and no redundant leading icon on leaf rows.
+func TestLegionLeafIndentAcrossDensitiesAndModes(t *testing.T) {
+	prev := polDensity.Load()
+	defer func() {
+		if prev != nil {
+			polDensity.Store(prev)
+		} else {
+			polDensity.Store("")
+		}
+	}()
+
+	for _, density := range []string{"compact", "comfortable", "spacious"} {
+		polDensity.Store(density)
+		_, denPS, _, denGap := p1DenRow()
+		for _, rowGap := range []float32{denGap, 6} {
+			l1Margin := leadNestIndent(1, rowGap)
+			l1IconLeft := l1Margin + denPS + lgAgentChevW + denGap
+			l1IconRight := l1IconLeft + lgAgentMarkW
+			l1IconCenter := l1IconLeft + lgAgentMarkW/2.0
+			l1LabelX := l1IconRight + denGap
+
+			l2Margin := lgLeafIndent(0, 2, rowGap)
+			l2TitleX := l2Margin + denPS
+			l3Margin := lgLeafIndent(0, 3, rowGap)
+			l3TitleX := l3Margin + denPS
+			guideX := lgLeafGuideX(0, rowGap)
+
+			if l2TitleX <= l1IconRight {
+				t.Errorf("density=%s gap=%.3f: L2 titleX %.2f not strictly past L1 icon right %.2f", density, rowGap, l2TitleX, l1IconRight)
+			}
+			if d := l2TitleX - l1LabelX; d < -0.5 || d > 0.5 {
+				t.Errorf("density=%s gap=%.3f: L2 titleX %.2f not aligned with L1 labelX %.2f", density, rowGap, l2TitleX, l1LabelX)
+			}
+			if l3TitleX <= l2TitleX+12 {
+				t.Errorf("density=%s gap=%.3f: L3 titleX %.2f not clearly past L2 titleX %.2f", density, rowGap, l3TitleX, l2TitleX)
+			}
+			if d := guideX - l1IconCenter; d < -0.5 || d > 0.5 {
+				t.Errorf("density=%s gap=%.3f: guideX %.2f not centered under L1 icon %.2f", density, rowGap, guideX, l1IconCenter)
+			}
+			if guideX >= l2Margin {
+				t.Errorf("density=%s gap=%.3f: guideX %.2f collides with L2 row left edge %.2f", density, rowGap, guideX, l2Margin)
+			}
+		}
+	}
+
+	// Visual/pixel verification across Simple, Project, GTD, and retro win98 themes.
+	polDensity.Store("compact")
+	i18n.SetLanguage("en")
+	for _, tc := range []struct {
+		name  string
+		mode  string
+		retro bool
+		dark  bool
+	}{
+		{"simple-dark", "simple", false, true},
+		{"simple-light", "simple", false, false},
+		{"simple-win98", "simple", true, false},
+		{"project-dark", "project", false, true},
+		{"gtd-dark", "gtd", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			a.threadsReady = true
+			a.sidebarMode = tc.mode
+			if tc.retro {
+				a.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "win98", "darkTheme": "win98"}}
+			}
+			ws1 := "ws1"
+			a.sbInit()
+			a.sb.workspaces = []api.Workspace{{ID: ws1, Name: "Alma"}}
+			now := time.Now().UTC()
+			at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339) }
+			v1fMeta := []byte(`{"branchOf":"v1"}`)
+			if tc.mode == "gtd" {
+				v1fMeta = []byte(`{"branchOf":"v1","gtdStatus":"in_progress"}`)
+			}
+			a.threads = []api.Thread{
+				{ID: "cmd1", Title: "alma: ship feature", WorkspaceID: &ws1, UpdatedAt: at(0)},
+				{ID: "b1", Title: "Bolt: implement login", WorkspaceID: &ws1, UpdatedAt: at(time.Minute)},
+				{ID: "b2", Title: "Bolt: fix tests", WorkspaceID: &ws1, UpdatedAt: at(2 * time.Minute)},
+				{ID: "v1", Title: "Vex: review auth", WorkspaceID: &ws1, UpdatedAt: at(3 * time.Minute)},
+				{ID: "v1f", Title: "Branch of Vex review", WorkspaceID: &ws1, UpdatedAt: at(4 * time.Minute), Metadata: v1fMeta},
+			}
+			a.generating["b2"] = true
+			a.current = "b1"
+			h := a.leadHub()
+			h.allAt = time.Now()
+			h.all = map[string]api.LeadSummary{
+				"alma:cmd1": {
+					Ref: "alma:cmd1", Title: "alma: ship feature", Active: true,
+					Children: []string{"alma:b1", "alma:b2", "herdr:p_cleo", "alma:v1"},
+					ChildItems: []api.LeadSummaryChild{
+						{Ref: "alma:b1", N: 1, Agent: "alma", Kind: "alma", Title: "Bolt: implement login", State: "done", Open: api.LeadOpen{ThreadID: "b1"}},
+						{Ref: "alma:b2", N: 2, Agent: "alma", Kind: "alma", Title: "Bolt: fix tests", State: "working", Open: api.LeadOpen{ThreadID: "b2"}},
+						{Ref: "herdr:p_cleo", N: 3, Agent: "claude", Kind: "herdr", Title: "Cleo: scout codebase", State: "working", Open: api.LeadOpen{Pane: "p_cleo"}},
+						{Ref: "alma:v1", N: 4, Agent: "alma", Kind: "alma", Title: "Vex: review auth", State: "done", Open: api.LeadOpen{ThreadID: "v1"}},
+					},
+				},
+			}
+			h.legionOps = map[string]api.LegionOp{
+				"alma:cmd1": {
+					ID: "op1", Lead: "alma:cmd1", State: "active",
+					Members: []api.LegionMember{
+						{Callsign: "bolt", Role: "eng", Agent: "alma", Ref: "alma:b2", State: "working"},
+						{Callsign: "cleo", Role: "sco", Agent: "claude", Ref: "herdr:p_cleo", State: "working"},
+						{Callsign: "vex", Role: "rev", Agent: "alma", Ref: "alma:v1", State: "done"},
+					},
+				},
+			}
+			h.allVer++
+			a.lgToggleFold("cmd1", true)
+			a.lgToggleFold(lgAgentFoldKey("alma:cmd1", "bolt"), true)
+			a.lgToggleFold(lgAgentFoldKey("alma:cmd1", "cleo"), true)
+			a.lgToggleFold(lgAgentFoldKey("alma:cmd1", "vex"), true)
+			a.sbTouch()
+
+			tt := ui.NewTester(a.View, 1100, 760)
+			tt.SetScale(2)
+			tt.SetDark(tc.dark)
+			for range 8 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			saveLegionTestShot(tt, "alma-"+tc.name)
+
+			sideText := func(s string) (ui.Rect, bool) {
+				var best ui.Rect
+				ok := false
+				for _, r := range tt.FindAll(s) {
+					if r.X < a.sb.width && (!ok || r.X > best.X) {
+						best, ok = r, true
+					}
+				}
+				return best, ok
+			}
+			sideBtn := func(s string) (ui.Rect, bool) {
+				var best ui.Rect
+				ok := false
+				for _, r := range tt.FindAll(s) {
+					if r.X < a.sb.width && (!ok || r.W > best.W) {
+						best, ok = r, true
+					}
+				}
+				return best, ok
+			}
+
+			boltTxt, okB := sideText("Bolt")
+			b2Txt, okB2 := sideText("Bolt: fix tests")
+			cleoTxt, okC := sideText("Cleo")
+			cleoSessTxt, okCS := sideText("Cleo: scout codebase")
+			cleoSessBtn, okCSB := sideBtn("Cleo: scout codebase")
+			v1Txt, okV1 := sideText("Vex: review auth")
+			v1fTxt, okV1F := sideText("Branch of Vex review")
+			if !okB || !okB2 || !okC || !okCS || !okCSB || !okV1 || !okV1F {
+				t.Fatalf("missing rows: B=%v B2=%v C=%v CS=%v V1=%v V1F=%v texts=%q", okB, okB2, okC, okCS, okV1, okV1F, tt.Texts())
+			}
+
+			// Level-2 titles align at/past Level-1's label text (well past Level-1's icon).
+			if b2Txt.X < boltTxt.X-1.5 {
+				t.Errorf("L2 Alma title X %.1f left of L1 Bolt label X %.1f", b2Txt.X, boltTxt.X)
+			}
+			if cleoSessTxt.X < cleoTxt.X-1.5 {
+				t.Errorf("L2 Herdr title X %.1f left of L1 Cleo label X %.1f", cleoSessTxt.X, cleoTxt.X)
+			}
+			// Level-3 fork is clearly indented past Level-2.
+			if v1fTxt.X <= v1Txt.X+10 {
+				t.Errorf("L3 fork X %.1f not clearly past L2 X %.1f", v1fTxt.X, v1Txt.X)
+			}
+			// Level-2 Herdr row has NO redundant leading agent icon: title starts
+			// directly after button's 8px PaddingStart (not +13px icon + gap).
+			if pad := cleoSessTxt.X - cleoSessBtn.X; pad > 12 {
+				t.Errorf("L2 Herdr row still has leading icon gap before title: titleX=%.1f btnX=%.1f gap=%.1f", cleoSessTxt.X, cleoSessBtn.X, pad)
+			}
+		})
+	}
+}
+
+// Discord: 毛丁 — In Herdr sidebar, innermost Level-2 Legion sub-sessions
+// (both Herdr panes and Alma threads) omit the redundant leading chat/agent
+// bubble icon, indent cleanly past Level-1's agent icon column, and keep
+// live working / needs_input status cues visible.
+func TestLegionLeafHerdrSidebarVisualAndStatus(t *testing.T) {
+	i18n.SetLanguage("en")
+	now := time.Now().UnixMilli()
+
+	for _, tc := range []struct {
+		name  string
+		retro bool
+		dark  bool
+	}{
+		{"modern-dark", false, true},
+		{"modern-light", false, false},
+		{"win98", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			a.ctx = context.Background()
+			if tc.retro {
+				a.settingsTree = map[string]any{"themeConfig": map[string]any{"lightTheme": "win98", "darkTheme": "win98"}}
+			}
+			a.threads = []api.Thread{
+				{ID: "v1", Title: "Vex: review auth"},
+				{ID: "v2", Title: "Vex: check edge cases"},
+			}
+			a.generating["v2"] = true
+
+			pCmd := herdr.Pane{ID: "p_cmd", TabID: "t_cmd", WorkspaceID: "w1", Agent: "claude", AgentStatus: herdr.StatusIdle}
+			pB1 := herdr.Pane{ID: "p_b1", TabID: "t_b1", WorkspaceID: "w1", Agent: "claude", AgentStatus: herdr.StatusDone}
+			pB2 := herdr.Pane{ID: "p_b2", TabID: "t_b2", WorkspaceID: "w1", Agent: "claude", AgentStatus: herdr.StatusWorking}
+			pB3 := herdr.Pane{ID: "p_b3", TabID: "t_b3", WorkspaceID: "w1", Agent: "claude", AgentStatus: herdr.StatusBlocked}
+			pC1 := herdr.Pane{ID: "p_c1", TabID: "t_c1", WorkspaceID: "w1", Agent: "codex", AgentStatus: herdr.StatusIdle}
+
+			snap := herdr.Snapshot{
+				Workspaces: []herdr.Workspace{{ID: "w1", Label: "alma"}},
+				Tabs: []herdr.Tab{
+					{ID: "t_cmd", WorkspaceID: "w1", Number: 1},
+					{ID: "t_b1", WorkspaceID: "w1", Number: 2},
+					{ID: "t_b2", WorkspaceID: "w1", Number: 3},
+					{ID: "t_b3", WorkspaceID: "w1", Number: 4},
+					{ID: "t_c1", WorkspaceID: "w1", Number: 5},
+				},
+				Panes: []herdr.Pane{pCmd, pB1, pB2, pB3, pC1},
+			}
+			sel := hdsSel{
+				Host:  &herdr.Host{ID: herdr.LocalHostID},
+				State: herdr.State{Snapshot: snap},
+			}
+
+			h := a.leadHub()
+			h.all = map[string]api.LeadSummary{
+				"herdr:p_cmd": {
+					Ref: "herdr:p_cmd", Title: "Herdr Commander",
+					Children: []string{"herdr:p_b1", "herdr:p_b2", "herdr:p_b3", "alma:v1", "alma:v2"},
+					ChildItems: []api.LeadSummaryChild{
+						{Ref: "herdr:p_b1", N: 1, Agent: "claude", Kind: "herdr", Title: "Bolt: round 1", State: "done"},
+						{Ref: "herdr:p_b2", N: 2, Agent: "claude", Kind: "herdr", Title: "Bolt: round 2", State: "working"},
+						{Ref: "herdr:p_b3", N: 3, Agent: "claude", Kind: "herdr", Title: "Bolt: needs approval", State: "needs_you"},
+						{Ref: "alma:v1", N: 4, Agent: "alma", Kind: "alma", Title: "Vex: review auth", State: "done"},
+						{Ref: "alma:v2", N: 5, Agent: "alma", Kind: "alma", Title: "Vex: check edge cases", State: "working"},
+					},
+				},
+				"alma:cmd2": {
+					Ref: "alma:cmd2", Title: "Alma Commander",
+					Children: []string{"herdr:p_c1"},
+					ChildItems: []api.LeadSummaryChild{
+						{Ref: "herdr:p_c1", N: 1, Agent: "codex", Kind: "herdr", Title: "Cleo: scout repo", State: "done"},
+					},
+				},
+			}
+			h.legionOps = map[string]api.LegionOp{
+				"herdr:p_cmd": {
+					ID: "op_h", Lead: "herdr:p_cmd", State: "active",
+					Members: []api.LegionMember{
+						{Callsign: "bolt", Role: "eng", Agent: "claude", Ref: "herdr:p_b3", State: "needs_you"},
+						{Callsign: "vex", Role: "rev", Agent: "alma", Ref: "alma:v2", State: "working"},
+					},
+				},
+				"alma:cmd2": {
+					ID: "op_a", Lead: "alma:cmd2", State: "active",
+					Members: []api.LegionMember{
+						{Callsign: "cleo", Role: "sco", Agent: "codex", Ref: "herdr:p_c1", State: "done"},
+					},
+				},
+			}
+			h.allVer++
+
+			// Expand both commanders and all Level-1 member agents.
+			a.lgToggleFold(lgCmdFoldKey("herdr:p_cmd"), true)
+			a.lgToggleFold(lgAgentFoldKey("herdr:p_cmd", "bolt"), true)
+			a.lgToggleFold(lgAgentFoldKey("herdr:p_cmd", "vex"), true)
+			a.lgToggleFold(lgCmdFoldKey("alma:cmd2"), true)
+			a.lgToggleFold(lgAgentFoldKey("alma:cmd2", "cleo"), true)
+
+			unitH := hdsUnit{
+				Lead: herdr.Conversation{Tab: snap.Tabs[0], Pane: pCmd, Title: "Herdr Commander", Key: "t_cmd", Time: now - 60_000},
+				Kids: []herdr.Conversation{
+					{Tab: snap.Tabs[1], Pane: pB1, Title: "Bolt: round 1", Key: "t_b1", Under: "t_cmd", Time: now - 120_000},
+					{Tab: snap.Tabs[2], Pane: pB2, Title: "Bolt: round 2", Key: "t_b2", Under: "t_cmd", Time: now - 30_000},
+					{Tab: snap.Tabs[3], Pane: pB3, Title: "Bolt: needs approval", Key: "t_b3", Under: "t_cmd", Time: now - 10_000},
+				},
+			}
+			unitAlmaMember := hdsUnit{
+				Lead: herdr.Conversation{Tab: snap.Tabs[4], Pane: pC1, Title: "Cleo: scout repo", Key: "t_c1", Time: now - 60_000},
+			}
+			almaTree := a.lgNestTreeFor("alma:cmd2", nil)
+			if almaTree == nil {
+				t.Fatal("almaTree nil")
+			}
+
+			var p *theme.Palette
+			if tc.dark {
+				p = theme.Dark()
+			} else {
+				p = theme.Light()
+			}
+			tt := ui.NewTester(func(c *ui.Context) {
+				if tc.retro {
+					a.w3Begin(p, nil)
+					defer func() { w3Cur = w3State{} }()
+				}
+				ui.Column(c).FillWidth().FillHeight().Padding(8, 8).Background(p.Card).Children(func() {
+					a.hdsUnitRows(c, p, sel, unitH, "alma", false, "t_b1", now, false)
+					a.hdsRenderAlmaLegionBlock(c, p, sel, "test", almaTree, []hdsUnit{unitAlmaMember}, false, "", now, false, false)
+				})
+			}, 300, 420)
+			tt.SetScale(2)
+			tt.SetDark(tc.dark)
+			for range 8 {
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+			}
+			saveLegionTestShot(tt, "herdr-"+tc.name)
+
+			rightmost := func(s string) (ui.Rect, bool) {
+				var best ui.Rect
+				ok := false
+				for _, r := range tt.FindAll(s) {
+					if !ok || r.X > best.X {
+						best, ok = r, true
+					}
+				}
+				return best, ok
+			}
+			widest := func(s string) (ui.Rect, bool) {
+				var best ui.Rect
+				ok := false
+				for _, r := range tt.FindAll(s) {
+					if !ok || r.W > best.W {
+						best, ok = r, true
+					}
+				}
+				return best, ok
+			}
+
+			boltTxt, okBolt := rightmost("Bolt")
+			b1Txt, okB1 := rightmost("Bolt: round 1")
+			b1Btn, okB1B := widest("Bolt: round 1")
+			b2Txt, okB2 := rightmost("Bolt: round 2")
+			b3Txt, okB3 := rightmost("Bolt: needs approval")
+			vexTxt, okVex := rightmost("Vex")
+			v1Txt, okV1 := rightmost("Vex: review auth")
+			v1Btn, okV1B := widest("Vex: review auth")
+			cleoTxt, okCleo := rightmost("Cleo")
+			c1Txt, okC1 := rightmost("Cleo: scout repo")
+			c1Btn, okC1B := widest("Cleo: scout repo")
+			if !okBolt || !okB1 || !okB1B || !okB2 || !okB3 || !okVex || !okV1 || !okV1B || !okCleo || !okC1 || !okC1B {
+				t.Fatalf("missing rows in Herdr sidebar: texts=%q", tt.Texts())
+			}
+
+			// 1. Level-2 leaf titles align with Level-1 agent label text (strictly
+			//    to the right of Level-1's 13px agent icon column, never colliding).
+			for _, pair := range []struct {
+				name  string
+				leaf  ui.Rect
+				agent ui.Rect
+			}{
+				{"Bolt: round 1", b1Txt, boltTxt},
+				{"Bolt: round 2", b2Txt, boltTxt},
+				{"Bolt: needs approval", b3Txt, boltTxt},
+				{"Vex: review auth", v1Txt, vexTxt},
+				{"Cleo: scout repo", c1Txt, cleoTxt},
+			} {
+				if d := pair.leaf.X - pair.agent.X; d < -1.5 || d > 2.5 {
+					t.Errorf("%s title X %.1f not aligned under Level-1 agent label X %.1f", pair.name, pair.leaf.X, pair.agent.X)
+				}
+			}
+
+			// 2. Level-2 Herdr pane and Alma thread rows omit the redundant leading
+			//    agent/chat-bubble icon: title starts immediately after the 8px row
+			//    padding, NOT after a leading 11-13px icon + 8-9px gap (which would
+			//    put title at btnX + 27..30).
+			for _, item := range []struct {
+				name string
+				txt  ui.Rect
+				btn  ui.Rect
+			}{
+				{"Herdr leaf (Bolt: round 1)", b1Txt, b1Btn},
+				{"Alma leaf (Vex: review auth)", v1Txt, v1Btn},
+				{"Alma-cmd Herdr leaf (Cleo: scout repo)", c1Txt, c1Btn},
+			} {
+				if pad := item.txt.X - item.btn.X; pad > 12 {
+					t.Errorf("%s still reserves leading icon space: txt.X=%.1f btn.X=%.1f gap=%.1f", item.name, item.txt.X, item.btn.X, pad)
+				}
+			}
+
+			// 3. Active status cues on Level-2 rows are preserved: Working spinner
+			//    and Needs input indicator still appear.
+			if _, ok := tt.Find("Working…"); !ok {
+				t.Errorf("Level-2 Working… indicator missing: %q", tt.Texts())
+			}
+			if _, ok := tt.Find("Needs input"); !ok {
+				t.Errorf("Level-2 Needs input indicator missing: %q", tt.Texts())
+			}
+		})
 	}
 }
