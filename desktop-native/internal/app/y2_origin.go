@@ -119,6 +119,7 @@ func (a *App) y2SetInfo(info *y2CompactionInfo) {
 // y2OnEvent folds the /ws/threads frames Chat.tsx reads for the typing
 // indicator. Runs on the UI thread, beside cvOnEvent.
 func (a *App) y2OnEvent(ev api.Event) {
+	a.y2UpstreamRetryOnEvent(ev)
 	switch ev.Type {
 	case "generating_snapshot", "context_compaction_started", "context_compacted",
 		"tool_analysis_progress", "skill_analysis_progress", "memory_retrieval_progress",
@@ -215,6 +216,8 @@ func (a *App) y2Typing() (label string, kind y2OrbKind, info *y2CompactionInfo) 
 	switch {
 	case a.cv.compacting:
 		return i18n.T("chat.autoCompact.compacting", "Compacting context..."), y2OrbCompacting, nil
+	case a.y2RetryFor(a.current) != nil:
+		return a.y2RetryFor(a.current).label(y2RetryNow()), y2OrbThinking, nil
 	case s.info != nil:
 		return i18n.T("chat.autoCompact.compactedTitle", "Context Compacted"), y2OrbThinking, s.info
 	case s.memStage == "retrieving" && s.memMsg != "":
@@ -228,23 +231,33 @@ func (a *App) y2Typing() (label string, kind y2OrbKind, info *y2CompactionInfo) 
 }
 
 // y2TypingFooter is Chat.tsx's footer slot under the last row: while the
-// turn has no reply yet, or a compaction runs or just finished, the image
+// turn has no reply yet, or a compaction or upstream retry runs, the image
 // placeholder or else TypingIndicator.
 func (a *App) y2TypingFooter(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool) {
 	a.y2Sync()
 	a.cvGaugeSync()
 	cur := ts.id == a.current
+	retry := (*y2UpstreamRetry)(nil)
+	if generating {
+		retry = a.y2RetryFor(ts.id)
+	}
 	// (localIsLoading || retryingMessageId) && the last visible is the user's
 	retrying := cur && a.y2.retrying != ""
 	waiting := (generating || retrying) && len(msgs) > 0 && msgs[len(msgs)-1].Role() == "user"
-	if !waiting && !(cur && (a.cv.compacting || a.y2.info != nil)) {
+	if !waiting && retry == nil && !(cur && (a.cv.compacting || a.y2.info != nil)) {
 		return
 	}
-	if a.w6ImageGenPlaceholder(c, p, ts) {
+	if retry == nil && a.w6ImageGenPlaceholder(c, p, ts) {
 		return
 	}
 	label, kind, info := "", y2OrbThinking, (*y2CompactionInfo)(nil)
-	if cur {
+	isRetryNotice := false
+	if cur && a.cv.compacting {
+		label, kind, info = a.y2Typing()
+	} else if retry != nil {
+		label = retry.label(y2RetryNow())
+		isRetryNotice = true
+	} else if cur {
 		label, kind, info = a.y2Typing()
 	} else {
 		label = i18n.T("chat.aiThinking", "Thinking...")
@@ -252,14 +265,18 @@ func (a *App) y2TypingFooter(c *ui.Context, p *theme.Palette, ts *threadState, m
 	ui.Row(c.Key("y2-typing")).Gap(6.5).Padding(0, 39, 13, 32.5).AlignItems(ui.Center).Children(func() {
 		// px-4 pb-4; LoadingOrb kind label cssSize=16 (y2_orb.go).
 		y2LoadingOrb(c, p, kind, 16).Label(label)
-		// shimmer-text shimmer-text-active truncate
-		spans := []ui.Span{{Text: label, Size: textSm, Color: p.MutedForeground}}
-		if !cvIndPulseStill {
-			spans = mpShimmer(c, p, spans)
-		}
-		rt := ui.RichText(c.Key("y2-typing-label"), spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-		if !cvIndPulseStill {
-			m1ShimmerOn(c, rt)
+		if isRetryNotice {
+			ui.Text(c.Key("y2-typing-label"), label).FontSize(textSm).LineHeight(lhSm).TextColor(y2RetryFg(p)).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		} else {
+			// shimmer-text shimmer-text-active truncate
+			spans := []ui.Span{{Text: label, Size: textSm, Color: p.MutedForeground}}
+			if !cvIndPulseStill {
+				spans = mpShimmer(c, p, spans)
+			}
+			rt := ui.RichText(c.Key("y2-typing-label"), spans...).FontSize(textSm).LineHeight(lhSm).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+			if !cvIndPulseStill {
+				m1ShimmerOn(c, rt)
+			}
 		}
 		if info != nil {
 			a.y2CompactedChip(c, p, info)

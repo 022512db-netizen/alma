@@ -1169,7 +1169,7 @@ private struct AssistantRow: View {
                     }
             }
             if cut != nil, seamAt == nil, let compaction { CompactionRow(message: compaction) }
-            if streaming, message.parts.isEmpty {
+            if streaming, message.parts.isEmpty, thread?.retryStatus == nil {
                 ThinkingIndicator()
             }
             // A chat Alma handed work to in herdr (or showed) ends the turn

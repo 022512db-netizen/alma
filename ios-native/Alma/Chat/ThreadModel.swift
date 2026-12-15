@@ -82,6 +82,8 @@ final class ThreadModel {
     private(set) var loaded = false
     private(set) var loadError: String?
     private(set) var lastError: String?
+    /// Active upstream retry status (HTTP 499/5xx/429/network backoff); nil outside retries.
+    private(set) var retryStatus: RetryStatus?
     /// Bumped once per applied delta batch; views observing it re-render cheaply.
     private(set) var streamTick = 0
     /// Bumped when a reply stops streaming, so the view can settle the
@@ -396,6 +398,8 @@ final class ThreadModel {
                     Log.chat.info("snapshot says \(self.threadId) idle; ending the turn missed while the link was down")
                     endTurnFromSync()
                 }
+            } else {
+                retryStatus = nil
             }
         }
         guard let compacting = CompactionHeal.snapshotSaysCompacting(data, threadId: threadId) else { return }
@@ -418,6 +422,7 @@ final class ThreadModel {
     /// `turnEndTick`, which is for the live end of a turn.
     private func endTurnFromSync() {
         isGenerating = false
+        retryStatus = nil
         for id in accumulators.keys { finalizeStreaming(id) }
         earlyDeltas.removeAll()
         gapResyncTask?.cancel()
@@ -1451,8 +1456,12 @@ final class ThreadModel {
             let on = e.data["isGenerating"]?.bool ?? false
             let reason = e.data["reason"]?.string
             isGenerating = on
-            if on { noteStreamActivity() }
+            if on {
+                retryStatus = nil
+                noteStreamActivity()
+            }
             if !on && reason != "reset" {
+                retryStatus = nil
                 for id in accumulators.keys { finalizeStreaming(id) }
                 earlyDeltas.removeAll()
                 gapResyncTask?.cancel()
@@ -1462,11 +1471,24 @@ final class ThreadModel {
                 scheduleCacheSave()
                 drainQueue()
             }
+        case "generation_retry":
+            noteStreamActivity()
+            switch RetryStatus.parse(e.data) {
+            case .set(let status):
+                retryStatus = status
+            case .clear:
+                retryStatus = nil
+            case nil:
+                break
+            }
         case "message_added":
             noteStreamActivity()
             guard let m = ChatMessage(e.data) else {
                 Log.chat.error("message_added without a usable payload: \((e.data.object?.keys.sorted() ?? []).joined(separator: ","))")
                 break
+            }
+            if m.role == .assistant, RetryStatus.hasOutputToClear(m.parts) {
+                retryStatus = nil
             }
             if let opt = m.metadata.optimisticId { acknowledge(opt) }
             ledger.markLiveWrite(m.id)
@@ -1485,6 +1507,7 @@ final class ThreadModel {
             }
         case "message_delta":
             noteStreamActivity()
+            retryStatus = nil
             guard let id = e.data["messageId"]?.string else { break }
             let deltas = (e.data["deltas"]?.array ?? []).compactMap(MessageDelta.init)
             guard !deltas.isEmpty else { break }
@@ -1571,6 +1594,7 @@ final class ThreadModel {
         case "generation_error":
             lastError = e.data["error"]?.string
             isGenerating = false
+            retryStatus = nil
             for id in accumulators.keys { finalizeStreaming(id) }
             earlyDeltas.removeAll()
             gapResyncTask?.cancel()
@@ -1578,7 +1602,10 @@ final class ThreadModel {
             gapResync.resetAll()
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
+        case "generation_stopped":
+            retryStatus = nil
         case "generation_completed":
+            retryStatus = nil
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }
             turnEndTick &+= 1
             scheduleCacheSave()

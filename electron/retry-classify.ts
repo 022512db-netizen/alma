@@ -59,7 +59,7 @@ export function fatalProviderError(error: unknown): FatalReason | null {
     if (/floating point nan|not-a-number/i.test(text)) return null;
     for (const r of links) {
         const s = typeof r.statusCode === 'number' ? r.statusCode : typeof r.status === 'number' ? r.status : undefined;
-        if (s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 409 && s !== 429) return 'client';
+        if (s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 409 && s !== 429 && s !== 499) return 'client';
     }
     return null;
 }

@@ -82,6 +82,8 @@ func classifyRetry(e *nodebridge.TurnError, now time.Time) retryBranch {
 	return b
 }
 
+var http499RE = regexp.MustCompile(`(?i)\b(?:http|status(?:\s+code)?)\s*:?\s*499\b|\b499\s+(?:client\s+closed|canceled|cancelled)`)
+
 // isRetryableTurnError is server.ts isRetryableError on the deserialized
 // error (IMAGE_INPUT_REJECTED / THINKING_BINDING_REJECTED are Node's own
 // rethrows, never Go's message).
@@ -102,6 +104,8 @@ func isRetryableTurnError(e *nodebridge.TurnError) bool {
 		return true
 	case strings.Contains(msg, "529") || strings.Contains(lower, "overloaded"):
 		return true
+	case http499RE.MatchString(msg):
+		return true
 	case strings.Contains(msg, "500") || strings.Contains(msg, "502") || strings.Contains(msg, "503") || strings.Contains(msg, "504") || strings.Contains(msg, "server_error"):
 		return true
 	case strings.Contains(msg, "ECONNRESET") || strings.Contains(msg, "ETIMEDOUT") || strings.Contains(msg, "fetch failed") || strings.Contains(msg, "network"):
@@ -113,9 +117,11 @@ func isRetryableTurnError(e *nodebridge.TurnError) bool {
 	case strings.Contains(lower, "floating point nan") || strings.Contains(lower, "not-a-number"):
 		return true
 	}
-	switch e.StatusCode {
-	case 429, 529, 500, 502, 503, 504:
-		return true
+	for _, r := range errChain(e) {
+		switch r.StatusCode {
+		case 429, 499, 529, 500, 502, 503, 504:
+			return true
+		}
 	}
 	return false
 }
@@ -195,7 +201,7 @@ func fatalProviderError(e *nodebridge.TurnError) string {
 		return ""
 	}
 	for _, r := range links {
-		if s := r.StatusCode; s != 0 && s >= 400 && s < 500 && s != 408 && s != 409 && s != 429 {
+		if s := r.StatusCode; s != 0 && s >= 400 && s < 500 && s != 408 && s != 409 && s != 429 && s != 499 {
 			return "client"
 		}
 	}

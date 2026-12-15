@@ -744,6 +744,11 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	if len(p.InsertOptions) > 0 && string(p.InsertOptions) != "null" {
 		t.insertOpts = append([]byte(nil), p.InsertOptions...) // rowlocal.go's shadow
 	}
+	if p.Retry != nil && (p.Retry.Attempt > 0 || p.Retry.Empty > 0) {
+		// An outer retry broadcast `generation_retry` before starting this
+		// attempt; clear it as soon as the retry streams real output.
+		t.retryShown.Store(true)
+	}
 	r.mu.Lock()
 	if r.turns == nil {
 		r.turns = map[string]*turn{}
@@ -955,6 +960,9 @@ type turn struct {
 	// Write would otherwise reset the streak forever (Discord: Jerry, 41
 	// timeouts in one turn).
 	wroteStep atomic.Bool
+	// retryShown: true while an active `generation_retry` notice has been
+	// broadcast for this turn and not yet cleared by streaming output.
+	retryShown atomic.Bool
 	// repeats: the turn's identical-tool-call guard (repeatcall.go), kept
 	// across auto-continue.
 	repeats repeatGuard
@@ -1569,6 +1577,29 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			})
 			onChunk = acpTrace.Observe
 		}
+		baseOnChunk := onChunk
+		onChunk = func(part ai.StreamPart) {
+			if isRetryClearingChunk(part) {
+				t.clearRetryStatus()
+			}
+			if baseOnChunk != nil {
+				baseOnChunk(part)
+			}
+		}
+		onRetry := func(ev ai.RetryEvent) {
+			if t.isAborted() || t.r == nil || t.r.Threads == nil {
+				return
+			}
+			wd.reset()
+			code, msg := retryErrorInfo(ev.Error)
+			if code == 0 {
+				code = ev.StatusCode
+			}
+			t.retryShown.Store(true)
+			t.r.broadcastRetryStatus(p.ThreadID, retryStatusPayload(
+				p.ThreadID, ev.Attempt, ev.MaxAttempts, code, msg, ev.Delay.Milliseconds(), time.Now(), retryLayerRequest,
+			))
+		}
 		streamCtx, brokenLeak := withDSMLBroken(streamCtx)
 		result := ai.StreamText(streamCtx, ai.StreamTextOptions{
 			Model: model,
@@ -1699,6 +1730,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			},
 			RepairToolCall: repairToolCall,
 			OnChunk:        onChunk,
+			OnRetry:        onRetry,
 			OnError:        t.onStreamError,
 			OnStepFinish: func(s *ai.StepResult) {
 				if acpTrace != nil {
@@ -1844,6 +1876,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), eff)
 			}
 			store := ai.UIMessage{ID: t.uiMessageID, Role: msg.Role, Metadata: msg.Metadata, Parts: eff}
+			if emittedDelta || hasStreamingOutputForRetryClear(eff) {
+				t.clearRetryStatus()
+			}
 			if hasUserVisibleOutput(eff) {
 				hasVisible = true
 			}

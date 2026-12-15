@@ -96,6 +96,7 @@ type StreamTextOptions struct {
 	Include          Include
 
 	OnChunk      func(StreamPart)
+	OnRetry      func(RetryEvent)
 	OnError      func(err any)
 	OnStepFinish func(*StepResult)
 	OnFinish     func(*EndEvent)
@@ -600,7 +601,7 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 	providerOptions := mergeProviderOptions(r.opts.ProviderOptions, ps.ProviderOptions)
 	stepStart := r.now()
 
-	call, err := Retry(r.ctx, RetrySettings{MaxRetries: r.maxRetries, Sleep: r.opts.Internal.RetrySleep},
+	call, err := Retry(r.ctx, RetrySettings{MaxRetries: r.maxRetries, Sleep: r.opts.Internal.RetrySleep, OnRetry: r.opts.OnRetry},
 		func() (*modelCall, error) {
 			return r.streamLanguageModelCall(stepModel, stepTools, toolOrder, toolChoice, stepInstr, stepMessages, stepHeaders, providerOptions)
 		})

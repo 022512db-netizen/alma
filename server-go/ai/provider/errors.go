@@ -69,13 +69,13 @@ type APICallError struct {
 	Cause             error
 }
 
-// NewAPICallError applies the default isRetryable rule (408, 409, 429, 5xx)
+// NewAPICallError applies the default isRetryable rule (408, 409, 429, 499, 5xx)
 // unless retryable is non-nil.
 func NewAPICallError(e APICallError, retryable *bool) *APICallError {
 	if retryable != nil {
 		e.IsRetryable = *retryable
 	} else {
-		e.IsRetryable = e.StatusCode != 0 && (e.StatusCode == 408 || e.StatusCode == 409 || e.StatusCode == 429 || e.StatusCode >= 500)
+		e.IsRetryable = e.StatusCode != 0 && (e.StatusCode == 408 || e.StatusCode == 409 || e.StatusCode == 429 || e.StatusCode == 499 || e.StatusCode >= 500)
 	}
 	return &e
 }

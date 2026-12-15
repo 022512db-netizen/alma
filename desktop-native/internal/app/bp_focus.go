@@ -325,10 +325,16 @@ func (a *App) bpFcPill(c *ui.Context, p *theme.Palette, gen bool) {
 			return
 		}
 		label := i18n.T("chat.typing", "Type a message...")
+		labelFg := fg
 		if gen {
-			label = i18n.T("chat.aiThinking", "Thinking...")
+			if r := a.y2RetryFor(a.current); r != nil {
+				label = r.label(y2RetryNow())
+				labelFg = y2RetryFg(p)
+			} else {
+				label = i18n.T("chat.aiThinking", "Thinking...")
+			}
 		}
-		ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…")
+		ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(labelFg).MaxLines(1).Ellipsis("…")
 		if gen {
 			cvLoadingOrb(c, p, 16)
 		}

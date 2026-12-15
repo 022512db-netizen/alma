@@ -80,7 +80,9 @@ type App struct {
 	nw     nwState       // another window, on a chat of its own (nw_window.go)
 	rcb    rcBrowseState // its folder browser (rc_browse.go)
 	n3a    n3aState      // replies, reactions, herdr chat cards (n3a_state.go)
-	y2     y2State       // typing indicator: compaction result, analysis stages (y2_origin.go)
+	y2         y2State                     // typing indicator: compaction result, analysis stages (y2_origin.go)
+	y2Retries  map[string]*y2UpstreamRetry // per-thread live upstream retry status (y2_upstream_retry.go)
+	y2RetrySeq int                         // bumps on retry status change to cancel stale countdown ticks
 
 	memNote memNotice // why memory found nothing (memory_notice.go)
 

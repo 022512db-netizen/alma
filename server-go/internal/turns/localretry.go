@@ -54,9 +54,12 @@ func (t *turn) localRetryOn() bool {
 // attempt goes on from, the wait before it, and the failed attempt's error
 // (a next attempt that cannot be built ends the turn with it).
 type localRetryPlan struct {
-	next nodebridge.TurnRetryState
-	wait time.Duration
-	err  *nodebridge.TurnError
+	next        nodebridge.TurnRetryState
+	wait        time.Duration
+	err         *nodebridge.TurnError
+	kind        string
+	attempt     int
+	maxAttempts int
 }
 
 // localAttemptCleanup is finalizeTurnError's head for the attempt's row.
@@ -133,7 +136,14 @@ func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebrid
 			t.localGiveUp(e, b.Kind, st.Attempt, resp)
 			return false
 		}
-		t.localRetry = &localRetryPlan{next: st, wait: emptyRetryDelay, err: e}
+		t.localRetry = &localRetryPlan{
+			next:        st,
+			wait:        emptyRetryDelay,
+			err:         e,
+			kind:        nodebridge.RetryEmpty,
+			attempt:     st.Empty + 1,
+			maxAttempts: maxEmptyStreamRetries,
+		}
 		return true
 	default:
 		canRetry := budgetFail(&st)
@@ -153,7 +163,14 @@ func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebrid
 		// The attempt finished a tool step before it failed (the row the
 		// next attempt resumes from moved the task on): a new streak.
 		next.Progressed = t.wroteStep.Load()
-		t.localRetry = &localRetryPlan{next: next, wait: time.Duration(delay * float64(time.Millisecond)), err: e}
+		t.localRetry = &localRetryPlan{
+			next:        next,
+			wait:        time.Duration(delay * float64(time.Millisecond)),
+			err:         e,
+			kind:        nodebridge.RetryRetryable,
+			attempt:     st.Attempt + 1,
+			maxAttempts: retryMax,
+		}
 		return true
 	}
 }
@@ -194,6 +211,23 @@ func localCapturedCandidate(captured *nodebridge.TurnError) *nodebridge.TurnErro
 func (r *Runner) continueLocal(t *turn) {
 	plan := t.localRetry
 	threadID, old := t.p.ThreadID, t.p.TurnID
+	if !t.isAborted() && !t.localTakenOver() {
+		code, msg := retryTurnErrorInfo(plan.err, plan.kind, "")
+		attempt, maxAttempts := plan.attempt, plan.maxAttempts
+		if attempt <= 0 {
+			attempt = max(2, plan.next.Attempt+1)
+		}
+		if maxAttempts <= 0 {
+			if plan.kind == nodebridge.RetryEmpty {
+				maxAttempts = maxEmptyStreamRetries
+			} else {
+				maxAttempts = retryMax
+			}
+		}
+		r.broadcastRetryStatus(threadID, retryStatusPayload(
+			threadID, attempt, maxAttempts, code, msg, plan.wait.Milliseconds(), time.Now(), retryLayerTurn,
+		))
+	}
 	timer := time.NewTimer(plan.wait)
 	select {
 	case <-t.ctx.Done():

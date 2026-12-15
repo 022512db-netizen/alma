@@ -1532,3 +1532,10 @@
 "Skip all permission prompts" = "跳过所有权限询问";
 "Update Alma on your computer to change permissions from here." = "请更新电脑上的 Alma 以在此切换权限模式。";
 "Lost touch with the computer while changing permissions for %@. Check the screen." = "为 %@ 切换权限时与电脑断开连接，请检查屏幕。";
+
+/* Live upstream retry status */
+"Upstream error" = "上游请求失败";
+"Upstream error (%lld) · retrying in %llds (%lld/%lld)…" = "上游返回 %1$lld，%2$lld 秒后重试（第 %3$lld/%4$lld 次）…";
+"Upstream error (%lld) · retrying (%lld/%lld)…" = "上游返回 %1$lld，正在第 %2$lld/%3$lld 次重试…";
+"%@ · retrying in %llds (%lld/%lld)…" = "%1$@，%2$lld 秒后重试（第 %3$lld/%4$lld 次）…";
+"%@ · retrying (%lld/%lld)…" = "%1$@，正在第 %2$lld/%3$lld 次重试…";

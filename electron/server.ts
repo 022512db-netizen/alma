@@ -8,6 +8,14 @@ import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWit
 import { cronNextRunAt } from './services/cronNextRun';
 import { GENERATION_RETRY_MAX, GenerationRetryBudget } from './services/generationRetryBudget';
 import { fatalProviderError } from './retry-classify';
+import {
+    buildRetryClearPayload,
+    buildRetryStatusPayload,
+    extractRetryErrorInfo,
+    hasStreamingOutputForRetryClear,
+    HTTP_499_MESSAGE_RE,
+    withStreamRetryObserver,
+} from './retry-status';
 import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
@@ -1702,6 +1710,8 @@ function isRetryableError(error: unknown): boolean {
     if (msg.includes('429') || lower.includes('rate limit')) return true;
     // Overloaded / capacity (Anthropic 529 + overloaded_error). These are transient.
     if (msg.includes('529') || lower.includes('overloaded')) return true;
+    // Upstream gateway / client-closed cancel (HTTP 499)
+    if (HTTP_499_MESSAGE_RE.test(msg)) return true;
     // Server errors (including SSE stream error events from OpenAI Responses API)
     if (msg.includes('500') || msg.includes('502') || msg.includes('503') || msg.includes('504') || msg.includes('server_error')) return true;
     // Network errors
@@ -1728,9 +1738,9 @@ function isRetryableError(error: unknown): boolean {
     // Match the message, never the status code: blanket-retrying 400 would spin
     // forever on requests that really are malformed.
     if (lower.includes('floating point nan') || lower.includes('not-a-number')) return true;
-    // Check for status code on the error object
-    const statusCode = (error as any).statusCode ?? (error as any).status;
-    if (statusCode === 429 || statusCode === 529 || statusCode === 500 || statusCode === 502 || statusCode === 503 || statusCode === 504) return true;
+    // Check for status code on the error object (or nested lastError/originalError)
+    const statusCode = (error as any).statusCode ?? (error as any).status ?? providerStatusCode(error);
+    if (statusCode === 429 || statusCode === 499 || statusCode === 529 || statusCode === 500 || statusCode === 502 || statusCode === 503 || statusCode === 504) return true;
     return false;
 }
 
@@ -32181,8 +32191,34 @@ ${memoryList}`;
                       id => acpSessionManager.getAcpToolParent(id)
                   )
                 : undefined;
+            const clearRetryStatus = () => {
+                if (!turn.retryStatusShown) return;
+                turn.retryStatusShown = false;
+                this.broadcastThreadSync('generation_retry', buildRetryClearPayload(threadId));
+            };
+            const observeRetryModel = <T extends LanguageModel>(m: T): T =>
+                withStreamRetryObserver(m, {
+                    onRetry: obs => {
+                        if (turn.abortController.signal.aborted) return;
+                        this.generationTimerResetRefs.get(threadId)?.current?.();
+                        turn.retryStatusShown = true;
+                        this.broadcastThreadSync(
+                            'generation_retry',
+                            buildRetryStatusPayload({
+                                threadId,
+                                attempt: obs.attempt,
+                                maxAttempts: obs.maxAttempts,
+                                statusCode: obs.statusCode,
+                                message: obs.message,
+                                retryInMs: obs.retryInMs,
+                                layer: 'request',
+                            })
+                        );
+                    },
+                });
+            const observedAiModel = observeRetryModel(aiModel);
             const streamTextOptions = {
-                model: aiModel,
+                model: observedAiModel,
                 instructions: systemWithCache,
                 messages: turnMessages,
                 headers: {
@@ -32303,7 +32339,7 @@ ${memoryList}`;
                     turn.lastSentModelMessages = latestStepInputMessages;
                     const nextFastMode = modelServiceTiers?.includes('priority') ? resolveCurrentFastMode() : activeFastMode;
                     const stepModelOverride =
-                        nextFastMode !== activeFastMode ? { model: withServiceTierOverride(aiModel, modelServiceTiers, nextFastMode) } : {};
+                        nextFastMode !== activeFastMode ? { model: observeRetryModel(withServiceTierOverride(aiModel, modelServiceTiers, nextFastMode)) } : {};
                     return {
                         ...stepResult,
                         ...stepModelOverride,
@@ -32779,6 +32815,9 @@ ${memoryList}`;
                 const effectiveParts: UIPart[] = injectionBuf && injectionBuf.length ? this.mergeInjectedParts(cleanedParts, injectionBuf) : cleanedParts;
                 const effectiveStoreMessage: UIMessage =
                     effectiveParts === cleanedParts ? storeMessage : ({ ...uiMessage, parts: effectiveParts } as UIMessage);
+                if (turn.retryStatusShown && hasStreamingOutputForRetryClear(effectiveParts as Array<{ type?: string; text?: string }>)) {
+                    clearRetryStatus();
+                }
                 if (hasUserVisibleAssistantOutput(effectiveStoreMessage)) {
                     hasVisibleAssistantOutput = true;
                 }
@@ -33821,6 +33860,18 @@ ${memoryList}`;
                             return;
                         }
                         // Small delay before retry
+                        turn.retryStatusShown = true;
+                        this.broadcastThreadSync(
+                            'generation_retry',
+                            buildRetryStatusPayload({
+                                threadId,
+                                attempt: emptyStreamRetryCount + 1,
+                                maxAttempts: MAX_EMPTY_STREAM_RETRIES,
+                                message: 'Empty response',
+                                retryInMs: 500,
+                                layer: 'turn',
+                            })
+                        );
                         await new Promise(resolve => setTimeout(resolve, 500));
                         // The empty attempt's bubble is discarded, but a compaction it
                         // ran before sending is persisted: retry on the compacted view,
@@ -33873,6 +33924,20 @@ ${memoryList}`;
                         const retryAfter = getRetryAfterMs((error as any).originalError ?? error);
                         const delay = retryAfter !== null ? Math.min(Math.max(retryAfter, backoff), 60_000) : backoff;
                         console.log(`[RETRY] Waiting ${delay}ms before retry...${retryAfter !== null ? ` (Retry-After: ${retryAfter}ms)` : ''}`);
+                        const retryInfo = extractRetryErrorInfo(error, { describeTimeout: describeStreamTimeout });
+                        turn.retryStatusShown = true;
+                        this.broadcastThreadSync(
+                            'generation_retry',
+                            buildRetryStatusPayload({
+                                threadId,
+                                attempt: retryBudget.attempt + 1,
+                                maxAttempts: GENERATION_RETRY_MAX,
+                                statusCode: retryInfo.statusCode,
+                                message: retryInfo.message,
+                                retryInMs: delay,
+                                layer: 'turn',
+                            })
+                        );
                         // Reset the abort controller for retry
                         this.activeGenerations.delete(threadId);
                         this.generationTimerResetRefs.delete(threadId);

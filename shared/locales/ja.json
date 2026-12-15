@@ -415,6 +415,13 @@
         "compose": "作成",
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",
+        "retry": {
+            "upstreamError": "上流エラー",
+            "statusCountdown": "上流エラー ({{code}}) · {{seconds}}秒後に再試行 ({{attempt}}/{{max}})…",
+            "statusRetrying": "上流エラー ({{code}}) · 再試行中 ({{attempt}}/{{max}})…",
+            "reasonCountdown": "{{reason}} · {{seconds}}秒後に再試行 ({{attempt}}/{{max}})…",
+            "reasonRetrying": "{{reason}} · 再試行中 ({{attempt}}/{{max}})…"
+        },
         "followBottom": "下に向かう",
         "followLiveReply": "リアルタイム返信を追う",
         "followNewMessages": "{{count}} 件の新しいメッセージへ",

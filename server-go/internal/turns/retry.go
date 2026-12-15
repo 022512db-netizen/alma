@@ -134,6 +134,7 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 		return resp, true
 	}
 	var wait time.Duration
+	var attempt, maxAttempts int
 	switch fr.Retry {
 	case nodebridge.RetryEmpty:
 		st.Empty++
@@ -144,6 +145,7 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 			return
 		}
 		wait = emptyRetryDelay
+		attempt, maxAttempts = st.Empty+1, maxEmptyStreamRetries
 	case nodebridge.RetryRetryable:
 		canRetry := budgetFail(&st)
 		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)", fr.ErrorType, st.Attempt, retryMax, st.Failures)
@@ -164,11 +166,16 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 		}
 		log.Printf("[RETRY] Waiting %sms before retry...%s", jsMs(delay), suffix)
 		wait = time.Duration(delay * float64(time.Millisecond))
+		attempt, maxAttempts = st.Attempt+1, retryMax
 	default:
 		log.Printf("[turns] thread %s: unknown retry %q, giving up", threadID, fr.Retry)
 		call(nodebridge.RetryOpGiveUp)
 		return
 	}
+	code, msg := retryTurnErrorInfo(gerr, fr.Retry, fr.ErrorType)
+	r.broadcastRetryStatus(threadID, retryStatusPayload(
+		threadID, attempt, maxAttempts, code, msg, wait.Milliseconds(), time.Now(), retryLayerTurn,
+	))
 	timer := time.NewTimer(wait)
 	<-timer.C
 	// The next attempt's facts are this one's (none when Go did not enter

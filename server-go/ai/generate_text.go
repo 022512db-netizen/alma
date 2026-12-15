@@ -34,6 +34,7 @@ type GenerateTextOptions struct {
 	Include             Include
 	IncludeResponseBody bool
 
+	OnRetry      func(RetryEvent)
 	OnStepFinish func(*StepResult)
 	OnFinish     func(*EndEvent)
 
@@ -175,7 +176,7 @@ func GenerateText(ctx context.Context, opts GenerateTextOptions) (*GenerateTextR
 			ToolChoice: prepareToolChoice(toolChoice), ProviderOptions: mergeProviderOptions(opts.ProviderOptions, ps.ProviderOptions)}
 
 		stepStart := now()
-		res, err := Retry(ctx, RetrySettings{MaxRetries: maxRetries, Sleep: opts.Internal.RetrySleep},
+		res, err := Retry(ctx, RetrySettings{MaxRetries: maxRetries, Sleep: opts.Internal.RetrySleep, OnRetry: opts.OnRetry},
 			func() (*provider.GenerateResult, error) { return stepModel.DoGenerate(ctx, co) })
 		if err != nil {
 			return nil, err

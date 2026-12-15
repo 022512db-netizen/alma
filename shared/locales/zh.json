@@ -415,6 +415,13 @@
         "compose": "撰写",
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",
+        "retry": {
+            "upstreamError": "上游请求失败",
+            "statusCountdown": "上游返回 {{code}}，{{seconds}} 秒后重试（第 {{attempt}}/{{max}} 次）…",
+            "statusRetrying": "上游返回 {{code}}，正在第 {{attempt}}/{{max}} 次重试…",
+            "reasonCountdown": "{{reason}}，{{seconds}} 秒后重试（第 {{attempt}}/{{max}} 次）…",
+            "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重试…"
+        },
         "followBottom": "跟随底部",
         "followLiveReply": "跟随实时回复",
         "followNewMessages": "查看 {{count}} 条新消息",

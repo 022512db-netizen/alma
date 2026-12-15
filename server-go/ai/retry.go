@@ -15,6 +15,16 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 )
 
+// RetryEvent describes a retryable failure reported right before Retry sleeps
+// through the backoff delay.
+type RetryEvent struct {
+	Attempt     int           // 1-based upcoming attempt number (e.g. 2 of 3)
+	MaxAttempts int           // total attempts including the initial try (MaxRetries + 1)
+	Delay       time.Duration // backoff duration before the upcoming attempt
+	StatusCode  int           // HTTP status code when available, else 0
+	Error       error         // the failure that triggered this retry
+}
+
 // RetrySettings configures retryWithExponentialBackoffRespectingRetryHeaders.
 type RetrySettings struct {
 	MaxRetries    int
@@ -22,6 +32,8 @@ type RetrySettings struct {
 	BackoffFactor float64       // default 2
 	// Sleep is the delay function (tests); it returns ctx.Err() on abort.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// OnRetry is called immediately before sleeping for a retryable failure.
+	OnRetry func(RetryEvent)
 }
 
 func defaultSleep(ctx context.Context, d time.Duration) error {
@@ -109,6 +121,14 @@ func retryDelay(err error, backoff time.Duration) time.Duration {
 	return backoff
 }
 
+func retryStatusCode(err error) int {
+	var a *provider.APICallError
+	if errors.As(err, &a) && a != nil {
+		return a.StatusCode
+	}
+	return 0
+}
+
 // Retry runs f with exponential backoff, retrying retryable APICallErrors
 // and honoring retry-after(-ms) headers (prepareRetries).
 func Retry[T any](ctx context.Context, s RetrySettings, f func() (T, error)) (T, error) {
@@ -142,7 +162,17 @@ func Retry[T any](ctx context.Context, s RetrySettings, f func() (T, error)) (T,
 				Reason: "maxRetriesExceeded", Errors: errs, LastError: err}
 		}
 		if isRetryable(err) {
-			if serr := sleep(ctx, retryDelay(err, delay)); serr != nil {
+			wait := retryDelay(err, delay)
+			if s.OnRetry != nil {
+				s.OnRetry(RetryEvent{
+					Attempt:     try + 1,
+					MaxAttempts: s.MaxRetries + 1,
+					Delay:       wait,
+					StatusCode:  retryStatusCode(err),
+					Error:       err,
+				})
+			}
+			if serr := sleep(ctx, wait); serr != nil {
 				return zero, serr
 			}
 			delay = time.Duration(float64(delay) * factor)

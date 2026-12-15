@@ -96,3 +96,86 @@ func TestRetryStopsOnWhatCannotPass(t *testing.T) {
 		t.Fatalf("a plain 429 is retried: %d attempts", n)
 	}
 }
+
+func TestRetryOnRetryCallbackAndHTTP499(t *testing.T) {
+	// HTTP 499 is retryable by default in NewAPICallError (upstream gateway / client-closed cancel).
+	e499 := provider.NewAPICallError(provider.APICallError{Message: "Client Closed Request", StatusCode: 499}, nil)
+	if !e499.IsRetryable {
+		t.Fatalf("HTTP 499 should be retryable by default")
+	}
+	// HTTP 400 / 401 remain non-retryable.
+	if provider.NewAPICallError(provider.APICallError{Message: "Unauthorized", StatusCode: 401}, nil).IsRetryable {
+		t.Fatalf("HTTP 401 must remain non-retryable")
+	}
+
+	var events []string
+	var retryEvents []RetryEvent
+	s := RetrySettings{
+		MaxRetries: 2,
+		OnRetry: func(ev RetryEvent) {
+			events = append(events, "retry")
+			retryEvents = append(retryEvents, ev)
+		},
+		Sleep: func(_ context.Context, d time.Duration) error {
+			events = append(events, "sleep")
+			return nil
+		},
+	}
+
+	n := 0
+	v, err := Retry(context.Background(), s, func() (string, error) {
+		n++
+		switch n {
+		case 1:
+			return "", e499
+		case 2:
+			return "", provider.NewAPICallError(provider.APICallError{
+				Message:         "Internal Server Error",
+				StatusCode:      500,
+				ResponseHeaders: map[string]string{"retry-after": "3"},
+			}, nil)
+		default:
+			return "ok", nil
+		}
+	})
+	if err != nil || v != "ok" {
+		t.Fatalf("got (%q, %v), want (ok, nil)", v, err)
+	}
+	// OnRetry must fire strictly BEFORE Sleep on every retry.
+	wantOrder := []string{"retry", "sleep", "retry", "sleep"}
+	if len(events) != len(wantOrder) {
+		t.Fatalf("events %v, want %v", events, wantOrder)
+	}
+	for i := range wantOrder {
+		if events[i] != wantOrder[i] {
+			t.Fatalf("events %v, want %v", events, wantOrder)
+		}
+	}
+	if len(retryEvents) != 2 {
+		t.Fatalf("retryEvents %d, want 2", len(retryEvents))
+	}
+	if retryEvents[0].Attempt != 2 || retryEvents[0].MaxAttempts != 3 || retryEvents[0].StatusCode != 499 || retryEvents[0].Delay != 2*time.Second {
+		t.Fatalf("event[0] = %+v", retryEvents[0])
+	}
+	if retryEvents[1].Attempt != 3 || retryEvents[1].MaxAttempts != 3 || retryEvents[1].StatusCode != 500 || retryEvents[1].Delay != 3*time.Second {
+		t.Fatalf("event[1] = %+v", retryEvents[1])
+	}
+
+	// Network error (StatusCode 0, IsRetryable true) also emits OnRetry.
+	var netEvents []RetryEvent
+	netAttempt := 0
+	_, err = Retry(context.Background(), RetrySettings{
+		MaxRetries: 1,
+		OnRetry:    func(ev RetryEvent) { netEvents = append(netEvents, ev) },
+		Sleep:      func(context.Context, time.Duration) error { return nil },
+	}, func() (int, error) {
+		netAttempt++
+		if netAttempt == 1 {
+			return 0, &provider.APICallError{Message: "Cannot connect to API: connection reset by peer", IsRetryable: true}
+		}
+		return 1, nil
+	})
+	if err != nil || len(netEvents) != 1 || netEvents[0].StatusCode != 0 || netEvents[0].Attempt != 2 || netEvents[0].MaxAttempts != 2 {
+		t.Fatalf("network retry: err=%v events=%+v", err, netEvents)
+	}
+}

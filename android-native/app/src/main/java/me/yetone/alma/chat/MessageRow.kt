@@ -1167,7 +1167,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                 }
                 if (cut != null && seamAt == null) compaction?.let { CompactionRow(it) }
             }
-            if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current) {
+            if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null) {
                 ThinkingIndicator()
             }
             // A routine she made this turn ends the reply as a card.

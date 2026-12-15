@@ -1144,8 +1144,8 @@ struct ChatView: View {
                                         // A pat with no message after it yet.
                                         PersonalPatLines(count: pats.tail.count)
                                         // The personal chat murmurs by her badge instead.
-                                        if !personalChat, model.isGenerating, model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
-                                            ThinkingIndicator().padding(.horizontal, Theme.Spacing.gutter)
+                                        if !personalChat, model.isGenerating, model.retryStatus != nil || model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
+                                            ThinkingIndicator(retry: model.retryStatus).padding(.horizontal, Theme.Spacing.gutter)
                                         }
                                         if let err = model.lastError {
                                             // A message that never left: change it or drop it, not only resend.
@@ -2033,20 +2033,40 @@ private struct EmptyThreadHint: View {
     }
 }
 
-/// While a reply has no parts yet: the desktop's thinking orb beside a
-/// shimmering "Thinking…", in place of three blinking dots.
+/// While a reply has no parts yet (or while an upstream retry is in progress):
+/// the desktop's thinking orb beside either a shimmering "Thinking…" or the
+/// live amber retry countdown status.
 struct ThinkingIndicator: View {
+    var retry: RetryStatus? = nil
+
     var body: some View {
-        HStack(spacing: 8) {
-            ThinkingOrb(size: 16)
-            Text("Thinking…")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .shimmer(active: true)
+        if let retry {
+            TimelineView(.explicit(retry.countdownSchedule())) { ctx in
+                let label = retry.formattedLabel(now: ctx.date)
+                HStack(spacing: 8) {
+                    ThinkingOrb(size: 16)
+                    Text(label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Theme.Personal.ochre)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+            }
+        } else {
+            HStack(spacing: 8) {
+                ThinkingOrb(size: 16)
+                Text("Thinking…")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .shimmer(active: true)
+            }
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Thinking")
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Thinking")
     }
 }
 

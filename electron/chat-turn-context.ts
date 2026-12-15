@@ -187,6 +187,8 @@ export interface TurnContext {
     systemPromptForRecovery: string;
     thinkingDisabledForGeneration: boolean;
     lastSentModelMessages: ModelMessage[] | undefined;
+    /** True while a `generation_retry` status has been broadcast and not yet cleared by output. */
+    retryStatusShown?: boolean;
     /** G7c: why `messages` is no longer what a database read builds (a retry's fold, a token-limit compaction). */
     goPrepareEdited?: string;
 }

@@ -416,6 +416,13 @@
         "compose": "Написать",
         "aiAvatarLabel": "A",
         "aiThinking": "Думает…",
+        "retry": {
+            "upstreamError": "Ошибка сервера",
+            "statusCountdown": "Ошибка сервера ({{code}}) · повтор через {{seconds}}с ({{attempt}}/{{max}})…",
+            "statusRetrying": "Ошибка сервера ({{code}}) · повторная попытка ({{attempt}}/{{max}})…",
+            "reasonCountdown": "{{reason}} · повтор через {{seconds}}с ({{attempt}}/{{max}})…",
+            "reasonRetrying": "{{reason}} · повторная попытка ({{attempt}}/{{max}})…"
+        },
         "followBottom": "Следовать за концом",
         "followLiveReply": "Следовать за ответом",
         "followNewMessages": "Перейти к новым: {{count}}",

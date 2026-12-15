@@ -416,6 +416,13 @@
         "compose": "Compose",
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",
+        "retry": {
+            "upstreamError": "Upstream error",
+            "statusCountdown": "Upstream error ({{code}}) · retrying in {{seconds}}s ({{attempt}}/{{max}})…",
+            "statusRetrying": "Upstream error ({{code}}) · retrying ({{attempt}}/{{max}})…",
+            "reasonCountdown": "{{reason}} · retrying in {{seconds}}s ({{attempt}}/{{max}})…",
+            "reasonRetrying": "{{reason}} · retrying ({{attempt}}/{{max}})…"
+        },
         "followBottom": "Follow bottom",
         "followLiveReply": "Follow live reply",
         "followNewMessages": "Jump to {{count}} new",

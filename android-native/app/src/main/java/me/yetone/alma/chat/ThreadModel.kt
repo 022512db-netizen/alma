@@ -107,6 +107,8 @@ class ThreadModel private constructor(
     var loaded by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
     var lastError by mutableStateOf<String?>(null); private set
+    /** Active upstream retry status (HTTP 499/5xx/429/network backoff); null outside retries. */
+    var retryStatus by mutableStateOf<RetryStatus?>(null); private set
     var streamTick by mutableIntStateOf(0); private set
     var turnEndTick by mutableIntStateOf(0); private set
     var sendTick by mutableIntStateOf(0); private set
@@ -401,6 +403,10 @@ class ThreadModel private constructor(
 
     /** The server's connect-time `generating_snapshot`, which lists the threads still compacting. */
     fun applyGeneratingSnapshot(data: JsonValue) {
+        data["ids"]?.array?.let { ids ->
+            val on = ids.any { it.string == threadId }
+            if (!on) retryStatus = null
+        }
         val compacting = CompactionHeal.snapshotSaysCompacting(data, threadId) ?: return
         if (compacting) {
             if (compaction != Compaction.Running) updateCompaction(Compaction.Running)
@@ -1324,8 +1330,12 @@ class ThreadModel private constructor(
                 val on = e.data["isGenerating"]?.bool ?: false
                 val reason = e.data["reason"]?.string
                 setGeneratingLive(on)
-                if (on) noteStreamActivity()
+                if (on) {
+                    retryStatus = null
+                    noteStreamActivity()
+                }
                 if (!on && reason != "reset") {
+                    retryStatus = null
                     for (id in accumulators.keys.toList()) finalizeStreaming(id)
                     earlyDeltas.clear()
                     gapResyncJob?.cancel()
@@ -1336,12 +1346,23 @@ class ThreadModel private constructor(
                     drainQueue()
                 }
             }
+            "generation_retry" -> {
+                noteStreamActivity()
+                when (val parsed = RetryStatus.parse(e.data)) {
+                    is RetryStatus.Parsed.Set -> retryStatus = parsed.status
+                    RetryStatus.Parsed.Clear -> retryStatus = null
+                    null -> Unit
+                }
+            }
             "message_added" -> {
                 noteStreamActivity()
                 val m = ChatMessage.from(e.data)
                 if (m == null) {
                     Log.chat.error("message_added without a usable payload: ${e.data.obj?.keys?.sorted()?.joinToString(",") ?: ""}")
                     return
+                }
+                if (m.role == MessageRole.Assistant && RetryStatus.hasOutputToClear(m.parts)) {
+                    retryStatus = null
                 }
                 m.metadata.optimisticId?.let { acknowledge(it) }
                 ledger.markLiveWrite(m.id)
@@ -1357,6 +1378,7 @@ class ThreadModel private constructor(
             }
             "message_delta" -> {
                 noteStreamActivity()
+                retryStatus = null
                 val id = e.data["messageId"]?.string ?: return
                 val deltas = (e.data["deltas"]?.array ?: emptyList()).mapNotNull { MessageDelta.from(it) }
                 if (deltas.isEmpty()) return
@@ -1431,6 +1453,7 @@ class ThreadModel private constructor(
             "generation_error" -> {
                 lastError = e.data["error"]?.string
                 isGenerating = false
+                retryStatus = null
                 for (id in accumulators.keys.toList()) finalizeStreaming(id)
                 earlyDeltas.clear()
                 gapResyncJob?.cancel()
@@ -1439,7 +1462,11 @@ class ThreadModel private constructor(
                 // After a failed reply, what waits is the reader's to send.
                 if (queued.isNotEmpty()) holdQueue = true
             }
+            "generation_stopped" -> {
+                retryStatus = null
+            }
             "generation_completed" -> {
+                retryStatus = null
                 e.data["assistantMessageId"]?.string?.let { finalizeStreaming(it) }
                 turnEndTick += 1
                 scheduleCacheSave()

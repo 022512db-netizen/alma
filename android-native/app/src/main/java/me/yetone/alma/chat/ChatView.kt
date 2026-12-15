@@ -931,8 +931,8 @@ fun ChatView(
                                 // whatever came last.
                                 if (personalChat) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 // The personal chat murmurs by her badge instead.
-                                if (!personalChat && model.isGenerating && messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole }) {
-                                    ThinkingIndicator(Modifier.padding(horizontal = Theme.Spacing.gutter))
+                                if (!personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })) {
+                                    ThinkingIndicator(retry = model.retryStatus, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
                                 }
                                 model.lastError?.let { err ->
                                     // A message that never left: change it or drop it, not only resend.
@@ -1326,18 +1326,40 @@ private fun EmptyThreadHint() {
 }
 
 /**
- * While a reply has no parts yet: the desktop's thinking orb beside a
- * shimmering "Thinking…", in place of three blinking dots.
+ * While a reply has no parts yet (or while an upstream retry is in progress):
+ * the desktop's thinking orb beside either a shimmering "Thinking…" or the
+ * live amber retry countdown status.
  */
 @Composable
-fun ThinkingIndicator(modifier: Modifier = Modifier) {
-    Row(
-        modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = "Thinking" },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ThinkingOrb(16.dp)
-        T("Thinking…", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true))
+fun ThinkingIndicator(modifier: Modifier = Modifier, retry: RetryStatus? = null) {
+    if (retry != null) {
+        var nowMs by remember(retry) { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(retry) {
+            while (nowMs < retry.retryAtMs) {
+                val rem = retry.retryAtMs - nowMs
+                val step = (rem % 1000L).let { if (it <= 0L) 1000L else it }.coerceAtLeast(100L)
+                delay(step)
+                nowMs = System.currentTimeMillis()
+            }
+        }
+        val label = retry.formattedLabel(nowMs = nowMs)
+        Row(
+            modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = label },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ThinkingOrb(16.dp)
+            T(label, IosFont.subheadline.medium, Theme.Personal.ochre, maxLines = 1)
+        }
+    } else {
+        Row(
+            modifier.padding(vertical = 4.dp).clearAndSetSemantics { contentDescription = "Thinking" },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ThinkingOrb(16.dp)
+            T("Thinking…", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true))
+        }
     }
 }
 

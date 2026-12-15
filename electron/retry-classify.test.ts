@@ -28,6 +28,7 @@ describe('fatalProviderError', () => {
     });
     it('retries what may pass', () => {
         expect(fatalProviderError(Object.assign(new Error('Too Many Requests'), { statusCode: 429 }))).toBeNull();
+        expect(fatalProviderError(Object.assign(new Error('Client Closed Request'), { statusCode: 499 }))).toBeNull();
         expect(fatalProviderError(Object.assign(new Error('Bad gateway'), { statusCode: 502 }))).toBeNull();
         expect(fatalProviderError(Object.assign(new Error('Request timeout'), { statusCode: 408 }))).toBeNull();
         expect(fatalProviderError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))).toBeNull();
