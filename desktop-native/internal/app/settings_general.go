@@ -41,7 +41,6 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-screen-context":     true,
 	"settings-general-ambient-mode":       true,
 	"settings-general-title-instructions": true,
-	"settings-general-tool-thinking":      true,
 	"settings-general-plugin-badge":       true,
 	"settings-general-agent-sleep":        true,
 	"settings-general-logs":               true,
@@ -58,7 +57,10 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				title: T("settings.toolModel.title", "Tool Model"),
 				desc:  T("settings.generalShort.toolModel", "For titles, memory and other background tasks"),
 				link:  "https://alma.now/docs/settings/general#tool-model",
-				below: func() { a.modelSelector(c, p, &s.toolPick, false) },
+				below: func() {
+					a.modelSelector(c, p, &s.toolPick, false)
+					s.toolThinkingRow(c, p)
+				},
 			}))
 			vision := s.on("visionModel.enabled")
 			spec := sRowSpec{
@@ -239,8 +241,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.toggleRow(c, p, "settings-general-title-follows", "chat.titleFollowsConversation",
 				T("settings.toolModel.titleFollows", "Update titles as the conversation moves on"), "", false)
 			a.ux25TitleInstructions(c, p) // ux25_titleprompt.go
-			s.toolThinkingRow(c, p)
-			a.hslRow(c, p) // hds_sleep_setting.go
+			a.hslRow(c, p)                // hds_sleep_setting.go
 			badge := T("settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar")
 			a2Mark(c, p, "settings-general-plugin-badge", sRow(c.Key("plugin-badge"), p, badge, "", func() {
 				if on := sbPluginBadgeOn(); sSwitch(c, p, badge, on) {
@@ -907,7 +908,8 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 
 // toolThinkingRow is settings.toolModel.thinking: how much the tool model's
 // calls (titles, tool picks, memory) may think. Least, the default, keeps
-// them fast (Discord: tangcuyu).
+// them fast. Drawn right under the Tool Model picker inside the Tool Model
+// row so it can be set alongside the model (Discord: tangcuyu).
 func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	const path = "toolModel.thinking"
@@ -921,12 +923,18 @@ func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
 		{"high", T("settings.toolModel.thinkingHigh", "High")},
 		{"model", T("settings.toolModel.thinkingModel", "Model default")},
 	}
-	a2Mark(c, p, "settings-general-tool-thinking", sRowOf(c.Key("tool-thinking"), p, sRowSpec{
-		title: T("settings.toolModel.thinking", "Tool model thinking"),
-		control: func() {
+	row := ui.Row(c.Key("tool-thinking")).
+		Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).
+		Padding(sgStep4, sgCardPadX).Margin(-sgStep4, -sgCardPadX).Radius(sgRadius)
+	a2Mark(c, p, "settings-general-tool-thinking", row.Children(func() {
+		sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0)).Children(func() {
+			ui.Text(c, T("settings.toolModel.thinking", "Tool model thinking")).
+				FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+		})
+		sgMark(sgProbeRowCtl, ui.Row(c).Shrink(0).AlignItems(ui.Center).Justify(ui.End)).Children(func() {
 			if v, ok := sSegmented(c, p, "settings-general-tool-thinking", cur, opts); ok && v != cur {
 				s.set(path, v)
 			}
-		},
+		})
 	}))
 }

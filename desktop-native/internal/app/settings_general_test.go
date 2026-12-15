@@ -1,10 +1,13 @@
 package app
 
 import (
+	"net/http"
 	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // generalSearchCases are a query for each row on General and the anchor
@@ -153,5 +156,113 @@ func TestSettingsCmdFFromTextField(t *testing.T) {
 	sh.frames(3)
 	if sh.a.sw.search != "dock" {
 		t.Fatalf("search = %q after ⌘F and typing", sh.a.sw.search)
+	}
+}
+
+// Tool model thinking lives directly inside the Tool Model block under
+// Settings → General → Models (not inside the collapsed Advanced fold),
+// without duplicating it in Advanced, and persists toolModel.thinking
+// (Discord: tangcuyu).
+func TestSettingsGeneralToolThinkingInModelsCard(t *testing.T) {
+	sAdvOpen = map[string]bool{}
+	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
+	sh := newSettingsHarnessWith(t, "general", 2400, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/providers":
+			w.Write([]byte(`[{"id":"p1","name":"OpenAI","type":"openai","enabled":true,"apiKey":"sk-test"}]`))
+			return true
+		case "/api/providers/p1/models":
+			w.Write([]byte(`{"models":[{"id":"gpt-5-mini","name":"GPT-5 Mini"}]}`))
+			return true
+		}
+		return false
+	})
+	sh.a.settingsTree = map[string]any{
+		"general":   map[string]any{"theme": "light"},
+		"toolModel": map[string]any{"model": "p1:gpt-5-mini"},
+	}
+	sh.a.sw.begin(sh.a.settingsTree)
+	sh.frames(30)
+
+	// Visible right inside the Tool Model block while Advanced stays shut.
+	toolRect, ok := sh.tt.Find("Tool Model")
+	if !ok {
+		t.Fatalf("no Tool Model row: %q", sh.tt.Texts())
+	}
+	pickerRect, ok := sh.tt.Find("gpt-5-mini")
+	if !ok {
+		t.Fatalf("no Tool Model picker: %q", sh.tt.Texts())
+	}
+	thinkRect, ok := sh.tt.Find("Tool model thinking")
+	if !ok {
+		t.Fatalf("Tool model thinking not shown while Advanced is shut: %q", sh.tt.Texts())
+	}
+	visionRect, ok := sh.tt.Find("Vision Model")
+	if !ok {
+		t.Fatalf("no Vision Model row: %q", sh.tt.Texts())
+	}
+	if !(toolRect.Y < pickerRect.Y && pickerRect.Y < thinkRect.Y && thinkRect.Y < visionRect.Y) {
+		t.Fatalf("unexpected vertical order: tool=%.1f picker=%.1f thinking=%.1f vision=%.1f",
+			toolRect.Y, pickerRect.Y, thinkRect.Y, visionRect.Y)
+	}
+	for _, opt := range []string{"Least", "Medium", "High", "Model default"} {
+		if !sh.tt.HasText(opt) {
+			t.Errorf("missing thinking option %q: %q", opt, sh.tt.Texts())
+		}
+	}
+
+	// Opening Advanced must not draw a duplicate copy.
+	sh.click(t, "Advanced")
+	sh.frames(30)
+	if n := len(sh.tt.FindAll("Tool model thinking")); n != 1 {
+		t.Fatalf("Tool model thinking appeared %d times with Advanced open, want 1", n)
+	}
+
+	// Clicking an effort option saves toolModel.thinking unchanged.
+	sh.click(t, "Medium")
+	sh.waitPut(t, 1)
+	sh.mu.Lock()
+	tm, _ := sh.puts[0]["toolModel"].(map[string]any)
+	sh.mu.Unlock()
+	if tm["thinking"] != "medium" {
+		t.Fatalf("saved toolModel = %v, want thinking=medium", tm)
+	}
+	sh.click(t, "Model default")
+	sh.waitPut(t, 2)
+	sh.mu.Lock()
+	tm, _ = sh.puts[1]["toolModel"].(map[string]any)
+	sh.mu.Unlock()
+	if tm["thinking"] != "model" {
+		t.Fatalf("saved toolModel = %v, want thinking=model", tm)
+	}
+
+	// Searching in English and Chinese jumps directly without opening Advanced.
+	for _, tc := range []struct{ lang, query string }{
+		{"en", "Tool model thinking effort"},
+		{"zh", "工具模型思考强度"},
+	} {
+		i18n.SetLanguage(tc.lang)
+		sAdvOpen = map[string]bool{}
+		var hit *settingsHit
+		for _, h := range sh.a.settingsSearch(tc.query) {
+			if h.tab == "general" && h.anchor == "settings-general-tool-thinking" {
+				h := h
+				hit = &h
+				break
+			}
+		}
+		if hit == nil {
+			t.Errorf("lang=%s query=%q: no hit for settings-general-tool-thinking", tc.lang, tc.query)
+			continue
+		}
+		sh.a.settingsJump(*hit)
+		sh.frames(3)
+		if a2Anc.id != "settings-general-tool-thinking" || a2Anc.reveal {
+			t.Errorf("lang=%s query=%q: anchor not drawn (id=%q reveal=%v)", tc.lang, tc.query, a2Anc.id, a2Anc.reveal)
+		}
+		if sAdvOpen["general"] {
+			t.Errorf("lang=%s query=%q: jump opened Advanced", tc.lang, tc.query)
+		}
+		sh.frames(300)
 	}
 }
