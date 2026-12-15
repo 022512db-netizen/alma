@@ -65,7 +65,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	sel := ps.sel
 	pane := sel.Pane
 	st := s.store.State()
-	showScreen := func() { ps.mode = "screen" }
+	showScreen := func() { a.hdcSetPaneMode(sel, ps, "screen", false) }
 
 	// Claude Code keeps /status, /cost and /help out of the transcript: the
 	// chat shows such a command itself, until the transcript has it.

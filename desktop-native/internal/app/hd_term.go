@@ -20,19 +20,25 @@ import (
 const artTermAgentID = "\x00agent"
 
 // artHdAgentTerm is the selected herdr pane's screen and the agent's name
-// when the dock is that pane's and the pane opens as a chat; nil else.
+// when the dock is that pane's, the pane opens as a chat, and its terminal
+// is not already shown in the main pane; nil else.
 func (a *App) artHdAgentTerm(s *artState) (*hdtPane, string) {
 	if !s.hd {
 		return nil, ""
 	}
 	// The selected pane's, bound or not: its screen needs no workspace.
 	sel := a.hdcSelection()
-	if sel == nil || sel.Backend == nil || sel.Pane.Cwd == "" {
+	if sel == nil || sel.Backend == nil || sel.Pane.Cwd == "" || sel.Pane.Sleeping {
 		return nil, ""
 	}
 	// herdr forgets the session for a moment while a restart has the agent
 	// quit: the chat, and so this, stays through it.
 	if !sel.Pane.OpensAsChat() && !a.hdcRestartOf(sel).Running() {
+		return nil, ""
+	}
+	// Yield the dock's duplicate agent session while the main pane shows it,
+	// so the same PTY screen is never rendered in two places at once.
+	if a.hdcMainShowsScreen(sel) {
 		return nil, ""
 	}
 	return a.hdtPaneOf(sel), sel.Pane.AgentName()
@@ -116,6 +122,9 @@ func (a *App) artHdAgentScreen(c *ui.Context, p *theme.Palette, s *artState, age
 func (a *App) hdcShowAgentTerm() bool {
 	s := a.artS()
 	if !s.hd || a.artOwner() == "" {
+		return false
+	}
+	if sel := a.hdcSelection(); sel != nil && sel.Pane.Sleeping {
 		return false
 	}
 	a.artSetTab(artTabTerminal)

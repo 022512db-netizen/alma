@@ -1944,6 +1944,11 @@
             "sidebarGtdDesc": "Статусы, метки и избранное",
             "sidebarProject": "Проекты",
             "sidebarProjectDesc": "С группировкой по рабочей папке",
+            "projectThreadSort": "Сортировка чатов в проектах",
+            "projectThreadSortRecent": "По активности",
+            "projectThreadSortManual": "Вручную",
+            "projectThreadSortRecentDesc": "Активные и обновлённые чаты автоматически поднимаются наверх",
+            "projectThreadSortManualDesc": "Сохранять порядок, заданный перетаскиванием внутри проекта",
             "manageLabels": "Управление метками",
             "addLabel": "Добавить метку",
             "editLabel": "Изменить метку",
@@ -4287,7 +4292,8 @@
             "filterWaiting": "Ждут меня",
             "filterUnread": "Непрочитанные ответы",
             "filterClear": "Показать все чаты",
-            "filterEmpty": "Подходящих чатов нет"
+            "filterEmpty": "Подходящих чатов нет",
+            "sort": "Сортировка чатов"
         },
         "hideExternalChats": "Скрыть внешние чаты",
         "showExternalChats": "Показать внешние чаты",
@@ -6915,7 +6921,10 @@
         },
         "pane": {
             "chat": "Чат",
+            "chatTip": "Режим чата",
             "screen": "Терминал",
+            "screenTip": "Режим терминала",
+            "terminalUnavailable": "Терминал недоступен, пока сессия спит",
             "view": "Вид",
             "showScreen": "Показать терминал",
             "working": "Работает…"

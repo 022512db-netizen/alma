@@ -40,21 +40,22 @@ var (
 	reAgyRequest    = regexp.MustCompile(`(?s)<USER_REQUEST>\r?\n?(.*?)\r?\n?</USER_REQUEST>`)
 	reAgyRequestTop = re(`^\s*<USER_REQUEST>\r?\n?`)
 	// /<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?(<\/\1>|$)/g, the backreference spelled out.
-	reAgyMeta       = regexp.MustCompile(`<ADDITIONAL_METADATA>(?s:.*?)(?:</ADDITIONAL_METADATA>|$)|<USER_SETTINGS_CHANGE>(?s:.*?)(?:</USER_SETTINGS_CHANGE>|$)`)
-	reAgyResultHead = regexp.MustCompile(`^(?:(?:Created|Completed) At: [^\n]*\n)+\n?`)
-	reAgyAnswer     = re(`^A(\d+):\s?([^\r\n\x{2028}\x{2029}]*)$`)
-	reAgyLineEnd    = regexp.MustCompile(`\r?\n`)
-	reAgyHeadStep   = re(`"step_index"\s*:\s*(\d+)`)
-	reAgyHeadType   = re(`"type"\s*:\s*"([A-Z_]*)"`)
-	reAgyHeadAt     = re(`"created_at"\s*:\s*"([^"\\]*)"`)
-	reAgyFirstStep  = re(`^\s*\{\s*"step_index"\s*:\s*(\d+)`)
+	reAgyMeta        = regexp.MustCompile(`<ADDITIONAL_METADATA>(?s:.*?)(?:</ADDITIONAL_METADATA>|$)|<USER_SETTINGS_CHANGE>(?s:.*?)(?:</USER_SETTINGS_CHANGE>|$)`)
+	reAgyResultHead  = regexp.MustCompile(`^(?:(?:Created|Completed) At: [^\n]*\n)+\n?`)
+	reAgyAnswer      = re(`^A(\d+):\s?([^\r\n\x{2028}\x{2029}]*)$`)
+	reAgyLineEnd     = regexp.MustCompile(`\r?\n`)
+	reAgyHeadStep    = re(`"step_index"\s*:\s*(\d+)`)
+	reAgyHeadType    = re(`"type"\s*:\s*"([A-Z_]*)"`)
+	reAgyHeadAt      = re(`"created_at"\s*:\s*"([^"\\]*)"`)
+	reAgyFirstStep   = re(`^\s*\{\s*"step_index"\s*:\s*(\d+)`)
+	reAgyTruncMarker = regexp.MustCompile(`<truncated \d+ bytes>`)
 )
 
 // ParseAgy is parseAgy without the file: the items of agy's lines, for
 // agy's own history (no cut, no whole copies).
 func ParseAgy(buf []byte, tools map[string]*Item) (items []*Item, err error) {
 	defer guard(&err)
-	return parseAgy(buf, tools, nil, nil), nil
+	return parseAgy(buf, tools, nil, nil, nil), nil
 }
 
 // parseAgy reads agy's steps. The user's turns are USER_INPUT steps, the
@@ -65,7 +66,7 @@ func ParseAgy(buf []byte, tools map[string]*Item) (items []*Item, err error) {
 // compaction summary) are not shown as talk. A line a later line started
 // again from (a rewind) is dropped, and cut knows those the rest of the
 // file left behind; full is the step whole, for one agy cut short.
-func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64) bool, full func(e any) any) []*Item {
+func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64) bool, full func(e any) any, onMiss func(at int, raw []byte, e any, toolItem *Item)) []*Item {
 	out := []*Item{}
 	local := map[string]*Item{}
 	var order []string
@@ -108,7 +109,11 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 		} else {
 			nl += pos
 		}
-		steps = append(steps, line{pos, nl, agyStepOf(buf[pos:nl])})
+		end := nl
+		if end > pos && buf[end-1] == '\r' {
+			end--
+		}
+		steps = append(steps, line{pos, end, agyStepOf(buf[pos:end])})
 		pos = nl + 1
 	}
 	floor := math.Inf(1)
@@ -124,7 +129,8 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 		if !keep[i] {
 			continue
 		}
-		e, ok := parseJSON(buf[s.at:s.end])
+		rawLine := buf[s.at:s.end]
+		e, ok := parseJSON(rawLine)
 		if !ok {
 			continue
 		}
@@ -132,20 +138,29 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 		if !isObj(e) || !isNum {
 			continue
 		}
+		unresolved := false
 		if full != nil && agyTruncated(e) {
 			if f := full(e); f != nil {
 				e = f
 				si, _ = get(e, "step_index").(float64)
+			} else {
+				unresolved = true
 			}
 		}
 		id := "agy:" + jsonx.FormatNumber(si)
 		when := orStr(get(e, "created_at"))
 		switch get(e, "type") {
 		case "USER_INPUT":
+			if unresolved && onMiss != nil {
+				onMiss(s.at, rawLine, e, nil)
+			}
 			if text := AgyUserText(nz(get(e, "content"), "")); text != "" {
 				out = append(out, &Item{ID: id, Kind: "user", Time: when, Text: text})
 			}
 		case "PLANNER_RESPONSE":
+			if unresolved && onMiss != nil {
+				onMiss(s.at, rawLine, e, nil)
+			}
 			waiting = nil
 			if thinking := trim(nz(get(e, "thinking"), "")); thinking != "" {
 				out = append(out, &Item{ID: id + ":thinking", Kind: "thinking", Time: when, Text: truncate(thinking, 8000)})
@@ -190,25 +205,14 @@ func parseAgy(buf []byte, tools map[string]*Item, cut func(at int, step float64)
 			if _, ok := local[item.ID]; !ok {
 				out = append(out, item)
 			}
-			raw := orDefault(getU(e, "content"), orDefault(getU(e, "error"), ""))
-			text, isStr := raw.(string)
-			if !isStr {
-				unsure()
-				text = jsString(raw)
+			agyApplyGenericResult(item, e)
+			if unresolved && onMiss != nil {
+				onMiss(s.at, rawLine, e, item.clone())
 			}
-			result := agyResult(text)
-			isError := get(e, "status") == "ERROR"
-			if item.Tool.name() == agyAsk && !isError {
-				result = AgyAnswers(result, item.Tool.vals["input"])
-			}
-			item.Tool.set("result", orUndef(truncate(result, 6000)))
-			if isError {
-				item.Tool.set("is_error", true)
-			} else {
-				item.Tool.set("is_error", undef)
-			}
-			item.Tool.set("done", true)
 		case "ERROR_MESSAGE":
+			if unresolved && onMiss != nil {
+				onMiss(s.at, rawLine, e, nil)
+			}
 			if msg := orStr(get(e, "error")); msg != "" { // orStr: unsure on a truthy non-string
 				out = append(out, &Item{ID: id, Kind: "notice", Time: when, Text: truncate(msg, 2000)})
 			}
@@ -238,22 +242,78 @@ func agyCallIndex(t *Item) int {
 	return n
 }
 
-// agyTruncated is whether agy cut a field of this compact step short.
+// agyApplyGenericResult writes a GENERIC step's result onto its matching tool item.
+func agyApplyGenericResult(item *Item, e any) {
+	raw := orDefault(getU(e, "content"), orDefault(getU(e, "error"), ""))
+	text, isStr := raw.(string)
+	if !isStr {
+		unsure()
+		text = jsString(raw)
+	}
+	result := agyResult(text)
+	isError := get(e, "status") == "ERROR"
+	if item.Tool.name() == agyAsk && !isError {
+		result = AgyAnswers(result, item.Tool.vals["input"])
+	}
+	item.Tool.set("result", orUndef(truncate(result, 6000)))
+	if isError {
+		item.Tool.set("is_error", true)
+	} else {
+		item.Tool.set("is_error", undef)
+	}
+	item.Tool.set("done", true)
+}
+
+// agyHasTruncMarker reports whether s contains agy's "<truncated N bytes>" marker.
+func agyHasTruncMarker(s string) bool {
+	if !strings.Contains(s, "<truncated ") {
+		return false
+	}
+	return reAgyTruncMarker.MatchString(s)
+}
+
+// agyTruncated is whether agy cut a field of this compact step short: either
+// it names `truncated_fields` or a field's text carries `<truncated N bytes>`
+// (which agy can embed in the middle or end of content/thinking/tool_calls).
 func agyTruncated(e any) bool {
 	switch f := get(e, "truncated_fields").(type) {
 	case []any:
-		return len(f) > 0
+		if len(f) > 0 {
+			return true
+		}
 	case *jsonx.Object:
-		return f != nil && len(f.Keys()) > 0
+		if f != nil && len(f.Keys()) > 0 {
+			return true
+		}
 	default:
-		return jsonx.Truthy(f)
+		if jsonx.Truthy(f) {
+			return true
+		}
 	}
+	for _, k := range []string{"content", "thinking", "error"} {
+		if s, ok := get(e, k).(string); ok && agyHasTruncMarker(s) {
+			return true
+		}
+	}
+	if calls, ok := get(e, "tool_calls").([]any); ok {
+		for _, c := range calls {
+			if args, ok := getU(c, "args").(*jsonx.Object); ok && args != nil {
+				for _, k := range args.Keys() {
+					if s, ok := args.Val(k).(string); ok && agyHasTruncMarker(s) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
-// agyLineTruncated is a compact line that names truncated fields, as a
-// cheap test before parsing it; nil for any other.
+// agyLineTruncated is a compact line that names truncated fields or embeds
+// `<truncated N bytes>`, as a cheap test before parsing it; nil for any other.
 func agyLineTruncated(line []byte) any {
-	if !bytes.Contains(line, []byte(`"truncated_fields"`)) {
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	if !bytes.Contains(line, []byte(`"truncated_fields"`)) && !bytes.Contains(line, []byte(`<truncated `)) {
 		return nil
 	}
 	e, ok := parseJSON(line)
@@ -281,41 +341,64 @@ func latin1(b []byte) string {
 	return string(r)
 }
 
+func agyKeyStr(v any) string {
+	if v == nil || v == any(undef) {
+		return ""
+	}
+	return jsonx.ToString(v)
+}
+
 // agyStepKey is a step as both files name it: its index, type and when it
 // was made (a step redone after a rewind is made again).
 func agyStepKey(step float64, typ, at any) string {
-	s := func(v any) string {
-		if v == nil || v == any(undef) {
-			return ""
-		}
-		return jsonx.ToString(v)
-	}
-	return jsonx.FormatNumber(step) + "|" + s(typ) + "|" + s(at)
+	return jsonx.FormatNumber(step) + "|" + agyKeyStr(typ) + "|" + agyKeyStr(at)
 }
 
-// agyLineKey is the top-level step_index, type and created_at agy writes
-// before a step's content; "" for a line without them.
-func agyLineKey(line []byte) string {
-	head := latin1(line[:min(512, len(line))])
+// agyStepTypeKey is the fallback index key without created_at: step|type.
+func agyStepTypeKey(step float64, typ any) string {
+	return jsonx.FormatNumber(step) + "|" + agyKeyStr(typ)
+}
+
+// agyMetaHead slices head before any large body field so fast regex key
+// extraction never matches keys inside message text or misses a field pushed
+// past 512 bytes.
+func agyMetaHead(head string) string {
+	cut := len(head)
+	for _, field := range []string{`"content"`, `"thinking"`, `"tool_calls"`, `"error"`} {
+		if i := strings.Index(head, field); i >= 0 && i < cut {
+			cut = i
+		}
+	}
+	return head[:cut]
+}
+
+// agyLineKeys is the top-level exact key (step|type|created_at) and fallback
+// key (step|type) for a transcript_full.jsonl line; "" when absent.
+func agyLineKeys(line []byte) (exact, byStep string) {
+	line = bytes.TrimSuffix(line, []byte{'\r'})
+	head := agyMetaHead(latin1(line[:min(512, len(line))]))
 	if step := reAgyHeadStep.FindStringSubmatch(head); step != nil {
 		if typ := reAgyHeadType.FindStringSubmatch(head); typ != nil && typ[1] != "" {
-			n, _ := strconv.ParseFloat(step[1], 64)
-			var at any = undef
 			if m := reAgyHeadAt.FindStringSubmatch(head); m != nil {
-				at = m[1]
+				n, _ := strconv.ParseFloat(step[1], 64)
+				return agyStepKey(n, typ[1], m[1]), agyStepTypeKey(n, typ[1])
 			}
-			return agyStepKey(n, typ[1], at)
+			if !bytes.Contains(line, []byte(`"created_at"`)) {
+				n, _ := strconv.ParseFloat(step[1], 64)
+				return agyStepKey(n, typ[1], undef), agyStepTypeKey(n, typ[1])
+			}
 		}
 	}
 	e, ok := parseJSON(line)
 	if !ok {
-		return ""
+		return "", ""
 	}
 	si, isNum := get(e, "step_index").(float64)
 	if !isNum {
-		return ""
+		return "", ""
 	}
-	return agyStepKey(si, getU(e, "type"), getU(e, "created_at"))
+	typ := getU(e, "type")
+	return agyStepKey(si, typ, getU(e, "created_at")), agyStepTypeKey(si, typ)
 }
 
 // agyBranches is AgyBranches: where an agy transcript turned back, the
@@ -335,7 +418,21 @@ type agyRewind struct {
 // read once and then as it grows.
 type agyFullIndex struct {
 	scanned int64
+	ino     uint64
 	lines   map[string][2]int64
+	byStep  map[string][2]int64
+}
+
+// AgyPendingFull records a compact agy step emitted while transcript_full.jsonl
+// did not yet have its untruncated copy, so a live stream can re-emit the whole
+// item(s) with the same IDs once transcript_full.jsonl catches up.
+type AgyPendingFull struct {
+	Offset   int64
+	Step     float64
+	Type     string
+	Raw      []byte
+	ToolItem *Item
+	At       float64
 }
 
 type agyIndexStep struct {
@@ -343,27 +440,34 @@ type agyIndexStep struct {
 	step float64
 }
 
+const agyPendingMaxAgeMs = 10 * 60 * 1000
+
 // The module's maps: agyIndexes, agyCeilings (rewinds agy's index told of
-// that the transcript doesn't show yet), agyFullIndexes and agyFullWaits.
+// that the transcript doesn't show yet), agyFullIndexes, agyFullWaits and
+// agyUnresolved (steps emitted truncated, waiting for transcript_full.jsonl).
 var (
-	agyParseMu     sync.Mutex
-	agyIndexes     = map[string]*agyBranches{}
-	agyCeilings    = map[string]agyIndexStep{}
-	agyFullIndexes = map[string]*agyFullIndex{}
-	agyFullWaits   = map[string]float64{}
-	agyWaitOrder   []string
+	agyParseMu        sync.Mutex
+	agyIndexes        = map[string]*agyBranches{}
+	agyCeilings       = map[string]agyIndexStep{}
+	agyFullIndexes    = map[string]*agyFullIndex{}
+	agyFullWaits      = map[string]float64{}
+	agyWaitOrder      []string
+	agyUnresolved     = map[string][]AgyPendingFull{}
+	agyUnresolvedPath []string
 )
 
 func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
-	sz, err := size(f)
+	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
+	sz := st.Size()
+	ino := fileIno(st)
 	agyParseMu.Lock()
 	defer agyParseMu.Unlock()
 	x := agyFullIndexes[file]
-	if x == nil || sz < x.scanned {
-		x = &agyFullIndex{lines: map[string][2]int64{}}
+	if x == nil || sz < x.scanned || (x.ino > 0 && ino > 0 && x.ino != ino) {
+		x = &agyFullIndex{ino: ino, lines: map[string][2]int64{}, byStep: map[string][2]int64{}}
 	}
 	end, err := completeLinesEnd(f, sz)
 	if err != nil {
@@ -388,9 +492,17 @@ func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
 				break
 			}
 			nl += p
+			lineEnd := nl
+			if lineEnd > p && buf[lineEnd-1] == '\r' {
+				lineEnd--
+			}
 			// A later line for the same step (agy wrote it again) wins.
-			if key := agyLineKey(buf[p:nl]); key != "" {
-				x.lines[key] = [2]int64{pos + int64(p), pos + int64(nl)}
+			if exact, byStep := agyLineKeys(buf[p:lineEnd]); exact != "" {
+				span := [2]int64{pos + int64(p), pos + int64(lineEnd)}
+				x.lines[exact] = span
+				if byStep != "" {
+					x.byStep[byStep] = span
+				}
 			}
 			p = nl + 1
 		}
@@ -402,6 +514,68 @@ func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
 	x.scanned = pos
 	agyFullIndexes[file] = x
 	return x, nil
+}
+
+// agyPrefixMatches checks whether a compact field value (possibly cut short
+// with `<truncated N bytes>`) is a prefix of the candidate full value.
+func agyPrefixMatches(compact, full string) (matched bool, hadPrefix bool) {
+	if compact == "" {
+		return true, false
+	}
+	prefix := compact
+	if idx := strings.Index(compact, "<truncated "); idx >= 0 {
+		prefix = strings.TrimRight(compact[:idx], "\r\n\uFFFD")
+	}
+	if prefix == "" {
+		return true, false
+	}
+	return strings.HasPrefix(full, prefix), true
+}
+
+// agyFallbackMatches validates a (step_index, type) fallback candidate from
+// transcript_full.jsonl when created_at differs or is missing, rejecting stale
+// pre-rewind steps that clearly belong to an abandoned branch.
+func agyFallbackMatches(compact, full any) bool {
+	if agyKeyStr(getU(compact, "type")) != agyKeyStr(getU(full, "type")) {
+		return false
+	}
+	hasTextMatch := false
+	for _, field := range []string{"content", "thinking", "error"} {
+		cs, ok := get(compact, field).(string)
+		if !ok || cs == "" {
+			continue
+		}
+		fs, _ := get(full, field).(string)
+		okMatch, hadPrefix := agyPrefixMatches(cs, fs)
+		if !okMatch {
+			return false
+		}
+		if hadPrefix {
+			hasTextMatch = true
+		}
+	}
+	if !hasTextMatch {
+		if cCalls, ok := get(compact, "tool_calls").([]any); ok && len(cCalls) > 0 {
+			fCalls, ok := get(full, "tool_calls").([]any)
+			if !ok || len(fCalls) == 0 {
+				return false
+			}
+			if agyKeyStr(getU(cCalls[0], "name")) != agyKeyStr(getU(fCalls[0], "name")) {
+				return false
+			}
+		}
+	}
+	ca, cOk := get(compact, "created_at").(string)
+	fa, fOk := get(full, "created_at").(string)
+	if cOk && fOk && ca != "" && fa != "" {
+		ct, ft := AgyTime(ca), AgyTime(fa)
+		if !math.IsNaN(ct) && !math.IsNaN(ft) && math.Abs(ct-ft) > 60_000 {
+			// Timestamps differ by more than a minute: only trust if content/thinking
+			// prefix matched, otherwise assume a stale pre-rewind step.
+			return hasTextMatch
+		}
+	}
+	return true
 }
 
 // agyFullStep is the step whole, from the transcript_full.jsonl beside
@@ -421,8 +595,14 @@ func agyFullStep(transcript string, e any) any {
 	if err != nil {
 		return nil
 	}
+	typ := getU(e, "type")
 	agyParseMu.Lock()
-	hit, ok := x.lines[agyStepKey(si, getU(e, "type"), getU(e, "created_at"))]
+	hit, ok := x.lines[agyStepKey(si, typ, getU(e, "created_at"))]
+	fallback := false
+	if !ok {
+		hit, ok = x.byStep[agyStepTypeKey(si, typ)]
+		fallback = ok
+	}
 	agyParseMu.Unlock()
 	if !ok {
 		return nil
@@ -431,14 +611,203 @@ func agyFullStep(transcript string, e any) any {
 	if err != nil {
 		return nil
 	}
-	w, ok := parseJSON(b)
+	w, ok := parseJSON(bytes.TrimSuffix(b, []byte{'\r'}))
 	if !ok || !isObj(w) {
 		return nil
 	}
 	if ws, isNum := get(w, "step_index").(float64); !isNum || ws != si {
 		return nil
 	}
+	if fallback && !agyFallbackMatches(e, w) {
+		return nil
+	}
 	return w
+}
+
+func (t *Transcript) agyNotePending(offset int64, raw []byte, e any, toolItem *Item) {
+	si, isNum := get(e, "step_index").(float64)
+	if !isNum || len(raw) == 0 {
+		return
+	}
+	typ, _ := get(e, "type").(string)
+	entry := AgyPendingFull{
+		Offset:   offset,
+		Step:     si,
+		Type:     typ,
+		Raw:      append([]byte(nil), raw...),
+		ToolItem: toolItem,
+		At:       agyNow(),
+	}
+	agyParseMu.Lock()
+	defer agyParseMu.Unlock()
+	list := agyUnresolved[t.Path]
+	replaced := false
+	for i := range list {
+		if list[i].Offset == offset {
+			list[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		if len(list) == 0 {
+			agyUnresolvedPath = append(agyUnresolvedPath, t.Path)
+			if len(agyUnresolvedPath) > 64 {
+				delete(agyUnresolved, agyUnresolvedPath[0])
+				agyUnresolvedPath = agyUnresolvedPath[1:]
+			}
+		}
+		list = append(list, entry)
+		if len(list) > 32 {
+			list = list[len(list)-32:]
+		}
+	}
+	agyUnresolved[t.Path] = list
+}
+
+func agyForgetPending(path string, offset int64) {
+	agyParseMu.Lock()
+	defer agyParseMu.Unlock()
+	list := agyUnresolved[path]
+	for i := range list {
+		if list[i].Offset == offset {
+			list = append(list[:i:i], list[i+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(agyUnresolved, path)
+		agyUnresolvedPath = removeKey(agyUnresolvedPath, path)
+	} else {
+		agyUnresolved[path] = list
+	}
+}
+
+// AgyPendingIn returns recorded truncated steps for this transcript whose file
+// offset lies in [fromOffset, toOffset).
+func (t *Transcript) AgyPendingIn(fromOffset, toOffset int64) []AgyPendingFull {
+	if t.format() != Agy {
+		return nil
+	}
+	now := agyNow()
+	agyParseMu.Lock()
+	defer agyParseMu.Unlock()
+	list := agyUnresolved[t.Path]
+	if len(list) == 0 {
+		return nil
+	}
+	var out []AgyPendingFull
+	for _, p := range list {
+		if now-p.At > agyPendingMaxAgeMs {
+			continue
+		}
+		if p.Offset >= fromOffset && p.Offset < toOffset {
+			cp := p
+			if cp.ToolItem != nil {
+				cp.ToolItem = cp.ToolItem.clone()
+			}
+			out = append(out, cp)
+		}
+	}
+	return out
+}
+
+// AgyUpgradePending checks pending truncated steps against transcript_full.jsonl
+// and returns upgraded items (preserving existing item IDs and completed tool
+// state) together with the steps still waiting.
+func (t *Transcript) AgyUpgradePending(pending []AgyPendingFull, tools map[string]*Item) (upgraded []*Item, remaining []AgyPendingFull) {
+	if t.format() != Agy || len(pending) == 0 {
+		return nil, nil
+	}
+	now := agyNow()
+	_, statErr := os.Stat(AgyFullPath(t.Path))
+	if statErr != nil {
+		for _, p := range pending {
+			if now-p.At <= agyPendingMaxAgeMs {
+				remaining = append(remaining, p)
+			} else {
+				agyForgetPending(t.Path, p.Offset)
+			}
+		}
+		return nil, remaining
+	}
+	b, scanErr := t.agyScan()
+	if scanErr != nil {
+		return nil, pending
+	}
+	agyParseMu.Lock()
+	ceiling, hasCeiling := agyCeilings[t.Path]
+	agyParseMu.Unlock()
+	top := math.Inf(1)
+	if hasCeiling && ceiling.size == b.size {
+		top = ceiling.step
+	}
+	isCut := func(at int64, step float64) bool {
+		if step >= top {
+			return true
+		}
+		for _, r := range b.rewinds {
+			if r.at > at && r.step <= step {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range pending {
+		if now-p.At > agyPendingMaxAgeMs {
+			agyForgetPending(t.Path, p.Offset)
+			continue
+		}
+		if p.Offset >= b.size || isCut(p.Offset, p.Step) {
+			agyForgetPending(t.Path, p.Offset)
+			continue
+		}
+		e, ok := parseJSON(p.Raw)
+		if !ok || !isObj(e) {
+			agyForgetPending(t.Path, p.Offset)
+			continue
+		}
+		full := agyFullStep(t.Path, e)
+		if full == nil {
+			remaining = append(remaining, p)
+			continue
+		}
+		agyForgetPending(t.Path, p.Offset)
+		if p.Type == "GENERIC" {
+			if p.ToolItem != nil && p.ToolItem.Tool != nil {
+				var item *Item
+				if tools != nil && tools[p.ToolItem.Tool.ID()] != nil {
+					item = tools[p.ToolItem.Tool.ID()]
+				} else {
+					item = p.ToolItem.clone()
+				}
+				agyApplyGenericResult(item, full)
+				upgraded = append(upgraded, item.clone())
+			}
+			continue
+		}
+		line := []byte(jsonx.MarshalString(full) + "\n")
+		items := parseAgy(line, nil, nil, nil, nil)
+		for _, it := range items {
+			if it.Tool != nil && tools != nil {
+				if prev := tools[it.Tool.ID()]; prev != nil && prev.Tool != nil && prev.Tool.Done() {
+					if r, ok := prev.Tool.vals["result"]; ok {
+						it.Tool.set("result", r)
+					}
+					if imgs, ok := prev.Tool.vals["result_images"]; ok {
+						it.Tool.set("result_images", imgs)
+					}
+					if isErr, ok := prev.Tool.vals["is_error"]; ok {
+						it.Tool.set("is_error", isErr)
+					}
+					it.Tool.set("done", true)
+				}
+				tools[it.Tool.ID()] = it.clone()
+			}
+			upgraded = append(upgraded, it)
+		}
+	}
+	return upgraded, remaining
 }
 
 // agyFirstStep is the step of an agy transcript's first line; -1 when the
@@ -463,6 +832,7 @@ func agyFirstStep(file string) (float64, error) {
 	if nl := bytes.IndexByte(head, '\n'); nl >= 0 {
 		head = head[:nl]
 	}
+	head = bytes.TrimSuffix(head, []byte{'\r'})
 	if step := agyStepOf(head); step >= 0 {
 		return step, nil
 	}
@@ -471,6 +841,7 @@ func agyFirstStep(file string) (float64, error) {
 
 // agyStepOf is a step line's step_index (agy writes it first), or -1.
 func agyStepOf(line []byte) float64 {
+	line = bytes.TrimSuffix(line, []byte{'\r'})
 	if m := reAgyFirstStep.FindStringSubmatch(latin1(line[:min(64, len(line))])); m != nil {
 		n, _ := strconv.ParseFloat(m[1], 64)
 		return n
@@ -496,7 +867,7 @@ func agyScanLines(b *agyBranches, buf []byte, base int64) {
 		} else {
 			nl += pos
 		}
-		if step := agyStepOf(buf[pos:nl]); step >= 0 {
+		if step := agyStepOf(bytes.TrimSuffix(buf[pos:nl], []byte{'\r'})); step >= 0 {
 			if b.last >= 0 && step <= b.last {
 				b.rewinds = append(b.rewinds, agyRewind{base + int64(pos), step})
 			}
@@ -949,7 +1320,7 @@ func (t *Transcript) agyHead() ([]*Item, error) {
 	if len(lines) == 0 {
 		return nil, nil
 	}
-	return parseAgy(lines, nil, nil, nil), nil
+	return parseAgy(lines, nil, nil, nil, nil), nil
 }
 
 // agyTrim is the last lines of buf (read from start) that hold at least

@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { agyDbOf, agyHistoryLines } from './agy-history';
-import { agyLiveSettings } from './agy-session';
+import { agyLiveSettings, agyTime } from './agy-session';
 import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
 import { type LineScan, scanLines, scanSettled } from './line-scan';
@@ -445,6 +445,115 @@ export class HerdrTranscript {
         }
     }
 
+    /** Recorded truncated agy steps whose file offset lies in `[fromOffset, toOffset)`. */
+    agyPendingIn(fromOffset: number, toOffset: number): AgyPendingFull[] {
+        if (this.format !== 'agy') return [];
+        const list = agyUnresolved.get(this.path);
+        if (!list?.length) return [];
+        const now = Date.now();
+        return list
+            .filter(p => now - p.at <= AGY_PENDING_MAX_AGE_MS && p.offset >= fromOffset && p.offset < toOffset)
+            .map(p => ({ ...p, toolItem: p.toolItem ? { ...p.toolItem, tool: p.toolItem.tool ? { ...p.toolItem.tool } : undefined } : undefined }));
+    }
+
+    /** Re-checks pending truncated agy steps against transcript_full.jsonl and returns upgraded items + remaining pending steps. */
+    agyUpgradePending(
+        pending: AgyPendingFull[],
+        tools: Map<string, HerdrChatItem> | null
+    ): { upgraded: HerdrChatItem[]; remaining: AgyPendingFull[] } {
+        if (this.format !== 'agy' || pending.length === 0) return { upgraded: [], remaining: [] };
+        const now = Date.now();
+        if (!fs.existsSync(agyFullPath(this.path))) {
+            const remaining: AgyPendingFull[] = [];
+            for (const p of pending) {
+                if (now - p.at <= AGY_PENDING_MAX_AGE_MS) remaining.push(p);
+                else agyForgetPending(this.path, p.offset);
+            }
+            return { upgraded: [], remaining };
+        }
+        let b: AgyBranches;
+        try {
+            b = this.agyScan();
+        } catch {
+            return { upgraded: [], remaining: pending };
+        }
+        const ceiling = agyCeilings.get(this.path);
+        const top = ceiling && ceiling.size === b.size ? ceiling.step : Infinity;
+        const isCut = (at: number, step: number) => {
+            if (step >= top) return true;
+            for (const r of b.rewinds) if (r.at > at && r.step <= step) return true;
+            return false;
+        };
+        const upgraded: HerdrChatItem[] = [];
+        const remaining: AgyPendingFull[] = [];
+        for (const p of pending) {
+            if (now - p.at > AGY_PENDING_MAX_AGE_MS || p.offset >= b.size || isCut(p.offset, p.step)) {
+                agyForgetPending(this.path, p.offset);
+                continue;
+            }
+            let e: AgyStep;
+            try {
+                e = JSON.parse(p.raw.toString('utf8')) as AgyStep;
+            } catch {
+                agyForgetPending(this.path, p.offset);
+                continue;
+            }
+            const full = agyFullStep(this.path, e);
+            if (!full) {
+                remaining.push(p);
+                continue;
+            }
+            agyForgetPending(this.path, p.offset);
+            if (p.type === 'GENERIC') {
+                if (p.toolItem?.tool) {
+                    const item = (tools && tools.get(p.toolItem.tool.id)) || { ...p.toolItem, tool: { ...p.toolItem.tool } };
+                    if (item.tool) {
+                        agyApplyGenericResult(item, full);
+                        upgraded.push({ ...item, tool: { ...item.tool } });
+                    }
+                }
+                continue;
+            }
+            const items = parseAgy(Buffer.from(JSON.stringify(full) + '\n', 'utf8'), null);
+            for (const it of items) {
+                if (it.tool && tools) {
+                    const prev = tools.get(it.tool.id);
+                    if (prev?.tool?.done) {
+                        it.tool.result = prev.tool.result;
+                        it.tool.result_images = prev.tool.result_images;
+                        it.tool.is_error = prev.tool.is_error;
+                        it.tool.done = true;
+                    }
+                    tools.set(it.tool.id, { ...it, tool: { ...it.tool } });
+                }
+                upgraded.push(it);
+            }
+        }
+        return { upgraded, remaining };
+    }
+
+    private agyNotePending(offset: number, raw: Buffer, e: AgyStep, toolItem?: HerdrChatItem): void {
+        if (typeof e.step_index !== 'number' || raw.length === 0) return;
+        const entry: AgyPendingFull = {
+            offset,
+            step: e.step_index,
+            type: e.type ?? '',
+            raw: Buffer.from(raw),
+            toolItem: toolItem ? { ...toolItem, tool: toolItem.tool ? { ...toolItem.tool } : undefined } : undefined,
+            at: Date.now(),
+        };
+        const list = agyUnresolved.get(this.path) ?? [];
+        const idx = list.findIndex(p => p.offset === offset);
+        if (idx >= 0) {
+            list[idx] = entry;
+        } else {
+            list.push(entry);
+            if (list.length > 32) list.splice(0, list.length - 32);
+        }
+        agyUnresolved.set(this.path, list);
+        if (agyUnresolved.size > 64) agyUnresolved.delete(agyUnresolved.keys().next().value as string);
+    }
+
     /**
      * Turns transcript lines into items. A tool result updates its call's item
      * in place; when the call is in `tools` (from an earlier read) the updated
@@ -453,7 +562,14 @@ export class HerdrTranscript {
     parse(buf: Buffer, tools: Map<string, HerdrChatItem> | null, base = -1): HerdrChatItem[] {
         if (this.format === 'pi') return this.parsePi(buf, tools);
         if (this.format === 'codex') return this.parseCodex(buf, tools);
-        if (this.format === 'agy') return parseAgy(buf, tools, base >= 0 ? this.agyCut(base) : undefined, e => agyFullStep(this.path, e));
+        if (this.format === 'agy')
+            return parseAgy(
+                buf,
+                tools,
+                base >= 0 ? this.agyCut(base) : undefined,
+                e => agyFullStep(this.path, e),
+                base >= 0 ? (rel, raw, e, toolItem) => this.agyNotePending(base + rel, raw, e, toolItem) : undefined
+            );
         const out: HerdrChatItem[] = [];
         const local = new Map<string, HerdrChatItem>();
         const emitted = new Set<string>();
@@ -2109,7 +2225,8 @@ export function parseAgy(
     buf: Buffer,
     tools: Map<string, HerdrChatItem> | null,
     cut?: (at: number, step: number) => boolean,
-    full?: (e: AgyStep) => AgyStep | null
+    full?: (e: AgyStep) => AgyStep | null,
+    onMiss?: (at: number, raw: Buffer, e: AgyStep, toolItem?: HerdrChatItem) => void
 ): HerdrChatItem[] {
     const out: HerdrChatItem[] = [];
     const local = new Map<string, HerdrChatItem>();
@@ -2129,7 +2246,8 @@ export function parseAgy(
     for (let pos = 0; pos < buf.length;) {
         let nl = buf.indexOf(NEWLINE, pos);
         if (nl < 0) nl = buf.length;
-        steps.push({ at: pos, end: nl, step: agyStepOf(buf.subarray(pos, nl)) });
+        const end = nl > pos && buf[nl - 1] === 0x0d ? nl - 1 : nl;
+        steps.push({ at: pos, end, step: agyStepOf(buf.subarray(pos, end)) });
         pos = nl + 1;
     }
     let floor = Infinity;
@@ -2149,16 +2267,23 @@ export function parseAgy(
             continue;
         }
         if (!e || typeof e !== 'object' || typeof e.step_index !== 'number') continue;
-        if (full && agyTruncated(e)) e = full(e) ?? e;
+        let unresolved = false;
+        if (full && agyTruncated(e)) {
+            const w = full(e);
+            if (w) e = w;
+            else unresolved = true;
+        }
         const id = `agy:${e.step_index}`;
         const time = e.created_at || undefined;
         switch (e.type) {
             case 'USER_INPUT': {
+                if (unresolved && onMiss) onMiss(steps[i].at, line, e);
                 const text = agyUserText(e.content ?? '');
                 if (text) out.push({ id, kind: 'user', time, text });
                 break;
             }
             case 'PLANNER_RESPONSE': {
+                if (unresolved && onMiss) onMiss(steps[i].at, line, e);
                 waiting = [];
                 const thinking = (e.thinking ?? '').trim();
                 if (thinking) out.push({ id: `${id}:thinking`, kind: 'thinking', time, text: truncate(thinking, 8000) });
@@ -2185,13 +2310,12 @@ export function parseAgy(
                 if (!item?.tool) break;
                 // A call from an earlier read goes out again with its result.
                 if (!local.has(item.id)) out.push(item);
-                const result = agyResult(e.content ?? e.error ?? '');
-                item.tool.result = truncate(item.tool.name === AGY_ASK && e.status !== 'ERROR' ? agyAnswers(result, item.tool.input) : result, 6000) || undefined;
-                item.tool.is_error = e.status === 'ERROR' || undefined;
-                item.tool.done = true;
+                agyApplyGenericResult(item, e);
+                if (unresolved && onMiss) onMiss(steps[i].at, line, e, item);
                 break;
             }
             case 'ERROR_MESSAGE':
+                if (unresolved && onMiss) onMiss(steps[i].at, line, e);
                 if (e.error) out.push({ id, kind: 'notice', time, text: truncate(e.error, 2000) });
                 break;
             case 'CHECKPOINT':
@@ -2201,6 +2325,14 @@ export function parseAgy(
     }
     if (tools) for (const [k, v] of local) tools.set(k, v);
     return out;
+}
+
+function agyApplyGenericResult(item: HerdrChatItem, e: AgyStep): void {
+    if (!item.tool) return;
+    const result = agyResult(e.content ?? e.error ?? '');
+    item.tool.result = truncate(item.tool.name === AGY_ASK && e.status !== 'ERROR' ? agyAnswers(result, item.tool.input) : result, 6000) || undefined;
+    item.tool.is_error = e.status === 'ERROR' || undefined;
+    item.tool.done = true;
 }
 
 /** Where an agy transcript turned back: the line at `at` started again from `step`. */
@@ -2217,17 +2349,37 @@ const agyIndexes = new Map<string, AgyBranches>();
 /** Rewinds agy's index told of that the transcript doesn't show yet: steps from `step` on are gone, while the file is still `size` long. */
 const agyCeilings = new Map<string, { size: number; step: number }>();
 
+const RE_AGY_TRUNC_MARKER = /<truncated \d+ bytes>/;
+
+function agyHasTruncMarker(s: unknown): boolean {
+    return typeof s === 'string' && s.includes('<truncated ') && RE_AGY_TRUNC_MARKER.test(s);
+}
+
 /** Whether agy cut a field of this compact step short. */
 function agyTruncated(e: AgyStep): boolean {
     const f = e.truncated_fields;
-    if (Array.isArray(f)) return f.length > 0;
-    if (f && typeof f === 'object') return Object.keys(f).length > 0;
-    return !!f;
+    if (Array.isArray(f) && f.length > 0) return true;
+    if (f && typeof f === 'object' && !Array.isArray(f) && Object.keys(f).length > 0) return true;
+    if (f && typeof f !== 'object') return true;
+    if (agyHasTruncMarker(e.content) || agyHasTruncMarker(e.thinking) || agyHasTruncMarker(e.error)) return true;
+    if (Array.isArray(e.tool_calls)) {
+        for (const c of e.tool_calls) {
+            if (c?.args && typeof c.args === 'object') {
+                for (const v of Object.values(c.args)) if (agyHasTruncMarker(v)) return true;
+            }
+        }
+    }
+    return false;
 }
 
-/** A compact line that names truncated fields, as a cheap test before parsing it. */
+function agyTrimCR(line: Buffer): Buffer {
+    return line.length > 0 && line[line.length - 1] === 0x0d ? line.subarray(0, line.length - 1) : line;
+}
+
+/** A compact line that names truncated fields or embeds `<truncated N bytes>`, as a cheap test before parsing it. */
 function agyLineTruncated(line: Buffer): AgyStep | null {
-    if (line.indexOf('"truncated_fields"') < 0) return null;
+    line = agyTrimCR(line);
+    if (line.indexOf('"truncated_fields"') < 0 && line.indexOf('<truncated ') < 0) return null;
     try {
         const e = JSON.parse(line.toString('utf8')) as AgyStep;
         return e && typeof e === 'object' && typeof e.step_index === 'number' && agyTruncated(e) ? e : null;
@@ -2244,31 +2396,74 @@ export function agyFullPath(transcript: string): string {
 /** Where each step's line is in a transcript_full.jsonl, read once and then as it grows. */
 interface AgyFullIndex {
     scanned: number;
+    ino: number;
     lines: Map<string, { at: number; end: number }>;
+    byStep: Map<string, { at: number; end: number }>;
+}
+export interface AgyPendingFull {
+    offset: number;
+    step: number;
+    type: string;
+    raw: Buffer;
+    toolItem?: HerdrChatItem;
+    at: number;
 }
 const agyFullIndexes = new Map<string, AgyFullIndex>();
 /** How long a stream holds back a cut-short step for its whole copy. */
 const AGY_FULL_WAIT_MS = 5_000;
+const AGY_PENDING_MAX_AGE_MS = 10 * 60 * 1000;
 /** Since when a stream has held back the step at file + offset. */
 const agyFullWaits = new Map<string, number>();
+/** Compact steps emitted truncated while transcript_full.jsonl hadn't caught up yet. */
+const agyUnresolved = new Map<string, AgyPendingFull[]>();
+
+function agyForgetPending(file: string, offset: number): void {
+    const list = agyUnresolved.get(file);
+    if (!list) return;
+    const idx = list.findIndex(p => p.offset === offset);
+    if (idx >= 0) list.splice(idx, 1);
+    if (list.length === 0) agyUnresolved.delete(file);
+}
 
 /** A step as both files name it: its index, type and when it was made (a step redone after a rewind is made again). */
 function agyStepKey(step: number, type: string | undefined, at: string | undefined): string {
     return `${step}|${type ?? ''}|${at ?? ''}`;
 }
 
-/** The top-level step_index, type and created_at agy writes before a step's content. */
-function agyLineKey(line: Buffer): string | null {
-    const head = line.subarray(0, 512).toString('latin1');
+function agyStepTypeKey(step: number, type: string | undefined): string {
+    return `${step}|${type ?? ''}`;
+}
+
+function agyMetaHead(head: string): string {
+    let cut = head.length;
+    for (const field of ['"content"', '"thinking"', '"tool_calls"', '"error"']) {
+        const i = head.indexOf(field);
+        if (i >= 0 && i < cut) cut = i;
+    }
+    return head.slice(0, cut);
+}
+
+/** The top-level exact (step|type|created_at) and fallback (step|type) keys of a transcript_full.jsonl line. */
+function agyLineKeys(line: Buffer): { exact: string; byStep: string } | null {
+    line = agyTrimCR(line);
+    const head = agyMetaHead(line.subarray(0, 512).toString('latin1'));
     const step = /"step_index"\s*:\s*(\d+)/.exec(head);
     if (step) {
         const type = /"type"\s*:\s*"([A-Z_]*)"/.exec(head)?.[1];
-        const at = /"created_at"\s*:\s*"([^"\\]*)"/.exec(head)?.[1];
-        if (type) return agyStepKey(Number(step[1]), type, at);
+        if (type) {
+            const at = /"created_at"\s*:\s*"([^"\\]*)"/.exec(head)?.[1];
+            if (at !== undefined) {
+                return { exact: agyStepKey(Number(step[1]), type, at), byStep: agyStepTypeKey(Number(step[1]), type) };
+            }
+            if (line.indexOf('"created_at"') < 0) {
+                return { exact: agyStepKey(Number(step[1]), type, undefined), byStep: agyStepTypeKey(Number(step[1]), type) };
+            }
+        }
     }
     try {
         const e = JSON.parse(line.toString('utf8')) as AgyStep;
-        return typeof e?.step_index === 'number' ? agyStepKey(e.step_index, e.type, e.created_at) : null;
+        if (typeof e?.step_index !== 'number') return null;
+        return { exact: agyStepKey(e.step_index, e.type, e.created_at), byStep: agyStepTypeKey(e.step_index, e.type) };
     } catch {
         return null;
     }
@@ -2276,8 +2471,12 @@ function agyLineKey(line: Buffer): string | null {
 
 function agyFullIndex(file: string, fd: number): AgyFullIndex {
     let x = agyFullIndexes.get(file);
-    const size = fs.fstatSync(fd).size;
-    if (!x || size < x.scanned) x = { scanned: 0, lines: new Map() };
+    const st = fs.fstatSync(fd);
+    const size = st.size;
+    const ino = st.ino;
+    if (!x || size < x.scanned || (x.ino > 0 && ino > 0 && x.ino !== ino)) {
+        x = { scanned: 0, ino, lines: new Map(), byStep: new Map() };
+    }
     const end = completeLinesEnd(fd, size);
     let pos = x.scanned;
     while (pos < end) {
@@ -2287,9 +2486,14 @@ function agyFullIndex(file: string, fd: number): AgyFullIndex {
         for (;;) {
             const nl = buf.indexOf(NEWLINE, p);
             if (nl < 0) break;
-            const key = agyLineKey(buf.subarray(p, nl));
+            const lineEnd = nl > p && buf[nl - 1] === 0x0d ? nl - 1 : nl;
+            const keys = agyLineKeys(buf.subarray(p, lineEnd));
             // A later line for the same step (agy wrote it again) wins.
-            if (key) x.lines.set(key, { at: pos + p, end: pos + nl });
+            if (keys) {
+                const span = { at: pos + p, end: pos + lineEnd };
+                x.lines.set(keys.exact, span);
+                x.byStep.set(keys.byStep, span);
+            }
             p = nl + 1;
         }
         if (p === 0) break;
@@ -2298,6 +2502,39 @@ function agyFullIndex(file: string, fd: number): AgyFullIndex {
     x.scanned = pos;
     agyFullIndexes.set(file, x);
     return x;
+}
+
+function agyPrefixMatches(compact: string, full: string): { matched: boolean; hadPrefix: boolean } {
+    if (!compact) return { matched: true, hadPrefix: false };
+    const idx = compact.indexOf('<truncated ');
+    const prefix = (idx >= 0 ? compact.slice(0, idx) : compact).replace(/[\r\n\uFFFD]+$/, '');
+    if (!prefix) return { matched: true, hadPrefix: false };
+    return { matched: full.startsWith(prefix), hadPrefix: true };
+}
+
+function agyFallbackMatches(compact: AgyStep, full: AgyStep): boolean {
+    if ((compact.type ?? '') !== (full.type ?? '')) return false;
+    let hasTextMatch = false;
+    for (const field of ['content', 'thinking', 'error'] as const) {
+        const cs = compact[field];
+        if (typeof cs !== 'string' || !cs) continue;
+        const fsVal = typeof full[field] === 'string' ? full[field]! : '';
+        const { matched, hadPrefix } = agyPrefixMatches(cs, fsVal);
+        if (!matched) return false;
+        if (hadPrefix) hasTextMatch = true;
+    }
+    if (!hasTextMatch && Array.isArray(compact.tool_calls) && compact.tool_calls.length > 0) {
+        if (!Array.isArray(full.tool_calls) || full.tool_calls.length === 0) return false;
+        if ((compact.tool_calls[0]?.name ?? '') !== (full.tool_calls[0]?.name ?? '')) return false;
+    }
+    if (compact.created_at && full.created_at) {
+        const ct = agyTime(compact.created_at);
+        const ft = agyTime(full.created_at);
+        if (Number.isFinite(ct) && Number.isFinite(ft) && Math.abs(ct - ft) > 60_000) {
+            return hasTextMatch;
+        }
+    }
+    return true;
 }
 
 /** The step whole, from the transcript_full.jsonl beside the compact `transcript`, or null when it isn't there (yet). */
@@ -2311,10 +2548,18 @@ export function agyFullStep(transcript: string, e: AgyStep): AgyStep | null {
         return null;
     }
     try {
-        const hit = agyFullIndex(file, fd).lines.get(agyStepKey(e.step_index, e.type, e.created_at));
+        const idx = agyFullIndex(file, fd);
+        let hit = idx.lines.get(agyStepKey(e.step_index, e.type, e.created_at));
+        let fallback = false;
+        if (!hit) {
+            hit = idx.byStep.get(agyStepTypeKey(e.step_index, e.type));
+            fallback = !!hit;
+        }
         if (!hit) return null;
-        const f = JSON.parse(readAt(fd, hit.at, hit.end - hit.at).toString('utf8')) as AgyStep;
-        return f && typeof f === 'object' && f.step_index === e.step_index ? f : null;
+        const f = JSON.parse(agyTrimCR(readAt(fd, hit.at, hit.end - hit.at)).toString('utf8')) as AgyStep;
+        if (!f || typeof f !== 'object' || f.step_index !== e.step_index) return null;
+        if (fallback && !agyFallbackMatches(e, f)) return null;
+        return f;
     } catch {
         return null;
     } finally {
@@ -2335,7 +2580,7 @@ function agyFirstStep(file: string): number {
         const head = readAt(fd, 0, Math.min(4096, fs.fstatSync(fd).size));
         if (head.length === 0) return -1;
         const nl = head.indexOf(NEWLINE);
-        const step = agyStepOf(nl < 0 ? head : head.subarray(0, nl));
+        const step = agyStepOf(agyTrimCR(nl < 0 ? head : head.subarray(0, nl)));
         return step < 0 ? -2 : step;
     } finally {
         fs.closeSync(fd);
@@ -2343,6 +2588,7 @@ function agyFirstStep(file: string): number {
 }
 
 function agyStepOf(line: Buffer): number {
+    line = agyTrimCR(line);
     const head = line.subarray(0, 64).toString('latin1');
     const m = /^\s*\{\s*"step_index"\s*:\s*(\d+)/.exec(head);
     if (m) return Number(m[1]);

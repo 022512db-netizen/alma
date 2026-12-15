@@ -121,6 +121,7 @@ import {
     claudeProcessConfigDirsAsync,
     findCodexTranscript,
     findPiTranscript,
+    type AgyPendingFull,
     type HerdrAgentSettings,
     type HerdrChatItem,
 } from './transcript';
@@ -6433,6 +6434,17 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     let agyCount: number | undefined;
     let agyTicks = 0;
     let agyCopyTicks = 0;
+    let agyPending: AgyPendingFull[] = [];
+    const agyAddPending = (items: AgyPendingFull[]) => {
+        for (const it of items) {
+            const idx = agyPending.findIndex(p => p.offset === it.offset);
+            if (idx >= 0) agyPending[idx] = it;
+            else {
+                agyPending.push(it);
+                if (agyPending.length > 32) agyPending.splice(0, agyPending.length - 32);
+            }
+        }
+    };
     const agyRewound = (): boolean => {
         try {
             if (++agyTicks % AGY_INDEX_TICKS === 0) {
@@ -6452,6 +6464,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             if (index) agyCount = index.count;
             // Rewound between the client's page and this stream: the page is the old branch.
             branch = transcript.agyRewindAfter(offset) && offset > 0 ? '?' : transcript.agyBranch();
+            if (offset > 0) agyAddPending(transcript.agyPendingIn(0, offset));
         } catch {
             /* read on the first tick */
         }
@@ -6486,6 +6499,7 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             return;
         }
         try {
+            const prevOffset = offset;
             const read = transcript.readFrom(offset, tools);
             if (read.offset < offset) {
                 send({ type: 'session_changed', session_id: sessionId });
@@ -6494,9 +6508,15 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
             }
             if (read.items.length > 0 || read.offset !== offset) {
                 offset = read.offset;
+                if (agy && offset > prevOffset) agyAddPending(transcript.agyPendingIn(prevOffset, offset));
                 watchAgents(read.items);
                 piLive?.finished(read.items);
                 send({ type: 'items', items: read.items, end: offset });
+            }
+            if (agy && agyPending.length > 0) {
+                const { upgraded, remaining } = transcript.agyUpgradePending(agyPending, tools);
+                agyPending = remaining;
+                if (upgraded.length > 0) send({ type: 'items', items: upgraded, end: offset });
             }
             // pi's reply while it is written, which its session file has only once it is done (pi-live.ts).
             const live = piLive?.next(m => transcript.parsePiLive(m));

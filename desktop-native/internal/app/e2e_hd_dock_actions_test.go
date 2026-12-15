@@ -362,7 +362,15 @@ func TestE2EHdDockActions(t *testing.T) {
 	clearDraft()
 	a.tk.quote = nil
 	quoted := false
-	if tab, ok := tt.Find("Terminal"); ok {
+	// Pick the dock's Terminal tab (rightmost), not the header's Chat | Terminal toggle.
+	var tab ui.Rect
+	foundTab := false
+	for _, r := range tt.FindAll("Terminal") {
+		if !foundTab || r.X > tab.X {
+			tab, foundTab = r, true
+		}
+	}
+	if foundTab {
 		tt.CloseMenu()
 		tt.RightClickAt(tab.X+60, tab.Y+300)
 		e.idle(200 * time.Millisecond)

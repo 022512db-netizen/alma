@@ -6870,7 +6870,10 @@
         },
         "pane": {
             "chat": "对话",
+            "chatTip": "对话视图",
             "screen": "终端",
+            "screenTip": "终端视图",
+            "terminalUnavailable": "会话休眠时无法使用终端",
             "view": "视图",
             "showScreen": "查看终端",
             "working": "工作中…"

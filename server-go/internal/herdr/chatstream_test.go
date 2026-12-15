@@ -469,3 +469,43 @@ func TestChatStreamAgyRewound(t *testing.T) {
 		}
 	}
 }
+
+func TestChatStreamAgyLateFullUpgrade(t *testing.T) {
+	home := t.TempDir()
+	logsDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain", agySession, ".system_generated", "logs")
+	file := filepath.Join(logsDir, "transcript.jsonl")
+	fullFile := filepath.Join(logsDir, "transcript_full.jsonl")
+
+	compact := agyRow(1, "PLANNER_RESPONSE", "2026-12-15T10:00:01Z", "_spool\n\n<truncated 2740 bytes>\nfall through")
+	fullText := "_spool\n\n" + strings.Repeat("expanded code line\n", 150) + "fall through"
+	full := agyRow(1, "PLANNER_RESPONSE", "2026-12-15T10:00:01Z", fullText)
+
+	writeRows(t, file, agyRow(0, "USER_INPUT", "2026-12-15T10:00:00Z", "<USER_REQUEST>\nexplain\n</USER_REQUEST>"), compact)
+	g := newChatRig(t, home, nil, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"agy","agent_status":"idle","cwd":"/w","agent_session":{"agent":"agy","kind":"id","value":"`+agySession+`"}}]}`))
+
+	c := g.open("w1:p1", "")
+	defer c.Stop()
+	g.want(`{"type":"tick","end":0}`)
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	first := g.take()
+	if len(first) == 0 || !strings.Contains(first[0], "<truncated 2740 bytes>") {
+		t.Fatalf("expected initial truncated item, got %v", first)
+	}
+
+	// Late-arriving transcript_full.jsonl upgrades agy:1 in place on the next tick.
+	writeRows(t, fullFile, full)
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	upgraded := g.take()
+	if len(upgraded) != 1 || !strings.Contains(upgraded[0], `"id":"agy:1"`) || !strings.Contains(upgraded[0], "expanded code line") || strings.Contains(upgraded[0], "<truncated") {
+		t.Fatalf("expected upgraded full agy:1 item, got %v", upgraded)
+	}
+	// Already resolved: subsequent ticks emit nothing.
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	g.want()
+}

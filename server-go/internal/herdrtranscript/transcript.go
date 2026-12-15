@@ -391,10 +391,14 @@ func (t *Transcript) parseAt(buf []byte, tools map[string]*Item, base int64) []*
 	switch t.format() {
 	case Agy:
 		var cut func(int, float64) bool
+		var onMiss func(int, []byte, any, *Item)
 		if base >= 0 {
 			cut = t.agyCut(base)
+			onMiss = func(rel int, raw []byte, e any, toolItem *Item) {
+				t.agyNotePending(base+int64(rel), raw, e, toolItem)
+			}
 		}
-		return parseAgy(buf, tools, cut, func(e any) any { return agyFullStep(t.Path, e) })
+		return parseAgy(buf, tools, cut, func(e any) any { return agyFullStep(t.Path, e) }, onMiss)
 	case Pi:
 		return t.parsePi(buf, tools)
 	case Codex:

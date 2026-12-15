@@ -1579,6 +1579,9 @@ func (r *RemoteMachine) Mirror(agent, sessionID, claudeDir string) (string, erro
 	if agent == "grok" {
 		return r.mirrorGrok(sessionID, remote)
 	}
+	if agent == "agy" {
+		return r.mirrorAgy(remote)
+	}
 	local := MirrorPath(r.mirrorDir, r.Name, remote)
 	r.mu.Lock()
 	s := r.syncs[local]
@@ -1607,6 +1610,44 @@ func (r *RemoteMachine) Mirror(agent, sessionID, claudeDir string) (string, erro
 		return "", nil
 	}
 	return local, nil
+}
+
+func (r *RemoteMachine) mirrorAgy(remoteTranscript string) (string, error) {
+	remoteDir := posixDir(remoteTranscript)
+	localDir := MirrorPath(r.mirrorDir, r.Name, remoteDir)
+	localTranscript := filepath.Join(localDir, "transcript.jsonl")
+	localFull := filepath.Join(localDir, "transcript_full.jsonl")
+	remoteFull := posixJoin(remoteDir, "transcript_full.jsonl")
+	r.mu.Lock()
+	s := r.syncs[localTranscript]
+	if s == nil {
+		s = &syncState{}
+		r.syncs[localTranscript] = s
+	}
+	if s.run == nil && r.now()-s.at >= syncMs {
+		s.at = r.now()
+		f := &inflight{done: make(chan struct{})}
+		s.run = f
+		go func() {
+			// Sync transcript_full.jsonl first so a concurrent reader never sees
+			// a newly mirrored compact step before its untruncated copy arrives.
+			_ = SyncCopy(r.exec, r.Name, remoteFull, localFull)
+			_ = SyncCopy(r.exec, r.Name, remoteTranscript, localTranscript)
+			r.mu.Lock()
+			s.run = nil
+			r.mu.Unlock()
+			close(f.done)
+		}()
+	}
+	run := s.run
+	r.mu.Unlock()
+	if run != nil {
+		<-run.done
+	}
+	if _, err := os.Stat(localTranscript); err != nil {
+		return "", nil
+	}
+	return localTranscript, nil
 }
 
 func (r *RemoteMachine) mirrorGrok(sessionID, remoteChat string) (string, error) {

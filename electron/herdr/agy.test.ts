@@ -735,3 +735,208 @@ describe("agy's model, effort and mode", () => {
         expect(agyLiveSettings(file)).toEqual({ label: 'Claude Opus 5.5 (Low)', mode: 'plan' });
     });
 });
+
+describe("agy's transcript_full.jsonl truncation recovery", () => {
+    it('replaces mid-message <truncated N bytes> even without truncated_fields, across content, thinking, tool calls, and results', () => {
+        const dir = tmp();
+        const file = path.join(dir, 'transcript.jsonl');
+        const fullFile = path.join(dir, 'transcript_full.jsonl');
+        const fullContent = `const hrt_abstime spoolup_us = _spool\n${'middle line of code\n'.repeat(150)}透 (fall through) 执行下一个 case"**`;
+        const fullThinking = `first thought\n${'reasoning '.repeat(200)}final thought`;
+        const fullToolResult = `Created At: 2026-12-15T10:00:00Z\nCompleted At: 2026-12-15T10:00:01Z\n\nline1\n${'output\n'.repeat(200)}TAIL_END`;
+
+        fs.writeFileSync(
+            file,
+            [
+                step(0, 'USER_INPUT', { created_at: '2026-12-15T10:00:00Z', content: '<USER_REQUEST>\nexplain\n</USER_REQUEST>' }),
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    thinking: 'first thought\n<truncated 1800 bytes>\nfinal thought',
+                    content: 'const hrt_abstime spoolup_us = _spool\n\n<truncated 2740 bytes>\n透 (fall through) 执行下一个 case"**',
+                    tool_calls: [{ name: 'run_command', args: { CommandLine: '"echo <truncated 900 bytes>"' } }],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'GENERIC',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:02Z',
+                    content: 'Created At: 2026-12-15T10:00:00Z\nCompleted At: 2026-12-15T10:00:01Z\n\nline1\n<truncated 1400 bytes>\nTAIL_END',
+                }),
+            ].join('\n') + '\n'
+        );
+        fs.writeFileSync(
+            fullFile,
+            [
+                step(0, 'USER_INPUT', { created_at: '2026-12-15T10:00:00Z', content: '<USER_REQUEST>\nexplain\n</USER_REQUEST>' }),
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    thinking: fullThinking,
+                    content: fullContent,
+                    tool_calls: [{ name: 'run_command', args: { CommandLine: '"echo full_command_value"' } }],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'GENERIC',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:02Z',
+                    content: fullToolResult,
+                }),
+            ].join('\n') + '\n'
+        );
+
+        const items = new HerdrTranscript(file, new HerdrImageStore(tmp()), false, 'agy').readBefore(-1, 50).items;
+        expect(items.find(i => i.id === 'agy:1')?.text).toBe(fullContent);
+        expect(items.find(i => i.id === 'agy:1:thinking')?.text).toContain('final thought');
+        expect(items.find(i => i.id === 'agy:1:thinking')?.text).not.toContain('<truncated');
+        const tool = items.find(i => i.id === 'agy:1:0')?.tool;
+        expect(tool?.input).toEqual({ command: 'echo full_command_value' });
+        expect(tool?.result).toContain('TAIL_END');
+        expect(tool?.result).not.toContain('<truncated');
+    });
+
+    it('handles CRLF endings and metadata keys appearing past byte 512', () => {
+        const dir = tmp();
+        const file = path.join(dir, 'transcript.jsonl');
+        const fullFile = path.join(dir, 'transcript_full.jsonl');
+        const fullContent = `HEAD_${'x'.repeat(900)}_TAIL`;
+        fs.writeFileSync(
+            file,
+            '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T10:00:01Z","content":"HEAD_<truncated 800 bytes>_TAIL","truncated_fields":["content"]}\r\n'
+        );
+        fs.writeFileSync(
+            fullFile,
+            `{"content":${JSON.stringify(fullContent)},"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T10:00:01Z"}\r\n`
+        );
+        const items = new HerdrTranscript(file, new HerdrImageStore(tmp()), false, 'agy').readBefore(-1, 20).items;
+        expect(items[0]?.text).toBe(fullContent);
+    });
+
+    it('falls back to (step_index, type) on timestamp format skew while rejecting stale pre-rewind steps', () => {
+        const dir = tmp();
+        const file = path.join(dir, 'transcript.jsonl');
+        const fullFile = path.join(dir, 'transcript_full.jsonl');
+        const fullMatch = `prefix-ok\n${'body '.repeat(100)}end`;
+        fs.writeFileSync(
+            file,
+            [
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01.123Z',
+                    content: 'prefix-ok\n<truncated 500 bytes>',
+                    truncated_fields: ['content'],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:05:00Z',
+                    content: 'new-branch\n<truncated 400 bytes>',
+                    truncated_fields: ['content'],
+                }),
+            ].join('\n') + '\n'
+        );
+        fs.writeFileSync(
+            fullFile,
+            [
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    content: fullMatch,
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T09:00:00Z',
+                    content: 'stale-pre-rewind-branch full text',
+                }),
+            ].join('\n') + '\n'
+        );
+        const items = new HerdrTranscript(file, new HerdrImageStore(tmp()), false, 'agy').readBefore(-1, 20).items;
+        expect(items[0]?.text).toBe(fullMatch);
+        expect(items[1]?.text).toBe('new-branch\n<truncated 400 bytes>');
+    });
+
+    it('upgrades truncated steps in place once transcript_full.jsonl arrives late', () => {
+        const dir = tmp();
+        const file = path.join(dir, 'transcript.jsonl');
+        const fullFile = path.join(dir, 'transcript_full.jsonl');
+        const fullAnswer = `alpha\n${'more text '.repeat(100)}omega`;
+        fs.writeFileSync(
+            file,
+            [
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    content: 'alpha\n<truncated 900 bytes>\nomega',
+                    tool_calls: [{ name: 'run_command', args: { CommandLine: '"ls"' } }],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'GENERIC',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:02Z',
+                    content: 'Created At: 2026-12-15T10:00:02Z\n\n<truncated 500 bytes>',
+                }),
+            ].join('\n') + '\n'
+        );
+        const t = new HerdrTranscript(file, new HerdrImageStore(tmp()), false, 'agy');
+        const tools = new Map<string, HerdrChatItem>();
+        const initial = t.readFrom(0, tools);
+        expect(initial.items[0]?.text).toContain('<truncated');
+        const pending = t.agyPendingIn(0, initial.offset);
+        expect(pending).toHaveLength(2);
+        expect(t.agyUpgradePending(pending, tools).upgraded).toHaveLength(0);
+
+        fs.writeFileSync(
+            fullFile,
+            [
+                JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    content: fullAnswer,
+                    tool_calls: [{ name: 'run_command', args: { CommandLine: '"ls"' } }],
+                }),
+                JSON.stringify({
+                    step_index: 2,
+                    source: 'MODEL',
+                    type: 'GENERIC',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:02Z',
+                    content: 'Created At: 2026-12-15T10:00:02Z\n\nfull-tool-stdout-value',
+                }),
+            ].join('\n') + '\n'
+        );
+        const { upgraded, remaining } = t.agyUpgradePending(pending, tools);
+        expect(remaining).toHaveLength(0);
+        expect(upgraded.find(i => i.id === 'agy:1')?.text).toBe(fullAnswer);
+        const toolItem = [...upgraded].reverse().find(i => i.id === 'agy:1:0');
+        expect(toolItem?.tool?.done).toBe(true);
+        expect(toolItem?.tool?.result).toBe('full-tool-stdout-value');
+    });
+});

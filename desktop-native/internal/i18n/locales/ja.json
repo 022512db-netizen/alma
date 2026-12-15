@@ -6821,7 +6821,10 @@
         },
         "pane": {
             "chat": "チャット",
+            "chatTip": "チャット表示",
             "screen": "ターミナル",
+            "screenTip": "ターミナル表示",
+            "terminalUnavailable": "セッションがスリープ中のためターミナルは利用できません",
             "view": "表示",
             "showScreen": "ターミナルを表示",
             "working": "作業中…"

@@ -78,6 +78,7 @@ type ChatStream struct {
 	agyCount     *float64
 	agyTicks     int
 	agyCopyTicks int
+	agyPending   []herdrtranscript.AgyPendingFull
 }
 
 // ChatClose is how a stream ends: the socket's close code and reason.
@@ -149,6 +150,7 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 	// drop the abandoned branch.
 	c.agy = t.Format == herdrtranscript.Agy
 	if c.agy {
+		c.agyAddPending(t.AgyPendingIn(0, c.offset))
 		func() {
 			index := herdrtranscript.AgyIndexEntry(t.Path)
 			if _, err := t.AgyIndexed(index, nil); err != nil {
@@ -425,9 +427,29 @@ func (c *ChatStream) Tick() *ChatClose {
 	return nil
 }
 
+func (c *ChatStream) agyAddPending(list []herdrtranscript.AgyPendingFull) {
+	for _, p := range list {
+		replaced := false
+		for i := range c.agyPending {
+			if c.agyPending[i].Offset == p.Offset {
+				c.agyPending[i] = p
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			c.agyPending = append(c.agyPending, p)
+			if len(c.agyPending) > 32 {
+				c.agyPending = c.agyPending[len(c.agyPending)-32:]
+			}
+		}
+	}
+}
+
 // read is the tick's try: a failure (the file mid-rotation) skips the
 // rest until the next tick. Returns true if the file shrank mid-tick.
 func (c *ChatStream) read() bool {
+	prevOffset := c.offset
 	items, next, err := c.t.ReadFrom(c.offset, c.tools)
 	if err != nil {
 		return false
@@ -437,9 +459,21 @@ func (c *ChatStream) read() bool {
 	}
 	if len(items) > 0 || next != c.offset {
 		c.offset = next
+		if c.agy && c.offset > prevOffset {
+			c.agyAddPending(c.t.AgyPendingIn(prevOffset, c.offset))
+		}
 		c.watchAgents(items)
 		c.finished(items)
 		c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(items), "end", c.offset))
+	}
+	// Late-arriving transcript_full.jsonl: re-emit any previously truncated
+	// agy step with its full copy once transcript_full.jsonl catches up.
+	if c.agy && len(c.agyPending) > 0 {
+		upgraded, remaining := c.t.AgyUpgradePending(c.agyPending, c.tools)
+		c.agyPending = remaining
+		if len(upgraded) > 0 {
+			c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(upgraded), "end", c.offset))
+		}
 	}
 	// pi's reply while it is written, which its session file has only once it is done.
 	if live := c.nextLive(); live != nil {

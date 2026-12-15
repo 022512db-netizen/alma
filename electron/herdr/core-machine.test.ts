@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteMachine, lookScript, machineOf, mirrorPath, parseLook, remoteAddress, syncCopy, type MachineExec } from './core-machine';
+import { HerdrImageStore, HerdrTranscript } from './transcript';
 
 const SID = '019a5e2c-1111-7222-8333-944455556666';
 
@@ -25,6 +26,10 @@ function fakeMachine(files: Map<string, string>, look: () => string): { exec: Ma
         }
         if (line.includes('.codex/sessions') && line.includes('ls -t')) {
             const hit = [...files.keys()].find(f => f.endsWith(`-${SID}.jsonl`));
+            return ok(hit ? `N ${hit}\n` : '');
+        }
+        if (line.includes('/.system_generated/logs/transcript.jsonl') && line.includes('ls -t')) {
+            const hit = [...files.keys()].find(f => f.endsWith('/transcript.jsonl'));
             return ok(hit ? `N ${hit}\n` : '');
         }
         const copy = /^f='(.+?)'; .*tail -c \+(\d+) "\$f" \| head -c (\d+)$/.exec(line);
@@ -386,5 +391,45 @@ describe('herdr-core machines', () => {
         await machine.refresh();
         expect(machine.unreadable).toBe(true);
         expect(machine.codex.find([{ pane_id: 'win/t1', cwd: 'C:\\x', agent: 'codex', agent_session: null }])).toEqual([]);
+    });
+
+    it('mirrors both transcript.jsonl and transcript_full.jsonl for remote agy sessions', async () => {
+        const agySid = '7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11';
+        const remoteDir = `/home/u/.gemini/antigravity-cli/brain/${agySid}/.system_generated/logs`;
+        const remoteCompact = `${remoteDir}/transcript.jsonl`;
+        const remoteFull = `${remoteDir}/transcript_full.jsonl`;
+        const fullText = `_spool\n${'remote full line\n'.repeat(120)}tail`;
+        const files = new Map([
+            [
+                remoteCompact,
+                `${JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    content: '_spool\n<truncated 2040 bytes>\ntail',
+                    truncated_fields: ['content'],
+                })}\n`,
+            ],
+            [
+                remoteFull,
+                `${JSON.stringify({
+                    step_index: 1,
+                    source: 'MODEL',
+                    type: 'PLANNER_RESPONSE',
+                    status: 'DONE',
+                    created_at: '2026-12-15T10:00:01Z',
+                    content: fullText,
+                })}\n`,
+            ],
+        ]);
+        const { exec } = fakeMachine(files, () => '');
+        const machine = new RemoteMachine('box', exec, dir, () => 1_800_000_000_000);
+        const local = await machine.mirror('agy', agySid);
+        expect(local).not.toBeNull();
+        expect(fs.existsSync(path.join(path.dirname(local!), 'transcript_full.jsonl'))).toBe(true);
+        const items = new HerdrTranscript(local!, new HerdrImageStore(dir), false, 'agy').readBefore(-1, 20).items;
+        expect(items[0]?.text).toBe(fullText);
     });
 });

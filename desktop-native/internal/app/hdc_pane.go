@@ -24,6 +24,123 @@ type (
 	hdcHoverBgKey struct{}
 )
 
+const hdcViewModePref = "alma.herdr.viewMode"
+
+// hdcViewModeGet returns the saved Herdr main-pane view preference ("chat" or "terminal").
+func hdcViewModeGet() string {
+	var v string
+	if artPrefGet(hdcViewModePref, &v) && v == "terminal" {
+		return "terminal"
+	}
+	return "chat"
+}
+
+// hdcViewModeSet persists the Herdr main-pane view preference ("chat" or "terminal").
+func hdcViewModeSet(mode string) {
+	if mode == "screen" || mode == "terminal" {
+		artPrefSet(hdcViewModePref, "terminal")
+		return
+	}
+	artPrefSet(hdcViewModePref, "chat")
+}
+
+// hdcPaneHasLiveTerminal reports whether the pane currently has a live
+// terminal screen that can be rendered in the main view. Sleeping panes and
+// archived read-only previews have no live PTY.
+func hdcPaneHasLiveTerminal(sel *hdcSel, ps *hdcPaneSt) bool {
+	if sel == nil || sel.Backend == nil || sel.Pane.ID == "" {
+		return false
+	}
+	if ps != nil && ps.readOnly {
+		return false
+	}
+	return !sel.Pane.Sleeping
+}
+
+// hdcPaneEffectiveMode resolves whether a Herdr pane renders its chat ("chat")
+// or its full-pane terminal ("screen") in the main area.
+func hdcPaneEffectiveMode(sel *hdcSel, ps *hdcPaneSt, chatCapable bool) string {
+	if !chatCapable {
+		return "screen"
+	}
+	if !hdcPaneHasLiveTerminal(sel, ps) {
+		return "chat"
+	}
+	if ps != nil && (ps.mode == "chat" || ps.mode == "screen") {
+		return ps.mode
+	}
+	if hdcViewModeGet() == "terminal" {
+		return "screen"
+	}
+	return "chat"
+}
+
+// hdcMainShowsScreen reports whether sel's terminal is currently mounted (or
+// transitioning to/from mounted) in the main Herdr pane rather than the dock.
+// When true, the right dock yields its duplicate agent terminal session so the
+// same PTY screen is never rendered in two places at once.
+func (a *App) hdcMainShowsScreen(sel *hdcSel) bool {
+	if sel == nil || sel.Backend == nil || a.bpFocusActive() {
+		return false
+	}
+	s := a.hdcSt()
+	ps := s.panes[sel.HostID+":"+sel.Pane.ID]
+	chatCapable := sel.Pane.OpensAsChat() || a.hdcRestartOf(sel).Running()
+	if hdcPaneEffectiveMode(sel, ps, chatCapable) == "screen" {
+		return true
+	}
+	return ps != nil && ps.shown == "screen"
+}
+
+// hdcSetPaneMode switches a chat-capable Herdr pane between "chat" and
+// full-pane "screen" (Terminal), optionally persisting the view preference.
+// Moving to full-pane Terminal yields the right dock's agent terminal session
+// so the same PTY is never mounted twice simultaneously.
+func (a *App) hdcSetPaneMode(sel *hdcSel, ps *hdcPaneSt, next string, persist bool) {
+	if sel == nil || ps == nil {
+		return
+	}
+	if next == "terminal" {
+		next = "screen"
+	}
+	if next != "chat" && next != "screen" {
+		return
+	}
+	if next == "screen" && !hdcPaneHasLiveTerminal(sel, ps) {
+		return
+	}
+	ps.mode = next
+	if persist {
+		hdcViewModeSet(next)
+	}
+	if next == "screen" {
+		if dock := a.artS(); dock.hd {
+			dock.term.agentWant = false
+			if dock.term.active == artTermAgentID {
+				if len(dock.term.sessions) > 0 {
+					dock.term.active = dock.term.sessions[0].id
+				} else {
+					dock.term.active = ""
+					if dock.open && dock.tab == artTabTerminal {
+						a.artSetOpen(false)
+					}
+				}
+			}
+		}
+		if tp := a.hdtPaneOf(sel); tp != nil {
+			st := a.hdtScreenFor(tp)
+			st.focusReq = true
+			if st.hadSize {
+				st.remounted = true
+			}
+		}
+		ps.screenFocused = sel.Pane.ID
+	} else {
+		ps.screenFocused = ""
+		ps.focusComposer = true
+	}
+}
+
 // hdcPane is the selected herdr pane: header, then its chat or terminal.
 func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	sel := a.hdcSelection()
@@ -44,20 +161,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	// herdr forgets the session for a moment while a restart has the agent
 	// quit: stay on the chat through it.
 	chatCapable := pane.OpensAsChat() || restart.Running()
-	// A chat's terminal is the agent's session in the dock's Terminal tab
-	// (hd_term.go); only a pane with no folder, and so no dock, still
-	// switches its main area between the two.
-	if chatCapable && ps.mode == "screen" && pane.Cwd != "" {
-		ps.mode = "chat"
-		a.hdcShowAgentTerm()
-	}
-	current := ps.mode
-	if current == "" {
-		current = "screen"
-		if chatCapable {
-			current = "chat"
-		}
-	}
+	current := hdcPaneEffectiveMode(sel, ps, chatCapable)
 	if ps.shown == "" {
 		ps.shown = current
 	}
@@ -70,7 +174,7 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
 			var info *herdr.AgentSettings
 			home := ""
-			if current == "chat" && s.store != nil {
+			if chatCapable && s.store != nil {
 				st := s.store.State()
 				info, home = st.Settings, st.Home
 			}
@@ -218,17 +322,24 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				a.navigate(herdr.PaneRoute(sel.HostID, sel.Siblings[i].ID)) // n3b: a Link, which asks for no focus
 			}
 		}
-		// Outputs and subtasks, Files, Changes, the shells and the agent's own
-		// terminal are the dock's (hd_art.go, hd_term.go), opened from its
-		// tools at the header's end, as a thread's: no second way to them.
-		if chatCapable && pane.Cwd == "" {
+		// First-class Chat / Terminal view switcher in the main pane header
+		// (Discord: tovelo): lets users read the full-width agent terminal
+		// directly in the main area without needing the right sidebar dock.
+		if chatCapable {
+			hasLiveTerm := hdcPaneHasLiveTerminal(sel, ps)
 			on := 0
 			if current == "screen" {
 				on = 1
 			}
 			labels := []string{i18n.T("herdr.pane.chat", "Chat"), i18n.T("herdr.pane.screen", "Terminal")}
-			if i := hdcSegments(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, nil, on, false); i >= 0 {
-				ps.mode = []string{"chat", "screen"}[i]
+			termTip := i18n.T("herdr.pane.screenTip", "Terminal view")
+			if !hasLiveTerm {
+				termTip = i18n.T("herdr.pane.terminalUnavailable", "Terminal is unavailable while this session is sleeping")
+			}
+			tips := []string{i18n.T("herdr.pane.chatTip", "Chat view"), termTip}
+			disabled := []bool{false, !hasLiveTerm}
+			if i := hdcSegmentsOpts(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, tips, disabled, on, false); i >= 0 {
+				a.hdcSetPaneMode(sel, ps, []string{"chat", "screen"}[i], true)
 			}
 		}
 		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))
@@ -264,6 +375,10 @@ type hdcSegSt struct {
 // SPRING); it returns the segment clicked, or -1. A radio name makes it
 // origin's role="radiogroup" aria-label={radio} of role="radio" buttons.
 func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, on int, tabular bool) int {
+	return hdcSegmentsOpts(c, p, key, radio, labels, tips, nil, on, tabular)
+}
+
+func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, disabled []bool, on int, tabular bool) int {
 	clicked := -1
 	row := ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Radius(7).Background(p.Foreground.Alpha(.045)).Padding(1.625)
 	if radio != "" { // fa4
@@ -291,15 +406,16 @@ func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tip
 		}
 		ui.Row(c.Key("segs")).Absolute().Left(1.625).Top(1.625).Bottom(1.625).Right(1.625).AlignItems(ui.Center).Children(func() {
 			for i, label := range labels {
-				b := ui.ButtonBase(c.Key(i)).Height(22).Radius(5).Padding(0, 8.125).AlignItems(ui.Center).Label(label)
+				dis := disabled != nil && i < len(disabled) && disabled[i]
+				b := ui.ButtonBase(c.Key(i)).Height(22).Radius(5).Padding(0, 8.125).AlignItems(ui.Center).Label(label).Disabled(dis)
 				if radio != "" { // fa4
 					b.Role(ui.RoleRadio).Checked(i == on)
 				}
-				if tips != nil && tips[i] != "" {
+				if tips != nil && i < len(tips) && tips[i] != "" {
 					szTitleTip(c, p, b, tips[i]) // z6: title=, the system tooltip
 				}
 				fg := p.MutedForeground
-				if i == on || b.Hovered() {
+				if i == on || (!dis && b.Hovered()) {
 					fg = p.Foreground
 				}
 				fg = fadeColor(b, fgKey{}, fg, hoverDuration)
@@ -309,7 +425,7 @@ func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tip
 						t.FontFeatures("tnum")
 					}
 				})
-				if b.Clicked() {
+				if !dis && b.Clicked() {
 					clicked = i
 				}
 				segs[i] = b

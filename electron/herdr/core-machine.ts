@@ -741,6 +741,7 @@ export class RemoteMachine {
         const remote = await this.transcriptPath(agent, sessionId, claudeDir);
         if (!remote) return null;
         if (agent === 'grok') return this.mirrorGrok(sessionId, remote);
+        if (agent === 'agy') return this.mirrorAgy(remote);
         const local = mirrorPath(this.mirrorDir, this.name, remote);
         const s = this.syncs.get(local) ?? { at: 0, run: null };
         this.syncs.set(local, s);
@@ -752,6 +753,27 @@ export class RemoteMachine {
         }
         if (s.run) await s.run;
         return fs.existsSync(local) ? local : null;
+    }
+
+    private async mirrorAgy(remoteTranscript: string): Promise<string | null> {
+        const remoteDir = path.posix.dirname(remoteTranscript);
+        const localDir = mirrorPath(this.mirrorDir, this.name, remoteDir);
+        const localTranscript = path.join(localDir, 'transcript.jsonl');
+        const localFull = path.join(localDir, 'transcript_full.jsonl');
+        const remoteFull = path.posix.join(remoteDir, 'transcript_full.jsonl');
+        const s = this.syncs.get(localTranscript) ?? { at: 0, run: null };
+        this.syncs.set(localTranscript, s);
+        if (!s.run && this.now() - s.at >= SYNC_MS) {
+            s.at = this.now();
+            s.run = (async () => {
+                // Sync transcript_full.jsonl first so a concurrent reader never sees
+                // a newly mirrored compact step before its untruncated copy arrives.
+                await syncCopy(this.exec, this.name, remoteFull, localFull).catch(() => {});
+                await syncCopy(this.exec, this.name, remoteTranscript, localTranscript).catch(() => {});
+            })().finally(() => (s.run = null));
+        }
+        if (s.run) await s.run;
+        return fs.existsSync(localTranscript) ? localTranscript : null;
     }
 
     private async mirrorGrok(sessionId: string, remoteChat: string): Promise<string | null> {

@@ -170,8 +170,8 @@ func TestE2EHdArtifacts(t *testing.T) {
 			tt.Frame()
 			e.until(t, "p2's transcript", func() bool { return tt.HasText("Say bye in main as well.") })
 			// The route follows once the herdr host is connected; the rail
-			// is drawn on the frame after that. It is the dock's one way in:
-			// the header has no Chat | Terminal, no panel buttons.
+			// is drawn on the frame after that. Header keeps the main-pane
+			// Chat | Terminal switcher (View) without old panel buttons.
 			e.until(t, "the dock's rail", func() bool { return tt.HasText("Outputs") && tt.HasText("Changes") })
 			s := a.artS()
 			if !s.hd {
@@ -180,7 +180,7 @@ func TestE2EHdArtifacts(t *testing.T) {
 			if s.open {
 				t.Fatal("the dock starts open")
 			}
-			for _, gone := range []string{"Open workspace panel", "Outputs and subtasks", "View"} {
+			for _, gone := range []string{"Open workspace panel", "Outputs and subtasks"} {
 				if tt.HasText(gone) {
 					t.Errorf("the header still has %q", gone)
 				}

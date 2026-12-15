@@ -484,3 +484,63 @@ func TestCoreMachineConcurrentRefresh(t *testing.T) {
 		t.Fatalf("looks=%d home=%q unreadable=%v", looks, m.Home(), m.Unreadable())
 	}
 }
+
+func TestCoreMachineMirrorAgyWithFull(t *testing.T) {
+	sid := "7d1c3b52-6a0e-4c4f-9a51-2f3e8d9b0a11"
+	remoteDir := "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs"
+	remoteCompact := remoteDir + "/transcript.jsonl"
+	remoteFull := remoteDir + "/transcript_full.jsonl"
+
+	fullText := "_spool\n" + strings.Repeat("remote full line\n", 120) + "tail"
+	compactBody := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T10:00:01Z","content":"_spool\n<truncated 2040 bytes>\ntail","truncated_fields":["content"]}` + "\n"
+	fullBody := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-15T10:00:01Z","content":` + jsonx.MarshalString(fullText) + `}` + "\n"
+	files := map[string]string{
+		remoteCompact: compactBody,
+		remoteFull:    fullBody,
+	}
+	copyRe := regexp.MustCompile(`^f='([^']+)'; .*tail -c \+(\d+) "\$f" \| head -c (\d+)$`)
+	exec := func(_, line string, _ int) (MachineResult, error) {
+		if strings.Contains(line, "/.system_generated/logs/transcript.jsonl") && strings.Contains(line, "ls -t") {
+			return MachineResult{Stdout: []byte("N " + remoteCompact + "\n")}, nil
+		}
+		if m := copyRe.FindStringSubmatch(line); m != nil {
+			body, ok := files[m[1]]
+			if !ok {
+				return MachineResult{Code: 3}, nil
+			}
+			from, _ := strconv.Atoi(m[2])
+			limit, _ := strconv.Atoi(m[3])
+			buf := []byte(body)
+			start := from - 1
+			if start > len(buf) {
+				start = len(buf)
+			}
+			end := start + limit
+			if end > len(buf) {
+				end = len(buf)
+			}
+			var out bytes.Buffer
+			out.WriteString(strconv.Itoa(len(buf)) + "\n")
+			out.Write(buf[start:end])
+			return MachineResult{Stdout: out.Bytes()}, nil
+		}
+		return MachineResult{Code: 127}, nil
+	}
+
+	m := NewRemoteMachine("box", exec, t.TempDir(), func() float64 { return 1_800_000_000_000 }, time.UTC)
+	local, err := m.Mirror("agy", sid, "")
+	if err != nil || local == "" {
+		t.Fatalf("Mirror(agy) = %q, err=%v", local, err)
+	}
+	if _, err := os.Stat(herdrtranscript.AgyFullPath(local)); err != nil {
+		t.Fatalf("mirrored transcript_full.jsonl missing beside %s: %v", local, err)
+	}
+	tr := herdrtranscript.Transcript{Path: local, Format: herdrtranscript.Agy}
+	page, err := tr.ReadBefore(-1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Text != fullText {
+		t.Fatalf("mirrored agy transcript stayed truncated: %+v", page.Items)
+	}
+}
