@@ -60,6 +60,9 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     private(set) var readAt: Date?
     /// Sidebar thread group (`metadata.threadGroup = {id, name}`).
     private(set) var threadGroup: ThreadGroup?
+    /// Persisted parent Lead thread (`metadata.leadParentId`), used to nest
+    /// Lead child threads under their main conversation and cascade done/archived.
+    private(set) var leadParentId: String?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -93,6 +96,12 @@ struct ChatThread: Identifiable, Sendable, Equatable {
             threadGroup = ThreadGroup(id: gid, name: gname)
         } else {
             threadGroup = nil
+        }
+        if let lp = json["metadata"]?["leadParentId"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !lp.isEmpty, lp != id {
+            leadParentId = lp
+        } else {
+            leadParentId = nil
         }
     }
 

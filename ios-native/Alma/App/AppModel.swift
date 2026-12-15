@@ -105,6 +105,8 @@ final class AppModel {
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+    /// Alma thread IDs currently actively leading (Lead mode on or working/needs-you children).
+    private(set) var activeLeadIds: Set<String> = []
     /// `generatingIds` is the Mac's word only from the connect-time
     /// snapshot until the socket drops: a turn that ends while it is down
     /// stays in the set until the next snapshot.
@@ -764,6 +766,7 @@ final class AppModel {
 
     private func bootstrap() async {
         await listFetches.run(.bootstrap) { [weak self] k in await self?.fetchList(k) }
+        Task { await refreshActiveLeads() }
     }
 
     private func fetchList(_ kind: ListFetch) async {
@@ -1104,6 +1107,21 @@ final class AppModel {
 
     func refreshThreads() async {
         await listFetches.run(.refresh) { [weak self] k in await self?.fetchList(k) }
+        Task { await refreshActiveLeads() }
+    }
+
+    func refreshActiveLeads() async {
+        guard let api else { return }
+        guard let summaries = try? await LeadAPI(backend: api.backend).all() else { return }
+        guard self.api === api else { return }
+        var ids: Set<String> = []
+        for l in summaries where l.active || l.working > 0 || l.needsYou > 0 {
+            if l.ref.hasPrefix("alma:") {
+                let tid = String(l.ref.dropFirst(5))
+                if !tid.isEmpty { ids.insert(tid) }
+            }
+        }
+        if activeLeadIds != ids { activeLeadIds = ids }
     }
 
     // Linearizability: monotonic sequences + API-instance identity fences so
@@ -1387,29 +1405,128 @@ final class AppModel {
         upsert(t)
     }
 
+    /// Set a chat's GTD status (`inbox`, `todo`, `in_progress`, `done`, `archived`).
+    /// Optimistically cascades `done` / `archived` (and restores `leadStatusCascade`)
+    /// across Lead descendants while the computer persists and broadcasts the same.
+    func setThreadStatus(_ id: String, to status: String) async {
+        guard let api, let i = threads.firstIndex(where: { $0.id == id }) else { return }
+        let prev = threads[i].gtdStatus
+        guard prev != status else { return }
+        if status == "archived" && threads[i].isGenerating { return }
+        let snapshots: [(String, JSONValue)] = [(id, threads[i].raw)] + leadDescendantIds(of: id).compactMap { cid in
+            threads.first(where: { $0.id == cid }).map { (cid, $0.raw) }
+        }
+        var metaPatch: [String: JSONValue] = ["gtdStatus": .string(status)]
+        if status == "archived" {
+            metaPatch["archivedFrom"] = .string(prev)
+        } else if prev == "archived" {
+            metaPatch["archivedFrom"] = .null
+        }
+        applyLocalMetadataPatch(id: id, patch: metaPatch, clearCascade: true)
+        applyLocalLeadStatusCascade(parentId: id, prevStatus: prev, newStatus: status)
+        threadsFetchSeq &+= 1
+        do {
+            try await api.updateThread(id, fields: ["metadata": .object(metaPatch), "skipUpdatedAt": .bool(true)])
+        } catch {
+            if self.api === api {
+                for (tid, raw) in snapshots {
+                    if let j = threads.firstIndex(where: { $0.id == tid }) { threads[j].apply(raw) }
+                }
+            }
+            Log.app.error("setThreadStatus failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Archive a chat (same `gtdStatus = "archived"` + `archivedFrom` as desktop).
+    func archiveThread(_ id: String) async {
+        await setThreadStatus(id, to: "archived")
+    }
+
     /// Back out of Archived, under the GTD status it had before
     /// (`metadata.archivedFrom`, Inbox when unknown), as the desktop's
     /// Unarchive does. Applied here at once; the Mac's `thread_updated`
     /// broadcast confirms it.
     func unarchiveThread(_ id: String) async {
-        guard let api, let i = threads.firstIndex(where: { $0.id == id }), threads[i].isArchived else { return }
-        let before = threads[i].raw
-        let from = before["metadata"]?["archivedFrom"]?.string ?? ""
+        guard let i = threads.firstIndex(where: { $0.id == id }), threads[i].isArchived else { return }
+        let from = threads[i].raw["metadata"]?["archivedFrom"]?.string ?? ""
         let to = from.isEmpty || from == "archived" ? "inbox" : from
+        await setThreadStatus(id, to: to)
+    }
+
+    private func leadDescendantIds(of parentId: String) -> [String] {
+        var kidsByParent: [String: [String]] = [:]
+        for t in threads {
+            if let pid = t.leadParentId, !pid.isEmpty, pid != t.id {
+                kidsByParent[pid, default: []].append(t.id)
+            }
+        }
+        var seen: Set<String> = [parentId]
+        var out: [String] = []
+        var queue: [(String, Int)] = [(parentId, 0)]
+        while !queue.isEmpty {
+            let (cur, depth) = queue.removeFirst()
+            if depth >= 8 { continue }
+            for cid in kidsByParent[cur] ?? [] where seen.insert(cid).inserted {
+                out.append(cid)
+                queue.append((cid, depth + 1))
+            }
+        }
+        return out
+    }
+
+    private func applyLocalMetadataPatch(id: String, patch: [String: JSONValue], clearCascade: Bool = false) {
+        guard let i = threads.firstIndex(where: { $0.id == id }) else { return }
         var meta: [String: JSONValue] = [:]
-        if case .object(let m)? = before["metadata"] { meta = m }
-        meta["gtdStatus"] = .string(to)
-        meta["archivedFrom"] = nil
+        if case .object(let m)? = threads[i].raw["metadata"] { meta = m }
+        if clearCascade && patch["leadStatusCascade"] == nil {
+            meta["leadStatusCascade"] = nil
+        }
+        for (k, v) in patch {
+            if v.isNull { meta[k] = nil } else { meta[k] = v }
+        }
         var next: [String: JSONValue] = [:]
-        if case .object(let o) = before { next = o }
+        if case .object(let o) = threads[i].raw { next = o }
         next["metadata"] = .object(meta)
-        threadsFetchSeq &+= 1
         threads[i].apply(.object(next))
-        do {
-            try await api.updateThread(id, fields: ["metadata": ["gtdStatus": .string(to), "archivedFrom": .null], "skipUpdatedAt": .bool(true)])
-        } catch {
-            if self.api === api, let j = threads.firstIndex(where: { $0.id == id }) { threads[j].apply(before) }
-            Log.app.error("unarchiveThread failed: \(error.localizedDescription)")
+    }
+
+    private func applyLocalLeadStatusCascade(parentId: String, prevStatus: String, newStatus: String) {
+        let kids = leadDescendantIds(of: parentId)
+        guard !kids.isEmpty else { return }
+        if newStatus == "done" || newStatus == "archived" {
+            for cid in kids {
+                guard let idx = threads.firstIndex(where: { $0.id == cid }) else { continue }
+                let child = threads[idx]
+                let cs = child.gtdStatus
+                if newStatus == "done" {
+                    if cs == "done" || cs == "archived" { continue }
+                } else {
+                    if cs == "archived" || child.isGenerating { continue }
+                }
+                var patch: [String: JSONValue] = [
+                    "gtdStatus": .string(newStatus),
+                    "leadStatusCascade": .object(["by": .string(parentId), "to": .string(newStatus), "from": .string(cs)]),
+                ]
+                if newStatus == "archived" { patch["archivedFrom"] = .string(cs) }
+                applyLocalMetadataPatch(id: cid, patch: patch)
+            }
+            return
+        }
+        let restoringDone = prevStatus == "done" && newStatus != "done" && newStatus != "archived"
+        let restoringArchived = prevStatus == "archived" && newStatus != "archived"
+        guard restoringDone || restoringArchived else { return }
+        for cid in kids {
+            guard let idx = threads.firstIndex(where: { $0.id == cid }) else { continue }
+            let child = threads[idx]
+            guard child.gtdStatus == prevStatus,
+                  let cas = child.raw["metadata"]?["leadStatusCascade"]?.object,
+                  cas["by"]?.string == parentId,
+                  cas["to"]?.string == prevStatus else { continue }
+            let rawFrom = cas["from"]?.string ?? "inbox"
+            let restoreTo = rawFrom.isEmpty || rawFrom == prevStatus ? "inbox" : rawFrom
+            var patch: [String: JSONValue] = ["gtdStatus": .string(restoreTo), "leadStatusCascade": .null]
+            if prevStatus == "archived" { patch["archivedFrom"] = .null }
+            applyLocalMetadataPatch(id: cid, patch: patch)
         }
     }
 
@@ -1972,6 +2089,8 @@ final class AppModel {
                 generatingIds.remove(id)
             }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
+        case "lead_changed":
+            Task { await refreshActiveLeads() }
         case "thread_created", "thread_updated":
             if let t = ChatThread(e.data) {
                 if e.type == "thread_created" && (e.data["metadata"]?["teamChannel"] != nil) { break }

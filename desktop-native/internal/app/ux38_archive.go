@@ -145,8 +145,27 @@ func (a *App) ux38Archive(id string) {
 // brings them all back. A thread still generating, a scheduled one, or one
 // already archived is left as it is.
 func (a *App) ux38ArchiveMany(ids []string) int {
-	var done []string
+	// Process Lead parents before their Lead children so a parent archive
+	// cascades cleanly to its children (avoiding redundant PUTs and letting
+	// Undo restore the whole tree with exact previous statuses).
+	leadParents := a.sbLeadParentMap()
+	inBatch := make(map[string]bool, len(ids))
 	for _, id := range ids {
+		inBatch[id] = true
+	}
+	ordered := make([]string, 0, len(ids))
+	var kids []string
+	for _, id := range ids {
+		if pid := leadParents[id]; pid != "" && inBatch[pid] {
+			kids = append(kids, id)
+		} else {
+			ordered = append(ordered, id)
+		}
+	}
+	ordered = append(ordered, kids...)
+
+	var done []string
+	for _, id := range ordered {
 		t := a.threadByID(id)
 		if t == nil || ux38Archived(t) || a.generating[id] || sbIsCron(t) {
 			continue

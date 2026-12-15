@@ -42,6 +42,13 @@ func (a *App) ux25AutoSettle(now time.Time) []string {
 		return nil
 	}
 	cut := now.Add(-time.Duration(days) * 24 * time.Hour)
+	activeLeads := a.sbGtdActiveLeads()
+	leadParents := a.sbLeadParentMap()
+	byID := make(map[string]*api.Thread, len(a.threads))
+	for i := range a.threads {
+		byID[a.threads[i].ID] = &a.threads[i]
+	}
+	statusMemo := make(map[string]string, len(a.threads))
 	var ids []string
 	for i := range a.threads {
 		t := &a.threads[i]
@@ -50,6 +57,10 @@ func (a *App) ux25AutoSettle(now time.Time) []string {
 			continue
 		}
 		if m := sbThreadMeta(t); m.AutoSettleOff || m.GtdStatus != "" && m.GtdStatus != "inbox" {
+			continue
+		}
+		// Active Leads and children of active/in-progress Leads surface in In Progress, not Inbox.
+		if st, _ := a.sbGtdEffectiveStatus(t, activeLeads, leadParents, byID, statusMemo); st != "inbox" {
 			continue
 		}
 		u := sbParseTime(t.UpdatedAt)

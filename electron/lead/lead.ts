@@ -57,7 +57,9 @@ export interface LeadMessage {
 export interface LeadHost {
     /** An Alma chat's title and project, or null when it is gone. */
     thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
-    createThread(title: string, opts: { projectId?: string | null; model?: string; effort?: string }): string;
+    createThread(title: string, opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean }): string;
+    /** Persists metadata.leadParentId on an existing Alma child thread (attach, handoff). */
+    linkLeadChild?(childThreadId: string, leadThreadId: string): void;
     /** `alma thread send`'s path: a turn in the chat with `text` as its user message. */
     sendAlma(
         threadId: string,
@@ -380,6 +382,34 @@ export class LeadService {
         return this.store.leads[almaRef(threadId)]?.active === true;
     }
 
+    /** Direct Alma child thread IDs belonging to an Alma lead (active or lead-panel-archived). */
+    almaChildren(leadThreadId: string): string[] {
+        const l = this.store.leads[almaRef(leadThreadId)];
+        if (!l) return [];
+        const out: string[] = [];
+        for (const c of l.children) {
+            const p = parseRef(c.ref);
+            if (p?.kind === 'alma') out.push(p.threadId);
+        }
+        return out;
+    }
+
+    /** Every [leadThreadId, childThreadId] Alma pair recorded in leads.json (for metadata backfill). */
+    allAlmaPairs(): [string, string][] {
+        const out: [string, string][] = [];
+        for (const l of Object.values(this.store.leads)) {
+            const lp = parseRef(l.ref);
+            if (lp?.kind !== 'alma') continue;
+            for (const c of l.children) {
+                const cp = parseRef(c.ref);
+                if (cp?.kind === 'alma' && cp.threadId !== lp.threadId) {
+                    out.push([lp.threadId, cp.threadId]);
+                }
+            }
+        }
+        return out;
+    }
+
     /** The lead's standing instructions for its next turn, or null for a chat that does not lead. */
     contextFor(threadId: string): string | null {
         const l = this.store.leads[almaRef(threadId)];
@@ -645,11 +675,18 @@ export class LeadService {
         if (effort && !LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
         let ref: string;
         if (agent === 'alma') {
-            const projectId = str(b.projectId) ?? leadDesc.projectId;
+            const explicitProject = str(b.projectId);
+            const projectId = explicitProject ?? leadDesc.projectId;
             // The lead chat's reasoning effort, unless --effort says otherwise
             // (children ran at the default medium under a high lead; Discord: theearlywinter).
             const childEffort = effort ?? (leadP.kind === 'alma' ? (this.host.thread(leadP.threadId)?.effort ?? undefined) : undefined);
-            const threadId = this.host.createThread(title, { projectId, ...(model ? { model } : {}), ...(childEffort ? { effort: childEffort } : {}) });
+            const threadId = this.host.createThread(title, {
+                projectId,
+                ...(model ? { model } : {}),
+                ...(childEffort ? { effort: childEffort } : {}),
+                ...(leadP.kind === 'alma' ? { leadParentId: leadP.threadId } : {}),
+                ...(leadP.kind === 'alma' && !explicitProject && leadDesc.projectId === null ? { preserveNoProject: true } : {}),
+            });
             ref = almaRef(threadId);
             const child = this.addChild(l, { ref, agent, computer: null, title, origin: 'spawn', brief });
             this.save();
@@ -777,6 +814,7 @@ export class LeadService {
         // What it is doing now is not news to the lead: only the next stop is.
         const child = this.addChild(l, { ref, agent: d.agent, computer, title: d.title, origin: 'attach', brief: '' }, isStopped(state) ? state : '');
         this.save();
+        if (leadP.kind === 'alma' && p.kind === 'alma') this.host.linkLeadChild?.(p.threadId, leadP.threadId);
         this.changed(leadRef, ref);
         return this.view(child);
     }
@@ -1205,6 +1243,9 @@ export class LeadService {
             const rec = this.addChild(lead, { ref: toRef, agent, computer, title, origin: 'handoff', brief: note });
             const old = lead.children.find(c => c.ref === fromRef);
             if (old) old.archived = true;
+            const leadP = parseRef(lead.ref);
+            const toP = parseRef(toRef);
+            if (leadP?.kind === 'alma' && toP?.kind === 'alma') this.host.linkLeadChild?.(toP.threadId, leadP.threadId);
             child = this.view(rec);
         }
         this.save();

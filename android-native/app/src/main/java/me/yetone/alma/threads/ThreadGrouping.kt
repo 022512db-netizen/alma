@@ -129,6 +129,40 @@ object ThreadGrouping {
         return shown to threads.size - shown.size
     }
 
+    /** One row in a Lead-nested list (depth 0 = top-level, 1..MAX_NEST_DEPTH = child). */
+    data class NestedThread(val thread: ChatThread, val depth: Int)
+
+    const val MAX_NEST_DEPTH = 4
+
+    /** Places each thread whose [ChatThread.leadParentId] is present in [threads]
+     *  right under its Lead parent, indented by depth (cycle-safe). When no thread
+     *  nests under another in [threads], the original order is preserved. */
+    fun nested(threads: List<ChatThread>): List<NestedThread> {
+        if (threads.size <= 1) return threads.map { NestedThread(it, 0) }
+        val shown = threads.mapTo(HashSet(threads.size)) { it.id }
+        val kidsOf = HashMap<String, MutableList<ChatThread>>()
+        val top = ArrayList<ChatThread>(threads.size)
+        for (t in threads) {
+            val pid = t.leadParentId
+            if (pid != null && pid != t.id && pid in shown) {
+                kidsOf.getOrPut(pid) { mutableListOf() }.add(t)
+            } else {
+                top.add(t)
+            }
+        }
+        if (kidsOf.isEmpty()) return threads.map { NestedThread(it, 0) }
+        val out = ArrayList<NestedThread>(threads.size)
+        val seen = HashSet<String>(threads.size)
+        fun emit(t: ChatThread, depth: Int) {
+            if (!seen.add(t.id)) return
+            out.add(NestedThread(t, depth))
+            kidsOf[t.id]?.forEach { emit(it, minOf(depth + 1, MAX_NEST_DEPTH)) }
+        }
+        top.forEach { emit(it, 0) }
+        threads.forEach { if (it.id !in seen) emit(it, 0) }
+        return out
+    }
+
     /** The desktop GTD sidebar's statuses, in its order (sidebar_gtd.go). */
     data class GtdStatus(val id: String, val title: String, val symbol: String)
     val GTD_STATUSES = listOf(
@@ -148,15 +182,49 @@ object ThreadGrouping {
     }
     data class GtdSection(val id: String, val kind: GtdKind, val title: String, val symbol: String, val threads: List<ChatThread>)
 
+    /** Effective GTD status in GTD view: persisted non-inbox statuses are always
+     *  respected; an inbox thread that is actively generating, actively leading,
+     *  or a Lead child of an in_progress Lead surfaces under `in_progress`. */
+    fun effectiveGtdStatus(
+        thread: ChatThread,
+        byId: Map<String, ChatThread>,
+        activeLeadIds: Set<String> = emptySet(),
+        memo: MutableMap<String, String> = HashMap(),
+    ): String {
+        memo[thread.id]?.let { return it }
+        if (thread.gtdStatus != "inbox") {
+            memo[thread.id] = thread.gtdStatus
+            return thread.gtdStatus
+        }
+        if (thread.isGenerating || thread.id in activeLeadIds) {
+            memo[thread.id] = "in_progress"
+            return "in_progress"
+        }
+        memo[thread.id] = "inbox" // cycle guard
+        val pid = thread.leadParentId
+        if (pid != null) {
+            val parent = byId[pid]
+            if (parent != null && effectiveGtdStatus(parent, byId, activeLeadIds, memo) == "in_progress") {
+                memo[thread.id] = "in_progress"
+                return "in_progress"
+            }
+        }
+        return "inbox"
+    }
+
     /** The GTD layout, as the desktop's GTD sidebar builds it (sbGtdBuild):
      *  Favorites (pinned ones by their order, then the rest newest first),
      *  each status that holds a chat (unset is Inbox), then every label in
      *  its order, empty or not. Chats in a section are newest first. */
     fun gtdSections(
-        threads: List<ChatThread>, labels: List<ThreadLabel>,
+        threads: List<ChatThread>,
+        labels: List<ThreadLabel>,
+        activeLeadIds: Set<String> = emptySet(),
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<GtdSection> {
         val newest = threads.sortedByDescending { it.updatedAt }
+        val byId = newest.associateBy { it.id }
+        val memo = HashMap<String, String>(newest.size)
         val out = mutableListOf<GtdSection>()
         val favs = newest.filter(isFavorited)
         if (favs.isNotEmpty()) {
@@ -164,7 +232,7 @@ object ThreadGrouping {
             out += GtdSection("favorites", GtdKind.Favorites, "Favorites", "star.fill", pinnedFavs + favs.filter { !it.isFavoritePinned })
         }
         for (s in GTD_STATUSES) {
-            val list = newest.filter { it.gtdStatus == s.id }
+            val list = newest.filter { effectiveGtdStatus(it, byId, activeLeadIds, memo) == s.id }
             if (list.isNotEmpty()) out += GtdSection("status-${s.id}", GtdKind.Status, s.title, s.symbol, list)
         }
         for (l in labels.sortedBy { it.sortOrder }) {

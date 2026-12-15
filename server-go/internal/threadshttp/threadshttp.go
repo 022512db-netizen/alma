@@ -132,6 +132,15 @@ type Service struct {
 	// path for prompt-app execute (B96) and send-photo's gallery_cache (B97).
 	// "" = both defer.
 	DataDir string
+	// LeadChildren returns direct Alma child thread IDs for an Alma lead from
+	// leads.json (active or archived), combined with SQLite metadata.leadParentId
+	// during status cascades (X: @CaptainXTop).
+	LeadChildren func(parentID string) []string
+	// IsLeadThread reports whether threadID is an active Alma lead thread.
+	IsLeadThread func(threadID string) bool
+	// AttachLeadChild attaches a newly created Alma child thread to an active
+	// Alma lead in leads.json (best effort).
+	AttachLeadChild func(ctx context.Context, leadThreadID, childThreadID string)
 	// PublicPort (B97) is Node's this.port, in the gallery cache URL.
 	PublicPort int
 	// ImageNet (go-bridge imagegen) sends an image generation's provider
@@ -933,12 +942,32 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	updates.Delete("skipUpdatedAt")
 	updates.Delete("sidebarPinSlot") // the dedicated sidebar-pin route sets it
 	var row *jsonx.Object
+	var cascaded []*jsonx.Object
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
+		existing, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
+		if err != nil {
+			return err
+		}
+		prevStatus := "inbox"
+		if existing != nil {
+			prevStatus = metaGtdStatus(existing.Val("metadata"))
+		}
+		clearManualCascadeProvenance(existing, prevStatus, updates)
 		if err := markTitleByUser(tx, id, updates); err != nil {
 			return err
 		}
 		row, err = updateRowArt(tx, id, updates, skip, s.artifactDir())
-		return err
+		if err != nil || row == nil || existing == nil {
+			return err
+		}
+		newStatus := metaGtdStatus(row.Val("metadata"))
+		if prevStatus != newStatus {
+			cascaded, err = applyLeadStatusCascadeTx(tx, id, prevStatus, newStatus, s.LeadChildren, s.Busy, "")
+			if err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -947,6 +976,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	s.broadcast(r.Context(), "thread_updated", row)
+	for _, childRow := range cascaded {
+		s.broadcast(r.Context(), "thread_updated", childRow)
+	}
 	httpx.JSON(w, r, 200, row)
 	return nil
 }
@@ -1198,8 +1230,15 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	effortIn, _ := in.Val("reasoningEffort").(string)
 	threadGroup := parseThreadGroup(in.Val("threadGroup"))
+	fromLeadID := ""
+	if rawFrom, ok := in.Val("fromThreadId").(string); ok {
+		if trimmedFrom := strings.TrimSpace(rawFrom); trimmedFrom != "" && s.IsLeadThread != nil && s.IsLeadThread(trimmedFrom) {
+			fromLeadID = trimmedFrom
+		}
+	}
 
 	var row *jsonx.Object
+	var createdID string
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) error {
 		wsID, _ := in.Val("workspaceId").(string)
 		if wsID != "" {
@@ -1226,6 +1265,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			model = pModel
 		}
 		id := dbrow.NewID()
+		createdID = id
 		now := dbrow.Now()
 		var modelArg, wsArg, artArg any
 		if model != "" {
@@ -1271,9 +1311,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if row == nil {
 			return errDefer
 		}
-		if headless || threadGroup != nil {
+		if headless || threadGroup != nil || (fromLeadID != "" && fromLeadID != id) {
 			// G230: `alma run` asks for a headless thread; grouped thread
-			// creation writes metadata.threadGroup on the same row.
+			// creation writes metadata.threadGroup on the same row; threads
+			// created inside an active Lead stamp metadata.leadParentId.
 			u := jsonx.NewObject()
 			meta := jsonx.NewObject()
 			if headless {
@@ -1281,6 +1322,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			}
 			if threadGroup != nil {
 				meta.Set("threadGroup", threadGroup)
+			}
+			if fromLeadID != "" && fromLeadID != id {
+				meta.Set("leadParentId", fromLeadID)
 			}
 			u.Set("metadata", meta)
 			if row, err = updateRow(tx, id, u, false); err != nil {
@@ -1293,6 +1337,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}); err != nil {
 		return err
+	}
+	if fromLeadID != "" && createdID != "" && fromLeadID != createdID && s.AttachLeadChild != nil {
+		s.AttachLeadChild(r.Context(), fromLeadID, createdID)
 	}
 	s.broadcast(r.Context(), "thread_created", row)
 	httpx.JSON(w, r, 201, row)

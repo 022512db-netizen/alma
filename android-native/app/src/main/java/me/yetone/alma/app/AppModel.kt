@@ -153,6 +153,8 @@ class AppModel {
     var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
     var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Alma thread IDs currently actively leading (Lead mode on or working/needs-you children). */
+    var activeLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** The personal agent's background runs, for the session chips on screen. */
     val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
     /** The computer's boards (docs/board.md). */
@@ -835,7 +837,10 @@ class AppModel {
 
     private fun openThreadModels(): List<ThreadModel> = threadModels.values.distinct()
 
-    private suspend fun bootstrap() = listFetches.run(ListFetch.Bootstrap) { fetchList(it) }
+    private suspend fun bootstrap() {
+        listFetches.run(ListFetch.Bootstrap) { fetchList(it) }
+        scope.launch { refreshActiveLeads() }
+    }
 
     private suspend fun fetchList(kind: ListFetch) = when (kind) {
         ListFetch.Bootstrap -> bootstrapNow()
@@ -1210,7 +1215,25 @@ class AppModel {
         pairings = PairingStore.loadAll()
     }
 
-    suspend fun refreshThreads() = listFetches.run(ListFetch.Refresh) { fetchList(it) }
+    suspend fun refreshThreads() {
+        listFetches.run(ListFetch.Refresh) { fetchList(it) }
+        scope.launch { refreshActiveLeads() }
+    }
+
+    suspend fun refreshActiveLeads() {
+        val api = api ?: return
+        val summaries = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
+        if (this.api !== api) return
+        val ids = buildSet {
+            for (l in summaries) {
+                if ((l.active || l.working > 0 || l.needsYou > 0) && l.ref.startsWith("alma:")) {
+                    val tid = l.ref.removePrefix("alma:")
+                    if (tid.isNotEmpty()) add(tid)
+                }
+            }
+        }
+        if (activeLeadIds != ids) activeLeadIds = ids
+    }
 
     // Linearizability: monotonic fetch sequences + API-instance identity checks
     // so slower/earlier responses (or responses from a previous computer after
@@ -1509,24 +1532,128 @@ class AppModel {
             }
     }
 
+    /** Set a chat's GTD status (`inbox`, `todo`, `in_progress`, `done`, `archived`).
+     *  Optimistically cascades `done` / `archived` (and restores `leadStatusCascade`)
+     *  across Lead descendants while the computer persists and broadcasts the same. */
+    suspend fun setThreadStatus(id: String, status: String) {
+        val api = api ?: return
+        val before = threads.firstOrNull { it.id == id } ?: return
+        val prev = before.gtdStatus
+        if (prev == status) return
+        if (status == "archived" && before.isGenerating) return
+        val snapshots = buildList {
+            add(id to before.raw)
+            leadDescendantIds(id).forEach { cid ->
+                threads.firstOrNull { it.id == cid }?.let { add(cid to it.raw) }
+            }
+        }
+        val wireMeta = LinkedHashMap<String, Any?>()
+        wireMeta["gtdStatus"] = status
+        if (status == "archived") {
+            wireMeta["archivedFrom"] = prev
+        } else if (prev == "archived") {
+            wireMeta["archivedFrom"] = null
+        }
+        applyLocalMetadataPatch(id, wireMeta, clearCascade = true)
+        applyLocalLeadStatusCascade(id, prev, status)
+        threadsFetchSeq++
+        runCatching { api.updateThread(id, JsonValue.of("metadata" to wireMeta, "skipUpdatedAt" to true)) }
+            .onFailure { err ->
+                if (this.api === api) {
+                    snapshots.forEach { (tid, raw) -> patchThread(tid) { it.apply(raw) } }
+                }
+                Log.app.error("setThreadStatus failed: ${err.message}")
+            }
+    }
+
+    /** Archive a chat (same `gtdStatus = "archived"` + `archivedFrom` as desktop). */
+    suspend fun archiveThread(id: String) = setThreadStatus(id, "archived")
+
     /** Back out of Archived, under the GTD status it had before
      *  (`metadata.archivedFrom`, Inbox when unknown), as the desktop's
      *  Unarchive does. Applied here at once; the computer's
      *  `thread_updated` broadcast confirms it. */
     suspend fun unarchiveThread(id: String) {
-        val api = api ?: return
         val before = threads.firstOrNull { it.id == id }?.takeIf { it.isArchived } ?: return
         val from = before.raw["metadata"]?.get("archivedFrom")?.string.orEmpty()
         val to = if (from.isEmpty() || from == "archived") "inbox" else from
-        val meta = (before.raw["metadata"]?.obj ?: emptyMap()) + mapOf("gtdStatus" to JsonValue.Str(to)) - "archivedFrom"
-        val next = JsonValue.Obj((before.raw.obj ?: emptyMap()) + ("metadata" to JsonValue.Obj(meta)))
-        threadsFetchSeq++
-        patchThread(id) { it.apply(next) }
-        runCatching { api.updateThread(id, JsonValue.of("metadata" to mapOf("gtdStatus" to to, "archivedFrom" to null), "skipUpdatedAt" to true)) }
-            .onFailure { err ->
-                if (this.api === api) patchThread(id) { it.apply(before.raw) }
-                Log.app.error("unarchiveThread failed: ${err.message}")
+        setThreadStatus(id, to)
+    }
+
+    private fun leadDescendantIds(parentId: String): List<String> {
+        val kidsByParent = HashMap<String, MutableList<String>>()
+        for (t in threads) {
+            val pid = t.leadParentId ?: continue
+            if (pid.isNotEmpty() && pid != t.id) {
+                kidsByParent.getOrPut(pid) { mutableListOf() }.add(t.id)
             }
+        }
+        val seen = hashSetOf(parentId)
+        val out = mutableListOf<String>()
+        val queue = ArrayDeque<Pair<String, Int>>()
+        queue.add(parentId to 0)
+        while (queue.isNotEmpty()) {
+            val (cur, depth) = queue.removeFirst()
+            if (depth >= 8) continue
+            kidsByParent[cur]?.forEach { cid ->
+                if (seen.add(cid)) {
+                    out.add(cid)
+                    queue.add(cid to depth + 1)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun applyLocalMetadataPatch(id: String, patch: Map<String, Any?>, clearCascade: Boolean = false) {
+        val cur = threads.firstOrNull { it.id == id } ?: return
+        val meta = LinkedHashMap<String, JsonValue>(cur.raw["metadata"]?.obj ?: emptyMap())
+        if (clearCascade && "leadStatusCascade" !in patch) {
+            meta.remove("leadStatusCascade")
+        }
+        for ((k, v) in patch) {
+            if (v == null) meta.remove(k) else meta[k] = JsonValue.wrap(v)
+        }
+        val next = JsonValue.Obj((cur.raw.obj ?: emptyMap()) + ("metadata" to JsonValue.Obj(meta)))
+        patchThread(id) { it.apply(next) }
+    }
+
+    private fun applyLocalLeadStatusCascade(parentId: String, prevStatus: String, newStatus: String) {
+        val kids = leadDescendantIds(parentId)
+        if (kids.isEmpty()) return
+        if (newStatus == "done" || newStatus == "archived") {
+            for (cid in kids) {
+                val child = threads.firstOrNull { it.id == cid } ?: continue
+                val cs = child.gtdStatus
+                if (newStatus == "done") {
+                    if (cs == "done" || cs == "archived") continue
+                } else {
+                    if (cs == "archived" || child.isGenerating) continue
+                }
+                val patch = LinkedHashMap<String, Any?>()
+                patch["gtdStatus"] = newStatus
+                patch["leadStatusCascade"] = mapOf("by" to parentId, "to" to newStatus, "from" to cs)
+                if (newStatus == "archived") patch["archivedFrom"] = cs
+                applyLocalMetadataPatch(cid, patch)
+            }
+            return
+        }
+        val restoringDone = prevStatus == "done" && newStatus != "done" && newStatus != "archived"
+        val restoringArchived = prevStatus == "archived" && newStatus != "archived"
+        if (!restoringDone && !restoringArchived) return
+        for (cid in kids) {
+            val child = threads.firstOrNull { it.id == cid } ?: continue
+            if (child.gtdStatus != prevStatus) continue
+            val cas = child.raw["metadata"]?.get("leadStatusCascade")?.obj ?: continue
+            if (cas["by"]?.string != parentId || cas["to"]?.string != prevStatus) continue
+            val rawFrom = cas["from"]?.string.orEmpty()
+            val restoreTo = if (rawFrom.isEmpty() || rawFrom == prevStatus) "inbox" else rawFrom
+            val patch = LinkedHashMap<String, Any?>()
+            patch["gtdStatus"] = restoreTo
+            patch["leadStatusCascade"] = null
+            if (prevStatus == "archived") patch["archivedFrom"] = null
+            applyLocalMetadataPatch(cid, patch)
+        }
     }
 
     suspend fun setThreadModel(id: String, model: String) {
@@ -1883,6 +2010,7 @@ class AppModel {
                     patchThread(id) { it.copy(isGenerating = on) }
                 }
             }
+            "lead_changed" -> scope.launch { refreshActiveLeads() }
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
                 // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).

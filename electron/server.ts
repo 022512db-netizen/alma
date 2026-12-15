@@ -433,6 +433,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
+import { applyLeadStatusCascade, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { WorktreeAutoCleaner, WORKTREE_CANDIDATES_SQL, WORKTREE_THREADS_SQL, autoCleanupWorktrees, type WorktreeCandidate, type WorktreeThread } from './worktree-auto-cleanup';
 import {
     getModelCapabilitiesForApi,
@@ -9912,10 +9913,21 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 },
                 createThread: (title, opts) => {
                     const project = opts.projectId ? databaseService.getWorkspaceById(opts.projectId) : undefined;
-                    const thread = databaseService.createThread(title, opts.model, (project ?? databaseService.getOrCreateDefaultWorkspace()).id);
-                    if (opts.effort) databaseService.updateThread(thread.id, { reasoningEffort: opts.effort as ThreadSendEffort });
+                    const wsId = project ? project.id : opts.preserveNoProject ? undefined : databaseService.getOrCreateDefaultWorkspace().id;
+                    const thread = databaseService.createThread(title, opts.model, wsId);
+                    const initUpdates: Record<string, unknown> = {};
+                    if (opts.effort) initUpdates.reasoningEffort = opts.effort as ThreadSendEffort;
+                    if (opts.leadParentId && opts.leadParentId !== thread.id) {
+                        initUpdates.metadata = { leadParentId: opts.leadParentId };
+                    }
+                    if (Object.keys(initUpdates).length > 0) {
+                        databaseService.updateThread(thread.id, initUpdates as never, { skipUpdatedAt: true });
+                    }
                     this.broadcastThreadSync('thread_created', databaseService.getThreadById(thread.id) ?? thread);
                     return thread.id;
+                },
+                linkLeadChild: (childThreadId, leadThreadId) => {
+                    this.linkLeadParentMetadata(childThreadId, leadThreadId, true);
                 },
                 sendAlma: (threadId, text, opts) => this.threadSendCore(threadId, { text, ...opts }),
                 almaStatus: threadId => {
@@ -16675,7 +16687,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless, threadGroup } = req.body;
+            const { title, model, workspaceId, enableArtifacts, reasoningEffort, noProject, headless, threadGroup, fromThreadId } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -16742,6 +16754,11 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // Optional threadGroup { id, name } attaches the new thread to a sidebar group.
             const initMeta: Record<string, unknown> = {};
             if (headless === true) initMeta.headless = true;
+            const callerLeadId =
+                typeof fromThreadId === 'string' && fromThreadId.trim() && this.isActiveLeadThread(fromThreadId.trim()) ? fromThreadId.trim() : null;
+            if (callerLeadId && callerLeadId !== thread.id) {
+                initMeta.leadParentId = callerLeadId;
+            }
             if (threadGroup && typeof threadGroup === 'object' && !Array.isArray(threadGroup)) {
                 const rawId = typeof threadGroup.id === 'string' ? threadGroup.id.trim() : '';
                 const rawName = typeof threadGroup.name === 'string'
@@ -16754,6 +16771,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             if (Object.keys(initMeta).length > 0) {
                 thread = databaseService.updateThread(thread.id, { metadata: initMeta }) ?? thread;
             }
+            if (callerLeadId && callerLeadId !== thread.id) {
+                this.attachLeadChildBestEffort(callerLeadId, thread.id);
+            }
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_created', thread);
@@ -16765,19 +16785,99 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     }
 
+    private isActiveLeadThread(threadId: string): boolean {
+        return goLeadProxy ? goLeadProxy.isLeadThread(threadId) : !!leadService?.isLeadThread(threadId);
+    }
+
+    private attachLeadChildBestEffort(leadThreadId: string, childThreadId: string): void {
+        if (!leadThreadId || !childThreadId || leadThreadId === childThreadId) return;
+        const leadRef = `alma:${leadThreadId}`;
+        const childRef = `alma:${childThreadId}`;
+        if (goLeadProxy) {
+            void goLeadProxy.attachChild(leadRef, childRef).catch(err => console.warn('[Lead] auto-attach child failed:', err));
+        } else if (leadService) {
+            void leadService.attach({ lead: leadRef, child: childRef }).catch(err => console.warn('[Lead] auto-attach child failed:', err));
+        }
+    }
+
+    private linkLeadParentMetadata(childThreadId: string, leadThreadId: string, broadcast: boolean): void {
+        if (!childThreadId || !leadThreadId || childThreadId === leadThreadId) return;
+        const child = databaseService.getThreadById(childThreadId);
+        const parent = databaseService.getThreadById(leadThreadId);
+        if (!child || !parent) return;
+        const curMeta = (child.metadata ?? {}) as Record<string, unknown>;
+        if (curMeta.leadParentId === leadThreadId) return;
+        const cycle = wouldCreateLeadCycle(childThreadId, leadThreadId, id => {
+            const t = databaseService.getThreadById(id);
+            const m = (t?.metadata ?? {}) as Record<string, unknown>;
+            return typeof m.leadParentId === 'string' ? m.leadParentId : null;
+        });
+        if (cycle) return;
+        const updated = databaseService.updateThread(childThreadId, { metadata: { leadParentId: leadThreadId } as never }, { skipUpdatedAt: true });
+        if (broadcast && updated) this.broadcastThreadSync('thread_updated', updated);
+    }
+
+    private backfillLeadParentIds(): void {
+        if (!leadService) return;
+        try {
+            for (const [leadId, childId] of leadService.allAlmaPairs()) {
+                this.linkLeadParentMetadata(childId, leadId, false);
+            }
+        } catch (err) {
+            console.warn('[Lead] backfillLeadParentIds failed:', err);
+        }
+    }
+
+    private leadCascadeStore(): LeadCascadeStore {
+        return {
+            getThread: id => {
+                const t = databaseService.getThreadById(id);
+                if (!t) return null;
+                return { id: t.id, isGenerating: !!t.isGenerating, metadata: (t.metadata ?? {}) as Record<string, unknown> };
+            },
+            childIdsByParentMeta: parentId => {
+                const sqlite = databaseService.getSqlite();
+                if (!sqlite) return [];
+                const rows = sqlite
+                    .prepare(`SELECT id FROM chat_threads WHERE json_valid(metadata) AND json_extract(metadata, '$.leadParentId') = ?`)
+                    .all(parentId) as { id: string }[];
+                return rows.map(r => r.id);
+            },
+            childIdsByLeadStore: parentId => (goLeadProxy ? goLeadProxy.almaChildren(parentId) : leadService?.almaChildren(parentId) ?? []),
+            isGenerating: id => this.activeGenerations.has(id),
+            patchMetadata: (id, patch) => databaseService.updateThread(id, { metadata: patch as never }, { skipUpdatedAt: true }),
+        };
+    }
+
     private updateThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
             const { skipUpdatedAt, ...updates } = req.body;
             // Sidebar pin replacement has a dedicated transactional endpoint.
             delete updates.sidebarPinSlot;
+            const before = databaseService.getThreadById(id);
+            const prevStatus = normalizedGtdStatus((before?.metadata ?? {}) as Record<string, unknown>);
             // A title set here is the person's (rename, `alma thread rename`):
             // auto titles write the row directly. The sidebar's filter of chats
             // never renamed reads this (Discord: Been).
             if (typeof updates.title === 'string' && updates.title.trim()) {
-                const before = databaseService.getThreadById(id);
                 if (before && before.title !== updates.title) {
                     updates.metadata = { ...(updates.metadata || {}), titleByUser: true };
+                }
+            }
+            // Manual status change on a previously cascaded child clears stale cascade provenance
+            // so undoing the parent later won't clobber the user's explicit edit.
+            if (
+                before &&
+                updates.metadata &&
+                typeof updates.metadata === 'object' &&
+                !Array.isArray(updates.metadata) &&
+                typeof (updates.metadata as Record<string, unknown>).gtdStatus === 'string' &&
+                !('leadStatusCascade' in (updates.metadata as Record<string, unknown>))
+            ) {
+                const nextStatus = normalizedGtdStatus(updates.metadata as Record<string, unknown>);
+                if (nextStatus !== prevStatus && (before.metadata as Record<string, unknown> | undefined)?.leadStatusCascade) {
+                    updates.metadata = { ...(updates.metadata as Record<string, unknown>), leadStatusCascade: null };
                 }
             }
 
@@ -16788,6 +16888,13 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_updated', thread);
+
+            const newStatus = normalizedGtdStatus((thread.metadata ?? {}) as Record<string, unknown>);
+            if (before && prevStatus !== newStatus) {
+                for (const childRow of applyLeadStatusCascade(id, prevStatus, newStatus, this.leadCascadeStore())) {
+                    this.broadcastThreadSync('thread_updated', childRow);
+                }
+            }
 
             res.json(thread);
         } catch (error) {
@@ -21482,6 +21589,18 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const thread = databaseService.getThreadById(threadId);
             if (!thread) throw new ThreadSendError(404, 'Thread not found');
             const from = input.fromThreadId ? databaseService.getThreadById(input.fromThreadId) : undefined;
+            // If an active Lead dispatches to a brand-new empty thread via `alma thread send`
+            // (instead of `alma lead spawn`), link & attach it so it nests under the Lead.
+            if (
+                input.fromThreadId &&
+                from &&
+                this.isActiveLeadThread(input.fromThreadId) &&
+                !((thread.metadata as Record<string, unknown> | null | undefined)?.leadParentId) &&
+                databaseService.getMessagesByThreadId(threadId).length === 0
+            ) {
+                this.linkLeadParentMetadata(threadId, input.fromThreadId, true);
+                this.attachLeadChildBestEffort(input.fromThreadId, threadId);
+            }
             const userTurn = { role: 'user' as const, parts: [{ type: 'text' as const, text: input.text }] };
             // automated: the row is not the user's own participation (conversationTime).
             const metadata: Record<string, unknown> = { automated: true, ...(input.fromThreadId ? { fromThreadId: input.fromThreadId } : {}) };
@@ -35959,6 +36078,7 @@ ${memoryList}`;
         logServer('Initializing default workspace...');
         this.initializeDefaultWorkspace();
         logServer('Default workspace initialized');
+        this.backfillLeadParentIds();
 
         // Email channel runners need the database, so they start here rather than
         // at route-setup time (which runs in the constructor).
@@ -36245,6 +36365,8 @@ ${memoryList}`;
                                     return {
                                         candidates: cutoff => sqlite.prepare(AUTO_ARCHIVE_CANDIDATES_SQL).all(cutoff) as AutoArchiveCandidate[],
                                         patchMetadata: (id, patch) => databaseService.updateThread(id, { metadata: patch }, { skipUpdatedAt: true }),
+                                        cascadeLeadArchive: (parentId, nowIso) =>
+                                            applyLeadStatusCascade(parentId, 'inbox', 'archived', this.leadCascadeStore(), { autoArchivedAt: nowIso }),
                                     };
                                 },
                                 busy: id => this.activeGenerations.has(id),

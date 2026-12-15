@@ -59,6 +59,58 @@ func (s *Server) leadGoRegister(r *router.Registry) {
 		APIURL: s.leadAPIURL,
 	})
 	s.leads.Register(r, herdr.Group)
+	if s.trash != nil {
+		s.trash.LeadChildren = s.leads.AlmaChildren
+		s.trash.IsLeadThread = s.leads.IsLeadThread
+		s.trash.AttachLeadChild = s.attachLeadChildAsync
+	}
+}
+
+func (s *Server) attachLeadChildAsync(_ context.Context, leadThreadID, childThreadID string) {
+	if s.leads == nil || leadThreadID == "" || childThreadID == "" || leadThreadID == childThreadID {
+		return
+	}
+	go func() {
+		b := jsonx.NewObject()
+		b.Set("lead", lead.AlmaRef(leadThreadID))
+		b.Set("child", lead.AlmaRef(childThreadID))
+		if _, err := s.leads.Attach(context.Background(), b); err != nil {
+			log.Printf("[lead] auto-attach child %s under %s: %v", childThreadID, leadThreadID, err)
+		}
+	}()
+}
+
+// backfillLeadParentIds stamps metadata.leadParentId on existing Alma child
+// threads recorded in leads.json (active or archived) without touching updated_at.
+func (s *Server) backfillLeadParentIds(ctx context.Context, db *sql.DB) {
+	if s.leads == nil || db == nil {
+		return
+	}
+	pairs := s.leads.AllAlmaPairs()
+	if len(pairs) == 0 {
+		return
+	}
+	// Check read-only first so normal launches take no SQLite write lock once backfilled.
+	var missing [][2]string
+	for _, pair := range pairs {
+		var cur sql.NullString
+		err := db.QueryRowContext(ctx, `SELECT CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.leadParentId') END FROM "chat_threads" WHERE "id" = ?`, pair[1]).Scan(&cur)
+		if err == nil && cur.String == "" {
+			missing = append(missing, pair)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	for _, pair := range missing {
+		_, _ = threadshttp.LinkLeadParentTx(tx, pair[1], pair[0])
+	}
+	_ = tx.Commit()
 }
 
 // leadGoNodeEnv tells the Node child to leave leads to Go.
@@ -137,6 +189,8 @@ func (s *Server) leadNodeOp(ctx context.Context, b *jsonx.Object) *jsonx.Object 
 		v, err = svc.Spawn(ctx, body)
 	case "send":
 		v, err = svc.Send(ctx, body)
+	case "attach":
+		v, err = svc.Attach(ctx, body)
 	default:
 		return fail(http.StatusBadRequest, "unknown op")
 	}
@@ -166,6 +220,9 @@ func leadErrStatus(err error) int {
 // selfCall is a request to this server, as the CLI would make it: Go's
 // route, or Node's where Go's defers.
 func (s *Server) selfCall(ctx context.Context, method, path string, body any) (int, any) {
+	if s.Registry == nil {
+		return http.StatusServiceUnavailable, nil
+	}
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(jsonx.Marshal(body))
@@ -220,6 +277,10 @@ func (h *leadHost) Thread(ctx context.Context, id string) *lead.Thread {
 }
 
 func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, effort string) (string, error) {
+	return h.CreateLeadThread(ctx, title, projectID, model, effort, "", false)
+}
+
+func (h *leadHost) CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject bool) (string, error) {
 	db := h.db()
 	if db == nil {
 		return "", errors.New("the database is not open")
@@ -231,7 +292,7 @@ func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, ef
 			ws = projectID
 		}
 	}
-	if ws == "" {
+	if ws == "" && !preserveNoProject {
 		dir := h.s.cfg.DataDir
 		if dir == "" {
 			dir = store.DataDir()
@@ -245,13 +306,23 @@ func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, ef
 	if model != "" {
 		m = model
 	}
-	id, err := chanops.CreateThread(ctx, db, title, m, ws, nil)
+	var wsArg any
+	if ws != "" {
+		wsArg = ws
+	}
+	id, err := chanops.CreateThread(ctx, db, title, m, wsArg, nil)
 	if err != nil {
 		return "", err
 	}
 	if effort != "" && effort != "medium" {
 		if err := chanops.UpdateThread(ctx, db, id, "reasoningEffort", effort); err != nil {
 			log.Printf("[lead] thread %s: reasoning effort %s: %v", id, effort, err)
+		}
+	}
+	if leadParentID != "" && leadParentID != id {
+		if tx, err := db.BeginTx(ctx, nil); err == nil {
+			_, _ = threadshttp.LinkLeadParentTx(tx, id, leadParentID)
+			_ = tx.Commit()
 		}
 	}
 	if h.s.Threads != nil {
@@ -266,6 +337,30 @@ func (h *leadHost) CreateThread(ctx context.Context, title, projectID, model, ef
 		}
 	}
 	return id, nil
+}
+
+func (h *leadHost) LinkLeadChild(ctx context.Context, childThreadID, leadThreadID string) {
+	db := h.db()
+	if db == nil || childThreadID == "" || leadThreadID == "" || childThreadID == leadThreadID {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	row, err := threadshttp.LinkLeadParentTx(tx, childThreadID, leadThreadID)
+	if err != nil || row == nil {
+		_ = tx.Rollback()
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		return
+	}
+	if h.s.Threads != nil {
+		if err := h.s.Threads.Broadcast(ctx, "thread_updated", row, nil); err != nil {
+			log.Printf("[lead] thread_updated: %v", err)
+		}
+	}
 }
 
 func threadPath(id, rest string) string {

@@ -85,18 +85,100 @@ func sbSameLabels(a, b []api.UISThreadLabel) bool {
 	return true
 }
 
-// sbGtdOpen reports a section's open state (closed unless saved open).
+// sbGtdOpen reports a section's open state (closed unless saved open, except
+// status-in_progress which opens automatically while it has live active
+// threads unless the user explicitly collapsed it).
 func (a *App) sbGtdOpen(sec string) bool {
 	o := a.sb.gtdOpen
 	switch {
 	case sec == "favorites":
 		return o["favorites"]
 	case strings.HasPrefix(sec, "status-"):
-		return o[sec[len("status-"):]]
+		id := sec[len("status-"):]
+		if v, set := o[id]; set {
+			return v
+		}
+		return id == "in_progress" && a.sb.gtdInProgressLive
 	case strings.HasPrefix(sec, "label-"):
 		return o["label:"+sec[len("label-"):]]
 	}
 	return false
+}
+
+// sbGtdActiveLeads returns Alma thread IDs that are currently actively leading
+// (Lead mode on, or holding working/needs-you children).
+func (a *App) sbGtdActiveLeads() map[string]bool {
+	h := a.leadHub()
+	out := map[string]bool{}
+	for ref, s := range h.all {
+		lid, ok := strings.CutPrefix(ref, "alma:")
+		if !ok {
+			continue
+		}
+		if s.Active || s.Counts.Working > 0 || s.Counts.NeedsYou > 0 {
+			out[lid] = true
+		}
+	}
+	for ref, r := range h.refs {
+		lid, ok := strings.CutPrefix(ref, "alma:")
+		if !ok || r == nil || r.links == nil {
+			continue
+		}
+		if r.links.Lead != nil && r.links.Lead.Active {
+			out[lid] = true
+		} else if r.links.Lead != nil && !r.links.Lead.Active {
+			// Live links override stale h.all.Active unless children still run.
+			hasWorking := false
+			for _, ch := range r.links.Children {
+				if !ch.Archived && (ch.State == "working" || ch.State == "starting" || ch.State == "needs_you") {
+					hasWorking = true
+					break
+				}
+			}
+			if hasWorking {
+				out[lid] = true
+			} else {
+				delete(out, lid)
+			}
+		}
+	}
+	return out
+}
+
+// sbGtdEffectiveStatus computes which GTD status section a thread belongs to.
+// Persisted non-inbox statuses (todo, in_progress, done, archived) are always
+// respected. An un-triaged inbox thread that is actively generating, actively
+// leading, or a Lead child of an in_progress Lead surfaces under "in_progress"
+// so ongoing work doesn't pile up in Inbox (X: @CaptainXTop).
+func (a *App) sbGtdEffectiveStatus(t *api.Thread, activeLeads map[string]bool, leadParents map[string]string, byID map[string]*api.Thread, memo map[string]string) (status string, live bool) {
+	if t == nil {
+		return "inbox", false
+	}
+	if s, ok := memo[t.ID]; ok {
+		isLive := s == "in_progress" && sbThreadMeta(t).GtdStatus == "inbox"
+		return s, isLive
+	}
+	m := sbThreadMeta(t)
+	if m.GtdStatus != "inbox" {
+		memo[t.ID] = m.GtdStatus
+		return m.GtdStatus, false
+	}
+	if a.generating[t.ID] || t.IsGenerating || activeLeads[t.ID] {
+		memo[t.ID] = "in_progress"
+		return "in_progress", true
+	}
+	// Keep Lead children united under their Lead parent when the Lead is in_progress.
+	memo[t.ID] = "inbox" // cycle guard
+	if pid := leadParents[t.ID]; pid != "" {
+		if pt := byID[pid]; pt != nil {
+			ps, pLive := a.sbGtdEffectiveStatus(pt, activeLeads, leadParents, byID, memo)
+			if ps == "in_progress" {
+				memo[t.ID] = "in_progress"
+				return "in_progress", pLive || a.generating[pt.ID] || pt.IsGenerating || activeLeads[pt.ID]
+			}
+		}
+	}
+	return "inbox", false
 }
 
 // sbGtdBuild flattens the sections into items, cached on the thread
@@ -104,7 +186,7 @@ func (a *App) sbGtdOpen(sec string) bool {
 func (a *App) sbGtdBuild() {
 	s := &a.sb
 	labels := a.sbSortedLabels()
-	k := sbProjKey{vis: a.sbVisKeyNow(), labels: len(labels), settings: s.settingsVer, rev: s.gtdRev, leadVer: a.leadHub().allVer}
+	k := sbProjKey{vis: a.sbVisKeyNow(), labels: len(labels), current: a.current, settings: s.settingsVer, rev: s.gtdRev, leadVer: a.leadHub().allVer}
 	if k == s.gtdKey && s.gtdItems != nil && sbSameLabels(s.gtdLabels, labels) {
 		return
 	}
@@ -118,8 +200,18 @@ func (a *App) sbGtdBuild() {
 	for _, lb := range labels {
 		known[lb.ID] = true
 	}
+	vis := a.sbVisible()
+	byID := make(map[string]*api.Thread, len(vis))
+	for _, ti := range vis {
+		t := &a.threads[ti]
+		byID[t.ID] = t
+	}
+	activeLeads := a.sbGtdActiveLeads()
+	leadParents := a.sbLeadParentMap()
+	statusMemo := make(map[string]string, len(vis))
+	inProgressLive := false
 	updated := map[int]int64{}
-	for _, ti := range a.sbVisible() {
+	for _, ti := range vis {
 		t := &a.threads[ti]
 		if t.IsFavorited {
 			updated[ti] = sbParseTime(t.UpdatedAt).UnixMilli()
@@ -130,13 +222,18 @@ func (a *App) sbGtdBuild() {
 			}
 		}
 		m := sbThreadMeta(t)
-		byStatus[m.GtdStatus] = append(byStatus[m.GtdStatus], ti)
+		st, live := a.sbGtdEffectiveStatus(t, activeLeads, leadParents, byID, statusMemo)
+		if live {
+			inProgressLive = true
+		}
+		byStatus[st] = append(byStatus[st], ti)
 		for _, id := range m.LabelIDs {
 			if known[id] {
 				byLabel[id] = append(byLabel[id], ti)
 			}
 		}
 	}
+	s.gtdInProgressLive = inProgressLive
 	order := func(ti int) float64 {
 		if o := a.threads[ti].FavoritePinnedOrder; o != nil {
 			return *o
@@ -165,19 +262,33 @@ func (a *App) sbGtdBuild() {
 	flat := s.gtdFlat[:0]
 	// header adds a group's header, set apart from the rows above it.
 	header := func(it sbGtdItem) {
-		if n := len(items); n > 0 && (items[n-1].kind == sbGKRow || items[n-1].kind == sbGKMore) {
+		if n := len(items); n > 0 && (items[n-1].kind == sbGKRow || items[n-1].kind == sbGKMore || items[n-1].kind == sbGKLgRow) {
 			it.gap = true
 		}
 		items = append(items, it)
 	}
 	rows := func(list []int, sec string) {
-		expanded := a.sbExpandTree(list, false, false)
+		expanded := a.sbExpandTree(list, true, false)
 		exp := s.gtdMore[sec]
-		n := len(expanded)
-		if !exp {
-			n = min(n, sbGtdMaxRows)
+		// Count top-level trees (depth == 0) against sbGtdMaxRows so a Lead
+		// tree is never sliced in half at row 20, and keep the tree holding
+		// the currently open conversation in sight past the fold.
+		type treeSpan struct {
+			start, end int
+			hasCurrent bool
 		}
-		for _, fr := range expanded[:n] {
+		var spans []treeSpan
+		for i, fr := range expanded {
+			if fr.depth == 0 || len(spans) == 0 {
+				spans = append(spans, treeSpan{start: i, end: i + 1})
+			} else {
+				spans[len(spans)-1].end = i + 1
+			}
+			if fr.kind == lgFlatThread && fr.rowIdx >= 0 && fr.rowIdx < len(a.threads) && a.threads[fr.rowIdx].ID == a.current && a.current != "" {
+				spans[len(spans)-1].hasCurrent = true
+			}
+		}
+		emitRow := func(fr lgFlatRow) {
 			if fr.kind != lgFlatThread {
 				var keyID string
 				switch fr.kind {
@@ -189,26 +300,40 @@ func (a *App) sbGtdBuild() {
 					keyID = "lgh-" + fr.session.Ref
 				}
 				items = append(items, sbGtdItem{key: sec + "-" + keyID, kind: sbGKLgRow, sec: sec, lgRow: fr})
-				continue
+				return
 			}
 			id := a.threads[fr.rowIdx].ID
 			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, flat: len(flat), nest: sbNestMark{fr.depth, fr.kids}})
 			flat = append(flat, fr.rowIdx)
 		}
-		if len(expanded) > sbGtdMaxRows {
-			items = append(items, sbGtdItem{key: sec + "-show-more", kind: sbGKMore, sec: sec, more: len(expanded) - sbGtdMaxRows, exp: exp})
+		hidden := 0
+		for si, sp := range spans {
+			if exp || si < sbGtdMaxRows || sp.hasCurrent {
+				for i := sp.start; i < sp.end; i++ {
+					emitRow(expanded[i])
+				}
+			} else {
+				hidden++
+			}
+		}
+		if len(spans) > sbGtdMaxRows {
+			moreN := hidden
+			if exp {
+				moreN = len(spans) - sbGtdMaxRows
+			}
+			items = append(items, sbGtdItem{key: sec + "-show-more", kind: sbGKMore, sec: sec, more: moreN, exp: exp})
 		}
 	}
 	if nf := len(pinnedFav) + len(fav); nf > 0 {
 		open := a.sbGtdOpen("favorites")
 		header(sbGtdItem{key: "favorites", kind: sbGKHeader, sec: "favorites", title: i18n.T("sidebar.gtd.favorites", "Favorites"), icon: luStar, amber: true, count: nf, open: open})
 		if open {
-			if len(pinnedFav) > 0 {
-				rows(pinnedFav, "favorites-pinned")
-			}
-			if len(fav) > 0 {
-				rows(fav, "favorites")
-			}
+			// Combine pinned and unpinned favorites so unpinned Lead children
+			// still nest cleanly under a pinned favorite Lead parent.
+			allFav := make([]int, 0, nf)
+			allFav = append(allFav, pinnedFav...)
+			allFav = append(allFav, fav...)
+			rows(allFav, "favorites")
 		}
 	}
 	items = append(items, sbGtdItem{key: "status-section-header", kind: sbGKSection, title: i18n.T("sidebar.gtd.status", "Status")})
@@ -801,7 +926,7 @@ func (a *App) sbGtdDropOn(el ui.Element, sec string) bool {
 	}
 	if d, ok := ui.Drop[cvSplitDrag](el); ok && changes(d) {
 		if isStatus {
-			a.sbPatchMeta(d.ThreadID, map[string]any{"gtdStatus": status})
+			a.sbSetStatus([]string{d.ThreadID}, status)
 		} else {
 			a.sbToggleLabel([]string{d.ThreadID}, label)
 		}
@@ -812,10 +937,44 @@ func (a *App) sbGtdDropOn(el ui.Element, sec string) bool {
 }
 
 // sbSetStatus moves threads to a status; from the batch menu it also
-// leaves Select Mode.
+// leaves Select Mode. Lead parents are processed before their Lead children
+// so batch moves to done/archived cascade cleanly without redundant PUTs.
 func (a *App) sbSetStatus(ids []string, status string) {
-	for _, id := range ids {
-		a.sbPatchMeta(id, map[string]any{"gtdStatus": status})
+	ordered := ids
+	if len(ids) > 1 && (status == "done" || status == "archived") {
+		leadParents := a.sbLeadParentMap()
+		inBatch := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			inBatch[id] = true
+		}
+		ordered = make([]string, 0, len(ids))
+		var kids []string
+		for _, id := range ids {
+			if pid := leadParents[id]; pid != "" && inBatch[pid] {
+				kids = append(kids, id)
+			} else {
+				ordered = append(ordered, id)
+			}
+		}
+		ordered = append(ordered, kids...)
+	}
+	for _, id := range ordered {
+		t := a.threadByID(id)
+		if t == nil {
+			continue
+		}
+		prev := sbThreadMeta(t).GtdStatus
+		if prev == status {
+			continue
+		}
+		fields := map[string]any{"gtdStatus": status}
+		switch {
+		case status == "archived":
+			fields["archivedFrom"] = prev
+		case prev == "archived":
+			fields["archivedFrom"] = nil
+		}
+		a.sbPatchMeta(id, fields)
 	}
 	if len(ids) > 1 || (a.selectMode && len(ids) == 1 && a.selected[ids[0]]) {
 		a.selectMode, a.selected = false, map[string]bool{}

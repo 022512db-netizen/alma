@@ -131,4 +131,33 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertTrue(ThreadGrouping.keepsRevealed(coveredAt: t0, now: t0.addingTimeInterval(45)))
         XCTAssertFalse(ThreadGrouping.keepsRevealed(coveredAt: t0, now: t0.addingTimeInterval(61)))
     }
+
+    func testLeadNestingAndLiveInProgressGTD() {
+        func makeThread(_ id: String, day: Int, status: String? = nil, generating: Bool = false, leadParentId: String? = nil) -> ChatThread {
+            var meta: [String: JSONValue] = [:]
+            if let status { meta["gtdStatus"] = .string(status) }
+            if let leadParentId { meta["leadParentId"] = .string(leadParentId) }
+            let json: [String: JSONValue] = [
+                "id": .string(id),
+                "updatedAt": .string(String(format: "2026-01-%02dT00:00:00Z", day)),
+                "isGenerating": .bool(generating),
+                "metadata": .object(meta),
+            ]
+            return ChatThread(.object(json))!
+        }
+
+        let threads = [
+            makeThread("run", day: 6, generating: true),
+            makeThread("k1", day: 5, leadParentId: "lead"),
+            makeThread("kTodo", day: 4, status: "todo", leadParentId: "lead"),
+            makeThread("lead", day: 3),
+            makeThread("idle", day: 1),
+        ]
+        let sections = ThreadGrouping.gtdSections(threads: threads, labels: [], activeLeadIds: ["lead"])
+        XCTAssertEqual(sections.map(\.id), ["status-inbox", "status-todo", "status-in_progress"])
+        XCTAssertEqual(sections[0].threads.map(\.id), ["idle"])
+        XCTAssertEqual(sections[1].threads.map(\.id), ["kTodo"])
+        let inProgNested = ThreadGrouping.nested(sections[2].threads)
+        XCTAssertEqual(inProgNested.map { "\($0.thread.id):\($0.depth)" }, ["run:0", "lead:0", "k1:1"])
+    }
 }

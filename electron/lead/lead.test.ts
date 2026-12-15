@@ -603,7 +603,40 @@ describe('lead mode hook', () => {
             expect(seen[0]).toMatchObject({ pane: 'hc:t7', agent: 'codex' });
             server.close();
             // Alma gone: the chat is not stuck.
-            expect(spawnSync('sh', [script], { env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv, input: '{"tool_name":"Edit"}' }).status).toBe(0);
+        expect(spawnSync('sh', [script], { env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv, input: '{"tool_name":"Edit"}' }).status).toBe(0);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('persists leadParentId on spawn/attach and exposes almaChildren/allAlmaPairs including lead-archived children', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-parent-'));
+        try {
+            const f = fakeHost();
+            const linked: [string, string][] = [];
+            const createdOpts: { leadParentId?: string; preserveNoProject?: boolean }[] = [];
+            const origCreate = f.host.createThread;
+            f.host.createThread = (title, opts) => {
+                createdOpts.push({ leadParentId: opts.leadParentId, preserveNoProject: opts.preserveNoProject });
+                return origCreate(title, opts);
+            };
+            f.host.linkLeadChild = (childId, leadId) => linked.push([childId, leadId]);
+            f.threads.set('leadNoProj', { title: 'NoProj', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            f.threads.set('existingKid', { title: 'Existing', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+
+            const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host });
+            svc.startLead({ ref: 'alma:leadNoProj' });
+            const spawned = await svc.spawn({ lead: 'alma:leadNoProj', agent: 'alma', title: 'Child A', brief: 'Do work' });
+            expect(createdOpts[0]).toEqual({ leadParentId: 'leadNoProj', preserveNoProject: true });
+
+            await svc.attach({ lead: 'alma:leadNoProj', child: 'alma:existingKid' });
+            expect(linked).toEqual([['existingKid', 'leadNoProj']]);
+
+            // Archiving a child in Lead panel keeps it in almaChildren() and allAlmaPairs() so parent cascade/backfill never loses it.
+            svc.archive({ lead: 'alma:leadNoProj', child: spawned.ref, archived: true });
+            const kidId = spawned.ref.replace(/^alma:/, '');
+            expect(svc.almaChildren('leadNoProj').sort()).toEqual(['existingKid', kidId].sort());
+            expect(svc.allAlmaPairs()).toContainEqual(['leadNoProj', kidId]);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

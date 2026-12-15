@@ -1410,7 +1410,7 @@ struct ThreadsView: View {
         let scope = searching ? [] : listScope
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
-        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited) : []
+        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds) : []
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
         let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
         let backgroundCount = searching ? 0 : backgroundSessions.count
@@ -1504,8 +1504,10 @@ struct ThreadsView: View {
                     if !isCollapsed {
                         // The recent five, then "Show all", as on the desktop.
                         // A search lists every match.
-                        let folded = ThreadGrouping.folded(threads, revealed: searching || revealed.contains(g.id), openId: path.first)
-                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true) }
+                        let nested = ThreadGrouping.nested(threads)
+                        let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(g.id), openId: path.first)
+                        let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
+                        ForEach(folded.shown) { t in row(t, showProject: false, inCard: true, depth: depthById[t.id] ?? 0) }
                         if let hidden = folded.hidden, !searching {
                             moreRow(g.id, hidden: hidden, revealed: revealed.contains(g.id))
                         }
@@ -1528,7 +1530,7 @@ struct ThreadsView: View {
                 }
             }
         } else {
-            ForEach(shown) { t in row(t, showProject: true, probe: t.id == firstId) }
+            ForEach(ThreadGrouping.nested(shown)) { item in row(item.thread, showProject: true, probe: item.thread.id == firstId, depth: item.depth) }
         }
         if app.threadsLoaded, backgroundCount > 0 {
             sessionsEntry(count: backgroundCount)
@@ -1575,8 +1577,10 @@ struct ThreadsView: View {
                 if !isCollapsed {
                     // The first twenty, then "Show all", as the desktop's
                     // sections do. A search lists every match.
-                    let folded = ThreadGrouping.folded(sec.threads, revealed: searching || revealed.contains(key), openId: path.first, limit: ThreadGrouping.gtdLimit)
-                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true) }
+                    let nested = ThreadGrouping.nested(sec.threads)
+                    let folded = ThreadGrouping.folded(nested.map(\.thread), revealed: searching || revealed.contains(key), openId: path.first, limit: ThreadGrouping.gtdLimit)
+                    let depthById = Dictionary(nested.map { ($0.thread.id, $0.depth) }, uniquingKeysWith: { a, _ in a })
+                    ForEach(folded.shown) { t in row(t, showProject: true, inCard: true, depth: depthById[t.id] ?? 0) }
                     if let hidden = folded.hidden, !searching {
                         moreRow(key, hidden: hidden, revealed: revealed.contains(key))
                     }
@@ -1971,12 +1975,14 @@ extension ThreadsView {
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0) -> some View {
+        let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
+        let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
         pickOrLink(t.id) {
             ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id))
                 .pullProbe(probe && !personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
         }
-        .listRowInsets(inCard ? Self.cardChatInsets : pageChatInsets)
+        .listRowInsets(insets)
         // The page's first row meets the chrome above it with whitespace,
         // not a hairline.
         .listRowSeparator(probe || duoSidebar(inCard) ? .hidden : .automatic, edges: duoSidebar(inCard) ? .all : .top)
@@ -1987,6 +1993,32 @@ extension ThreadsView {
                 Button { withAnimation(Motion.snappy) { app.markReplySeen(t.id) } } label: { Label("Mark as Read", systemImage: "checkmark.message") }
             }
             Button { copyReference(t) } label: { Label("Copy Reference", systemImage: "at") }
+            if layout == .gtd {
+                Menu {
+                    ForEach(ThreadGrouping.gtdStatuses, id: \.id) { st in
+                        Button {
+                            Haptics.selection()
+                            Task { await app.setThreadStatus(t.id, to: st.id) }
+                        } label: {
+                            if t.gtdStatus == st.id {
+                                Label(st.title, systemImage: "checkmark")
+                            } else {
+                                Label(st.title, systemImage: st.symbol)
+                            }
+                        }
+                        .disabled(st.id == "archived" && t.isGenerating)
+                    }
+                } label: {
+                    Label("Set Status", systemImage: "checklist")
+                }
+                .disabled(!app.status.isOnline)
+            } else if t.isArchived {
+                Button { Task { await app.unarchiveThread(t.id) } } label: { Label("Unarchive", systemImage: "tray") }
+                    .disabled(!app.status.isOnline)
+            } else if !t.isGenerating {
+                Button { Task { await app.archiveThread(t.id) } } label: { Label("Archive", systemImage: "archivebox") }
+                    .disabled(!app.status.isOnline)
+            }
             Button { Task { await app.toggleFavorite(t) } } label: {
                 Label(app.isFavorited(t) ? "Unfavorite" : "Favorite", systemImage: app.isFavorited(t) ? "star.slash" : "star")
             }

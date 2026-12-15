@@ -132,6 +132,19 @@ type Host interface {
 	Changed(refs []string)
 }
 
+// ChildLinker is an optional Host extension that persists metadata.leadParentId
+// on an Alma child thread when linked to an Alma lead (spawn, attach, handoff).
+type ChildLinker interface {
+	LinkLeadChild(ctx context.Context, childThreadID, leadThreadID string)
+}
+
+// LeadThreadCreator is an optional Host extension that stamps metadata.leadParentId
+// on the newly created Alma thread before thread_created is broadcast, and preserves
+// uncategorized (no-project) placement when the lead itself has no workspace.
+type LeadThreadCreator interface {
+	CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject bool) (string, error)
+}
+
 // Options is LeadServiceOptions.
 type Options struct {
 	File string
@@ -725,6 +738,45 @@ func (s *Service) IsLeadThread(threadID string) bool {
 	return l != nil && l.Active
 }
 
+// AlmaChildren returns all direct Alma child thread IDs belonging to an Alma
+// lead (including lead-panel-archived children), for status cascade and nesting.
+func (s *Service) AlmaChildren(leadThreadID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.leads[AlmaRef(leadThreadID)]
+	if l == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range l.Children {
+		if p := ParseRef(c.Ref); p != nil && p.Kind == "alma" && p.ThreadID != "" {
+			out = append(out, p.ThreadID)
+		}
+	}
+	return out
+}
+
+// AllAlmaPairs returns every [leadThreadID, childThreadID] Alma pair recorded
+// in leads.json, used to backfill metadata.leadParentId into SQLite on startup.
+func (s *Service) AllAlmaPairs() [][2]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out [][2]string
+	for _, k := range s.order {
+		l := s.leads[k]
+		lp := ParseRef(l.Ref)
+		if lp == nil || lp.Kind != "alma" {
+			continue
+		}
+		for _, c := range l.Children {
+			if cp := ParseRef(c.Ref); cp != nil && cp.Kind == "alma" && cp.ThreadID != "" && cp.ThreadID != lp.ThreadID {
+				out = append(out, [2]string{lp.ThreadID, cp.ThreadID})
+			}
+		}
+	}
+	return out
+}
+
 // ContextFor is the lead's standing instructions for its next turn; false
 // for a chat that does not lead.
 func (s *Service) ContextFor(threadID string) (string, bool) {
@@ -1251,7 +1303,8 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		return nil, errf(400, "effort is %s", strings.Join(Efforts, ", "))
 	}
 	if agent == "alma" {
-		projectID := trimmed(b.Val("projectId"))
+		explicitProject := trimmed(b.Val("projectId"))
+		projectID := explicitProject
 		if projectID == "" {
 			projectID = leadDesc.projectID
 		}
@@ -1263,7 +1316,24 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 				effort = t.Effort
 			}
 		}
-		threadID, err := s.host().CreateThread(ctx, title, projectID, model, effort)
+		leadParentID := ""
+		preserveNoProject := false
+		if leadP.Kind == "alma" {
+			leadParentID = leadP.ThreadID
+			preserveNoProject = explicitProject == "" && leadDesc.projectID == ""
+		}
+		var threadID string
+		var err error
+		if creator, ok := s.host().(LeadThreadCreator); ok {
+			threadID, err = creator.CreateLeadThread(ctx, title, projectID, model, effort, leadParentID, preserveNoProject)
+		} else {
+			threadID, err = s.host().CreateThread(ctx, title, projectID, model, effort)
+			if err == nil && leadParentID != "" {
+				if linker, ok := s.host().(ChildLinker); ok {
+					linker.LinkLeadChild(ctx, threadID, leadParentID)
+				}
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1566,6 +1636,13 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 		return nil, err
 	}
 	s.save()
+	if leadP.Kind == "alma" && p.Kind == "alma" {
+		if linker, ok := s.host().(ChildLinker); ok {
+			s.mu.Unlock()
+			linker.LinkLeadChild(ctx, p.ThreadID, leadP.ThreadID)
+			s.mu.Lock()
+		}
+	}
 	s.changed(leadRef, ref)
 	return s.view(ctx, child), nil
 }

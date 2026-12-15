@@ -58,6 +58,9 @@ data class ChatThread(
         val gname = g["name"]?.string?.trim().orEmpty()
         if (gid.isNotEmpty() && gname.isNotEmpty()) ThreadGroup(gid, gname) else null
     }
+    /** Persisted parent Lead thread (`metadata.leadParentId`), used to nest
+     *  Lead child threads under their main conversation and cascade done/archived. */
+    val leadParentId: String? = raw["metadata"]?.get("leadParentId")?.string?.trim()?.takeIf { it.isNotEmpty() && it != id }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 

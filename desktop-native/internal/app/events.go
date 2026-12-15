@@ -51,6 +51,7 @@ func (a *App) handleEvent(ev api.Event) {
 		for _, id := range d.IDs {
 			a.generating[id] = true
 		}
+		a.sb.gtdRev++
 
 	case "thread_generating":
 		var d struct {
@@ -64,6 +65,9 @@ func (a *App) handleEvent(ev api.Event) {
 		was := a.generating[d.ID]
 		if d.IsGenerating {
 			a.generating[d.ID] = true
+			if !was {
+				a.sb.gtdRev++
+			}
 			a.uxNoteStreamActivity(d.ID)
 			if !was {
 				ux50Since[d.ID] = time.Now() // ux50: the hover card's Working for
@@ -81,6 +85,9 @@ func (a *App) handleEvent(ev api.Event) {
 		} else {
 			delete(a.generating, d.ID)
 			delete(ux50Since, d.ID)
+			if was {
+				a.sb.gtdRev++
+			}
 			// A real turn transition (postmortem/012): never on a reset sync.
 			if was && d.Reason != "reset" {
 				a.ux1TurnEnded(d.ID)

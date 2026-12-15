@@ -297,6 +297,18 @@ export interface ChatThreadMetadata {
      * nest it under its source.
      */
     branchOf?: string;
+    /**
+     * The Alma lead thread that spawned or attached this child thread.
+     * Persisted on the thread itself so sidebar nesting and parent→child
+     * status sync survive lead panel archive, stopLead, restart, and mobile sync.
+     */
+    leadParentId?: string;
+    /**
+     * Recorded when a parent lead thread cascaded `done` or `archived` to this
+     * child thread, so Undo / Unarchive on the parent restores the child's
+     * previous status without clobbering unrelated or manually-changed threads.
+     */
+    leadStatusCascade?: { by: string; to: 'done' | 'archived'; from: string } | null;
 }
 
 export interface ChatThread {

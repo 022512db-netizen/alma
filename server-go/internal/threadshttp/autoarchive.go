@@ -212,6 +212,7 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 			continue
 		}
 		var row *jsonx.Object
+		var cascaded []*jsonx.Object
 		err := writeTx(ctx, db, func(tx *sql.Tx) error {
 			again, err := scanCandidates(ctx, tx, autoArchiveCandidatesSQL+` AND t.id = ?`, cutoff, c.id)
 			if err != nil || len(again) == 0 {
@@ -227,6 +228,10 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 			if errors.Is(err, errDefer) {
 				row, err = autoArchiveMetadataFallback(tx, c.id, patch)
 			}
+			if err != nil || row == nil {
+				return err
+			}
+			cascaded, err = applyLeadStatusCascadeTx(tx, c.id, "inbox", "archived", s.LeadChildren, s.Busy, stamp)
 			return err
 		})
 		if err != nil {
@@ -242,6 +247,11 @@ func (s *Service) SweepInactive(ctx context.Context, days float64, now time.Time
 		done = append(done, c.id)
 		if err := s.ThreadSync(ctx, "thread_updated", row); err != nil {
 			log.Printf("[AutoArchive] broadcast %s: %v", c.id, err)
+		}
+		for _, childRow := range cascaded {
+			if err := s.ThreadSync(ctx, "thread_updated", childRow); err != nil {
+				log.Printf("[AutoArchive] broadcast child %v", err)
+			}
 		}
 	}
 	return done, nil

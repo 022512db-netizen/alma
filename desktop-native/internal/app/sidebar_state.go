@@ -75,9 +75,10 @@ type sbState struct {
 	gtdItems    []sbGtdItem
 	gtdList     ui.ListState
 	gtdRev      int
-	gtdDragAll  bool                 // a conversation drags: every status shows, empty ones too, to drop it on
-	gtdLinger   int                  // frames the empty statuses stay past a drag
-	gtdLabels   []api.UISThreadLabel // the labels the items were built from
+	gtdDragAll       bool                 // a conversation drags: every status shows, empty ones too, to drop it on
+	gtdLinger        int                  // frames the empty statuses stay past a drag
+	gtdInProgressLive bool                // in_progress has live running/active-lead threads (auto-opens unless explicitly closed)
+	gtdLabels        []api.UISThreadLabel // the labels the items were built from
 	gtdFlat     []int                // the shown rows' threads, for Shift ranges
 	gtdMenu     *sbGtdMenuState
 	gtdMenuLast sbGtdMenuState
@@ -543,23 +544,169 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 }
 
 // sbPatchMeta merges fields into a thread's metadata, locally and on the
-// server.
+// server. When gtdStatus transitions to/from done or archived on a Lead
+// parent, its Lead descendants update optimistically in memory to match the
+// server's transactional cascade/restore (X: @CaptainXTop).
 func (a *App) sbPatchMeta(id string, fields map[string]any) {
 	t := a.threadByID(id)
 	if t == nil {
 		return
 	}
+	prevStatus := sbThreadMeta(t).GtdStatus
 	m := map[string]any{}
 	if len(t.Metadata) > 0 {
 		_ = json.Unmarshal(t.Metadata, &m)
 	}
+	if ns, ok := fields["gtdStatus"].(string); ok && ns != "" && ns != prevStatus {
+		if _, has := fields["leadStatusCascade"]; !has {
+			delete(m, "leadStatusCascade")
+		}
+	}
 	for k, v := range fields {
-		m[k] = v
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
 	}
 	b, _ := json.Marshal(m)
 	t.Metadata = b
+	if ns, ok := fields["gtdStatus"].(string); ok && ns != "" && ns != prevStatus {
+		a.sbApplyLocalLeadCascade(id, prevStatus, ns)
+	}
 	a.sbTouch()
-	a.sbUpdateThread(id, map[string]any{"metadata": m, "skipUpdatedAt": true})
+	// Send explicit nil keys on the wire so server metadata merge deletes them
+	// (e.g. archivedFrom: null, leadStatusCascade: null).
+	wire := map[string]any{}
+	for k, v := range m {
+		wire[k] = v
+	}
+	for k, v := range fields {
+		if v == nil {
+			wire[k] = nil
+		}
+	}
+	a.sbUpdateThread(id, map[string]any{"metadata": wire, "skipUpdatedAt": true})
+}
+
+// sbLeadDescendants BFS-collects Alma Lead descendants of parentID from live
+// leadHub entries and persisted metadata.leadParentId (cycle-safe, max depth 8).
+func (a *App) sbLeadDescendants(parentID string) []string {
+	if parentID == "" {
+		return nil
+	}
+	parentOf := a.sbLeadParentMap()
+	if len(parentOf) == 0 {
+		return nil
+	}
+	kidsOf := map[string][]string{}
+	for cid, pid := range parentOf {
+		kidsOf[pid] = append(kidsOf[pid], cid)
+	}
+	type item struct {
+		id    string
+		depth int
+	}
+	seen := map[string]bool{parentID: true}
+	var out []string
+	queue := []item{{id: parentID, depth: 0}}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.depth >= 8 {
+			continue
+		}
+		for _, cid := range kidsOf[cur.id] {
+			if cid == "" || seen[cid] {
+				continue
+			}
+			seen[cid] = true
+			out = append(out, cid)
+			queue = append(queue, item{id: cid, depth: cur.depth + 1})
+		}
+	}
+	return out
+}
+
+// sbApplyLocalLeadCascade optimistically mirrors the server's parent->child
+// done/archived cascade and Undo/Unarchive restore in a.threads without firing
+// extra PUTs (the parent's PUT cascades atomically on the server and broadcasts
+// thread_updated for every changed child).
+func (a *App) sbApplyLocalLeadCascade(parentID, prevStatus, newStatus string) {
+	if parentID == "" || prevStatus == newStatus {
+		return
+	}
+	kids := a.sbLeadDescendants(parentID)
+	if len(kids) == 0 {
+		return
+	}
+	if newStatus == "done" || newStatus == "archived" {
+		for _, cid := range kids {
+			ct := a.threadByID(cid)
+			if ct == nil {
+				continue
+			}
+			cs := sbThreadMeta(ct).GtdStatus
+			if newStatus == "done" {
+				if cs == "done" || cs == "archived" {
+					continue
+				}
+			} else {
+				if cs == "archived" || ct.IsGenerating || a.generating[cid] {
+					continue
+				}
+			}
+			cm := map[string]any{}
+			if len(ct.Metadata) > 0 {
+				_ = json.Unmarshal(ct.Metadata, &cm)
+			}
+			cm["gtdStatus"] = newStatus
+			cm["leadStatusCascade"] = map[string]any{"by": parentID, "to": newStatus, "from": cs}
+			if newStatus == "archived" {
+				cm["archivedFrom"] = cs
+			}
+			if b, err := json.Marshal(cm); err == nil {
+				ct.Metadata = b
+			}
+		}
+		return
+	}
+	restoringDone := prevStatus == "done" && newStatus != "done" && newStatus != "archived"
+	restoringArchived := prevStatus == "archived" && newStatus != "archived"
+	if !restoringDone && !restoringArchived {
+		return
+	}
+	for _, cid := range kids {
+		ct := a.threadByID(cid)
+		if ct == nil || sbThreadMeta(ct).GtdStatus != prevStatus {
+			continue
+		}
+		cm := map[string]any{}
+		if len(ct.Metadata) > 0 {
+			_ = json.Unmarshal(ct.Metadata, &cm)
+		}
+		cas, _ := cm["leadStatusCascade"].(map[string]any)
+		if cas == nil {
+			continue
+		}
+		by, _ := cas["by"].(string)
+		to, _ := cas["to"].(string)
+		from, _ := cas["from"].(string)
+		if by != parentID || to != prevStatus {
+			continue
+		}
+		if from == "" || from == prevStatus {
+			from = "inbox"
+		}
+		cm["gtdStatus"] = from
+		delete(cm, "leadStatusCascade")
+		if prevStatus == "archived" {
+			delete(cm, "archivedFrom")
+		}
+		if b, err := json.Marshal(cm); err == nil {
+			ct.Metadata = b
+		}
+	}
 }
 
 // sbUpdateThread PUTs a patch, refetching the list when it fails.

@@ -40,6 +40,7 @@ export class GoLeadProxy implements LeadApi {
     private starts: Promise<unknown> = Promise.resolve();
     private fileAt = -1;
     private active = new Set<string>();
+    private childrenByLead = new Map<string, string[]>();
     /** Leads started from here whose store write Go has not answered yet. */
     private started = new Set<string>();
     private statuses = new Map<string, LegionStatus>();
@@ -60,8 +61,8 @@ export class GoLeadProxy implements LeadApi {
         return run;
     }
 
-    /** The active leads in Go's store, read again when it changes. */
-    private activeRefs(): Set<string> {
+    /** The active leads and Alma child links in Go's store, read again when it changes. */
+    private syncStore(): void {
         let mtime = 0;
         try {
             mtime = fs.statSync(this.file).mtimeMs;
@@ -71,15 +72,48 @@ export class GoLeadProxy implements LeadApi {
         if (mtime !== this.fileAt) {
             this.fileAt = mtime;
             const next = new Set<string>();
+            const nextChildren = new Map<string, string[]>();
             try {
-                const leads = (JSON.parse(fs.readFileSync(this.file, 'utf8')) as { leads?: Record<string, { active?: unknown }> })?.leads;
-                if (leads && typeof leads === 'object') for (const [ref, l] of Object.entries(leads)) if (l?.active === true) next.add(ref);
+                const leads = (
+                    JSON.parse(fs.readFileSync(this.file, 'utf8')) as {
+                        leads?: Record<string, { active?: unknown; children?: { ref?: unknown }[] }>;
+                    }
+                )?.leads;
+                if (leads && typeof leads === 'object') {
+                    for (const [ref, l] of Object.entries(leads)) {
+                        if (l?.active === true) next.add(ref);
+                        if (ref.startsWith('alma:') && Array.isArray(l?.children)) {
+                            const lid = ref.slice('alma:'.length);
+                            const kids: string[] = [];
+                            for (const c of l.children) {
+                                if (typeof c?.ref === 'string' && c.ref.startsWith('alma:')) {
+                                    kids.push(c.ref.slice('alma:'.length));
+                                }
+                            }
+                            if (kids.length) nextChildren.set(lid, kids);
+                        }
+                    }
+                }
             } catch {
                 /* no store yet */
             }
             this.active = next;
+            this.childrenByLead = nextChildren;
         }
+    }
+
+    private activeRefs(): Set<string> {
+        this.syncStore();
         return this.active;
+    }
+
+    almaChildren(leadThreadId: string): string[] {
+        this.syncStore();
+        return this.childrenByLead.get(leadThreadId) ?? [];
+    }
+
+    attachChild(leadRef: string, childRef: string): Promise<unknown> {
+        return this.call({ op: 'attach', body: { lead: leadRef, child: childRef } });
     }
 
     isLeadThread(threadId: string): boolean {

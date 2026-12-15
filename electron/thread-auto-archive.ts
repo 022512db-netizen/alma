@@ -114,6 +114,8 @@ export interface AutoArchiveStore {
     candidates(cutoffIso: string): AutoArchiveCandidate[];
     /** Merge patch into the thread's metadata without moving updatedAt; the row after, for the broadcast. */
     patchMetadata(id: string, patch: Record<string, unknown>): unknown;
+    /** Optional: cascade `archived` to non-generating Lead children after a parent is auto-archived. */
+    cascadeLeadArchive?(parentId: string, nowIso: string): unknown[];
 }
 
 /** One pass: archives what has been idle `days` days; returns the archived rows. */
@@ -134,6 +136,11 @@ export function sweepInactiveThreads(
         if (!updated) continue;
         done.push(row.id);
         opts?.broadcast?.(updated);
+        if (store.cascadeLeadArchive) {
+            for (const childRow of store.cascadeLeadArchive(row.id, nowIso)) {
+                opts?.broadcast?.(childRow);
+            }
+        }
     }
     return done;
 }

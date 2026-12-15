@@ -377,8 +377,9 @@ fun ThreadsView(app: AppModel) {
     }
     val labelsNow = app.threadLabels
     // The desktop's GTD sidebar: Favorites, then statuses, then labels.
-    val gtd = remember(layout, filtered, labelsNow, app.threads) {
-        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow) { app.isFavorited(it) } else emptyList()
+    val activeLeadsNow = app.activeLeadIds
+    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow) {
+        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow) { app.isFavorited(it) } else emptyList()
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
@@ -481,6 +482,7 @@ fun ThreadsView(app: AppModel) {
         open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
         rename = { rename = RenameDraft.begin(it.id, it.title) },
         copyReference = ::copyReference,
+        gtdLayout = layout == ThreadsLayout.Gtd,
         picking = picking,
         pick = { id ->
             Haptics.selection()
@@ -698,8 +700,10 @@ fun ThreadsView(app: AppModel) {
                                             }
                                         }
                                         if (!folded) {
-                                            val (shown, hidden) = ThreadGrouping.folded(sec.threads, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
-                                            cardRows(key, shown, true, actions)
+                                            val nested = ThreadGrouping.nested(sec.threads)
+                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || key in revealed, path.ids.firstOrNull(), ThreadGrouping.GTD_LIMIT)
+                                            val depthById = nested.associate { it.thread.id to it.depth }
+                                            cardRows(key, shown, true, actions, depthById = depthById)
                                             if (hidden != null && !searching) moreRow(key, hidden, key in revealed) { toggleRevealed(key) }
                                         }
                                         cardEnd(key)
@@ -767,8 +771,10 @@ fun ThreadsView(app: AppModel) {
                                         if (!folded) {
                                             // The recent five, then "Show all", as on the desktop.
                                             // A search lists every match.
-                                            val (shown, hidden) = ThreadGrouping.folded(threads, searching || g.id in revealed, path.ids.firstOrNull())
-                                            cardRows(g.id, shown, false, actions)
+                                            val nested = ThreadGrouping.nested(threads)
+                                            val (shown, hidden) = ThreadGrouping.folded(nested.map { it.thread }, searching || g.id in revealed, path.ids.firstOrNull())
+                                            val depthById = nested.associate { it.thread.id to it.depth }
+                                            cardRows(g.id, shown, false, actions, depthById = depthById)
                                             if (hidden != null && !searching) moreRow(g.id, hidden, g.id in revealed) { toggleRevealed(g.id) }
                                             if (threads.isEmpty() && filter != 0) filterEmptyRow(g.id) { setProjectFilter(g.id, 0) }
                                         }
@@ -785,10 +791,11 @@ fun ThreadsView(app: AppModel) {
                                     }
                                 }
                                 else -> {
-                                    val firstId = filtered.firstOrNull()?.id
-                                    items(filtered, key = { it.id }) { t ->
+                                    val nested = ThreadGrouping.nested(filtered)
+                                    val firstId = nested.firstOrNull()?.thread?.id
+                                    items(nested, key = { it.thread.id }) { item ->
                                         Box(Modifier.animateItem()) {
-                                            ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                                            ThreadListRow(item.thread, app.workspace(item.thread)?.displayName, inCard = false, first = item.thread.id == firstId, actions, depth = item.depth)
                                         }
                                     }
                                 }
@@ -1057,6 +1064,8 @@ internal class RowActions(
     val open: (ChatThread) -> Unit,
     val rename: (ChatThread) -> Unit,
     val copyReference: (ChatThread) -> Unit,
+    /** Whether the list is in GTD layout (shows Set Status submenu). */
+    val gtdLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
     /** Starts select mode with a chat, or flips a chat in it. */
@@ -1236,10 +1245,17 @@ private fun LazyListScope.card(id: String, content: @Composable () -> Unit) {
     }
 }
 
-private fun LazyListScope.cardRows(id: String, threads: List<ChatThread>, showProject: Boolean, actions: RowActions, unread: Boolean = false) {
+private fun LazyListScope.cardRows(
+    id: String,
+    threads: List<ChatThread>,
+    showProject: Boolean,
+    actions: RowActions,
+    unread: Boolean = false,
+    depthById: Map<String, Int> = emptyMap(),
+) {
     items(threads, key = { "card-$id-${it.id}" }) { t ->
         Box(Modifier.then(if (unread) Modifier.animateItem() else Modifier).padding(horizontal = gutter).background(Theme.Surface.card)) {
-            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread)
+            ThreadListRow(t, if (showProject) actions.app.workspace(t)?.displayName else null, inCard = true, first = false, actions, unread, depth = depthById[t.id] ?: 0)
         }
     }
 }
@@ -1317,10 +1333,10 @@ private fun LazyListScope.cardEnd(id: String) {
 }
 
 @Composable
-internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions, unread: Boolean = false) {
+internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, first: Boolean, a: RowActions, unread: Boolean = false, depth: Int = 0) {
     var menu by remember { mutableStateOf(false) }
     val app = a.app
-    val start: Dp = if (inCard) gutter + iconColumn + iconSpacing else gutter
+    val start: Dp = (if (inCard) gutter + iconColumn + iconSpacing else gutter) + (depth.coerceAtMost(3) * 16).dp
     val anchor = rememberContextMenuAnchor()
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
@@ -1373,7 +1389,24 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
             MenuItem("Rename", "pencil", enabled = app.status.isOnline) { a.rename(t) },
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.newReplies.markSeen(t.id) } else null,
             MenuItem("Copy Reference", "at") { a.copyReference(t) },
-            if (t.isArchived) MenuItem("Unarchive", "tray", enabled = app.status.isOnline) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
+            if (a.gtdLayout) MenuItem(
+                "Set Status",
+                "checklist",
+                enabled = app.status.isOnline,
+                children = ThreadGrouping.GTD_STATUSES.map { st ->
+                    MenuItem(
+                        st.title,
+                        st.symbol,
+                        checked = t.gtdStatus == st.id,
+                        enabled = app.status.isOnline && !(st.id == "archived" && t.isGenerating),
+                    ) {
+                        Haptics.selection()
+                        app.scope.launch { app.setThreadStatus(t.id, st.id) }
+                    }
+                },
+            ) else null,
+            if (!a.gtdLayout && t.isArchived) MenuItem("Unarchive", "tray", enabled = app.status.isOnline) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
+            if (!a.gtdLayout && !t.isArchived && !t.isGenerating) MenuItem("Archive", "archivebox", enabled = app.status.isOnline) { app.scope.launch { app.archiveThread(t.id) } } else null,
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
             if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },

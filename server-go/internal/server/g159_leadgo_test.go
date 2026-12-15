@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -217,5 +218,57 @@ func TestG159LeadsNodeSource(t *testing.T) {
 	}
 	if strings.Count(s, "new LeadService(") != 1 || strings.Count(s, "registerLeadRoutes(this.app, leads)") != 1 {
 		t.Fatal("Node builds a LeadService under ALMA_GO_LEADS=1")
+	}
+}
+
+func TestG159LeadParentMetadataAndBackfill(t *testing.T) {
+	s := newG159Server(t)
+	db := s.DB()
+	ctx := context.Background()
+	h := &leadHost{s: s}
+	crThread(t, db, "lead1", false)
+	crThread(t, db, "legacy1", false)
+	mustExec(t, db, `UPDATE chat_threads SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = 'legacy1'`)
+
+	// CreateLeadThread stamps metadata.leadParentId and keeps no-project when preserveNoProject=true.
+	childID, err := h.CreateLeadThread(ctx, "Sub", "", "", "", "lead1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parentMeta, wsID sql.NullString
+	if err := db.QueryRow(`SELECT json_extract(metadata, '$.leadParentId'), workspace_id FROM chat_threads WHERE id = ?`, childID).Scan(&parentMeta, &wsID); err != nil {
+		t.Fatal(err)
+	}
+	if parentMeta.String != "lead1" {
+		t.Fatalf("CreateLeadThread leadParentId = %q, want lead1", parentMeta.String)
+	}
+	if wsID.Valid && wsID.String != "" {
+		t.Fatalf("expected preserveNoProject to keep workspace_id NULL, got %q", wsID.String)
+	}
+
+	// Backfill from leads.json stamps missing leadParentId without changing updated_at.
+	startBody := jsonx.NewObject()
+	startBody.Set("ref", "alma:lead1")
+	if _, err := s.leads.StartLead(ctx, startBody); err != nil {
+		t.Fatal(err)
+	}
+	attachBody := jsonx.NewObject()
+	attachBody.Set("lead", "alma:lead1")
+	attachBody.Set("child", "alma:legacy1")
+	if _, err := s.leads.Attach(ctx, attachBody); err != nil {
+		t.Fatal(err)
+	}
+	// Clear metadata to simulate a pre-fix DB row, then run backfill.
+	mustExec(t, db, `UPDATE chat_threads SET metadata = '{}', updated_at = '2026-01-01T00:00:00.000Z' WHERE id = 'legacy1'`)
+	s.backfillLeadParentIds(ctx, db)
+	var backfilled, updatedAt string
+	if err := db.QueryRow(`SELECT json_extract(metadata, '$.leadParentId'), updated_at FROM chat_threads WHERE id = 'legacy1'`).Scan(&backfilled, &updatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if backfilled != "lead1" {
+		t.Fatalf("backfilled leadParentId = %q, want lead1", backfilled)
+	}
+	if updatedAt != "2026-01-01T00:00:00.000Z" {
+		t.Fatalf("backfill mutated updated_at to %q", updatedAt)
 	}
 }

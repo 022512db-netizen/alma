@@ -131,6 +131,53 @@ enum ThreadGrouping {
             .sorted { ($0.sidebarPinSlot ?? 0) < ($1.sidebarPinSlot ?? 0) }
     }
 
+    // MARK: Lead nesting
+
+    struct NestedThread: Identifiable, Equatable {
+        let thread: ChatThread
+        let depth: Int
+        var id: String { thread.id }
+    }
+
+    static let maxNestDepth = 4
+
+    /// Places each thread whose `leadParentId` is present in `threads` right
+    /// under its Lead parent, indented by depth (cycle-safe). When no thread
+    /// nests under another in `threads`, the original order is preserved.
+    static func nested(_ threads: [ChatThread]) -> [NestedThread] {
+        guard threads.count > 1 else {
+            return threads.map { NestedThread(thread: $0, depth: 0) }
+        }
+        let shown = Set(threads.map(\.id))
+        var kidsOf: [String: [ChatThread]] = [:]
+        var top: [ChatThread] = []
+        top.reserveCapacity(threads.count)
+        for t in threads {
+            if let pid = t.leadParentId, pid != t.id, shown.contains(pid) {
+                kidsOf[pid, default: []].append(t)
+            } else {
+                top.append(t)
+            }
+        }
+        if kidsOf.isEmpty {
+            return threads.map { NestedThread(thread: $0, depth: 0) }
+        }
+        var out: [NestedThread] = []
+        out.reserveCapacity(threads.count)
+        var seen: Set<String> = []
+        func emit(_ t: ChatThread, _ depth: Int) {
+            guard seen.insert(t.id).inserted else { return }
+            out.append(NestedThread(thread: t, depth: depth))
+            for k in kidsOf[t.id] ?? [] {
+                emit(k, min(depth + 1, maxNestDepth))
+            }
+        }
+        for t in top { emit(t, 0) }
+        // Guard against pure cycles among threads not reachable from top.
+        for t in threads where !seen.contains(t.id) { emit(t, 0) }
+        return out
+    }
+
     // MARK: GTD
 
     /// The desktop GTD sidebar's statuses, in its order (GTDSidebar.tsx).
@@ -156,13 +203,42 @@ enum ThreadGrouping {
         var threads: [ChatThread]
     }
 
+    /// Effective GTD status for a thread in the GTD view: persisted non-inbox
+    /// statuses are always respected; an inbox thread that is actively
+    /// generating, actively leading, or a Lead child of an in_progress Lead
+    /// surfaces under `in_progress` instead of piling up in Inbox.
+    static func effectiveGtdStatus(for thread: ChatThread, in byId: [String: ChatThread],
+                                   activeLeadIds: Set<String> = [],
+                                   memo: inout [String: String]) -> String {
+        if let cached = memo[thread.id] { return cached }
+        if thread.gtdStatus != "inbox" {
+            memo[thread.id] = thread.gtdStatus
+            return thread.gtdStatus
+        }
+        if thread.isGenerating || activeLeadIds.contains(thread.id) {
+            memo[thread.id] = "in_progress"
+            return "in_progress"
+        }
+        memo[thread.id] = "inbox" // cycle guard
+        if let pid = thread.leadParentId, let parent = byId[pid] {
+            if effectiveGtdStatus(for: parent, in: byId, activeLeadIds: activeLeadIds, memo: &memo) == "in_progress" {
+                memo[thread.id] = "in_progress"
+                return "in_progress"
+            }
+        }
+        return "inbox"
+    }
+
     /// The desktop GTD sidebar's sections: Favorites (pinned favorites in
     /// their order, then the rest newest first), each status that has
     /// chats, then every label in its order (a label shows even when
     /// empty). A chat sits under its status and under each of its labels.
     static func gtdSections(threads: [ChatThread], labels: [ThreadLabel],
-                            isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [GTDSection] {
+                            isFavorited: (ChatThread) -> Bool = { $0.isFavorited },
+                            activeLeadIds: Set<String> = []) -> [GTDSection] {
         let newest = threads.sorted { a, b in a.updatedAt != b.updatedAt ? a.updatedAt > b.updatedAt : a.id < b.id }
+        let byId = Dictionary(newest.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var memo: [String: String] = [:]
         var out: [GTDSection] = []
         let favs = newest.filter(isFavorited)
         let pinnedFavs = favs.filter(\.isFavoritePinned).enumerated()
@@ -173,7 +249,7 @@ enum ThreadGrouping {
                                   threads: pinnedFavs + favs.filter { !$0.isFavoritePinned }))
         }
         for st in gtdStatuses {
-            let list = newest.filter { $0.gtdStatus == st.id }
+            let list = newest.filter { effectiveGtdStatus(for: $0, in: byId, activeLeadIds: activeLeadIds, memo: &memo) == st.id }
             if list.isEmpty { continue }
             out.append(GTDSection(id: "status-" + st.id, kind: .status, title: st.title, symbol: st.symbol, threads: list))
         }

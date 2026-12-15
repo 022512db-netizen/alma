@@ -1828,6 +1828,7 @@ Environment:
             const body = { title };
             if (workspaceId) body.workspaceId = workspaceId;
             if (model) body.model = model;
+            if (self) body.fromThreadId = self;
             if (groupArg) {
                 const threadGroup = await resolveAlmaThreadGroup(groupArg, groupIdArg);
                 if (threadGroup) body.threadGroup = threadGroup;

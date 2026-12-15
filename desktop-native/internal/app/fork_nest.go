@@ -46,8 +46,62 @@ func sbForkOf(t *api.Thread) string {
 	return ""
 }
 
+// sbLeadParentOf is the Alma lead thread persisted on t's metadata
+// (metadata.leadParentId), "" when none. Survives lead panel archive,
+// stopLead, restart, and lazy /api/lead/all loading (X: @CaptainXTop).
+func sbLeadParentOf(t *api.Thread) string {
+	if t == nil || !bytes.Contains(t.Metadata, []byte(`"leadParentId"`)) {
+		return ""
+	}
+	var m struct {
+		LeadParentID string `json:"leadParentId"`
+	}
+	if json.Unmarshal(t.Metadata, &m) == nil {
+		pid := strings.TrimSpace(m.LeadParentID)
+		if pid != "" && pid != t.ID {
+			return pid
+		}
+	}
+	return ""
+}
+
+// sbLeadParentMap returns ONLY Lead parent edges (childID -> leadParentID),
+// combining live leadHub entries with persisted metadata.leadParentId.
+// Forks are excluded so status cascades and Lead-tree GTD grouping act
+// strictly on Lead children.
+func (a *App) sbLeadParentMap() map[string]string {
+	h := a.leadHub()
+	leads := a.leadNestParents(h)
+	out := make(map[string]string, len(leads))
+	for cid, lid := range leads {
+		out[cid] = lid
+	}
+	for i := range a.threads {
+		t := &a.threads[i]
+		if _, ok := out[t.ID]; ok {
+			continue
+		}
+		pid := sbLeadParentOf(t)
+		if pid == "" {
+			continue
+		}
+		loop := false
+		for up, d := pid, 0; up != "" && d <= len(a.threads); up, d = out[up], d+1 {
+			if up == t.ID {
+				loop = true
+				break
+			}
+		}
+		if !loop {
+			out[t.ID] = pid
+		}
+	}
+	return out
+}
+
 // sbNestParents maps each thread nested in the sidebar to the row it sits
-// under: a lead's threads to the lead, then each fork to its source.
+// under: a lead's threads (live or persisted via metadata.leadParentId) to
+// the lead, then each fork to its source.
 func (a *App) sbNestParents() map[string]string {
 	h := a.leadHub()
 	n := &h.nest
@@ -65,6 +119,29 @@ func (a *App) sbNestParents() map[string]string {
 	for cid, lid := range leads {
 		all[cid] = lid
 		n.leads[lid] = true
+	}
+	// Persisted metadata.leadParentId keeps Lead children nested even after
+	// lead panel archive, stopLead, restart, or before /api/lead/all lands.
+	for i := range a.threads {
+		t := &a.threads[i]
+		if _, ok := all[t.ID]; ok {
+			continue
+		}
+		pid := sbLeadParentOf(t)
+		if pid == "" {
+			continue
+		}
+		loop := false
+		for up, d := pid, 0; up != "" && d <= len(a.threads); up, d = all[up], d+1 {
+			if up == t.ID {
+				loop = true
+				break
+			}
+		}
+		if !loop {
+			all[t.ID] = pid
+			n.leads[pid] = true
+		}
 	}
 	for i := range a.threads {
 		t := &a.threads[i]

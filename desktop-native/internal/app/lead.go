@@ -62,6 +62,7 @@ type leadHub struct {
 	allVer    int                     // counts the answers, for the sidebar's nesting (lead_nest.go)
 	allAt     time.Time
 	allBusy   bool
+	allDirty  bool // lead_changed arrived while a LeadAll fetch was in flight
 	// unsupported: the server has no /api/lead (an older Alma); asked
 	// again after a while.
 	unsupportedAt time.Time
@@ -322,30 +323,46 @@ func (a *App) leadFetchAll() {
 			}
 		}
 		a.update(func() {
-			h.allBusy, h.allAt = false, time.Now()
+			dirty := h.allDirty
+			h.allDirty = false
+			h.allBusy = false
+			if dirty {
+				h.allAt = time.Time{}
+			} else {
+				h.allAt = time.Now()
+			}
 			var ae *api.Error
 			if errors.As(err, &ae) && ae.Status == http.StatusNotFound {
 				h.unsupportedAt = time.Now()
 				return
 			}
-			if err != nil {
-				return
+			if err == nil {
+				h.all = map[string]api.LeadSummary{}
+				for _, l := range leads {
+					h.all[l.Ref] = l
+				}
+				if opsOK {
+					h.legionOps = lgIndexOpsByLead(ops)
+				}
+				h.allVer++
+				a.sbTouch()
 			}
-			h.all = map[string]api.LeadSummary{}
-			for _, l := range leads {
-				h.all[l.Ref] = l
+			if dirty && a.client != nil && !h.unsupported() {
+				a.leadFetchAll()
 			}
-			if opsOK {
-				h.legionOps = lgIndexOpsByLead(ops)
-			}
-			h.allVer++
-			a.sbTouch()
 		})
 	}()
 }
 
-// leadRefreshAll fetches the list of leads on the next frame.
-func (a *App) leadRefreshAll() { a.leadHub().allAt = time.Time{} }
+// leadRefreshAll fetches the list of leads on the next frame (or right after
+// the in-flight fetch finishes when one is already running).
+func (a *App) leadRefreshAll() {
+	h := a.leadHub()
+	h.allAt = time.Time{}
+	if h.allBusy {
+		h.allDirty = true
+	}
+}
 
 // leadSummary is ref in the list of leads.
 func (a *App) leadSummary(ref string) (api.LeadSummary, bool) {
@@ -384,6 +401,8 @@ func (a *App) leadSetInfo(ref string, li *api.LeadInfo) {
 	s := h.all[ref]
 	s.Ref, s.Title, s.Goal, s.Active, s.Open = li.Ref, li.Title, li.Goal, li.Active, li.Open
 	h.all[ref] = s
+	h.allVer++
+	a.sbTouch()
 	a.leadRefresh(ref)
 	a.leadRefreshAll()
 }

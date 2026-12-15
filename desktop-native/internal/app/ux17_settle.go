@@ -33,8 +33,10 @@ func (a *App) ux17Settle() {
 		a.ux17SettledFrom = map[string]string{}
 	}
 	a.ux17SettledFrom[id] = from
-	next := a.ux17NextOpen(id)
+	// Mark Done first so any Lead child threads cascaded to Done are skipped
+	// when choosing the next open conversation (X: @CaptainXTop).
 	a.sbSetStatus([]string{id}, "done")
+	next := a.ux17NextOpen(id)
 	if next != "" {
 		a.navigate(next)
 	}

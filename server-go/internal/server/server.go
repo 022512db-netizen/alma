@@ -2404,6 +2404,7 @@ func (s *Server) openDB() {
 		return
 	}
 	s.db = db
+	go s.backfillLeadParentIds(context.Background(), db)
 }
 
 // mcpEvent is an MCP client resource event: broadcast on /ws/mcp-resources

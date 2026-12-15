@@ -318,6 +318,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 			break
 		}
 	}
+	var linkLeadID, linkChildID string
 	if lead != nil {
 		rec, err := s.addChild(lead, &childRec{Ref: toRef, Agent: agent, Computer: computer, Title: title, Origin: "handoff", Brief: note}, "")
 		if err != nil {
@@ -330,10 +331,18 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 				break
 			}
 		}
+		if lp, tp := ParseRef(lead.Ref), ParseRef(toRef); lp != nil && lp.Kind == "alma" && tp != nil && tp.Kind == "alma" {
+			linkLeadID, linkChildID = lp.ThreadID, tp.ThreadID
+		}
 		child = s.view(ctx, rec)
 	}
 	s.save()
 	s.mu.Unlock()
+	if linkLeadID != "" && linkChildID != "" {
+		if linker, ok := s.host().(ChildLinker); ok {
+			linker.LinkLeadChild(ctx, linkChildID, linkLeadID)
+		}
+	}
 	if fromP.Kind == "alma" {
 		where := "another Alma chat"
 		if agent != "alma" {

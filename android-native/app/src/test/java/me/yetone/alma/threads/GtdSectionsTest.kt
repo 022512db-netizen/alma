@@ -48,4 +48,33 @@ class GtdSectionsTest {
         assertEquals(20, shown.size)
         assertEquals(5, hidden)
     }
+
+    @Test fun leadNestingAndLiveInProgressGtd() {
+        fun mk(id: String, day: Int, status: String? = null, generating: Boolean = false, leadParentId: String? = null): ChatThread {
+            val meta = buildMap<String, Any?> {
+                if (status != null) put("gtdStatus", status)
+                if (leadParentId != null) put("leadParentId", leadParentId)
+            }
+            return ChatThread.from(JsonValue.of(
+                "id" to id,
+                "updatedAt" to "2026-01-%02dT00:00:00Z".format(day),
+                "createdAt" to "2026-01-01T00:00:00Z",
+                "isGenerating" to generating,
+                "metadata" to meta,
+            ))!!
+        }
+        val threads = listOf(
+            mk("run", 6, generating = true),
+            mk("k1", 5, leadParentId = "lead"),
+            mk("kTodo", 4, status = "todo", leadParentId = "lead"),
+            mk("lead", 3),
+            mk("idle", 1),
+        )
+        val sections = ThreadGrouping.gtdSections(threads, emptyList(), activeLeadIds = setOf("lead"))
+        assertEquals(listOf("status-inbox", "status-todo", "status-in_progress"), sections.map { it.id })
+        assertEquals(listOf("idle"), sections[0].threads.map { it.id })
+        assertEquals(listOf("kTodo"), sections[1].threads.map { it.id })
+        val nested = ThreadGrouping.nested(sections[2].threads)
+        assertEquals(listOf("run:0", "lead:0", "k1:1"), nested.map { "${it.thread.id}:${it.depth}" })
+    }
 }

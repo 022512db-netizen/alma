@@ -187,6 +187,16 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 			if ephemeral, ok = threadSendContext(in.fromThreadID, from.title); !ok {
 				return httpx.ErrDefer
 			}
+			// If an active Lead dispatches to a brand-new empty thread via `alma thread send`
+			// (instead of `alma lead spawn`), link & attach it so it nests under the Lead.
+			if s.leads != nil && s.leads.IsLeadThread(in.fromThreadID) {
+				var msgCount int
+				var curParent sql.NullString
+				if db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM "chat_messages" WHERE "thread_id" = ?), CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.leadParentId') END FROM "chat_threads" WHERE "id" = ?`, threadID, threadID).Scan(&msgCount, &curParent) == nil && msgCount == 0 && curParent.String == "" {
+					(&leadHost{s: s}).LinkLeadChild(ctx, threadID, in.fromThreadID)
+					s.attachLeadChildAsync(ctx, in.fromThreadID, threadID)
+				}
+			}
 		}
 	}
 	part := jsonx.NewObject()
