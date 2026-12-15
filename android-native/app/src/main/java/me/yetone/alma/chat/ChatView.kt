@@ -1241,8 +1241,11 @@ fun ChatView(
                         // Only chats New Replies can show count: a deleted,
                         // archived or running one could not be found to read
                         // (Discord: Been, "这标记 ·3 … 怎么找都找不回去").
-                        val others = NewReplies.section(app.threads, app.newReplies.unseen, searching = false)
-                            .map { it.id }.filter { it != model.threadId }
+                        val suppressed = if (app.showLeadChildrenInUnread) emptySet()
+                            else app.threads.mapNotNullTo(HashSet()) { if (app.shouldSuppressLeadChildUnread(it.id)) it.id else null }
+                        val needsIds = app.needsYouThreads.map { it.id }
+                        val unreadIds = NewReplies.section(app.threads, app.newReplies.unseen, searching = false, excludeIds = suppressed + needsIds).map { it.id }
+                        val others = (needsIds + unreadIds).distinct().filter { it != model.threadId }
                         if (others.isNotEmpty()) BackRepliesCount(others.size) {
                             if (others.size == 1) app.open(others.first()) else { app.revealReplies = true; nav?.pop() }
                         }

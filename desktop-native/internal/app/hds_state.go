@@ -659,7 +659,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 func (a *App) hdsAlmaUnread() int {
 	n := 0
 	for id, on := range a.unread {
-		if on && a.threadByID(id) != nil {
+		if on && a.threadByID(id) != nil && !a.suppressLeadChildUnread(id) {
 			n++
 		}
 	}

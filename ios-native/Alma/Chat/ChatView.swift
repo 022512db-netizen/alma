@@ -161,8 +161,11 @@ struct ChatView: View {
     /// goes back to the list, where they wait on top; with only one, it
     /// opens that chat at its answer instead (Discord: Been).
     private var otherUnseenReplyIDs: [String] {
-        sizeClass == .compact && !OrientationLock.isDuo
-            ? app.shownUnseenReplies.map(\.id).filter { $0 != model.threadId } : []
+        guard sizeClass == .compact && !OrientationLock.isDuo else { return [] }
+        var seen = Set<String>()
+        return (app.needsYouThreads.map(\.id) + app.shownUnseenReplies.map(\.id)).filter {
+            $0 != model.threadId && seen.insert($0).inserted
+        }
     }
     private var otherUnseenReplies: Int { otherUnseenReplyIDs.count }
     /// The title capsule is a leading bar item on a phone (see the toolbar).

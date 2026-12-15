@@ -59,7 +59,7 @@ sealed class LeadLinksReply {
     data class Full(val links: LeadLinks) : LeadLinksReply()
 }
 
-data class LeadSummary(val ref: String, val title: String, val goal: String, val active: Boolean, val open: LeadOpen, val total: Int, val working: Int, val needsYou: Int, val done: Int)
+data class LeadSummary(val ref: String, val title: String, val goal: String, val active: Boolean, val open: LeadOpen, val total: Int, val working: Int, val needsYou: Int, val done: Int, val childThreadIds: List<String> = emptyList())
 
 data class LeadAgentOption(val id: String, val label: String, val installed: Boolean)
 data class LeadComputerOption(val id: String, val label: String, val state: String)
@@ -151,9 +151,17 @@ object LeadJson {
     fun all(j: JsonValue?): List<LeadSummary> = j?.get("leads")?.array.orEmpty().mapNotNull { l ->
         val ref = l["ref"].str() ?: return@mapNotNull null
         val c = l["counts"]
+        val selfAlma = if (ref.startsWith("alma:")) ref.removePrefix("alma:") else null
+        val childThreadIds = l["children"]?.array.orEmpty().mapNotNull { v ->
+            val s = v.string ?: return@mapNotNull null
+            if (!s.startsWith("alma:")) return@mapNotNull null
+            val tid = s.removePrefix("alma:")
+            if (tid.isNotEmpty() && tid != selfAlma) tid else null
+        }
         LeadSummary(
             ref, l["title"]?.string ?: "", l["goal"]?.string ?: "", l["active"]?.bool ?: false, open(l["open"]),
             c?.get("total")?.int ?: 0, c?.get("working")?.int ?: 0, c?.get("needs_you")?.int ?: 0, c?.get("done")?.int ?: 0,
+            childThreadIds = childThreadIds,
         )
     }
 

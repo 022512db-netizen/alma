@@ -474,6 +474,7 @@ func (a *App) leadFetchAll() {
 					h.legionOps = lgIndexOpsByLead(ops)
 				}
 				h.allVer++
+				a.pruneLeadChildUnread()
 				a.sbTouch()
 			}
 			if dirty && a.client != nil && !h.unsupported() {

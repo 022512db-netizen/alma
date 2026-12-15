@@ -539,7 +539,7 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 		if a.sbBusy(t.ID) {
 			anyBusy = true
 		}
-		if a.unread[t.ID] {
+		if a.threadUnread(t.ID) {
 			anyUnread = true
 		}
 	}

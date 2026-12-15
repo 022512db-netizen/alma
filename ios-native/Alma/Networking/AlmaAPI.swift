@@ -28,6 +28,8 @@ struct AppSettings: Sendable, Equatable {
     /// How chats inside each project sort: recent activity (default) or manual drag order
     /// (settings.ui.projectThreadSort, "recent" | "manual").
     var projectThreadSort: ProjectThreadSort
+    /// Include completed Lead child sessions in Unread lists and badges (default false).
+    var showLeadChildrenInUnread: Bool
     var favoriteModels: [String]
     /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
     var autoCollapseReasoning: Bool
@@ -52,6 +54,7 @@ struct AppSettings: Sendable, Equatable {
         }
         projectThreadOrder = threadOrder
         projectThreadSort = ProjectThreadSort(raw: json?["ui"]?["projectThreadSort"]?.string)
+        showLeadChildrenInUnread = json?["ui"]?["showLeadChildrenInUnread"]?.bool ?? false
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
@@ -169,6 +172,11 @@ final class AlmaAPI: Sendable {
 
     func setProjectThreadSort(_ mode: ProjectThreadSort) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["ui": .object(["projectThreadSort": .string(mode.rawValue)])])))
+        return AppSettings(r.json)
+    }
+
+    func setShowLeadChildrenInUnread(_ on: Bool) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["ui": .object(["showLeadChildrenInUnread": .bool(on)])])))
         return AppSettings(r.json)
     }
 

@@ -36,11 +36,17 @@ func (a *App) ux36SetUnread(ids []string, on bool) {
 		}
 		if on {
 			a.unread[id] = true
+			st := a.w8()
+			if st.manualUnread == nil {
+				st.manualUnread = map[string]bool{}
+			}
+			st.manualUnread[id] = true
 			if id == a.current {
 				ux36Held = id
 			}
 		} else {
 			a.rsRead(id) // rs_readsync.go
+			delete(a.w8().manualUnread, id)
 			if id == ux36Held {
 				ux36Held = ""
 			}
@@ -54,7 +60,7 @@ func (a *App) ux36SetUnread(ids []string, on bool) {
 // ux36AllUnread reports whether every one of ids carries the dot.
 func (a *App) ux36AllUnread(ids []string) bool {
 	for _, id := range ids {
-		if !a.unread[id] {
+		if !a.threadUnread(id) {
 			return false
 		}
 	}

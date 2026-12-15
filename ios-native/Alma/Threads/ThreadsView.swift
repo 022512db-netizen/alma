@@ -387,11 +387,11 @@ struct ThreadsView: View {
         // lists it under Archived, the Archived row at the foot opens the
         // rest, and a search still finds it (Discord: Shrimp).
         let keepsArchived = layout == .gtd
+        let needsIds = keepsReplies ? Set<String>() : Set(needsYou.map(\.id))
         let base = all.filter { t in
-            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || app.isThreadWorking(t))
+            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || ((unseen[t.id] == nil || app.shouldSuppressLeadChildUnread(t.id) || app.isThreadWorking(t)) && !needsIds.contains(t.id)))
                 && (keepsArchived || !t.isArchived)))
         }
-        // Chats Alma started in the background sit one row away (see
         // `sessionsEntry`), unless the reader kept one; a search finds them.
         guard !q.isEmpty else { return base.filter { !Self.tucked($0, favorited: app.isFavorited($0)) } }
         return base.filter { t in
@@ -1043,7 +1043,7 @@ struct ThreadsView: View {
             // them, wherever it was left (Discord: Been, "不是回到对话列表的
             // Replies 位置").
             .onChange(of: app.revealRepliesTick) {
-                guard !newReplies.isEmpty else { return }
+                guard !needsYou.isEmpty || !newReplies.isEmpty else { return }
                 withAnimation(Motion.snappy) { proxy.scrollTo(Self.repliesAnchor, anchor: .top) }
             }
         }
@@ -1408,8 +1408,9 @@ struct ThreadsView: View {
         // the whole list for every row, and with hundreds of background
         // sessions every tap on the list stalled (1.69 202611042231).
         let shown = filtered
+        let needs = needsYou
         let replies = newReplies
-        let firstId = replies.isEmpty ? shown.first?.id : nil
+        let firstId = (needs.isEmpty && replies.isEmpty) ? shown.first?.id : nil
         let scope = searching ? [] : listScope
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
@@ -1420,15 +1421,19 @@ struct ThreadsView: View {
         if personalOnTop {
             personalEntry
         }
+        let topInCards = layout == .gtd || grouped.contains(where: \.isProject)
+        if !needs.isEmpty {
+            needsYouSection(needs, inCards: topInCards, hasEarlier: replies.isEmpty && !shown.isEmpty)
+        }
         if !replies.isEmpty {
-            newRepliesSection(replies, inCards: layout == .gtd || grouped.contains(where: \.isProject))
+            newRepliesSection(replies, inCards: topInCards, probe: !personalOnTop && needs.isEmpty, anchor: needs.isEmpty)
         }
         if !app.threadsLoaded && app.threads.isEmpty {
             ForEach(0..<6, id: \.self) { _ in
                 ThreadRowSkeleton()
             }
             .listRowBackground(Color.clear)
-        } else if shown.isEmpty {
+        } else if shown.isEmpty && needs.isEmpty && replies.isEmpty {
             // Vacuously true guard: distinguish truly empty workspace ("No chats
             // yet") from an active scope/project filter hiding existing chats.
             let filteredEmpty = query.isEmpty && !app.threads.isEmpty
@@ -1441,7 +1446,7 @@ struct ThreadsView: View {
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         } else if layout == .gtd {
-            gtdCards(gtd, firstProbe: !personalOnTop && replies.isEmpty)
+            gtdCards(gtd, firstProbe: !personalOnTop && needs.isEmpty && replies.isEmpty)
         } else if grouped.contains(where: \.isProject) || (layout == .projects && !scope.isEmpty) {
             // Each group is its own card: a title row, and while open, its
             // chats inside the same card. Collapsed, the page reads as a
@@ -1450,7 +1455,7 @@ struct ThreadsView: View {
             if !pinned.isEmpty {
                 Section {
                     GroupHeader(title: String(localized: "Pinned"), symbol: "star.fill", tint: .orange, count: nil, collapsed: nil)
-                        .pullProbe(!personalOnTop && replies.isEmpty, scroll: searchCollapse) { pulled(to: $0) }
+                        .pullProbe(!personalOnTop && needs.isEmpty && replies.isEmpty, scroll: searchCollapse) { pulled(to: $0) }
                         .background { ScrollViewFinder { projectsScroll.found($0) } }
                         .listRowInsets(Self.rowInsets)
                         .listRowBackground(Theme.Surface.card)
@@ -1462,7 +1467,7 @@ struct ThreadsView: View {
                 // The open chat stays, so reading it does not pull it away.
                 let filter = g.isProject ? projectFilters[g.id] ?? [] : []
                 let threads = filter.isEmpty ? g.threads : g.threads.filter {
-                    $0.id == path.first || filter.matches($0, waiting: waitingIds.contains($0.id), unread: app.unseenReplies[$0.id] != nil)
+                    $0.id == path.first || filter.matches($0, waiting: waitingIds.contains($0.id), unread: app.unseenReplies[$0.id] != nil && !app.shouldSuppressLeadChildUnread($0.id))
                 }
                 Section {
                     Button { setCollapsed(g.id, !isCollapsed) } label: {
@@ -1500,7 +1505,7 @@ struct ThreadsView: View {
                             Button { creatingProject = true } label: { Label("New Project…", systemImage: "folder.badge.plus") }
                         }
                     }
-                    .pullProbe(!personalOnTop && replies.isEmpty && pinned.isEmpty && i == 0, scroll: searchCollapse) { pulled(to: $0) }
+                    .pullProbe(!personalOnTop && needs.isEmpty && replies.isEmpty && pinned.isEmpty && i == 0, scroll: searchCollapse) { pulled(to: $0) }
                     .background { ScrollViewFinder { projectsScroll.found($0) } }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
@@ -1739,6 +1744,13 @@ struct ThreadsView: View {
     /// scroll the list to (AppModel.revealRepliesTick).
     static let repliesAnchor = "alma.newReplies"
 
+    /// Chats waiting on tool approval or a user question (always surfaces
+    /// Lead child sessions even when completed children are hidden from Unread).
+    private var needsYou: [ChatThread] {
+        guard !searching else { return [] }
+        return app.needsYouThreads.filter { !removed.contains($0.id) }
+    }
+
     /// Replies that ended while their chat was closed, newest on top.
     private var newReplies: [ChatThread] {
         guard !searching else { return [] }
@@ -1746,12 +1758,46 @@ struct ThreadsView: View {
     }
 
     @ViewBuilder
-    private func newRepliesSection(_ shown: [ChatThread], inCards: Bool) -> some View {
+    private func needsYouSection(_ shown: [ChatThread], inCards: Bool, hasEarlier: Bool) -> some View {
+        if inCards {
+            Section {
+                GroupHeader(title: String(localized: "Needs You"), symbol: "hand.raised.fill", tint: .orange, count: shown.count, collapsed: nil)
+                    .id(Self.repliesAnchor)
+                    .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
+                    .listRowInsets(Self.rowInsets)
+                    .listRowBackground(Theme.Surface.card)
+                ForEach(shown) { t in row(t, showProject: true, inCard: true, waiting: app.waitingKind(for: t.id)) }
+            }
+        } else {
+            Text("Needs You")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.orange)
+                .padding(.top, 4)
+                .id(Self.repliesAnchor)
+                .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
+                .listRowInsets(pageChatInsets)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            ForEach(shown) { t in row(t, showProject: true, waiting: app.waitingKind(for: t.id)) }
+            if hasEarlier {
+                Text("Earlier")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .padding(.top, 14)
+                    .listRowInsets(pageChatInsets)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func newRepliesSection(_ shown: [ChatThread], inCards: Bool, probe: Bool = true, anchor: Bool = true) -> some View {
         if inCards {
             Section {
                 GroupHeader(title: String(localized: "New Replies"), symbol: "bubble.left.and.text.bubble.right.fill", tint: Theme.accent, count: shown.count, collapsed: nil)
-                    .id(Self.repliesAnchor)
-                    .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
+                    .id(anchor ? Self.repliesAnchor : "alma.newReplies.list")
+                    .pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
                     .listRowInsets(Self.rowInsets)
                     .listRowBackground(Theme.Surface.card)
                 ForEach(shown) { t in row(t, showProject: true, inCard: true, unread: true) }
@@ -1761,8 +1807,8 @@ struct ThreadsView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.Text.secondary)
                 .padding(.top, 4)
-                .id(Self.repliesAnchor)
-                .pullProbe(!personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
+                .id(anchor ? Self.repliesAnchor : "alma.newReplies.list")
+                .pullProbe(probe, scroll: searchCollapse) { pulled(to: $0) }
                 .listRowInsets(pageChatInsets)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -1776,7 +1822,6 @@ struct ThreadsView: View {
                 .listRowBackground(Color.clear)
         }
     }
-
     // MARK: Keyboard
 
     private func keyCommand(_ command: KeyRequest.Command) {
@@ -1979,11 +2024,12 @@ extension ThreadsView {
     /// `inCard`: the row sits in a group card (Projects layout) rather than
     /// on the page.
     @ViewBuilder
-    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0) -> some View {
+    fileprivate func row(_ t: ChatThread, showProject: Bool, probe: Bool = false, inCard: Bool = false, laterUntil: Date? = nil, unread: Bool = false, depth: Int = 0, waiting: ThreadWaitingKind? = nil) -> some View {
         let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
         let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
+        let rowWaiting = waiting ?? app.waitingKind(for: t.id)
         pickOrLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t))
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t), waiting: rowWaiting)
                 .pullProbe(probe && !personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
         }
         .listRowInsets(insets)
@@ -2392,6 +2438,8 @@ struct ThreadRow: View {
     var hasDraft = false
     /// Working state override (includes active subagents or working Lead children).
     var working: Bool? = nil
+    /// Pending tool approval or user question waiting on the user.
+    var waiting: ThreadWaitingKind? = nil
 
     private var isWorking: Bool { working ?? thread.isGenerating }
 
@@ -2406,7 +2454,7 @@ struct ThreadRow: View {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(.orange)
                     }
                     Text(thread.displayTitle)
-                        .font(.body.weight(unread ? .semibold : .medium))
+                        .font(.body.weight((unread || waiting != nil) ? .semibold : .medium))
                         .lineLimit(1)
                 }
                 HStack(spacing: 6) {
@@ -2414,7 +2462,13 @@ struct ThreadRow: View {
                         Text(project).lineLimit(1).layoutPriority(1)
                         Text("·")
                     }
-                    if isWorking {
+                    if let waiting {
+                        Image(systemName: waiting == .approval ? "hand.raised.fill" : "questionmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text(waiting == .approval ? "Needs approval" : "Waiting for answer")
+                            .foregroundStyle(.orange)
+                    } else if isWorking {
                         GeneratingDot()
                         Text("Working…").foregroundStyle(Theme.accent)
                     } else {
@@ -2434,7 +2488,12 @@ struct ThreadRow: View {
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if unread {
+            if waiting != nil {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 9, height: 9)
+                    .accessibilityLabel(waiting == .approval ? "Needs approval" : "Waiting for answer")
+            } else if unread {
                 Circle()
                     .fill(Theme.accent)
                     .frame(width: 9, height: 9)

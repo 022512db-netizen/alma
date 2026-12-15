@@ -149,4 +149,53 @@ final class NewRepliesTests: XCTestCase {
     func testTheSameKeyTwiceIsHeardTwice() {
         XCTAssertNotEqual(KeyRequest(command: .palette), KeyRequest(command: .palette))
     }
+
+    func testLeadChildHiddenFromUnreadByDefaultWithOptInAndNeedsYouException() {
+        let app = AppModel()
+        apps.append(app)
+        let lead = thread("lead-main")
+        let metaChild = thread("lead-kid", metadata: ["leadParentId": .string("lead-main")])
+        let liveChild = thread("live-kid")
+        let regular = thread("regular")
+        app.devSeedThreads([lead, metaChild, liveChild, regular], workspaces: [])
+        app.devSeedLeadChildren(["live-kid"])
+
+        // Default (showLeadChildrenInUnread = false): completed Lead children are suppressed.
+        app.noteReplyEnded("lead-main")
+        app.noteReplyEnded("lead-kid")
+        app.noteReplyEnded("live-kid")
+        app.noteReplyEnded("regular")
+        XCTAssertEqual(Set(app.shownUnseenReplies.map(\.id)), Set(["lead-main", "regular"]))
+        XCTAssertNil(app.unseenReplies["lead-kid"])
+        XCTAssertNil(app.unseenReplies["live-kid"])
+
+        // Legacy persisted Lead child unseen entries are pruned on load.
+        UserDefaults.standard.set(ThreadLater.encode(["lead-kid": .now, "lead-main": .now]), forKey: key)
+        app.loadUnseenReplies()
+        XCTAssertNil(app.unseenReplies["lead-kid"])
+        XCTAssertNotNil(app.unseenReplies["lead-main"])
+
+        // Approval / question on a Lead child ALWAYS surfaces under needsYouThreads even when toggle is off.
+        let approval = PendingApproval(.object([
+            "requestId": .string("ap-1"),
+            "threadId": .string("lead-kid"),
+            "title": .string("Allow Bash Command?"),
+        ]))!
+        app.devSeedPending(approvals: [approval])
+        XCTAssertEqual(app.needsYouThreads.map(\.id), ["lead-kid"])
+        XCTAssertEqual(app.waitingKind(for: "lead-kid"), .approval)
+
+        // Turning showLeadChildrenInUnread on includes completed Lead children in New Replies.
+        app.devSeedPending()
+        app.devSeedSettings(.object(["ui": .object(["showLeadChildrenInUnread": .bool(true)])]))
+        app.noteReplyEnded("lead-kid")
+        app.noteReplyEnded("live-kid")
+        XCTAssertEqual(Set(app.shownUnseenReplies.map(\.id)), Set(["lead-main", "lead-kid", "live-kid"]))
+
+        // Turning it off prunes Lead children from unseenReplies again.
+        app.setShowLeadChildrenInUnread(false)
+        XCTAssertEqual(app.shownUnseenReplies.map(\.id), ["lead-main"])
+        XCTAssertNil(app.unseenReplies["lead-kid"])
+        XCTAssertNil(app.unseenReplies["live-kid"])
+    }
 }

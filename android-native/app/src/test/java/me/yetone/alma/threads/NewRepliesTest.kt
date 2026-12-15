@@ -164,6 +164,44 @@ class NewRepliesTest {
         assertEquals(setOf("a", "b"), r.unseen.keys)
     }
 
+    @Test fun leadChildSuppressedByDefaultPrunedAndOptInRestored() {
+        var showLeadChildren = false
+        val leadChildren = setOf("kid1", "kid2")
+        val r = NewReplies(
+            { "mac-a" },
+            { setOf("lead", "kid1", "kid2", "regular") },
+            { clock },
+            shouldSuppress = { !showLeadChildren && it in leadChildren },
+        )
+
+        r.noteEnded("lead", visibleId = null)
+        r.noteEnded("kid1", visibleId = null)
+        r.noteEnded("regular", visibleId = null)
+        assertEquals(setOf("lead", "regular"), r.unseen.keys)
+
+        // Persisted legacy Lead child entries are dropped on load.
+        mem.map["threads.unseen.mac-a"] = "kid1\t1800000000\nlead\t1800000000"
+        r.load()
+        assertEquals(setOf("lead"), r.unseen.keys)
+
+        // Opt-in allows Lead children into New Replies.
+        showLeadChildren = true
+        r.noteEnded("kid1", visibleId = null)
+        assertEquals(setOf("lead", "kid1"), r.unseen.keys)
+        val list = listOf(t("lead"), t("kid1"))
+        assertEquals(listOf("lead", "kid1"), NewReplies.section(list, r.unseen, searching = false).map { it.id })
+
+        // Threads waiting on approval/question are excluded from New Replies (shown in Needs You) and off Recents main list.
+        assertEquals(listOf("lead"), NewReplies.section(list, r.unseen, searching = false, excludeIds = setOf("kid1")).map { it.id })
+        assertFalse(NewReplies.onMainList(t("kid1"), r.unseen, searching = false, keepsReplies = false, needsYouIds = setOf("kid1")))
+
+        // Turning the toggle off prunes suppressed Lead children immediately and leaves them on main list.
+        showLeadChildren = false
+        r.pruneSuppressed()
+        assertEquals(setOf("lead"), r.unseen.keys)
+        assertTrue(NewReplies.onMainList(t("kid1"), r.unseen, searching = false, keepsReplies = false, suppressedIds = setOf("kid1")))
+    }
+
     @Test fun anotherComputerStartsEmpty() {
         val r = replies(listOf("a"))
         r.noteEnded("a", null)

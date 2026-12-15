@@ -777,6 +777,29 @@ func (s *Service) AllAlmaPairs() [][2]string {
 	return out
 }
 
+// IsAlmaChild reports whether threadID is an Alma child belonging to any Lead
+// recorded in leads.json (excluding self-references).
+func (s *Service) IsAlmaChild(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	target := AlmaRef(threadID)
+	for _, k := range s.order {
+		l := s.leads[k]
+		if l == nil || l.Ref == target {
+			continue
+		}
+		for _, c := range l.Children {
+			if c.Ref == target {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ContextFor is the lead's standing instructions for its next turn; false
 // for a chat that does not lead.
 func (s *Service) ContextFor(threadID string) (string, bool) {

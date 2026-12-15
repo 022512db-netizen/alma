@@ -208,6 +208,8 @@ struct LeadSummary: Identifiable, Equatable, Sendable {
     let active: Bool
     let open: LeadOpen
     let total: Int, working: Int, needsYou: Int, done: Int
+    /// Alma child thread IDs belonging to this lead (from `children: ["alma:..."]`).
+    let childThreadIds: [String]
 
     init?(_ j: JSONValue) {
         guard let ref = j["ref"]?.string, !ref.isEmpty else { return nil }
@@ -221,6 +223,12 @@ struct LeadSummary: Identifiable, Equatable, Sendable {
         working = c?["working"]?.int ?? 0
         needsYou = c?["needs_you"]?.int ?? 0
         done = c?["done"]?.int ?? 0
+        let selfAlma = ref.hasPrefix("alma:") ? String(ref.dropFirst(5)) : nil
+        childThreadIds = (j["children"]?.array ?? []).compactMap { v in
+            guard let s = v.string, s.hasPrefix("alma:") else { return nil }
+            let tid = String(s.dropFirst(5))
+            return (!tid.isEmpty && tid != selfAlma) ? tid : nil
+        }
     }
 }
 

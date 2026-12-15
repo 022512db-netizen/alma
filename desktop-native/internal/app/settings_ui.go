@@ -39,6 +39,7 @@ func init() {
 		"ui.showEditDiffPreview":    true,
 		"ui.sidebarMode":            "simple",
 		"ui.projectThreadSort":      z9SortRecent,
+		leadUnreadPath:              false,
 		"ui.projectRecentLimit":     float64(sbRecentLimit),
 		"ui.toolCardDefaultExpand":  "auto",
 		"ui.haptics.enabled":        true,
@@ -244,6 +245,9 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				{z9SortRecent, T("settings.ui.projectThreadSortRecent", "Recent activity")},
 				{z9SortManual, T("settings.ui.projectThreadSortManual", "Manual order")},
 			}, sbIClock, luGripVertical)
+			switchRow("settings-ui-show-lead-unread", leadUnreadPath,
+				T("settings.ui.showLeadChildrenInUnread", "Show Lead child chats in Unread"),
+				T("settings.ui.showLeadChildrenInUnreadDesc", "Include completed Lead child sessions in unread lists and badges; approval and question alerts always show"))
 			if mode == "gtd" {
 				ui.Column(c.Key("labels")).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Children(func() {
 					a.uiSLabelSection(c, p, st)

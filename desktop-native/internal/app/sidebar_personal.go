@@ -271,7 +271,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
 		case working:
-		case a.unread[id] && !active:
+		case a.threadUnread(id) && !active:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})

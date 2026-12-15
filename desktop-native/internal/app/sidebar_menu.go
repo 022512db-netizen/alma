@@ -247,7 +247,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
 			if !a.qwQuickChat() {
-				on := a.unread[t.ID]
+				on := a.threadUnread(t.ID)
 				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go
 					a.ux36SetUnread([]string{t.ID}, !on)
 					close()

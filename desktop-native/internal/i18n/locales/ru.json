@@ -1993,6 +1993,8 @@
             "projectThreadSortManual": "Вручную",
             "projectThreadSortRecentDesc": "Активные и обновлённые чаты автоматически поднимаются наверх",
             "projectThreadSortManualDesc": "Сохранять порядок, заданный перетаскиванием внутри проекта",
+            "showLeadChildrenInUnread": "Показывать дочерние чаты Lead в непрочитанных",
+            "showLeadChildrenInUnreadDesc": "Включать завершённые дочерние сессии Lead в список непрочитанных и счётчики; запросы подтверждения и вопросы показываются всегда",
             "manageLabels": "Управление метками",
             "addLabel": "Добавить метку",
             "editLabel": "Изменить метку",

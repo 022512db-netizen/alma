@@ -86,3 +86,7 @@
 "Terminal Copy" = "Terminal Copy";
 "Terminal Paste" = "Terminal Paste";
 "Task View" = "Task View";
+"Show Lead child chats in Unread" = "Show Lead child chats in Unread";
+"By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.";
+"Needs approval" = "Needs approval";
+"Waiting for answer" = "Waiting for answer";

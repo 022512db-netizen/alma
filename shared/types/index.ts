@@ -126,6 +126,8 @@ export interface AppSettings {
         showMinimap: boolean;
         useSystemCaret: boolean; // Use system caret instead of custom animated caret in prompt input
         sidebarMode: 'simple' | 'gtd' | 'project'; // Sidebar display mode: simple (default), GTD (advanced with status/labels), or project (grouped by workspace)
+        // Include completed Lead child sessions in unread lists/badges (default false; approval & question alerts always show)
+        showLeadChildrenInUnread?: boolean;
         // GTD sidebar section collapse states (persisted across restarts)
         gtdSidebarSections?: {
             favorites?: boolean;

@@ -1988,6 +1988,8 @@
             "projectThreadSortManual": "手动排序",
             "projectThreadSortRecentDesc": "正在进行或刚更新的对话自动移到顶部",
             "projectThreadSortManualDesc": "按各项目内手动拖动的顺序固定排列",
+            "showLeadChildrenInUnread": "在未读清单中显示 Lead 子会话",
+            "showLeadChildrenInUnreadDesc": "将已完成的 Lead 子会话计入未读清单与未读标记；需要授权或补充信息时始终单独提醒",
             "manageLabels": "管理标签",
             "addLabel": "添加标签",
             "editLabel": "编辑标签",

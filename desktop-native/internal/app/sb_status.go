@@ -92,7 +92,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			n = append(n, sbStatusRow{*t, sbStNeeds})
 		case a.sbThreadWorking(t.ID):
 			r = append(r, sbStatusRow{*t, sbStRunning})
-		case a.unread[t.ID] && len(u) < sbStUnreadMax:
+		case a.threadUnread(t.ID) && len(u) < sbStUnreadMax:
 			u = append(u, sbStatusRow{*t, sbStUnread})
 		}
 	}

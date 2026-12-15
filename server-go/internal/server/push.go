@@ -206,6 +206,52 @@ func replyText(ctx context.Context, db *sql.DB, messageID string) (string, error
 	return jsonx.TrimJS(strings.Join(texts, "\n")), nil
 }
 
+// showLeadChildrenInUnread reads settings.ui.showLeadChildrenInUnread (default false).
+func (s *Server) showLeadChildrenInUnread(ctx context.Context) bool {
+	if s.Settings == nil {
+		return false
+	}
+	st, err := s.Settings.Stored(ctx)
+	if err != nil || st == nil {
+		return false
+	}
+	ui, ok := jsonx.AsObject(st.Val("ui"))
+	if !ok {
+		return false
+	}
+	on, _ := ui.Val("showLeadChildrenInUnread").(bool)
+	return on
+}
+
+// isLeadChildThread reports whether threadID is a Lead child Alma session
+// (via live leads.json or persisted chat_threads.metadata.leadParentId).
+func (s *Server) isLeadChildThread(ctx context.Context, db *sql.DB, threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	if s.leads != nil && s.leads.IsAlmaChild(threadID) {
+		return true
+	}
+	if db == nil {
+		return false
+	}
+	var raw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&raw); err != nil || !raw.Valid || raw.String == "" {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(raw.String))
+	if err != nil {
+		return false
+	}
+	meta, ok := jsonx.AsObject(v)
+	if !ok {
+		return false
+	}
+	lp, _ := meta.Val("leadParentId").(string)
+	lp = strings.TrimSpace(lp)
+	return lp != "" && lp != threadID
+}
+
 // replyNotifyGo is fireBackgroundReplyNotification's phone push, built
 // here while Node is idle. errReplyNotifyNode: Node's to send.
 func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messageID, overview string) error {
@@ -222,6 +268,12 @@ func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messag
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return errReplyNotifyNode
+	}
+	// Lead child sessions report back to their Lead parent; suppress completed
+	// child reply pushes unless ui.showLeadChildrenInUnread is explicitly on.
+	// Approval and question alerts still push via pushApproval / phoneQuestion.
+	if !s.showLeadChildrenInUnread(ctx) && s.isLeadChildThread(ctx, db, threadID) {
+		return nil
 	}
 	preview := collapseJS(overview)
 	if preview != "" {

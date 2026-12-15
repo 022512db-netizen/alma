@@ -1304,7 +1304,7 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 			hdsStatusDot(c, p, herdr.StatusBlocked, "lga:"+s.Ref)
 		case s.State == "working" || s.State == "starting" || (s.ThreadID != "" && a.sbBusy(s.ThreadID)):
 			hdsWorking(c, hdsPick(p.MutedForeground, p.Foreground.Alpha(.4)), 11)
-		case s.ThreadID != "" && a.unread[s.ThreadID]:
+		case s.ThreadID != "" && a.threadUnread(s.ThreadID):
 			hdsStatusDot(c, p, herdr.StatusDone)
 		}
 	})

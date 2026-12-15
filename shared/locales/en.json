@@ -1989,6 +1989,8 @@
             "projectThreadSortManual": "Manual order",
             "projectThreadSortRecentDesc": "Active and newly updated chats move to the top",
             "projectThreadSortManualDesc": "Keep the order you dragged chats into within each project",
+            "showLeadChildrenInUnread": "Show Lead child chats in Unread",
+            "showLeadChildrenInUnreadDesc": "Include completed Lead child sessions in unread lists and badges; approval and question alerts always show",
             "manageLabels": "Manage Labels",
             "addLabel": "Add Label",
             "editLabel": "Edit Label",

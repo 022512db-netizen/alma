@@ -28,6 +28,12 @@ func TestProjectSortUIChanged(t *testing.T) {
 	if !projectSortUIChanged(parse(`{"ui":{"projectSidebarOrder":["p1"]}}`), parse(`{"ui":{"projectSidebarOrder":["p2","p1"]}}`)) {
 		t.Fatal("projectSidebarOrder change should trigger settings_changed")
 	}
+	if !projectSortUIChanged(parse(`{"ui":{}}`), parse(`{"ui":{"showLeadChildrenInUnread":true}}`)) {
+		t.Fatal("showLeadChildrenInUnread change should trigger settings_changed")
+	}
+	if projectSortUIChanged(parse(`{"ui":{"showLeadChildrenInUnread":false}}`), parse(`{"ui":{"showLeadChildrenInUnread":false}}`)) {
+		t.Fatal("unchanged showLeadChildrenInUnread should not trigger settings_changed")
+	}
 	if projectSortUIChanged(parse(`{"ui":{"projectThreadSort":"recent"}}`), parse(`{"ui":{"projectThreadSort":"recent"}}`)) {
 		t.Fatal("unchanged projectThreadSort should not trigger settings_changed")
 	}

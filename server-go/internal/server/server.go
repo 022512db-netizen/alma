@@ -1090,7 +1090,7 @@ func New(cfg Config) *Server {
 			s.savedUsers.put(in, out)
 			return out
 		}
-		s.Threads.SteerSave = ths.SaveSteerUser                         // G4b: a steer's row
+		s.Threads.SteerSave = ths.SaveSteerUser // G4b: a steer's row
 		markSteer := func(ctx context.Context, threadID string, ids []string, state string) []string {
 			push := func(ctx context.Context, typ string, data any) error {
 				return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
@@ -2425,7 +2425,7 @@ func projectSortUIChanged(previous, current *jsonx.Object) bool {
 		}
 		return string(jsonx.Marshal(u.Val(key)))
 	}
-	for _, k := range []string{"projectThreadSort", "projectThreadOrder", "projectSidebarOrder"} {
+	for _, k := range []string{"projectThreadSort", "projectThreadOrder", "projectSidebarOrder", "showLeadChildrenInUnread"} {
 		if readUI(previous, k) != readUI(current, k) {
 			return true
 		}

@@ -163,6 +163,8 @@ class AppModel {
     var workingLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Local Herdr pane IDs that are Leads with at least one actively working child. */
     var workingHerdrLeadPaneIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Alma thread IDs currently linked as children of any Lead session. */
+    var leadChildIds by mutableStateOf<Set<String>>(emptySet()); private set
     private var subagentSnapshotIds: Set<String> = emptySet()
     private val liveSubagentRuns = HashMap<String, MutableSet<String>>()
     /** The personal agent's background runs, for the session chips on screen. */
@@ -187,6 +189,7 @@ class AppModel {
         { pairing?.id }, { threads.mapTo(HashSet()) { it.id } },
         onRead = { PushCenter.removeReply(it); postReadIfNew(it) },
         onEndedInView = { postRead(it) },
+        shouldSuppress = { shouldSuppressLeadChildUnread(it) },
     )
 
     /** Read here, read on the computer and the other phones too (Discord:
@@ -507,6 +510,7 @@ class AppModel {
         activeLeadIds = emptySet()
         workingLeadIds = emptySet()
         workingHerdrLeadPaneIds = emptySet()
+        leadChildIds = emptySet()
         subagentSnapshotIds = emptySet()
         liveSubagentRuns.clear()
         newReplies.reset()
@@ -1283,7 +1287,9 @@ class AppModel {
         val ids = HashSet<String>()
         val workingAlma = HashSet<String>()
         val workingHerdr = HashSet<String>()
+        val kids = HashSet<String>()
         for (l in summaries) {
+            kids.addAll(l.childThreadIds)
             val active = l.active || l.working > 0 || l.needsYou > 0
             if (l.ref.startsWith("alma:")) {
                 val tid = l.ref.removePrefix("alma:")
@@ -1298,6 +1304,10 @@ class AppModel {
         if (activeLeadIds != ids) activeLeadIds = ids
         if (workingLeadIds != workingAlma) workingLeadIds = workingAlma
         if (workingHerdrLeadPaneIds != workingHerdr) workingHerdrLeadPaneIds = workingHerdr
+        if (leadChildIds != kids) {
+            leadChildIds = kids
+            newReplies.pruneSuppressed()
+        }
     }
 
     // Linearizability: monotonic fetch sequences + API-instance identity checks
@@ -1384,12 +1394,15 @@ class AppModel {
      *  rather than sorting by name and then jumping (Discord: Been). */
     private val macProjectOrderKey: String? get() = pairing?.let { "threads.macProjectOrder.${it.id}" }
     private val macProjectThreadSortKey: String? get() = pairing?.let { "threads.macProjectThreadSort.${it.id}" }
+    private val macShowLeadChildrenInUnreadKey: String? get() = pairing?.let { "threads.macShowLeadChildrenInUnread.${it.id}" }
 
     private fun adoptSettings(s: AppSettings) {
         settings = s
         settingsFresh = true
         macProjectOrderKey?.let { Defaults.setStringList(it, s.projectOrder) }
         macProjectThreadSortKey?.let { Defaults.set(it, s.projectThreadSort.wire) }
+        macShowLeadChildrenInUnreadKey?.let { Defaults.set(it, s.showLeadChildrenInUnread) }
+        if (!s.showLeadChildrenInUnread) newReplies.pruneSuppressed()
     }
 
     val projectWorkspaces: List<Workspace>
@@ -1418,6 +1431,50 @@ class AppModel {
             if (updated != null && this@AppModel.api === api) adoptSettings(updated) else refreshSettings()
         }
     }
+
+    /** Whether completed Lead child sessions appear in Unread lists and badges (default false). */
+    val showLeadChildrenInUnread: Boolean
+        get() = if (!settingsFresh) {
+            macShowLeadChildrenInUnreadKey?.let { Defaults.bool(it) } ?: settings.showLeadChildrenInUnread
+        } else {
+            settings.showLeadChildrenInUnread
+        }
+
+    fun setShowLeadChildrenInUnread(on: Boolean) {
+        settings = settings.copy(showLeadChildrenInUnread = on)
+        settingsFresh = true
+        macShowLeadChildrenInUnreadKey?.let { Defaults.set(it, on) }
+        if (!on) newReplies.pruneSuppressed()
+        val api = api ?: return
+        scope.launch {
+            val updated = runCatching { api.setShowLeadChildrenInUnread(on) }.getOrNull()
+            if (updated != null && this@AppModel.api === api) adoptSettings(updated) else refreshSettings()
+        }
+    }
+
+    fun isLeadChildThread(id: String): Boolean =
+        id in leadChildIds || threads.any { it.id == id && it.leadParentId != null }
+
+    fun shouldSuppressLeadChildUnread(id: String): Boolean =
+        !showLeadChildrenInUnread && isLeadChildThread(id)
+
+    fun waitingKind(threadId: String): ThreadWaitingKind? = when {
+        pendingApprovals.any { it.threadId == threadId } -> ThreadWaitingKind.Approval
+        pendingQuestions.any { it.threadId == threadId } -> ThreadWaitingKind.Question
+        else -> null
+    }
+
+    /** Threads currently waiting on tool approval or a user question (always
+     *  includes Lead child sessions even when completed children are hidden from Unread). */
+    val needsYouThreads: List<ChatThread>
+        get() {
+            if (pendingApprovals.isEmpty() && pendingQuestions.isEmpty()) return emptyList()
+            val ids = HashSet<String>()
+            for (a in pendingApprovals) a.threadId?.let { if (it.isNotEmpty()) ids.add(it) }
+            for (q in pendingQuestions) q.threadId?.let { if (it.isNotEmpty()) ids.add(it) }
+            if (ids.isEmpty()) return emptyList()
+            return threads.filter { it.id in ids }
+        }
     fun updatePhoneProjectOrder(ids: List<String>?) {
         phoneProjectOrder = ids
         val key = projectOrderKey ?: return
@@ -1845,6 +1902,7 @@ class AppModel {
         val i = list.indexOfFirst { it.id == t.id }
         if (i >= 0) list[i] = t else list.add(0, t)
         threads = list.sortedByDescending { it.updatedAt }
+        if (t.leadParentId != null) newReplies.pruneSuppressed()
     }
 
     internal fun handleForTesting(e: ThreadEvent) = handle(e)
@@ -1973,7 +2031,7 @@ class AppModel {
                 val a = PendingApproval.from(e.request) ?: return
                 val list = pendingApprovals.toMutableList()
                 val i = list.indexOfFirst { it.requestId == a.requestId }
-                if (i >= 0) list[i] = a else list.add(a)
+                if (i >= 0) list[i] = a else { list.add(a); PushCenter.noteApproval(this, a) }
                 pendingApprovals = list
             }
             is HandoffEvent.Resolved -> pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
@@ -2214,6 +2272,8 @@ class AppModel {
         if (e.type == "sync_connected") for (m in openThreadModels()) if (m in warm) m.stale = true else m.resync()
     }
 }
+
+enum class ThreadWaitingKind { Approval, Question }
 
 /** SwiftUI `@Environment(AppModel.self)` stand-in; provided at the root, read by message rendering. */
 val LocalApp = androidx.compose.runtime.staticCompositionLocalOf<AppModel?> { null }

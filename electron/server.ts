@@ -1350,6 +1350,34 @@ function firePhoneAgentNotification({ paneId, title, body, actions, screen, mesh
     if (frame) console.info('[AgentNotification] phone push queued', { paneId });
 }
 
+function isLeadChildThreadId(threadId: string, thread?: { metadata?: unknown } | null): boolean {
+    if (!threadId) return false;
+    const meta = thread?.metadata && typeof thread.metadata === 'object' ? (thread.metadata as Record<string, unknown>) : null;
+    const lp = typeof meta?.leadParentId === 'string' ? meta.leadParentId.trim() : '';
+    if (lp && lp !== threadId) return true;
+    if (goLeadProxy?.isAlmaChild(threadId)) return true;
+    if (leadService) {
+        for (const [leadId, childId] of leadService.allAlmaPairs()) {
+            if (childId === threadId && leadId !== threadId) return true;
+        }
+    }
+    return false;
+}
+
+function shouldSuppressLeadChildReplyNotification(threadId: string, thread?: { metadata?: unknown } | null): boolean {
+    if (!isLeadChildThreadId(threadId, thread)) return false;
+    try {
+        const raw = databaseService.getSettings();
+        if (raw?.settingsData) {
+            const parsed = JSON.parse(raw.settingsData) as { ui?: { showLeadChildrenInUnread?: unknown } };
+            if (parsed?.ui?.showLeadChildrenInUnread === true) return false;
+        }
+    } catch {
+        // Fall back to default (false -> suppress completed Lead child reply notifications).
+    }
+    return true;
+}
+
 function fireBackgroundReplyNotification(threadId: string, messageStorageId: string, overview?: string): void {
     try {
         // A different conversation or Settings window cannot see this reply.
@@ -1404,6 +1432,7 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // while the user walked away is the case the phone exists for.
         // A background run's result reaches the phone as its report in the
         // main conversation; a second push from the run's own thread is noise.
+        if (shouldSuppressLeadChildReplyNotification(threadId, thread)) return;
         if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview);
 
         if (focusedOnThread) return;
@@ -10081,6 +10110,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 firePhoneQuestionNotification(event.request.threadId, event.request.requestId, first.header ?? '', first.question ?? '');
             } catch (err) {
                 console.warn('[QuestionNotification] phone push failed', err);
+            }
+        });
+        subscribeToolApprovals(event => {
+            if (event.type !== 'show' || !event.request.threadId) return;
+            try {
+                const cmd = typeof event.request.metadata?.command === 'string' ? event.request.metadata.command.trim() : '';
+                const rawWhat = cmd || (typeof event.request.message === 'string' ? event.request.message.trim() : '');
+                const what = rawWhat.length > 200 ? rawWhat.slice(0, 200).trimEnd() + '…' : rawWhat;
+                firePhoneQuestionNotification(event.request.threadId, event.request.requestId, event.request.title || 'Needs approval', what);
+            } catch (err) {
+                console.warn('[ToolApproval] phone push failed', err);
             }
         });
 
@@ -21702,7 +21742,8 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (
                 JSON.stringify(prevUi.projectThreadSort) !== JSON.stringify(nextUi.projectThreadSort) ||
                 JSON.stringify(prevUi.projectThreadOrder) !== JSON.stringify(nextUi.projectThreadOrder) ||
-                JSON.stringify(prevUi.projectSidebarOrder) !== JSON.stringify(nextUi.projectSidebarOrder)
+                JSON.stringify(prevUi.projectSidebarOrder) !== JSON.stringify(nextUi.projectSidebarOrder) ||
+                JSON.stringify(prevUi.showLeadChildrenInUnread) !== JSON.stringify(nextUi.showLeadChildrenInUnread)
             ) {
                 this.broadcastThreadSync('settings_changed', {});
             }

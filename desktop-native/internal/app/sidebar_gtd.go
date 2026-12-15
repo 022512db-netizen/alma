@@ -853,7 +853,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 				lit := a.sbLamp(c, p, row, tt, id, tfg, active || on || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
-				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || a.unread[id]) {
+				if tag, ok := a.sbProjectTag(c, p, t); ok && (a.sbBusy(id) || a.threadUnread(id)) {
 					tag.MarginEnd(9.75) // clear of the spinner/dot at right-3
 				}
 				lit.lightAll(a.sbDraftPen(c, p, id, 12))
@@ -864,7 +864,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs)
 			})
-		case a.unread[id]:
+		case a.threadUnread(id):
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
 				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
 			})

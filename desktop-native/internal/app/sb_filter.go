@@ -72,7 +72,7 @@ func (a *App) sbFilterMatch(t *api.Thread, f uint8) bool {
 	if f&sbFUnrenamed != 0 && sbTitleByUser(t) {
 		return false
 	}
-	if f&sbFUnread != 0 && !a.unread[t.ID] {
+	if f&sbFUnread != 0 && !a.threadUnread(t.ID) {
 		return false
 	}
 	if f&sbFWaiting != 0 {
@@ -97,7 +97,7 @@ func (a *App) sbFilterSig() uint64 {
 	h := fnv.New64a()
 	ids := make([]string, 0, len(a.unread))
 	for id, on := range a.unread {
-		if on {
+		if on && !a.suppressLeadChildUnread(id) {
 			ids = append(ids, id)
 		}
 	}

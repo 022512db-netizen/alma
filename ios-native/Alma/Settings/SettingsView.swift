@@ -255,6 +255,16 @@ struct SettingsView: View {
                             ? "Keep the order you dragged chats into on your computer. Synced with desktop."
                             : "Active and newly updated chats move to the top of each project. Synced with desktop.")
                     }
+                    Section {
+                        Toggle("Show Lead child chats in Unread", isOn: Binding(
+                            get: { app.showLeadChildrenInUnread },
+                            set: { Haptics.selection(); app.setShowLeadChildrenInUnread($0) }
+                        ))
+                        .toggleStyle(.almaSwitch)
+                        .accessibilityIdentifier("settings.showLeadChildrenInUnread")
+                    } footer: {
+                        Text("By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop.")
+                    }
                 }
                 Section("Appearance") {
                     Picker("Theme", selection: $appearance) {

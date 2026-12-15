@@ -49,6 +49,8 @@ data class AppSettings(
     /** How chats inside each project sort: recent activity (default) or manual drag order
      *  (settings.ui.projectThreadSort, "recent" | "manual"). */
     val projectThreadSort: ProjectThreadSort = ProjectThreadSort.Recent,
+    /** Include completed Lead child sessions in Unread lists and badges (default false). */
+    val showLeadChildrenInUnread: Boolean = false,
     /** Settings → Chat → Companion persona (chat.companionEnabled, on unless
      *  set false). Off, the main conversation has no face to pat at its top
      *  (Discord: flydreamu2). */
@@ -69,6 +71,7 @@ data class AppSettings(
                 .mapValues { (_, v) -> v.array?.mapNotNull { it.string }.orEmpty() }
                 .filterValues { it.isNotEmpty() },
             projectThreadSort = ProjectThreadSort.from(json?.get("ui")?.get("projectThreadSort")?.string),
+            showLeadChildrenInUnread = json?.get("ui")?.get("showLeadChildrenInUnread")?.bool ?: false,
             companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
         )
     }
@@ -194,6 +197,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setProjectThreadSort(mode: ProjectThreadSort): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("projectThreadSort" to mode.wire)))).json)
+
+    suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)
 
     suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).json?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) }
 

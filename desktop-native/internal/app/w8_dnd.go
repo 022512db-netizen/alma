@@ -39,6 +39,9 @@ type w8State struct {
 
 	// threads whose unread mark is a failed reply's (ux26_failbadge.go)
 	failed map[string]bool
+	// threads the user explicitly marked unread (ux36_mark_unread.go);
+	// preserved even for Lead child sessions when showLeadChildrenInUnread is off.
+	manualUnread map[string]bool
 
 	// the new-chat page has a reference over it (Main.tsx referenceDropActive)
 	homeOver bool
@@ -69,10 +72,12 @@ type w8State struct {
 	projSawOver bool
 
 	// unread (w8_shell.go)
-	unreadLoaded bool
-	unreadSaved  [2]uint64
-	focused      bool
-	focusSeen    bool
+	unreadLoaded   bool
+	unreadSaved    [2]uint64
+	focused        bool
+	focusSeen      bool
+	leadUnreadSeen bool
+	leadUnreadShow bool
 
 	// activate (w8_shell.go): the routed thread and split version last
 	// seen, and the conversations activated for them

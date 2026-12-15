@@ -44,6 +44,7 @@ export class GoLeadProxy implements LeadApi {
     /** Leads started from here whose store write Go has not answered yet. */
     private started = new Set<string>();
     private statuses = new Map<string, LegionStatus>();
+    private almaChildIds = new Set<string>();
 
     constructor(
         private readonly file: string,
@@ -73,6 +74,7 @@ export class GoLeadProxy implements LeadApi {
             this.fileAt = mtime;
             const next = new Set<string>();
             const nextChildren = new Map<string, string[]>();
+            const nextAlmaChildren = new Set<string>();
             try {
                 const leads = (
                     JSON.parse(fs.readFileSync(this.file, 'utf8')) as {
@@ -82,15 +84,19 @@ export class GoLeadProxy implements LeadApi {
                 if (leads && typeof leads === 'object') {
                     for (const [ref, l] of Object.entries(leads)) {
                         if (l?.active === true) next.add(ref);
-                        if (ref.startsWith('alma:') && Array.isArray(l?.children)) {
-                            const lid = ref.slice('alma:'.length);
+                        if (Array.isArray(l?.children)) {
+                            const lid = ref.startsWith('alma:') ? ref.slice('alma:'.length) : '';
                             const kids: string[] = [];
                             for (const c of l.children) {
                                 if (typeof c?.ref === 'string' && c.ref.startsWith('alma:')) {
-                                    kids.push(c.ref.slice('alma:'.length));
+                                    const cid = c.ref.slice('alma:'.length);
+                                    if (cid && cid !== lid) {
+                                        nextAlmaChildren.add(cid);
+                                        if (lid) kids.push(cid);
+                                    }
                                 }
                             }
-                            if (kids.length) nextChildren.set(lid, kids);
+                            if (lid && kids.length) nextChildren.set(lid, kids);
                         }
                     }
                 }
@@ -99,6 +105,7 @@ export class GoLeadProxy implements LeadApi {
             }
             this.active = next;
             this.childrenByLead = nextChildren;
+            this.almaChildIds = nextAlmaChildren;
         }
     }
 
@@ -110,6 +117,12 @@ export class GoLeadProxy implements LeadApi {
     almaChildren(leadThreadId: string): string[] {
         this.syncStore();
         return this.childrenByLead.get(leadThreadId) ?? [];
+    }
+
+    isAlmaChild(threadId: string): boolean {
+        if (!threadId) return false;
+        this.syncStore();
+        return this.almaChildIds.has(threadId);
     }
 
     attachChild(leadRef: string, childRef: string): Promise<unknown> {

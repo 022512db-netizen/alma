@@ -22,6 +22,8 @@ class NewReplies(
     private val onRead: (String) -> Unit = {},
     /** A reply ended with its chat on screen: read there and then. */
     private val onEndedInView: (String) -> Unit = {},
+    /** Whether a chat's completed reply should be suppressed from Unread (e.g. Lead children). */
+    private val shouldSuppress: (String) -> Boolean = { false },
 ) {
     /** Chat id → when its reply ended. */
     var unseen by mutableStateOf<Map<String, Instant>>(emptyMap()); private set
@@ -35,7 +37,7 @@ class NewReplies(
     fun load() {
         val ids = known()
         val stored = decode(PairingScoped.store.get(key) ?: "")
-        unseen = stored.filterKeys { ids.isEmpty() || it in ids }
+        unseen = stored.filterKeys { (ids.isEmpty() || it in ids) && !shouldSuppress(it) }
         // A chat deleted or archived since its reply ended is gone for good:
         // dropped from the store too, not only hidden until the next launch.
         if (unseen.size != stored.size) save()
@@ -44,9 +46,20 @@ class NewReplies(
     /** A reply ended; unless its chat is on screen, it waits under New Replies. */
     fun noteEnded(id: String, visibleId: String?) {
         if (visibleId == id) return onEndedInView(id)
+        if (shouldSuppress(id)) return
         if (unseen.isEmpty()) load()
         unseen = unseen + (id to now())
         save()
+    }
+
+    /** Drop suppressed entries (e.g. Lead children once toggle is off or lead links arrive). */
+    fun pruneSuppressed() {
+        if (unseen.isEmpty()) return
+        val next = unseen.filterKeys { !shouldSuppress(it) }
+        if (next.size != unseen.size) {
+            unseen = next
+            save()
+        }
     }
 
     /**
@@ -131,9 +144,10 @@ class NewReplies(
             unseen: Map<String, Instant>,
             searching: Boolean,
             workingIds: Set<String> = emptySet(),
+            excludeIds: Set<String> = emptySet(),
         ): List<ChatThread> {
             if (searching || unseen.isEmpty()) return emptyList()
-            return threads.filter { unseen[it.id] != null && !it.isGenerating && it.id !in workingIds }.sortedByDescending { unseen[it.id] }
+            return threads.filter { unseen[it.id] != null && !it.isGenerating && it.id !in workingIds && it.id !in excludeIds }.sortedByDescending { unseen[it.id] }
         }
 
         /** Recents leaves a chat to New Replies until it's read or runs
@@ -146,7 +160,9 @@ class NewReplies(
             searching: Boolean,
             keepsReplies: Boolean = false,
             workingIds: Set<String> = emptySet(),
+            needsYouIds: Set<String> = emptySet(),
+            suppressedIds: Set<String> = emptySet(),
         ): Boolean =
-            searching || keepsReplies || unseen[t.id] == null || t.isGenerating || t.id in workingIds
+            searching || keepsReplies || (t.id !in needsYouIds && (unseen[t.id] == null || t.id in suppressedIds || t.isGenerating || t.id in workingIds))
     }
 }

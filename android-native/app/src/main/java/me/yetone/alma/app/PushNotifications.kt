@@ -197,6 +197,7 @@ object PushCenter {
      */
     fun noteGenerating(app: AppModel, threadId: String, wasGenerating: Boolean, on: Boolean, reason: String?) {
         if (on || !wasGenerating || reason == "reset") return
+        if (!app.showLeadChildrenInUnread && app.isLeadChildThread(threadId)) return
         val model = app.openThreadModel(threadId) ?: return
         val thread = app.threads.firstOrNull { it.id == threadId }
         val title = thread?.displayTitle ?: model.title.takeIf { it.isNotBlank() }?.let { ChatThread.displayTitle(it) } ?: "Alma"
@@ -211,6 +212,16 @@ object PushCenter {
         val first = q.questions.firstOrNull()
         val body = listOfNotNull(first?.header?.trim(), first?.question?.trim()).filter { it.isNotEmpty() }.joinToString(" — ")
             .ifEmpty { "Alma has a question for you" }
+        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true)
+    }
+
+    /** A new tool approval request: the agent waits until someone approves or denies. */
+    fun noteApproval(app: AppModel, a: me.yetone.alma.networking.PendingApproval) {
+        val threadId = a.threadId?.takeIf { it.isNotEmpty() } ?: return
+        val title = app.threads.firstOrNull { it.id == threadId }?.title?.trim()?.takeIf { it.isNotEmpty() } ?: "Alma"
+        val body = listOfNotNull(a.title.trim().takeIf { it.isNotEmpty() }, a.command?.trim()?.takeIf { it.isNotEmpty() })
+            .joinToString(" — ")
+            .ifEmpty { "Needs approval" }
         post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true)
     }
 
@@ -263,7 +274,8 @@ object PushCenter {
             // would have noted the turn's end wasn't there to hear it.
             val mac = data["mac"]?.takeIf { it.isNotEmpty() }
             val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
-            if (mac == null || pairing != null) app.newReplies.noteRemote(threadId, pairing, visible)
+            val suppressed = (pairing == null || pairing == app.pairing?.id) && app.shouldSuppressLeadChildUnread(threadId)
+            if (!suppressed && (mac == null || pairing != null)) app.newReplies.noteRemote(threadId, pairing, visible)
         }
         if (ring == Ring.None) return
         if (kind == "legion") {

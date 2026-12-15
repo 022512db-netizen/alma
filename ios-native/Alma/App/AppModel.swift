@@ -113,6 +113,8 @@ final class AppModel {
     private(set) var workingLeadIds: Set<String> = []
     /// Local Herdr pane IDs that are Leads with at least one actively working child.
     private(set) var workingHerdrLeadPaneIds: Set<String> = []
+    /// Alma thread IDs currently linked as children of any Lead session.
+    private(set) var leadChildIds: Set<String> = []
     /// Connect-time generating_snapshot subagent thread IDs, before individual runs are fetched.
     @ObservationIgnored private var subagentSnapshotIds: Set<String> = []
     /// Live subagent message IDs seen streaming per thread.
@@ -421,6 +423,7 @@ final class AppModel {
         activeLeadIds = []
         workingLeadIds = []
         workingHerdrLeadPaneIds = []
+        leadChildIds = []
         subagentSnapshotIds = []
         liveSubagentRuns = [:]
         generatingIdsCurrent = false
@@ -1163,7 +1166,9 @@ final class AppModel {
         var ids: Set<String> = []
         var workingAlma: Set<String> = []
         var workingHerdr: Set<String> = []
+        var kids: Set<String> = []
         for l in summaries {
+            for cid in l.childThreadIds { kids.insert(cid) }
             let active = l.active || l.working > 0 || l.needsYou > 0
             if l.ref.hasPrefix("alma:") {
                 let tid = String(l.ref.dropFirst(5))
@@ -1178,6 +1183,10 @@ final class AppModel {
         if activeLeadIds != ids { activeLeadIds = ids }
         if workingLeadIds != workingAlma { workingLeadIds = workingAlma }
         if workingHerdrLeadPaneIds != workingHerdr { workingHerdrLeadPaneIds = workingHerdr }
+        if leadChildIds != kids {
+            leadChildIds = kids
+            pruneSuppressedLeadChildUnseen()
+        }
     }
 
     // Linearizability: monotonic sequences + API-instance identity fences so
@@ -1260,12 +1269,15 @@ final class AppModel {
     /// than sorting by name and then jumping (Discord: Been).
     private var macProjectOrderKey: String? { pairing.map { "threads.macProjectOrder.\($0.id)" } }
     private var macProjectThreadSortKey: String? { pairing.map { "threads.macProjectThreadSort.\($0.id)" } }
+    private var macShowLeadChildrenInUnreadKey: String? { pairing.map { "threads.macShowLeadChildrenInUnread.\($0.id)" } }
 
     private func adoptSettings(_ s: AppSettings) {
         settings = s
         settingsFresh = true
         if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
         if let key = macProjectThreadSortKey { UserDefaults.standard.set(s.projectThreadSort.rawValue, forKey: key) }
+        if let key = macShowLeadChildrenInUnreadKey { UserDefaults.standard.set(s.showLeadChildrenInUnread, forKey: key) }
+        if !s.showLeadChildrenInUnread { pruneSuppressedLeadChildUnseen() }
     }
     /// Settings were read from the Mac on screen (not left from another).
     private var settingsFresh = false
@@ -1303,6 +1315,55 @@ final class AppModel {
                 await refreshSettings()
             }
         }
+    }
+
+    /// Whether completed Lead child sessions appear in Unread lists and badges (default false).
+    /// Kept cached per paired computer so restarts stay consistent before settings arrive.
+    var showLeadChildrenInUnread: Bool {
+        if !settingsFresh, let key = macShowLeadChildrenInUnreadKey, UserDefaults.standard.object(forKey: key) != nil {
+            return UserDefaults.standard.bool(forKey: key)
+        }
+        return settings.showLeadChildrenInUnread
+    }
+
+    func setShowLeadChildrenInUnread(_ on: Bool) {
+        settings.showLeadChildrenInUnread = on
+        settingsFresh = true
+        if let key = macShowLeadChildrenInUnreadKey { UserDefaults.standard.set(on, forKey: key) }
+        if !on { pruneSuppressedLeadChildUnseen() }
+        guard let api else { return }
+        Task {
+            if let updated = try? await api.setShowLeadChildrenInUnread(on), self.api === api {
+                adoptSettings(updated)
+            } else {
+                await refreshSettings()
+            }
+        }
+    }
+
+    func isLeadChildThread(_ id: String) -> Bool {
+        if leadChildIds.contains(id) { return true }
+        return threads.first(where: { $0.id == id })?.leadParentId != nil
+    }
+
+    func shouldSuppressLeadChildUnread(_ id: String) -> Bool {
+        !showLeadChildrenInUnread && isLeadChildThread(id)
+    }
+
+    func waitingKind(for threadId: String) -> ThreadWaitingKind? {
+        if pendingApprovals.contains(where: { $0.threadId == threadId }) { return .approval }
+        if pendingQuestions.contains(where: { $0.threadId == threadId }) { return .question }
+        return nil
+    }
+
+    /// Threads currently waiting on tool approval or a user question.
+    /// Always includes Lead child sessions even when completed Lead children
+    /// are hidden from Unread.
+    var needsYouThreads: [ChatThread] {
+        guard !pendingApprovals.isEmpty || !pendingQuestions.isEmpty else { return [] }
+        let ids = Set(pendingApprovals.compactMap(\.threadId) + pendingQuestions.compactMap(\.threadId))
+        guard !ids.isEmpty else { return [] }
+        return threads.filter { ids.contains($0.id) }
     }
 
     func setPhoneProjectOrder(_ ids: [String]?) {
@@ -1743,6 +1804,7 @@ final class AppModel {
     private func upsert(_ t: ChatThread) {
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
+        if t.leadParentId != nil { pruneSuppressedLeadChildUnseen() }
     }
 
     /// Advance a thread's updatedAt monotonically on live conversation activity
@@ -2287,7 +2349,7 @@ extension AppModel {
     func loadUnseenReplies() {
         let known = Set(threads.map(\.id))
         let stored = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
-        unseenReplies = stored.filter { known.isEmpty || known.contains($0.key) }
+        unseenReplies = stored.filter { (known.isEmpty || known.contains($0.key)) && !shouldSuppressLeadChildUnread($0.key) }
         // Read on another device after the reply ended (metadata.readAt).
         for t in threads {
             if let at = unseenReplies[t.id], let read = t.readAt, read >= at { unseenReplies[t.id] = nil }
@@ -2307,8 +2369,17 @@ extension AppModel {
     var shownUnseenReplies: [ChatThread] {
         let unseen = unseenReplies
         guard !unseen.isEmpty else { return [] }
-        return threads.filter { unseen[$0.id] != nil && !isThreadWorking($0) }
+        return threads.filter { unseen[$0.id] != nil && !isThreadWorking($0) && !shouldSuppressLeadChildUnread($0.id) && waitingKind(for: $0.id) == nil }
             .sorted { unseen[$0.id]! > unseen[$1.id]! }
+    }
+
+    func pruneSuppressedLeadChildUnseen() {
+        guard !showLeadChildrenInUnread, !unseenReplies.isEmpty else { return }
+        let filtered = unseenReplies.filter { !shouldSuppressLeadChildUnread($0.key) }
+        if filtered.count != unseenReplies.count {
+            unseenReplies = filtered
+            UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+        }
     }
 
     /// When each chat was last read, so a reply's notification still in
@@ -2322,6 +2393,7 @@ extension AppModel {
     func noteReplyEnded(_ id: String, at: Date = .now) {
         // Ended in front of the person: read, on the other devices too.
         guard visibleThread?.threadId != id else { return postRead(id) }
+        guard !shouldSuppressLeadChildUnread(id) else { return }
         if unseenReplies.isEmpty { loadUnseenReplies() }
         if let had = unseenReplies[id], had >= at { return }
         unseenReplies[id] = at
@@ -2402,6 +2474,11 @@ struct DeliveredReply: Sendable, Equatable {
     let at: Date
 }
 
+enum ThreadWaitingKind: Sendable, Equatable {
+    case approval
+    case question
+}
+
 #if DEBUG
 extension AppModel {
     func devSeedUnseen(_ unseen: [String: Date]) {
@@ -2410,6 +2487,16 @@ extension AppModel {
 
     func devSeedSettings(_ json: JSONValue) {
         settings = AppSettings(json)
+    }
+
+    func devSeedPending(approvals: [PendingApproval] = [], questions: [PendingQuestion] = []) {
+        pendingApprovals = approvals
+        pendingQuestions = questions
+    }
+
+    func devSeedLeadChildren(_ ids: Set<String>) {
+        leadChildIds = ids
+        pruneSuppressedLeadChildUnseen()
     }
 
     /// Design mockups: agents from a stand-in Mac, no pairing.

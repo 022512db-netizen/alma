@@ -1950,6 +1950,8 @@
             "projectThreadSortManual": "手動順",
             "projectThreadSortRecentDesc": "進行中または更新されたチャットを自動的に先頭へ移動",
             "projectThreadSortManualDesc": "各プロジェクト内でドラッグした手動の順序を維持",
+            "showLeadChildrenInUnread": "未読リストに Lead 子セッションを表示",
+            "showLeadChildrenInUnreadDesc": "完了した Lead 子セッションを未読リストとバッジに含めます。承認や質問の通知は常に表示されます",
             "manageLabels": "ラベルを管理",
             "addLabel": "ラベルを追加",
             "editLabel": "ラベルを編集",

@@ -449,7 +449,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		}
 		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		split := !a.sbBusy(id) && a.sbInSplit(id)
-		end := jump > 0 || show && !split || a.sbBusy(id) || a.unread[id] && !(split && hovered)
+		end := jump > 0 || show && !split || a.sbBusy(id) || a.threadUnread(id) && !(split && hovered)
 		if x.any() {
 			col := ui.Column(c).Grow(1).MinWidth(0)
 			if !end {
@@ -483,7 +483,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				delClicked = a.sbArchiveButton(c, p, t) // ux38_archive.go
 			}
 			delClicked = a.deleteButton(c, p, id) || delClicked
-		case a.unread[id] && !(split && hovered):
+		case a.threadUnread(id) && !(split && hovered):
 			ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).MarginEnd(4.95).Tooltip(a.ux26DotTip(id))
 		}
 		if split {

@@ -59,7 +59,18 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 		if a.threadsReady {
 			a.rsApplyReadAt(a.threads) // rs_readsync.go
 		}
+		a.pruneLeadChildUnread()
 		st.unreadSaved = w8UnreadSig(a.unread)
+	}
+	if a.threadsReady {
+		showLead := a.showLeadChildrenInUnread()
+		if !st.leadUnreadSeen || (st.leadUnreadShow && !showLead) {
+			st.leadUnreadSeen = true
+			if !showLead {
+				a.pruneLeadChildUnread()
+			}
+		}
+		st.leadUnreadShow = showLead
 	}
 	focused := c.WindowFocused()
 	if focused && st.focusSeen && !st.focused && a.current != "" && a.current != ux36Held {
@@ -113,6 +124,9 @@ func (a *App) w8OnCompleted(ev api.Event) {
 	}
 	st := a.w8()
 	if d.ThreadID == a.current && st.focused {
+		return
+	}
+	if !a.showLeadChildrenInUnread() && a.isLeadChildThread(d.ThreadID) {
 		return
 	}
 	a.unread[d.ThreadID] = true

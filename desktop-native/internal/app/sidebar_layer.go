@@ -181,7 +181,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	}
 	a.cgRevealFade(c, row, cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
-		if !a.sidebarShown && len(a.unread) > 0 {
+		if !a.sidebarShown && a.hasAnyUnread() {
 			tog.Children(func() {
 				ui.Box(c).Absolute().Right(-1.625).Top(-1.625).Size(8, 8).Radius(4).Border(2, p.Background).Background(sbSky.Alpha(0.7)).PassThrough()
 			})
