@@ -22,9 +22,10 @@ import (
 )
 
 const (
-	hdsMergePath     = "ui.sidebarMergeAgents"
-	hdsMergeDefault  = false
-	hdsMergeFoldPref = "alma.sidebar.herdrFolded"
+	hdsMergePath      = "ui.sidebarMergeAgents"
+	hdsMergeDefault   = false
+	hdsAutoSwitchPath = "general.autoSwitchSidebar"
+	hdsMergeFoldPref  = "alma.sidebar.herdrFolded"
 	// hdsMergeTray is how many agents show before "N more".
 	hdsMergeTray = 5
 	// hdsMergeMaxH bounds the opened list, so Alma's threads keep room.
@@ -57,12 +58,79 @@ func (a *App) hdsMergeHeld() bool {
 	_, archID, isArch := herdr.ArchivePreviewRoute(route)
 	return ((pane != "" && !screen) || (isArch && archID != "")) && a.hdsMergeOn()
 }
+const (
+	hdsHoldNone = iota
+	hdsHoldAlma
+	hdsHoldHerdr
+)
+
+// hdsAutoSwitchOn reports whether opening an Alma session from Herdr's
+// sidebar (or a Herdr session from Alma's sidebar) automatically switches the
+// sidebar to that session's side (Discord: 毛丁). Default true.
+func (a *App) hdsAutoSwitchOn() bool {
+	return a.rcRoot().settingAt(hdsAutoSwitchPath) != false
+}
+
+// hdsSideHold returns which sidebar side is held in place when viewing a
+// cross-side conversation with general.autoSwitchSidebar turned off.
+func (a *App) hdsSideHold() int {
+	r := a.rcRoot()
+	if r.hds.sideHold == hdsHoldNone || r.hdsAutoSwitchOn() || !r.hdsHerdrOn() || !r.hdsAlmaOn() {
+		return hdsHoldNone
+	}
+	route := r.cvRoute()
+	if hdsOnScreen(route) {
+		return hdsHoldNone
+	}
+	switch r.hds.sideHold {
+	case hdsHoldAlma:
+		if r.hdsOn() {
+			return hdsHoldAlma
+		}
+	case hdsHoldHerdr:
+		if !r.hdsOn() {
+			return hdsHoldHerdr
+		}
+	}
+	return hdsHoldNone
+}
+
+// hdsHoldCurrentSideForCrossOpen preserves the currently visible sidebar side
+// when general.autoSwitchSidebar is off and the user opens a session from the
+// opposite side.
+func (a *App) hdsHoldCurrentSideForCrossOpen(targetIsHerdr bool) {
+	r := a.rcRoot()
+	if r.hdsAutoSwitchOn() || !r.hdsHerdrOn() || !r.hdsAlmaOn() {
+		return
+	}
+	if r.hdsSidebarOn() {
+		if !targetIsHerdr {
+			r.hds.sideHold = hdsHoldHerdr
+		}
+	} else if targetIsHerdr {
+		r.hds.sideHold = hdsHoldAlma
+	}
+}
 
 // hdsSidebarOn: the window's sidebar is the herdr side's.
-func (a *App) hdsSidebarOn() bool { return a.hdsOn() && !a.hdsMergeHeld() }
+func (a *App) hdsSidebarOn() bool {
+	switch a.hdsSideHold() {
+	case hdsHoldHerdr:
+		return true
+	case hdsHoldAlma:
+		return false
+	}
+	return a.hdsOn() && !a.hdsMergeHeld()
+}
 
 // hdsShownSide is the side the sidebar shows, for the toggle.
 func (a *App) hdsShownSide() int {
+	switch a.hdsSideHold() {
+	case hdsHoldHerdr:
+		return hdsSideHerdr
+	case hdsHoldAlma:
+		return hdsSideAlma
+	}
 	if a.hdsMergeHeld() {
 		return hdsSideAlma
 	}
@@ -268,9 +336,6 @@ func (a *App) hdsMergeOverlays(c *ui.Context, p *theme.Palette) {
 	a.hdsPollOngoing(sel)
 	a.hdsCtxMenuView(c, p, sel)
 	a.hdsChatDialogs(c, p, sel)
-	if a.hdsOn() {
-		a.hdmDialogs(c, p, sel)
-	}
 }
 
 // hdsMoreRow is the "N more" / "Show less" row under a short list.

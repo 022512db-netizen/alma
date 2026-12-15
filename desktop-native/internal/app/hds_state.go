@@ -88,9 +88,11 @@ type hdsState struct {
 	// merge is the herdr agents listed in Alma's sidebar (hds_merge.go).
 	merge hdsMergeState
 	// inMerge: the rows being drawn are Alma's sidebar's (hds_merge.go);
-	// mergeStay: an agent opened from them keeps that sidebar beside it.
+	// mergeStay: an agent opened from them keeps that sidebar beside it;
+	// sideHold: keeps the current sidebar side when general.autoSwitchSidebar
+	// is off and a cross-side conversation is opened (Discord: 毛丁).
 	inMerge, mergeStay bool
-	// ob is the agents' setup card (hds_onboard.go).
+	sideHold           int
 	ob hdsOnboardState
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
@@ -593,6 +595,9 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	if a.hds.mergeStay && !a.hdsMergeHeld() {
 		a.hds.mergeStay = false // left the agent opened from Alma's sidebar (hds_merge.go)
 	}
+	if a.hds.sideHold != hdsHoldNone && a.hdsSideHold() == hdsHoldNone {
+		a.hds.sideHold = hdsHoldNone
+	}
 	if off := a.hds.screenOff; off != "" && route != herdr.ScreenRoute(off) {
 		a.hds.screenOff = "" // left the page: the next visit connects
 	}
@@ -629,6 +634,8 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 	if cmdShiftA {
 		if a.hdsMergeHeld() {
 			a.hds.mergeStay = false // Alma's sidebar beside an agent: Herdr's is the other side (hds_merge.go)
+		} else if a.hdsSideHold() != hdsHoldNone {
+			a.hds.sideHold = hdsHoldNone // release held sidebar to match the open conversation
 		} else if agents {
 			a.navigate(a.hdsSidePath(false))
 		} else {

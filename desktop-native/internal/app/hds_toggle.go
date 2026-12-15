@@ -342,12 +342,18 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 	hovered := b.Hovered()
 	if b.Clicked() && !on {
 		r := a.rcRoot()
+		hold := r.hdsSideHold()
 		switch {
-		case side == hdsSideHerdr && r.hdsMergeHeld():
+		case side == hdsSideHerdr && (r.hdsMergeHeld() || hold == hdsHoldAlma):
 			r.hds.mergeStay = false // its chat is shown: the sidebar turns to Herdr's (hds_merge.go)
+			r.hds.sideHold = hdsHoldNone
+		case side == hdsSideAlma && hold == hdsHoldHerdr:
+			r.hds.sideHold = hdsHoldNone // its chat is shown: the sidebar turns to Alma's
 		case side == hdsSideScreen:
+			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsScreenPath())
 		default:
+			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsSidePath(side == hdsSideHerdr))
 		}
 	}

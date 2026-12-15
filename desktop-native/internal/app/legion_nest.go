@@ -1309,6 +1309,7 @@ func (a *App) hdsLegionAlmaRow(c *ui.Context, p *theme.Palette, s lgNestSession)
 		}
 	})
 	if b.Clicked() && s.ThreadID != "" {
+		a.hdsHoldCurrentSideForCrossOpen(false)
 		a.navigate(s.ThreadID)
 	}
 }

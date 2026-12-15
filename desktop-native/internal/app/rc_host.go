@@ -678,7 +678,7 @@ func (a *App) rcOverlays(c *ui.Context, p *theme.Palette) {
 		a.rcBrowseDialog(c, p) // rc_browse.go
 	}
 	r := a.rcRoot()
-	if r.hds.reg != nil && !r.hdsOn() {
+	if r.hds.reg != nil && !r.hdsSidebarOn() {
 		r.hdmDialogs(c, p, r.hdsSelected())
 	}
 	if !r.hds.hdm.adding {

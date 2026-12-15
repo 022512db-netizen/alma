@@ -277,6 +277,7 @@ func (a *App) lgOpenRefOn(on, ref string) {
 	case strings.HasPrefix(ref, "alma:"):
 		route := strings.TrimPrefix(ref, "alma:")
 		if on == "" {
+			a.hdsHoldCurrentSideForCrossOpen(false)
 			a.navigate(route)
 			return
 		}
@@ -298,6 +299,7 @@ func (a *App) lgOpenRefOn(on, ref string) {
 		if i := strings.Index(rest, "/"); i > 0 {
 			host, rest = rest[:i], rest[i+1:]
 		}
+		a.hdsHoldCurrentSideForCrossOpen(true)
 		a.rcRoot().hdsOpenPane(host, rest)
 	}
 }

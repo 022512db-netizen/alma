@@ -1238,7 +1238,8 @@
             "windowsShell": "Bash ツールがコマンドを実行するシェル",
             "trayIconStyle": "Windows の通知領域に表示するアイコンスタイル",
             "titleInstructions": "ツールモデルがスレッド名を付ける方法",
-            "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します"
+            "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します",
+            "autoSwitchSidebar": "オフの場合、Herdr 側から Alma セッション（または Alma 側から Herdr セッション）を開いてもサイドバーを自動で切り替えません"
         },
         "language": "言語",
         "theme": "テーマ",
@@ -1551,6 +1552,7 @@
             "herdrSkipPermissions": "コーディングエージェントを権限確認なしで起動",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
+            "autoSwitchSidebar": "Alma と Herdr のサイドバーを自動切替",
             "codingAgents": "コーディングエージェント",
             "installAgent": "インストール",
             "herdrEnabled": "Herdr を使う",

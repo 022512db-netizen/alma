@@ -5,11 +5,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
-
 // The collapse motion is magpie's sidebar morph (--morph-t .32s,
 // --morph-ease cubic-bezier(.42,0,.58,1)): the layer, the main pane's
 // margin and the card's opacity move as one.
@@ -204,7 +202,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 			search.MarginStart(split)
 		}
 		if search.Clicked() {
-			if r := a.rcRoot(); r.hds.reg != nil && herdr.IsAgentsPath(r.cvRoute()) {
+			if r := a.rcRoot(); r.hds.reg != nil && r.hdsSidebarOn() {
 				r.hdsOpenSearch() // the herdr chat list's own search (hds_search.go)
 			} else {
 				a.openPalette()
@@ -238,7 +236,7 @@ func (a *App) sbClusterSplit() float32 {
 // Alex).
 func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	r := a.rcRoot()
-	if r.hds.reg == nil || !herdr.IsAgentsPath(r.cvRoute()) {
+	if r.hds.reg == nil || !r.hdsSidebarOn() {
 		pen := a.sbPenButton(c, p, "New Chat", false, true)
 		if pen.Clicked() {
 			a.newChat()

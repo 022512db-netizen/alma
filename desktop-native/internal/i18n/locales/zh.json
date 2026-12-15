@@ -1131,7 +1131,8 @@
             "windowsShell": "Bash 工具运行命令所用的 Shell",
             "trayIconStyle": "Windows 系统托盘中显示的图标样式",
             "titleInstructions": "工具模型为对话命名的方式",
-            "autoResumeUsageLimit": "触发用量上限或限流后自动将对话移入延后列表，并在额度重置时自动发送继续"
+            "autoResumeUsageLimit": "触发用量上限或限流后自动将对话移入延后列表，并在额度重置时自动发送继续",
+            "autoSwitchSidebar": "关闭后，在 Herdr 中点击 Alma 会话（或在 Alma 中点击 Herdr 会话）仅打开对应对话，不自动跳转侧边栏"
         },
         "language": "语言",
         "theme": "主题",
@@ -1449,6 +1450,7 @@
             "herdrSkipPermissions": "新开编程智能体时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",
+            "autoSwitchSidebar": "点击跨侧会话时自动切换 Alma / Herdr 侧边栏",
             "codingAgents": "编程智能体",
             "installAgent": "安装",
             "herdrEnabled": "使用 Herdr",

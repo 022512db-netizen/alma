@@ -296,11 +296,13 @@ func (a *App) leadOpen(o api.LeadOpen) {
 	tid, host, pane := leadOpenTarget(o)
 	switch {
 	case tid != "":
+		a.hdsHoldCurrentSideForCrossOpen(false)
 		a.navigate(tid)
 	case pane != "":
 		if a.rcRemote() && o.Computer == nil {
 			host = a.rcHostID()
 		}
+		a.hdsHoldCurrentSideForCrossOpen(true)
 		a.rcRoot().hdsOpenPane(host, pane)
 	}
 }

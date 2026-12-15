@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -167,5 +168,68 @@ func TestUx3Targets(t *testing.T) {
 	a.ux3Open(tg)
 	if a.cvRoute() != herdr.PaneRoute("h", "p1") || !a.hds.mergeStay {
 		t.Fatalf("⌘1 route %q stay %v", a.cvRoute(), a.hds.mergeStay)
+	}
+}
+
+func TestHdsAutoSwitchSidebarSetting(t *testing.T) {
+	if v, ok := settingsDefaults[hdsAutoSwitchPath]; !ok || v != true {
+		t.Fatalf("settingsDefaults[%q] = %v (ok=%v), want true", hdsAutoSwitchPath, v, ok)
+	}
+	a, _ := liveApp()
+	if !a.hdsAutoSwitchOn() {
+		t.Fatal("autoSwitchSidebar should default to true")
+	}
+
+	// Default on: opening a Herdr pane from Alma switches sidebar to Herdr,
+	// and opening an Alma thread from Herdr switches sidebar to Alma.
+	a.navigate("t1")
+	a.leadOpen(api.LeadOpen{Pane: "p1"})
+	if !a.hdsOn() || !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr {
+		t.Fatalf("default on Alma->Herdr: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
+	}
+	a.leadOpen(api.LeadOpen{ThreadID: "t1"})
+	if a.hdsOn() || a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma {
+		t.Fatalf("default on Herdr->Alma: on=%v sidebar=%v shown=%d", a.hdsOn(), a.hdsSidebarOn(), a.hdsShownSide())
+	}
+
+	// Turned off: Herdr -> Alma opens the Alma thread while keeping Herdr's sidebar.
+	a.settingsTree = map[string]any{"general": map[string]any{"autoSwitchSidebar": false}}
+	if a.hdsAutoSwitchOn() {
+		t.Fatal("autoSwitchSidebar should be false when disabled")
+	}
+	a.hdsOpenPane(herdr.LocalHostID, "p1")
+	if !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr {
+		t.Fatalf("starting on Herdr: sidebar=%v shown=%d", a.hdsSidebarOn(), a.hdsShownSide())
+	}
+	a.leadOpen(api.LeadOpen{ThreadID: "t1"})
+	if a.current != "t1" {
+		t.Fatalf("current = %q, want t1", a.current)
+	}
+	if !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr || a.hdsSideHold() != hdsHoldHerdr {
+		t.Fatalf("off Herdr->Alma should hold Herdr sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
+	}
+	// Opening a Herdr pane again clears hold and stays on Herdr.
+	a.hdsOpenPane(herdr.LocalHostID, "p2")
+	if a.hdsSideHold() != hdsHoldNone || !a.hdsSidebarOn() {
+		t.Fatalf("back to Herdr pane: hold=%d sidebar=%v", a.hdsSideHold(), a.hdsSidebarOn())
+	}
+
+	// Turned off: Alma -> Herdr opens the Herdr pane while keeping Alma's sidebar.
+	a.hds.sideHold = hdsHoldNone
+	a.navigate("t1")
+	if a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma {
+		t.Fatalf("starting on Alma: sidebar=%v shown=%d", a.hdsSidebarOn(), a.hdsShownSide())
+	}
+	a.leadOpen(api.LeadOpen{Pane: "p3"})
+	if a.cvRoute() != herdr.PaneRoute(herdr.LocalHostID, "p3") {
+		t.Fatalf("route = %q, want p3", a.cvRoute())
+	}
+	if a.hdsSidebarOn() || a.hdsShownSide() != hdsSideAlma || a.hdsSideHold() != hdsHoldAlma {
+		t.Fatalf("off Alma->Herdr should hold Alma sidebar: sidebar=%v shown=%d hold=%d", a.hdsSidebarOn(), a.hdsShownSide(), a.hdsSideHold())
+	}
+	// Explicit release switches sidebar to match the open Herdr pane.
+	a.hds.sideHold = hdsHoldNone
+	if !a.hdsSidebarOn() || a.hdsShownSide() != hdsSideHerdr {
+		t.Fatalf("after releasing hold: sidebar=%v shown=%d", a.hdsSidebarOn(), a.hdsShownSide())
 	}
 }

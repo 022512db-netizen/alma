@@ -96,6 +96,11 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
 				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
 					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)
+				if s.get("general.almaEnabled") != false {
+					s.toggleRow(c, p, "settings-general-auto-switch-sidebar", hdsAutoSwitchPath,
+						T("settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr"),
+						T("settings.generalShort.autoSwitchSidebar", "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place"), false)
+				}
 			}
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
 			s.toggleRow(c, p, "settings-general-agent-skills", "general.installAgentSkills",

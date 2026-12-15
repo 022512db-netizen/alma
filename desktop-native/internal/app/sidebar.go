@@ -20,7 +20,7 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.f6.inSide = false
 	a.ux3Begin()   // ⌘1–9 (ux3_jump.go)
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
-		a.hdsSidebar(c, p, op)
+		a.rcRoot().hdsSidebar(c, p, op)
 		return
 	}
 	switch a.sidebarMode {
