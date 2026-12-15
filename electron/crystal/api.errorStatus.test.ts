@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../database-sqlite', () => ({ databaseService: {} }));
 
-import { crystalErrorStatus, recordedAt, timeSpan } from './api';
+import { buildBareTagMap, crystalErrorStatus, lookupPrefillEntry, normalizePrefillTag, recordedAt, timeSpan, unwrapPrefillObject } from './api';
 
 describe('crystalErrorStatus', () => {
     it('maps client mistakes to 4xx', () => {
@@ -32,5 +32,26 @@ describe('prefill time', () => {
         expect(timeSpan([{ at: at(b) }])).toBe('2026-12-01');
         expect(timeSpan([{ at: at(b) }, { at: at(a) }, { at: 'bad' }])).toBe('2026-11-28 至 2026-12-01');
         expect(timeSpan([{ at: '' }])).toBe('');
+    });
+});
+
+describe('prefill key and tag normalization', () => {
+    it('normalizes bracketed, timestamped, and bare source tags while rejecting unknown tags', () => {
+        const tags = ['turn:abc-1', 'note:7'];
+        const valid = new Set(tags);
+        const bare = buildBareTagMap(tags);
+        expect(normalizePrefillTag('turn:abc-1', valid, bare)).toBe('turn:abc-1');
+        expect(normalizePrefillTag('[turn:abc-1]', valid, bare)).toBe('turn:abc-1');
+        expect(normalizePrefillTag('[turn:abc-1]（记录于 2026-12-15 10:12）', valid, bare)).toBe('turn:abc-1');
+        expect(normalizePrefillTag('abc-1', valid, bare)).toBe('turn:abc-1');
+        expect(normalizePrefillTag('[note:7]', valid, bare)).toBe('note:7');
+        expect(normalizePrefillTag('note:999999', valid, bare)).toBe('');
+    });
+
+    it('resolves wrapped and localized Chinese checklist field keys', () => {
+        const wrapped = { checklist: { 定义: { value: '内核低开销观测方法', sources: '[turn:abc-1]' } } };
+        const inner = unwrapPrefillObject(wrapped, ['definition']);
+        const entry = lookupPrefillEntry(inner, 'definition');
+        expect(entry?.value).toBe('内核低开销观测方法');
     });
 });

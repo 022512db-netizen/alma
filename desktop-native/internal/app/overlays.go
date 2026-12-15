@@ -336,9 +336,9 @@ func (a *App) toolRail(c *ui.Context, p *theme.Palette) {
 
 // ---- toasts ----
 
-// toastCards shows the ToolModelReminder card (home, tool model unset,
-// not dismissed) and the transient toast.
-func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
+// toastReminderCards shows the ToolModelReminder card (home, tool model unset,
+// not dismissed) and the quit-hold hint, behind modal dialogs.
+func (a *App) toastReminderCards(c *ui.Context, p *theme.Palette) {
 	if !a.toolModelDismissLoaded {
 		// A dismissal holds across launches: the card is a hint, not a
 		// chore to clear every morning.
@@ -358,8 +358,13 @@ func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
 	} else {
 		a.reminderIn = false
 	}
-	a.toaster(c, p)
 	a.qhHint(c, p) // ux14_quithold.go
+}
+
+// toastCards shows the reminder cards and the transient toast overlay.
+func (a *App) toastCards(c *ui.Context, p *theme.Palette) {
+	a.toastReminderCards(c, p)
+	a.toaster(c, p)
 }
 
 func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {

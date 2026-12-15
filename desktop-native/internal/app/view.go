@@ -166,10 +166,9 @@ func (a *App) View(c *ui.Context) {
 		a.gwcOverlay(c, p) // window capture, under its own toasts (gwcap_view.go)
 		a.apFullscreen(c, p)
 		if !a.gwcHideChrome() {
-			// toasts over the capture dialog (lz_gwcap.go)
-			a.lzToastCards(c, p)
+			a.toastReminderCards(c, p)
 			if a.rc.parent != nil {
-				a.rc.parent.lzToastCards(c, p) // this computer's toasts
+				a.rc.parent.toastReminderCards(c, p)
 			}
 			a.gwmChrome(c, p) // window controls + Win98 trail (gwmine_controls.go)
 			w3Frame(c)        // w3_retro.go
@@ -189,6 +188,13 @@ func (a *App) View(c *ui.Context) {
 	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)
 	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
 	a.rcOverlays(c, p)   // this computer's dialogs over the Alma side (rc_host.go)
+	if !a.gwcHideChrome() {
+		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
+		a.toaster(c, p)
+		if a.rc.parent != nil {
+			a.rc.parent.toaster(c, p)
+		}
+	}
 	a.hdSeenFrame()      // a herdr pane left is marked read (hdc_seen.go)
 	a.hdcFindFrame()     // ⌘F finds in the agent chat built (hdc_find.go)
 	a.ux22SyncTitle()    // the window title: the open thread's state and name (ux22_title.go)

@@ -242,11 +242,11 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         for (const m of materials.slice(0, 30)) {
             const ref = JSON.parse(m.ref) as { threadId?: string; anchorId?: string; bundleId?: string; text?: string };
             if (m.kind === 'note' && ref.text) {
-                sources.push({ tag: `note:${m.id}`, text: ref.text.slice(0, 400), at: m.created_at });
+                sources.push({ tag: `note:${m.id}`, text: ref.text.slice(0, 800), at: m.created_at });
             } else if (m.kind === 'turn' && ref.threadId && ref.anchorId) {
                 const msg = databaseService.getMessageById(ref.anchorId);
                 const text = turnText(ref.anchorId);
-                if (text.trim()) sources.push({ tag: `turn:${ref.anchorId}`, text: text.slice(0, 400), at: msg?.timestamp || m.created_at });
+                if (text.trim()) sources.push({ tag: `turn:${ref.anchorId}`, text: text.slice(0, 800), at: msg?.timestamp || m.created_at });
             }
         }
         if (!sources.length) return res.status(409).json({ error: 'materials have no readable text' });
@@ -255,16 +255,24 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         const checklist: Checklist = JSON.parse(crystal.checklist || '{}');
         const emptyFields = fields.filter(f => !checklist[f]?.value?.trim());
         if (!emptyFields.length) return res.json({ checklist, filled: [] });
+        const existingLines = fields
+            .filter(f => !!checklist[f]?.value?.trim())
+            .map(f => {
+                const lbl = prefillFieldLabel(f);
+                const label = lbl ? `${f}（${lbl}）` : f;
+                return `- ${label}：${checklist[f]!.value.trim().slice(0, 300)}`;
+            });
 
         const system = [
             `你是一个资料整理员。根据来源材料，为对象「${crystal.name}」预填清单字段。`,
-            '每个字段输出 {"value": "...", "sources": ["tag", ...]}，sources 必须引用给出的材料 tag，且只引用真正支持该 value 的材料。',
-            '可以从材料归纳（例如由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。',
+            '每个待填字段输出 {"value": "...", "sources": ["tag", ...]}，键必须使用给出的英文字段名，sources 必须引用给出的材料 tag（不要带方括号，例如 "turn:..." 或 "note:..."），且只引用真正支持该 value 的材料。',
+            '可以从材料与已填字段的上下文归纳（例如根据对象在材料中的用途与属性总结一句话定义、由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。',
             '只输出一个 JSON 对象，键为字段名。不要任何解释。',
         ].join('\n');
         const prompt = [
-            '字段:',
+            '待填字段:',
             ...emptyFields.map(f => (FIELD_HINTS[f] ? `- ${f}：${FIELD_HINTS[f]}` : `- ${f}`)),
+            ...(existingLines.length ? ['', '已填字段（供参考，勿重复输出）:', ...existingLines] : []),
             '',
             '材料:',
             ...sources.map(s => `[${s.tag}]${recordedAt(s.at)} ${s.text}`),
@@ -272,16 +280,27 @@ export function registerCrystalRoutes(app: Application, deps: { broadcast: Broad
         try {
             const raw = await deps.generateSmallText(system, prompt);
             if (!raw) return res.status(503).json({ error: 'no model available for prefill' });
-            const parsed = parsePrefillJSON(raw) as Record<string, { value?: string; sources?: string[] } | null> | null;
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            const parsedRaw = parsePrefillJSON(raw);
+            if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
                 return res.status(502).json({ error: 'model gave no usable answer' });
             }
+            const parsed = unwrapPrefillObject(parsedRaw as Record<string, unknown>, emptyFields);
             const validTags = new Set(sources.map(s => s.tag));
+            const bareTags = buildBareTagMap(sources.map(s => s.tag));
             const filled: string[] = [];
             for (const field of emptyFields) {
-                const entry = parsed[field];
+                const entry = lookupPrefillEntry(parsed, field);
                 if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) continue;
-                const srcs = (entry.sources ?? []).filter(s => validTags.has(String(s))).map(String);
+                const rawSrcs = typeof entry.sources === 'string' ? [entry.sources] : entry.sources ?? [];
+                const seen = new Set<string>();
+                const srcs: string[] = [];
+                for (const s of rawSrcs) {
+                    const tag = normalizePrefillTag(String(s), validTags, bareTags);
+                    if (tag && !seen.has(tag)) {
+                        seen.add(tag);
+                        srcs.push(tag);
+                    }
+                }
                 if (!srcs.length) continue; // no provenance, no prefill
                 checklist[field] = { value: entry.value.trim(), sources: srcs };
                 filled.push(field);
@@ -404,4 +423,82 @@ export function parsePrefillJSON(raw: string): unknown {
         }
     }
     return null;
+}
+
+function prefillFieldLabel(field: string): string {
+    const h = FIELD_HINTS[field];
+    if (!h) return '';
+    const i = h.indexOf('——');
+    return (i > 0 ? h.slice(0, i) : h).trim();
+}
+
+export function buildBareTagMap(tags: readonly string[]): Map<string, string> {
+    const bare = new Map<string, string>();
+    const ambig = new Set<string>();
+    for (const tag of tags) {
+        const i = tag.indexOf(':');
+        if (i < 0 || i + 1 >= tag.length) continue;
+        const b = tag.slice(i + 1);
+        if (bare.has(b) && bare.get(b) !== tag) {
+            ambig.add(b);
+            bare.delete(b);
+        } else if (!ambig.has(b)) {
+            bare.set(b, tag);
+        }
+    }
+    return bare;
+}
+
+export function normalizePrefillTag(raw: string, validTags: ReadonlySet<string>, bareTags: ReadonlyMap<string, string>): string {
+    let t = raw.trim();
+    if (validTags.has(t)) return t;
+    if (t.startsWith('[')) t = t.slice(1).trim();
+    const close = t.indexOf(']');
+    if (close >= 0) t = t.slice(0, close).trim();
+    t = t.replace(/[\s（(].*$/, '').trim();
+    if (validTags.has(t)) return t;
+    return bareTags.get(t) ?? '';
+}
+
+export function lookupPrefillEntry(
+    parsed: Record<string, unknown>,
+    field: string
+): { value?: unknown; sources?: string | unknown[] } | null {
+    const direct = parsed[field];
+    if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
+        return direct as { value?: unknown; sources?: string | unknown[] };
+    }
+    const wantLower = field.toLowerCase();
+    const wantLabel = prefillFieldLabel(field);
+    for (const [k, v] of Object.entries(parsed)) {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        const kt = k.trim();
+        const kl = kt.toLowerCase();
+        const matched =
+            kl === wantLower ||
+            (wantLabel !== '' && kt === wantLabel) ||
+            kl.startsWith(`${wantLower}（`) ||
+            kl.startsWith(`${wantLower}(`) ||
+            kl.startsWith(`${wantLower}：`) ||
+            kl.startsWith(`${wantLower}:`);
+        if (matched) return v as { value?: unknown; sources?: string | unknown[] };
+    }
+    return null;
+}
+
+export function unwrapPrefillObject(parsed: Record<string, unknown>, emptyFields: readonly string[]): Record<string, unknown> {
+    for (const f of emptyFields) {
+        if (lookupPrefillEntry(parsed, f)) return parsed;
+    }
+    for (const wrapper of ['checklist', 'fields', 'data', 'result']) {
+        const inner = parsed[wrapper];
+        if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+            for (const f of emptyFields) {
+                if (lookupPrefillEntry(inner as Record<string, unknown>, f)) {
+                    return inner as Record<string, unknown>;
+                }
+            }
+        }
+    }
+    return parsed;
 }

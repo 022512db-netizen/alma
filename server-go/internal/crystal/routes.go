@@ -695,9 +695,94 @@ func (s *Service) deleteMaterial(w http.ResponseWriter, r *http.Request, _ []byt
 	return nil
 }
 
-const prefillSystemTail = "每个字段输出 {\"value\": \"...\", \"sources\": [\"tag\", ...]}，sources 必须引用给出的材料 tag，且只引用真正支持该 value 的材料。\n" +
-	"可以从材料归纳（例如由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。\n" +
+const prefillSystemTail = "每个待填字段输出 {\"value\": \"...\", \"sources\": [\"tag\", ...]}，键必须使用给出的英文字段名，sources 必须引用给出的材料 tag（不要带方括号，例如 \"turn:...\" 或 \"note:...\"），且只引用真正支持该 value 的材料。\n" +
+	"可以从材料与已填字段的上下文归纳（例如根据对象在材料中的用途与属性总结一句话定义、由定义推出排除边界、由材料出处写来源），但必须有材料依据；材料里完全没有相关内容的字段才输出 null，绝不编造。\n" +
 	"只输出一个 JSON 对象，键为字段名。不要任何解释。"
+
+// prefillTagSuffix strips a trailing "（记录于 ...）" / "(...)" note if the model copied it.
+var prefillTagNoteRe = regexp.MustCompile(`[\s（(].*$`)
+
+// normalizePrefillTag resolves a model-emitted source tag against valid tags:
+// strips surrounding brackets/whitespace/notes and resolves unambiguous bare IDs.
+func normalizePrefillTag(raw string, valid map[string]bool, bare map[string]string) string {
+	t := strings.TrimSpace(raw)
+	if valid[t] {
+		return t
+	}
+	t = strings.TrimSpace(strings.TrimPrefix(t, "["))
+	if i := strings.IndexByte(t, ']'); i >= 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	t = strings.TrimSpace(prefillTagNoteRe.ReplaceAllString(t, ""))
+	if valid[t] {
+		return t
+	}
+	if canonical, ok := bare[t]; ok && canonical != "" {
+		return canonical
+	}
+	return ""
+}
+
+// prefillFieldLabel extracts the Chinese label prefix from fieldHints[field]
+// (e.g. "definition" -> "定义"), used as a fallback if the model replies with
+// localized keys instead of English canonical keys.
+func prefillFieldLabel(field string) string {
+	h := fieldHints[field]
+	if h == "" {
+		return ""
+	}
+	if i := strings.Index(h, "——"); i > 0 {
+		return strings.TrimSpace(h[:i])
+	}
+	return strings.TrimSpace(h)
+}
+
+// unwrapPrefillObject handles models that wrap fields inside {"checklist": {...}}
+// or {"fields": {...}}.
+func unwrapPrefillObject(parsed *jsonx.Object, empty []string) *jsonx.Object {
+	for _, f := range empty {
+		if lookupPrefillEntry(parsed, f) != nil {
+			return parsed
+		}
+	}
+	for _, wrapper := range []string{"checklist", "fields", "data", "result"} {
+		if inner, ok := jsonx.AsObject(parsed.Val(wrapper)); ok && inner != nil {
+			for _, f := range empty {
+				if lookupPrefillEntry(inner, f) != nil {
+					return inner
+				}
+			}
+		}
+	}
+	return parsed
+}
+
+// lookupPrefillEntry finds field f in parsed: exact key first, then
+// case-insensitive, Chinese field label, or "<field>（...）" / "<field>(...)".
+func lookupPrefillEntry(parsed *jsonx.Object, f string) *jsonx.Object {
+	if eo, ok := jsonx.AsObject(parsed.Val(f)); ok && eo != nil {
+		return eo
+	}
+	wantLower := strings.ToLower(f)
+	wantLabel := prefillFieldLabel(f)
+	for _, k := range parsed.Keys() {
+		kt := strings.TrimSpace(k)
+		kl := strings.ToLower(kt)
+		matched := kl == wantLower ||
+			(wantLabel != "" && kt == wantLabel) ||
+			strings.HasPrefix(kl, wantLower+"（") ||
+			strings.HasPrefix(kl, wantLower+"(") ||
+			strings.HasPrefix(kl, wantLower+"：") ||
+			strings.HasPrefix(kl, wantLower+":")
+		if !matched {
+			continue
+		}
+		if eo, ok := jsonx.AsObject(parsed.Val(k)); ok && eo != nil {
+			return eo
+		}
+	}
+	return nil
+}
 
 // source is a material in the clerk's prompt; at is when it was said or
 // written, so an entity's 时间 has something to go on (Discord: tangcuyu).
@@ -806,7 +891,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 			if !ok {
 				return httpx.ErrDefer
 			}
-			sources = append(sources, source{"note:" + jsonx.FormatNumber(float64(m.ID)), slice16(t, 400), m.CreatedAt})
+			sources = append(sources, source{"note:" + jsonx.FormatNumber(float64(m.ID)), slice16(t, 800), m.CreatedAt})
 		case m.Kind == "turn" && jsonx.Truthy(get("threadId")) && jsonx.Truthy(get("anchorId")):
 			anchor, ok := get("anchorId").(string)
 			if !ok {
@@ -821,7 +906,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 				if at == "" {
 					at = m.CreatedAt
 				}
-				sources = append(sources, source{"turn:" + anchor, slice16(text, 400), at})
+				sources = append(sources, source{"turn:" + anchor, slice16(text, 800), at})
 			}
 		}
 	}
@@ -833,6 +918,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return httpx.ErrDefer
 	}
 	var empty []string
+	var existing []string
 	for _, f := range fields {
 		e, _ := entryOf(clv, f)
 		if e == nil {
@@ -843,8 +929,15 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		if !ok {
 			return httpx.ErrDefer
 		}
-		if jsonx.TrimJS(v) == "" {
+		trimmed := jsonx.TrimJS(v)
+		if trimmed == "" {
 			empty = append(empty, f)
+		} else {
+			label := f
+			if lbl := prefillFieldLabel(f); lbl != "" {
+				label += "（" + lbl + "）"
+			}
+			existing = append(existing, "- "+label+"："+slice16(trimmed, 300))
 		}
 	}
 	if len(empty) == 0 {
@@ -859,13 +952,17 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return httpx.ErrDefer
 	}
 	system := "你是一个资料整理员。根据来源材料，为对象「" + c.Name + "」预填清单字段。\n" + prefillSystemTail
-	lines := []string{"字段:"}
+	lines := []string{"待填字段:"}
 	for _, f := range empty {
 		if h := fieldHints[f]; h != "" {
 			lines = append(lines, "- "+f+"："+h)
 		} else {
 			lines = append(lines, "- "+f)
 		}
+	}
+	if len(existing) > 0 {
+		lines = append(lines, "", "已填字段（供参考，勿重复输出）:")
+		lines = append(lines, existing...)
 	}
 	lines = append(lines, "", "材料:")
 	for _, src := range sources {
@@ -879,9 +976,21 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if parsed == nil {
 		return plain(w, r, 502, "model gave no usable answer")
 	}
+	parsed = unwrapPrefillObject(parsed, empty)
 	valid := map[string]bool{}
+	bare := map[string]string{}
+	bareAmbig := map[string]bool{}
 	for _, src := range sources {
 		valid[src.tag] = true
+		if i := strings.IndexByte(src.tag, ':'); i >= 0 && i+1 < len(src.tag) {
+			b := src.tag[i+1:]
+			if prev, exists := bare[b]; exists && prev != src.tag {
+				bareAmbig[b] = true
+				delete(bare, b)
+			} else if !bareAmbig[b] {
+				bare[b] = src.tag
+			}
+		}
 	}
 	type fill struct {
 		field, value string
@@ -889,7 +998,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	var fills []fill
 	for _, f := range empty {
-		eo, _ := jsonx.AsObject(parsed.Val(f))
+		eo := lookupPrefillEntry(parsed, f)
 		if eo == nil {
 			continue // !entry, or a primitive's/array's .value is not a string
 		}
@@ -900,16 +1009,19 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		var list []any
 		switch x := eo.Val("sources").(type) {
 		case nil:
+		case string:
+			list = []any{x}
 		case []any:
 			list = x
 		default:
-			// (entry.sources ?? []).filter is not a function: the 500 carries
-			// a V8 message; the model is asked again by Node (PLAN.md B21).
+			// (entry.sources ?? []).filter is not a function: defer to Node parity.
 			return httpx.ErrDefer
 		}
+		seen := map[string]bool{}
 		srcs := []any{}
 		for _, x := range list {
-			if t := jsonx.ToString(x); valid[t] {
+			if t := normalizePrefillTag(jsonx.ToString(x), valid, bare); t != "" && !seen[t] {
+				seen[t] = true
 				srcs = append(srcs, t)
 			}
 		}

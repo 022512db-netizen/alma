@@ -32,10 +32,12 @@ type pjCrystalDlgState struct {
 	detail     *api.PjCrystalDetail
 	nameDraft  *string
 	drafts     map[string]string
-	wasFocused map[string]bool
-	prefilling bool
-	confirming bool
-	seq        int
+	wasFocused    map[string]bool
+	prefilling    bool
+	prefillNotice string
+	prefillErr    bool
+	confirming    bool
+	seq           int
 }
 
 var pjCrystalTypes = []string{"entity", "concept", "claim", "process", "rule", "project"}
@@ -243,6 +245,7 @@ func (a *App) pjOpenCrystal(id string) {
 	st.id, st.shownID = id, id
 	st.detail, st.nameDraft = nil, nil
 	st.drafts, st.wasFocused = map[string]string{}, map[string]bool{}
+	st.prefillNotice, st.prefillErr = "", false
 	a.pjCrystalLoad()
 }
 
@@ -275,6 +278,7 @@ func (a *App) pjCrystalLoad() {
 func (a *App) pjCrystalClose() {
 	st := &a.pj().crystal
 	st.id = ""
+	st.prefillNotice, st.prefillErr = "", false
 	if a.pj().dock.open {
 		a.pjDockLoad()
 	}
@@ -412,6 +416,7 @@ func (a *App) pjCrystalDialog(c *ui.Context, p *theme.Palette) {
 									ui.Text(c, T("crystal.type_"+ty, ty)).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 								})
 								if b.Clicked() {
+									st.prefillNotice, st.prefillErr = "", false
 									id := d.ID
 									run(func(cl *api.Client) error { return cl.PjSetCrystalType(a.ctx, id, ty) }, nil)
 								}
@@ -495,26 +500,51 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 				})
 				if b.Clicked() {
 					st.prefilling = true
+					st.prefillNotice, st.prefillErr = "", false
 					id := d.ID
 					none := false
+					var errMsg string
 					// The fields stay manual on a failure, but it says why
-					// (Discord: jym, AI 预填点了无效).
+					// (Discord: jym, AI 预填点了无效; tangcuyu, inline feedback on modal).
 					run(func(cl *api.Client) error {
 						filled, err := cl.PjPrefillCrystal(a.ctx, id)
 						if err != nil {
-							return errors.New(pjPrefillMsg(err))
+							errMsg = pjPrefillMsg(err)
+							return errors.New(errMsg)
 						}
 						none = len(filled) == 0
 						return nil
 					}, func() {
 						st.prefilling = false
-						if none {
-							a.showToast(T("crystal.prefillNone", "Nothing in the materials fits the empty fields."))
+						if errMsg != "" {
+							st.prefillNotice, st.prefillErr = errMsg, true
+						} else if none {
+							msg := T("crystal.prefillNone", "Nothing in the materials fits the empty fields.")
+							st.prefillNotice, st.prefillErr = msg, false
+							a.showToast(msg)
 						}
 					})
 				}
 			}
 		})
+		if st.prefillNotice != "" && !formal {
+			bg := p.Muted.Alpha(0.45)
+			bdr := p.Border.Alpha(0.7)
+			fg := p.MutedForeground
+			if st.prefillErr {
+				bg = p.Destructive.Alpha(0.08)
+				bdr = p.Destructive.Alpha(0.35)
+				fg = p.Destructive
+			}
+			ui.Row(c.Key("prefill-notice")).AlignItems(ui.Center).Gap(4.875).Padding(4.875, 6.5).Margin(0, 0, 6.5, 0).
+				Radius(radiusMd).Border(1, bdr).Background(bg).Children(func() {
+				ui.Icon(c, pjiAlertTriangle).Size(11, 11).TextColor(fg).Shrink(0)
+				ui.Text(c, st.prefillNotice).FontSize(11).LineHeight(1.4).TextColor(fg).Wrap().Grow(1).Shrink(1).MinWidth(0)
+				if pjIconBtn(c.Key("dismiss"), p, pjiX, 10, T("common.close", "Close"), false).Clicked() {
+					st.prefillNotice, st.prefillErr = "", false
+				}
+			})
+		}
 		missing, conflicted := map[string]bool{}, map[string]bool{}
 		if d.Validation != nil {
 			for _, f := range d.Validation.Missing {
@@ -564,6 +594,7 @@ func (a *App) pjCrystalChecklist(c *ui.Context, p *theme.Palette, d *api.PjCryst
 						st.drafts[field] = v
 						foc := ta.Focused()
 						if st.wasFocused[field] && !foc && v != entry.Value {
+							st.prefillNotice, st.prefillErr = "", false
 							id := d.ID
 							src := entry.Sources
 							if len(src) == 0 {
