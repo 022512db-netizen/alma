@@ -138,6 +138,18 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".app.AlmaQuickChatWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_chat_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/alma_quick_chat_widget_info" />
+        </receiver>
+
         <service
             android:name=".app.AlmaMessagingService"
             android:exported="false">

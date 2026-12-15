@@ -7,6 +7,7 @@ import WidgetKit
 @main
 struct AlmaWidgets: WidgetBundle {
     var body: some Widget {
+        AlmaQuickChatWidget()
         AgentsLiveActivity()
     }
 }

@@ -17,10 +17,22 @@ struct PendingIntent: Equatable {
     enum Action: Equatable {
         /// Alma's conversation, listening.
         case voiceChat
-        /// A new, empty chat.
+        /// A new, empty chat, ready to type.
         case newChat
+        /// Alma's personal conversation, ready to type.
+        case personalChat
+        /// The Herdr / Agents list.
+        case agents
         /// Alma's conversation, these words sent.
         case send(String)
+
+        /// Whether this action targets Alma's personal conversation composer.
+        var targetsPersonal: Bool {
+            switch self {
+            case .voiceChat, .personalChat, .send: true
+            case .newChat, .agents: false
+            }
+        }
     }
 
     let action: Action
@@ -32,6 +44,16 @@ struct PendingIntent: Equatable {
     /// start listening out of nowhere.
     static let lifetime: TimeInterval = 30
     var expired: Bool { Date().timeIntervalSince(at) > Self.lifetime }
+}
+extension AlmaWidgetAction {
+    var intentAction: PendingIntent.Action {
+        switch self {
+        case .newChat: .newChat
+        case .personalChat: .personalChat
+        case .voiceChat: .voiceChat
+        case .agents: .agents
+        }
+    }
 }
 
 @MainActor

@@ -2,4 +2,12 @@
 <resources>
     <string name="shortcut_voice_chat">开始语音对话</string>
     <string name="shortcut_new_chat">新对话</string>
+    <string name="widget_quick_chat_name">快捷对话</string>
+    <string name="widget_quick_chat_description">一键发起新对话、打开 Alma 主对话、开始语音对话或查看 Agents。</string>
+    <string name="widget_brand">Alma</string>
+    <string name="widget_ask_placeholder">向 Alma 提问…</string>
+    <string name="widget_action_new_chat">新对话</string>
+    <string name="widget_action_alma">Alma</string>
+    <string name="widget_action_voice">语音</string>
+    <string name="widget_action_agents">Agents</string>
 </resources>

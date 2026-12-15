@@ -128,9 +128,12 @@ struct ThreadsView: View {
         switch p.action {
         case .newChat:
             path = [app.newDraftThread()]
-        case .voiceChat, .send:
+            app.composerIntent = p
+        case .personalChat, .voiceChat, .send:
             openPersonal()
             app.composerIntent = p
+        case .agents:
+            path = Self.agentsPath(path, overList: personalHomeShown)
         }
     }
 

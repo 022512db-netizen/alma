@@ -791,15 +791,35 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         dictation.start()
     }
 
-    // Only Alma's own conversation takes a shortcut's part; it may arrive
-    // before this composer exists (a cold launch), and waits till then.
+    // A shortcut or widget may arrive before this composer exists (a cold
+    // launch), and waits till then. PersonalChat / VoiceChat belong to Alma's
+    // own conversation; NewChat focuses the newly opened draft composer.
     val shortcutLifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(app.composerIntent, personalChat) {
-        if (!personalChat) return@LaunchedEffect
+    LaunchedEffect(app.composerIntent, personalChat, model.draftId) {
         val intent = app.composerIntent ?: return@LaunchedEffect
+        if (intent.expired) {
+            app.composerIntent = null
+            return@LaunchedEffect
+        }
+        val match = when (intent.action) {
+            me.yetone.alma.app.PendingShortcut.Action.VoiceChat,
+            me.yetone.alma.app.PendingShortcut.Action.PersonalChat -> personalChat
+            me.yetone.alma.app.PendingShortcut.Action.NewChat -> !personalChat && model.draftId != null
+            me.yetone.alma.app.PendingShortcut.Action.Agents -> false
+        }
+        if (!match) return@LaunchedEffect
         app.composerIntent = null
-        if (intent.expired) return@LaunchedEffect
-        if (intent.action == me.yetone.alma.app.PendingShortcut.Action.VoiceChat) listenForShortcut(shortcutLifecycle)
+        when (intent.action) {
+            me.yetone.alma.app.PendingShortcut.Action.VoiceChat -> listenForShortcut(shortcutLifecycle)
+            me.yetone.alma.app.PendingShortcut.Action.NewChat,
+            me.yetone.alma.app.PendingShortcut.Action.PersonalChat -> {
+                kotlinx.coroutines.withTimeoutOrNull(3000) {
+                    shortcutLifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+                }
+                runCatching { focusRequester.requestFocus() }
+            }
+            me.yetone.alma.app.PendingShortcut.Action.Agents -> Unit
+        }
     }
 
     // What another app shared, placed in this chat (ShareTarget.kt): the

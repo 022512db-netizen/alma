@@ -17,7 +17,14 @@ import android.os.SystemClock
 /** What a shortcut asked for. Stale after 30 s: a page that opens much
  *  later (pairing, a slow launch) shouldn't suddenly start listening. */
 data class PendingShortcut(val action: Action, val at: Long = SystemClock.elapsedRealtime()) {
-    enum class Action { VoiceChat, NewChat }
+    enum class Action {
+        VoiceChat,
+        NewChat,
+        PersonalChat,
+        Agents;
+
+        val targetsPersonal: Boolean get() = this == VoiceChat || this == PersonalChat
+    }
 
     val expired: Boolean get() = SystemClock.elapsedRealtime() - at > 30_000
 }
@@ -30,6 +37,40 @@ object AlmaShortcuts {
         VOICE_CHAT -> PendingShortcut.Action.VoiceChat
         NEW_CHAT -> PendingShortcut.Action.NewChat
         else -> null
+    }
+}
+
+/** Deep-link routes opened from Alma's Home Screen widget (`alma://widget/<action>`). */
+object AlmaWidgetRoute {
+    const val NEW_CHAT = "alma://widget/new-chat"
+    const val PERSONAL_CHAT = "alma://widget/personal"
+    const val VOICE_CHAT = "alma://widget/voice"
+    const val AGENTS = "alma://widget/agents"
+
+    fun uriFor(action: PendingShortcut.Action): String = when (action) {
+        PendingShortcut.Action.NewChat -> NEW_CHAT
+        PendingShortcut.Action.PersonalChat -> PERSONAL_CHAT
+        PendingShortcut.Action.VoiceChat -> VOICE_CHAT
+        PendingShortcut.Action.Agents -> AGENTS
+    }
+
+    fun parse(raw: String?): PendingShortcut.Action? {
+        val trimmed = raw?.trim() ?: return null
+        val prefix = "alma://widget/"
+        if (!trimmed.startsWith(prefix, ignoreCase = true)) return null
+        val slug = trimmed.substring(prefix.length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trimEnd('/')
+            .lowercase()
+        if (slug.isEmpty() || slug.contains('/')) return null
+        return when (slug) {
+            "new-chat" -> PendingShortcut.Action.NewChat
+            "personal" -> PendingShortcut.Action.PersonalChat
+            "voice" -> PendingShortcut.Action.VoiceChat
+            "agents" -> PendingShortcut.Action.Agents
+            else -> null
+        }
     }
 }
 

@@ -2,4 +2,12 @@
 <resources>
     <string name="shortcut_voice_chat">Start Voice Chat</string>
     <string name="shortcut_new_chat">New Chat</string>
+    <string name="widget_quick_chat_name">Quick Chat</string>
+    <string name="widget_quick_chat_description">Jump straight into a new chat, Alma, voice chat, or Agents.</string>
+    <string name="widget_brand">Alma</string>
+    <string name="widget_ask_placeholder">Ask Alma anything…</string>
+    <string name="widget_action_new_chat">New Chat</string>
+    <string name="widget_action_alma">Alma</string>
+    <string name="widget_action_voice">Voice</string>
+    <string name="widget_action_agents">Agents</string>
 </resources>

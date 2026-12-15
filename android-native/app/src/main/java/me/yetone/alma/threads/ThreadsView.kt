@@ -254,16 +254,20 @@ fun ThreadsView(app: AppModel) {
         if (path.ids != target) path.set(target)
     }
     LaunchedEffect(app.requestedThreadId) { openRequestedThread() }
-    // A launcher shortcut (app/Shortcuts.kt) lands on its page, whatever
-    // was open, the way a tapped notification does. Voice goes to Alma's
-    // conversation, whose composer then listens.
+    // A launcher shortcut or Home Screen widget lands on its page, whatever
+    // was open, the way a tapped notification does. New Chat focuses the
+    // draft composer; Alma / Voice open Alma's conversation (and focus or listen).
     LaunchedEffect(app.pendingIntent) {
         val p = app.pendingIntent ?: return@LaunchedEffect
         app.pendingIntent = null
         if (p.expired) return@LaunchedEffect
         app.settingsOpen = false
         when (p.action) {
-            me.yetone.alma.app.PendingShortcut.Action.NewChat -> path.set(listOf(app.newDraftThread()))
+            me.yetone.alma.app.PendingShortcut.Action.NewChat -> {
+                path.set(listOf(app.newDraftThread()))
+                app.composerIntent = p
+            }
+            me.yetone.alma.app.PendingShortcut.Action.PersonalChat,
             me.yetone.alma.app.PendingShortcut.Action.VoiceChat -> {
                 if (personalHome) {
                     if (!path.isEmpty) path.set(emptyList())
@@ -272,6 +276,10 @@ fun ThreadsView(app: AppModel) {
                     if (path.ids != home) path.set(home)
                 }
                 app.composerIntent = p
+            }
+            me.yetone.alma.app.PendingShortcut.Action.Agents -> {
+                val target = agentsPath(path.ids, overList = personalHome)
+                if (path.ids != target) path.set(target)
             }
         }
     }

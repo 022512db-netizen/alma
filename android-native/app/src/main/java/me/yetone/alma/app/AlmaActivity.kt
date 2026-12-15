@@ -221,6 +221,11 @@ class AlmaActivity : ComponentActivity() {
         }
         val data = intent?.dataString ?: return
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
+        AlmaWidgetRoute.parse(data)?.let { action ->
+            Log.app.info("widget $action")
+            app.pendingIntent = PendingShortcut(action)
+            return
+        }
         // An `alma://thread/<id>` link from outside the app; one tapped in
         // a message opens through the LocalUriHandler, over its page.
         me.yetone.alma.support.threadLinkId(data)?.let { app.requestedThreadId = it }

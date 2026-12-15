@@ -81,6 +81,8 @@ struct AlmaApp: App {
                         app.pendingPairingLink = link
                     } else if url.scheme == "alma", url.host == "share" {
                         app.takeShares()
+                    } else if let action = AlmaWidgetAction.parse(url) {
+                        app.pendingIntent = PendingIntent(action: action.intentAction)
                     } else if let id = ThreadLink.id(url) {
                         // An `alma://thread/<id>` link from outside the app.
                         app.requestedThreadId = id

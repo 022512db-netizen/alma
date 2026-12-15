@@ -162,13 +162,10 @@ struct PersonalHomeView: View {
             await runs.load(app.api)
         }
         .background(RailProbe(rail: $rail))
-        // A shortcut wants the conversation (to listen or send): off
-        // Routines and the runs sheet, onto the chat.
-        .onChange(of: app.composerIntent) { _, intent in
-            guard intent != nil else { return }
-            showRuns = false
-            if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
-        }
+        // A shortcut or widget wants the personal conversation (to type, listen
+        // or send): off Routines / Today and the runs sheet, onto the chat.
+        .onAppear { takePersonalIntent(app.composerIntent) }
+        .onChange(of: app.composerIntent) { _, intent in takePersonalIntent(intent) }
         .task(id: ResolveKey(loaded: app.threadsLoaded, online: app.status.isOnline, pairing: app.pairing?.id)) { await resolve() }
         // A draft's model takes its real id with the first send: that id
         // is the one to register as the main conversation.
@@ -261,6 +258,12 @@ struct PersonalHomeView: View {
     private struct ResolveKey: Equatable { let loaded: Bool; let online: Bool; let pairing: String? }
     private struct RunsKey: Equatable { let rail: Bool; let online: Bool; let tick: Int }
     private struct SyncKey: Equatable { let threadId: String?; let online: Bool }
+
+    private func takePersonalIntent(_ intent: PendingIntent?) {
+        guard let intent, !intent.expired, intent.action.targetsPersonal else { return }
+        showRuns = false
+        if tab != .chat { withAnimation(Motion.snappy) { tab = .chat } }
+    }
 
     /// The conversation's server id: a draft's once its row exists.
     private var liveId: String? {

@@ -249,10 +249,11 @@ fun PersonalHomeView(
         val id = threadId ?: return@LaunchedEffect
         if (app.threadsLoaded && PersonalThread.leftList(id, old, ids)) resolve()
     }
-    // A launcher shortcut wants the conversation (to listen): off
-    // Routines and the runs sheet, onto the chat.
+    // A launcher shortcut or widget wants Alma's conversation: off Routines
+    // and the runs sheet, onto the chat.
     LaunchedEffect(app.composerIntent) {
-        if (app.composerIntent == null) return@LaunchedEffect
+        val intent = app.composerIntent ?: return@LaunchedEffect
+        if (intent.expired || !intent.action.targetsPersonal) return@LaunchedEffect
         showRuns = false
         if (tab != PersonalTab.Chat) setTab(PersonalTab.Chat)
     }

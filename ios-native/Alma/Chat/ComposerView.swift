@@ -1487,10 +1487,20 @@ struct ComposerView: View {
     }
 
     private func takeIntent() {
-        guard personalChat, let intent = app.composerIntent else { return }
+        guard let intent = app.composerIntent else { return }
+        switch intent.action {
+        case .newChat:
+            guard !personalChat, model.draftId != nil else { return }
+        case .personalChat, .voiceChat, .send:
+            guard personalChat else { return }
+        case .agents:
+            return
+        }
         app.composerIntent = nil
         guard !intent.expired else { return }
         switch intent.action {
+        case .newChat, .personalChat:
+            focusForShortcut()
         case .voiceChat:
             listenForShortcut()
         case .send(let words):
@@ -1498,8 +1508,20 @@ struct ComposerView: View {
             if !app.status.isOnline { note(IntentWords.offline, for: 3) }
             VoiceOut.shared.forgetReply(thread: model.threadId)
             Task { await model.send(text: words, files: [], replyTo: nil) }
-        case .newChat:
+        case .agents:
             break
+        }
+    }
+
+    /// Raises the keyboard once the scene is active (a cold widget or shortcut
+    /// launch can appear before the window accepts first responder).
+    private func focusForShortcut() {
+        Task { @MainActor in
+            for _ in 0..<40 where UIApplication.shared.applicationState != .active {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard !editing, !tapDictating, hold == nil else { return }
+            requestFocus()
         }
     }
 
