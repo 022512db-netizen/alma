@@ -50,6 +50,9 @@ type NodeHost struct {
 	// (ok); Node's herdr service does not run then, so it says no and none.
 	GoHerdrAvailable func(ctx context.Context) (available, ok bool)
 	GoHerdrChats     func(ctx context.Context) (chats []any, ok bool)
+	// AutoResumeOn reads Settings → General → "Resume after usage limits"
+	// (general.autoResumeUsageLimit, nil: on).
+	AutoResumeOn func(ctx context.Context) bool
 
 	// G38: the agent Go attached itself at a lazy boot, before Node's
 	// start op. Pending reports that state (Service.Pending). Meanwhile,
@@ -104,6 +107,14 @@ type NodeHost struct {
 	GoStopGeneration func(threadID string) bool
 
 	last atomic.Pointer[jsonx.Object] // the latest snapshot StateChanged was given
+}
+
+// AutoResumeUsageLimit reports whether general.autoResumeUsageLimit is on.
+func (h *NodeHost) AutoResumeUsageLimit(ctx context.Context) bool {
+	if h == nil || h.AutoResumeOn == nil {
+		return true
+	}
+	return h.AutoResumeOn(ctx)
 }
 
 func (h *NodeHost) pending() bool { return h.Pending != nil && h.Pending() }

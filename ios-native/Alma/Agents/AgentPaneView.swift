@@ -1388,6 +1388,9 @@ private struct AgentChatView: View {
                             agents.restartAgent(pane, thenPrompt: restart.thenPrompt)
                         }
                         .transition(.floatUp)
+                    } else if pane.usageLimit != nil || pane.isSnoozed() {
+                        AgentSnoozeRecoveryBar(pane: pane, agents: agents)
+                            .transition(.floatUp)
                     } else if asking && answered == nil && askRead {
                         AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, firstScreen: askScreen, notSent: notSent) { prompt in
                             notSent = nil
@@ -1939,9 +1942,12 @@ private struct AgentChatView: View {
     /// reading it says (HerdrChatItem.busy, X: @Orz_C). A message sent from
     /// here and not in the transcript yet is the newest word too.
     private var asking: Bool {
+        if pane.blockedKind == "usage_limit" || pane.blockedKind == "disconnected" {
+            return false
+        }
         // Blocked with a dialog on its screen: the question is up, whatever
         // the chat says (alma-releases#963).
-        pane.agentStatus == .blocked && (refused || screenAsks)
+        return pane.agentStatus == .blocked && (refused || screenAsks)
             || (pane.agentStatus == .blocked && !boxShows || asksPerson || screenAsks) && !HerdrChatItem.busy(model.items + model.sending)
     }
 
@@ -2940,6 +2946,121 @@ extension HorizontalAlignment {
     }
 
     static let bubbleTip = HorizontalAlignment(BubbleTip.self)
+}
+
+/// Quiet monochrome recovery/snooze bar shown above the composer when a Herdr
+/// pane hit a provider usage limit or is snoozed waiting to resume.
+private struct AgentSnoozeRecoveryBar: View {
+    let pane: HerdrPane
+    let agents: AgentsModel
+    @State private var busy = false
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 15)) { ctx in
+            let now = ctx.date
+            let sr = pane.scheduledResume.flatMap { $0.sendAt > now ? $0 : nil }
+            let ul = pane.usageLimit
+            let isManual = sr?.isManualWakeOnly == true
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: sr != nil ? "clock" : "exclamationmark.triangle")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let ul {
+                            Text(ul.resetText.map { String(localized: "Usage limit reached · Resets at \($0)") } ?? String(localized: "Usage limit reached"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.Text.primary)
+                            Text(ul.message)
+                                .font(.caption)
+                                .foregroundStyle(Theme.Text.secondary)
+                                .lineLimit(2)
+                        }
+                        if let sr {
+                            Text(HerdrSnoozeFormat.subtitle(until: sr.sendAt, autoResume: !isManual, now: now))
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.Text.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    if let sr {
+                        Button {
+                            guard !busy else { return }
+                            busy = true
+                            Haptics.selection()
+                            Task {
+                                defer { busy = false }
+                                try? await agents.resumeNow(pane, text: sr.text.isEmpty ? nil : sr.text, sendPrompt: !isManual)
+                            }
+                        } label: {
+                            Label(isManual ? String(localized: "Wake Now") : String(localized: "Resume Now"), systemImage: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(busy)
+
+                        Button {
+                            guard !busy else { return }
+                            busy = true
+                            Haptics.selection()
+                            Task {
+                                defer { busy = false }
+                                try? await agents.cancelScheduledResume(pane)
+                            }
+                        } label: {
+                            Label(String(localized: "Cancel Snooze"), systemImage: "xmark")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(busy)
+                    } else if let ul {
+                        let target = ul.resetAt.flatMap { $0 > now ? $0.addingTimeInterval(30) : nil } ?? now.addingTimeInterval(15 * 60)
+                        Button {
+                            guard !busy else { return }
+                            busy = true
+                            Haptics.selection()
+                            Task {
+                                defer { busy = false }
+                                try? await agents.scheduleResume(pane, sendAt: target, text: String(localized: "Continue"), reason: "usage_limit")
+                            }
+                        } label: {
+                            Label(String(localized: "Resume at \(target.formatted(date: .omitted, time: .shortened))"), systemImage: "clock")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(busy)
+
+                        Button {
+                            guard !busy else { return }
+                            busy = true
+                            Haptics.selection()
+                            Task {
+                                defer { busy = false }
+                                try? await agents.resumeNow(pane, text: String(localized: "Continue"), sendPrompt: true)
+                            }
+                        } label: {
+                            Label(String(localized: "Resume Now"), systemImage: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(busy)
+                    }
+                }
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Text.secondary.opacity(0.18), lineWidth: 0.5))
+            .padding(.horizontal, Theme.Spacing.gutter)
+        }
+    }
 }
 
 /// A restart under way, in three steps, or why it didn't work.

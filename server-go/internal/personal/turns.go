@@ -1663,6 +1663,9 @@ func (a *Agent) onCompletedLocked(ctx context.Context, data *jsonx.Object) {
 	run := a.runForThreadLocked(threadID)
 	if run != nil {
 		run.Set("costUsd", Round(nv(run, "costUsd")+cost))
+		run.Delete("snoozedUntil")
+		run.Delete("snoozeReason")
+		run.Delete("limitRetries")
 	}
 	a.save()
 	if run == nil || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
@@ -1797,10 +1800,75 @@ func (a *Agent) maybeFollowUp(ctx context.Context, data *jsonx.Object) (bool, er
 	return true, a.host.StartTurn(ctx, main, model, FollowupText, FollowupSource, obj("personalNudge", true))
 }
 
+func (a *Agent) autoResumeUsageLimitEnabled(ctx context.Context) bool {
+	if h, ok := a.host.(interface {
+		AutoResumeUsageLimit(context.Context) bool
+	}); ok {
+		return h.AutoResumeUsageLimit(ctx)
+	}
+	return true
+}
+
+// personalLimitInfo inspects a generation_error payload for a recoverable
+// rate/usage limit (matching server/limitresume.go limitInfo).
+func personalLimitInfo(data *jsonx.Object) (recoverable bool, resetAt string) {
+	if data == nil {
+		return false, ""
+	}
+	d := data
+	if det, ok := jsonx.AsObject(data.Val("details")); ok && det != nil {
+		d = det
+	}
+	code := ""
+	switch v := d.Val("code").(type) {
+	case string:
+		code = v
+	case float64:
+		if v == 429 {
+			code = "429"
+		}
+	}
+	typ, _ := d.Val("type").(string)
+	k := strings.ToLower(code + " " + typ)
+	sc, _ := d.Val("statusCode").(float64)
+	limit := sc == 429 || code == "429"
+	for _, s := range []string{"rate_limit", "ratelimit", "usage_limit", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests"} {
+		limit = limit || strings.Contains(k, s)
+	}
+	if !limit {
+		return false, ""
+	}
+	if s, ok := d.Val("resetAt").(string); ok {
+		if _, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			resetAt = s
+		}
+	}
+	quota := strings.Contains(k, "insufficient_quota") || strings.Contains(k, "quota_exceeded")
+	if quota && resetAt == "" {
+		return false, ""
+	}
+	return true, resetAt
+}
+
 func (a *Agent) onErrorLocked(ctx context.Context, data *jsonx.Object) {
 	run := a.runForThreadLocked(sv(data, "threadId"))
-	if run == nil || run.Val("status") != "running" || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
+	if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
 		return
+	}
+	if recoverable, resetAt := personalLimitInfo(data); recoverable && a.autoResumeUsageLimitEnabled(ctx) {
+		retries := int(nv(run, "limitRetries"))
+		if retries < 4 {
+			run.Set("status", "waiting")
+			run.Set("limitRetries", float64(retries+1))
+			run.Set("snoozeReason", "usage_limit")
+			if resetAt != "" {
+				run.Set("snoozedUntil", resetAt)
+			}
+			a.save()
+			a.changedLocked()
+			log.Printf("[Personal] run %v snoozed on usage limit (attempt %d/4, resetAt=%s)", run.Val("id"), retries+1, resetAt)
+			return
+		}
 	}
 	msg := "Generation failed"
 	if s, ok := data.Val("error").(string); ok {

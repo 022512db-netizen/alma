@@ -232,9 +232,12 @@ func limitResetAt(headers map[string]string, body string, hasBody bool, now floa
 }
 
 var (
-	retryDelayRE = regexp.MustCompile(`"retryDelay"\s*:\s*"([^"]+)"`)
-	usageISORE   = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
-	usageClockRE = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2}):(\d{2})\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
+	retryDelayRE        = regexp.MustCompile(`"retryDelay"\s*:\s*"([^"]+)"`)
+	usageRetryAfterRE   = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
+	usageResetInRE      = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
+	usageISORE          = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?`)
+	usageClockRE        = regexp.MustCompile(`(?i)(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?`)
+	usageClockIANARE    = regexp.MustCompile(`(?i)(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+)\)`)
 )
 
 func signOr1(n float64) float64 {
@@ -256,6 +259,28 @@ func numOr0(s string) float64 {
 
 // usageLimitResetFromText is retry-classify.ts's.
 func usageLimitResetFromText(text string, now float64) (string, bool) {
+	if m := usageRetryAfterRE.FindStringSubmatch(text); m != nil {
+		n := jsonx.StringToNumber(m[1])
+		if !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0 {
+			u := strings.ToLower(m[2])
+			ms := n * 1000
+			switch {
+			case u == "ms":
+				ms = n
+			case strings.HasPrefix(u, "h"):
+				ms = n * 3_600_000
+			case strings.HasPrefix(u, "m"):
+				ms = n * 60_000
+			}
+			return jsISOms(now + ms), true
+		}
+	}
+	if m := usageResetInRE.FindStringSubmatch(text); m != nil && (m[1] != "" || m[2] != "" || m[3] != "") {
+		ms := numOr0(m[1])*3_600_000 + numOr0(m[2])*60_000 + numOr0(m[3])*1000
+		if ms > 0 {
+			return jsISOms(now + ms), true
+		}
+	}
 	if m := usageISORE.FindStringSubmatch(text); m != nil {
 		off := 0.0
 		if m[2] != "" {
@@ -266,12 +291,34 @@ func usageLimitResetFromText(text string, now float64) (string, bool) {
 			return jsISOms(base - off*msMin), true
 		}
 	}
+	if c := usageClockIANARE.FindStringSubmatch(text); c != nil {
+		h := jsonx.StringToNumber(c[1])
+		mi := numOr0(c[2])
+		ap := strings.ToLower(c[3])
+		if ap == "pm" && h < 12 {
+			h += 12
+		}
+		if ap == "am" && h == 12 {
+			h = 0
+		}
+		if h <= 23 && mi <= 59 && (c[2] != "" || ap != "") {
+			if loc, err := time.LoadLocation(strings.TrimSpace(c[4])); err == nil {
+				nowT := time.UnixMilli(int64(math.Trunc(now)))
+				ref := nowT.In(loc)
+				cand := time.Date(ref.Year(), ref.Month(), ref.Day(), int(h), int(mi), 0, 0, loc)
+				if !cand.After(nowT) {
+					cand = cand.AddDate(0, 0, 1)
+				}
+				return jsISOms(float64(cand.UnixMilli())), true
+			}
+		}
+	}
 	c := usageClockRE.FindStringSubmatch(text)
-	if c == nil {
+	if c == nil || (c[2] == "" && c[3] == "") {
 		return "", false
 	}
 	h := jsonx.StringToNumber(c[1])
-	mi := jsonx.StringToNumber(c[2])
+	mi := numOr0(c[2])
 	ap := strings.ToLower(c[3])
 	if ap == "pm" && h < 12 {
 		h += 12
@@ -348,7 +395,17 @@ func publicGenerationError(e *nodebridge.TurnError, nowT time.Time) *jsonx.Objec
 		}
 		queue = append(queue, r.LastError, r.OriginalError, r.Cause)
 	}
-	if !hasReset && fatalProviderError(e) == "usage-limit" {
+	isRateLimit := (statusCode != nil && *statusCode == 429) || fatalProviderError(e) == "usage-limit"
+	if !isRateLimit {
+		k := strings.ToLower(code + " " + typ)
+		for _, s := range []string{"rate_limit", "ratelimit", "usage_limit", "quota", "resource_exhausted", "too_many_requests"} {
+			if strings.Contains(k, s) {
+				isRateLimit = true
+				break
+			}
+		}
+	}
+	if !hasReset && isRateLimit {
 		resetAt, hasReset = usageLimitResetFromText(providerMessage+"\n"+message, now)
 	}
 	o := jsonx.NewObject()

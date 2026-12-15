@@ -413,6 +413,8 @@ func (s *Service) registerB88(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/close", Group, true, s.closeChat)
 	r.Handle(http.MethodPost, "/api/herdr/schedule-resume", Group, true, s.scheduleResumeRoute)
 	r.Handle(http.MethodDelete, "/api/herdr/schedule-resume", Group, true, s.cancelScheduleResumeRoute)
+	r.Handle(http.MethodPost, "/api/herdr/cancel-resume", Group, true, s.cancelScheduleResumeRoute)
+	r.Handle(http.MethodPost, "/api/herdr/resume-now", Group, true, s.resumeNowRoute)
 }
 
 // info is GET /api/herdr/info.
@@ -1154,7 +1156,7 @@ func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, bo
 }
 
 // scheduleResumeRoute is POST /api/herdr/schedule-resume: arms an auto-resume
-// "Continue" send for a usage-limited Herdr pane at send_at (Unix ms).
+// "Continue" send or manual snooze for a Herdr pane at send_at (Unix ms).
 func (s *Service) scheduleResumeRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
@@ -1163,18 +1165,24 @@ func (s *Service) scheduleResumeRoute(w http.ResponseWriter, r *http.Request, bo
 	pane, _ := b.Val("pane_id").(string)
 	sendAtF, hasSendAt := numAt(b, "send_at")
 	if pane == "" || !hasSendAt || sendAtF <= 0 {
-		rpcError(w, r, 400, "bad_request", "expected {pane_id, send_at, text?}")
+		rpcError(w, r, 400, "bad_request", "expected {pane_id, send_at, text?, reason?}")
 		return nil
 	}
 	if s.Runtime == nil || s.Runtime.Resume == nil {
 		return httpx.ErrDefer
 	}
+	reason, _ := b.Val("reason").(string)
+	if reason != ResumeReasonManual {
+		reason = ResumeReasonUsageLimit
+	}
 	text, _ := b.Val("text").(string)
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if text == "" && reason != ResumeReasonManual {
 		text = "Continue"
 	}
-	info := s.Runtime.Resume.Schedule(pane, int64(sendAtF), text)
+	info := s.Runtime.Resume.ScheduleWithOptions(pane, int64(sendAtF), text, ScheduleResumeOptions{
+		Reason: reason,
+	})
 	o := jsonx.NewObject()
 	o.Set("result", info.JSON())
 	httpx.JSON(w, r, 200, o)
@@ -1182,6 +1190,7 @@ func (s *Service) scheduleResumeRoute(w http.ResponseWriter, r *http.Request, bo
 }
 
 // cancelScheduleResumeRoute is DELETE /api/herdr/schedule-resume?pane_id=...
+// and POST /api/herdr/cancel-resume {pane_id}.
 func (s *Service) cancelScheduleResumeRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	pane := ""
 	if q, ok := query(r); ok {
@@ -1196,7 +1205,7 @@ func (s *Service) cancelScheduleResumeRoute(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if pane == "" {
-		rpcError(w, r, 400, "bad_request", "expected ?pane_id=")
+		rpcError(w, r, 400, "bad_request", "expected ?pane_id= or {pane_id}")
 		return nil
 	}
 	if s.Runtime == nil || s.Runtime.Resume == nil {
@@ -1205,6 +1214,38 @@ func (s *Service) cancelScheduleResumeRoute(w http.ResponseWriter, r *http.Reque
 	cancelled := s.Runtime.Resume.Cancel(pane)
 	o := jsonx.NewObject()
 	o.Set("cancelled", cancelled)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// resumeNowRoute is POST /api/herdr/resume-now: cancels any scheduled snooze
+// and immediately sends "Continue" (unless send: false for manual wake).
+func (s *Service) resumeNowRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane, _ := b.Val("pane_id").(string)
+	if pane == "" {
+		rpcError(w, r, 400, "bad_request", "expected {pane_id, text?, send?}")
+		return nil
+	}
+	if s.Runtime == nil || s.Runtime.Resume == nil {
+		return httpx.ErrDefer
+	}
+	text, _ := b.Val("text").(string)
+	text = strings.TrimSpace(text)
+	sendPrompt := true
+	if v, has := b.Get("send"); has && v == false {
+		sendPrompt = false
+	}
+	had, err := s.Runtime.Resume.ResumeNow(pane, text, sendPrompt)
+	if err != nil {
+		return hubFailed(w, r, err)
+	}
+	o := jsonx.NewObject()
+	o.Set("resumed", true)
+	o.Set("had_schedule", had)
 	httpx.JSON(w, r, 200, o)
 	return nil
 }

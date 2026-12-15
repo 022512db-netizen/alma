@@ -1093,7 +1093,8 @@
             "highRiskOnly": "工具模型评为低危或中危的命令直接运行",
             "windowsShell": "Bash 工具运行命令所用的 Shell",
             "trayIconStyle": "Windows 系统托盘中显示的图标样式",
-            "titleInstructions": "工具模型为对话命名的方式"
+            "titleInstructions": "工具模型为对话命名的方式",
+            "autoResumeUsageLimit": "触发用量上限或限流后自动将对话移入延后列表，并在额度重置时自动发送继续"
         },
         "language": "语言",
         "theme": "主题",
@@ -1439,7 +1440,8 @@
                 "title": "隐私",
                 "enable": "启用匿名分析",
                 "enableDesc": "发送匿名使用数据以帮助改进 Alma。不会收集任何个人数据或对话内容。关闭后将停止所有遥测上报。"
-            }
+            },
+            "autoResumeUsageLimit": "触发限流后自动延后并恢复"
         },
         "toolModel": {
             "title": "工具模型",
@@ -4061,7 +4063,8 @@
             "wake": "现在唤醒",
             "back": "暂缓结束",
             "backMany": "{{count}} 个对话暂缓结束",
-            "open": "打开"
+            "open": "打开",
+            "soon": "即将"
         },
         "regenerateTitleFailed": "无法重新生成标题",
         "regenerateTitleEmpty": "还没有可命名的内容：这个会话还没有消息",
@@ -6706,7 +6709,8 @@
             "dismiss": "手动处理",
             "disconnectedTitle": "{{name}} 已断开，需恢复",
             "resume": "恢复 {{name}}",
-            "resumeAndSend": "恢复并发送"
+            "resumeAndSend": "恢复并发送",
+            "snoozedResumesIn": "已暂缓 · {{in}} 后自动继续（{{time}}）"
         },
         "page": {
             "pick": "{{name}} 上的 Agent",
@@ -7058,6 +7062,15 @@
             "updateFailed": "更新分组失败：{{error}}",
             "renameFailed": "重命名分组失败：{{error}}",
             "dissolveFailed": "解散分组失败：{{error}}"
+        },
+        "snooze": {
+            "resumesIn": "已暂缓 · {{in}} 后继续",
+            "wakesIn": "已暂缓 · {{in}} 后唤醒",
+            "resumeNow": "立即继续",
+            "cancel": "取消暂缓",
+            "resumeFailed": "无法继续：{{error}}",
+            "cancelFailed": "无法取消暂缓：{{error}}",
+            "snoozeFailed": "无法暂缓：{{error}}"
         }
     },
     "themePicker": {

@@ -856,6 +856,41 @@ final class AgentsModel {
         restarts[paneID] = nil
     }
 
+    func scheduleResume(_ pane: HerdrPane, sendAt: Date, text: String? = nil, reason: String = "usage_limit") async throws {
+        var body: [String: JSONValue] = [
+            "pane_id": .string(pane.id),
+            "send_at": .number(sendAt.timeIntervalSince1970 * 1000),
+            "reason": .string(reason),
+        ]
+        if let text, !text.isEmpty { body["text"] = .string(text) }
+        let r = try await backend.post("/api/herdr/schedule-resume", json: .object(body))
+        if let e = r.json?["error"] {
+            throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string)
+        }
+        guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+    }
+
+    func cancelScheduledResume(_ pane: HerdrPane) async throws {
+        let r = try await backend.post("/api/herdr/cancel-resume", json: .object(["pane_id": .string(pane.id)]))
+        if let e = r.json?["error"] {
+            throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string)
+        }
+        guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+    }
+
+    func resumeNow(_ pane: HerdrPane, text: String? = nil, sendPrompt: Bool = true) async throws {
+        var body: [String: JSONValue] = [
+            "pane_id": .string(pane.id),
+            "send": .bool(sendPrompt),
+        ]
+        if let text, !text.isEmpty { body["text"] = .string(text) }
+        let r = try await backend.post("/api/herdr/resume-now", json: .object(body))
+        if let e = r.json?["error"] {
+            throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string)
+        }
+        guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+    }
+
     /// Where the "Restarted" line goes: after the last chat item seen when
     /// the restart began.
     func anchorRestart(_ paneID: String, after itemID: String?) {

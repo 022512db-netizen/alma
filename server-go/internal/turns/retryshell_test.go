@@ -59,6 +59,24 @@ func TestPublicGenerationError(t *testing.T) {
 	if w, ok := usageLimitResetFromText("try again before 18:00 UTC+8", float64(now.UnixMilli())); !ok || w != "2027-01-15T10:00:00.000Z" {
 		t.Errorf("usageLimitResetFromText: %q %v", w, ok)
 	}
+	if w, ok := usageLimitResetFromText("rate limit reached, resets in 2h 15m", float64(now.UnixMilli())); !ok || w != "2027-01-15T10:15:00.000Z" {
+		t.Errorf("usageLimitResetFromText relative: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("Retry-After: 120", float64(now.UnixMilli())); !ok || w != "2027-01-15T08:02:00.000Z" {
+		t.Errorf("usageLimitResetFromText retry-after: %q %v", w, ok)
+	}
+	if w, ok := usageLimitResetFromText("resets 11:30am (America/Los_Angeles)", float64(now.UnixMilli())); !ok || w != "2027-01-15T19:30:00.000Z" {
+		t.Errorf("usageLimitResetFromText IANA: %q %v", w, ok)
+	}
+	// 429 error with reset text in body extracts resetAt even without Retry-After header.
+	rateErr := publicGenerationError(&nodebridge.TurnError{
+		Message:      "429 Too Many Requests: resets in 30m",
+		StatusCode:   429,
+		ResponseBody: `{"error":{"message":"Too many requests, resets in 30m","type":"rate_limit_error"}}`,
+	}, now)
+	if rateErr.Val("resetAt") != "2027-01-15T08:30:00.000Z" {
+		t.Errorf("publicGenerationError 429 text resetAt = %v", rateErr.Val("resetAt"))
+	}
 }
 
 // TestSurrogateCutMatchesNode pins the .slice cuts against Node's output

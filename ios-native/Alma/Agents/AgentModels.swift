@@ -121,6 +121,64 @@ struct HerdrTab: Identifiable, Hashable, Sendable {
     var displayName: String { isNamed ? label : String(localized: "Tab \(number)") }
 }
 
+struct HerdrUsageLimit: Hashable, Sendable {
+    var message: String
+    var resetText: String?
+    var resetAt: Date?
+
+    init?(_ j: JSONValue?) {
+        guard let j, let message = j["message"]?.string, !message.isEmpty else { return nil }
+        self.message = message
+        resetText = j["reset_text"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        resetAt = j["reset_at"]?.double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+    }
+}
+
+struct HerdrScheduledResume: Hashable, Sendable {
+    var sendAt: Date
+    var text: String
+    var auto: Bool
+    var reason: String
+    var snoozedAt: Date?
+
+    var isManualWakeOnly: Bool { reason == "manual" && text.isEmpty }
+
+    init?(_ j: JSONValue?) {
+        guard let j, let ms = j["send_at"]?.double, ms > 0 else { return nil }
+        sendAt = Date(timeIntervalSince1970: ms / 1000)
+        text = j["text"]?.string ?? ""
+        auto = j["auto"]?.bool ?? false
+        let r = j["reason"]?.string ?? ""
+        reason = r.isEmpty ? "usage_limit" : r
+        snoozedAt = j["snoozed_at"]?.double.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0 / 1000) : nil }
+    }
+}
+
+enum HerdrSnoozeFormat {
+    static func countdown(until: Date, now: Date = .now) -> String {
+        let secs = until.timeIntervalSince(now)
+        if secs <= 0 { return String(localized: "soon") }
+        if secs < 60 { return "\(max(1, Int(secs.rounded())))s" }
+        let totalMin = Int((secs + 30) / 60)
+        if totalMin < 60 { return "\(totalMin)m" }
+        let totalHours = totalMin / 60
+        let remMin = totalMin % 60
+        if totalHours < 24 {
+            return remMin == 0 ? "\(totalHours)h" : "\(totalHours)h \(remMin)m"
+        }
+        let days = totalHours / 24
+        let remHours = totalHours % 24
+        return remHours == 0 ? "\(days)d" : "\(days)d \(remHours)h"
+    }
+
+    static func subtitle(until: Date, autoResume: Bool, now: Date = .now) -> String {
+        let cd = countdown(until: until, now: now)
+        return autoResume
+            ? String(localized: "Snoozed · resumes in \(cd)")
+            : String(localized: "Snoozed · wakes in \(cd)")
+    }
+}
+
 struct HerdrPane: Identifiable, Hashable, Sendable {
     var id: String
     var workspaceID: String
@@ -162,6 +220,15 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Per-pane permission mode: "ask" (confirm each time) or "bypass" (full access).
     /// Nil for unsupported agents or an older host.
     var permissionMode: String? = nil
+    /// Provider/plan quota limit detected on this pane.
+    var usageLimit: HerdrUsageLimit?
+    /// Server-side scheduled auto-resume or manual snooze on this pane.
+    var scheduledResume: HerdrScheduledResume?
+
+    func isSnoozed(at now: Date = .now) -> Bool {
+        guard let sr = scheduledResume else { return false }
+        return sr.sendAt > now
+    }
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -186,6 +253,8 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         machineID = j["machine_id"]?.string
         parentPaneID = j["parent_pane_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "bypass" ? $0 : nil }
+        usageLimit = HerdrUsageLimit(j["usage_limit"])
+        scheduledResume = HerdrScheduledResume(j["scheduled_resume"])
     }
 
     /// The terminal as one key across computers (its core and its address
@@ -559,12 +628,12 @@ struct HerdrSnapshot: Equatable, Sendable {
         return out
     }
 
-    /// Agents waiting on the user, most urgent first.
+    /// Agents waiting on the user, most urgent first (snoozed panes stay out).
     var needsYou: [HerdrPane] {
-        panes.filter { ($0.agent != nil && $0.agentStatus.needsYou) || $0.exited }.sorted { $0.urgency < $1.urgency }
+        panes.filter { !$0.isSnoozed() && (($0.agent != nil && $0.agentStatus.needsYou) || $0.exited) }.sorted { $0.urgency < $1.urgency }
     }
 
-    var anyBlocked: Bool { panes.contains { $0.agent != nil && $0.agentStatus == .blocked } }
+    var anyBlocked: Bool { panes.contains { !$0.isSnoozed() && $0.agent != nil && $0.agentStatus == .blocked } }
 
     /// When the tab's chat last moved: its latest pane's.
     func lastActive(of tab: HerdrTab) -> Date? {

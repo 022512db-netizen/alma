@@ -60,11 +60,13 @@ import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineLis
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import { parsePermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
 import {
+    isBillingQuotaWithoutReset,
     parseScreenDisconnected,
     parseScreenUsageLimit,
     sameDisconnected,
     sameUsageLimit,
     transcriptUsageLimit,
+    usageLimitIncidentKey,
     type DisconnectedInfo,
     type UsageLimitInfo,
 } from './pane-health';
@@ -473,6 +475,8 @@ export interface HerdrOptions {
     ) => Promise<{ summaries: Record<string, unknown>; pending: string[] }>;
     /** Settings → General → Use Herdr: off, Herdr Core is not started with Alma (Discord: OverStep). */
     herdrEnabled?: () => boolean;
+    /** Settings → General → Resume after usage limits (general.autoResumeUsageLimit), on unless turned off. */
+    autoResumeOn?: () => boolean;
     /** The personal agent's main conversation: it follows the chats of boards set to `follow`. */
     mainThread?: () => string | null;
 }
@@ -649,8 +653,23 @@ export class HerdrService {
             trLimit?: UsageLimitInfo | null;
         }
     >();
-    /** Scheduled auto-resume sends for usage-limited panes. */
-    private readonly scheduledResumes = new Map<string, { send_at: number; text: string; timer: NodeJS.Timeout }>();
+    /** Scheduled auto-resume sends and snoozes for Herdr panes. */
+    private readonly scheduledResumes = new Map<
+        string,
+        {
+            send_at: number;
+            text: string;
+            auto: boolean;
+            reason: 'usage_limit' | 'manual';
+            incident_key: string;
+            snoozed_at: number;
+            timer: NodeJS.Timeout;
+        }
+    >();
+    private readonly dismissedResumeIncidents = new Map<string, string>();
+    private readonly firedResumeIncidents = new Map<string, string>();
+    private readonly autoResumeRuns = new Map<string, number>();
+    private readonly scheduledResumesFile: string | null;
     /** Snapshots of the worktrees agents work in, for rewinding code (checkpoints.ts). */
     readonly checkpoints: HerdrCheckpoints;
     /** One rewind per pane at a time. */
@@ -813,6 +832,8 @@ export class HerdrService {
         if (options.onTaskStopped) setInterval(() => void this.checkIdle(), 5 * 60_000).unref();
         this.phoneSeenFile = path.join(options.dataDir, 'phone-seen');
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
+        this.scheduledResumesFile = options.dataDir ? path.join(options.dataDir, 'scheduled-resumes.json') : null;
+        this.loadScheduledResumes();
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.setPaneExtras((id, rawPane) => {
             // A sleeping chat shows its agent and session as they were.
@@ -907,7 +928,11 @@ export class HerdrService {
             // computers of one hc mesh lists it once (core-ids.ts, X: @Orz_C).
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
             const health = this.paneHealthOf(id, pane);
-            const schedResume = this.scheduledResumeOf(id);
+            let schedResume =
+                !health.disc && health.limit && p.agent_status !== 'working' && !runs && !asks
+                    ? this.observeUsageLimit(id, health.limit)
+                    : null;
+            if (!schedResume) schedResume = this.scheduledResumeOf(id);
             const permMode = this.panePermissionMode(id, pane);
             if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !permMode)
                 return undefined;
@@ -952,7 +977,7 @@ export class HerdrService {
             if (message.type === 'status') {
                 this.used(message.change.pane_id);
                 this.statusChanged(message.change);
-                if (message.change.to === 'working') this.cancelScheduledResume(message.change.pane_id);
+                if (message.change.to === 'working') this.cancelScheduledResumeBecauseWorking(message.change.pane_id);
             }
             if (message.type === 'snapshot') {
                 this.announceMigrate();
@@ -1409,6 +1434,7 @@ export class HerdrService {
         if (!this.phoneSeen || !this.options.onAgentNeedsYou) return;
         if (!pushable) return;
         if (this.mutes.has(change.workspace_id, change.tab_id)) return;
+        if (this.isPaneSnoozed(change.pane_id)) return;
         const send = this.options.onAgentNeedsYou;
         // Every computer of an hc mesh sees this terminal: the phone takes
         // it from the one it lives on, as one notification (X: @Orz_C).
@@ -1801,13 +1827,23 @@ export class HerdrService {
                 }
             }
         }
+        if (this.isPaneSnoozed(change.pane_id)) return;
         // A yes/no question can be answered from the lock screen.
-        const [prompt, title] = await Promise.all([
+        const [screenText, title] = await Promise.all([
             this.call('pane.read', { pane_id: change.pane_id, source: 'visible', format: 'text' }, 2_000)
-                .then(r => permissionPrompt((r as { read?: { text?: string } }).read?.text ?? ''))
+                .then(r => (r as { read?: { text?: string } }).read?.text ?? '')
                 .catch(() => null),
             turnTitle,
         ]);
+        if (screenText !== null) {
+            const lim = parseScreenUsageLimit(screenText, Date.now());
+            if (lim && this.observeUsageLimit(change.pane_id, lim)) {
+                this.hub.redecorate();
+                return;
+            }
+        }
+        if (this.isPaneSnoozed(change.pane_id)) return;
+        const prompt = screenText !== null ? permissionPrompt(screenText) : null;
         const snap = this.hub.currentSnapshot() as AlertSnapshot | null;
         const what = prompt ? prompt.question : 'Needs your input';
         send({
@@ -1939,41 +1975,243 @@ export class HerdrService {
         this.paneHealthCache.delete(paneId);
     }
 
-    scheduledResumeOf(paneId: string): { send_at: number; text: string } | null {
+    private isPaneSnoozed(paneId: string): boolean {
         const e = this.scheduledResumes.get(paneId);
-        return e ? { send_at: e.send_at, text: e.text } : null;
+        return Boolean(e && e.send_at > Date.now());
     }
-    scheduleResume(paneId: string, sendAt: number, text = 'Continue'): { send_at: number; text: string } {
+    scheduledResumeOf(paneId: string): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } | null {
+        const e = this.scheduledResumes.get(paneId);
+        if (!e) return null;
+        return {
+            send_at: e.send_at,
+            text: e.text,
+            ...(e.auto ? { auto: true } : {}),
+            reason: e.reason,
+            ...(e.snoozed_at ? { snoozed_at: e.snoozed_at } : {}),
+        };
+    }
+
+    private autoResumeEnabled(): boolean {
+        try {
+            return this.options.autoResumeOn?.() ?? true;
+        } catch {
+            return true;
+        }
+    }
+
+    private saveScheduledResumes(): void {
+        if (!this.scheduledResumesFile) return;
+        const items = [...this.scheduledResumes.entries()].map(([pane_id, e]) => ({
+            pane_id,
+            send_at: e.send_at,
+            text: e.text,
+            auto: e.auto,
+            reason: e.reason,
+            incident_key: e.incident_key,
+            snoozed_at: e.snoozed_at,
+        }));
+        try {
+            fs.mkdirSync(path.dirname(this.scheduledResumesFile), { recursive: true });
+            const tmp = `${this.scheduledResumesFile}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify({ items }), 'utf8');
+            fs.renameSync(tmp, this.scheduledResumesFile);
+        } catch {
+            /* persistence is best-effort */
+        }
+    }
+
+    private loadScheduledResumes(): void {
+        if (!this.scheduledResumesFile || !fs.existsSync(this.scheduledResumesFile)) return;
+        try {
+            const raw = JSON.parse(fs.readFileSync(this.scheduledResumesFile, 'utf8')) as {
+                items?: Array<{
+                    pane_id?: string;
+                    send_at?: number;
+                    text?: string;
+                    auto?: boolean;
+                    reason?: string;
+                    incident_key?: string;
+                    snoozed_at?: number;
+                }>;
+            };
+            const now = Date.now();
+            const staleGraceMs = 12 * 3_600_000;
+            let dirty = false;
+            for (const it of raw.items ?? []) {
+                if (!it.pane_id || typeof it.send_at !== 'number' || it.send_at <= 0) continue;
+                if (it.send_at <= now - staleGraceMs) {
+                    dirty = true;
+                    continue;
+                }
+                const reason: 'usage_limit' | 'manual' = it.reason === 'manual' ? 'manual' : 'usage_limit';
+                const text = typeof it.text === 'string' ? it.text : reason === 'manual' ? '' : 'Continue';
+                const delay = Math.min(Math.max(it.send_at - now, 5_000), 2_147_483_647);
+                this.armScheduledResumeEntry(it.pane_id, {
+                    send_at: it.send_at,
+                    text,
+                    auto: !!it.auto,
+                    reason,
+                    incident_key: typeof it.incident_key === 'string' ? it.incident_key : '',
+                    snoozed_at: typeof it.snoozed_at === 'number' ? it.snoozed_at : now,
+                }, delay);
+            }
+            if (dirty) this.saveScheduledResumes();
+        } catch {
+            /* ignore corrupt resume file */
+        }
+    }
+
+    private armScheduledResumeEntry(
+        paneId: string,
+        data: { send_at: number; text: string; auto: boolean; reason: 'usage_limit' | 'manual'; incident_key: string; snoozed_at: number },
+        delayMs: number
+    ): void {
         const prev = this.scheduledResumes.get(paneId);
         if (prev) clearTimeout(prev.timer);
-        const target = Math.max(sendAt, Date.now() + 1_000);
-        const delay = Math.min(target - Date.now(), 2_147_483_647);
         const entry = {
-            send_at: target,
-            text,
+            ...data,
             timer: setTimeout(() => {
-                const cur = this.scheduledResumes.get(paneId);
-                if (!cur || cur !== entry) return;
-                this.scheduledResumes.delete(paneId);
-                this.hub.redecorate();
-                void this.call('agent.prompt', { target: paneId, text }, 15_000).catch(err => {
-                    console.warn(`[herdr] scheduled resume ${paneId} failed:`, err instanceof Error ? err.message : String(err));
-                });
-            }, delay),
+                this.fireScheduledResume(paneId, entry);
+            }, delayMs),
         };
         entry.timer.unref?.();
         this.scheduledResumes.set(paneId, entry);
+    }
+
+    private fireScheduledResume(
+        paneId: string,
+        entry: { send_at: number; text: string; auto: boolean; reason: 'usage_limit' | 'manual'; incident_key: string; snoozed_at: number; timer: NodeJS.Timeout }
+    ): void {
+        const cur = this.scheduledResumes.get(paneId);
+        if (!cur || cur !== entry) return;
+        this.scheduledResumes.delete(paneId);
+        if (entry.incident_key) this.firedResumeIncidents.set(paneId, entry.incident_key);
+        if (entry.auto) this.autoResumeRuns.set(paneId, (this.autoResumeRuns.get(paneId) ?? 0) + 1);
+        this.saveScheduledResumes();
+        this.clearPaneHealth(paneId);
         this.hub.redecorate();
-        return { send_at: target, text };
+        if (entry.reason === 'manual' && !entry.text) return;
+        const pane = this.paneSession(paneId) as (PaneSession & { agent_status?: string }) | null;
+        if (pane?.agent_status === 'working') return;
+        if (entry.text) {
+            void this.call('agent.prompt', { target: paneId, text: entry.text }, 15_000).catch(err => {
+                console.warn(`[herdr] scheduled resume ${paneId} failed:`, err instanceof Error ? err.message : String(err));
+            });
+        }
+    }
+
+    scheduleResume(
+        paneId: string,
+        sendAt: number,
+        text = 'Continue',
+        opts?: { auto?: boolean; reason?: 'usage_limit' | 'manual'; incidentKey?: string }
+    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } {
+        const reason: 'usage_limit' | 'manual' = opts?.reason === 'manual' ? 'manual' : 'usage_limit';
+        const effectiveText = reason === 'manual' ? text : text || 'Continue';
+        const now = Date.now();
+        const target = Math.max(sendAt, now + 1_000);
+        const delay = Math.min(target - now, 2_147_483_647);
+        if (!opts?.auto) this.dismissedResumeIncidents.delete(paneId);
+        this.armScheduledResumeEntry(
+            paneId,
+            {
+                send_at: target,
+                text: effectiveText,
+                auto: !!opts?.auto,
+                reason,
+                incident_key: opts?.incidentKey ?? '',
+                snoozed_at: now,
+            },
+            delay
+        );
+        this.saveScheduledResumes();
+        this.hub.redecorate();
+        return this.scheduledResumeOf(paneId)!;
+    }
+
+    observeUsageLimit(
+        paneId: string,
+        info: UsageLimitInfo | null | undefined
+    ): { send_at: number; text: string; auto?: boolean; reason: 'usage_limit' | 'manual'; snoozed_at?: number } | null {
+        if (!paneId || !info) return null;
+        if (!this.autoResumeEnabled() || isBillingQuotaWithoutReset(info)) return this.scheduledResumeOf(paneId);
+        const existing = this.scheduledResumeOf(paneId);
+        if (existing) return existing;
+        const incKey = usageLimitIncidentKey(info);
+        if (incKey && (this.dismissedResumeIncidents.get(paneId) === incKey || this.firedResumeIncidents.get(paneId) === incKey)) {
+            return null;
+        }
+        const now = Date.now();
+        const marginMs = 30_000;
+        const maxWaitMs = 8 * 24 * 3_600_000;
+        let sendAt: number;
+        if (info.reset_at && info.reset_at > now && info.reset_at - now <= maxWaitMs) {
+            sendAt = info.reset_at + marginMs;
+        } else if (info.reset_at && info.reset_at > 0 && info.reset_at <= now) {
+            sendAt = now + marginMs;
+        } else {
+            const runs = this.autoResumeRuns.get(paneId) ?? 0;
+            if (runs >= 3) return null;
+            const backoffs = [5 * 60_000, 15 * 60_000, 45 * 60_000];
+            sendAt = now + backoffs[Math.min(runs, backoffs.length - 1)];
+        }
+        const delay = Math.min(Math.max(sendAt - now, 1_000), 2_147_483_647);
+        this.armScheduledResumeEntry(
+            paneId,
+            {
+                send_at: sendAt,
+                text: 'Continue',
+                auto: true,
+                reason: 'usage_limit',
+                incident_key: incKey,
+                snoozed_at: now,
+            },
+            delay
+        );
+        this.saveScheduledResumes();
+        console.log(`[herdr] auto-snoozed ${paneId} until ${new Date(sendAt).toISOString()} (incident=${incKey})`);
+        return this.scheduledResumeOf(paneId);
     }
 
     cancelScheduledResume(paneId: string): boolean {
         const prev = this.scheduledResumes.get(paneId);
         if (!prev) return false;
         clearTimeout(prev.timer);
+        if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, prev.incident_key);
         this.scheduledResumes.delete(paneId);
+        this.saveScheduledResumes();
         this.hub.redecorate();
         return true;
+    }
+
+    cancelScheduledResumeBecauseWorking(paneId: string): boolean {
+        const prev = this.scheduledResumes.get(paneId);
+        this.dismissedResumeIncidents.delete(paneId);
+        this.firedResumeIncidents.delete(paneId);
+        this.autoResumeRuns.delete(paneId);
+        if (!prev) return false;
+        clearTimeout(prev.timer);
+        this.scheduledResumes.delete(paneId);
+        this.saveScheduledResumes();
+        this.hub.redecorate();
+        return true;
+    }
+
+    async resumeNow(paneId: string, text?: string, sendPrompt = true): Promise<{ hadSchedule: boolean }> {
+        const prev = this.scheduledResumes.get(paneId);
+        const hadSchedule = !!prev;
+        if (prev) {
+            clearTimeout(prev.timer);
+            if (prev.incident_key) this.dismissedResumeIncidents.set(paneId, prev.incident_key);
+            this.scheduledResumes.delete(paneId);
+            this.saveScheduledResumes();
+        }
+        this.clearPaneHealth(paneId);
+        this.hub.redecorate();
+        if (!sendPrompt) return { hadSchedule };
+        const prompt = (text && text.trim()) || prev?.text || 'Continue';
+        await this.call('agent.prompt', { target: paneId, text: prompt }, 15_000);
+        return { hadSchedule };
     }
 
     private paneHealthOf(
@@ -5133,22 +5371,40 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     app.post('/api/herdr/schedule-resume', (req: Request, res: Response) => {
         const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
         const sendAt = typeof req.body?.send_at === 'number' ? req.body.send_at : 0;
-        const text = typeof req.body?.text === 'string' && req.body.text.trim() ? req.body.text.trim() : 'Continue';
+        const reason: 'usage_limit' | 'manual' = req.body?.reason === 'manual' ? 'manual' : 'usage_limit';
+        const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        const text = rawText || (reason === 'manual' ? '' : 'Continue');
         if (!pane || !Number.isFinite(sendAt) || sendAt <= 0) {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, send_at, text?}' } });
+            return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, send_at, text?, reason?}' } });
         }
-        const result = svc.scheduleResume(pane, sendAt, text);
+        const result = svc.scheduleResume(pane, sendAt, text, { reason });
         res.json({ result });
     });
 
-    app.delete('/api/herdr/schedule-resume', (req: Request, res: Response) => {
+    const cancelResumeHandler = (req: Request, res: Response) => {
         const pane =
             (typeof req.query.pane_id === 'string' && req.query.pane_id) ||
             (typeof req.query.pane === 'string' && req.query.pane) ||
             (typeof req.body?.pane_id === 'string' && req.body.pane_id) ||
             '';
-        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane_id=' } });
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane_id= or {pane_id}' } });
         res.json({ cancelled: svc.cancelScheduledResume(pane) });
+    };
+    app.delete('/api/herdr/schedule-resume', cancelResumeHandler);
+    app.post('/api/herdr/cancel-resume', cancelResumeHandler);
+
+    app.post('/api/herdr/resume-now', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, text?, send?}' } });
+        const text = typeof req.body?.text === 'string' ? req.body.text.trim() : undefined;
+        const sendPrompt = req.body?.send !== false;
+        try {
+            const { hadSchedule } = await svc.resumeNow(pane, text, sendPrompt);
+            res.json({ resumed: true, had_schedule: hadSchedule });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
     });
 
     // Rewinding a chat to before one of the user's messages, as Claude Code's /rewind (rewind.ts).

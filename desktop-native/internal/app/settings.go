@@ -479,6 +479,7 @@ var settingsDefaults = map[string]any{
 	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
 	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
 	"general.herdrRecaps":              true, // electron/herdr/send-skill.ts recapsOn: default on
+	"general.autoResumeUsageLimit":     true, // electron/herdr/send-skill.ts autoResumeUsageLimitOn: default on
 	"general.herdrEnabled":             true, // hds_off.go: default on
 	"general.almaEnabled":              true, // hds_off.go: default on
 	"advanced.rtkEnabled":              true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on

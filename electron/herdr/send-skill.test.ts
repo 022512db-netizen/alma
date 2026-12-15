@@ -2,7 +2,19 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
-import { agentSkillDirs, agentSkillsOn, herdrEnabledOn, installManagedSkill, installSendSkill, MARKER, recapsOn, removeManagedSkill, SEND_SKILL, SEND_SKILL_NAME } from './send-skill';
+import {
+    agentSkillDirs,
+    agentSkillsOn,
+    autoResumeUsageLimitOn,
+    herdrEnabledOn,
+    installManagedSkill,
+    installSendSkill,
+    MARKER,
+    recapsOn,
+    removeManagedSkill,
+    SEND_SKILL,
+    SEND_SKILL_NAME,
+} from './send-skill';
 
 describe('send skill', () => {
     const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'send-skill-'));
@@ -70,6 +82,13 @@ describe('send skill', () => {
         expect(recapsOn(undefined)).toBe(true);
         expect(recapsOn({ general: { herdrRecaps: true } })).toBe(true);
         expect(recapsOn({ general: { herdrRecaps: false } })).toBe(false);
+    });
+
+    it('auto-resume after usage limits is on unless Settings → General turned it off (Discord: chumyin)', () => {
+        expect(autoResumeUsageLimitOn({})).toBe(true);
+        expect(autoResumeUsageLimitOn(undefined)).toBe(true);
+        expect(autoResumeUsageLimitOn({ general: { autoResumeUsageLimit: true } })).toBe(true);
+        expect(autoResumeUsageLimitOn({ general: { autoResumeUsageLimit: false } })).toBe(false);
     });
 
     it("turned off, takes away the copies Alma wrote and leaves the user's own", () => {

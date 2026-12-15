@@ -100,6 +100,8 @@ type activeGen struct {
 	startedAt       int64
 	lastActivityAt  int64
 	retryCount      int
+	limitRetries    int
+	snoozedUntil    int64 // Unix ms while snoozed on a usage/rate limit
 	runID           string
 	attemptID       string
 	settling        bool
@@ -319,6 +321,9 @@ func (s *Service) threadCronFor(id string) (bool, string) {
 }
 
 func (s *Service) evaluateRun(info *activeGen, now int64) *verdict {
+	if info.snoozedUntil > 0 && now < info.snoozedUntil+60_000 {
+		return nil
+	}
 	limit := resolveTimeoutSeconds(get(s.getJob(info.jobID), "payload"), s.readSettings())
 	return evaluateActiveGeneration(info, now, limit, func() bool { return s.threadGenerating(info.threadID) })
 }

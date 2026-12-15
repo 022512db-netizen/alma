@@ -95,14 +95,18 @@ var (
 
 	// High-signal usage limit banners printed by coding agents. Deliberately
 	// specific so ordinary code/discussion mentioning "usage limit" never matches.
-	reUsageLimitStrong = regexp.MustCompile(`(?i)(?:^|[\s■⚠✕✗•·│])(?:you['’]ve hit your (?:(?:weekly|daily|5-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:weekly|daily|5-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|weekly limit reached\b|usage_limit_reached\b)`)
-	reUsageLimitError  = regexp.MustCompile(`(?i)(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:weekly |daily )?(?:usage )?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota))`)
-	reScreenLimitMark  = regexp.MustCompile(`(?i)^(?:[■⚠✕✗!]\s*|error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests).*)`)
+	reUsageLimitStrong = regexp.MustCompile(`(?i)(?:^|[\s■⚠✕✗•·│:])(?:you['’]ve hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|weekly limit reached\b|usage_limit_reached\b)`)
+	reUsageLimitError  = regexp.MustCompile(`(?i)(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many))`)
+	reScreenLimitMark  = regexp.MustCompile(`(?i)^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|429\b|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)`)
+	reBillingQuota     = regexp.MustCompile(`(?i)(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)`)
 
 	// Reset time extraction patterns.
-	reResetIn   = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)\s*)?(?:(\d+)\s*(?:minutes?|mins?|m)\s*)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
-	reResetAt   = regexp.MustCompile(`(?i)\b(?:try again\s+at|resets?(?:\s+at)?)\s+([A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*\(([^)]+)\))?`)
-	reOrdSuffix = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
+	reRetryAfterHTTP = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
+	reRetryAfterDur  = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
+	reResetIn        = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
+	reResetAt        = regexp.MustCompile(`(?i)\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
+	reFixedZone      = regexp.MustCompile(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
+	reOrdSuffix      = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
 
 	// PowerShell and Windows prompts (e.g. "PS C:\Users\foo>", "C:\Users\foo>").
 	reWinShellPrompt = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
@@ -135,12 +139,69 @@ func isHealthRule(s string) bool {
 	return true
 }
 
+// parseZoneLocation resolves an IANA zone ("America/Los_Angeles") or a
+// fixed UTC/GMT offset ("UTC+8", "GMT-5:30", "Z").
+func parseZoneLocation(tzName string) *time.Location {
+	tz := strings.TrimSpace(tzName)
+	if tz == "" {
+		return nil
+	}
+	if strings.EqualFold(tz, "Z") || strings.EqualFold(tz, "UTC") || strings.EqualFold(tz, "GMT") {
+		return time.UTC
+	}
+	if m := reFixedZone.FindStringSubmatch(tz); m != nil {
+		if m[1] == "" {
+			return time.UTC
+		}
+		h, _ := strconv.Atoi(m[2])
+		min := 0
+		if m[3] != "" {
+			min, _ = strconv.Atoi(m[3])
+		}
+		off := (h*60 + min) * 60
+		if m[1] == "-" {
+			off = -off
+		}
+		return time.FixedZone(tz, off)
+	}
+	if loaded, err := time.LoadLocation(tz); err == nil {
+		return loaded
+	}
+	return nil
+}
+
 // ParseResetTime extracts a human reset string and Unix ms timestamp from a
-// usage-limit notice such as "or try again at 3:06 PM." or
-// "resets 5am (Asia/Shanghai)" or "try again in 15 minutes".
+// usage-limit notice such as "or try again at 3:06 PM.",
+// "resets 11:30am (America/Los_Angeles)", "resets in 2h 15m", or
+// "retry-after: 120".
 func ParseResetTime(text string, now time.Time) (string, int64) {
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if m := reRetryAfterHTTP.FindStringSubmatch(text); m != nil {
+		if t, err := time.Parse(time.RFC1123, strings.TrimSpace(m[1])); err == nil {
+			return t.In(now.Location()).Format("3:04 PM"), t.UnixMilli()
+		}
+	}
+	if m := reRetryAfterDur.FindStringSubmatch(text); m != nil {
+		if n, err := strconv.ParseFloat(m[1], 64); err == nil && n > 0 {
+			unit := strings.ToLower(m[2])
+			var d time.Duration
+			switch {
+			case unit == "ms":
+				d = time.Duration(math.Round(n)) * time.Millisecond
+			case strings.HasPrefix(unit, "h"):
+				d = time.Duration(math.Round(n*3600)) * time.Second
+			case strings.HasPrefix(unit, "m") && unit != "ms":
+				d = time.Duration(math.Round(n*60)) * time.Second
+			default:
+				d = time.Duration(math.Round(n*1000)) * time.Millisecond
+			}
+			if d > 0 {
+				target := now.Add(d)
+				return target.Format("3:04 PM"), target.UnixMilli()
+			}
+		}
 	}
 	if m := reResetIn.FindStringSubmatch(text); m != nil && (m[1] != "" || m[2] != "" || m[3] != "") {
 		var d time.Duration
@@ -170,13 +231,16 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 	}
 	raw := strings.TrimSpace(m[1])
 	tzName := strings.TrimSpace(m[2])
+	if tzName == "" {
+		tzName = strings.TrimSpace(m[3])
+	}
 	display := raw
 	if tzName != "" {
 		display = raw + " (" + tzName + ")"
 	}
 	loc := now.Location()
 	if tzName != "" {
-		if loaded, err := time.LoadLocation(tzName); err == nil {
+		if loaded := parseZoneLocation(tzName); loaded != nil {
 			loc = loaded
 		}
 	}
@@ -185,7 +249,20 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 	cleaned = strings.Join(strings.Fields(cleaned), " ")
 	upper := strings.ToUpper(cleaned)
 
-	// Full date + time formats ("Dec 16, 2026 3:06 PM", "December 16, 2026 3:06 PM", "Dec 16 3:06 PM").
+	// ISO-like date+time formats ("2026-12-16 11:30", "2026-12-16T11:30:00").
+	isoLayouts := []string{
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04",
+		"2006-01-02 15:04",
+	}
+	for _, layout := range isoLayouts {
+		if t, err := time.ParseInLocation(layout, cleaned, loc); err == nil {
+			return display, t.UnixMilli()
+		}
+	}
+
+	// Full date + time formats ("Dec 16, 2026 3:06 PM", "December 16, 2026 3:06 PM").
 	fullLayouts := []string{
 		"Jan 2, 2006 3:04 PM",
 		"Jan 2, 2006 3:04PM",
@@ -209,6 +286,13 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 		"Jan 2 3 PM",
 		"Jan 2 3PM",
 		"Jan 2 15:04",
+		"Jan 2, 3:04 PM",
+		"Jan 2, 3:04PM",
+		"Jan 2, 3 PM",
+		"Jan 2, 3PM",
+		"Jan 2, 15:04",
+		"January 2, 3:04 PM",
+		"January 2 3:04 PM",
 	}
 	for _, layout := range mdLayouts {
 		if t, err := time.ParseInLocation(layout, cleaned, loc); err == nil {
@@ -218,9 +302,16 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 			}
 			return display, cand.UnixMilli()
 		}
+		if t, err := time.ParseInLocation(layout, upper, loc); err == nil {
+			cand := time.Date(ref.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+			if cand.Before(ref.Add(-2 * time.Minute)) {
+				cand = cand.AddDate(1, 0, 0)
+			}
+			return display, cand.UnixMilli()
+		}
 	}
 
-	// Clock-only formats ("3:06 PM", "5am", "15:06").
+	// Clock-only formats ("3:06 PM", "11:30am", "5am", "15:06").
 	clockLayouts := []string{"3:04 PM", "3:04PM", "3 PM", "3PM", "15:04"}
 	for _, layout := range clockLayouts {
 		if t, err := time.ParseInLocation(layout, upper, loc); err == nil {
@@ -232,6 +323,27 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 		}
 	}
 	return display, 0
+}
+
+// IsBillingQuotaWithoutReset reports whether u looks like a billing/credits
+// exhaustion with no reset timestamp (waiting will not lift it).
+func IsBillingQuotaWithoutReset(u *UsageLimitInfo) bool {
+	return u != nil && u.ResetAt <= 0 && reBillingQuota.MatchString(u.Message)
+}
+
+// IncidentKey returns a stable key identifying one usage-limit incident on a
+// pane so cancelling or firing an auto-snooze does not re-arm on redecoration.
+func (u *UsageLimitInfo) IncidentKey() string {
+	if u == nil {
+		return ""
+	}
+	if u.ResetAt > 0 {
+		return "at:" + strconv.FormatInt(u.ResetAt/60_000, 10)
+	}
+	if u.ResetText != "" {
+		return "txt:" + strings.ToLower(strings.TrimSpace(u.ResetText))
+	}
+	return "msg:" + strings.ToLower(strings.TrimSpace(u.Message))
 }
 
 // ParseUsageLimitText inspects a single agent error/notice string (from a
@@ -310,7 +422,7 @@ func ParseScreenUsageLimit(screen string, now time.Time) *UsageLimitInfo {
 			continue
 		}
 		parts := []string{strings.TrimLeft(line, "■⚠✕✗•·│ ")}
-		for j := i + 1; j < len(tail) && j <= i+2; j++ {
+		for j := i + 1; j < len(tail) && j <= i+3; j++ {
 			next := tail[j]
 			if reSentPromptRow.MatchString(next) || strings.HasPrefix(next, "Tip:") {
 				break

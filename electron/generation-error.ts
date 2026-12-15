@@ -202,8 +202,13 @@ export function toPublicGenerationError(error: unknown, fallback = 'Generation f
         if (Array.isArray(record.errors)) queue.push(...record.errors);
     }
 
-    // A usage limit whose message alone says when it lifts (no headers, no body).
-    if (!resetAt && fatalProviderError(error) === 'usage-limit') resetAt = usageLimitResetFromText(`${providerMessage ?? ''}\n${message ?? ''}`);
+    // A rate/usage limit whose message alone says when it lifts (no headers, no body).
+    const rateKind = `${code ?? ''} ${type ?? ''}`.toLowerCase();
+    const isRateLimit =
+        statusCode === 429 ||
+        fatalProviderError(error) === 'usage-limit' ||
+        /rate_limit|ratelimit|usage_limit|quota|resource_exhausted|too_many_requests/.test(rateKind);
+    if (!resetAt && isRateLimit) resetAt = usageLimitResetFromText(`${providerMessage ?? ''}\n${message ?? ''}`);
 
     return {
         message: providerMessage ?? message ?? fallback,

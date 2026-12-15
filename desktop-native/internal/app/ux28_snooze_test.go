@@ -252,3 +252,44 @@ func TestUx28RowButton(t *testing.T) {
 		t.Fatal("t2 not snoozed")
 	}
 }
+
+func TestUx28UsageLimitRespectsAutoResumeSetting(t *testing.T) {
+	a, _ := liveApp()
+	a.goneThreads = map[string]bool{}
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	meta := json.RawMessage(`{"snoozedUntil":"` + future + `","snoozeReason":"usage_limit"}`)
+	a.threads = append(a.threads,
+		api.Thread{ID: "lim-on", Metadata: meta},
+		api.Thread{ID: "lim-off", Metadata: meta},
+		api.Thread{ID: "err-500", Metadata: meta},
+	)
+	a.ux28Scan(time.Now())
+
+	// Default (general.autoResumeUsageLimit enabled): 429 usage-limit error keeps thread snoozed.
+	a.ux28OnEvent(api.Event{
+		Type: "generation_error",
+		Data: json.RawMessage(`{"threadId":"lim-on","details":{"statusCode":429,"type":"rate_limit_error"}}`),
+	})
+	if !ux28Snoozed(a.threadByID("lim-on"), time.Now()) {
+		t.Fatalf("lim-on should remain snoozed when autoResumeUsageLimit is enabled")
+	}
+
+	// Non-limit 500 error still wakes early.
+	a.ux28OnEvent(api.Event{
+		Type: "generation_error",
+		Data: json.RawMessage(`{"threadId":"err-500","details":{"statusCode":500,"type":"server_error"}}`),
+	})
+	if ux28Snoozed(a.threadByID("err-500"), time.Now()) {
+		t.Fatalf("err-500 should wake early on non-limit error")
+	}
+
+	// When general.autoResumeUsageLimit is false, 429 wakes the snoozed thread early.
+	a.settingsTree = map[string]any{"general": map[string]any{"autoResumeUsageLimit": false}}
+	a.ux28OnEvent(api.Event{
+		Type: "generation_error",
+		Data: json.RawMessage(`{"threadId":"lim-off","details":{"statusCode":429,"type":"rate_limit_error"}}`),
+	})
+	if ux28Snoozed(a.threadByID("lim-off"), time.Now()) {
+		t.Fatalf("lim-off should wake early when autoResumeUsageLimit is disabled")
+	}
+}

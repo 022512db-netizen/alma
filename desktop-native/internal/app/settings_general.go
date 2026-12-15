@@ -101,6 +101,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
+			s.toggleRow(c, p, "settings-general-auto-resume-limit", "general.autoResumeUsageLimit",
+				T("settings.general.autoResumeUsageLimit", "Resume after usage limits"),
+				T("settings.generalShort.autoResumeUsageLimit", "Automatically snooze rate-limited chats and send Continue when the limit resets"), false)
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
 			delLabel := T("settings.general.confirmThreadDelete", "Ask before deleting a chat") // sb_delskip.go

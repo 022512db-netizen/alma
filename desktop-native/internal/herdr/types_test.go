@@ -290,3 +290,43 @@ func TestConversationTitleKeepsLeadingEmojiAndStripsSpinners(t *testing.T) {
 		t.Fatalf("SessionTitles = %v", titles)
 	}
 }
+
+func TestSnoozedExcludedFromAttentionAndAlerts(t *testing.T) {
+	future := time.Now().Add(30 * time.Minute).UnixMilli()
+	past := time.Now().Add(-time.Minute).UnixMilli()
+	s := Snapshot{
+		Workspaces: []Workspace{{ID: "w1", Label: "alma"}},
+		Tabs: []Tab{
+			{ID: "t1", WorkspaceID: "w1", Number: 1, Label: "snoozed"},
+			{ID: "t2", WorkspaceID: "w1", Number: 2, Label: "active"},
+			{ID: "t3", WorkspaceID: "w1", Number: 3, Label: "expired"},
+		},
+		Panes: []Pane{
+			{
+				ID: "p1", WorkspaceID: "w1", TabID: "t1", Agent: "codex",
+				AgentStatus: StatusBlocked, BlockedKind: "usage_limit",
+				ScheduledResume: &PaneScheduledResume{SendAt: future, Text: "Continue", Auto: true, Reason: "usage_limit"},
+			},
+			{
+				ID: "p2", WorkspaceID: "w1", TabID: "t2", Agent: "claude",
+				AgentStatus: StatusBlocked, BlockedKind: "ask",
+			},
+			{
+				ID: "p3", WorkspaceID: "w1", TabID: "t3", Agent: "codex",
+				AgentStatus: StatusBlocked, BlockedKind: "usage_limit",
+				ScheduledResume: &PaneScheduledResume{SendAt: past, Text: "Continue", Reason: "usage_limit"},
+			},
+		},
+	}
+
+	if got := NeedsYou(s); len(got) != 2 || got[0].ID == "p1" || got[1].ID == "p1" {
+		t.Fatalf("NeedsYou should exclude snoozed p1, got %+v", got)
+	}
+	if got := AttentionCount(s, nil); got != 2 {
+		t.Fatalf("AttentionCount = %d, want 2 (excluding snoozed p1)", got)
+	}
+	before := map[string]AgentStatus{"p1": StatusWorking, "p2": StatusWorking, "p3": StatusWorking}
+	if got := NeedsYouBetween(before, s); len(got) != 2 || got[0].ID == "p1" || got[1].ID == "p1" {
+		t.Fatalf("NeedsYouBetween should exclude snoozed p1, got %+v", got)
+	}
+}

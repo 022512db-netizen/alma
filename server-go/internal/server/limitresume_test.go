@@ -76,6 +76,11 @@ func TestLimitResume(t *testing.T) {
 	// An exhausted quota that says when it resets does continue.
 	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"g","details":{"code":"insufficient_quota","resetAt":"2026-12-12T00:00:00Z"}}}`))
 	wait()
+
+	// When general.autoResumeUsageLimit is disabled, nothing is scheduled.
+	l.enabled = func() bool { return false }
+	l.observe([]byte(`{"type":"generation_error","data":{"threadId":"h","details":{"statusCode":429,"resetAt":"2026-12-12T00:00:00Z"}}}`))
+	quiet()
 }
 
 func TestLimitInfo(t *testing.T) {

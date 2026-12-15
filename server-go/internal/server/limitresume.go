@@ -37,10 +37,11 @@ var limitResumeBackoff = []time.Duration{5 * time.Minute, 15 * time.Minute, 45 *
 
 // limitResume counts the limits in a row per thread.
 type limitResume struct {
-	mu    sync.Mutex
-	runs  map[string]int
-	now   func() time.Time
-	delay time.Duration // before the scheduled send is written
+	mu      sync.Mutex
+	runs    map[string]int
+	now     func() time.Time
+	delay   time.Duration // before the scheduled send is written
+	enabled func() bool   // general.autoResumeUsageLimit (nil: on)
 	// set is the scheduled send's write; false when the thread has one.
 	set func(threadID string, at time.Time) bool
 	// unset drops the send set for at, if it is still that one.
@@ -130,6 +131,9 @@ func (l *limitResume) observe(frame []byte) {
 	if _, cron := data.Val("cronRunId").(string); cron {
 		return
 	}
+	if l.enabled != nil && !l.enabled() {
+		return
+	}
 	limit, resetAt, quota := limitInfo(data)
 	if !limit {
 		l.mu.Lock()
@@ -185,7 +189,8 @@ func (l *limitResume) when(id string, resetAt time.Time, quota bool) (time.Time,
 }
 
 // limitResumeSet writes the scheduled send through this server's own
-// route, Go's or Node's, unless the thread already has one.
+// route, Go's or Node's, unless the thread already has one, and auto-snoozes
+// the thread until at so it appears in the Snoozed shelf with countdown.
 func (s *Server) limitResumeSet(threadID string, at time.Time) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -205,7 +210,38 @@ func (s *Server) limitResumeSet(threadID string, at time.Time) bool {
 		log.Printf("[LimitResume] thread %s: scheduling the resume: %d", threadID, code)
 		return false
 	}
+	s.limitResumeSnooze(ctx, threadID, at)
 	return true
+}
+
+// limitResumeSnooze puts threadID into the Snoozed shelf until at (unless it
+// is already manually snoozed until a later time).
+func (s *Server) limitResumeSnooze(ctx context.Context, threadID string, at time.Time) {
+	tpath := "/api/threads/" + url.PathEscape(threadID)
+	if code, v := s.selfCall(ctx, http.MethodGet, tpath, nil); code == http.StatusOK {
+		if o, _ := jsonx.AsObject(v); o != nil {
+			if md, _ := jsonx.AsObject(o.Val("metadata")); md != nil {
+				if u, ok := md.Val("snoozedUntil").(string); ok && u != "" {
+					if prev, err := time.Parse(time.RFC3339, u); err == nil && prev.After(at) {
+						reason, _ := md.Val("snoozeReason").(string)
+						if reason != "usage_limit" {
+							return // keep a longer manual snooze
+						}
+					}
+				}
+			}
+		}
+	}
+	meta := jsonx.NewObject()
+	meta.Set("snoozedUntil", at.UTC().Format(time.RFC3339))
+	meta.Set("snoozedAt", time.Now().UTC().Format(time.RFC3339))
+	meta.Set("snoozeReason", "usage_limit")
+	patch := jsonx.NewObject()
+	patch.Set("metadata", meta)
+	patch.Set("skipUpdatedAt", true)
+	if code, _ := s.selfCall(ctx, http.MethodPut, tpath, patch); code != http.StatusOK {
+		log.Printf("[LimitResume] thread %s: setting snooze metadata: %d", threadID, code)
+	}
 }
 
 // limitResumeUnset deletes the thread's scheduled send if it is still the
@@ -234,4 +270,29 @@ func (s *Server) limitResumeUnset(threadID string, at time.Time) {
 	if code, _ := s.selfCall(ctx, http.MethodDelete, path, nil); code == http.StatusOK {
 		log.Printf("[LimitResume] thread %s: went through, resume dropped", threadID)
 	}
+	s.limitResumeClearSnooze(ctx, threadID)
+}
+
+func (s *Server) limitResumeClearSnooze(ctx context.Context, threadID string) {
+	tpath := "/api/threads/" + url.PathEscape(threadID)
+	code, v := s.selfCall(ctx, http.MethodGet, tpath, nil)
+	if code != http.StatusOK {
+		return
+	}
+	o, _ := jsonx.AsObject(v)
+	if o == nil {
+		return
+	}
+	md, _ := jsonx.AsObject(o.Val("metadata"))
+	if md == nil || md.Val("snoozeReason") != "usage_limit" {
+		return
+	}
+	meta := jsonx.NewObject()
+	meta.Set("snoozedUntil", nil)
+	meta.Set("snoozedAt", nil)
+	meta.Set("snoozeReason", nil)
+	patch := jsonx.NewObject()
+	patch.Set("metadata", meta)
+	patch.Set("skipUpdatedAt", true)
+	_, _ = s.selfCall(ctx, http.MethodPut, tpath, patch)
 }

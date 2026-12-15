@@ -144,7 +144,7 @@ func isStreamTermination(e *nodebridge.TurnError, depth int) bool {
 
 // retry-classify.ts.
 var (
-	usageLimitRE = regexp.MustCompile(`(?i)usage limit|usage_limit|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
+	usageLimitRE = regexp.MustCompile(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
 	unreachRE    = regexp.MustCompile(`(?i)\bECONNREFUSED\b|\bENOTFOUND\b|connect: connection refused|: no such host\b`)
 	nanRE        = regexp.MustCompile(`(?i)floating point nan|not-a-number`)
 )

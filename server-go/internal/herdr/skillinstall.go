@@ -571,3 +571,19 @@ func RecapsOn(settings *jsonx.Object) bool {
 	v, _ := g.Get("herdrRecaps")
 	return v != false
 }
+
+// AutoResumeUsageLimitOn is send-skill.ts autoResumeUsageLimitOn:
+// Settings → General → "Resume after usage limits" (general.autoResumeUsageLimit),
+// on unless explicitly set to false (Discord: chumyin).
+func AutoResumeUsageLimitOn(settings *jsonx.Object) bool {
+	if settings == nil {
+		return true
+	}
+	gv, _ := settings.Get("general")
+	g, ok := jsonx.AsObject(gv)
+	if !ok {
+		return true
+	}
+	v, _ := g.Get("autoResumeUsageLimit")
+	return v != false
+}

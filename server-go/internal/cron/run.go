@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -175,14 +176,18 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		return err
 	}
 	runID := ""
-	if retryCount > 0 && s.active[k] != nil {
-		runID = s.active[k].runID
+	limitRetries := 0
+	if prev := s.active[k]; prev != nil {
+		if retryCount > 0 || prev.limitRetries > 0 {
+			runID = prev.runID
+			limitRetries = prev.limitRetries
+		}
 	}
 	if runID == "" {
 		runID = s.startRun(id)
 	}
 	now := s.nowMS()
-	gen := &activeGen{threadID: threadID, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, runID: runID, attemptID: randomUUID()}
+	gen := &activeGen{threadID: threadID, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
 	s.runThreads[runID] = threadID
 	s.setRunThread(runID, threadID)
@@ -267,8 +272,12 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	if err != nil {
 		return err
 	}
+	limitRetries := 0
+	if prev := s.active[k]; prev != nil {
+		limitRetries = prev.limitRetries
+	}
 	now := s.nowMS()
-	gen := &activeGen{threadID: side, deliverThreadID: tid, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, runID: runID, attemptID: randomUUID()}
+	gen := &activeGen{threadID: side, deliverThreadID: tid, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
 	delete(s.pending, k)
 	s.runThreads[runID] = side
@@ -289,8 +298,8 @@ func nullIfFalsy(v any) any {
 func (s *Service) waitForMainDispatch(t *task, jobID any, threadID string, retryCount int) string {
 	k := mapKey(jobID)
 	runID := ""
-	if retryCount > 0 && s.active[k] != nil {
-		runID = s.active[k].runID
+	if prev := s.active[k]; prev != nil && (retryCount > 0 || prev.limitRetries > 0) {
+		runID = prev.runID
 	}
 	if runID == "" {
 		runID = s.startRun(jobID)
@@ -386,6 +395,8 @@ func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID s
 		open.Set("completedAt", now)
 		open.Set("result", result)
 		open.Set("error", errText)
+		open.Delete("snoozedUntil")
+		open.Delete("snoozeReason")
 		closed = toStr(open.Val("id"))
 	} else if runID != "" && s.hasRun(runID) {
 		return ""
@@ -541,6 +552,73 @@ func (s *Service) activeOrder() []string {
 	return out
 }
 
+const (
+	cronLimitMarginMS  = int64(30_000)
+	cronLimitMaxWaitMS = int64(24 * 60 * 60 * 1000)
+	cronLimitMaxRuns   = 4
+)
+
+var cronLimitBackoffMS = []int64{5 * 60_000, 15 * 60_000, 45 * 60_000}
+
+func cronAutoResumeOn(settings any) bool {
+	g := get(settings, "general")
+	return get(g, "autoResumeUsageLimit") != false
+}
+
+func cronLimitInfo(data any) (limit bool, resetAtMS int64, quota bool) {
+	d := data
+	if det := get(data, "details"); det != nil {
+		if _, ok := jsonx.AsObject(det); ok {
+			d = det
+		}
+	}
+	code := ""
+	switch v := get(d, "code").(type) {
+	case string:
+		code = v
+	case float64:
+		if v == 429 {
+			code = "429"
+		}
+	}
+	typ, _ := get(d, "type").(string)
+	k := strings.ToLower(code + " " + typ)
+	sc, _ := get(d, "statusCode").(float64)
+	limit = sc == 429 || code == "429"
+	for _, tok := range []string{"rate_limit", "ratelimit", "usage_limit", "insufficient_quota", "quota_exceeded", "resource_exhausted", "too_many_requests"} {
+		limit = limit || strings.Contains(k, tok)
+	}
+	if !limit {
+		return false, 0, false
+	}
+	if s, ok := get(d, "resetAt").(string); ok && s != "" {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			resetAtMS = t.UnixMilli()
+		}
+	}
+	quota = strings.Contains(k, "insufficient_quota") || strings.Contains(k, "quota_exceeded")
+	return true, resetAtMS, quota
+}
+
+func (s *Service) setRunSnooze(runID string, untilMS int64) {
+	if runID == "" {
+		return
+	}
+	iso := time.UnixMilli(untilMS).UTC().Format("2006-01-02T15:04:05.000Z")
+	for _, r := range s.runs {
+		if get(r, "id") != runID {
+			continue
+		}
+		if o, ok := jsonx.AsObject(r); ok {
+			o.Set("snoozedUntil", iso)
+			o.Set("snoozeReason", "usage_limit")
+			_ = s.saveRuns()
+			s.notify()
+		}
+		return
+	}
+}
+
 func (s *Service) onGenerationError(info *activeGen, data any) {
 	errMsg := get(data, "error")
 	if !truthy(errMsg) {
@@ -559,6 +637,56 @@ func (s *Service) onGenerationError(info *activeGen, data any) {
 		})
 		delete(s.active, jk)
 		delete(s.consumed, jk)
+		return
+	}
+	if isLimit, resetAtMS, isQuota := cronLimitInfo(data); isLimit && cronAutoResumeOn(s.readSettings()) && !(isQuota && resetAtMS <= 0) && info.limitRetries < cronLimitMaxRuns {
+		nowMS := s.nowMS()
+		var waitMS int64
+		switch {
+		case resetAtMS > nowMS && resetAtMS-nowMS <= cronLimitMaxWaitMS:
+			waitMS = (resetAtMS - nowMS) + cronLimitMarginMS
+		case resetAtMS > 0 && resetAtMS <= nowMS:
+			waitMS = cronLimitMarginMS
+		default:
+			idx := info.limitRetries
+			if idx >= len(cronLimitBackoffMS) {
+				idx = len(cronLimitBackoffMS) - 1
+			}
+			waitMS = cronLimitBackoffMS[idx]
+		}
+		wakeAt := nowMS + waitMS
+		info.limitRetries++
+		info.snoozedUntil = wakeAt
+		info.lastActivityAt = wakeAt
+		s.setRunSnooze(info.runID, wakeAt)
+		log.Printf("[CronService] Job %q hit usage limit; snoozed until %s (attempt %d/%d)",
+			toStr(info.jobID), time.UnixMilli(wakeAt).UTC().Format(time.RFC3339), info.limitRetries, cronLimitMaxRuns)
+		s.retry[jk] = s.setTimeout(float64(waitMS), func(t *task) {
+			delete(s.retry, jk)
+			if s.active[jk] != info {
+				return
+			}
+			info.snoozedUntil = 0
+			job := s.getJob(info.jobID)
+			if job != nil && (get(job, "enabled") == true || truthy(get(job, "enabled")) || s.consumed[jk]) {
+				var err error
+				if get(job, "executionMode") == "main" {
+					err = s.executeMainSession(t, job, info.retryCount)
+				} else {
+					err = s.executeIsolated(t, job, info.retryCount)
+				}
+				if err != nil {
+					log.Printf("[CronService] Failed to resume snoozed job %q: %v", toStr(info.jobID), err)
+					s.failRun(t, info.jobID, "Snoozed resume could not start: "+err.Error(), info.runID, "")
+					delete(s.active, jk)
+					delete(s.consumed, jk)
+				}
+			} else {
+				s.recordRun(t, info.jobID, nil, "Job disabled before resume", "")
+				delete(s.active, jk)
+				delete(s.consumed, jk)
+			}
+		})
 		return
 	}
 	if info.retryCount < 3 {

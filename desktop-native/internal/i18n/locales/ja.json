@@ -1199,7 +1199,8 @@
             "highRiskOnly": "ツールモデルが低・中リスクと判断したコマンドは確認せずに実行します",
             "windowsShell": "Bash ツールがコマンドを実行するシェル",
             "trayIconStyle": "Windows の通知領域に表示するアイコンスタイル",
-            "titleInstructions": "ツールモデルがスレッド名を付ける方法"
+            "titleInstructions": "ツールモデルがスレッド名を付ける方法",
+            "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します"
         },
         "language": "言語",
         "theme": "テーマ",
@@ -1540,7 +1541,8 @@
                 "title": "プライバシー",
                 "enable": "匿名分析を有効にする",
                 "enableDesc": "Almaの改善に役立てるため匿名の使用データを送信します。個人データや会話内容は収集されません。無効にするとすべてのテレメトリーが停止します。"
-            }
+            },
+            "autoResumeUsageLimit": "利用上限後に自動再開"
         },
         "toolModel": {
             "title": "ツールモデル",
@@ -4018,7 +4020,8 @@
             "wake": "今すぐ戻す",
             "back": "スヌーズ終了",
             "backMany": "{{count}} 件のスレッドのスヌーズが終了しました",
-            "open": "開く"
+            "open": "開く",
+            "soon": "まもなく"
         },
         "regenerateTitleFailed": "タイトルを再生成できませんでした",
         "regenerateTitleEmpty": "まだ名前を付けられません：スレッドにメッセージがありません",
@@ -6656,7 +6659,8 @@
             "dismiss": "手動で対応",
             "disconnectedTitle": "{{name}} が切断されました",
             "resume": "{{name}} を再開",
-            "resumeAndSend": "再開して送信"
+            "resumeAndSend": "再開して送信",
+            "snoozedResumesIn": "スヌーズ中 · {{in}} 後に再開（{{time}}）"
         },
         "page": {
             "pick": "{{name}} のエージェント",
@@ -7008,6 +7012,15 @@
             "updateFailed": "グループを更新できませんでした: {{error}}",
             "renameFailed": "グループ名を変更できませんでした: {{error}}",
             "dissolveFailed": "グループを解除できませんでした: {{error}}"
+        },
+        "snooze": {
+            "resumesIn": "スヌーズ中 · {{in}} 後に再開",
+            "wakesIn": "スヌーズ中 · {{in}} 後に復帰",
+            "resumeNow": "今すぐ再開",
+            "cancel": "スヌーズを解除",
+            "resumeFailed": "再開できませんでした: {{error}}",
+            "cancelFailed": "スヌーズを解除できませんでした: {{error}}",
+            "snoozeFailed": "スヌーズできませんでした: {{error}}"
         }
     },
     "themePicker": {

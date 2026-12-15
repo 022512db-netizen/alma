@@ -42,6 +42,7 @@ func (a *App) hdsPrefs() {
 	s.folded = flag("alma.herdr.needsYouFolded")
 	s.workingFolded = flag("alma.herdr.workingFolded")
 	s.settledFolded = flag("alma.herdr.settledFolded")
+	s.snoozedFolded = flag("alma.herdr.snoozedFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
 	artPrefGet(hdsWsStylePref, &s.wsStyle)
 	if !hdsWsStyleOK(s.wsStyle) {
@@ -139,7 +140,7 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 	return working, settled
 }
 
-func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent []herdr.Conversation, activeTab string, now int64) {
+func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project *herdr.Workspace, shown, urgent, snoozed []herdr.Conversation, activeTab string, now int64) {
 	s := &a.hds
 	hostID := ""
 	if sel.Host != nil {
@@ -151,6 +152,9 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(hdsUnits(working)), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)
 		})
+	}
+	if len(snoozed) > 0 {
+		a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, now)
 	}
 	if len(settled) == 0 {
 		return

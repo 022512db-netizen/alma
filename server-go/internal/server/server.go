@@ -624,7 +624,13 @@ func New(cfg Config) *Server {
 	if home, err := os.UserHomeDir(); err == nil {
 		todoStore.Root = compaction.ThreadsRootOfHome(home)
 	}
-	s.limitResume = &limitResume{now: time.Now, delay: time.Second, set: s.limitResumeSet, unset: s.limitResumeUnset}
+	s.limitResume = &limitResume{
+		now:     time.Now,
+		delay:   time.Second,
+		enabled: func() bool { return autoResumeUsageLimitStored(context.Background(), s.DB()) },
+		set:     s.limitResumeSet,
+		unset:   s.limitResumeUnset,
+	}
 	s.Threads.OnBroadcast = func(frame []byte) {
 		todoStore.Observe(frame)
 		if s.Heartbeat != nil {
@@ -1971,7 +1977,8 @@ func New(cfg Config) *Server {
 			defer cancel()
 			return s.memories.Related(ctx, query)
 		},
-		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats} // G143
+		GoHerdrAvailable: s.herdrGoCoding, GoHerdrChats: s.herdrGoChats, // G143
+		AutoResumeOn: func(ctx context.Context) bool { return autoResumeUsageLimitStored(ctx, s.DB()) }}
 	s.Personal = &personal.Service{Node: personalHost, Idle: s.personalIdle} // G22
 	// G38a: the agent Go attaches at a lazy boot (g38_personal.go).
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle

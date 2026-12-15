@@ -308,6 +308,21 @@ struct AgentFleet {
         member(for: tab.id)?.model.rowOngoing(for: tab.local)
     }
 
+    func scheduleResume(_ pane: HerdrPane, sendAt: Date, text: String? = nil, reason: String = "usage_limit") async throws {
+        guard let m = member(for: pane.id) else { return }
+        try await m.model.scheduleResume(pane.local, sendAt: sendAt, text: text, reason: reason)
+    }
+
+    func cancelScheduledResume(_ pane: HerdrPane) async throws {
+        guard let m = member(for: pane.id) else { return }
+        try await m.model.cancelScheduledResume(pane.local)
+    }
+
+    func resumeNow(_ pane: HerdrPane, text: String? = nil, sendPrompt: Bool = true) async throws {
+        guard let m = member(for: pane.id) else { return }
+        try await m.model.resumeNow(pane.local, text: text, sendPrompt: sendPrompt)
+    }
+
     // MARK: Archived chats
 
     /// Archived chats of a space (nil: of every computer listed); nil when

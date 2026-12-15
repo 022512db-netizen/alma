@@ -63,6 +63,10 @@ type hdsCtxMenu struct {
 	handoffRemote bool
 	// permPane is the row's claude/codex pane when its permission mode can be switched.
 	permPane *herdr.Pane
+	// snoozedPane is set when the row's pane is currently snoozed/scheduled to resume.
+	snoozedPane *herdr.Pane
+	// snoozePaneID is a non-snoozed pane that can be manually snoozed from the menu.
+	snoozePaneID string
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -163,7 +167,7 @@ type hdsState struct {
 	// "status" what needs you first, "name".
 	spaceSort                    string
 	deckDX                       float32
-	workingFolded, settledFolded bool
+	workingFolded, settledFolded, snoozedFolded bool
 	pinTab, pinSec               string
 	// Pinned chats (hds_pinned.go): per host, the tab ids in pin order,
 	// kept here only for a host whose Alma doesn't keep them; pinMoved is

@@ -54,6 +54,8 @@ type PaneExtras struct {
 	RemoteAddress func(paneID string) string
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
+	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume reports a pending auto-resume send for a usage-limited pane.
 	ScheduledResume func(paneID string) *ScheduledResume
 	// PermissionMode reports the pane's per-session permission tier ("ask" | "bypass").
@@ -219,7 +221,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		usageLimit, disconnected = x.PaneHealth(id, p)
 	}
 	var schedResume *ScheduledResume
-	if x.ScheduledResume != nil {
+	if disconnected == nil && usageLimit != nil && status != "working" && !runs && !asks && x.ObserveUsageLimit != nil {
+		schedResume = x.ObserveUsageLimit(id, usageLimit)
+	}
+	if schedResume == nil && x.ScheduledResume != nil {
 		schedResume = x.ScheduledResume(id)
 	}
 	permMode := ""

@@ -148,7 +148,7 @@ import {
     syncAgentSkills,
     type HerdrAgentAlert,
 } from './herdr';
-import { agentSkillsOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
+import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
@@ -9789,6 +9789,7 @@ export class APIServer {
             skipPermissions: () => skipPermissionsOn(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
             herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
+            autoResumeOn: () => autoResumeUsageLimitOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
             // The session's name is its first ask; a notification is named after the latest turn.
             summarizeTurn: async turn => {
@@ -25131,7 +25132,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private setScheduledSend(threadId: string, send: ScheduledSend | null): void {
         if (send) this.scheduledSendThreadIds.add(threadId);
         else this.scheduledSendThreadIds.delete(threadId);
-        databaseService.updateThread(threadId, { metadata: { scheduledSend: send } as any }, { skipUpdatedAt: true });
+        const metaPatch: Record<string, unknown> = { scheduledSend: send };
+        if (!send) {
+            const cur = databaseService.getThreadById(threadId);
+            const md = (cur?.metadata ?? null) as Record<string, unknown> | null;
+            if (md?.snoozeReason === 'usage_limit') {
+                metaPatch.snoozedUntil = null;
+                metaPatch.snoozedAt = null;
+                metaPatch.snoozeReason = null;
+            }
+        }
+        databaseService.updateThread(threadId, { metadata: metaPatch as any }, { skipUpdatedAt: true });
         this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
         this.armScheduledSendTimer(0);
     }
@@ -25239,7 +25250,14 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const model = thread.model;
             // Cleared before the turn starts, so a slow start can never send it twice.
             this.scheduledSendThreadIds.delete(threadId);
-            databaseService.updateThread(threadId, { metadata: { scheduledSend: null } as any }, { skipUpdatedAt: true });
+            const clearPatch: Record<string, unknown> = { scheduledSend: null };
+            const md = (thread.metadata ?? null) as Record<string, unknown> | null;
+            if (md?.snoozeReason === 'usage_limit') {
+                clearPatch.snoozedUntil = null;
+                clearPatch.snoozedAt = null;
+                clearPatch.snoozeReason = null;
+            }
+            databaseService.updateThread(threadId, { metadata: clearPatch as any }, { skipUpdatedAt: true });
             this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
             if (!model) {
                 console.warn(`[ScheduledSend] thread ${threadId} has no model — dropped`);

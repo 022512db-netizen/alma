@@ -130,6 +130,12 @@ export function recapsOn(settings: unknown): boolean {
     return general?.herdrRecaps !== false;
 }
 
+/** Settings → General → "Resume after usage limits" (general.autoResumeUsageLimit), on unless turned off (Discord: chumyin). */
+export function autoResumeUsageLimitOn(settings: unknown): boolean {
+    const general = (settings as { general?: { autoResumeUsageLimit?: unknown } } | null | undefined)?.general;
+    return general?.autoResumeUsageLimit !== false;
+}
+
 /** Settings → General → "Install Alma's skills for coding agents" (general.installAgentSkills), on unless turned off. */
 export function agentSkillsOn(settings: unknown): boolean {
     const general = (settings as { general?: { installAgentSkills?: unknown } } | null | undefined)?.general;

@@ -536,6 +536,12 @@ func herdrEnabledStored(ctx context.Context, db *sql.DB) bool {
 	return storedSettingOn(ctx, db, herdr.Enabled)
 }
 
+// autoResumeUsageLimitStored is Settings → General → "Resume after usage
+// limits" (general.autoResumeUsageLimit), on unless explicitly set to false.
+func autoResumeUsageLimitStored(ctx context.Context, db *sql.DB) bool {
+	return storedSettingOn(ctx, db, herdr.AutoResumeUsageLimitOn)
+}
+
 func storedSettingOn(ctx context.Context, db *sql.DB, on func(*jsonx.Object) bool) bool {
 	if db == nil {
 		return true

@@ -1,6 +1,8 @@
 package herdr
 
 import (
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -234,4 +236,265 @@ func TestRestartAgentFallbackResumesDisconnectedBareShell(t *testing.T) {
 	if prompt != `{"target":"codex-1a2b3c4d","text":"continue task"}` {
 		t.Fatalf("prompt = %s", prompt)
 	}
+}
+
+func TestParseResetTimeFormatsAndBillingQuota(t *testing.T) {
+	now := time.Date(2026, 12, 15, 16, 0, 0, 0, time.UTC)
+
+	// IANA timezone in parens (America/Los_Angeles is UTC-8 in December).
+	if txt, at := ParseResetTime("You've hit your usage limit · resets 11:30am (America/Los_Angeles)", now); at == 0 {
+		t.Errorf("expected IANA TZ reset time, got 0 (%q)", txt)
+	} else {
+		want := time.Date(2026, 12, 15, 19, 30, 0, 0, time.UTC).UnixMilli()
+		if at != want {
+			t.Errorf("IANA TZ ResetAt = %v, want %v", time.UnixMilli(at).UTC(), time.UnixMilli(want).UTC())
+		}
+	}
+
+	// Relative "resets in 2h 15m".
+	if _, at := ParseResetTime("Rate limit exceeded; resets in 2h 15m", now); at != now.Add(2*time.Hour+15*time.Minute).UnixMilli() {
+		t.Errorf("relative reset = %v, want +2h15m", time.UnixMilli(at).UTC())
+	}
+
+	// Retry-After seconds and HTTP date.
+	if _, at := ParseResetTime("429 Too Many Requests\nRetry-After: 120", now); at != now.Add(2*time.Minute).UnixMilli() {
+		t.Errorf("Retry-After seconds = %v, want +2m", time.UnixMilli(at).UTC())
+	}
+	if _, at := ParseResetTime("Retry-After: Wed, 16 Dec 2026 02:00:00 GMT", now); at != time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("Retry-After HTTP date = %v", time.UnixMilli(at).UTC())
+	}
+
+	// ISO 8601 timestamp.
+	if _, at := ParseResetTime("Quota resets at 2026-12-16T04:00:00Z", now); at != time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC).UnixMilli() {
+		t.Errorf("ISO reset = %v", time.UnixMilli(at).UTC())
+	}
+
+	// Billing exhaustion with no reset time is non-recoverable.
+	billing := &UsageLimitInfo{Message: "Insufficient quota: please check your billing and add credits"}
+	if !IsBillingQuotaWithoutReset(billing) {
+		t.Errorf("expected billing exhaustion without reset to be flagged")
+	}
+	billingWithReset := &UsageLimitInfo{Message: billing.Message, ResetAt: now.Add(time.Hour).UnixMilli()}
+	if IsBillingQuotaWithoutReset(billingWithReset) {
+		t.Errorf("billing message with explicit ResetAt should still allow auto-resume")
+	}
+}
+
+func TestResumeSchedulerAutoSnoozeLifecycleAndPersistence(t *testing.T) {
+	now := time.Date(2026, 12, 15, 13, 0, 0, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "scheduled-resumes.json")
+	var mu sync.Mutex
+	var sent []string
+	cleared := 0
+	autoOn := true
+	rs := &ResumeScheduler{
+		File:        file,
+		Now:         func() time.Time { return now },
+		AutoEnabled: func() bool { return autoOn },
+		Send: func(paneID, text string) error {
+			mu.Lock()
+			sent = append(sent, paneID+":"+text)
+			mu.Unlock()
+			return nil
+		},
+		ClearHealth: func(string) {
+			mu.Lock()
+			cleared++
+			mu.Unlock()
+		},
+	}
+	defer rs.StopAll()
+
+	// 1. Auto-arms on usage limit with ResetAt + 30s margin.
+	resetAt := now.Add(20 * time.Minute).UnixMilli()
+	ul := &UsageLimitInfo{Message: "You've hit your usage limit", ResetAt: resetAt, ResetText: "1:20 PM"}
+	sr := rs.ObserveUsageLimit("hc:p1", ul)
+	if sr == nil || !sr.Auto || sr.Reason != ResumeReasonUsageLimit {
+		t.Fatalf("expected auto usage_limit resume, got %+v", sr)
+	}
+	if want := resetAt + int64(ResumeLimitMargin/time.Millisecond); sr.SendAt != want {
+		t.Errorf("SendAt = %d, want %d", sr.SendAt, want)
+	}
+
+	// 2. Cancelling remembers the dismissed incident so redecorating doesn't re-arm it.
+	if !rs.Cancel("hc:p1") {
+		t.Fatalf("expected Cancel to return true")
+	}
+	if sr2 := rs.ObserveUsageLimit("hc:p1", ul); sr2 != nil {
+		t.Fatalf("cancelled incident must not re-arm, got %+v", sr2)
+	}
+
+	// 3. Working clears dismissed/fired/backoff state so a new incident auto-arms again.
+	rs.CancelBecauseWorking("hc:p1")
+	if sr3 := rs.ObserveUsageLimit("hc:p1", ul); sr3 == nil {
+		t.Fatalf("expected auto-arm again after CancelBecauseWorking")
+	}
+
+	// 4. ResumeNow sends prompt, clears health, and removes scheduled entry.
+	if had, err := rs.ResumeNow("hc:p1", "", true); !had || err != nil {
+		t.Fatalf("ResumeNow: had=%v err=%v", had, err)
+	}
+	if rs.Get("hc:p1") != nil {
+		t.Fatalf("expected entry cleared after ResumeNow")
+	}
+	mu.Lock()
+	if len(sent) != 1 || sent[0] != "hc:p1:Continue" || cleared == 0 {
+		mu.Unlock()
+		t.Fatalf("unexpected ResumeNow side effects: sent=%v cleared=%d", sent, cleared)
+	}
+	mu.Unlock()
+
+	// 5. Manual snooze ResumeNow with sendPrompt=false wakes without sending text.
+	rs.ScheduleWithOptions("hc:manual", now.Add(time.Hour).UnixMilli(), "", ScheduleResumeOptions{Reason: ResumeReasonManual})
+	if had, err := rs.ResumeNow("hc:manual", "", false); !had || err != nil {
+		t.Fatalf("manual ResumeNow: had=%v err=%v", had, err)
+	}
+	mu.Lock()
+	if len(sent) != 1 {
+		mu.Unlock()
+		t.Fatalf("manual wake must not send prompt, sent=%v", sent)
+	}
+	mu.Unlock()
+
+	// 6. Billing exhaustion without reset is skipped.
+	if srB := rs.ObserveUsageLimit("hc:bill", &UsageLimitInfo{Message: "Insufficient quota, check billing"}); srB != nil {
+		t.Fatalf("billing exhaustion without reset must not auto-snooze: %+v", srB)
+	}
+
+	// 7. AutoEnabled=false skips auto-arming.
+	autoOn = false
+	if srOff := rs.ObserveUsageLimit("hc:off", ul); srOff != nil {
+		t.Fatalf("auto-resume disabled must not auto-arm: %+v", srOff)
+	}
+	autoOn = true
+
+	// 8. Backoff sequence when ResetAt == 0 (5m, 15m, 45m, then capped at 3).
+	noReset := &UsageLimitInfo{Message: "Rate limit exceeded"}
+	wantBackoff := []time.Duration{5 * time.Minute, 15 * time.Minute, 45 * time.Minute}
+	for i, d := range wantBackoff {
+		noReset.Message = "Rate limit exceeded #" + string(rune('1'+i))
+		got := rs.ObserveUsageLimit("hc:bo", noReset)
+		if got == nil || got.SendAt != now.Add(d).UnixMilli() {
+			t.Fatalf("backoff[%d] = %+v, want +%v", i, got, d)
+		}
+		rs.mu.Lock()
+		e := rs.items["hc:bo"]
+		if e != nil && e.timer != nil {
+			e.timer.Stop()
+		}
+		rs.mu.Unlock()
+		// Firing increments autoRuns and marks this incident as fired.
+		rs.fire("hc:bo", e)
+		// Same incident key does not re-arm immediately after firing.
+		if dup := rs.ObserveUsageLimit("hc:bo", noReset); dup != nil {
+			t.Fatalf("fired incident #%d must not re-arm: %+v", i, dup)
+		}
+	}
+	noReset.Message = "Rate limit exceeded #4"
+	if got := rs.ObserveUsageLimit("hc:bo", noReset); got != nil {
+		t.Fatalf("expected backoff cap after 3 auto runs, got %+v", got)
+	}
+
+	// 9. Persistence round-trip across restart.
+	rs.ScheduleWithOptions("hc:persist", now.Add(30*time.Minute).UnixMilli(), "Continue", ScheduleResumeOptions{Auto: true, Reason: ResumeReasonUsageLimit})
+	// Wait briefly for saveAsync goroutine to flush file.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		rs2 := &ResumeScheduler{File: file, Now: func() time.Time { return now }}
+		rs2.Load()
+		if loaded := rs2.Get("hc:persist"); loaded != nil {
+			rs2.StopAll()
+			if loaded.SendAt != now.Add(30*time.Minute).UnixMilli() || !loaded.Auto {
+				t.Fatalf("loaded = %+v", loaded)
+			}
+			return
+		}
+		rs2.StopAll()
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("persisted scheduled resume was not restored from %s", file)
+}
+
+func TestHerdrScheduleCancelAndResumeNowRoutes(t *testing.T) {
+	f := newHub()
+	var sentPrompt string
+	rs := &ResumeScheduler{
+		Send: func(paneID, text string) error {
+			sentPrompt = paneID + ":" + text
+			return nil
+		},
+	}
+	defer rs.StopAll()
+	reg, svc := hubReg(f)
+	svc.Runtime = &Runtime{Resume: rs}
+
+	futureMs := time.Now().Add(20 * time.Minute).UnixMilli()
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/schedule-resume",
+		`{"pane_id":"hc:p1","send_at":`+jsonx.FormatNumber(float64(futureMs))+`,"reason":"manual"}`, 200)
+	sr := objOf(got.Val("result"))
+	if sr == nil || sr.Val("reason") != "manual" || sr.Val("text") != "" {
+		t.Fatalf("unexpected manual schedule response: %v", got)
+	}
+
+	cancel := routetest.Obj(t, reg, "POST", "/api/herdr/cancel-resume", `{"pane_id":"hc:p1"}`, 200)
+	if cancel.Val("cancelled") != true || rs.Get("hc:p1") != nil {
+		t.Fatalf("cancel-resume failed: %v", cancel)
+	}
+
+	rs.Schedule("hc:p2", futureMs, "Continue")
+	res := routetest.Obj(t, reg, "POST", "/api/herdr/resume-now", `{"pane_id":"hc:p2"}`, 200)
+	if res.Val("resumed") != true || sentPrompt != "hc:p2:Continue" || rs.Get("hc:p2") != nil {
+		t.Fatalf("resume-now failed: res=%v sent=%q", res, sentPrompt)
+	}
+}
+
+func TestAlertAndLiveActivitySuppressSnoozedPanes(t *testing.T) {
+	// Live Activity excludes blocked panes with an active scheduled_resume.
+	snap := mustParseObj(t, `{
+		"workspaces": [{"workspace_id":"w1","label":"alma"}],
+		"tabs": [{"tab_id":"t1","workspace_id":"w1","label":"A"},{"tab_id":"t2","workspace_id":"w1","label":"B"}],
+		"panes": [
+			{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"codex","agent_status":"blocked","scheduled_resume":{"send_at":1800000000000,"text":"Continue"}},
+			{"pane_id":"p2","workspace_id":"w1","tab_id":"t2","agent":"claude","agent_status":"working"}
+		]
+	}`)
+	st := ActivityState(snap, nil)
+	if st.Val("blocked") != float64(0) || st.Val("working") != float64(1) {
+		t.Fatalf("expected snoozed pane excluded from Live Activity blocked count, got %v", st)
+	}
+
+	// Phone alert is suppressed when IsSnoozed returns true.
+	alerts := 0
+	gate := &PhoneAlertGate{}
+	gate.SeenSnapshot(snap, 1000)
+	as := NewAgentStatus(AgentStatusOptions{
+		PhoneAlerts:     gate,
+		PhoneSeen:       func() bool { return true },
+		OnAgentNeedsYou: func(AgentAlert) { alerts++ },
+		IsSnoozed:       func(id string) bool { return id == "p1" },
+		Now:             func() float64 { return 2000 },
+	})
+	as.Changed(obj("pane_id", "p1", "workspace_id", "w1", "tab_id", "t1", "from", "working", "to", "blocked"))
+	if alerts != 0 {
+		t.Fatalf("expected snoozed pane to suppress phone alert, got %d", alerts)
+	}
+
+	// Alert() also suppresses if screen text matches an auto-snoozed usage limit.
+	as2 := NewAgentStatus(AgentStatusOptions{
+		ReadScreen:              func(string) (string, error) { return "You've hit your usage limit. Try again at 3:06 PM.", nil },
+		ObserveUsageLimitScreen: func(string, string) bool { return true },
+	})
+	as2.Alert(obj("pane_id", "p2", "from", "working", "to", "blocked"), func(AgentAlert) { alerts++ })
+	if alerts != 0 {
+		t.Fatalf("expected usage limit screen to suppress alert, got %d", alerts)
+	}
+}
+
+func mustParseObj(t *testing.T, s string) *jsonx.Object {
+	t.Helper()
+	v, err := jsonx.Parse([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return objOf(v)
 }

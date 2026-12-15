@@ -198,6 +198,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** The chats put off until later, per computer: `tabID\t<unix seconds>` a line. */
     var laterRaw by remember(app.pairing?.id) { mutableStateOf(me.yetone.alma.support.PairingScoped.get(LATER_KEY, app.pairing?.id) ?: "") }
     var laterFolded by remember { mutableStateOf(Defaults.bool("agents.laterFolded")) }
+    var snoozedFolded by remember { mutableStateOf(Defaults.bool("agents.snoozedFolded")) }
     /** The chat whose Later times are being picked. */
     var snoozing by remember { mutableStateOf<HerdrTab?>(null) }
     /** What a swipe just did, with a way back, for a few seconds. */
@@ -337,14 +338,30 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
     }
 
+    /** Panes with an active server-side scheduled_resume, keyed by tab id. */
+    val snoozedByTab: Map<String, HerdrPane> = remember(snapshot, clock) {
+        val out = LinkedHashMap<String, HerdrPane>()
+        for (p in snapshot.panes) {
+            val sr = p.scheduledResume ?: continue
+            if (!sr.sendAt.isAfter(clock)) continue
+            val prev = out[p.tabID]?.scheduledResume
+            if (prev == null || sr.sendAt.isBefore(prev.sendAt)) out[p.tabID] = p
+        }
+        out
+    }
+
     /** What the row says beside the chat, finer than herdr's status. */
     fun note(tab: HerdrTab): RowNote? {
+        snoozedByTab[tab.id]?.scheduledResume?.let { sr ->
+            return RowNote.Snoozed(sr.sendAt, !sr.isManualWakeOnly)
+        }
         later[tab.id]?.let { return RowNote.Later(it) }
         val panes = snapshot.panes(tab)
         panes.firstOrNull { it.agent != null && it.agentStatus == AgentStatus.Blocked }?.let { blocked ->
             return when (blocked.blockedKind) {
                 "ask" -> RowNote.Answer
                 "approve" -> RowNote.Approval
+                "usage_limit" -> RowNote.UsageLimit
                 else -> null
             }
         }
@@ -1083,7 +1100,18 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     if (lead == null || member == null) null else { { handOff = member to HerdrScope.local(lead.id) } }
                 },
                 // What you do with a chat that wants you: deal with it, or not yet.
-                leading = if (later[tab.id] != null) {
+                leading = snoozedByTab[tab.id]?.let { sp ->
+                    val sr = sp.scheduledResume
+                    val manual = sr?.isManualWakeOnly == true
+                    listOf(
+                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green) {
+                            scope.launch { runCatching { agents?.resumeNow(sp, sendPrompt = !manual) } }
+                        },
+                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo) {
+                            scope.launch { runCatching { agents?.cancelScheduledResume(sp) } }
+                        },
+                    )
+                } ?: if (later[tab.id] != null) {
                     listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo) { setLater(tab, null) })
                 } else {
                     listOfNotNull(
@@ -1243,7 +1271,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
         // every chat in its workspace instead, so none is listed twice.
         val pins = if (editing) emptyList() else agents?.pinned.orEmpty()
         val spaces = shown(snapshot).map { it.id }.toSet()
-        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null && nest[it.id] == null }
+        val snoozedTabIDs = if (editing) emptySet() else snoozedByTab.keys
+        val snoozedTabs = if (editing) emptyList() else snoozedByTab.values
+            .sortedBy { it.scheduledResume?.sendAt }
+            .mapNotNull { snapshot.tab(it.tabID) }
+            .filter { it.workspaceID in spaces }
+        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null && it.id !in snoozedTabIDs && nest[it.id] == null }
         if (pinnedTabs.isNotEmpty()) {
             item("pinned") {
                 Column(foldingSection()) {
@@ -1289,6 +1322,22 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         }
         if (byWorkspace) {
+            if (snoozedTabs.isNotEmpty()) {
+                item("snoozed") {
+                    Column(foldingSection()) {
+                        FoldHeader("Snoozed", snoozedTabs.size, snoozedFolded) {
+                            snoozedFolded = !snoozedFolded
+                            Defaults.set("agents.snoozedFolded", snoozedFolded)
+                        }
+                        if (!snoozedFolded) {
+                            snoozedTabs.forEachIndexed { i, tab ->
+                                key(tab.id) { Box(Modifier.graphicsLayer { alpha = 0.65f }) { tabRow(tab, separator = i < snoozedTabs.lastIndex) } }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                    }
+                }
+            }
             // By computer, then by workspace: each computer's name heads its
             // first workspace.
             val byComputer = agents?.byComputer(shown(snapshot)) ?: shown(snapshot)
@@ -1298,7 +1347,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                     item("computer-" + ws.id) { ComputerHeader(computer, offline = agents?.isOffline(ws.id) == true) }
                 }
                 item("ws-" + ws.id) {
-                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (later[it.id] == null && nest[it.id] == null)) }
+                    val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (later[it.id] == null && it.id !in snoozedTabIDs && nest[it.id] == null)) }
                     // A lone workspace is already the title; its chats still get
                     // a label on a phone to part them from the list above.
                     val lone = current(snapshot) != null
@@ -1324,8 +1373,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 }
             }
         } else {
-            // Working, dimmed: nothing to do there yet; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest)
+            // Working, dimmed: nothing to do there yet; then Snoozed; then Settled.
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys + snoozedTabIDs, nest)
             item("working") {
                 Column(foldingSection()) {
                     if (working.isNotEmpty() || starting != null) {
@@ -1347,6 +1396,22 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         exit = fadeOut(Motion.snappy()),
                     ) { StartingRow() }
                     if (working.isNotEmpty() || starting != null) Spacer(Modifier.height(18.dp))
+                }
+            }
+            if (snoozedTabs.isNotEmpty()) {
+                item("snoozed") {
+                    Column(foldingSection()) {
+                        FoldHeader("Snoozed", snoozedTabs.size, snoozedFolded) {
+                            snoozedFolded = !snoozedFolded
+                            Defaults.set("agents.snoozedFolded", snoozedFolded)
+                        }
+                        if (!snoozedFolded) {
+                            snoozedTabs.forEachIndexed { i, tab ->
+                                key(tab.id) { Box(Modifier.graphicsLayer { alpha = 0.65f }) { tabRow(tab, separator = i < snoozedTabs.lastIndex) } }
+                            }
+                        }
+                        Spacer(Modifier.height(18.dp))
+                    }
                 }
             }
             // By when each chat last moved, newest first, when the computer
@@ -2208,6 +2273,14 @@ fun ListLinkTile(symbol: String) {
 fun StatusAccessory(status: AgentStatus, note: RowNote? = null) {
     if (note != null) {
         when (note) {
+            is RowNote.Snoozed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Sym("clock", IosFont.caption.semibold, Theme.Text.secondary)
+                T(HerdrSnoozeFormat.subtitle(note.until, note.autoResume), IosFont.caption, Theme.Text.secondary, maxLines = 1)
+            }
+            RowNote.UsageLimit -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                AgentStatusDot(AgentStatus.Blocked)
+                T("Usage limit", IosFont.subheadline, Theme.Text.secondary, maxLines = 1)
+            }
             is RowNote.Later -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Sym("clock", IosFont.caption.semibold, Theme.Text.secondary)
                 T(LaterChoice.`when`(note.until), IosFont.subheadline, Theme.Text.secondary, maxLines = 1)

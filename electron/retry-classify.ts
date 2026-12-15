@@ -37,7 +37,7 @@ function chain(error: unknown): Rec[] {
 
 const UNREACHABLE = new Set(['ECONNREFUSED', 'ENOTFOUND']);
 const USAGE_LIMIT =
-    /usage limit|usage_limit|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限/i;
+    /usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限/i;
 
 export type FatalReason = 'unreachable' | 'client' | 'usage-limit';
 
@@ -66,22 +66,101 @@ export function fatalProviderError(error: unknown): FatalReason | null {
 
 const MS_MIN = 60_000;
 
+function wallPartsInTz(epochMs: number, tz: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+        }).formatToParts(new Date(epochMs));
+        const get = (t: string) => Number(parts.find(p => p.type === t)?.value ?? NaN);
+        const year = get('year');
+        const month = get('month');
+        const day = get('day');
+        const hour = get('hour');
+        const minute = get('minute');
+        const second = get('second');
+        if ([year, month, day, hour, minute, second].some(n => !Number.isFinite(n))) return null;
+        return { year, month, day, hour, minute, second };
+    } catch {
+        return null;
+    }
+}
+
+function zonedClockToMs(year: number, month: number, day: number, hour: number, minute: number, tz: string): number | null {
+    let guess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+    const want = guess;
+    for (let i = 0; i < 2; i++) {
+        const p = wallPartsInTz(guess, tz);
+        if (!p) return null;
+        const got = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, 0);
+        const diff = want - got;
+        if (diff === 0) break;
+        guess += diff;
+    }
+    return guess;
+}
+
 /**
  * When a usage limit written into the message lifts: "try again before 18:00
- * UTC+8", "resets at 3:00 PM (UTC-5)", "after 2026-11-22 18:00 UTC". Clock
- * times are the next such time after `now`. Undefined when none is written.
+ * UTC+8", "resets 11:30am (America/Los_Angeles)", "resets in 2h 15m",
+ * "retry-after: 120", "after 2026-11-22 18:00 UTC". Clock times are the next
+ * such time after `now`. Undefined when none is written.
  */
 export function usageLimitResetFromText(text: string, now = Date.now()): string | undefined {
+    const ra = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i.exec(text);
+    if (ra) {
+        const n = Number(ra[1]);
+        if (Number.isFinite(n) && n > 0) {
+            const u = (ra[2] ?? '').toLowerCase();
+            let ms = n * 1000;
+            if (u === 'ms') ms = n;
+            else if (u.startsWith('h')) ms = n * 3_600_000;
+            else if (u.startsWith('m')) ms = n * 60_000;
+            return new Date(now + ms).toISOString();
+        }
+    }
+    const rel =
+        /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i.exec(
+            text
+        );
+    if (rel && (rel[1] || rel[2] || rel[3])) {
+        const ms = (rel[1] ? Number(rel[1]) * 3_600_000 : 0) + (rel[2] ? Number(rel[2]) * 60_000 : 0) + (rel[3] ? Number(rel[3]) * 1000 : 0);
+        if (ms > 0) return new Date(now + ms).toISOString();
+    }
     const iso = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?/i.exec(text);
     if (iso) {
         const off = iso[2] ? Number(iso[2]) * 60 + Math.sign(Number(iso[2]) || 1) * Number(iso[3] ?? 0) : 0;
         const base = Date.parse(iso[1].replace(' ', 'T') + 'Z');
         if (Number.isFinite(base)) return new Date(base - off * MS_MIN).toISOString();
     }
-    const clock = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2}):(\d{2})\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?/i.exec(text);
-    if (!clock) return undefined;
+    const iana = /(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)\)/i.exec(text);
+    if (iana && (iana[2] || iana[3])) {
+        let h = Number(iana[1]);
+        const m = iana[2] ? Number(iana[2]) : 0;
+        const ap = iana[3]?.toLowerCase();
+        if (ap === 'pm' && h < 12) h += 12;
+        if (ap === 'am' && h === 12) h = 0;
+        const tz = iana[4].trim();
+        const ref = h <= 23 && m <= 59 ? wallPartsInTz(now, tz) : null;
+        if (ref) {
+            let cand = zonedClockToMs(ref.year, ref.month, ref.day, h, m, tz);
+            if (cand !== null && cand <= now) {
+                const nextDay = new Date(Date.UTC(ref.year, ref.month - 1, ref.day + 1));
+                cand = zonedClockToMs(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), h, m, tz);
+            }
+            if (cand !== null && Number.isFinite(cand)) return new Date(cand).toISOString();
+        }
+    }
+    const clock = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?/i.exec(text);
+    if (!clock || (!clock[2] && !clock[3])) return undefined;
     let h = Number(clock[1]);
-    const m = Number(clock[2]);
+    const m = clock[2] ? Number(clock[2]) : 0;
     const ap = clock[3]?.toLowerCase();
     if (ap === 'pm' && h < 12) h += 12;
     if (ap === 'am' && h === 12) h = 0;

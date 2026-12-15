@@ -1067,11 +1067,13 @@ private fun AgentChatView(
     // A message sent from here and not in the transcript yet is the newest
     // word too.
     val chatBusy = HerdrChatItem.busy(model.items + model.sending)
-    val showsBanner = !showsRestart && answered == null &&
+    val healthBlocked = pane.blockedKind == "usage_limit" || pane.blockedKind == "disconnected"
+    val showsSnoozeRecovery = !showsRestart && (pane.usageLimit != null || pane.isSnoozed())
+    val showsBanner = !showsRestart && !healthBlocked && !showsSnoozeRecovery && answered == null &&
         // Blocked with a dialog on its screen: the question is up, whatever
         // the chat says (alma-releases#963).
         (pane.agentStatus == AgentStatus.Blocked && (refused || screenAsks) || (pane.agentStatus == AgentStatus.Blocked && !boxShows || asksPerson || screenAsks) && !chatBusy)
-    val showsTray = !showsRestart && !showsBanner &&
+    val showsTray = !showsRestart && !showsBanner && !showsSnoozeRecovery &&
         (showsWorking || subagents.isNotEmpty() || pane.agentStatus == AgentStatus.Blocked && chatBusy)
     val showsStop = showsTray && showsWorking
     Box(
@@ -1208,6 +1210,9 @@ private fun AgentChatView(
                         },
                     )
                 }
+            }
+            AnimatedVisibility(showsSnoozeRecovery, enter = floatUpEnter(), exit = floatUpExit()) {
+                AgentSnoozeRecoveryBar(pane, agents)
             }
             AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentPromptBanner(
@@ -2119,6 +2124,98 @@ private const val WORKING_BAR_TIP_AFTER = 20L
 private val WORKING_BAR_ALMA_X = (14 + 12).dp
 
 /** A restart under way, in three steps, or why it didn't work. */
+@Composable
+private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var now by remember { mutableStateOf(java.time.Instant.now()) }
+    LaunchedEffect(pane.id, pane.scheduledResume?.sendAt) {
+        while (true) {
+            now = java.time.Instant.now()
+            val sr = pane.scheduledResume
+            val waitMs = if (sr != null && java.time.Duration.between(now, sr.sendAt).seconds < 120) 1_000L else 15_000L
+            kotlinx.coroutines.delay(waitMs)
+        }
+    }
+    val sr = pane.scheduledResume?.takeIf { it.sendAt.isAfter(now) }
+    val ul = pane.usageLimit
+    val isManual = sr?.isManualWakeOnly == true
+    Column(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .floatingChrome(RoundedCornerShape(24.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Sym(if (sr != null) "clock" else "exclamationmark.triangle", IosFont.footnote, Theme.Text.secondary, Modifier.padding(top = 1.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (ul != null) {
+                    val title = if (ul.resetText != null) L10n.tr("Usage limit reached · Resets at ${ul.resetText}") else L10n.tr("Usage limit reached")
+                    T(title, IosFont.footnote.semibold, Theme.Text.primary, maxLines = 2)
+                    T(ul.message, IosFont.caption, Theme.Text.secondary, maxLines = 2)
+                }
+                if (sr != null) {
+                    T(HerdrSnoozeFormat.subtitle(sr.sendAt, !isManual, now), IosFont.caption, Theme.Text.secondary, maxLines = 1)
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (sr != null) {
+                RestartChip(if (isManual) "Wake Now" else "Resume Now", "arrow.clockwise") {
+                    if (busy) return@RestartChip
+                    busy = true
+                    Haptics.selection()
+                    scope.launch {
+                        try {
+                            runCatching { agents.resumeNow(pane, sr.text.ifEmpty { null }, sendPrompt = !isManual) }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+                RestartChip("Cancel Snooze", "xmark") {
+                    if (busy) return@RestartChip
+                    busy = true
+                    Haptics.selection()
+                    scope.launch {
+                        try {
+                            runCatching { agents.cancelScheduledResume(pane) }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            } else if (ul != null) {
+                val target = ul.resetAt?.takeIf { it.isAfter(now) }?.plusSeconds(30) ?: now.plusSeconds(15 * 60)
+                RestartChip("Snooze & Resume", "clock") {
+                    if (busy) return@RestartChip
+                    busy = true
+                    Haptics.selection()
+                    scope.launch {
+                        try {
+                            runCatching { agents.scheduleResume(pane, target, L10n.tr("Continue"), "usage_limit") }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+                RestartChip("Resume Now", "arrow.clockwise") {
+                    if (busy) return@RestartChip
+                    busy = true
+                    Haptics.selection()
+                    scope.launch {
+                        try {
+                            runCatching { agents.resumeNow(pane, L10n.tr("Continue"), sendPrompt = true) }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun RestartBar(restart: AgentRestart, showScreen: () -> Unit, dismiss: () -> Unit, retry: () -> Unit) {
     val failed = restart.phase as? AgentRestart.Phase.Failed

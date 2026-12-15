@@ -27,14 +27,20 @@ export interface DisconnectedInfo {
 const ANSI_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 const USAGE_LIMIT_STRONG =
-    /(?:^|[\s■⚠✕✗•·│])(?:you['’]ve hit your (?:(?:weekly|daily|5-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:weekly|daily|5-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|weekly limit reached\b|usage_limit_reached\b)/i;
+    /(?:^|[\s■⚠✕✗•·│:])(?:you['’]ve hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|you have hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit\b|(?:claude\s+|codex\s+)?(?:\d+-hour\s+)?usage limit reached\b|\d+-hour limit reached\b|weekly limit reached\b|usage_limit_reached\b)/i;
 const USAGE_LIMIT_ERROR =
-    /(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:weekly |daily )?(?:usage )?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota))/i;
-const SCREEN_LIMIT_MARK = /^(?:[■⚠✕✗!]\s*|error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests).*)/i;
+    /(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many))/i;
+const SCREEN_LIMIT_MARK =
+    /^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|429\b|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)/i;
+const BILLING_QUOTA = /(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)/i;
 
-const RESET_IN = /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)\s*)?(?:(\d+)\s*(?:minutes?|mins?|m)\s*)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i;
+const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i;
+const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i;
+const RESET_IN =
+    /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i;
 const RESET_AT =
-    /\b(?:try again\s+at|resets?(?:\s+at)?)\s+([A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*\(([^)]+)\))?/i;
+    /\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?/i;
+const FIXED_ZONE = /^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$/i;
 
 const WIN_SHELL_PROMPT = /^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$/;
 const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
@@ -63,7 +69,128 @@ function formatClock(ms: number): string {
     return `${h}:${m} ${ap}`;
 }
 
+const MONTHS: Record<string, number> = {
+    jan: 1,
+    january: 1,
+    feb: 2,
+    february: 2,
+    mar: 3,
+    march: 3,
+    apr: 4,
+    april: 4,
+    may: 5,
+    jun: 6,
+    june: 6,
+    jul: 7,
+    july: 7,
+    aug: 8,
+    august: 8,
+    sep: 9,
+    sept: 9,
+    september: 9,
+    oct: 10,
+    october: 10,
+    nov: 11,
+    november: 11,
+    dec: 12,
+    december: 12,
+};
+
+function parseFixedOffsetMinutes(tz: string): number | null {
+    const trimmed = tz.trim();
+    if (!trimmed) return null;
+    if (/^z$/i.test(trimmed)) return 0;
+    const m = FIXED_ZONE.exec(trimmed);
+    if (!m) return null;
+    if (!m[1]) return 0;
+    const h = Number(m[2]);
+    const min = m[3] ? Number(m[3]) : 0;
+    const total = h * 60 + min;
+    return m[1] === '-' ? -total : total;
+}
+
+function tzWallParts(epochMs: number, tz: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {
+    const fixed = parseFixedOffsetMinutes(tz);
+    if (fixed !== null) {
+        const d = new Date(epochMs + fixed * 60_000);
+        return {
+            year: d.getUTCFullYear(),
+            month: d.getUTCMonth() + 1,
+            day: d.getUTCDate(),
+            hour: d.getUTCHours(),
+            minute: d.getUTCMinutes(),
+            second: d.getUTCSeconds(),
+        };
+    }
+    try {
+        const parts = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+        }).formatToParts(new Date(epochMs));
+        const get = (t: string) => Number(parts.find(p => p.type === t)?.value ?? NaN);
+        const year = get('year');
+        const month = get('month');
+        const day = get('day');
+        const hour = get('hour');
+        const minute = get('minute');
+        const second = get('second');
+        if ([year, month, day, hour, minute, second].some(n => !Number.isFinite(n))) return null;
+        return { year, month, day, hour, minute, second };
+    } catch {
+        return null;
+    }
+}
+
+function zonedWallToEpochMs(year: number, month: number, day: number, hour: number, minute: number, second: number, tz: string | undefined): number | null {
+    if (!tz) {
+        return new Date(year, month - 1, day, hour, minute, second, 0).getTime();
+    }
+    const fixed = parseFixedOffsetMinutes(tz);
+    if (fixed !== null) {
+        return Date.UTC(year, month - 1, day, hour, minute, second, 0) - fixed * 60_000;
+    }
+    let guess = Date.UTC(year, month - 1, day, hour, minute, second, 0);
+    const want = guess;
+    for (let i = 0; i < 2; i++) {
+        const p = tzWallParts(guess, tz);
+        if (!p) return null;
+        const got = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second, 0);
+        const diff = want - got;
+        if (diff === 0) break;
+        guess += diff;
+    }
+    return guess;
+}
+
 export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: string; resetAt?: number } {
+    const httpM = RETRY_AFTER_HTTP.exec(text);
+    if (httpM) {
+        const ms = Date.parse(httpM[1].trim());
+        if (Number.isFinite(ms)) {
+            return { resetText: formatClock(ms), resetAt: ms };
+        }
+    }
+    const durM = RETRY_AFTER_DUR.exec(text);
+    if (durM) {
+        const n = Number(durM[1]);
+        if (Number.isFinite(n) && n > 0) {
+            const unit = (durM[2] ?? '').toLowerCase();
+            let ms = Math.round(n * 1_000);
+            if (unit === 'ms') ms = Math.round(n);
+            else if (unit.startsWith('h')) ms = Math.round(n * 3_600_000);
+            else if (unit.startsWith('m')) ms = Math.round(n * 60_000);
+            if (ms > 0) {
+                const target = nowMs + ms;
+                return { resetText: formatClock(target), resetAt: target };
+            }
+        }
+    }
     const inM = RESET_IN.exec(text);
     if (inM && (inM[1] || inM[2] || inM[3])) {
         const ms =
@@ -78,11 +205,46 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
     const atM = RESET_AT.exec(text);
     if (!atM) return {};
     const raw = atM[1].trim();
-    const tz = atM[2]?.trim();
+    const tz = (atM[2] ?? atM[3])?.trim();
     const resetText = tz ? `${raw} (${tz})` : raw;
     const cleaned = raw.replace(/(\d+)(?:st|nd|rd|th)\b/gi, '$1').replace(/\s+/g, ' ');
+    const validTz = tz && tzWallParts(nowMs, tz) ? tz : undefined;
+    const ref = validTz
+        ? tzWallParts(nowMs, validTz)!
+        : (() => {
+              const d = new Date(nowMs);
+              return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() };
+          })();
 
-    // Clock-only: "3:06 PM", "5am", "15:06"
+    // ISO-like date+time: "2026-12-16 11:30", "2026-12-16T11:30:00"
+    const iso = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(cleaned);
+    if (iso) {
+        const ms = zonedWallToEpochMs(Number(iso[1]), Number(iso[2]), Number(iso[3]), Number(iso[4]), Number(iso[5]), Number(iso[6] ?? 0), validTz);
+        if (ms !== null && Number.isFinite(ms)) return { resetText, resetAt: ms };
+    }
+
+    // Month Day [, Year] [,] H[:MM] [AM|PM]
+    const md = /^([A-Za-z]{3,9})\s+(\d{1,2})(?:,\s*(\d{4}))?,?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(cleaned);
+    if (md) {
+        const month = MONTHS[md[1].toLowerCase()];
+        const day = Number(md[2]);
+        const hasYear = Boolean(md[3]);
+        const year = hasYear ? Number(md[3]) : ref.year;
+        let h = Number(md[4]);
+        const min = md[5] ? Number(md[5]) : 0;
+        const ap = md[6]?.toLowerCase();
+        if (ap === 'pm' && h < 12) h += 12;
+        if (ap === 'am' && h === 12) h = 0;
+        if (month && day >= 1 && day <= 31 && h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+            let cand = zonedWallToEpochMs(year, month, day, h, min, 0, validTz);
+            if (cand !== null && !hasYear && cand < nowMs - 120_000) {
+                cand = zonedWallToEpochMs(year + 1, month, day, h, min, 0, validTz);
+            }
+            if (cand !== null && Number.isFinite(cand)) return { resetText, resetAt: cand };
+        }
+    }
+
+    // Clock-only: "3:06 PM", "11:30am", "5am", "15:06"
     const clock = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(cleaned);
     if (clock) {
         let h = Number(clock[1]);
@@ -91,15 +253,28 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
         if (ap === 'pm' && h < 12) h += 12;
         if (ap === 'am' && h === 12) h = 0;
         if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
-            const d = new Date(nowMs);
-            d.setHours(h, min, 0, 0);
-            if (d.getTime() <= nowMs - 120_000) d.setDate(d.getDate() + 1);
-            return { resetText, resetAt: d.getTime() };
+            let cand = zonedWallToEpochMs(ref.year, ref.month, ref.day, h, min, 0, validTz);
+            if (cand !== null && cand <= nowMs - 120_000) {
+                const nextDay = new Date(Date.UTC(ref.year, ref.month - 1, ref.day + 1));
+                cand = zonedWallToEpochMs(nextDay.getUTCFullYear(), nextDay.getUTCMonth() + 1, nextDay.getUTCDate(), h, min, 0, validTz);
+            }
+            if (cand !== null && Number.isFinite(cand)) return { resetText, resetAt: cand };
         }
     }
     const parsed = Date.parse(cleaned);
     if (Number.isFinite(parsed)) return { resetText, resetAt: parsed };
     return { resetText };
+}
+
+export function isBillingQuotaWithoutReset(u: UsageLimitInfo | null | undefined): boolean {
+    return !!u && !(u.reset_at && u.reset_at > 0) && BILLING_QUOTA.test(u.message);
+}
+
+export function usageLimitIncidentKey(u: UsageLimitInfo | null | undefined): string {
+    if (!u) return '';
+    if (u.reset_at && u.reset_at > 0) return `at:${Math.floor(u.reset_at / 60_000)}`;
+    if (u.reset_text) return `txt:${u.reset_text.trim().toLowerCase()}`;
+    return `msg:${u.message.trim().toLowerCase()}`;
 }
 
 export function parseUsageLimitText(text: string, nowMs = Date.now(), knownError = false): UsageLimitInfo | null {
@@ -144,7 +319,7 @@ export function parseScreenUsageLimit(screen: string, nowMs = Date.now()): Usage
         const marked = SCREEN_LIMIT_MARK.test(line);
         if (!USAGE_LIMIT_STRONG.test(line) && !marked) continue;
         const parts = [line.replace(/^[■⚠✕✗•·│\s]+/, '')];
-        for (let j = i + 1; j < tail.length && j <= i + 2; j++) {
+        for (let j = i + 1; j < tail.length && j <= i + 3; j++) {
             const next = tail[j];
             if (SENT_PROMPT_ROW.test(next) || next.startsWith('Tip:')) break;
             parts.push(next);

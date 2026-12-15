@@ -54,6 +54,8 @@ type PaneSourcesOptions struct {
 	After func(ms float64, f func()) (stop func())
 	// EnableHealth activates usage-limit and disconnected-agent detection on panes.
 	EnableHealth bool
+	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
+	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
 	ScheduledResume func(paneID string) *ScheduledResume
 	// PermissionMode reports a pane's permission tier ("ask" | "bypass"), "" for none.
@@ -182,9 +184,10 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		SessionTitle:    s.Readers.SessionTitle,
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
-		PaneHealth:      s.Readers.PaneHealth,
-		ScheduledResume: o.ScheduledResume,
-		PermissionMode:  o.PermissionMode,
+		PaneHealth:        s.Readers.PaneHealth,
+		ObserveUsageLimit: o.ObserveUsageLimit,
+		ScheduledResume:   o.ScheduledResume,
+		PermissionMode:    o.PermissionMode,
 	}
 	return s
 }

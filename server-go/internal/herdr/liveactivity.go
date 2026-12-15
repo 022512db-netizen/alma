@@ -54,6 +54,13 @@ func ActivityState(snapshot any, turns map[string]string) *jsonx.Object {
 		agents = append(agents, p)
 		switch p.Val("agent_status") {
 		case "blocked":
+			// A pane auto-snoozed on a usage limit or manually snoozed does not
+			// wait on the user on the lock screen.
+			if sr := objOf(p.Val("scheduled_resume")); sr != nil {
+				if at, ok := sr.Val("send_at").(float64); ok && at > 0 {
+					continue
+				}
+			}
 			blocked = append(blocked, p)
 		case "working":
 			working = append(working, p)

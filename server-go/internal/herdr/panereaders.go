@@ -563,6 +563,16 @@ func (r *PaneReaders) ClearPaneHealth(paneID string) {
 	r.mu.Unlock()
 }
 
+// ClearHealth drops any cached usage-limit or disconnected state for pane id.
+func (r *PaneReaders) ClearHealth(id string) {
+	if r == nil || id == "" {
+		return
+	}
+	r.mu.Lock()
+	delete(r.health, id)
+	r.mu.Unlock()
+}
+
 // PaneHealth detects abnormal states on a non-working pane:
 //  1. Usage limit reached (from transcript error/synthetic record or terminal screen tail)
 //  2. Disconnected/exited agent (terminal screen ends in a shell prompt with a reconnect command)

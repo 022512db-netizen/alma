@@ -514,7 +514,10 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 			ui.Text(c, a.ux33Title(ts)).FontSize(textSm).LineHeight(lhSm).
 				FontWeight(500).TextColor(p.Destructive)
 			if line := a.ux33Line(ts); line != "" { // ux33_usage_limit.go
-				ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Destructive)
+				if ss := api.ThreadScheduledSend(a.threadByID(ts.id)); ss != nil && ss.Time().After(c.Now()) {
+					c.After(snoozeNextTick(ss.Time(), c.Now()))
+				}
+				ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontWeight(500).FontFeatures("tnum").TextColor(p.Destructive)
 			}
 			headline, detail := uxSplitError(ts.lastError)
 			ui.Text(c, headline).Selectable().FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive.Alpha(.9))

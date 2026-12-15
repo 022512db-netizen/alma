@@ -22,30 +22,30 @@ const routeWordList = "" +
 	"apps archive archived attachments authenticate avatar back backfill " +
 	"backlink-counts backlinks batch batch-delete binary block blocked " +
 	"boards branch branches browse browser-relay bun bundles cache callback " +
-	"cancel cancel-rebuild cards cdp channels chat chats check " +
-	"check_approval checklist checkout chrome chrome-relay chunk ci-logs " +
-	"claim claude-subscription cleanup clear clear-inactive click clipboard " +
-	"close cloud-sync commands commit compact complete completions " +
-	"computer-use computer-use-activity computers config confirm conflicts " +
-	"connect connect-account consult content context context-images " +
-	"context-usage continue copilot copy create create-branch cron crystal " +
-	"cua custom-themes daily data date-calendar days debug-sse delete " +
-	"delete-model detach detach-all detect detect-telegram-users diag " +
-	"dialog dictation diff diff-stats digest dirs disable discard " +
-	"disconnect discord dismiss dispatch dm document dom-click dom-type " +
-	"dormant download download-media draft drafts drag drop e2e email " +
-	"embedding-model enable engines ensure-model enter entries entry envs " +
-	"eval events exec execute execute-command executions exit export " +
-	"export-gsuite exports extension-path favicon feishu fetch file " +
-	"file-writes files files-abs files-abs-binary files-binary files-upload " +
-	"finish flow follow fonts forward frame freeze from-team from-turns fs " +
-	"gallery gate generate generate-commit-message generative-ui " +
-	"get-visible-dom get_app_state git github goal grant graph groups " +
-	"harness health heartbeat herdr herdr-remote hide history hooks host " +
-	"html-files iab iab-host iab-rtc-bridge icon ignore image images import " +
-	"inbound inbox info init inject-test-message input install " +
-	"installed-apps invalidate invite invites invoke is-repo jobs join " +
-	"keyword kinds known lan-firewall landed launch launch-chrome " +
+	"cancel cancel-rebuild cancel-resume cards cdp channels chat chats " +
+	"check check_approval checklist checkout chrome chrome-relay chunk " +
+	"ci-logs claim claude-subscription cleanup clear clear-inactive click " +
+	"clipboard close cloud-sync commands commit compact complete " +
+	"completions computer-use computer-use-activity computers config " +
+	"confirm conflicts connect connect-account consult content context " +
+	"context-images context-usage continue copilot copy create " +
+	"create-branch cron crystal cua custom-themes daily data date-calendar " +
+	"days debug-sse delete delete-model detach detach-all detect " +
+	"detect-telegram-users diag dialog dictation diff diff-stats digest " +
+	"dirs disable discard disconnect discord dismiss dispatch dm document " +
+	"dom-click dom-type dormant download download-media draft drafts drag " +
+	"drop e2e email embedding-model enable engines ensure-model enter " +
+	"entries entry envs eval events exec execute execute-command executions " +
+	"exit export export-gsuite exports extension-path favicon feishu fetch " +
+	"file file-writes files files-abs files-abs-binary files-binary " +
+	"files-upload finish flow follow fonts forward frame freeze from-team " +
+	"from-turns fs gallery gate generate generate-commit-message " +
+	"generative-ui get-visible-dom get_app_state git github goal grant " +
+	"graph groups harness health heartbeat herdr herdr-remote hide history " +
+	"hooks host html-files iab iab-host iab-rtc-bridge icon ignore image " +
+	"images import inbound inbox info init inject-test-message input " +
+	"install installed-apps invalidate invite invites invoke is-repo jobs " +
+	"join keyword kinds known lan-firewall landed launch launch-chrome " +
 	"launch_app lead leave lens link link-drops list list_apps live " +
 	"live-activity local-embeddings local-status locator log logout loop " +
 	"loops machine main make-project material mcp mcp-client " +
@@ -68,23 +68,24 @@ const routeWordList = "" +
 	"remote-launch remotes remove rename reopen reorder report reset " +
 	"resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
 	"resource-templates resources respond responses restart-agent restore " +
-	"resume retry-failed review revise revoke rewind rollback rpc rtk run " +
-	"run-status runs schedule-resume scheduled-send scratch screen " +
-	"screen-live screenshot scroll search secrets seeds seen select_text " +
-	"semantic send send-audio send-document send-file send-photo send-text " +
-	"send-video send-voice servers session sessions set set_value settings " +
-	"setup share shot shutdown sidebar-pin sign-in simulator simulators " +
-	"site-icon skills skills-path sleep sleeping slot snap snapshot-file " +
-	"snippets speech split ssh-config stage stage-all start start-migration " +
-	"stash state stats status statusbar step-summaries sticker stickers " +
-	"stop storage subagent subagent-messages subagents submit subscribe " +
-	"suggestions summary support switch switch-version synthesize sysinfo " +
-	"system tabs task tasks team team-name telegram terminal test " +
-	"test-proxy test-telegram test-workspace-route themes thread-briefs " +
-	"thread-labels threads time-clues time-index today todos toggle token " +
-	"tokens tool-cookies tool-group-summary tool-model tools touch trace " +
-	"traces transcribe translate trash tts turns type type_text ui-host " +
-	"unlink unpin unstage unstage-all update updates upload usage v1 " +
-	"validate viewport vitals voice voice-notes wake weekly weixin whisper " +
-	"window-capture windows workspace workspace-dirs workspace-icons " +
-	"workspaces worktree worktree-settings worktrees worktrunk ws "
+	"resume resume-now retry-failed review revise revoke rewind rollback " +
+	"rpc rtk run run-status runs schedule-resume scheduled-send scratch " +
+	"screen screen-live screenshot scroll search secrets seeds seen " +
+	"select_text semantic send send-audio send-document send-file " +
+	"send-photo send-text send-video send-voice servers session sessions " +
+	"set set_value settings setup share shot shutdown sidebar-pin sign-in " +
+	"simulator simulators site-icon skills skills-path sleep sleeping slot " +
+	"snap snapshot-file snippets speech split ssh-config stage stage-all " +
+	"start start-migration stash state stats status statusbar " +
+	"step-summaries sticker stickers stop storage subagent " +
+	"subagent-messages subagents submit subscribe suggestions summary " +
+	"support switch switch-version synthesize sysinfo system tabs task " +
+	"tasks team team-name telegram terminal test test-proxy test-telegram " +
+	"test-workspace-route themes thread-briefs thread-labels threads " +
+	"time-clues time-index today todos toggle token tokens tool-cookies " +
+	"tool-group-summary tool-model tools touch trace traces transcribe " +
+	"translate trash tts turns type type_text ui-host unlink unpin unstage " +
+	"unstage-all update updates upload usage v1 validate viewport vitals " +
+	"voice voice-notes wake weekly weixin whisper window-capture windows " +
+	"workspace workspace-dirs workspace-icons workspaces worktree " +
+	"worktree-settings worktrees worktrunk ws "

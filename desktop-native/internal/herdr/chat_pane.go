@@ -38,6 +38,11 @@ type ChatPane struct {
 	WorkspaceLabel string
 }
 
+// IsSnoozed reports whether p currently has an active future snooze / scheduled resume.
+func (p ChatPane) IsSnoozed(nowMs int64) bool {
+	return p.ScheduledResume != nil && p.ScheduledResume.SendAt > nowMs
+}
+
 // HasChat is paneHasChat.
 func (p ChatPane) HasChat() bool {
 	return ((p.SessionAgent == "claude" || p.SessionAgent == "codex" || p.SessionAgent == "agy" || p.SessionAgent == "opencode" || p.SessionAgent == "grok") && p.SessionKind == "id") || (p.SessionAgent == "pi" && p.SessionKind != "")

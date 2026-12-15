@@ -5,6 +5,7 @@
 package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import java.net.URLEncoder
 import java.text.Collator
 
@@ -107,6 +108,67 @@ data class HerdrTab(val id: String, val workspaceID: String, val number: Int, va
     }
 }
 
+data class HerdrUsageLimit(
+    val message: String,
+    val resetText: String? = null,
+    val resetAt: java.time.Instant? = null,
+) {
+    companion object {
+        fun from(j: JsonValue?): HerdrUsageLimit? {
+            if (j == null) return null
+            val message = j["message"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val resetText = j["reset_text"]?.string?.takeIf { it.isNotEmpty() }
+            val resetAt = j["reset_at"]?.double?.takeIf { it > 0.0 }?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
+            return HerdrUsageLimit(message, resetText, resetAt)
+        }
+    }
+}
+
+data class HerdrScheduledResume(
+    val sendAt: java.time.Instant,
+    val text: String = "",
+    val auto: Boolean = false,
+    val reason: String = "usage_limit",
+    val snoozedAt: java.time.Instant? = null,
+) {
+    val isManualWakeOnly: Boolean get() = reason == "manual" && text.isEmpty()
+
+    companion object {
+        fun from(j: JsonValue?): HerdrScheduledResume? {
+            if (j == null) return null
+            val ms = j["send_at"]?.double?.takeIf { it > 0.0 } ?: return null
+            val text = j["text"]?.string ?: ""
+            val auto = j["auto"]?.bool == true
+            val reason = j["reason"]?.string?.takeIf { it.isNotEmpty() } ?: "usage_limit"
+            val snoozedAt = j["snoozed_at"]?.double?.takeIf { it > 0.0 }?.let { java.time.Instant.ofEpochMilli(it.toLong()) }
+            return HerdrScheduledResume(java.time.Instant.ofEpochMilli(ms.toLong()), text, auto, reason, snoozedAt)
+        }
+    }
+}
+
+object HerdrSnoozeFormat {
+    fun countdown(until: java.time.Instant, now: java.time.Instant = java.time.Instant.now()): String {
+        val secs = java.time.Duration.between(now, until).seconds
+        if (secs <= 0L) return L10n.tr("soon")
+        if (secs < 60L) return "${secs}s"
+        val totalMin = (secs + 30L) / 60L
+        if (totalMin < 60L) return "${totalMin}m"
+        val totalHours = totalMin / 60L
+        val remMin = totalMin % 60L
+        if (totalHours < 24L) {
+            return if (remMin == 0L) "${totalHours}h" else "${totalHours}h ${remMin}m"
+        }
+        val days = totalHours / 24L
+        val remHours = totalHours % 24L
+        return if (remHours == 0L) "${days}d" else "${days}d ${remHours}h"
+    }
+
+    fun subtitle(until: java.time.Instant, autoResume: Boolean, now: java.time.Instant = java.time.Instant.now()): String {
+        val cd = countdown(until, now)
+        return if (autoResume) L10n.tr("Snoozed · resumes in $cd") else L10n.tr("Snoozed · wakes in $cd")
+    }
+}
+
 data class HerdrPane(
     val id: String,
     val workspaceID: String,
@@ -148,7 +210,13 @@ data class HerdrPane(
     /** Per-pane permission level: "ask" (confirm each time) or "bypass" (full access).
      *  Null for unsupported agents or an older host. */
     val permissionMode: String? = null,
+    /** Provider/plan usage limit detected on this pane. */
+    val usageLimit: HerdrUsageLimit? = null,
+    /** Server-side scheduled auto-resume or manual snooze on this pane. */
+    val scheduledResume: HerdrScheduledResume? = null,
 ) {
+    fun isSnoozed(now: java.time.Instant = java.time.Instant.now()): Boolean =
+        scheduledResume != null && scheduledResume.sendAt.isAfter(now)
     /** The terminal as one key across computers (its core and its address
      *  there), and whether it lives on the computer listing it; null where
      *  the Mac doesn't say. */
@@ -257,6 +325,8 @@ data class HerdrPane(
                 machineID = j["machine_id"]?.string,
                 parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
                 permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "bypass" },
+                usageLimit = HerdrUsageLimit.from(j["usage_limit"]),
+                scheduledResume = HerdrScheduledResume.from(j["scheduled_resume"]),
             )
         }
     }
@@ -328,7 +398,7 @@ data class HerdrSnapshot(
 
     /** Agents waiting on the user, most urgent first. */
     val needsYou: List<HerdrPane> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        panes.filter { (it.agent != null && it.agentStatus.needsYou) || it.exited }.sortedBy { it.urgency }
+        panes.filter { !it.isSnoozed() && ((it.agent != null && it.agentStatus.needsYou) || it.exited) }.sortedBy { it.urgency }
     }
 
     val anyBlocked: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {

@@ -114,7 +114,7 @@ func TestHubListenerMirrorsNode(t *testing.T) {
 		"if (message.type === 'status') {",
 		"this.used(message.change.pane_id);",
 		"this.statusChanged(message.change);",
-		"if (message.change.to === 'working') this.cancelScheduledResume(message.change.pane_id);",
+		"if (message.change.to === 'working') this.cancelScheduledResumeBecauseWorking(message.change.pane_id);",
 		"if (message.type === 'snapshot') {",
 		"this.announceMigrate();",
 		"this.noteUse(message.snapshot);",

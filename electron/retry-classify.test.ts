@@ -50,6 +50,11 @@ describe('usageLimitResetFromText', () => {
     it('a full date', () => {
         expect(usageLimitResetFromText('limit lifts after 2026-11-23 02:00 UTC', now)).toBe('2026-11-23T02:00:00.000Z');
     });
+    it('relative duration, Retry-After, and IANA timezone', () => {
+        expect(usageLimitResetFromText('rate limit reached, resets in 2h 15m', now)).toBe('2026-11-22T08:15:00.000Z');
+        expect(usageLimitResetFromText('Retry-After: 120', now)).toBe('2026-11-22T06:02:00.000Z');
+        expect(usageLimitResetFromText('resets 11:30am (America/Los_Angeles)', now)).toBe('2026-11-22T19:30:00.000Z');
+    });
     it('nothing written', () => {
         expect(usageLimitResetFromText('rate limited', now)).toBeUndefined();
     });

@@ -394,6 +394,38 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         restarts = restarts - paneID
     }
 
+    suspend fun scheduleResume(pane: HerdrPane, sendAt: java.time.Instant, text: String? = null, reason: String = "usage_limit") {
+        val body = mutableListOf<Pair<String, Any?>>(
+            "pane_id" to pane.id,
+            "send_at" to sendAt.toEpochMilli().toDouble(),
+            "reason" to reason,
+        )
+        if (!text.isNullOrEmpty()) body += "text" to text
+        val r = backend.post("/api/herdr/schedule-resume", JsonValue.of(*body.toTypedArray()))
+        val err = r.json?.get("error")
+        if (err != null) throw AgentError(err["message"]?.string ?: "herdr error", err["code"]?.string)
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
+    suspend fun cancelScheduledResume(pane: HerdrPane) {
+        val r = backend.post("/api/herdr/cancel-resume", JsonValue.of("pane_id" to pane.id))
+        val err = r.json?.get("error")
+        if (err != null) throw AgentError(err["message"]?.string ?: "herdr error", err["code"]?.string)
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
+    suspend fun resumeNow(pane: HerdrPane, text: String? = null, sendPrompt: Boolean = true) {
+        val body = mutableListOf<Pair<String, Any?>>(
+            "pane_id" to pane.id,
+            "send" to sendPrompt,
+        )
+        if (!text.isNullOrEmpty()) body += "text" to text
+        val r = backend.post("/api/herdr/resume-now", JsonValue.of(*body.toTypedArray()))
+        val err = r.json?.get("error")
+        if (err != null) throw AgentError(err["message"]?.string ?: "herdr error", err["code"]?.string)
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
     /** Where the "Restarted" line goes: after the last chat item seen when
      *  the restart began. */
     fun anchorRestart(paneID: String, itemID: String?) {

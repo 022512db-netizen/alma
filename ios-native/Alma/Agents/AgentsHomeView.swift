@@ -175,6 +175,7 @@ struct AgentsHomeView: View {
     /// back (seconds since 1970), one per line.
     @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
     @AppStorage("agents.laterFolded") private var laterFolded = false
+    @AppStorage("agents.snoozedFolded") private var snoozedFolded = false
     /// The chat whose Later times are being picked.
     @State private var snoozing: HerdrTab?
     /// What a swipe just did, with a way back, for a few seconds.
@@ -597,6 +598,7 @@ struct AgentsHomeView: View {
             // first, whichever workspace or pin it is under.
             needsYouSection(snapshot, urgent: urgent)
             if byWorkspace {
+                snoozedSection(snapshot)
                 workspaceSections(snapshot)
             } else {
                 attentionSections(snapshot, urgent: urgent)
@@ -803,6 +805,49 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// Panes with an active server-side scheduled_resume (auto-snoozed on rate
+    /// limit or manually snoozed), keyed by tab id.
+    private func snoozedPanes(in snapshot: HerdrSnapshot) -> [String: HerdrPane] {
+        var out: [String: HerdrPane] = [:]
+        for p in snapshot.panes where p.isSnoozed(at: clock) {
+            if let existing = out[p.tabID],
+               let eAt = existing.scheduledResume?.sendAt,
+               let pAt = p.scheduledResume?.sendAt,
+               eAt <= pAt {
+                continue
+            }
+            out[p.tabID] = p
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func snoozedSection(_ snapshot: HerdrSnapshot) -> some View {
+        let snz = snoozedPanes(in: snapshot)
+        let spaces = Set(shown(snapshot).map(\.id))
+        let nest = swarmNest(snapshot)
+        let ordered = snz.values
+            .filter { p in snapshot.tab(p.tabID).map { spaces.contains($0.workspaceID) } == true }
+            .sorted { ($0.scheduledResume?.sendAt ?? .distantFuture) < ($1.scheduledResume?.sendAt ?? .distantFuture) }
+        let tabs = editMode.isEditing ? [] : ordered.compactMap { snapshot.tab($0.tabID) }
+        Section {
+            if !snoozedFolded {
+                ForEach(tabs) { tab in
+                    let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
+                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
+                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: true, foldKey: "snoozed")
+                        .foldingRow(folds, "snoozed")
+                    agentRows(tab, kids: kids, dimmed: true, foldKey: "snoozed")
+                }
+            }
+        } header: {
+            if !tabs.isEmpty {
+                foldHeader("Snoozed", key: "snoozed", count: tabs.count, folded: $snoozedFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
+    }
+
     /// The chats put off, out of the way at the bottom, dimmed, each with
     /// when it comes back. The section stays when empty, as the others do.
     @ViewBuilder
@@ -927,12 +972,16 @@ struct AgentsHomeView: View {
 
     /// What the row says beside the chat, finer than herdr's status.
     private func note(_ tab: HerdrTab, snapshot: HerdrSnapshot) -> RowNote? {
+        if let pane = snoozedPanes(in: snapshot)[tab.id], let sr = pane.scheduledResume {
+            return .snoozed(sr.sendAt, !sr.isManualWakeOnly)
+        }
         if let until = later[tab.id] { return .later(until) }
         let panes = snapshot.panes(in: tab)
         if let blocked = panes.first(where: { $0.agent != nil && $0.agentStatus == .blocked }) {
             switch blocked.blockedKind {
             case "ask": return .answer
             case "approve": return .approval
+            case "usage_limit": return .usageLimit
             default: return nil
             }
         }
@@ -1028,8 +1077,9 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func pinnedSection(_ snapshot: HerdrSnapshot) -> some View {
         let later = later
+        let snz = snoozedPanes(in: snapshot)
         let nest = swarmNest(snapshot)
-        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil }
+        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil && snz[$0.id] == nil }
         Section {
             if !pinnedFolded {
                 ForEach(tabs, id: \.agentsPinRowID) { tab in
@@ -1059,9 +1109,10 @@ struct AgentsHomeView: View {
         // first workspace.
         let spaces = agents?.byComputer(shown(snapshot)) ?? shown(snapshot)
         let heads = agents?.computerHeads(spaces) ?? [:]
+        let snz = snoozedPanes(in: snapshot)
         ForEach(spaces) { ws in
             Section {
-                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil }
+                let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil && (editMode.isEditing || snz[$0.id] == nil) }
                 ForEach(tabs, id: \.agentsRowID) { tab in
                     let kids = editMode.isEditing ? (shown: [HerdrPane](), folded: 0) : visibleKids(tab, snapshot: snapshot, nest: nest)
                     let hasKids = !kids.shown.isEmpty || kids.folded > 0
@@ -1116,7 +1167,8 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         let nest = swarmNest(snapshot)
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: nest)
+        let snz = snoozedPanes(in: snapshot)
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys).union(snz.keys), under: nest)
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
@@ -1141,6 +1193,7 @@ struct AgentsHomeView: View {
             }
         }
         .listSectionSeparator(.hidden)
+        snoozedSection(snapshot)
         // By when each chat last moved, newest first, when the computer
         // says; else one Settled section, as before. Four sections either
         // way, each there even when empty: a section coming or going in
@@ -1334,7 +1387,18 @@ struct AgentsHomeView: View {
             }
             // What you do with a chat that wants you: deal with it, or not yet.
             .swipeActions(edge: .leading) {
-                if later[tab.id] != nil {
+                if let snoozedPane = snoozedPanes(in: snapshot)[tab.id], let sr = snoozedPane.scheduledResume, let agents {
+                    Button(sr.isManualWakeOnly ? "Wake Now" : "Resume Now", systemImage: "arrow.clockwise") {
+                        Haptics.selection()
+                        Task { try? await agents.resumeNow(snoozedPane, sendPrompt: !sr.isManualWakeOnly) }
+                    }
+                    .tint(Theme.Swipe.done)
+                    Button("Cancel Snooze", systemImage: "xmark") {
+                        Haptics.selection()
+                        Task { try? await agents.cancelScheduledResume(snoozedPane) }
+                    }
+                    .tint(Theme.Swipe.neutral)
+                } else if later[tab.id] != nil {
                     Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
                         .tint(Theme.Swipe.neutral)
                 } else {
@@ -1347,6 +1411,16 @@ struct AgentsHomeView: View {
                 }
             }
             .contextMenu {
+                if let snoozedPane = snoozedPanes(in: snapshot)[tab.id], let sr = snoozedPane.scheduledResume, let agents {
+                    Button(sr.isManualWakeOnly ? "Wake Now" : "Resume Now", systemImage: "arrow.clockwise") {
+                        Haptics.selection()
+                        Task { try? await agents.resumeNow(snoozedPane, sendPrompt: !sr.isManualWakeOnly) }
+                    }
+                    Button("Cancel Snooze", systemImage: "xmark") {
+                        Haptics.selection()
+                        Task { try? await agents.cancelScheduledResume(snoozedPane) }
+                    }
+                }
                 if let landed = agents?.landed(for: tab) { Text(LandedMark.summary(landed)) }
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
@@ -2687,6 +2761,22 @@ struct StatusAccessory: View {
     @ViewBuilder
     private func noted(_ note: RowNote) -> some View {
         switch note {
+        case .snoozed(let until, let autoResume):
+            TimelineView(.periodic(from: .now, by: 15)) { ctx in
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").font(.caption.weight(.semibold))
+                    Text(HerdrSnoozeFormat.subtitle(until: until, autoResume: autoResume, now: ctx.date))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Theme.Text.secondary)
+            }
+        case .usageLimit:
+            HStack(spacing: 5) {
+                AgentStatusDot(status: .blocked)
+                Text("Usage limit").font(.subheadline).foregroundStyle(Theme.Text.secondary)
+            }
         case .later(let until):
             HStack(spacing: 4) {
                 Image(systemName: "clock").font(.caption.weight(.semibold))
@@ -3224,8 +3314,9 @@ private struct CoreSetupRow: View {
 /// What a row says beside a chat, finer than herdr's status: what a
 /// blocked agent waits for, an agent that quit, or a chat put off.
 enum RowNote: Hashable {
-    case approval, answer, exited
+    case approval, answer, exited, usageLimit
     case later(Date)
+    case snoozed(Date, Bool)
 }
 
 /// What a swipe just did, and how to take it back.

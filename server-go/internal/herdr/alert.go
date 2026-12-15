@@ -138,6 +138,11 @@ type AgentStatusOptions struct {
 	OnAgentNeedsYou func(AgentAlert)
 	// Muted is mutes.has(workspace, tab).
 	Muted func(workspaceID, tabID string) bool
+	// IsSnoozed reports whether paneID is currently snoozed (suppressing alerts).
+	IsSnoozed func(paneID string) bool
+	// ObserveUsageLimitScreen inspects screen text when a pane blocks so an
+	// auto-snoozed usage limit suppresses the phone alert immediately.
+	ObserveUsageLimitScreen func(paneID, screen string) bool
 
 	// TurnTitle is turnTitle: the latest turn's name, "" for none.
 	TurnTitle func(paneID string) string
@@ -262,6 +267,9 @@ func (a *AgentStatus) Changed(change *jsonx.Object) {
 	if a.o.Muted != nil && a.o.Muted(strVal(change, "workspace_id"), strVal(change, "tab_id")) {
 		return
 	}
+	if a.o.IsSnoozed != nil && a.o.IsSnoozed(id) {
+		return
+	}
 	send := a.o.OnAgentNeedsYou
 	// Every computer of an hc mesh sees this terminal: the phone takes it
 	// from the one it lives on, as one notification (X: @Orz_C).
@@ -375,9 +383,15 @@ func (a *AgentStatus) Alert(change *jsonx.Object, send func(AgentAlert)) {
 			}
 		}
 	}
+	if a.o.IsSnoozed != nil && a.o.IsSnoozed(id) {
+		return
+	}
 	// A yes/no question can be answered from the lock screen.
 	var prompt *PermissionPrompt
 	if text, err := a.readScreen(id); err == nil {
+		if a.o.ObserveUsageLimitScreen != nil && a.o.ObserveUsageLimitScreen(id, text) {
+			return
+		}
 		prompt = ParsePermissionPrompt(text)
 	}
 	title := <-titleCh

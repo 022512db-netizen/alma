@@ -61,7 +61,7 @@ func (p HubListenerParts) Handle(msg *jsonx.Object) {
 		}
 		if p.Resume != nil && change.Val("to") == "working" {
 			if pid, ok := change.Val("pane_id").(string); ok && pid != "" {
-				p.Resume.Cancel(pid)
+				p.Resume.CancelBecauseWorking(pid)
 			}
 		}
 	case "snapshot":

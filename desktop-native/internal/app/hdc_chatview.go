@@ -315,6 +315,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		bar = "disconnected"
 	case pane.UsageLimit != nil && ps.dismissedHealth != hdcHealthKey(pane):
 		bar = "usage_limit"
+	case pane.IsSnoozed(time.Now().UnixMilli()):
+		bar = "snoozed"
 	// herdr refused a message: the agent waits on the person, whatever
 	// the screen or the chat say (hdcBlockedError, X: @_Orion0o).
 	case pane.AgentStatus == "blocked" && !healthBlocked && ps.refused:

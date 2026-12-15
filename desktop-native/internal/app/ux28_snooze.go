@@ -65,6 +65,25 @@ func ux28Until(t *api.Thread) time.Time {
 	return u
 }
 
+// ux28Reason returns the thread's snoozeReason metadata (e.g. "usage_limit"), or "".
+func ux28Reason(t *api.Thread) string {
+	if t == nil || len(t.Metadata) == 0 {
+		return ""
+	}
+	var m struct {
+		Reason string `json:"snoozeReason"`
+	}
+	if json.Unmarshal(t.Metadata, &m) != nil {
+		return ""
+	}
+	return m.Reason
+}
+
+// ux28IsLimitSnooze reports whether t is snoozed waiting for a rate/usage limit auto-resume.
+func ux28IsLimitSnooze(t *api.Thread) bool {
+	return ux28Reason(t) == "usage_limit" || api.ThreadScheduledSend(t) != nil
+}
+
 // ux28Snoozed reports whether t is out of the list at now.
 func ux28Snoozed(t *api.Thread, now time.Time) bool {
 	u := ux28Until(t)
@@ -155,6 +174,7 @@ func (a *App) ux28Unsnooze(id string, bump bool) {
 	}
 	delete(m, "snoozedUntil")
 	delete(m, "snoozedAt")
+	delete(m, "snoozeReason")
 	b, _ := json.Marshal(m)
 	t.Metadata = b
 	// The server spreads a metadata patch over what it has, so a key left
@@ -171,11 +191,11 @@ func (a *App) ux28Unsnooze(id string, bump bool) {
 
 // ux28ClearPatch is metadata m to send with the snooze keys cleared.
 func ux28ClearPatch(m map[string]any) map[string]any {
-	sent := make(map[string]any, len(m)+2)
+	sent := make(map[string]any, len(m)+3)
 	for k, v := range m {
 		sent[k] = v
 	}
-	sent["snoozedUntil"], sent["snoozedAt"] = nil, nil
+	sent["snoozedUntil"], sent["snoozedAt"], sent["snoozeReason"] = nil, nil, nil
 	return sent
 }
 
@@ -297,6 +317,11 @@ func (a *App) ux28OnEvent(ev api.Event) {
 	}
 	switch {
 	case ev.Type == "generation_error":
+		// If this is a rate/usage limit while auto-resume is enabled, let the
+		// server keep/re-arm the snooze instead of waking the thread early.
+		if ok, _ := ux33Parse(ev.Data); ok && a.rcRoot().settingAt("general.autoResumeUsageLimit") != false {
+			return
+		}
 		a.ux28RaiseHand(id, i18n.T("sidebar.snooze.backFailed", "Failed while snoozed"))
 	case sbWaitingCounts != nil:
 		if ap, q := sbWaitingCounts(a, id); ap+q > 0 {
@@ -319,21 +344,48 @@ func (a *App) ux28RaiseHand(id, why string) {
 }
 
 // ux28Banner is the open thread's snooze, when it is opened while
-// snoozed (from the Snoozed pill): until when, and Wake now.
+// snoozed (from the Snoozed pill): until when (with live countdown), and
+// Resume now / Cancel snooze (or Wake now for manual snoozes).
 func (a *App) ux28Banner(c *ui.Context, p *theme.Palette, id string) {
 	t := a.threadByID(id)
 	if t == nil {
 		return
 	}
-	now := time.Now()
+	now := c.Now()
 	if !ux28Snoozed(t, now) {
 		return
 	}
+	until := ux28Until(t)
+	c.After(snoozeNextTick(until, now))
+	limitSnooze := ux28IsLimitSnooze(t)
+	ss := api.ThreadScheduledSend(t)
+	cd := snoozeCountdown(until, now)
+	copyText := i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(until, now))
+	if limitSnooze {
+		copyText = i18n.T("herdr.snooze.resumesIn", "Snoozed · resumes in {{in}}", "in", cd)
+	}
 	cvBanner(c, p, "cvb-snooze", sbIClock, func() {
-		ui.Text(c, i18n.T("sidebar.snooze.snoozed", "Snoozed until {{when}}", "when", ux28When(ux28Until(t), now))).
-			FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		if cvBannerAction(c, p, "cvb-snooze-wake", i18n.T("sidebar.snooze.wake", "Wake now")) {
-			a.ux28Unsnooze(id, true)
+		ui.Text(c, copyText).
+			FontSize(textXs).FontWeight(500).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		if limitSnooze {
+			if cvBannerAction(c, p, "cvb-snooze-resume", i18n.T("herdr.snooze.resumeNow", "Resume now")) {
+				a.ux28Unsnooze(id, true)
+				if ss != nil {
+					a.ssSendNow(id, ss)
+				} else {
+					a.ux33Schedule(id, time.Now())
+				}
+			}
+			if cvBannerAction(c, p, "cvb-snooze-cancel", i18n.T("herdr.snooze.cancel", "Cancel snooze")) {
+				a.ux28Unsnooze(id, true)
+				if ss != nil {
+					a.ssCancel(id)
+				}
+			}
+		} else {
+			if cvBannerAction(c, p, "cvb-snooze-wake", i18n.T("sidebar.snooze.wake", "Wake now")) {
+				a.ux28Unsnooze(id, true)
+			}
 		}
 	})
 }
@@ -449,8 +501,15 @@ func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	keep := true
+	minTick := time.Minute
+	for _, t := range list {
+		if tick := snoozeNextTick(ux28Until(t), now); tick < minTick {
+			minTick = tick
+		}
+	}
+	c.After(minTick)
 	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		menuPanel(panel, p, 260).MaxHeight(360)
+		menuPanel(panel, p, 280).MaxHeight(360)
 		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
 		// Grows up out of the pill: ease-out in, the same out, 150ms.
 		v := sz.pres.progress(panel, sz.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
@@ -472,36 +531,80 @@ func (a *App) ux28Pill(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// ux28Row is one snoozed thread in the pill's list: its title and wake
-// time; a click opens it, Wake brings it back now.
+// ux28Row is one snoozed thread in the pill's list: its title and live
+// countdown; a click opens it, Resume now / Wake now brings it back now.
 func (a *App) ux28Row(c *ui.Context, p *theme.Palette, t *api.Thread, now time.Time) {
 	id := t.ID
 	title := sbTitle(t)
-	r := ui.ButtonBase(c.Key("sz-"+id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	until := ux28Until(t)
+	limitSnooze := ux28IsLimitSnooze(t)
+	ss := api.ThreadScheduledSend(t)
+	sub := ux28When(until, now)
+	if limitSnooze {
+		sub = i18n.T("herdr.snooze.resumesIn", "Snoozed · resumes in {{in}}", "in", snoozeCountdown(until, now))
+	} else {
+		sub = i18n.T("herdr.snooze.wakesIn", "Snoozed · wakes in {{in}}", "in", snoozeCountdown(until, now))
+	}
+	r := ui.ButtonBase(c.Key("sz-"+id)).MinHeight(34).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {
 		r.Background(p.Muted)
 	}
-	wake := false
+	wake, cancelSnooze := false, false
 	r.Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-			ui.Text(c, ux28When(ux28Until(t), now)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			ui.Text(c, sub).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 		})
-		lbl := i18n.T("sidebar.snooze.wake", "Wake now")
-		w := ui.ButtonBase(c.Key("wake")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
-		if w.Hovered() {
-			w.Background(p.Foreground.Alpha(0.08))
+		if limitSnooze {
+			lbl := i18n.T("herdr.snooze.resumeNow", "Resume now")
+			w := ui.ButtonBase(c.Key("resume")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
+			if w.Hovered() {
+				w.Background(p.Foreground.Alpha(0.08))
+			}
+			w.Opacity(boolf(hov || w.FocusVisible()))
+			w.Children(func() {
+				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+			wake = w.Clicked()
+			xLbl := i18n.T("herdr.snooze.cancel", "Cancel snooze")
+			xb := ui.ButtonBase(c.Key("cancel")).Size(20, 20).Radius(999).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(xLbl).Tooltip(xLbl)
+			if xb.Hovered() {
+				xb.Background(p.Foreground.Alpha(0.08))
+			}
+			xb.Opacity(boolf(hov || xb.FocusVisible()))
+			xb.Children(func() {
+				ui.Icon(c, hdsIX).Size(11, 11).TextColor(p.MutedForeground)
+			})
+			cancelSnooze = xb.Clicked()
+		} else {
+			lbl := i18n.T("sidebar.snooze.wake", "Wake now")
+			w := ui.ButtonBase(c.Key("wake")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl)
+			if w.Hovered() {
+				w.Background(p.Foreground.Alpha(0.08))
+			}
+			w.Opacity(boolf(hov || w.FocusVisible()))
+			w.Children(func() {
+				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			})
+			wake = w.Clicked()
 		}
-		w.Opacity(boolf(hov || w.FocusVisible()))
-		w.Children(func() {
-			ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-		})
-		wake = w.Clicked()
 	})
 	switch {
+	case cancelSnooze:
+		a.ux28Unsnooze(id, true)
+		if ss != nil {
+			a.ssCancel(id)
+		}
 	case wake:
 		a.ux28Unsnooze(id, true)
+		if limitSnooze {
+			if ss != nil {
+				a.ssSendNow(id, ss)
+			} else {
+				a.ux33Schedule(id, time.Now())
+			}
+		}
 	case r.Clicked():
 		a.sb.sz.open = false
 		a.navigate(id)

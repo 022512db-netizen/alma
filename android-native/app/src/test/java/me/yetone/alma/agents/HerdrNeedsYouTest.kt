@@ -122,4 +122,34 @@ class HerdrNeedsYouTest {
         val p = AgentsModel.fixCIPrompt(HerdrPR(7, "https://x/7", branch = "feat"))
         assertTrue(p, p.contains("#7"))
     }
+
+    @Test fun snoozedPaneParsedAndExcludedFromNeedsYou() {
+        val futureMs = Instant.now().plusSeconds(2 * 3600 + 15 * 60).toEpochMilli()
+        val snoozed = JsonValue.of(
+            "pane_id" to "s1",
+            "workspace_id" to "w1",
+            "tab_id" to "t2",
+            "agent" to "codex",
+            "agent_status" to "blocked",
+            "blocked_kind" to "usage_limit",
+            "usage_limit" to JsonValue.of("message" to "You've hit your usage limit", "reset_text" to "3:06 PM", "reset_at" to futureMs - 30_000L),
+            "scheduled_resume" to JsonValue.of("send_at" to futureMs, "text" to "Continue", "auto" to true, "reason" to "usage_limit"),
+        )
+        val snap = snapshot(asking, snoozed)
+        val p = snap.pane("s1")
+        assertNotNull(p)
+        assertEquals("usage_limit", p!!.blockedKind)
+        assertEquals("3:06 PM", p.usageLimit?.resetText)
+        assertEquals(true, p.scheduledResume?.auto)
+        assertEquals("usage_limit", p.scheduledResume?.reason)
+        assertTrue(p.isSnoozed())
+        // Snoozed pane is excluded from Needs You, leaving only `asking`.
+        assertEquals(listOf("a"), snap.needsYou.map { it.id })
+
+        val now = Instant.parse("2026-12-15T13:00:00Z")
+        assertEquals("2h 15m", HerdrSnoozeFormat.countdown(now.plusSeconds(2 * 3600 + 15 * 60), now))
+        assertEquals("45m", HerdrSnoozeFormat.countdown(now.plusSeconds(45 * 60), now))
+        assertEquals("30s", HerdrSnoozeFormat.countdown(now.plusSeconds(30), now))
+        assertEquals("1d 3h", HerdrSnoozeFormat.countdown(now.plusSeconds(27 * 3600), now))
+    }
 }

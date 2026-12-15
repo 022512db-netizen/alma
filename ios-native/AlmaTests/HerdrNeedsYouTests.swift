@@ -84,4 +84,42 @@ final class HerdrNeedsYouTests: XCTestCase {
         let late = cal.date(from: DateComponents(year: 2026, month: 11, day: 15, hour: 19))!
         XCTAssertEqual(LaterChoice.all(from: late, calendar: cal).count, 2)
     }
+
+    func testSnoozedPaneParsedAndExcludedFromNeedsYou() {
+        let futureMs = (Date().timeIntervalSince1970 + 2 * 3600 + 15 * 60) * 1000
+        let snoozed: JSONValue = .object([
+            "pane_id": "s1",
+            "workspace_id": "w1",
+            "tab_id": "t2",
+            "agent": "codex",
+            "agent_status": "blocked",
+            "blocked_kind": "usage_limit",
+            "usage_limit": .object([
+                "message": "You've hit your usage limit",
+                "reset_text": "3:06 PM",
+                "reset_at": .number(futureMs - 30_000),
+            ]),
+            "scheduled_resume": .object([
+                "send_at": .number(futureMs),
+                "text": "Continue",
+                "auto": .bool(true),
+                "reason": "usage_limit",
+            ]),
+        ])
+        let snap = HerdrSnapshot(Self.snapshot([Self.asking, snoozed])["snapshot"]!)
+        let p = snap.pane("s1")
+        XCTAssertNotNil(p)
+        XCTAssertEqual(p?.blockedKind, "usage_limit")
+        XCTAssertEqual(p?.usageLimit?.resetText, "3:06 PM")
+        XCTAssertEqual(p?.scheduledResume?.auto, true)
+        XCTAssertEqual(p?.scheduledResume?.reason, "usage_limit")
+        XCTAssertEqual(p?.isSnoozed(), true)
+        XCTAssertEqual(snap.needsYou.map(\.id), ["a"])
+
+        let now = Date(timeIntervalSince1970: 1_797_339_600)
+        XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(2 * 3600 + 15 * 60), now: now), "2h 15m")
+        XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(45 * 60), now: now), "45m")
+        XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(30), now: now), "30s")
+        XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(27 * 3600), now: now), "1d 3h")
+    }
 }

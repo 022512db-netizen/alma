@@ -116,8 +116,13 @@ func (a *App) ux33Resume(c *ui.Context, p *theme.Palette, ts *threadState) bool 
 	if l == nil {
 		return false
 	}
-	if api.ThreadScheduledSend(a.threadByID(ts.id)) != nil {
-		if a.a1ErrAction(c, p, "resume", i18n.T("chat.cancelResume", "Don’t resume")) {
+	if ss := api.ThreadScheduledSend(a.threadByID(ts.id)); ss != nil {
+		if a.a1ErrAction(c, p, "resume-now", i18n.T("herdr.snooze.resumeNow", "Resume now")) {
+			a.ux28Unsnooze(ts.id, true)
+			a.ssSendNow(ts.id, ss)
+		}
+		if a.a1ErrAction(c, p, "resume", i18n.T("herdr.snooze.cancel", "Cancel snooze")) {
+			a.ux28Unsnooze(ts.id, true)
 			a.ssCancel(ts.id)
 		}
 		return true
@@ -140,13 +145,22 @@ const ux33Text = "Continue"
 // ux33Margin is how long after the reset the send goes out.
 const ux33Margin = 30 * time.Second
 
-// ux33Schedule sets the thread's send for at.
+// ux33Schedule sets the thread's send for at and snoozes it until then.
 func (a *App) ux33Schedule(threadID string, at time.Time) {
 	c := a.client
 	if c == nil {
 		return
 	}
-	a.ssPatchLocal(threadID, &api.ScheduledSend{Text: ux33Text, At: at.UnixMilli(), CreatedAt: ux33Now().UnixMilli()})
+	now := ux33Now()
+	a.ssPatchLocal(threadID, &api.ScheduledSend{Text: ux33Text, At: at.UnixMilli(), CreatedAt: now.UnixMilli()})
+	if at.After(now) {
+		a.sbPatchMeta(threadID, map[string]any{
+			"snoozedUntil": at.UTC().Format(time.RFC3339),
+			"snoozedAt":    now.UTC().Format(time.RFC3339),
+			"snoozeReason": "usage_limit",
+		})
+		a.ux28Arm(at)
+	}
 	go func() {
 		if _, err := c.SetScheduledSend(a.ctx, threadID, ux33Text, at, ""); err != nil {
 			a.update(func() {
@@ -165,7 +179,12 @@ func (a *App) ux33Line(ts *threadState) string {
 		return ""
 	}
 	if s := api.ThreadScheduledSend(a.threadByID(ts.id)); s != nil {
-		return i18n.T("chat.resumesAt", "Resumes at {{time}}", "time", fxSysTime(s.Time().Local()))
+		now := ux33Now()
+		at := s.Time()
+		if at.After(now) {
+			return i18n.T("herdr.health.snoozedResumesIn", "Snoozed · resumes in {{in}} ({{time}})", "in", snoozeCountdown(at, now), "time", fxSysTime(at.Local()))
+		}
+		return i18n.T("chat.resumesAt", "Resumes at {{time}}", "time", fxSysTime(at.Local()))
 	}
 	if l.resetAt.IsZero() || !l.resetAt.After(ux33Now()) {
 		return ""

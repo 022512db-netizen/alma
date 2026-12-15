@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseScreenDisconnected, parseScreenUsageLimit, transcriptUsageLimit } from './pane-health';
+import { activityState } from './live-activity';
+import {
+    isBillingQuotaWithoutReset,
+    parseResetTime,
+    parseScreenDisconnected,
+    parseScreenUsageLimit,
+    transcriptUsageLimit,
+    usageLimitIncidentKey,
+} from './pane-health';
 import { isFree, listWorkspaces } from './task';
 
 describe('pane-health (Discord: Taichi94)', () => {
@@ -95,5 +103,58 @@ describe('pane-health (Discord: Taichi94)', () => {
         expect(ws[0].chats[1].status).toBe('disconnected');
         expect(isFree(ws[0].chats[0])).toBe(false);
         expect(isFree(ws[0].chats[1])).toBe(false);
+    });
+
+    it('parses IANA timezone, relative duration, Retry-After, ISO reset times and detects billing exhaustion', () => {
+        const now = Date.parse('2026-12-15T16:00:00Z');
+
+        const iana = parseResetTime("You've hit your usage limit · resets 11:30am (America/Los_Angeles)", now);
+        expect(iana.resetAt).toBe(Date.parse('2026-12-15T19:30:00Z'));
+
+        const rel = parseResetTime('Rate limit exceeded; resets in 2h 15m', now);
+        expect(rel.resetAt).toBe(now + (2 * 60 + 15) * 60_000);
+
+        const raSec = parseResetTime('429 Too Many Requests\nRetry-After: 120', now);
+        expect(raSec.resetAt).toBe(now + 120_000);
+
+        const raHttp = parseResetTime('Retry-After: Wed, 16 Dec 2026 02:00:00 GMT', now);
+        expect(raHttp.resetAt).toBe(Date.parse('2026-12-16T02:00:00Z'));
+
+        const iso = parseResetTime('Quota resets at 2026-12-16T04:00:00Z', now);
+        expect(iso.resetAt).toBe(Date.parse('2026-12-16T04:00:00Z'));
+
+        expect(isBillingQuotaWithoutReset({ message: 'Insufficient quota: please check your billing' })).toBe(true);
+        expect(isBillingQuotaWithoutReset({ message: 'Insufficient quota: please check your billing', reset_at: now + 60_000 })).toBe(false);
+        expect(isBillingQuotaWithoutReset({ message: 'Rate limit exceeded' })).toBe(false);
+        expect(usageLimitIncidentKey({ message: 'Limit hit', reset_at: now + 60_000 })).toMatch(/^at:/);
+    });
+
+    it('excludes snoozed panes from Live Activity blocked count', () => {
+        const st = activityState({
+            workspaces: [{ workspace_id: 'w1', label: 'alma' }],
+            tabs: [
+                { tab_id: 't1', workspace_id: 'w1', label: 'Snoozed' },
+                { tab_id: 't2', workspace_id: 'w1', label: 'Working' },
+            ],
+            panes: [
+                {
+                    pane_id: 'p1',
+                    workspace_id: 'w1',
+                    tab_id: 't1',
+                    agent: 'codex',
+                    agent_status: 'blocked',
+                    scheduled_resume: { send_at: 1800000000000 },
+                },
+                {
+                    pane_id: 'p2',
+                    workspace_id: 'w1',
+                    tab_id: 't2',
+                    agent: 'claude',
+                    agent_status: 'working',
+                },
+            ],
+        });
+        expect(st.blocked).toBe(0);
+        expect(st.working).toBe(1);
     });
 });

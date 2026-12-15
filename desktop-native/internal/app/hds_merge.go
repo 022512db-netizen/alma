@@ -80,8 +80,12 @@ func hdsMergeOrder(list []herdr.Conversation) []hdsUnit {
 			agents = append(agents, cv)
 		}
 	}
+	nowMs := time.Now().UnixMilli()
 	units := hdsUnits(agents)
 	rank := func(u hdsUnit) int {
+		if _, sr := hdsUnitSnooze(u, nowMs); sr != nil {
+			return 4
+		}
 		r := 3
 		for _, cv := range u.rows() {
 			switch hdsRowStatus(cv) {

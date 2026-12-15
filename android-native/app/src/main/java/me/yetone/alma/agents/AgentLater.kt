@@ -34,7 +34,9 @@ sealed interface RowNote {
     data object Approval : RowNote
     data object Answer : RowNote
     data object Exited : RowNote
+    data object UsageLimit : RowNote
     data class Later(val until: Instant) : RowNote
+    data class Snoozed(val until: Instant, val autoResume: Boolean) : RowNote
 }
 
 /** What a swipe just did, and how to take it back. */

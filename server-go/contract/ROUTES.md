@@ -382,7 +382,9 @@ Covered-by lists the contract tests (server-go/contract) that declare the route 
 | POST | `/api/herdr/put` | herdr | electron/herdr/index.ts:5574 |  |
 | GET | `/api/herdr/recap` | herdr | electron/herdr/index.ts:5433 |  |
 | POST | `/api/herdr/recap` | herdr | electron/herdr/index.ts:5434 |  |
+| POST | `/api/herdr/cancel-resume` | herdr | electron/herdr/index.ts:5235 |  |
 | POST | `/api/herdr/restart-agent` | herdr | electron/herdr/index.ts:4985 | TestCtHerdrB88, TestCtHerdrTaskAnswerRestart |
+| POST | `/api/herdr/resume-now` | herdr | electron/herdr/index.ts:5237 |  |
 | POST | `/api/herdr/rewind` | herdr | electron/herdr/index.ts:5066 |  |
 | GET | `/api/herdr/rewind/points` | herdr | electron/herdr/index.ts:5045 |  |
 | GET | `/api/herdr/rewind/preview` | herdr | electron/herdr/index.ts:5055 |  |

@@ -68,12 +68,13 @@ func ArchiveRoute(host, id string) string {
 func ScreenRoute(host string) string { return "/agents/" + encodeURIComponent(host) + "/screen" }
 
 // NeedsYouBetween is the panes whose agent went to asking, or from working
-// to done, between two snapshots.
+// to done, between two snapshots. Snoozed panes do not alert while snoozed.
 func NeedsYouBetween(before map[string]AgentStatus, s Snapshot) []Pane {
+	nowMs := time.Now().UnixMilli()
 	var out []Pane
 	for _, p := range s.Panes {
 		was, ok := before[p.ID]
-		if p.Agent == "" || !ok || was == p.AgentStatus {
+		if p.Agent == "" || !ok || was == p.AgentStatus || p.IsSnoozed(nowMs) {
 			continue
 		}
 		if p.AgentStatus == StatusBlocked || (p.AgentStatus == StatusDone && was == StatusWorking) {

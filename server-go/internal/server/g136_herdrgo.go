@@ -89,6 +89,9 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	if o.OnLiveActivity == nil {
 		o.OnLiveActivity = s.herdrActivityPush
 	}
+	if o.AutoResumeOn == nil {
+		o.AutoResumeOn = func() bool { return autoResumeUsageLimitStored(context.Background(), s.DB()) }
+	}
 	s.herdrToolModel(&o) // G140: turn titles and recaps
 	hub := herdr.RuntimeHubOptions{Host: func() any {
 		if s.Health == nil {

@@ -94,6 +94,9 @@ type RuntimeOptions struct {
 	// RecapsOn is options.recapsOn, Settings → General's recap switch
 	// (nil: on); off, a chat's recaps are none and none is written.
 	RecapsOn func() bool
+	// AutoResumeOn is Settings → General's "Resume after usage limits"
+	// (general.autoResumeUsageLimit, nil: on).
+	AutoResumeOn func() bool
 	// Setup is Herdr Core's setup, which a move into it installs or starts
 	// (nil: the real one where there is Herdr Core and no Session).
 	Setup MigrationSetup
@@ -339,36 +342,50 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.TranscriptPath = r.transcriptPath
 	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now}
+	resumeFile := ""
+	if o.DataDir != "" {
+		resumeFile = filepath.Join(o.DataDir, "scheduled-resumes.json")
+	}
 	r.Resume = &ResumeScheduler{
 		Send: func(paneID, text string) error {
 			_, err := r.Calls.Call("agent.prompt", obj("target", paneID, "text", text), 15*time.Second)
 			return err
 		},
-		Redecorate: r.Hub.Redecorate,
-		Now:        func() time.Time { return time.UnixMilli(int64(r.o.Now())) },
+		IsWorking: func(paneID string) bool {
+			if r.Sources == nil {
+				return false
+			}
+			p := r.Sources.PaneSession(paneID)
+			return p != nil && p.Val("agent_status") == "working"
+		},
+		AutoEnabled: o.AutoResumeOn,
+		Redecorate:  r.Hub.Redecorate,
+		Now:         func() time.Time { return time.UnixMilli(int64(r.o.Now())) },
+		File:        resumeFile,
 	}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
-		Home:            r.o.Home,
-		Getenv:          r.o.Getenv,
-		GOOS:            runtime.GOOS,
-		Call:            r.Calls.Call,
-		CallDirect:      r.Router.CallDirect,
-		HasCore:         r.hasCore,
-		CoreIds:         r.CoreIds,
-		Sleep:           r.Sleep,
-		Redecorate:      r.Hub.Redecorate,
-		Snapshot:        r.Hub.CurrentSnapshot,
-		RawSnapshot:     r.Hub.RawSnapshot,
-		ClaudeDirs:      r.o.ClaudeDirs,
-		Lsof:            r.o.Lsof,
-		TranscriptPath:  r.o.TranscriptPath,
-		LastUsed:        r.Use.LastUsed,
-		AgyLook:         r.agyLook(),
-		Now:             r.o.Now,
-		After:           r.o.After,
-		EnableHealth:    o.EnableHealth || (o.Old == nil && o.Core == nil),
-		ScheduledResume: r.Resume.Get,
-		PermissionMode:  r.panePermissionMode,
+		Home:              r.o.Home,
+		Getenv:            r.o.Getenv,
+		GOOS:              runtime.GOOS,
+		Call:              r.Calls.Call,
+		CallDirect:        r.Router.CallDirect,
+		HasCore:           r.hasCore,
+		CoreIds:           r.CoreIds,
+		Sleep:             r.Sleep,
+		Redecorate:        r.Hub.Redecorate,
+		Snapshot:          r.Hub.CurrentSnapshot,
+		RawSnapshot:       r.Hub.RawSnapshot,
+		ClaudeDirs:        r.o.ClaudeDirs,
+		Lsof:              r.o.Lsof,
+		TranscriptPath:    r.o.TranscriptPath,
+		LastUsed:          r.Use.LastUsed,
+		AgyLook:           r.agyLook(),
+		Now:               r.o.Now,
+		After:             r.o.After,
+		EnableHealth:      o.EnableHealth || (o.Old == nil && o.Core == nil),
+		ObserveUsageLimit: r.Resume.ObserveUsageLimit,
+		ScheduledResume:   r.Resume.Get,
+		PermissionMode:    r.panePermissionMode,
 		RemoteGrokSession: func(paneID, cwd string, since float64) string {
 			if r.CoreSource == nil {
 				return ""
@@ -380,6 +397,8 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			return r.CoreSource.RemoteGrokSession(addr, cwd, since)
 		},
 	})
+	r.Resume.ClearHealth = r.Sources.Readers.ClearHealth
+	r.Resume.Load()
 	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
 	if o.Finders != nil {
 		namers = o.Finders(namers)
@@ -463,9 +482,24 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		FollowTask:          r.Follow.Follow,
 		PhoneAlerts:         r.PhoneAlerts,
 		PhoneSeen:           r.phoneSeen.Load,
-		OnAgentNeedsYou:     o.OnAgentNeedsYou,
-		Muted:               o.Muted,
-		Snapshot:            r.snapshot,
+		OnAgentNeedsYou: o.OnAgentNeedsYou,
+		Muted:           o.Muted,
+		IsSnoozed: func(id string) bool {
+			sr := r.Resume.Get(id)
+			return sr != nil && sr.SendAt > int64(r.o.Now())
+		},
+		ObserveUsageLimitScreen: func(id, screen string) bool {
+			ul := ParseScreenUsageLimit(screen, time.UnixMilli(int64(r.o.Now())))
+			if ul == nil {
+				return false
+			}
+			if sr := r.Resume.ObserveUsageLimit(id, ul); sr != nil {
+				r.Hub.Redecorate()
+				return true
+			}
+			return false
+		},
+		Snapshot: r.snapshot,
 		PaneSession:         r.PaneSession,
 		ReadScreen:          o.ReadScreen,
 		AgyTurn:             r.agyTurn,

@@ -1146,6 +1146,11 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
 	}
+	now := c.Now()
+	nowMs := now.UnixMilli()
+	// Snoozed chats (auto-snoozed on rate limits or manually snoozed) move into
+	// their own collapsible "Snoozed" shelf, out of Needs you / Working / Settled.
+	snoozed, list := hdsSplitSnoozed(list, nowMs)
 	urgent := hdsUrgent(list)
 	needs := hdsTabsOf(list, urgent) // whole units: a tab's further agents under its lead
 	// Pinned chats (hds_pinned.go) sit in their own section, out of the lists below.
@@ -1171,6 +1176,13 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				shown = append(shown, cv)
 			}
 		}
+		var keepSnoozed []herdr.Conversation
+		for _, cv := range snoozed {
+			if cv.Unread || cv.RowID() == activeTab {
+				keepSnoozed = append(keepSnoozed, cv)
+			}
+		}
+		snoozed = keepSnoozed
 	}
 
 	if len(snap.Workspaces) > 1 {
@@ -1188,33 +1200,35 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 	}
 	a.hds.folding = false
-	now := c.Now()
-	a.hds.accW = hdsAccWidthGroups(c, now.UnixMilli(), pinned, list)
+	a.hds.accW = hdsAccWidthGroups(c, nowMs, pinned, list)
 	if q := a.hdsSearching(); q != "" {
 		all := a.hdsConversations(sel, &act, pid)
 		var pins []herdr.Conversation
 		if sel.Host != nil {
 			pins, all = hdsSplitPinned(a.hdsPinnedTabs(sel.Host.ID), all)
 		}
-		a.hdsFound(c, p, sel, q, pins, all, project == nil, activeTab, now.UnixMilli()) // hds_search.go
+		a.hdsFound(c, p, sel, q, pins, all, project == nil, activeTab, nowMs) // hds_search.go
 		return
 	}
 	a.hdsMigrateNote(c, p, sel) // the old herdr's chats can move into Herdr Core
 	if len(pinned) > 0 {
-		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, now.UnixMilli())
+		a.hdsPinnedSection(c, p, sel, pinned, project == nil, activeTab, nowMs)
 	}
 	if len(urgent) > 0 {
-		a.hdsNeedsYou(c, p, sel, needs, activeTab, now.UnixMilli())
+		a.hdsNeedsYou(c, p, sel, needs, activeTab, nowMs)
 	}
 	switch {
-	case s.unreadOnly && len(shown) == 0:
+	case s.unreadOnly && len(shown) == 0 && len(snoozed) == 0:
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.allRead", "All caught up"), "", false, func() {
 			if g4Btn(c, p, g4B{v: g4Ghost, sm: true, label: i18n.T("herdr.sidebar.showAll", "Show all"), fg: p.Foreground.Alpha(0.6)}).Margin(6.5, 0, 0, 0).Clicked() {
 				s.unreadOnly = false
 			}
 		})
 		return
-	case len(list) == 0 && len(pinned) > 0:
+	case len(list) == 0 && (len(pinned) > 0 || len(snoozed) > 0):
+		if len(snoozed) > 0 {
+			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
+		}
 		return
 	case len(list) == 0:
 		hdsPlaceholder(c, p, i18n.T("herdr.sidebar.nothingHere", "No conversations here yet"), "", false, nil)
@@ -1222,12 +1236,15 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute)
 	// Only a header with nothing above it sits close to the top.
-	first := len(urgent) == 0 && len(pinned) == 0 && len(snap.Workspaces) <= 1
+	first := len(urgent) == 0 && len(pinned) == 0 && len(snoozed) == 0 && len(snap.Workspaces) <= 1
 	if s.byWorkspace {
-		a.hdsSpaces(c, p, sel, project, shown, activeTab, first, now.UnixMilli())
+		if len(snoozed) > 0 {
+			a.hdsSnoozedSection(c, p, sel, snoozed, project == nil, activeTab, nowMs)
+		}
+		a.hdsSpaces(c, p, sel, project, shown, activeTab, first, nowMs)
 		return
 	}
-	a.hdsAttention(c, p, sel, project, shown, urgent, activeTab, now.UnixMilli())
+	a.hdsAttention(c, p, sel, project, shown, urgent, snoozed, activeTab, nowMs)
 }
 
 // hdsSpaces is the rows grouped by workspace, each space under its name
@@ -1308,9 +1325,10 @@ func hdsWorkspaceBarHead(c *ui.Context, p *theme.Palette) {
 // the one chosen wears a pill that glides between them.
 func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	snap := sel.State.Snapshot
+	nowMs := c.Now().UnixMilli()
 	waiting := map[string]bool{}
 	for _, pn := range snap.Panes {
-		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
+		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked && !pn.IsSnoozed(nowMs) {
 			if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
 				waiting[w.ID] = true
 			}
@@ -1724,7 +1742,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 	if showProject && space != "" {
 		tip = append(tip, space)
 	}
-	if cv.Pane.Disconnected != nil {
+	if cv.Pane.IsSnoozed(now) {
+		tip = append([]string{hdsSnoozeSubtitle(cv.Pane.ScheduledResume, time.UnixMilli(now))}, tip...)
+	} else if cv.Pane.Disconnected != nil {
 		tip = append([]string{i18n.T("herdr.status.disconnected", "Disconnected")}, tip...)
 	} else if cv.Pane.UsageLimit != nil {
 		tip = append([]string{i18n.T("herdr.status.usageLimit", "Usage limit")}, tip...)
@@ -1910,10 +1930,22 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			case "jump":
 				ux3Badge(c, p, jump)
 			case string(herdr.StatusBlocked):
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
-					ui.Text(c, i18n.T("herdr.sidebar.needsInput", "Needs input")).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
-				})
+				if cv.Pane.IsSnoozed(now) {
+					ui.Row(c).Gap(3.5).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, sbIClock).Size(10.5, 10.5).Shrink(0).TextColor(p.MutedForeground.Alpha(0.7))
+						ui.Text(c, snoozeCountdown(time.UnixMilli(cv.Pane.ScheduledResume.SendAt), time.UnixMilli(now))).
+							FontSize(hdsSubFs()).LineHeight(1.5).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
+					})
+				} else {
+					lbl := i18n.T("herdr.sidebar.needsInput", "Needs input")
+					if cv.Pane.BlockedKind == "usage_limit" {
+						lbl = i18n.T("herdr.status.usageLimit", "Usage limit")
+					}
+					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+						hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
+						ui.Text(c, lbl).FontSize(hdsSubFs()).LineHeight(1.5).TextColor(hdsPick(mgCtlFg(p), p.Foreground.Alpha(0.55))).NoWrap()
+					})
+				}
 			case string(herdr.StatusWorking):
 				hdsWorking(c, hdsPick(p.MutedForeground, p.Foreground.Alpha(0.4)), 12).Label(i18n.T("herdr.sidebar.working", "Working…"))
 			case string(herdr.StatusDone):
@@ -1967,6 +1999,14 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			if cv.Pane.ID != "" && herdr.PaneCanSetPermission(cv.Pane) {
 				pn := cv.Pane
 				m.permPane = &pn
+			}
+			if cv.Pane.ID != "" {
+				if cv.Pane.IsSnoozed(now) {
+					pn := cv.Pane
+					m.snoozedPane = &pn
+				} else {
+					m.snoozePaneID = cv.Pane.ID
+				}
 			}
 		}
 		a.hdsOpenCtx(m)
@@ -2137,6 +2177,33 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					}
 				}
 			}
+			if m.snoozedPane != nil && sel.Store != nil {
+				pn := *m.snoozedPane
+				isManual := pn.ScheduledResume != nil && pn.ScheduledResume.Reason == "manual" && pn.ScheduledResume.Text == ""
+				resumeLbl := i18n.T("herdr.snooze.resumeNow", "Resume now")
+				if isManual {
+					resumeLbl = i18n.T("sidebar.snooze.wake", "Wake now")
+				}
+				if sbMenuItem(c, p, "snooze-resume-now", hdciRotateCw, p.Foreground, resumeLbl, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu, s.ctxSubOpen = nil, ""
+					a.hdsResumePaneNow(sel, pn, !isManual)
+				}
+				if sbMenuItem(c, p, "snooze-cancel", hdsIX, p.Foreground, i18n.T("herdr.snooze.cancel", "Cancel snooze"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu, s.ctxSubOpen = nil, ""
+					a.hdsCancelPaneSnooze(sel, pn.ID)
+				}
+			} else if m.snoozePaneID != "" && sel.Store != nil {
+				sb := sbMenuItem(c, p, "snooze-sub", sbIClock, p.Foreground, i18n.T("sidebar.snooze.menu", "Snooze"), p.Foreground, func() {
+					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+				})
+				if s.ctxSubOpen == "snooze" {
+					sb.Background(p.Muted)
+					subAt = sb.Bounds()
+				}
+				if (sb.Clicked() || sb.Hovered()) && open {
+					s.ctxSubOpen = "snooze"
+				}
+			}
 			if m.handoff != "" {
 				if sbMenuItem(c, p, "handoff", leadIcForward, p.Foreground, i18n.T("lead.handoff.menu", "Hand off…"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
@@ -2224,6 +2291,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		} else if open && s.ctxSubOpen == "perm" && m.permPane != nil && subAt.W > 0 {
 			subPanel = a.hdsPermSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "perm", subPanel, subAt, x+w-4, subAt.Y)
+		} else if open && s.ctxSubOpen == "snooze" && m.snoozePaneID != "" && subAt.W > 0 {
+			subPanel = a.hdsSnoozeSubmenu(c, p, sel, m.snoozePaneID, x+w-4, subAt.Y, open)
+			m1SubPlace(c, "hds-ctx", "snooze", subPanel, subAt, x+w-4, subAt.Y)
 		} else {
 			m1SubGone("hds-ctx")
 		}

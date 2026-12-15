@@ -262,6 +262,21 @@ class AgentFleet(val members: List<Member>) {
         return d to m.model.goalLoopSkew
     }
 
+    suspend fun scheduleResume(pane: HerdrPane, sendAt: java.time.Instant, text: String? = null, reason: String = "usage_limit") {
+        val m = member(pane.id) ?: return
+        m.model.scheduleResume(pane.local, sendAt, text, reason)
+    }
+
+    suspend fun cancelScheduledResume(pane: HerdrPane) {
+        val m = member(pane.id) ?: return
+        m.model.cancelScheduledResume(pane.local)
+    }
+
+    suspend fun resumeNow(pane: HerdrPane, text: String? = null, sendPrompt: Boolean = true) {
+        val m = member(pane.id) ?: return
+        m.model.resumeNow(pane.local, text, sendPrompt)
+    }
+
     // Archived chats
 
     /** How many chats every computer listed keeps archived; null when none archives. */

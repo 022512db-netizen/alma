@@ -436,11 +436,19 @@ func schedUnreadable(d schedDeps, err error) (time.Duration, bool, bool) {
 }
 
 // schedWrite is setScheduledSend's write: metadata.scheduledSend (null to
-// clear), updatedAt kept. The row after; nil when the thread is gone.
+// clear), updatedAt kept. When clearing a scheduled send on a thread snoozed
+// for a usage limit, also clears the usage-limit snooze fields so it wakes.
 func schedWrite(tx *sql.Tx, threadID string, send *schedSend) (*jsonx.Object, error) {
 	meta := jsonx.NewObject()
 	if send == nil {
 		meta.Set("scheduledSend", nil)
+		if row, err := threadshttp.ThreadRow(tx, threadID); err == nil && row != nil {
+			if md, _ := jsonx.AsObject(row.Val("metadata")); md != nil && md.Val("snoozeReason") == "usage_limit" {
+				meta.Set("snoozedUntil", nil)
+				meta.Set("snoozedAt", nil)
+				meta.Set("snoozeReason", nil)
+			}
+		}
 	} else {
 		meta.Set("scheduledSend", send.object())
 	}

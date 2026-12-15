@@ -72,6 +72,10 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 	if resetLabel != "" {
 		title = i18n.T("herdr.health.usageLimitResets", "Usage limit reached · Resets at {{time}}", "time", resetLabel)
 	}
+	now := c.Now()
+	if sched != nil && sched.SendAt > 0 {
+		c.After(snoozeNextTick(time.UnixMilli(sched.SendAt), now))
+	}
 
 	ui.Column(c.Key("hdc-usage-limit")).FillWidth().Gap(8.125).Radius(16.25).Border(1, p.Border).
 		Background(p.Background.Alpha(.95)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .08)).Padding(9.75, 11.375).Children(func() {
@@ -83,9 +87,11 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 					ui.Text(c, msg).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
 				}
 				if sched != nil && sched.SendAt > 0 {
-					at := time.UnixMilli(sched.SendAt).Local().Format("3:04 PM")
-					ui.Text(c, i18n.T("herdr.health.resumesAt", "Scheduled to resume automatically at {{time}}", "time", at)).
-						FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground).TextAlign(ui.Start)
+					until := time.UnixMilli(sched.SendAt)
+					cd := snoozeCountdown(until, now)
+					at := until.Local().Format("3:04 PM")
+					ui.Text(c, i18n.T("herdr.health.snoozedResumesIn", "Snoozed · resumes in {{in}} ({{time}})", "in", cd, "time", at)).
+						FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground).TextAlign(ui.Start)
 				}
 			})
 			if (ghostIcon{w: 19.5, radius: radiusMd, icon: 11.375, fg: p.MutedForeground, hoverFg: p.Foreground}).
@@ -93,14 +99,28 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 				ps.dismissedHealth = hdcHealthKey(pane)
 			}
 		})
-		ui.Row(c.Key("btns")).Gap(6.5).AlignItems(ui.Center).Children(func() {
-			if canSwitchModel && d != nil {
-				if hdcOutlineBtn(c.Key("switch-model"), p, hdciSparkles, i18n.T("herdr.health.switchModel", "Switch model")).Clicked() {
-					d.picker.mpop.open = true
-				}
-			}
+		ui.Row(c.Key("btns")).Wrap().Gap(6.5).AlignItems(ui.Center).Children(func() {
 			if sched != nil {
-				btn := hdcOutlineBtn(c.Key("cancel-resume"), p, hdciX, i18n.T("herdr.health.cancelResume", "Don't auto-resume")).Disabled(ps.schedBusy)
+				resumeBtn := hdcOutlineBtn(c.Key("resume-now"), p, hdciRotateCw, i18n.T("herdr.snooze.resumeNow", "Resume now")).Disabled(ps.schedBusy)
+				if resumeBtn.Clicked() && !ps.schedBusy && sel.Backend != nil {
+					ps.schedBusy = true
+					b, paneID, text := sel.Backend, pane.ID, sched.Text
+					if text == "" {
+						text = hdcContinuePrompt()
+					}
+					go func() {
+						ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+						defer cancel()
+						err := b.ResumeNow(ctx, paneID, text, true)
+						a.update(func() {
+							ps.schedBusy = false
+							if err != nil {
+								a.showError(err.Error())
+							}
+						})
+					}()
+				}
+				btn := hdcOutlineBtn(c.Key("cancel-resume"), p, hdciX, i18n.T("herdr.snooze.cancel", "Cancel snooze")).Disabled(ps.schedBusy)
 				if btn.Clicked() && !ps.schedBusy && sel.Backend != nil {
 					ps.schedBusy = true
 					b, paneID := sel.Backend, pane.ID
@@ -138,8 +158,89 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 						})
 					}()
 				}
+				resumeBtn := hdcOutlineBtn(c.Key("resume-now"), p, hdciRotateCw, i18n.T("herdr.snooze.resumeNow", "Resume now")).Disabled(ps.schedBusy)
+				if resumeBtn.Clicked() && !ps.schedBusy && sel.Backend != nil {
+					ps.schedBusy = true
+					b, paneID, text := sel.Backend, pane.ID, hdcContinuePrompt()
+					go func() {
+						ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+						defer cancel()
+						err := b.ResumeNow(ctx, paneID, text, true)
+						a.update(func() {
+							ps.schedBusy = false
+							if err != nil {
+								a.showError(err.Error())
+							}
+						})
+					}()
+				}
+			}
+			if canSwitchModel && d != nil {
+				if hdcOutlineBtn(c.Key("switch-model"), p, hdciSparkles, i18n.T("herdr.health.switchModel", "Switch model")).Clicked() {
+					d.picker.mpop.open = true
+				}
 			}
 		})
+	})
+}
+
+// hdcSnoozedBar renders the quiet monochrome banner above the composer when a
+// Herdr pane is snoozed without an active usage-limit banner.
+func (a *App) hdcSnoozedBar(c *ui.Context, p *theme.Palette, _ *hdcState, ps *hdcPaneSt) {
+	sel := ps.sel
+	if sel == nil || sel.Pane.ScheduledResume == nil {
+		return
+	}
+	pane := sel.Pane
+	sched := pane.ScheduledResume
+	now := c.Now()
+	if sched.SendAt <= now.UnixMilli() {
+		return
+	}
+	until := time.UnixMilli(sched.SendAt)
+	c.After(snoozeNextTick(until, now))
+	isManual := sched.Reason == "manual" && sched.Text == ""
+	copyText := hdsSnoozeSubtitle(sched, now) + " (" + until.Local().Format("3:04 PM") + ")"
+
+	ui.Row(c.Key("hdc-snoozed")).FillWidth().Gap(8.125).Radius(16.25).Border(1, p.Border).
+		Background(p.Background.Alpha(.95)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .08)).Padding(8.125, 11.375).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, sbIClock).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
+		ui.Text(c, copyText).Grow(1).MinWidth(0).FontSize(12).FontWeight(500).LineHeight(1.35).FontFeatures("tnum").
+			TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		wakeLbl := i18n.T("herdr.snooze.resumeNow", "Resume now")
+		if isManual {
+			wakeLbl = i18n.T("sidebar.snooze.wake", "Wake now")
+		}
+		if hdcOutlineBtn(c.Key("wake-now"), p, hdciRotateCw, wakeLbl).Disabled(ps.schedBusy).Clicked() && !ps.schedBusy && sel.Backend != nil {
+			ps.schedBusy = true
+			b, paneID, text := sel.Backend, pane.ID, sched.Text
+			go func() {
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+				defer cancel()
+				err := b.ResumeNow(ctx, paneID, text, !isManual)
+				a.update(func() {
+					ps.schedBusy = false
+					if err != nil {
+						a.showError(err.Error())
+					}
+				})
+			}()
+		}
+		if hdcOutlineBtn(c.Key("cancel-snooze"), p, hdciX, i18n.T("herdr.snooze.cancel", "Cancel snooze")).Disabled(ps.schedBusy).Clicked() && !ps.schedBusy && sel.Backend != nil {
+			ps.schedBusy = true
+			b, paneID := sel.Backend, pane.ID
+			go func() {
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+				defer cancel()
+				err := b.CancelScheduledResume(ctx, paneID)
+				a.update(func() {
+					ps.schedBusy = false
+					if err != nil {
+						a.showError(err.Error())
+					}
+				})
+			}()
+		}
 	})
 }
 

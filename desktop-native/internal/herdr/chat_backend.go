@@ -276,9 +276,18 @@ func (b *ChatBackend) RestartAgent(ctx context.Context, paneID, thenPrompt, name
 // ScheduleResume arms an automatic resume send ("Continue") on the server for
 // a usage-limited pane at sendAtMs (Unix ms).
 func (b *ChatBackend) ScheduleResume(ctx context.Context, paneID string, sendAtMs int64, text string) error {
+	return b.ScheduleSnooze(ctx, paneID, sendAtMs, text, "usage_limit")
+}
+
+// ScheduleSnooze arms a server-side snooze or scheduled resume for paneID.
+// reason is "usage_limit" (auto-sends text on wake) or "manual" (hides until wake).
+func (b *ChatBackend) ScheduleSnooze(ctx context.Context, paneID string, sendAtMs int64, text, reason string) error {
 	body := map[string]any{"pane_id": paneID, "send_at": sendAtMs}
 	if text != "" {
 		body["text"] = text
+	}
+	if reason != "" {
+		body["reason"] = reason
 	}
 	r, err := b.Post(ctx, "/api/herdr/schedule-resume", body)
 	if err != nil {
@@ -295,13 +304,35 @@ func (b *ChatBackend) ScheduleResume(ctx context.Context, paneID string, sendAtM
 	return nil
 }
 
-// CancelScheduledResume cancels a pending auto-resume send for paneID.
+// CancelScheduledResume cancels a pending auto-resume or snooze for paneID.
 func (b *ChatBackend) CancelScheduledResume(ctx context.Context, paneID string) error {
 	r, err := b.Request(ctx, http.MethodDelete, "/api/herdr/schedule-resume?pane_id="+chatEncodeURI(paneID), nil, "")
 	if err != nil {
 		return err
 	}
 	if !r.OK {
+		return fmt.Errorf("HTTP %d", r.Status)
+	}
+	return nil
+}
+
+// ResumeNow cancels any pending snooze for paneID and (when sendPrompt is true)
+// immediately sends the continue prompt to wake and resume the pane.
+func (b *ChatBackend) ResumeNow(ctx context.Context, paneID, text string, sendPrompt bool) error {
+	body := map[string]any{"pane_id": paneID, "send": sendPrompt}
+	if text != "" {
+		body["text"] = text
+	}
+	r, err := b.Post(ctx, "/api/herdr/resume-now", body)
+	if err != nil {
+		return err
+	}
+	if !r.OK {
+		if e := chatJmap(chatJmap(r.JSON)["error"]); e != nil {
+			if m, _ := e["message"].(string); m != "" {
+				return &ChatAgentError{Msg: m}
+			}
+		}
 		return fmt.Errorf("HTTP %d", r.Status)
 	}
 	return nil

@@ -86,3 +86,68 @@ func TestHdcDisconnectedBarShowsResumeAndDraftSend(t *testing.T) {
 		t.Fatalf("expected Resume & Send when draft is present: %v", tt.Texts())
 	}
 }
+
+func TestHdcUsageLimitBarSnoozedCountdownAndManualSnoozeBar(t *testing.T) {
+	a := &App{}
+	p := theme.Light()
+	s := a.hdcSt()
+	sendAt := time.Now().Add(45 * time.Minute).UnixMilli()
+
+	// 1. Usage-limit bar with an active auto-snooze shows countdown + Resume now + Cancel snooze.
+	pane := herdr.ChatPane{
+		ID:          "hc:p1",
+		Agent:       "codex",
+		AgentStatus: "blocked",
+		BlockedKind: "usage_limit",
+		UsageLimit: &herdr.PaneUsageLimit{
+			Message:   "You've hit your usage limit.",
+			ResetText: "3:06 PM",
+			ResetAt:   sendAt - 30_000,
+		},
+		ScheduledResume: &herdr.PaneScheduledResume{
+			SendAt: sendAt,
+			Text:   "Continue",
+			Auto:   true,
+			Reason: "usage_limit",
+		},
+	}
+	ps := &hdcPaneSt{
+		key: "local:hc:p1",
+		sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane},
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(560).Children(func() {
+			a.hdcUsageLimitBar(c, p, s, ps)
+		})
+	}, 600, 220)
+	tt.Frame()
+	joined := strings.Join(tt.Texts(), " | ")
+	if !strings.Contains(joined, "45m") || !tt.HasText("Resume now") || !tt.HasText("Cancel snooze") {
+		t.Fatalf("snoozed usage limit bar missing countdown or controls: %s", joined)
+	}
+
+	// 2. Manual snooze bar (no UsageLimit) shows Wake now + Cancel snooze.
+	manualPane := herdr.ChatPane{
+		ID:          "hc:p2",
+		Agent:       "claude",
+		AgentStatus: "idle",
+		ScheduledResume: &herdr.PaneScheduledResume{
+			SendAt: sendAt,
+			Reason: "manual",
+		},
+	}
+	ps2 := &hdcPaneSt{
+		key: "local:hc:p2",
+		sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: manualPane},
+	}
+	tt2 := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(560).Children(func() {
+			a.hdcSnoozedBar(c, p, s, ps2)
+		})
+	}, 600, 220)
+	tt2.Frame()
+	joined2 := strings.Join(tt2.Texts(), " | ")
+	if !strings.Contains(joined2, "45m") || !tt2.HasText("Wake now") || !tt2.HasText("Cancel snooze") {
+		t.Fatalf("manual snooze bar missing countdown or controls: %s", joined2)
+	}
+}

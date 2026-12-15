@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -167,8 +168,16 @@ type PaneDisconnected struct {
 
 // PaneScheduledResume mirrors the server's scheduled_resume pane field.
 type PaneScheduledResume struct {
-	SendAt int64 // Unix ms
-	Text   string
+	SendAt    int64  // Unix ms
+	Text      string // "" for manual snooze without prompt
+	Auto      bool   // true when auto-armed on usage_limit
+	Reason    string // "usage_limit" | "manual"
+	SnoozedAt int64  // Unix ms
+}
+
+// IsSnoozed reports whether p currently has an active future snooze / scheduled resume.
+func (p Pane) IsSnoozed(nowMs int64) bool {
+	return p.ScheduledResume != nil && p.ScheduledResume.SendAt > nowMs
 }
 
 // Snapshot is herdr's whole view of a computer. A Snapshot is never mutated
@@ -300,7 +309,17 @@ func ParseSnapshot(v any) Snapshot {
 		var schedResume *PaneScheduledResume
 		if sr := jobj(p["scheduled_resume"]); sr != nil {
 			if at := jms(sr, "send_at"); at > 0 {
-				schedResume = &PaneScheduledResume{SendAt: at, Text: jstr(sr, "text")}
+				reason := jstr(sr, "reason")
+				if reason == "" {
+					reason = "usage_limit"
+				}
+				schedResume = &PaneScheduledResume{
+					SendAt:    at,
+					Text:      jstr(sr, "text"),
+					Auto:      sr["auto"] == true,
+					Reason:    reason,
+					SnoozedAt: jms(sr, "snoozed_at"),
+				}
 			}
 		}
 		s.Panes = append(s.Panes, Pane{
@@ -709,9 +728,10 @@ func LatestTask(p Pane, title string) string {
 
 // NeedsYou is the agents waiting on the user, most urgent first.
 func NeedsYou(s Snapshot) []Pane {
+	nowMs := time.Now().UnixMilli()
 	var out []Pane
 	for _, p := range s.Panes {
-		if p.Agent != "" && StatusNeedsYou(p.AgentStatus) {
+		if p.Agent != "" && StatusNeedsYou(p.AgentStatus) && !p.IsSnoozed(nowMs) {
 			out = append(out, p)
 		}
 	}
