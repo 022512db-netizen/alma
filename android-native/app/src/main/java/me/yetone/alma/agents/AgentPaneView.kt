@@ -3116,6 +3116,11 @@ private fun AgentComposer(
     var takingPhoto by remember { mutableStateOf(false) }
     var settingsMenu by remember { mutableStateOf(false) }
     var draftFocus by remember { mutableIntStateOf(0) }
+    /** The sheet for a send the chat makes by itself later (the thread's
+     *  ScheduledSendSheet): open, and the field's words it was opened with,
+     *  null when it edits the one set. */
+    var scheduleShown by remember(pane.id) { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_SCHEDSEND") == "sheet") }
+    var scheduleWords by remember(pane.id) { mutableStateOf<String?>(null) }
     /** The agent's slash commands, read once "/" is typed. */
     var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
     // The reader closed the list (Esc, a tap outside, Back): it stays
@@ -3510,10 +3515,70 @@ private fun AgentComposer(
         send(HerdrQuote.compose(qs.map { it.text }, message), quoted = qs)
     }
 
+    /** Send Now or a cancel from the strip: a refusal shows under it. */
+    fun scheduleCall(call: suspend () -> Unit) {
+        scope.launch {
+            try {
+                call()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                notice = null
+                error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                Haptics.notify(Haptics.Notify.Error)
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxWidth().padding(bottom = 8.dp).animateContentSize(Motion.snappy(), alignment = Alignment.BottomCenter),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // A send the chat makes by itself later (HerdrScheduledSend): what
+        // goes in and when, a tap edits it. As the Alma chat's.
+        val scheduled = pane.scheduledSend
+        AnimatedVisibility(scheduled != null, enter = floatUpEnter(), exit = floatUpExit()) {
+            var last by remember { mutableStateOf(scheduled) }
+            if (scheduled != null) last = scheduled
+            last?.let { s ->
+                me.yetone.alma.chat.ScheduledSendStrip(
+                    s,
+                    edit = {
+                        scheduleWords = null
+                        scheduleShown = true
+                    },
+                    sendNow = { scheduleCall { agents.setScheduledSend(pane, s.text, java.time.Instant.now()) } },
+                    cancel = { scheduleCall { agents.cancelScheduledSend(pane) } },
+                    modifier = Modifier.padding(horizontal = Theme.Spacing.gutter),
+                )
+            }
+        }
+        if (scheduleShown) {
+            me.yetone.alma.chat.ScheduledSendSheet(
+                pane.scheduledSend,
+                onDismiss = { scheduleShown = false },
+                schedule = { words, at ->
+                    try {
+                        agents.setScheduledSend(pane, words, at)
+                        error = null
+                        // The field's words are on their way: out of the field.
+                        val taken = scheduleWords
+                        if (taken != null && text.trim() == taken) text = ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        notice = null
+                        error = me.yetone.alma.support.ErrorText.of(e, e.toString())
+                        Haptics.notify(Haptics.Notify.Error)
+                    }
+                    // Closed either way: a refusal shows under the field,
+                    // whose words stay.
+                    true
+                },
+                cancel = { scheduleCall { agents.cancelScheduledSend(pane) } },
+                initialText = scheduleWords,
+            )
+        }
         AnimatedVisibility(editing != null, enter = floatUpEnter(), exit = floatUpExit()) {
             var last by remember { mutableStateOf(editing) }
             if (editing != null) last = editing
@@ -3665,7 +3730,14 @@ private fun AgentComposer(
                             if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)) takingPhoto = true
                         },
                         MenuItem("Files", "folder") { files.launch(arrayOf("*/*")) },
-                    ) + listOfNotNull(onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } }),
+                    ) + listOfNotNull(
+                        onGoalLoop?.let { MenuItem("Goal or loop…", "target") { it() } },
+                        // The field's words, sent by the chat itself later.
+                        MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
+                            scheduleWords = text.trim()
+                            scheduleShown = true
+                        },
+                    ),
                     alignment = Alignment.BottomStart,
                 )
                 // A photo taken here goes up as JPEG, as from the Alma chat's composer (Discord: closedai777).

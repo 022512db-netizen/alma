@@ -420,6 +420,46 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
     }
 
+    /** Set the chat's scheduled send (HerdrScheduledSend), replacing any:
+     *  an [at] in the past sends it as soon as the agent is idle (Send Now).
+     *  Shown at once, put back if the computer says no. */
+    suspend fun setScheduledSend(pane: HerdrPane, text: String, at: java.time.Instant) {
+        val before = snapshot.panes.firstOrNull { it.id == pane.id }?.scheduledSend
+        patchScheduledSend(pane.id, me.yetone.alma.chat.ScheduledSend(text, at))
+        try {
+            val r = backend.put(HerdrScheduledSend.PATH, HerdrScheduledSend.body(pane.id, text, at))
+            checkScheduledSend(r)
+            HerdrScheduledSend.from(r.json?.get("result"))?.let { patchScheduledSend(pane.id, it) }
+        } catch (e: Throwable) {
+            if (e !is CancellationException) patchScheduledSend(pane.id, before)
+            throw e
+        }
+    }
+
+    suspend fun cancelScheduledSend(pane: HerdrPane) {
+        val before = snapshot.panes.firstOrNull { it.id == pane.id }?.scheduledSend
+        patchScheduledSend(pane.id, null)
+        try {
+            checkScheduledSend(backend.delete(HerdrScheduledSend.path(pane.id)))
+        } catch (e: Throwable) {
+            if (e !is CancellationException) patchScheduledSend(pane.id, before)
+            throw e
+        }
+    }
+
+    private fun patchScheduledSend(paneID: String, send: me.yetone.alma.chat.ScheduledSend?) {
+        if (snapshot.panes.none { it.id == paneID && it.scheduledSend != send }) return
+        snapshot = snapshot.copy(panes = snapshot.panes.map { if (it.id == paneID) it.copy(scheduledSend = send) else it })
+    }
+
+    /** An Alma from before scheduled sends answers 404. */
+    private fun checkScheduledSend(r: me.yetone.alma.networking.HttpResponse) {
+        if (r.status == 404) throw AgentError("This computer's Alma can't schedule sends yet. Update it first.", "unsupported")
+        val err = r.json?.get("error")
+        if (err != null) throw AgentError(err["message"]?.string ?: "herdr error", err["code"]?.string)
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
     suspend fun resumeNow(pane: HerdrPane, text: String? = null, sendPrompt: Boolean = true) {
         val body = mutableListOf<Pair<String, Any?>>(
             "pane_id" to pane.id,

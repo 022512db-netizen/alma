@@ -100,16 +100,18 @@ val ChatThread.scheduledSend: ScheduledSend?
 private val presets = listOf("30 min" to 30L, "1 hour" to 60L, "3 hours" to 180L, "5 hours" to 300L)
 
 /** Text and time for the chat's send: what is set already, else "Continue"
- *  an hour from now — the case it is for is a usage limit that resets at 3pm. */
+ *  an hour from now — the case it is for is a usage limit that resets at 3pm.
+ *  [initialText]: words to start from instead (a herdr chat's composer). */
 @Composable
 fun ScheduledSendSheet(
     current: ScheduledSend?,
     onDismiss: () -> Unit,
     schedule: suspend (String, Instant) -> Boolean,
     cancel: () -> Unit,
+    initialText: String? = null,
 ) {
     IosSheet(onDismiss, background = Theme.Surface.grouped, medium = true) {
-        var text by remember { mutableStateOf(current?.text ?: L10n.tr("Continue")) }
+        var text by remember { mutableStateOf(initialText ?: current?.text ?: L10n.tr("Continue")) }
         var at by remember { mutableStateOf(current?.at ?: Instant.now().plusSeconds(3600)) }
         var busy by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()

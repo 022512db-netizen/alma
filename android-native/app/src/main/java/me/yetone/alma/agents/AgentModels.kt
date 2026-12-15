@@ -156,6 +156,27 @@ data class HerdrScheduledResume(
     }
 }
 
+/** A message the chat types in by itself later (`scheduled_send` on the
+ *  pane; `/api/herdr/scheduled-send`): the herdr side of the thread's
+ *  [me.yetone.alma.chat.ScheduledSend], one per chat. */
+object HerdrScheduledSend {
+    const val PATH = "/api/herdr/scheduled-send"
+
+    fun from(j: JsonValue?): me.yetone.alma.chat.ScheduledSend? {
+        if (j == null) return null
+        val text = j["text"]?.string?.takeIf { it.isNotBlank() } ?: return null
+        val at = j["at"]?.double?.takeIf { it > 0.0 } ?: return null
+        return me.yetone.alma.chat.ScheduledSend(text, java.time.Instant.ofEpochMilli(at.toLong()))
+    }
+
+    /** PUT's body: an [at] in the past sends it once the agent is idle. */
+    fun body(paneID: String, text: String, at: java.time.Instant): JsonValue =
+        JsonValue.of("pane_id" to paneID, "text" to text, "at" to at.toEpochMilli().toDouble())
+
+    /** DELETE's (and GET's) address. */
+    fun path(paneID: String): String = "$PATH?pane_id=" + java.net.URLEncoder.encode(paneID, "UTF-8").replace("+", "%20")
+}
+
 object HerdrSnoozeFormat {
     fun countdown(until: java.time.Instant, now: java.time.Instant = java.time.Instant.now()): String {
         val secs = java.time.Duration.between(now, until).seconds
@@ -225,6 +246,8 @@ data class HerdrPane(
     val usageLimit: HerdrUsageLimit? = null,
     /** Server-side scheduled auto-resume or manual snooze on this pane. */
     val scheduledResume: HerdrScheduledResume? = null,
+    /** The message waiting to go in by itself (HerdrScheduledSend). */
+    val scheduledSend: me.yetone.alma.chat.ScheduledSend? = null,
 ) {
     fun isSnoozed(now: java.time.Instant = java.time.Instant.now()): Boolean =
         scheduledResume != null && scheduledResume.sendAt.isAfter(now)
@@ -340,6 +363,7 @@ data class HerdrPane(
                 permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "auto" || it == "bypass" },
                 usageLimit = HerdrUsageLimit.from(j["usage_limit"]),
                 scheduledResume = HerdrScheduledResume.from(j["scheduled_resume"]),
+                scheduledSend = HerdrScheduledSend.from(j["scheduled_send"]),
             )
         }
     }

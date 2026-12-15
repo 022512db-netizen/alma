@@ -19,6 +19,8 @@
 // ALMA_DEV_HERDR_LAUNCH=<agent>[:menu|:sheet]: a new chat's page for that
 // agent with its brain menu by + (a fixture's models), the menu or the
 // model sheet open.
+// ALMA_DEV_HERDR_SCHEDSEND=1|sheet: p3 has a send scheduled for 15:00 (its
+// strip over the composer); sheet opens its Schedule a Send sheet too.
 
 package me.yetone.alma.agents
 
@@ -257,6 +259,11 @@ internal object DevHerdrFixture {
             )
             if (c.kind != null) pane += "blocked_kind" to c.kind
             if (c.asleep) pane += "sleeping" to true
+            if (session == "here" && id == "3" && DevFlags.env("ALMA_DEV_HERDR_SCHEDSEND") != null) {
+                val at = java.time.ZonedDateTime.now().withHour(15).withMinute(0).withSecond(0).withNano(0)
+                    .let { if (it.toInstant().toEpochMilli() < now) it.plusDays(1) else it }.toInstant().toEpochMilli()
+                pane += "scheduled_send" to JsonValue.of("text" to "Continue where you left off and run the tests", "at" to at.toDouble(), "created_at" to now.toDouble())
+            }
             panes += JsonValue.of(*pane.toTypedArray())
         }
         return HerdrSnapshot.from(
