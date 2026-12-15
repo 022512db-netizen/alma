@@ -171,6 +171,7 @@ func (a *App) tcLoadPlugins(force bool) {
 				d.plugins = pt
 			}
 			d.gen++
+			a.tcInvalidateMain()
 		})
 	}()
 }
@@ -221,8 +222,9 @@ func (a *App) tcConfig() map[string]any {
 // "plugin:<id>" in darkTheme / lightTheme, so following the system's
 // dark and light switches between, say, a pack's Mocha and its Latte
 // (X: @Orz_C). The pluginThemeId of before held one plugin theme for
-// both modes; it still stands for a slot that holds no plugin theme,
-// until the next pick moves it into the slots.
+// both modes; it only applies to the mode matching its declared type,
+// and never overrides dark mode with a light plugin theme or vice versa
+// (Discord: 弗利萨大王).
 
 // tcSlot is the setting that holds the theme of the mode.
 func tcSlot(dark bool) string {
@@ -241,28 +243,88 @@ func tcSlotPlugin(v, legacy string) string {
 	return legacy
 }
 
+// tcTypeMatchesMode reports whether a theme's declared type ("dark" or
+// "light") matches dark; an empty/unknown type does not reject.
+func tcTypeMatchesMode(typ string, dark bool) bool {
+	switch typ {
+	case "dark":
+		return dark
+	case "light":
+		return !dark
+	default:
+		return true
+	}
+}
+
+// tcPluginType returns the declared type ("dark" or "light") of plugin
+// theme id if known from loaded plugin metadata, else "".
+func (a *App) tcPluginType(id string) string {
+	d := a.tcStore()
+	if t := d.full[id]; t != nil && t.Type != "" {
+		return t.Type
+	}
+	if d.plugins != nil {
+		for _, t := range d.plugins.DarkThemes {
+			if t.ID == id {
+				return "dark"
+			}
+		}
+		for _, t := range d.plugins.LightThemes {
+			if t.ID == id {
+				return "light"
+			}
+		}
+		for _, t := range d.plugins.Themes {
+			if t.ID == id && t.Type != "" {
+				return t.Type
+			}
+		}
+	}
+	return ""
+}
+
 // tcModeTheme is the theme cfg holds for the mode: a plugin theme's id,
-// else the scheme name ("" the built-in one).
-func tcModeTheme(cfg map[string]any, dark bool) (plugin, name string) {
+// else the scheme name ("" the built-in one). A plugin theme whose
+// declared type belongs to the opposite mode is ignored so dark mode
+// never renders a light plugin theme or vice versa.
+func (a *App) tcModeTheme(cfg map[string]any, dark bool) (plugin, name string) {
+	if cfg == nil {
+		return "", ""
+	}
 	name, _ = cfg[tcSlot(dark)].(string)
-	legacy, _ := cfg["pluginThemeId"].(string)
-	if plugin = tcSlotPlugin(name, legacy); plugin != "" {
-		return plugin, ""
+	if id, ok := strings.CutPrefix(name, tcPluginHover); ok {
+		if id != "" && tcTypeMatchesMode(a.tcPluginType(id), dark) {
+			return id, ""
+		}
+		return "", ""
+	}
+	if legacy, _ := cfg["pluginThemeId"].(string); legacy != "" {
+		if tcTypeMatchesMode(a.tcPluginType(legacy), dark) {
+			return legacy, ""
+		}
 	}
 	return "", name
 }
 
 // tcPickKV is the settings a pick of v for slot writes: an old
-// pluginThemeId moves into the other mode's slot, which it was showing,
-// so that mode keeps its look.
-func tcPickKV(cfg map[string]any, slot string, v any) []any {
+// pluginThemeId moves into the other mode's slot only when it matches
+// that mode's polarity, so migrating a light legacy plugin theme never
+// overwrites darkTheme (or vice versa).
+func (a *App) tcPickKV(cfg map[string]any, slot string, v any) []any {
 	kv := []any{slot, v}
 	if legacy, _ := cfg["pluginThemeId"].(string); legacy != "" {
 		other := "darkTheme"
+		otherDark := true
 		if slot == "darkTheme" {
 			other = "lightTheme"
+			otherDark = false
 		}
-		if cur, _ := cfg[other].(string); !strings.HasPrefix(cur, tcPluginHover) {
+		typ := a.tcPluginType(legacy)
+		canMigrate := typ != "" && tcTypeMatchesMode(typ, otherDark)
+		if typ == "" && a.tcStore().plugins == nil && a.tcStore().full[legacy] == nil {
+			canMigrate = true
+		}
+		if cur, _ := cfg[other].(string); canMigrate && !strings.HasPrefix(cur, tcPluginHover) {
 			kv = append(kv, other, tcPluginHover+legacy)
 		}
 		kv = append(kv, "pluginThemeId", nil)
@@ -291,7 +353,7 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 		if cfg == nil {
 			return nil, nil
 		}
-		plugin, name = tcModeTheme(cfg, dark)
+		plugin, name = a.tcModeTheme(cfg, dark)
 	}
 	if plugin == "" && name == "" {
 		return nil, nil
@@ -311,6 +373,9 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 		if t == nil {
 			a.tcLoadPluginTheme(plugin)
 			return nil, nil
+		}
+		if !tcTypeMatchesMode(t.Type, dark) {
+			break
 		}
 		pal = tcPluginPalette(dark, t.Colors)
 	case strings.HasPrefix(name, "custom:"):
@@ -372,12 +437,9 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 	// The Settings window's Escape closes a dialog first.
 	s.selState("__tcDialog").open = st.edOpen || st.delOpen
 
-	curDark, _ := s.get("themeConfig.darkTheme").(string)
-	curLight, _ := s.get("themeConfig.lightTheme").(string)
 	cfg := a.tcConfig()
-	plugDark, _ := tcModeTheme(cfg, true)
-	plugLight, _ := tcModeTheme(cfg, false)
-
+	plugDark, curDark := a.tcModeTheme(cfg, true)
+	plugLight, curLight := a.tcModeTheme(cfg, false)
 	var hov *string // the card under the pointer, of this mode's themes
 	hovered := func(name string) { hov = &name }
 	var customDark, customLight []api.CustomTheme
@@ -461,11 +523,11 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 								}
 								switch act {
 								case 1:
+									slot := "darkTheme"
 									if t.Type == "light" {
-										a.tcSet("lightTheme", "custom:"+t.Name)
-									} else {
-										a.tcSet("darkTheme", "custom:"+t.Name)
+										slot = "lightTheme"
 									}
+									a.tcSet(a.tcPickKV(cfg, slot, "custom:"+t.Name)...)
 								case 2:
 									tt := t
 									st.ed.open(&tt)
@@ -557,7 +619,7 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 					if picked != "" {
 						v = picked
 					}
-					a.tcSet(tcPickKV(cfg, slot, v)...)
+					a.tcSet(a.tcPickKV(cfg, slot, v)...)
 				}
 			})
 		}
@@ -617,7 +679,7 @@ func (a *App) tcEndHover() {
 // tcApplyPlugin picks a plugin theme for the mode of its section.
 func (a *App) tcApplyPlugin(cfg map[string]any, id string, dark bool) {
 	a.tcLoadPluginTheme(id)
-	a.tcSet(tcPickKV(cfg, tcSlot(dark), tcPluginHover+id)...)
+	a.tcSet(a.tcPickKV(cfg, tcSlot(dark), tcPluginHover+id)...)
 	a.tcStore().gen++
 }
 

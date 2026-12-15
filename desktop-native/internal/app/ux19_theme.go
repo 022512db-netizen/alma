@@ -74,7 +74,7 @@ func (a *App) ux19CurrentTheme(dark bool) string {
 	if cfg == nil {
 		return ""
 	}
-	plugin, name := tcModeTheme(cfg, dark)
+	plugin, name := a.tcModeTheme(cfg, dark)
 	if plugin != "" || tcThemes[name] == nil {
 		return ""
 	}
@@ -149,7 +149,7 @@ func (a *App) ux19Save(name string) {
 		v = name
 	}
 	cfg, _ := a.settingsTree["themeConfig"].(map[string]any)
-	kv := tcPickKV(cfg, slot, v)
+	kv := a.tcPickKV(cfg, slot, v)
 	patch := map[string]any{}
 	for i := 0; i+1 < len(kv); i += 2 {
 		src := a.settingsTree
