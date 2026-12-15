@@ -2115,6 +2115,25 @@ describe('HerdrCoreSource', () => {
         expect(core.typed).toEqual([]);
     });
 
+    it("closes pi's model picker and sends one-line slash commands via bracketed paste so argument autocomplete never swallows Enter (Discord: Taichi94)", async () => {
+        core.terminals.set('t1', term('t1', { foreground: { pid: 101, name: 'pi', argv: ['pi'] } }));
+        core.readText = [
+            'Only showing models from configured providers.',
+            '→ ✓ auto/gemini-4-neon [magpie]',
+            '    workbuddy-ai/deepseek-v4.1-flash [magpie]',
+            '  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel',
+            '────────────────────────────────────────',
+            '~/workspace/projects/alma (main)',
+            '0.0%/1.0M (auto)  (magpie) auto/gemini-4-neon • xhigh',
+        ].join('\n');
+        core.onTyped = data => {
+            if (data === '\x1b') core.readText = ['────────', '> ', '────────', '~/work/app'].join('\n');
+        };
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/thinking high' }, 1_000)).toEqual({ typed: true });
+        core.onTyped = null;
+        expect(core.typed).toEqual(['\x1b', '\x1b[200~/thinking high\x1b[201~', '\r']);
+    });
+
     it('presses Enter again when images alone sat in the composer and the agent never started', async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
         const stuck = ['❯ earlier', '  ⎿  Interrupted', '────────────', '❯ [Image #1] [Image #2]', '────────────', '  Opus 5.5 │ ◑ thinking'].join('\n');

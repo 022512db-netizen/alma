@@ -160,6 +160,89 @@ export function piListedModels(text: string): AgentModel[] {
     return out;
 }
 
+const PI_EXTENDED_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const piEffortFileCache = new Map<string, { mtimeMs: number; size: number; efforts: Map<string, string[]> }>();
+
+function piSupportedThinkingLevels(reasoning: boolean, tmap: Record<string, unknown> | null): string[] {
+    if (!reasoning) return [];
+    const out: string[] = [];
+    for (const lv of PI_EXTENDED_THINKING_LEVELS) {
+        if (tmap) {
+            const exists = Object.prototype.hasOwnProperty.call(tmap, lv);
+            const val = exists ? tmap[lv] : undefined;
+            if (exists && val === null) continue;
+            if ((lv === 'xhigh' || lv === 'max') && (!exists || val === null || val === undefined)) continue;
+        } else if (lv === 'xhigh' || lv === 'max') {
+            continue;
+        }
+        out.push(lv);
+    }
+    return out;
+}
+
+function readPiEffortFile(file: string, nestedProviders: boolean): Map<string, string[]> | null {
+    let st: fs.Stats;
+    try {
+        st = fs.statSync(file);
+    } catch {
+        return null;
+    }
+    const hit = piEffortFileCache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.efforts;
+    let root: unknown;
+    try {
+        root = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+        return null;
+    }
+    if (!root || typeof root !== 'object' || Array.isArray(root)) return null;
+    const providers = nestedProviders ? (root as { providers?: unknown }).providers : root;
+    if (!providers || typeof providers !== 'object' || Array.isArray(providers)) return null;
+    const efforts = new Map<string, string[]>();
+    for (const [prov, raw] of Object.entries(providers as Record<string, unknown>)) {
+        const list = (raw as { models?: unknown } | null)?.models;
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+            const m = item as { id?: unknown; reasoning?: unknown; thinkingLevelMap?: unknown };
+            if (typeof m.id !== 'string' || !m.id || typeof m.reasoning !== 'boolean') continue;
+            const tmap =
+                m.thinkingLevelMap && typeof m.thinkingLevelMap === 'object' && !Array.isArray(m.thinkingLevelMap)
+                    ? (m.thinkingLevelMap as Record<string, unknown>)
+                    : null;
+            efforts.set(`${prov}/${m.id}`.toLowerCase(), piSupportedThinkingLevels(m.reasoning, tmap));
+        }
+    }
+    if (piEffortFileCache.size > 32) piEffortFileCache.clear();
+    piEffortFileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, efforts });
+    return efforts;
+}
+
+/**
+ * Overlay per-model supported thinking levels from pi's models-store.json and
+ * models.json (honoring thinkingLevelMap null exclusions, Discord: Taichi94).
+ */
+export function enrichPiModelEfforts(models: AgentModel[], roots: AgentConfigRoots = {}): AgentModel[] {
+    if (!models.length) return models;
+    const env = roots.env ?? process.env;
+    const home = roots.home ?? os.homedir();
+    const envDir = env.PI_CODING_AGENT_DIR?.trim();
+    const agentDir = envDir ? expandHome(envDir, home) : home ? path.join(home, '.pi', 'agent') : '';
+    if (!agentDir) return models;
+    const storeMap = readPiEffortFile(path.join(agentDir, 'models-store.json'), false);
+    const customMap = readPiEffortFile(path.join(agentDir, 'models.json'), true);
+    if (!storeMap?.size && !customMap?.size) return models;
+    let out: AgentModel[] | null = null;
+    for (let i = 0; i < models.length; i++) {
+        const key = models[i].id.toLowerCase();
+        const eff = customMap?.get(key) ?? storeMap?.get(key);
+        if (!eff) continue;
+        if (!out) out = models.slice();
+        out[i] = { ...models[i], efforts: eff };
+    }
+    return out ?? models;
+}
+
 /** `omp models --json`: each chat model by the selector `--model` takes. */
 export function ompListedModels(text: string): AgentModel[] {
     let data: unknown;
@@ -586,8 +669,10 @@ async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {
             }
             return { models: [], loading: false };
         }
-        case 'pi':
-            return listedModels('pi', ['--list-models'], piListedModels, listOpts);
+        case 'pi': {
+            const res = await listedModels('pi', ['--list-models'], piListedModels, listOpts);
+            return { models: enrichPiModelEfforts(res.models, roots), loading: res.loading };
+        }
         case 'omp':
             return listedModels('omp', ['models', '--json'], ompListedModels, listOpts);
         case 'agy':

@@ -339,16 +339,19 @@ func TailLines(file string, bytes int64) []string {
 }
 
 var (
-	crlf       = regexp.MustCompile(`\r?\n`)
-	pickerHint = regexp.MustCompile(`(?i)(?:⎋|\besc)[` + jsSpace + `]+close\b`)
-	pickerEdge = regexp.MustCompile(`^╰─.*╯$`)
-	pickerKeys = regexp.MustCompile(`^[│` + jsSpace + `]*↑/↓ models\b`)
+	crlf             = regexp.MustCompile(`\r?\n`)
+	pickerHint       = regexp.MustCompile(`(?i)(?:⎋|\besc)[` + jsSpace + `]+close\b`)
+	pickerEdge       = regexp.MustCompile(`^╰─.*╯$`)
+	pickerKeys       = regexp.MustCompile(`^[│` + jsSpace + `]*↑/↓ models\b`)
+	pickerSetDefault = regexp.MustCompile(`(?i)\bto[` + jsSpace + `]+set[` + jsSpace + `]+as[` + jsSpace + `]+default\b`)
+	pickerActHint    = regexp.MustCompile(`(?i)\bto[` + jsSpace + `]+(?:select|cancel)\b`)
 )
 
 func trimEndJS(s string) string { return strings.TrimRightFunc(s, jsonx.IsJSSpace) }
 
-// PickerOpen is core-status.ts pickerOpen: whether oh-my-pi has a picker
-// open over its composer ("⎋ close" in its last rows).
+// PickerOpen is core-status.ts pickerOpen: whether oh-my-pi or pi has a
+// model/thinking picker open over its composer ("⎋ close", "↑/↓ models", or
+// pi's "Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel").
 func PickerOpen(screen string) bool {
 	var rows []string
 	for _, l := range crlf.Split(screen, -1) {
@@ -358,6 +361,14 @@ func PickerOpen(screen string) bool {
 	}
 	for _, r := range rows[max(0, len(rows)-3):] {
 		if pickerHint.MatchString(r) {
+			return true
+		}
+	}
+	// pi's ModelSelectorComponent / ThinkingSelectorComponent sit above the
+	// 3-line status footer (border + cwd + context/model) and advertise
+	// "to set as default" alongside "to select" / "to cancel" (Discord: Taichi94).
+	for _, r := range rows[max(0, len(rows)-6):] {
+		if pickerSetDefault.MatchString(r) && pickerActHint.MatchString(r) {
 			return true
 		}
 	}

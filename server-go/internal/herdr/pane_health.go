@@ -101,13 +101,15 @@ var (
 	reBillingQuota     = regexp.MustCompile(`(?i)(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)`)
 
 	// Reset time extraction patterns.
-	reRetryAfterHTTP = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
-	reRetryAfterDur  = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
-	reResetIn        = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
-	reResetAt        = regexp.MustCompile(`(?i)\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
-	reFixedZone      = regexp.MustCompile(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
-	reOrdSuffix      = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
-
+	reRetryAfterHTTP  = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
+	reRetryAfterDur   = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
+	reJSONResetsAt    = regexp.MustCompile(`(?i)"resets_?at"\s*:\s*(\d{9,13})\b`)
+	reJSONResetsInSec = regexp.MustCompile(`(?i)"resets_in_seconds"\s*:\s*(\d+(?:\.\d+)?)\b`)
+	reResetIn         = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
+	reResetAt         = regexp.MustCompile(`(?i)\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
+	reFixedZone       = regexp.MustCompile(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
+	reOrdSuffix       = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
+	reModelSwitchRow  = regexp.MustCompile(`(?i)^(?:(?:default\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
 	// PowerShell and Windows prompts (e.g. "PS C:\Users\foo>", "C:\Users\foo>").
 	reWinShellPrompt = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
 
@@ -170,13 +172,39 @@ func parseZoneLocation(tzName string) *time.Location {
 	return nil
 }
 
+func formatResetTarget(target, now time.Time) string {
+	t := target.In(now.Location())
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("Jan 2 3:04 PM")
+}
+
 // ParseResetTime extracts a human reset string and Unix ms timestamp from a
 // usage-limit notice such as "or try again at 3:06 PM.",
-// "resets 11:30am (America/Los_Angeles)", "resets in 2h 15m", or
-// "retry-after: 120".
+// "resets 11:30am (America/Los_Angeles)", "resets in 2h 15m",
+// "retry-after: 120", or JSON `"resets_at": 1797652881` / `"resets_in_seconds": 3600`.
 func ParseResetTime(text string, now time.Time) (string, int64) {
 	if now.IsZero() {
 		now = time.Now()
+	}
+	if m := reJSONResetsAt.FindStringSubmatch(text); m != nil {
+		if raw, err := strconv.ParseInt(m[1], 10, 64); err == nil && raw > 0 {
+			ms := raw * 1000
+			if raw >= 1e12 {
+				ms = raw
+			}
+			target := time.UnixMilli(ms).In(now.Location())
+			if target.After(now.Add(-2 * time.Minute)) {
+				return formatResetTarget(target, now), ms
+			}
+		}
+	}
+	if m := reJSONResetsInSec.FindStringSubmatch(text); m != nil {
+		if sec, err := strconv.ParseFloat(m[1], 64); err == nil && sec > 0 {
+			target := now.Add(time.Duration(math.Round(sec*1000)) * time.Millisecond)
+			return formatResetTarget(target, now), target.UnixMilli()
+		}
 	}
 	if m := reRetryAfterHTTP.FindStringSubmatch(text); m != nil {
 		if t, err := time.Parse(time.RFC1123, strings.TrimSpace(m[1])); err == nil {
@@ -402,7 +430,7 @@ func ParseScreenUsageLimit(screen string, now time.Time) *UsageLimitInfo {
 		if l == "" || isHealthRule(l) {
 			continue
 		}
-		if reSentPromptRow.MatchString(l) {
+		if reSentPromptRow.MatchString(l) || reModelSwitchRow.MatchString(l) {
 			break
 		}
 		tail = append(tail, l)
@@ -681,7 +709,13 @@ func codexTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 func piTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 	for i := len(lines) - 1; i >= 0; i-- {
 		j := parseLine(lines[i])
-		if j == nil || j.Val("type") != "message" {
+		if j == nil {
+			continue
+		}
+		if j.Val("type") == "model_change" {
+			return nil
+		}
+		if j.Val("type") != "message" {
 			continue
 		}
 		m := objOrEmpty(j.Val("message"))

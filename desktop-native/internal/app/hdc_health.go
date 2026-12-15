@@ -31,6 +31,15 @@ func hdcHealthKey(pane herdr.ChatPane) string {
 	return ""
 }
 
+func hdcFormatLocalTarget(ms int64, now time.Time) string {
+	t := time.UnixMilli(ms).Local()
+	n := now.Local()
+	if t.Year() == n.Year() && t.YearDay() == n.YearDay() {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("Jan 2 3:04 PM")
+}
+
 func hdcFormatResetLabel(ul *herdr.PaneUsageLimit) string {
 	if ul == nil {
 		return ""
@@ -39,7 +48,7 @@ func hdcFormatResetLabel(ul *herdr.PaneUsageLimit) string {
 		return ul.ResetText
 	}
 	if ul.ResetAt > 0 {
-		return time.UnixMilli(ul.ResetAt).Local().Format("3:04 PM")
+		return hdcFormatLocalTarget(ul.ResetAt, time.Now())
 	}
 	return ""
 }
@@ -138,7 +147,7 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 				}
 			} else {
 				targetMs := hdcUsageLimitResumeAt(ul)
-				atLabel := time.UnixMilli(targetMs).Local().Format("3:04 PM")
+				atLabel := hdcFormatLocalTarget(targetMs, now)
 				lbl := i18n.T("herdr.health.resumeAt", "Resume at {{time}}", "time", atLabel)
 				btn := hdcOutlineBtn(c.Key("sched-resume"), p, hdciRotateCw, lbl).Disabled(ps.schedBusy)
 				if btn.Clicked() && !ps.schedBusy && sel.Backend != nil {
@@ -177,6 +186,7 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 			}
 			if canSwitchModel && d != nil {
 				if hdcOutlineBtn(c.Key("switch-model"), p, hdciSparkles, i18n.T("herdr.health.switchModel", "Switch model")).Clicked() {
+					d.picker.continueAfterPick = true
 					d.picker.mpop.open = true
 				}
 			}

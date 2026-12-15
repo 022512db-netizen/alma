@@ -412,11 +412,19 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	text := paramStr(p, "text")
 	// A one-line slash command is typed, not pasted: Claude Code wraps a
 	// paste in <pasted_content>, and the command never ran (submit.go).
+	// Exception: pi's Editor triggers argument autocomplete on typed "/model …"
+	// and "/thinking …", which swallows the following Enter (confirmAutocomplete
+	// returns "applied" without submitting, Discord: Taichi94). pi's handlePaste
+	// explicitly cancels autocomplete and inserts single-line text atomically.
 	if termErr == nil && TypedSlashCommand(text) {
 		if screen, ok := s.readText(address, timeout); ok && WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
 		}
-		if err := s.typeInto(address, text, term); err != nil {
+		payload := text
+		if s.Claude.AgentOf(term) == "pi" {
+			payload = "\x1b[200~" + text + "\x1b[201~"
+		}
+		if err := s.typeInto(address, payload, term); err != nil {
 			return nil, err
 		}
 		s.sleep(TypedSlashGapMS)

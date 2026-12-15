@@ -2,10 +2,10 @@ package herdr
 
 import (
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
-
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
@@ -490,6 +490,52 @@ func TestAlertAndLiveActivitySuppressSnoozedPanes(t *testing.T) {
 	}
 }
 
+func TestUsageLimitJSONResetAndModelSwitchClears(t *testing.T) {
+	now := time.Date(2026, 12, 15, 10, 40, 0, 0, time.UTC)
+	// Exact Magpie 429 JSON error format (Discord: Taichi94).
+	raw := `magpie API error (429): {"eligible_promo":null,"plan_type":"plus","resets_at":1797652881,"resets_in_seconds":351075,"type":"usage_limit_reached"}`
+	ul := ParseUsageLimitText(raw, now, true)
+	if ul == nil {
+		t.Fatalf("expected usage limit parsed from Magpie 429 JSON")
+	}
+	if ul.ResetAt != 1797652881*1000 {
+		t.Errorf("ResetAt = %d, want %d", ul.ResetAt, int64(1797652881)*1000)
+	}
+	if !strings.Contains(ul.ResetText, "Dec 19") {
+		t.Errorf("expected multi-day reset label with date, got %q", ul.ResetText)
+	}
+
+	// resets_in_seconds fallback when resets_at is absent.
+	_, inAt := ParseResetTime(`{"resets_in_seconds":3600}`, now)
+	if want := now.Add(time.Hour).UnixMilli(); inAt != want {
+		t.Errorf("resets_in_seconds ResetAt = %d, want %d", inAt, want)
+	}
+
+	// pi transcript usage limit clears after a model_change entry.
+	piLines := []string{
+		`{"type":"message","message":{"role":"user","content":"work"}}`,
+		`{"type":"message","message":{"role":"assistant","stopReason":"error","errorMessage":"magpie API error (429): {\"resets_at\":1797652881,\"type\":\"usage_limit_reached\"}"}}`,
+	}
+	if got := TranscriptUsageLimit("pi", piLines, now); got == nil {
+		t.Fatalf("expected pi usage limit before model_change")
+	}
+	piAfterSwitch := append(append([]string(nil), piLines...), `{"type":"model_change","provider":"magpie","modelId":"workbuddy-ai/deepseek-v4.1-flash"}`)
+	if got := TranscriptUsageLimit("pi", piAfterSwitch, now); got != nil {
+		t.Fatalf("expected pi usage limit to clear after model_change, got %+v", got)
+	}
+
+	// Screen usage limit clears once Model: ... appears below the error.
+	screenAfterSwitch := strings.Join([]string{
+		`Error: magpie API error (429): {"type":"usage_limit_reached","resets_at":1797652881}`,
+		``,
+		`Model: workbuddy-ai/deepseek-v4.1-flash`,
+		`────────`,
+		`> `,
+	}, "\n")
+	if got := ParseScreenUsageLimit(screenAfterSwitch, now); got != nil {
+		t.Fatalf("expected screen usage limit to clear after Model: switch line, got %+v", got)
+	}
+}
 func mustParseObj(t *testing.T, s string) *jsonx.Object {
 	t.Helper()
 	v, err := jsonx.Parse([]byte(s))

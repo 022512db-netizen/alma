@@ -157,4 +157,43 @@ describe('pane-health (Discord: Taichi94)', () => {
         expect(st.blocked).toBe(0);
         expect(st.working).toBe(1);
     });
+
+    it('parses JSON resets_at / resets_in_seconds and clears usage limit after model switch (Discord: Taichi94)', () => {
+        const now = Date.parse('2026-12-15T10:40:00Z');
+        const raw =
+            'magpie API error (429): {"eligible_promo":null,"plan_type":"plus","resets_at":1797652881,"resets_in_seconds":351075,"type":"usage_limit_reached"}';
+        const parsed = parseResetTime(raw, now);
+        expect(parsed.resetAt).toBe(1797652881 * 1000);
+        expect(parsed.resetText).toContain('Dec 19');
+
+        expect(parseResetTime('{"resets_in_seconds":3600}', now).resetAt).toBe(now + 3_600_000);
+
+        const piLines = [
+            JSON.stringify({ type: 'message', message: { role: 'user', content: 'work' } }),
+            JSON.stringify({
+                type: 'message',
+                message: {
+                    role: 'assistant',
+                    stopReason: 'error',
+                    errorMessage: 'magpie API error (429): {"resets_at":1797652881,"type":"usage_limit_reached"}',
+                },
+            }),
+        ];
+        expect(transcriptUsageLimit('pi', piLines, now)?.reset_at).toBe(1797652881 * 1000);
+        expect(
+            transcriptUsageLimit('pi', [
+                ...piLines,
+                JSON.stringify({ type: 'model_change', provider: 'magpie', modelId: 'workbuddy-ai/deepseek-v4.1-flash' }),
+            ], now)
+        ).toBeNull();
+
+        const screenAfterSwitch = [
+            'Error: magpie API error (429): {"type":"usage_limit_reached","resets_at":1797652881}',
+            '',
+            'Model: workbuddy-ai/deepseek-v4.1-flash',
+            '────────',
+            '> ',
+        ].join('\n');
+        expect(parseScreenUsageLimit(screenAfterSwitch, now)).toBeNull();
+    });
 });

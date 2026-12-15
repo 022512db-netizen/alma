@@ -192,6 +192,144 @@ func PiListedModels(text string) []AgentModel {
 	return out
 }
 
+var piExtendedThinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+type piEffortCacheEntry struct {
+	mtime   int64
+	size    int64
+	efforts map[string][]string
+}
+
+var (
+	piEffortCacheMu sync.Mutex
+	piEffortCache   = map[string]piEffortCacheEntry{}
+)
+
+func piSupportedThinkingLevels(reasoning bool, tmap map[string]any, hasMap bool) []string {
+	if !reasoning {
+		return []string{}
+	}
+	out := make([]string, 0, len(piExtendedThinkingLevels))
+	for _, lv := range piExtendedThinkingLevels {
+		if hasMap {
+			val, exists := tmap[lv]
+			if exists && val == nil {
+				continue
+			}
+			if (lv == "xhigh" || lv == "max") && (!exists || val == nil) {
+				continue
+			}
+		} else if lv == "xhigh" || lv == "max" {
+			continue
+		}
+		out = append(out, lv)
+	}
+	return out
+}
+
+func readPiEffortFile(file string, nestedProviders bool) map[string][]string {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return nil
+	}
+	mt, sz := fi.ModTime().UnixNano(), fi.Size()
+	piEffortCacheMu.Lock()
+	if hit, ok := piEffortCache[file]; ok && hit.mtime == mt && hit.size == sz {
+		piEffortCacheMu.Unlock()
+		return hit.efforts
+	}
+	piEffortCacheMu.Unlock()
+
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal(b, &root); err != nil || root == nil {
+		return nil
+	}
+	providers := root
+	if nestedProviders {
+		p, _ := root["providers"].(map[string]any)
+		providers = p
+	}
+	out := map[string][]string{}
+	for prov, raw := range providers {
+		pObj, _ := raw.(map[string]any)
+		if pObj == nil {
+			continue
+		}
+		list, _ := pObj["models"].([]any)
+		for _, item := range list {
+			mObj, _ := item.(map[string]any)
+			if mObj == nil {
+				continue
+			}
+			id, _ := mObj["id"].(string)
+			reasoning, hasReasoning := mObj["reasoning"].(bool)
+			if id == "" || !hasReasoning {
+				continue
+			}
+			tmap, hasMap := mObj["thinkingLevelMap"].(map[string]any)
+			out[strings.ToLower(prov+"/"+id)] = piSupportedThinkingLevels(reasoning, tmap, hasMap)
+		}
+	}
+	piEffortCacheMu.Lock()
+	if len(piEffortCache) > 32 {
+		clear(piEffortCache)
+	}
+	piEffortCache[file] = piEffortCacheEntry{mtime: mt, size: sz, efforts: out}
+	piEffortCacheMu.Unlock()
+	return out
+}
+
+// EnrichPiModelEfforts overlays per-model supported thinking levels from pi's
+// models-store.json and models.json (honoring thinkingLevelMap null exclusions,
+// Discord: Taichi94) onto models listed by `pi --list-models`.
+func EnrichPiModelEfforts(models []AgentModel, roots AgentConfigRoots) []AgentModel {
+	if len(models) == 0 {
+		return models
+	}
+	home := roots.Home
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	agentDir := jsonx.TrimJS(roots.Env["PI_CODING_AGENT_DIR"])
+	if agentDir != "" {
+		agentDir = expandConfigHome(agentDir, home)
+	} else if home != "" {
+		agentDir = filepath.Join(home, ".pi", "agent")
+	}
+	if agentDir == "" {
+		return models
+	}
+	storeMap := readPiEffortFile(filepath.Join(agentDir, "models-store.json"), false)
+	customMap := readPiEffortFile(filepath.Join(agentDir, "models.json"), true)
+	if len(storeMap) == 0 && len(customMap) == 0 {
+		return models
+	}
+	var out []AgentModel
+	for i, m := range models {
+		key := strings.ToLower(m.ID)
+		eff, ok := customMap[key]
+		if !ok {
+			eff, ok = storeMap[key]
+		}
+		if !ok {
+			continue
+		}
+		if out == nil {
+			out = make([]AgentModel, len(models))
+			copy(out, models)
+		}
+		out[i].HasEfforts = true
+		out[i].Efforts = eff
+	}
+	if out == nil {
+		return models
+	}
+	return out
+}
 // OmpListedModels is ompListedModels: `omp models --json`, each chat model
 // by the selector `--model` takes.
 func OmpListedModels(text string) []AgentModel {
@@ -724,7 +862,8 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		}
 		return []AgentModel{}, false
 	case "pi":
-		return s.listedModels(PiListedModels, fast, "pi", "--list-models")
+		models, loading := s.listedModels(PiListedModels, fast, "pi", "--list-models")
+		return EnrichPiModelEfforts(models, roots), loading
 	case "omp":
 		return s.listedModels(OmpListedModels, fast, "omp", "models", "--json")
 	case "agy":

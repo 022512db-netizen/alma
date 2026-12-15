@@ -24,11 +24,11 @@ import (
 // the host said the agent takes, asked again every few minutes.
 type hdcPicker struct {
 	hdsPicker
-	opts   herdr.AgentLaunch
-	askFor string
-	askAt  time.Time
+	opts              herdr.AgentLaunch
+	askFor            string
+	askAt             time.Time
+	continueAfterPick bool
 }
-
 // hdcFetchModels asks the computer what the agent takes (GET
 // /api/herdr/models, its catalog and what its config starts it on).
 func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
@@ -122,21 +122,28 @@ func hdcCheckedModel(l herdr.AgentLaunch, st *herdr.AgentSettings, cur string, c
 	if m := l.Listed(cur); m != nil {
 		return m.ID
 	}
-	// pi/omp catalogs use "provider/model"; match a bare model name when unique.
-	if !strings.Contains(cur, "/") {
-		suffix := "/" + strings.ToLower(cur)
-		match := ""
-		for _, m := range l.Models {
-			if strings.HasSuffix(strings.ToLower(m.ID), suffix) {
-				if match != "" {
-					match = ""
-					break
-				}
-				match = m.ID
-			}
+	// pi/omp catalogs use "provider/model" (including gateway models with
+	// nested slashes like "magpie/workbuddy-ai/deepseek-v4.1-flash"); match a
+	// model id without its leading provider prefix when unique, or disambiguate
+	// using the agent's configured default provider (Discord: Taichi94).
+	suffix := "/" + strings.ToLower(cur)
+	var matches []string
+	for _, m := range l.Models {
+		if strings.HasSuffix(strings.ToLower(m.ID), suffix) {
+			matches = append(matches, m.ID)
 		}
-		if match != "" {
-			return match
+	}
+	if len(matches) == 1 {
+		return matches[0]
+	}
+	if len(matches) > 1 {
+		if prov, _, ok := strings.Cut(strings.ToLower(l.CurrentModel), "/"); ok && prov != "" {
+			want := prov + suffix
+			for _, id := range matches {
+				if strings.ToLower(id) == want {
+					return id
+				}
+			}
 		}
 	}
 	if claude {
@@ -200,6 +207,38 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 			onSent(cmd)
 		})
 	}
+	pickModel := func(id string) {
+		hdsRememberRecent(v.agent, id)
+		shouldContinue := d.picker.continueAfterPick
+		d.picker.continueAfterPick = false
+		hadLimit := pane.UsageLimit != nil
+		limitKey := hdcHealthKey(pane)
+		hadSched := pane.ScheduledResume != nil
+		b, paneID := ps.sel.Backend, pane.ID
+		modelLabel := opts.ModelName(id)
+		cmd := spec.ModelCommand(id)
+		a.hdcPrompt(ps, cmd, false, func(err error) {
+			if err != nil {
+				a.showError(err.Error())
+				return
+			}
+			onSent(cmd)
+			if hadLimit && limitKey != "" {
+				ps.dismissedHealth = limitKey
+			}
+			a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", modelLabel))
+			if hadSched && b != nil {
+				go func() {
+					ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+					defer cancel()
+					_ = b.CancelScheduledResume(ctx, paneID)
+				}()
+			}
+			if shouldContinue {
+				a.hdcContinueAfterModelSwitch(ps, agent, paneID, b)
+			}
+		})
+	}
 	switch agent {
 	case "agy":
 		// agy lists a model once per level; the chip names it once, its
@@ -210,19 +249,13 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		} else if effort != "" {
 			v.levels = spec.DefaultEfforts // a model agy doesn't list (yet)
 		}
-		v.setModel = func(id string) {
-			hdsRememberRecent(v.agent, id)
-			send(spec.ModelCommand(id))
-		}
+		v.setModel = pickModel
 		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
 	case "claude":
 		v.opts = hdcClaudeModels(opts, st)
 		v.checked = hdcCheckedModel(v.opts, st, cur, true)
 		v.levels = spec.DefaultEfforts // what /effort takes
-		v.setModel = func(id string) {
-			hdsRememberRecent(v.agent, id)
-			send(spec.ModelCommand(id))
-		}
+		v.setModel = pickModel
 		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
 	case "codex":
 		v.opts = opts
@@ -230,12 +263,14 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		if cur != "" {
 			v.levels = opts.Levels(cur, spec.DefaultEfforts) // /model needs the model a level goes with
 		}
-		switchTo := a.hdcCodexSwitch(ps, opts)
+		switchTo := a.hdcCodexSwitchOpt(ps, opts)
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
-			switchTo(id, "")
+			shouldContinue := d.picker.continueAfterPick
+			d.picker.continueAfterPick = false
+			switchTo(id, "", shouldContinue)
 		}
-		v.setEffort = func(lv string) { switchTo(cur, lv) }
+		v.setEffort = func(lv string) { switchTo(cur, lv, false) }
 		if onModel != nil {
 			v.actions = append(v.actions, hdsPickerAction{key: "more", label: i18n.T("herdr.info.moreModels", "More in Codex…"), icon: hdciSquareTerminal, do: onModel})
 		}
@@ -244,10 +279,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		v.opts = opts
 		v.checked = hdcCheckedModel(opts, st, cur, false)
 		v.levels = opts.Levels(v.checked, spec.DefaultEfforts)
-		v.setModel = func(id string) {
-			hdsRememberRecent(v.agent, id)
-			send(spec.ModelCommand(id))
-		}
+		v.setModel = pickModel
 		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
 		if spec.MoreInAgent && onModel != nil {
 			v.actions = append(v.actions, hdsPickerAction{
@@ -262,15 +294,62 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		v.actions = append(v.actions, hdsPickerAction{key: "compact", label: i18n.T("herdr.info.compactLabel", "Compact context"), icon: hdciLayers, do: onCompact})
 	}
 	a.hdsPickers(c, p, &d.picker.hdsPicker, v)
+	if !d.picker.mpop.open {
+		d.picker.continueAfterPick = false
+	}
 	return true
+}
+
+// hdcContinueAfterModelSwitch waits briefly for an agent to apply its /model
+// command and then sends "Continue" to resume the interrupted task (Discord: Taichi94).
+func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b *herdr.ChatBackend) {
+	continueText := hdcContinuePrompt()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
+		defer cancel()
+		if !hdcSleep(ctx, 600*time.Millisecond) {
+			return
+		}
+		// pi may refresh model catalogs asynchronously when resolving an uncached model.
+		if agent == "pi" && b != nil {
+			for i := 0; i < 10; i++ {
+				scr, err := b.Screen(ctx, paneID, false)
+				if err != nil || !strings.Contains(scr, "Refreshing model catalogs") {
+					break
+				}
+				if !hdcSleep(ctx, 400*time.Millisecond) {
+					return
+				}
+			}
+		}
+		a.update(func() {
+			if ps.sel == nil || ps.sel.Pane.ID != paneID {
+				return
+			}
+			a.hdcPrompt(ps, continueText, false, func(err error) {
+				if err != nil {
+					a.showError(err.Error())
+				}
+			})
+		})
+	}()
 }
 
 // hdcCodexSwitch sends Codex's "/model <slug> --reasoning=<level>", which
 // codex takes without opening its picker; More in Codex… opens codex's own
 // picker without popping open the sidebar terminal.
 func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string) {
-	return func(model, effort string) {
+	sw := a.hdcCodexSwitchOpt(ps, opts)
+	return func(model, effort string) { sw(model, effort, false) }
+}
+
+func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string, shouldContinue bool) {
+	return func(model, effort string, shouldContinue bool) {
 		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
+		pane := ps.sel.Pane
+		hadLimit := pane.UsageLimit != nil
+		limitKey := hdcHealthKey(pane)
+		hadSched := pane.ScheduledResume != nil
 		cmd := herdr.CodexModelCommand(model, effort)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -284,6 +363,16 @@ func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, 
 					}
 					ps.sent++
 					ps.following, ps.wheelLeft = true, false
+					if hadLimit && limitKey != "" && model != "" {
+						ps.dismissedHealth = limitKey
+					}
+					if hadSched && model != "" && b != nil {
+						go func() {
+							cctx, ccancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+							defer ccancel()
+							_ = b.CancelScheduledResume(cctx, paneID)
+						}()
+					}
 					go func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 						defer cancel()
@@ -297,14 +386,20 @@ func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, 
 							}
 						}
 						a.update(func() {
-							if !ok {
-								return
+							if ok {
+								name := opts.ModelName(model)
+								if effort != "" {
+									name += " · " + hdsEffortName(effort)
+								}
+								a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
 							}
-							name := opts.ModelName(model)
-							if effort != "" {
-								name += " · " + hdsEffortName(effort)
+							if shouldContinue && ps.sel != nil && ps.sel.Pane.ID == paneID {
+								a.hdcPrompt(ps, hdcContinuePrompt(), false, func(err error) {
+									if err != nil {
+										a.showError(err.Error())
+									}
+								})
 							}
-							a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
 						})
 					}()
 				})

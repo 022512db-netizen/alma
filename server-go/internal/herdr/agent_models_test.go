@@ -437,3 +437,57 @@ func TestCodexModelCatalogJSONFromConfigToml(t *testing.T) {
 		t.Fatalf("fallback to models_cache.json failed: %s", gotFb)
 	}
 }
+
+func TestEnrichPiModelEffortsFromModelsJSON(t *testing.T) {
+	dir := t.TempDir()
+	agentDir := filepath.Join(dir, ".pi", "agent")
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	storeJSON := `{
+		"anthropic": {"models": [
+			{"id": "claude-fable-5", "reasoning": true, "thinkingLevelMap": {"xhigh": "xhigh", "max": "max", "off": null}}
+		]},
+		"openai": {"models": [
+			{"id": "chat-latest", "reasoning": true},
+			{"id": "gpt-4.1", "reasoning": false}
+		]}
+	}`
+	customJSON := `{"providers": {"magpie": {"models": [
+		{"id": "workbuddy-ai/deepseek-v4.1-flash", "reasoning": true, "thinkingLevelMap": {"off": "none", "minimal": null, "low": "low", "medium": null, "high": "high", "xhigh": null, "max": "max"}}
+	]}}}`
+	if err := os.WriteFile(filepath.Join(agentDir, "models-store.json"), []byte(storeJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), []byte(customJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := PiListedModels(strings.Join([]string{
+		"provider  model                             context  max-out  thinking  images",
+		"magpie    workbuddy-ai/deepseek-v4.1-flash  1M       128K     yes       yes",
+		"anthropic claude-fable-5                    1M       128K     yes       yes",
+		"openai    chat-latest                       200K     64K      yes       yes",
+		"openai    gpt-4.1                           200K     64K      no        yes",
+	}, "\n"))
+	got := EnrichPiModelEfforts(listed, AgentConfigRoots{Home: dir, Env: map[string]string{}})
+	byID := map[string]AgentModel{}
+	for _, m := range got {
+		byID[m.ID] = m
+	}
+	wantDeepseek := []string{"off", "low", "high", "max"}
+	if ds := byID["magpie/workbuddy-ai/deepseek-v4.1-flash"]; !ds.HasEfforts || strings.Join(ds.Efforts, ",") != strings.Join(wantDeepseek, ",") {
+		t.Fatalf("deepseek efforts = %v (has=%v), want %v", ds.Efforts, ds.HasEfforts, wantDeepseek)
+	}
+	wantFable := []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+	if fb := byID["anthropic/claude-fable-5"]; !fb.HasEfforts || strings.Join(fb.Efforts, ",") != strings.Join(wantFable, ",") {
+		t.Fatalf("claude-fable-5 efforts = %v, want %v", fb.Efforts, wantFable)
+	}
+	wantChat := []string{"off", "minimal", "low", "medium", "high"}
+	if ch := byID["openai/chat-latest"]; !ch.HasEfforts || strings.Join(ch.Efforts, ",") != strings.Join(wantChat, ",") {
+		t.Fatalf("openai/chat-latest efforts = %v, want %v", ch.Efforts, wantChat)
+	}
+	if g4 := byID["openai/gpt-4.1"]; !g4.HasEfforts || len(g4.Efforts) != 0 {
+		t.Fatalf("openai/gpt-4.1 efforts = %v (has=%v), want empty", g4.Efforts, g4.HasEfforts)
+	}
+}

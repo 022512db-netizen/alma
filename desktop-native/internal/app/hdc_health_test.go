@@ -48,6 +48,47 @@ func TestHdcUsageLimitBarRendersAndOpensPicker(t *testing.T) {
 	if !s.draft(ps.key).picker.mpop.open {
 		t.Errorf("clicking Switch model should open the composer model picker")
 	}
+	if !s.draft(ps.key).picker.continueAfterPick {
+		t.Errorf("clicking Switch model from usage-limit bar should arm continueAfterPick")
+	}
+}
+
+func TestHdcCheckedModelMatchesMultiSlashGatewayIDs(t *testing.T) {
+	launch := herdr.AgentLaunch{
+		CurrentModel: "magpie/auto/gemini-4-neon",
+		Models: []herdr.AgentModelOption{
+			{
+				ID:         "magpie/workbuddy-ai/deepseek-v4.1-flash",
+				Label:      "workbuddy-ai/deepseek-v4.1-flash",
+				Group:      "magpie",
+				HasEfforts: true,
+				Efforts:    []string{"off", "low", "high", "max"},
+			},
+			{
+				ID:         "openrouter/deepseek/deepseek-chat",
+				Label:      "deepseek/deepseek-chat",
+				Group:      "openrouter",
+				HasEfforts: true,
+				Efforts:    []string{},
+			},
+		},
+	}
+	checked := hdcCheckedModel(launch, &herdr.AgentSettings{}, "workbuddy-ai/deepseek-v4.1-flash", false)
+	if checked != "magpie/workbuddy-ai/deepseek-v4.1-flash" {
+		t.Fatalf("hdcCheckedModel = %q, want magpie/workbuddy-ai/deepseek-v4.1-flash", checked)
+	}
+	levels := launch.Levels(checked, herdr.PiEfforts)
+	if strings.Join(levels, ",") != "off,low,high,max" {
+		t.Fatalf("Levels = %v, want [off low high max]", levels)
+	}
+	// Non-reasoning multi-slash model also matches and hides thinking picker.
+	checkedChat := hdcCheckedModel(launch, &herdr.AgentSettings{}, "deepseek/deepseek-chat", false)
+	if checkedChat != "openrouter/deepseek/deepseek-chat" {
+		t.Fatalf("hdcCheckedModel chat = %q", checkedChat)
+	}
+	if lv := launch.Levels(checkedChat, herdr.PiEfforts); len(lv) != 0 {
+		t.Fatalf("expected empty levels for non-reasoning model, got %v", lv)
+	}
 }
 
 func TestHdcDisconnectedBarShowsResumeAndDraftSend(t *testing.T) {

@@ -2299,7 +2299,10 @@ export class HerdrCoreSource {
                 const text = String(params.text ?? '');
                 // A one-line slash command is typed, not pasted: Claude Code
                 // wraps a paste in <pasted_content>, and the command never
-                // ran (submit.ts).
+                // ran (submit.ts). Exception: pi triggers argument autocomplete
+                // on typed "/model …" and "/thinking …" and swallows Enter;
+                // pi's handlePaste cancels autocomplete and inserts atomically
+                // (Discord: Taichi94).
                 if (term && typedSlashCommand(text)) {
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
@@ -2307,7 +2310,8 @@ export class HerdrCoreSource {
                     if (r && waitsOnPerson(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                     const size = { cols: term.cols ?? 80, rows: term.rows ?? 24 };
-                    await this.client.type(address, text, size);
+                    const payload = this.agentOf(term) === 'pi' ? `\x1b[200~${text}\x1b[201~` : text;
+                    await this.client.type(address, payload, size);
                     await sleep(TYPED_SLASH_GAP_MS);
                     await this.client.type(address, '\r', size);
                     this.typedAt.set(address, Date.now());

@@ -257,6 +257,10 @@ export function tailLines(file: string, bytes = 256 * 1024): string[] {
 export function pickerOpen(screen: string): boolean {
     const rows = screen.split(/\r?\n/).filter(l => l.trim());
     if (rows.slice(-3).some(r => /(?:⎋|\besc)\s+close\b/i.test(r))) return true;
+    // pi's ModelSelectorComponent / ThinkingSelectorComponent sit above its
+    // 3-line footer and advertise "to set as default" with "to select"/"to cancel"
+    // (Discord: Taichi94).
+    if (rows.slice(-6).some(r => /\bto\s+set\s+as\s+default\b/i.test(r) && /\bto\s+(?:select|cancel)\b/i.test(r))) return true;
     // A narrow pane (the phone's) cuts the keys short of "⎋ close": the
     // /switch sheet is still known by its keys over its bottom edge,
     // "↑/↓ models · ⏎ use for this session · ←/→ …" (X: @Orz_C).

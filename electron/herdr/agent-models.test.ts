@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, grokCatalogModels, grokConfigModels, ompListedModels, orderEfforts, piListedModels, tomlStrings } from './agent-models';
+import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, codexCatalogModels, enrichPiModelEfforts, grokCatalogModels, grokConfigModels, ompListedModels, orderEfforts, piListedModels, tomlStrings } from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -407,6 +407,54 @@ describe('agent models', () => {
             const fbLaunched = await agentLaunch('codex', roots);
             expect(fbLaunched.models.map(m => m.id)).toEqual(['cached-default']);
             expect(fbLaunched.current).toEqual({ model: 'cached-default' });
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('enriches pi model thinking levels from models-store.json and models.json thinkingLevelMap (Discord: Taichi94)', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-pi-efforts-'));
+        try {
+            const agentDir = path.join(dir, '.pi', 'agent');
+            fs.mkdirSync(agentDir, { recursive: true });
+            fs.writeFileSync(
+                path.join(agentDir, 'models-store.json'),
+                JSON.stringify({
+                    anthropic: { models: [{ id: 'claude-fable-5', reasoning: true, thinkingLevelMap: { xhigh: 'xhigh', max: 'max', off: null } }] },
+                    openai: { models: [{ id: 'chat-latest', reasoning: true }, { id: 'gpt-4.1', reasoning: false }] },
+                })
+            );
+            fs.writeFileSync(
+                path.join(agentDir, 'models.json'),
+                JSON.stringify({
+                    providers: {
+                        magpie: {
+                            models: [
+                                {
+                                    id: 'workbuddy-ai/deepseek-v4.1-flash',
+                                    reasoning: true,
+                                    thinkingLevelMap: { off: 'none', minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' },
+                                },
+                            ],
+                        },
+                    },
+                })
+            );
+            const listed = piListedModels(
+                [
+                    'provider  model                             context  max-out  thinking  images',
+                    'magpie    workbuddy-ai/deepseek-v4.1-flash  1M       128K     yes       yes',
+                    'anthropic claude-fable-5                    1M       128K     yes       yes',
+                    'openai    chat-latest                       200K     64K      yes       yes',
+                    'openai    gpt-4.1                           200K     64K      no        yes',
+                ].join('\n')
+            );
+            const got = enrichPiModelEfforts(listed, { home: dir, env: {} });
+            const byId = new Map(got.map(m => [m.id, m.efforts]));
+            expect(byId.get('magpie/workbuddy-ai/deepseek-v4.1-flash')).toEqual(['off', 'low', 'high', 'max']);
+            expect(byId.get('anthropic/claude-fable-5')).toEqual(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+            expect(byId.get('openai/chat-latest')).toEqual(['off', 'minimal', 'low', 'medium', 'high']);
+            expect(byId.get('openai/gpt-4.1')).toEqual([]);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

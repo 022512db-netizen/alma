@@ -365,3 +365,62 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		}
 	}
 }
+
+func TestPiSlashBracketedPasteAndPickerClose(t *testing.T) {
+	// pi's ModelSelectorComponent and ThinkingSelectorComponent are recognized
+	// by PickerOpen (so agent.prompt dismisses them with Esc instead of failing
+	// with agent_blocked), while pi's permission dialog is NOT a picker.
+	piModelPicker := strings.Join([]string{
+		"Only showing models from configured providers.",
+		"→ ✓ auto/gemini-4-neon [magpie]",
+		"    workbuddy-ai/deepseek-v4.1-flash [magpie]",
+		"  Enter to select · Ctrl+S to set as default · Escape/Ctrl+C to cancel",
+		"────────────────────────────────────────",
+		"~/workspace/projects/alma (main)",
+		"0.0%/1.0M (auto)  (magpie) auto/gemini-4-neon • xhigh",
+	}, "\n")
+	if !PickerOpen(piModelPicker) {
+		t.Fatalf("PickerOpen should recognize pi's ModelSelectorComponent above its 3-line footer")
+	}
+	piApproval := strings.Join([]string{
+		" Allow bash?",
+		" → Yes",
+		"   No",
+		" ↑↓ navigate  enter select  escape/ctrl+c cancel",
+		"────────────────────────────────────────",
+		"~/work/app",
+	}, "\n")
+	if PickerOpen(piApproval) {
+		t.Fatalf("PickerOpen must not treat pi's tool approval dialog as a dismissible picker")
+	}
+
+	// agent.prompt on pi closes an open ModelSelectorComponent with Esc and sends
+	// one-line slash commands via bracketed paste so argument autocomplete never
+	// swallows Enter (Discord: Taichi94).
+	cleanScreen := "────────\n> \n────────\n~/work/app"
+	hc := &ccall2HC{
+		terminals: []any{obj("address", "t1", "cols", 100.0, "rows", 30.0, "foreground", obj("name", "pi", "argv", []any{"pi"}))},
+		screens:   obj("t1", []any{piModelPicker, cleanScreen}),
+		gets:      map[string]int{},
+	}
+	src := NewCoreSource(hc, CoreSourceOptions{Home: t.TempDir(), Sleep: func(int) {}})
+	res, err := src.Call("agent.prompt", obj("target", "hc:t1", "text", "/thinking high"), time.Second)
+	if err != nil {
+		t.Fatalf("agent.prompt /thinking high failed: %v", err)
+	}
+	if val(objOf(res), "typed") != true {
+		t.Fatalf("unexpected result: %v", res)
+	}
+	var typed []string
+	for _, c := range hc.calls {
+		arr, _ := c.([]any)
+		if len(arr) >= 3 && arr[0] == "type" {
+			s, _ := arr[2].(string)
+			typed = append(typed, s)
+		}
+	}
+	want := []string{"\x1b", "\x1b[200~/thinking high\x1b[201~", "\r"}
+	if strings.Join(typed, "|") != strings.Join(want, "|") {
+		t.Fatalf("typed = %q, want %q", typed, want)
+	}
+}

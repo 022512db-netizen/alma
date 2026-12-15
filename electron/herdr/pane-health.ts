@@ -36,12 +36,14 @@ const BILLING_QUOTA = /(?:insufficient[_\s]quota|out of credits|credit balance i
 
 const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i;
 const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i;
+const JSON_RESETS_AT = /"resets_?at"\s*:\s*(\d{9,13})\b/i;
+const JSON_RESETS_IN_SEC = /"resets_in_seconds"\s*:\s*(\d+(?:\.\d+)?)\b/i;
 const RESET_IN =
     /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i;
 const RESET_AT =
     /\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?/i;
 const FIXED_ZONE = /^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$/i;
-
+const MODEL_SWITCH_ROW = /^(?:(?:default\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)/i;
 const WIN_SHELL_PROMPT = /^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$/;
 const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
 const CODEX_RESUME_CMD = /\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))/i;
@@ -60,6 +62,8 @@ function isRule(s: string): boolean {
     return s.length >= 4 && /^[─━═\-_╭╮╰╯┌┐└┘│]+$/.test(s);
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 function formatClock(ms: number): string {
     const d = new Date(ms);
     let h = d.getHours();
@@ -67,6 +71,15 @@ function formatClock(ms: number): string {
     const ap = h >= 12 ? 'PM' : 'AM';
     h = h % 12 || 12;
     return `${h}:${m} ${ap}`;
+}
+
+function formatResetTarget(targetMs: number, nowMs: number): string {
+    const t = new Date(targetMs);
+    const n = new Date(nowMs);
+    if (t.getFullYear() === n.getFullYear() && t.getMonth() === n.getMonth() && t.getDate() === n.getDate()) {
+        return formatClock(targetMs);
+    }
+    return `${SHORT_MONTHS[t.getMonth()]} ${t.getDate()} ${formatClock(targetMs)}`;
 }
 
 const MONTHS: Record<string, number> = {
@@ -169,6 +182,24 @@ function zonedWallToEpochMs(year: number, month: number, day: number, hour: numb
 }
 
 export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: string; resetAt?: number } {
+    const jsonAt = JSON_RESETS_AT.exec(text);
+    if (jsonAt) {
+        const raw = Number(jsonAt[1]);
+        if (Number.isFinite(raw) && raw > 0) {
+            const ms = raw >= 1e12 ? Math.round(raw) : Math.round(raw * 1000);
+            if (ms > nowMs - 2 * 60_000) {
+                return { resetText: formatResetTarget(ms, nowMs), resetAt: ms };
+            }
+        }
+    }
+    const jsonIn = JSON_RESETS_IN_SEC.exec(text);
+    if (jsonIn) {
+        const sec = Number(jsonIn[1]);
+        if (Number.isFinite(sec) && sec > 0) {
+            const target = nowMs + Math.round(sec * 1000);
+            return { resetText: formatResetTarget(target, nowMs), resetAt: target };
+        }
+    }
     const httpM = RETRY_AFTER_HTTP.exec(text);
     if (httpM) {
         const ms = Date.parse(httpM[1].trim());
@@ -310,7 +341,7 @@ export function parseScreenUsageLimit(screen: string, nowMs = Date.now()): Usage
     for (let i = end - 1; i >= 0 && tail.length < 12; i--) {
         const l = lines[i];
         if (!l || isRule(l)) continue;
-        if (SENT_PROMPT_ROW.test(l)) break;
+        if (SENT_PROMPT_ROW.test(l) || MODEL_SWITCH_ROW.test(l)) break;
         tail.push(l);
     }
     tail.reverse();
@@ -473,7 +504,9 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
     if (agent === 'pi' || agent === 'omp') {
         for (let i = lines.length - 1; i >= 0; i--) {
             const j = parseJsonLine(lines[i]);
-            if (!j || j.type !== 'message') continue;
+            if (!j) continue;
+            if (j.type === 'model_change') return null;
+            if (j.type !== 'message') continue;
             const m = (j.message && typeof j.message === 'object' ? j.message : {}) as Record<string, unknown>;
             if (m.role === 'user' || m.role === 'toolResult') return null;
             if (m.role === 'assistant') {
