@@ -190,6 +190,9 @@ struct AgentsHomeView: View {
     @State private var pin: (tab: String, working: Bool)?
     /// The leads whose finished agents are unfolded (agentRows).
     @State private var kidsOpen: Set<String> = []
+    /// Parent tabs whose child sessions were manually collapsed, per computer:
+    /// one tab id per line.
+    @AppStorage(MacScope.active("agents.foldedParents")) private var foldedParentsRaw = ""
     /// Measured leading inset of a List row's content from its cell edge,
     /// so the parent-child tree hairline in `listRowBackground` lines up
     /// under the lead's agent mark on every device (iPhone, iPad sidebar, Duo).
@@ -843,8 +846,7 @@ struct AgentsHomeView: View {
             if !snoozedFolded {
                 ForEach(tabs) { tab in
                     let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
-                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: true, foldKey: "snoozed")
+                    tabRow(tab, snapshot: snapshot, kids: kids, dimmed: true, foldKey: "snoozed")
                         .foldingRow(folds, "snoozed")
                     agentRows(tab, kids: kids, dimmed: true, foldKey: "snoozed")
                 }
@@ -869,8 +871,7 @@ struct AgentsHomeView: View {
             if !laterFolded {
                 ForEach(tabs) { tab in
                     let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
-                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: true, foldKey: "later")
+                    tabRow(tab, snapshot: snapshot, kids: kids, dimmed: true, foldKey: "later")
                         .foldingRow(folds, "later")
                     agentRows(tab, kids: kids, dimmed: true, foldKey: "later")
                 }
@@ -1123,8 +1124,7 @@ struct AgentsHomeView: View {
             if !pinnedFolded {
                 ForEach(tabs, id: \.agentsPinRowID) { tab in
                     let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
-                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, foldKey: "pinned")
+                    tabRow(tab, snapshot: snapshot, kids: kids, foldKey: "pinned")
                         .foldingRow(folds, "pinned")
                         .id(Self.pinRowID(tab.id))
                     agentRows(tab, kids: kids, foldKey: "pinned")
@@ -1153,9 +1153,8 @@ struct AgentsHomeView: View {
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil && (editMode.isEditing || snz[$0.id] == nil) }
                 ForEach(tabs, id: \.agentsRowID) { tab in
-                    let kids = editMode.isEditing ? (shown: [HerdrPane](), folded: 0) : visibleKids(tab, snapshot: snapshot, nest: nest)
-                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                    tabRow(tab, snapshot: snapshot, hasKids: hasKids).id(Self.rowID(tab.id))
+                    let kids = editMode.isEditing ? KidVisibility.empty : visibleKids(tab, snapshot: snapshot, nest: nest)
+                    tabRow(tab, snapshot: snapshot, kids: kids).id(Self.rowID(tab.id))
                     // Reordering moves tabs: their further agents wait.
                     if !editMode.isEditing { agentRows(tab, kids: kids) }
                 }
@@ -1221,8 +1220,7 @@ struct AgentsHomeView: View {
             if !workingFolded {
                 ForEach(split.working, id: \.agentsRowID) { tab in
                     let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
-                    let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                    tabRow(tab, snapshot: snapshot, hasKids: hasKids, dimmed: route(for: tab, in: snapshot) != open, foldKey: "working")
+                    tabRow(tab, snapshot: snapshot, kids: kids, dimmed: route(for: tab, in: snapshot) != open, foldKey: "working")
                         .foldingRow(folds, "working")
                         .id(Self.rowID(tab.id))
                     agentRows(tab, kids: kids, dimmed: true, foldKey: "working")
@@ -1254,8 +1252,7 @@ struct AgentsHomeView: View {
                 if !folded.wrappedValue {
                     ForEach(tabs, id: \.agentsRowID) { tab in
                         let kids = visibleKids(tab, snapshot: snapshot, nest: nest)
-                        let hasKids = !kids.shown.isEmpty || kids.folded > 0
-                        tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes, hasKids: hasKids, foldKey: key)
+                        tabRow(tab, snapshot: snapshot, time: snapshot.knowsTimes, kids: kids, foldKey: key)
                             .foldingRow(folds, key)
                             .id(Self.rowID(tab.id))
                         agentRows(tab, kids: kids, foldKey: key)
@@ -1408,17 +1405,72 @@ struct AgentsHomeView: View {
         }
     }
 
-    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false, hasKids: Bool = false, dimmed: Bool = false, foldKey: String? = nil) -> some View {
+    private struct KidVisibility {
+        let total: Int
+        let shown: [HerdrPane]
+        let folded: Int
+        let hidden: Int
+        let parentFolded: Bool
+        var hasVisibleRows: Bool { !shown.isEmpty || folded > 0 }
+        var canFoldParent: Bool { total > 0 }
+        static let empty = KidVisibility(total: 0, shown: [], folded: 0, hidden: 0, parentFolded: false)
+    }
+
+    private var foldedParents: Set<String> { AgentAttention.decodeFoldedParents(foldedParentsRaw) }
+
+    private func toggleParentFold(_ tabID: String) {
+        Haptics.selection()
+        var next = foldedParents
+        if next.contains(tabID) { next.remove(tabID) } else { next.insert(tabID) }
+        withAnimation(reduceMotion ? nil : Motion.snappy) {
+            foldedParentsRaw = AgentAttention.encodeFoldedParents(next)
+        }
+    }
+
+    private func tabRow(_ tab: HerdrTab, snapshot: HerdrSnapshot, route: String? = nil, snippet: String? = nil, time: Bool = false, kids: KidVisibility? = nil, dimmed: Bool = false, foldKey: String? = nil) -> some View {
         let route = route ?? self.route(for: tab, in: snapshot)
         let agents = fleet
         let waiting = later[tab.id] == nil ? agents?.needsYou.first { $0.tabID == tab.id } : nil
         let found = agents?.pr(for: tab)
         let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
         let at = time ? snapshot.lastActive(of: tab).map { AgentTimeSection.rowTime($0, now: clock) } : nil
-        return pick(route) {
-            TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab), ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
-                   computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
+        let hasKids = kids?.hasVisibleRows == true
+        let canFoldParent = kids?.canFoldParent == true
+        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab), ongoing: agents?.rowOngoing(for: tab), time: at, snippet: snippet, query: snippet == nil ? nil : query,
+                                computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true)
+        return Group {
+            if canFoldParent, let kids {
+                HStack(spacing: 8) {
+                    if let sidebarSelection {
+                        Button {
+                            var t = Transaction()
+                            t.disablesAnimations = true
+                            withTransaction(t) { sidebarSelection.wrappedValue = route }
+                        } label: {
+                            rowContent.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressableRow)
+                    } else {
+                        Button {
+                            app.requestedPush = true
+                            app.requestedThreadId = route
+                        } label: {
+                            rowContent.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ParentFoldButton(count: kids.hidden, folded: kids.parentFolded, tabID: tab.id) {
+                        toggleParentFold(tab.id)
+                    }
+                    .buttonStyle(.borderless)
+                }
                 .padding(.horizontal, rowInset)
+            } else {
+                pick(route) {
+                    rowContent
+                        .padding(.horizontal, rowInset)
+                }
+            }
         }
             .opacity(dimmed ? 0.55 : 1)
             .alignmentGuide(.listRowSeparatorLeading) { d in hasKids ? d[.leading] + AgentPaneRow.indent : d[.leading] }
@@ -1469,6 +1521,12 @@ struct AgentsHomeView: View {
                     }
                 }
                 if let landed = agents?.landed(for: tab) { Text(LandedMark.summary(landed)) }
+                if canFoldParent, let kids {
+                    Button(kids.parentFolded ? String(localized: "Show sub-sessions") : String(localized: "Hide sub-sessions"),
+                           systemImage: kids.parentFolded ? "chevron.down" : "chevron.up") {
+                        toggleParentFold(tab.id)
+                    }
+                }
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
@@ -1508,15 +1566,19 @@ struct AgentsHomeView: View {
     /// with the tab's own page (X: Miaouqb5l).
     ///
     /// The finished agents another started fold into one row after them
-    /// (AgentAttention.kidsShown), which opens them in place.
-    private func visibleKids(_ tab: HerdrTab, snapshot: HerdrSnapshot, nest: [String: String]) -> (shown: [HerdrPane], folded: Int) {
+    /// (AgentAttention.kidsShown), which opens them in place; manual parent
+    /// collapse hides all non-blocked/non-open children under the parent row.
+    private func visibleKids(_ tab: HerdrTab, snapshot: HerdrSnapshot, nest: [String: String]) -> KidVisibility {
         let open = sidebarSelection?.wrappedValue
+        let all = AgentAttention.furtherAgents(tab, snapshot, under: nest)
         let unfolded = kidsOpen.contains(tab.id)
-        return AgentAttention.kidsShown(AgentAttention.furtherAgents(tab, snapshot, under: nest), under: nest, open: open, unfolded: unfolded)
+        let parentFolded = !all.isEmpty && foldedParents.contains(tab.id)
+        let r = AgentAttention.kidsShown(all, under: nest, open: open, unfolded: unfolded, parentFolded: parentFolded)
+        return KidVisibility(total: all.count, shown: r.shown, folded: r.folded, hidden: r.hidden, parentFolded: parentFolded)
     }
 
     @ViewBuilder
-    private func agentRows(_ tab: HerdrTab, kids: (shown: [HerdrPane], folded: Int), dimmed: Bool = false, foldKey: String? = nil) -> some View {
+    private func agentRows(_ tab: HerdrTab, kids: KidVisibility, dimmed: Bool = false, foldKey: String? = nil) -> some View {
         let open = sidebarSelection?.wrappedValue
         let unfolded = kidsOpen.contains(tab.id)
         ForEach(Array(kids.shown.enumerated()), id: \.element.id) { idx, pane in
@@ -2271,6 +2333,35 @@ enum AgentAttention {
         return (zip(kids, done).filter { !$0.1 }.map(\.0), folded)
     }
 
+    /// Whether a child stays visible even while its parent row is manually
+    /// collapsed: the currently open chat, or an agent waiting on user input.
+    static func kidPinnedWhenParentFolded(_ pane: HerdrPane, under: [String: String], open: String?) -> Bool {
+        let worker = under[pane.tabID] != nil
+        if let open, open == AgentRoute.pane(pane.id) || (worker && open == AgentRoute.tab(pane.tabID)) { return true }
+        return pane.agentStatus == .blocked
+    }
+
+    /// Extends `kidsShown` with manual parent collapse: when `parentFolded`
+    /// is true, every child except the open chat or a blocked agent is hidden
+    /// (including working children and the finished-kids fold row), and
+    /// `hidden` reports how many children are tucked under the parent.
+    static func kidsShown(_ kids: [HerdrPane], under: [String: String], open: String?, unfolded: Bool, parentFolded: Bool) -> (shown: [HerdrPane], folded: Int, hidden: Int) {
+        if !parentFolded {
+            let r = kidsShown(kids, under: under, open: open, unfolded: unfolded)
+            return (r.shown, r.folded, 0)
+        }
+        let shown = kids.filter { kidPinnedWhenParentFolded($0, under: under, open: open) }
+        return (shown, 0, kids.count - shown.count)
+    }
+
+    static func decodeFoldedParents(_ raw: String) -> Set<String> {
+        Set(raw.split(separator: "\n").map(String.init).filter { !$0.isEmpty })
+    }
+
+    static func encodeFoldedParents(_ ids: Set<String>) -> String {
+        ids.filter { !$0.isEmpty }.sorted().joined(separator: "\n")
+    }
+
     /// An agent at work, read from the panes as the desktop does: a plain
     /// shell's busy prompt is not one, and the tab's own status is the
     /// Mac's roll-up, which an older herdr leaves out.
@@ -2689,6 +2780,47 @@ private struct KidFoldRow: View {
         .accessibilityIdentifier("agentsKidFold")
     }
 }
+
+/// Compact trailing fold button on a parent tab row that has nested child
+/// sessions: quiet chevron while expanded, pill with hidden count while folded.
+private struct ParentFoldButton: View {
+    let count: Int
+    let folded: Bool
+    let tabID: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showCount = folded && count > 0
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+                    .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
+                if showCount {
+                    Text("\(count)")
+                        .font(.caption2.weight(.medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(showCount ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary)
+            .padding(.horizontal, showCount ? 7 : 6)
+            .padding(.vertical, 5)
+            .background {
+                if showCount {
+                    Capsule().fill(Theme.Text.primary.opacity(0.08))
+                }
+            }
+            .frame(minWidth: 28, minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(folded ? String(localized: "Show sub-sessions") : String(localized: "Hide sub-sessions"))
+        .accessibilityValue(folded ? "Collapsed" : "Expanded")
+        .accessibilityIdentifier("agentsParentFold:" + tabID)
+    }
+}
+
 
 /// One tap to show a single workspace. A dot marks one with an agent
 /// waiting on you.

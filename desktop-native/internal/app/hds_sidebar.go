@@ -1740,11 +1740,13 @@ func hdsRowStatus(cv herdr.Conversation) herdr.AgentStatus {
 	return cv.Pane.AgentStatus
 }
 
-// hdsRowFold adds an inline fold chevron to an hdsRow (for Legion commanders
-// and multi-level nested agents) and/or hides the redundant leading agent icon
-// on innermost Legion Level-2 leaf sub-sessions (Discord: 毛丁).
+// hdsRowFold adds an inline fold chevron to an hdsRow (for Legion commanders,
+// multi-level nested agents, and manually collapsible parent rows) and/or hides
+// the redundant leading agent icon on innermost Legion Level-2 leaf sub-sessions.
 type hdsRowFold struct {
 	open     bool
+	trailing bool // draw on the trailing side so agent mark & title X stay aligned with tree connectors
+	count    int  // hidden child count shown beside the chevron when collapsed
 	tip      string
 	onClick  func()
 	hideMark bool
@@ -1855,7 +1857,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
 		var lit *sbLit // the torch lights the row's icons with its title
-		if fold != nil && fold.onClick != nil {
+		if fold != nil && fold.onClick != nil && !fold.trailing {
 			cb := ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
 			if twoLine {
 				cb.Margin(2.5, 0, 0, 0)
@@ -1968,6 +1970,46 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				}
 			})
 		}
+		if fold != nil && fold.trailing {
+			line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				showCount := !fold.open && fold.count > 0
+				cb := ui.ButtonBase(c.Key("parent-fold")).Height(18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
+				if showCount {
+					cb.Padding(0, 5).Gap(2).Background(p.Foreground.Alpha(0.06))
+				} else {
+					cb.MinWidth(18).Padding(0, 3)
+				}
+				foldHov := cb.Hovered() && s.ctxMenu == nil
+				ink := fg.Alpha(0.5)
+				if showCount {
+					ink = fg.Alpha(0.75)
+				}
+				if foldHov {
+					ink = p.Foreground
+					cb.Background(p.Foreground.Alpha(0.1))
+				}
+				ink = fadeColor(cb, fgKey{}, ink, 150*time.Millisecond)
+				cb.Children(func() {
+					rot := float32(-90)
+					if fold.open {
+						rot = 0
+					}
+					ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(ink)
+					if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
+						ic.Rotate(rot)
+					}
+					if showCount {
+						ui.Text(c, strconv.Itoa(fold.count)).FontSize(10.5).LineHeight(1).FontFeatures("tnum").TextColor(ink).NoWrap()
+					}
+				})
+				if cb.Clicked() {
+					actClicked = true
+					if fold.onClick != nil {
+						fold.onClick()
+					}
+				}
+			})
+		}
 		acc := "time"
 		switch {
 		case jump > 0:
@@ -2050,6 +2092,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		x, y, _ := b.PointerPosition()
 		t := cv.Tab
 		m := &hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
+		if fold != nil && fold.trailing {
+			m.parentFold = fold
+		}
 		if sel.Host != nil {
 			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
 			if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
@@ -2219,8 +2264,17 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					a.hdsSetWorkspacePinned(sel.Host.ID, *m.ws, !m.pinned)
 				}
 			}
+			if m.parentFold != nil {
+				if sbMenuItem(c, p, "parent-fold", hdsIChevronDown, p.Foreground, m.parentFold.tip, p.Foreground, nil).Clicked() && open {
+					s.ctxMenu, s.ctxSubOpen = nil, ""
+					if m.parentFold.onClick != nil {
+						m.parentFold.onClick()
+					}
+				}
+			}
 			if m.tab != nil && sel.Host != nil {
 				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
+
 				if m.pinned {
 					icon, iconFg, label = sbIPinFill, p.Primary, i18n.T("herdr.menu.unpin", "Unpin")
 				}

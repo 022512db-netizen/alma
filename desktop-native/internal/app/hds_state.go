@@ -67,6 +67,8 @@ type hdsCtxMenu struct {
 	snoozedPane *herdr.Pane
 	// snoozePaneID is a non-snoozed pane that can be manually snoozed from the menu.
 	snoozePaneID string
+	// parentFold toggles manual collapse of a parent row's nested sub-sessions.
+	parentFold *hdsRowFold
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -181,6 +183,9 @@ type hdsState struct {
 	// collapsed group IDs per host.
 	groups          map[string]map[string]herdr.ThreadGroup
 	collapsedGroups map[string]map[string]bool
+	// foldedParents: per host, parent RowIDs manually collapsed in hds_nest.go.
+	foldedParents map[string]map[string]bool
+
 	// Once the space chips scroll away, the header names the space and
 	// switches it (origin's IntersectionObserver on the bar, rooted at the
 	// nav): barBottom is the chips' bottom in the list's content, with

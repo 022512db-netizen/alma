@@ -174,12 +174,19 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 			}
 		}
 	}
+	settle := func() {
+		hdtSettle(p, tt, 400*time.Millisecond)
+		for range 16 {
+			tt.Advance(16 * time.Millisecond)
+		}
+	}
 	toggle := func() {
 		t.Helper()
 		if err := tt.Click("2 finished"); err != nil {
 			t.Fatal(err)
 		}
-		hdtSettle(p, tt, 700*time.Millisecond)
+		tt.Move(270, 550)
+		settle()
 	}
 	// One agent of each works: both main chats are in Working.
 	check("attention", false)
@@ -196,11 +203,31 @@ func TestE2EHdsNestedAgents(t *testing.T) {
 	shot(t, tt, "hds-nested-attention-open")
 
 	a.hds.byWorkspace = true
-	hdtSettle(p, tt, 700*time.Millisecond)
+	tt.Frame()
+	settle()
 	check("by workspace", true)
 	toggle()
 	check("by workspace", false)
 	shot(t, tt, "hds-nested-byworkspace")
+
+	// Manual parent collapse hides even working children under "Plan the release"
+	// and shows the hidden count chip; toggling again restores them.
+	if err := tt.Click("Hide sub-sessions"); err != nil {
+		t.Fatalf("collapse parent: %v", err)
+	}
+	tt.Move(270, 550)
+	settle()
+	for _, hiddenKid := range []string{"Check the docs", "Run the tests", "Write the notes"} {
+		if n := count(hiddenKid); n != 0 {
+			t.Fatalf("collapsed parent still lists %q (%d times): %q", hiddenKid, n, tt.Texts())
+		}
+	}
+	if err := tt.Click("Show sub-sessions"); err != nil {
+		t.Fatalf("expand parent: %v", err)
+	}
+	tt.Move(270, 550)
+	settle()
+	nest("by workspace", "Plan the release", "Check the docs", "Run the tests", "Write the notes")
 }
 
 func hostIDOf(sel hdsSel) string {

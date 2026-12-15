@@ -98,6 +98,15 @@ internal fun QueuePill(blocked: Int, done: Int, tap: () -> Unit) {
 /** The per-computer list of chats put off until later. */
 internal const val LATER_KEY = "agents.later"
 
+/** The per-computer set of parent tab ids whose child sessions are manually collapsed. */
+internal const val FOLDED_PARENTS_KEY = "agents.foldedParents"
+
+internal data class ParentFoldControl(
+    val folded: Boolean,
+    val hiddenCount: Int,
+    val toggle: () -> Unit,
+)
+
 /** `tabID\t<unix seconds>` lines, as iOS keeps them. */
 internal fun laterParse(raw: String): Map<String, java.time.Instant> {
     val out = HashMap<String, java.time.Instant>()
@@ -385,6 +394,17 @@ fun AgentsHomeView(workspaceID: String? = null) {
     /** The leads whose finished children are unfolded (AgentKidFold);
      *  in memory only. */
     val kidsOpen = remember { mutableStateMapOf<String, Boolean>() }
+    /** Parent tabs whose child sessions were manually collapsed, per computer. */
+    var foldedParentsRaw by remember(app.pairing?.id) {
+        mutableStateOf(me.yetone.alma.support.PairingScoped.get(FOLDED_PARENTS_KEY, app.pairing?.id) ?: "")
+    }
+    val foldedParents = remember(foldedParentsRaw) { AgentKidFold.decodeFoldedParents(foldedParentsRaw) }
+    fun toggleParentFold(tabId: String) {
+        val next = if (tabId in foldedParents) foldedParents - tabId else foldedParents + tabId
+        val encoded = AgentKidFold.encodeFoldedParents(next)
+        foldedParentsRaw = encoded.orEmpty()
+        me.yetone.alma.support.PairingScoped.set(FOLDED_PARENTS_KEY, app.pairing?.id, encoded)
+    }
     var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest) } }
 
@@ -1065,7 +1085,15 @@ fun AgentsHomeView(workspaceID: String? = null) {
         }
 
         @Composable
-        fun tabRow(tab: HerdrTab, separator: Boolean, route: String = route(tab), snippet: String? = null, time: Boolean = false, separatorStart: androidx.compose.ui.unit.Dp = HomeMargin) {
+        fun tabRow(
+            tab: HerdrTab,
+            separator: Boolean,
+            route: String = route(tab),
+            snippet: String? = null,
+            time: Boolean = false,
+            separatorStart: androidx.compose.ui.unit.Dp = HomeMargin,
+            parentFold: ParentFoldControl? = null,
+        ) {
             val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
             // The pull request's pane as its own computer knows it, and that computer.
             val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
@@ -1075,6 +1103,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 tab, snapshot,
                 separator = separator,
                 separatorStart = separatorStart,
+                parentFold = parentFold,
                 computer = agents?.computer(tab.id),
                 offline = agents?.many == true && agents.isOffline(tab.id),
                 muted = agents?.isMuted(tab) == true,
@@ -1141,18 +1170,32 @@ fun AgentsHomeView(workspaceID: String? = null) {
             val all: List<Any> = sameTabPanes + workerTabs
             val open = kidsOpen[tab.id] == true
             val openTab = AgentKidFold.openTab(openRoute, snapshot)
-            val (kids, folded) = AgentKidFold.shown(
+            val parentFolded = all.isNotEmpty() && tab.id in foldedParents
+            val (kids, folded, hidden) = AgentKidFold.shownWithParentFold(
                 all,
-                { item ->
+                done = { item ->
                     when (item) {
                         is HerdrPane -> AgentKidFold.donePane(item, nest, openRoute)
                         is HerdrTab -> AgentKidFold.done(item, snapshot, nest, openTab)
                         else -> false
                     }
                 },
-                open,
+                pinned = { item ->
+                    when (item) {
+                        is HerdrPane -> AgentKidFold.pinnedPaneWhenParentFolded(item, openRoute)
+                        is HerdrTab -> AgentKidFold.pinnedWhenParentFolded(item, snapshot, openTab)
+                        else -> false
+                    }
+                },
+                open = open,
+                parentFolded = parentFolded,
             )
             val hasKids = kids.isNotEmpty() || folded > 0
+            val parentFold = if (all.isNotEmpty()) {
+                ParentFoldControl(folded = parentFolded, hiddenCount = hidden) { toggleParentFold(tab.id) }
+            } else {
+                null
+            }
             val margin = HomeMargin
             val treeInk = Theme.Text.primary.copy(alpha = 0.16f)
             val parentMod = if (hasKids) Modifier.kidTreeLine(KidTreeRole.Parent, margin, treeInk) else Modifier
@@ -1164,6 +1207,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                         route = route,
                         time = time,
                         separatorStart = if (hasKids) margin + WorkerIndent else margin,
+                        parentFold = parentFold,
                     )
                 }
             }
@@ -1600,6 +1644,8 @@ internal fun TabListRow(
     goalLoopSkew: Long = 0L,
     /** Whether its work is in origin's default branch. */
     landed: HerdrLanded? = null,
+    /** Manual parent-child collapse control when this tab has nested sub-sessions. */
+    parentFold: ParentFoldControl? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1620,6 +1666,10 @@ internal fun TabListRow(
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
                     TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
+                    if (parentFold != null) {
+                        Spacer(Modifier.width(6.dp))
+                        ParentFoldButton(parentFold)
+                    }
                     Spacer(Modifier.width(8.dp))
                     Disclosure()
                 }
@@ -1631,6 +1681,13 @@ internal fun TabListRow(
             listOfNotNull(
                 // What the row's branch or merge mark means, in words.
                 landed?.let { MenuItem.Header(landedSummary(it)) },
+                parentFold?.let { pf ->
+                    MenuItem(
+                        L10n.tr(if (pf.folded) "Show sub-sessions" else "Hide sub-sessions"),
+                        if (pf.folded) "chevron.down" else "chevron.up",
+                        action = pf.toggle,
+                    )
+                },
                 pin,
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
@@ -1645,6 +1702,10 @@ internal fun TabListRow(
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
                 TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
+                if (parentFold != null) {
+                    Spacer(Modifier.width(6.dp))
+                    ParentFoldButton(parentFold)
+                }
                 Spacer(Modifier.width(8.dp))
                 Disclosure()
             }
@@ -2887,7 +2948,44 @@ private fun KidFoldRow(n: Int, open: Boolean, separator: Boolean, toggle: () -> 
     }
 }
 
+/** Compact trailing fold button on a parent tab row that has nested child
+ *  sessions: quiet chevron while expanded, pill with hidden count while folded. */
+@Composable
+private fun ParentFoldButton(control: ParentFoldControl) {
+    val showCount = control.folded && control.hiddenCount > 0
+    val turn by androidx.compose.animation.core.animateFloatAsState(
+        if (control.folded) -90f else 0f, tween(200, easing = Motion.enter), label = "parent-fold",
+    )
+    val label = L10n.tr(if (control.folded) "Show sub-sessions" else "Hide sub-sessions")
+    val tint = if (showCount) Theme.Text.primary.copy(alpha = 0.75f) else Theme.Text.secondary
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 28.dp, minHeight = 28.dp)
+            .clip(CircleShape)
+            .background(if (showCount) Theme.Text.primary.copy(alpha = 0.08f) else Color.Transparent)
+            .semantics {
+                contentDescription = label
+                stateDescription = if (control.folded) "Collapsed" else "Expanded"
+            }
+            .pressable { Haptics.selection(); control.toggle() }
+            .padding(horizontal = if (showCount) 7.dp else 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+    ) {
+        Sym("chevron.down", IosFont.caption2.semibold, tint, Modifier.graphicsLayer { rotationZ = turn })
+        if (showCount) {
+            T(
+                control.hiddenCount.toString(),
+                IosFont.caption2.medium.copy(fontFeatureSettings = "tnum"),
+                tint,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 /** Stops or restarts notifications from a space's agents; nothing on a
+
  *  computer whose Alma can't (2bdb622a). */
 private fun muteItem(agents: AgentFleet?, ws: HerdrWorkspace, scope: kotlinx.coroutines.CoroutineScope): MenuItem? {
     val on = agents?.spaceMuted(ws) ?: return null

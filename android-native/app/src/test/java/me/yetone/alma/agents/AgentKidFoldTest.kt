@@ -150,4 +150,62 @@ class AgentKidFoldTest {
         assertEquals(2, folded)
         assertEquals(2, shown.size)
     }
+
+    @Test fun parentFoldHidesWorkingAndDoneKeepsBlockedAndOpen() {
+        val snap = snapshot(
+            listOf(
+                K("w1", "working"),
+                K("w2", "working"),
+                K("w3", "done"),
+                K("w4", "blocked"),
+                K("w5", "done"),
+                K("s1", "idle"),
+            ),
+        )
+        val under = listOf("w1", "w2", "w3", "w4", "w5").associateWith { "lead" }
+        val kids = listOf("w1", "w2", "w3", "w4", "w5", "s1").map { snap.tab(it)!! }
+        val openTab = AgentKidFold.openTab(AgentRoute.pane("w5p"), snap)
+
+        // Expanded parent keeps existing finished-fold behavior.
+        val expanded = AgentKidFold.shownWithParentFold(
+            kids,
+            done = { AgentKidFold.done(it, snap, under, openTab) },
+            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, openTab) },
+            open = false,
+            parentFolded = false,
+        )
+        assertEquals(0, expanded.hidden)
+        assertEquals(0, expanded.folded)
+        assertEquals(kids.size, expanded.shown.size)
+
+        // Collapsed parent hides working, done, and split children, keeping only blocked and open.
+        val collapsed = AgentKidFold.shownWithParentFold(
+            kids,
+            done = { AgentKidFold.done(it, snap, under, openTab) },
+            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, openTab) },
+            open = false,
+            parentFolded = true,
+        )
+        assertEquals(0, collapsed.folded)
+        assertEquals(4, collapsed.hidden)
+        assertEquals(listOf("w4", "w5"), collapsed.shown.map { it.id })
+
+        // Single working child collapses completely.
+        val single = AgentKidFold.shownWithParentFold(
+            listOf(snap.tab("w1")!!),
+            done = { AgentKidFold.done(it, snap, under, null) },
+            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, null) },
+            open = false,
+            parentFolded = true,
+        )
+        assertTrue(single.shown.isEmpty())
+        assertEquals(0, single.folded)
+        assertEquals(1, single.hidden)
+
+        // Storage round-trip.
+        val encoded = AgentKidFold.encodeFoldedParents(setOf("t2", "t1", ""))
+        assertEquals("t1\nt2", encoded)
+        assertEquals(setOf("t1", "t2"), AgentKidFold.decodeFoldedParents(encoded))
+        assertEquals(null, AgentKidFold.encodeFoldedParents(emptySet()))
+    }
 }

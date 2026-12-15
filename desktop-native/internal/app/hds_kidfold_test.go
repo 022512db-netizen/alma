@@ -46,3 +46,72 @@ func TestHdsKidsShownFoldsFinished(t *testing.T) {
 		t.Fatalf("one finished: %d shown, %d folded", len(one), folded)
 	}
 }
+
+func TestHdsKidsShownWithParentFold(t *testing.T) {
+	kid := func(id string, st herdr.AgentStatus, under, parent string) herdr.Conversation {
+		return herdr.Conversation{Tab: herdr.Tab{ID: id}, Pane: herdr.Pane{ID: id + "p", Agent: "claude", AgentStatus: st, Parent: parent}, Under: under}
+	}
+	ids := func(cs []herdr.Conversation) (out []string) {
+		for _, c := range cs {
+			out = append(out, c.RowID())
+		}
+		return
+	}
+	kids := []herdr.Conversation{
+		kid("w1", herdr.StatusWorking, "lead", ""),
+		kid("w2", herdr.StatusWorking, "lead", ""),
+		kid("w3", herdr.StatusDone, "lead", ""),
+		kid("w4", herdr.StatusBlocked, "lead", ""),
+		kid("s1", herdr.StatusIdle, "", ""),
+		kid("w5", herdr.StatusDone, "lead", ""),
+	}
+
+	// Expanded parent preserves existing finished-kid auto-fold behavior.
+	shown, finFolded, hidden := hdsKidsShownWithParentFold(kids, "w5", false, false)
+	if finFolded != 0 || hidden != 0 || len(shown) != len(kids) {
+		t.Fatalf("expanded with 1 done: shown=%d finFolded=%d hidden=%d", len(shown), finFolded, hidden)
+	}
+
+	// Collapsed parent hides working, done, and split children, keeping only blocked and activeTab.
+	shown, finFolded, hidden = hdsKidsShownWithParentFold(kids, "w5", false, true)
+	if finFolded != 0 {
+		t.Fatalf("collapsed finFolded = %d, want 0", finFolded)
+	}
+	if hidden != 4 {
+		t.Fatalf("collapsed hidden = %d, want 4", hidden)
+	}
+	if got, want := ids(shown), []string{"w4", "w5"}; !slices.Equal(got, want) {
+		t.Fatalf("collapsed shown = %v, want %v", got, want)
+	}
+
+	// All working children (no blocked, no active) collapse completely, including single child.
+	workingOnly := []herdr.Conversation{
+		kid("w1", herdr.StatusWorking, "lead", ""),
+		kid("w2", herdr.StatusWorking, "lead", ""),
+	}
+	shown, finFolded, hidden = hdsKidsShownWithParentFold(workingOnly, "", false, true)
+	if len(shown) != 0 || finFolded != 0 || hidden != 2 {
+		t.Fatalf("workingOnly collapsed: shown=%d finFolded=%d hidden=%d", len(shown), finFolded, hidden)
+	}
+	shown, finFolded, hidden = hdsKidsShownWithParentFold(workingOnly[:1], "", false, true)
+	if len(shown) != 0 || finFolded != 0 || hidden != 1 {
+		t.Fatalf("single child collapsed: shown=%d finFolded=%d hidden=%d", len(shown), finFolded, hidden)
+	}
+}
+
+func TestHdsParentFoldStateToggle(t *testing.T) {
+	a := &App{}
+	host := "test-host-parent-fold"
+	if a.hdsParentFolded(host, "t1") {
+		t.Fatal("default should be expanded")
+	}
+	a.hdsToggleParentFolded(host, "t1")
+	if !a.hdsParentFolded(host, "t1") {
+		t.Fatal("expected folded after toggle")
+	}
+	a.hdsToggleParentFolded(host, "t1")
+	if a.hdsParentFolded(host, "t1") {
+		t.Fatal("expected expanded after second toggle")
+	}
+}
+

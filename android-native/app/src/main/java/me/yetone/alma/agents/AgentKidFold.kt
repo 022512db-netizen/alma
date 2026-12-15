@@ -41,7 +41,48 @@ object AgentKidFold {
         return kids.filterIndexed { i, _ -> !finished[i] } to folded
     }
 
+    data class Result<T>(val shown: List<T>, val folded: Int, val hidden: Int)
+
+    /** Whether a child tab stays visible even while its parent is manually
+     *  collapsed: the currently open tab, or a tab with an agent waiting on user input. */
+    fun pinnedWhenParentFolded(kid: HerdrTab, snapshot: HerdrSnapshot, openTab: String?): Boolean {
+        if (kid.id == openTab) return true
+        return snapshot.panes(kid).any { it.agentStatus == AgentStatus.Blocked }
+    }
+
+    /** Whether a same-tab child pane stays visible even while its parent is manually
+     *  collapsed: the currently open pane, or an agent waiting on user input. */
+    fun pinnedPaneWhenParentFolded(pane: HerdrPane, openRoute: String?): Boolean {
+        if (openRoute != null && openRoute == AgentRoute.pane(pane.id)) return true
+        return pane.agentStatus == AgentStatus.Blocked
+    }
+
+    /** Extends [shown] with manual parent collapse: when [parentFolded] is true,
+     *  every child except [pinned] ones is hidden (including working children and
+     *  the finished-kids fold row), and `hidden` reports how many are tucked under the parent. */
+    fun <T> shownWithParentFold(
+        kids: List<T>,
+        done: (T) -> Boolean,
+        pinned: (T) -> Boolean,
+        open: Boolean,
+        parentFolded: Boolean,
+    ): Result<T> {
+        if (!parentFolded) {
+            val (vis, folded) = shown(kids, done, open)
+            return Result(vis, folded, 0)
+        }
+        val kept = kids.filter(pinned)
+        return Result(kept, 0, kids.size - kept.size)
+    }
+
+    fun decodeFoldedParents(raw: String?): Set<String> =
+        raw.orEmpty().split("\n").asSequence().filter { it.isNotEmpty() }.toSet()
+
+    fun encodeFoldedParents(ids: Set<String>): String? =
+        ids.asSequence().filter { it.isNotEmpty() }.sorted().joinToString("\n").ifEmpty { null }
+
     /** The tab a route opens: a pane's or a tab's page. */
+
     fun openTab(route: String?, snapshot: HerdrSnapshot): String? = when {
         route == null -> null
         route.startsWith(AgentRoute.PANE_PREFIX) -> snapshot.pane(route.removePrefix(AgentRoute.PANE_PREFIX))?.tabID

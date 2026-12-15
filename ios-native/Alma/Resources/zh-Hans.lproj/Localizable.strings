@@ -2033,3 +2033,8 @@
 "Manual order" = "手动排序";
 "Active and newly updated chats move to the top of each project. Synced with desktop." = "正在进行或刚更新的对话自动移到各项目顶部，与桌面端同步。";
 "Keep the order you dragged chats into on your computer. Synced with desktop." = "保持在电脑上手动拖动的顺序，与桌面端同步。";
+
+/* Herdr parent-child session folding */
+"Show sub-sessions" = "展开子会话";
+"Hide sub-sessions" = "折叠子会话";
+

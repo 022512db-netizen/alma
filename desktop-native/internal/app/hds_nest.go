@@ -12,6 +12,7 @@ package app
 // main chat and once beside it).
 
 import (
+	"sort"
 	"strconv"
 	"time"
 
@@ -282,12 +283,116 @@ func hdsKidsShown(kids []herdr.Conversation, activeTab string, open bool) (shown
 	return shown, folded
 }
 
+// hdsKidPinnedWhenParentFolded reports whether a child stays surfaced even
+// while its parent row is manually collapsed: the open chat, or an agent
+// waiting on user input (StatusBlocked).
+func hdsKidPinnedWhenParentFolded(cv herdr.Conversation, activeTab string) bool {
+	if activeTab != "" && cv.RowID() == activeTab {
+		return true
+	}
+	return cv.Pane.AgentStatus == herdr.StatusBlocked
+}
+
+// hdsKidsShownWithParentFold extends hdsKidsShown with manual parent collapse.
+// When parentFolded is true, every child except activeTab / StatusBlocked is
+// hidden (including working children and the finished fold row), and
+// parentHidden reports how many children are tucked under the parent.
+func hdsKidsShownWithParentFold(kids []herdr.Conversation, activeTab string, finishedOpen, parentFolded bool) (shown []herdr.Conversation, finishedFolded, parentHidden int) {
+	if !parentFolded {
+		shown, finishedFolded = hdsKidsShown(kids, activeTab, finishedOpen)
+		return shown, finishedFolded, 0
+	}
+	for _, k := range kids {
+		if hdsKidPinnedWhenParentFolded(k, activeTab) {
+			shown = append(shown, k)
+		}
+	}
+	return shown, 0, len(kids) - len(shown)
+}
+
+func hdsFoldedParentsKey(host string) string {
+	if host == "" {
+		host = herdr.LocalHostID
+	}
+	return "alma.herdr.foldedParents." + host
+}
+
+func (a *App) hdsFoldedParentsMap(host string) map[string]bool {
+	if host == "" {
+		host = herdr.LocalHostID
+	}
+	s := &a.hds
+	if s.foldedParents == nil {
+		s.foldedParents = map[string]map[string]bool{}
+	}
+	if m, ok := s.foldedParents[host]; ok {
+		return m
+	}
+	m := map[string]bool{}
+	var ids []string
+	if artPrefGet(hdsFoldedParentsKey(host), &ids) {
+		for _, id := range ids {
+			if id != "" {
+				m[id] = true
+			}
+		}
+	}
+	s.foldedParents[host] = m
+	return m
+}
+
+func (a *App) hdsParentFolded(host, parentID string) bool {
+	if parentID == "" {
+		return false
+	}
+	return a.hdsFoldedParentsMap(host)[parentID]
+}
+
+func (a *App) hdsToggleParentFolded(host, parentID string) {
+	if parentID == "" {
+		return
+	}
+	if host == "" {
+		host = herdr.LocalHostID
+	}
+	m := a.hdsFoldedParentsMap(host)
+	if m[parentID] {
+		delete(m, parentID)
+	} else {
+		m[parentID] = true
+	}
+	ids := make([]string, 0, len(m))
+	for id := range m {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	artPrefSet(hdsFoldedParentsKey(host), ids)
+}
+
+func (a *App) hdsParentRowFold(host, parentID string, folded bool, hidden int) *hdsRowFold {
+	tip := i18n.T("legion.nest.hideSessions", "Hide sub-sessions")
+	if folded {
+		tip = i18n.T("legion.nest.showSessions", "Show sub-sessions")
+	}
+	return &hdsRowFold{
+		open:     !folded,
+		trailing: true,
+		count:    hidden,
+		tip:      tip,
+		onClick:  func() { a.hdsToggleParentFolded(host, parentID) },
+	}
+}
+
 // hdsUnitRows draws a unit: its lead's row, then each child's, indented,
 // and the finished children folded into one row under them.
 // dim fades the rows neither open nor hovered (Working). It gives the
 // lead's row.
 func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit, space string, showProject bool, activeTab string, now int64, dim bool) ui.Element {
 	muted := sel.State.MutedTabs[u.Lead.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[u.Lead.Tab.WorkspaceID])
+	hostID := herdr.LocalHostID
+	if sel.Host != nil && sel.Host.ID != "" {
+		hostID = sel.Host.ID
+	}
 	oneFold := func(cv herdr.Conversation, fold *hdsRowFold) ui.Element {
 		active := cv.RowID() == activeTab
 		row := a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, fold)
@@ -328,17 +433,43 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		}
 	}
 
-	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on w.
+	foldKey := u.Lead.RowID()
+	parentFolded := len(u.Kids) > 0 && a.hdsParentFolded(hostID, foldKey)
+
+	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on c and w.
 	if topKids, subByParent := hdsUnitDirectTree(u); len(subByParent) > 0 {
-		lead := one(u.Lead)
-		for i, k := range topKids {
+		var visTop []herdr.Conversation
+		visSubByParent := map[string][]herdr.Conversation{}
+		visCount := 0
+		for _, k := range topKids {
+			subs := subByParent[k.RowID()]
+			var visSubs []herdr.Conversation
+			if len(subs) > 0 {
+				subKey := "hdsub:" + k.RowID()
+				subOpen := !a.lgFolded(subKey, false)
+				for _, sub := range subs {
+					if (!parentFolded && subOpen) || hdsKidPinnedWhenParentFolded(sub, activeTab) {
+						visSubs = append(visSubs, sub)
+					}
+				}
+			}
+			if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(visSubs) > 0 {
+				visTop = append(visTop, k)
+				visSubByParent[k.RowID()] = visSubs
+				visCount += 1 + len(visSubs)
+			}
+		}
+		hidden := max(0, len(u.Kids)-visCount)
+		lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
+		for i, k := range visTop {
 			k := k
 			above := float32(0)
 			if i == 0 {
 				above = hdsLinkAbove(lead)
 			}
-			last := i == len(topKids)-1
+			last := i == len(visTop)-1
 			subs := subByParent[k.RowID()]
+			visSubs := visSubByParent[k.RowID()]
 			ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
 				hdsKidLink(c, p, above, last)
 				if len(subs) == 0 {
@@ -356,12 +487,6 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 					tip:     tip,
 					onClick: func() { a.lgToggleFold(subKey, false) },
 				})
-				var visSubs []herdr.Conversation
-				for _, sub := range subs {
-					if subOpen || (activeTab != "" && sub.RowID() == activeTab) || hdsRowStatus(sub) == herdr.StatusBlocked {
-						visSubs = append(visSubs, sub)
-					}
-				}
 				for j, sub := range visSubs {
 					sub := sub
 					subAbove := float32(0)
@@ -378,10 +503,12 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		return lead
 	}
 
-	lead := one(u.Lead)
-	foldKey := u.Lead.RowID()
+	if len(u.Kids) == 0 {
+		return one(u.Lead)
+	}
 	open := a.hds.kidsOpen[foldKey]
-	kids, folded := hdsKidsShown(u.Kids, activeTab, open)
+	kids, folded, hidden := hdsKidsShownWithParentFold(u.Kids, activeTab, open, parentFolded)
+	lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
 	n := len(kids)
 	if folded > 0 {
 		n++ // the fold row is the last
@@ -419,6 +546,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 	}
 	return lead
 }
+
 
 // hdsRenderLegionGroups renders Level-1 Legion member agents and their Level-2
 // sub-sessions (both Herdr panes and Alma threads) under leadEl.
