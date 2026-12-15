@@ -62,15 +62,15 @@ func (s *Server) personalBusyFork(ths *threadshttp.Service, agentOf func() busyA
 		}
 		// A reply to an earlier message: the side reply and the run need
 		// the quote too, or "this" in the text is a guess.
-		var replyTo any
+		var metaObj *jsonx.Object
 		if len(metadata) > 0 {
 			if v, err := jsonx.Parse(metadata); err == nil {
 				if o, ok := jsonx.AsObject(v); ok {
-					replyTo = o.Val("replyTo")
+					metaObj = o
 				}
 			}
 		}
-		note, err := threadshttp.ReplyNote(replyTo)
+		note, err := threadshttp.ReplyOrCitesNote(metaObj)
 		if err != nil {
 			return false, "replyTo excerpt"
 		}

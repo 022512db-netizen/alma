@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReplyTo, normalizeReplyTo, replyContextText, replyExcerpt, withNormalizedReplyTo, REPLY_EXCERPT_MAX } from './messageReply';
+import { buildReplyTo, citesContextText, normalizeCites, normalizeReplyTo, replyContextText, replyExcerpt, replyOrCitesContextText, withNormalizedReplyTo, REPLY_EXCERPT_MAX } from './messageReply';
 
 describe('replyExcerpt', () => {
     it('reads as one plain line without injected context or markdown furniture', () => {
@@ -66,5 +66,33 @@ describe('replyContextText', () => {
             'your (the assistant’s) earlier message'
         );
         expect(replyContextText({ messageId: 'm1', threadId: 't', role: 'user', excerpt: '' })).toContain('their own earlier message');
+    });
+});
+
+describe('multi-cite context', () => {
+    it('formats multiple quoted passages and falls back to replyTo for single/none', () => {
+        const cites = normalizeCites([
+            { messageId: 'a1', role: 'assistant', text: 'First point' },
+            { messageId: 'u1', role: 'user', text: 'Second point' },
+            { messageId: 'optimistic-1', text: 'skip' },
+        ]);
+        expect(cites).toHaveLength(2);
+        const note = replyOrCitesContextText({
+            replyTo: { messageId: 'a1', threadId: 't1', role: 'assistant', excerpt: 'First point' },
+            cites,
+        });
+        expect(note).toBe(
+            '[The user is quoting 2 passages from earlier messages:\n' +
+                '1. your (the assistant’s) earlier message (message id a1):\n> First point\n' +
+                '2. their own earlier message (message id u1):\n> Second point\n' +
+                '"This"/"that" in their message refers to these quoted passages.]'
+        );
+        expect(
+            replyOrCitesContextText({
+                replyTo: { messageId: 'a1', threadId: 't1', role: 'assistant', excerpt: 'Only one' },
+                cites: [{ messageId: 'a1', text: 'Only one' }],
+            })
+        ).toBe(replyContextText({ messageId: 'a1', threadId: 't1', role: 'assistant', excerpt: 'Only one' }));
+        expect(citesContextText(cites)).toBe(note);
     });
 });

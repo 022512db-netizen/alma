@@ -26,9 +26,94 @@ type n3aReplyTo struct {
 	ThreadID  string `json:"threadId"`
 	Role      string `json:"role"`
 	Excerpt   string `json:"excerpt"`
-	// cite is the passage a Quote picked (ct_cite.go): sent beside the
-	// reply as metadata.cite, not inside it.
-	cite *msgCite
+	// cite is the first passage a Quote picked (ct_cite.go): sent beside the
+	// reply as metadata.cite; cites holds all passages when more than one
+	// quote is stacked (sent as metadata.cites).
+	cite  *msgCite
+	cites []*msgCite
+}
+
+// allCites returns every pending/stored cite on rt, in order.
+func (rt *n3aReplyTo) allCites() []*msgCite {
+	if rt == nil {
+		return nil
+	}
+	if len(rt.cites) > 0 {
+		return rt.cites
+	}
+	if rt.cite != nil {
+		return []*msgCite{rt.cite}
+	}
+	return nil
+}
+
+// syncPrimaryCite aligns rt's primary replyTo fields and cite with rt.cites[0].
+func (rt *n3aReplyTo) syncPrimaryCite() {
+	if rt == nil || len(rt.cites) == 0 {
+		return
+	}
+	first := rt.cites[0]
+	rt.cite = first
+	rt.MessageID = first.MessageID
+	if first.ThreadID != "" {
+		rt.ThreadID = first.ThreadID
+	}
+	if first.Role == "user" || first.Role == "assistant" {
+		rt.Role = first.Role
+	}
+	rt.Excerpt = n3aReplyExcerpt(first.Text)
+}
+
+// n3aAddCite stacks rt's cite onto threadID's pending quotes (deduplicating
+// identical passages), or sets it when no quotes are pending yet.
+func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
+	if rt == nil {
+		return
+	}
+	s := a.n3aS()
+	cur := s.pending[threadID]
+	if cur == nil || len(cur.allCites()) == 0 || rt.cite == nil {
+		if rt.cite != nil && len(rt.cites) == 0 {
+			rt.cites = []*msgCite{rt.cite}
+		}
+		s.pending[threadID] = rt
+		return
+	}
+	if len(cur.cites) == 0 && cur.cite != nil {
+		cur.cites = []*msgCite{cur.cite}
+	}
+	for _, existing := range cur.cites {
+		if existing.MessageID == rt.cite.MessageID && existing.Text == rt.cite.Text &&
+			existing.Prefix == rt.cite.Prefix && existing.Suffix == rt.cite.Suffix {
+			return
+		}
+	}
+	cur.cites = append(cur.cites, rt.cite)
+	cur.syncPrimaryCite()
+}
+
+// n3aDropCite removes the cite at idx from threadID's pending quotes, or
+// clears the pending reply when no cites remain.
+func (a *App) n3aDropCite(threadID string, idx int) {
+	s := a.n3aS()
+	cur := s.pending[threadID]
+	if cur == nil {
+		return
+	}
+	cites := cur.allCites()
+	if idx < 0 || idx >= len(cites) {
+		delete(s.pending, threadID)
+		return
+	}
+	next := make([]*msgCite, 0, len(cites)-1)
+	next = append(next, cites[:idx]...)
+	next = append(next, cites[idx+1:]...)
+	if len(next) == 0 {
+		delete(s.pending, threadID)
+		return
+	}
+	cur.cites = next
+	cur.syncPrimaryCite()
 }
 
 // n3aState is everything n3a keeps; App.n3a.
@@ -96,7 +181,8 @@ var (
 
 // n3aReplyExcerpt is replyExcerpt: plain one-line text for a quote.
 func n3aReplyExcerpt(text string) string {
-	s := n3aReQuote.ReplaceAllString(text, " ")
+	s := strings.ReplaceAll(text, "\uFFFC", "")
+	s = n3aReQuote.ReplaceAllString(s, " ")
 	s = n3aReAppshot.ReplaceAllString(s, " ")
 	s = n3aRePicked.ReplaceAllString(s, " ")
 	s = n3aReReminder.ReplaceAllString(s, " ")
@@ -146,8 +232,11 @@ func n3aMsgReplyTo(m *api.Message) *n3aReplyTo {
 		role = "user"
 	}
 	rt := &n3aReplyTo{MessageID: id, ThreadID: th, Role: role, Excerpt: n3aReplyExcerpt(str("excerpt"))}
-	if ct := msgCiteOf(m); ct != nil && ct.MessageID == id {
-		rt.cite = ct
+	if cites := msgCitesOf(m); len(cites) > 0 {
+		if len(cites) > 1 || cites[0].MessageID == id {
+			rt.cites = cites
+			rt.cite = cites[0]
+		}
 	}
 	return rt
 }
@@ -236,10 +325,15 @@ func (a *App) n3aReplyAttach(key string, meta map[string]any, opt *api.Message) 
 		opt.Metadata.Extra = map[string]json.RawMessage{}
 	}
 	opt.Metadata.Extra["replyTo"] = b
-	if rt.cite != nil {
-		meta["cite"] = rt.cite
-		cb, _ := json.Marshal(rt.cite)
+	if cites := rt.allCites(); len(cites) > 0 {
+		meta["cite"] = cites[0]
+		cb, _ := json.Marshal(cites[0])
 		opt.Metadata.Extra["cite"] = cb
+		if len(cites) > 1 {
+			meta["cites"] = cites
+			csb, _ := json.Marshal(cites)
+			opt.Metadata.Extra["cites"] = csb
+		}
 	}
 }
 
@@ -258,11 +352,15 @@ func (a *App) n3aReplyEdit(threadID string, orig, edited *api.Message) *n3aReply
 	}
 	delete(extra, "replyTo")
 	delete(extra, "cite")
+	delete(extra, "cites")
 	if rt != nil {
 		b, _ := json.Marshal(rt)
 		extra["replyTo"] = b
-		if rt.cite != nil {
-			extra["cite"], _ = json.Marshal(rt.cite)
+		if cites := rt.allCites(); len(cites) > 0 {
+			extra["cite"], _ = json.Marshal(cites[0])
+			if len(cites) > 1 {
+				extra["cites"], _ = json.Marshal(cites)
+			}
 		}
 	}
 	edited.Metadata.Extra = extra
@@ -277,8 +375,11 @@ func n3aReplyPut(payload map[string]any, rt *n3aReplyTo) {
 	}
 	if meta, ok := payload["userMessageMetadata"].(map[string]any); ok {
 		meta["replyTo"] = rt
-		if rt.cite != nil {
-			meta["cite"] = rt.cite
+		if cites := rt.allCites(); len(cites) > 0 {
+			meta["cite"] = cites[0]
+			if len(cites) > 1 {
+				meta["cites"] = cites
+			}
 		}
 	}
 }

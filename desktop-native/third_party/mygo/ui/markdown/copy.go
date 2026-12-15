@@ -77,7 +77,7 @@ func PartText(p ui.SelectedText) string {
 			}
 		}
 	}
-	return runeSlice(p.Text, p.Start, p.End)
+	return strings.ReplaceAll(runeSlice(p.Text, p.Start, p.End), "\uFFFC", "")
 }
 
 // copyText returns the text of the selected parts.
@@ -123,7 +123,7 @@ func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedTe
 		return
 	}
 	if inf.line != -1 || inf.block >= len(st.paras) || !st.paras[inf.block].ok || len(st.paras[inf.block].p.objects) == 0 {
-		b.WriteString(text)
+		b.WriteString(strings.ReplaceAll(text, "\uFFFC", ""))
 		return
 	}
 	objects := st.paras[inf.block].p.objects
@@ -132,7 +132,7 @@ func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedTe
 		k, found := slices.BinarySearchFunc(objects, r, func(o mathObject, r int) int { return o.rune - r })
 		if found && c == '\uFFFC' && objects[k].end <= len(src) {
 			b.WriteString(src[objects[k].src:objects[k].end])
-		} else {
+		} else if c != '\uFFFC' {
 			b.WriteRune(c)
 		}
 		r++

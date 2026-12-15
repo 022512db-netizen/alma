@@ -783,7 +783,7 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 		})
 	}
 	disc := pre != nil && isDisc(pre)
-	if len(p.objects) > 0 {
+	if len(p.objects) > 0 || disc {
 		noteObjects(el.ID(), st)
 	}
 	if objects := p.objects; len(objects) > 0 || disc {

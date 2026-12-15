@@ -101,6 +101,18 @@ func TestB49ReplyNote(t *testing.T) {
 	}
 }
 
+func TestB49ReplyOrCitesNote(t *testing.T) {
+	v, _ := jsonx.Parse([]byte(`{"replyTo":{"messageId":"a1","threadId":"t1","role":"assistant","excerpt":"First point"},"cites":[{"messageId":"a1","role":"assistant","text":"First point"},{"messageId":"u1","role":"user","text":"Second point"}]}`))
+	got, err := replyOrCitesNote(v.(*jsonx.Object))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[The user is quoting 2 passages from earlier messages:\n1. your (the assistant’s) earlier message (message id a1):\n> First point\n2. their own earlier message (message id u1):\n> Second point\n\"This\"/\"that\" in their message refers to these quoted passages.]"
+	if got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestB49Effective: compaction's rules — dead rows, the summary, a re-run
 // replacing it, a partial row's live tail, a hollow assistant tail.
 func TestB49Effective(t *testing.T) {

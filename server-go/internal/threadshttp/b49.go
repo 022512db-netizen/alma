@@ -23,6 +23,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -292,6 +293,77 @@ func replyNote(v any) (string, error) {
 	return "[The user is replying to " + whose + " (message id " + messageID + "). Quoted excerpt:\n> " + body + "\n\"This\"/\"that\" in their message refers to the quoted message.]", nil
 }
 
+// replyOrCitesNote is replyOrCitesContextText(meta): when metadata.cites has
+// more than one valid quote, formats all quoted passages; otherwise falls back
+// to replyNote(meta.Val("replyTo")).
+func replyOrCitesNote(meta *jsonx.Object) (string, error) {
+	if meta == nil {
+		return "", nil
+	}
+	fallbackRole := "assistant"
+	if ro, ok := jsonx.AsObject(meta.Val("replyTo")); ok && ro.Val("role") == "user" {
+		fallbackRole = "user"
+	}
+	if arr, ok := meta.Val("cites").([]any); ok && len(arr) > 1 {
+		type citeEntry struct {
+			messageID string
+			role      string
+			text      string
+		}
+		var cites []citeEntry
+		for _, item := range arr {
+			o, ok := jsonx.AsObject(item)
+			if !ok {
+				continue
+			}
+			str := func(k string) string {
+				s, _ := o.Val(k).(string)
+				return jsonx.TrimJS(s)
+			}
+			messageID, threadID := str("messageId"), str("threadId")
+			if messageID == "" || utf16Len(messageID) > 200 || utf16Len(threadID) > 200 || strings.HasPrefix(messageID, "optimistic-") {
+				continue
+			}
+			raw, _ := o.Val("text").(string)
+			excerpt, ok := replyExcerpt(raw)
+			if !ok {
+				return "", deferWhy("reply excerpt")
+			}
+			if excerpt == "" {
+				continue
+			}
+			role := fallbackRole
+			if r, _ := o.Val("role").(string); r == "user" || r == "assistant" {
+				role = r
+			}
+			cites = append(cites, citeEntry{messageID: messageID, role: role, text: excerpt})
+		}
+		if len(cites) > 1 {
+			var b strings.Builder
+			b.WriteString("[The user is quoting ")
+			b.WriteString(strconv.Itoa(len(cites)))
+			b.WriteString(" passages from earlier messages:\n")
+			for i, c := range cites {
+				whose := "your (the assistant’s) earlier message"
+				if c.role == "user" {
+					whose = "their own earlier message"
+				}
+				b.WriteString(strconv.Itoa(i + 1))
+				b.WriteString(". ")
+				b.WriteString(whose)
+				b.WriteString(" (message id ")
+				b.WriteString(c.messageID)
+				b.WriteString("):\n> ")
+				b.WriteString(c.text)
+				b.WriteByte('\n')
+			}
+			b.WriteString("\"This\"/\"that\" in their message refers to these quoted passages.]")
+			return b.String(), nil
+		}
+	}
+	return replyNote(meta.Val("replyTo"))
+}
+
 // pushRow is compaction-view.ts pushRow: the dispatch and reply notes and,
 // on a user row, the sent-at line (readThread's rows have a strict-ISO
 // createdAt).
@@ -301,7 +373,7 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 		if n := busyDispatch(row.meta); n != "" {
 			notes = append(notes, textPart(n))
 		}
-		n, err := replyNote(row.meta.Val("replyTo"))
+		n, err := replyOrCitesNote(row.meta)
 		if err != nil {
 			return nil, err
 		}

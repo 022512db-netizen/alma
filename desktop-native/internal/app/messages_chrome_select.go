@@ -280,7 +280,7 @@ func msgSelAnchor(sel ui.TextSelection) (float32, float32) {
 func (a *App) msgSelQuote(ts *threadState, threadID, msgID, text string, parts []ui.SelectedText) {
 	s := a.n3aS()
 	if rt := ctBuild(ts, msgID, text, parts); rt != nil {
-		s.pending[threadID] = rt
+		a.n3aAddCite(threadID, rt)
 	} else {
 		a.draft[threadID] = hdcQuoteInto(a.draft[threadID], text)
 	}

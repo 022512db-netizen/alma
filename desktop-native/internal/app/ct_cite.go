@@ -2,10 +2,10 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -34,6 +34,7 @@ import (
 type msgCite struct {
 	MessageID string `json:"messageId"`
 	ThreadID  string `json:"threadId,omitempty"`
+	Role      string `json:"role,omitempty"`
 	Text      string `json:"text"`
 	// Prefix and Suffix are the text before and after the passage in its
 	// paragraph, whitespace collapsed, with "…" where they were cut.
@@ -48,12 +49,16 @@ const (
 
 var ctSpace = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ")
 
-// ctFlat is s on one line, runs of whitespace as one space.
+// ctFlat is s on one line, runs of whitespace as one space, with any stray
+// object replacement characters (U+FFFC) removed.
 func ctFlat(s string) string {
 	s = ctSpace.Replace(s)
 	var b strings.Builder
 	sp := false
 	for _, r := range s {
+		if r == '\uFFFC' {
+			continue
+		}
 		if unicode.IsSpace(r) {
 			if !sp {
 				b.WriteByte(' ')
@@ -129,6 +134,12 @@ func ctSuffix(after string, n int) string {
 // ctContext is the context of a selection: the text before it in its
 // first paragraph and after it in its last.
 func ctContext(parts []ui.SelectedText) (prefix, suffix string) {
+	for len(parts) > 1 && parts[0].Start >= parts[0].End {
+		parts = parts[1:]
+	}
+	for len(parts) > 1 && parts[len(parts)-1].Start >= parts[len(parts)-1].End {
+		parts = parts[:len(parts)-1]
+	}
 	if len(parts) == 0 {
 		return "", ""
 	}
@@ -136,9 +147,10 @@ func ctContext(parts []ui.SelectedText) (prefix, suffix string) {
 	fr, lr := []rune(first.Text), []rune(last.Text)
 	s := min(max(first.Start, 0), len(fr))
 	e := min(max(last.End, 0), len(lr))
-	return ctPrefix(string(fr[:s]), ctContextRunes), ctSuffix(string(lr[e:]), ctContextRunes)
+	before := msgSelPartText(ui.SelectedText{ID: first.ID, Text: first.Text, Start: 0, End: s})
+	after := msgSelPartText(ui.SelectedText{ID: last.ID, Text: last.Text, Start: e, End: len(lr)})
+	return ctPrefix(before, ctContextRunes), ctSuffix(after, ctContextRunes)
 }
-
 // ctBuild is the reply a Quote of text (the selection's parts) in message
 // id of thread ts makes, its cite on it; nil when the message can't be
 // replied to.
@@ -150,7 +162,7 @@ func ctBuild(ts *threadState, id, text string, parts []ui.SelectedText) *n3aRepl
 	if idx < 0 {
 		return nil
 	}
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(strings.ReplaceAll(text, "\uFFFC", ""))
 	if text == "" {
 		return nil
 	}
@@ -162,8 +174,28 @@ func ctBuild(ts *threadState, id, text string, parts []ui.SelectedText) *n3aRepl
 		text = string(r[:ctTextMax-1]) + "…"
 	}
 	pre, suf := ctContext(parts)
-	rt.cite = &msgCite{MessageID: rt.MessageID, ThreadID: ts.id, Text: text, Prefix: pre, Suffix: suf}
+	ct := &msgCite{MessageID: rt.MessageID, ThreadID: ts.id, Role: rt.Role, Text: text, Prefix: pre, Suffix: suf}
+	rt.cite = ct
+	rt.cites = []*msgCite{ct}
 	return rt
+}
+
+func ctCleanCite(ct *msgCite) *msgCite {
+	if ct == nil {
+		return nil
+	}
+	ct.MessageID = strings.TrimSpace(ct.MessageID)
+	ct.ThreadID = strings.TrimSpace(ct.ThreadID)
+	ct.Text = strings.ReplaceAll(ct.Text, "\uFFFC", "")
+	ct.Prefix = strings.ReplaceAll(ct.Prefix, "\uFFFC", "")
+	ct.Suffix = strings.ReplaceAll(ct.Suffix, "\uFFFC", "")
+	if ct.Role != "user" && ct.Role != "assistant" {
+		ct.Role = ""
+	}
+	if ct.MessageID == "" || len(ct.MessageID) > 200 || strings.TrimSpace(ct.Text) == "" {
+		return nil
+	}
+	return ct
 }
 
 // msgCiteOf is a row's metadata.cite, or nil (none, or not well formed).
@@ -176,27 +208,56 @@ func msgCiteOf(m *api.Message) *msgCite {
 	if json.Unmarshal(raw, &ct) != nil {
 		return nil
 	}
-	ct.MessageID = strings.TrimSpace(ct.MessageID)
-	if ct.MessageID == "" || len(ct.MessageID) > 200 || strings.TrimSpace(ct.Text) == "" {
-		return nil
-	}
-	return &ct
+	return ctCleanCite(&ct)
 }
 
-// ctUserCite is the cite a user row shows in its bubble: its own, when
-// the reply it makes (if any) points at the same message.
-func ctUserCite(m *api.Message) *msgCite {
+// msgCitesOf is a row's metadata.cites (when present and non-empty), else a
+// single-element slice from metadata.cite, or nil.
+func msgCitesOf(m *api.Message) []*msgCite {
+	if raw, ok := m.Metadata.Extra["cites"]; ok {
+		var list []msgCite
+		if json.Unmarshal(raw, &list) == nil && len(list) > 0 {
+			out := make([]*msgCite, 0, len(list))
+			for i := range list {
+				ct := list[i]
+				if cleaned := ctCleanCite(&ct); cleaned != nil {
+					out = append(out, cleaned)
+				}
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+	if ct := msgCiteOf(m); ct != nil {
+		return []*msgCite{ct}
+	}
+	return nil
+}
+
+// ctUserCites are the cites a user row shows in its bubble.
+func ctUserCites(m *api.Message) []*msgCite {
 	if m.Role() != "user" {
 		return nil
 	}
-	ct := msgCiteOf(m)
-	if ct == nil {
+	cites := msgCitesOf(m)
+	if len(cites) == 0 {
 		return nil
 	}
-	if rt := n3aMsgReplyTo(m); rt != nil && rt.MessageID != ct.MessageID {
-		return nil
+	if len(cites) == 1 {
+		if rt := n3aMsgReplyTo(m); rt != nil && rt.MessageID != cites[0].MessageID {
+			return nil
+		}
 	}
-	return ct
+	return cites
+}
+
+// ctUserCite is the first cite a user row shows in its bubble, or nil.
+func ctUserCite(m *api.Message) *msgCite {
+	if cites := ctUserCites(m); len(cites) > 0 {
+		return cites[0]
+	}
+	return nil
 }
 
 // ctSpans is the card's text: context muted, the passage at full
@@ -265,19 +326,33 @@ func ctCardView(c *ui.Context, p *theme.Palette, key string, ct *msgCite, fg ui.
 	return card
 }
 
-// ctComposerBar is the pending cite above the composer's text: the card
-// as it will read in the bubble, and a button that drops it.
+// ctComposerBar is the pending cite(s) above the composer's text: each card
+// as it will read in the bubble, and a button that drops it individually.
 func (a *App) ctComposerBar(c *ui.Context, p *theme.Palette, key string, rt *n3aReplyTo) {
 	s := a.n3aS()
 	var ts *threadState
 	if key != "" {
 		ts = a.states[key]
 	}
-	ctPendingBar(c, p, func() {
-		a.ctCard(c, p, ts, "ct-cite-pending", rt.cite, p.Foreground)
-	}, func() { delete(s.pending, key) })
+	cites := rt.allCites()
+	for i, ct := range cites {
+		idx, item := i, ct
+		rowKey := "ct-cite-item"
+		cardKey := "ct-cite-pending"
+		if idx > 0 {
+			rowKey += "-" + strconv.Itoa(idx)
+			cardKey += "-" + strconv.Itoa(idx)
+		}
+		ui.Column(c.Key(rowKey)).FillWidth().Children(func() {
+			ctPendingBar(c, p, func() {
+				a.ctCard(c, p, ts, cardKey, item, p.Foreground)
+			}, func() {
+				a.n3aDropCite(key, idx)
+				s.focus[key] = true
+			})
+		})
+	}
 }
-
 // ctPendingBar lays a pending cite's card out beside the button that
 // drops it (cancel).
 func ctPendingBar(c *ui.Context, p *theme.Palette, card func(), cancel func()) {
@@ -379,7 +454,10 @@ func ctMarkLines(ct *msgCite) []string {
 	var out []string
 	for _, l := range strings.Split(ct.Text, "\n") {
 		if l = strings.TrimSpace(ctFlat(l)); l != "" && l != "…" {
-			out = append(out, strings.TrimSuffix(l, "…"))
+			l = strings.TrimSpace(strings.TrimPrefix(l, "\u2022 "))
+			if l != "" && l != "…" {
+				out = append(out, strings.TrimSuffix(l, "…"))
+			}
 		}
 	}
 	return out

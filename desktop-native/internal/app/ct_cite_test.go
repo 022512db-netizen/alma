@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -214,5 +215,148 @@ func TestCtSendCarriesCite(t *testing.T) {
 	rt2 := a.n3aReplyEdit("t1", &opt, &api.Message{Message: api.UIMessage{Role: "user"}})
 	if rt2 == nil || rt2.cite == nil || rt2.cite.Text != ctSel {
 		t.Fatalf("edit lost the cite: %+v", rt2)
+	}
+}
+
+func TestCtStripsFFFCAndDiscBullet(t *testing.T) {
+	// Stray U+FFFC in selection text, prefix, or suffix never leaks into cite cards.
+	bulletText := "\uFFFC当前修复已落在本地工作区，尚未提交或更新 Gerrit Patch Set。"
+	parts := []ui.SelectedText{
+		{Text: "有几个边界需要说明。", Start: 10, End: 10},
+		{Text: bulletText, Start: 0, End: len([]rune(bulletText))},
+	}
+	pre, suf := ctContext(parts)
+	if pre != "" || suf != "" {
+		t.Fatalf("expected empty boundary part to be skipped, got pre=%q suf=%q", pre, suf)
+	}
+	pre2, suf2 := ctContext([]ui.SelectedText{{Text: "\uFFFCbefore \uFFFCSEL\uFFFC after\uFFFC", Start: 9, End: 12}})
+	if strings.ContainsRune(pre2, '\uFFFC') || strings.ContainsRune(suf2, '\uFFFC') {
+		t.Fatalf("ctContext leaked U+FFFC: pre=%q suf=%q", pre2, suf2)
+	}
+	if ctFlat("\uFFFChello\uFFFC  world") != "hello world" {
+		t.Fatalf("ctFlat leaked U+FFFC: %q", ctFlat("\uFFFChello\uFFFC  world"))
+	}
+	if got := n3aReplyExcerpt("\uFFFC当前修复"); got != "当前修复" {
+		t.Fatalf("n3aReplyExcerpt leaked U+FFFC: %q", got)
+	}
+
+	// An unordered list item with inside disc marker (no math/emoji/code objects)
+	// registers in objectViews so markdown.PartText turns the disc into "• " instead of U+FFFC.
+	var sel ui.TextSelection
+	var mdOpts *markdown.Options
+	tt := ui.NewTester(func(c *ui.Context) {
+		if mdOpts == nil {
+			th := markdown.DefaultTheme(c.Theme())
+			th.InsideMarkers = true
+			o := markdown.Options{Theme: th}
+			mdOpts = &o
+		}
+		markdown.View(c, "有几个边界需要说明。\n\n- 当前修复已落在本地工作区，尚未提交或更新 Gerrit Patch Set。", mdOpts)
+		if s, ok := c.TextSelection(); ok {
+			sel = s
+		}
+	}, 600, 300)
+	tt.Frame()
+	tt.Frame()
+	var r ui.Rect
+	var ok bool
+	for _, cand := range []string{"\uFFFC当前修复已落在本地工作区，尚未提交或更新 Gerrit Patch Set。", "当前修复已落在本地工作区，尚未提交或更新 Gerrit Patch Set。"} {
+		if r, ok = tt.Find(cand); ok {
+			break
+		}
+	}
+	if !ok {
+		t.Fatalf("list item text not found in rendered markdown: %q", tt.Texts())
+	}
+	tt.Press(r.X+1, r.Y+r.H/2)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Move(r.X+r.W-1, r.Y+r.H/2)
+	tt.Release(r.X+r.W-1, r.Y+r.H/2)
+	tt.Frame()
+	tt.Frame()
+	if len(sel.Parts) == 0 {
+		t.Fatalf("dragging over list item selected nothing")
+	}
+	var segs []string
+	for _, p := range sel.Parts {
+		segs = append(segs, msgSelPartText(p))
+	}
+	got := strings.Join(segs, "\n")
+	if strings.ContainsRune(got, '\uFFFC') {
+		t.Fatalf("msgSelPartText leaked U+FFFC for bullet list item: %q (raw parts: %+v)", got, sel.Parts)
+	}
+	if !strings.Contains(got, "当前修复已落在本地工作区") {
+		t.Fatalf("msgSelPartText lost list item text: %q", got)
+	}
+	// ctMarkLines strips leading "• " so jump highlight matches the list item paragraph.
+	lines := ctMarkLines(&msgCite{Text: got})
+	if len(lines) != 1 || strings.HasPrefix(lines[0], "•") {
+		t.Fatalf("ctMarkLines kept bullet prefix: %+v", lines)
+	}
+}
+
+func TestCtMultiQuoteStackDropAndBubble(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	a, ts := liveApp()
+	ts.data.Messages = []api.Message{
+		mustMsg("u0", "user", "First user paragraph for testing.", 0),
+		mustMsg("a0", "assistant", "First assistant point. Second assistant point.", 1),
+	}
+
+	// Quote two passages across messages; second quote stacks instead of overwriting.
+	p1 := "First assistant point."
+	p2 := "Second assistant point."
+	p3 := "First user paragraph"
+	a.msgSelQuote(ts, "t1", "a0", p1, []ui.SelectedText{{Text: "First assistant point. Second assistant point.", Start: 0, End: len([]rune(p1))}})
+	a.msgSelQuote(ts, "t1", "a0", p2, []ui.SelectedText{{Text: "First assistant point. Second assistant point.", Start: len([]rune(p1)) + 1, End: len([]rune(p1)) + 1 + len([]rune(p2))}})
+	// Duplicate quote is ignored.
+	a.msgSelQuote(ts, "t1", "a0", p2, []ui.SelectedText{{Text: "First assistant point. Second assistant point.", Start: len([]rune(p1)) + 1, End: len([]rune(p1)) + 1 + len([]rune(p2))}})
+	a.msgSelQuote(ts, "t1", "u0", p3, []ui.SelectedText{{Text: "First user paragraph for testing.", Start: 0, End: len([]rune(p3))}})
+
+	rt := a.n3aS().pending["t1"]
+	if rt == nil || len(rt.allCites()) != 3 {
+		t.Fatalf("expected 3 stacked cites, got %+v", rt)
+	}
+	// Drop the first cite; primary replyTo syncs to the new first cite (p2).
+	a.n3aDropCite("t1", 0)
+	rt = a.n3aS().pending["t1"]
+	if rt == nil || len(rt.allCites()) != 2 || rt.cite.Text != p2 || rt.Excerpt != p2 {
+		t.Fatalf("after drop 0: %+v", rt)
+	}
+
+	// Send attaches replyTo, cite (primary), and cites (both).
+	a.n3aReplyTake("t1")
+	meta := map[string]any{}
+	var opt api.Message
+	a.n3aReplyAttach("t1", meta, &opt)
+	if meta["replyTo"] == nil || meta["cite"] == nil || meta["cites"] == nil {
+		t.Fatalf("expected replyTo, cite, and cites in meta: %+v", meta)
+	}
+	opt.ID = "u1"
+	opt.Message.Role = "user"
+	opt.Message.Parts = []api.Part{{Type: "text", Text: "Respond to both points."}}
+	gotCites := ctUserCites(&opt)
+	if len(gotCites) != 2 || gotCites[0].Text != p2 || gotCites[1].Text != p3 || gotCites[1].Role != "user" {
+		t.Fatalf("ctUserCites got %+v", gotCites)
+	}
+
+	// Rendered user bubble shows both stacked cite cards, and clicking the second jumps to u0.
+	ts.data.Messages = append(ts.data.Messages, opt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	ctFrames(tt, 6)
+	if err := tt.Click("Quote: " + p3); err != nil {
+		t.Fatalf("second cite card missing: %v; %q", err, tt.Texts())
+	}
+	if f := a.n3aS().flash; f == nil || f.id != "u0" || f.cite == nil || f.cite.Text != p3 {
+		t.Fatalf("second cite click did not jump to u0: %+v", f)
+	}
+
+	// Edit preserves all stacked cites.
+	rtEdit := a.n3aReplyEdit("t1", &opt, &api.Message{Message: api.UIMessage{Role: "user"}})
+	if rtEdit == nil || len(rtEdit.allCites()) != 2 {
+		t.Fatalf("edit lost stacked cites: %+v", rtEdit)
 	}
 }

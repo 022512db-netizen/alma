@@ -32,7 +32,7 @@ import type { UIMessage } from 'ai';
 import { activeWorkBlockOf, resumeHint } from './active-work';
 import { hasAssistantContentParts } from './assistant-content';
 import { applyToolOutputsCleared, TOOL_OUTPUTS_CLEARED_KEY } from './tool-output-clearing';
-import { normalizeReplyTo, replyContextText } from '../shared/lib/messageReply';
+import { replyOrCitesContextText } from '../shared/lib/messageReply';
 
 export interface CompactionViewRow {
     id: string;
@@ -273,9 +273,9 @@ function pushRow(messages: UIMessage[], row: CompactionViewRow, rawMessage: UIMe
     // A reply names the message it answers (shared/lib/messageReply.ts). Built
     // from the stored excerpt, so it reads the same on every request and after
     // the original itself has been compacted away.
-    const replyTo = rawMessage.role === 'user' ? normalizeReplyTo(row.metadata?.replyTo) : undefined;
+    const replyNote = rawMessage.role === 'user' ? replyOrCitesContextText(row.metadata) : null;
     const dispatched = rawMessage.role === 'user' ? busyDispatchNote(row.metadata) : null;
-    const notes = [...(dispatched ? [dispatched] : []), ...(replyTo ? [replyContextText(replyTo)] : [])];
+    const notes = [...(dispatched ? [dispatched] : []), ...(replyNote ? [replyNote] : [])];
     const message: UIMessage = notes.length
         ? { ...rawMessage, parts: [...notes.map(text => ({ type: 'text' as const, text })), ...(rawMessage.parts || [])] }
         : rawMessage;

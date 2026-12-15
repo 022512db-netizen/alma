@@ -30,7 +30,7 @@ import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNo
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
-import { normalizeReplyTo, replyContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
+import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from '../shared/lib/messageReply';
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
@@ -24661,8 +24661,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         );
         // A reply to an earlier message: the side reply and the dispatched run
         // need the quote too, or "this" in the text is a guess.
-        const replyTo = normalizeReplyTo(userMessageMetadata?.replyTo);
-        const askText = replyTo ? `${replyContextText(replyTo)}\n\n${text}` : text;
+        const replyNote = replyOrCitesContextText(userMessageMetadata);
+        const askText = replyNote ? `${replyNote}\n\n${text}` : text;
         void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage).catch(err => {
             console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err);
             // Nothing took it: the main conversation's next turn answers it, not a note saying it is handled.

@@ -79,8 +79,54 @@ export function withNormalizedReplyTo<T extends Record<string, unknown> | undefi
  * message. Built from the stored snapshot, so it is identical on every
  * request (cache-stable) and survives compaction of the original.
  */
+export interface ChatMessageCite {
+    messageId: string;
+    threadId?: string;
+    role?: 'user' | 'assistant';
+    text: string;
+}
+
+/** Well-formed multi-quote `cites` from untrusted metadata. */
+export function normalizeCites(value: unknown): ChatMessageCite[] {
+    if (!Array.isArray(value)) return [];
+    const out: ChatMessageCite[] = [];
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue;
+        const v = item as Record<string, unknown>;
+        const messageId = typeof v.messageId === 'string' ? v.messageId.trim() : '';
+        const threadId = typeof v.threadId === 'string' ? v.threadId.trim() : '';
+        if (!messageId || messageId.length > MAX_ID_LENGTH || threadId.length > MAX_ID_LENGTH || messageId.startsWith('optimistic-')) continue;
+        const text = typeof v.text === 'string' ? replyExcerpt(v.text) : '';
+        if (!text) continue;
+        const role = v.role === 'user' ? 'user' : v.role === 'assistant' ? 'assistant' : undefined;
+        out.push({ messageId, ...(threadId ? { threadId } : {}), ...(role ? { role } : {}), text });
+    }
+    return out;
+}
+
 export function replyContextText(replyTo: ChatMessageReplyTo): string {
     const whose = replyTo.role === 'assistant' ? 'your (the assistant’s) earlier message' : 'their own earlier message';
     const body = replyTo.excerpt ? replyTo.excerpt : '(no text — an attachment or tool output)';
     return `[The user is replying to ${whose} (message id ${replyTo.messageId}). Quoted excerpt:\n> ${body}\n"This"/"that" in their message refers to the quoted message.]`;
+}
+
+/** Context note for a user turn carrying multiple quoted passages (`metadata.cites`). */
+export function citesContextText(cites: readonly ChatMessageCite[], fallbackRole: 'user' | 'assistant' = 'assistant'): string {
+    const lines = cites.map((c, i) => {
+        const role = c.role ?? fallbackRole;
+        const whose = role === 'assistant' ? 'your (the assistant’s) earlier message' : 'their own earlier message';
+        return `${i + 1}. ${whose} (message id ${c.messageId}):\n> ${c.text}`;
+    });
+    return `[The user is quoting ${cites.length} passages from earlier messages:\n${lines.join('\n')}\n"This"/"that" in their message refers to these quoted passages.]`;
+}
+
+/** Context note for metadata carrying `cites` (>1) or `replyTo`, or null. */
+export function replyOrCitesContextText(metadata: Record<string, unknown> | null | undefined): string | null {
+    if (!metadata) return null;
+    const replyTo = normalizeReplyTo(metadata.replyTo);
+    const cites = normalizeCites(metadata.cites);
+    if (cites.length > 1) {
+        return citesContextText(cites, replyTo?.role ?? 'assistant');
+    }
+    return replyTo ? replyContextText(replyTo) : null;
 }

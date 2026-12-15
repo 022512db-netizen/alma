@@ -289,7 +289,7 @@ func (a *App) n3aFlashRow(c *ui.Context, p *theme.Palette, ts *threadState, row 
 // px-2`, end-aligned for the user's, start for the assistant's.
 func (a *App) n3aReplyQuote(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, m *api.Message) {
 	rt := n3aMsgReplyTo(m)
-	if rt == nil || ctUserCite(m) != nil { // a cite shows in the bubble (ct_cite.go)
+	if rt == nil || len(ctUserCites(m)) > 0 { // cites show in the bubble (ct_cite.go)
 		return
 	}
 	listed := indexOf(msgs, rt.MessageID) >= 0
@@ -361,7 +361,7 @@ func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
 	if rt == nil {
 		return
 	}
-	if rt.cite != nil {
+	if len(rt.allCites()) > 0 {
 		a.ctComposerBar(c, p, key, rt) // ct_cite.go
 		return
 	}
