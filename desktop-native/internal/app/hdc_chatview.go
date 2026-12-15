@@ -416,12 +416,16 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	ps.chatH = colB.H
 	// Chat Width (ccw_chatwidth.go), as Alma's chat: the transcript and the
 	// composer read as one column centred in the pane, their edges on the
-	// same lines.
-	rowsL, rowsR, botL, botR := a.hdcColumn(colB.W)
+	// same lines. During horizontal side-panel animations, paneHdcColWidths
+	// tracks the current centering width without 1-frame lag and holds the
+	// inner transcript width at its settled width so DirectWrite text never
+	// re-wraps per frame and hdcCull stays active.
+	colW, holdContentW := a.paneHdcColWidths(chatCol, sel, colB.W)
+	rowsL, rowsR, botL, botR := a.hdcColumn(colW)
 	if a.ccwMaxW() > 0 {
 		services := c.Services()
 		chatCol.Draw(func(_ *ui.Painter, r ui.Rect) {
-			if r.W > 0 && math.Abs(float64(r.W-colB.W)) > 0.5 {
+			if r.W > 0 && math.Abs(float64(r.W-colW)) > 0.5 {
 				services.Invalidate()
 			}
 		})
@@ -438,8 +442,17 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
-				rows := ui.Column(c.Key("hdc-rows")).FillWidth().Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4)
-				a.hdcCullBegin(c, p, ps, rows, first, hold == 0 && cut == 0) // hdc_cull.go
+				rows := ui.Column(c.Key("hdc-rows")).Gap(18).Padding(19.5+a.hdcFindRoom(ps), rowsR, 19.5, rowsL).LineHeight(1.4)
+				rbW := rows.LayoutBounds().W
+				cullW := rbW - rowsL - rowsR
+				if holdContentW > 0 {
+					rows.Width(rowsL + holdContentW + rowsR)
+					cullW = holdContentW
+				} else {
+					rows.FillWidth()
+					a.paneHdcNoteRestGutter(chatCol, colB.W, rbW)
+				}
+				a.hdcCullBegin(c, p, ps, rows, cullW, first, hold == 0 && cut == 0) // hdc_cull.go
 				rows.Children(func() {
 					ps.olderShown = hasOlder || hold > 0 || cut > 0
 					if ps.olderShown {

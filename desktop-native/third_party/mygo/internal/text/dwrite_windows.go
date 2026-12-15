@@ -363,6 +363,7 @@ type dwrite struct {
 	fallbacks map[string]uintptr
 	faces     map[faceKey]uintptr
 	fonts     map[fontKey]*Font
+	modes     map[modeKey]renderMode
 	color     map[uintptr]bool // whether a font face has color glyphs
 	thin      map[uintptr]bool // whether a font face is too thin for antialiasing
 
@@ -412,6 +413,16 @@ type fontKey struct {
 	size float32
 }
 
+type modeKey struct {
+	face  uintptr
+	size  float32
+	scale uint32
+}
+
+type renderMode struct {
+	mode, gridFit uintptr
+}
+
 func newDWrite() (*dwrite, error) {
 	if err := procDWriteCreate.Find(); err != nil {
 		return nil, err
@@ -422,6 +433,7 @@ func newDWrite() (*dwrite, error) {
 		fallbacks: map[string]uintptr{},
 		faces:     map[faceKey]uintptr{},
 		fonts:     map[fontKey]*Font{},
+		modes:     map[modeKey]renderMode{},
 		color:     map[uintptr]bool{},
 		thin:      map[uintptr]bool{},
 		aliases:   map[string]string{},
@@ -1114,6 +1126,10 @@ func (e *dwrite) mode(f *Font, scale float32) (mode, gridFit uintptr) {
 	if e.aliased {
 		return renderingModeAliased, gridFitModeDefault
 	}
+	key := modeKey{face: f.native, size: f.Size, scale: uint32(scale*256 + 0.5)}
+	if cached, ok := e.modes[key]; ok {
+		return cached.mode, cached.gridFit
+	}
 	mode, gridFit = renderingModeNaturalSymmetric, gridFitModeDefault
 	face, index := uintptr(0), 0
 	if e.factory3 != 0 {
@@ -1123,6 +1139,7 @@ func (e *dwrite) mode(f *Font, scale float32) (mode, gridFit uintptr) {
 		face, index = queryInterface(f.native, &iidIDWriteFontFace2), face2GetRecommendedRenderingMode
 	}
 	if face == 0 {
+		e.modes[key] = renderMode{mode, gridFit}
 		return mode, gridFit
 	}
 	defer release(face)
@@ -1130,13 +1147,16 @@ func (e *dwrite) mode(f *Font, scale float32) (mode, gridFit uintptr) {
 	hr := method[func(this uintptr, size, dpiX, dpiY float32, transform uintptr, sideways int32, threshold, measuring, params uintptr, mode, gridFit *uint32) uintptr](face, index)(
 		face, f.Size, 96*scale, 96*scale, 0, 0, outlineThresholdAntialiased, measuringModeNatural, e.params, &m, &g)
 	if failed(hr) || m == 0 {
+		e.modes[key] = renderMode{mode, gridFit}
 		return mode, gridFit
 	}
 	// Glyph run analyses draw no outlines, which large text recommends.
 	if m == renderingModeOutline {
 		m = renderingModeNaturalSymmetric
 	}
-	return uintptr(m), uintptr(g)
+	mode, gridFit = uintptr(m), uintptr(g)
+	e.modes[key] = renderMode{mode, gridFit}
+	return mode, gridFit
 }
 
 // positions are those DirectWrite rasterizes glyphs at in their rendering
@@ -1650,4 +1670,5 @@ func (e *dwrite) forgetFonts() {
 		release(f.native)
 	}
 	clear(e.fonts)
+	clear(e.modes)
 }

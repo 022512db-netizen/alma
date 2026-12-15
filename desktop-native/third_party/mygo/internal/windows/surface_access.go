@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -215,6 +216,12 @@ type uiaTree struct {
 	order []*uiaElement // in the order of the content's tree
 	focus uint64
 	quiet bool // building the tree a client asked for
+	// active tells that the content is currently pushing Accessibility trees
+	// every frame; updating tells that update() is raising UIA notifications;
+	// lastQuery records when an external UIA client last queried the surface.
+	active    bool
+	updating  bool
+	lastQuery time.Time
 	// announced is the text of the live region of announcements.
 	announced string
 
@@ -344,6 +351,13 @@ func boolVariant(v bool) variant {
 	return variant{VT: vtBool}
 }
 
+// accessIdleTimeout is how long after the last external UIA query before we
+// release the accessibility latch when no UIA client is listening (mirroring
+// darwin/access.go: a one-off WM_GETOBJECT from an IME, clipboard tool, or
+// window manager otherwise kept rebuilding and diffing the full UIA tree on
+// every animation frame).
+const accessIdleTimeout = 15 * time.Second
+
 // accessRoot returns the root of the tree UI Automation sees, asking the
 // content for the tree while it has none, as before its first frame.
 func (s *surface) accessRoot() *uiaElement {
@@ -355,7 +369,9 @@ func (s *surface) accessRoot() *uiaElement {
 		t.root.root = true
 		s.access = t
 	}
-	if len(t.order) == 0 {
+	t.lastQuery = time.Now()
+	if !t.active || len(t.order) == 0 {
+		t.active = true
 		t.quiet = true
 		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
 		t.quiet = false
@@ -381,9 +397,18 @@ func (s *surface) getObject(wp, lp uintptr) (uintptr, bool) {
 // UpdateAccessibility shows UI Automation the content's last frame, and
 // tells its clients what changed.
 func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
-	if t := s.access; t != nil && tree != nil {
-		t.update(tree)
+	t := s.access
+	if t == nil || tree == nil {
+		return
 	}
+	if t.active && !t.lastQuery.IsZero() && time.Since(t.lastQuery) > accessIdleTimeout && !listening() {
+		t.active = false
+		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOff})
+		return
+	}
+	t.updating = true
+	defer func() { t.updating = false }()
+	t.update(tree)
 }
 
 // destroyAccess disconnects the tree when the surface's window goes.
@@ -736,6 +761,18 @@ func initUIA() {
 		e := uiaOf(this)
 		if e.dead {
 			return nil, uiaElementNotAvailable
+		}
+		if t := e.tree; t != nil && !t.updating {
+			t.lastQuery = time.Now()
+			if !t.active && t.s != nil && !t.s.w.closed {
+				t.active = true
+				t.quiet = true
+				t.s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
+				t.quiet = false
+				if e.dead {
+					return nil, uiaElementNotAvailable
+				}
+			}
 		}
 		return e, sOK
 	}

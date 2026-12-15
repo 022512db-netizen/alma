@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -55,16 +56,22 @@ type hdcCull struct {
 const hdcCullMargin = 400
 
 // hdcCullBegin decides whether this frame stands in for the groups out of
-// sight; rows is the column of the rows, first the window's first item,
-// still that no older page is being put above.
-func (a *App) hdcCullBegin(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, rows ui.Element, first string, still bool) {
+// sight; rows is the column of the rows, contentW its inner content width
+// (held constant during sidebar/panel slides so culling stays active),
+// first the window's first item, still that no older page is being put above.
+func (a *App) hdcCullBegin(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, rows ui.Element, contentW float32, first string, still bool) {
 	cu := &ps.cull
 	sc := &ps.scroll
 	rb := rows.LayoutBounds()
+	wKey := contentW
+	if wKey <= 0 {
+		wKey = rb.W
+	}
+	wKey = float32(math.Round(float64(wKey*4))) / 4
 	md := a.hdcMarkdown(p)
-	key := hdcCullKey{w: rb.W, base: md.base, gen: md.gen, retro: md.retro}
+	key := hdcCullKey{w: wKey, base: md.base, gen: md.gen, retro: md.retro}
 	view := sc.Bounds(c)
-	cu.on = still && key == cu.key && first == cu.first && rb.W > 0 && view.H > 0 &&
+	cu.on = still && key == cu.key && first == cu.first && rb.W > 0 && wKey > 0 && view.H > 0 &&
 		!sc.Scrolling() && ps.anchor == nil && ps.oldHold == 0 && len(a.hdcWinTargets(ps)) == 0
 	cu.key, cu.first = key, first
 	if !cu.on {

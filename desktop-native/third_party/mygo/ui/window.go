@@ -390,7 +390,14 @@ func (h *windowHost) waitDisplay(at time.Time) bool {
 				return
 			}
 			h.waiting, h.waitingOn = false, nil
-			h.rt.frameAt = h.waitedAt
+			// Surfaces with a display link (macOS) ask for a frame at the
+			// refresh itself, so waitedAt keeps animations on the refresh
+			// grid. Immediate surfaces (Windows WM_PAINT) ask right after
+			// the previous frame ended — one full refresh early — so use
+			// the wake time (now) instead of a stale timestamp.
+			if !h.framesAtOnce() {
+				h.rt.frameAt = h.waitedAt
+			}
 			p.FrameNow()
 		}
 		h.wake = func() { h.conn.Post(h.displayReady) }

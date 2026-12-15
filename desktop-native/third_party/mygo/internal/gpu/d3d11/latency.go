@@ -65,10 +65,10 @@ func (l *latency) ready() bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.token && !l.waiting {
+	if !l.token && !l.lapsed && !l.waiting {
 		l.token = l.waitObject(0)
 	}
-	return l.token
+	return l.token || l.lapsed
 }
 
 // waitThen has a goroutine wait for the object and call then, on its own

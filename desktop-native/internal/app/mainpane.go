@@ -74,7 +74,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			a.chat(c, p, ts)
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
-				cmpInColumn(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW())
+				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
+				cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), a.paneComposerW(col, split))
 			}
 			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
@@ -171,7 +172,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {
-		a.chatListSafe(c, p, ts, msgs, generating)
+		a.chatListSafe(c, p, ts, msgs, generating, pane)
 		if a.qwQcOverlays(c, p, ts) { // Quick Chat: its own floater only (qw_qc_compact.go)
 			return
 		}
@@ -196,7 +197,7 @@ var chatListFailed = map[string]string{}
 // the rows' own boundary in msgRow) is logged with its stack to native.log
 // and the pane says so, instead of the panic taking the app down. The next
 // frame tries again: a list that builds clears the error.
-func (a *App) chatListSafe(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool) {
+func (a *App) chatListSafe(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool, pane ui.Element) {
 	failed := false
 	func() {
 		defer func() {
@@ -211,7 +212,7 @@ func (a *App) chatListSafe(c *ui.Context, p *theme.Palette, ts *threadState, msg
 				log.Printf("chat list %s (%d messages): panic: %s\n%s", ts.id, len(msgs), msg, debug.Stack())
 			}
 		}()
-		a.chatList(c, p, ts, msgs, generating)
+		a.chatList(c, p, ts, msgs, generating, pane)
 	}()
 	if !failed {
 		delete(chatListFailed, ts.id)
@@ -225,7 +226,7 @@ func (a *App) chatListSafe(c *ui.Context, p *theme.Palette, ts *threadState, msg
 }
 
 // chatList is the virtualized message list.
-func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool) {
+func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool, pane ui.Element) {
 	jumpRow := a.czJumpRow(ts) // a smooth scroll to a message (cz_jump.go)
 	var list ui.Element
 	// n1: 93e4024b a pending steer is not the live tail
@@ -234,8 +235,17 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		a.ltLoadEarlier(c, ts, msgs) // lt_window.go: the top reached pages back
 	}
 	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
+	dockChat := a.ux34DockBuilding()
 	ls := a.chatListState(ts)
 	atEnd := ls.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
+	lt, lrDef, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
+	if dockChat {
+		lrDef, ll = 4, 4
+	}
+	var holdRowW, curListW float32
+	if !dockChat {
+		holdRowW, curListW = a.paneHoldRowW(pane, ts, split, ll, lrDef)
+	}
 	list = ui.List(c, ls, len(msgs), func(i int) {
 		defer a.msgCullAtEnd(atEnd)()
 		if ryJoined(msgs, i) { // ry_retrychain.go: drawn inside the reply it resumed
@@ -248,12 +258,17 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		end := ryChainEnd(msgs, i)
 		last := i <= tail && tail <= end
 		var row ui.Element
-		if a.ux34DockBuilding() {
+		if dockChat {
 			row = ui.Column(c).Padding(0, 10, 6.5, 10)
 		} else {
 			row = ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
 		}
-		a.sbHoldRow(row, split)                                     // sidebar_layer.go: no re-wrap while the sidebar moves
+		// pane_chrome.go: hold row width while any horizontal sidebar/panel moves.
+		if holdRowW > 0 {
+			row.Width(holdRowW)
+		} else if !dockChat {
+			a.paneNoteRestRow(pane, row)
+		}
 		hovered := row.Hovered()
 		a.mpRowSmoke(c, row, msgs[i].ID) // mp_messages.go
 		a.x1TxRow(row, msgs[i].ID)       // x1_translate.go: data-message-id
@@ -272,10 +287,6 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	// rounding edge: one device px low)
 	// sits outside the scroller: rows scroll under the title strip's edge
 	// clipped at the spacer, not into it. Quick Chat keeps its padding.
-	lt, lr, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
-	if a.ux34DockBuilding() {
-		lr, ll = 4, 4
-	}
 	if !a.qwQuickChat() {
 		list.FillWidth().Grow(1).Margin(lt, 0, 0, 0)
 		lt = 0
@@ -283,13 +294,20 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		list.Fill()
 	}
 	// t2_listpad.go: the open dock drops the rail's clearance
-	lr = a.t2ListPadR(list, ts, lr)
+	lr := a.t2ListPadR(list, ts, lrDef)
 	a.czJumpList(c, ts)                    // cz_jump.go
 	a.msgSelNoteList(ts.id, list.Bounds()) // messages_chrome_select.go: the selection pill stays inside it
 	a.z5ActWheel(list)                     // z5_actwheel.go: any wheel ends a segment's anchor
 	// w6_cardjump.go: a crew jump lands on its Task card
 	a.w6CardJumpList(c, ts, list, lt)
-	el, er := ccwExtra(list.Bounds().W, a.ccwMaxW(), ll, lr) // ccw_chatwidth.go
+	listW := list.Bounds().W
+	if !dockChat && curListW > 0 && a.pc.animating && !split {
+		listW = curListW
+	}
+	el, er := ccwExtra(listW, a.ccwMaxW(), ll, lr) // ccw_chatwidth.go
+	if !dockChat {
+		a.paneNoteRestGutter(pane, list.Bounds().W, ll, lr, el, er)
+	}
 	list.Padding(lt, lr+er, lb, ll+el).Justify(ui.Start)
 }
 
@@ -809,7 +827,10 @@ const (
 // maxW is Chat Width's column (ccw_chatwidth.go): the composer takes the
 // same extra margins as the list, so its edges stay on the rows'.
 func cmpInColumn(col ui.Element, listR, maxW float32) {
-	w := col.Bounds().W
+	cmpInColumnW(col, listR, maxW, col.Bounds().W)
+}
+
+func cmpInColumnW(col ui.Element, listR, maxW, w float32) {
 	f := float32(1)
 	if w > 0 {
 		f = min(max((w-720)/240, 0), 1)

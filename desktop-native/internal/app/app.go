@@ -158,7 +158,8 @@ type App struct {
 
 	// view state
 	sidebarShown bool
-	sbNarrow     sbNarrowState // sidebar_narrow.go
+	sbNarrow     sbNarrowState   // sidebar_narrow.go
+	pc           paneChromeState // pane_chrome.go
 	sidebarWidth float32
 	threadList   ui.ListState
 	filter       string

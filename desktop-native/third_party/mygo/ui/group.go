@@ -121,22 +121,48 @@ func (rt *engine) releaseGroup(e *node) {
 }
 
 // groupCanvas returns e's layer, at least w×h pixels: the one it had, else
-// one from the pool, else a new one.
-func (rt *engine) groupCanvas(e *node, w, h int) *Canvas {
+// one from the pool, else a new one. allocW×allocH hints the element's full
+// unclipped size (clamped to the window) so a clipped sliding panel does not
+// destroy and reallocate its GPU render target every 64px while opening or
+// closing.
+func (rt *engine) groupCanvas(e *node, w, h, allocW, allocH int) *Canvas {
+	wantW := layerSide(max(w, allocW))
+	wantH := layerSide(max(h, allocH))
 	cv := e.st.groupLayer
+	pooled := false
 	if cv == nil {
 		if n := len(rt.groupPool); n > 0 {
 			cv = rt.groupPool[n-1]
 			rt.groupPool[n-1] = nil
 			rt.groupPool = rt.groupPool[:n-1]
+			pooled = true
 		} else {
-			cv = NewCanvas(layerSide(w), layerSide(h))
+			cv = NewCanvas(wantW, wantH)
 		}
 		e.st.groupLayer = cv
 	}
-	if cv.img.W < w || cv.img.H < h || cv.img.W-w >= 2*effectLayerStep || cv.img.H-h >= 2*effectLayerStep {
+	if cv.img.W < w || cv.img.H < h || (pooled && (cv.img.W < wantW || cv.img.H < wantH)) {
+		// Grow geometrically if this layer was already attached (e.g. a panel
+		// whose own box width animates), capped at maxEffectLayer.
+		nw, nh := wantW, wantH
+		if !pooled {
+			if cv.img.W < w {
+				nw = min(max(nw, layerSide(cv.img.W*2)), maxEffectLayer)
+			} else {
+				nw = max(nw, cv.img.W)
+			}
+			if cv.img.H < h {
+				nh = min(max(nh, layerSide(cv.img.H*2)), maxEffectLayer)
+			} else {
+				nh = max(nh, cv.img.H)
+			}
+		}
 		// Resized in place: renderers keep the texture's identity.
-		cv.resize(layerSide(w), layerSide(h))
+		cv.resize(nw, nh)
+	} else if pooled && (cv.img.W > max(wantW*2, 2*effectLayerStep) || cv.img.H > max(wantH*2, 2*effectLayerStep)) {
+		// Shrink oversized pooled textures when reused by a much smaller
+		// element, but never shrink mid-fade while a panel slides closed.
+		cv.resize(wantW, wantH)
 	}
 	// Drawn anew in every frame that shows it.
 	cv.img.Transient = true
@@ -155,7 +181,8 @@ func (p *Painter) paintGroup(e *node) bool {
 		p.rt.releaseGroup(e)
 		return false
 	}
-	from := keptLayer{}.area(e)
+	full := keptLayer{}.area(e)
+	from := full
 	if !e.world.Set {
 		// Untransformed, e's space is the painter's: only what shows
 		// within the clip renders.
@@ -175,7 +202,21 @@ func (p *Painter) paintGroup(e *node) bool {
 		p.rt.releaseGroup(e)
 		return false
 	}
-	cv := p.rt.groupCanvas(e, w, h)
+	allocW, allocH := w, h
+	if !e.world.Set && p.s.Width > 0 && p.s.Height > 0 {
+		win := Rect{W: float32(p.s.Width) / s, H: float32(p.s.Height) / s}
+		if uf := intersect(full, win); uf.W > 0 && uf.H > 0 {
+			fw := int(math.Ceil(float64((uf.X+uf.W)*s)) - math.Floor(float64(uf.X*s)))
+			fh := int(math.Ceil(float64((uf.Y+uf.H)*s)) - math.Floor(float64(uf.Y*s)))
+			if fw > allocW && fw <= maxEffectLayer {
+				allocW = fw
+			}
+			if fh > allocH && fh <= maxEffectLayer {
+				allocH = fh
+			}
+		}
+	}
+	cv := p.rt.groupCanvas(e, w, h, allocW, allocH)
 	dx, dy := -x0/s, -y0/s
 	world := e.world
 	cv.drawPart(p, s, w, h, func(cp *Painter) {

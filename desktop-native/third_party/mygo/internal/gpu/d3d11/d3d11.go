@@ -308,6 +308,7 @@ type Renderer struct {
 	refreshing   bool
 	post         func(func())
 	presentLater func()
+	wakeReady    func()
 	failed       error
 	wake         func()
 
@@ -1475,14 +1476,21 @@ func (r *Renderer) newTarget(t *texture, w, h int, drawn bool) error {
 }
 
 // Ready reports whether a frame following the last one can draw at once,
-// as none waits to present (latency.go); otherwise wake runs, on the main
-// thread, once it has.
+// as none waits to present and the swap chain's frame latency object has
+// room for it (latency.go); otherwise wake runs, on the main thread, once
+// it has. Waiting before building/drawing keeps animations locked to the
+// display's refresh without drawing a stale frame immediately after Present.
 func (r *Renderer) Ready(wake func()) bool {
-	if !r.pending && !r.refreshing {
-		return true
+	if r.pending || r.refreshing {
+		r.wake = wake
+		return false
 	}
-	r.wake = wake
-	return false
+	if r.wakeReady != nil && !r.lat.ready() {
+		r.wake = wake
+		r.lat.waitThen(r.wakeReady)
+		return false
+	}
+	return true
 }
 
 // SetPost gives the renderer post, which runs a function on the main
@@ -1492,6 +1500,16 @@ func (r *Renderer) Ready(wake func()) bool {
 func (r *Renderer) SetPost(post func(func())) {
 	r.post = post
 	r.presentLater = func() { post(r.presentPending) }
+	r.wakeReady = func() { post(r.readyWoke) }
+}
+
+// readyWoke runs on the main thread after the frame latency object signaled
+// for Ready. Checking pending/refreshing/lat.ready ignores a stale post from
+// a wait whose token a non-paced resize frame already consumed.
+func (r *Renderer) readyWoke() {
+	if !r.pending && !r.refreshing && r.lat.ready() {
+		r.woke()
+	}
 }
 
 // presentPending presents the frame drawn while the screen had no room
@@ -1531,17 +1549,22 @@ var awaitRefresh = func() {
 	case <-done:
 	case <-time.After(maxRefresh):
 	}
-	if d := minRefresh - time.Since(start); d > 0 {
-		time.Sleep(d)
+	// Only pad when DwmFlush returned immediately (nothing to compose); a
+	// genuine vblank on 120/144/240 Hz monitors takes longer than
+	// fastDwmFlush and must not be throttled down to 60 Hz.
+	if el := time.Since(start); el < fastDwmFlush {
+		time.Sleep(minRefresh - el)
 	}
 }
 
-// minRefresh and maxRefresh bound awaitRefresh's wait: a 60 Hz refresh's
-// period, as frames that show nothing new need come no faster, and a few
-// of them, so that an animation goes on when DWM composes nothing.
+// minRefresh, fastDwmFlush and maxRefresh bound awaitRefresh's wait: a
+// 60 Hz refresh's period when DwmFlush returns at once (under
+// fastDwmFlush), and a few of them, so that an animation goes on when DWM
+// composes nothing.
 const (
-	minRefresh = time.Second / 60
-	maxRefresh = 4 * minRefresh
+	fastDwmFlush = 2 * time.Millisecond
+	minRefresh   = time.Second / 60
+	maxRefresh   = 4 * minRefresh
 )
 
 // waitRefresh has the frame following one that changed nothing, which

@@ -19216,6 +19216,168 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/fake/fake.go third_
  // ActiveAppearance reports what SetActiveAppearance set last.
  func (w *Window) ActiveAppearance() bool             { w.mu.Lock(); defer w.mu.Unlock(); return w.active }
  func (w *Window) SetMenu(m *platform.Menu)           { w.mu.Lock(); w.menu = m; w.mu.Unlock() }
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/d3d11.go third_party/mygo/internal/gpu/d3d11/d3d11.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/d3d11.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/gpu/d3d11/d3d11.go	2026-12-15 16:40:50
+@@ -308,6 +308,7 @@
+ 	refreshing   bool
+ 	post         func(func())
+ 	presentLater func()
++	wakeReady    func()
+ 	failed       error
+ 	wake         func()
+ 
+@@ -1475,14 +1476,21 @@
+ }
+ 
+ // Ready reports whether a frame following the last one can draw at once,
+-// as none waits to present (latency.go); otherwise wake runs, on the main
+-// thread, once it has.
++// as none waits to present and the swap chain's frame latency object has
++// room for it (latency.go); otherwise wake runs, on the main thread, once
++// it has. Waiting before building/drawing keeps animations locked to the
++// display's refresh without drawing a stale frame immediately after Present.
+ func (r *Renderer) Ready(wake func()) bool {
+-	if !r.pending && !r.refreshing {
+-		return true
++	if r.pending || r.refreshing {
++		r.wake = wake
++		return false
+ 	}
+-	r.wake = wake
+-	return false
++	if r.wakeReady != nil && !r.lat.ready() {
++		r.wake = wake
++		r.lat.waitThen(r.wakeReady)
++		return false
++	}
++	return true
+ }
+ 
+ // SetPost gives the renderer post, which runs a function on the main
+@@ -1492,8 +1500,18 @@
+ func (r *Renderer) SetPost(post func(func())) {
+ 	r.post = post
+ 	r.presentLater = func() { post(r.presentPending) }
++	r.wakeReady = func() { post(r.readyWoke) }
+ }
+ 
++// readyWoke runs on the main thread after the frame latency object signaled
++// for Ready. Checking pending/refreshing/lat.ready ignores a stale post from
++// a wait whose token a non-paced resize frame already consumed.
++func (r *Renderer) readyWoke() {
++	if !r.pending && !r.refreshing && r.lat.ready() {
++		r.woke()
++	}
++}
++
+ // presentPending presents the frame drawn while the screen had no room
+ // for it, waiting for room when called before the goroutine waiting for
+ // it is done.
+@@ -1531,17 +1549,22 @@
+ 	case <-done:
+ 	case <-time.After(maxRefresh):
+ 	}
+-	if d := minRefresh - time.Since(start); d > 0 {
+-		time.Sleep(d)
++	// Only pad when DwmFlush returned immediately (nothing to compose); a
++	// genuine vblank on 120/144/240 Hz monitors takes longer than
++	// fastDwmFlush and must not be throttled down to 60 Hz.
++	if el := time.Since(start); el < fastDwmFlush {
++		time.Sleep(minRefresh - el)
+ 	}
+ }
+ 
+-// minRefresh and maxRefresh bound awaitRefresh's wait: a 60 Hz refresh's
+-// period, as frames that show nothing new need come no faster, and a few
+-// of them, so that an animation goes on when DWM composes nothing.
++// minRefresh, fastDwmFlush and maxRefresh bound awaitRefresh's wait: a
++// 60 Hz refresh's period when DwmFlush returns at once (under
++// fastDwmFlush), and a few of them, so that an animation goes on when DWM
++// composes nothing.
+ const (
+-	minRefresh = time.Second / 60
+-	maxRefresh = 4 * minRefresh
++	fastDwmFlush = 2 * time.Millisecond
++	minRefresh   = time.Second / 60
++	maxRefresh   = 4 * minRefresh
+ )
+ 
+ // waitRefresh has the frame following one that changed nothing, which
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/latency.go third_party/mygo/internal/gpu/d3d11/latency.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/latency.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/gpu/d3d11/latency.go	2026-12-15 15:29:35
+@@ -65,10 +65,10 @@
+ 	}
+ 	l.mu.Lock()
+ 	defer l.mu.Unlock()
+-	if !l.token && !l.waiting {
++	if !l.token && !l.lapsed && !l.waiting {
+ 		l.token = l.waitObject(0)
+ 	}
+-	return l.token
++	return l.token || l.lapsed
+ }
+ 
+ // waitThen has a goroutine wait for the object and call then, on its own
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/pacing_windows_test.go third_party/mygo/internal/gpu/d3d11/pacing_windows_test.go
+--- /dev/null	2026-12-15 17:22:22
++++ third_party/mygo/internal/gpu/d3d11/pacing_windows_test.go	2026-12-15 16:41:06
+@@ -0,0 +1,54 @@
++//go:build windows
++
++package d3d11
++
++import "testing"
++
++func TestReadyWaitsOnUnreadyLatency(t *testing.T) {
++	var r Renderer
++	r.SetPost(func(fn func()) { fn() })
++
++	// Without a waitable handle, Ready returns true immediately.
++	if !r.Ready(func() {}) {
++		t.Fatal("Ready returned false without waitable latency handle")
++	}
++
++	// With a token already acquired, Ready returns true without waiting.
++	r.lat.handle = 1
++	r.lat.token = true
++	if !r.Ready(func() {}) {
++		t.Fatal("Ready returned false when latency token is available")
++	}
++
++	// With a lapsed token (previous wait timed out while occluded), Ready
++	// returns true so fallback presentation proceeds without double-waiting.
++	r.lat.token = false
++	r.lat.lapsed = true
++	if !r.Ready(func() {}) {
++		t.Fatal("Ready returned false when latency token is lapsed")
++	}
++
++	// While pending or refreshing, Ready defers and records wake.
++	woke := false
++	r.pending = true
++	if r.Ready(func() { woke = true }) {
++		t.Fatal("Ready returned true while pending")
++	}
++	// readyWoke must ignore a stale post while pending or while another wait is in flight.
++	r.readyWoke()
++	if woke {
++		t.Fatal("readyWoke fired while pending")
++	}
++	r.pending = false
++	r.lat.token, r.lat.lapsed, r.lat.waiting = false, false, true
++	r.readyWoke()
++	if woke {
++		t.Fatal("readyWoke fired while latency token was not ready")
++	}
++	// Once latency token is ready, readyWoke invokes the recorded callback.
++	r.lat.waiting, r.lat.token = false, true
++	r.readyWoke()
++	if !woke {
++		t.Fatal("readyWoke did not invoke recorded callback when latency became ready")
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/shader.hlsl third_party/mygo/internal/gpu/d3d11/shader.hlsl
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/d3d11/shader.hlsl	2026-11-02 03:31:10
 +++ third_party/mygo/internal/gpu/d3d11/shader.hlsl	2026-11-05 04:53:50
@@ -35015,6 +35177,243 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/text/coretext_darwi
 +	clear(e.heavy)
  	clear(e.color)
  }
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/text/dwrite_windows.go third_party/mygo/internal/text/dwrite_windows.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/text/dwrite_windows.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/text/dwrite_windows.go	2026-12-15 15:29:38
+@@ -44,12 +44,14 @@
+ }
+ 
+ var (
+-	dwriteDLL           = syscall.NewLazyDLL(systemDir() + `\dwrite.dll`)
+-	procDWriteCreate    = dwriteDLL.NewProc("DWriteCreateFactory")
+-	kernel32DLL         = syscall.NewLazyDLL(systemDir() + `\kernel32.dll`)
+-	procUserLocaleName  = kernel32DLL.NewProc("GetUserDefaultLocaleName")
+-	procSystemDirectory = syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
+-	procSystemParams    = syscall.NewLazyDLL(systemDir() + `\user32.dll`).NewProc("SystemParametersInfoW")
++	dwriteDLL            = syscall.NewLazyDLL(systemDir() + `\dwrite.dll`)
++	procDWriteCreate     = dwriteDLL.NewProc("DWriteCreateFactory")
++	kernel32DLL          = syscall.NewLazyDLL(systemDir() + `\kernel32.dll`)
++	procUserLocaleName   = kernel32DLL.NewProc("GetUserDefaultLocaleName")
++	procSystemLocaleName = kernel32DLL.NewProc("GetSystemDefaultLocaleName")
++	procPreferredUILangs = kernel32DLL.NewProc("GetUserPreferredUILanguages")
++	procSystemDirectory  = syscall.NewLazyDLL("kernel32.dll").NewProc("GetSystemDirectoryW")
++	procSystemParams     = syscall.NewLazyDLL(systemDir() + `\user32.dll`).NewProc("SystemParametersInfoW")
+ )
+ 
+ func systemDir() string {
+@@ -342,6 +344,9 @@
+ 	"monospace":  {"Cascadia Mono", "Consolas", "Courier New"},
+ }
+ 
++// dwEmojiFamily is the system's color emoji font.
++const dwEmojiFamily = "Segoe UI Emoji"
++
+ type dwrite struct {
+ 	shapeScratch
+ 	factory  uintptr // IDWriteFactory
+@@ -358,6 +363,7 @@
+ 	fallbacks map[string]uintptr
+ 	faces     map[faceKey]uintptr
+ 	fonts     map[fontKey]*Font
++	modes     map[modeKey]renderMode
+ 	color     map[uintptr]bool // whether a font face has color glyphs
+ 	thin      map[uintptr]bool // whether a font face is too thin for antialiasing
+ 
+@@ -407,6 +413,16 @@
+ 	size float32
+ }
+ 
++type modeKey struct {
++	face  uintptr
++	size  float32
++	scale uint32
++}
++
++type renderMode struct {
++	mode, gridFit uintptr
++}
++
+ func newDWrite() (*dwrite, error) {
+ 	if err := procDWriteCreate.Find(); err != nil {
+ 		return nil, err
+@@ -417,6 +433,7 @@
+ 		fallbacks: map[string]uintptr{},
+ 		faces:     map[faceKey]uintptr{},
+ 		fonts:     map[fontKey]*Font{},
++		modes:     map[modeKey]renderMode{},
+ 		color:     map[uintptr]bool{},
+ 		thin:      map[uintptr]bool{},
+ 		aliases:   map[string]string{},
+@@ -431,15 +448,91 @@
+ 	if hr := call(e.factory, factoryGetSystemFontCollection, uintptr(unsafe.Pointer(&e.system)), 0); failed(hr) {
+ 		return nil, fmt.Errorf("IDWriteFactory::GetSystemFontCollection failed (HRESULT %#08x)", uint32(hr))
+ 	}
+-	buf := make([]uint16, 85)
+-	if n, _, _ := procUserLocaleName.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
+-		e.locale = buf[:n]
+-	} else {
+-		e.locale = utf16z("en-US")
+-	}
++	e.locale = utf16z(userLocale())
+ 	return e, nil
+ }
+ 
++// userLocale returns the locale text without a language is laid out in:
++// the user's regional formats (GetUserDefaultLocaleName), unless their
++// language does not write Han and another of the user's does, which Han
++// characters are then drawn in (hanLocale): the display languages
++// (GetUserPreferredUILanguages), the languages of Settings > Time &
++// language > Language & region, and the system's locale.
++func userLocale() string {
++	formats := localeName(procUserLocaleName)
++	if formats == "" {
++		formats = "en-US"
++	}
++	if writesHan(formats) {
++		return formats
++	}
++	locales := append(preferredUILanguages(), profileLanguages()...)
++	locales = append(locales, localeName(procSystemLocaleName))
++	if l := hanLocale(locales...); l != "" {
++		return l
++	}
++	return formats
++}
++
++// localeName calls GetUserDefaultLocaleName or GetSystemDefaultLocaleName.
++func localeName(proc *syscall.LazyProc) string {
++	buf := make([]uint16, 85) // LOCALE_NAME_MAX_LENGTH
++	if n, _, _ := proc.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n > 0 {
++		return syscall.UTF16ToString(buf)
++	}
++	return ""
++}
++
++// preferredUILanguages returns the user's display languages, in order.
++func preferredUILanguages() []string {
++	const muiLanguageName = 0x8
++	var count, size uint32
++	if ok, _, _ := procPreferredUILangs.Call(muiLanguageName, uintptr(unsafe.Pointer(&count)), 0, uintptr(unsafe.Pointer(&size))); ok == 0 || size == 0 {
++		return nil
++	}
++	buf := make([]uint16, size)
++	if ok, _, _ := procPreferredUILangs.Call(muiLanguageName, uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ok == 0 {
++		return nil
++	}
++	return multiSZ(buf)
++}
++
++// profileLanguages returns the languages the user added in Settings, with
++// or without their display language installed, in order (the Languages
++// value of HKCU\Control Panel\International\User Profile).
++func profileLanguages() []string {
++	var key syscall.Handle
++	if syscall.RegOpenKeyEx(syscall.HKEY_CURRENT_USER, &utf16z(`Control Panel\International\User Profile`)[0], 0, syscall.KEY_READ, &key) != nil {
++		return nil
++	}
++	defer syscall.RegCloseKey(key)
++	name := utf16z("Languages")
++	var typ, size uint32
++	if syscall.RegQueryValueEx(key, &name[0], nil, &typ, nil, &size) != nil || typ != syscall.REG_MULTI_SZ || size < 2 {
++		return nil
++	}
++	buf := make([]uint16, size/2)
++	if syscall.RegQueryValueEx(key, &name[0], nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
++		return nil
++	}
++	return multiSZ(buf)
++}
++
++// multiSZ splits a list of strings, each ending in a NUL.
++func multiSZ(buf []uint16) []string {
++	var out []string
++	start := 0
++	for i, c := range buf {
++		if c == 0 {
++			if i > start {
++				out = append(out, syscall.UTF16ToString(buf[start:i]))
++			}
++			start = i + 1
++		}
++	}
++	return out
++}
++
+ // has reports whether a collection has a family.
+ func has(coll uintptr, family string) bool {
+ 	name := utf16z(family)
+@@ -502,8 +595,9 @@
+ 
+ // localeName returns the locale name DirectWrite takes for a language, which
+ // text formats shape with and the font fallback picks fonts by: the
+-// language's tag, or for "" the user's locale of regional formats
+-// (GetUserDefaultLocaleName), as text without a language had.
++// language's tag, or for "" the user's locale (userLocale), as text
++// without a language had, and Han characters in a language that does not
++// write them have.
+ func (e *dwrite) localeName(lang string) []uint16 {
+ 	if lang == "" {
+ 		return e.locale
+@@ -890,6 +984,16 @@
+ 		e.spacing(layout, sp.LetterSpacing, r)
+ 		e.typography(layout, sp.Features, r)
+ 	}
++	// Keycaps and X U+FE0F in the emoji font, whole (emoji_seq.go).
++	if seqs := emojiSeqs(text); len(seqs) > 0 && e.hasSystem(dwEmojiFamily) {
++		name := utf16z(dwEmojiFamily)
++		for _, s := range seqs {
++			r := textRange(s[0], s[1])
++			call(layout, layoutSetFontCollection, e.collection(false), r)
++			call(layout, layoutSetFontFamilyName, uintptr(unsafe.Pointer(&name[0])), r)
++		}
++		runtime.KeepAlive(name)
++	}
+ 	// The runes in other languages than the format's: those of spans, and
+ 	// Han characters in a language that does not write them, which keep
+ 	// the user's locale.
+@@ -1022,6 +1126,10 @@
+ 	if e.aliased {
+ 		return renderingModeAliased, gridFitModeDefault
+ 	}
++	key := modeKey{face: f.native, size: f.Size, scale: uint32(scale*256 + 0.5)}
++	if cached, ok := e.modes[key]; ok {
++		return cached.mode, cached.gridFit
++	}
+ 	mode, gridFit = renderingModeNaturalSymmetric, gridFitModeDefault
+ 	face, index := uintptr(0), 0
+ 	if e.factory3 != 0 {
+@@ -1031,6 +1139,7 @@
+ 		face, index = queryInterface(f.native, &iidIDWriteFontFace2), face2GetRecommendedRenderingMode
+ 	}
+ 	if face == 0 {
++		e.modes[key] = renderMode{mode, gridFit}
+ 		return mode, gridFit
+ 	}
+ 	defer release(face)
+@@ -1038,13 +1147,16 @@
+ 	hr := method[func(this uintptr, size, dpiX, dpiY float32, transform uintptr, sideways int32, threshold, measuring, params uintptr, mode, gridFit *uint32) uintptr](face, index)(
+ 		face, f.Size, 96*scale, 96*scale, 0, 0, outlineThresholdAntialiased, measuringModeNatural, e.params, &m, &g)
+ 	if failed(hr) || m == 0 {
++		e.modes[key] = renderMode{mode, gridFit}
+ 		return mode, gridFit
+ 	}
+ 	// Glyph run analyses draw no outlines, which large text recommends.
+ 	if m == renderingModeOutline {
+ 		m = renderingModeNaturalSymmetric
+ 	}
+-	return uintptr(m), uintptr(g)
++	mode, gridFit = uintptr(m), uintptr(g)
++	e.modes[key] = renderMode{mode, gridFit}
++	return mode, gridFit
+ }
+ 
+ // positions are those DirectWrite rasterizes glyphs at in their rendering
+@@ -1558,4 +1670,5 @@
+ 		release(f.native)
+ 	}
+ 	clear(e.fonts)
++	clear(e.modes)
+ }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/text/engine.go third_party/mygo/internal/text/engine.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/text/engine.go	2026-11-02 03:31:10
 +++ third_party/mygo/internal/text/engine.go	2026-11-05 04:53:50
@@ -35846,9 +36245,95 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/session.go 
  		return eNoInterface
  	}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_access.go third_party/mygo/internal/windows/surface_access.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_access.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/windows/surface_access.go	2026-11-06 01:43:18
-@@ -1252,13 +1252,8 @@
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_access.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/windows/surface_access.go	2026-12-15 15:30:02
+@@ -8,6 +8,7 @@
+ 	"strings"
+ 	"sync"
+ 	"syscall"
++	"time"
+ 	"unsafe"
+ 
+ 	"github.com/egoist/mygo/internal/platform"
+@@ -215,6 +216,12 @@
+ 	order []*uiaElement // in the order of the content's tree
+ 	focus uint64
+ 	quiet bool // building the tree a client asked for
++	// active tells that the content is currently pushing Accessibility trees
++	// every frame; updating tells that update() is raising UIA notifications;
++	// lastQuery records when an external UIA client last queried the surface.
++	active    bool
++	updating  bool
++	lastQuery time.Time
+ 	// announced is the text of the live region of announcements.
+ 	announced string
+ 
+@@ -343,6 +350,13 @@
+ 	}
+ 	return variant{VT: vtBool}
+ }
++
++// accessIdleTimeout is how long after the last external UIA query before we
++// release the accessibility latch when no UIA client is listening (mirroring
++// darwin/access.go: a one-off WM_GETOBJECT from an IME, clipboard tool, or
++// window manager otherwise kept rebuilding and diffing the full UIA tree on
++// every animation frame).
++const accessIdleTimeout = 15 * time.Second
+ 
+ // accessRoot returns the root of the tree UI Automation sees, asking the
+ // content for the tree while it has none, as before its first frame.
+@@ -355,7 +369,9 @@
+ 		t.root.root = true
+ 		s.access = t
+ 	}
+-	if len(t.order) == 0 {
++	t.lastQuery = time.Now()
++	if !t.active || len(t.order) == 0 {
++		t.active = true
+ 		t.quiet = true
+ 		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
+ 		t.quiet = false
+@@ -381,9 +397,18 @@
+ // UpdateAccessibility shows UI Automation the content's last frame, and
+ // tells its clients what changed.
+ func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
+-	if t := s.access; t != nil && tree != nil {
+-		t.update(tree)
++	t := s.access
++	if t == nil || tree == nil {
++		return
++	}
++	if t.active && !t.lastQuery.IsZero() && time.Since(t.lastQuery) > accessIdleTimeout && !listening() {
++		t.active = false
++		s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOff})
++		return
+ 	}
++	t.updating = true
++	defer func() { t.updating = false }()
++	t.update(tree)
+ }
+ 
+ // destroyAccess disconnects the tree when the surface's window goes.
+@@ -737,6 +762,18 @@
+ 		if e.dead {
+ 			return nil, uiaElementNotAvailable
+ 		}
++		if t := e.tree; t != nil && !t.updating {
++			t.lastQuery = time.Now()
++			if !t.active && t.s != nil && !t.s.w.closed {
++				t.active = true
++				t.quiet = true
++				t.s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn})
++				t.quiet = false
++				if e.dead {
++					return nil, uiaElementNotAvailable
++				}
++			}
++		}
+ 		return e, sOK
+ 	}
+ 
+@@ -1252,13 +1289,8 @@
  // pageOfWindow returns the node of the page that WebView2 shows with the
  // window hwnd, a child of the surface's, if one does.
  func (t *uiaTree) pageOfWindow(hwnd uintptr) *uiaElement {
@@ -35864,6 +36349,74 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_acc
  		return nil
  	}
  	defer release(p)
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_access_idle_test.go third_party/mygo/internal/windows/surface_access_idle_test.go
+--- /dev/null	2026-12-15 17:22:22
++++ third_party/mygo/internal/windows/surface_access_idle_test.go	2026-12-15 15:35:11
+@@ -0,0 +1,64 @@
++//go:build windows && (amd64 || arm64)
++
++package windows
++
++import (
++	"testing"
++	"time"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++func TestUIAAccessIdleRelease(t *testing.T) {
++	savedListening := listening
++	t.Cleanup(func() { listening = savedListening })
++
++	var events []platform.SurfaceEventKind
++	w := &window{
++		h: stubWinHandler{onSurface: func(ev platform.SurfaceEvent) {
++			events = append(events, ev.Kind)
++		}},
++	}
++	s := &surface{w: w}
++	tr := &uiaTree{
++		s:         s,
++		nodes:     map[uint64]*uiaElement{},
++		active:    true,
++		lastQuery: time.Now().Add(-(accessIdleTimeout + time.Second)),
++	}
++	tr.root = newUIAElement(tr)
++	tr.root.root = true
++	s.access = tr
++
++	// Active UIA client listening keeps the latch on even if lastQuery is old.
++	listening = func() bool { return true }
++	s.UpdateAccessibility(&platform.AccessTree{})
++	if !tr.active {
++		t.Fatal("UIA latch released while a client was listening")
++	}
++	if len(events) != 0 {
++		t.Fatalf("unexpected events while listening: %v", events)
++	}
++
++	// Once no client is listening and idle timeout elapsed, AccessibilityOff fires.
++	listening = func() bool { return false }
++	s.UpdateAccessibility(&platform.AccessTree{})
++	if tr.active {
++		t.Fatal("UIA latch stayed active past idle timeout with no listeners")
++	}
++	if len(events) != 1 || events[0] != platform.AccessibilityOff {
++		t.Fatalf("events = %v, want [AccessibilityOff]", events)
++	}
++}
++
++type stubWinHandler struct {
++	platform.WindowHandler
++	onSurface func(platform.SurfaceEvent)
++}
++
++func (h stubWinHandler) SurfaceEvent(ev platform.SurfaceEvent) bool {
++	if h.onSurface != nil {
++		h.onSurface(ev)
++	}
++	return false
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/surface_drop_virtual.go third_party/mygo/internal/windows/surface_drop_virtual.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/internal/windows/surface_drop_virtual.go	2026-11-05 03:41:06
@@ -36213,6 +36766,45 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview2.go
  	return strings.Join(args, " ")
  }
  
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go third_party/mygo/internal/windows/webview_embed.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/windows/webview_embed.go	2026-12-15 15:30:05
+@@ -175,6 +175,7 @@
+ // visual and to its host's surface, before setUp.
+ func (w *window) setUpEmbedded(comp uintptr) uintptr {
+ 	w.comp = comp
++	w.lastBoundsSet, w.lastVisSet = false, false
+ 	controller := queryInterface(comp, &iidICoreWebView2Controller)
+ 	comCall(comp, compPutRootVisualTarget, w.webVis)
+ 	// The add methods write a registration token. Its address is taken in
+@@ -322,9 +323,17 @@
+ 		return
+ 	}
+ 	if w.shown {
+-		putBounds(w.controller, rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))})
++		b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
++		if !w.lastBoundsSet || b != w.lastBounds {
++			w.lastBounds, w.lastBoundsSet = b, true
++			putBounds(w.controller, b)
++		}
++	}
++	vis := w.shown && !w.host.hidden
++	if !w.lastVisSet || vis != w.lastVis {
++		w.lastVis, w.lastVisSet = vis, true
++		comCall(w.controller, ctlPutIsVisible, boolArg(vis))
+ 	}
+-	comCall(w.controller, ctlPutIsVisible, boolArg(w.shown && !w.host.hidden))
+ }
+ 
+ // webViewAt returns the web view that takes the pointer at x, y in the
+@@ -498,6 +507,7 @@
+ 		release(w.webview)
+ 		release(w.controller)
+ 		w.controller, w.webview, w.settings = 0, 0, 0
++		w.lastBoundsSet, w.lastVisSet = false, false
+ 	}
+ 	release(w.comp)
+ 	release(w.comp3)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go third_party/mygo/internal/windows/win32.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go	2026-11-02 03:31:10
 +++ third_party/mygo/internal/windows/win32.go	2026-11-05 04:53:50
@@ -36233,8 +36825,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go th
  	wmSetIcon           = 0x0080
  	wmNCCalcSize        = 0x0083
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go third_party/mygo/internal/windows/window.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/windows/window.go	2026-11-05 04:53:50
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/windows/window.go	2026-12-15 15:30:03
 @@ -4,6 +4,7 @@
  
  import (
@@ -36253,19 +36845,41 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  
  	// The WebView2 controller is created asynchronously; calls that need
  	// it wait in pending until it exists, or fail with webViewErr, why it
-@@ -54,6 +58,11 @@
- 	// reloadAdopted reloads the first document of an adopted popup
+@@ -55,6 +59,11 @@
  	// (newWindowRequested).
  	reloadAdopted bool
-+
+ 
 +	// aspect is SetAspectRatio's ratio of the client less aspectExtra
 +	// (DIPs), kept in WM_SIZING; 0 for none.
 +	aspect      float64
 +	aspectExtra platform.Size
- 
++
  	minW, minH, maxW, maxH int // DIPs
  	movable, closable      bool
-@@ -474,6 +483,11 @@
+ 	frameless              bool
+@@ -92,6 +101,10 @@
+ 	frame, clip      platform.RectF
+ 	shown, focused   bool
+ 	hidden           bool
++	lastBounds       rect
++	lastBoundsSet    bool
++	lastVis          bool
++	lastVisSet       bool
+ 	cursor           uintptr
+ 	saved            struct {
+ 		style, exStyle uintptr
+@@ -181,7 +194,9 @@
+ 		return nil, errors.New("mygo: cannot create a window")
+ 	}
+ 	b.windows[w.hwnd] = w
+-	if o.Panel || o.Frameless && o.CornerRadius > 0 {
++	if w.clearFrame() {
++		w.unframeClear()
++	} else if o.Panel || o.Frameless && o.CornerRadius > 0 {
+ 		// Windows 11 gives tool windows the small corners of menus, and
+ 		// frameless windows none: rounded, they take its own corners,
+ 		// whatever the radius.
+@@ -474,6 +489,11 @@
  			w.focusWebView()
  		}
  		return 0, true
@@ -36277,7 +36891,41 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  	case wmGetMinMaxInfo:
  		info := (*minMaxInfo)(native(lp))
  		dpi := dpiOf(w.hwnd)
-@@ -898,6 +912,38 @@
+@@ -513,12 +533,31 @@
+ 		pos := (*windowPos)(native(lp))
+ 		if pos.Flags&swpShowWindow != 0 && w.surface != nil {
+ 			w.surface.showing()
++		}
++		// Shown or hidden by SetWindowPos, which sends no WM_SHOWWINDOW:
++		// hidden follows, or a web view hidden with the window stayed
++		// hidden once it showed again, an empty page until the app restarted
++		// (Discord: Ray). ShowWindow comes here too, after WM_SHOWWINDOW.
++		if f := pos.Flags & (swpShowWindow | swpHideWindow); f != 0 && len(w.webViews) > 0 {
++			if hidden := f == swpHideWindow; hidden != w.hidden {
++				w.hidden = hidden
++				for _, v := range w.webViews {
++					v.placeEmbedded()
++				}
++			}
+ 		}
+ 		w.maximizeInWorkArea(pos)
++		return 0, false
++	case wmMoving:
++		// Movable is whether the user can move the window, as Electron's
++		// movable: a drag of its caption or of a drag region keeps it where
++		// it is. The app still places it (X and Y, SetBounds): a stop on
++		// every move left a window that cannot move at the top left of the
++		// screen, where Windows creates it, whatever its options asked.
+ 		if !w.movable {
+-			pos.Flags |= swpNoMove
++			procGetWindowRect.Call(w.hwnd, lp)
++			return 1, true
+ 		}
+-		return 0, false
+ 	case wmCommand:
+ 		if hiword(wp) == 0 && lp == 0 { // a menu item
+ 			w.b.menuCommand(loword(wp), w)
+@@ -898,6 +937,38 @@
  }
  
  func (w *window) SetMinimumSize(s platform.Size) { w.minW, w.minH = s.Width, s.Height }
@@ -36316,11 +36964,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  func (w *window) SetMaximumSize(s platform.Size) { w.maxW, w.maxH = s.Width, s.Height }
  
  func (w *window) setStyle(bits uint32, on bool) {
-@@ -978,6 +1024,25 @@
- }
+@@ -979,6 +1050,25 @@
  
  func (w *window) IsAlwaysOnTop() bool { return windowLong(w.hwnd, gwlExStyle)&wsExTopmost != 0 }
-+
+ 
 +// OrderRelativeTo puts the window right after other in the z-order (below
 +// it), or right after the window before other (above it), without
 +// activating it.
@@ -36339,9 +36986,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
 +	}
 +	procSetWindowPos.Call(w.hwnd, after, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 +}
- 
++
  func (w *window) Show() {
  	if f := w.opts.Flyout; f != nil && !f.Focusable {
+ 		procShowWindow.Call(w.hwnd, swShowNoActivate)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/modules.go third_party/mygo/modules.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/modules.go	2026-11-02 03:31:10
 +++ third_party/mygo/modules.go	2026-11-05 04:53:50
@@ -38756,9 +39404,9 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/glyphs.go third_party/myg
  	start := int32(len(p.s.Glyphs))
  	var run *glyphRun
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group.go third_party/mygo/ui/group.go
---- /dev/null	2026-11-06 04:35:54
-+++ third_party/mygo/ui/group.go	2026-11-05 04:53:50
-@@ -0,0 +1,202 @@
+--- /dev/null	2026-12-15 17:22:22
++++ third_party/mygo/ui/group.go	2026-12-15 16:39:53
+@@ -0,0 +1,243 @@
 +package ui
 +
 +import (
@@ -38882,22 +39530,48 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group.go third_party/mygo
 +}
 +
 +// groupCanvas returns e's layer, at least w×h pixels: the one it had, else
-+// one from the pool, else a new one.
-+func (rt *engine) groupCanvas(e *node, w, h int) *Canvas {
++// one from the pool, else a new one. allocW×allocH hints the element's full
++// unclipped size (clamped to the window) so a clipped sliding panel does not
++// destroy and reallocate its GPU render target every 64px while opening or
++// closing.
++func (rt *engine) groupCanvas(e *node, w, h, allocW, allocH int) *Canvas {
++	wantW := layerSide(max(w, allocW))
++	wantH := layerSide(max(h, allocH))
 +	cv := e.st.groupLayer
++	pooled := false
 +	if cv == nil {
 +		if n := len(rt.groupPool); n > 0 {
 +			cv = rt.groupPool[n-1]
 +			rt.groupPool[n-1] = nil
 +			rt.groupPool = rt.groupPool[:n-1]
++			pooled = true
 +		} else {
-+			cv = NewCanvas(layerSide(w), layerSide(h))
++			cv = NewCanvas(wantW, wantH)
 +		}
 +		e.st.groupLayer = cv
 +	}
-+	if cv.img.W < w || cv.img.H < h || cv.img.W-w >= 2*effectLayerStep || cv.img.H-h >= 2*effectLayerStep {
++	if cv.img.W < w || cv.img.H < h || (pooled && (cv.img.W < wantW || cv.img.H < wantH)) {
++		// Grow geometrically if this layer was already attached (e.g. a panel
++		// whose own box width animates), capped at maxEffectLayer.
++		nw, nh := wantW, wantH
++		if !pooled {
++			if cv.img.W < w {
++				nw = min(max(nw, layerSide(cv.img.W*2)), maxEffectLayer)
++			} else {
++				nw = max(nw, cv.img.W)
++			}
++			if cv.img.H < h {
++				nh = min(max(nh, layerSide(cv.img.H*2)), maxEffectLayer)
++			} else {
++				nh = max(nh, cv.img.H)
++			}
++		}
 +		// Resized in place: renderers keep the texture's identity.
-+		cv.resize(layerSide(w), layerSide(h))
++		cv.resize(nw, nh)
++	} else if pooled && (cv.img.W > max(wantW*2, 2*effectLayerStep) || cv.img.H > max(wantH*2, 2*effectLayerStep)) {
++		// Shrink oversized pooled textures when reused by a much smaller
++		// element, but never shrink mid-fade while a panel slides closed.
++		cv.resize(wantW, wantH)
 +	}
 +	// Drawn anew in every frame that shows it.
 +	cv.img.Transient = true
@@ -38916,7 +39590,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group.go third_party/mygo
 +		p.rt.releaseGroup(e)
 +		return false
 +	}
-+	from := keptLayer{}.area(e)
++	full := keptLayer{}.area(e)
++	from := full
 +	if !e.world.Set {
 +		// Untransformed, e's space is the painter's: only what shows
 +		// within the clip renders.
@@ -38936,7 +39611,21 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group.go third_party/mygo
 +		p.rt.releaseGroup(e)
 +		return false
 +	}
-+	cv := p.rt.groupCanvas(e, w, h)
++	allocW, allocH := w, h
++	if !e.world.Set && p.s.Width > 0 && p.s.Height > 0 {
++		win := Rect{W: float32(p.s.Width) / s, H: float32(p.s.Height) / s}
++		if uf := intersect(full, win); uf.W > 0 && uf.H > 0 {
++			fw := int(math.Ceil(float64((uf.X+uf.W)*s)) - math.Floor(float64(uf.X*s)))
++			fh := int(math.Ceil(float64((uf.Y+uf.H)*s)) - math.Floor(float64(uf.Y*s)))
++			if fw > allocW && fw <= maxEffectLayer {
++				allocW = fw
++			}
++			if fh > allocH && fh <= maxEffectLayer {
++				allocH = fh
++			}
++		}
++	}
++	cv := p.rt.groupCanvas(e, w, h, allocW, allocH)
 +	dx, dy := -x0/s, -y0/s
 +	world := e.world
 +	cv.drawPart(p, s, w, h, func(cp *Painter) {
@@ -38960,6 +39649,223 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group.go third_party/mygo
 +	}
 +	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: cv.img, Src: scene.Rect{W: float32(w), H: float32(h)}, Opacity: p.opacity * a})
 +	return true
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group_anim_test.go third_party/mygo/ui/group_anim_test.go
+--- /dev/null	2026-12-15 17:22:22
++++ third_party/mygo/ui/group_anim_test.go	2026-12-15 16:52:08
+@@ -0,0 +1,213 @@
++package ui
++
++import (
++	"testing"
++	"time"
++
++	"github.com/egoist/mygo/internal/platform"
++	"github.com/egoist/mygo/internal/scene"
++	"github.com/egoist/mygo/internal/surface"
++)
++
++// TestGroupCanvasDoesNotChurnDuringClippedSlide verifies that a fading panel
++// clipped by an animating outer width (sidebar, Lead panel) allocates its
++// offscreen group layer once for the whole open and close animations instead of
++// destroying and recreating its GPU render target every 64px.
++func TestGroupCanvasDoesNotChurnDuringClippedSlide(t *testing.T) {
++	var clipW float32 = 16
++	var op float32 = 0.2
++	const panelW, panelH = 340, 720
++	tt := NewTester(func(c *Context) {
++		Box(c).Fill().Background(Hex("#ffffff")).Children(func() {
++			Box(c.Key("outer")).Width(clipW).Height(panelH).Clip().Children(func() {
++				inner := Column(c.Key("inner")).Width(panelW).Height(panelH).Background(Hex("#f5f5f5")).Opacity(op)
++				inner.Children(func() {
++					Box(c).Width(100).Height(20).Background(Hex("#111111"))
++					Box(c).Width(100).Height(20).Background(Hex("#333333"))
++				})
++			})
++		})
++	}, 1000, panelH)
++	tt.SetScale(2)
++	tt.Frame()
++
++	findLayer := func() *Canvas {
++		for _, s := range tt.rt.states {
++			if s.groupLayer != nil {
++				return s.groupLayer
++			}
++		}
++		return nil
++	}
++
++	cv := findLayer()
++	if cv == nil {
++		t.Fatal("expected groupLayer for translucent multi-element panel")
++	}
++	initW, initH := cv.img.W, cv.img.H
++	if initW < panelW*2 {
++		t.Fatalf("initial groupLayer width = %d, want >= %d (full panel pixels)", initW, panelW*2)
++	}
++
++	// Opening sweep: 16 -> 336 DIPs (32 -> 672 px at 2x).
++	for w := float32(32); w <= 336; w += 24 {
++		clipW = w
++		op = min(0.95, w/panelW)
++		tt.Frame()
++		got := findLayer()
++		if got != cv {
++			t.Fatalf("w=%v: groupLayer pointer changed during open slide", w)
++		}
++		if got.img.W != initW || got.img.H != initH {
++			t.Fatalf("w=%v: groupLayer resized to %dx%d during open slide, want stable %dx%d", w, got.img.W, got.img.H, initW, initH)
++		}
++	}
++
++	// Closing sweep: 336 -> 16 DIPs must not shrink mid-fade.
++	for w := float32(320); w >= 16; w -= 24 {
++		clipW = w
++		op = max(0.05, w/panelW)
++		tt.Frame()
++		got := findLayer()
++		if got != cv {
++			t.Fatalf("w=%v: groupLayer pointer changed during close slide", w)
++		}
++		if got.img.W != initW || got.img.H != initH {
++			t.Fatalf("w=%v: groupLayer resized to %dx%d during close slide, want stable %dx%d", w, got.img.W, got.img.H, initW, initH)
++		}
++	}
++
++	// Settling at opacity 1 releases the canvas back to the pool.
++	op = 1
++	clipW = panelW
++	tt.Frame()
++	if findLayer() != nil {
++		t.Fatal("groupLayer still attached after settling at opacity 1")
++	}
++	if len(tt.rt.groupPool) == 0 {
++		t.Fatal("expected released groupLayer in pool")
++	}
++
++	// Re-entering with a small pooled canvas must pre-size once to full panel
++	// pixels on frame 0 and stay constant through the entire slide.
++	tt.rt.groupPool[len(tt.rt.groupPool)-1].resize(64, 64)
++	clipW = 16
++	op = 0.2
++	tt.Frame()
++	reused := findLayer()
++	if reused == nil {
++		t.Fatal("expected groupLayer on re-entry")
++	}
++	wantW, wantH := layerSide(panelW*2), layerSide(panelH*2)
++	if reused.img.W != wantW || reused.img.H != wantH {
++		t.Fatalf("pooled groupLayer sized to %dx%d on frame 0, want pre-sized %dx%d", reused.img.W, reused.img.H, wantW, wantH)
++	}
++	for w := float32(48); w <= 336; w += 48 {
++		clipW = w
++		op = min(0.95, w/panelW)
++		tt.Frame()
++		if got := findLayer(); got != reused || got.img.W != wantW || got.img.H != wantH {
++			t.Fatalf("w=%v: pooled groupLayer churned to %dx%d, want stable %dx%d", w, got.img.W, got.img.H, wantW, wantH)
++		}
++	}
++}
++
++type fakePacedSurface struct {
++	platform.Surface
++	immediate bool
++	frameNow  int
++}
++
++func (f *fakePacedSurface) FrameNow() { f.frameNow++ }
++
++type fakeImmediatePacedSurface struct {
++	fakePacedSurface
++}
++
++func (f *fakeImmediatePacedSurface) FramesAtOnce() {}
++
++type fakeWaiterGPU struct {
++	ready bool
++	wake  func()
++}
++
++func (g *fakeWaiterGPU) Render(*scene.Scene) error { return nil }
++func (g *fakeWaiterGPU) Release()                  {}
++func (g *fakeWaiterGPU) Ready(wake func()) bool {
++	if g.ready {
++		return true
++	}
++	g.wake = wake
++	return false
++}
++
++// TestWaitDisplayTimestampOnImmediateVsDisplayLink verifies that Windows
++// immediate surfaces (WM_PAINT) sample current time when waking at vblank
++// instead of reusing a 1-refresh-stale waitedAt timestamp, while display-link
++// surfaces (macOS) preserve waitedAt.
++func TestWaitDisplayTimestampOnImmediateVsDisplayLink(t *testing.T) {
++	staleAt := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
++
++	t.Run("immediate surface clears stale frameAt", func(t *testing.T) {
++		surf := &fakeImmediatePacedSurface{}
++		gpu := &fakeWaiterGPU{ready: false}
++		var posted []func()
++		rt := newRuntime(func(*context) {}, nil)
++		h := &windowHost{
++			conn: &surface.Conn{
++				Surface: surf,
++				Post:    func(fn func()) { posted = append(posted, fn) },
++			},
++			rt:  rt,
++			gpu: gpu,
++		}
++		if !h.waitDisplay(staleAt) {
++			t.Fatal("expected waitDisplay to defer while GPU is busy")
++		}
++		if gpu.wake == nil {
++			t.Fatal("expected waiter wake callback")
++		}
++		gpu.wake()
++		for len(posted) > 0 {
++			fn := posted[0]
++			posted = posted[1:]
++			fn()
++		}
++		if surf.frameNow != 1 {
++			t.Fatalf("FrameNow calls = %d, want 1", surf.frameNow)
++		}
++		if !rt.frameAt.IsZero() {
++			t.Fatalf("ImmediateFrameSurface left stale frameAt = %v, want zero (sample now)", rt.frameAt)
++		}
++	})
++
++	t.Run("display-link surface preserves waitedAt", func(t *testing.T) {
++		surf := &fakePacedSurface{}
++		gpu := &fakeWaiterGPU{ready: false}
++		var posted []func()
++		rt := newRuntime(func(*context) {}, nil)
++		h := &windowHost{
++			conn: &surface.Conn{
++				Surface: surf,
++				Post:    func(fn func()) { posted = append(posted, fn) },
++			},
++			rt:  rt,
++			gpu: gpu,
++		}
++		if !h.waitDisplay(staleAt) {
++			t.Fatal("expected waitDisplay to defer while GPU is busy")
++		}
++		gpu.wake()
++		for len(posted) > 0 {
++			fn := posted[0]
++			posted = posted[1:]
++			fn()
++		}
++		if surf.frameNow != 1 {
++			t.Fatalf("FrameNow calls = %d, want 1", surf.frameNow)
++		}
++		if !rt.frameAt.Equal(staleAt) {
++			t.Fatalf("display-link frameAt = %v, want %v", rt.frameAt, staleAt)
++		}
++	})
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/mygo/ui/headless.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go	2026-11-02 03:31:10
@@ -44002,6 +44908,110 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/widgets.go third_party/my
  	router := c.router
  	e.afterInput(func() {
  		if e.Clicked() && url != "" {
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/window.go third_party/mygo/ui/window.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/window.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/window.go	2026-12-15 15:29:32
+@@ -2,8 +2,8 @@
+ 
+ import (
+ 	"log"
+-	"os"
+ 	"slices"
++	"sync"
+ 	"time"
+ 
+ 	"github.com/egoist/mygo/i18n"
+@@ -300,7 +300,37 @@
+ 
+ // newGPU makes the GPU renderer of a surface; tests replace it.
+ var newGPU = newGPURenderer
++
++// gpuWanted reports whether windows may draw on the GPU. MYGO_GPU=0
++// (false, off, no) has them draw in memory; otherwise they draw on the GPU
++// wherever they can. Legacy GPUs that once hung the machine (legacyGPU)
++// draw on it too: a GPU outside Metal's Mac2 family keeps to the general
++// pipeline and blends opaque cores (mygo #1572, #1670), which held for 12
++// hours on the Intel Iris 5100 that used to hang. legacyGPU is only logged.
++func gpuWanted() bool {
++	switch platform.GPU() {
++	case platform.GPUOff:
++		gpuOffLog.Do(func() { log.Print("mygo: drawing without the GPU: MYGO_GPU is off") })
++		return false
++	case platform.GPUOn:
++		return true
++	}
++	legacyGPUOnce()
++	return true
++}
+ 
++var (
++	gpuOffLog sync.Once
++	// legacyGPUOnce asks legacyGPU once; tests replace it.
++	legacyGPUOnce = sync.OnceValue(func() string {
++		why := legacyGPU()
++		if why != "" {
++			log.Printf("mygo: drawing on the GPU with the general pipeline: %s (MYGO_GPU=0 draws without it)", why)
++		}
++		return why
++	})
++)
++
+ // event handles an event of the surface, noting when it asks for a frame:
+ // only then may renderers draw (OpenGL's context is current only then).
+ func (h *windowHost) event(ev platform.SurfaceEvent) bool {
+@@ -360,7 +390,14 @@
+ 				return
+ 			}
+ 			h.waiting, h.waitingOn = false, nil
+-			h.rt.frameAt = h.waitedAt
++			// Surfaces with a display link (macOS) ask for a frame at the
++			// refresh itself, so waitedAt keeps animations on the refresh
++			// grid. Immediate surfaces (Windows WM_PAINT) ask right after
++			// the previous frame ended — one full refresh early — so use
++			// the wake time (now) instead of a stale timestamp.
++			if !h.framesAtOnce() {
++				h.rt.frameAt = h.waitedAt
++			}
+ 			p.FrameNow()
+ 		}
+ 		h.wake = func() { h.conn.Post(h.displayReady) }
+@@ -527,9 +564,27 @@
+ 		return
+ 	}
+ 	h.soft.Release()
++	if h.wideStale() {
++		// The drawables still hold float16 extended sRGB, though the last
++		// frame shows no color outside sRGB: only a frame switches them
++		// back (useWide), and none comes to an idle window. Without it a
++		// window idle after a selection or a transition kept a 64-bit
++		// extended-range layer on screen for good, which the window server
++		// composites, with the whole display, at a much higher cost. This
++		// frame draws the same picture in sRGB; idle runs again after it.
++		h.invalidate()
++		return
++	}
+ 	if s, ok := h.conn.Surface.(platform.IdleSurface); ok {
+ 		s.Idle()
+ 	}
++}
++
++// wideStale reports whether the GPU renderer still draws a wide gamut
++// past wideHold while the last frame presented has no wide colors.
++func (h *windowHost) wideStale() bool {
++	return h.wide && h.last != nil && len(h.last.Wide) == 0 &&
++		!time.Now().Before(h.wideUntil) && h.conn.Invalidate != nil
+ }
+ 
+ // useWide has the GPU renderer draw the colors of s outside the sRGB gamut
+@@ -588,7 +643,7 @@
+ 	retry := h.gpuTried
+ 	h.gpuTried, h.retryAt = true, time.Time{}
+ 	n := h.conn.Surface.Native()
+-	if os.Getenv("MYGO_GPU") == "0" || n == (platform.SurfaceNative{}) {
++	if n == (platform.SurfaceNative{}) || !gpuWanted() {
+ 		return
+ 	}
+ 	r, err := newGPU(n)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/windowfocus.go third_party/mygo/ui/windowfocus.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/ui/windowfocus.go	2026-11-05 04:53:50

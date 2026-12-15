@@ -95,7 +95,10 @@ func (a *App) sbLaidW() float32 {
 // artManualMax is dockManualMaxWidth (the legacy artifact panel's width is
 // artPanelW, 0 while it is closed).
 func (a *App) artManualMax(winW float32) float32 {
-	panel := a.artPanelW() + a.leadPanelW()
+	return a.artManualMaxWith(winW, a.artPanelW()+a.leadPanelW())
+}
+
+func (a *App) artManualMaxWith(winW, panel float32) float32 {
 	reserve := float32(artCollapsedReserve)
 	if a.sidebarShown {
 		reserve = a.artSidebarOccupied()
@@ -122,12 +125,16 @@ func (a *App) artDockAnimating() bool { return a.artS().animating }
 
 // artEffectiveWidth is resolveDockWidth outside focus mode.
 func (a *App) artEffectiveWidth(winW float32) float32 {
-	if w, ok := a.bpFocusDockWidth(winW); ok { // bp_focus.go: focus mode
-		return w
+	return a.artEffectiveWidthWith(winW, a.artPanelW()+a.leadPanelW())
+}
+
+func (a *App) artEffectiveWidthWith(winW, panels float32) float32 {
+	if a.bpFocusActive() {
+		return max(0, winW-a.artSidebarOccupied()-panels)
 	}
 	s := a.artS()
 	w := s.width
-	if m := a.artManualMax(winW); w > m {
+	if m := a.artManualMaxWith(winW, panels); w > m {
 		w = m
 	}
 	return w
@@ -258,11 +265,14 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	// the width (box.Jump), so there the two are the same.
 	cw := artContentWidth(w, effW)
 	s.renderedW = cw
+	s.targetW = target
 	if w < 0.5 && !open {
+		s.curW = 0
 		// Closed and settled: nothing to draw, but the terminal and its
 		// sockets stay alive in their state.
 		return
 	}
+	s.curW = w
 	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Muted.Alpha(0.3)).
 		BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
 	if op < 1 {

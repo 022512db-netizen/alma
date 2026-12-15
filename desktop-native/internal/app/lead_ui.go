@@ -257,7 +257,7 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 		h.panelShown = r
 	}
 	if !h.panelPres.shown(open) || h.panelShown == nil {
-		h.panelTargetW, h.panelAnimating = 0, false
+		h.panelCurW, h.panelTargetW, h.panelAnimating = 0, 0, false
 		if wasAnimating {
 			c.Invalidate()
 		}
@@ -280,8 +280,10 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	if !open && settled {
 		h.panelPres.leaving = false
 	}
+	h.panelCurW = w
 	h.panelTargetW = target
 	h.panelAnimating = !settled
+	h.panelRoute = a.cvRoute()
 	if wasAnimating && !h.panelAnimating {
 		c.Invalidate()
 	}
@@ -291,6 +293,12 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	}
 	box.Children(func() {
 		inner := ui.Column(c.Key("in")).Width(leadPanelW).FillHeight().Shrink(0)
+		// Keeping inner opaque inside its group-opacity layer avoids flipping
+		// ClearType subpixel glyphs to grayscale and back during the slide on
+		// Windows, while blending identically over p.Background.
+		if !w3On() && p.Background.A == 255 {
+			inner.Background(p.Background)
+		}
 		inner.Opacity(min(1, w/leadPanelW*1.4))
 		inner.Children(func() { a.leadPanelBody(c, p, r) })
 	})

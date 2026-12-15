@@ -48,6 +48,14 @@ func (a *App) x2ThemeSync(p *theme.Palette) {
 		}
 	}
 	if p != nil {
+		// paletteLightCanvas is view.go's white surface variant of paletteLight
+		// for the conversation pane; both belong to the same light theme, so
+		// swapping between View (paletteLight) and main (paletteLightCanvas)
+		// must not bump gen twice every frame and invalidate code/markdown/cull
+		// caches.
+		if p == paletteLightCanvas {
+			p = paletteLight
+		}
 		s := x2Slot(p.Dark)
 		if !s.palOK || s.pal != *p {
 			s.pal, s.palOK = *p, true

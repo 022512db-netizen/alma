@@ -93,6 +93,8 @@ type artState struct {
 	fillTipHold  bool
 	widthSettled bool
 	animating    bool
+	curW         float32 // animated outer box width last frame (0 when closed & settled)
+	targetW      float32 // target outer box width last frame
 	threadID     string // the thread the workspace is bound for
 	wsID           string
 	wsPath         string

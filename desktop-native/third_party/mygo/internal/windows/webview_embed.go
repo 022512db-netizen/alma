@@ -175,6 +175,7 @@ func (w *window) createEmbedded(handler uintptr) uintptr {
 // visual and to its host's surface, before setUp.
 func (w *window) setUpEmbedded(comp uintptr) uintptr {
 	w.comp = comp
+	w.lastBoundsSet, w.lastVisSet = false, false
 	controller := queryInterface(comp, &iidICoreWebView2Controller)
 	comCall(comp, compPutRootVisualTarget, w.webVis)
 	// The add methods write a registration token. Its address is taken in
@@ -322,9 +323,17 @@ func (w *window) placeEmbedded() {
 		return
 	}
 	if w.shown {
-		putBounds(w.controller, rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))})
+		b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
+		if !w.lastBoundsSet || b != w.lastBounds {
+			w.lastBounds, w.lastBoundsSet = b, true
+			putBounds(w.controller, b)
+		}
 	}
-	comCall(w.controller, ctlPutIsVisible, boolArg(w.shown && !w.host.hidden))
+	vis := w.shown && !w.host.hidden
+	if !w.lastVisSet || vis != w.lastVis {
+		w.lastVis, w.lastVisSet = vis, true
+		comCall(w.controller, ctlPutIsVisible, boolArg(vis))
+	}
 }
 
 // webViewAt returns the web view that takes the pointer at x, y in the
@@ -498,6 +507,7 @@ func (w *window) closeWebView() {
 		release(w.webview)
 		release(w.controller)
 		w.controller, w.webview, w.settings = 0, 0, 0
+		w.lastBoundsSet, w.lastVisSet = false, false
 	}
 	release(w.comp)
 	release(w.comp3)

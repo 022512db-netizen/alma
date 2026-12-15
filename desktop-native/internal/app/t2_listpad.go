@@ -21,11 +21,19 @@ func (a *App) t2ListPadR(list ui.Element, ts *threadState, def float32) float32 
 	if a.qwQuickChat() {
 		return def
 	}
-	target := def
-	if a.current != "" && (a.artS().open || a.tbStripOn()) && !t2TimelineShown(ts) {
-		target = 0
-	}
+	target := a.t2ListPadRTarget(ts, def)
 	return list.AnimateWith(t2ListPadRKey{}, target, 300*time.Millisecond, t2CSSEaseOut)
+}
+
+// t2ListPadRTarget returns the settled right padding for t2ListPadR.
+func (a *App) t2ListPadRTarget(ts *threadState, def float32) float32 {
+	if a.qwQuickChat() {
+		return def
+	}
+	if a.current != "" && (a.artS().open || a.tbStripOn()) && !t2TimelineShown(ts) {
+		return 0
+	}
+	return def
 }
 
 // t2TimelineShown mirrors Chat.tsx's showTimeline: more than five

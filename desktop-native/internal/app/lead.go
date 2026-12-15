@@ -72,8 +72,10 @@ type leadHub struct {
 	panelRef       string
 	panelShown     *leadRef
 	panelPres      presence
+	panelCurW      float32
 	panelTargetW   float32
 	panelAnimating bool
+	panelRoute     string
 	// panelBack: the panel's conversation while it is off the screen; the
 	// panel opens again when it comes back (leadHub.panelFollow).
 	panelBack string

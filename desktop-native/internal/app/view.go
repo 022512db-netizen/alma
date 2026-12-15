@@ -148,6 +148,7 @@ func (a *App) View(c *ui.Context) {
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)
+			a.paneChromeBegin(c)
 			a.main(c, canvasPalette(p))
 			// lead_ui.go: the Lead panel
 			a.leadPanel(c, canvasPalette(p))

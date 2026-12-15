@@ -51,9 +51,11 @@ type apState struct {
 	rDX      float32
 	full     bool
 	copiedAt time.Time
-	thread   string
-	wasShown bool
-	rendered float32
+	thread    string
+	wasShown  bool
+	rendered  float32
+	target    float32
+	animating bool
 
 	code    map[string]*apCodeCache
 	webs    map[string]*apWeb
@@ -104,6 +106,14 @@ func (a *App) apPanelW() float32 {
 		return 0
 	}
 	return s.rendered
+}
+
+// apPanelAnimating reports whether the Artifact panel's width is mid-slide.
+func (a *App) apPanelAnimating() bool {
+	apStatesMu.Lock()
+	s := apStates[a]
+	apStatesMu.Unlock()
+	return s != nil && s.animating
 }
 
 // apUpsert is addArtifact: replace by id, else append.
@@ -305,12 +315,16 @@ type (
 // it is drawn by apFullscreen over the whole window instead.
 func (a *App) apPanel(c *ui.Context, p *theme.Palette) {
 	s := a.apS()
+	wasAnimating := s.animating
 	a.apThreadSync(s)
 	a.apSyncWidth(s)
 	shown := s.open && len(s.arts) > 0
 	if !shown || s.full {
-		s.rendered = 0
+		s.rendered, s.target, s.animating = 0, 0, false
 		s.wasShown = shown
+		if wasAnimating {
+			c.Invalidate()
+		}
 		return
 	}
 	winW, _ := c.Size()
@@ -328,6 +342,11 @@ func (a *App) apPanel(c *ui.Context, p *theme.Palette) {
 	}
 	s.wasShown = true
 	s.rendered = w
+	s.target = target
+	s.animating = !s.resizing && !box.Settled(apWidthKey{})
+	if wasAnimating && !s.animating {
+		c.Invalidate()
+	}
 	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.5))
 	box.Children(func() {
 		a.apBody(c, p, s, false)

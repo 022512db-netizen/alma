@@ -536,7 +536,7 @@ func (a *App) hdtSetSize(v float32) {
 // pane is mid-transition, so a screen in main defers PTY resizes until the
 // settled width lands instead of emitting a SIGWINCH storm per frame.
 func (a *App) hdtMainAnimating() bool {
-	return a.sbAnimating() || a.artDockAnimating() || a.leadPanelAnimating()
+	return a.paneChromeAnimating()
 }
 
 // hdtScreen is the pane's screen in the main area, filling what it is given.

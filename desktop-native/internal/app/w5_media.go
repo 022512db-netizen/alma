@@ -146,9 +146,15 @@ func (a *App) w5ImageMenu(c *ui.Context, el ui.Element, pic *cvTeamPic, u, name,
 
 // w5ProseW keeps r's width, the assistant's prose column at the last
 // layout, for images within text to fit it (InlineImage sizes them as it
-// builds, before layout); a new width builds the prose again.
+// builds, before layout); a new width builds the prose again. Inline images
+// are capped at w5InlineImgMaxW, so column changes above that width never
+// resize any image and must not invalidate markdown paragraph caches.
 func (a *App) w5ProseW(c *ui.Context, r ui.Rect) {
-	if w := r.W; w > 0 && w != a.w5().mdW {
+	if r.W <= 0 {
+		return
+	}
+	w := min(r.W, w5InlineImgMaxW)
+	if w != a.w5().mdW {
 		a.w5().mdW = w
 		a.msgState().prose.Revision++
 		c.Services().Invalidate()

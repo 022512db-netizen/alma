@@ -101,6 +101,10 @@ type window struct {
 	frame, clip      platform.RectF
 	shown, focused   bool
 	hidden           bool
+	lastBounds       rect
+	lastBoundsSet    bool
+	lastVis          bool
+	lastVisSet       bool
 	cursor           uintptr
 	saved            struct {
 		style, exStyle uintptr
