@@ -1151,6 +1151,10 @@ private struct AgentChatView: View {
     /// The goal and loop sheet (AgentGoal.swift), and a command it sends.
     @State private var goalSheet: GoalSheetRequest?
     @State private var goalCommand: ComposerCommand?
+    /// The scheduled send's sheet, opened from its strip to change it.
+    @State private var scheduleShown = false
+    /// Why Send Now or cancelling the scheduled send didn't go.
+    @State private var scheduleFailure: String?
     /// The list of subagents at work, unfolded from their pill.
     @State private var subagentsShown = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS_OPEN"] == "1"
     /// The subagent whose transcript is open.
@@ -1292,6 +1296,12 @@ private struct AgentChatView: View {
         }
     }
 
+    private func changeScheduledSend(_ change: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do { try await change() } catch { scheduleFailure = error.localizedDescription }
+        }
+    }
+
     /// Asked of the pane's own computer, then, for another one's pane, of
     /// the Mac on screen, whose legion may command it.
     private var legionContext: LegionContext? {
@@ -1384,6 +1394,18 @@ private struct AgentChatView: View {
                 agents.ongoingChanged(pane: pane.id)
             }
         }
+        .sheet(isPresented: $scheduleShown) {
+            AgentScheduledSendSheet(agents: agents, pane: pane, current: pane.scheduledSend)
+        }
+        #if DEBUG
+        // ALMA_DEV_HERDR_SCHEDSEND=<pane>:sheet: the strip's sheet opens.
+        .task(id: pane.id) {
+            guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCHEDSEND"] == "\(pane.id):sheet" else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            scheduleShown = true
+        }
+        #endif
+        .alert(Text(scheduleFailure ?? ""), isPresented: Binding(get: { scheduleFailure != nil }, set: { if !$0 { scheduleFailure = nil } })) {}
         .leadLinks(lead, context: LeadContext.herdr(pane: pane.id, scope: computer), allowsLeadMode: true, sheetShown: $leadShown)
         .legion(legion, context: legionContext, sheetShown: $legionShown)
         let banded = content
@@ -1492,6 +1514,16 @@ private struct AgentChatView: View {
                         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: bubbleTip && !bubblesOpened && !keyboardCrowds && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil))
                         .transition(.floatUp)
                     }
+                    // What the computer will type in, and when (AgentScheduledSend.swift).
+                    if let send = pane.scheduledSend {
+                        ScheduledSendStrip(send: send, edit: { scheduleShown = true }, sendNow: {
+                            changeScheduledSend { try await agents.setScheduledSend(pane, text: send.text, at: Date()) }
+                        }, cancel: {
+                            changeScheduledSend { try await agents.cancelScheduledSend(pane) }
+                        })
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .transition(.floatUp)
+                    }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quotes: $quotes, fileReference: $fileQuote,
@@ -1516,6 +1548,7 @@ private struct AgentChatView: View {
                 .animation(Swarm.enter, value: swarm.snap == nil)
                 .animation(Lead.enter, value: lead.showsStrip)
                 .animation(Lead.enter, value: legion.shows)
+                .animation(Lead.enter, value: pane.scheduledSend)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .onChange(of: showsWorking) { _, now in if !now { bubblesOpened = false } }
                 .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
@@ -4354,6 +4387,8 @@ private struct AgentComposer: View {
     @State private var slashClosed = false
     /// What the field held before an edit took it, back once it's done.
     @State private var stashed: Stash?
+    /// The words in the field go out later (AgentScheduledSend.swift).
+    @State private var scheduling = false
 
     struct Stash {
         var text: String
@@ -4538,9 +4573,14 @@ private struct AgentComposer: View {
                     Button("Photos & Videos", systemImage: "photo.on.rectangle") { choosingPhotos = true }
                     Button("Take Photo", systemImage: "camera") { takingPhoto = true }
                     Button("Files", systemImage: "folder") { choosingFiles = true }
+                    if onGoalLoop != nil || agents.scheduledSendSupported { Divider() }
                     if let onGoalLoop {
-                        Divider()
                         Button("Goal or loop…", systemImage: GoalGlyph.goal) { onGoalLoop() }
+                    }
+                    if agents.scheduledSendSupported {
+                        // The field's words, sent by the computer at a set time.
+                        Button("Schedule a Send…", systemImage: "clock") { scheduling = true }
+                            .disabled(offline || editing.wrappedValue != nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 } label: {
                     Image(systemName: "plus")
@@ -4661,6 +4701,12 @@ private struct AgentComposer: View {
         .animation(Motion.snappy, value: error)
         .animation(Motion.snappy, value: notice)
         .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
+        .sheet(isPresented: $scheduling) {
+            AgentScheduledSendSheet(agents: agents, pane: pane, current: pane.scheduledSend,
+                                    draft: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                text = ""
+            }
+        }
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(6) { Task { await attach(file: url) } }

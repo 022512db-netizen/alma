@@ -6,9 +6,19 @@
 
 import SwiftUI
 
-struct ScheduledSend: Equatable, Sendable {
+struct ScheduledSend: Hashable, Sendable {
     let text: String
     let at: Date
+}
+
+extension ScheduledSend {
+    /// A herdr pane's `scheduled_send` ({text, at, created_at}, ms epoch):
+    /// the same send, held by the computer for an agent chat.
+    init?(herdr j: JSONValue?) {
+        guard let j, let text = j["text"]?.string, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let at = j["at"]?.double, at > 0 else { return nil }
+        self.init(text: text, at: Date(timeIntervalSince1970: at / 1000))
+    }
 }
 
 extension ChatThread {
@@ -28,6 +38,7 @@ extension ScheduledSend {
 
 /// Text and time for the chat's send: what is set already, else "Continue"
 /// an hour from now — the case it is for is a usage limit that resets at 3pm.
+/// `draft` (the composer's words) takes the text's place when given.
 struct ScheduledSendSheet: View {
     let current: ScheduledSend?
     let schedule: (String, Date) async -> Bool
@@ -41,11 +52,11 @@ struct ScheduledSendSheet: View {
         ("30 min", 30 * 60), ("1 hour", 3600), ("3 hours", 3 * 3600), ("5 hours", 5 * 3600),
     ]
 
-    init(current: ScheduledSend?, schedule: @escaping (String, Date) async -> Bool, cancel: @escaping () -> Void) {
+    init(current: ScheduledSend?, draft: String? = nil, schedule: @escaping (String, Date) async -> Bool, cancel: @escaping () -> Void) {
         self.current = current
         self.schedule = schedule
         self.cancel = cancel
-        _text = State(initialValue: current?.text ?? String(localized: "Continue"))
+        _text = State(initialValue: draft ?? current?.text ?? String(localized: "Continue"))
         _at = State(initialValue: current?.at ?? Date().addingTimeInterval(3600))
     }
 

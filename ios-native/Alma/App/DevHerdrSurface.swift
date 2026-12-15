@@ -33,6 +33,9 @@ import SwiftUI
 /// four times a second, and its screen is the last rows of them, pushed
 /// over /ws/herdr/screen: 60 rows, or the rows the phone asks for while its
 /// keyboard is up, as a Mac's pane resized (DevScrollingPane).
+/// ALMA_DEV_HERDR_SCHEDSEND=<pane>: a scheduled send waits in that chat,
+/// two hours on; =<pane>:sheet: and its sheet opens. The stand-in keeps
+/// what PUT/DELETE /api/herdr/scheduled-send set, in the snapshot.
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
 /// a reply follows 2.5s later and the pane is done.
@@ -1069,9 +1072,47 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     private static let coreRestart = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CORE_RESTART"] == "1"
     private var awayTabs: Set<String> = []
 
+    /// Each pane's scheduled send, as the Mac decorates its pane with it.
+    private var scheduledSends: [String: JSONValue] = {
+        guard let pane = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SCHEDSEND"]?.split(separator: ":").first else { return [:] }
+        let now = Date.now.timeIntervalSince1970 * 1000
+        return [String(pane): ["text": "Continue, then run the iPad tests once the build is green", "at": .number(now + 2 * 3_600_000), "created_at": .number(now)]]
+    }()
+
+    /// GET, PUT and DELETE /api/herdr/scheduled-send, as the Mac answers.
+    private func scheduledSendRoute(_ method: String, _ path: String, body: JSONValue?) -> (Int, JSONValue) {
+        let query = URLComponents(string: path)?.queryItems?.first { $0.name == "pane_id" }?.value
+        switch method {
+        case "PUT":
+            guard let pane = body?["pane_id"]?.string, let text = body?["text"]?.string,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let at = body?["at"]?.double else {
+                return (400, ["error": ["code": "bad_request", "message": "pane_id, text and at are required"]])
+            }
+            let send: JSONValue = ["text": .string(text), "at": .number(at), "created_at": .number(Date.now.timeIntervalSince1970 * 1000)]
+            lock.withLock { scheduledSends[pane] = send }
+            pushSnapshot()
+            return (200, ["result": send])
+        case "DELETE":
+            let gone = lock.withLock { query.flatMap { scheduledSends.removeValue(forKey: $0) } } != nil
+            pushSnapshot()
+            return (200, ["cancelled": .bool(gone)])
+        default:
+            return (200, ["result": lock.withLock { query.flatMap { scheduledSends[$0] } } ?? .null])
+        }
+    }
+
     /// The snapshot as the Mac sends it: tabs away left out.
     private var liveSnapshot: JSONValue {
-        let snap = echoSnapshot
+        var snap = echoSnapshot
+        let sends = lock.withLock { scheduledSends }
+        if !sends.isEmpty, case .object(var o) = snap {
+            o["panes"] = .array((snap["panes"]?.array ?? []).map { p in
+                guard case .object(var q) = p, let id = p["pane_id"]?.string, let send = sends[id] else { return p }
+                q["scheduled_send"] = send
+                return .object(q)
+            })
+            snap = .object(o)
+        }
         let away = lock.withLock { awayTabs }
         guard !away.isEmpty, case .object(var o) = snap else { return snap }
         o["tabs"] = .array((snap["tabs"]?.array ?? []).filter { !away.contains($0["tab_id"]?.string ?? "") })
@@ -1224,6 +1265,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         // ALMA_DEV_HERDR_APPROVAL=trust: Claude in a new folder asks to trust
         // it before it has a session, so there is no chat yet.
         let trust = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "trust"
+        if path.hasPrefix("/api/herdr/scheduled-send") {
+            let (status, json) = scheduledSendRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
+            return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: json.encoded())
+        }
         let json: JSONValue
         if path.hasPrefix("/api/workspaces/") || path.hasPrefix("/api/terminal/") {
             json = dockRoute(method, path, body: body.flatMap { JSONValue.parse($0) })

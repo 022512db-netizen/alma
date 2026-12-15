@@ -236,6 +236,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     var usageLimit: HerdrUsageLimit?
     /// Server-side scheduled auto-resume or manual snooze on this pane.
     var scheduledResume: HerdrScheduledResume?
+    /// A message the computer types in for the user at a set time
+    /// (`scheduled_send`), once the agent is free; nil when none waits.
+    var scheduledSend: ScheduledSend?
 
     func isSnoozed(at now: Date = .now) -> Bool {
         guard let sr = scheduledResume else { return false }
@@ -267,6 +270,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "auto" || $0 == "bypass" ? $0 : nil }
         usageLimit = HerdrUsageLimit(j["usage_limit"])
         scheduledResume = HerdrScheduledResume(j["scheduled_resume"])
+        scheduledSend = ScheduledSend(herdr: j["scheduled_send"])
     }
 
     /// The terminal as one key across computers (its core and its address

@@ -899,6 +899,55 @@ final class AgentsModel {
         guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
     }
 
+    /// False once the computer answered 404: an older Alma, with no
+    /// scheduled sends in agent chats. The composer stops offering one.
+    private(set) var scheduledSendSupported = true
+
+    /// Sets the pane's scheduled send (PUT /api/herdr/scheduled-send),
+    /// replacing the one there; a time already past sends it as soon as
+    /// the agent is free. It shows at once, and back as it was if refused.
+    func setScheduledSend(_ pane: HerdrPane, text: String, at: Date) async throws {
+        let body: JSONValue = .object(Self.scheduledSendBody(pane: pane.id, text: text, at: at))
+        try await changeScheduledSend(pane.id, to: ScheduledSend(text: text, at: max(at, Date()))) {
+            try await backend.put("/api/herdr/scheduled-send", json: body)
+        }
+    }
+
+    /// Drops the pane's scheduled send (DELETE /api/herdr/scheduled-send).
+    func cancelScheduledSend(_ pane: HerdrPane) async throws {
+        let path = "/api/herdr/scheduled-send" + AlmaAPI.query([("pane_id", pane.id)])
+        try await changeScheduledSend(pane.id, to: nil) { try await backend.delete(path) }
+    }
+
+    nonisolated static func scheduledSendBody(pane: String, text: String, at: Date) -> [String: JSONValue] {
+        ["pane_id": .string(pane), "text": .string(text), "at": .number((at.timeIntervalSince1970 * 1000).rounded())]
+    }
+
+    private func changeScheduledSend(_ paneID: String, to send: ScheduledSend?, _ call: () async throws -> HTTPResponse) async throws {
+        let index = snapshot.panes.firstIndex { $0.id == paneID }
+        let before = index.map { snapshot.panes[$0].scheduledSend } ?? nil
+        if let index { snapshot.panes[index].scheduledSend = send }
+        func undo() {
+            if let i = snapshot.panes.firstIndex(where: { $0.id == paneID }), snapshot.panes[i].scheduledSend == send {
+                snapshot.panes[i].scheduledSend = before
+            }
+        }
+        do {
+            let r = try await call()
+            if r.status == 404 {
+                scheduledSendSupported = false
+                throw AgentError(message: String(localized: "Update Alma on your computer to do this from here."))
+            }
+            if let e = r.json?["error"] {
+                throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string)
+            }
+            guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
+        } catch {
+            undo()
+            throw error
+        }
+    }
+
     /// Where the "Restarted" line goes: after the last chat item seen when
     /// the restart began.
     func anchorRestart(_ paneID: String, after itemID: String?) {
