@@ -18,7 +18,12 @@ export function isHeartbeatOkText(text: string): boolean {
 export function replyTextOf(message: { parts?: unknown } | undefined | null): string {
     const parts = Array.isArray(message?.parts) ? message.parts : [];
     return parts
-        .filter((p): p is { type: 'text'; text: string } => (p as { type?: string })?.type === 'text' && typeof (p as { text?: unknown }).text === 'string')
+        .filter(
+            (p): p is { type: 'text'; text: string } =>
+                (p as { type?: string })?.type === 'text' &&
+                typeof (p as { text?: unknown }).text === 'string' &&
+                !(p as { parentToolCallId?: unknown }).parentToolCallId
+        )
         .map(p => p.text)
         .join('\n')
         .trim();

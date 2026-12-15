@@ -22,5 +22,12 @@ describe('raft-bridge helpers', () => {
         expect(raftAnswerText([{ type: 'text', text: 'Working' }, { type: 'tool-AttemptCompletion', output: { result: 'All set' } }])).toBe('Working\nAll set');
         expect(raftAnswerText([{ type: 'text', text: 'All  set' }, { type: 'tool-AttemptCompletion', output: { result: 'All set' } }])).toBe('All  set');
         expect(raftAnswerText([{ type: 'tool-AttemptCompletion', output: { result: 'Only result' } }])).toBe('Only result');
+        expect(
+            raftAnswerText([
+                { type: 'text', text: 'Subagent text', parentToolCallId: 'tc_1' },
+                { type: 'tool-AttemptCompletion', parentToolCallId: 'tc_1', output: { result: 'Subagent done' } },
+                { type: 'text', text: 'Main answer.' },
+            ])
+        ).toBe('Main answer.');
     });
 });

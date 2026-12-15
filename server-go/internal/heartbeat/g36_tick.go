@@ -1053,7 +1053,7 @@ func (s *Service) handleResponse(threadID string, usedToolModel bool, lastMessag
 	var texts []string
 	if parts, ok := msg.Val("parts").([]any); ok {
 		for _, p := range parts {
-			if po, ok := jsonx.AsObject(p); ok && po.Val("type") == "text" {
+			if po, ok := jsonx.AsObject(p); ok && !jsonx.Truthy(po.Val("parentToolCallId")) && po.Val("type") == "text" {
 				texts = append(texts, jsStr(po.Get("text")))
 			}
 		}

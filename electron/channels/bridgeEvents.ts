@@ -3,6 +3,7 @@ export interface BridgeDeltaPart {
     text?: string;
     toolName?: string;
     toolInvocation?: { toolName?: string };
+    parentToolCallId?: string;
 }
 
 export interface BridgeMessageDelta {
@@ -33,6 +34,7 @@ export function toBridgeMessageDelta(value: unknown): BridgeMessageDelta | null 
                   text: typeof part.text === 'string' ? part.text : undefined,
                   toolName: typeof part.toolName === 'string' ? part.toolName : undefined,
                   toolInvocation: toolInvocation ? { toolName: typeof toolInvocation.toolName === 'string' ? toolInvocation.toolName : undefined } : undefined,
+                  parentToolCallId: typeof part.parentToolCallId === 'string' && part.parentToolCallId ? part.parentToolCallId : undefined,
               }
             : undefined,
     };
@@ -75,7 +77,7 @@ export function bridgeDeltaText(delta: BridgeMessageDelta): string {
     if (delta.type === 'text_append' && isReplyTextPartType(delta.partType)) return delta.text ?? '';
     if (delta.type === 'text-delta') return delta.textDelta ?? '';
     // part_add carries a new text part with its first chunk; later chunks come as text_append.
-    if (delta.type === 'part_add' && isReplyTextPartType(delta.part?.type)) return delta.part?.text ?? '';
+    if (delta.type === 'part_add' && !delta.part?.parentToolCallId && isReplyTextPartType(delta.part?.type)) return delta.part?.text ?? '';
     return '';
 }
 
@@ -95,7 +97,15 @@ export function bridgeFrameText(message: unknown): string {
     if (!isBridgeRecord(message) || !Array.isArray(message.parts)) return '';
     let text = '';
     for (const part of message.parts) {
-        if (isBridgeRecord(part) && typeof part.type === 'string' && isReplyTextPartType(part.type) && typeof part.text === 'string') text += part.text;
+        if (
+            isBridgeRecord(part) &&
+            !part.parentToolCallId &&
+            typeof part.type === 'string' &&
+            isReplyTextPartType(part.type) &&
+            typeof part.text === 'string'
+        ) {
+            text += part.text;
+        }
     }
     return text;
 }
@@ -105,7 +115,7 @@ export function bridgeFrameText(message: unknown): string {
  * an assistant message's text that is not yet counted joins the reply.
  */
 export function addBridgeFrameText(gen: BridgeReplyText, row: unknown): void {
-    if (!isBridgeRecord(row) || typeof row.id !== 'string' || !isBridgeRecord(row.message) || row.message.role !== 'assistant') return;
+    if (!isBridgeRecord(row) || row.parentToolCallId || typeof row.id !== 'string' || !isBridgeRecord(row.message) || row.message.role !== 'assistant') return;
     const text = bridgeFrameText(row.message);
     gen.countedText ??= new Map();
     const counted = gen.countedText.get(row.id) ?? '';
@@ -113,4 +123,88 @@ export function addBridgeFrameText(gen: BridgeReplyText, row: unknown): void {
     if (text.length <= counted.length || !text.startsWith(counted)) return;
     gen.accumulatedText += text.slice(counted.length);
     gen.countedText.set(row.id, text);
+}
+
+/** True when a chat_messages row belongs to a subagent (non-empty parentToolCallId). */
+export function isSubagentRow(row: unknown): boolean {
+    return isBridgeRecord(row) && Boolean(row.parentToolCallId || row.parent_tool_call_id);
+}
+
+/** Parent threadId carried on a subagent_message_* WS event payload, if any. */
+export function subagentEventThreadId(data: unknown): string | null {
+    if (!isBridgeRecord(data) || !isBridgeRecord(data.context)) return null;
+    return typeof data.context.threadId === 'string' && data.context.threadId ? data.context.threadId : null;
+}
+
+/**
+ * Resolve the target top-level assistant row from getMessagesByThreadId(threadId):
+ * when assistantMessageId is set, prefer that exact non-subagent assistant row;
+ * otherwise fall back to the last non-subagent assistant row in the thread.
+ */
+export function findTopLevelAssistantRow<T extends { id?: unknown; parentToolCallId?: unknown; message?: unknown }>(
+    messages: readonly T[],
+    assistantMessageId?: string
+): T | undefined {
+    const isTopLevelAssistant = (row: T): boolean => {
+        if (isSubagentRow(row)) return false;
+        try {
+            const msg = typeof row.message === 'string' ? JSON.parse(row.message) : row.message;
+            return isBridgeRecord(msg) && msg.role === 'assistant';
+        } catch {
+            return false;
+        }
+    };
+    if (assistantMessageId) {
+        const byId = messages.find(m => m.id === assistantMessageId && isTopLevelAssistant(m));
+        if (byId) return byId;
+    }
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (isTopLevelAssistant(messages[i])) return messages[i];
+    }
+    return undefined;
+}
+
+/** Extract top-level reply text parts from a parsed UIMessage, skipping subagent-nested parts. */
+export function extractTopLevelText(msg: unknown, includeOutputText = false): string {
+    if (!isBridgeRecord(msg) || !Array.isArray(msg.parts)) return '';
+    const texts: string[] = [];
+    for (const p of msg.parts) {
+        if (!isBridgeRecord(p) || p.parentToolCallId) continue;
+        const type = typeof p.type === 'string' ? p.type : undefined;
+        if (type === 'text' || (includeOutputText && type === 'output_text')) {
+            if (typeof p.text === 'string') texts.push(p.text);
+            else if (!includeOutputText) texts.push('');
+        }
+    }
+    return texts.join('\n').trim();
+}
+
+/**
+ * Bounded FIFO set of delivered (threadId, assistantMessageId) pairs so duplicate
+ * generation_completed events for the same message are suppressed while distinct
+ * follow-up turns (e.g. background-subagent auto-resume) on the same thread still deliver.
+ */
+export class DeliveredMessageTracker {
+    private keys = new Set<string>();
+    constructor(private readonly cap = 512) {}
+
+    private key(threadId: string, messageId: string): string {
+        return `${threadId}\0${messageId}`;
+    }
+
+    has(threadId: string, messageId: string | undefined): boolean {
+        return !!messageId && this.keys.has(this.key(threadId, messageId));
+    }
+
+    mark(threadId: string, messageId: string | undefined): boolean {
+        if (!messageId) return true;
+        const k = this.key(threadId, messageId);
+        if (this.keys.has(k)) return false;
+        if (this.keys.size >= this.cap) {
+            const oldest = this.keys.values().next().value;
+            if (oldest !== undefined) this.keys.delete(oldest);
+        }
+        this.keys.add(k);
+        return true;
+    }
 }

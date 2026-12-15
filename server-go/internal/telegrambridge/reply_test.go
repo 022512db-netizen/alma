@@ -86,4 +86,19 @@ func TestReplyAssembly(t *testing.T) {
 			}
 		}
 	})
+	t.Run("ignores subagent rows and nested parentToolCallId parts", func(t *testing.T) {
+		g := &gen{}
+		g.addFrameText(parseObj(t, `{"id":"sub1","parentToolCallId":"tc_1","message":{"role":"assistant","parts":[{"type":"text","text":"subagent"}]}}`))
+		g.addFrameText(parseObj(t, `{"id":"a1","message":{"role":"assistant","parts":[{"type":"text","text":"Main "},{"type":"text","text":"nested","parentToolCallId":"tc_1"}]}}`))
+		if got := deltaText(parseObj(t, `{"type":"part_add","part":{"type":"text","text":"nested","parentToolCallId":"tc_1"}}`)); got != "" {
+			t.Fatalf("nested part_add delta not ignored: %q", got)
+		}
+		if g.accumulatedText != "Main " {
+			t.Fatalf("got %q want %q", g.accumulatedText, "Main ")
+		}
+		msg := parseObj(t, `{"role":"assistant","parts":[{"type":"text","text":"nested","parentToolCallId":"tc_1"},{"type":"text","text":"Final"}]}`)
+		if got := textOf(msg, true); got != "Final" {
+			t.Fatalf("textOf leaked nested part: %q", got)
+		}
+	})
 }

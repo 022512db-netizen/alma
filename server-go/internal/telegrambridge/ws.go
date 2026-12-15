@@ -24,14 +24,16 @@ type Bot struct {
 	// own is Go's own bot's state (owned.go); nil for a bot Node handed over.
 	own *ownedState
 
-	mu            sync.Mutex
-	gens          map[string]*gen     // activeGenerations: threadId → generation
-	recentlySent  map[string]bool     // recentlySentThreads (30 s dedup guard)
-	steered       map[string]int64    // steeredThreads: threadId → steer time (ms)
-	lastDelivered map[string]string   // lastDeliveredAssistantMsgId
-	recentMsgs    map[string]int64    // recentlySentMessages: "chatId:text[:100]" → time (ms)
-	staleRetry    map[string]int      // staleIdRetryCount
-	modelCache    map[string][]string // modelSelectCache: providerId → model ids
+	mu             sync.Mutex
+	gens           map[string]*gen     // activeGenerations: threadId → generation
+	recentlySent   map[string]bool     // recentlySentThreads (30 s dedup guard when assistantMessageId is empty)
+	steered        map[string]int64    // steeredThreads: threadId → steer time (ms)
+	lastDelivered  map[string]string   // lastDeliveredAssistantMsgId
+	deliveredMsgs  map[string]bool     // threadId\x00messageId keys already delivered
+	deliveredOrder []string            // FIFO eviction order for deliveredMsgs
+	recentMsgs     map[string]int64    // recentlySentMessages: "chatId:text[:100]" → time (ms)
+	staleRetry     map[string]int      // staleIdRetryCount
+	modelCache     map[string][]string // modelSelectCache: providerId → model ids
 
 	det   detector   // the group detection queue (detect.go)
 	sent  sentiment  // reactions, emotion and stickers (sentiment.go)
@@ -50,11 +52,12 @@ func newBot(s *Service, id string) *Bot {
 	}
 	return &Bot{
 		groups: groups,
-		s: s, id: id, ctx: ctx, cancel: cancel,
+		s:      s, id: id, ctx: ctx, cancel: cancel,
 		gens:          map[string]*gen{},
 		recentlySent:  map[string]bool{},
 		steered:       map[string]int64{},
 		lastDelivered: map[string]string{},
+		deliveredMsgs: map[string]bool{},
 		recentMsgs:    map[string]int64{},
 		staleRetry:    map[string]int{},
 		modelCache:    map[string][]string{},
@@ -89,6 +92,43 @@ func laterDelete[V any](b *Bot, m map[string]V, k string, d time.Duration) {
 		delete(m, k)
 		b.mu.Unlock()
 	})
+}
+
+const deliveredCap = 512
+
+func deliveredKey(threadID, messageID string) string {
+	return threadID + "\x00" + messageID
+}
+
+// isDeliveredLocked reports whether messageID was already delivered on threadID.
+// Caller must hold b.mu.
+func (b *Bot) isDeliveredLocked(threadID, messageID string) bool {
+	if messageID == "" {
+		return false
+	}
+	return b.deliveredMsgs[deliveredKey(threadID, messageID)] || b.lastDelivered[threadID] == messageID
+}
+
+// markDeliveredLocked records messageID as delivered on threadID (bounded FIFO).
+// Caller must hold b.mu.
+func (b *Bot) markDeliveredLocked(threadID, messageID string) {
+	if messageID == "" {
+		return
+	}
+	b.lastDelivered[threadID] = messageID
+	k := deliveredKey(threadID, messageID)
+	if b.deliveredMsgs == nil {
+		b.deliveredMsgs = map[string]bool{}
+	}
+	if b.deliveredMsgs[k] {
+		return
+	}
+	b.deliveredMsgs[k] = true
+	b.deliveredOrder = append(b.deliveredOrder, k)
+	if len(b.deliveredOrder) > deliveredCap {
+		delete(b.deliveredMsgs, b.deliveredOrder[0])
+		b.deliveredOrder = b.deliveredOrder[1:]
+	}
 }
 
 func (b *Bot) markRecentlySent(threadID string) {

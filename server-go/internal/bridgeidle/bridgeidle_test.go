@@ -57,3 +57,31 @@ func TestG405TurnReply(t *testing.T) {
 		t.Fatalf("empty thread: msg %v stale %v err %v", msg, stale, err)
 	}
 }
+
+func TestTurnReplySkipsSubagentRows(t *testing.T) {
+	db := routetest.DB(t, schema)
+	add := func(id, role, text, ts, parentToolCallID string) {
+		t.Helper()
+		msg := `{"id":"` + id + `","role":"` + role + `","parts":[{"type":"text","text":"` + text + `"}]}`
+		var ptc any
+		if parentToolCallID != "" {
+			ptc = parentToolCallID
+		}
+		if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, parent_tool_call_id, message, timestamp, created_at, updated_at) VALUES (?, 't1', ?, ?, ?, ?, ?)`, id, ptc, msg, ts, ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("u1", "user", "first", "2026-12-12T01:00:00.000Z", "")
+	add("a1", "assistant", "Main answer", "2026-12-12T01:00:01.000Z", "")
+	add("sub1", "assistant", "Subagent answer", "2026-12-12T01:05:00.000Z", "tc_sub_1")
+	id, msg, stale, err := TurnReplyRow(db, "t1")
+	if err != nil || stale || id != "a1" || msg == nil || msg.Val("id") != "a1" {
+		t.Fatalf("subagent row selected: id=%q msg=%v stale=%v err=%v", id, msg, stale, err)
+	}
+	add("u2", "user", "second", "2026-12-12T01:10:00.000Z", "")
+	add("sub2", "assistant", "Subagent only", "2026-12-12T01:10:05.000Z", "tc_sub_2")
+	id, msg, stale, err = TurnReplyRow(db, "t1")
+	if err != nil || !stale || id != "" || msg != nil {
+		t.Fatalf("subagent row masked stale turn: id=%q msg=%v stale=%v err=%v", id, msg, stale, err)
+	}
+}

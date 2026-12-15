@@ -98,3 +98,66 @@ describe('Feishu reply in a new topic (replyInThread)', () => {
         expect(mocks.setActiveThread).toHaveBeenCalledWith(expect.any(String), 'c1', 'group:topic:omt_new', 't1');
     });
 });
+
+describe('Feishu subagent reply isolation', () => {
+    it('delivers the main assistant reply instead of a newer subagent row (Discord: smithereens)', async () => {
+        const { b, bot } = fixture();
+        mocks.messages.mockReturnValue([
+            { id: 'u1', message: { role: 'user', parts: [{ type: 'text', text: '核对退款路径' }] } },
+            {
+                id: 'a1',
+                message: {
+                    role: 'assistant',
+                    parts: [
+                        { type: 'text', text: '我会把实际退款动作和订单详情文案分开核对。' },
+                        { type: 'tool-Task', toolCallId: 'tc_sub_1' },
+                        { type: 'text', text: '子代理内部思考', parentToolCallId: 'tc_sub_1' },
+                        { type: 'text', text: '有，代码能确认的一类是青春 App / 连锁小程序先支付成功，再异步补建门店收银单。' },
+                    ],
+                },
+            },
+            {
+                id: 'sub1',
+                parentToolCallId: 'tc_sub_1',
+                message: { role: 'assistant', parts: [{ type: 'text', text: 'Researcher 内部调研结果：不应直接发给飞书用户' }] },
+            },
+        ]);
+        await b.handleGenerationCompleted({ threadId: 't1', assistantMessageId: 'a1' });
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledTimes(1);
+        expect(bot.sendMessageWithOutcome).toHaveBeenCalledWith(
+            'c1',
+            '我会把实际退款动作和订单详情文案分开核对。\n有，代码能确认的一类是青春 App / 连锁小程序先支付成功，再异步补建门店收银单。',
+            undefined,
+            undefined
+        );
+    });
+
+    it('delivers a distinct follow-up assistantMessageId on the same thread within 60s and deduplicates retries', async () => {
+        const { b, bot } = fixture();
+        b.activeGenerations.delete('t1');
+        const sqlite = {
+            prepare: () => ({ get: () => ({ external_chat_id: 'c1', external_user_id: 'u1' }) }),
+        };
+        const { databaseService } = await import('../database-sqlite');
+        (databaseService as any).getSqlite = () => sqlite;
+        mocks.messages.mockReturnValue([
+            { id: 'a1', message: { role: 'assistant', parts: [{ type: 'text', text: 'First turn answer' }] } },
+            { id: 'a2', message: { role: 'assistant', parts: [{ type: 'text', text: 'Background agent follow-up' }] } },
+        ]);
+        await b.handleGenerationCompleted({ threadId: 't1', assistantMessageId: 'a1' });
+        await b.handleGenerationCompleted({ threadId: 't1', assistantMessageId: 'a1' });
+        await b.handleGenerationCompleted({ threadId: 't1', assistantMessageId: 'a2' });
+        expect(bot.sendMessage).toHaveBeenCalledTimes(2);
+        expect(bot.sendMessage).toHaveBeenNthCalledWith(1, 'c1', 'First turn answer');
+        expect(bot.sendMessage).toHaveBeenNthCalledWith(2, 'c1', 'Background agent follow-up');
+    });
+
+    it('refreshes lastActivity when subagent_message_delta arrives for an active turn', () => {
+        const { b, ws } = fixture();
+        const gen = b.activeGenerations.get('t1');
+        gen.generationTimer = {} as any;
+        gen.lastActivity = 1000;
+        ws('subagent_message_delta', { context: { threadId: 't1', parentToolCallId: 'tc_sub_1' }, deltas: [] });
+        expect(gen.lastActivity).toBeGreaterThan(1000);
+    });
+});

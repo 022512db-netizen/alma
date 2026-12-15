@@ -16,7 +16,7 @@ import { WeixinBot, type WeixinSettings, type MediaAttachment, type WeixinReply 
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
-import { addBridgeDeltaText, addBridgeFrameText, toBridgeMessageDelta } from './bridgeEvents';
+import { addBridgeDeltaText, addBridgeFrameText, findTopLevelAssistantRow, isSubagentRow, subagentEventThreadId, toBridgeMessageDelta } from './bridgeEvents';
 import { goWeixinBrain } from './go-brain-wire';
 
 /**
@@ -143,7 +143,7 @@ function buildWeixinParts(text: string, media?: MediaAttachment[]): Array<Record
  * and whether the personal agent posted it (metadata.personal message/routine).
  */
 export function weixinBackgroundPost(row: unknown): { id: string; personal: boolean } | undefined {
-    if (!row || typeof row !== 'object') return undefined;
+    if (!row || typeof row !== 'object' || isSubagentRow(row)) return undefined;
     const r = row as Record<string, any>;
     const msg = r.message && typeof r.message === 'object' ? (r.message as Record<string, any>) : undefined;
     if (typeof r.id !== 'string' || !r.id || msg?.role !== 'assistant') return undefined;
@@ -853,6 +853,14 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 if (post && typeof msg.data?.threadId === 'string') this.handleBackgroundPost(msg.data.threadId, post);
                 break;
             }
+            case 'subagent_message_added':
+            case 'subagent_message_delta':
+            case 'subagent_message_completed': {
+                const subTid = subagentEventThreadId(msg.data);
+                const gen = subTid ? this.pendingGenerations.get(subTid) : undefined;
+                if (gen) gen.lastActivity = Date.now();
+                break;
+            }
             case 'generation_completed':
                 this.handleGenerationCompleted(msg.data as any);
                 break;
@@ -961,7 +969,10 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
     }
 
     private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
-        if (data.assistantMessageId && this.lastDeliveredAssistantMsgId.get(data.threadId) === data.assistantMessageId) {
+        if (
+            data.assistantMessageId &&
+            (this.forwardedMessageIds.has(data.assistantMessageId) || this.lastDeliveredAssistantMsgId.get(data.threadId) === data.assistantMessageId)
+        ) {
             debugLog('[WeixinBridge] Assistant message already delivered, skipping:', data.assistantMessageId);
             return;
         }
@@ -987,14 +998,10 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         // Read the assistant's full message from DB to extract text and media files
         try {
             const messages = databaseService.getMessagesByThreadId(data.threadId);
-            // The turn's own message when the server names it: a "last assistant"
-            // guess can land on an older turn while this one is still writing.
-            const lastAssistant =
-                (data.assistantMessageId && messages.find((m: any) => m.id === data.assistantMessageId)) ||
-                [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+            // The turn's own top-level message when the server names it (never a
+            // subagent row): a "last assistant" guess can land on a subagent row
+            // or an older turn while this one is still writing.
+            const lastAssistant = findTopLevelAssistantRow(messages, data.assistantMessageId);
             if (lastAssistant) {
                 this.markDelivered(data.threadId, String(lastAssistant.id));
                 // A steer that landed before this answer was folded into it: no
@@ -1002,7 +1009,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 // (The server stores a folded steer as `user-steer-*`; a steer that
                 // raced the end of the turn is not in the thread yet.)
                 if (this.steeredThreads.has(data.threadId)) {
-                    const isUser = (m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message)?.role === 'user';
+                    const isUser = (m: any) => !isSubagentRow(m) && (typeof m.message === 'string' ? JSON.parse(m.message) : m.message)?.role === 'user';
                     const lastUserIdx = messages.reduce((acc: number, m: any, i: number) => (isUser(m) ? i : acc), -1);
                     const lastUser: any = messages[lastUserIdx];
                     if (lastUser && String(lastUser.id).startsWith('user-steer-') && lastUserIdx < messages.indexOf(lastAssistant)) {
@@ -1016,13 +1023,15 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
                 // missed parts (late deltas, other part types), so it is only
                 // the fallback.
                 const storedText = parts
-                    .filter((p: any) => (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
+                    .filter((p: any) => !p.parentToolCallId && (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
                     .map((p: any) => p.text)
                     .join('\n')
                     .trim();
                 // A turn that ends with AttemptCompletion carries its answer in the
                 // tool output, not in a text part — without this WeChat got nothing.
-                const completionPart = parts.find((p: any) => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
+                const completionPart = parts.find(
+                    (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string'
+                );
                 const completionText = completionPart ? String(completionPart.output.result).trim() : '';
                 const fullText =
                     completionText && !squashWhitespace(storedText).includes(squashWhitespace(completionText))
@@ -1196,7 +1205,7 @@ TEXT FORMATTING: WeChat does NOT render Markdown. Keep responses in plain text. 
         let id = data.assistantMessageId;
         if (!id) {
             const messages = databaseService.getMessagesByThreadId(data.threadId);
-            const last = [...messages].reverse().find((m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message)?.role === 'assistant');
+            const last = findTopLevelAssistantRow(messages);
             id = last ? String(last.id) : undefined;
         }
         if (!id || !this.markDelivered(data.threadId, id)) return undefined;

@@ -958,10 +958,10 @@ func (b *bridge) threadMessages(threadID string) ([]storedMessage, error) {
 	out := make([]storedMessage, 0, len(rows))
 	for _, r := range rows {
 		ro, _ := jsonx.AsObject(r)
-		var msg any
-		if ro != nil {
-			msg = ro.Val("message")
+		if ro == nil || jsonx.Truthy(ro.Val("parentToolCallId")) {
+			continue
 		}
+		msg := ro.Val("message")
 		if s, ok := msg.(string); ok {
 			v, err := jsonx.Parse([]byte(s))
 			if err != nil {
@@ -970,10 +970,7 @@ func (b *bridge) threadMessages(threadID string) ([]storedMessage, error) {
 			msg = v
 		}
 		m, _ := jsonx.AsObject(msg)
-		var id string
-		if ro != nil {
-			id = jsonx.ToString(ro.Val("id"))
-		}
+		id := jsonx.ToString(ro.Val("id"))
 		out = append(out, storedMessage{id: id, msg: m})
 	}
 	return out, nil

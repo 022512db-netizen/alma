@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { addBridgeDeltaText, addBridgeFrameText, isBridgeRecord, summarizeBridgeError, toBridgeMessageDelta, type BridgeReplyText } from './bridgeEvents';
+import {
+    DeliveredMessageTracker,
+    addBridgeDeltaText,
+    addBridgeFrameText,
+    bridgeDeltaText,
+    extractTopLevelText,
+    findTopLevelAssistantRow,
+    isBridgeRecord,
+    isSubagentRow,
+    subagentEventThreadId,
+    summarizeBridgeError,
+    toBridgeMessageDelta,
+    type BridgeReplyText,
+} from './bridgeEvents';
 
 describe('bridge delivery event decoding', () => {
     it.each([null, undefined, [], 'text', 42, false])('rejects non-object deltas %s', value => {
@@ -89,5 +102,93 @@ describe('bot reply assembly', () => {
         addBridgeFrameText(gen, firstRow('a2', 'After '));
         append(gen, 'a2', 'it.');
         expect(gen.accumulatedText).toBe('Before the tool.After it.');
+    });
+    it('ignores subagent rows and nested parentToolCallId parts in frames and deltas', () => {
+        const gen: BridgeReplyText = { accumulatedText: '' };
+        addBridgeFrameText(gen, {
+            id: 'sub1',
+            threadId: 't1',
+            parentToolCallId: 'call_task_1',
+            message: { id: 'sub1', role: 'assistant', parts: [{ type: 'text', text: 'Subagent output' }] },
+        });
+        addBridgeFrameText(gen, {
+            id: 'a1',
+            threadId: 't1',
+            message: {
+                id: 'a1',
+                role: 'assistant',
+                parts: [
+                    { type: 'text', text: 'Main ' },
+                    { type: 'text', text: 'nested subagent text', parentToolCallId: 'call_task_1' },
+                ],
+            },
+        });
+        const nestedDelta = toBridgeMessageDelta({
+            type: 'part_add',
+            part: { type: 'text', text: 'Nested delta', parentToolCallId: 'call_task_1' },
+        })!;
+        expect(bridgeDeltaText(nestedDelta)).toBe('');
+        addBridgeDeltaText(gen, 'a1', nestedDelta);
+        append(gen, 'a1', 'reply.');
+        expect(gen.accumulatedText).toBe('Main reply.');
+    });
+});
+
+describe('subagent row and part helpers', () => {
+    it('detects subagent rows by camelCase or snake_case parent tool call id', () => {
+        expect(isSubagentRow({ id: 'a1' })).toBe(false);
+        expect(isSubagentRow({ id: 's1', parentToolCallId: 'tc_1' })).toBe(true);
+        expect(isSubagentRow({ id: 's2', parent_tool_call_id: 'tc_2' })).toBe(true);
+    });
+
+    it('finds the top-level assistant row and skips newer subagent rows', () => {
+        const rows = [
+            { id: 'u1', message: { role: 'user', parts: [{ type: 'text', text: 'hi' }] } },
+            { id: 'a1', message: { role: 'assistant', parts: [{ type: 'text', text: 'Main answer' }] } },
+            { id: 's1', parentToolCallId: 'tc_1', message: { role: 'assistant', parts: [{ type: 'text', text: 'Researcher 1' }] } },
+            { id: 's2', parent_tool_call_id: 'tc_2', message: { role: 'assistant', parts: [{ type: 'text', text: 'Researcher 2' }] } },
+        ];
+        expect(findTopLevelAssistantRow(rows)?.id).toBe('a1');
+        expect(findTopLevelAssistantRow(rows, 'a1')?.id).toBe('a1');
+        expect(findTopLevelAssistantRow(rows, 's2')?.id).toBe('a1');
+    });
+
+    it('prefers an explicit top-level assistantMessageId over a later top-level assistant row', () => {
+        const rows = [
+            { id: 'a1', message: { role: 'assistant', parts: [{ type: 'text', text: 'First answer' }] } },
+            { id: 'a2', message: { role: 'assistant', parts: [{ type: 'text', text: 'Second answer' }] } },
+        ];
+        expect(findTopLevelAssistantRow(rows, 'a1')?.id).toBe('a1');
+        expect(findTopLevelAssistantRow(rows, 'a2')?.id).toBe('a2');
+    });
+
+    it('extracts only top-level text parts', () => {
+        const msg = {
+            role: 'assistant',
+            parts: [
+                { type: 'text', text: 'Part 1' },
+                { type: 'text', text: 'Subagent note', parentToolCallId: 'tc_1' },
+                { type: 'output_text', text: 'Part 2' },
+            ],
+        };
+        expect(extractTopLevelText(msg)).toBe('Part 1');
+        expect(extractTopLevelText(msg, true)).toBe('Part 1\nPart 2');
+    });
+
+    it('extracts the parent threadId from subagent_message_* events', () => {
+        expect(subagentEventThreadId({ context: { threadId: 't1', parentToolCallId: 'tc_1' } })).toBe('t1');
+        expect(subagentEventThreadId({ threadId: 't1' })).toBeNull();
+    });
+
+    it('tracks delivered assistant messages per thread with bounded eviction', () => {
+        const tracker = new DeliveredMessageTracker(2);
+        expect(tracker.mark('t1', 'a1')).toBe(true);
+        expect(tracker.mark('t1', 'a1')).toBe(false);
+        expect(tracker.has('t1', 'a1')).toBe(true);
+        expect(tracker.mark('t1', 'a2')).toBe(true);
+        expect(tracker.mark('t1', 'a3')).toBe(true);
+        expect(tracker.has('t1', 'a1')).toBe(false);
+        expect(tracker.has('t1', 'a2')).toBe(true);
+        expect(tracker.has('t1', 'a3')).toBe(true);
     });
 });

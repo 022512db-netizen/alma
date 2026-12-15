@@ -34,6 +34,11 @@ func TestG284AnswerText(t *testing.T) {
 		{[]any{p("type", "text", "text", "Working"), p("type", "tool-AttemptCompletion", "output", p("result", "All set"))}, "Working\nAll set"},
 		{[]any{p("type", "text", "text", "All  set"), p("type", "tool-AttemptCompletion", "output", p("result", "All set"))}, "All  set"},
 		{[]any{p("type", "tool-AttemptCompletion", "output", p("result", "Only result"))}, "Only result"},
+		{[]any{
+			p("type", "text", "text", "Subagent text", "parentToolCallId", "tc_1"),
+			p("type", "tool-AttemptCompletion", "parentToolCallId", "tc_1", "output", p("result", "Subagent done")),
+			p("type", "text", "text", "Main answer."),
+		}, "Main answer."},
 	} {
 		if got := answerText(c.parts); got != c.want {
 			t.Errorf("%s: %q, want %q", jsonx.MarshalString(c.parts), got, c.want)

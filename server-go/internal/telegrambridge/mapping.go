@@ -193,16 +193,29 @@ func (b *Bot) createThread(title string, model, workspaceID, parentThreadID any)
 // turnReply is the watchdog's lastAssistant (G405, bridgeidle.TurnReply):
 // stale when the thread's last reply is an earlier turn's.
 func (b *Bot) turnReply(threadID string) (*jsonx.Object, bool, error) {
-	db, err := b.db()
-	if err != nil {
-		return nil, false, err
-	}
-	return bridgeidle.TurnReply(db, threadID)
+	_, msg, stale, err := b.turnReplyRow(threadID)
+	return msg, stale, err
 }
 
-// lastAssistant is [...getMessagesByThreadId(threadId)].reverse().find(role === 'assistant'):
+// turnReplyRow is turnReply plus the matched row's id.
+func (b *Bot) turnReplyRow(threadID string) (string, *jsonx.Object, bool, error) {
+	db, err := b.db()
+	if err != nil {
+		return "", nil, false, err
+	}
+	return bridgeidle.TurnReplyRow(db, threadID)
+}
+
+// lastAssistant is the thread's last top-level (non-subagent) assistant row:
 // the row's id and its message.
 func (b *Bot) lastAssistant(threadID string) (string, *jsonx.Object, error) {
+	return b.assistantMessage(threadID, "")
+}
+
+// assistantMessage returns the named top-level assistant row when
+// assistantMessageID is set (ignoring subagent rows with parentToolCallId),
+// falling back to the thread's last top-level assistant row.
+func (b *Bot) assistantMessage(threadID, assistantMessageID string) (string, *jsonx.Object, error) {
 	db, err := b.db()
 	if err != nil {
 		return "", nil, err
@@ -211,15 +224,34 @@ func (b *Bot) lastAssistant(threadID string) (string, *jsonx.Object, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		msg := get(rows[i], "message")
+	parse := func(row any) (string, *jsonx.Object, bool) {
+		if jsonx.Truthy(get(row, "parentToolCallId")) {
+			return "", nil, false
+		}
+		msg := get(row, "message")
 		if s, ok := msg.(string); ok {
 			if v, err := jsonx.Parse([]byte(s)); err == nil {
 				msg = v
 			}
 		}
 		if m, ok := jsonx.AsObject(msg); ok && m.Val("role") == "assistant" {
-			return jsonx.ToString(get(rows[i], "id")), m, nil
+			return jsonx.ToString(get(row, "id")), m, true
+		}
+		return "", nil, false
+	}
+	if assistantMessageID != "" {
+		for _, r := range rows {
+			if jsonx.ToString(get(r, "id")) != assistantMessageID {
+				continue
+			}
+			if id, m, ok := parse(r); ok {
+				return id, m, nil
+			}
+		}
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if id, m, ok := parse(rows[i]); ok {
+			return id, m, nil
 		}
 	}
 	return "", nil, nil

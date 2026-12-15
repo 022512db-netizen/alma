@@ -18,10 +18,12 @@ type Bot struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 
-	mu           sync.Mutex
-	gens         map[string]*gen // activeGenerations: threadId → generation
-	genSeq       int64           // the Map's insertion order
-	recentlySent map[string]bool // recentlySentThreads
+	mu             sync.Mutex
+	gens           map[string]*gen // activeGenerations: threadId → generation
+	genSeq         int64           // the Map's insertion order
+	recentlySent   map[string]bool // recentlySentThreads (guard when assistantMessageId is empty)
+	deliveredMsgs  map[string]bool // threadId\x00messageId keys already delivered
+	deliveredOrder []string        // FIFO eviction order for deliveredMsgs
 
 	wsMu   sync.Mutex
 	wsOpen bool
@@ -46,9 +48,10 @@ func newBot(s *Service, id, platform string) *Bot {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Bot{
 		s: s, id: id, platform: platform, ctx: ctx, cancel: cancel,
-		gens:         map[string]*gen{},
-		recentlySent: map[string]bool{},
-		wsOut:        make(chan []byte, 256),
+		gens:          map[string]*gen{},
+		recentlySent:  map[string]bool{},
+		deliveredMsgs: map[string]bool{},
+		wsOut:         make(chan []byte, 256),
 	}
 }
 
@@ -83,6 +86,42 @@ func (b *Bot) setGen(threadID string, g *gen) {
 		g.seq = b.genSeq
 	}
 	b.gens[threadID] = g
+}
+
+const deliveredCap = 512
+
+func deliveredKey(threadID, messageID string) string {
+	return threadID + "\x00" + messageID
+}
+
+// isDeliveredLocked reports whether messageID was already delivered on threadID.
+// Caller must hold b.mu.
+func (b *Bot) isDeliveredLocked(threadID, messageID string) bool {
+	if messageID == "" {
+		return false
+	}
+	return b.deliveredMsgs[deliveredKey(threadID, messageID)]
+}
+
+// markDeliveredLocked records messageID as delivered on threadID (bounded FIFO).
+// Caller must hold b.mu.
+func (b *Bot) markDeliveredLocked(threadID, messageID string) {
+	if messageID == "" {
+		return
+	}
+	k := deliveredKey(threadID, messageID)
+	if b.deliveredMsgs == nil {
+		b.deliveredMsgs = map[string]bool{}
+	}
+	if b.deliveredMsgs[k] {
+		return
+	}
+	b.deliveredMsgs[k] = true
+	b.deliveredOrder = append(b.deliveredOrder, k)
+	if len(b.deliveredOrder) > deliveredCap {
+		delete(b.deliveredMsgs, b.deliveredOrder[0])
+		b.deliveredOrder = b.deliveredOrder[1:]
+	}
 }
 
 // laterDelete is setTimeout(() => m.delete(k), d).

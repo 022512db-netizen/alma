@@ -333,7 +333,7 @@ func imageToSend(ps []any) (send, ok bool) {
 			}
 			continue
 		}
-		if o.Val("type") != "file" {
+		if jsonx.Truthy(o.Val("parentToolCallId")) || o.Val("type") != "file" {
 			continue
 		}
 		mt := o.Val("mediaType")
@@ -411,10 +411,14 @@ func toolFileToSend(ps []any, home string) (send, ok bool) {
 // or 'images' when the turn's last assistant message has nothing to send;
 // nil when Node is to answer (it sends, or would throw).
 func (b *Bot) mediaLocal(threadID string, withFiles bool) (result *jsonx.Object) {
+	return b.mediaLocalFor(threadID, "", withFiles)
+}
+
+func (b *Bot) mediaLocalFor(threadID, assistantMessageID string, withFiles bool) (result *jsonx.Object) {
 	if nodeChannel() {
 		return nil
 	}
-	_, msg, err := b.lastAssistant(threadID)
+	_, msg, err := b.assistantMessage(threadID, assistantMessageID)
 	if err != nil {
 		return nil
 	}

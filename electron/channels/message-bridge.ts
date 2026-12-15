@@ -72,7 +72,18 @@ import { databaseService } from '../database-sqlite';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
 import { transcribeCloud } from '../speech';
-import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, isBridgeRecord, toBridgeMessageDelta, type BridgeMessageDelta } from './bridgeEvents';
+import {
+    DeliveredMessageTracker,
+    addBridgeDeltaText,
+    addBridgeFrameText,
+    bridgeDeltaText,
+    extractTopLevelText,
+    findTopLevelAssistantRow,
+    isBridgeRecord,
+    subagentEventThreadId,
+    toBridgeMessageDelta,
+    type BridgeMessageDelta,
+} from './bridgeEvents';
 
 /** Structured result from voice transcription, preserving spoken language metadata. */
 interface TranscriptionResult {
@@ -227,6 +238,7 @@ interface ActiveGeneration {
     earlySentText?: string; // text already sent as early acknowledgment before tool execution
     userMessageText?: string; // original user message text for context
     responseSent?: boolean; // true once the final response has been delivered (prevents duplicates)
+    deliveredMessageId?: string; // assistant message ID covered by this generation's delivery
     startTime?: number; // timestamp when generation started
     hadToolCalls?: boolean; // true if any tool calls were made during this generation
     isCommitmentFollowup?: boolean; // true if this generation is a commitment follow-up (prevents infinite loops)
@@ -264,6 +276,7 @@ export class MessageBridge {
     // delivery path (a duplicate generation_completed re-reads the same assistant
     // message from DB; a steered follow-up turn produces a new one).
     private lastDeliveredAssistantMsgId = new Map<string, string>();
+    private deliveredMessages = new DeliveredMessageTracker();
     private recentlySentMessages = new Map<string, number>(); // "chatId:hash" -> timestamp, prevents same content sent twice to same chat
     private staleIdRetryCount = new Map<string, number>(); // threadId -> retry count, prevents infinite stale ID recovery loops
     private reconnectTimer: NodeJS.Timeout | null = null;
@@ -306,14 +319,21 @@ export class MessageBridge {
      * Check if the thread contains selfie-related tool calls.
      * Used to prevent sending selfie images to non-owner chats.
      */
-    private threadContainsSelfie(threadId: string): boolean {
+    private isMessageDelivered(threadId: string, messageId: string): boolean {
+        return this.lastDeliveredAssistantMsgId.get(threadId) === messageId || this.deliveredMessages.has(threadId, messageId);
+    }
+
+    private markMessageDelivered(threadId: string, messageId: string): boolean {
+        const already = this.isMessageDelivered(threadId, messageId);
+        this.lastDeliveredAssistantMsgId.set(threadId, messageId);
+        this.deliveredMessages.mark(threadId, messageId);
+        return !already;
+    }
+
+    private threadContainsSelfie(threadId: string, assistantMessageId?: string): boolean {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (!lastAsst) return false;
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
@@ -634,18 +654,20 @@ export class MessageBridge {
                 } catch {}
                 return null;
             case 'deliver-media': {
+                const assistantMessageId = str(a.assistantMessageId);
                 const sentFilePaths = new Set<string>();
-                const isSelfieBlocked = !this.isOwnerChat(num(a.userId)) && this.threadContainsSelfie(threadId);
+                const isSelfieBlocked = !this.isOwnerChat(num(a.userId)) && this.threadContainsSelfie(threadId, assistantMessageId);
                 let sentImages = false;
                 if (!isSelfieBlocked) {
-                    sentImages = await this.sendGeneratedImages(chatId, threadId, sentFilePaths, topicId);
-                    await this.sendFilesFromToolResults(chatId, threadId, sentFilePaths, topicId);
+                    sentImages = await this.sendGeneratedImages(chatId, threadId, sentFilePaths, topicId, assistantMessageId);
+                    await this.sendFilesFromToolResults(chatId, threadId, sentFilePaths, topicId, assistantMessageId);
                 }
                 return { sentImages };
             }
             case 'images': {
-                if (!(this.isOwnerChat(num(a.userId)) || !this.threadContainsSelfie(threadId))) return { sent: false };
-                return { sent: await this.sendGeneratedImages(chatId, threadId, undefined, topicId) };
+                const assistantMessageId = str(a.assistantMessageId);
+                if (!(this.isOwnerChat(num(a.userId)) || !this.threadContainsSelfie(threadId, assistantMessageId))) return { sent: false };
+                return { sent: await this.sendGeneratedImages(chatId, threadId, undefined, topicId, assistantMessageId) };
             }
             case 'log-sent':
                 this.logSentMessageId(chatId, num(a.msgId) ?? null, str(a.type) ?? 'text');
@@ -1030,20 +1052,15 @@ export class MessageBridge {
                 // Try to recover last assistant message from DB
                 try {
                     const messages = databaseService.getMessagesByThreadId(threadId);
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const lastAssistant = [...messages].reverse().find((m: any) => {
-                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                        return msg.role === 'assistant';
-                    });
+                    const lastAssistant = findTopLevelAssistantRow(messages);
                     if (lastAssistant) {
                         const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                        const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
-                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                            .filter((p: any) => p.type === 'text')
-                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                            .map((p: any) => p.text);
-                        const recovered = textParts.join('\n').trim();
+                        const recovered = extractTopLevelText(msg);
                         if (recovered && recovered !== gen.accumulatedText?.trim()) {
+                            const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
+                            if (lastId && !this.markMessageDelivered(threadId, lastId)) return;
+                            this.recentlySentThreads.add(threadId);
+                            setTimeout(() => this.recentlySentThreads.delete(threadId), 30_000);
                             const cleanedText = recovered;
                             if (cleanedText) {
                                 const truncated = truncateTelegramReply(cleanedText);
@@ -1774,8 +1791,21 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 if (gen && !gen.completed) addBridgeFrameText(gen, data);
                 break;
             }
+            case 'subagent_message_added':
+            case 'subagent_message_delta':
+            case 'subagent_message_completed': {
+                const subThreadId = subagentEventThreadId(data);
+                const gen = subThreadId ? this.activeGenerations.get(subThreadId) : undefined;
+                if (gen && !gen.completed && gen.generationTimer) gen.lastActivity = Date.now();
+                break;
+            }
             case 'generation_completed':
-                if (threadId) void this.handleGenerationCompleted({ threadId }).catch(error => debugLog('[MessageBridge] Completion handling failed:', error));
+                if (threadId) {
+                    const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
+                    void this.handleGenerationCompleted({ threadId, assistantMessageId }).catch(error =>
+                        debugLog('[MessageBridge] Completion handling failed:', error)
+                    );
+                }
                 break;
             case 'generation_error':
                 if (threadId) {
@@ -1842,34 +1872,52 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
         // No streaming edits — only send final message on generation_completed
     }
 
-    private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
-        const gen = this.activeGenerations.get(data.threadId);
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+        const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
+        if (assistantMessageId && this.isMessageDelivered(data.threadId, assistantMessageId)) {
+            debugLog('[MessageBridge] Assistant message already delivered, skipping duplicate generation_completed:', assistantMessageId);
+            return;
+        }
+        let gen = this.activeGenerations.get(data.threadId);
         // Refresh idle timeout — generation step completed (tool result returned or final text)
         if (gen) gen.lastActivity = Date.now();
-        debugLog('[MessageBridge] handleGenerationCompleted called for:', data.threadId, 'gen exists:', !!gen, 'activeKeys:', [
-            ...this.activeGenerations.keys(),
-        ]);
+        debugLog(
+            '[MessageBridge] handleGenerationCompleted called for:',
+            data.threadId,
+            'assistantMessageId:',
+            assistantMessageId ?? '',
+            'gen exists:',
+            !!gen,
+            'activeKeys:',
+            [...this.activeGenerations.keys()]
+        );
         if (gen?.responseSent) {
-            debugLog('[MessageBridge] Response already sent for thread:', data.threadId, '— skipping duplicate generation_completed');
-            return;
+            if (!assistantMessageId || !gen.deliveredMessageId || gen.deliveredMessageId === assistantMessageId) {
+                debugLog('[MessageBridge] Response already sent for thread:', data.threadId, '— skipping duplicate generation_completed');
+                return;
+            }
+            // Distinct follow-up assistant message after the previous turn finished.
+            gen = undefined;
         }
         if (!gen) {
             // Same external chat is not ownership proof. Completion of another
             // thread must not remove or stop a currently running generation.
 
             // Check dedup guard: if we just sent for this thread, skip fallback.
-            // Exception: a pending steer means the server may have fallen back to a
-            // fresh generation on this thread (steer raced the end of the turn) —
-            // its completion must be delivered, not swallowed as a duplicate.
-            // Precise dedup below (lastDeliveredAssistantMsgId) prevents re-sends.
+            // Exception: a pending steer or a distinct assistantMessageId means a new
+            // assistant reply landed on this thread — its completion must be delivered,
+            // not swallowed as a duplicate.
             const steeredAt = this.steeredThreads.get(data.threadId);
             const steerPending = steeredAt !== undefined && Date.now() - steeredAt < 30 * 60 * 1000;
-            if (this.recentlySentThreads.has(data.threadId) && !steerPending) {
+            if (!assistantMessageId && this.recentlySentThreads.has(data.threadId) && !steerPending) {
                 debugLog('[MessageBridge] Skipping fallback — thread was recently handled:', data.threadId);
                 return;
             }
+            if (assistantMessageId) {
+                this.markMessageDelivered(data.threadId, assistantMessageId);
+            }
             // Fallback: gen was lost (race condition with tool continuations).
-            // Try to recover by reading the latest assistant message from DB and sending it.
+            // Try to recover by reading the named (or latest top-level) assistant message from DB and sending it.
             try {
                 const thread = databaseService.getThreadById(data.threadId);
                 if (!thread) return;
@@ -1882,26 +1930,25 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 if (!mappingRow) return;
                 const chatId = parseInt(mappingRow.external_chat_id);
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAssistant) {
                     // Same assistant message we already delivered → duplicate completion event, skip.
                     const lastAssistantId = String((lastAssistant as Record<string, unknown>).id ?? '');
-                    if (lastAssistantId && this.lastDeliveredAssistantMsgId.get(data.threadId) === lastAssistantId) {
+                    if (!assistantMessageId && lastAssistantId && !this.markMessageDelivered(data.threadId, lastAssistantId)) {
                         debugLog('[MessageBridge] Fallback: assistant message already delivered, skipping:', lastAssistantId);
                         return;
                     }
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || [])
-                        .filter((p: unknown) => {
-                            const part = p as { type?: unknown; text?: unknown };
-                            return (part.type === 'text' || part.type === 'output_text') && typeof part.text === 'string';
-                        })
-                        .map((p: unknown) => (p as { text: string }).text);
-                    const text = textParts.join('\n').trim();
+                    let text = extractTopLevelText(msg, true);
+                    if (!text) {
+                        const completionPart = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || []).find(
+                            (p: Record<string, unknown>) =>
+                                !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && (p.output as Record<string, unknown>)?.result
+                        );
+                        if (completionPart) {
+                            text = String(((completionPart as Record<string, unknown>).output as Record<string, unknown>).result);
+                        }
+                    }
                     if (text) {
                         debugLog('[MessageBridge] Fallback: sending recovered text, len:', text.length);
                         const cleanedText = text;
@@ -1920,7 +1967,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                         // Mark as recently sent to prevent any further duplicate sends
                         this.recentlySentThreads.add(data.threadId);
                         setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
-                        if (lastAssistantId) this.lastDeliveredAssistantMsgId.set(data.threadId, lastAssistantId);
+                        if (lastAssistantId) this.markMessageDelivered(data.threadId, lastAssistantId);
                         this.steeredThreads.delete(data.threadId);
                     }
                 }
@@ -1953,20 +2000,18 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             gen.toolStatus = [];
         }
 
-        // Method 2: If deltas missed tool calls, check the latest assistant message parts in DB.
-        // Only look at the LAST assistant message's parts to see if it ends with tool-invocation.
+        // Method 2: If deltas missed tool calls, check the latest top-level assistant message parts in DB.
+        // Only look at the LAST top-level part to see if it ends with tool-invocation.
         try {
             const latestMsgs = databaseService.getMessagesByThreadId(data.threadId);
-            const lastAsstMsg = [...latestMsgs].reverse().find((m: Record<string, unknown>) => {
-                const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
-                return (parsed as Record<string, unknown>).role === 'assistant';
-            });
+            const lastAsstMsg = findTopLevelAssistantRow(latestMsgs, assistantMessageId);
             if (lastAsstMsg) {
                 const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message as string) : lastAsstMsg.message;
                 const parts = (parsed as Record<string, unknown>).parts as Array<Record<string, unknown>> | undefined;
-                // Check if the last part is a tool invocation (meaning tools are still pending)
+                // Check if the last top-level part is a tool invocation (meaning tools are still pending)
                 // BUT exclude AttemptCompletion — it's a terminal tool that contains the final reply text
-                const lastPart = parts?.[parts.length - 1];
+                const topParts = parts?.filter(p => !p?.parentToolCallId);
+                const lastPart = topParts?.[topParts.length - 1];
                 const lastPartType = (lastPart?.type as string) || '';
                 if ((lastPartType === 'tool-invocation' || lastPartType.startsWith('tool-')) && lastPartType !== 'tool-AttemptCompletion') {
                     debugLog('[MessageBridge] Tool calls detected via DB check, waiting for next completion');
@@ -2014,9 +2059,13 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             // Safety: wrap the entire response delivery in a 60s timeout
             // to prevent hangs in TTS, image processing, or Telegram API calls
             gen.responseSent = true; // Mark before delivery to prevent duplicate sends from race conditions
+            if (assistantMessageId) {
+                gen.deliveredMessageId = assistantMessageId;
+                this.markMessageDelivered(data.threadId, assistantMessageId);
+            }
             const DELIVERY_TIMEOUT_MS = 60_000;
             const deliveryTimeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Response delivery timeout')), DELIVERY_TIMEOUT_MS));
-            await Promise.race([this.deliverResponse(gen, data.threadId), deliveryTimeout]);
+            await Promise.race([this.deliverResponse(gen, data.threadId, assistantMessageId), deliveryTimeout]);
         } catch (err) {
             debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
             // If delivery timed out or failed, try to send a simple text fallback
@@ -2025,20 +2074,19 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                 await this.bot?.sendMessage(gen.chatId, fallbackText, undefined, undefined, gen.topicId).catch(() => {});
             }
         } finally {
-            this.activeGenerations.delete(data.threadId);
+            if (this.activeGenerations.get(data.threadId) === gen) {
+                this.activeGenerations.delete(data.threadId);
+            }
             // Remember which assistant message this delivery covered, so the fallback
             // path can tell a duplicate completion event apart from a steered
             // follow-up turn (which produces a NEW assistant message).
             try {
                 const deliveredMsgs = databaseService.getMessagesByThreadId(data.threadId);
-                const deliveredAssistant = [...deliveredMsgs].reverse().find((m: Record<string, unknown>) => {
-                    const parsed = typeof m.message === 'string' ? JSON.parse(m.message as string) : m.message;
-                    return (parsed as Record<string, unknown>).role === 'assistant';
-                });
-                const deliveredId = String((deliveredAssistant as Record<string, unknown> | undefined)?.id ?? '');
-                if (deliveredId) this.lastDeliveredAssistantMsgId.set(data.threadId, deliveredId);
+                const deliveredAssistant = findTopLevelAssistantRow(deliveredMsgs, assistantMessageId);
+                const deliveredId = String((deliveredAssistant as Record<string, unknown> | undefined)?.id ?? '') || assistantMessageId || '';
+                if (deliveredId) this.markMessageDelivered(data.threadId, deliveredId);
             } catch {
-                /* ignore */
+                if (assistantMessageId) this.markMessageDelivered(data.threadId, assistantMessageId);
             }
             // Dedup guard: remember this threadId was just handled for 30s
             if (!hasCommitment) {
@@ -2212,26 +2260,26 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         if (msgId) this.logSentMessageId(gen.chatId, msgId, 'text');
     }
 
-    private async deliverResponse(gen: ActiveGeneration, threadId: string): Promise<void> {
+    private async deliverResponse(gen: ActiveGeneration, threadId: string, assistantMessageId?: string): Promise<void> {
         debugLog('[MessageBridge] deliverResponse for thread:', threadId, 'hasText:', !!gen.accumulatedText, 'textLen:', gen.accumulatedText?.length);
 
         // Shared set to prevent sending the same file multiple times across different extraction methods
         const sentFilePaths = new Set<string>();
 
         // Block selfie images from being sent to non-owner chats
-        const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(threadId);
+        const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(threadId, assistantMessageId);
         if (isSelfieBlocked) {
             debugLog(`[MessageBridge] Blocking selfie image send to non-owner user ${gen.userId} in chat ${gen.chatId}`);
         }
 
         // Always check DB for generated image parts (e.g., nano-banana returns file parts alongside text)
         if (!isSelfieBlocked) {
-            await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths, gen.topicId);
+            await this.sendGeneratedImages(gen.chatId, threadId, sentFilePaths, gen.topicId, assistantMessageId);
         }
 
         // Also check tool results for image file paths (e.g., `alma image generate` outputs paths in tool results)
         if (!isSelfieBlocked) {
-            await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths, gen.topicId);
+            await this.sendFilesFromToolResults(gen.chatId, threadId, sentFilePaths, gen.topicId, assistantMessageId);
         }
 
         if (gen.accumulatedText) {
@@ -2239,11 +2287,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             // If so, skip the automatic text reply to avoid duplicates
             try {
                 const messages = databaseService.getMessagesByThreadId(threadId);
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
                     const chatIdStr = String(gen.chatId);
@@ -2378,21 +2422,23 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * Check DB for generated image file parts in the latest assistant message and send the first one as a Telegram photo.
      * Sets gen._sentGeneratedImages = true if an image was sent.
      */
-    private async sendGeneratedImages(chatId: number, threadId: string, sentImagePaths?: Set<string>, messageThreadId?: number): Promise<boolean> {
+    private async sendGeneratedImages(
+        chatId: number,
+        threadId: string,
+        sentImagePaths?: Set<string>,
+        messageThreadId?: number,
+        assistantMessageId?: string
+    ): Promise<boolean> {
         try {
             const latestMsgs = databaseService.getMessagesByThreadId(threadId);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const lastAsstMsg = [...latestMsgs].reverse().find((m: any) => {
-                const parsed = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return parsed.role === 'assistant';
-            });
+            const lastAsstMsg = findTopLevelAssistantRow(latestMsgs, assistantMessageId);
             if (!lastAsstMsg) return false;
             const parsed = typeof lastAsstMsg.message === 'string' ? JSON.parse(lastAsstMsg.message) : lastAsstMsg.message;
             const parts = parsed.parts || [];
             // Find the LAST image file part (most likely the generated output, not the reference input)
             // Also skip selfie reference images
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const imageParts = parts.filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+            const imageParts = parts.filter((p: any) => !p.parentToolCallId && p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
             // Pick the last image part — generated images come after reference images in the conversation flow
             const firstImagePart = imageParts.length > 0 ? imageParts[imageParts.length - 1] : null;
             if (!firstImagePart) return false;
@@ -2432,16 +2478,18 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
      * This catches cases where `alma image generate` outputs a path in tool result but the AI
      * doesn't include it in its text reply.
      */
-    private async sendFilesFromToolResults(chatId: number, threadId: string, sentFilePaths?: Set<string>, messageThreadId?: number): Promise<void> {
+    private async sendFilesFromToolResults(
+        chatId: number,
+        threadId: string,
+        sentFilePaths?: Set<string>,
+        messageThreadId?: number,
+        assistantMessageId?: string
+    ): Promise<void> {
         try {
             const fs = await import('fs');
             const pathMod = await import('path');
             const messages = databaseService.getMessagesByThreadId(threadId);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const parsed = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return parsed.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (!lastAsst) return;
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
@@ -2707,10 +2755,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             }
         }
         debugLog(`[MessageBridge] Stripped stale itemIds from ${strippedCount} messages in thread ${threadId}`);
-        const lastAssistantMsg = [...messages].reverse().find(m => {
-            const ui = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-            return ui?.role === 'assistant';
-        });
+        const lastAssistantMsg = findTopLevelAssistantRow(messages);
         return { lastAssistantId: lastAssistantMsg?.id ?? null };
     }
 
@@ -2778,25 +2823,24 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 }
             }
             // Server is done generating — recover from DB
+            let recoveredId = '';
             try {
                 const messages = databaseService.getMessagesByThreadId(threadId);
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages);
                 if (lastAssistant) {
+                    const lastId = lastAssistant.id ? String(lastAssistant.id) : '';
+                    if (lastId && this.isMessageDelivered(threadId, lastId)) {
+                        this.cleanupGeneration(threadId);
+                        return;
+                    }
+                    recoveredId = lastId;
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || [])
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        .filter((p: any) => p.type === 'text')
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        .map((p: any) => p.text);
-                    let recovered = textParts.join('\n').trim();
+                    let recovered = extractTopLevelText(msg);
                     // Fallback: if no text parts, check AttemptCompletion tool output
                     if (!recovered) {
                         const completionPart = (((msg as Record<string, unknown>).parts as Array<Record<string, unknown>>) || []).find(
-                            (p: Record<string, unknown>) => p.type === 'tool-AttemptCompletion' && (p.output as Record<string, unknown>)?.result
+                            (p: Record<string, unknown>) =>
+                                !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && (p.output as Record<string, unknown>)?.result
                         );
                         if (completionPart) {
                             recovered = ((completionPart as Record<string, unknown>).output as Record<string, unknown>).result as string;
@@ -2811,8 +2855,8 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                         }
                     } else {
                         // Check for generated images (block selfies to non-owners)
-                        if (this.isOwnerChat(gen.userId) || !this.threadContainsSelfie(threadId)) {
-                            await this.sendGeneratedImages(gen.chatId, threadId, undefined, gen.topicId);
+                        if (this.isOwnerChat(gen.userId) || !this.threadContainsSelfie(threadId, lastId || undefined)) {
+                            await this.sendGeneratedImages(gen.chatId, threadId, undefined, gen.topicId, lastId || undefined);
                         }
                     }
                 }
@@ -2821,6 +2865,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 await this.bot?.sendMessage(gen.chatId, '⚠️ 工具执行后恢复失败，请重试。', undefined, undefined, gen.topicId).catch(() => {});
             }
             // Mark as recently sent BEFORE cleanup to prevent duplicate sends from generation_completed fallback
+            if (recoveredId) this.markMessageDelivered(threadId, recoveredId);
             this.recentlySentThreads.add(threadId);
             setTimeout(() => this.recentlySentThreads.delete(threadId), 30_000);
             this.cleanupGeneration(threadId);

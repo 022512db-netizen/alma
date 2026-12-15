@@ -27,7 +27,17 @@ import {
 } from './feishu-bot';
 import { getLarkCliManager, type FeishuBrand } from './lark-cli-manager';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
-import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, toBridgeMessageDelta } from './bridgeEvents';
+import {
+    DeliveredMessageTracker,
+    addBridgeDeltaText,
+    addBridgeFrameText,
+    bridgeDeltaText,
+    extractTopLevelText,
+    findTopLevelAssistantRow,
+    subagentEventThreadId,
+    toBridgeMessageDelta,
+} from './bridgeEvents';
+import { stripSentPrefix } from './sent-text';
 import { databaseService } from '../database-sqlite';
 import { goFeishuBrain } from './go-brain-wire';
 
@@ -63,6 +73,7 @@ interface ActiveGeneration {
     earlySentText?: string;
     userMessageText?: string;
     responseSent?: boolean;
+    deliveredMessageId?: string;
     hadToolCalls?: boolean;
     isCommitmentFollowup?: boolean;
     isGroupChat?: boolean;
@@ -88,6 +99,7 @@ export class FeishuBridge {
     private readonly logName: string;
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
+    private deliveredMessages = new DeliveredMessageTracker();
     private reconnectTimer: NodeJS.Timeout | null = null;
     private wsPingTimer: ReturnType<typeof setInterval> | null = null;
     private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
@@ -300,7 +312,13 @@ export class FeishuBridge {
                 this.appendChatLog(chatId, str(a.from) ?? '', typeof a.text === 'string' ? a.text : '', a.isBot === true, Date.now());
                 return null;
             case 'tool-result-files':
-                await this.sendFilesFromToolResults(chatId, threadId, new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []), str(a.replyTo));
+                await this.sendFilesFromToolResults(
+                    chatId,
+                    threadId,
+                    new Set(Array.isArray(a.alreadySent) ? (a.alreadySent as string[]) : []),
+                    str(a.replyTo),
+                    str(a.assistantMessageId)
+                );
                 return null;
             case 'transcribe-local': {
                 // G21a: the Go FeishuBot's local whisper step (whisper.cpp lives here),
@@ -576,23 +594,23 @@ export class FeishuBridge {
                 // 尝试从数据库恢复
                 try {
                     const messages = databaseService.getMessagesByThreadId(threadId);
-                    const lastAssistant = [...messages].reverse().find((m: any) => {
-                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                        return msg.role === 'assistant';
-                    });
+                    const lastAssistant = findTopLevelAssistantRow(messages);
                     if (lastAssistant) {
                         const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                        const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                        let recovered = textParts.join('\n').trim();
+                        let recovered = extractTopLevelText(msg);
                         // Fallback: check AttemptCompletion tool output
                         if (!recovered) {
-                            const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                            const completionPart = (msg.parts || []).find(
+                                (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && p.output?.result
+                            );
                             if (completionPart) {
                                 recovered = completionPart.output.result;
                                 this.log(`[FeishuBridge] Idle timeout recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
                             }
                         }
                         if (recovered) {
+                            const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
+                            if (lastId && !this.deliveredMessages.mark(threadId, lastId)) return;
                             const outcome = await this.bot?.sendMessageWithOutcome(channelId, recovered);
                             if (outcome?.delivery === 'failed') {
                                 this.log('[FeishuBridge] Idle timeout: sendMessage failed, retrying once...');
@@ -957,6 +975,14 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (gen && !gen.completed) addBridgeFrameText(gen, data);
                 break;
             }
+            case 'subagent_message_added':
+            case 'subagent_message_delta':
+            case 'subagent_message_completed': {
+                const subThreadId = subagentEventThreadId(data);
+                const gen = subThreadId ? this.activeGenerations.get(subThreadId) : undefined;
+                if (gen && !gen.completed && gen.generationTimer) gen.lastActivity = Date.now();
+                break;
+            }
             case 'generation_completed':
                 this.handleGenerationCompleted(data as any);
                 break;
@@ -996,13 +1022,16 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
     }
 
     /** `topicReplyTo`: the user's message when they wrote in a topic — attachments go into it too. */
-    private async sendFilesFromToolResults(channelId: string, threadId: string, alreadySent: Set<string>, topicReplyTo?: string): Promise<void> {
+    private async sendFilesFromToolResults(
+        channelId: string,
+        threadId: string,
+        alreadySent: Set<string>,
+        topicReplyTo?: string,
+        assistantMessageId?: string
+    ): Promise<void> {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (!lastAsst) return;
 
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
@@ -1045,13 +1074,20 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
     }
 
-    private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
-        const gen = this.activeGenerations.get(data.threadId);
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+        const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
+        if (assistantMessageId && this.deliveredMessages.has(data.threadId, assistantMessageId)) return;
 
-        if (gen?.responseSent) return;
-        if (this.recentlySentThreads.has(data.threadId)) return;
+        let gen = this.activeGenerations.get(data.threadId);
+        if (gen?.responseSent) {
+            if (!assistantMessageId || !gen.deliveredMessageId || gen.deliveredMessageId === assistantMessageId) return;
+            // Distinct follow-up assistant message after the previous turn finished (e.g. background-subagent resume).
+            gen = undefined;
+        }
+        if (!assistantMessageId && this.recentlySentThreads.has(data.threadId)) return;
 
         // Mark early to prevent any concurrent delivery (same pattern as Discord bridge)
+        if (assistantMessageId) this.deliveredMessages.mark(data.threadId, assistantMessageId);
         this.recentlySentThreads.add(data.threadId);
         setTimeout(() => this.recentlySentThreads.delete(data.threadId), 60_000);
 
@@ -1066,17 +1102,17 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 if (!row) return;
 
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAssistant) {
+                    const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
+                    if (!assistantMessageId && lastId && !this.deliveredMessages.mark(data.threadId, lastId)) return;
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    let text = textParts.join('\n').trim();
+                    let text = extractTopLevelText(msg);
                     // Fallback: check AttemptCompletion tool output
                     if (!text) {
-                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        const completionPart = (msg.parts || []).find(
+                            (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && p.output?.result
+                        );
                         if (completionPart) {
                             text = completionPart.output.result;
                             this.log(`[FeishuBridge] Fallback recovery: extracted text from AttemptCompletion, length=${text.length}`);
@@ -1115,27 +1151,33 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
         }
 
         let textDeliveryAttempted = false;
+        let resolvedMessageId = assistantMessageId;
         try {
             gen.completed = true;
             if (gen.generationTimer) clearInterval(gen.generationTimer);
             gen.responseSent = true;
+            gen.deliveredMessageId = assistantMessageId;
             this.clearTypingReaction(gen);
 
             // 从数据库获取最终文本（比累积更可靠）
             let finalText = '';
             try {
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAssistant) {
+                    const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
+                    if (lastId) {
+                        resolvedMessageId = lastId;
+                        this.deliveredMessages.mark(data.threadId, lastId);
+                        if (!gen.deliveredMessageId) gen.deliveredMessageId = lastId;
+                    }
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    finalText = textParts.join('\n').trim();
+                    finalText = extractTopLevelText(msg);
                     // If no text parts, check AttemptCompletion tool output as fallback
                     if (!finalText) {
-                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        const completionPart = (msg.parts || []).find(
+                            (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && p.output?.result
+                        );
                         if (completionPart) {
                             finalText = completionPart.output.result;
                             this.log(`[FeishuBridge] handleGenerationCompleted: DB finalText from AttemptCompletion, length=${finalText.length}`);
@@ -1149,8 +1191,8 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             if (!finalText) finalText = gen.accumulatedText.trim();
 
             // 去除已发送的早期文本
-            if (gen.earlySentText && finalText.startsWith(gen.earlySentText)) {
-                finalText = finalText.substring(gen.earlySentText.length).trim();
+            if (gen.earlySentText) {
+                finalText = stripSentPrefix(finalText, gen.earlySentText);
             }
 
             if (!finalText) return;
@@ -1208,14 +1250,16 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             }
 
             // Also send files found in tool results (like Telegram bridge does)
-            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths), topicReplyTo);
+            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths), topicReplyTo, resolvedMessageId);
         } catch (err) {
             this.log('[FeishuBridge] handleGenerationCompleted error:', err);
             if (!textDeliveryAttempted && gen.accumulatedText?.trim()) {
                 await this.bot?.sendMessage(gen.channelId, gen.accumulatedText).catch(() => {});
             }
         } finally {
-            this.activeGenerations.delete(data.threadId);
+            if (this.activeGenerations.get(data.threadId) === gen) {
+                this.activeGenerations.delete(data.threadId);
+            }
             if (hasCommitment) {
                 // Remove early mark so commitment follow-up generation can deliver
                 this.recentlySentThreads.delete(data.threadId);

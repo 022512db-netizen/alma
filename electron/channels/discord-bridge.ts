@@ -18,7 +18,17 @@ import { DiscordBot, type DiscordSettings } from './discord-bot';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
 import { databaseService } from '../database-sqlite';
 import { squashWhitespace, stripSentPrefix } from './sent-text';
-import { addBridgeDeltaText, addBridgeFrameText, bridgeDeltaText, summarizeBridgeError, toBridgeMessageDelta } from './bridgeEvents';
+import {
+    DeliveredMessageTracker,
+    addBridgeDeltaText,
+    addBridgeFrameText,
+    bridgeDeltaText,
+    extractTopLevelText,
+    findTopLevelAssistantRow,
+    subagentEventThreadId,
+    summarizeBridgeError,
+    toBridgeMessageDelta,
+} from './bridgeEvents';
 import { listModelPickerProviders, getModelPickerProvider } from './model-picker-providers';
 import { shouldSendVoiceReply, shouldSendVoiceSmart, textToSpeech } from './tts-utils';
 import { goDiscordBrainEnabled, postGoDiscordBrain, registerGoDiscordBrain, unregisterGoDiscordBrain } from './discord-wire';
@@ -78,6 +88,7 @@ interface ActiveGeneration {
     earlySentText?: string;
     userMessageText?: string;
     responseSent?: boolean;
+    deliveredMessageId?: string;
     hadToolCalls?: boolean;
     isCommitmentFollowup?: boolean;
     isGroupChat?: boolean;
@@ -131,6 +142,7 @@ export class DiscordBridge {
     private port: number;
     private activeGenerations = new Map<string, ActiveGeneration>();
     private recentlySentThreads = new Set<string>();
+    private deliveredMessages = new DeliveredMessageTracker();
     /** Tracks untracked threadIds we've already logged about — avoids 26K+ synchronous debugLog writes */
     private _loggedUntrackedThreads = new Set<string>();
 
@@ -363,7 +375,8 @@ export class DiscordBridge {
             case 'chat-log':
                 this.appendChatLog(channelId, str(a.from) ?? '', typeof a.text === 'string' ? a.text : '', a.isBot === true, Date.now());
                 return null;
-            case 'media':
+            case 'media': {
+                const assistantMessageId = str(a.assistantMessageId);
                 await this.sendReplyMedia(
                     {
                         channelId,
@@ -375,18 +388,18 @@ export class DiscordBridge {
                     threadId,
                     typeof a.cleanedText === 'string' ? a.cleanedText : '',
                     Array.isArray(a.filePaths) ? (a.filePaths as string[]) : [],
-                    this.voiceSentByToolIn(threadId)
+                    this.voiceSentByToolIn(threadId, assistantMessageId),
+                    assistantMessageId
                 );
                 return null;
+            }
             case 'fallback-image': {
+                const assistantMessageId = str(a.assistantMessageId);
                 const messages = databaseService.getMessagesByThreadId(threadId);
-                const last = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const last = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (last) {
                     const msg = typeof last.message === 'string' ? JSON.parse(last.message) : last.message;
-                    await this.sendFallbackImage(channelId, str(a.userId) ?? '', threadId, msg);
+                    await this.sendFallbackImage(channelId, str(a.userId) ?? '', threadId, msg, assistantMessageId);
                 }
                 return null;
             }
@@ -597,13 +610,10 @@ export class DiscordBridge {
      * Check if the thread contains selfie-related tool calls (alma selfie take, etc.).
      * Used to prevent sending selfie images to non-owner chats.
      */
-    private threadContainsSelfie(threadId: string): boolean {
+    private threadContainsSelfie(threadId: string, assistantMessageId?: string): boolean {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (!lastAsst) return false;
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
@@ -893,15 +903,15 @@ export class DiscordBridge {
                 // Try to recover from DB
                 try {
                     const messages = databaseService.getMessagesByThreadId(threadId);
-                    const lastAssistant = [...messages].reverse().find((m: any) => {
-                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                        return msg.role === 'assistant';
-                    });
+                    const lastAssistant = findTopLevelAssistantRow(messages);
                     if (lastAssistant) {
                         const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                        const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                        const recovered = textParts.join('\n').trim();
+                        const recovered = extractTopLevelText(msg);
                         if (recovered) {
+                            const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
+                            if (lastId && !this.deliveredMessages.mark(threadId, lastId)) return;
+                            this.recentlySentThreads.add(threadId);
+                            setTimeout(() => this.recentlySentThreads.delete(threadId), 60_000);
                             await this.sendMessageDedup(channelId, recovered);
                         }
                     }
@@ -1209,6 +1219,14 @@ export class DiscordBridge {
                 if (gen && !gen.completed) addBridgeFrameText(gen, data);
                 break;
             }
+            case 'subagent_message_added':
+            case 'subagent_message_delta':
+            case 'subagent_message_completed': {
+                const subThreadId = subagentEventThreadId(data);
+                const gen = subThreadId ? this.activeGenerations.get(subThreadId) : undefined;
+                if (gen && !gen.completed && gen.generationTimer) gen.lastActivity = Date.now();
+                break;
+            }
             case 'generation_completed':
                 this.handleGenerationCompleted(data as any);
                 break;
@@ -1260,13 +1278,10 @@ export class DiscordBridge {
         }
     }
 
-    private async sendFilesFromToolResults(channelId: string, threadId: string, alreadySent: Set<string>): Promise<void> {
+    private async sendFilesFromToolResults(channelId: string, threadId: string, alreadySent: Set<string>, assistantMessageId?: string): Promise<void> {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (!lastAsst) return;
 
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
@@ -1328,24 +1343,41 @@ export class DiscordBridge {
         }
     }
 
-    private async handleGenerationCompleted(data: { threadId: string }): Promise<void> {
-        const gen = this.activeGenerations.get(data.threadId);
+    private async handleGenerationCompleted(data: { threadId: string; assistantMessageId?: string }): Promise<void> {
+        const assistantMessageId = typeof data.assistantMessageId === 'string' && data.assistantMessageId ? data.assistantMessageId : undefined;
+        let gen = this.activeGenerations.get(data.threadId);
         debugLog(
-            `[DiscordBridge] handleGenerationCompleted called for: ${data.threadId} gen exists: ${!!gen} activeKeys: [${Array.from(this.activeGenerations.keys()).join(', ')}] recentlySent: ${this.recentlySentThreads.has(data.threadId)}`
+            `[DiscordBridge] handleGenerationCompleted called for: ${data.threadId} assistantMessageId=${assistantMessageId ?? ''} gen exists: ${!!gen} activeKeys: [${Array.from(this.activeGenerations.keys()).join(', ')}] recentlySent: ${this.recentlySentThreads.has(data.threadId)}`
         );
 
-        if (gen?.responseSent) {
-            debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: responseSent=true for ${data.threadId}`);
+        if (assistantMessageId && this.deliveredMessages.has(data.threadId, assistantMessageId)) {
+            debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: already delivered ${assistantMessageId} for ${data.threadId}`);
             return;
         }
-        if (this.recentlySentThreads.has(data.threadId)) {
+        if (gen && (gen.responseSent || gen.deliveredMessageId)) {
+            if (!assistantMessageId || !gen.deliveredMessageId || gen.deliveredMessageId === assistantMessageId) {
+                debugLog(
+                    `[DiscordBridge] handleGenerationCompleted EARLY RETURN: responseSent=${!!gen.responseSent} delivered=${gen.deliveredMessageId ?? ''} for ${data.threadId}`
+                );
+                return;
+            }
+            // Distinct follow-up assistant message after the previous turn finished.
+            gen = undefined;
+        }
+        if (!assistantMessageId && this.recentlySentThreads.has(data.threadId)) {
             debugLog(`[DiscordBridge] handleGenerationCompleted EARLY RETURN: recentlySentThreads has ${data.threadId}`);
             return;
         }
 
         // Mark early to prevent any concurrent delivery
+        if (assistantMessageId) {
+            this.deliveredMessages.mark(data.threadId, assistantMessageId);
+        }
         this.recentlySentThreads.add(data.threadId);
         setTimeout(() => this.recentlySentThreads.delete(data.threadId), 60_000);
+        if (gen) {
+            gen.deliveredMessageId = assistantMessageId;
+        }
 
         if (!gen) {
             // Fallback recovery
@@ -1367,22 +1399,25 @@ export class DiscordBridge {
 
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
                 debugLog(`[DiscordBridge] Fallback: fetched ${messages.length} messages from DB for thread ${data.threadId}`);
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (!lastAssistant) {
                     debugLog(`[DiscordBridge] Fallback ABORT: no assistant message found in thread ${data.threadId}`);
+                    return;
+                }
+                const resolvedMessageId = lastAssistant.id ? String(lastAssistant.id) : assistantMessageId;
+                if (!assistantMessageId && resolvedMessageId && !this.deliveredMessages.mark(data.threadId, resolvedMessageId)) {
+                    debugLog(`[DiscordBridge] Fallback ABORT: already delivered ${resolvedMessageId} for ${data.threadId}`);
                     return;
                 }
                 debugLog(`[DiscordBridge] Fallback: found last assistant message`);
                 if (lastAssistant) {
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    let text = textParts.join('\n').trim();
+                    let text = extractTopLevelText(msg);
                     // If no text parts, check AttemptCompletion tool output
                     if (!text) {
-                        const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && p.output?.result);
+                        const completionPart = (msg.parts || []).find(
+                            (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && p.output?.result
+                        );
                         if (completionPart) {
                             text = completionPart.output.result;
                             debugLog(`[DiscordBridge] Fallback: extracted text from AttemptCompletion, length=${text.length}`);
@@ -1396,7 +1431,7 @@ export class DiscordBridge {
                     } else {
                         debugLog(`[DiscordBridge] Fallback: text is empty, skipping send`);
                     }
-                    await this.sendFallbackImage(row.external_chat_id, row.external_user_id, data.threadId, msg);
+                    await this.sendFallbackImage(row.external_chat_id, row.external_user_id, data.threadId, msg, resolvedMessageId);
                 }
             } catch (err) {
                 debugLog('[DiscordBridge] Fallback recovery error:', err instanceof Error ? err.stack || err.message : err);
@@ -1428,10 +1463,7 @@ export class DiscordBridge {
             if (gen.hadToolCalls) {
                 try {
                     const msgs = databaseService.getMessagesByThreadId(data.threadId);
-                    const lastAsst = [...msgs].reverse().find((m: any) => {
-                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                        return msg.role === 'assistant';
-                    });
+                    const lastAsst = findTopLevelAssistantRow(msgs, assistantMessageId);
                     if (lastAsst) {
                         const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
                         const toolParts = (msg.parts || []).filter((p: any) => (p.type || '').startsWith('tool-'));
@@ -1467,26 +1499,30 @@ export class DiscordBridge {
 
             // Get final text from DB (more reliable than accumulated)
             let finalText = '';
+            let resolvedMessageId = assistantMessageId;
             try {
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
-                const lastAssistant = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAssistant = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAssistant) {
+                    if (lastAssistant.id) {
+                        resolvedMessageId = String(lastAssistant.id);
+                        this.deliveredMessages.mark(data.threadId, resolvedMessageId);
+                        if (!gen.deliveredMessageId) gen.deliveredMessageId = resolvedMessageId;
+                    }
                     const msg = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : lastAssistant.message;
-                    const textParts = (msg.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-                    finalText = textParts.join('\n').trim();
+                    finalText = extractTopLevelText(msg);
                     // A turn that ends with AttemptCompletion hands its answer over in
                     // `result`; the text parts are often only progress narration.
-                    const completionPart = (msg.parts || []).find((p: any) => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
+                    const completionPart = (msg.parts || []).find(
+                        (p: any) => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string'
+                    );
                     const completionText = completionPart ? String(completionPart.output.result).trim() : '';
                     if (completionText && !squashWhitespace(finalText).includes(squashWhitespace(completionText))) {
                         finalText = [finalText, completionText].filter(Boolean).join('\n');
                         debugLog(`[DiscordBridge] handleGenerationCompleted: added AttemptCompletion result, length=${completionText.length}`);
                     }
                     debugLog(
-                        `[DiscordBridge] handleGenerationCompleted: DB finalText length=${finalText.length}, parts=${textParts.length}, first 100: ${finalText.substring(0, 100)}`
+                        `[DiscordBridge] handleGenerationCompleted: DB finalText length=${finalText.length}, first 100: ${finalText.substring(0, 100)}`
                     );
                 } else {
                     debugLog(`[DiscordBridge] handleGenerationCompleted: no assistant message found in DB for thread ${data.threadId}`);
@@ -1514,10 +1550,7 @@ export class DiscordBridge {
             // Dedup: if AI already sent the same text via `alma discord send` tool, skip it
             try {
                 const messages = databaseService.getMessagesByThreadId(data.threadId);
-                const lastAsst = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAsst = findTopLevelAssistantRow(messages, resolvedMessageId);
                 if (lastAsst) {
                     const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
                     const toolParts = (msg.parts || []).filter((p: any) => (p.type || '').startsWith('tool-'));
@@ -1563,7 +1596,7 @@ export class DiscordBridge {
                 }
             }
 
-            const voiceSentByTool = this.voiceSentByToolIn(data.threadId);
+            const voiceSentByTool = this.voiceSentByToolIn(data.threadId, resolvedMessageId);
 
             // Extract file paths and send as attachments
             const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))/gi;
@@ -1592,7 +1625,7 @@ export class DiscordBridge {
                 debugLog(`[DiscordBridge] handleGenerationCompleted: cleanedText is empty after file path removal`);
             }
 
-            await this.sendReplyMedia(gen, data.threadId, cleanedText, filePaths, voiceSentByTool);
+            await this.sendReplyMedia(gen, data.threadId, cleanedText, filePaths, voiceSentByTool, resolvedMessageId);
         } catch (err) {
             debugLog('[DiscordBridge] handleGenerationCompleted error:', err);
             // Try to recover: first from accumulatedText, then from DB
@@ -1603,17 +1636,10 @@ export class DiscordBridge {
                 // Last resort: read from DB (accumulatedText may be incomplete)
                 try {
                     const msgs = databaseService.getMessagesByThreadId(data.threadId);
-                    const lastAsst = [...msgs].reverse().find((m: any) => {
-                        const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                        return msg.role === 'assistant';
-                    });
+                    const lastAsst = findTopLevelAssistantRow(msgs, assistantMessageId);
                     if (lastAsst) {
                         const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
-                        const text = (msg.parts || [])
-                            .filter((p: any) => p.type === 'text')
-                            .map((p: any) => p.text)
-                            .join('\n')
-                            .trim();
+                        const text = extractTopLevelText(msg);
                         if (text) {
                             await this.sendMessageDedup(gen.channelId, text).catch(() => {});
                         }
@@ -1624,12 +1650,17 @@ export class DiscordBridge {
             }
         } finally {
             // Wait a bit before cleanup to ensure any straggling messages or updates settle
+            const finishedGen = gen;
             setTimeout(() => {
-                this.activeGenerations.delete(data.threadId);
+                if (this.activeGenerations.get(data.threadId) === finishedGen) {
+                    this.activeGenerations.delete(data.threadId);
+                }
             }, 2000);
             if (!hasCommitment) {
                 this.recentlySentThreads.add(data.threadId);
                 setTimeout(() => this.recentlySentThreads.delete(data.threadId), 30_000);
+            } else {
+                this.recentlySentThreads.delete(data.threadId);
             }
         }
 
@@ -2071,16 +2102,13 @@ export class DiscordBridge {
     }
 
     /** Whether the turn already sent voice through a Bash tool (alma tts, …). */
-    private voiceSentByToolIn(threadId: string): boolean {
+    private voiceSentByToolIn(threadId: string, assistantMessageId?: string): boolean {
         // Check if AI already sent voice/audio via Bash tool (alma tts, etc.)
         // If so, skip auto TTS to avoid sending duplicate voice messages
         let voiceSentByTool = false;
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            const lastAsst = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAsst = findTopLevelAssistantRow(messages, assistantMessageId);
             if (lastAsst) {
                 const msg = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
                 voiceSentByTool = ((msg.parts || []) as any[]).some((p: any) => {
@@ -2104,7 +2132,8 @@ export class DiscordBridge {
         threadId: string,
         cleanedText: string,
         filePaths: string[],
-        voiceSentByTool: boolean
+        voiceSentByTool: boolean,
+        assistantMessageId?: string
     ): Promise<void> {
         // Auto TTS: respect tts.auto setting (always/inbound/smart/off)
         // Skip if AI already sent voice via tool (alma tts) to avoid duplicate voice messages
@@ -2131,7 +2160,7 @@ export class DiscordBridge {
         }
 
         // Block selfie images from being sent to non-owner chats
-        const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(threadId);
+        const isSelfieBlocked = !this.isOwnerChat(gen.userId) && this.threadContainsSelfie(threadId, assistantMessageId);
         if (isSelfieBlocked) {
             debugLog(`[DiscordBridge] Blocking selfie image send to non-owner user ${gen.userId} in channel ${gen.channelId}`);
         }
@@ -2173,13 +2202,12 @@ export class DiscordBridge {
         if (!isSelfieBlocked) {
             try {
                 const messages = databaseService.getMessagesByThreadId(threadId);
-                const lastAsstForImages = [...messages].reverse().find((m: any) => {
-                    const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                    return msg.role === 'assistant';
-                });
+                const lastAsstForImages = findTopLevelAssistantRow(messages, assistantMessageId);
                 if (lastAsstForImages) {
                     const msg = typeof lastAsstForImages.message === 'string' ? JSON.parse(lastAsstForImages.message) : lastAsstForImages.message;
-                    const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+                    const imgParts = (msg.parts || []).filter(
+                        (p: any) => !p.parentToolCallId && p.type === 'file' && p.mediaType?.startsWith('image/') && p.url
+                    );
                     // Pick the last image part (generated output, not reference input)
                     const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
                     if (imgPart) {
@@ -2207,17 +2235,17 @@ export class DiscordBridge {
 
         // Also send files found in tool results (like Telegram bridge does)
         if (!isSelfieBlocked) {
-            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths));
+            await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths), assistantMessageId);
         }
     }
 
     /** The fallback path's last inline image (selfies only to the owner). */
-    private async sendFallbackImage(channelId: string, userId: string, threadId: string, msg: any): Promise<void> {
+    private async sendFallbackImage(channelId: string, userId: string, threadId: string, msg: any, assistantMessageId?: string): Promise<void> {
         // Send inline base64 image parts in fallback path too
         // Block selfie images to non-owners
-        const fallbackSelfieBlocked = !this.isOwnerChat(userId) && this.threadContainsSelfie(threadId);
+        const fallbackSelfieBlocked = !this.isOwnerChat(userId) && this.threadContainsSelfie(threadId, assistantMessageId);
         if (!fallbackSelfieBlocked) {
-            const imgParts = (msg.parts || []).filter((p: any) => p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
+            const imgParts = (msg.parts || []).filter((p: any) => !p.parentToolCallId && p.type === 'file' && p.mediaType?.startsWith('image/') && p.url);
             const imgPart = imgParts.length > 0 ? imgParts[imgParts.length - 1] : null;
             if (imgPart) {
                 debugLog(`[DiscordBridge] Fallback: found inline image part, sending`);

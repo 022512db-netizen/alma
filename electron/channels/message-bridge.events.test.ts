@@ -125,4 +125,15 @@ describe('Telegram bridge event ownership and recovery', () => {
             data: { threadId: 'recovered', model: 'fixture:model', userMessage: null, source: 'telegram-group' },
         });
     });
+    it('refreshes lastActivity on subagent_message_delta for the parent thread', () => {
+        const { bridge, generation } = fixture();
+        const gen = generation as Record<string, unknown>;
+        gen.generationTimer = {};
+        gen.lastActivity = 1000;
+        bridge['handleWsMessage']({
+            type: 'subagent_message_delta',
+            data: { context: { threadId: 'owned', parentToolCallId: 'tc_1' }, deltas: [] },
+        });
+        expect(Number(gen.lastActivity)).toBeGreaterThan(1000);
+    });
 });

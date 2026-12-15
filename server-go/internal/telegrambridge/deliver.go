@@ -97,7 +97,7 @@ func lastImagePart(ps []any) *jsonx.Object {
 	var last *jsonx.Object
 	for _, p := range ps {
 		o, ok := jsonx.AsObject(p)
-		if !ok || o.Val("type") != "file" {
+		if !ok || jsonx.Truthy(o.Val("parentToolCallId")) || o.Val("type") != "file" {
 			continue
 		}
 		if mt, _ := o.Val("mediaType").(string); strings.HasPrefix(mt, "image/") && jsTruthy(o.Val("url")) {
@@ -126,10 +126,14 @@ func nodeBase64(s string) []byte {
 // mediaGo answers 'deliver-media' (withFiles) or 'images' here; nil when
 // Node is to.
 func (b *Bot) mediaGo(chatID, userID, topicID int64, threadID string, withFiles bool) *jsonx.Object {
+	return b.mediaGoFor(chatID, userID, topicID, threadID, "", withFiles)
+}
+
+func (b *Bot) mediaGoFor(chatID, userID, topicID int64, threadID, assistantMessageID string, withFiles bool) *jsonx.Object {
 	if nodeChannel() || b.s.cfg.SendForm == nil || !sendsInGo() || !chatLogInGo() || b.s.ledger() == nil || (chatID < 0 && b.groups == nil) {
 		return nil
 	}
-	_, msg, err := b.lastAssistant(threadID)
+	_, msg, err := b.assistantMessage(threadID, assistantMessageID)
 	if err != nil {
 		return nil
 	}

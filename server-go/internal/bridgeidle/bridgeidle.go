@@ -45,19 +45,28 @@ func Hold(generating func(threadID string) bool, threadID string, idleMS int64) 
 	return !Off() && generating != nil && idleMS < HoldCapMS && generating(threadID)
 }
 
-// TurnReply is the thread's last assistant message when no user message
-// comes after it: the reply of the turn the watchdog watches. stale is true
-// when the last assistant message is an earlier turn's (msg nil then). With
-// the kill switch on it is Node's lastAssistant.
+// TurnReply is the thread's last top-level assistant message when no user
+// message comes after it: the reply of the turn the watchdog watches. stale
+// is true when the last top-level assistant message is an earlier turn's
+// (msg nil then). Subagent rows (parentToolCallId set) are ignored so a
+// subagent transcript never masquerades as the turn's reply. With the kill
+// switch on it is Node's lastAssistant (still skipping subagent rows).
 func TurnReply(db *sql.DB, threadID string) (msg *jsonx.Object, stale bool, err error) {
+	_, msg, stale, err = TurnReplyRow(db, threadID)
+	return msg, stale, err
+}
+
+// TurnReplyRow is TurnReply plus the matched row's id, so the watchdog can
+// record the delivered message id against a late generation_completed.
+func TurnReplyRow(db *sql.DB, threadID string) (id string, msg *jsonx.Object, stale bool, err error) {
 	rows, err := threadshttp.ThreadMessages(db, threadID)
 	if err != nil {
-		return nil, false, err
+		return "", nil, false, err
 	}
 	sawUser := false
 	for i := len(rows) - 1; i >= 0; i-- {
 		row, _ := jsonx.AsObject(rows[i])
-		if row == nil {
+		if row == nil || jsonx.Truthy(row.Val("parentToolCallId")) {
 			continue
 		}
 		v := row.Val("message")
@@ -75,10 +84,10 @@ func TurnReply(db *sql.DB, threadID string) (msg *jsonx.Object, stale bool, err 
 			sawUser = true
 		case "assistant":
 			if sawUser && !Off() {
-				return nil, true, nil
+				return "", nil, true, nil
 			}
-			return m, false, nil
+			return jsonx.ToString(row.Val("id")), m, false, nil
 		}
 	}
-	return nil, false, nil
+	return "", nil, false, nil
 }

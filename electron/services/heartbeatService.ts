@@ -13,6 +13,7 @@ import path from 'path';
 import { databaseService } from '../database-sqlite';
 import { WebSocket } from 'ws';
 import { isHeartbeatOkText } from './heartbeatReply';
+import { extractTopLevelText, findTopLevelAssistantRow } from '../channels/bridgeEvents';
 
 export interface GroupPatrolConfig {
     enabled: boolean; // default true (when heartbeat is enabled)
@@ -304,19 +305,13 @@ export class HeartbeatService {
     private async handleHeartbeatResponse(threadId: string): Promise<void> {
         try {
             const messages = databaseService.getMessagesByThreadId(threadId);
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const lastAssistant = [...messages].reverse().find((m: any) => {
-                const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                return msg.role === 'assistant';
-            });
+            const lastAssistant = findTopLevelAssistantRow(messages);
 
             if (!lastAssistant) return;
 
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const parsed = typeof lastAssistant.message === 'string' ? JSON.parse(lastAssistant.message) : (lastAssistant as any).message;
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const textParts = (parsed.parts || []).filter((p: any) => p.type === 'text').map((p: any) => p.text);
-            const responseText = textParts.join('\n').trim();
+            const responseText = extractTopLevelText(parsed);
 
             if (isHeartbeatOkText(responseText)) {
                 console.log('[Heartbeat] OK - nothing needs attention');

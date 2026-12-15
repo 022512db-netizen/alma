@@ -110,8 +110,8 @@ func (b *Bot) inbound(m inboundMessage) (handled bool, err error) {
 
 // toolResultFiles is the 'tool-result-files' call, made only when the
 // tool results name a file to send.
-func (b *Bot) toolResultFiles(chatID, threadID string, sent []string, replyTo string) error {
-	if b.owned && b.ownedToolResultFiles(chatID, threadID, sent, replyTo) {
+func (b *Bot) toolResultFiles(chatID, threadID, assistantMessageID string, sent []string, replyTo string) error {
+	if b.owned && b.ownedToolResultFiles(chatID, threadID, assistantMessageID, sent, replyTo) {
 		return nil
 	}
 	if inGo(EnvNodeLog) {
@@ -121,7 +121,7 @@ func (b *Bot) toolResultFiles(chatID, threadID string, sent []string, replyTo st
 				already[s] = true
 			}
 			ctx, cancel := b.opCtx()
-			files, err := chanops.ToolResultFiles(ctx, db, threadID, already)
+			files, err := chanops.ToolResultFilesFor(ctx, db, threadID, assistantMessageID, already)
 			cancel()
 			if err == nil && len(files) == 0 {
 				return nil
@@ -132,6 +132,10 @@ func (b *Bot) toolResultFiles(chatID, threadID string, sent []string, replyTo st
 	for _, s := range sent {
 		list = append(list, s)
 	}
-	_, err := b.call("tool-result-files", obj("chatId", chatID, "threadId", threadID, "alreadySent", list, "replyTo", optStr(replyTo)))
+	args := obj("chatId", chatID, "threadId", threadID, "alreadySent", list, "replyTo", optStr(replyTo))
+	if assistantMessageID != "" {
+		args.Set("assistantMessageId", assistantMessageID)
+	}
+	_, err := b.call("tool-result-files", args)
 	return err
 }

@@ -66,6 +66,9 @@ func (b *Bot) markDelivered(threadID, messageID string) bool {
 // finished assistant message (text only, nothing streaming), and whether
 // it is one of the personal agent's posts (metadata.personal).
 func backgroundPost(row *jsonx.Object) (id string, personal, ok bool) {
+	if row == nil || jsonx.Truthy(row.Val("parentToolCallId")) {
+		return "", false, false
+	}
 	id, _ = row.Val("id").(string)
 	m, isObj := jsonx.AsObject(row.Val("message"))
 	if id == "" || !isObj || m.Val("role") != "assistant" {

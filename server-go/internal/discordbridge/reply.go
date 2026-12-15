@@ -42,8 +42,17 @@ func (b *Bot) handleWsMessage(v any) {
 			addFrameText(g, data)
 		}
 		b.mu.Unlock()
+	case "subagent_message_added", "subagent_message_delta", "subagent_message_completed":
+		if subTID, _ := get(data, "context", "threadId").(string); subTID != "" {
+			b.mu.Lock()
+			if g := b.gens[subTID]; g != nil && !g.completed && g.stopWatchdog != nil {
+				g.lastActivity = nowMS()
+			}
+			b.mu.Unlock()
+		}
 	case "generation_completed":
-		b.handleGenerationCompleted(threadID)
+		assistantID, _ := data.Val("assistantMessageId").(string)
+		b.handleGenerationCompleted(threadID, assistantID)
 	case "generation_error":
 		errText, _ := data.Val("error").(string)
 		b.handleGenerationError(threadID, errText)
@@ -83,8 +92,8 @@ func deltaText(d any) string {
 	case "text-delta":
 		return strField(d, "textDelta")
 	case "part_add":
-		if isReplyTextType(strField(get(d, "part"), "type")) {
-			return strField(get(d, "part"), "text")
+		if part := get(d, "part"); !jsonx.Truthy(get(part, "parentToolCallId")) && isReplyTextType(strField(part, "type")) {
+			return strField(part, "text")
 		}
 	}
 	return ""
@@ -93,6 +102,9 @@ func deltaText(d any) string {
 // addFrameText adds a full assistant row's text that its deltas did not
 // bring: the reply is the assistant's whole text, first chunk included.
 func addFrameText(g *gen, row *jsonx.Object) {
+	if jsonx.Truthy(row.Val("parentToolCallId")) {
+		return
+	}
 	id, isStr := row.Val("id").(string)
 	m, ok := jsonx.AsObject(row.Val("message"))
 	if !isStr || !ok || m.Val("role") != "assistant" {
@@ -100,7 +112,7 @@ func addFrameText(g *gen, row *jsonx.Object) {
 	}
 	var text strings.Builder
 	for _, p := range parts(m) {
-		if isReplyTextType(strField(p, "type")) {
+		if !jsonx.Truthy(get(p, "parentToolCallId")) && isReplyTextType(strField(p, "type")) {
 			if s, ok := get(p, "text").(string); ok {
 				text.WriteString(s)
 			}
@@ -168,11 +180,11 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 	}
 }
 
-// textOf is the assistant message's 'text' parts joined by "\n", trimmed.
+// textOf is the assistant message's top-level 'text' parts joined by "\n", trimmed.
 func textOf(msg *jsonx.Object) string {
 	var texts []string
 	for _, p := range parts(msg) {
-		if strField(p, "type") == "text" {
+		if !jsonx.Truthy(get(p, "parentToolCallId")) && strField(p, "type") == "text" {
 			s, _ := get(p, "text").(string)
 			texts = append(texts, s)
 		}
@@ -182,42 +194,69 @@ func textOf(msg *jsonx.Object) string {
 
 // handleGenerationCompleted is DiscordBridge.handleGenerationCompleted: the
 // part before Node's first await runs here, the rest on its own goroutine.
-func (b *Bot) handleGenerationCompleted(threadID string) {
+func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 	b.mu.Lock()
+	if assistantMessageID != "" && b.isDeliveredLocked(threadID, assistantMessageID) {
+		b.mu.Unlock()
+		return
+	}
 	g := b.gens[threadID]
-	if (g != nil && g.responseSent) || b.recentlySent[threadID] {
+	if g != nil && (g.responseSent || g.deliveredMessageID != "") {
+		if assistantMessageID == "" || g.deliveredMessageID == "" || g.deliveredMessageID == assistantMessageID {
+			b.mu.Unlock()
+			return
+		}
+		// Distinct follow-up assistant message after the previous turn finished.
+		g = nil
+	}
+	if assistantMessageID == "" && b.recentlySent[threadID] {
 		b.mu.Unlock()
 		return
 	}
 	// Marked at once, against any concurrent delivery.
+	if assistantMessageID != "" {
+		b.markDeliveredLocked(threadID, assistantMessageID)
+	}
 	b.recentlySent[threadID] = true
 	laterDelete(b, b.recentlySent, threadID, 60*time.Second)
 	if g != nil {
 		g.toolStatus = 0
+		g.deliveredMessageID = assistantMessageID
 	}
 	b.mu.Unlock()
 	if g == nil {
-		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID) })
+		go b.recoverGo("completion fallback", func() { b.completionFallback(threadID, assistantMessageID) })
 		return
 	}
-	go b.recoverGo("generation_completed", func() { b.completeGeneration(threadID, g) })
+	go b.recoverGo("generation_completed", func() { b.completeGeneration(threadID, g, assistantMessageID) })
 }
 
 // completionFallback is the no-generation path: the thread's mapped channel
-// gets the last assistant text (or its AttemptCompletion result) and image.
-func (b *Bot) completionFallback(threadID string) {
+// gets the named (or last top-level) assistant text (or AttemptCompletion) and image.
+func (b *Bot) completionFallback(threadID, assistantMessageID string) {
 	channelID, userID, ok, err := b.mappedChat(threadID)
 	if err != nil || !ok {
 		return
 	}
-	_, msg, err := b.lastAssistant(threadID)
+	id, msg, err := b.assistantMessage(threadID, assistantMessageID)
 	if err != nil || msg == nil {
 		return
+	}
+	if assistantMessageID == "" && id != "" {
+		b.mu.Lock()
+		dup := b.isDeliveredLocked(threadID, id)
+		if !dup {
+			b.markDeliveredLocked(threadID, id)
+		}
+		b.mu.Unlock()
+		if dup {
+			return
+		}
 	}
 	text := textOf(msg)
 	if text == "" {
 		for _, p := range parts(msg) {
-			if strField(p, "type") == "tool-AttemptCompletion" && jsonx.Truthy(get(p, "output", "result")) {
+			if !jsonx.Truthy(get(p, "parentToolCallId")) && strField(p, "type") == "tool-AttemptCompletion" && jsonx.Truthy(get(p, "output", "result")) {
 				text = jsonx.ToString(get(p, "output", "result"))
 				break
 			}
@@ -229,7 +268,11 @@ func (b *Bot) completionFallback(threadID string) {
 	if b.fallbackImage(channelID, userID, msg) {
 		return
 	}
-	_, _ = b.call("fallback-image", obj("channelId", channelID, "userId", userID, "threadId", threadID))
+	args := obj("channelId", channelID, "userId", userID, "threadId", threadID)
+	if id != "" {
+		args.Set("assistantMessageId", id)
+	}
+	_, _ = b.call("fallback-image", args)
 }
 
 var (
@@ -280,10 +323,10 @@ func stripSentPrefix(text, sent string) string {
 	return jsonx.TrimJS(text)
 }
 
-// substantiveToolCall is whether the last assistant message ran a tool that
+// substantiveToolCall is whether the assistant message ran a tool that
 // can fulfil a promise (not a reaction, skill load or tool search).
-func (b *Bot) substantiveToolCall(threadID string) bool {
-	_, msg, err := b.lastAssistant(threadID)
+func (b *Bot) substantiveToolCall(threadID, assistantMessageID string) bool {
+	_, msg, err := b.assistantMessage(threadID, assistantMessageID)
 	if err != nil || msg == nil {
 		return false
 	}
@@ -301,14 +344,14 @@ func (b *Bot) substantiveToolCall(threadID string) bool {
 }
 
 // completeGeneration is the rest of handleGenerationCompleted.
-func (b *Bot) completeGeneration(threadID string, g *gen) {
+func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID string) {
 	b.mu.Lock()
 	responseText := jsonx.TrimJS(g.accumulatedText)
 	followup, hadTools := g.isCommitmentFollowup, g.hadToolCalls
 	b.mu.Unlock()
 	hasCommitment := false
 	if !followup && responseText != "" {
-		if !(hadTools && b.substantiveToolCall(threadID)) {
+		if !(hadTools && b.substantiveToolCall(threadID, assistantMessageID)) {
 			hasCommitment = b.commitment(responseText)
 		}
 	}
@@ -319,27 +362,31 @@ func (b *Bot) completeGeneration(threadID string, g *gen) {
 	b.mu.Unlock()
 	g.stopTimers()
 
-	if err := b.deliver(g, threadID); err != nil {
+	if err := b.deliverFor(g, threadID, assistantMessageID); err != nil {
 		b.logf("handleGenerationCompleted error: %v", err)
 		b.mu.Lock()
 		acc := jsonx.TrimJS(g.accumulatedText)
 		b.mu.Unlock()
 		if acc != "" {
 			_, _ = b.sendDedup(g.channelID, acc, "")
-		} else if _, msg, err := b.lastAssistant(threadID); err == nil && msg != nil {
+		} else if _, msg, err := b.assistantMessage(threadID, assistantMessageID); err == nil && msg != nil {
 			if t := textOf(msg); t != "" {
 				_, _ = b.sendDedup(g.channelID, t, "")
 			}
 		}
 	}
 
-	// finally: the slot empties after 2 s, whatever is in it by then.
-	laterDelete(b, b.gens, threadID, 2*time.Second)
+	// finally: the slot empties after 2 s if it is still this generation.
+	time.AfterFunc(2*time.Second, func() { b.dropGen(threadID, g) })
 	if !hasCommitment {
 		b.mu.Lock()
 		b.recentlySent[threadID] = true
 		b.mu.Unlock()
 		laterDelete(b, b.recentlySent, threadID, 30*time.Second)
+	} else {
+		b.mu.Lock()
+		delete(b.recentlySent, threadID)
+		b.mu.Unlock()
 	}
 
 	if hasCommitment && b.wsIsOpen() {
@@ -381,18 +428,33 @@ func (b *Bot) completeGeneration(threadID string, g *gen) {
 	}
 }
 
-// deliver is handleGenerationCompleted's try block: the stored reply (its
-// full text, first chunk included) minus what went out early, then its media.
+// deliver is deliverFor without a specific assistantMessageId.
 func (b *Bot) deliver(g *gen, threadID string) error {
+	return b.deliverFor(g, threadID, "")
+}
+
+// deliverFor is handleGenerationCompleted's try block: the stored reply (its
+// full text, first chunk included) minus what went out early, then its media.
+func (b *Bot) deliverFor(g *gen, threadID, assistantMessageID string) error {
 	finalText := ""
-	_, msg, err := b.lastAssistant(threadID)
+	resolvedID := assistantMessageID
+	id, msg, err := b.assistantMessage(threadID, assistantMessageID)
 	if err == nil && msg != nil {
+		if id != "" {
+			resolvedID = id
+			b.mu.Lock()
+			b.markDeliveredLocked(threadID, id)
+			if g.deliveredMessageID == "" {
+				g.deliveredMessageID = id
+			}
+			b.mu.Unlock()
+		}
 		finalText = textOf(msg)
 		// A turn that ends with AttemptCompletion hands its answer over in
 		// `result`; the text parts are often only progress narration.
 		completion := ""
 		for _, p := range parts(msg) {
-			if strField(p, "type") == "tool-AttemptCompletion" {
+			if !jsonx.Truthy(get(p, "parentToolCallId")) && strField(p, "type") == "tool-AttemptCompletion" {
 				if r, ok := get(p, "output", "result").(string); ok {
 					completion = jsonx.TrimJS(r)
 					break
@@ -460,7 +522,7 @@ func (b *Bot) deliver(g *gen, threadID string) error {
 			return err
 		}
 	}
-	if b.mediaNone(g, threadID, cleanedText, filePaths) {
+	if b.mediaNone(g, threadID, resolvedID, cleanedText, filePaths) {
 		return nil
 	}
 	if filePaths == nil {
@@ -470,14 +532,18 @@ func (b *Bot) deliver(g *gen, threadID string) error {
 	for _, fp := range filePaths {
 		paths = append(paths, fp.(string))
 	}
-	if b.replyMedia(g, threadID, cleanedText, paths) {
+	if b.replyMedia(g, threadID, resolvedID, cleanedText, paths) {
 		return nil
 	}
-	_, err = b.call("media", obj(
+	args := obj(
 		"channelId", g.channelID, "threadId", threadID, "userId", optStr(g.userID),
 		"isVoiceMessage", g.isVoiceMessage, "isGroupChat", g.isGroupChat,
 		"cleanedText", cleanedText, "filePaths", filePaths,
-	))
+	)
+	if resolvedID != "" {
+		args.Set("assistantMessageId", resolvedID)
+	}
+	_, err = b.call("media", args)
 	return err
 }
 

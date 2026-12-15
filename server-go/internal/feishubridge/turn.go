@@ -18,13 +18,14 @@ type gen struct {
 	accumulatedText string
 	// countedText is, per assistant message, the text already in
 	// accumulatedText (a full frame adds only what its deltas did not).
-	countedText  map[string]string
-	toolStatus   int
-	completed    bool
-	responseSent bool
-	hadToolCalls bool
-	isGroupChat  bool
-	inTopic      bool // the user wrote in a group topic: every reply stays in it
+	countedText        map[string]string
+	toolStatus         int
+	completed          bool
+	responseSent       bool
+	deliveredMessageID string
+	hadToolCalls       bool
+	isGroupChat        bool
+	inTopic            bool // the user wrote in a group topic: every reply stays in it
 	// opensTopic (replyInThread): the reply opens a topic on the user's
 	// plain group message; the topic a send returns is bound to the thread.
 	opensTopic    bool
@@ -349,15 +350,27 @@ func (b *Bot) startWatchdog(g *gen) {
 			}
 			cur.completed = true
 			delete(b.gens, g.threadID)
-			// Marked as sent: a late generation_completed must not deliver twice.
+			// Marked as sent: a late generation_completed without assistantMessageId
+			// must not deliver twice.
 			b.recentlySent[g.threadID] = true
 			laterDelete(b, b.recentlySent, g.threadID, 60*time.Second)
 			b.mu.Unlock()
 			b.clearTypingReaction(cur)
-			if msg, stale, err := b.turnReply(g.threadID); stale {
+			if id, msg, stale, err := b.turnReplyRow(g.threadID); stale {
 				b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
 			} else if err == nil && msg != nil {
 				if recovered := textOrCompletion(msg); recovered != "" {
+					if id != "" {
+						b.mu.Lock()
+						dup := b.isDeliveredLocked(g.threadID, id)
+						if !dup {
+							b.markDeliveredLocked(g.threadID, id)
+						}
+						b.mu.Unlock()
+						if dup {
+							return
+						}
+					}
 					outcome, err := b.sendMessageWithOutcome(g.channelID, recovered, "", false)
 					if err == nil && outcome == "failed" {
 						b.sendMessage(g.channelID, recovered, "", false)

@@ -123,9 +123,9 @@ func plan(msg *jsonx.Object) (mediaPlan, bool) {
 				p.selfie = true
 			}
 		}
-		// The inline image: the last file part with an image/ mediaType
-		// and a url.
-		if ts == "file" {
+		// The inline image: the last top-level file part with an image/
+		// mediaType and a url.
+		if ts == "file" && !jsonx.Truthy(po.Val("parentToolCallId")) {
 			mt, url := po.Val("mediaType"), po.Val("url")
 			if mt != nil {
 				s, isStr := mt.(string)
@@ -216,7 +216,7 @@ func isOwner(userID string) bool {
 
 // replyMedia is the 'media' call answered here (true), or Node's (false:
 // nothing was sent).
-func (b *Bot) replyMedia(g *gen, threadID, cleanedText string, filePaths []string) bool {
+func (b *Bot) replyMedia(g *gen, threadID, assistantMessageID, cleanedText string, filePaths []string) bool {
 	if !b.mediaInGo() {
 		return false
 	}
@@ -225,7 +225,7 @@ func (b *Bot) replyMedia(g *gen, threadID, cleanedText string, filePaths []strin
 		return false
 	}
 	ctx, cancel := b.opCtx()
-	msg, err := chanops.LastAssistant(ctx, db, threadID)
+	msg, err := chanops.AssistantMessage(ctx, db, threadID, assistantMessageID)
 	if err != nil {
 		cancel()
 		return false
@@ -239,7 +239,7 @@ func (b *Bot) replyMedia(g *gen, threadID, cleanedText string, filePaths []strin
 	for _, fp := range filePaths {
 		already[fp] = true
 	}
-	toolFiles, err := chanops.ToolResultFiles(ctx, db, threadID, already)
+	toolFiles, err := chanops.ToolResultFilesFor(ctx, db, threadID, assistantMessageID, already)
 	cancel()
 	if err != nil {
 		return false

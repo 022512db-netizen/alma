@@ -44,6 +44,14 @@ func (b *Bot) handleWsMessage(v any) {
 			b.mu.Unlock()
 		}
 		b.handleMessageAdded(threadID, data)
+	case "subagent_message_added", "subagent_message_delta", "subagent_message_completed":
+		if subTID, _ := get(data, "context", "threadId").(string); subTID != "" {
+			b.mu.Lock()
+			if g := b.gens[subTID]; g != nil {
+				g.lastActivity = nowMS()
+			}
+			b.mu.Unlock()
+		}
 	case "generation_completed":
 		assistantID, _ := data.Val("assistantMessageId").(string)
 		b.handleGenerationCompleted(threadID, assistantID)
@@ -79,8 +87,8 @@ func deltaText(d any) string {
 	case "text-delta":
 		return strField(d, "textDelta")
 	case "part_add":
-		if isReplyTextType(strField(get(d, "part"), "type")) {
-			return strField(get(d, "part"), "text")
+		if part := get(d, "part"); !jsonx.Truthy(get(part, "parentToolCallId")) && isReplyTextType(strField(part, "type")) {
+			return strField(part, "text")
 		}
 	}
 	return ""
@@ -89,6 +97,9 @@ func deltaText(d any) string {
 // addFrameText is addBridgeFrameText: a full assistant row's text that its
 // deltas did not bring.
 func addFrameText(g *gen, row *jsonx.Object) {
+	if jsonx.Truthy(row.Val("parentToolCallId")) {
+		return
+	}
 	id, isStr := row.Val("id").(string)
 	m, ok := jsonx.AsObject(row.Val("message"))
 	if !isStr || !ok || m.Val("role") != "assistant" {
@@ -96,7 +107,7 @@ func addFrameText(g *gen, row *jsonx.Object) {
 	}
 	var text strings.Builder
 	for _, p := range parts(m) {
-		if isReplyTextType(strField(p, "type")) {
+		if !jsonx.Truthy(get(p, "parentToolCallId")) && isReplyTextType(strField(p, "type")) {
 			if s, ok := get(p, "text").(string); ok {
 				text.WriteString(s)
 			}
@@ -193,7 +204,7 @@ var audioExts = map[string]bool{"wav": true, "mp3": true, "ogg": true, "opus": t
 // part before Node's first await runs here, the rest on its own goroutine.
 func (b *Bot) handleGenerationCompleted(threadID, assistantID string) {
 	b.mu.Lock()
-	if assistantID != "" && b.lastDelivered[threadID] == assistantID {
+	if assistantID != "" && (b.forwarded[assistantID] || b.lastDelivered[threadID] == assistantID) {
 		b.mu.Unlock()
 		return
 	}
@@ -277,7 +288,7 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 			ps := parts(rows[last].msg)
 			var texts []string
 			for _, p := range ps {
-				if isReplyTextType(strField(p, "type")) {
+				if !jsonx.Truthy(get(p, "parentToolCallId")) && isReplyTextType(strField(p, "type")) {
 					if s, ok := get(p, "text").(string); ok {
 						texts = append(texts, s)
 					}
@@ -286,7 +297,7 @@ func (b *Bot) complete(g *gen, threadID, assistantID string) {
 			stored := jsonx.TrimJS(strings.Join(texts, "\n"))
 			completion := ""
 			for _, p := range ps {
-				if strField(p, "type") == "tool-AttemptCompletion" {
+				if !jsonx.Truthy(get(p, "parentToolCallId")) && strField(p, "type") == "tool-AttemptCompletion" {
 					if s, ok := get(p, "output", "result").(string); ok {
 						completion = jsonx.TrimJS(s)
 						break

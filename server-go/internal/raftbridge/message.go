@@ -258,7 +258,7 @@ func answerText(parts []any) string {
 	found := false
 	for _, p := range parts {
 		o, _ := jsonx.AsObject(p)
-		if o == nil {
+		if o == nil || jsonx.Truthy(o.Val("parentToolCallId")) {
 			continue
 		}
 		typ := o.Val("type")

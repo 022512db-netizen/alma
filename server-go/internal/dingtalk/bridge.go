@@ -976,7 +976,7 @@ func (b *bridge) complete(threadID, assistantMessageID string) {
 	var answer *jsonx.Object
 	for i := len(rows) - 1; i >= 0; i-- {
 		ro, _ := jsonx.AsObject(rows[i])
-		if ro == nil {
+		if ro == nil || jsonx.Truthy(ro.Val("parentToolCallId")) {
 			continue
 		}
 		msg := ro.Val("message")
@@ -1064,6 +1064,9 @@ func AnswerText(parts []any) string {
 	for _, p := range parts {
 		o, _ := jsonx.AsObject(p)
 		if o == nil {
+			continue
+		}
+		if jsonx.Truthy(o.Val("parentToolCallId")) {
 			continue
 		}
 		typ := o.Val("type")

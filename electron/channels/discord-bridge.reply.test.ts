@@ -94,4 +94,42 @@ describe('Discord reply assembly', () => {
         expect(bot.sendMessageParts).toHaveBeenCalledTimes(1);
         expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Found it.', undefined);
     });
+
+    it('delivers the main assistant reply instead of a newer subagent row and ignores nested parts', async () => {
+        const { bridge, bot } = fixture({ hadToolCalls: true });
+        mocks.messages.mockReturnValue([
+            { id: 'u1', message: { role: 'user', parts: [{ type: 'text', text: 'hi' }] } },
+            {
+                id: 'a1',
+                message: {
+                    role: 'assistant',
+                    parts: [
+                        { type: 'tool-Task', toolCallId: 'tc_1' },
+                        { type: 'text', text: 'Subagent nested text', parentToolCallId: 'tc_1' },
+                        { type: 'text', text: 'Main final answer.' },
+                    ],
+                },
+            },
+            {
+                id: 'sub1',
+                parentToolCallId: 'tc_1',
+                message: { role: 'assistant', parts: [{ type: 'text', text: 'Subagent row answer' }] },
+            },
+        ]);
+        await (bridge as any).handleGenerationCompleted({ threadId: 't1', assistantMessageId: 'a1' });
+        expect(bot.sendMessageParts).toHaveBeenCalledTimes(1);
+        expect(bot.sendMessageParts).toHaveBeenCalledWith('c1', 'Main final answer.', undefined);
+    });
+
+    it('refreshes lastActivity when subagent_message_delta arrives for an active turn', () => {
+        const { bridge } = fixture();
+        const gen = (bridge as any).activeGenerations.get('t1');
+        gen.generationTimer = {} as any;
+        gen.lastActivity = 1000;
+        (bridge as any).handleWsMessage({
+            type: 'subagent_message_delta',
+            data: { context: { threadId: 't1', parentToolCallId: 'tc_1' }, deltas: [] },
+        });
+        expect(gen.lastActivity).toBeGreaterThan(1000);
+    });
 });

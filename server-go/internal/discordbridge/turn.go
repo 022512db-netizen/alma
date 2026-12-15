@@ -24,6 +24,7 @@ type gen struct {
 	toolStatus           int
 	completed            bool
 	responseSent         bool
+	deliveredMessageID   string
 	hadToolCalls         bool
 	isCommitmentFollowup bool
 	isGroupChat          bool
@@ -289,14 +290,27 @@ func (b *Bot) startWatchdog(g *gen) {
 			}
 			cur.completed = true
 			delete(b.gens, g.threadID)
+			b.recentlySent[g.threadID] = true
+			laterDelete(b, b.recentlySent, g.threadID, 60*time.Second)
 			b.mu.Unlock()
 			if cur.stopTyping != nil {
 				cur.stopTyping()
 			}
-			if msg, stale, err := b.turnReply(g.threadID); stale {
+			if id, msg, stale, err := b.turnReplyRow(g.threadID); stale {
 				b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
 			} else if err == nil && msg != nil {
 				if recovered := textOf(msg); recovered != "" {
+					if id != "" {
+						b.mu.Lock()
+						dup := b.isDeliveredLocked(g.threadID, id)
+						if !dup {
+							b.markDeliveredLocked(g.threadID, id)
+						}
+						b.mu.Unlock()
+						if dup {
+							return
+						}
+					}
 					_, _ = b.sendDedup(g.channelID, recovered, "")
 				}
 			}

@@ -288,10 +288,16 @@ var (
 )
 
 // ToolResultFiles is the files sendFilesFromToolResults would send from
-// the thread's last assistant message (alreadySent left out); ErrNode
-// where Node's reading could differ.
+// the thread's last top-level assistant message (alreadySent left out);
+// ErrNode where Node's reading could differ.
 func ToolResultFiles(ctx context.Context, db *sql.DB, threadID string, alreadySent map[string]bool) ([]string, error) {
-	msg, err := LastAssistant(ctx, db, threadID)
+	return ToolResultFilesFor(ctx, db, threadID, "", alreadySent)
+}
+
+// ToolResultFilesFor is ToolResultFiles for the named assistant message when
+// present (falling back to the last top-level assistant message).
+func ToolResultFilesFor(ctx context.Context, db *sql.DB, threadID, assistantMessageID string, alreadySent map[string]bool) ([]string, error) {
+	msg, err := AssistantMessage(ctx, db, threadID, assistantMessageID)
 	if err != nil {
 		return nil, ErrNode
 	}
@@ -362,9 +368,35 @@ func filesInParts(ps []any, alreadySent map[string]bool) ([]string, error) {
 	return out, nil
 }
 
-// LastAssistant is [...getMessagesByThreadId(threadId)].reverse().find(role
-// === 'assistant')'s message (nil for none).
+func parseRowMessage(row any) (*jsonx.Object, error) {
+	var msg any
+	if o, ok := jsonx.AsObject(row); ok {
+		msg = o.Val("message")
+	}
+	if s, ok := msg.(string); ok {
+		v, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			return nil, lastAsstErr // JSON.parse throws
+		}
+		msg = v
+	}
+	m, ok := jsonx.AsObject(msg)
+	if !ok {
+		return nil, lastAsstErr
+	}
+	return m, nil
+}
+
+// LastAssistant is the thread's last top-level (non-subagent) assistant
+// message (nil for none).
 func LastAssistant(ctx context.Context, db *sql.DB, threadID string) (*jsonx.Object, error) {
+	return AssistantMessage(ctx, db, threadID, "")
+}
+
+// AssistantMessage returns the named top-level assistant message when
+// assistantMessageID is non-empty and matches a non-subagent assistant row,
+// otherwise the thread's last top-level assistant message (nil for none).
+func AssistantMessage(ctx context.Context, db *sql.DB, threadID, assistantMessageID string) (*jsonx.Object, error) {
 	if db == nil {
 		return nil, lastAsstErr
 	}
@@ -372,21 +404,31 @@ func LastAssistant(ctx context.Context, db *sql.DB, threadID string) (*jsonx.Obj
 	if err != nil {
 		return nil, err
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		var msg any
-		if o, ok := jsonx.AsObject(rows[i]); ok {
-			msg = o.Val("message")
-		}
-		if s, ok := msg.(string); ok {
-			v, err := jsonx.Parse([]byte(s))
-			if err != nil {
-				return nil, lastAsstErr // JSON.parse throws
+	if assistantMessageID != "" {
+		for _, r := range rows {
+			o, ok := jsonx.AsObject(r)
+			if !ok || jsonx.Truthy(o.Val("parentToolCallId")) {
+				continue
 			}
-			msg = v
+			if jsonx.ToString(o.Val("id")) != assistantMessageID {
+				continue
+			}
+			m, err := parseRowMessage(o)
+			if err != nil {
+				return nil, err
+			}
+			if m.Val("role") == "assistant" {
+				return m, nil
+			}
 		}
-		m, ok := jsonx.AsObject(msg)
-		if !ok {
-			return nil, lastAsstErr
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		if o, ok := jsonx.AsObject(rows[i]); ok && jsonx.Truthy(o.Val("parentToolCallId")) {
+			continue
+		}
+		m, err := parseRowMessage(rows[i])
+		if err != nil {
+			return nil, err
 		}
 		if m.Val("role") == "assistant" {
 			return m, nil

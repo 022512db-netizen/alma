@@ -181,8 +181,8 @@ type row struct {
 	msg *jsonx.Object
 }
 
-// threadMessages is databaseService.getMessagesByThreadId(threadId), each
-// row's message parsed (JSON.parse of a string message).
+// threadMessages is databaseService.getMessagesByThreadId(threadId) filtered
+// to top-level (non-subagent) rows, each row's message parsed.
 func (b *Bot) threadMessages(threadID string) ([]row, error) {
 	db, err := b.db()
 	if err != nil {
@@ -194,6 +194,9 @@ func (b *Bot) threadMessages(threadID string) ([]row, error) {
 	}
 	out := make([]row, 0, len(rows))
 	for _, r := range rows {
+		if jsonx.Truthy(get(r, "parentToolCallId")) {
+			continue
+		}
 		msg := get(r, "message")
 		if s, ok := msg.(string); ok {
 			v, err := jsonx.Parse([]byte(s))

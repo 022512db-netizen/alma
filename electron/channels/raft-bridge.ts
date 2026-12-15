@@ -17,6 +17,7 @@ import os from 'os';
 import path from 'path';
 import { createRaftAgent, type RaftAgent, type RaftMessage, type RaftStateStore } from '@botiverse/raft-sdk/agent';
 import { channelMappingService, getWorkspaceIdForChannel } from './channel-mapping';
+import { findTopLevelAssistantRow } from './bridgeEvents';
 import { databaseService } from '../database-sqlite';
 import { RaftStatusReporter, raftToolName, type RaftStatusReport } from './raft-status';
 
@@ -68,11 +69,11 @@ export function raftConversationTitle(target: string): string {
 /** The answer text of a stored assistant message (text parts, else an AttemptCompletion result). */
 export function raftAnswerText(parts: Array<Record<string, any>>): string {
     const text = parts
-        .filter(p => (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
+        .filter(p => !p.parentToolCallId && (p.type === 'text' || p.type === 'output_text') && typeof p.text === 'string')
         .map(p => p.text as string)
         .join('\n')
         .trim();
-    const completion = parts.find(p => p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
+    const completion = parts.find(p => !p.parentToolCallId && p.type === 'tool-AttemptCompletion' && typeof p.output?.result === 'string');
     const completionText = completion ? String(completion.output.result).trim() : '';
     if (completionText && !text.replace(/\s+/g, ' ').includes(completionText.replace(/\s+/g, ' '))) {
         return [text, completionText].filter(Boolean).join('\n');
@@ -416,9 +417,7 @@ export class RaftBridge {
         this.reportStatus({ hookEventName: 'Stop' });
         const messages = databaseService.getMessagesByThreadId(threadId);
         const parse = (m: any) => (typeof m.message === 'string' ? JSON.parse(m.message) : m.message);
-        const answer =
-            (assistantMessageId && messages.find((m: any) => m.id === assistantMessageId)) ||
-            [...messages].reverse().find((m: any) => parse(m)?.role === 'assistant');
+        const answer = findTopLevelAssistantRow(messages, assistantMessageId);
         if (!answer) return;
         if (this.delivered.get(threadId) === String(answer.id)) return;
         this.delivered.set(threadId, String(answer.id));

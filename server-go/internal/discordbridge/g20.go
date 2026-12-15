@@ -141,8 +141,8 @@ func (b *Bot) commitment(responseText string) bool {
 
 // mediaNone is whether sendReplyMedia sends nothing for this reply: no
 // voice (tts.auto off, or a text reply to a text message), no file path,
-// no image part in the last assistant message, no tool-result file.
-func (b *Bot) mediaNone(g *gen, threadID, cleanedText string, filePaths []any) bool {
+// no image part in the assistant message, no tool-result file.
+func (b *Bot) mediaNone(g *gen, threadID, assistantMessageID, cleanedText string, filePaths []any) bool {
 	if !inGo(EnvNodeMedia) || len(filePaths) > 0 {
 		return false
 	}
@@ -155,19 +155,19 @@ func (b *Bot) mediaNone(g *gen, threadID, cleanedText string, filePaths []any) b
 	}
 	ctx, cancel := b.opCtx()
 	defer cancel()
-	msg, err := chanops.LastAssistant(ctx, db, threadID)
+	msg, err := chanops.AssistantMessage(ctx, db, threadID, assistantMessageID)
 	if err != nil {
 		return false
 	}
 	if msg != nil {
 		ps, _ := msg.Val("parts").([]any)
 		for _, p := range ps {
-			if get(p, "type") == "file" {
+			if !jsonx.Truthy(get(p, "parentToolCallId")) && get(p, "type") == "file" {
 				return false
 			}
 		}
 	}
-	files, err := chanops.ToolResultFiles(ctx, db, threadID, nil)
+	files, err := chanops.ToolResultFilesFor(ctx, db, threadID, assistantMessageID, nil)
 	return err == nil && len(files) == 0
 }
 

@@ -449,7 +449,7 @@ func (b *Bot) bridgeLog(msg string, args ...string) {
 }
 
 // ownedToolResultFiles is sendFilesFromToolResults with the bot here.
-func (b *Bot) ownedToolResultFiles(chatID, threadID string, sent []string, replyTo string) (handled bool) {
+func (b *Bot) ownedToolResultFiles(chatID, threadID, assistantMessageID string, sent []string, replyTo string) (handled bool) {
 	db, err := b.db()
 	if err != nil {
 		return false
@@ -459,7 +459,7 @@ func (b *Bot) ownedToolResultFiles(chatID, threadID string, sent []string, reply
 		already[s] = true
 	}
 	ctx, cancel := b.opCtx()
-	files, err := chanops.ToolResultFiles(ctx, db, threadID, already)
+	files, err := chanops.ToolResultFilesFor(ctx, db, threadID, assistantMessageID, already)
 	cancel()
 	if err != nil {
 		return false

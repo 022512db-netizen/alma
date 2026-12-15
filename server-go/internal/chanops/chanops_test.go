@@ -1,12 +1,14 @@
 package chanops
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func TestChatLogLine(t *testing.T) {
@@ -76,5 +78,40 @@ func TestFilesInParts(t *testing.T) {
 	got, err = filesInParts(parse(`[{"type":"tool-Bash","result":"nothing here"},{"type":"tool-Read","result":""}]`), nil)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+func TestAssistantMessageSkipsSubagentRows(t *testing.T) {
+	const msgSchema = `CREATE TABLE chat_messages (id TEXT PRIMARY KEY NOT NULL, thread_id TEXT NOT NULL, parent_id TEXT, slot_id TEXT,
+ depth INTEGER NOT NULL DEFAULT 0, parent_tool_call_id TEXT, message TEXT NOT NULL, timestamp TEXT NOT NULL, metadata TEXT DEFAULT '{}',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);`
+	db := routetest.DB(t, msgSchema)
+	add := func(id, role, text, ts, ptc string) {
+		t.Helper()
+		msg := `{"id":"` + id + `","role":"` + role + `","parts":[{"type":"text","text":"` + text + `"}]}`
+		var p any
+		if ptc != "" {
+			p = ptc
+		}
+		if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, parent_tool_call_id, message, timestamp, created_at, updated_at) VALUES (?, 't1', ?, ?, ?, ?, ?)`, id, p, msg, ts, ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("a1", "assistant", "First main", "2026-12-12T01:00:00.000Z", "")
+	add("a2", "assistant", "Second main", "2026-12-12T01:01:00.000Z", "")
+	add("sub1", "assistant", "Subagent", "2026-12-12T01:05:00.000Z", "tc_1")
+
+	ctx := context.Background()
+	last, err := LastAssistant(ctx, db, "t1")
+	if err != nil || last == nil || last.Val("id") != "a2" {
+		t.Fatalf("LastAssistant: %v %v", last, err)
+	}
+	byID, err := AssistantMessage(ctx, db, "t1", "a1")
+	if err != nil || byID == nil || byID.Val("id") != "a1" {
+		t.Fatalf("AssistantMessage(a1): %v %v", byID, err)
+	}
+	subID, err := AssistantMessage(ctx, db, "t1", "sub1")
+	if err != nil || subID == nil || subID.Val("id") != "a2" {
+		t.Fatalf("AssistantMessage(sub1) should skip subagent row: %v %v", subID, err)
 	}
 }

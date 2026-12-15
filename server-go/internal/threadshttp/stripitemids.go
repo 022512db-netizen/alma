@@ -42,7 +42,7 @@ func StripStaleItemIDs(ctx context.Context, db *sql.DB, threadID string) (lastAs
 			if !ok {
 				return errDefer
 			}
-			if msg.Val("role") == "assistant" {
+			if msg.Val("role") == "assistant" && !jsonx.Truthy(row.Val("parentToolCallId")) {
 				lastAssistantID = id
 			}
 			ps := msg.Val("parts")

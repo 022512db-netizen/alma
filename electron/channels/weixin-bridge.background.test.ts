@@ -96,5 +96,39 @@ describe('WeixinBridge: replies no WeChat message waits for', () => {
         expect(weixinBackgroundPost({ id: 'm', message: { role: 'assistant', parts: [{ type: 'text', text: 'x', state: 'streaming' }] } })).toBeUndefined();
         expect(weixinBackgroundPost({ id: 'm', message: { role: 'assistant', parts: [{ type: 'tool-Bash' }, { type: 'text', text: 'x' }] } })).toBeUndefined();
         expect(weixinBackgroundPost({ id: 'm', message: { role: 'user', parts: [{ type: 'text', text: 'x' }] } })).toBeUndefined();
+        expect(
+            weixinBackgroundPost({ id: 'sub', parentToolCallId: 'tc_1', message: { role: 'assistant', parts: [{ type: 'text', text: 'sub' }] } })
+        ).toBeUndefined();
+    });
+
+    it('ignores subagent rows on message_added and generation_completed fallback', async () => {
+        const { bot, frame } = fixture();
+        await frame('message_added', {
+            threadId: 't1',
+            id: 'sub1',
+            parentToolCallId: 'tc_1',
+            message: { role: 'assistant', parts: [{ type: 'text', text: 'Subagent trace' }] },
+        });
+        expect(bot.sendReply).not.toHaveBeenCalled();
+        mocks.messages.mockReturnValue([
+            {
+                id: 'a1',
+                message: {
+                    role: 'assistant',
+                    parts: [
+                        { type: 'text', text: 'Nested subagent', parentToolCallId: 'tc_1' },
+                        { type: 'text', text: 'Main WeChat answer.' },
+                    ],
+                },
+            },
+            {
+                id: 'sub1',
+                parentToolCallId: 'tc_1',
+                message: { role: 'assistant', parts: [{ type: 'text', text: 'Subagent row' }] },
+            },
+        ]);
+        await frame('generation_completed', { threadId: 't1', assistantMessageId: 'a1' });
+        expect(bot.sendReply).toHaveBeenCalledTimes(1);
+        expect(bot.sendReply).toHaveBeenCalledWith('wx-user', expect.objectContaining({ text: 'Main WeChat answer.' }));
     });
 });

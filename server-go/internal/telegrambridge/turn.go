@@ -22,21 +22,22 @@ type gen struct {
 	accumulatedText string
 	// countedText is, per assistant message, the text already counted into
 	// accumulatedText (see addFrameText).
-	countedText     map[string]string
-	toolStatus      int
-	completed       bool
-	responseSent    bool
-	hadToolCalls    bool
-	isFollowup      bool
-	isVoiceInput    bool
-	voiceSentByTool bool
-	sentImages      bool // _sentGeneratedImages
-	earlySentText   string
-	userMessageText string
-	startTime       int64
-	lastActivity    int64
-	stopTyping      func()
-	stopWatchdog    func() // the generationTimer (nil: none)
+	countedText        map[string]string
+	toolStatus         int
+	completed          bool
+	responseSent       bool
+	deliveredMessageID string
+	hadToolCalls       bool
+	isFollowup         bool
+	isVoiceInput       bool
+	voiceSentByTool    bool
+	sentImages         bool // _sentGeneratedImages
+	earlySentText      string
+	userMessageText    string
+	startTime          int64
+	lastActivity       int64
+	stopTyping         func()
+	stopWatchdog       func() // the generationTimer (nil: none)
 }
 
 func (g *gen) stopTimers() {
@@ -391,11 +392,22 @@ func (b *Bot) startWatchdog(g *gen) {
 }
 
 func (b *Bot) watchdogRecover(g *gen, acc string) {
-	if msg, stale, err := b.turnReply(g.threadID); stale {
+	if id, msg, stale, err := b.turnReplyRow(g.threadID); stale {
 		b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
 	} else if err == nil && msg != nil {
 		recovered := textOf(msg, false)
 		if recovered != "" && recovered != jsonx.TrimJS(acc) {
+			if id != "" {
+				b.mu.Lock()
+				dup := b.isDeliveredLocked(g.threadID, id)
+				if !dup {
+					b.markDeliveredLocked(g.threadID, id)
+				}
+				b.mu.Unlock()
+				if dup {
+					return
+				}
+			}
 			_, _ = b.sendMessage(g.chatID, truncate(recovered), 0, g.topicID)
 			return
 		}
