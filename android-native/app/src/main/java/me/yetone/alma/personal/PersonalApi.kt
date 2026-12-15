@@ -24,6 +24,8 @@ data class Routine(
     val lastRunAt: Instant?,
     val lastRunResult: String?,
     val runCount: Int,
+    val model: String? = null,
+    val reasoningEffort: String? = null,
     /** A conversation's loop (/loop) rather than a cron routine: stopped and
      *  restarted through /api/threads/:id/loop. */
     val loop: ThreadLoop? = null,
@@ -46,6 +48,8 @@ data class Routine(
                 lastRunAt = Iso.parse(j["lastRunAt"]?.string),
                 lastRunResult = j["lastRunResult"]?.string,
                 runCount = j["runCount"]?.int ?: 0,
+                model = j["payload"]?.get("model")?.string?.takeIf { it.isNotBlank() },
+                reasoningEffort = j["payload"]?.get("reasoningEffort")?.string?.takeIf { it.isNotBlank() },
                 checkIn = j["payload"]?.get("personalCheckIn")?.bool ?: false,
             )
         }
@@ -341,6 +345,9 @@ suspend fun AlmaApi.routines(): List<Routine> =
 
 suspend fun AlmaApi.setRoutine(id: String, enabled: Boolean): Routine? =
     check(backend.post("/api/cron/jobs/$id/toggle", JsonValue.of("enabled" to enabled))).json?.let { Routine.from(it) }
+
+suspend fun AlmaApi.updateRoutine(id: String, patch: JsonValue): Routine? =
+    check(backend.put("/api/cron/jobs/$id", patch)).json?.let { Routine.from(it) }
 
 /**
  * A loop set on a conversation (/loop on the computer). It fires on its own

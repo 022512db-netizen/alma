@@ -2909,7 +2909,9 @@
             "weekdaysAt": "Weekdays at {{time}}",
             "model": "Model",
             "auto": "Automatic",
-            "modelAuto": "Automatic uses the chat's model, else the default model"
+            "modelAuto": "Automatic uses the chat's model, else the default model",
+            "reasoningEffort": "Reasoning effort",
+            "reasoningEffortAuto": "Automatic uses the chat's thinking depth, else the default"
         },
         "hooks": {
             "title": "Hooks",

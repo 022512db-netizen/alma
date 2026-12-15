@@ -34,6 +34,9 @@ type cronForm struct {
 	// model is the task's own model; empty is Automatic: the chat's model,
 	// else the default one (Discord: humorce).
 	model string
+	// effort is the task's reasoning effort; empty is Automatic: the chat's
+	// thinking depth (main mode), else the default (Discord: become).
+	effort string
 }
 
 const cronAtLayout = "2006-01-02 15:04"
@@ -56,6 +59,7 @@ func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f := cronNewForm(now)
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
 	f.model = j.Payload.Model
+	f.effort = j.Payload.ReasoningEffort
 	f.post = j.ExecutionMode == "main"
 	f.posted = f.post
 	f.switchable = f.post || j.Payload.ThreadID != ""
@@ -180,6 +184,9 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 	if f.model != "" {
 		payload["model"] = f.model
 	}
+	if f.effort != "" {
+		payload["reasoningEffort"] = f.effort
+	}
 	return map[string]any{
 		"name": name, "scheduleType": typ, "schedule": sched,
 		"executionMode": "isolated", "payload": payload,
@@ -203,9 +210,24 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 			b["executionMode"] = "main"
 		}
 	}
-	// The server merges the payload, so Automatic sends "" to clear a model.
-	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model}
+	// The server merges the payload, so Automatic sends "" to clear model / effort.
+	b["payload"] = map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort}
 	return b, true
+}
+
+// cronEffortOpts are the Reasoning effort field's choices: Automatic, then
+// the canonical levels (Discord: become).
+func cronEffortOpts(cur string) []selOpt {
+	opts := []selOpt{{"", g4T("settings.cron.auto", "Automatic")}}
+	seen := false
+	for _, e := range cmpEffortOrder {
+		opts = append(opts, selOpt{e, cmpEffortLabel[e]})
+		seen = seen || e == cur
+	}
+	if cur != "" && !seen {
+		opts = append(opts, selOpt{cur, cur})
+	}
+	return opts
 }
 
 // cronModelOpts are the Model field's choices: Automatic, then the chat
@@ -363,6 +385,11 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 				mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
 					if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
 						f.model = v
+					}
+				})
+				mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), false, T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
+					if v, ok := a.sw.sSelect(c, p, "cron-ed-effort", f.effort, cronEffortOpts(f.effort)); ok && open {
+						f.effort = v
 					}
 				})
 				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {

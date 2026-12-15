@@ -37,8 +37,15 @@ alma cron add "Check emails" every "2h" --mode isolated --prompt "Check for impo
 # Let the personal agent decide: the result goes to it, not straight to the user; it stays quiet when nothing matters
 alma cron add "Watch my inbox" every "1h" --mode isolated --prompt "Check for new mail that needs me" --via-agent
 
-# Update an existing job (change prompt, schedule, deliver-to, timezone, time limit, etc.)
-alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--timezone "Area/City"] [--timeout 30m]
+# Add a recurring task with a specific model and reasoning effort (thinking depth)
+alma cron add "Deep research digest" cron "0 9 * * *" --mode isolated --model providerId:modelId --reasoning-effort high --prompt "Analyze today's most important AI papers" --deliver-to CHAT_ID
+
+# Update an existing job (change prompt, schedule, deliver-to, model, reasoning effort, timezone, time limit, etc.)
+alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--model MODEL] [--reasoning-effort off|low|medium|high|xhigh|max|ultra|persistent|auto] [--timezone "Area/City"] [--timeout 30m]
+
+# Change thinking depth (or reset back to automatic)
+alma cron update <job-id> --reasoning-effort xhigh
+alma cron update <job-id> --reasoning-effort auto
 
 # Give a long-running task more time per run (or --timeout 0 for no limit, --timeout default to reset)
 alma cron update <job-id> --timeout 1h
@@ -76,6 +83,7 @@ alma cron remove <job-id>
 - `--via-agent` (isolated; `--via-agent on|off` on update): the run's result goes to the user's personal agent instead of straight to the user. The agent reads it with USER.md and what it remembers, says nothing when nothing matters, and otherwise tells the user in the main conversation in its own words. Use it when the user wants a background check that only speaks up when something is worth it, or wants results folded into what the agent knows about them. Not with `--deliver-to`.
 - `--thread-id ID`: Alma thread to inject into (main mode only) — the `ALMA_THREAD_ID` of the current conversation
 - `--model MODEL`: model override for this job
+- `--reasoning-effort LEVEL` (alias `--effort LEVEL`): thinking depth / reasoning effort for this job — `off`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, or `persistent` (`auto`/`default` on update clears it back to automatic). Always pass `--reasoning-effort` whenever the user asks for a specific thinking depth on a scheduled task (e.g., "用 high 思考深度" / "use max reasoning effort"). When omitted, `main` mode inherits the target conversation's thinking depth (else the workspace/default), and `isolated` mode uses the default workspace's setting (else `medium`).
 - `--timezone "Area/City"`: override the timezone for cron jobs; defaults to the local system timezone
 - `--timeout DURATION`: time limit for one run — `90` (seconds), `45s`, `30m`, `2h`; 30s to 24h, or `0`/`none` for no limit; `default` (update only) clears it. Without it the job uses `cron.defaultTimeoutSeconds` (600 s unless set). The limit counts wall-clock time from the start of the run, and a change applies to a run already in progress. A run that hits it is stopped and recorded as failed (`alma cron history`), and if the job has `--deliver-to` a "timed out" failure notice is sent there. Any other failed run (generation error after retries, no result) sends a failure notice the same way. Set a longer limit up front for tasks you expect to take more than 10 minutes (large research, builds, many tool calls).
 
@@ -158,6 +166,7 @@ alma webhook rotate github | alma webhook remove github
 | "Cancel that daily news task" | `alma cron list` → `alma cron remove <id>` |
 | "Also @ me for update reminders" | `alma cron list` → `alma cron update <id> --prompt "new prompt with @user"` |
 | "Change the reminder to once per hour" | `alma cron update <id> --schedule "1h"` |
+| "Run the daily digest with high thinking depth" | `alma cron add "Daily digest" cron "0 9 * * *" --reasoning-effort high --prompt "..."` (or `alma cron update <id> --reasoning-effort high`) |
 | "When someone opens an issue on my repo, triage it" | `alma webhook add github --verify github --events issues.opened` → give the user the secret and the address from `alma webhook list` |
 
 ## Important — deliver-to Target Selection (CRITICAL)

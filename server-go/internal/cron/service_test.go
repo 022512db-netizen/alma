@@ -1456,3 +1456,109 @@ func TestDeliverTargetViaAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestReasoningEffortValidationAndExecution(t *testing.T) {
+	// Validation accepts canonical levels (case/whitespace normalized) and empty/null clears.
+	for in, want := range map[any]string{
+		nil:            "",
+		undefined:      "",
+		"":             "",
+		"   ":          "",
+		"off":          "off",
+		"low":          "low",
+		"medium":       "medium",
+		"high":         "high",
+		"xhigh":        "xhigh",
+		"max":          "max",
+		"ultra":        "ultra",
+		"persistent":   "persistent",
+		"  HIGH \t":    "high",
+		"XHigh":        "xhigh",
+	} {
+		got, err := validateReasoningEffort(in)
+		if err != nil || got != want {
+			t.Errorf("validateReasoningEffort(%#v) = %q, %v; want %q, nil", in, got, err, want)
+		}
+	}
+	for _, bad := range []any{"bogus", "minimal", "auto", 123.0, true, []any{"high"}} {
+		if _, err := validateReasoningEffort(bad); err == nil || !strings.Contains(err.Error(), "reasoningEffort") {
+			t.Errorf("validateReasoningEffort(%#v) = %v, want reasoningEffort error", bad, err)
+		}
+	}
+
+	h := newHarness(t)
+	// Rejects invalid effort before persisting.
+	if _, err := h.add(`{"name":"bad","scheduleType":"every","schedule":"5m","payload":{"agentTurn":"hi","reasoningEffort":"extreme"}}`); err == nil ||
+		!strings.Contains(err.Error(), "reasoningEffort") {
+		t.Fatalf("invalid add error = %v", err)
+	}
+	// Create with empty effort omits key; create with uppercase effort normalizes it.
+	autoJob := h.mustAdd(`{"name":"auto","scheduleType":"every","schedule":"5m","payload":{"agentTurn":"hi","reasoningEffort":""}}`)
+	if get(autoJob, "payload").(*jsonx.Object).Has("reasoningEffort") {
+		t.Fatalf("empty reasoningEffort persisted: %s", jsonx.MarshalString(autoJob))
+	}
+	job := h.mustAdd(`{"name":"deep","scheduleType":"every","schedule":"5m","payload":{"agentTurn":"analyze","reasoningEffort":" HIGH "}}`)
+	if got := get(get(job, "payload"), "reasoningEffort"); got != "high" {
+		t.Fatalf("persisted effort = %v, want high", got)
+	}
+	// Invalid update leaves job unchanged.
+	if _, err := h.update(job.Val("id"), `{"name":"mutated","payload":{"reasoningEffort":"invalid"}}`); err == nil {
+		t.Fatal("invalid update accepted")
+	}
+	if h.job(job).Val("name") != "deep" || get(h.job(job).Val("payload"), "reasoningEffort") != "high" {
+		t.Fatalf("job mutated on invalid update: %s", jsonx.MarshalString(h.job(job)))
+	}
+
+	// Isolated execution forwards reasoningEffort to both thread creation and generate_response.
+	h.runNow(job)
+	h.eventually("isolated thread + generate", func() bool { return len(h.opsOf("thread")) == 1 && len(h.sent()) == 1 })
+	if got := h.opsOf("thread")[0].Val("reasoningEffort"); got != "high" {
+		t.Fatalf("isolated thread op reasoningEffort = %v, want high", got)
+	}
+	if got := get(h.sent()[0].Val("data"), "reasoningEffort"); got != "high" {
+		t.Fatalf("isolated generate_response reasoningEffort = %v, want high", got)
+	}
+	h.complete(job)
+	h.eventually("isolated complete", func() bool { return len(h.runs(job)) == 1 && h.runs(job)[0]["completedAt"] != nil })
+
+	// Update to xhigh, then clear with "" and null.
+	upd, err := h.update(job.Val("id"), `{"payload":{"reasoningEffort":"XHigh"}}`)
+	if err != nil || get(upd.Val("payload"), "reasoningEffort") != "xhigh" {
+		t.Fatalf("update to xhigh: %v, %s", err, jsonx.MarshalString(upd))
+	}
+	upd, err = h.update(job.Val("id"), `{"payload":{"reasoningEffort":""}}`)
+	if err != nil || upd.Val("payload").(*jsonx.Object).Has("reasoningEffort") {
+		t.Fatalf("clear with empty string: %v, %s", err, jsonx.MarshalString(upd))
+	}
+	if _, err := h.update(job.Val("id"), `{"payload":{"reasoningEffort":"max"}}`); err != nil {
+		t.Fatal(err)
+	}
+	upd, err = h.update(job.Val("id"), `{"payload":{"reasoningEffort":null}}`)
+	if err != nil || upd.Val("payload").(*jsonx.Object).Has("reasoningEffort") {
+		t.Fatalf("clear with null: %v, %s", err, jsonx.MarshalString(upd))
+	}
+
+	// Automatic isolated job omits reasoningEffort on thread creation and generate_response.
+	h.runNow(autoJob)
+	h.eventually("auto isolated", func() bool { return len(h.opsOf("thread")) == 2 && len(h.sent()) == 2 })
+	if h.opsOf("thread")[1].Has("reasoningEffort") {
+		t.Fatalf("auto isolated thread op carried reasoningEffort: %s", jsonx.MarshalString(h.opsOf("thread")[1]))
+	}
+	if h.sent()[1].Val("data").(*jsonx.Object).Has("reasoningEffort") {
+		t.Fatalf("auto isolated generate_response carried reasoningEffort: %s", jsonx.MarshalString(h.sent()[1]))
+	}
+
+	// Main mode propagates reasoningEffort returned by main-prepare (inherited or explicit).
+	h.on["main-prepare"] = func(b *jsonx.Object) (any, error) {
+		return mkObj("found", true, "messageText", "run main", "model", "test:model", "workspaceId", "workspace", "reasoningEffort", "ultra"), nil
+	}
+	mainJob := h.mustAdd(`{"name":"main-auto","scheduleType":"at","schedule":"2026-09-12T16:07:27Z","executionMode":"main","payload":{"threadId":"current-thread","systemEvent":"ping"}}`)
+	h.runNow(mainJob)
+	h.eventually("main thread + generate", func() bool { return len(h.opsOf("thread")) == 3 && len(h.sent()) == 3 })
+	if got := h.opsOf("thread")[2].Val("reasoningEffort"); got != "ultra" {
+		t.Fatalf("main thread op reasoningEffort = %v, want ultra", got)
+	}
+	if got := get(h.sent()[2].Val("data"), "reasoningEffort"); got != "ultra" {
+		t.Fatalf("main generate_response reasoningEffort = %v, want ultra", got)
+	}
+}

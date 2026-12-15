@@ -104,7 +104,7 @@ func (s *Service) executeJobErr(t *task, job any) error {
 	return nil
 }
 
-func (s *Service) generate(threadID string, model any, text any, gen *activeGen) {
+func (s *Service) generate(threadID string, model any, text any, reasoningEffort string, gen *activeGen) {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	set(part, "text", text)
@@ -118,6 +118,9 @@ func (s *Service) generate(threadID string, model any, text any, gen *activeGen)
 	d := jsonx.NewObject()
 	d.Set("threadId", threadID)
 	set(d, "model", model)
+	if reasoningEffort != "" {
+		d.Set("reasoningEffort", reasoningEffort)
+	}
 	d.Set("userMessage", um)
 	d.Set("source", "cron")
 	d.Set("userMessageMetadata", meta)
@@ -126,8 +129,8 @@ func (s *Service) generate(threadID string, model any, text any, gen *activeGen)
 
 // createThread is databaseService.createThread + updateThread(metadata) in
 // Node (workspaceId null: Node's default workspace).
-func (s *Service) createThread(title string, model any, workspaceID any, metadata *jsonx.Object) (string, error) {
-	o, err := s.node(false, "thread", "title", title, "model", model, "workspaceId", workspaceID, "metadata", metadata)
+func (s *Service) createThread(title string, model any, workspaceID any, metadata *jsonx.Object, reasoningEffort string) (string, error) {
+	o, err := s.node(false, "thread", "title", title, "model", model, "workspaceId", workspaceID, "metadata", metadata, "reasoningEffort", optStr(reasoningEffort))
 	if err != nil {
 		return "", err
 	}
@@ -169,9 +172,10 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	if retryCount > 0 {
 		title += fmt.Sprintf(" (Retry %d)", retryCount)
 	}
+	effort := normalizeReasoningEffort(get(payload, "reasoningEffort"))
 	meta := jsonx.NewObject()
 	meta.Set("isCron", true)
-	threadID, err := s.createThread(title, model, nil, meta)
+	threadID, err := s.createThread(title, model, nil, meta, effort)
 	if err != nil {
 		return err
 	}
@@ -211,7 +215,7 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		text = toStr(raw) + "\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to " + platform + " target " + toStr(deliverTo) +
 			". Output ONLY the final content — no meta-commentary, no \"行\", no \"我去做了\", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY \"(no output)\" and nothing else — do NOT explain why there is nothing to report.]"
 	}
-	s.generate(threadID, model, text, gen)
+	s.generate(threadID, model, text, effort, gen)
 	log.Printf("[CronService] Isolated job %q triggered in thread %s", toStr(get(job, "name")), threadID)
 	return nil
 }
@@ -253,6 +257,10 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	}
 	messageText := get(prep, "messageText")
 	workspaceID := get(prep, "workspaceId")
+	effort := normalizeReasoningEffort(get(prep, "reasoningEffort"))
+	if effort == "" {
+		effort = normalizeReasoningEffort(get(payload, "reasoningEffort"))
+	}
 
 	runID := s.waitForMainDispatch(t, id, tid, retryCount)
 	if runID == "" {
@@ -268,7 +276,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	meta := jsonx.NewObject()
 	meta.Set("isCron", true)
 	meta.Set("cronFor", threadID)
-	side, err := s.createThread("⏰ Cron: "+toStr(get(job, "name")), model, nullIfFalsy(workspaceID), meta)
+	side, err := s.createThread("⏰ Cron: "+toStr(get(job, "name")), model, nullIfFalsy(workspaceID), meta, effort)
 	if err != nil {
 		return err
 	}
@@ -283,7 +291,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	s.runThreads[runID] = side
 	s.setRunThread(runID, side)
 	s.observe("start", "job", job, "runId", runID, "threadId", side)
-	s.generate(side, model, messageText, gen)
+	s.generate(side, model, messageText, effort, gen)
 	log.Printf("[CronService] Main session job %q running in side thread %s for %s with model %s", toStr(get(job, "name")), side, tid, toStr(model))
 	return nil
 }

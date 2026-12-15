@@ -520,6 +520,22 @@ function parseCronTimeout(raw) {
     return seconds;
 }
 
+const CRON_REASONING_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+
+function parseCronReasoningEffort(raw) {
+    const value = String(raw ?? '')
+        .trim()
+        .toLowerCase();
+    if (value === '' || value === 'auto' || value === 'default' || value === 'reset') return null;
+    if (!CRON_REASONING_EFFORTS.includes(value)) {
+        console.error(
+            `❌ --reasoning-effort must be one of: ${CRON_REASONING_EFFORTS.join(', ')} (or auto/default to reset)`
+        );
+        process.exit(1);
+    }
+    return value;
+}
+
 function formatCronTimeout(seconds) {
     if (seconds === 0) return 'none';
     if (seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -1075,8 +1091,8 @@ Usage:
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
   alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
-  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --timeout 30m sets its run time limit)
-  alma cron update <id> [--timeout ..]  Edit a cron job (--timeout 30m | 0 for no limit | default)
+  alma cron add <name> <type> <sched>   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --timeout)
+  alma cron update <id> [options]       Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --timeout 30m|0|default)
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
@@ -8234,9 +8250,11 @@ Without --squad: the squad for this folder, or the only one.`;
                     const status = j.enabled ? '✅' : '⏸️';
                     const lastRun = j.lastRunAt ? formatDate(j.lastRunAt) : 'never';
                     const timezoneSuffix = j.scheduleType === 'cron' && j.payload?.timezone ? `  tz:${j.payload.timezone}` : '';
+                    const modelSuffix = j.payload?.model ? `  model:${j.payload.model}` : '';
+                    const effortSuffix = j.payload?.reasoningEffort ? `  effort:${j.payload.reasoningEffort}` : '';
                     const timeoutSuffix = typeof j.payload?.timeoutSeconds === 'number' ? `  timeout:${formatCronTimeout(j.payload.timeoutSeconds)}` : '';
                     console.log(
-                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
+                        `${status} ${j.id.slice(0, 8)}  ${j.name}  [${j.scheduleType}:${j.schedule}]${timezoneSuffix}${modelSuffix}${effortSuffix}${timeoutSuffix}  mode:${j.executionMode}  runs:${j.runCount}  last:${lastRun}`
                     );
                 }
             } else {
@@ -8246,13 +8264,13 @@ Without --squad: the squad for this folder, or the only one.`;
         }
 
         if (subcmd === 'add') {
-            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ] [--timeout 30m]
+            // alma cron add <name> <type> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--timezone IANA_TZ] [--timeout 30m]
             const name = args[2];
             const scheduleType = args[3]; // at, every, cron
             const schedule = args[4];
             if (!name || !scheduleType || !schedule) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--timezone IANA_TZ] [--timeout 30m]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
@@ -8262,11 +8280,14 @@ Without --squad: the squad for this folder, or the only one.`;
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
                 console.error('  --via-agent            (isolated) give the result to your personal agent, which decides with your');
                 console.error('                         notes and memory whether and how to tell you, in the main conversation');
+                console.error('  --model MODEL          model override for this job (providerId:modelId)');
+                console.error('  --reasoning-effort LEVEL   (alias: --effort) thinking depth: off|low|medium|high|xhigh|max|ultra|persistent (or auto)');
                 console.error('  --timeout DURATION     time limit for one run (90, 45s, 30m, 2h; 30s–24h; 0/none = no limit).');
                 console.error('                         Default: cron.defaultTimeoutSeconds (600 s unless set). A run that hits it is');
                 console.error('                         stopped, recorded as failed, and a failure notice goes to --deliver-to.');
                 console.error('Examples:');
                 console.error('  alma cron add "morning-check" cron "0 9 * * *" --prompt "Check my emails"');
+                console.error('  alma cron add "deep-digest" cron "0 9 * * *" --prompt "Analyze daily news" --reasoning-effort high');
                 console.error('  alma cron add "reminder" at "2024-12-25T09:00:00" --prompt "Merry Christmas!"');
                 console.error('  alma cron add "status" every "2h" --mode main --thread-id abc123');
                 process.exit(1);
@@ -8297,7 +8318,17 @@ Without --squad: the squad for this folder, or the only one.`;
                     }
                     body.payload.deliveryPlatform = platform;
                 } else if (args[i] === '--model' && args[i + 1]) body.payload.model = args[++i];
-                else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
+                else if (args[i] === '--reasoning-effort' || args[i] === '--effort') {
+                    if (args[i + 1] === undefined) {
+                        console.error(`❌ ${args[i]} requires a value (${CRON_REASONING_EFFORTS.join('|')}|auto)`);
+                        process.exit(1);
+                    }
+                    const effort = parseCronReasoningEffort(args[++i]);
+                    if (effort !== null) body.payload.reasoningEffort = effort;
+                } else if (args[i].startsWith('--reasoning-effort=') || args[i].startsWith('--effort=')) {
+                    const effort = parseCronReasoningEffort(args[i].slice(args[i].indexOf('=') + 1));
+                    if (effort !== null) body.payload.reasoningEffort = effort;
+                } else if (args[i] === '--timezone' && args[i + 1]) body.payload.timezone = args[++i];
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
                     const seconds = parseCronTimeout(args[++i]);
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
@@ -8325,7 +8356,8 @@ Without --squad: the squad for this folder, or the only one.`;
             if (process.env.ALMA_THREAD_ID && process.env.ALMA_MESSAGE_ID) body.payload.sourceMessageId = process.env.ALMA_MESSAGE_ID;
             const job = await api('POST', '/api/cron/jobs', body);
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
-            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}`);
+            const effortSuffix = job.payload?.reasoningEffort ? ` effort:${job.payload.reasoningEffort}` : '';
+            console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}`);
             return;
         }
 
@@ -8333,7 +8365,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const id = args[2];
             if (!id) {
                 console.error(
-                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--timezone IANA_TZ] [--timeout 30m|0|default]'
                 );
                 process.exit(1);
             }
@@ -8359,7 +8391,15 @@ Without --squad: the squad for this folder, or the only one.`;
                     patch.payload.deliveryPlatform = platform;
                 } else if (args[i] === '--mode' && args[i + 1]) patch.executionMode = args[++i];
                 else if (args[i] === '--model' && args[i + 1]) patch.payload.model = args[++i];
-                else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
+                else if (args[i] === '--reasoning-effort' || args[i] === '--effort') {
+                    if (args[i + 1] === undefined) {
+                        console.error(`❌ ${args[i]} requires a value (${CRON_REASONING_EFFORTS.join('|')}|auto)`);
+                        process.exit(1);
+                    }
+                    patch.payload.reasoningEffort = parseCronReasoningEffort(args[++i]);
+                } else if (args[i].startsWith('--reasoning-effort=') || args[i].startsWith('--effort=')) {
+                    patch.payload.reasoningEffort = parseCronReasoningEffort(args[i].slice(args[i].indexOf('=') + 1));
+                } else if (args[i] === '--timezone' && args[i + 1]) patch.payload.timezone = args[++i];
                 else if (args[i] === '--timeout' && args[i + 1] !== undefined) patch.payload.timeoutSeconds = parseCronTimeout(args[++i]);
             }
             if (patch.payload.deliveryPlatform && !CRON_DELIVERY_PLATFORMS.includes(patch.payload.deliveryPlatform)) {
@@ -8377,13 +8417,19 @@ Without --squad: the squad for this folder, or the only one.`;
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
+            const effortSuffix =
+                patch.payload && 'reasoningEffort' in patch.payload
+                    ? updated.payload?.reasoningEffort
+                        ? ` effort:${updated.payload.reasoningEffort}`
+                        : ' effort:auto'
+                    : '';
             const timeoutSuffix =
                 patch.payload && 'timeoutSeconds' in patch.payload
                     ? typeof updated.payload?.timeoutSeconds === 'number'
                         ? ` timeout:${formatCronTimeout(updated.payload.timeoutSeconds)}`
                         : ' timeout:default'
                     : '';
-            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${timeoutSuffix}`);
+            console.log(`✅ Job updated: ${updated.id.slice(0, 8)} "${updated.name}"${timezoneSuffix}${effortSuffix}${timeoutSuffix}`);
             return;
         }
 

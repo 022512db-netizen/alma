@@ -19,7 +19,8 @@ import { isQuietRunReply } from './heartbeatReply';
 import { conversationFileNote, writeConversationFile } from '../conversationFile';
 import { forgetIntervalPhase, observeIntervalPhase, validateNativeInterval } from './liveIntervalPhases';
 import { routineReplyTo } from '../personal/replyTarget';
-import type { ChatMessageReplyTo } from '../database-schema';
+import { getProjectRunDefaults } from '../projectCard';
+import type { ChatMessageReplyTo, ReasoningEffort } from '../database-schema';
 
 export type ScheduleType = 'at' | 'every' | 'cron';
 export type ExecutionMode = 'main' | 'isolated';
@@ -34,6 +35,8 @@ export interface CronJobPayload {
     agentTurn?: string;
     /** Model override */
     model?: string;
+    /** Reasoning effort override for this job's runs */
+    reasoningEffort?: ReasoningEffort | null;
     /** Thread ID for main session mode */
     threadId?: string;
     /** Conversation the job was created from (stamped by `alma cron add` from
@@ -212,6 +215,27 @@ export function deliverTarget(payload?: CronJobPayload): string | undefined {
     return payload?.viaAgent ? undefined : payload?.deliverTo || undefined;
 }
 
+export const VALID_CRON_REASONING_EFFORTS: readonly ReasoningEffort[] = ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+const VALID_CRON_REASONING_EFFORT_SET = new Set<string>(VALID_CRON_REASONING_EFFORTS);
+const REASONING_EFFORT_ERR = `reasoningEffort must be one of ${VALID_CRON_REASONING_EFFORTS.join(', ')}`;
+
+/** Validate payload.reasoningEffort: undefined/null/"" clears back to automatic. */
+export function validateReasoningEffort(value: unknown): ReasoningEffort | null | undefined {
+    if (value === undefined || value === null) return value;
+    if (typeof value !== 'string') throw new Error(REASONING_EFFORT_ERR);
+    const norm = value.trim().toLowerCase();
+    if (norm === '') return null;
+    if (!VALID_CRON_REASONING_EFFORT_SET.has(norm)) throw new Error(REASONING_EFFORT_ERR);
+    return norm as ReasoningEffort;
+}
+
+/** Canonical valid reasoningEffort, or undefined (safe for hand-edited jobs.json). */
+export function normalizeCronReasoningEffort(value: unknown): ReasoningEffort | undefined {
+    if (typeof value !== 'string') return undefined;
+    const norm = value.trim().toLowerCase();
+    return VALID_CRON_REASONING_EFFORT_SET.has(norm) ? (norm as ReasoningEffort) : undefined;
+}
+
 function getDeliveryPlatform(payload?: CronJobPayload): DeliveryPlatform {
     const platform = payload?.deliveryPlatform;
     if (platform === undefined || platform === 'telegram') return 'telegram';
@@ -383,7 +407,12 @@ export function defaultCronWorkspaceId(): string | undefined {
 export function prepareMainSession(
     job: CronJobRecord,
     threadId: string
-): { thread: NonNullable<ReturnType<typeof databaseService.getThreadById>>; messageText: string; model: string | undefined } | null {
+): {
+    thread: NonNullable<ReturnType<typeof databaseService.getThreadById>>;
+    messageText: string;
+    model: string | undefined;
+    reasoningEffort: ReasoningEffort | undefined;
+} | null {
     const thread = databaseService.getThreadById(threadId);
     if (!thread) return null;
 
@@ -411,7 +440,8 @@ export function prepareMainSession(
     const settingsRow2 = databaseService.getSettings();
     const settings2 = settingsRow2 ? JSON.parse(settingsRow2.settingsData) : {};
     const model = job.payload.model || thread.model || settings2?.chat?.defaultModel;
-    return { thread, messageText, model };
+    const reasoningEffort = normalizeCronReasoningEffort(job.payload.reasoningEffort) ?? normalizeCronReasoningEffort(thread.reasoningEffort);
+    return { thread, messageText, model, reasoningEffort };
 }
 
 export class CronService {
@@ -1605,7 +1635,7 @@ export class CronService {
         if (!prepared) {
             throw new Error(`Thread ${threadId} not found`);
         }
-        const { thread, messageText, model } = prepared;
+        const { thread, messageText, model, reasoningEffort } = prepared;
         if (!model) {
             throw new Error('No model configured for main session cron job');
         }
@@ -1623,7 +1653,9 @@ export class CronService {
             this.consumedOneShots.delete(job.id);
             return;
         }
-        const side = databaseService.createThread(`⏰ Cron: ${job.name}`, model, thread.workspaceId || this.getDefaultWorkspaceId());
+        const workspaceId = thread.workspaceId || this.getDefaultWorkspaceId();
+        const threadEffort = reasoningEffort ?? normalizeCronReasoningEffort(getProjectRunDefaults(workspaceId)?.reasoningEffort);
+        const side = databaseService.createThread(`⏰ Cron: ${job.name}`, model, workspaceId, undefined, undefined, threadEffort);
         databaseService.updateThread(side.id, { metadata: { isCron: true, cronFor: threadId } });
         const startedAt = Date.now();
         this.activeIsolatedGenerations.set(job.id, {
@@ -1647,6 +1679,7 @@ export class CronService {
                 data: {
                     threadId: side.id,
                     model,
+                    ...(reasoningEffort ? { reasoningEffort } : {}),
                     userMessage: {
                         role: 'user',
                         parts: [{ type: 'text', text: messageText }],
@@ -1711,10 +1744,16 @@ export class CronService {
         }
 
         // Create temporary thread with default workspace
+        const workspaceId = this.getDefaultWorkspaceId();
+        const reasoningEffort = normalizeCronReasoningEffort(job.payload.reasoningEffort);
+        const threadEffort = reasoningEffort ?? normalizeCronReasoningEffort(getProjectRunDefaults(workspaceId)?.reasoningEffort);
         const thread = databaseService.createThread(
             `⏰ Cron: ${job.name}${retryCount > 0 ? ` (Retry ${retryCount})` : ''}`,
             model,
-            this.getDefaultWorkspaceId()
+            workspaceId,
+            undefined,
+            undefined,
+            threadEffort
         );
         const threadId = thread.id;
 
@@ -1751,6 +1790,7 @@ export class CronService {
                 data: {
                     threadId,
                     model,
+                    ...(reasoningEffort ? { reasoningEffort } : {}),
                     userMessage: {
                         role: 'user',
                         parts: [{ type: 'text', text: messageText }],
@@ -1891,11 +1931,18 @@ export class CronService {
     }): CronJobRecord {
         getDeliveryPlatform(opts.payload);
         validateTimeoutSeconds(opts.payload?.timeoutSeconds);
+        const normalizedEffort = validateReasoningEffort(opts.payload?.reasoningEffort);
         validateCronTimezone(opts.payload?.timezone);
         if (opts.scheduleType === 'every') validateNativeInterval(parseInterval(opts.schedule));
         this.reloadJobsFromFile();
         const id = randomUUID();
         const now = new Date().toISOString();
+
+        const nextPayload = applyDefaultCronTimezone(opts.scheduleType, opts.payload);
+        if (opts.payload && typeof opts.payload === 'object' && 'reasoningEffort' in opts.payload) {
+            if (normalizedEffort) nextPayload.reasoningEffort = normalizedEffort;
+            else delete nextPayload.reasoningEffort;
+        }
 
         const job: CronJobRecord = {
             id,
@@ -1906,7 +1953,7 @@ export class CronService {
                     ? new Date(Date.now() + parseInterval(opts.schedule)).toISOString()
                     : opts.schedule,
             executionMode: opts.executionMode || 'isolated',
-            payload: applyDefaultCronTimezone(opts.scheduleType, opts.payload),
+            payload: nextPayload,
             enabled: opts.enabled !== false,
             createdAt: now,
             updatedAt: now,
@@ -1978,6 +2025,8 @@ export class CronService {
         if (!job) return null;
         getDeliveryPlatform({ ...job.payload, ...patch.payload });
         if (patch.payload && 'timeoutSeconds' in patch.payload) validateTimeoutSeconds(patch.payload.timeoutSeconds);
+        const hasEffortPatch = Boolean(patch.payload && 'reasoningEffort' in patch.payload);
+        const normalizedEffort = hasEffortPatch ? validateReasoningEffort(patch.payload?.reasoningEffort) : undefined;
         if (patch.payload && 'timezone' in patch.payload) validateCronTimezone(patch.payload.timezone);
 
         // Update allowed fields
@@ -1991,9 +2040,13 @@ export class CronService {
         if (patch.executionMode !== undefined) job.executionMode = patch.executionMode;
         if (patch.enabled !== undefined) job.enabled = patch.enabled;
         if (patch.payload !== undefined) {
-            // Deep merge payload; timeoutSeconds: null clears it back to the default.
+            // Deep merge payload; timeoutSeconds: null and reasoningEffort: null/"" clear back to automatic.
             job.payload = { ...job.payload, ...patch.payload };
             if (job.payload.timeoutSeconds === null) delete job.payload.timeoutSeconds;
+            if (hasEffortPatch) {
+                if (normalizedEffort) job.payload.reasoningEffort = normalizedEffort;
+                else delete job.payload.reasoningEffort;
+            }
         }
         job.payload = applyDefaultCronTimezone(job.scheduleType, job.payload);
         job.updatedAt = new Date().toISOString();

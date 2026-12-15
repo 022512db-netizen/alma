@@ -24,6 +24,10 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 	if err := validateTimeoutSeconds(get(payload, "timeoutSeconds"), "timeoutSeconds"); err != nil {
 		return nil, err
 	}
+	effort, err := validateReasoningEffort(get(payload, "reasoningEffort"))
+	if err != nil {
+		return nil, err
+	}
 	scheduleType := get(opts, "scheduleType")
 	schedule := get(opts, "schedule")
 	if scheduleType == "every" {
@@ -62,7 +66,15 @@ func (s *Service) addJob(t *task, opts any) (*jsonx.Object, error) {
 		mode = "isolated"
 	}
 	job.Set("executionMode", mode)
-	job.Set("payload", s.applyDefaultTimezone(scheduleType, payload))
+	nextPayload := s.applyDefaultTimezone(scheduleType, payload)
+	if hasIn(payload, "reasoningEffort") {
+		if effort == "" {
+			nextPayload.Delete("reasoningEffort")
+		} else {
+			nextPayload.Set("reasoningEffort", effort)
+		}
+	}
+	job.Set("payload", nextPayload)
 	job.Set("enabled", get(opts, "enabled") != false)
 	job.Set("createdAt", now)
 	job.Set("updatedAt", now)
@@ -149,6 +161,18 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 			return nil, err
 		}
 	}
+	var (
+		hasEffortPatch bool
+		effortPatch    string
+	)
+	if pp := get(patch, "payload"); truthy(pp) && hasIn(pp, "reasoningEffort") {
+		var err error
+		effortPatch, err = validateReasoningEffort(get(pp, "reasoningEffort"))
+		if err != nil {
+			return nil, err
+		}
+		hasEffortPatch = true
+	}
 	st := get(patch, "scheduleType")
 	if nullish(st) {
 		st = job.Val("scheduleType")
@@ -200,6 +224,13 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 		}
 		if v, ok := p.Get("threadId"); ok && v == nil {
 			p.Delete("threadId") // back to following the main conversation
+		}
+		if hasEffortPatch {
+			if effortPatch == "" {
+				p.Delete("reasoningEffort")
+			} else {
+				p.Set("reasoningEffort", effortPatch)
+			}
 		}
 		job.Set("payload", p)
 	}

@@ -2908,7 +2908,9 @@
             "weekdaysAt": "工作日 {{time}}",
             "model": "模型",
             "auto": "自动",
-            "modelAuto": "自动：用所在对话的模型，没有就用默认模型"
+            "modelAuto": "自动：用所在对话的模型，没有就用默认模型",
+            "reasoningEffort": "思考强度",
+            "reasoningEffortAuto": "自动：用所在对话的思考强度，没有就用默认值"
         },
         "hooks": {
             "title": "钩子",

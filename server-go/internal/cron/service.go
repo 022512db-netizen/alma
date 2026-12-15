@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,6 +225,39 @@ func resolveTimeoutSeconds(payload any, settings any) float64 {
 		log.Printf("[CronService] Ignoring invalid cron.defaultTimeoutSeconds: %s", jsonx.MarshalString(global))
 	}
 	return defaultTimeoutSeconds
+}
+
+var validReasoningEfforts = map[string]bool{
+	"off": true, "low": true, "medium": true, "high": true,
+	"xhigh": true, "max": true, "ultra": true, "persistent": true,
+}
+
+const reasoningEffortErrMsg = "reasoningEffort must be one of off, low, medium, high, xhigh, max, ultra, persistent"
+
+func validateReasoningEffort(v any) (string, error) {
+	if nullish(v) {
+		return "", nil
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", errors.New(reasoningEffortErrMsg)
+	}
+	norm := strings.ToLower(jsonx.TrimJS(s))
+	if norm == "" {
+		return "", nil
+	}
+	if !validReasoningEfforts[norm] {
+		return "", errors.New(reasoningEffortErrMsg)
+	}
+	return norm, nil
+}
+
+func normalizeReasoningEffort(v any) string {
+	s, err := validateReasoningEffort(v)
+	if err != nil {
+		return ""
+	}
+	return s
 }
 
 func getDeliveryPlatform(payload any) (string, error) {

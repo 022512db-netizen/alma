@@ -32,6 +32,9 @@ type CronJobPayload struct {
 	// Model is the task's own model (providerId:modelId); empty runs it on
 	// its chat's model, else the default one.
 	Model string `json:"model,omitempty"`
+	// ReasoningEffort is the task's thinking depth (off|low|medium|high|xhigh|max|ultra|persistent);
+	// empty runs with the chat's thinking depth (main mode) or the default.
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 	// DeliverTo is an external chat the result is sent to, on
 	// DeliveryPlatform (telegram when empty, discord or weixin).
 	DeliverTo        string `json:"deliverTo,omitempty"`

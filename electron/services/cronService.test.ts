@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
     nextThread: 0,
     busy: false,
     threadMetadata: new Map<string, unknown>(),
+    threadEffort: new Map<string, string | null>(),
+    workspaces: new Map<string, { id: string; isTemporary?: boolean; projectConfig?: string | null }>(),
+    createThread: vi.fn((..._args: unknown[]) => ({ id: '' })),
     goneThreads: new Set<string>(),
     settings: '{"chat":{"defaultModel":"test:model"}}',
     getMessage: vi.fn((id: string) => ({
@@ -23,11 +26,23 @@ vi.mock('fs', () => ({
 vi.mock('../database-sqlite', () => ({
     databaseService: {
         getThreadById: vi.fn((id: string) =>
-            mocks.goneThreads.has(id) ? undefined : { id, model: 'test:model', isGenerating: mocks.busy, metadata: mocks.threadMetadata.get(id) }
+            mocks.goneThreads.has(id)
+                ? undefined
+                : {
+                      id,
+                      model: 'test:model',
+                      isGenerating: mocks.busy,
+                      metadata: mocks.threadMetadata.get(id),
+                      reasoningEffort: mocks.threadEffort.get(id),
+                  }
         ),
         getSettings: () => ({ settingsData: mocks.settings }),
+        getWorkspaceById: vi.fn((id: string) => mocks.workspaces.get(id)),
         getOrCreateDefaultWorkspace: () => ({ id: 'workspace' }),
-        createThread: () => ({ id: `isolated-${++mocks.nextThread}` }),
+        createThread: (...args: unknown[]) => {
+            mocks.createThread(...args);
+            return { id: `isolated-${++mocks.nextThread}` };
+        },
         updateThread: vi.fn((id: string, patch: { metadata?: unknown }) => {
             if (patch.metadata) mocks.threadMetadata.set(id, patch.metadata);
         }),
@@ -41,8 +56,11 @@ import {
     CronService,
     DEFAULT_CRON_TIMEOUT_SECONDS,
     evaluateActiveGeneration,
+    normalizeCronReasoningEffort,
     ORPHANED_RUN_IDLE_MS,
+    prepareMainSession,
     resolveTimeoutSeconds,
+    validateReasoningEffort,
     validateTimeoutSeconds,
     type CronJobPayload,
 } from './cronService';
@@ -58,6 +76,9 @@ describe('one-shot cron lifecycle', () => {
         mocks.nextThread = 0;
         mocks.busy = false;
         mocks.threadMetadata.clear();
+        mocks.threadEffort.clear();
+        mocks.workspaces.clear();
+        mocks.createThread.mockClear();
         mocks.goneThreads.clear();
         service = new CronService(1);
         service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
@@ -946,5 +967,139 @@ describe('deliverTarget', () => {
         expect(deliverTarget({ deliverTo: '123', viaAgent: true })).toBeUndefined();
         expect(deliverTarget({})).toBeUndefined();
         expect(deliverTarget(undefined)).toBeUndefined();
+    });
+});
+
+describe('cron reasoningEffort', () => {
+    let service: CronService;
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-12T16:04:27Z'));
+        mocks.files.clear();
+        mocks.send.mockClear();
+        mocks.nextThread = 0;
+        mocks.busy = false;
+        mocks.threadMetadata.clear();
+        mocks.threadEffort.clear();
+        mocks.workspaces.clear();
+        mocks.createThread.mockClear();
+        mocks.goneThreads.clear();
+        mocks.settings = '{"chat":{"defaultModel":"test:model"}}';
+        service = new CronService(1);
+        service['ws'] = { readyState: 1, send: mocks.send, close: vi.fn() } as unknown as NonNullable<(typeof service)['ws']>;
+        service.setPostToThread(() => 'posted');
+    });
+    afterEach(() => {
+        service.stop();
+        vi.useRealTimers();
+    });
+
+    it('validates, normalizes, persists, updates, and clears reasoningEffort', () => {
+        expect(validateReasoningEffort(undefined)).toBeUndefined();
+        expect(validateReasoningEffort(null)).toBeNull();
+        expect(validateReasoningEffort('')).toBeNull();
+        expect(validateReasoningEffort('  HIGH ')).toBe('high');
+        expect(normalizeCronReasoningEffort('XHigh')).toBe('xhigh');
+        expect(normalizeCronReasoningEffort('bogus')).toBeUndefined();
+        expect(() => validateReasoningEffort('bogus')).toThrow(/reasoningEffort/);
+        expect(() => validateReasoningEffort(123)).toThrow(/reasoningEffort/);
+
+        expect(() =>
+            service.addJob({
+                name: 'bad',
+                scheduleType: 'every',
+                schedule: '5m',
+                payload: { agentTurn: 'hi', reasoningEffort: 'bogus' as CronJobPayload['reasoningEffort'] },
+            })
+        ).toThrow(/reasoningEffort/);
+        expect(service.listJobs()).toHaveLength(0);
+
+        const job = service.addJob({
+            name: 'deep',
+            scheduleType: 'every',
+            schedule: '5m',
+            payload: { agentTurn: 'analyze', reasoningEffort: ' HIGH ' as CronJobPayload['reasoningEffort'] },
+        });
+        expect(job.payload.reasoningEffort).toBe('high');
+
+        expect(() =>
+            service.updateJob(job.id, {
+                name: 'must not persist',
+                payload: { reasoningEffort: 'invalid' as CronJobPayload['reasoningEffort'] },
+            })
+        ).toThrow(/reasoningEffort/);
+        expect(service.getJob(job.id)?.name).toBe('deep');
+
+        const updated = service.updateJob(job.id, { payload: { reasoningEffort: 'max' } });
+        expect(updated?.payload.reasoningEffort).toBe('max');
+
+        const clearedEmpty = service.updateJob(job.id, { payload: { reasoningEffort: '' as CronJobPayload['reasoningEffort'] } });
+        expect('reasoningEffort' in (clearedEmpty?.payload ?? {})).toBe(false);
+
+        service.updateJob(job.id, { payload: { reasoningEffort: 'ultra' } });
+        const clearedNull = service.updateJob(job.id, { payload: { reasoningEffort: null } });
+        expect('reasoningEffort' in (clearedNull?.payload ?? {})).toBe(false);
+    });
+
+    it('passes explicit reasoningEffort on isolated runs and falls back to project default when unset', async () => {
+        const job = service.addJob({
+            name: 'deep-isolated',
+            scheduleType: 'every',
+            schedule: '1h',
+            executionMode: 'isolated',
+            enabled: false,
+            payload: { agentTurn: 'deep dive', reasoningEffort: 'high' },
+        });
+        await service.runJobNow(job.id);
+        expect(mocks.createThread).toHaveBeenLastCalledWith('⏰ Cron: deep-isolated', 'test:model', 'workspace', undefined, undefined, 'high');
+        const frame = JSON.parse(mocks.send.mock.calls.at(-1)?.[0] as string);
+        expect(frame.data.reasoningEffort).toBe('high');
+
+        mocks.workspaces.set('workspace', { id: 'workspace', isTemporary: false, projectConfig: JSON.stringify({ defaultReasoningEffort: 'xhigh' }) });
+        const autoJob = service.addJob({
+            name: 'auto-isolated',
+            scheduleType: 'every',
+            schedule: '1h',
+            executionMode: 'isolated',
+            enabled: false,
+            payload: { agentTurn: 'regular check' },
+        });
+        await service.runJobNow(autoJob.id);
+        expect(mocks.createThread).toHaveBeenLastCalledWith('⏰ Cron: auto-isolated', 'test:model', 'workspace', undefined, undefined, 'xhigh');
+        const autoFrame = JSON.parse(mocks.send.mock.calls.at(-1)?.[0] as string);
+        expect(autoFrame.data.reasoningEffort).toBeUndefined();
+    });
+
+    it('uses explicit reasoningEffort in main mode and inherits target thread effort when omitted', async () => {
+        mocks.threadEffort.set('parent-thread', 'xhigh');
+
+        const inheritJob = service.addJob({
+            name: 'main-inherit',
+            scheduleType: 'every',
+            schedule: '1h',
+            executionMode: 'main',
+            enabled: false,
+            payload: { threadId: 'parent-thread', systemEvent: 'check in' },
+        });
+        expect(prepareMainSession(inheritJob, 'parent-thread')?.reasoningEffort).toBe('xhigh');
+        await service.runJobNow(inheritJob.id);
+        expect(mocks.createThread).toHaveBeenLastCalledWith('⏰ Cron: main-inherit', 'test:model', 'workspace', undefined, undefined, 'xhigh');
+        const inheritFrame = JSON.parse(mocks.send.mock.calls.at(-1)?.[0] as string);
+        expect(inheritFrame.data.reasoningEffort).toBe('xhigh');
+
+        const overrideJob = service.addJob({
+            name: 'main-override',
+            scheduleType: 'every',
+            schedule: '1h',
+            executionMode: 'main',
+            enabled: false,
+            payload: { threadId: 'parent-thread', systemEvent: 'quick ping', reasoningEffort: 'low' },
+        });
+        expect(prepareMainSession(overrideJob, 'parent-thread')?.reasoningEffort).toBe('low');
+        await service.runJobNow(overrideJob.id);
+        expect(mocks.createThread).toHaveBeenLastCalledWith('⏰ Cron: main-override', 'test:model', 'workspace', undefined, undefined, 'low');
+        const overrideFrame = JSON.parse(mocks.send.mock.calls.at(-1)?.[0] as string);
+        expect(overrideFrame.data.reasoningEffort).toBe('low');
+        expect(mocks.threadEffort.get('parent-thread')).toBe('xhigh');
     });
 });

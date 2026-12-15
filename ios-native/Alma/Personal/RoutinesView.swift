@@ -47,6 +47,21 @@ final class RoutinesModel {
         routines.removeAll { $0.id == r.id }
         do { try await api.deleteRoutine(r.id) } catch { routines = before }
     }
+
+    func setEffort(_ r: Routine, effort: String?, api: AlmaAPI?) async {
+        guard let api, let i = routines.firstIndex(where: { $0.id == r.id }) else { return }
+        let before = routines[i].reasoningEffort
+        routines[i].reasoningEffort = effort
+        do {
+            let patch: JSONValue = .object(["payload": .object(["reasoningEffort": .string(effort ?? "")])])
+            if let fresh = try await api.updateRoutine(r.id, patch: patch), let j = routines.firstIndex(where: { $0.id == r.id }) {
+                routines[j] = fresh
+            }
+        } catch {
+            if let j = routines.firstIndex(where: { $0.id == r.id }) { routines[j].reasoningEffort = before }
+            Haptics.notify(.error)
+        }
+    }
 }
 
 struct RoutinesView: View {
@@ -333,6 +348,8 @@ enum RoutineSchedule {
 /// One routine: what it asks Alma, when, how its last runs went; run it
 /// now or remove it.
 struct RoutineDetailView: View {
+    private static let canonicalEfforts = ["off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
     let routine: Routine
@@ -341,23 +358,49 @@ struct RoutineDetailView: View {
     @State private var running = false
     @State private var confirmDelete = false
 
+    private var current: Routine {
+        model.routines.first { $0.id == routine.id } ?? routine
+    }
+
+    static func effortOptions(for routine: Routine, models: [ModelInfo]) -> [String] {
+        let modelLevels = routine.model.flatMap { id in models.first { $0.id == id }?.reasoningLevels } ?? []
+        var base: [String] = []
+        if !modelLevels.isEmpty {
+            for level in ["off"] + modelLevels where !base.contains(level) {
+                base.append(level)
+            }
+        } else {
+            base = Self.canonicalEfforts
+        }
+        if let cur = routine.reasoningEffort, !base.contains(cur) {
+            base.append(cur)
+        }
+        return base
+    }
+
+    private var effortOptions: [String] {
+        Self.effortOptions(for: current, models: app.models)
+    }
+
     var body: some View {
-        let look = RoutineLook.of(routine)
+        let current = self.current
+        let look = RoutineLook.of(current)
+        let modelLabel = current.model.map { id in app.models.first { $0.id == id }?.name ?? id }
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
                     PersonalTile(symbol: look.symbol, tint: look.tint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(routine.name).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.Personal.ink)
-                        Text(RoutineSchedule.describe(routine)).font(.system(size: 14).monospacedDigit()).foregroundStyle(Theme.Personal.muted)
+                        Text(current.name).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.Personal.ink)
+                        Text(RoutineSchedule.describe(current)).font(.system(size: 14).monospacedDigit()).foregroundStyle(Theme.Personal.muted)
                     }
                 }
                 .padding(.top, 22)
 
-                if !routine.prompt.isEmpty {
+                if !current.prompt.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("What Alma does").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.Personal.muted)
-                        Text(routine.prompt)
+                        Text(current.prompt)
                             .font(.system(size: 15))
                             .foregroundStyle(Theme.Personal.ink)
                             .textSelection(.enabled)
@@ -369,6 +412,41 @@ struct RoutineDetailView: View {
                     .padding(14)
                     .personalGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
+
+                VStack(spacing: 0) {
+                    if let modelLabel {
+                        HStack(spacing: 12) {
+                            Text("Model").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Personal.ink)
+                            Spacer(minLength: 0)
+                            Text(modelLabel).font(.system(size: 15)).foregroundStyle(Theme.Personal.muted).lineLimit(1)
+                        }
+                        .padding(.vertical, 8)
+                        .overlay(alignment: .bottom) { Rectangle().fill(Theme.Personal.hairline).frame(height: 0.5) }
+                    }
+                    HStack(spacing: 12) {
+                        Text("Thinking").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Personal.ink)
+                        Spacer(minLength: 0)
+                        Picker("Thinking", selection: Binding(
+                            get: { current.reasoningEffort ?? "" },
+                            set: { level in
+                                Haptics.selection()
+                                Task { await model.setEffort(current, effort: level.isEmpty ? nil : level, api: app.api) }
+                            }
+                        )) {
+                            Text("Automatic").tag("")
+                            ForEach(effortOptions, id: \.self) { level in
+                                Text(ModelPickerView.label(level)).tag(level)
+                            }
+                        }
+                        .labelsHidden()
+                        .tint(Theme.Personal.ink)
+                        .disabled(!app.status.isOnline)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .personalGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
 
                 if !runs.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -406,7 +484,7 @@ struct RoutineDetailView: View {
                         Haptics.impact(.light)
                         running = true
                         Task {
-                            try? await app.api?.runRoutineNow(routine.id)
+                            try? await app.api?.runRoutineNow(current.id)
                             running = false
                             await model.load(app.api)
                             dismiss()
@@ -438,10 +516,10 @@ struct RoutineDetailView: View {
             .padding(.horizontal, Theme.Spacing.gutter)
             .padding(.bottom, 24)
         }
-        .task { runs = (try? await app.api?.routineRuns(routine.id)) ?? [] }
-        .confirmationDialog("Delete “\(routine.name)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .task { runs = (try? await app.api?.routineRuns(current.id)) ?? [] }
+        .confirmationDialog("Delete “\(current.name)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                Task { await model.delete(routine, api: app.api); dismiss() }
+                Task { await model.delete(current, api: app.api); dismiss() }
             }
         }
     }

@@ -5039,7 +5039,14 @@ export class DatabaseService {
         return { sprints, contracts, evaluations };
     }
 
-    createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean, parentThreadId?: string): ChatThread {
+    createThread(
+        title: string,
+        model?: string,
+        workspaceId?: string,
+        enableArtifacts?: boolean,
+        parentThreadId?: string,
+        reasoningEffort?: ReasoningEffort
+    ): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -5062,6 +5069,7 @@ export class DatabaseService {
             artifactWorkspaceId,
             enableArtifacts: enableArtifacts || false,
             parentThreadId: parentThreadId || null,
+            ...(reasoningEffort ? { reasoningEffort } : {}),
             isGenerating: false,
             metadata: {},
             createdAt: now,

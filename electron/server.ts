@@ -768,6 +768,7 @@ import {
     conversationSnapshotDir,
     defaultCronWorkspaceId,
     getLocalTimezone,
+    normalizeCronReasoningEffort,
     prepareMainSession,
     recentConversation,
     type CronJobRecord,
@@ -44285,7 +44286,9 @@ ${result.logs}
             }
             case 'thread': {
                 const workspaceId = (typeof b.workspaceId === 'string' && b.workspaceId) || defaultCronWorkspaceId();
-                const thread = databaseService.createThread(String(b.title), b.model, workspaceId);
+                const reasoningEffort =
+                    normalizeCronReasoningEffort(b.reasoningEffort) ?? normalizeCronReasoningEffort(getProjectRunDefaults(workspaceId)?.reasoningEffort);
+                const thread = databaseService.createThread(String(b.title), b.model, workspaceId, undefined, undefined, reasoningEffort);
                 databaseService.updateThread(thread.id, { metadata: b.metadata });
                 return { id: thread.id };
             }
@@ -44297,6 +44300,7 @@ ${result.logs}
                     messageText: prepared.messageText,
                     model: prepared.model ?? null,
                     workspaceId: prepared.thread.workspaceId || null,
+                    reasoningEffort: prepared.reasoningEffort ?? null,
                 };
             }
             case 'response': {

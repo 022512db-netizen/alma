@@ -112,7 +112,13 @@ func (o *Ops) mainPrepare(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if w := th.Val("workspaceId"); jsonx.Truthy(w) {
 		ws = w
 	}
-	return obj("found", true, "messageText", strings.Join(lines, "\n"), "model", model, "workspaceId", ws), nil
+	var effort any
+	if e, ok := normalizeEffort(payload.Val("reasoningEffort")); ok && e != "" {
+		effort = e
+	} else if e, ok := normalizeEffort(th.Val("reasoningEffort")); ok && e != "" {
+		effort = e
+	}
+	return obj("found", true, "messageText", strings.Join(lines, "\n"), "model", model, "workspaceId", ws, "reasoningEffort", effort), nil
 }
 
 // firstTruthyString is a || b for two payload fields that must be strings

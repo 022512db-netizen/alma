@@ -45,3 +45,41 @@ func TestCronTaskModel(t *testing.T) {
 		t.Fatalf("opts %+v", opts)
 	}
 }
+
+// A scheduled task can also specify its own reasoning effort; Automatic leaves
+// it unset (chat's depth in main mode, else default) and an edit back to
+// Automatic sends "" to clear it on the server (Discord: become).
+func TestCronTaskReasoningEffort(t *testing.T) {
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.Local)
+	f := cronNewForm(now)
+	f.prompt = "Analyze daily metrics"
+	b, ok := f.body(now)
+	if !ok {
+		t.Fatal("body not ok")
+	}
+	if _, has := b["payload"].(map[string]any)["reasoningEffort"]; has {
+		t.Fatalf("Automatic sent a reasoningEffort: %v", b["payload"])
+	}
+	f.effort = "high"
+	b, _ = f.body(now)
+	if e := b["payload"].(map[string]any)["reasoningEffort"]; e != "high" {
+		t.Fatalf("reasoningEffort %v, want high", e)
+	}
+
+	j := api.CronJob{Name: "x", ScheduleType: "every", Schedule: "30m", ExecutionMode: "isolated",
+		Payload: api.CronJobPayload{AgentTurn: "hi", ReasoningEffort: "xhigh"}}
+	g := cronFormFor(j, now)
+	if g.effort != "xhigh" {
+		t.Fatalf("form effort %q, want xhigh", g.effort)
+	}
+	g.effort = ""
+	pt, _ := g.patch(now)
+	if e, has := pt["payload"].(map[string]any)["reasoningEffort"]; !has || e != "" {
+		t.Fatalf("Automatic patch payload %v, want reasoningEffort cleared", pt["payload"])
+	}
+
+	opts := cronEffortOpts("custom-level")
+	if len(opts) != 1+len(cmpEffortOrder)+1 || opts[0].value != "" || opts[1].value != "off" || opts[len(opts)-1].value != "custom-level" {
+		t.Fatalf("effort opts %+v", opts)
+	}
+}

@@ -31,11 +31,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -89,6 +92,22 @@ class RoutinesModel {
         val before = routines
         routines = routines.filter { it.id != r.id }
         try { r.loop?.let { api.stopThreadLoop(it.threadId) } ?: api.deleteRoutine(r.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { routines = before }
+    }
+
+    suspend fun setEffort(r: Routine, effort: String?, api: AlmaApi?) {
+        api ?: return
+        if (r.loop != null || routines.none { it.id == r.id }) return
+        val before = routines.firstOrNull { it.id == r.id }?.reasoningEffort
+        routines = routines.map { if (it.id == r.id) it.copy(reasoningEffort = effort) else it }
+        try {
+            val fresh = api.updateRoutine(r.id, JsonValue.of("payload" to JsonValue.of("reasoningEffort" to (effort ?: ""))))
+            if (fresh != null) routines = routines.map { if (it.id == r.id) fresh else it }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            routines = routines.map { if (it.id == r.id) it.copy(reasoningEffort = before) else it }
+            Haptics.notify(Haptics.Notify.Error)
+        }
     }
 }
 
@@ -357,16 +376,27 @@ object RoutineSchedule {
     }
 }
 
+internal val ROUTINE_EFFORT_LEVELS = listOf("off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
+
+internal fun routineEffortOptions(current: Routine, models: List<me.yetone.alma.chat.ModelInfo>): List<String> {
+    val modelLevels = current.model?.let { id -> models.firstOrNull { it.id == id } }?.reasoningLevels.orEmpty()
+    val base = if (modelLevels.isNotEmpty()) (listOf("off") + modelLevels).distinct() else ROUTINE_EFFORT_LEVELS
+    val cur = current.reasoningEffort
+    return if (cur != null && cur !in base) base + cur else base
+}
+
 /** One routine: what it asks Alma, when, how its last runs went; run it now or remove it. */
 @Composable
 internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesModel, dismiss: () -> Unit) {
-    val look = RoutineLook.of(routine)
+    val current = model.routines.firstOrNull { it.id == routine.id } ?: routine
+    val look = RoutineLook.of(current)
     var runs by remember { mutableStateOf<List<RoutineRun>>(emptyList()) }
     var running by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var effortMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(routine.id) {
-        runs = try { app.api?.routineRuns(routine.id) ?: emptyList() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptyList() }
+    LaunchedEffect(current.id) {
+        runs = try { app.api?.routineRuns(current.id) ?: emptyList() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptyList() }
     }
 
     Column(
@@ -377,12 +407,12 @@ internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesM
         Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             PersonalTile(look.symbol, look.tint)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                T(routine.name, sysFont(20, FontWeight.SemiBold), Theme.Personal.ink)
-                T(RoutineSchedule.describe(routine), sysFont(14), Theme.Personal.muted)
+                T(current.name, sysFont(20, FontWeight.SemiBold), Theme.Personal.ink)
+                T(RoutineSchedule.describe(current), sysFont(14), Theme.Personal.muted)
             }
         }
 
-        if (routine.prompt.isNotEmpty()) {
+        if (current.prompt.isNotEmpty()) {
             Column(
                 Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(24.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -390,10 +420,71 @@ internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesM
                 T("What Alma does", sysFont(13, FontWeight.Medium), Theme.Personal.muted)
                 SelectionContainer {
                     T(
-                        routine.prompt, sysFont(15), Theme.Personal.ink,
+                        current.prompt, sysFont(15), Theme.Personal.ink,
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Theme.Personal.well)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     )
+                }
+            }
+        }
+
+        if (current.loop == null) {
+            val modelLabel = current.model?.let { id -> app.models.firstOrNull { it.id == id }?.name ?: id }
+            val effortOptions = routineEffortOptions(current, app.models)
+            val effortText = current.reasoningEffort?.let { effortLabel(it) } ?: L10n.tr("Automatic")
+            Column(
+                Modifier.fillMaxWidth().personalGlass(RoundedCornerShape(24.dp))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                if (modelLabel != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        T("Model", sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
+                        T(modelLabel, sysFont(15), Theme.Personal.muted, maxLines = 1)
+                    }
+                    Hairline0()
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    T("Thinking", sysFont(15, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f), maxLines = 1)
+                    Box {
+                        Row(
+                            Modifier.pressableRow(enabled = app.status.isOnline) { effortMenu = true }.padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            T(effortText, sysFont(15), if (app.status.isOnline) Theme.Personal.ink else Theme.Personal.muted, maxLines = 1)
+                            Sym("chevron.up.chevron.down", 11.dp, if (app.status.isOnline) Theme.Personal.ink else Theme.Personal.muted)
+                        }
+                        IosMenu(
+                            effortMenu, { effortMenu = false },
+                            buildList {
+                                add(
+                                    MenuItem(L10n.tr("Automatic"), checked = current.reasoningEffort == null) {
+                                        Haptics.selection()
+                                        scope.launch { model.setEffort(current, null, app.api) }
+                                    }
+                                )
+                                effortOptions.forEach { level ->
+                                    add(
+                                        MenuItem(effortLabel(level), checked = current.reasoningEffort == level) {
+                                            Haptics.selection()
+                                            scope.launch { model.setEffort(current, level, app.api) }
+                                        }
+                                    )
+                                }
+                            },
+                            alignment = Alignment.TopEnd,
+                            width = 180.dp,
+                            tint = Theme.Personal.ink,
+                        )
+                    }
                 }
             }
         }
@@ -433,7 +524,7 @@ internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesM
                 Haptics.impact(Haptics.Impact.Light)
                 running = true
                 scope.launch {
-                    try { app.api?.runRoutineNow(routine.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
+                    try { app.api?.runRoutineNow(current.id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
                     running = false
                     model.load(app.api)
                     dismiss()
@@ -449,10 +540,10 @@ internal fun RoutineDetailView(app: AppModel, routine: Routine, model: RoutinesM
 
     if (confirmDelete) {
         IosConfirmationDialog(
-            title = "Delete “${routine.name}”?",
+            title = "Delete “${current.name}”?",
             buttons = listOf(
                 AlertButton("Delete", AlertButton.Role.Destructive) {
-                    scope.launch { model.delete(routine, app.api); dismiss() }
+                    scope.launch { model.delete(current, app.api); dismiss() }
                 },
                 AlertButton("Cancel", AlertButton.Role.Cancel),
             ),

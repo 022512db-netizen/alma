@@ -23,6 +23,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -229,6 +230,26 @@ func nullish(v any) any {
 	return v
 }
 
+var validEfforts = map[string]bool{
+	"off": true, "low": true, "medium": true, "high": true,
+	"xhigh": true, "max": true, "ultra": true, "persistent": true,
+}
+
+func normalizeEffort(v any) (string, bool) {
+	if v == nil {
+		return "", true
+	}
+	s, ok := v.(string)
+	if !ok {
+		return "", false
+	}
+	norm := strings.ToLower(jsonx.TrimJS(s))
+	if validEfforts[norm] {
+		return norm, true
+	}
+	return "", true
+}
+
 // ── thread: databaseService.createThread + updateThread(metadata) ──
 
 func (o *Ops) thread(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
@@ -248,6 +269,10 @@ func (o *Ops) thread(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error
 		}
 		model = s
 	}
+	effort, ok := normalizeEffort(b.Val("reasoningEffort"))
+	if !ok {
+		return nil, errDefer
+	}
 	meta, ok := jsonx.AsObject(b.Val("metadata"))
 	if !ok {
 		return nil, errDefer
@@ -266,6 +291,18 @@ func (o *Ops) thread(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error
 			ws = id
 		}
 	}
+	if effort == "" {
+		if wsStr, ok := ws.(string); ok && wsStr != "" {
+			if _, pEffort, perr := threadshttp.ProjectRunDefaults(db, wsStr); perr == nil {
+				if pe, ok := normalizeEffort(pEffort); ok && pe != "" {
+					effort = pe
+				}
+			}
+		}
+	}
+	if effort == "" {
+		effort = "medium"
+	}
 	id := dbrow.NewID()
 	created := dbrow.Now()
 	tx, err := db.BeginTx(ctx, nil)
@@ -275,8 +312,8 @@ func (o *Ops) thread(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error
 	defer tx.Rollback()
 	// createThread's insert, as Drizzle binds it, then updateThread.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO "chat_threads" ("id", "title", "model", "tools", "tools_compact_view", "prompt_app_id", "workspace_id", "artifact_workspace_id", "is_generating", "is_favorited", "is_favorite_pinned", "favorite_pinned_order", "sidebar_pin_slot", "is_incognito", "enable_artifacts", "parent_thread_id", "reasoning_effort", "fast_mode", "skill_ids", "metadata", "created_at", "updated_at")
-		VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, NULL, 'medium', NULL, NULL, '{}', ?, ?)`,
-		id, title, model, ws, created, created); err != nil {
+		VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, NULL, ?, NULL, NULL, '{}', ?, ?)`,
+		id, title, model, ws, effort, created, created); err != nil {
 		return nil, err
 	}
 	u := jsonx.NewObject()

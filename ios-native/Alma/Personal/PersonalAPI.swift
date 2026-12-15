@@ -17,6 +17,8 @@ struct Routine: Identifiable, Equatable, Sendable {
     var lastRunAt: Date?
     var lastRunResult: String?
     var runCount: Int
+    var model: String?
+    var reasoningEffort: String?
     /// Alma's own "Check in" routine for the main conversation.
     var checkIn: Bool
 
@@ -32,6 +34,8 @@ struct Routine: Identifiable, Equatable, Sendable {
         lastRunAt = j["lastRunAt"]?.string.flatMap(PersonalDates.parse)
         lastRunResult = j["lastRunResult"]?.string
         runCount = j["runCount"]?.int ?? 0
+        model = j["payload"]?["model"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        reasoningEffort = j["payload"]?["reasoningEffort"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         checkIn = j["payload"]?["personalCheckIn"]?.bool ?? false
     }
 }
@@ -116,6 +120,12 @@ extension AlmaAPI {
     @discardableResult
     func setRoutine(_ id: String, enabled: Bool) async throws -> Routine? {
         let r = try check(await backend.post("/api/cron/jobs/\(id)/toggle", json: ["enabled": .bool(enabled)]))
+        return r.json.flatMap(Routine.init)
+    }
+
+    @discardableResult
+    func updateRoutine(_ id: String, patch: JSONValue) async throws -> Routine? {
+        let r = try check(await backend.put("/api/cron/jobs/\(id)", json: patch))
         return r.json.flatMap(Routine.init)
     }
 
