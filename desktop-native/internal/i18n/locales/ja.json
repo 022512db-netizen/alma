@@ -1251,7 +1251,8 @@
             "trayIconStyle": "Windows の通知領域に表示するアイコンスタイル",
             "titleInstructions": "ツールモデルがスレッド名を付ける方法",
             "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します",
-            "autoSwitchSidebar": "オフの場合、Herdr 側から Alma セッション（または Alma 側から Herdr セッション）を開いてもサイドバーを自動で切り替えません"
+            "autoSwitchSidebar": "オフの場合、Herdr 側から Alma セッション（または Alma 側から Herdr セッション）を開いてもサイドバーを自動で切り替えません",
+            "herdrShowPermissionButton": "Herdr サイドバーとチャットツールバーに権限シールドボタンを表示します（オフでも右クリックメニューから切替可能）"
         },
         "language": "言語",
         "theme": "テーマ",
@@ -1572,6 +1573,7 @@
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "herdrSkipPermissions": "コーディングエージェントを権限確認なしで起動",
+            "herdrShowPermissionButton": "Herdr の権限切替ボタンを表示",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
             "autoSwitchSidebar": "Alma と Herdr のサイドバーを自動切替",
@@ -7002,6 +7004,10 @@
             "askShort": "確認",
             "askDetail": "操作前に毎回確認する",
             "askTip": "毎回確認 · クリックで切替",
+            "auto": "自動モード",
+            "autoShort": "自動モード",
+            "autoDetail": "確認が必要かを Claude が自動判断",
+            "autoTip": "自動モード · クリックで切替",
             "bypass": "完全許可",
             "bypassShort": "完全許可",
             "bypassDetail": "すべての権限確認をスキップ",

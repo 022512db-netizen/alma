@@ -544,4 +544,25 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(p3.permissionMode, "ask")
         XCTAssertEqual(p3.effectivePermissionMode, "ask")
     }
+
+    func testClaudeAutoPermissionModePreservedAndStrippedOnSwitch() {
+        let autoPane = HerdrPane(json("""
+        {"pane_id":"p-auto","workspace_id":"w1","tab_id":"t1","agent":"claude","permission_mode":"auto"}
+        """))!
+        XCTAssertEqual(autoPane.permissionMode, "auto")
+        XCTAssertEqual(autoPane.effectivePermissionMode, "auto")
+        XCTAssertTrue(autoPane.canSetPermission)
+        XCTAssertEqual(PermissionMark.symbol(for: "auto"), "shield.lefthalf.filled")
+        XCTAssertEqual(PermissionMark.symbol(for: "ask"), "checkmark.shield")
+        XCTAssertEqual(PermissionMark.symbol(for: "bypass"), "shield.slash")
+
+        XCTAssertEqual(
+            AgentLaunch.applyPermissionMode("ask", to: ["--permission-mode", "auto", "--model", "opus"], agent: .claude),
+            ["--model", "opus"]
+        )
+        XCTAssertEqual(
+            AgentLaunch.applyPermissionMode("bypass", to: ["--permission-mode=auto", "--model", "opus"], agent: .claude),
+            ["--model", "opus", "--dangerously-skip-permissions"]
+        )
+    }
 }

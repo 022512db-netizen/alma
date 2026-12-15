@@ -194,8 +194,9 @@ func (s *HerdrSleep) MarkAsleep(paneID string) {
 	s.save()
 }
 
-// PermissionMode returns the permission tier ("ask" or "bypass") stored for a
-// sleeping claude/codex pane, or "" if the pane isn't sleeping or isn't one.
+// PermissionMode returns the observed permission tier ("ask", "auto", or
+// "bypass") stored for a sleeping pane, or "" if the pane isn't sleeping or
+// doesn't support per-pane permission modes.
 func (s *HerdrSleep) PermissionMode(paneID string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -209,7 +210,7 @@ func (s *HerdrSleep) PermissionMode(paneID string) string {
 		return ""
 	}
 	if stored, ok := p.Val("permission_mode").(string); ok {
-		if m := ParsePermissionMode(stored); m != "" {
+		if m := ParseObservedPermissionMode(stored); m != "" {
 			return m
 		}
 	}
@@ -530,7 +531,7 @@ func cleanSleeping(v any) *jsonx.Object {
 		p.Set("slept_at", 0.0)
 	}
 	p.Set("asleep", true)
-	if pm := ParsePermissionMode(jsStr(o.Val("permission_mode"))); pm != "" {
+	if pm := ParseObservedPermissionMode(jsStr(o.Val("permission_mode"))); pm != "" {
 		p.Set("permission_mode", pm)
 	}
 	return p

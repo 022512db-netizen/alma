@@ -59,7 +59,15 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { defaultPermissionModeForAgent, parsePermissionMode, readPiPermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
+import {
+    claudePermissionModeFromRaw,
+    defaultPermissionModeForAgent,
+    parsePermissionMode,
+    readPiPermissionMode,
+    supportsPermissionMode,
+    type HerdrObservedPermissionMode,
+    type HerdrPermissionMode,
+} from './permission-mode';
 import {
     isBillingQuotaWithoutReset,
     parseScreenDisconnected,
@@ -947,7 +955,7 @@ export class HerdrService {
                     ? this.observeUsageLimit(id, health.limit)
                     : null;
             if (!schedResume) schedResume = this.scheduledResumeOf(id);
-            const permMode = this.panePermissionMode(id, pane);
+            const permMode = this.panePermissionMode(id, { ...p, sleeping });
             if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !permMode)
                 return undefined;
             return {
@@ -2083,32 +2091,154 @@ export class HerdrService {
         return seen?.asks ?? false;
     }
 
-    private panePermHints = new Map<string, HerdrPermissionMode>();
+    private panePermHints = new Map<string, { mode: HerdrPermissionMode; file: string; minOffset: number }>();
+    private claudePermBase = new Map<string, { file: string; size: number }>();
+    private claudePermCache = new Map<string, { mtime: number; size: number; mode: HerdrObservedPermissionMode | undefined; lineStart: number }>();
+
+    private claudeTranscriptState(paneId: string, pane?: (Partial<PaneSession> & { sleeping?: unknown }) | null, remote?: boolean): { file: string; size: number } | null {
+        if (!pane || pane.agent !== 'claude' || pane.sleeping) return null;
+        const s = pane.agent_session;
+        if (s?.kind !== 'id' || !s.value) return null;
+        if (remote ?? Boolean(this.remoteAddress(paneId))) return null;
+        const now = Date.now();
+        let known = this.claudeFiles.get(s.value);
+        if (!known || (!known.file && now - known.at > 30_000) || (known.file && !fs.existsSync(known.file))) {
+            const cwd = pane.foreground_cwd || pane.cwd || undefined;
+            known = { file: findClaudeTranscript(s.value, cwd) ?? findClaudeTranscript(s.value, cwd, undefined, this.claudeConfigDirsNow()), at: now };
+            this.claudeFiles.set(s.value, known);
+        }
+        if (!known.file) return null;
+        try {
+            return { file: known.file, size: fs.statSync(known.file).size };
+        } catch {
+            return null;
+        }
+    }
+
+    private readClaudeTranscriptPermissionMode(file: string): { mode: HerdrObservedPermissionMode | undefined; lineStart: number; size: number } | null {
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(file);
+        } catch {
+            return null;
+        }
+        const cached = this.claudePermCache.get(file);
+        if (cached && cached.mtime === st.mtimeMs && cached.size === st.size) {
+            return { mode: cached.mode, lineStart: cached.lineStart, size: st.size };
+        }
+        const tailBytes = 256 * 1024;
+        const start = Math.max(0, st.size - tailBytes);
+        const buf = Buffer.alloc(st.size - start);
+        let fd: number | undefined;
+        try {
+            fd = fs.openSync(file, 'r');
+            const n = fs.readSync(fd, buf, 0, buf.length, start);
+            const slice = n < buf.length ? buf.subarray(0, n) : buf;
+            let mode: HerdrObservedPermissionMode | undefined;
+            let lineStart = -1;
+            let end = slice.length;
+            while (end > 0) {
+                const nl = slice.lastIndexOf(0x0a, end - 1);
+                const lineBegin = nl + 1;
+                if (start > 0 && nl < 0) break;
+                const rawLine = slice.subarray(lineBegin, end).toString('utf8').trim();
+                end = nl > 0 ? nl : 0;
+                if (!rawLine || !rawLine.includes('"permissionMode"')) continue;
+                try {
+                    const e = JSON.parse(rawLine) as { type?: unknown; isSidechain?: unknown; permissionMode?: unknown };
+                    if (e.isSidechain) continue;
+                    if (e.type !== 'permission-mode' && e.type !== 'user') continue;
+                    const parsed = claudePermissionModeFromRaw(e.permissionMode);
+                    if (parsed) {
+                        mode = parsed;
+                        lineStart = start + lineBegin;
+                        break;
+                    }
+                } catch {
+                    // ignore malformed partial line
+                }
+            }
+            this.claudePermCache.set(file, { mtime: st.mtimeMs, size: st.size, mode, lineStart });
+            return { mode, lineStart, size: st.size };
+        } catch {
+            return null;
+        } finally {
+            if (fd !== undefined) {
+                try {
+                    fs.closeSync(fd);
+                } catch {}
+            }
+        }
+    }
 
     setPanePermHint(paneId: string, mode: HerdrPermissionMode): void {
         if (!paneId) return;
-        this.panePermHints.set(paneId, mode);
+        const panes = (this.hub.currentSnapshot() as { panes?: PaneSession[] } | null)?.panes;
+        const pane = panes?.find(p => p.pane_id === paneId) ?? null;
+        const tr = this.claudeTranscriptState(paneId, pane);
+        this.panePermHints.set(paneId, { mode, file: tr?.file ?? '', minOffset: tr ? tr.size : -1 });
+        this.claudePermBase.delete(paneId);
         if (this.core && isCoreId(paneId)) {
             this.core.setStartedPermissionMode(fromCoreId(paneId), mode);
         }
     }
 
-    panePermissionMode(paneId: string, pane: { agent?: string | null }): HerdrPermissionMode | undefined {
+    claudeSettingsPerm(paneId: string, cwd: string): HerdrObservedPermissionMode | undefined {
+        if (!this.core || this.remoteAddress(paneId)) return undefined;
+        return this.core.claudeSettingsPerm(cwd);
+    }
+
+    panePermissionMode(paneId: string, pane: Partial<PaneSession> & { sleeping?: unknown }): HerdrObservedPermissionMode | undefined {
         const asleep = this.sleep.permissionMode(paneId);
         if (asleep) return asleep;
         const agent = pane.agent;
         if (!supportsPermissionMode(agent)) return undefined;
-        if (this.core && isCoreId(paneId)) {
-            const observed = this.core.permissionMode(paneId);
-            if (observed) return observed;
+        const coreMode = this.core && isCoreId(paneId) ? this.core.permissionMode(paneId) : undefined;
+        let hint = this.panePermHints.get(paneId);
+        let baseMode: HerdrObservedPermissionMode | undefined = coreMode ?? hint?.mode;
+        if (!baseMode && agent === 'pi') {
+            baseMode = readPiPermissionMode(paneId);
         }
-        const hint = this.panePermHints.get(paneId);
-        if (hint) return hint;
-        if (agent === 'pi') {
-            const local = readPiPermissionMode(paneId);
-            if (local) return local;
+        let remote: boolean | undefined;
+        const isRemote = () => (remote ??= Boolean(this.remoteAddress(paneId)));
+        if (!baseMode && agent === 'claude' && this.core && !isRemote()) {
+            baseMode = this.core.claudeSettingsPerm(pane.foreground_cwd || pane.cwd || '');
         }
-        return defaultPermissionModeForAgent(agent);
+        if (!baseMode) baseMode = defaultPermissionModeForAgent(agent);
+
+        if (agent === 'claude' && !pane.sleeping) {
+            const s = pane.agent_session;
+            const st = s?.kind === 'id' && s.value ? this.claudeTranscriptState(paneId, pane, isRemote()) : null;
+            if (st) {
+                const tr = this.readClaudeTranscriptPermissionMode(st.file);
+                if (tr) {
+                    if (hint) {
+                        if (hint.minOffset < 0) {
+                            hint = { ...hint, file: st.file, minOffset: tr.size };
+                            this.panePermHints.set(paneId, hint);
+                        }
+                        if (hint.file === st.file) {
+                            if (tr.mode && tr.lineStart >= hint.minOffset) return tr.mode;
+                            return baseMode;
+                        }
+                        this.panePermHints.delete(paneId);
+                    }
+                    if (tr.mode) {
+                        if (baseMode === 'ask') {
+                            if (tr.mode === 'auto' || tr.mode === 'bypass') return tr.mode;
+                        } else {
+                            let base = this.claudePermBase.get(paneId);
+                            if (!base || base.file !== st.file) {
+                                base = { file: st.file, size: tr.size };
+                                this.claudePermBase.set(paneId, base);
+                            }
+                            if (tr.lineStart >= base.size || tr.mode === 'bypass') return tr.mode;
+                        }
+                    }
+                }
+            }
+        }
+        return baseMode;
     }
 
     /** Decorated session id from the latest hub snapshot (covers opencode, grok, agy, etc.). */
@@ -5586,6 +5716,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     sleep: ms => new Promise(r => setTimeout(r, ms)),
                     log: m => console.log(`[herdr] ${m}`),
                     sessionOf: id => svc.agySessionOf(id),
+                    claudeSettingsPerm: cwd => svc.claudeSettingsPerm(pane, cwd),
                 },
                 pane,
                 thenPrompt,
@@ -5640,6 +5771,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     sleep: ms => new Promise(r => setTimeout(r, ms)),
                     log: m => console.log(`[herdr] ${m}`),
                     sessionOf: id => svc.agySessionOf(id),
+                    claudeSettingsPerm: cwd => svc.claudeSettingsPerm(pane, cwd),
                 },
                 pane,
                 undefined,

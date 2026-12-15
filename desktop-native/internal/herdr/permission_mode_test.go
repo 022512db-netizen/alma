@@ -26,6 +26,7 @@ func TestParseSnapshotPermissionModeAndLaunchDefault(t *testing.T) {
 			map[string]any{"pane_id": "p8", "workspace_id": "w1", "tab_id": "t1", "agent": "devin", "permission_mode": "bypass"},
 			map[string]any{"pane_id": "p9", "workspace_id": "w1", "tab_id": "t1", "agent": "amp", "permission_mode": "bypass"},
 			map[string]any{"pane_id": "p10", "workspace_id": "w1", "tab_id": "t1"},
+			map[string]any{"pane_id": "p11", "workspace_id": "w1", "tab_id": "t1", "agent": "claude", "permission_mode": "auto"},
 		},
 	})
 	for _, tc := range []struct {
@@ -41,6 +42,7 @@ func TestParseSnapshotPermissionModeAndLaunchDefault(t *testing.T) {
 		{"p8", PermissionModeBypass},
 		{"p9", PermissionModeBypass},
 		{"p10", ""},
+		{"p11", PermissionModeAuto},
 	} {
 		if got := PanePermissionMode(*snap.FindPane(tc.id)); got != tc.want {
 			t.Fatalf("%s mode = %q, want %q", tc.id, got, tc.want)
@@ -50,12 +52,19 @@ func TestParseSnapshotPermissionModeAndLaunchDefault(t *testing.T) {
 	if !cp.CanSetPermission() || cp.EffectivePermissionMode() != PermissionModeBypass {
 		t.Fatalf("ChatPaneOf p4: can=%v mode=%q", cp.CanSetPermission(), cp.EffectivePermissionMode())
 	}
+	cpAuto := ChatPaneOf(snap, *snap.FindPane("p11"))
+	if !cpAuto.CanSetPermission() || cpAuto.EffectivePermissionMode() != PermissionModeAuto {
+		t.Fatalf("ChatPaneOf p11: can=%v mode=%q", cpAuto.CanSetPermission(), cpAuto.EffectivePermissionMode())
+	}
 
 	// Verify ApplyPermissionMode across all supported agents.
 	for _, tc := range []struct {
 		agent, mode string
 		in, want    []string
 	}{
+		{"claude", PermissionModeAsk, []string{"--permission-mode", "auto", "--model", "opus"}, []string{"--model", "opus"}},
+		{"claude", PermissionModeAsk, []string{"--permission-mode=auto", "--model", "opus"}, []string{"--model", "opus"}},
+		{"claude", PermissionModeBypass, []string{"--permission-mode", "auto", "--model", "opus"}, []string{"--dangerously-skip-permissions", "--model", "opus"}},
 		{"agy", PermissionModeBypass, []string{"--model", "m1"}, []string{"--dangerously-skip-permissions", "--model", "m1"}},
 		{"agy", PermissionModeAsk, []string{"--dangerously-skip-permissions", "--mode", "auto", "--model", "m1"}, []string{"--model", "m1"}},
 		{"omp", PermissionModeAsk, []string{"--auto-approve", "--model", "opus"}, []string{"--approval-mode", "always-ask", "--model", "opus"}},
@@ -187,5 +196,17 @@ func TestStoreSetPermissionModePostsEndpoint(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for POST /api/herdr/permission-mode")
+	}
+
+	// Switching a Claude pane in observed "auto" mode to "ask" must fire the endpoint.
+	pAuto := Pane{ID: "hc:t2", Agent: "claude", SessionID: "c-1", PermissionMode: PermissionModeAuto}
+	store.SetPermissionMode(pAuto, PermissionModeAsk)
+	select {
+	case body := <-done:
+		if body["pane_id"] != "hc:t2" || body["mode"] != "ask" || body["session_id"] != "c-1" {
+			t.Fatalf("unexpected auto->ask request body: %v", body)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for auto->ask POST /api/herdr/permission-mode")
 	}
 }

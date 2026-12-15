@@ -7,12 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // Per-pane permission tier for interactive coding agents.
 const (
 	PermissionModeAsk    = "ask"
+	PermissionModeAuto   = "auto"
 	PermissionModeBypass = "bypass"
 
 	// PiPermissionLabel is the herdr-core terminal label recording a pi pane's
@@ -60,6 +62,64 @@ func ParsePermissionMode(raw string) string {
 	}
 }
 
+// ParseObservedPermissionMode normalizes an observed pane permission mode to
+// "ask", "auto", or "bypass", returning "" for anything else.
+func ParseObservedPermissionMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case PermissionModeAsk:
+		return PermissionModeAsk
+	case PermissionModeAuto:
+		return PermissionModeAuto
+	case PermissionModeBypass:
+		return PermissionModeBypass
+	default:
+		return ""
+	}
+}
+
+// ClaudePermissionModeFromRaw maps Claude Code's native permissionMode /
+// permissions.defaultMode string to Alma's observed pane permission mode.
+func ClaudePermissionModeFromRaw(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return ""
+	}
+	switch {
+	case isClaudeBypassMode(v):
+		return PermissionModeBypass
+	case isClaudeAutoMode(v):
+		return PermissionModeAuto
+	case strings.EqualFold(v, "default"), strings.EqualFold(v, "plan"), strings.EqualFold(v, "acceptEdits"):
+		return PermissionModeAsk
+	default:
+		return ""
+	}
+}
+
+// ClaudeSettingsPermissionMode reads Claude Code's merged settings layers
+// (user -> project -> local -> managed) for permissions.defaultMode and maps it
+// to an observed permission mode, returning "" if unset.
+func ClaudeSettingsPermissionMode(configDir, projectDir, managed string) string {
+	if configDir == "" {
+		return ""
+	}
+	raw := ""
+	for _, layer := range herdrtranscript.SettingsLayers(configDir, projectDir, managed) {
+		o, ok := jsonx.AsObject(layer)
+		if !ok {
+			continue
+		}
+		perms, ok := jsonx.AsObject(o.Val("permissions"))
+		if !ok {
+			continue
+		}
+		if dm, ok := perms.Val("defaultMode").(string); ok && strings.TrimSpace(dm) != "" {
+			raw = dm
+		}
+	}
+	return ClaudePermissionModeFromRaw(raw)
+}
+
 // HasExplicitPermissionFlag reports whether args already contain an explicit
 // permission/approval/sandbox CLI flag for agent.
 func HasExplicitPermissionFlag(agent string, args []string) bool {
@@ -101,14 +161,15 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 	return false
 }
 
-// PermissionModeFromArgs infers "ask" or "bypass" from an agent's CLI flag
-// list (without argv[0]). Returns "" for unsupported agents.
+// PermissionModeFromArgs infers "ask", "auto" (Claude Code), or "bypass" from
+// an agent's CLI flag list (without argv[0]). Returns "" for unsupported agents.
 func PermissionModeFromArgs(agent string, args []string) string {
 	if !SupportsPermissionMode(agent) {
 		return ""
 	}
 	switch agent {
 	case "claude":
+		mode := PermissionModeAsk
 		for i := 0; i < len(args); i++ {
 			a := args[i]
 			if a == "--" {
@@ -118,19 +179,31 @@ func PermissionModeFromArgs(agent string, args []string) string {
 				return PermissionModeBypass
 			}
 			if a == "--permission-mode" && i+1 < len(args) {
-				if isClaudeBypassMode(args[i+1]) {
+				v := args[i+1]
+				switch {
+				case isClaudeBypassMode(v):
 					return PermissionModeBypass
+				case isClaudeAutoMode(v):
+					mode = PermissionModeAuto
+				default:
+					mode = PermissionModeAsk
 				}
 				i++
 				continue
 			}
 			if strings.HasPrefix(a, "--permission-mode=") {
-				if isClaudeBypassMode(strings.TrimPrefix(a, "--permission-mode=")) {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				switch {
+				case isClaudeBypassMode(v):
 					return PermissionModeBypass
+				case isClaudeAutoMode(v):
+					mode = PermissionModeAuto
+				default:
+					mode = PermissionModeAsk
 				}
 			}
 		}
-		return PermissionModeAsk
+		return mode
 	case "codex":
 		for i := 0; i < len(args); i++ {
 			a := args[i]
@@ -332,6 +405,10 @@ func isClaudeBypassMode(v string) bool {
 	return strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk")
 }
 
+func isClaudeAutoMode(v string) bool {
+	return strings.EqualFold(v, "auto")
+}
+
 func isAgyBypassMode(v string) bool {
 	return strings.EqualFold(v, "auto")
 }
@@ -361,7 +438,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if a == "--permission-mode" && i+1 < len(flags) {
 				v := flags[i+1]
-				if mode == PermissionModeBypass || isClaudeBypassMode(v) {
+				if mode == PermissionModeBypass || isClaudeBypassMode(v) || isClaudeAutoMode(v) {
 					i++
 					continue
 				}
@@ -371,7 +448,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if strings.HasPrefix(a, "--permission-mode=") {
 				v := strings.TrimPrefix(a, "--permission-mode=")
-				if mode == PermissionModeBypass || isClaudeBypassMode(v) {
+				if mode == PermissionModeBypass || isClaudeBypassMode(v) || isClaudeAutoMode(v) {
 					continue
 				}
 			}

@@ -188,21 +188,45 @@ struct SleepLeaf: View {
 }
 
 /// Quiet per-pane permission badge beside a chat's title: desaturated warm
-/// amber shield-slash for full access (`bypass`), muted checkmark-shield for
-/// confirm-each-time (`ask`).
+/// amber shield-slash for full access (`bypass`), muted slate-blue half shield
+/// for Claude auto mode (`auto`), muted checkmark-shield for confirm-each-time
+/// (`ask`).
 struct PermissionMark: View {
     let mode: String
     @Environment(\.colorScheme) private var scheme
 
-    private var isBypass: Bool { mode == "bypass" }
+    static func symbol(for mode: String) -> String {
+        switch mode {
+        case "bypass": return "shield.slash"
+        case "auto": return "shield.lefthalf.filled"
+        default: return "checkmark.shield"
+        }
+    }
+
+    private var tint: Color {
+        switch mode {
+        case "bypass":
+            return scheme == .dark ? Color(red: 0xC8 / 255, green: 0x8A / 255, blue: 0x3B / 255) : Color(red: 0xA6 / 255, green: 0x6A / 255, blue: 0x20 / 255)
+        case "auto":
+            return scheme == .dark ? Color(red: 0x74 / 255, green: 0xAE / 255, blue: 0xE0 / 255) : Color(red: 0x38 / 255, green: 0x72 / 255, blue: 0xAC / 255)
+        default:
+            return Theme.Text.tertiary
+        }
+    }
+
+    private var label: String {
+        switch mode {
+        case "bypass": return String(localized: "Full access")
+        case "auto": return String(localized: "Auto mode")
+        default: return String(localized: "Ask every time")
+        }
+    }
 
     var body: some View {
-        Image(systemName: isBypass ? "shield.slash" : "checkmark.shield")
+        Image(systemName: Self.symbol(for: mode))
             .font(.caption2)
-            .foregroundStyle(isBypass
-                ? (scheme == .dark ? Color(red: 0xC8 / 255, green: 0x8A / 255, blue: 0x3B / 255) : Color(red: 0xA6 / 255, green: 0x6A / 255, blue: 0x20 / 255))
-                : Theme.Text.tertiary)
-            .accessibilityLabel(isBypass ? String(localized: "Full access") : String(localized: "Ask every time"))
+            .foregroundStyle(tint)
+            .accessibilityLabel(label)
     }
 }
 

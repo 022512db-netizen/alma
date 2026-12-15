@@ -7,6 +7,8 @@ package herdr
 // background, at most every 2 s, and a change sends the snapshot again.
 
 import (
+	"bytes"
+	"io"
 	"math"
 	"os"
 	"sync"
@@ -44,6 +46,7 @@ type PaneReaders struct {
 	mu           sync.Mutex
 	claudeFiles  map[string]*claudeFileSeen
 	claudeTurns  map[string]claudeTurnSeen
+	claudePerms  map[string]*claudePermSeen
 	piScreens    map[string]*screenSeen
 	agyScreens   map[string]*screenSeen
 	piTurns      map[string]*transcriptSeen
@@ -68,6 +71,13 @@ type subagentsSeen struct {
 	checkedAt float64
 	active    bool
 	again     bool
+}
+
+type claudePermSeen struct {
+	mtime     float64
+	size      int64
+	mode      string
+	lineStart int64
 }
 
 type piTitleFileSeen struct {
@@ -175,10 +185,14 @@ func (r *PaneReaders) init() {
 	if r.claudeFiles == nil {
 		r.claudeFiles = map[string]*claudeFileSeen{}
 		r.claudeTurns = map[string]claudeTurnSeen{}
+		r.claudePerms = map[string]*claudePermSeen{}
 		r.piScreens = map[string]*screenSeen{}
 		r.agyScreens = map[string]*screenSeen{}
 		r.piTurns = map[string]*transcriptSeen{}
 		r.agyTurns = map[string]*transcriptSeen{}
+	}
+	if r.claudePerms == nil {
+		r.claudePerms = map[string]*claudePermSeen{}
 	}
 	if r.piGoals == nil {
 		r.piGoals = map[string]*piGoalSeen{}
@@ -252,6 +266,140 @@ func (r *PaneReaders) AsksPerson(p *jsonx.Object) bool {
 	asks := turn != nil && turn.Asks
 	r.claudeTurns[known.file] = claudeTurnSeen{mtime: mtime, asks: asks}
 	return asks
+}
+
+// claudeTranscriptFileLocked locates and caches the local Claude Code
+// transcript path for pane p. Caller must hold r.mu.
+func (r *PaneReaders) claudeTranscriptFileLocked(paneID string, p *jsonx.Object) string {
+	if p == nil || agentOf(p) != "claude" || jsonx.Truthy(p.Val("sleeping")) {
+		return ""
+	}
+	s := objOf(p.Val("agent_session"))
+	if s == nil || s.Val("kind") != "id" {
+		return ""
+	}
+	value, _ := s.Val("value").(string)
+	if value == "" || r.remote(paneID) {
+		return ""
+	}
+	r.init()
+	now := r.now()
+	known := r.claudeFiles[value]
+	if known == nil || (known.file == "" && now-known.at > 30_000) || (known.file != "" && !fileExists(known.file)) {
+		cwd, _ := p.Val("foreground_cwd").(string)
+		if cwd == "" {
+			cwd, _ = p.Val("cwd").(string)
+		}
+		envDir := r.getenv("CLAUDE_CONFIG_DIR")
+		file := herdrtranscript.FindClaudeTranscript(value, cwd, r.home(), nil, envDir)
+		if file == "" && r.ClaudeDirs != nil {
+			file = herdrtranscript.FindClaudeTranscript(value, cwd, r.home(), r.ClaudeDirs(), envDir)
+		}
+		known = &claudeFileSeen{file: file, at: now}
+		r.claudeFiles[value] = known
+	}
+	return known.file
+}
+
+// ClaudeTranscriptState returns the current local Claude transcript file path
+// and byte size for pane p, used to fence pre-restart transcript permissionMode
+// lines when Alma switches a pane's permission mode.
+func (r *PaneReaders) ClaudeTranscriptState(paneID string, p *jsonx.Object) (string, int64) {
+	r.mu.Lock()
+	file := r.claudeTranscriptFileLocked(paneID, p)
+	r.mu.Unlock()
+	if file == "" {
+		return "", 0
+	}
+	st, err := os.Stat(file)
+	if err != nil {
+		return "", 0
+	}
+	return file, st.Size()
+}
+
+// ClaudePermissionMode observes the newest permissionMode recorded in a local
+// live Claude Code pane's transcript (e.g. Shift+Tab into auto mode in the
+// terminal). Returns (mappedMode, transcriptFile, lineStartOffset, fileSize).
+func (r *PaneReaders) ClaudePermissionMode(paneID string, p *jsonx.Object) (string, string, int64, int64) {
+	r.mu.Lock()
+	file := r.claudeTranscriptFileLocked(paneID, p)
+	if file == "" {
+		r.mu.Unlock()
+		return "", "", -1, 0
+	}
+	cached := r.claudePerms[file]
+	r.mu.Unlock()
+
+	st, err := os.Stat(file)
+	if err != nil {
+		return "", "", -1, 0
+	}
+	mt := mtimeMS(st)
+	sz := st.Size()
+	if cached != nil && cached.mtime == mt && cached.size == sz {
+		return cached.mode, file, cached.lineStart, sz
+	}
+	mode, lineStart := readClaudeTranscriptPermissionMode(file)
+	r.mu.Lock()
+	r.init()
+	r.claudePerms[file] = &claudePermSeen{mtime: mt, size: sz, mode: mode, lineStart: lineStart}
+	r.mu.Unlock()
+	return mode, file, lineStart, sz
+}
+
+// readClaudeTranscriptPermissionMode scans the tail of a Claude Code transcript
+// backward for the newest non-sidechain permission-mode or user record carrying
+// a permissionMode field. Returns (mappedMode, lineStartOffsetInFile).
+func readClaudeTranscriptPermissionMode(file string) (string, int64) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", -1
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() <= 0 {
+		return "", -1
+	}
+	const tailBytes = 256 * 1024
+	start := max(int64(0), st.Size()-tailBytes)
+	buf := make([]byte, st.Size()-start)
+	if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
+		return "", -1
+	}
+	end := len(buf)
+	for end > 0 {
+		nl := bytes.LastIndexByte(buf[:end], '\n')
+		lineStart := nl + 1
+		if start > 0 && nl < 0 {
+			break
+		}
+		line := bytes.TrimSpace(buf[lineStart:end])
+		if nl >= 0 {
+			end = nl
+		} else {
+			end = 0
+		}
+		if len(line) == 0 || !bytes.Contains(line, []byte(`"permissionMode"`)) {
+			continue
+		}
+		v, err := jsonx.Parse(line)
+		if err != nil {
+			continue
+		}
+		o, ok := jsonx.AsObject(v)
+		if !ok || jsonx.Truthy(o.Val("isSidechain")) {
+			continue
+		}
+		typ, _ := o.Val("type").(string)
+		if typ != "permission-mode" && typ != "user" {
+			continue
+		}
+		if pm, ok := o.Val("permissionMode").(string); ok && pm != "" {
+			return ClaudePermissionModeFromRaw(pm), start + int64(lineStart)
+		}
+	}
+	return "", -1
 }
 
 // paneReadText is the text of a pane.read answer, ok false where reading it

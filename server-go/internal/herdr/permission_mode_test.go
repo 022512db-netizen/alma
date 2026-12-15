@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -33,6 +36,9 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"claude", []string{"claude", "--dangerously-skip-permissions", "--resume", "s1"}, PermissionModeBypass},
 		{"claude", []string{"claude", "--permission-mode", "bypassPermissions"}, PermissionModeBypass},
 		{"claude", []string{"claude", "--permission-mode=dontAsk"}, PermissionModeBypass},
+		{"claude", []string{"claude", "--permission-mode", "auto"}, PermissionModeAuto},
+		{"claude", []string{"claude", "--permission-mode=auto"}, PermissionModeAuto},
+		{"claude", []string{"claude", "--permission-mode", "auto", "--dangerously-skip-permissions"}, PermissionModeBypass},
 		{"claude", []string{"claude", "--permission-mode", "plan"}, PermissionModeAsk},
 		{"codex", []string{"codex", "-m", "gpt-5"}, PermissionModeAsk},
 		{"codex", []string{"codex", "--dangerously-bypass-approvals-and-sandbox"}, PermissionModeBypass},
@@ -77,13 +83,16 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 	}
 
 	applyCases := []struct {
-		agent      string
-		in         []string
-		mode       string
-		want       []string
+		agent string
+		in    []string
+		mode  string
+		want  []string
 	}{
 		{"claude", []string{"--model", "opus"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "opus"}},
 		{"claude", []string{"--dangerously-skip-permissions", "--model", "opus", "--permission-mode", "bypassPermissions"}, PermissionModeAsk, []string{"--model", "opus"}},
+		{"claude", []string{"--permission-mode", "auto", "--model", "opus"}, PermissionModeAsk, []string{"--model", "opus"}},
+		{"claude", []string{"--permission-mode=auto", "--model", "opus"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "opus"}},
+		{"claude", []string{"--permission-mode", "plan", "--model", "opus"}, PermissionModeAsk, []string{"--permission-mode", "plan", "--model", "opus"}},
 		{"codex", []string{"-m", "gpt-5", "--full-auto", "-a", "on-request", "-s", "workspace-write"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}},
 		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-m", "gpt-5"}, PermissionModeAsk, []string{"-m", "gpt-5"}},
 		{"agy", []string{"--model", "m1", "--mode", "plan"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "m1"}},
@@ -232,6 +241,22 @@ func TestPermissionModeRouteLiveRestartAndFreshPane(t *testing.T) {
 		wantArgs []string
 	}{
 		{
+			name:     "claude auto -> ask",
+			agent:    "claude",
+			session:  "claude-sess-auto",
+			argv:     []any{"claude", "--permission-mode", "auto", "--model", "opus"},
+			mode:     "ask",
+			wantArgs: []string{"--model", "opus", "--resume", "claude-sess-auto"},
+		},
+		{
+			name:     "claude auto -> bypass",
+			agent:    "claude",
+			session:  "claude-sess-auto",
+			argv:     []any{"claude", "--permission-mode=auto", "--model", "opus"},
+			mode:     "bypass",
+			wantArgs: []string{"--dangerously-skip-permissions", "--model", "opus", "--resume", "claude-sess-auto"},
+		},
+		{
 			name:     "codex fresh pane -> bypass",
 			agent:    "codex",
 			argv:     []any{"codex", "-m", "gpt-5"},
@@ -361,5 +386,138 @@ func TestPermissionModeRouteLiveRestartAndFreshPane(t *testing.T) {
 				t.Fatalf("started permission_mode = %q, want %q", startedPerm, tc.mode)
 			}
 		})
+	}
+}
+
+func TestClaudeAutoPermissionDetectionAndFencing(t *testing.T) {
+	if ParsePermissionMode("auto") != "" {
+		t.Fatalf("ParsePermissionMode(auto) should reject non-writable mode")
+	}
+	if ParseObservedPermissionMode("AUTO") != PermissionModeAuto {
+		t.Fatalf("ParseObservedPermissionMode(AUTO) = %q, want auto", ParseObservedPermissionMode("AUTO"))
+	}
+	if got := ClaudePermissionModeFromRaw("auto"); got != PermissionModeAuto {
+		t.Fatalf("ClaudePermissionModeFromRaw(auto) = %q, want auto", got)
+	}
+	if got := ClaudePermissionModeFromRaw("bypassPermissions"); got != PermissionModeBypass {
+		t.Fatalf("ClaudePermissionModeFromRaw(bypassPermissions) = %q, want bypass", got)
+	}
+	if got := ClaudePermissionModeFromRaw("default"); got != PermissionModeAsk {
+		t.Fatalf("ClaudePermissionModeFromRaw(default) = %q, want ask", got)
+	}
+
+	// Settings layers: user -> project -> local -> managed.
+	tmp := t.TempDir()
+	configDir := filepath.Join(tmp, "home", ".claude")
+	projectDir := filepath.Join(tmp, "proj")
+	managedFile := filepath.Join(tmp, "managed-settings.json")
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(configDir, "settings.json"), `{"permissions":{"defaultMode":"auto"}}`)
+	if got := ClaudeSettingsPermissionMode(configDir, projectDir, managedFile); got != PermissionModeAuto {
+		t.Fatalf("user settings defaultMode=auto: got %q", got)
+	}
+	write(filepath.Join(projectDir, ".claude", "settings.json"), `{"permissions":{"defaultMode":"default"}}`)
+	if got := ClaudeSettingsPermissionMode(configDir, projectDir, managedFile); got != PermissionModeAsk {
+		t.Fatalf("project override defaultMode=default: got %q", got)
+	}
+	write(filepath.Join(projectDir, ".claude", "settings.local.json"), `{"permissions":{"defaultMode":"auto"}}`)
+	if got := ClaudeSettingsPermissionMode(configDir, projectDir, managedFile); got != PermissionModeAuto {
+		t.Fatalf("local override defaultMode=auto: got %q", got)
+	}
+	write(managedFile, `{"permissions":{"defaultMode":"bypassPermissions"}}`)
+	if got := ClaudeSettingsPermissionMode(configDir, projectDir, managedFile); got != PermissionModeBypass {
+		t.Fatalf("managed override defaultMode=bypassPermissions: got %q", got)
+	}
+
+	// Sleeping Claude pane with --permission-mode auto preserves auto mode.
+	sl := NewHerdrSleep(filepath.Join(tmp, "sleeping.json"), nil)
+	sl.Add(obj(
+		"pane_id", "hc:t9",
+		"tab_id", "hc:t9",
+		"workspace_id", "hc:w1",
+		"agent", "claude",
+		"agent_session", obj("agent", "claude", "kind", "id", "value", "sess-auto"),
+		"args", []any{"--permission-mode", "auto", "--model", "opus"},
+		"cwd", projectDir,
+		"slept_at", 1.0,
+		"asleep", true,
+	))
+	if got := sl.PermissionMode("hc:t9"); got != PermissionModeAuto {
+		t.Fatalf("sleeping claude --permission-mode auto: got %q, want auto", got)
+	}
+
+	// PaneExtras passes through "auto".
+	ex := PaneExtras{Asleep: sl, PermissionMode: func(string, *jsonx.Object) string { return PermissionModeAuto }}
+	pane := obj("pane_id", "hc:t9", "agent", "claude")
+	out := ex.Extras("hc:t9", pane)
+	if out == nil || out.Val("permission_mode") != PermissionModeAuto {
+		t.Fatalf("PaneExtras.Extras auto: got %s", js(out))
+	}
+
+	// Live Claude transcript detection + post-switch fencing in Runtime.
+	home := filepath.Join(tmp, "userhome")
+	sessID := "11111111-2222-3333-4444-555555555555"
+	trFile := filepath.Join(home, ".claude", "projects", herdrtranscript.ClaudeProjectDir(projectDir), sessID+".jsonl")
+	write(trFile, strings.Join([]string{
+		`{"type":"user","permissionMode":"default","message":{"role":"user","content":"hi"}}`,
+		`{"type":"permission-mode","permissionMode":"auto"}`,
+		`{"type":"user","isSidechain":true,"permissionMode":"default","message":{"role":"user","content":"sub"}}`,
+	}, "\n")+"\n")
+
+	readers := &PaneReaders{
+		Home:   home,
+		Getenv: func(string) string { return "" },
+		Now:    func() float64 { return 1000 },
+	}
+	rt := &Runtime{
+		Sources: &PaneSources{Readers: readers},
+		o:       RuntimeOptions{Home: home},
+	}
+	livePane := obj(
+		"pane_id", "hc:t1",
+		"agent", "claude",
+		"foreground_cwd", projectDir,
+		"agent_session", obj("agent", "claude", "kind", "id", "value", sessID),
+	)
+	if got := rt.panePermissionMode("hc:t1", livePane); got != PermissionModeAuto {
+		t.Fatalf("live claude transcript auto: got %q, want auto", got)
+	}
+
+	// Switching to bypass fences the stale pre-restart "auto" line in the transcript.
+	st, err := os.Stat(trFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.holdMu.Lock()
+	rt.permHints = map[string]panePermHint{
+		"hc:t1": {mode: PermissionModeBypass, file: trFile, minOffset: st.Size()},
+	}
+	rt.holdMu.Unlock()
+	if got := rt.panePermissionMode("hc:t1", livePane); got != PermissionModeBypass {
+		t.Fatalf("fenced bypass after switching from auto: got %q, want bypass", got)
+	}
+
+	// Appending a new post-restart Shift+Tab permission-mode record unblocks detection.
+	f, err := os.OpenFile(trFile, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"permission-mode","permissionMode":"auto"}` + "\n"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+	future := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(trFile, future, future)
+	if got := rt.panePermissionMode("hc:t1", livePane); got != PermissionModeAuto {
+		t.Fatalf("post-restart Shift+Tab auto: got %q, want auto", got)
 	}
 }

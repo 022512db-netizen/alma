@@ -568,6 +568,14 @@ extension AgentPaneView {
         if pane.canSetPermission {
             let busy = agents.restarts[pane.id]?.running == true
             let cur = pane.effectivePermissionMode ?? "ask"
+            var children: [UIMenuElement] = []
+            if cur == "auto" {
+                children.append(UIAction(title: String(localized: "Auto mode"),
+                                         subtitle: String(localized: "Claude decides when to ask"),
+                                         image: UIImage(systemName: "shield.lefthalf.filled"),
+                                         attributes: .disabled,
+                                         state: .on) { _ in })
+            }
             let ask = UIAction(title: String(localized: "Ask every time"),
                                subtitle: String(localized: "Confirm each tool call"),
                                image: UIImage(systemName: "checkmark.shield"),
@@ -584,9 +592,10 @@ extension AgentPaneView {
                 Haptics.impact(.medium)
                 agents.setPermissionMode(pane, mode: "bypass")
             }
+            children.append(contentsOf: [ask, bypass])
             let menu = UIMenu(title: String(localized: "Permission mode"),
-                              image: UIImage(systemName: cur == "bypass" ? "shield.slash" : "checkmark.shield"),
-                              children: [ask, bypass])
+                              image: UIImage(systemName: PermissionMark.symbol(for: cur)),
+                              children: children)
             sections.append(UIMenu(options: .displayInline, children: [menu]))
         }
         return UIMenu(children: sections)
@@ -5193,6 +5202,10 @@ private struct AgentComposer: View {
             let cur = pane.effectivePermissionMode ?? "ask"
             let busy = agents.restarts[pane.id]?.running == true
             Section("Permission mode") {
+                if cur == "auto" {
+                    Toggle("Auto mode", isOn: .constant(true))
+                        .disabled(true)
+                }
                 Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
                     Haptics.impact(.medium)
                     agents.setPermissionMode(pane, mode: "ask")

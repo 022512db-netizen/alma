@@ -481,15 +481,16 @@ var settingsDefaults = map[string]any{
 	"general.notificationSound":   true,  // d1_herdr_notify.go: default on
 	"general.notificationsStay":   false, // d1_herdr_notify.go: cards leave after 5s
 
-	"general.keepAwakeWhileAgentsWork": true, // ux22_awake.go: default on
-	"general.installAgentSkills":       true, // electron/herdr/send-skill.ts: default on
-	"general.herdrRecaps":              true, // electron/herdr/send-skill.ts recapsOn: default on
-	"general.autoResumeUsageLimit":     true, // electron/herdr/send-skill.ts autoResumeUsageLimitOn: default on
-	"general.herdrEnabled":             true, // hds_off.go: default on
-	"general.almaEnabled":              true, // hds_off.go: default on
-	"general.autoSwitchSidebar":        true, // hds_merge.go: default on (Discord: 毛丁)
-	"advanced.rtkEnabled":              true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
-	"screen.relockWhenPhoneLeaves":     true, // screen_relock_setting.go: electron/screen-relock.ts, default on
+	"general.keepAwakeWhileAgentsWork":  true, // ux22_awake.go: default on
+	"general.installAgentSkills":        true, // electron/herdr/send-skill.ts: default on
+	"general.herdrRecaps":               true, // electron/herdr/send-skill.ts recapsOn: default on
+	"general.autoResumeUsageLimit":      true, // electron/herdr/send-skill.ts autoResumeUsageLimitOn: default on
+	"general.herdrEnabled":              true, // hds_off.go: default on
+	"general.herdrShowPermissionButton": true, // hds_perm.go: default on (Discord: Ian)
+	"general.almaEnabled":               true, // hds_off.go: default on
+	"general.autoSwitchSidebar":         true, // hds_merge.go: default on (Discord: 毛丁)
+	"advanced.rtkEnabled":               true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
+	"screen.relockWhenPhoneLeaves":      true, // screen_relock_setting.go: electron/screen-relock.ts, default on
 }
 
 // saveSettings writes the changed top-level sections back, and the main

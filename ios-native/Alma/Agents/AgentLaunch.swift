@@ -109,36 +109,72 @@ struct AgentLaunch: Equatable, Sendable {
     /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
     static func applyPermissionMode(_ mode: String?, to args: [String], agent: AgentKind) -> [String] {
         guard mode == "ask" || mode == "bypass" else { return args }
+        var cleaned = args
+        if agent == .claude {
+            cleaned = []
+            var i = 0
+            while i < args.count {
+                let a = args[i]
+                if a == "--" {
+                    cleaned.append(contentsOf: args[i...])
+                    break
+                }
+                if a == "--permission-mode", i + 1 < args.count {
+                    let v = args[i + 1].lowercased()
+                    if mode == "bypass" || v == "bypasspermissions" || v == "dontask" || v == "auto" {
+                        i += 2
+                        continue
+                    }
+                    cleaned.append(a)
+                    cleaned.append(args[i + 1])
+                    i += 2
+                    continue
+                }
+                if a.hasPrefix("--permission-mode=") {
+                    let v = String(a.dropFirst("--permission-mode=".count)).lowercased()
+                    if mode == "bypass" || v == "bypasspermissions" || v == "dontask" || v == "auto" {
+                        i += 1
+                        continue
+                    }
+                }
+                if a == "--dangerously-skip-permissions" {
+                    i += 1
+                    continue
+                }
+                cleaned.append(a)
+                i += 1
+            }
+        }
         if mode == "ask" {
             switch agent {
             case .omp:
-                let hasMode = args.contains { $0 == "--approval-mode" || $0.hasPrefix("--approval-mode=") }
-                return hasMode ? args : ["--approval-mode", "always-ask"] + args
+                let hasMode = cleaned.contains { $0 == "--approval-mode" || $0.hasPrefix("--approval-mode=") }
+                return hasMode ? cleaned : ["--approval-mode", "always-ask"] + cleaned
             case .devin:
-                let hasMode = args.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
-                return hasMode ? args : ["--permission-mode", "auto"] + args
+                let hasMode = cleaned.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
+                return hasMode ? cleaned : ["--permission-mode", "auto"] + cleaned
             default:
-                return args
+                return cleaned
             }
         }
         switch agent {
         case .claude, .agy:
-            return args.contains("--dangerously-skip-permissions") ? args : args + ["--dangerously-skip-permissions"]
+            return cleaned.contains("--dangerously-skip-permissions") ? cleaned : cleaned + ["--dangerously-skip-permissions"]
         case .codex:
-            return args.contains("--dangerously-bypass-approvals-and-sandbox") ? args : args + ["--dangerously-bypass-approvals-and-sandbox"]
+            return cleaned.contains("--dangerously-bypass-approvals-and-sandbox") ? cleaned : cleaned + ["--dangerously-bypass-approvals-and-sandbox"]
         case .omp:
-            return args.contains("--auto-approve") ? args : args + ["--auto-approve"]
+            return cleaned.contains("--auto-approve") ? cleaned : cleaned + ["--auto-approve"]
         case .pi:
-            return args.contains("--approve") ? args : args + ["--approve"]
+            return cleaned.contains("--approve") ? cleaned : cleaned + ["--approve"]
         case .opencode:
-            return args.contains("--auto") ? args : args + ["--auto"]
+            return cleaned.contains("--auto") ? cleaned : cleaned + ["--auto"]
         case .grok:
-            return args.contains("--always-approve") ? args : args + ["--always-approve"]
+            return cleaned.contains("--always-approve") ? cleaned : cleaned + ["--always-approve"]
         case .devin:
-            let hasMode = args.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
-            return hasMode ? args : args + ["--permission-mode", "dangerous"]
+            let hasMode = cleaned.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
+            return hasMode ? cleaned : cleaned + ["--permission-mode", "dangerous"]
         case .amp:
-            return args.contains("--dangerously-allow-all") ? args : args + ["--dangerously-allow-all"]
+            return cleaned.contains("--dangerously-allow-all") ? cleaned : cleaned + ["--dangerously-allow-all"]
         }
     }
 

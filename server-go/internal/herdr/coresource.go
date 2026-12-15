@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -96,8 +97,9 @@ type CoreSource struct {
 	// wslMachines: hc's machine for each WSL distro, by distro.
 	wslMachines map[string]*wslMachineEntry
 	// panePerms: live claude/codex permission_mode inferred from terminal argv.
-	panePerms    map[string]string
-	startedPerms map[string]startedPerm
+	panePerms      map[string]string
+	startedPerms   map[string]startedPerm
+	claudeSetPerms map[string]startedPerm
 
 	typing coreTyping
 	procs  procLoad
@@ -576,7 +578,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 // claude/codex agent so snapshots reflect it immediately before terminal.list
 // catches up with foreground.argv.
 func (s *CoreSource) SetStartedPermissionMode(address, mode string) {
-	mode = ParsePermissionMode(mode)
+	mode = ParseObservedPermissionMode(mode)
 	if address == "" || mode == "" {
 		return
 	}
@@ -588,8 +590,40 @@ func (s *CoreSource) SetStartedPermissionMode(address, mode string) {
 	s.mu.Unlock()
 }
 
-// PermissionMode returns the observed permission_mode ("ask" or "bypass") for
-// a core pane id (e.g. "hc:t1") or raw terminal address, or "" if unknown.
+// ClaudeSettingsPerm returns the cached observed permission mode configured by
+// Claude Code's settings.json layers for cwd ("" if unset).
+func (s *CoreSource) ClaudeSettingsPerm(cwd string) string {
+	return s.claudeSettingsPerm(cwd, s.now())
+}
+
+func (s *CoreSource) claudeSettingsPerm(cwd string, now float64) string {
+	s.mu.Lock()
+	if cached, ok := s.claudeSetPerms[cwd]; ok && now-cached.at < 5_000 {
+		s.mu.Unlock()
+		return cached.mode
+	}
+	s.mu.Unlock()
+	configDir := filepath.Join(s.home, ".claude")
+	managed := ""
+	if s.opts.Home == "" {
+		if env := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); env != "" {
+			configDir = env
+		}
+		managed = herdrtranscript.ManagedSettingsPath(runtime.GOOS)
+	}
+	mode := ClaudeSettingsPermissionMode(configDir, cwd, managed)
+	s.mu.Lock()
+	if s.claudeSetPerms == nil {
+		s.claudeSetPerms = map[string]startedPerm{}
+	}
+	s.claudeSetPerms[cwd] = startedPerm{mode: mode, at: now}
+	s.mu.Unlock()
+	return mode
+}
+
+// PermissionMode returns the observed permission_mode ("ask", "auto", or
+// "bypass") for a core pane id (e.g. "hc:t1") or raw terminal address, or ""
+// if unknown.
 func (s *CoreSource) PermissionMode(paneID string) string {
 	addr := fromCoreID(paneID)
 	if addr == "" {
@@ -652,6 +686,22 @@ func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
 				perms[addr] = PermissionModeFromArgs("pi", args)
 			}
 			continue
+		}
+		if agent == "claude" && len(argv) > 0 && MachineOf(addr) == "" {
+			args := argv
+			if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+				args = args[1:]
+			}
+			if !HasExplicitPermissionFlag("claude", args) {
+				cwd, _ := val(objOf(t.Val("foreground")), "cwd").(string)
+				if cwd == "" {
+					cwd, _ = t.Val("cwd").(string)
+				}
+				if sm := s.claudeSettingsPerm(cwd, now); sm != "" {
+					perms[addr] = sm
+					continue
+				}
+			}
 		}
 		if len(argv) > 0 {
 			perms[addr] = PermissionModeFromArgv(agent, argv)

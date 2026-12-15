@@ -228,8 +228,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// The pane of the agent that started this one (parent_pane_id: Herdr
     /// Core's `hc run --bg` helpers); nil for one a person opened.
     var parentPaneID: String?
-    /// Per-pane permission mode: "ask" (confirm each time) or "bypass" (full access).
-    /// Nil for unsupported agents or an older host.
+    /// Per-pane permission mode: "ask" (confirm each time), "auto" (Claude
+    /// auto mode), or "bypass" (full access). Nil for unsupported agents or an
+    /// older host.
     var permissionMode: String? = nil
     /// Provider/plan quota limit detected on this pane.
     var usageLimit: HerdrUsageLimit?
@@ -263,7 +264,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         terminalID = j["terminal_id"]?.string
         machineID = j["machine_id"]?.string
         parentPaneID = j["parent_pane_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
-        permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "bypass" ? $0 : nil }
+        permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "auto" || $0 == "bypass" ? $0 : nil }
         usageLimit = HerdrUsageLimit(j["usage_limit"])
         scheduledResume = HerdrScheduledResume(j["scheduled_resume"])
     }
@@ -366,10 +367,12 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         supportsPermissionMode && (agent != nil || sleeping)
     }
 
-    /// Effective permission level ("ask" or "bypass") for a supported pane.
+    /// Effective permission level ("ask", "auto", or "bypass") for a supported pane.
     var effectivePermissionMode: String? {
         guard supportsPermissionMode else { return nil }
-        return permissionMode == "bypass" ? "bypass" : "ask"
+        if permissionMode == "bypass" { return "bypass" }
+        if permissionMode == "auto" { return "auto" }
+        return "ask"
     }
 
     /// The agent's name in a sentence ("Restart Claude"). omp's session

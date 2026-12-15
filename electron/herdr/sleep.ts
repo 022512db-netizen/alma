@@ -25,11 +25,12 @@ import {
     applyPermissionMode,
     defaultPermissionModeForAgent,
     hasExplicitPermissionFlag,
+    parseObservedPermissionMode,
     parsePermissionMode,
     permissionModeFromArgs,
     supportsPermissionMode,
     writePiPermissionMode,
-    type HerdrPermissionMode,
+    type HerdrObservedPermissionMode,
 } from './permission-mode';
 export interface SleepingPane {
     pane_id: string;
@@ -48,7 +49,7 @@ export interface SleepingPane {
     /** Set once the agent has quit: until then the pane's own agent is the truth. */
     asleep: boolean;
     /** Optional per-pane permission tier set explicitly while asleep (used by pi wake). */
-    permission_mode?: HerdrPermissionMode;
+    permission_mode?: HerdrObservedPermissionMode;
 }
 
 /** What a sleeping pane adds to the snapshot in place of its gone agent. */
@@ -130,11 +131,11 @@ export class HerdrSleep {
     }
 
     /** Stored permission_mode for a sleeping supported pane, or undefined. */
-    permissionMode(paneId: string): HerdrPermissionMode | undefined {
+    permissionMode(paneId: string): HerdrObservedPermissionMode | undefined {
         this.refresh();
         const p = this.panes.get(paneId);
         if (!p || !p.asleep || !supportsPermissionMode(p.agent)) return undefined;
-        const stored = parsePermissionMode(p.permission_mode);
+        const stored = parseObservedPermissionMode(p.permission_mode);
         if (stored) return stored;
         if (p.agent === 'pi' && !hasExplicitPermissionFlag(p.agent, p.args)) {
             return defaultPermissionModeForAgent(p.agent);
@@ -324,7 +325,7 @@ export class HerdrSleep {
             terminal_title: typeof o.terminal_title === 'string' ? o.terminal_title : null,
             slept_at: typeof o.slept_at === 'number' ? o.slept_at : 0,
             asleep: true,
-            ...(parsePermissionMode(o.permission_mode) ? { permission_mode: parsePermissionMode(o.permission_mode) } : {}),
+            ...(parseObservedPermissionMode(o.permission_mode) ? { permission_mode: parseObservedPermissionMode(o.permission_mode) } : {}),
         };
     }
 }

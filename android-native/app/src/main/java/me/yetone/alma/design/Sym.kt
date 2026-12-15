@@ -226,6 +226,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "clock.arrow.circlepath" -> SymIcons.History
     "text.badge.plus" -> SymIcons.ListPlus
     "checkmark.shield" -> SymIcons.ShieldCheck
+    "shield.lefthalf.filled" -> SymIcons.ShieldHalf
     "shield.slash" -> SymIcons.ShieldOff
     else -> SimulatorSymbols[name] ?: DeckSymbols[name] ?: SymIcons.CircleHelp
 }

@@ -1547,7 +1547,11 @@ struct AgentsHomeView: View {
     private func permissionMenu(for pane: HerdrPane) -> some View {
         let cur = pane.effectivePermissionMode ?? "ask"
         let busy = fleet?.isRestarting(pane.id) == true
-        Menu("Permission mode", systemImage: cur == "bypass" ? "shield.slash" : "checkmark.shield") {
+        Menu("Permission mode", systemImage: PermissionMark.symbol(for: cur)) {
+            if cur == "auto" {
+                Toggle("Auto mode", isOn: .constant(true))
+                    .disabled(true)
+            }
             Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
                 Haptics.impact(.light)
                 fleet?.setPermissionMode(pane, mode: "ask")

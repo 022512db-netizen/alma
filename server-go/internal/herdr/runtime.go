@@ -204,8 +204,10 @@ type Runtime struct {
 	holdMu     sync.Mutex
 	restarting map[string]bool
 	// permHints holds recently applied per-pane permission modes for panes
-	// without herdr-core (old herdr) or before the next snapshot arrives.
-	permHints map[string]string
+	// without herdr-core (old herdr), before the next snapshot arrives, and
+	// to fence pre-restart Claude transcript permissionMode lines.
+	permHints      map[string]panePermHint
+	claudePermBase map[string]claudePermBaseline
 	// rewinding is the rewinds under way, by pane (this.rewinding).
 	rewinding map[string]*rewindRun
 
@@ -483,8 +485,8 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		FollowTask:          r.Follow.Follow,
 		PhoneAlerts:         r.PhoneAlerts,
 		PhoneSeen:           r.phoneSeen.Load,
-		OnAgentNeedsYou: o.OnAgentNeedsYou,
-		Muted:           o.Muted,
+		OnAgentNeedsYou:     o.OnAgentNeedsYou,
+		Muted:               o.Muted,
 		IsSnoozed: func(id string) bool {
 			sr := r.Resume.Get(id)
 			return sr != nil && sr.SendAt > int64(r.o.Now())
@@ -500,15 +502,15 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 			}
 			return false
 		},
-		Snapshot: r.snapshot,
-		PaneSession:         r.PaneSession,
-		ReadScreen:          o.ReadScreen,
-		AgyTurn:             r.agyTurn,
-		Remote:              func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
-		Mesh:                r.paneMesh,
-		Checkpoints:         o.Checkpoints,
-		Now:                 r.o.Now,
-		After:               func(ms float64, f func()) { r.o.After(ms, f) },
+		Snapshot:    r.snapshot,
+		PaneSession: r.PaneSession,
+		ReadScreen:  o.ReadScreen,
+		AgyTurn:     r.agyTurn,
+		Remote:      func(id string) bool { return r.Sources.RemoteAddress(id) != "" },
+		Mesh:        r.paneMesh,
+		Checkpoints: o.Checkpoints,
+		Now:         r.o.Now,
+		After:       func(ms float64, f func()) { r.o.After(ms, f) },
 	})
 	r.Setup = o.Setup
 	if r.Setup == nil && r.CoreSource != nil && o.Session == "" {
@@ -792,26 +794,50 @@ func (r *Runtime) SessionInSnapshot(paneID string) string {
 	return ""
 }
 
+type panePermHint struct {
+	mode      string
+	file      string
+	minOffset int64
+}
+
+type claudePermBaseline struct {
+	file string
+	size int64
+}
+
 // SetPanePermHint records a recently applied permission_mode for paneID so
-// non-core panes and immediate snapshots reflect the switch right away.
+// non-core panes and immediate snapshots reflect the switch right away, and
+// fences pre-restart Claude transcript permissionMode records until Claude
+// appends a new record.
 func (r *Runtime) SetPanePermHint(paneID, mode string) {
 	mode = ParsePermissionMode(mode)
 	if paneID == "" || mode == "" {
 		return
 	}
+	trFile := ""
+	var trSize int64 = -1
+	if r.Sources != nil && r.Sources.Readers != nil {
+		if p := r.PaneSession(paneID); p != nil {
+			if f, sz := r.Sources.Readers.ClaudeTranscriptState(paneID, p); f != "" {
+				trFile, trSize = f, sz
+			}
+		}
+	}
 	r.holdMu.Lock()
 	if r.permHints == nil {
-		r.permHints = map[string]string{}
+		r.permHints = map[string]panePermHint{}
 	}
-	r.permHints[paneID] = mode
+	r.permHints[paneID] = panePermHint{mode: mode, file: trFile, minOffset: trSize}
+	delete(r.claudePermBase, paneID)
 	r.holdMu.Unlock()
 	if r.CoreSource != nil && isCoreID(paneID) {
 		r.CoreSource.SetStartedPermissionMode(fromCoreID(paneID), mode)
 	}
 }
 
-// panePermissionMode computes a pane's per-session permission tier ("ask" or
-// "bypass") for supported coding agent panes, returning "" for other agents.
+// panePermissionMode computes a pane's observed per-session permission tier
+// ("ask", "auto", or "bypass") for supported coding agent panes, returning ""
+// for other agents.
 func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if r.Sleep != nil {
 		if m := r.Sleep.PermissionMode(paneID); m != "" {
@@ -822,21 +848,81 @@ func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if !SupportsPermissionMode(agent) {
 		return ""
 	}
+	coreMode := ""
 	if r.CoreSource != nil && isCoreID(paneID) {
-		if m := r.CoreSource.PermissionMode(paneID); m != "" {
-			return m
-		}
+		coreMode = r.CoreSource.PermissionMode(paneID)
 	}
 	r.holdMu.Lock()
-	hint := r.permHints[paneID]
+	hint, hasHint := r.permHints[paneID]
 	r.holdMu.Unlock()
-	if hint != "" {
-		return hint
+
+	baseMode := coreMode
+	if baseMode == "" && hasHint {
+		baseMode = hint.mode
 	}
-	if agent == "pi" {
-		if m := ReadPiPermissionMode(r.o.Home, paneID); m != "" {
-			return m
+	if baseMode == "" && agent == "pi" {
+		baseMode = ReadPiPermissionMode(r.o.Home, paneID)
+	}
+	if baseMode == "" && agent == "claude" && r.CoreSource != nil && (r.Sources == nil || r.Sources.RemoteAddress(paneID) == "") {
+		cwd, _ := p.Val("foreground_cwd").(string)
+		if cwd == "" {
+			cwd, _ = p.Val("cwd").(string)
+		}
+		baseMode = r.CoreSource.ClaudeSettingsPerm(cwd)
+	}
+	if baseMode == "" {
+		baseMode = DefaultPermissionModeForAgent(agent)
+	}
+
+	if agent == "claude" && !jsonx.Truthy(p.Val("sleeping")) && r.Sources != nil && r.Sources.Readers != nil {
+		trMode, trFile, trLineStart, trSize := r.Sources.Readers.ClaudePermissionMode(paneID, p)
+		if trFile != "" {
+			if hasHint {
+				if hint.minOffset < 0 {
+					r.holdMu.Lock()
+					if cur, ok := r.permHints[paneID]; ok && cur.minOffset < 0 {
+						cur.file = trFile
+						cur.minOffset = trSize
+						r.permHints[paneID] = cur
+						hint = cur
+					}
+					r.holdMu.Unlock()
+				}
+				if hint.file == trFile {
+					if trMode != "" && trLineStart >= hint.minOffset {
+						return trMode
+					}
+					return baseMode
+				}
+				// Different transcript file: old restart fence belongs to a previous session.
+				r.holdMu.Lock()
+				if cur, ok := r.permHints[paneID]; ok && cur.file == hint.file {
+					delete(r.permHints, paneID)
+				}
+				r.holdMu.Unlock()
+			}
+			if trMode != "" {
+				if baseMode == PermissionModeAsk {
+					if trMode == PermissionModeAuto || trMode == PermissionModeBypass {
+						return trMode
+					}
+				} else {
+					r.holdMu.Lock()
+					if r.claudePermBase == nil {
+						r.claudePermBase = map[string]claudePermBaseline{}
+					}
+					base, ok := r.claudePermBase[paneID]
+					if !ok || base.file != trFile {
+						base = claudePermBaseline{file: trFile, size: trSize}
+						r.claudePermBase[paneID] = base
+					}
+					r.holdMu.Unlock()
+					if trLineStart >= base.size || trMode == PermissionModeBypass {
+						return trMode
+					}
+				}
+			}
 		}
 	}
-	return DefaultPermissionModeForAgent(agent)
+	return baseMode
 }

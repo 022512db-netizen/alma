@@ -46,14 +46,16 @@ import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, hasSlashArg, piC
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 import {
     PI_PERMISSION_LABEL,
+    claudeSettingsPermissionMode,
     hasExplicitPermissionFlag,
+    parseObservedPermissionMode,
     parsePermissionMode,
     permissionModeFromArgs,
     permissionModeFromArgv,
     readPiPermissionMode,
     supportsPermissionMode,
     writePiPermissionMode,
-    type HerdrPermissionMode,
+    type HerdrObservedPermissionMode,
 } from './permission-mode';
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
 interface ClaudeFileSession {
@@ -496,9 +498,10 @@ export class HerdrCoreSource {
     private lastTerminals = new Map<string, number>();
     /** This machine's terminals in the last snapshot. */
     private localTerminals: CoreTerminal[] = [];
-    /** Live claude/codex permission_mode inferred from terminal argv. */
-    private panePerms = new Map<string, HerdrPermissionMode>();
-    private startedPerms = new Map<string, { mode: HerdrPermissionMode; at: number }>();
+    /** Live agent permission_mode inferred from terminal argv / settings. */
+    private panePerms = new Map<string, HerdrObservedPermissionMode>();
+    private startedPerms = new Map<string, { mode: HerdrObservedPermissionMode; at: number }>();
+    private claudeSetPerms = new Map<string, { mode: HerdrObservedPermissionMode | undefined; at: number }>();
     /** Whether the core says it can do `name`; asked again each minute, as hc may be updated meanwhile. */
     private async hasFeature(name: string, timeoutMs: number): Promise<boolean> {
         if (!this.features || Date.now() - this.features.at > 60_000) {
@@ -559,15 +562,27 @@ export class HerdrCoreSource {
         };
     }
 
-    /** Records the permission mode of a freshly started claude/codex agent before terminal.list catches up. */
+    /** Records the permission mode of a freshly started agent before terminal.list catches up. */
     setStartedPermissionMode(address: string, mode: string | undefined): void {
-        const parsed = parsePermissionMode(mode);
+        const parsed = parseObservedPermissionMode(mode);
         if (!address || !parsed) return;
         this.startedPerms.set(address, { mode: parsed, at: Date.now() });
     }
 
-    /** Observed permission_mode ('ask' | 'bypass') for a core pane id or terminal address. */
-    permissionMode(paneId: string): HerdrPermissionMode | undefined {
+    /** Returns Claude Code's settings.json permissions.defaultMode for cwd (5s cache). */
+    claudeSettingsPerm(cwd: string, now = Date.now()): HerdrObservedPermissionMode | undefined {
+        const key = cwd || '';
+        const cached = this.claudeSetPerms.get(key);
+        if (cached && now - cached.at < 5_000) return cached.mode;
+        const configDir = !this.options.home && process.env.CLAUDE_CONFIG_DIR ? process.env.CLAUDE_CONFIG_DIR : path.join(this.home, '.claude');
+        const managed = this.options.home ? null : undefined;
+        const mode = claudeSettingsPermissionMode(configDir, key || null, managed);
+        this.claudeSetPerms.set(key, { mode, at: now });
+        return mode;
+    }
+
+    /** Observed permission_mode ('ask' | 'auto' | 'bypass') for a core pane id or terminal address. */
+    permissionMode(paneId: string): HerdrObservedPermissionMode | undefined {
         const addr = fromCoreId(paneId);
         if (!addr) return undefined;
         const observed = this.panePerms.get(addr);
@@ -578,7 +593,7 @@ export class HerdrCoreSource {
     }
 
     private notePermissionModes(terminals: CoreTerminal[]): void {
-        const perms = new Map<string, HerdrPermissionMode>();
+        const perms = new Map<string, HerdrObservedPermissionMode>();
         const now = Date.now();
         for (const t of terminals) {
             if (!(t.state === 'live' || t.state === undefined)) continue;
@@ -612,7 +627,14 @@ export class HerdrCoreSource {
                 continue;
             }
             if (argv?.length) {
-                const mode = permissionModeFromArgv(agent, argv);
+                let mode = permissionModeFromArgv(agent, argv);
+                if (agent === 'claude' && !machineOf(t.address)) {
+                    const args = !argv[0].startsWith('-') ? argv.slice(1) : argv;
+                    if (!hasExplicitPermissionFlag('claude', args)) {
+                        const sm = this.claudeSettingsPerm(t.foreground?.cwd || t.cwd || '', now);
+                        if (sm) mode = sm;
+                    }
+                }
                 if (mode) perms.set(t.address, mode);
             }
         }
@@ -2570,7 +2592,7 @@ export class HerdrCoreSource {
         } else this.piLaunched.delete(pane);
         const reqPerm = parsePermissionMode(params.permission_mode);
         if (kind === 'pi') {
-            const piPerm = reqPerm ?? (hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
+            const piPerm = parsePermissionMode(reqPerm ?? (hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined));
             if (piPerm) {
                 if (!machineOf(pane)) writePiPermissionMode(pane, piPerm, this.home);
                 await this.client.call('terminal.label', { terminal: pane, labels: { [PI_PERMISSION_LABEL]: piPerm } }, 1_000).catch(() => {});
@@ -2580,7 +2602,12 @@ export class HerdrCoreSource {
         const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (supportsPermissionMode(kind)) {
-            const startedMode = reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
+            let startedMode: HerdrObservedPermissionMode | undefined =
+                reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
+            if (kind === 'claude' && !machineOf(pane) && (!startedMode || startedMode === 'ask') && !hasExplicitPermissionFlag('claude', args)) {
+                const sm = this.claudeSettingsPerm(t.foreground?.cwd || t.cwd || '');
+                if (sm) startedMode = sm;
+            }
             if (startedMode) this.setStartedPermissionMode(pane, startedMode);
         }
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);

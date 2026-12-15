@@ -1145,7 +1145,8 @@
             "trayIconStyle": "Icon shown in the Windows notification area",
             "titleInstructions": "How the tool model names threads",
             "autoResumeUsageLimit": "Automatically snooze rate-limited chats and send Continue when the limit resets",
-            "autoSwitchSidebar": "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place"
+            "autoSwitchSidebar": "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place",
+            "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"
         },
         "language": "Language",
         "theme": "Theme",
@@ -1471,6 +1472,7 @@
             "title": "General",
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start coding agents without permission prompts",
+            "herdrShowPermissionButton": "Show Herdr permission mode button",
             "installAgentSkills": "Install Alma's skills for coding agents",
             "herdrRecaps": "Recap an agent chat when you come back to it",
             "autoSwitchSidebar": "Auto-switch sidebar between Alma and Herdr",
@@ -7066,6 +7068,10 @@
             "askShort": "Ask",
             "askDetail": "Confirm before risky actions",
             "askTip": "Ask every time · Click to switch",
+            "auto": "Auto mode",
+            "autoShort": "Auto mode",
+            "autoDetail": "Claude decides when to ask",
+            "autoTip": "Auto mode · Click to switch",
             "bypass": "Full access",
             "bypassShort": "Full access",
             "bypassDetail": "Skip all permission prompts",

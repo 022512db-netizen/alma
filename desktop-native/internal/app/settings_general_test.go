@@ -37,6 +37,7 @@ var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"auto-approve", "settings-general-permissions", ""},
 	{"herdr only", "settings-general-herdr", ""},
 	{"notify when", "settings-general-herdr-notifications", ""},
+	{"permission mode button", "settings-general-herdr-show-perm-button", ""},
 	{"notification sound", "settings-general-notification-sound", ""},
 	{"analytics", "settings-general-analytics", ""},
 	{"plugin update badge", "settings-general-plugin-badge", ""},

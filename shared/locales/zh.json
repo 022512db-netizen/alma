@@ -1144,7 +1144,8 @@
             "trayIconStyle": "Windows 系统托盘中显示的图标样式",
             "titleInstructions": "工具模型为对话命名的方式",
             "autoResumeUsageLimit": "触发用量上限或限流后自动将对话移入延后列表，并在额度重置时自动发送继续",
-            "autoSwitchSidebar": "关闭后，在 Herdr 中点击 Alma 会话（或在 Alma 中点击 Herdr 会话）仅打开对应对话，不自动跳转侧边栏"
+            "autoSwitchSidebar": "关闭后，在 Herdr 中点击 Alma 会话（或在 Alma 中点击 Herdr 会话）仅打开对应对话，不自动跳转侧边栏",
+            "herdrShowPermissionButton": "在 Herdr 侧边栏列表和对话工具栏显示权限小盾牌按钮（关闭后仍可通过右键菜单切换）"
         },
         "language": "语言",
         "theme": "主题",
@@ -1470,6 +1471,7 @@
             "title": "通用",
             "keepAwake": "智能体工作时保持电脑唤醒",
             "herdrSkipPermissions": "新开编程智能体时跳过权限确认",
+            "herdrShowPermissionButton": "显示 Herdr 权限切换按钮",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",
             "autoSwitchSidebar": "点击跨侧会话时自动切换 Alma / Herdr 侧边栏",
@@ -7051,6 +7053,10 @@
             "askShort": "每次确认",
             "askDetail": "执行高风险操作前询问",
             "askTip": "每次确认 · 点击切换",
+            "auto": "自动模式",
+            "autoShort": "自动模式",
+            "autoDetail": "由 Claude 自动判断是否需要确认",
+            "autoTip": "自动模式 · 点击切换",
             "bypass": "完全授权",
             "bypassShort": "完全授权",
             "bypassDetail": "跳过所有权限询问",

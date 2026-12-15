@@ -1428,7 +1428,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if a == "--permission-mode" && i+1 < len(flags) {
 				v := flags[i+1]
-				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") {
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") || strings.EqualFold(v, "auto") {
 					i++
 					continue
 				}
@@ -1438,7 +1438,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if strings.HasPrefix(a, "--permission-mode=") {
 				v := strings.TrimPrefix(a, "--permission-mode=")
-				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") {
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") || strings.EqualFold(v, "auto") {
 					continue
 				}
 			}

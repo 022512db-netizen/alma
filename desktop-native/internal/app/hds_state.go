@@ -33,15 +33,15 @@ type hdsPending struct {
 
 // hdsCtxMenu is a row's or a chip's context menu.
 type hdsCtxMenu struct {
-	tab    *herdr.Tab
-	ws     *herdr.Workspace
-	group  *herdr.ThreadGroup
+	tab       *herdr.Tab
+	ws        *herdr.Workspace
+	group     *herdr.ThreadGroup
 	groupTabs []string
 	groupWS   *herdr.Workspace
-	x, y   float32
-	muted  bool // tab/workspace muted now
-	canMu  bool // the host's Alma can mute it
-	pinned bool // tab or workspace pinned now
+	x, y      float32
+	muted     bool // tab/workspace muted now
+	canMu     bool // the host's Alma can mute it
+	pinned    bool // tab or workspace pinned now
 	// Mark as Unread / Read (ux36): pane is the tab's agent, finished and
 	// not the one open; unread whether it is news now.
 	pane   string
@@ -93,7 +93,7 @@ type hdsState struct {
 	// is off and a cross-side conversation is opened (Discord: 毛丁).
 	inMerge, mergeStay bool
 	sideHold           int
-	ob hdsOnboardState
+	ob                 hdsOnboardState
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
@@ -143,8 +143,9 @@ type hdsState struct {
 	nc                             hdncState
 	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)
 	hostPres, morePres, newTabPres presence
-	permPopID string
-	permPop   cmpHover
+	permPopID                      string
+	permPop                        cmpHover
+	permSwitchedAsk                map[string]bool
 	hostAt, moreAt, newTabAt       ui.Rect
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool
@@ -174,10 +175,10 @@ type hdsState struct {
 	wsDropped time.Time
 	// spaceSort orders the spaces (hdsSortSpaces): "" as on the computer,
 	// "status" what needs you first, "name".
-	spaceSort                    string
-	deckDX                       float32
+	spaceSort                                   string
+	deckDX                                      float32
 	workingFolded, settledFolded, snoozedFolded bool
-	pinTab, pinSec               string
+	pinTab, pinSec                              string
 	// Pinned chats and workspaces (hds_pinned.go): per host, the tab/workspace
 	// ids in pin order, kept here only for a host whose Alma doesn't keep them;
 	// pinMoved / pinWsMoved are the hosts whose old local pins went up to Alma.
@@ -209,14 +210,14 @@ type hdsState struct {
 	spaceFocus bool
 	// folding is the Needs you section's height springing this frame: the
 	// groups below follow it without their own spring (hdsGroupMotion).
-	folding  bool
-	starting bool
+	folding    bool
+	starting   bool
 	ctxMenu    *hdsCtxMenu
 	ctxShown   hdsCtxMenu
 	ctxPres    presence
 	ctxSubOpen string
-	drag     *hdsDrag
-	dragged  time.Time // a drop's click is not an open
+	drag       *hdsDrag
+	dragged    time.Time // a drop's click is not an open
 	// split is a row pressed, maybe dragged out beside a chat
 	// (hdc_split_drag.go); liftRows: the rows built now reorder their space.
 	split    *hdsSplitDrag
@@ -267,10 +268,10 @@ type hdsState struct {
 	// so reopening a new chat or a running chat shows model & effort immediately
 	// while refreshing in the background (hds_launch.go, hdc_picker.go).
 	launchCache map[string]herdr.AgentLaunch
-	shownPane string // the pane the main area shows now
-	seen      string // pane+status last marked seen
-	routeWas  map[string]herdr.Route
-	autoOpen  string
+	shownPane   string // the pane the main area shows now
+	seen        string // pane+status last marked seen
+	routeWas    map[string]herdr.Route
+	autoOpen    string
 
 	// The PRs agents' folders are on, per host (hds_prs.go).
 	prs map[string]*hdsPRHost

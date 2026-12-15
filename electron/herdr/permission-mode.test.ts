@@ -4,6 +4,9 @@ import os from 'os';
 import path from 'path';
 import {
     applyPermissionMode,
+    claudePermissionModeFromRaw,
+    claudeSettingsPermissionMode,
+    parseObservedPermissionMode,
     parsePermissionMode,
     permissionModeFromArgs,
     permissionModeFromArgv,
@@ -30,7 +33,14 @@ describe('permission-mode', () => {
         expect(permissionModeFromArgv('claude', ['/path/claude', '--dangerously-skip-permissions'])).toBe('bypass');
         expect(permissionModeFromArgv('claude', ['claude', '--permission-mode', 'bypassPermissions'])).toBe('bypass');
         expect(permissionModeFromArgv('claude', ['claude', '--permission-mode=dontAsk'])).toBe('bypass');
+        expect(permissionModeFromArgv('claude', ['claude', '--permission-mode', 'auto'])).toBe('auto');
+        expect(permissionModeFromArgv('claude', ['claude', '--permission-mode=auto'])).toBe('auto');
         expect(permissionModeFromArgv('claude', ['claude', '--permission-mode', 'plan'])).toBe('ask');
+        expect(parsePermissionMode('auto')).toBeUndefined();
+        expect(parseObservedPermissionMode('AUTO')).toBe('auto');
+        expect(claudePermissionModeFromRaw('auto')).toBe('auto');
+        expect(claudePermissionModeFromRaw('bypassPermissions')).toBe('bypass');
+        expect(claudePermissionModeFromRaw('default')).toBe('ask');
 
         expect(permissionModeFromArgv('codex', ['codex', '-m', 'gpt-5'])).toBe('ask');
         expect(permissionModeFromArgv('codex', ['codex', '--dangerously-bypass-approvals-and-sandbox'])).toBe('bypass');
@@ -74,6 +84,12 @@ describe('permission-mode', () => {
     it('rewrites flags cleanly when toggling ask <-> bypass for every agent', () => {
         expect(applyPermissionMode('claude', ['--model', 'opus'], 'bypass')).toEqual(['--dangerously-skip-permissions', '--model', 'opus']);
         expect(applyPermissionMode('claude', ['--dangerously-skip-permissions', '--model', 'opus', '--permission-mode', 'bypassPermissions'], 'ask')).toEqual([
+            '--model',
+            'opus',
+        ]);
+        expect(applyPermissionMode('claude', ['--permission-mode', 'auto', '--model', 'opus'], 'ask')).toEqual(['--model', 'opus']);
+        expect(applyPermissionMode('claude', ['--permission-mode=auto', '--model', 'opus'], 'bypass')).toEqual([
+            '--dangerously-skip-permissions',
             '--model',
             'opus',
         ]);
@@ -235,5 +251,81 @@ describe('permission-mode', () => {
         await launches.ask(req as Exclude<typeof req, string>);
         expect(started[0]?.args).toEqual(['--approval-mode', 'always-ask', '--model', 'opus']);
         expect(started[0]?.permission_mode).toBe('ask');
+    });
+
+    it('detects Claude auto mode from settings layers, sleeping panes, and overrides settings default on ask switch', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-claude-auto-'));
+        try {
+            const cfg = path.join(dir, 'claude');
+            const proj = path.join(dir, 'proj');
+            fs.mkdirSync(cfg, { recursive: true });
+            fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
+            fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'auto' } }));
+            expect(claudeSettingsPermissionMode(cfg, proj, null)).toBe('auto');
+
+            fs.writeFileSync(path.join(proj, '.claude', 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'default' } }));
+            expect(claudeSettingsPermissionMode(cfg, proj, null)).toBe('ask');
+
+            fs.writeFileSync(path.join(proj, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { defaultMode: 'bypassPermissions' } }));
+            expect(claudeSettingsPermissionMode(cfg, proj, null)).toBe('bypass');
+
+            const sl = new HerdrSleep(path.join(dir, 'sleep.json'));
+            sl.add({
+                pane_id: 'hc:t-auto',
+                tab_id: 't-auto',
+                workspace_id: 'w1',
+                agent: 'claude',
+                agent_session: { agent: 'claude', kind: 'id', value: 's-auto' },
+                args: ['--permission-mode', 'auto', '--model', 'opus'],
+                cwd: proj,
+                terminal_title: 'Auto chat',
+                slept_at: 1000,
+                asleep: true,
+            });
+            expect(sl.permissionMode('hc:t-auto')).toBe('auto');
+            expect(sl.setPermissionMode('hc:t-auto', 'ask')).toBe(true);
+            expect(sl.permissionMode('hc:t-auto')).toBe('ask');
+            expect(sl.get('hc:t-auto')?.args).toEqual(['--model', 'opus']);
+
+            // Restarting a Claude pane to 'ask' when settings.json defaults to 'auto' passes --permission-mode default.
+            const calls: { method: string; params: Record<string, unknown> }[] = [];
+            const deps: RestartDeps = {
+                async call(method, params) {
+                    calls.push({ method, params: params as Record<string, unknown> });
+                    if (method === 'pane.get') {
+                        return {
+                            pane: {
+                                pane_id: 'hc:t-auto-live',
+                                agent: 'claude',
+                                agent_session: { agent: 'claude', kind: 'id', value: 'c-1' },
+                                foreground_cwd: proj,
+                            },
+                        };
+                    }
+                    if (method === 'pane.process_info') {
+                        return {
+                            process_info: {
+                                shell_pid: 10,
+                                foreground_process_group_id: 10,
+                                foreground_processes: [{ pid: 10, argv: ['claude', '--model', 'opus'], cwd: proj }],
+                            },
+                        };
+                    }
+                    return { ok: true };
+                },
+                kill() {},
+                async sleep() {},
+                claudeSettingsPerm: () => 'auto',
+            };
+            await restartAgent(deps, 'hc:t-auto-live', undefined, { permissionMode: 'ask' });
+            const start = calls.find(c => c.method === 'agent.start');
+            expect(start?.params).toMatchObject({
+                kind: 'claude',
+                args: ['--permission-mode', 'default', '--model', 'opus', '--resume', 'c-1'],
+                permission_mode: 'ask',
+            });
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

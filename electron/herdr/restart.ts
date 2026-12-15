@@ -5,7 +5,16 @@
  * leave the agent quit and never reopened.
  */
 import { HerdrRpcError } from './client';
-import { applyPermissionMode, supportsPermissionMode, writePiPermissionMode, type HerdrPermissionMode, type PermissionModeAgent } from './permission-mode';
+import {
+    applyPermissionMode,
+    hasExplicitPermissionFlag,
+    parsePermissionMode,
+    supportsPermissionMode,
+    writePiPermissionMode,
+    type HerdrObservedPermissionMode,
+    type HerdrPermissionMode,
+    type PermissionModeAgent,
+} from './permission-mode';
 export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
 
 /** agy opens a conversation again with `--resume <id>`, so its chats sleep and archive too (#901). */
@@ -350,6 +359,8 @@ export interface RestartDeps {
     log?(message: string): void;
     /** The session a pane's agent holds when herdr's own is missing or stale (agy's, from its lock). */
     sessionOf?(paneId: string, agent: string | undefined): string | undefined;
+    /** Reads Claude Code's settings.json permissions.defaultMode for cwd. */
+    claudeSettingsPerm?(cwd: string): HerdrObservedPermissionMode | undefined;
 }
 
 /** The session to open again: what the server knows of agy's, else herdr's. */
@@ -398,11 +409,17 @@ export async function restartAgent(
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     let flags = keptFlags(agent, leader?.argv ?? []);
+    const cwd = leader?.cwd;
     if (permissionMode) {
         flags = applyPermissionMode(agent, flags, permissionMode);
+        if (agent === 'claude' && permissionMode === 'ask' && !hasExplicitPermissionFlag('claude', flags)) {
+            const settingsPerm = deps.claudeSettingsPerm?.(cwd || pane.foreground_cwd || '');
+            if (settingsPerm === 'auto' || settingsPerm === 'bypass') {
+                flags = ['--permission-mode', 'default', ...flags];
+            }
+        }
         if (agent === 'pi') writePiPermissionMode(paneId, permissionMode);
     }
-    const cwd = leader?.cwd;
     log(`restart ${paneId}: ${agent} ${session ?? '(fresh)'} pid=${leader?.pid ?? '?'} flags=${JSON.stringify(flags)}`);
 
     if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
@@ -449,7 +466,7 @@ export interface PaneLaunch {
     session: string;
     flags: string[];
     cwd: string | null;
-    permissionMode?: HerdrPermissionMode;
+    permissionMode?: HerdrObservedPermissionMode;
 }
 
 /**
@@ -499,12 +516,13 @@ export async function startSession(deps: RestartDeps, paneId: string, launch: Pa
     }
 
     const startArgs = launch.session ? resumeArgs(launch.agent, launch.flags, launch.session) : launch.flags;
+    const startPerm = parsePermissionMode(launch.permissionMode);
     const start = {
         name: `${launch.agent}-${Math.random().toString(16).slice(2, 10)}`,
         kind: launch.agent,
         pane_id: paneId,
         ...(startArgs.length ? { args: startArgs } : {}),
-        ...(launch.permissionMode ? { permission_mode: launch.permissionMode } : {}),
+        ...(startPerm ? { permission_mode: startPerm } : {}),
         timeout_ms: START_TIMEOUT_MS,
     };
     for (let attempt = 1; ; attempt++) {

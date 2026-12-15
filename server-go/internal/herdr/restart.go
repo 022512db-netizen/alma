@@ -472,6 +472,15 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	flags := keptFlags(agent, argv)
 	if permissionMode != "" {
 		flags = ApplyPermissionMode(agent, flags, permissionMode)
+		if agent == "claude" && permissionMode == PermissionModeAsk && !HasExplicitPermissionFlag("claude", flags) && h.s.Runtime != nil && h.s.Runtime.CoreSource != nil && (h.s.Runtime.Sources == nil || h.s.Runtime.Sources.RemoteAddress(paneID) == "") {
+			settingsCwd := cwd
+			if settingsCwd == "" && pane.foregroundCwd != nil {
+				settingsCwd = *pane.foregroundCwd
+			}
+			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd); sm == PermissionModeAuto || sm == PermissionModeBypass {
+				flags = append([]string{"--permission-mode", "default"}, flags...)
+			}
+		}
 		if agent == "pi" {
 			WritePiPermissionMode("", paneID, permissionMode)
 		}

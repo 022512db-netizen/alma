@@ -30,7 +30,7 @@ type ChatPane struct {
 	Disconnected    *PaneDisconnected
 	ScheduledResume *PaneScheduledResume
 	Sleeping        bool
-	PermissionMode  string // "ask" | "bypass" | ""
+	PermissionMode  string // "ask" | "auto" | "bypass" | ""
 	// From the snapshot: the tab's label and number, the workspace's label.
 	TabLabel       string
 	TabNumber      int
@@ -71,13 +71,16 @@ func (p ChatPane) CanSetPermission() bool {
 	return p.Disconnected != nil && SupportsPermissionMode(p.Disconnected.Agent)
 }
 
-// EffectivePermissionMode returns "ask" or "bypass" for supported agent panes.
+// EffectivePermissionMode returns "ask", "auto", or "bypass" for supported agent panes.
 func (p ChatPane) EffectivePermissionMode() string {
 	if !p.CanSetPermission() {
 		return ""
 	}
 	if p.PermissionMode == PermissionModeBypass {
 		return PermissionModeBypass
+	}
+	if p.PermissionMode == PermissionModeAuto {
+		return PermissionModeAuto
 	}
 	return PermissionModeAsk
 }

@@ -62,7 +62,7 @@ type PaneExtras struct {
 	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume reports a pending auto-resume send for a usage-limited pane.
 	ScheduledResume func(paneID string) *ScheduledResume
-	// PermissionMode reports the pane's per-session permission tier ("ask" | "bypass").
+	// PermissionMode reports the pane's observed permission tier ("ask" | "auto" | "bypass").
 	PermissionMode func(paneID string, p *jsonx.Object) string
 }
 
@@ -245,7 +245,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	permMode := ""
 	if x.PermissionMode != nil {
-		permMode = ParsePermissionMode(x.PermissionMode(id, p))
+		permMode = ParseObservedPermissionMode(x.PermissionMode(id, p))
 	}
 	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && permMode == "" {
 		return nil

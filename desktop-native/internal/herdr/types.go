@@ -55,8 +55,8 @@ func StatusNeedsYou(s AgentStatus) bool { return s == StatusBlocked || s == Stat
 
 // Workspace is a herdr workspace (a "space" in the sidebar).
 type Workspace struct {
-	ID       string
-	Label    string
+	ID    string
+	Label string
 	// Folder: the workspace's configured root directory from herdr
 	// (space.folder / worktree root); "" from older servers or spaces without one.
 	Folder   string
@@ -395,8 +395,11 @@ func PaneCanRestart(p Pane) bool {
 }
 
 // Per-pane permission tiers for interactive coding agents.
+// PermissionModeAuto is an observed tier for Claude Code's classifier-based
+// auto mode (never sent as a requested switch target).
 const (
 	PermissionModeAsk    = "ask"
+	PermissionModeAuto   = "auto"
 	PermissionModeBypass = "bypass"
 )
 
@@ -421,14 +424,17 @@ func PaneCanSetPermission(p Pane) bool {
 	return false
 }
 
-// PanePermissionMode returns "ask" or "bypass" for a supported agent pane,
-// or "" for other panes.
+// PanePermissionMode returns "ask", "auto", or "bypass" for a supported agent
+// pane, or "" for other panes.
 func PanePermissionMode(p Pane) string {
 	if !PaneCanSetPermission(p) {
 		return ""
 	}
 	if p.PermissionMode == PermissionModeBypass {
 		return PermissionModeBypass
+	}
+	if p.PermissionMode == PermissionModeAuto {
+		return PermissionModeAuto
 	}
 	return PermissionModeAsk
 }

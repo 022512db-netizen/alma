@@ -300,38 +300,74 @@ data class AgentLaunchCatalog(
         /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
         fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
             if (mode != "ask" && mode != "bypass") return args
+            val cleaned = if (agent == AgentKind.Claude) {
+                buildList {
+                    var i = 0
+                    while (i < args.size) {
+                        val a = args[i]
+                        if (a == "--") {
+                            addAll(args.subList(i, args.size))
+                            break
+                        }
+                        if (a == "--permission-mode" && i + 1 < args.size) {
+                            val v = args[i + 1].lowercase()
+                            if (mode == "bypass" || v == "bypasspermissions" || v == "dontask" || v == "auto") {
+                                i += 2
+                                continue
+                            }
+                            add(a)
+                            add(args[i + 1])
+                            i += 2
+                            continue
+                        }
+                        if (a.startsWith("--permission-mode=")) {
+                            val v = a.removePrefix("--permission-mode=").lowercase()
+                            if (mode == "bypass" || v == "bypasspermissions" || v == "dontask" || v == "auto") {
+                                i += 1
+                                continue
+                            }
+                        }
+                        if (a == "--dangerously-skip-permissions") {
+                            i += 1
+                            continue
+                        }
+                        add(a)
+                        i += 1
+                    }
+                }
+            } else args
             if (mode == "ask") {
                 return when (agent) {
                     AgentKind.Omp -> {
-                        val hasMode = args.any { it == "--approval-mode" || it.startsWith("--approval-mode=") }
-                        if (hasMode) args else listOf("--approval-mode", "always-ask") + args
+                        val hasMode = cleaned.any { it == "--approval-mode" || it.startsWith("--approval-mode=") }
+                        if (hasMode) cleaned else listOf("--approval-mode", "always-ask") + cleaned
                     }
                     AgentKind.Devin -> {
-                        val hasMode = args.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
-                        if (hasMode) args else listOf("--permission-mode", "auto") + args
+                        val hasMode = cleaned.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
+                        if (hasMode) cleaned else listOf("--permission-mode", "auto") + cleaned
                     }
-                    else -> args
+                    else -> cleaned
                 }
             }
             return when (agent) {
                 AgentKind.Claude, AgentKind.Agy ->
-                    if ("--dangerously-skip-permissions" in args) args else args + "--dangerously-skip-permissions"
+                    if ("--dangerously-skip-permissions" in cleaned) cleaned else cleaned + "--dangerously-skip-permissions"
                 AgentKind.Codex ->
-                    if ("--dangerously-bypass-approvals-and-sandbox" in args) args else args + "--dangerously-bypass-approvals-and-sandbox"
+                    if ("--dangerously-bypass-approvals-and-sandbox" in cleaned) cleaned else cleaned + "--dangerously-bypass-approvals-and-sandbox"
                 AgentKind.Omp ->
-                    if ("--auto-approve" in args) args else args + "--auto-approve"
+                    if ("--auto-approve" in cleaned) cleaned else cleaned + "--auto-approve"
                 AgentKind.Pi ->
-                    if ("--approve" in args) args else args + "--approve"
+                    if ("--approve" in cleaned) cleaned else cleaned + "--approve"
                 AgentKind.OpenCode ->
-                    if ("--auto" in args) args else args + "--auto"
+                    if ("--auto" in cleaned) cleaned else cleaned + "--auto"
                 AgentKind.Grok ->
-                    if ("--always-approve" in args) args else args + "--always-approve"
+                    if ("--always-approve" in cleaned) cleaned else cleaned + "--always-approve"
                 AgentKind.Devin -> {
-                    val hasMode = args.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
-                    if (hasMode) args else args + listOf("--permission-mode", "dangerous")
+                    val hasMode = cleaned.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
+                    if (hasMode) cleaned else cleaned + listOf("--permission-mode", "dangerous")
                 }
                 AgentKind.Amp ->
-                    if ("--dangerously-allow-all" in args) args else args + "--dangerously-allow-all"
+                    if ("--dangerously-allow-all" in cleaned) cleaned else cleaned + "--dangerously-allow-all"
             }
         }
     }

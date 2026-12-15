@@ -93,6 +93,10 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				a.hdsAgentsSetting(c, p) // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
+				// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).
+				s.toggleRow(c, p, "settings-general-herdr-show-perm-button", "general.herdrShowPermissionButton",
+					T("settings.general.herdrShowPermissionButton", "Show Herdr permission mode button"),
+					T("settings.generalShort.herdrShowPermissionButton", "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"), false)
 				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
 				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
 					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)

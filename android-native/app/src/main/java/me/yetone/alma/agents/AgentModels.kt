@@ -217,8 +217,9 @@ data class HerdrPane(
     /** The pane of the agent that started this one (`parent_pane_id`:
      *  Herdr Core's `hc run --bg` helpers); null for one a person opened. */
     val parentPaneID: String? = null,
-    /** Per-pane permission level: "ask" (confirm each time) or "bypass" (full access).
-     *  Null for unsupported agents or an older host. */
+    /** Per-pane permission level: "ask" (confirm each time), "auto" (Claude
+     *  auto mode), or "bypass" (full access). Null for unsupported agents or an
+     *  older host. */
     val permissionMode: String? = null,
     /** Provider/plan usage limit detected on this pane. */
     val usageLimit: HerdrUsageLimit? = null,
@@ -336,7 +337,7 @@ data class HerdrPane(
                 terminalID = j["terminal_id"]?.string,
                 machineID = j["machine_id"]?.string,
                 parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
-                permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "bypass" },
+                permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "auto" || it == "bypass" },
                 usageLimit = HerdrUsageLimit.from(j["usage_limit"]),
                 scheduledResume = HerdrScheduledResume.from(j["scheduled_resume"]),
             )

@@ -113,9 +113,13 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 }
 
 // hdcModeChip is the permission mode, when it isn't the default, after the
-// model.
-func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
+// model. When suppressAuto is true, "auto" is skipped because hdcPermChip is
+// already showing Auto mode (or fencing a recent switch away from auto).
+func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, suppressAuto ...bool) {
 	if st == nil {
+		return
+	}
+	if len(suppressAuto) > 0 && suppressAuto[0] && strings.EqualFold(st.PermissionMode, "auto") {
 		return
 	}
 	if st.PermissionMode != "" && st.PermissionMode != "default" && st.PermissionMode != "bypassPermissions" && st.PermissionMode != "dontAsk" && st.PermissionMode != "yolo" && st.PermissionMode != "dangerous" {

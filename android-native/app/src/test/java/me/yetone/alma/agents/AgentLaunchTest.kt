@@ -620,4 +620,34 @@ class AgentLaunchTest {
         assertEquals("ask", c3.permissionMode)
         assertEquals("ask", c3.effectivePermissionMode)
     }
+
+    @Test fun claudeAutoPermissionModePreservedAndStrippedOnSwitch() {
+        val autoPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p-auto","workspace_id":"w1","tab_id":"t1","agent":"claude","permission_mode":"auto"}""")!!)!!
+        assertEquals("auto", autoPane.permissionMode)
+        assertEquals("auto", autoPane.effectivePermissionMode)
+        assertTrue(autoPane.canSetPermission)
+        assertEquals("shield.lefthalf.filled", permissionSymbol("auto"))
+        assertEquals("checkmark.shield", permissionSymbol("ask"))
+        assertEquals("shield.slash", permissionSymbol("bypass"))
+
+        val sub = permissionSubmenuItem(autoPane, busy = false) {}
+        assertEquals("shield.lefthalf.filled", sub.symbol)
+        val children = requireNotNull(sub.children)
+        assertEquals(listOf("Auto mode", "Ask every time", "Full access"), children.map { it.title })
+        assertTrue(children[0].checked)
+        assertFalse(children[0].enabled)
+        assertFalse(children[1].checked)
+        assertTrue(children[1].enabled)
+        assertFalse(children[2].checked)
+        assertTrue(children[2].enabled)
+
+        assertEquals(
+            listOf("--model", "opus"),
+            AgentLaunchCatalog.applyPermissionMode("ask", listOf("--permission-mode", "auto", "--model", "opus"), AgentKind.Claude),
+        )
+        assertEquals(
+            listOf("--model", "opus", "--dangerously-skip-permissions"),
+            AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--permission-mode=auto", "--model", "opus"), AgentKind.Claude),
+        )
+    }
 }

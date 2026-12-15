@@ -93,9 +93,14 @@ val HerdrPane.supportsPermissionMode: Boolean
 val HerdrPane.canSetPermission: Boolean
     get() = supportsPermissionMode && (agent != null || sleeping)
 
-/** Effective permission level ("ask" or "bypass") for a supported pane. */
+/** Effective permission level ("ask", "auto", or "bypass") for a supported pane. */
 val HerdrPane.effectivePermissionMode: String?
-    get() = if (!supportsPermissionMode) null else if (permissionMode == "bypass") "bypass" else "ask"
+    get() = when {
+        !supportsPermissionMode -> null
+        permissionMode == "bypass" -> "bypass"
+        permissionMode == "auto" -> "auto"
+        else -> "ask"
+    }
 
 /** The agent's name in a sentence ("Restart Claude"). omp's session
  *  comes as pi's, but it's still omp. */

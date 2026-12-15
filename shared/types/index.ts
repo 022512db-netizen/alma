@@ -53,6 +53,9 @@ export interface AppSettings {
         // Desktop notifications when a herdr agent asks or finishes a turn.
         // Default: true. Read by the main process (electron/herdr/desktop-alerts.ts).
         herdrNotifications?: boolean;
+        // Show inline Herdr permission shield buttons in the sidebar and chat toolbar.
+        // Default: true. Read by desktop-native (hds_perm.go).
+        herdrShowPermissionButton?: boolean;
     };
 
     // Chat settings

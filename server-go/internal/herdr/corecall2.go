@@ -610,6 +610,15 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	}
 	if SupportsPermissionMode(kind) {
 		startedMode := reqPerm
+		if kind == "claude" && (startedMode == "" || startedMode == PermissionModeAsk) && !HasExplicitPermissionFlag(kind, args) && MachineOf(pane) == "" {
+			cwd, _ := val(objOf(t.Val("foreground")), "cwd").(string)
+			if cwd == "" {
+				cwd, _ = t.Val("cwd").(string)
+			}
+			if sm := s.claudeSettingsPerm(cwd, s.now()); sm != "" {
+				startedMode = sm
+			}
+		}
 		if startedMode == "" && (kind != "pi" || HasExplicitPermissionFlag(kind, args)) {
 			startedMode = PermissionModeFromArgs(kind, args)
 		}

@@ -1987,12 +1987,15 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
 			})
 		}
-		if herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
+		if a.hdsShowPermButton() && herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
 			line(ui.Row(c.Key("perm-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
 				if a.hdsPermRowMark(c, p, sel, cv, lit) {
 					actClicked = true
 				}
 			})
+		} else if !a.hdsShowPermButton() && s.permPop.open {
+			s.permPop.open = false
+			s.permPopID = ""
 		}
 		if fold != nil && fold.trailing {
 			line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
@@ -2318,7 +2321,11 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				}
 			}
 			if m.permPane != nil && sel.Store != nil {
-				curMode := herdr.PanePermissionMode(*m.permPane)
+				hostID := ""
+				if sel.Host != nil {
+					hostID = sel.Host.ID
+				}
+				curMode := a.hdsPanePermMode(hostID, *m.permPane)
 				pb := sbMenuItem(c, p, "perm-mode", hdsPermIcon(curMode), hdsPermInk(p, curMode, false), i18n.T("herdr.permission.title", "Permission mode"), p.Foreground, func() {
 					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
 				})

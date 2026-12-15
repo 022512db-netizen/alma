@@ -5,8 +5,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { claudeSettingsLayers, managedSettingsPath } from './claude-models';
 
 export type HerdrPermissionMode = 'ask' | 'bypass';
+export type HerdrObservedPermissionMode = 'ask' | 'auto' | 'bypass';
 
 export type PermissionModeAgent = 'claude' | 'codex' | 'agy' | 'pi' | 'omp' | 'opencode' | 'gemini' | 'grok' | 'devin' | 'amp';
 
@@ -39,9 +41,50 @@ export function parsePermissionMode(raw: unknown): HerdrPermissionMode | undefin
     return undefined;
 }
 
+/** Normalizes an observed pane permission mode to 'ask' | 'auto' | 'bypass', or undefined. */
+export function parseObservedPermissionMode(raw: unknown): HerdrObservedPermissionMode | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const v = raw.trim().toLowerCase();
+    if (v === 'ask' || v === 'auto' || v === 'bypass') return v;
+    return undefined;
+}
+
 function isClaudeBypassMode(v: string): boolean {
     const low = v.toLowerCase();
     return low === 'bypasspermissions' || low === 'dontask';
+}
+
+function isClaudeAutoMode(v: string): boolean {
+    return v.toLowerCase() === 'auto';
+}
+
+/** Maps Claude Code's native permissionMode / permissions.defaultMode string to Alma's observed mode. */
+export function claudePermissionModeFromRaw(raw: unknown): HerdrObservedPermissionMode | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const v = raw.trim();
+    if (!v) return undefined;
+    if (isClaudeBypassMode(v)) return 'bypass';
+    if (isClaudeAutoMode(v)) return 'auto';
+    const low = v.toLowerCase();
+    if (low === 'default' || low === 'plan' || low === 'acceptedits') return 'ask';
+    return undefined;
+}
+
+/** Reads Claude Code's merged settings layers for permissions.defaultMode. */
+export function claudeSettingsPermissionMode(
+    configDir: string,
+    projectDir: string | null = null,
+    managed: string | null = managedSettingsPath()
+): HerdrObservedPermissionMode | undefined {
+    if (!configDir) return undefined;
+    let raw = '';
+    for (const layer of claudeSettingsLayers(configDir, projectDir, managed)) {
+        const perms = layer.permissions;
+        if (!perms || typeof perms !== 'object' || Array.isArray(perms)) continue;
+        const dm = (perms as Record<string, unknown>).defaultMode;
+        if (typeof dm === 'string' && dm.trim()) raw = dm;
+    }
+    return claudePermissionModeFromRaw(raw);
 }
 
 function isAgyBypassMode(v: string): boolean {
@@ -98,26 +141,32 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
     return false;
 }
 
-/** Infers 'ask' or 'bypass' from an agent's CLI flag list (without argv[0]). */
-export function permissionModeFromArgs(agent: string | null | undefined, args: readonly string[] | undefined): HerdrPermissionMode | undefined {
+/** Infers 'ask', 'auto' (Claude Code), or 'bypass' from an agent's CLI flag list (without argv[0]). */
+export function permissionModeFromArgs(agent: string | null | undefined, args: readonly string[] | undefined): HerdrObservedPermissionMode | undefined {
     if (!supportsPermissionMode(agent)) return undefined;
     const list = args ?? [];
     switch (agent) {
-        case 'claude':
+        case 'claude': {
+            let mode: HerdrObservedPermissionMode = 'ask';
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
                 if (a === '--') break;
                 if (a === '--dangerously-skip-permissions') return 'bypass';
                 if (a === '--permission-mode' && i + 1 < list.length) {
-                    if (isClaudeBypassMode(list[i + 1])) return 'bypass';
+                    const v = list[i + 1];
+                    if (isClaudeBypassMode(v)) return 'bypass';
+                    mode = isClaudeAutoMode(v) ? 'auto' : 'ask';
                     i++;
                     continue;
                 }
                 if (a.startsWith('--permission-mode=')) {
-                    if (isClaudeBypassMode(a.slice('--permission-mode='.length))) return 'bypass';
+                    const v = a.slice('--permission-mode='.length);
+                    if (isClaudeBypassMode(v)) return 'bypass';
+                    mode = isClaudeAutoMode(v) ? 'auto' : 'ask';
                 }
             }
-            return 'ask';
+            return mode;
+        }
         case 'codex':
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
@@ -227,8 +276,8 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
     }
 }
 
-/** Infers 'ask' or 'bypass' from a process's full argv (skipping argv[0] binary name). */
-export function permissionModeFromArgv(agent: string | null | undefined, argv: readonly string[] | undefined): HerdrPermissionMode | undefined {
+/** Infers 'ask', 'auto' (Claude Code), or 'bypass' from a process's full argv (skipping argv[0] binary name). */
+export function permissionModeFromArgv(agent: string | null | undefined, argv: readonly string[] | undefined): HerdrObservedPermissionMode | undefined {
     if (!supportsPermissionMode(agent)) return undefined;
     const list = argv ?? [];
     if (list.length > 0 && !list[0].startsWith('-')) {
@@ -252,7 +301,7 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                 if (a === '--dangerously-skip-permissions') continue;
                 if (a === '--permission-mode' && i + 1 < flags.length) {
                     const v = flags[i + 1];
-                    if (mode === 'bypass' || isClaudeBypassMode(v)) {
+                    if (mode === 'bypass' || isClaudeBypassMode(v) || isClaudeAutoMode(v)) {
                         i++;
                         continue;
                     }
@@ -262,7 +311,7 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                 }
                 if (a.startsWith('--permission-mode=')) {
                     const v = a.slice('--permission-mode='.length);
-                    if (mode === 'bypass' || isClaudeBypassMode(v)) continue;
+                    if (mode === 'bypass' || isClaudeBypassMode(v) || isClaudeAutoMode(v)) continue;
                 }
                 out.push(a);
             }
