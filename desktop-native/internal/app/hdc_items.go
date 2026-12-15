@@ -1078,7 +1078,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 	// call's gist in mono, the status at the end; a soft wash on hover, and
 	// the detail opens indented under the name, with no box around it.
 	ui.Column(c.Key("tool:" + t.ID)).FillWidth().Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Height(26).Gap(6.5).AlignItems(ui.Center).Padding(0, 6.5).Radius(radiusMd).Transition(colorFade(hoverDuration))
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Height(26).Gap(6.5).AlignItems(ui.Center).Padding(0, hdcToolPadX).Radius(radiusMd).Transition(colorFade(hoverDuration))
 		if b.Hovered() {
 			b.Background(rowHover(p))
 		}
@@ -1100,7 +1100,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			}
 		}
 		if open {
-			ui.Column(c.Key("detail")).FillWidth().Padding(3, 6.5, 6, hdcToolIndent).Children(func() {
+			ui.Column(c.Key("detail")).FillWidth().Padding(3, hdcToolPadX, 6, hdcToolIndent).Children(func() {
 				a.hdcToolDetail(c, p, t)
 			})
 		}
@@ -1108,7 +1108,7 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 			strip := ui.ScrollHorizontal(c.Key("imgs")).FillWidth()
 			vp := strip.Bounds()
 			strip.Children(func() {
-				ui.Row(c).Gap(6.5).Padding(3, 6.5, 6, hdcToolIndent).Children(func() {
+				ui.Row(c).Gap(6.5).Padding(3, hdcToolPadX, 6, hdcToolIndent).Children(func() {
 					for _, im := range t.ResultImages {
 						a.hdcImage(c, p, ps, im.URL, 200, vp)
 					}
@@ -1177,9 +1177,14 @@ func hdcClip(s string, n int) string {
 	return s
 }
 
+// hdcToolPadX is a tool row's horizontal inset, shared with thinking items in
+// the same steps rail so their left edges align while hovered rows keep a gap
+// from the hairline.
+const hdcToolPadX = 6.5
+
 // hdcToolIndent puts a tool's detail under its name: the row's inset, the
 // glyph and the gap after it.
-const hdcToolIndent = 6.5 + 11.375 + 6.5
+const hdcToolIndent = hdcToolPadX + 11.375 + 6.5
 
 // ---- step runs ----
 
@@ -1445,7 +1450,7 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		}
 		if !open && liveThought != nil && !truthy(a.settingAt("chat.autoCollapseReasoning")) {
 			ui.Column(c.Key("live-think")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
-				ui.Column(c).FillWidth().Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+				ui.Column(c).FillWidth().Padding(0, hdcToolPadX, 0, 5+hdcToolPadX).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
 					hdcThoughtBody(c, p, liveThought, &a.hdcMarkdown(p).think)
 				})
 			})
@@ -1461,7 +1466,7 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 					for i := range items {
 						if items[i].Kind == herdr.KindThinking {
 							it := &items[i]
-							ui.Column(c.Key(it.ID)).FillWidth().Gap(3.25).Children(func() {
+							ui.Column(c.Key(it.ID)).FillWidth().Gap(3.25).Padding(0, hdcToolPadX).Children(func() {
 								if thoughtCount > 1 || i > 0 {
 									ui.Text(c, hdcThoughtLabel(ps, it)).FontSize(12).TextColor(p.MutedForeground.Alpha(.8))
 								}
