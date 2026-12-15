@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./database-sqlite', () => ({ databaseService: {} }));
-vi.mock('./network', () => ({ networkFetch: vi.fn() }));
+const { getAllProviders, updateProviderAvailableModels, networkFetch } = vi.hoisted(() => ({
+    getAllProviders: vi.fn(),
+    updateProviderAvailableModels: vi.fn(),
+    networkFetch: vi.fn(),
+}));
+
+vi.mock('./database-sqlite', () => ({ databaseService: { getAllProviders, updateProviderAvailableModels } }));
+vi.mock('./network', () => ({ networkFetch }));
 
 import type { StoredProviderModel } from './database-schema';
-import { applyGatewayLimits, dropGoneMagpieModels, gatewayModelsUrls } from './gateway-limits-refresh';
+import { applyGatewayLimits, dropGoneMagpieModels, gatewayModelsUrls, refreshGatewayLimits } from './gateway-limits-refresh';
 
 describe('applyGatewayLimits', () => {
     it('moves a stored window to what the gateway reports now', () => {
@@ -104,5 +110,70 @@ describe('dropGoneMagpieModels', () => {
     it('drops nothing on an empty list, or when every model is still listed', () => {
         expect(dropGoneMagpieModels(stored, [])).toBeNull();
         expect(dropGoneMagpieModels(stored, [{ id: 'm1' }, { id: 'gone' }])).toBeNull();
+    });
+});
+
+describe('applyGatewayLimits duplicate IDs (Magpie chat + image)', () => {
+    it('keeps the first (chat) entry when X-Magpie-Drawers lists a dual-mode model twice', () => {
+        const stored: StoredProviderModel[] = [
+            { id: 'openai/gpt-image-chat', name: 'Dual', apiFormat: 'openai-responses', capabilities: { contextWindow: 100_000 } },
+        ];
+        const items = [
+            { id: 'openai/gpt-image-chat', context_window: 200_000, max_output_tokens: 32_000, service_tiers: ['priority'], native_endpoints: ['/v1/responses'] },
+            { id: 'openai/gpt-image-chat', kind: 'image' },
+        ];
+        const next = applyGatewayLimits(stored, items, true);
+        expect(next).toEqual([
+            {
+                id: 'openai/gpt-image-chat',
+                name: 'Dual',
+                apiFormat: 'openai-responses',
+                capabilities: { contextWindow: 200_000, maxOutputTokens: 32_000, serviceTiers: ['priority'] },
+            },
+        ]);
+    });
+});
+
+describe('refreshGatewayLimits X-Magpie-Drawers header (Discord: xinmm)', () => {
+    it('sends X-Magpie-Drawers: 1 for Magpie providers so image models are kept, and omits it for other gateways', async () => {
+        getAllProviders.mockReset();
+        updateProviderAvailableModels.mockReset();
+        networkFetch.mockReset();
+
+        const magpieStored: StoredProviderModel[] = [
+            { id: 'chat/m1', name: 'M1', capabilities: { contextWindow: 128_000 } },
+            { id: 'siliconflow/Qwen/Qwen-Image', name: 'Qwen-Image', capabilities: { imageOutput: true } },
+            { id: 'gone/model', name: 'Gone' },
+        ];
+        const otherStored: StoredProviderModel[] = [{ id: 'o1', name: 'O1', capabilities: { contextWindow: 64_000 } }];
+
+        getAllProviders.mockReturnValue([
+            { id: 'magpie', type: 'custom', enabled: true, baseURL: 'http://127.0.0.1:3425/v1', apiKey: 'sk-test', availableModels: magpieStored },
+            { id: 'other', type: 'custom', enabled: true, baseURL: 'https://gw.example/v1', apiKey: 'sk-other', availableModels: otherStored },
+        ]);
+
+        const seenHeaders: Record<string, Record<string, string>> = {};
+        networkFetch.mockImplementation(async (url: string, init?: { headers?: Record<string, string> }) => {
+            const headers = init?.headers ?? {};
+            seenHeaders[url] = headers;
+            if (url.startsWith('http://127.0.0.1:3425/')) {
+                const data =
+                    headers['X-Magpie-Drawers'] === '1'
+                        ? [{ id: 'chat/m1', context_window: 128_000 }, { id: 'siliconflow/Qwen/Qwen-Image', kind: 'image' }]
+                        : [{ id: 'chat/m1', context_window: 128_000 }];
+                return { ok: true, json: async () => ({ data }) };
+            }
+            return { ok: true, json: async () => ({ data: [{ id: 'o1', context_window: 64_000 }] }) };
+        });
+
+        await refreshGatewayLimits(false);
+
+        expect(seenHeaders['http://127.0.0.1:3425/v1/models']?.['X-Magpie-Drawers']).toBe('1');
+        expect(seenHeaders['https://gw.example/v1/models']?.['X-Magpie-Drawers']).toBeUndefined();
+        expect(updateProviderAvailableModels).toHaveBeenCalledTimes(1);
+        expect(updateProviderAvailableModels).toHaveBeenCalledWith('magpie', [
+            { id: 'chat/m1', name: 'M1', capabilities: { contextWindow: 128_000 } },
+            { id: 'siliconflow/Qwen/Qwen-Image', name: 'Qwen-Image', capabilities: { imageOutput: true } },
+        ]);
     });
 });

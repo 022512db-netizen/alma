@@ -216,3 +216,69 @@ func TestGatewayLimitsMagpieDropsGoneModels(t *testing.T) {
 		t.Fatalf("magpieOnly fetched %d lists, want Magpie's two", len(reqs))
 	}
 }
+
+// Magpie with X-Magpie-Drawers lists a dual-mode chat+image model twice (chat
+// first, kind: "image" second); keep the first item's limits and apiFormat.
+func TestApplyGatewayLimitsKeepsFirstDuplicateID(t *testing.T) {
+	stored := parseJSON(t, `[{"id":"dual","name":"Dual","apiFormat":"openai-responses","capabilities":{"contextWindow":100000}}]`).([]any)
+	items := parseJSON(t, `[{"id":"dual","context_window":200000,"max_output_tokens":32000,"service_tiers":["priority"],"native_endpoints":["/v1/responses"]},{"id":"dual","kind":"image"}]`).([]any)
+	got := applyGatewayLimits(stored, items, true)
+	want := `[{"id":"dual","name":"Dual","apiFormat":"openai-responses","capabilities":{"contextWindow":200000,"maxOutputTokens":32000,"serviceTiers":["priority"]}}]`
+	if jsonx.MarshalString(got) != want {
+		t.Fatalf("got %s, want %s", jsonx.MarshalString(got), want)
+	}
+}
+
+// Magpie periodic refresh sends X-Magpie-Drawers: 1 so image models returned
+// only with that header are not stripped by dropGoneMagpieModels (Discord: xinmm).
+func TestGatewayLimitsMagpieSendsDrawersHeader(t *testing.T) {
+	r := newRig(t)
+	r.up.handle = func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch req.URL.Path {
+		case "/mp/models":
+			if req.Header.Get(MagpieDrawersHeader) == "1" {
+				w.Write([]byte(`{"data":[{"id":"chat/m1","context_window":128000},{"id":"siliconflow/Qwen/Qwen-Image","kind":"image"}]}`))
+			} else {
+				w.Write([]byte(`{"data":[{"id":"chat/m1","context_window":128000}]}`))
+			}
+		case "/other/models":
+			w.Write([]byte(`{"data":[{"id":"o1","context_window":64000}]}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	magpieModels := `[{"id":"chat/m1","name":"M1","capabilities":{"contextWindow":128000}},{"id":"siliconflow/Qwen/Qwen-Image","name":"Qwen-Image","capabilities":{"imageGeneration":true}},{"id":"gone","name":"Gone"}]`
+	otherModels := `[{"id":"o1","name":"O1","capabilities":{"contextWindow":64000}}]`
+	r.insert(t, map[string]any{"id": "magpie", "type": "custom", "baseURL": r.url + "/mp", "availableModels": magpieModels})
+	r.insert(t, map[string]any{"id": "other", "type": "custom", "baseURL": r.url + "/other", "availableModels": otherModels})
+	(&GatewayLimits{Service: r.svc}).Refresh(context.Background())
+
+	reqs := r.up.take()
+	var sawMagpie, sawOther bool
+	for _, q := range reqs {
+		switch q.URL.Path {
+		case "/mp/models":
+			sawMagpie = true
+			if got := q.Header.Get(MagpieDrawersHeader); got != "1" {
+				t.Fatalf("magpie %s header = %q, want 1", MagpieDrawersHeader, got)
+			}
+		case "/other/models":
+			sawOther = true
+			if got := q.Header.Get(MagpieDrawersHeader); got != "" {
+				t.Fatalf("non-magpie %s header = %q, want empty", MagpieDrawersHeader, got)
+			}
+		}
+	}
+	if !sawMagpie || !sawOther {
+		t.Fatalf("sawMagpie=%v sawOther=%v, want both", sawMagpie, sawOther)
+	}
+	var got string
+	if err := r.db.QueryRow(`select available_models from providers where id = ?`, "magpie").Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"id":"chat/m1","name":"M1","capabilities":{"contextWindow":128000}},{"id":"siliconflow/Qwen/Qwen-Image","name":"Qwen-Image","capabilities":{"imageGeneration":true}}]`
+	if got != want {
+		t.Fatalf("magpie models = %s, want %s", got, want)
+	}
+}

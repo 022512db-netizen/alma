@@ -50,7 +50,12 @@ func applyGatewayLimits(stored []any, items []any, apiFormats bool) []any {
 	for _, it := range items {
 		if o, ok := jsonx.AsObject(it); ok {
 			if id, ok := o.Val("id").(string); ok {
-				byID[id] = o
+				// Magpie with X-Magpie-Drawers lists a dual-mode chat+image model twice
+				// (chat item first, kind: "image" second); keep the first item so the
+				// bare image entry does not clobber limits, service_tiers, or apiFormat.
+				if _, exists := byID[id]; !exists {
+					byID[id] = o
+				}
 			}
 		}
 	}
@@ -265,6 +270,11 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 		return
 	}
 	hdr := jsonx.NewObject()
+	key, _ := p.Val("apiKey").(string)
+	primaryKey := PrimaryAPIKey(key)
+	for _, g := range gatewayListHeaders(p, primaryKey, base) {
+		hdr.Set(g.Name, g.Value)
+	}
 	if raw, _ := p.Val("customHeaders").(string); raw != "" {
 		if v, err := jsonx.Parse([]byte(raw)); err == nil {
 			if o, ok := jsonx.AsObject(v); ok {
@@ -274,8 +284,8 @@ func (g *GatewayLimits) refreshProvider(ctx context.Context, db *sql.DB, p *json
 			}
 		}
 	}
-	if key, _ := p.Val("apiKey").(string); key != "" {
-		hdr.Set("Authorization", "Bearer "+PrimaryAPIKey(key))
+	if key != "" {
+		hdr.Set("Authorization", "Bearer "+primaryKey)
 	}
 	h := make([]header, 0, hdr.Len())
 	for _, k := range hdr.Keys() {

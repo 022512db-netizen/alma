@@ -18,7 +18,7 @@
  */
 import { databaseService } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
-import { gatewayModelApiFormat, isMagpieProvider, tiersOf } from './gateway-model-hints';
+import { gatewayListHeaders, gatewayModelApiFormat, isMagpieProvider, tiersOf } from './gateway-model-hints';
 import { networkFetch } from './network';
 
 function positive(...values: unknown[]): number | undefined {
@@ -36,7 +36,11 @@ export function applyGatewayLimits(stored: StoredProviderModel[], items: unknown
     const byId = new Map<string, Record<string, unknown>>();
     for (const item of items) {
         if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string') {
-            byId.set((item as { id: string }).id, item as Record<string, unknown>);
+            const id = (item as { id: string }).id;
+            // Magpie with X-Magpie-Drawers lists a dual-mode chat+image model twice
+            // (chat item first, kind: "image" second); keep the first item so the
+            // bare image entry does not clobber limits, service_tiers, or apiFormat.
+            if (!byId.has(id)) byId.set(id, item as Record<string, unknown>);
         }
     }
     let changed = false;
@@ -120,10 +124,10 @@ export function gatewayModelsUrls(provider: Pick<ProviderRow, 'type' | 'baseURL'
 async function refreshProvider(provider: ProviderRow): Promise<void> {
     const stored = (Array.isArray(provider.availableModels) ? provider.availableModels : []) as StoredProviderModel[];
     if (stored.length === 0) return;
-    let headers: Record<string, string> = {};
+    let headers: Record<string, string> = { ...gatewayListHeaders(provider) };
     if (provider.customHeaders) {
         try {
-            headers = { ...JSON.parse(provider.customHeaders) };
+            headers = { ...headers, ...JSON.parse(provider.customHeaders) };
         } catch {
             // the Fetch button reports a bad header block; here it is just left out
         }
