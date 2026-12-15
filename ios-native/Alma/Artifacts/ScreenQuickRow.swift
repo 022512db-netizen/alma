@@ -53,30 +53,80 @@ enum ScreenQuickKeys {
     /// (⌘C as Ctrl+C), but has no ⌘[ for back: its browsers get the
     /// everyday keys.
     nonisolated static func groups(_ context: ScreenQuickContext, windows: Bool) -> [[ScreenQuickKey]] {
-        switch windows ? .other : context {
-        case .browser:
-            return [
-                [ScreenQuickKey(key: "cmd+[", symbol: "chevron.left", label: String(localized: "Back")),
-                 ScreenQuickKey(key: "cmd+]", symbol: "chevron.right", label: String(localized: "Forward"))],
-                [ScreenQuickKey(key: "cmd+r", symbol: "arrow.clockwise", label: String(localized: "Reload")),
-                 ScreenQuickKey(key: "cmd+t", symbol: "plus.square.on.square", label: String(localized: "New Tab")),
-                 ScreenQuickKey(key: "cmd+l", symbol: "magnifyingglass", label: String(localized: "Address Bar"))],
-            ]
-        case .terminal:
-            return [
-                [ScreenQuickKey(key: "ctrl+c", text: "⌃C", label: String(localized: "Interrupt"))],
-                [ScreenQuickKey(key: "left", symbol: "arrow.left", label: String(localized: "Left")),
-                 ScreenQuickKey(key: "up", symbol: "arrow.up", label: String(localized: "Up")),
-                 ScreenQuickKey(key: "down", symbol: "arrow.down", label: String(localized: "Down")),
-                 ScreenQuickKey(key: "right", symbol: "arrow.right", label: String(localized: "Right"))],
-            ]
-        case .other:
-            return [
-                [ScreenQuickKey(key: "cmd+space", symbol: "magnifyingglass", label: String(localized: "Spotlight")),
-                 ScreenQuickKey(key: "ctrl+up", symbol: "rectangle.3.group", label: String(localized: "Mission Control"))],
-                [ScreenQuickKey(key: "cmd+z", symbol: "arrow.uturn.backward", label: String(localized: "Undo")),
-                 ScreenQuickKey(key: "cmd+shift+z", symbol: "arrow.uturn.forward", label: String(localized: "Redo"))],
-            ]
+        groups(context, platform: windows ? .windows : .mac)
+    }
+
+    nonisolated static func groups(_ context: ScreenQuickContext, platform: ScreenShortcutPlatform) -> [[ScreenQuickKey]] {
+        switch platform {
+        case .linux:
+            switch context {
+            case .browser:
+                return [
+                    [ScreenQuickKey(key: "alt+left", symbol: "chevron.left", label: String(localized: "Back")),
+                     ScreenQuickKey(key: "alt+right", symbol: "chevron.right", label: String(localized: "Forward"))],
+                    [ScreenQuickKey(key: "ctrl+r", symbol: "arrow.clockwise", label: String(localized: "Reload")),
+                     ScreenQuickKey(key: "ctrl+t", symbol: "plus.square.on.square", label: String(localized: "New Tab")),
+                     ScreenQuickKey(key: "ctrl+l", symbol: "magnifyingglass", label: String(localized: "Address Bar"))],
+                    [ScreenQuickKey(key: "super+space", symbol: "magnifyingglass", label: String(localized: "Launcher")),
+                     ScreenQuickKey(key: "super+w", symbol: "xmark.circle", label: String(localized: "Close Window")),
+                     ScreenQuickKey(key: "super+f", symbol: "arrow.up.left.and.arrow.down.right", label: String(localized: "Fullscreen"))],
+                ]
+            case .terminal:
+                return [
+                    [ScreenQuickKey(key: "ctrl+c", text: "⌃C", label: String(localized: "Interrupt")),
+                     ScreenQuickKey(key: "ctrl+shift+c", text: "⌃⇧C", label: String(localized: "Terminal Copy")),
+                     ScreenQuickKey(key: "ctrl+shift+v", text: "⌃⇧V", label: String(localized: "Terminal Paste"))],
+                    [ScreenQuickKey(key: "left", symbol: "arrow.left", label: String(localized: "Left")),
+                     ScreenQuickKey(key: "up", symbol: "arrow.up", label: String(localized: "Up")),
+                     ScreenQuickKey(key: "down", symbol: "arrow.down", label: String(localized: "Down")),
+                     ScreenQuickKey(key: "right", symbol: "arrow.right", label: String(localized: "Right"))],
+                    [ScreenQuickKey(key: "super+return", symbol: "terminal", label: String(localized: "Terminal")),
+                     ScreenQuickKey(key: "super+w", symbol: "xmark.circle", label: String(localized: "Close Window"))],
+                ]
+            case .other:
+                return [
+                    [ScreenQuickKey(key: "super+space", symbol: "magnifyingglass", label: String(localized: "Launcher")),
+                     ScreenQuickKey(key: "super+return", symbol: "terminal", label: String(localized: "Terminal")),
+                     ScreenQuickKey(key: "super+w", symbol: "xmark.circle", label: String(localized: "Close Window")),
+                     ScreenQuickKey(key: "super+f", symbol: "arrow.up.left.and.arrow.down.right", label: String(localized: "Fullscreen")),
+                     ScreenQuickKey(key: "super+t", symbol: "square.stack", label: String(localized: "Toggle Float"))],
+                    [ScreenQuickKey(key: "super+tab", symbol: "square.grid.2x2", label: String(localized: "Next Workspace")),
+                     ScreenQuickKey(key: "ctrl+alt+left", symbol: "chevron.left", label: String(localized: "Previous Workspace")),
+                     ScreenQuickKey(key: "ctrl+alt+right", symbol: "chevron.right", label: String(localized: "Next Workspace"))],
+                    [ScreenQuickKey(key: "ctrl+c", text: "⌃C", label: String(localized: "Interrupt")),
+                     ScreenQuickKey(key: "ctrl+shift+c", text: "⌃⇧C", label: String(localized: "Terminal Copy")),
+                     ScreenQuickKey(key: "ctrl+shift+v", text: "⌃⇧V", label: String(localized: "Terminal Paste"))],
+                    [ScreenQuickKey(key: "ctrl+z", symbol: "arrow.uturn.backward", label: String(localized: "Undo")),
+                     ScreenQuickKey(key: "ctrl+shift+z", symbol: "arrow.uturn.forward", label: String(localized: "Redo"))],
+                ]
+            }
+        case .windows, .mac:
+            let effective = platform == .windows ? .other : context
+            switch effective {
+            case .browser:
+                return [
+                    [ScreenQuickKey(key: "cmd+[", symbol: "chevron.left", label: String(localized: "Back")),
+                     ScreenQuickKey(key: "cmd+]", symbol: "chevron.right", label: String(localized: "Forward"))],
+                    [ScreenQuickKey(key: "cmd+r", symbol: "arrow.clockwise", label: String(localized: "Reload")),
+                     ScreenQuickKey(key: "cmd+t", symbol: "plus.square.on.square", label: String(localized: "New Tab")),
+                     ScreenQuickKey(key: "cmd+l", symbol: "magnifyingglass", label: String(localized: "Address Bar"))],
+                ]
+            case .terminal:
+                return [
+                    [ScreenQuickKey(key: "ctrl+c", text: "⌃C", label: String(localized: "Interrupt"))],
+                    [ScreenQuickKey(key: "left", symbol: "arrow.left", label: String(localized: "Left")),
+                     ScreenQuickKey(key: "up", symbol: "arrow.up", label: String(localized: "Up")),
+                     ScreenQuickKey(key: "down", symbol: "arrow.down", label: String(localized: "Down")),
+                     ScreenQuickKey(key: "right", symbol: "arrow.right", label: String(localized: "Right"))],
+                ]
+            case .other:
+                return [
+                    [ScreenQuickKey(key: "cmd+space", symbol: "magnifyingglass", label: String(localized: "Spotlight")),
+                     ScreenQuickKey(key: "ctrl+up", symbol: "rectangle.3.group", label: String(localized: "Mission Control"))],
+                    [ScreenQuickKey(key: "cmd+z", symbol: "arrow.uturn.backward", label: String(localized: "Undo")),
+                     ScreenQuickKey(key: "cmd+shift+z", symbol: "arrow.uturn.forward", label: String(localized: "Redo"))],
+                ]
+            }
         }
     }
 }
@@ -119,6 +169,12 @@ struct ScreenQuickRow<Field: View>: View {
                                     tint: ScreenKeyboardBar.floatingTint, interactive: false)
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
+            if live.localInputShown, !live.dictation.isActive {
+                ScreenLocalInputBar(live: live) {
+                    withAnimation(Motion.snappy) { live.localInputShown = false }
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
             if keyboardUp, !composing.isEmpty {
                 Text(composing)
                     .font(.subheadline.weight(.medium))
@@ -134,6 +190,7 @@ struct ScreenQuickRow<Field: View>: View {
         }
         .animation(.spring(duration: 0.3, bounce: 0.12), value: appsOpen)
         .animation(Motion.snappy, value: moreShown)
+        .animation(Motion.snappy, value: live.localInputShown)
         .task {
             // The apps follow the computer while the row is up, as the
             // window orb's do: a light list (icons once) every two seconds.
@@ -186,6 +243,7 @@ struct ScreenQuickRow<Field: View>: View {
             HStack(spacing: 0) {
                 key(ScreenQuickKey(key: "Tab", symbol: "arrow.right.to.line", label: String(localized: "Tab")))
                 ScreenQuickModifier(live: live, modifier: .cmd)
+                localInputButton
                 keyboardButton
             }
             .quickGlass()
@@ -193,10 +251,10 @@ struct ScreenQuickRow<Field: View>: View {
             // The keyboard down, the end is the keys' own hide button:
             // fitted, the row alone still covers the picture's foot, and
             // the switch in its place left no way to put the keys away.
-            if live.keyboardCovers, keyboardUp || onHide == nil {
+            if live.keyboardCovers, keyboardUp || live.localInputShown || onHide == nil {
                 ScreenEndSwitch(live: live)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            } else if let onHide, !keyboardUp {
+            } else if let onHide, !keyboardUp, !live.localInputShown {
                 Button {
                     Haptics.selection()
                     onHide()
@@ -229,7 +287,7 @@ struct ScreenQuickRow<Field: View>: View {
     private var groups: [[ScreenQuickKey]] {
         let front = ScreenWindowOrb.front(live.windowChoices)
         let context = front.map { ScreenQuickContext.of(bundleId: $0.bundleId, app: $0.app) } ?? .other
-        return ScreenQuickKeys.groups(context, windows: live.windowCloseKind == "windows")
+        return ScreenQuickKeys.groups(context, platform: live.resolvedShortcutPlatform)
     }
 
     // MARK: Keys
@@ -269,6 +327,20 @@ struct ScreenQuickRow<Field: View>: View {
         }
         .buttonStyle(ScreenQuickStyle())
         .accessibilityLabel(moreShown ? "Fewer Keys" : "More Keys")
+    }
+
+    private var localInputButton: some View {
+        Button {
+            Haptics.selection()
+            withAnimation(Motion.snappy) { live.toggleLocalInput() }
+        } label: {
+            Image(systemName: "text.cursor")
+                .foregroundStyle(live.localInputShown ? Theme.accent : Theme.Text.primary)
+        }
+        .buttonStyle(ScreenQuickStyle())
+        .disabled(!live.bound)
+        .accessibilityLabel(live.localInputShown ? String(localized: "Hide Local Input") : String(localized: "Local Input"))
+        .accessibilityIdentifier("screen.localInputToggle")
     }
 
     /// Up: the keyboard goes down (the row stays, as Yosei's goes with

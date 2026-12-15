@@ -75,9 +75,16 @@ enum RemoteKeyMap {
         guard !mods.isEmpty else { return name }
         let parts = name.split(separator: "+").map(String.init)
         guard let key = parts.last else { return name }
-        var all = Set(parts.dropLast().compactMap(modifier(named:)))
+        let existing = parts.dropLast().map { $0.lowercased() }
+        let hasSuper = existing.contains { $0 == "super" || $0 == "win" || $0 == "logo" }
+        var all = Set(existing.compactMap(modifier(named:)))
         all.formUnion(mods)
-        return (order.filter(all.contains).map(\.rawValue) + [key]).joined(separator: "+")
+        if hasSuper && !mods.contains(.cmd) { all.remove(.cmd) }
+        var out: [String] = []
+        if hasSuper { out.append("super") }
+        out.append(contentsOf: order.filter(all.contains).map(\.rawValue))
+        out.append(key)
+        return out.joined(separator: "+")
     }
 
     private static func modifier(named s: String) -> ScreenModifier? {
@@ -458,7 +465,7 @@ struct ScreenMoreKeys: View {
     let live: ScreenLiveModel
     @Environment(\.screenKeyFill) private var keyFill
 
-    private struct Key: Identifiable {
+    struct Key: Identifiable, Equatable, Sendable {
         let label: String
         let key: String
         var help: String?
@@ -474,7 +481,7 @@ struct ScreenMoreKeys: View {
 
     private static let function: [Key] = (1...12).map { Key(label: "F\($0)", key: "f\($0)") }
 
-    private static let shortcuts: [Key] = [
+    private static let macShortcuts: [Key] = [
         Key(label: "⌘ space", key: "cmd+space", help: String(localized: "Spotlight")),
         Key(label: "⌘ tab", key: "cmd+tab", help: String(localized: "Switch App")),
         Key(label: "⌃ ↑", key: "ctrl+up", help: String(localized: "Mission Control")),
@@ -501,19 +508,119 @@ struct ScreenMoreKeys: View {
         Key(label: "⌃⌘ Q", key: "cmd+ctrl+q", help: String(localized: "Lock Screen")),
     ]
 
-    private let columns = [GridItem(.adaptive(minimum: 58), spacing: 6)]
+    private static let windowsShortcuts: [Key] = [
+        Key(label: "Win S", key: "cmd+space", help: String(localized: "Search")),
+        Key(label: "Alt ⇥", key: "alt+tab", help: String(localized: "Switch App")),
+        Key(label: "Win ⇥", key: "super+tab", help: String(localized: "Task View")),
+        Key(label: "Ctrl A", key: "ctrl+a", help: String(localized: "Select All")),
+        Key(label: "Ctrl C", key: "ctrl+c", help: String(localized: "Copy")),
+        Key(label: "Ctrl X", key: "ctrl+x", help: String(localized: "Cut")),
+        Key(label: "Ctrl V", key: "ctrl+v", help: String(localized: "Paste")),
+        Key(label: "Ctrl Z", key: "ctrl+z", help: String(localized: "Undo")),
+        Key(label: "Ctrl Y", key: "ctrl+y", help: String(localized: "Redo")),
+        Key(label: "Ctrl S", key: "ctrl+s", help: String(localized: "Save")),
+        Key(label: "Ctrl F", key: "ctrl+f", help: String(localized: "Find")),
+        Key(label: "Ctrl T", key: "ctrl+t", help: String(localized: "New Tab")),
+        Key(label: "Ctrl N", key: "ctrl+n", help: String(localized: "New Window")),
+        Key(label: "Ctrl W", key: "ctrl+w", help: String(localized: "Close Tab")),
+        Key(label: "Alt F4", key: "alt+f4", help: String(localized: "Close Window")),
+        Key(label: "Ctrl L", key: "ctrl+l", help: String(localized: "Address Bar")),
+        Key(label: "Ctrl R", key: "ctrl+r", help: String(localized: "Reload")),
+        Key(label: "⌃⇧ C", key: "ctrl+shift+c", help: String(localized: "Terminal Copy")),
+        Key(label: "⌃⇧ V", key: "ctrl+shift+v", help: String(localized: "Terminal Paste")),
+        Key(label: "Ctrl ←", key: "ctrl+left", help: String(localized: "Word Left")),
+        Key(label: "Ctrl →", key: "ctrl+right", help: String(localized: "Word Right")),
+        Key(label: "Win L", key: "super+l", help: String(localized: "Lock Screen")),
+    ]
+
+    private static let linuxShortcuts: [Key] = [
+        Key(label: "Super ␣", key: "super+space", help: String(localized: "Launcher")),
+        Key(label: "Super ↵", key: "super+return", help: String(localized: "Terminal")),
+        Key(label: "Super W", key: "super+w", help: String(localized: "Close Window")),
+        Key(label: "Super F", key: "super+f", help: String(localized: "Fullscreen")),
+        Key(label: "Super T", key: "super+t", help: String(localized: "Toggle Float")),
+        Key(label: "Super ⇥", key: "super+tab", help: String(localized: "Next Workspace")),
+        Key(label: "Super 1", key: "super+1", help: String(localized: "Workspace 1")),
+        Key(label: "Super 2", key: "super+2", help: String(localized: "Workspace 2")),
+        Key(label: "Super 3", key: "super+3", help: String(localized: "Workspace 3")),
+        Key(label: "Super 4", key: "super+4", help: String(localized: "Workspace 4")),
+        Key(label: "⌃⌥ ←", key: "ctrl+alt+left", help: String(localized: "Previous Workspace")),
+        Key(label: "⌃⌥ →", key: "ctrl+alt+right", help: String(localized: "Next Workspace")),
+        Key(label: "Alt ⇥", key: "alt+tab", help: String(localized: "Switch Window")),
+        Key(label: "Super Esc", key: "super+escape", help: String(localized: "System Menu")),
+        Key(label: "⌃ C", key: "ctrl+c", help: String(localized: "Interrupt")),
+        Key(label: "⌃⇧ C", key: "ctrl+shift+c", help: String(localized: "Terminal Copy")),
+        Key(label: "⌃⇧ V", key: "ctrl+shift+v", help: String(localized: "Terminal Paste")),
+        Key(label: "⌃ V", key: "ctrl+v", help: String(localized: "Paste")),
+        Key(label: "⌃ X", key: "ctrl+x", help: String(localized: "Cut")),
+        Key(label: "⌃ A", key: "ctrl+a", help: String(localized: "Select All")),
+        Key(label: "⌃ Z", key: "ctrl+z", help: String(localized: "Undo")),
+        Key(label: "⌃⇧ Z", key: "ctrl+shift+z", help: String(localized: "Redo")),
+        Key(label: "⌃ S", key: "ctrl+s", help: String(localized: "Save")),
+        Key(label: "⌃ F", key: "ctrl+f", help: String(localized: "Find")),
+        Key(label: "⌃ T", key: "ctrl+t", help: String(localized: "New Tab")),
+        Key(label: "⌃ W", key: "ctrl+w", help: String(localized: "Close Tab")),
+        Key(label: "⌃ L", key: "ctrl+l", help: String(localized: "Address Bar")),
+        Key(label: "⌃ R", key: "ctrl+r", help: String(localized: "Reload")),
+        Key(label: "Alt ←", key: "alt+left", help: String(localized: "Back")),
+        Key(label: "Alt →", key: "alt+right", help: String(localized: "Forward")),
+        Key(label: "⌃ D", key: "ctrl+d", help: String(localized: "End of Input")),
+        Key(label: "⌃⌥ L", key: "ctrl+alt+l", help: String(localized: "Lock Screen")),
+    ]
+
+    nonisolated static func shortcuts(for platform: ScreenShortcutPlatform) -> [Key] {
+        switch platform {
+        case .mac: macShortcuts
+        case .windows: windowsShortcuts
+        case .linux: linuxShortcuts
+        }
+    }
+
+    private let columns = [GridItem(.adaptive(minimum: 64), spacing: 6)]
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 10) {
-                grid(Self.shortcuts)
-                grid(Self.navigation)
-                grid(Self.function)
+        VStack(alignment: .leading, spacing: 6) {
+            presetBar
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    grid(Self.shortcuts(for: live.resolvedShortcutPlatform))
+                    grid(Self.navigation)
+                    grid(Self.function)
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .padding(.bottom, 8)
+            }
+            .frame(maxHeight: 168)
+        }
+        .padding(.top, 8)
+    }
+
+    private var presetBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(ScreenShortcutPreset.allCases) { preset in
+                    let selected = live.shortcutPreset == preset
+                    Button {
+                        Haptics.selection()
+                        live.setShortcutPreset(preset)
+                    } label: {
+                        Text(preset == .auto ? "\(preset.shortTitle) · \(live.detectedShortcutPlatform.title)" : preset.title)
+                            .font(.caption.weight(selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? Theme.Palette.primaryForeground : Theme.Text.secondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(
+                                Capsule().fill(selected ? Theme.accent : (keyFill ?? Theme.Surface.composer))
+                            )
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("screen.shortcuts.preset.\(preset.rawValue)")
+                }
             }
             .padding(.horizontal, Theme.Spacing.gutter)
-            .padding(.vertical, 8)
         }
-        .frame(maxHeight: 168)
     }
 
     private func grid(_ keys: [Key]) -> some View {
@@ -524,7 +631,8 @@ struct ScreenMoreKeys: View {
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 4)
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
                         .background(keyFill ?? Theme.Surface.composer, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

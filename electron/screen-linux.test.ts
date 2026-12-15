@@ -6,7 +6,7 @@ vi.mock('./headless/electron-shim', async () => ({ app: {}, desktopCapturer: {},
 /** A w×h JPEG of one grey level. */
 const jpeg = (width: number, height: number, level: number) => Buffer.from(jpegJs.encode({ data: Buffer.alloc(width * height * 4, level), width, height }, 90).data);
 
-const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseNiriFocusedWindow, parseNiriOutputs, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
+const { LINUX_LOCKED_MESSAGE, LOCK_WAKE_MS, cachedCheck, detectLinuxDesktop, isBlackFrame, jpegSize, linuxSessionLocked, matchOutputs, parseHyprActiveWindow, parseHyprMonitors, parseNiriFocusedWindow, parseNiriOutputs, parseSwayFocused, parseSwayOutputs, waylandGrimArgs, wlrootsCompositor, withLockCheck, wtypeKey, xdotoolKey } =
     await import('./screen-linux');
 
 describe('the lock screen (KDE, GNOME)', () => {
@@ -568,6 +568,26 @@ describe('the focused window on wlroots (activity recorder, Discord: Alex)', () 
         expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-1', SWAYSOCK: '/s' })).toBe('sway');
         expect(wlrootsCompositor({ WAYLAND_DISPLAY: 'wayland-0' })).toBeNull();
         expect(wlrootsCompositor({ HYPRLAND_INSTANCE_SIGNATURE: 'x' })).toBeNull();
+    });
+
+    it('supports explicit super modifier and detects Omarchy/Linux desktops', () => {
+        expect(xdotoolKey('super+space')).toBe('super+space');
+        expect(xdotoolKey('super+return')).toBe('super+Return');
+        expect(xdotoolKey('super+w')).toBe('super+w');
+        expect(xdotoolKey('super+tab')).toBe('super+Tab');
+        expect(xdotoolKey('ctrl+shift+c')).toBe('ctrl+shift+c');
+        expect(xdotoolKey('ctrl+alt+left')).toBe('ctrl+alt+Left');
+        expect(wtypeKey('super+return')).toEqual(['-M', 'logo', '-k', 'Return', '-m', 'logo']);
+        expect(wtypeKey('super+w')).toEqual(['-M', 'logo', '-k', 'w', '-m', 'logo']);
+
+        const noDir = () => false;
+        expect(detectLinuxDesktop({ OMARCHY_PATH: '/home/a/.local/share/omarchy', HYPRLAND_INSTANCE_SIGNATURE: 'x' }, noDir)).toBe('omarchy');
+        expect(detectLinuxDesktop({ HOME: '/home/a', HYPRLAND_INSTANCE_SIGNATURE: 'x' }, p => p === '/home/a/.local/share/omarchy')).toBe('omarchy');
+        expect(detectLinuxDesktop({ HYPRLAND_INSTANCE_SIGNATURE: 'x' }, noDir)).toBe('hyprland');
+        expect(detectLinuxDesktop({ SWAYSOCK: '/s' }, noDir)).toBe('sway');
+        expect(detectLinuxDesktop({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }, noDir)).toBe('gnome');
+        expect(detectLinuxDesktop({ XDG_CURRENT_DESKTOP: 'KDE' }, noDir)).toBe('kde');
+        expect(detectLinuxDesktop({}, noDir)).toBeNull();
     });
 
     it('takes any compositor that offers wlr-screencopy, by asking it, not by its name (Discord: lantian_x)', () => {

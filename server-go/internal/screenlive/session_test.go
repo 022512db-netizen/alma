@@ -242,7 +242,7 @@ func TestG201bStatusAndFirstFrame(t *testing.T) {
 	if len(st) != 1 {
 		t.Fatalf("status: %v", r.conn.texts)
 	}
-	want := `{"type":"status","bound":true,"displayId":7,"width":2560,"height":1440,"scale":1,"mode":"jpeg","locked":false,` +
+	want := `{"type":"status","bound":true,"displayId":7,"width":2560,"height":1440,"scale":1,"mode":"jpeg","locked":false,"platform":"darwin",` +
 		`"displays":[{"id":1,"name":"Built-in Retina Display","width":1512,"height":982,"scale":2,"primary":true},{"id":7,"name":"Display 2","width":2560,"height":1440,"scale":1,"primary":false}],` +
 		`"windows":true,"windowOrb":true,"windowClose":"mac","windowFocus":true,"displayModes":true,"phoneDisplay":false,"mediaKeys":true}`
 	if got := jsonx.MarshalString(st[0]); got != want {

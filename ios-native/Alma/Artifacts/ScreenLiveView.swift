@@ -489,7 +489,10 @@ struct ScreenKeyboardBar: View {
         }
         .environment(\.screenKeyFill, keyFill)
         .onChange(of: live.dictation.isActive) { _, active in
-            if active { live.keyboardShown = false }
+            if active {
+                live.keyboardShown = false
+                live.localInputShown = false
+            }
         }
         .onAppear { live.claimKeyboard(owner) }
         .onDisappear { live.releaseKeyboard(owner) }
@@ -881,6 +884,8 @@ struct ScreenStage: View {
     /// The room as it was before the keyboard came up: only its width, or
     /// a taller room, replaces it.
     @State private var steady: CGSize = .zero
+    /// Signature of the last layout/mode centered at 1×.
+    @State private var layoutSignature = ""
     /// Touch-mode taps still showing where they landed.
     @State private var tapMarks: [ScreenTapMark] = []
 
@@ -923,8 +928,9 @@ struct ScreenStage: View {
 
     /// Where the picture shows in a `room` the stage fills (the box it
     /// shows through, in the middle), in the room's space.
-    nonisolated static func pictureRect(_ aspect: CGFloat, in room: CGRect, scale: CGFloat) -> CGRect {
-        let v = layout(aspect, room: room.size, steady: room.size, scale: scale).viewport
+    nonisolated static func pictureRect(_ aspect: CGFloat, in room: CGRect, scale: CGFloat,
+                                        mode: ScreenScaleMode = .fit, displaySize: CGSize = .zero) -> CGRect {
+        let v = layout(aspect, room: room.size, steady: room.size, scale: scale, mode: mode, displaySize: displaySize).viewport
         return CGRect(x: room.midX - v.width / 2, y: room.midY - v.height / 2, width: v.width, height: v.height)
     }
 
@@ -1016,10 +1022,13 @@ struct ScreenStage: View {
                 let top = room.frame(in: .global).minY
                 let open = Self.rested(Self.open(inner, maxY: room.frame(in: .global).maxY, underTop: underTop),
                                        top: top, restBottom: restBottom)
-                let g = Self.layout(aspect, room: open, steady: Self.rested(followsRoom ? inner : steady, top: top, restBottom: restBottom),
-                                    scale: zoom.scale)
+                let keptSteady = Self.rested(followsRoom ? inner : steady, top: top, restBottom: restBottom)
+                let g = Self.layout(aspect, room: open, steady: keptSteady, scale: zoom.scale,
+                                    mode: live.scaleMode, displaySize: live.displaySize)
                 let fit = g.fit
                 let viewport = g.viewport
+                let modeSig = Self.modeSignature(mode: live.scaleMode, laid: g.room, aspect: aspect,
+                                                 displaySize: live.displaySize, resetNonce: live.zoomResetNonce)
                 stageCanvas(fit: fit, viewport: viewport)
                 .overlay(alignment: .top) { ScreenFrozenBadge(frozen: live.frozen != nil && !live.unlockAtComputer).padding(.top, 10) }
                 .overlay(alignment: .topLeading) {
@@ -1077,16 +1086,35 @@ struct ScreenStage: View {
                     tellCanvas()
                     let shown = CGSize(width: size.width, height: min(size.height, open.height))
                     let kept = Self.rested(followsRoom ? size : steady, top: top, restBottom: restBottom)
-                    let l = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale)
-                    Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale))\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
-                    // The room changed shape (the phone turned): a zoom
-                    // measured in the old one no longer lines up.
-                    if turned, zoom.scale != 1 { zoom = PageZoom(); return }
+                    let l = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
+                                        mode: live.scaleMode, displaySize: live.displaySize)
+                    Log.view.info("screen stage: room \(VideoLog.text(size))\(side > 0 ? " sides \(Int(side))" : "") steady \(VideoLog.text(steady)) picture \(VideoLog.text(CGSize(width: Self.whole(l.fit.width * zoom.scale, displayScale), height: Self.whole(l.fit.height * zoom.scale, displayScale)))) top \(String(format: "%.1f", l.top)) lift \(String(format: "%.1f", l.lift)) covered \(String(format: "%.1f", l.covered)) zoom \(String(format: "%.2f", zoom.scale)) mode \(live.scaleMode.rawValue)\(followsRoom ? " follows" : "")\(shown.height < size.height ? " open \(Int(shown.height))" : "")")
+                    // The room changed shape (the phone turned): reset zoom and
+                    // re-center for the current display mode.
+                    if turned {
+                        let base = Self.layout(aspect, room: shown, steady: kept, scale: 1,
+                                               mode: live.scaleMode, displaySize: live.displaySize)
+                        zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
+                        return
+                    }
                     // The keyboard went down: what it covered must be
                     // picture again, not black.
-                    let now = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale)
-                    let floor = now.viewport.height - now.covered - now.fit.height * zoom.scale
-                    if zoom.offset.height < floor { zoom.offset.height = min(0, floor) }
+                    let now = Self.layout(aspect, room: shown, steady: kept, scale: zoom.scale,
+                                          mode: live.scaleMode, displaySize: live.displaySize)
+                    let floorX = now.viewport.width - now.fit.width * zoom.scale
+                    let floorY = now.viewport.height - now.covered - now.fit.height * zoom.scale
+                    if zoom.offset.width < floorX { zoom.offset.width = min(0, floorX) }
+                    if zoom.offset.height < floorY { zoom.offset.height = min(0, floorY) }
+                }
+                .onChange(of: modeSig, initial: true) { _, sig in
+                    let first = layoutSignature.isEmpty
+                    guard sig != layoutSignature else { return }
+                    layoutSignature = sig
+                    if first, live.scaleMode == .fit { return }
+                    if first, zoom.scale != 1 { return }
+                    let base = Self.layout(aspect, room: open, steady: keptSteady, scale: 1,
+                                           mode: live.scaleMode, displaySize: live.displaySize)
+                    zoom = ScreenScaleMode.defaultZoom(fit: base.fit, viewport: base.viewport)
                 }
                 // The keyboard over the picture's bottom: one end of the
                 // computer's screen above it, its bottom unless the click
@@ -1103,6 +1131,7 @@ struct ScreenStage: View {
                     placeUnderKeyboard(g, covered: covered)
                 }
                 .onChange(of: live.keyboardShown) { placeUnderKeyboard(g, covered: g.covered) }
+                .onChange(of: live.localInputShown) { placeUnderKeyboard(g, covered: g.covered) }
                 .onChange(of: live.keyboardShowsBottom) { placeUnderKeyboard(g, covered: g.covered) }
                 .onDisappear { if tellsCanvas { live.keyboardCovers = false } }
                 // The keys bar shown or hidden: the room the picture fills
@@ -1193,6 +1222,16 @@ struct ScreenStage: View {
         var top: CGFloat { (room.height - viewport.height) / 2 - lift }
     }
 
+    nonisolated static func modeSignature(mode: ScreenScaleMode, laid: CGSize, aspect: CGFloat,
+                                          displaySize: CGSize, resetNonce: Int) -> String {
+        let base = "\(mode.rawValue):\(Int(laid.width.rounded()))x\(Int(laid.height.rounded())):\(resetNonce)"
+        switch mode {
+        case .fit: return base
+        case .fill: return "\(base):a\(Int((aspect * 100).rounded()))"
+        case .original: return "\(base):d\(Int(displaySize.width.rounded()))x\(Int(displaySize.height.rounded()))"
+        }
+    }
+
     /// The picture keeps its size and zoom as the keyboard comes up, but
     /// not a place under the keyboard: it rises into the band above it
     /// until that is used up, and only then does the keyboard cover it. On
@@ -1200,9 +1239,10 @@ struct ScreenStage: View {
     /// and the picture, kept in the middle of the room it had, ended up
     /// wholly under it: the sheet showed only the black band above (Discord:
     /// Crispin).
-    nonisolated static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat) -> Layout {
+    nonisolated static func layout(_ aspect: CGFloat, room: CGSize, steady: CGSize, scale: CGFloat,
+                                   mode: ScreenScaleMode = .fit, displaySize: CGSize = .zero) -> Layout {
         let laid = steady.width == room.width && steady.height > room.height ? steady : room
-        let fit = fit(aspect, in: laid)
+        let fit = mode.contentSize(aspect: aspect, in: laid, displaySize: displaySize)
         let viewport = CGSize(width: min(laid.width, fit.width * scale), height: min(laid.height, fit.height * scale))
         let middle = (laid.height - viewport.height) / 2
         let lift = min(middle, max(0, middle + viewport.height - room.height))
@@ -1211,20 +1251,20 @@ struct ScreenStage: View {
     }
 
     /// The picture, at its size, slid up so its bottom sits on the
-    /// keyboard, or back down to show its top. Zoomed, the pan is the
-    /// user's own and stays.
+    /// keyboard, or back down to show its top. Zoomed (or overflowing in
+    /// Fill / 1:1 mode), the user's pan stays intact.
     private func placeUnderKeyboard(_ g: Layout, covered: CGFloat) {
-        // Only the phone's keyboard: the keys bar alone floats over the
-        // picture's bottom, which stays where it is (with no switch to
-        // flip it, a bar shown on its own slid the picture up for good).
-        let under = live.keyboardShown ? covered : 0
+        // Only the phone's keyboard (or local input bar): the keys bar alone
+        // floats over the picture's bottom, which stays where it is.
+        let under = live.anyKeyboardShown ? covered : 0
         if under > 0.5, !keyboardPlaced, tellsCanvas {
             live.keyboardShowsBottom = Self.showsBottom(clickY: live.lastClickY,
                                                         picture: g.fit.height * zoom.scale,
                                                         seen: g.viewport.height - covered)
         }
         keyboardPlaced = under > 0.5
-        guard abs(zoom.scale - 1) < 0.001 else { return }
+        let overflows = g.fit.width > g.viewport.width + 0.5 || g.fit.height > g.viewport.height + 0.5
+        guard abs(zoom.scale - 1) < 0.001, !overflows else { return }
         // The keyboard gone, back down: at 1× nothing is left to pan, and
         // a lift kept left a band of black at the bottom.
         let y: CGFloat = under > 0.5 && live.keyboardShowsBottom ? -under : 0

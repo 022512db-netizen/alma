@@ -82,8 +82,13 @@ internal object DeckSymbols {
     private val CopyPlus by lazy {
         icon("copy-plus", listOf("M15 12v6", "M12 15h6", rect(8f, 8f, 14f, 14f, 2f), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"))
     }
+    /** Display mode / aspect ratio: rounded frame with opposing corner brackets. */
+    private val AspectRatio by lazy {
+        icon("aspectratio", listOf(rect(2f, 4f, 20f, 16f, 2.5f), "M6.5 11V8.5H9", "M17.5 13v2.5H15"))
+    }
 
     operator fun get(name: String): ImageVector? = when (name) {
+        "aspectratio" -> AspectRatio
         "square.grid.2x2" -> Grid
         "plus.forwardslash.minus" -> Diff
         "eye" -> Eye

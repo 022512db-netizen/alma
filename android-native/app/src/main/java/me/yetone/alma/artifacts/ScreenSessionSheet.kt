@@ -126,6 +126,19 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                         ScreenPointerMode.showHint()
                     })
             }
+            if (live.hasPicture) Section("Display Mode") {
+                SegmentedPicker(
+                    ScreenScaleMode.entries,
+                    live.scaleMode,
+                    { L10n.tr(it.title) },
+                    { mode ->
+                        Haptics.selection()
+                        live.setScaleMode(mode)
+                    },
+                    Modifier.testTag("screen.session.scaleMode"),
+                )
+                T(live.scaleMode.hint, IosFont.footnote, SecondaryInk)
+            }
             if (live.hasPicture) Section("Picture") {
                 // HD and Native hold their size on a slow link (Discord: Axel
                 // Burks); Automatic and Low Data follow the link. null: Automatic.
@@ -148,6 +161,21 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                         else -> live.setPicture(ScreenQuality.Smooth, hold = false)
                     }
                 }, Modifier.testTag("screen.session.picture"))
+            }
+            if (live.bound) Section(
+                "Shortcuts",
+                trailing = if (live.shortcutPreset == ScreenShortcutPreset.Auto) live.detectedShortcutPlatform.title else null,
+            ) {
+                SegmentedPicker(
+                    ScreenShortcutPreset.entries,
+                    live.shortcutPreset,
+                    { L10n.tr(it.shortTitle) },
+                    { preset ->
+                        Haptics.selection()
+                        live.setShortcutPreset(preset)
+                    },
+                    Modifier.testTag("screen.session.shortcuts"),
+                )
             }
             if (live.audioTrack != null) Section("Audio") {
                 SegmentedPicker(listOf(true, false), live.soundMuted, { if (it) L10n.tr("Mac") else L10n.tr("This Device") }, { muted ->

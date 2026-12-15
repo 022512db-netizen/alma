@@ -153,7 +153,7 @@ func TestG201g2OpenProblem(t *testing.T) {
 	s := r.hub.Open(r.conn, Options{})
 	t.Cleanup(s.Close)
 	settle(t, "status", func() bool { return len(r.conn.sent("status")) == 1 })
-	want := `{"type":"status","bound":false,"displayId":1,"width":1512,"height":982,"scale":2,"mode":"jpeg","locked":false,` +
+	want := `{"type":"status","bound":false,"displayId":1,"width":1512,"height":982,"scale":2,"mode":"jpeg","locked":false,"platform":"windows",` +
 		`"unlockAtComputer":false,"error":"Open the Alma app on this computer to stream and control its screen"}`
 	if got := jsonx.MarshalString(r.conn.sent("status")[0]); got != want {
 		t.Fatalf("status\n got %s\nwant %s", got, want)
@@ -181,7 +181,7 @@ func TestG201g2DisplayShotsWindowsAndInput(t *testing.T) {
 	s := r.hub.Open(r.conn, Options{})
 	settle(t, "opened", opened(s))
 	settle(t, "status", func() bool { return len(r.conn.sent("status")) == 1 })
-	want := `{"type":"status","bound":true,"displayId":65537,"width":2560,"height":1440,"scale":1.5,"mode":"jpeg","locked":false,` +
+	want := `{"type":"status","bound":true,"displayId":65537,"width":2560,"height":1440,"scale":1.5,"mode":"jpeg","locked":false,"platform":"windows",` +
 		`"displays":[{"id":2,"name":"Display 1","width":1920,"height":1080,"scale":1,"primary":false},{"id":65537,"name":"DELL U2720Q","width":2560,"height":1440,"scale":1.5,"primary":true}],` +
 		`"windows":true,"windowOrb":true,"windowClose":"windows","windowFocus":true,"unlockAtComputer":false}`
 	if got := jsonx.MarshalString(r.conn.sent("status")[0]); got != want {

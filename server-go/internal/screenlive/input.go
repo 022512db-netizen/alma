@@ -259,7 +259,7 @@ func (s *Session) handleViewerLocked(msg *jsonx.Object) {
 
 var (
 	focusKey    = regexp.MustCompile(`(?i)^(tab|shift\+tab|escape|esc|return|enter)$`)
-	focusChord  = regexp.MustCompile(`(?i)^(cmd|ctrl)\+`)
+	focusChord  = regexp.MustCompile(`(?i)^(cmd|ctrl|super)\+`)
 	pointerActs = map[string]bool{"move": true, "down": true, "up": true, "click": true, "double": true, "right": true, "middle": true}
 )
 

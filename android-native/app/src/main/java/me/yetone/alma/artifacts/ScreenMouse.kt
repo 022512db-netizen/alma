@@ -357,13 +357,17 @@ internal fun ScreenTrackpad(
                     min(0f, max(viewport.height - size.height * scale, offset.y)),
                 )
 
-                /** Zoomed in, slide the view so the pointer stays a margin
-                 *  inside it. */
+                val hasOverflow = size.width > viewport.width + 0.5f || size.height > viewport.height + 0.5f
+
+                /** Zoomed in (or overflowing in Fill / 1:1), slide the view
+                 *  so the pointer stays a margin inside it. */
                 fun follow() {
-                    if (z.scale <= 1f) return
+                    if (z.scale <= 1f && !hasOverflow) return
                     val c = live.cursor
-                    val vx = c.x / pageScale * z.scale + z.offset.x
-                    val vy = c.y / pageScale * z.scale + z.offset.y
+                    val kx = if (display.width > 0) size.width / display.width else (1f / pageScale)
+                    val ky = if (display.height > 0) size.height / display.height else kx
+                    val vx = c.x * kx * z.scale + z.offset.x
+                    val vy = c.y * ky * z.scale + z.offset.y
                     val mx = min(56f, viewport.width / 4)
                     val my = min(56f, viewport.height / 4)
                     var o = z.offset
@@ -512,7 +516,13 @@ internal fun ScreenTrackpad(
                                 onScrollS.value?.invoke(by) ?: live.scroll(live.cursor, by)
                             }
                             Phase.Pinching -> {
-                                val scale = (pinchScale * dist / twoDist).coerceIn(1f, PageTouchSurface.maxScale)
+                                val maxPinch = if (!hasOverflow) PageTouchSurface.maxScale else {
+                                    val base = maxOf(size.width, size.height)
+                                    val room = maxOf(viewport.width, viewport.height)
+                                    if (base > 0f && room > 0f) min(PageTouchSurface.maxScale, maxOf(1f, PageTouchSurface.maxScale * room / base))
+                                    else PageTouchSurface.maxScale
+                                }
+                                val scale = (pinchScale * dist / twoDist).coerceIn(1f, maxPinch)
                                 setZoom(PageZoom(scale, clamp(Offset(mid.x - pinchAnchor.x * scale, mid.y - pinchAnchor.y * scale), scale)))
                             }
                             else -> {}
@@ -534,7 +544,16 @@ internal fun ScreenTrackpad(
                             phase = Phase.Done
                             continue
                         }
-                        Phase.Pinching -> { endPinch(z, ::setZoom, ::follow); phase = Phase.Done; continue }
+                        Phase.Pinching -> {
+                            if (z.scale < 1.03f) {
+                                setZoom(if (hasOverflow) PageZoom(1f, clamp(z.offset, 1f)) else PageZoom())
+                            } else {
+                                Haptics.selection()
+                                follow()
+                            }
+                            phase = Phase.Done
+                            continue
+                        }
                         Phase.Done -> continue
                         else -> {}
                     }

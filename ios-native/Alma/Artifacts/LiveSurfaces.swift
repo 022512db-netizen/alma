@@ -549,6 +549,22 @@ struct PageTouchSurface: UIViewRepresentable {
                                        zoom: zoom.wrappedValue, perAxis: perAxis)
         }
 
+        /// True when the 1× picture overflows the viewport (Fill or 1:1 mode).
+        private var hasOverflow: Bool {
+            size.width > viewport.width + 0.5 || size.height > viewport.height + 0.5
+        }
+
+        /// Caps pinch zoom when the 1× picture already overflows the viewport
+        /// (Fill or 1:1) so the backing video surface never exceeds the same
+        /// rendered ceiling as Fit mode at `PageTouchSurface.maxScale`.
+        private var maxPinchScale: CGFloat {
+            guard hasOverflow else { return PageTouchSurface.maxScale }
+            let base = max(size.width, size.height)
+            let room = max(viewport.width, viewport.height)
+            guard base > 0, room > 0 else { return PageTouchSurface.maxScale }
+            return min(PageTouchSurface.maxScale, max(1, PageTouchSurface.maxScale * room / base))
+        }
+
         /// The page always covers the viewport: its corner never comes
         /// inside the box, and its far edge never leaves it.
         private func clamp(_ offset: CGSize, scale: CGFloat) -> CGSize {
@@ -781,11 +797,11 @@ struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
-        /// Zoomed in, a finger within a margin of the box's edge slides
-        /// the view that way, a little each step.
+        /// Zoomed in (or overflowing in Fill / 1:1), a finger within a margin
+        /// of the box's edge slides the view that way, a little each step.
         private func edgeFollow(_ box: CGPoint) {
             var z = zoom.wrappedValue
-            guard z.scale > 1 else { return }
+            guard z.scale > 1 || hasOverflow else { return }
             let seen = max(viewport.height - covered, 1)
             let m: CGFloat = 36, step: CGFloat = 8
             var o = z.offset
@@ -808,7 +824,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
                 pinchLeftover = .zero
             case .changed:
-                let scale = min(max(pinchStartScale * g.scale, 1), PageTouchSurface.maxScale)
+                let scale = min(max(pinchStartScale * g.scale, 1), maxPinchScale)
                 // Keep the anchor under the midpoint: offset = mid − anchor·scale.
                 let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
                 let taken = clamp(wanted, scale: scale)
@@ -826,7 +842,7 @@ struct PageTouchSurface: UIViewRepresentable {
                 pinching = false
                 var z = zoom.wrappedValue
                 if z.scale < 1.03 {
-                    z = PageZoom()
+                    z = hasOverflow ? PageZoom(scale: 1, offset: clamp(z.offset, scale: 1)) : PageZoom()
                     zoom.wrappedValue = z
                 }
                 if z.scale > 1 { Haptics.selection() }
@@ -1042,14 +1058,15 @@ struct PageTouchSurface: UIViewRepresentable {
                     pinchAnchor = CGPoint(x: (mid.x - z.offset.width) / z.scale, y: (mid.y - z.offset.height) / z.scale)
                 }
                 guard twoFinger == .zoom else { return }
-                let scale = min(max(pinchStartScale * g.scale / pinchBase, 1), PageTouchSurface.maxScale)
+                let scale = min(max(pinchStartScale * g.scale / pinchBase, 1), maxPinchScale)
                 let wanted = CGSize(width: mid.x - pinchAnchor.x * scale, height: mid.y - pinchAnchor.y * scale)
                 zoom.wrappedValue = PageZoom(scale: scale, offset: clamp(wanted, scale: scale))
             default:
                 pinching = false
                 if !twoPanning { twoFinger = .undecided }
                 if zoom.wrappedValue.scale < 1.03 {
-                    zoom.wrappedValue = PageZoom()
+                    let z = zoom.wrappedValue
+                    zoom.wrappedValue = hasOverflow ? PageZoom(scale: 1, offset: clamp(z.offset, scale: 1)) : PageZoom()
                 } else if zoom.wrappedValue.scale > 1 {
                     Haptics.selection()
                 }
@@ -1057,11 +1074,14 @@ struct PageTouchSurface: UIViewRepresentable {
             }
         }
 
-        /// Zoomed in, slide the view so the pointer stays a margin inside it.
+        /// Zoomed in (or overflowing in Fill / 1:1), slide the view so the
+        /// pointer stays a margin inside it.
         private func reveal(_ p: CGPoint) {
             var z = zoom.wrappedValue
-            guard z.scale > 1, pageScale > 0 else { return }
-            let box = CGPoint(x: p.x / pageScale * z.scale + z.offset.width, y: p.y / pageScale * z.scale + z.offset.height)
+            guard z.scale > 1 || hasOverflow, pageScale > 0 else { return }
+            let kx = pageSize.width > 0 ? size.width / pageSize.width : (1 / pageScale)
+            let ky = perAxis && pageSize.height > 0 ? size.height / pageSize.height : kx
+            let box = CGPoint(x: p.x * kx * z.scale + z.offset.width, y: p.y * ky * z.scale + z.offset.height)
             let seen = max(viewport.height - covered, 1)
             let mx = min(48, viewport.width / 5), my = min(48, seen / 5)
             var o = z.offset

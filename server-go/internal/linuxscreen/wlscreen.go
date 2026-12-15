@@ -287,6 +287,7 @@ func WaylandScreen(o WaylandScreenOptions) *screenlive.OwnScreen {
 			case "text":
 				// wtype types characters; line breaks go as Return presses.
 				text, _ := a.Val("text").(string)
+				text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 				for i, line := range strings.Split(text, "\n") {
 					if i > 0 {
 						if err := wtype("-k", "Return"); err != nil {

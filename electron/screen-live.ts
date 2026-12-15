@@ -95,7 +95,7 @@ import { parsePhoneSize, PHONE_DISPLAY_TAKEN, PhoneDisplayReclaim, PhoneDisplays
 import { MacChromeControl, type MacChrome } from './screen-mac-chrome';
 import { WindowFits } from './screen-window-fit';
 import { msSinceLastComputerUseAction } from './pip/computerUseActivityClock';
-import { linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
+import { detectLinuxDesktop, linuxSessionLocked, lockLinuxSession, openLinuxScreen, type LinuxScreen, type ScreenDisplay, type ScreenWindowListing } from './screen-linux';
 import { openWindowsScreen } from './screen-windows';
 import { nativeScreenLock, nativeScreenPrivacy, nativeScreenState } from './window-capture-native-host';
 import { PrivacyScreen } from './screen-privacy';
@@ -828,6 +828,8 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             scale: shown.scale,
             mode: mode(),
             locked,
+            platform: process.platform === 'win32' ? 'windows' : process.platform,
+            ...(process.platform === 'linux' ? (() => { const d = detectLinuxDesktop(); return d ? { desktop: d } : {}; })() : {}),
             ...(displays && displays.length > 0 ? { displays } : {}),
             ...((!ownGrabs && process.platform === 'darwin' && helper) || ownScreen?.windows ? { windows: true, windowOrb: true } : {}),
             ...(windowCloseKind() ? { windowClose: windowCloseKind() } : {}),
@@ -1806,7 +1808,7 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
                 if (typeof msg.key === 'string' && msg.key) {
                     remote({ kind: 'key', key: msg.key, display_id, window_id });
                     // Tab, ⌘L, Esc and the like move the focus too.
-                    if (/^(tab|shift\+tab|escape|esc|return|enter)$/i.test(msg.key) || /^(cmd|ctrl)\+/i.test(msg.key)) followFocus('key');
+                    if (/^(tab|shift\+tab|escape|esc|return|enter)$/i.test(msg.key) || /^(cmd|ctrl|super)\+/i.test(msg.key)) followFocus('key');
                 }
                 break;
             case 'unlock':

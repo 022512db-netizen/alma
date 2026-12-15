@@ -370,6 +370,8 @@ func XdotoolKey(combo string) string {
 			}
 		case "ctrl", "control":
 			add("ctrl")
+		case "super", "win", "logo":
+			add("super")
 		case "opt", "option", "alt":
 			add("alt")
 		case "shift":

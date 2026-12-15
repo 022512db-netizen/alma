@@ -56,3 +56,33 @@
 "Changes Alma's icon on your Home Screen and in the app." = "Changes Alma's icon on your Home Screen and in the app.";
 "This device doesn't support custom app icons." = "This device doesn't support custom app icons.";
 "Couldn't change app icon" = "Couldn't change app icon";
+
+/* Remote desktop display modes, shortcut presets, and local text input */
+"Display Mode" = "Display Mode";
+"Fit" = "Fit";
+"Fill" = "Fill";
+"Show the entire screen without cropping." = "Show the entire screen without cropping.";
+"Fill the screen edge to edge; drag to pan cropped edges." = "Fill the screen edge to edge; drag to pan cropped edges.";
+"Show desktop pixels at native 1:1 scale; drag to pan." = "Show desktop pixels at native 1:1 scale; drag to pan.";
+"Shortcuts" = "Shortcuts";
+"Local Input" = "Local Input";
+"Hide Local Input" = "Hide Local Input";
+"Close Local Input" = "Close Local Input";
+"Type text to send…" = "Type text to send…";
+"Send + Enter: On" = "Send + Enter: On";
+"Send + Enter: Off" = "Send + Enter: Off";
+"Clear" = "Clear";
+"Launcher" = "Launcher";
+"Fullscreen" = "Fullscreen";
+"Toggle Float" = "Toggle Float";
+"Previous Workspace" = "Previous Workspace";
+"Next Workspace" = "Next Workspace";
+"Workspace 1" = "Workspace 1";
+"Workspace 2" = "Workspace 2";
+"Workspace 3" = "Workspace 3";
+"Workspace 4" = "Workspace 4";
+"Switch Window" = "Switch Window";
+"System Menu" = "System Menu";
+"Terminal Copy" = "Terminal Copy";
+"Terminal Paste" = "Terminal Paste";
+"Task View" = "Task View";

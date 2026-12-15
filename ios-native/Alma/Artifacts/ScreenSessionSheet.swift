@@ -31,7 +31,9 @@ struct ScreenSessionSheet: View {
                     if live.bound, fitPhone, live.phoneDisplayOffered { displaySize }
                     if let chrome = live.macChrome { macChrome(chrome) }
                     if live.bound { touch }
+                    if live.hasPicture { displayMode }
                     if live.hasPicture { picture }
+                    if live.bound { shortcuts }
                     if live.audioTrack != nil { sound }
                     if live.bound { games }
                 }
@@ -277,7 +279,41 @@ struct ScreenSessionSheet: View {
         }
     }
 
-    // MARK: Picture and sound
+    // MARK: Display mode, picture, shortcuts and sound
+
+    private var displayMode: some View {
+        section("Display Mode") {
+            Picker("Display Mode", selection: Binding(get: { live.scaleMode }, set: { mode in
+                Haptics.selection()
+                withAnimation(Motion.snappy) { live.setScaleMode(mode) }
+            })) {
+                ForEach(ScreenScaleMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("screen.session.scaleMode")
+            Text(live.scaleMode.hint)
+                .font(.footnote)
+                .foregroundStyle(Self.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var shortcuts: some View {
+        section("Shortcuts", trailing: live.shortcutPreset == .auto ? live.detectedShortcutPlatform.title : nil) {
+            Picker("Shortcuts", selection: Binding(get: { live.shortcutPreset }, set: { preset in
+                Haptics.selection()
+                live.setShortcutPreset(preset)
+            })) {
+                ForEach(ScreenShortcutPreset.allCases) { preset in
+                    Text(preset.shortTitle).tag(preset)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("screen.session.shortcuts")
+        }
+    }
 
     private var picture: some View {
         section("Picture") {

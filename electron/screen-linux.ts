@@ -16,6 +16,9 @@
 
 import { desktopCapturer, nativeImage, powerMonitor, screen } from './headless/electron-shim';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { RemoteInputArgs } from './tools/computerUseManager';
 import type { IabFrame } from './tools/iabManager';
 import { buttonCode, playPointer } from './screen-click';
@@ -549,6 +552,37 @@ export function wlrootsCompositor(
     return null;
 }
 
+/**
+ * Identify the Linux desktop / compositor environment for mobile shortcut
+ * presets ('omarchy', 'hyprland', 'sway', 'niri', 'gnome', 'kde', or null).
+ */
+export function detectLinuxDesktop(
+    env: Record<string, string | undefined> = process.env,
+    dirExists: (p: string) => boolean = p => {
+        try {
+            return fs.statSync(p).isDirectory();
+        } catch {
+            return false;
+        }
+    }
+): string | null {
+    const xdg = (env.XDG_CURRENT_DESKTOP ?? '').toLowerCase();
+    if (env.OMARCHY_PATH || xdg.includes('omarchy')) return 'omarchy';
+    const home = env.HOME || os.homedir();
+    if ((home && dirExists(path.join(home, '.local', 'share', 'omarchy'))) || dirExists('/usr/share/omarchy')) {
+        return 'omarchy';
+    }
+    if (env.HYPRLAND_INSTANCE_SIGNATURE) return 'hyprland';
+    if (env.SWAYSOCK) return 'sway';
+    if (env.NIRI_SOCKET) return 'niri';
+    if (xdg.includes('hyprland')) return 'hyprland';
+    if (xdg.includes('sway')) return 'sway';
+    if (xdg.includes('niri')) return 'niri';
+    if (xdg.includes('gnome')) return 'gnome';
+    if (xdg.includes('kde') || xdg.includes('plasma')) return 'kde';
+    return null;
+}
+
 let screencopyProbe: boolean | null = null;
 
 /** Whether the compositor offers wlr-screencopy, once probeWaylandScreencopy has asked; null before. */
@@ -1074,6 +1108,7 @@ export function xdotoolKey(combo: string): string | null {
     for (const m of parts) {
         if (m === 'cmd' || m === 'command' || m === 'meta') mods.add(key === 'Tab' ? 'alt' : key === 'space' ? 'super' : 'ctrl');
         else if (m === 'ctrl' || m === 'control') mods.add('ctrl');
+        else if (m === 'super' || m === 'win' || m === 'logo') mods.add('super');
         else if (m === 'opt' || m === 'option' || m === 'alt') mods.add('alt');
         else if (m === 'shift') mods.add('shift');
         else return null;
@@ -1340,7 +1375,7 @@ function waylandScreen(first: VirtualPointer): LinuxScreen {
                 }
                 case 'text': {
                     // wtype types characters; line breaks go as Return presses.
-                    const lines = args.text.split('\n');
+                    const lines = args.text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
                     for (const [i, line] of lines.entries()) {
                         if (i) await run('wtype', ['-k', 'Return']);
                         if (line) await run('wtype', ['--', line]);

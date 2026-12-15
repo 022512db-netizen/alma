@@ -286,7 +286,10 @@ struct ScreenMinimap: View {
     @State private var shown = false
     @State private var tick = 0
 
-    private var zoomed: Bool { zoom.scale > 1.01 && fit.width > 0 && fit.height > 0 }
+    private var zoomed: Bool {
+        (zoom.scale > 1.01 || fit.width > viewport.width + 1 || fit.height > viewport.height + 1)
+            && fit.width > 0 && fit.height > 0
+    }
 
     var body: some View {
         let w: CGFloat = min(120, max(60, viewport.width * 0.28))

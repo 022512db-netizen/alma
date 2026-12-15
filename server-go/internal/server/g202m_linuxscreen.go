@@ -45,6 +45,7 @@ type linuxReach struct {
 	Now      func() time.Time
 	UserName func() string
 	Home     string
+	DirExist func(string) bool
 	Logf     func(format string, args ...any)
 }
 
@@ -75,6 +76,10 @@ func hostLinuxReach() linuxReach {
 		Now:      time.Now,
 		UserName: linuxscreen.SessionUser,
 		Home:     home,
+		DirExist: func(p string) bool {
+			info, err := os.Stat(p)
+			return err == nil && info.IsDir()
+		},
 		Logf:     log.Printf,
 	}
 }
@@ -296,6 +301,24 @@ func nativeCaptureOff(goos string, getenv func(string) string) bool {
 	return goos == "linux" && getenv("ALMA_NO_LINUX_NATIVE_CAPTURE") == "1"
 }
 
+// desktop reports the Linux desktop/compositor hint for mobile shortcuts.
+func (l *linuxScreen) desktop() string {
+	l.init()
+	getenv := l.reach.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return linuxscreen.DetectDesktop(func(k string) string {
+		if k == "HOME" && l.reach.Home != "" {
+			if v := getenv(k); v != "" {
+				return v
+			}
+			return l.reach.Home
+		}
+		return getenv(k)
+	}, l.reach.DirExist)
+}
+
 // screenLiveLinux makes the session's grabs this computer's own.
 func (s *Server) screenLiveLinux(d *screenlive.Deps, c linuxRoutes, reach linuxReach) {
 	l := &linuxScreen{routes: c, dataDir: s.cfg.DataDir, reach: reach}
@@ -307,6 +330,8 @@ func (s *Server) screenLiveLinux(d *screenlive.Deps, c linuxRoutes, reach linuxR
 		l.version = bundleVersion(s.nodeScript)
 	}
 	d.OwnGrabs = "linux"
+	d.Platform = "linux"
+	d.Desktop = l.desktop
 	d.HelperAvailable = func() bool { return false }
 	d.OpenOwn = l.open
 	d.OwnRelock = l.relock

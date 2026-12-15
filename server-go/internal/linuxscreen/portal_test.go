@@ -394,6 +394,13 @@ func TestG202ePortalSession(t *testing.T) {
 	if got := keys(h.next(t, 4)); !reflect.DeepEqual(got, [][2]float64{{0xffe3, 1}, {0x63, 1}, {0x63, 0}, {0xffe3, 0}}) {
 		t.Fatal(got)
 	}
+	// Explicit Super stays Super (Omarchy / Hyprland combos).
+	if err := input(t, p, `{"kind":"key","key":"super+return"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(h.next(t, 4)); !reflect.DeepEqual(got, [][2]float64{{0xffeb, 1}, {0xff0d, 1}, {0xff0d, 0}, {0xffeb, 0}}) {
+		t.Fatal(got)
+	}
 	if err := input(t, p, `{"kind":"key","key":"cmd+nope"}`); err == nil || err.Error() != "Unknown key: cmd+nope" {
 		t.Fatal(err)
 	}

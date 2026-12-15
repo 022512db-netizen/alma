@@ -151,6 +151,12 @@ type Deps struct {
 	// OwnGrabs: the computer's own app grabs the screen and takes the
 	// input ("windows"); "": the Mac's computer-use helper does.
 	OwnGrabs string
+	// Platform is the host OS reported in status ("darwin", "windows",
+	// "linux"); derived from OwnGrabs when empty.
+	Platform string
+	// Desktop is an optional Linux desktop/compositor hint ("omarchy",
+	// "hyprland", "sway", "niri", "gnome", "kde").
+	Desktop func() string
 	// OpenOwn opens it for a session; nil and the problem when it can't.
 	OpenOwn func(ctx context.Context) (*OwnScreen, string)
 	// OwnRelock locks the computer again (unless it is locked) once the
@@ -688,6 +694,20 @@ func (s *Session) mode() string {
 // windowMode: one window is shown (behind the lock screen the display is).
 func (s *Session) windowMode() bool { return s.windowID != nil && s.window != nil && !s.locked }
 
+func (s *Session) platformName() string {
+	if s.d.Platform != "" {
+		return s.d.Platform
+	}
+	switch s.d.OwnGrabs {
+	case "windows":
+		return "windows"
+	case "linux":
+		return "linux"
+	default:
+		return "darwin"
+	}
+}
+
 // sendStatusLocked is sendStatus; extra adds (or overrides) keys last.
 func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 	if s.fitFirst {
@@ -716,6 +736,12 @@ func (s *Session) sendStatusLocked(extra func(o *jsonx.Object)) {
 	o.Set("scale", shown.Scale)
 	o.Set("mode", s.mode())
 	o.Set("locked", s.locked)
+	o.Set("platform", s.platformName())
+	if s.d.Desktop != nil {
+		if desk := s.d.Desktop(); desk != "" {
+			o.Set("desktop", desk)
+		}
+	}
 	if len(s.displays) > 0 {
 		list := make([]any, len(s.displays))
 		for i, d := range s.displays {

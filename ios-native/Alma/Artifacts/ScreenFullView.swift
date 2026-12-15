@@ -176,7 +176,7 @@ struct ScreenFullView: View {
     /// The keys bar, put out by hand, or with the keyboard: the keyboard's
     /// field is in it, so one that came up by itself (a click into a field
     /// on the Mac) brought nothing up while the bar was put away.
-    private var showsKeys: Bool { keysShown || (flat && live.keyboardShown) }
+    private var showsKeys: Bool { keysShown || (flat && live.anyKeyboardShown) }
     private var aspect: CGFloat { ScreenStage.aspect(of: live) }
     /// Mouse mode with the phone upright: the picture goes to the top and
     /// the room under it, down to the keys, is a trackpad of its own.
@@ -187,7 +187,8 @@ struct ScreenFullView: View {
     /// third of the screen an empty pad under it; there the picture itself
     /// is the trackpad, as sideways on a phone.
     private var padWanted: Bool {
-        padOn && live.mouseMode && !landscape && !wide && !shownLaptop && !deckShown && (fitsPhone || zoom.scale <= 1.001)
+        padOn && live.mouseMode && !landscape && !wide && !shownLaptop && !deckShown
+            && (fitsPhone || (zoom.scale <= 1.001 && live.scaleMode == .fit))
     }
     /// Shut, the picture takes the pad's room and is itself the trackpad.
     @AppStorage(ScreenLiveModel.padKey) private var padOn = true
@@ -282,7 +283,7 @@ struct ScreenFullView: View {
         .overlay {
             // The phone's keyboard up, the row over it has the same
             // buttons: the rail would stand half under the keyboard.
-            if railed, !live.keyboardShown {
+            if railed, !live.anyKeyboardShown {
                 ScreenRail(live: live, keysUp: showsKeys, onKeyboard: railKeyboard, onClose: close) { moreMenu(rail: true) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(.trailing, max(0, (railColumn - ScreenRailMetrics.width) / 2))
@@ -298,7 +299,7 @@ struct ScreenFullView: View {
         // Games: held keys over the picture, or a controller's note while
         // none is connected. Out of the way of typing.
         .overlay {
-            if live.bound, live.hasPicture, !live.keyboardShown, !showsKeys {
+            if live.bound, live.hasPicture, !live.anyKeyboardShown, !showsKeys {
                 switch game {
                 case .keys:
                     ScreenGamePad(live: live)
@@ -762,6 +763,7 @@ struct ScreenFullView: View {
         OrientationLock.allow(OrientationLock.base)
         if pinned { OrientationLock.request(.portrait) }
         if live.targetPickerOn == .fullScreen { live.closeTargetPicker() }
+        live.localInputShown = false
         live.fullBarShown = false
         onClose()
     }
@@ -868,7 +870,7 @@ struct ScreenFullView: View {
     /// close at a rail's head) showed the picture with no exit to be seen
     /// (photo, 2026-12-10 19:59). Folded, the rail has its own.
     private var floatingCloseShown: Bool {
-        flat && live.hasPicture && !showsKeys && !chromeShown && !railed && !live.keyboardShown
+        flat && live.hasPicture && !showsKeys && !chromeShown && !railed && !live.anyKeyboardShown
             && game != .keys
     }
 
@@ -949,7 +951,9 @@ struct ScreenFullView: View {
             if zoom.scale > 1 {
                 Button {
                     Haptics.selection()
-                    withAnimation(Motion.snappy) { zoom = PageZoom() }
+                    withAnimation(Motion.snappy) {
+                        if live.scaleMode == .fit { zoom = PageZoom() } else { live.resetZoom() }
+                    }
                 } label: { Text("1×").font(.footnote.weight(.medium)) }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Text.primary)
@@ -1033,6 +1037,9 @@ struct ScreenFullView: View {
             if live.bound {
                 ScreenMouseModeButton(live: live, floating: true)
             }
+            if live.hasPicture {
+                ScreenScaleModeButton(live: live, floating: true)
+            }
 
             micButton
             keysButton
@@ -1045,6 +1052,7 @@ struct ScreenFullView: View {
     private func railKeyboard() {
         if showsKeys {
             live.keyboardShown = false
+            live.localInputShown = false
             withAnimation(Motion.snappy) { keysShown = false }
         } else {
             withAnimation(Motion.snappy) { keysShown = true }
@@ -1114,7 +1122,10 @@ struct ScreenFullView: View {
                 laptopChoice = false
             } else {
                 let shown = !showsKeys
-                if !shown { live.keyboardShown = false }
+                if !shown {
+                    live.keyboardShown = false
+                    live.localInputShown = false
+                }
                 withAnimation(Motion.snappy) { keysShown = shown }
             }
         } label: {
@@ -1128,8 +1139,18 @@ struct ScreenFullView: View {
         .floatingChrome(Circle(), interactive: false)
         .disabled(!live.bound && !laptop)
         .accessibilityLabel(showsKeys || laptop ? "Hide keys" : "Show keys")
-        // Long press: the laptop layout by hand (an iPad, a Duo held flat).
+        // Long press: local text input bar or laptop layout.
         .contextMenu {
+            if live.bound, !laptop {
+                Button {
+                    withAnimation(Motion.snappy) {
+                        keysShown = true
+                        live.toggleLocalInput()
+                    }
+                } label: {
+                    Label(live.localInputShown ? "Hide Local Input" : "Local Input", systemImage: "text.cursor")
+                }
+            }
             Toggle(isOn: Binding(get: { laptop }, set: { laptopChoice = $0 })) {
                 Label("Laptop layout", systemImage: "laptopcomputer")
             }
@@ -1144,6 +1165,7 @@ struct ScreenFullView: View {
             ScreenKeyboardBar(live: live, floating: true) {
                 // Keys and keyboard go together, back to the corner button.
                 live.keyboardShown = false
+                live.localInputShown = false
                 withAnimation(Motion.snappy) { keysShown = false }
             }
                 .padding(.leading, 8)

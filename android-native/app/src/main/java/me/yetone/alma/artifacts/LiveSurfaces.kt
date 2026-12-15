@@ -431,7 +431,14 @@ fun PageTouchSurface(
                             pinchAnchor = Offset((mid.x - z.offset.x) / z.scale, (mid.y - z.offset.y) / z.scale)
                             pinchLeftover = Offset.Zero
                         } else {
-                            val scale = (pinchStartScale * dist / pinchStartDist).coerceIn(1f, PageTouchSurface.maxScale)
+                            val hasOverflow = size.width > viewport.width + 0.5f || size.height > viewport.height + 0.5f
+                            val maxPinch = if (!hasOverflow) PageTouchSurface.maxScale else {
+                                val base = maxOf(size.width, size.height)
+                                val room = maxOf(viewport.width, viewport.height)
+                                if (base > 0f && room > 0f) min(PageTouchSurface.maxScale, maxOf(1f, PageTouchSurface.maxScale * room / base))
+                                else PageTouchSurface.maxScale
+                            }
+                            val scale = (pinchStartScale * dist / pinchStartDist).coerceIn(1f, maxPinch)
                             // Keep the anchor under the midpoint: offset = mid − anchor·scale.
                             val wanted = Offset(mid.x - pinchAnchor.x * scale, mid.y - pinchAnchor.y * scale)
                             val taken = clamp(wanted, scale)
@@ -465,7 +472,10 @@ fun PageTouchSurface(
                     if (pinching) {
                         // The pinch ended (a finger lifted).
                         pinching = false
-                        if (z.scale < 1.03f) setZoom(PageZoom())
+                        val hasOverflow = size.width > viewport.width + 0.5f || size.height > viewport.height + 0.5f
+                        if (z.scale < 1.03f) {
+                            setZoom(if (hasOverflow) PageZoom(1f, clamp(z.offset, 1f)) else PageZoom())
+                        }
                         if (z.scale > 1f) Haptics.selection()
                     }
 

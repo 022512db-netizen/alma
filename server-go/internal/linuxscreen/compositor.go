@@ -9,6 +9,7 @@ package linuxscreen
 import (
 	"errors"
 	"math"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -633,6 +634,44 @@ func WlrootsCompositor(getenv func(string) string, screencopy *bool) string {
 			return "niri"
 		}
 		return "wlroots"
+	}
+	return ""
+}
+
+// DetectDesktop identifies the Linux desktop / compositor environment for
+// mobile shortcut presets ("omarchy", "hyprland", "sway", "niri", "gnome",
+// "kde", or "" when unknown). dirExists is optional and used to spot Omarchy
+// installs that don't export OMARCHY_PATH into the server's environment.
+func DetectDesktop(getenv func(string) string, dirExists func(string) bool) string {
+	xdg := strings.ToLower(getenv("XDG_CURRENT_DESKTOP"))
+	if getenv("OMARCHY_PATH") != "" || strings.Contains(xdg, "omarchy") {
+		return "omarchy"
+	}
+	if dirExists != nil {
+		if home := getenv("HOME"); home != "" && dirExists(filepath.Join(home, ".local", "share", "omarchy")) {
+			return "omarchy"
+		}
+		if dirExists("/usr/share/omarchy") {
+			return "omarchy"
+		}
+	}
+	switch {
+	case getenv("HYPRLAND_INSTANCE_SIGNATURE") != "":
+		return "hyprland"
+	case getenv("SWAYSOCK") != "":
+		return "sway"
+	case getenv("NIRI_SOCKET") != "":
+		return "niri"
+	case strings.Contains(xdg, "hyprland"):
+		return "hyprland"
+	case strings.Contains(xdg, "sway"):
+		return "sway"
+	case strings.Contains(xdg, "niri"):
+		return "niri"
+	case strings.Contains(xdg, "gnome"):
+		return "gnome"
+	case strings.Contains(xdg, "kde"), strings.Contains(xdg, "plasma"):
+		return "kde"
 	}
 	return ""
 }

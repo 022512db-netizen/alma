@@ -13,11 +13,13 @@ import android.view.KeyEvent as AKeyEvent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,8 +27,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
+import me.yetone.alma.support.L10n
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,9 +112,16 @@ object RemoteKeyMap {
         if (adding.isEmpty()) return name
         val parts = name.split("+")
         val key = parts.last()
-        val all = parts.dropLast(1).mapNotNull(::modifierNamed).toMutableSet()
+        val existing = parts.dropLast(1).map { it.lowercase() }
+        val hasSuper = existing.any { it == "super" || it == "win" || it == "logo" }
+        val all = existing.mapNotNull(::modifierNamed).toMutableSet()
         all += adding
-        return (order.filter { it in all }.map { it.spelling } + key).joinToString("+")
+        if (hasSuper && ScreenModifier.Cmd !in adding) all.remove(ScreenModifier.Cmd)
+        val out = ArrayList<String>(all.size + 2)
+        if (hasSuper) out.add("super")
+        for (m in order) if (m in all) out.add(m.spelling)
+        out.add(key)
+        return out.joinToString("+")
     }
 
     private fun modifierNamed(s: String): ScreenModifier? = when (s.lowercase()) {
@@ -298,7 +310,7 @@ internal fun ScreenModifierKey(live: ScreenLiveModel, modifier: ScreenModifier) 
     }
 }
 
-private data class MoreKey(val label: String, val key: String, val help: String? = null)
+internal data class MoreKey(val label: String, val key: String, val help: String? = null)
 
 private val navigationKeys = listOf(
     MoreKey("home", "home"), MoreKey("end", "end"),
@@ -308,7 +320,7 @@ private val navigationKeys = listOf(
 
 private val functionKeys = (1..12).map { MoreKey("F$it", "f$it") }
 
-private val shortcutKeys = listOf(
+private val macShortcutKeys = listOf(
     MoreKey("⌘ space", "cmd+space", "Spotlight"),
     MoreKey("⌘ tab", "cmd+tab", "Switch App"),
     MoreKey("⌃ ↑", "ctrl+up", "Mission Control"),
@@ -335,32 +347,135 @@ private val shortcutKeys = listOf(
     MoreKey("⌃⌘ Q", "cmd+ctrl+q", "Lock Screen"),
 )
 
+private val windowsShortcutKeys = listOf(
+    MoreKey("Win S", "cmd+space", "Search"),
+    MoreKey("Alt ⇥", "alt+tab", "Switch App"),
+    MoreKey("Win ⇥", "super+tab", "Task View"),
+    MoreKey("Ctrl A", "ctrl+a", "Select All"),
+    MoreKey("Ctrl C", "ctrl+c", "Copy"),
+    MoreKey("Ctrl X", "ctrl+x", "Cut"),
+    MoreKey("Ctrl V", "ctrl+v", "Paste"),
+    MoreKey("Ctrl Z", "ctrl+z", "Undo"),
+    MoreKey("Ctrl Y", "ctrl+y", "Redo"),
+    MoreKey("Ctrl S", "ctrl+s", "Save"),
+    MoreKey("Ctrl F", "ctrl+f", "Find"),
+    MoreKey("Ctrl T", "ctrl+t", "New Tab"),
+    MoreKey("Ctrl N", "ctrl+n", "New Window"),
+    MoreKey("Ctrl W", "ctrl+w", "Close Tab"),
+    MoreKey("Alt F4", "alt+f4", "Close Window"),
+    MoreKey("Ctrl L", "ctrl+l", "Address Bar"),
+    MoreKey("Ctrl R", "ctrl+r", "Reload"),
+    MoreKey("⌃⇧ C", "ctrl+shift+c", "Terminal Copy"),
+    MoreKey("⌃⇧ V", "ctrl+shift+v", "Terminal Paste"),
+    MoreKey("Ctrl ←", "ctrl+left", "Word Left"),
+    MoreKey("Ctrl →", "ctrl+right", "Word Right"),
+    MoreKey("Win L", "super+l", "Lock Screen"),
+)
+
+private val linuxShortcutKeys = listOf(
+    MoreKey("Super ␣", "super+space", "Launcher"),
+    MoreKey("Super ↵", "super+return", "Terminal"),
+    MoreKey("Super W", "super+w", "Close Window"),
+    MoreKey("Super F", "super+f", "Fullscreen"),
+    MoreKey("Super T", "super+t", "Toggle Float"),
+    MoreKey("Super ⇥", "super+tab", "Next Workspace"),
+    MoreKey("Super 1", "super+1", "Workspace 1"),
+    MoreKey("Super 2", "super+2", "Workspace 2"),
+    MoreKey("Super 3", "super+3", "Workspace 3"),
+    MoreKey("Super 4", "super+4", "Workspace 4"),
+    MoreKey("⌃⌥ ←", "ctrl+alt+left", "Previous Workspace"),
+    MoreKey("⌃⌥ →", "ctrl+alt+right", "Next Workspace"),
+    MoreKey("Alt ⇥", "alt+tab", "Switch Window"),
+    MoreKey("Super Esc", "super+escape", "System Menu"),
+    MoreKey("⌃ C", "ctrl+c", "Interrupt"),
+    MoreKey("⌃⇧ C", "ctrl+shift+c", "Terminal Copy"),
+    MoreKey("⌃⇧ V", "ctrl+shift+v", "Terminal Paste"),
+    MoreKey("⌃ V", "ctrl+v", "Paste"),
+    MoreKey("⌃ X", "ctrl+x", "Cut"),
+    MoreKey("⌃ A", "ctrl+a", "Select All"),
+    MoreKey("⌃ Z", "ctrl+z", "Undo"),
+    MoreKey("⌃⇧ Z", "ctrl+shift+z", "Redo"),
+    MoreKey("⌃ S", "ctrl+s", "Save"),
+    MoreKey("⌃ F", "ctrl+f", "Find"),
+    MoreKey("⌃ T", "ctrl+t", "New Tab"),
+    MoreKey("⌃ W", "ctrl+w", "Close Tab"),
+    MoreKey("⌃ L", "ctrl+l", "Address Bar"),
+    MoreKey("⌃ R", "ctrl+r", "Reload"),
+    MoreKey("Alt ←", "alt+left", "Back"),
+    MoreKey("Alt →", "alt+right", "Forward"),
+    MoreKey("⌃ D", "ctrl+d", "End of Input"),
+    MoreKey("⌃⌥ L", "ctrl+alt+l", "Lock Screen"),
+)
+
+internal fun screenMoreShortcuts(platform: ScreenShortcutPlatform): List<MoreKey> = when (platform) {
+    ScreenShortcutPlatform.Mac -> macShortcutKeys
+    ScreenShortcutPlatform.Windows -> windowsShortcutKeys
+    ScreenShortcutPlatform.Linux -> linuxShortcutKeys
+}
+
 /** What the ⋯ key opens above the bar: the keys a phone keyboard has no
  *  room for, and the computer's everyday shortcuts. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ScreenMoreKeys(live: ScreenLiveModel) {
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())
-            .padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        for (group in listOf(shortcutKeys, navigationKeys, functionKeys)) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (k in group) {
-                    Box(
-                        Modifier.screenKey(live, k.key)
-                            .width(58.dp)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Theme.Surface.composer)
-                            .semantics { contentDescription = k.help ?: k.label },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        T(k.label, IosFont.footnote.medium, Theme.Text.primary, maxLines = 1)
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.gutter),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (preset in ScreenShortcutPreset.entries) {
+                val selected = live.shortcutPreset == preset
+                val label = if (preset == ScreenShortcutPreset.Auto) {
+                    "${L10n.tr(preset.shortTitle)} · ${live.detectedShortcutPlatform.title}"
+                } else preset.title
+                Box(
+                    Modifier.height(26.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) Theme.accent else Theme.Surface.composer)
+                        .pressable {
+                            Haptics.selection()
+                            live.setShortcutPreset(preset)
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("screen.shortcuts.preset.${preset.key}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T(
+                        label,
+                        if (selected) IosFont.caption.semibold else IosFont.caption.medium,
+                        if (selected) Theme.Palette.primaryForeground else Theme.Text.secondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 168.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = Theme.Spacing.gutter).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            for (group in listOf(screenMoreShortcuts(live.resolvedShortcutPlatform), navigationKeys, functionKeys)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (k in group) {
+                        Box(
+                            Modifier.screenKey(live, k.key)
+                                .defaultMinSize(minWidth = 62.dp)
+                                .height(32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Theme.Surface.composer)
+                                .padding(horizontal = 6.dp)
+                                .semantics { contentDescription = L10n.tr(k.help ?: k.label) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            T(k.label, IosFont.footnote.medium, Theme.Text.primary, maxLines = 1)
+                        }
                     }
                 }
             }

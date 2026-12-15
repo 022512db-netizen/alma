@@ -119,9 +119,8 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
      *  upper half and the keys on the lower one, like a laptop. */
     val tabletop = me.yetone.alma.support.LocalFold.current?.takeIf { it.tabletop }
     // Flat: as last left. Held half-open the keys are the laptop's.
-    // Flat, also while the phone's keyboard is up: a click into a text
-    // field on the computer brings it, and the row comes with it.
-    val showsKeys = if (tabletop != null) tabletopKeys ?: true else keysRemembered || live.keyboardShown
+    // Flat, also while the phone's keyboard or local input bar is up.
+    val showsKeys = if (tabletop != null) tabletopKeys ?: true else keysRemembered || live.anyKeyboardShown
     /** A tablet or a foldable: the window turns with the device and has
      *  room either way, so no rotate button. Not the width: a phone held
      *  sideways is 600dp wide and more, and lost the button that turns it
@@ -200,6 +199,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     fun close() {
         Haptics.selection()
         live.fullBarShown = false
+        live.setLocalInput(false)
         OrientationLock.allow(OrientationLock.base)
         onClose()
     }
@@ -216,6 +216,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     /** Keys and keyboard go together, back to the corner button. */
     fun hideKeys() {
         live.setKeyboard(false)
+        live.setLocalInput(false)
         setKeys(false)
     }
 
@@ -262,7 +263,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                             Box(
                                 Modifier.clickable(remember { MutableInteractionSource() }, null) {
                                     Haptics.selection()
-                                    zoom = PageZoom()
+                                    if (live.scaleMode == ScreenScaleMode.Fit) zoom = PageZoom() else live.resetZoom()
                                 },
                             ) { T("1×", IosFont.footnote.medium, Theme.Text.primary) }
                         }
@@ -315,6 +316,55 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                             if (ScreenPointerMode.mouse) Theme.accent else Theme.Text.primary)
                     }
                 }
+
+                // Display scaling mode: tap cycles Fit → Fill → 1:1; long press picks directly.
+                val scaleAnchor = me.yetone.alma.design.rememberContextMenuAnchor()
+                var scaleMenu by remember { mutableStateOf(false) }
+                val scaleMode = live.scaleMode
+                val scaleTint = if (scaleMode != ScreenScaleMode.Fit) Theme.accent else Theme.Text.primary
+                Box(
+                    Modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                        .contextMenuAnchor(scaleAnchor)
+                        .combinedClickable(
+                            remember { MutableInteractionSource() },
+                            null,
+                            onLongClick = {
+                                Haptics.impact(Haptics.Impact.Medium)
+                                scaleMenu = true
+                            },
+                            onClick = {
+                                Haptics.selection()
+                                live.cycleScaleMode()
+                            },
+                        )
+                        .semanticsLabel("Display Mode, ${me.yetone.alma.support.L10n.tr(scaleMode.title)}")
+                        .testTag("screen.scaleMode"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (scaleMode.symbol != null) {
+                        Sym(scaleMode.symbol, IosFont.footnote.semibold, scaleTint)
+                    } else {
+                        T("1:1", IosFont.caption2.semibold, scaleTint, maxLines = 1)
+                    }
+                }
+                me.yetone.alma.design.IosContextMenu(
+                    scaleMenu, { scaleMenu = false },
+                    ScreenScaleMode.entries.map { m ->
+                        me.yetone.alma.design.MenuItem(m.title, checked = m == scaleMode) {
+                            Haptics.selection()
+                            live.setScaleMode(m)
+                        }
+                    },
+                    scaleAnchor, previewShape = CircleShape, menuCentered = true,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (scaleMode.symbol != null) {
+                            Sym(scaleMode.symbol, IosFont.footnote.semibold, scaleTint)
+                        } else {
+                            T("1:1", IosFont.caption2.semibold, scaleTint, maxLines = 1)
+                        }
+                    }
+                }
             }
 
             if (!regular) {
@@ -326,15 +376,55 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
 
             if (!lidBar) ScreenMicButton(live, prominent = true, modifier = Modifier.floatingChrome(CircleShape, tint = OverBlackGlass))
 
-            ChromeCircle(
-                if (showsKeys) "keyboard.chevron.compact.down" else "keyboard",
-                if (showsKeys) "Hide keys" else "Show keys",
-                enabled = live.bound,
+            val keysAnchor = me.yetone.alma.design.rememberContextMenuAnchor()
+            var keysMenu by remember { mutableStateOf(false) }
+            val keysSymbol = if (showsKeys) "keyboard.chevron.compact.down" else "keyboard"
+            val keysInk = if (live.bound) Theme.Text.primary else Theme.Text.tertiary
+            Box(
+                Modifier.size(30.dp).floatingChrome(CircleShape, tint = OverBlackGlass)
+                    .contextMenuAnchor(keysAnchor)
+                    .combinedClickable(
+                        remember { MutableInteractionSource() },
+                        null,
+                        enabled = live.bound,
+                        onLongClick = {
+                            Haptics.impact(Haptics.Impact.Medium)
+                            keysMenu = true
+                        },
+                        onClick = {
+                            Haptics.selection()
+                            if (showsKeys) {
+                                live.setKeyboard(false)
+                                live.setLocalInput(false)
+                            }
+                            setKeys(!showsKeys)
+                            if (flat) live.fullBarShown = false
+                        },
+                    )
+                    .semanticsLabel(if (showsKeys) "Hide keys" else "Show keys"),
+                contentAlignment = Alignment.Center,
             ) {
-                Haptics.selection()
-                if (showsKeys) live.setKeyboard(false)
-                setKeys(!showsKeys)
-                if (flat) live.fullBarShown = false
+                Sym(keysSymbol, IosFont.footnote.semibold, keysInk)
+            }
+            me.yetone.alma.design.IosContextMenu(
+                keysMenu, { keysMenu = false },
+                listOf(
+                    me.yetone.alma.design.MenuItem(
+                        if (live.localInputShown) "Hide Local Input" else "Local Input",
+                        symbol = "text.cursor",
+                        checked = live.localInputShown,
+                    ) {
+                        Haptics.selection()
+                        setKeys(true)
+                        live.toggleLocalInput()
+                        if (flat) live.fullBarShown = false
+                    },
+                ),
+                keysAnchor, previewShape = CircleShape, menuCentered = true,
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Sym(keysSymbol, IosFont.footnote.semibold, keysInk)
+                }
             }
 
             // Everything about the session in one sheet, as Yosei's 会话
@@ -400,7 +490,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
                 with(density) { (WindowInsets.ime.getBottom(density) - WindowInsets.navigationBars.getBottom(density)).coerceAtLeast(0).toDp().value } else 0f
             val steadyHeight = maxHeight.value + imeLift
             val split = if (ScreenPointerMode.mouse && ScreenPointerMode.pad && live.hasPicture &&
-                !landscape && tabletop == null && (fits || zoom.scale <= 1f)
+                !landscape && tabletop == null && (fits || (zoom.scale <= 1f && live.scaleMode == ScreenScaleMode.Fit))
             ) {
                 if (fits) ScreenPictureArea.fitted(maxWidth.value, maxHeight.value, steadyHeight, 0f)
                 else ScreenPictureArea.shaped(maxWidth.value, maxHeight.value, aspect)
@@ -590,7 +680,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AnimatedVisibility(
-            flat && live.hasPicture && !showsKeys && !live.fullBarShown && !live.keyboardShown && game != ScreenGameMode.Keys,
+            flat && live.hasPicture && !showsKeys && !live.fullBarShown && !live.anyKeyboardShown && game != ScreenGameMode.Keys,
             enter = cornerEnter,
             exit = cornerExit,
         ) {
@@ -623,7 +713,7 @@ private fun ScreenFullBody(live: ScreenLiveModel, onClose: () -> Unit) {
     }
     // Games: held keys over the picture, or a controller's note while none
     // is connected. Out of the way of typing.
-    val gameShown = live.bound && live.hasPicture && !live.keyboardShown && !showsKeys
+    val gameShown = live.bound && live.hasPicture && !live.anyKeyboardShown && !showsKeys
     AnimatedVisibility(
         gameShown && game == ScreenGameMode.Keys,
         modifier = Modifier.align(Alignment.BottomCenter)

@@ -59,6 +59,7 @@ func screenLiveOnGo(goos, env string) bool {
 
 func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 	d := screenlive.Deps{
+		Platform:        runtime.GOOS,
 		Helper:          screenHelper{s.screenLiveSt.lanes},
 		HelperAvailable: func() bool { return s.cuHelperPath() != "" },
 		Displays: func() []screenlive.Display {

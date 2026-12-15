@@ -133,3 +133,17 @@ func TestG202kLinuxTypedBlind(t *testing.T) {
 		t.Fatalf("relocks %d", n)
 	}
 }
+
+func TestG202kLinuxPlatformAndDesktopStatus(t *testing.T) {
+	f := &fakeOwn{}
+	r := linuxRig(t, f)
+	r.hub.d.Desktop = func() string { return "omarchy" }
+	s := r.hub.Open(r.conn, Options{})
+	t.Cleanup(s.Close)
+	settle(t, "opened", opened(s))
+	settle(t, "status", func() bool { return len(r.conn.sent("status")) >= 1 })
+	st := r.conn.sent("status")[len(r.conn.sent("status"))-1]
+	if st.Val("platform") != "linux" || st.Val("desktop") != "omarchy" {
+		t.Fatalf("status platform=%v desktop=%v", st.Val("platform"), st.Val("desktop"))
+	}
+}

@@ -422,6 +422,10 @@ func TestG202aKeys(t *testing.T) {
 	for in, want := range map[string]string{
 		"Enter": "Return", "delete": "BackSpace", "cmd+shift+left": "ctrl+shift+Left", "opt+f4": "alt+F4", "ctrl+/": "ctrl+slash",
 		"cmd+v": "ctrl+v", "cmd+tab": "alt+Tab", "cmd+space": "super+space",
+		"super+space": "super+space", "super+return": "super+Return", "super+w": "super+w", "super+f": "super+f",
+		"super+t": "super+t", "super+tab": "super+Tab", "super+1": "super+1", "super+shift+q": "super+shift+q",
+		"ctrl+shift+c": "ctrl+shift+c", "ctrl+alt+left": "ctrl+alt+Left", "alt+left": "alt+Left",
+		"win+return": "super+Return", "logo+w": "super+w",
 		"hyper+x": "", "cmd+é": "", "+": "",
 	} {
 		if got := XdotoolKey(in); got != want {
@@ -432,11 +436,44 @@ func TestG202aKeys(t *testing.T) {
 		"return":         {"-k", "Return"},
 		"cmd+shift+left": {"-M", "ctrl", "-M", "shift", "-k", "Left", "-m", "ctrl", "-m", "shift"},
 		"cmd+space":      {"-M", "logo", "-k", "space", "-m", "logo"},
+		"super+return":   {"-M", "logo", "-k", "Return", "-m", "logo"},
+		"super+w":        {"-M", "logo", "-k", "w", "-m", "logo"},
+		"super+tab":      {"-M", "logo", "-k", "Tab", "-m", "logo"},
+		"ctrl+shift+v":   {"-M", "ctrl", "-M", "shift", "-k", "v", "-m", "ctrl", "-m", "shift"},
 		"hyper+x":        nil,
 	} {
 		if got := WtypeKey(in); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %q", in, got)
 		}
+	}
+}
+
+func TestDetectDesktop(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	noDir := func(string) bool { return false }
+	if got := DetectDesktop(env(map[string]string{"OMARCHY_PATH": "/home/a/.local/share/omarchy", "HYPRLAND_INSTANCE_SIGNATURE": "x"}), noDir); got != "omarchy" {
+		t.Fatalf("OMARCHY_PATH -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"HOME": "/home/a", "HYPRLAND_INSTANCE_SIGNATURE": "x"}), func(p string) bool { return p == "/home/a/.local/share/omarchy" }); got != "omarchy" {
+		t.Fatalf("omarchy dir -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "x"}), noDir); got != "hyprland" {
+		t.Fatalf("hyprland -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"SWAYSOCK": "/tmp/sway"}), noDir); got != "sway" {
+		t.Fatalf("sway -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"NIRI_SOCKET": "/tmp/niri"}), noDir); got != "niri" {
+		t.Fatalf("niri -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}), noDir); got != "gnome" {
+		t.Fatalf("gnome -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{"XDG_CURRENT_DESKTOP": "KDE"}), noDir); got != "kde" {
+		t.Fatalf("kde -> %q", got)
+	}
+	if got := DetectDesktop(env(map[string]string{}), noDir); got != "" {
+		t.Fatalf("empty -> %q", got)
 	}
 }
 

@@ -249,6 +249,58 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  empty where there are none to switch. */
     var workspaces: List<ScreenWorkspace> by mutableStateOf(emptyList())
         private set
+    /** Host OS reported by status ("darwin", "windows", "linux"); null on older servers. */
+    var hostPlatform: String? by mutableStateOf(null)
+        private set
+    /** Host Linux desktop/compositor hint ("omarchy", "hyprland", "sway", "niri", "gnome", "kde"). */
+    var hostDesktop: String? by mutableStateOf(null)
+        private set
+
+    /** Display scaling mode (Fit / Fill / 1:1), persisted locally. */
+    private val _scaleMode = mutableStateOf(ScreenScaleMode.fromKey(runCatching { Defaults.string(ScreenScaleMode.PREF_KEY) }.getOrNull()))
+    val scaleMode: ScreenScaleMode get() = _scaleMode.value
+
+    /** Bumped whenever the view should re-center at 1× for the active scale mode. */
+    var zoomResetNonce by mutableStateOf(0)
+        private set
+
+    fun setScaleMode(mode: ScreenScaleMode) {
+        if (_scaleMode.value == mode) return
+        _scaleMode.value = mode
+        runCatching { Defaults.set(ScreenScaleMode.PREF_KEY, mode.key) }
+    }
+
+    fun cycleScaleMode() = setScaleMode(scaleMode.next())
+
+    fun resetZoom() { zoomResetNonce++ }
+
+    /** User-selected shortcut preset (Auto / macOS / Windows / Linux · Omarchy), persisted locally. */
+    private val _shortcutPreset = mutableStateOf(ScreenShortcutPreset.fromKey(runCatching { Defaults.string(ScreenShortcutPreset.PREF_KEY) }.getOrNull()))
+    val shortcutPreset: ScreenShortcutPreset get() = _shortcutPreset.value
+
+    fun setShortcutPreset(preset: ScreenShortcutPreset) {
+        if (_shortcutPreset.value == preset) return
+        _shortcutPreset.value = preset
+        runCatching { Defaults.set(ScreenShortcutPreset.PREF_KEY, preset.key) }
+    }
+
+    val resolvedShortcutPlatform: ScreenShortcutPlatform
+        get() = shortcutPreset.resolve(
+            hostPlatform = hostPlatform,
+            hostDesktop = hostDesktop,
+            windowCloseKind = windowCloseKind,
+            hasWorkspaces = workspaces.isNotEmpty(),
+            typeToUnlock = typeToUnlock,
+        )
+
+    val detectedShortcutPlatform: ScreenShortcutPlatform
+        get() = ScreenShortcutPreset.Auto.resolve(
+            hostPlatform = hostPlatform,
+            hostDesktop = hostDesktop,
+            windowCloseKind = windowCloseKind,
+            hasWorkspaces = workspaces.isNotEmpty(),
+            typeToUnlock = typeToUnlock,
+        )
     /** The window the phone asked for; null is the whole display. Kept
      *  across reconnects and the lock screen (which hides the window), and
      *  dropped when the Mac says it closed. */
@@ -992,6 +1044,7 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
         autoUnlockTried = false
         dictation.cancel()
         keyboardShown = false
+        localInputShown = false
         focusSecure = false
         keyboardCovers = false
     }
@@ -1062,6 +1115,10 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
                 json["displayId"]?.double?.let { displayId = it.toInt() }
                 json["displays"]?.array?.let { list -> displays = list.mapNotNull(ScreenDisplayChoice::from) }
                 json["mode"]?.string?.let { mode = it }
+                json["platform"]?.string?.takeIf { it.isNotEmpty() }?.let { hostPlatform = it }
+                val desk = json["desktop"]?.string?.takeIf { it.isNotEmpty() }
+                if (desk != null) hostDesktop = desk
+                else if (json["platform"] != null) hostDesktop = null
                 unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?: false)
                 typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?: false)
                 // A Linux lock screen the computer types the password into
@@ -1809,9 +1866,16 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
      *  fold) keeps the bar where it was. */
     var fullBarShown by mutableStateOf(me.yetone.alma.support.DevFlags.screenChrome)
 
-    /** The phone's keyboard is up, typing on the computer. */
+    /** The phone's keyboard is up, typing on the computer directly. */
     var keyboardShown by mutableStateOf(false)
         private set
+    /** Bottom local text input bar is open for composing/editing before sending. */
+    var localInputShown by mutableStateOf(false)
+        private set
+    /** Unsent draft held in the bottom local text input bar. */
+    var localInputDraft by mutableStateOf("")
+    /** True while either direct typing or the local input bar is open. */
+    val anyKeyboardShown: Boolean get() = keyboardShown || localInputShown
     /** The Mac's keyboard focus is in a password field. */
     var focusSecure by mutableStateOf(false)
         private set
@@ -1842,11 +1906,20 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     fun releaseKeyboard(owner: Any) { keyboardOwners.remove(owner) }
 
     fun setKeyboard(shown: Boolean) {
+        if (shown && localInputShown) localInputShown = false
         keyboardShown = shown
     }
 
     /** The keyboard button: open or close it by hand. */
     fun toggleKeyboard() = setKeyboard(!keyboardShown)
+
+    fun setLocalInput(shown: Boolean) {
+        if (shown && keyboardShown) keyboardShown = false
+        localInputShown = shown
+    }
+
+    /** Toggle the bottom local text input bar (mutually exclusive with direct typing). */
+    fun toggleLocalInput() = setLocalInput(!localInputShown)
 
     private fun noteFocus(json: JsonValue) {
         val editable = json["editable"]?.bool ?: false
@@ -1882,6 +1955,19 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
 
     private fun sendText(text: String) {
         send(JsonValue.of("type" to "text", "text" to text))
+    }
+
+    /** Sends composed text from the bottom local input bar cleanly, bypassing
+     *  any held bar modifiers and translating line breaks into Enter presses. */
+    fun sendLocalText(text: String, pressEnter: Boolean) {
+        val actions = ScreenLocalInput.actions(text, pressEnter)
+        if (actions.isEmpty()) return
+        for (action in actions) {
+            when (action) {
+                is ScreenLocalInput.Action.Text -> sendText(action.value)
+                ScreenLocalInput.Action.Enter -> rawKey("Enter")
+            }
+        }
     }
 
     /** Show another of the monitor's workspaces (Hyprland, Sway). */

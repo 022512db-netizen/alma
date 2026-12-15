@@ -200,11 +200,13 @@ func slwCombo(combo string) (mods []uint16, vk uint16, ok bool) {
 	default:
 		return nil, 0, false
 	}
-	var cmd, ctrl, alt, shift bool
+	var cmd, ctrl, alt, shift, superKey bool
 	for _, m := range parts {
 		switch m {
 		case "cmd", "command", "meta":
 			cmd = true
+		case "super", "win", "logo":
+			superKey = true
 		case "ctrl", "control":
 			ctrl = true
 		case "opt", "option", "alt":
@@ -215,7 +217,7 @@ func slwCombo(combo string) (mods []uint16, vk uint16, ok bool) {
 			return nil, 0, false
 		}
 	}
-	win := false
+	win := superKey
 	if cmd {
 		switch vk {
 		case slwVKTab:

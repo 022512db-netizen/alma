@@ -2063,3 +2063,33 @@
 "Changes Alma's icon on your Home Screen and in the app." = "更改主屏幕和应用内的 Alma 图标。";
 "This device doesn't support custom app icons." = "此设备不支持自定义应用图标。";
 "Couldn't change app icon" = "无法更改应用图标";
+
+/* Remote desktop display modes, shortcut presets, and local text input */
+"Display Mode" = "显示模式";
+"Fit" = "适应";
+"Fill" = "填充";
+"Show the entire screen without cropping." = "完整显示整个屏幕，不裁剪画面。";
+"Fill the screen edge to edge; drag to pan cropped edges." = "铺满整个屏幕，拖动可平移查看裁剪边缘。";
+"Show desktop pixels at native 1:1 scale; drag to pan." = "按桌面原始 1:1 比例显示，拖动可平移。";
+"Shortcuts" = "快捷键";
+"Local Input" = "本地输入框";
+"Hide Local Input" = "隐藏本地输入框";
+"Close Local Input" = "关闭本地输入框";
+"Type text to send…" = "输入要发送的文本…";
+"Send + Enter: On" = "发送并回车：开";
+"Send + Enter: Off" = "发送并回车：关";
+"Clear" = "清空";
+"Launcher" = "启动器";
+"Fullscreen" = "全屏";
+"Toggle Float" = "切换浮动窗口";
+"Previous Workspace" = "上一个工作区";
+"Next Workspace" = "下一个工作区";
+"Workspace 1" = "工作区 1";
+"Workspace 2" = "工作区 2";
+"Workspace 3" = "工作区 3";
+"Workspace 4" = "工作区 4";
+"Switch Window" = "切换窗口";
+"System Menu" = "系统菜单";
+"Terminal Copy" = "终端复制";
+"Terminal Paste" = "终端粘贴";
+"Task View" = "任务视图";

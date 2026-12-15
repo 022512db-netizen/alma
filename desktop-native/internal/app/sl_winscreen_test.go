@@ -26,6 +26,9 @@ func TestSlwCombo(t *testing.T) {
 		{"f5", nil, slwVKF1 + 4},
 		{"cmd+7", []uint16{slwVKControl}, '7'},
 		{"shift+tab", []uint16{slwVKShift}, slwVKTab},
+		{"super+space", []uint16{slwVKLWin}, slwVKSpace},
+		{"super+return", []uint16{slwVKLWin}, slwVKReturn},
+		{"super+w", []uint16{slwVKLWin}, 'W'},
 	}
 	for _, c := range cases {
 		mods, vk, ok := slwCombo(c.in)

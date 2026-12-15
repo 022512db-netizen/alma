@@ -409,7 +409,10 @@ fun ScreenKeyboardBar(live: ScreenLiveModel, onHide: (() -> Unit)? = null) {
     var composing by remember { mutableStateOf("") }
 
     LaunchedEffect(live.dictation.isActive) {
-        if (live.dictation.isActive) live.setKeyboard(false)
+        if (live.dictation.isActive) {
+            live.setKeyboard(false)
+            live.setLocalInput(false)
+        }
     }
 
     ScreenQuickRow(
@@ -734,7 +737,8 @@ fun ScreenStage(
                 (roomTop!! + room.height - coverTop).coerceIn(0f, room.height) else 0f
             val openHeight = room.height - hidden
             val laid = if (restHeight != null && restHeight > room.height + 0.5f) Size(room.width, restHeight) else room
-            val fit = screenStageFit(aspect, laid)
+            val scaleMode = live.scaleMode
+            val fit = screenStageContentSize(aspect, laid, scaleMode, live.displaySize)
             // "Fit to phone screen" asks for a display at this shape: this
             // stage's steady room (the keyboard coming up doesn't reshape
             // the Mac's display), told while it is the one that says.
@@ -754,16 +758,16 @@ fun ScreenStage(
             /** The part of the box in sight, and where it sits in the room. */
             val shown = Size(viewport.width, maxOf(0f, viewport.height - covered))
             val origin = Offset((room.width - viewport.width) / 2f, middle - lift)
+            val overflows = fit.width > viewport.width + 0.5f || fit.height > viewport.height + 0.5f
 
-            // The keyboard covering the picture: the row's small screen
-            // says so, and at 1× the picture shows the end the click that
-            // brought the keyboard was in (or the one picked since).
+            // The keyboard (or local input bar) covering the picture: the row's
+            // small screen says so, and at 1× Fit the picture shows the end the
+            // click was in. In Fill / 1:1 mode or zoomed, keep the user's pan.
             val wasCovering = remember { booleanArrayOf(false) }
-            LaunchedEffect(covered, live.keyboardShowsBottom, live.keyboardShown, zoom.scale) {
+            LaunchedEffect(covered, live.keyboardShowsBottom, live.anyKeyboardShown, zoom.scale, overflows) {
                 // Only the phone's keyboard: the keys bar alone floats over
-                // the picture's bottom, which stays put (with no switch on
-                // the bar to flip it back, it slid the picture up for good).
-                val covers = covered > 0.5f && live.keyboardShown
+                // the picture's bottom, which stays put.
+                val covers = covered > 0.5f && live.anyKeyboardShown
                 val picture = fit.height * zoom.scale
                 if (tellsCanvas) {
                     if (covers && !wasCovering[0]) {
@@ -773,25 +777,29 @@ fun ScreenStage(
                     live.keyboardSeen = if (covers && picture > 0f) min((viewport.height - covered) / picture, 1f) else 1f
                 }
                 wasCovering[0] = covers
-                if (zoom.scale == 1f) {
+                if (zoom.scale == 1f && !overflows) {
                     val y = if (covers && live.keyboardShowsBottom) -covered else 0f
                     if (zoom.offset != Offset(0f, y)) onZoom(PageZoom(1f, Offset(0f, y)))
                 } else {
+                    val x = zoom.offset.x.coerceIn(minOf(viewport.width - fit.width * zoom.scale, 0f), 0f)
                     val y = zoom.offset.y.coerceIn(minOf(shown.height - picture, 0f), 0f)
-                    if (y != zoom.offset.y) onZoom(zoom.copy(offset = Offset(zoom.offset.x, y)))
+                    if (x != zoom.offset.x || y != zoom.offset.y) onZoom(zoom.copy(offset = Offset(x, y)))
                 }
             }
             DisposableEffect(Unit) { onDispose { if (tellsCanvas) live.keyboardCovers = false } }
 
-            // The room changed shape (the phone turned): a zoom measured in
-            // the old one no longer lines up. The keyboard coming and going
-            // leaves the laid-out room as it was.
-            var seenRoom by remember { mutableStateOf(laid) }
-            LaunchedEffect(laid) {
-                if (laid != seenRoom) {
-                    seenRoom = laid
-                    if (zoom.scale != 1f) onZoom(PageZoom())
-                }
+            // Re-center at 1× when display mode, laid room, 1:1 display size,
+            // or explicit zoom reset changes (preserving user pan otherwise).
+            val modeSig = screenStageModeSignature(scaleMode, laid, aspect, live.displaySize, live.zoomResetNonce)
+            var seenModeSig by remember { mutableStateOf("") }
+            LaunchedEffect(modeSig) {
+                val first = seenModeSig.isEmpty()
+                if (modeSig == seenModeSig) return@LaunchedEffect
+                seenModeSig = modeSig
+                if (first && scaleMode == ScreenScaleMode.Fit) return@LaunchedEffect
+                if (first && zoom.scale != 1f) return@LaunchedEffect
+                val baseViewport = Size(min(laid.width, fit.width), min(laid.height, fit.height))
+                onZoom(ScreenScaleMode.defaultZoom(fit, baseViewport))
             }
             // How big the picture is shown, in device pixels: the Mac sends no more.
             LaunchedEffect(fit, zoom.scale, density) {
@@ -934,6 +942,25 @@ internal fun screenStageFit(aspect: Float, room: Size): Size {
     if (room.width <= 0 || room.height <= 0) return Size.Zero
     if (room.width / room.height > aspect) return Size(room.height * aspect, room.height)
     return Size(room.width, room.width / aspect)
+}
+
+/** The picture at 1× for the selected [ScreenScaleMode] (Fit / Fill / 1:1). */
+internal fun screenStageContentSize(aspect: Float, room: Size, mode: ScreenScaleMode, displaySize: Size): Size =
+    mode.contentSize(aspect, room, displaySize)
+
+internal fun screenStageModeSignature(
+    mode: ScreenScaleMode,
+    laid: Size,
+    aspect: Float,
+    displaySize: Size,
+    resetNonce: Int,
+): String {
+    val base = "${mode.key}:${laid.width.roundToInt()}x${laid.height.roundToInt()}:$resetNonce"
+    return when (mode) {
+        ScreenScaleMode.Fit -> base
+        ScreenScaleMode.Fill -> "$base:a${(aspect * 100f).roundToInt()}"
+        ScreenScaleMode.Original -> "$base:d${displaySize.width.roundToInt()}x${displaySize.height.roundToInt()}"
+    }
 }
 
 /** A child of an exact size (dp) at an offset (dp) from the parent's

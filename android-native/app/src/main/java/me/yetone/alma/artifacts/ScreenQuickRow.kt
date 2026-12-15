@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -111,37 +113,103 @@ object ScreenQuickKeys {
      *  as Ctrl+C), but has no ⌘[ for back: its browsers get the everyday
      *  keys. */
     fun groups(context: ScreenQuickContext, windows: Boolean): List<List<ScreenQuickKey>> =
-        when (if (windows) ScreenQuickContext.Other else context) {
-            ScreenQuickContext.Browser -> listOf(
-                listOf(
-                    ScreenQuickKey("cmd+[", symbol = "chevron.left", label = "Back"),
-                    ScreenQuickKey("cmd+]", symbol = "chevron.right", label = "Forward"),
-                ),
-                listOf(
-                    ScreenQuickKey("cmd+r", symbol = "arrow.clockwise", label = "Reload"),
-                    ScreenQuickKey("cmd+t", symbol = "plus.square.on.square", label = "New Tab"),
-                    ScreenQuickKey("cmd+l", symbol = "magnifyingglass", label = "Address Bar"),
-                ),
-            )
-            ScreenQuickContext.Terminal -> listOf(
-                listOf(ScreenQuickKey("ctrl+c", text = "⌃C", label = "Interrupt")),
-                listOf(
-                    ScreenQuickKey("left", symbol = "arrow.left", label = "Left"),
-                    ScreenQuickKey("up", symbol = "arrow.up", label = "Up"),
-                    ScreenQuickKey("down", symbol = "arrow.down", label = "Down"),
-                    ScreenQuickKey("right", symbol = "arrow.right", label = "Right"),
-                ),
-            )
-            ScreenQuickContext.Other -> listOf(
-                listOf(
-                    ScreenQuickKey("cmd+space", symbol = "magnifyingglass", label = "Spotlight"),
-                    ScreenQuickKey("ctrl+up", symbol = "rectangle.3.group", label = "Mission Control"),
-                ),
-                listOf(
-                    ScreenQuickKey("cmd+z", symbol = "arrow.uturn.backward", label = "Undo"),
-                    ScreenQuickKey("cmd+shift+z", symbol = "arrow.uturn.forward", label = "Redo"),
-                ),
-            )
+        groups(context, if (windows) ScreenShortcutPlatform.Windows else ScreenShortcutPlatform.Mac)
+
+    fun groups(context: ScreenQuickContext, platform: ScreenShortcutPlatform): List<List<ScreenQuickKey>> =
+        when (platform) {
+            ScreenShortcutPlatform.Linux -> when (context) {
+                ScreenQuickContext.Browser -> listOf(
+                    listOf(
+                        ScreenQuickKey("alt+left", symbol = "chevron.left", label = "Back"),
+                        ScreenQuickKey("alt+right", symbol = "chevron.right", label = "Forward"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("ctrl+r", symbol = "arrow.clockwise", label = "Reload"),
+                        ScreenQuickKey("ctrl+t", symbol = "plus.square.on.square", label = "New Tab"),
+                        ScreenQuickKey("ctrl+l", symbol = "magnifyingglass", label = "Address Bar"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("super+space", symbol = "magnifyingglass", label = "Launcher"),
+                        ScreenQuickKey("super+w", symbol = "xmark.circle", label = "Close Window"),
+                        ScreenQuickKey("super+f", symbol = "arrow.up.left.and.arrow.down.right", label = "Fullscreen"),
+                    ),
+                )
+                ScreenQuickContext.Terminal -> listOf(
+                    listOf(
+                        ScreenQuickKey("ctrl+c", text = "⌃C", label = "Interrupt"),
+                        ScreenQuickKey("ctrl+shift+c", text = "⌃⇧C", label = "Terminal Copy"),
+                        ScreenQuickKey("ctrl+shift+v", text = "⌃⇧V", label = "Terminal Paste"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("left", symbol = "arrow.left", label = "Left"),
+                        ScreenQuickKey("up", symbol = "arrow.up", label = "Up"),
+                        ScreenQuickKey("down", symbol = "arrow.down", label = "Down"),
+                        ScreenQuickKey("right", symbol = "arrow.right", label = "Right"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("super+return", symbol = "terminal", label = "Terminal"),
+                        ScreenQuickKey("super+w", symbol = "xmark.circle", label = "Close Window"),
+                    ),
+                )
+                ScreenQuickContext.Other -> listOf(
+                    listOf(
+                        ScreenQuickKey("super+space", symbol = "magnifyingglass", label = "Launcher"),
+                        ScreenQuickKey("super+return", symbol = "terminal", label = "Terminal"),
+                        ScreenQuickKey("super+w", symbol = "xmark.circle", label = "Close Window"),
+                        ScreenQuickKey("super+f", symbol = "arrow.up.left.and.arrow.down.right", label = "Fullscreen"),
+                        ScreenQuickKey("super+t", symbol = "square.stack", label = "Toggle Float"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("super+tab", symbol = "square.grid.2x2", label = "Next Workspace"),
+                        ScreenQuickKey("ctrl+alt+left", symbol = "chevron.left", label = "Previous Workspace"),
+                        ScreenQuickKey("ctrl+alt+right", symbol = "chevron.right", label = "Next Workspace"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("ctrl+c", text = "⌃C", label = "Interrupt"),
+                        ScreenQuickKey("ctrl+shift+c", text = "⌃⇧C", label = "Terminal Copy"),
+                        ScreenQuickKey("ctrl+shift+v", text = "⌃⇧V", label = "Terminal Paste"),
+                    ),
+                    listOf(
+                        ScreenQuickKey("ctrl+z", symbol = "arrow.uturn.backward", label = "Undo"),
+                        ScreenQuickKey("ctrl+shift+z", symbol = "arrow.uturn.forward", label = "Redo"),
+                    ),
+                )
+            }
+            ScreenShortcutPlatform.Windows, ScreenShortcutPlatform.Mac -> {
+                val effective = if (platform == ScreenShortcutPlatform.Windows) ScreenQuickContext.Other else context
+                when (effective) {
+                    ScreenQuickContext.Browser -> listOf(
+                        listOf(
+                            ScreenQuickKey("cmd+[", symbol = "chevron.left", label = "Back"),
+                            ScreenQuickKey("cmd+]", symbol = "chevron.right", label = "Forward"),
+                        ),
+                        listOf(
+                            ScreenQuickKey("cmd+r", symbol = "arrow.clockwise", label = "Reload"),
+                            ScreenQuickKey("cmd+t", symbol = "plus.square.on.square", label = "New Tab"),
+                            ScreenQuickKey("cmd+l", symbol = "magnifyingglass", label = "Address Bar"),
+                        ),
+                    )
+                    ScreenQuickContext.Terminal -> listOf(
+                        listOf(ScreenQuickKey("ctrl+c", text = "⌃C", label = "Interrupt")),
+                        listOf(
+                            ScreenQuickKey("left", symbol = "arrow.left", label = "Left"),
+                            ScreenQuickKey("up", symbol = "arrow.up", label = "Up"),
+                            ScreenQuickKey("down", symbol = "arrow.down", label = "Down"),
+                            ScreenQuickKey("right", symbol = "arrow.right", label = "Right"),
+                        ),
+                    )
+                    ScreenQuickContext.Other -> listOf(
+                        listOf(
+                            ScreenQuickKey("cmd+space", symbol = "magnifyingglass", label = "Spotlight"),
+                            ScreenQuickKey("ctrl+up", symbol = "rectangle.3.group", label = "Mission Control"),
+                        ),
+                        listOf(
+                            ScreenQuickKey("cmd+z", symbol = "arrow.uturn.backward", label = "Undo"),
+                            ScreenQuickKey("cmd+shift+z", symbol = "arrow.uturn.forward", label = "Redo"),
+                        ),
+                    )
+                }
+            }
         }
 }
 
@@ -208,6 +276,13 @@ internal fun ScreenQuickRow(
         ) {
             Box(Modifier.fillMaxWidth().quickGlass(RoundedCornerShape(22.dp), solid = true)) { ScreenMoreKeys(live) }
         }
+        AnimatedVisibility(
+            live.localInputShown && !dictating,
+            enter = fadeIn(tween(200, easing = Motion.enter)) + slideInVertically(tween(200, easing = Motion.enter)) { it / 2 },
+            exit = fadeOut(tween(150, easing = Motion.enter)) + slideOutVertically(tween(150, easing = Motion.enter)) { it / 2 },
+        ) {
+            ScreenLocalInputBar(live) { live.setLocalInput(false) }
+        }
         if (keyboardUp && composing.isNotEmpty()) {
             Box(
                 Modifier.height(32.dp).quickGlass(CircleShape).padding(horizontal = 14.dp).testTag("screen.composing"),
@@ -264,6 +339,16 @@ internal fun ScreenQuickRow(
                 Row(Modifier.quickGlass(CircleShape)) {
                     QuickKey(live, ScreenQuickKey("Tab", symbol = "arrow.right.to.line", label = "Tab"))
                     QuickModifier(live, ScreenModifier.Cmd)
+                    QuickButton(
+                        "text.cursor",
+                        if (live.localInputShown) "Hide Local Input" else "Local Input",
+                        enabled = live.bound,
+                        tint = if (live.localInputShown) Theme.accent else Theme.Text.primary,
+                        tag = "screen.localInputToggle",
+                    ) {
+                        Haptics.selection()
+                        live.toggleLocalInput()
+                    }
                     // Up: the keyboard goes down (the row stays, as Yosei's
                     // goes with its keyboard only by this). Down: it comes up.
                     Box(contentAlignment = Alignment.Center) {
@@ -280,11 +365,11 @@ internal fun ScreenQuickRow(
                 }
 
                 AnimatedVisibility(
-                    live.keyboardCovers,
+                    live.keyboardCovers && (keyboardUp || live.localInputShown || onHide == null),
                     enter = fadeIn(tween(200, easing = Motion.enter)) + scaleIn(tween(200, easing = Motion.enter), initialScale = 0.9f),
                     exit = fadeOut(tween(150, easing = Motion.enter)),
                 ) { ScreenEndSwitch(live) }
-                if (!live.keyboardCovers && onHide != null && !keyboardUp) {
+                if (!live.keyboardCovers && onHide != null && !keyboardUp && !live.localInputShown) {
                     Box(
                         Modifier.size(ScreenQuick.HEIGHT).quickGlass(CircleShape)
                             .pressable {
@@ -312,7 +397,7 @@ internal fun ScreenQuickRow(
 private fun quickGroups(live: ScreenLiveModel): List<List<ScreenQuickKey>> {
     val front = ScreenWindowOrb.front(live.windowChoices)
     val context = front?.let { ScreenQuickContext.of(it.bundleId, it.app) } ?: ScreenQuickContext.Other
-    return ScreenQuickKeys.groups(context, windows = live.windowCloseKind == "windows")
+    return ScreenQuickKeys.groups(context, platform = live.resolvedShortcutPlatform)
 }
 
 // MARK: - Pieces
@@ -333,9 +418,16 @@ private fun QuickKey(live: ScreenLiveModel, k: ScreenQuickKey) {
     }
 }
 
-/** A button of the row's own (paste, more keys, the keyboard). */
+/** A button of the row's own (paste, local input, more keys, the keyboard). */
 @Composable
-private fun QuickButton(symbol: String, label: String, enabled: Boolean = true, tag: String? = null, onClick: () -> Unit) {
+private fun QuickButton(
+    symbol: String,
+    label: String,
+    enabled: Boolean = true,
+    tint: Color = Theme.Text.primary,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier.alpha(if (enabled) 1f else 0.4f)
             .pressable(enabled = enabled, scale = 0.94f, onClick = onClick)
@@ -343,7 +435,7 @@ private fun QuickButton(symbol: String, label: String, enabled: Boolean = true, 
             .semanticsLabel(label)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         contentAlignment = Alignment.Center,
-    ) { Sym(symbol, IosFont.footnote.semibold, Theme.Text.primary) }
+    ) { Sym(symbol, IosFont.footnote.semibold, tint) }
 }
 
 /** ⌘ ⌃ ⌥ ⇧ in the row: lit while held for the next key, filled while locked. */

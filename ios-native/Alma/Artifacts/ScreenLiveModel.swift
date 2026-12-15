@@ -391,6 +391,72 @@ final class ScreenLiveModel: Identifiable {
     /// The shown monitor's workspaces (a Linux desktop on Hyprland or Sway);
     /// empty where there are none to switch.
     private(set) var workspaces: [ScreenWorkspace] = []
+    /// Host OS reported by status ("darwin", "windows", "linux"); nil on older servers.
+    private(set) var hostPlatform: String?
+    /// Host Linux desktop/compositor hint ("omarchy", "hyprland", "sway", "niri", "gnome", "kde").
+    private(set) var hostDesktop: String?
+
+    /// Display scaling mode (Fit / Fill / 1:1), persisted locally.
+    static let scaleModeKey = ScreenScaleMode.key
+    var scaleMode: ScreenScaleMode = UserDefaults.standard.string(forKey: ScreenScaleMode.key)
+        .flatMap(ScreenScaleMode.init) ?? .fit {
+        didSet {
+            guard scaleMode != oldValue else { return }
+            UserDefaults.standard.set(scaleMode.rawValue, forKey: Self.scaleModeKey)
+        }
+    }
+
+    /// Bumped whenever the view should re-center at 1× for the active scale mode.
+    var zoomResetNonce = 0
+
+    func setScaleMode(_ mode: ScreenScaleMode) {
+        guard scaleMode != mode else { return }
+        scaleMode = mode
+    }
+
+    func cycleScaleMode() {
+        scaleMode = scaleMode.next
+    }
+
+    func resetZoom() {
+        zoomResetNonce &+= 1
+    }
+
+    /// User-selected shortcut preset (Auto / macOS / Windows / Linux · Omarchy), persisted locally.
+    var shortcutPreset: ScreenShortcutPreset = UserDefaults.standard.string(forKey: ScreenShortcutPreset.key)
+        .flatMap(ScreenShortcutPreset.init) ?? .auto {
+        didSet {
+            guard shortcutPreset != oldValue else { return }
+            UserDefaults.standard.set(shortcutPreset.rawValue, forKey: ScreenShortcutPreset.key)
+        }
+    }
+
+    func setShortcutPreset(_ preset: ScreenShortcutPreset) {
+        guard shortcutPreset != preset else { return }
+        shortcutPreset = preset
+    }
+
+    /// Resolved shortcut platform for `ScreenQuickRow` and `ScreenMoreKeys`.
+    var resolvedShortcutPlatform: ScreenShortcutPlatform {
+        shortcutPreset.resolve(
+            hostPlatform: hostPlatform,
+            hostDesktop: hostDesktop,
+            windowCloseKind: windowCloseKind,
+            hasWorkspaces: !workspaces.isEmpty,
+            typeToUnlock: typeToUnlock
+        )
+    }
+
+    /// Detected host platform (ignoring manual preset override), for Auto label hints.
+    var detectedShortcutPlatform: ScreenShortcutPlatform {
+        ScreenShortcutPreset.auto.resolve(
+            hostPlatform: hostPlatform,
+            hostDesktop: hostDesktop,
+            windowCloseKind: windowCloseKind,
+            hasWorkspaces: !workspaces.isEmpty,
+            typeToUnlock: typeToUnlock
+        )
+    }
 
     // Window targets: the phone may watch and drive one app's window
     // instead of the whole desktop (`?window=` on the socket). Input
@@ -622,8 +688,19 @@ final class ScreenLiveModel: Identifiable {
     /// go with it.
     var fullBarShown = DevFlags.screenChrome
 
-    /// The phone's keyboard is up, typing on the computer.
-    var keyboardShown = false
+    /// The phone's keyboard is up, typing on the computer directly.
+    var keyboardShown = false {
+        didSet { if keyboardShown && localInputShown { localInputShown = false } }
+    }
+    /// Bottom local text input bar is open for composing/editing before sending.
+    static let localInputEnterKey = "screen.localInputSendEnter"
+    var localInputShown = false {
+        didSet { if localInputShown && keyboardShown { keyboardShown = false } }
+    }
+    /// Unsent draft held in the bottom local text input bar.
+    var localInputDraft = ""
+    /// True while either the direct keyboard or local text input bar is open.
+    var anyKeyboardShown: Bool { keyboardShown || localInputShown }
     /// The keyboard over the picture's bottom: which end of the computer's
     /// screen shows above it. Its bottom, where a chat's or a terminal's
     /// field sits, unless the click that brought the keyboard was up top;
@@ -655,7 +732,14 @@ final class ScreenLiveModel: Identifiable {
 
     /// The keyboard button: open or close it by hand.
     func toggleKeyboard() {
+        if !keyboardShown { localInputShown = false }
         keyboardShown.toggle()
+    }
+
+    /// Toggle the bottom local text input bar (mutually exclusive with direct typing).
+    func toggleLocalInput() {
+        if !localInputShown { keyboardShown = false }
+        localInputShown.toggle()
     }
 
     private func noteFocus(_ json: JSONValue) {
@@ -681,8 +765,9 @@ final class ScreenLiveModel: Identifiable {
     /// sliver of the picture (Discord: jym's video). Raised again by hand
     /// sideways, it stays.
     func screenResized() {
-        guard keyboardShown, !Self.roomForKeyboard else { return }
+        guard anyKeyboardShown, !Self.roomForKeyboard else { return }
         keyboardShown = false
+        localInputShown = false
     }
 
     private func sendMouseMode() {
@@ -971,6 +1056,7 @@ final class ScreenLiveModel: Identifiable {
         targetPickerOn = host
         // The picker covers the keys; the phone's keyboard goes with them.
         keyboardShown = false
+        localInputShown = false
         requestWindows()
     }
 
@@ -1157,6 +1243,7 @@ final class ScreenLiveModel: Identifiable {
         Log.view.info("screen: window wall shown")
         windowWallOn = true
         keyboardShown = false
+        localInputShown = false
         requestWindows()
     }
 
@@ -1355,6 +1442,7 @@ final class ScreenLiveModel: Identifiable {
         autoUnlockTried = false
         dictation.cancel()
         keyboardShown = false
+        localInputShown = false
         focusSecure = false
     }
 
@@ -1745,6 +1833,9 @@ final class ScreenLiveModel: Identifiable {
                 displays = list.compactMap(ScreenDisplayChoice.init)
             }
             if let m = json["mode"]?.string { mode = m }
+            if let p = json["platform"]?.string, !p.isEmpty { hostPlatform = p }
+            if let d = json["desktop"]?.string, !d.isEmpty { hostDesktop = d }
+            else if json["platform"] != nil { hostDesktop = nil }
             unlockAtComputer = bound && (json["unlockAtComputer"]?.bool ?? false)
             typeToUnlock = unlockAtComputer && (json["typeToUnlock"]?.bool ?? false)
             // A Linux lock screen the computer types the password into
@@ -2706,6 +2797,21 @@ final class ScreenLiveModel: Identifiable {
             return
         }
         send(["type": "text", "text": .string(text)])
+    }
+
+    /// Sends composed text from the bottom local input bar cleanly, bypassing
+    /// any held bar modifiers and translating line breaks into Enter presses.
+    func sendLocalText(_ text: String, pressEnter: Bool) {
+        let actions = ScreenLocalInput.actions(for: text, pressEnter: pressEnter)
+        guard !actions.isEmpty else { return }
+        for action in actions {
+            switch action {
+            case .text(let s):
+                send(["type": "text", "text": .string(s)])
+            case .enter:
+                send(["type": "key", "key": "Enter"])
+            }
+        }
     }
 
     /// A key or combo in the helper's spelling: "Enter", "Escape", "cmd+c", "up".
