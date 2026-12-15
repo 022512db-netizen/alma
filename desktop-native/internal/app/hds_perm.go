@@ -71,6 +71,104 @@ func hdsPermTip(mode string) string {
 	return i18n.T("herdr.permission.askTip", "Ask every time · Click to switch")
 }
 
+// hdsPanePermAgent returns the supported agent kind whose remembered permission
+// mode should be updated when switching p. Checks p.Agent before p.SessionAgent
+// so omp (whose session record reports "pi") saves under "omp".
+func hdsPanePermAgent(p herdr.Pane) herdr.AgentKind {
+	if herdr.SupportsPermissionMode(p.Agent) {
+		return herdr.AgentKind(p.Agent)
+	}
+	if p.Disconnected != nil && herdr.SupportsPermissionMode(p.Disconnected.Agent) {
+		return herdr.AgentKind(p.Disconnected.Agent)
+	}
+	if p.Sleeping && herdr.SupportsPermissionMode(p.SessionAgent) {
+		return herdr.AgentKind(p.SessionAgent)
+	}
+	return ""
+}
+
+func hdsChatPanePermAgent(p herdr.ChatPane) herdr.AgentKind {
+	if herdr.SupportsPermissionMode(p.Agent) {
+		return herdr.AgentKind(p.Agent)
+	}
+	if p.Disconnected != nil && herdr.SupportsPermissionMode(p.Disconnected.Agent) {
+		return herdr.AgentKind(p.Disconnected.Agent)
+	}
+	if p.Sleeping && herdr.SupportsPermissionMode(p.SessionAgent) {
+		return herdr.AgentKind(p.SessionAgent)
+	}
+	return ""
+}
+
+// hdsRememberPermMode persists the user's last permission mode choice for agent
+// in herdr.launch.<agent> so new chats of that agent start in the same mode.
+func hdsRememberPermMode(agent herdr.AgentKind, mode string) {
+	if !herdr.SupportsPermissionMode(string(agent)) {
+		return
+	}
+	if mode != herdr.PermissionModeAsk && mode != herdr.PermissionModeBypass {
+		return
+	}
+	var pref hdsLaunchPref
+	artPrefGet(hdsLaunchPrefKey(agent), &pref)
+	pref.PermissionMode = mode
+	artPrefSet(hdsLaunchPrefKey(agent), pref)
+}
+
+// hdsSavedPermMode returns the remembered permission mode ("ask" | "bypass")
+// for agent, or "" when none has been saved.
+func hdsSavedPermMode(agent herdr.AgentKind) string {
+	if !herdr.SupportsPermissionMode(string(agent)) {
+		return ""
+	}
+	var pref hdsLaunchPref
+	if !artPrefGet(hdsLaunchPrefKey(agent), &pref) {
+		return ""
+	}
+	if pref.PermissionMode == herdr.PermissionModeAsk || pref.PermissionMode == herdr.PermissionModeBypass {
+		return pref.PermissionMode
+	}
+	return ""
+}
+
+// hdsRememberPerm saves agent's chosen permission mode and refreshes an open,
+// untouched new-chat composer for the same agent.
+func (a *App) hdsRememberPerm(agent herdr.AgentKind, mode string) {
+	hdsRememberPermMode(agent, mode)
+	if a != nil && a.hds.creating != nil && a.hds.creating.agent == agent && !a.hds.creating.permTouched &&
+		(mode == herdr.PermissionModeAsk || mode == herdr.PermissionModeBypass) {
+		a.hds.creating.permSaved = mode
+		a.hds.creating.permRestored = true
+		a.hds.creating.permMode = mode
+	}
+}
+
+// resolvePermMode returns the effective permission mode to pass when launching
+// cr: explicit choice on this page, else remembered per-agent choice, else any
+// already-resolved default on cr or its fetched launch options.
+func (cr *hdsCreating) resolvePermMode() string {
+	if cr == nil || !herdr.SupportsPermissionMode(string(cr.agent)) {
+		return ""
+	}
+	if !cr.permRestored {
+		cr.permRestored = true
+		cr.permSaved = hdsSavedPermMode(cr.agent)
+	}
+	if cr.permTouched && (cr.permMode == herdr.PermissionModeAsk || cr.permMode == herdr.PermissionModeBypass) {
+		return cr.permMode
+	}
+	if cr.permSaved != "" {
+		return cr.permSaved
+	}
+	if cr.permMode == herdr.PermissionModeAsk || cr.permMode == herdr.PermissionModeBypass {
+		return cr.permMode
+	}
+	if cr.launch != nil && cr.launch.opts.DefaultPermissionMode != "" {
+		return cr.launch.opts.DefaultPermissionMode
+	}
+	return ""
+}
+
 // hdsPermPopoverBody renders the 2-tier permission selector inside a popover.
 func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName string, sleeping, isNew, busy bool, onPick func(mode string)) {
 	ui.Column(c.Key("perm-pop")).FillWidth().Padding(4, 4).Gap(1).Children(func() {
@@ -169,6 +267,7 @@ func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			hdsPermPopoverBody(c, p, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
 				s.permPop.open = false
 				s.permPopID = ""
+				a.hdsRememberPerm(hdsPanePermAgent(pane), next)
 				if next != mode && store != nil {
 					store.SetPermissionMode(pane, next)
 				}
@@ -205,6 +304,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 			}
 			if item.Clicked() && open && !busy {
 				s.ctxMenu, s.ctxSubOpen = nil, ""
+				a.hdsRememberPerm(hdsPanePermAgent(pane), mode)
 				if mode != cur {
 					sel.Store.SetPermissionMode(pane, mode)
 				}
@@ -254,6 +354,7 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 	a.cmpCard(c, p, b, &ps.permPop, 228, 6, func(_ ui.Element) {
 		hdsPermPopoverBody(c, p, mode, pane.AgentName(), pane.Sleeping, false, busy, func(next string) {
 			ps.permPop.open = false
+			a.hdsRememberPerm(hdsChatPanePermAgent(pane), next)
 			if next != mode {
 				a.hdcSetPermissionMode(ps.sel, next)
 			}
@@ -262,13 +363,19 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 }
 
 // hdsLazyPermChip renders the per-chat permission tier picker on a new
-// Claude Code / Codex chat before its first message is sent.
+// coding agent chat before its first message is sent.
 func (a *App) hdsLazyPermChip(c *ui.Context, p *theme.Palette, cr *hdsCreating, l *hdsLaunch) {
 	if cr == nil || !herdr.SupportsPermissionMode(string(cr.agent)) {
 		return
 	}
+	if !cr.permRestored {
+		cr.permRestored = true
+		cr.permSaved = hdsSavedPermMode(cr.agent)
+	}
 	if !cr.permTouched {
-		if l != nil && l.opts.DefaultPermissionMode != "" {
+		if cr.permSaved != "" {
+			cr.permMode = cr.permSaved
+		} else if l != nil && l.opts.DefaultPermissionMode != "" {
 			cr.permMode = l.opts.DefaultPermissionMode
 		} else if cr.permMode == "" {
 			cr.permMode = herdr.DefaultPermissionMode()
@@ -308,6 +415,7 @@ func (a *App) hdsLazyPermChip(c *ui.Context, p *theme.Palette, cr *hdsCreating, 
 			cr.permPop.open = false
 			cr.permMode = next
 			cr.permTouched = true
+			a.hdsRememberPerm(cr.agent, next)
 		})
 	})
 }

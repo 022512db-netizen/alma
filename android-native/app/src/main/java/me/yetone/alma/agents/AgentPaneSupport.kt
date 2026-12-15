@@ -78,9 +78,16 @@ private val PERMISSION_MODE_AGENTS = setOf(
     "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
 )
 
+/** The supported agent kind whose remembered permission mode applies to this pane.
+ *  Checks [HerdrPane.agent] before [HerdrPane.sessionAgent] so `omp` (whose session
+ *  reports `pi`) saves under `omp`. */
+val HerdrPane.permissionAgentKind: String?
+    get() = (agent?.takeIf { it in PERMISSION_MODE_AGENTS }
+        ?: if (sleeping) sessionAgent?.takeIf { it in PERMISSION_MODE_AGENTS } else null)
+
 /** Whether this pane's agent supports per-pane permission levels. */
 val HerdrPane.supportsPermissionMode: Boolean
-    get() = (agent ?: if (sleeping) sessionAgent else null) in PERMISSION_MODE_AGENTS
+    get() = permissionAgentKind != null
 
 /** Whether the user can change this pane's permission level right now. */
 val HerdrPane.canSetPermission: Boolean

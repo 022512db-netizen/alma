@@ -294,22 +294,36 @@ struct AgentLaunch: Equatable, Sendable {
     }
 }
 
-/// The model and level a new chat of one agent starts on, remembered per
-/// agent (UserDefaults `herdr.launch.<agent>`); nil is the agent's own
-/// default (no flag).
+/// The model, level, and permission mode a new chat of one agent starts on,
+/// remembered per agent (UserDefaults `herdr.launch.<agent>`); nil defers to
+/// the agent's own / host default.
 struct AgentLaunchPick: Codable, Equatable, Sendable {
     var model: String?
     var effort: String?
     /// The model was typed in, not picked from the host's list: kept even
     /// where the host doesn't list it.
     var custom = false
+    /// Remembered per-agent permission mode ("ask" or "bypass"); nil defers to the host default.
+    var permissionMode: String? = nil
 
     static func key(_ agent: String) -> String { "herdr.launch.\(agent)" }
 
     static func saved(_ agent: String, in defaults: UserDefaults = .standard) -> AgentLaunchPick {
         guard let data = defaults.data(forKey: key(agent)),
-              let pick = try? JSONDecoder().decode(AgentLaunchPick.self, from: data) else { return AgentLaunchPick() }
+              var pick = try? JSONDecoder().decode(AgentLaunchPick.self, from: data) else { return AgentLaunchPick() }
+        if let pm = pick.permissionMode, pm != "ask" && pm != "bypass" { pick.permissionMode = nil }
         return pick
+    }
+
+    static func savedPermissionMode(for agent: String, in defaults: UserDefaults = .standard) -> String? {
+        saved(agent, in: defaults).permissionMode
+    }
+
+    static func savePermissionMode(_ mode: String, for agent: String, in defaults: UserDefaults = .standard) {
+        guard mode == "ask" || mode == "bypass", HerdrPane.permissionModeAgents.contains(agent) else { return }
+        var pick = saved(agent, in: defaults)
+        pick.permissionMode = mode
+        pick.save(agent, in: defaults)
     }
 
     func save(_ agent: String, in defaults: UserDefaults = .standard) {
@@ -332,6 +346,7 @@ struct AgentLaunchPick: Codable, Equatable, Sendable {
             out.custom = false
         }
         if let e = effort, !launch.efforts(for: out.model).contains(e) { out.effort = nil }
+        if let pm = permissionMode, pm != "ask" && pm != "bypass" { out.permissionMode = nil }
         return out
     }
 }
@@ -352,12 +367,16 @@ final class AgentLaunchPicker {
     @ObservationIgnored private let loadFull: (() async -> AgentLaunch?)?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var touched = false
+    @ObservationIgnored private var permTouched = false
 
     init(agent: AgentKind, defaults: UserDefaults = .standard, launch: AgentLaunch? = nil, load: (() async -> AgentLaunch?)? = nil, loadFull: (() async -> AgentLaunch?)? = nil) {
         self.agent = agent
         self.defaults = defaults
         self.load = load
         self.loadFull = loadFull
+        let savedPerm = AgentLaunchPick.savedPermissionMode(for: agent.rawValue, in: defaults)
+        self.permissionMode = savedPerm
+        self.pick.permissionMode = savedPerm
         if let launch { took(launch) }
     }
 
@@ -380,8 +399,14 @@ final class AgentLaunchPicker {
         let norm = agent == .agy ? l.agyLaunchNormalized() : l
         if norm.loading, let prev = launch, !prev.models.isEmpty, norm.models.isEmpty { return }
         launch = norm
-        guard !touched else { return }
         var saved = AgentLaunchPick.saved(agent.rawValue, in: defaults)
+        if !permTouched {
+            permissionMode = saved.permissionMode
+        }
+        guard !touched else {
+            if !permTouched { pick.permissionMode = permissionMode }
+            return
+        }
         if agent == .agy, let m = saved.model, norm.model(m) == nil {
             let (base, lv) = AgentPickerState.agySplit(m)
             if norm.model(base) != nil {
@@ -389,7 +414,9 @@ final class AgentLaunchPicker {
                 if saved.effort == nil, let lv { saved.effort = lv }
             }
         }
-        pick = saved.applied(to: norm)
+        var restored = saved.applied(to: norm)
+        if permTouched { restored.permissionMode = permissionMode }
+        pick = restored
     }
 
     var supportsPermissionMode: Bool { true }
@@ -466,14 +493,19 @@ final class AgentLaunchPicker {
 
     func choose(permissionMode mode: String) {
         guard supportsPermissionMode, mode == "ask" || mode == "bypass" else { return }
+        permTouched = true
         permissionMode = mode
+        pick.permissionMode = mode
+        AgentLaunchPick.savePermissionMode(mode, for: agent.rawValue, in: defaults)
     }
 
     private func set(_ next: AgentLaunchPick) {
         touched = true
-        guard next != pick else { return }
-        pick = next
-        next.save(agent.rawValue, in: defaults)
+        var updated = next
+        updated.permissionMode = permissionMode ?? AgentLaunchPick.savedPermissionMode(for: agent.rawValue, in: defaults)
+        guard updated != pick else { return }
+        pick = updated
+        updated.save(agent.rawValue, in: defaults)
     }
 }
 

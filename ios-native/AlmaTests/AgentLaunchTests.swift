@@ -500,4 +500,48 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: [], agent: .devin), ["--permission-mode", "auto"])
         XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .amp), ["--dangerously-allow-all"])
     }
+
+    func testPermissionModeIsRememberedPerAgentAndSurvivesModelChanges() {
+        let d = defaults()
+        let ompLaunch = AgentLaunch(json("""
+        {"models":[{"id":"auto/gemini-4-neon","label":"Gemini 4 Neon"}],"efforts":["low","high"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"defaultPermissionMode":"ask"}
+        """))
+        let claudeLaunch = AgentLaunch(json("""
+        {"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"ask"}
+        """))
+
+        // Picking permission mode on a new chat persists it per agent.
+        let p1 = AgentLaunchPicker(agent: .omp, defaults: d, launch: ompLaunch)
+        XCTAssertNil(p1.permissionMode)
+        XCTAssertEqual(p1.effectivePermissionMode, "ask")
+        p1.choose(model: "auto/gemini-4-neon")
+        p1.choose(permissionMode: "bypass")
+        XCTAssertEqual(AgentLaunchPick.savedPermissionMode(for: "omp", in: d), "bypass")
+        XCTAssertNil(AgentLaunchPick.savedPermissionMode(for: "claude", in: d))
+
+        // Next new omp chat restores "bypass" even when host defaultPermissionMode is "ask".
+        let p2 = AgentLaunchPicker(agent: .omp, defaults: d, launch: ompLaunch)
+        XCTAssertEqual(p2.permissionMode, "bypass")
+        XCTAssertEqual(p2.effectivePermissionMode, "bypass")
+        XCTAssertEqual(p2.pick.model, "auto/gemini-4-neon")
+
+        // Resetting model back to default keeps the remembered permission mode.
+        p2.choose(model: nil)
+        XCTAssertEqual(AgentLaunchPick.savedPermissionMode(for: "omp", in: d), "bypass")
+
+        // Other agents stay unaffected.
+        let c1 = AgentLaunchPicker(agent: .claude, defaults: d, launch: claudeLaunch)
+        XCTAssertNil(c1.permissionMode)
+        XCTAssertEqual(c1.effectivePermissionMode, "ask")
+
+        // Running omp pane (whose agent_session reports "pi") resolves permissionAgentKind to "omp".
+        let ompPane = HerdrPane(json("""
+        {"pane_id":"p-omp","workspace_id":"w1","tab_id":"t1","agent":"omp","agent_session":{"agent":"pi","kind":"file","value":"/tmp/s.jsonl"},"permission_mode":"bypass"}
+        """))!
+        XCTAssertEqual(ompPane.permissionAgentKind, "omp")
+        AgentLaunchPick.savePermissionMode("ask", for: ompPane.permissionAgentKind!, in: d)
+        let p3 = AgentLaunchPicker(agent: .omp, defaults: d, launch: ompLaunch)
+        XCTAssertEqual(p3.permissionMode, "ask")
+        XCTAssertEqual(p3.effectivePermissionMode, "ask")
+    }
 }

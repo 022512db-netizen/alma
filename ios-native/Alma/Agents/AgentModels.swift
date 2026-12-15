@@ -348,10 +348,17 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
     ]
 
+    /// The supported agent kind whose remembered permission mode applies to this pane.
+    /// Checks `agent` before `sessionAgent` so `omp` (whose session reports `pi`) saves under `omp`.
+    var permissionAgentKind: String? {
+        if let a = agent, Self.permissionModeAgents.contains(a) { return a }
+        if sleeping, let a = sessionAgent, Self.permissionModeAgents.contains(a) { return a }
+        return nil
+    }
+
     /// Whether this pane's agent supports per-pane permission levels.
     var supportsPermissionMode: Bool {
-        guard let kind = agent ?? (sleeping ? sessionAgent : nil) else { return false }
-        return Self.permissionModeAgents.contains(kind)
+        permissionAgentKind != nil
     }
 
     /// Whether the user can switch this pane's permission level right now.

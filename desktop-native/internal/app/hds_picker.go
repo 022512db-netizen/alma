@@ -64,9 +64,10 @@ type hdsPickerView struct {
 
 // hdsLaunchPref is what's remembered of an agent's last pick.
 type hdsLaunchPref struct {
-	Model  string   `json:"model,omitempty"`
-	Effort string   `json:"effort,omitempty"`
-	Recent []string `json:"recent,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Effort         string   `json:"effort,omitempty"`
+	PermissionMode string   `json:"permissionMode,omitempty"`
+	Recent         []string `json:"recent,omitempty"`
 }
 
 func hdsLaunchPrefKey(agent herdr.AgentKind) string { return "herdr.launch." + string(agent) }

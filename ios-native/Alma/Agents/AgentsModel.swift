@@ -795,6 +795,9 @@ final class AgentsModel {
     /// /api/herdr/permission-mode and reuse `restarts[pane.id]` for status.
     func setPermissionMode(_ pane: HerdrPane, mode: String) {
         guard pane.canSetPermission, mode == "ask" || mode == "bypass" else { return }
+        if let kind = pane.permissionAgentKind {
+            AgentLaunchPick.savePermissionMode(mode, for: kind)
+        }
         guard pane.effectivePermissionMode != mode else { return }
         let id = pane.id
         let name = pane.agentName
@@ -1238,7 +1241,9 @@ final class AgentsModel {
     private func start(_ agent: AgentKind, in paneID: String) {
         Task {
             do {
-                _ = try await startAndWait(agent, in: paneID, fallbackOnTimeout: true)
+                let savedPerm = AgentLaunchPick.savedPermissionMode(for: agent.rawValue)
+                let startArgs = AgentLaunch.applyPermissionMode(savedPerm, to: [], agent: agent)
+                _ = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: savedPerm, fallbackOnTimeout: true)
             } catch {
                 startFailures[paneID] = (error as? AgentError)?.message ?? error.localizedDescription
             }

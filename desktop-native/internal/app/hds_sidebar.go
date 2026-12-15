@@ -946,9 +946,9 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 		}
 		return
 	}
-	freshCwd := cwd
+	freshCwd, permMode := cwd, hdsSavedPermMode(agent)
 	go func() {
-		id, err := st.NewAgentTab(a.ctx, ws, cwd, agent, false)
+		id, err := st.NewAgentTabWithPerm(a.ctx, ws, cwd, agent, false, permMode)
 		a.update(func() {
 			s.starting = false
 			if err != nil {

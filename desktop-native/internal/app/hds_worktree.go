@@ -180,9 +180,11 @@ type hdsCreating struct {
 	pinBottom    bool
 	draft        *hdcDraft
 	ps           *hdcPaneSt
-	permMode    string
-	permTouched bool
-	permPop     cmpHover
+	permMode     string
+	permSaved    string
+	permRestored bool
+	permTouched  bool
+	permPop      cmpHover
 	// launch: the model and thinking level the first send starts the agent
 	// on (hds_launch.go); pane: a shell already open to start it in (a new
 	// workspace's first) instead of a new tab.
@@ -260,7 +262,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 		cr.draft.sending = true
 	}
 	lazy, prompt, typed, atts := cr.lazy, cr.pending, cr.pendingTyped, cr.pendingAtts
-	launch, pane := cr.launch.Args(), cr.pane
+	launch, pane, permMode := cr.launch.Args(), cr.pane, cr.resolvePermMode()
 	onStep := func(st herdr.WorktreeStep) {
 		a.update(func() {
 			if cr.busy && cr.attempt == attempt && len(cr.log) < 16 {
@@ -280,13 +282,13 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 		if lazy {
 			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 			if pane != "" {
-				id, err = cr.store.StartPromptWithPermSteps(ctx, pane, cr.agent, prompt, cr.permMode, onStep, launch...)
+				id, err = cr.store.StartPromptWithPermSteps(ctx, pane, cr.agent, prompt, permMode, onStep, launch...)
 			} else {
-				id, err = cr.store.NewAgentTabPromptWithPermSteps(ctx, cr.ws, cr.cwd, cr.agent, worktree, prompt, cr.permMode, onStep, launch...)
+				id, err = cr.store.NewAgentTabPromptWithPermSteps(ctx, cr.ws, cr.cwd, cr.agent, worktree, prompt, permMode, onStep, launch...)
 			}
 			cancel()
 		} else {
-			id, err = cr.store.NewAgentTabSteps(a.ctx, cr.ws, cr.cwd, cr.agent, worktree, onStep)
+			id, err = cr.store.NewAgentTabStepsWithPerm(a.ctx, cr.ws, cr.cwd, cr.agent, worktree, permMode, onStep)
 		}
 		a.update(func() {
 			cr.busy = false

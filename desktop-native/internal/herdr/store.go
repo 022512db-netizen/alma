@@ -1042,6 +1042,12 @@ func (s *Store) NewAgentTab(ctx context.Context, ws Workspace, cwd string, agent
 	return s.NewAgentTabSteps(ctx, ws, cwd, agent, worktree, nil)
 }
 
+// NewAgentTabWithPerm is NewAgentTab with an explicit per-pane permission mode
+// override ("ask", "bypass", or "" for the global default).
+func (s *Store) NewAgentTabWithPerm(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, permMode string) (string, error) {
+	return s.NewAgentTabStepsWithPerm(ctx, ws, cwd, agent, worktree, permMode, nil)
+}
+
 func (s *Store) createTabSteps(ctx context.Context, ws Workspace, cwd string, worktree bool, onStep func(WorktreeStep)) (string, error) {
 	params := map[string]any{"workspace_id": ws.ID, "focus": false}
 	if cwd != "" {
@@ -1075,12 +1081,18 @@ func (s *Store) createTabSteps(ctx context.Context, ws Workspace, cwd string, wo
 // NewAgentTabSteps is NewAgentTab, with onStep hearing each step of making
 // the worktree as the host's Alma takes it (an older one says nothing).
 func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, onStep func(WorktreeStep)) (string, error) {
+	return s.NewAgentTabStepsWithPerm(ctx, ws, cwd, agent, worktree, "", onStep)
+}
+
+// NewAgentTabStepsWithPerm is NewAgentTabSteps with an explicit permission mode
+// override ("ask", "bypass", or "" for the global default).
+func (s *Store) NewAgentTabStepsWithPerm(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, permMode string, onStep func(WorktreeStep)) (string, error) {
 	paneID, err := s.createTabSteps(ctx, ws, cwd, worktree, onStep)
 	if err != nil || paneID == "" {
 		return paneID, err
 	}
 	if agent != "" {
-		go s.startAgent(agent, paneID)
+		go s.startAgentWithPerm(agent, paneID, permMode)
 	}
 	return paneID, nil
 }
@@ -1147,6 +1159,12 @@ func (s *Store) StartPromptWithPermSteps(ctx context.Context, paneID string, age
 // NewWorkspace opens a workspace in cwd and, when agent is set, starts it
 // in its first pane.
 func (s *Store) NewWorkspace(ctx context.Context, label, cwd string, agent AgentKind, extraDirs []string) (string, error) {
+	return s.NewWorkspaceWithPerm(ctx, label, cwd, agent, extraDirs, "")
+}
+
+// NewWorkspaceWithPerm is NewWorkspace with an explicit permission mode
+// override ("ask", "bypass", or "" for the global default).
+func (s *Store) NewWorkspaceWithPerm(ctx context.Context, label, cwd string, agent AgentKind, extraDirs []string, permMode string) (string, error) {
 	params := map[string]any{"focus": false}
 	if label != "" {
 		params["label"] = label
@@ -1166,7 +1184,7 @@ func (s *Store) NewWorkspace(ctx context.Context, label, cwd string, agent Agent
 		return "", nil
 	}
 	if agent != "" {
-		go s.startAgent(agent, paneID)
+		go s.startAgentWithPerm(agent, paneID, permMode)
 	}
 	s.waitForPane(ctx, paneID)
 	return paneID, nil
@@ -1250,10 +1268,20 @@ func (s *Store) startAgentWaitWithPerm(ctx context.Context, agent AgentKind, pan
 
 // StartAgent starts agent in the open shell paneID, the way a new tab's
 // is started.
-func (s *Store) StartAgent(agent AgentKind, paneID string) { s.startAgent(agent, paneID) }
+func (s *Store) StartAgent(agent AgentKind, paneID string) { s.startAgentWithPerm(agent, paneID, "") }
+
+// StartAgentWithPerm is StartAgent with an explicit permission mode override
+// ("ask", "bypass", or "" for the global default).
+func (s *Store) StartAgentWithPerm(agent AgentKind, paneID, permMode string) {
+	s.startAgentWithPerm(agent, paneID, permMode)
+}
 
 func (s *Store) startAgent(agent AgentKind, paneID string) {
-	if _, err := s.startAgentWait(context.Background(), agent, paneID, true); err != nil {
+	s.startAgentWithPerm(agent, paneID, "")
+}
+
+func (s *Store) startAgentWithPerm(agent AgentKind, paneID, permMode string) {
+	if _, err := s.startAgentWaitWithPerm(context.Background(), agent, paneID, true, permMode); err != nil {
 		startFailed(agent, paneID, err)
 	}
 }

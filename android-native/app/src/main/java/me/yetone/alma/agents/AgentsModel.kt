@@ -338,6 +338,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  and reuse [restarts] for live status. */
     fun setPermissionMode(pane: HerdrPane, mode: String) {
         if (!pane.canSetPermission || (mode != "ask" && mode != "bypass")) return
+        pane.permissionAgentKind?.let { AgentLaunchPrefs.savePermissionMode(it, mode) }
         if (pane.effectivePermissionMode == mode) return
         val id = pane.id
         val name = pane.agentName
@@ -1109,7 +1110,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private fun start(agent: AgentKind, paneID: String) {
         scope.launch {
             try {
-                startAndWait(agent, paneID, fallbackOnTimeout = true)
+                val savedPerm = AgentLaunchPrefs.loadPermissionMode(agent)
+                val startArgs = AgentLaunchCatalog.applyPermissionMode(savedPerm, emptyList(), agent)
+                startAndWait(agent, paneID, fallbackOnTimeout = true, args = startArgs, permissionMode = savedPerm)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

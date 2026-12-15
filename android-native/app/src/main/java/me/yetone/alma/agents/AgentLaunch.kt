@@ -65,17 +65,30 @@ data class AgentLaunchPick(
     /** The model was typed in, not picked from the list: kept even where
      *  the computer doesn't list it. */
     val custom: Boolean = false,
+    /** Remembered per-agent permission mode ("ask" or "bypass"); null defers to host default. */
+    val permissionMode: String? = null,
 ) {
-    val isDefault: Boolean get() = model == null && effort == null
+    val isDefault: Boolean get() = model == null && effort == null && permissionMode == null
 
-    fun encoded(): String = JsonValue.of("model" to model, "effort" to effort, "custom" to (if (custom) true else null)).text
+    fun encoded(): String = JsonValue.of(
+        "model" to model,
+        "effort" to effort,
+        "custom" to (if (custom) true else null),
+        "permissionMode" to permissionMode,
+    ).text
 
     companion object {
         fun decode(text: String?): AgentLaunchPick? {
             val j = text?.let { JsonValue.parse(it) } ?: return null
             if (j !is JsonValue.Obj) return null
             val model = j["model"]?.string?.takeIf { it.isNotBlank() }
-            return AgentLaunchPick(model, j["effort"]?.string?.takeIf { it.isNotBlank() }, custom = model != null && j["custom"]?.bool == true)
+            val perm = j["permissionMode"]?.string?.takeIf { it == "ask" || it == "bypass" }
+            return AgentLaunchPick(
+                model,
+                j["effort"]?.string?.takeIf { it.isNotBlank() },
+                custom = model != null && j["custom"]?.bool == true,
+                permissionMode = perm,
+            )
         }
     }
 }
@@ -215,7 +228,8 @@ data class AgentLaunchCatalog(
         if (saved == null) return AgentLaunchPick()
         val m = saved.model?.takeIf { canPickModel && validModelId(it) && (model(it) != null || saved.custom) }
         val effort = saved.effort?.takeIf { effortArgs != null && it in efforts(m) }
-        return AgentLaunchPick(m, effort, custom = m != null && saved.custom && model(m) == null)
+        val perm = saved.permissionMode?.takeIf { it == "ask" || it == "bypass" }
+        return AgentLaunchPick(m, effort, custom = m != null && saved.custom && model(m) == null, permissionMode = perm)
     }
 
     /** [pick] with [model] chosen: its level kept when the new model takes
@@ -223,7 +237,7 @@ data class AgentLaunchCatalog(
     fun withModel(pick: AgentLaunchPick, model: String?, custom: Boolean = false): AgentLaunchPick {
         val m = model?.takeIf { validModelId(it) }
         val effort = pick.effort?.takeIf { it in efforts(m) }
-        return AgentLaunchPick(m, effort, custom = m != null && custom && model(m) == null)
+        return AgentLaunchPick(m, effort, custom = m != null && custom && model(m) == null, permissionMode = pick.permissionMode)
     }
 
     /** The models in the picker's sections: those with no provider first,
@@ -330,9 +344,20 @@ object AgentLaunchPrefs {
 
     fun key(agent: AgentKind) = "herdr.launch." + agent.raw
 
+    fun keyForRaw(agentRaw: String) = "herdr.launch.$agentRaw"
+
     fun load(agent: AgentKind): AgentLaunchPick? = AgentLaunchPick.decode(store.get(key(agent)))
 
+    fun loadPermissionMode(agent: AgentKind): String? = load(agent)?.permissionMode
+
     fun save(agent: AgentKind, pick: AgentLaunchPick) = store.set(key(agent), if (pick.isDefault) null else pick.encoded())
+
+    fun savePermissionMode(agentRaw: String, mode: String) {
+        if (mode != "ask" && mode != "bypass") return
+        val k = keyForRaw(agentRaw)
+        val cur = AgentLaunchPick.decode(store.get(k)) ?: AgentLaunchPick()
+        store.set(k, cur.copy(permissionMode = mode).encoded())
+    }
 }
 
 /** What the brain menu by + and the model sheet work on
@@ -387,11 +412,12 @@ class AgentLaunchChoice(
     var pick by mutableStateOf(AgentLaunchPick())
         private set
     /** Explicit per-chat permission override ("ask" or "bypass"); null defers to the host default. */
-    var permissionMode by mutableStateOf<String?>(null)
+    var permissionMode by mutableStateOf<String?>(AgentLaunchPrefs.loadPermissionMode(agent))
         private set
     /** The user picked something here: an answer that arrives late doesn't
      *  overwrite it with the remembered one. */
     private var touched = false
+    private var permTouched = false
     private var loading = false
 
     override val canPickModel: Boolean get() = catalog?.canPickModel == true
@@ -442,12 +468,26 @@ class AgentLaunchChoice(
             try {
                 val c = fetch()?.let(::normalize) ?: return@launch
                 catalog = c
-                if (!touched) pick = restoreFor(c, AgentLaunchPrefs.load(agent))
+                val saved = AgentLaunchPrefs.load(agent)
+                if (!permTouched) permissionMode = saved?.permissionMode
+                if (!touched) {
+                    val restored = restoreFor(c, saved)
+                    pick = if (permTouched) restored.copy(permissionMode = permissionMode) else restored
+                } else if (!permTouched) {
+                    pick = pick.copy(permissionMode = permissionMode)
+                }
                 if (c.loading && fetchFull != null) {
                     val full = fetchFull.invoke()?.let(::normalize)
                     if (full != null) {
                         catalog = full
-                        if (!touched) pick = restoreFor(full, AgentLaunchPrefs.load(agent))
+                        val fullSaved = AgentLaunchPrefs.load(agent)
+                        if (!permTouched) permissionMode = fullSaved?.permissionMode
+                        if (!touched) {
+                            val restored = restoreFor(full, fullSaved)
+                            pick = if (permTouched) restored.copy(permissionMode = permissionMode) else restored
+                        } else if (!permTouched) {
+                            pick = pick.copy(permissionMode = permissionMode)
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -466,7 +506,8 @@ class AgentLaunchChoice(
         // later change to its config still counts.
         val current = c.current?.model
         val m = id?.takeUnless { current != null && (it.equals(current, ignoreCase = true) || c.listed(current)?.id == it) }
-        pick = c.withModel(pick, m, custom)
+        val perm = permissionMode ?: AgentLaunchPrefs.loadPermissionMode(agent)
+        pick = c.withModel(pick, m, custom).copy(permissionMode = perm)
         AgentLaunchPrefs.save(agent, pick)
     }
 
@@ -475,12 +516,18 @@ class AgentLaunchChoice(
         touched = true
         // Likewise the level it starts on anyway.
         val e = level?.takeIf { it in c.efforts(pick.model) }
-        pick = pick.copy(effort = e?.takeUnless { it == c.currentEffort(pick.model) })
+        val perm = permissionMode ?: AgentLaunchPrefs.loadPermissionMode(agent)
+        pick = pick.copy(effort = e?.takeUnless { it == c.currentEffort(pick.model) }, permissionMode = perm)
         AgentLaunchPrefs.save(agent, pick)
     }
 
     fun choosePermissionMode(mode: String) {
-        if (supportsPermissionMode && (mode == "ask" || mode == "bypass")) permissionMode = mode
+        if (supportsPermissionMode && (mode == "ask" || mode == "bypass")) {
+            permTouched = true
+            permissionMode = mode
+            pick = pick.copy(permissionMode = mode)
+            AgentLaunchPrefs.savePermissionMode(agent.raw, mode)
+        }
     }
 
     override var devOpen: String? = null
@@ -490,7 +537,9 @@ class AgentLaunchChoice(
     internal fun devSet(c: AgentLaunchCatalog, p: AgentLaunchPick? = null) {
         val norm = normalize(c)
         catalog = norm
-        pick = p ?: restoreFor(norm, AgentLaunchPrefs.load(agent))
+        val saved = AgentLaunchPrefs.load(agent)
+        if (!permTouched) permissionMode = p?.permissionMode ?: saved?.permissionMode
+        pick = p ?: restoreFor(norm, saved)
     }
 }
 

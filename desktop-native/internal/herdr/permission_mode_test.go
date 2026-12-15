@@ -147,6 +147,17 @@ func TestPerPaneLaunchPermOverrideBeatsGlobal(t *testing.T) {
 	if !slices.Equal(got, []string{"--approval-mode", "always-ask", "--model", "opus"}) || gotPerm != PermissionModeAsk {
 		t.Fatalf("omp ask override args=%v perm=%q", got, gotPerm)
 	}
+
+	// Non-chat agent tab launch (NewAgentTabWithPerm) also forwards remembered permission mode.
+	SetSkipPermissions(false)
+	store.StartAgentWithPerm("devin", "hc:t9", PermissionModeBypass)
+	mu.Lock()
+	got = append([]string(nil), startedArgs...)
+	gotPerm = startedPerm
+	mu.Unlock()
+	if !slices.Equal(got, []string{"--permission-mode", "dangerous"}) || gotPerm != PermissionModeBypass {
+		t.Fatalf("StartAgentWithPerm devin bypass args=%v perm=%q", got, gotPerm)
+	}
 }
 
 func TestStoreSetPermissionModePostsEndpoint(t *testing.T) {

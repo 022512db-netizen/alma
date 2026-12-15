@@ -342,8 +342,9 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		if chat {
 			start = ""
 		}
+		permMode := hdsSavedPermMode(agent)
 		go func() {
-			pane, err := st.NewWorkspace(a.ctx, label, folder, start, dirs)
+			pane, err := st.NewWorkspaceWithPerm(a.ctx, label, folder, start, dirs, permMode)
 			a.update(func() {
 				s.newWsBusy = false
 				if err != nil {
@@ -367,7 +368,7 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 				}
 				if !chat || ws == nil {
 					if chat {
-						go st.StartAgent(agent, pane)
+						go st.StartAgentWithPerm(agent, pane, permMode)
 					}
 					a.hdsOpenNewPane(host, pane)
 					return

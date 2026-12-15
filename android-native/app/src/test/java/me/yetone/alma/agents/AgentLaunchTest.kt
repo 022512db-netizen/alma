@@ -578,4 +578,46 @@ class AgentLaunchTest {
         assertEquals(listOf("--permission-mode", "auto"), AgentLaunchCatalog.applyPermissionMode("ask", emptyList(), AgentKind.Devin))
         assertEquals(listOf("--dangerously-allow-all"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.Amp))
     }
+
+    @Test fun permissionModeIsRememberedPerAgentAndSurvivesModelChanges() {
+        val ompCat = catalog("""{"models":[{"id":"auto/gemini-4-neon","label":"Gemini 4 Neon"}],"efforts":["low","high"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"defaultPermissionMode":"ask"}""")
+        val claudeCat = catalog("""{"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"ask"}""")
+
+        // Picking permission mode on a new chat persists it per agent.
+        val c1 = AgentLaunchChoice(AgentKind.Omp) { ompCat }
+        c1.devSet(ompCat)
+        assertNull(c1.permissionMode)
+        assertEquals("ask", c1.effectivePermissionMode)
+        c1.chooseModel("auto/gemini-4-neon")
+        c1.choosePermissionMode("bypass")
+        assertEquals("bypass", AgentLaunchPrefs.loadPermissionMode(AgentKind.Omp))
+        assertNull(AgentLaunchPrefs.loadPermissionMode(AgentKind.Claude))
+
+        // Next new omp chat restores "bypass" even when host defaultPermissionMode is "ask".
+        val c2 = AgentLaunchChoice(AgentKind.Omp) { ompCat }
+        assertEquals("bypass", c2.permissionMode)
+        c2.devSet(ompCat)
+        assertEquals("bypass", c2.permissionMode)
+        assertEquals("bypass", c2.effectivePermissionMode)
+        assertEquals("auto/gemini-4-neon", c2.pick.model)
+
+        // Resetting model back to default preserves remembered permission mode.
+        c2.chooseModel(null)
+        assertEquals("bypass", AgentLaunchPrefs.loadPermissionMode(AgentKind.Omp))
+
+        // Other agents stay unaffected.
+        val cl = AgentLaunchChoice(AgentKind.Claude) { claudeCat }
+        cl.devSet(claudeCat)
+        assertNull(cl.permissionMode)
+        assertEquals("ask", cl.effectivePermissionMode)
+
+        // Running omp pane (whose agent_session reports "pi") resolves permissionAgentKind to "omp".
+        val ompPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p-omp","workspace_id":"w1","tab_id":"t1","agent":"omp","agent_session":{"agent":"pi","kind":"file","value":"/tmp/s.jsonl"},"permission_mode":"bypass"}""")!!)!!
+        assertEquals("omp", ompPane.permissionAgentKind)
+        AgentLaunchPrefs.savePermissionMode(ompPane.permissionAgentKind!!, "ask")
+        val c3 = AgentLaunchChoice(AgentKind.Omp) { ompCat }
+        c3.devSet(ompCat)
+        assertEquals("ask", c3.permissionMode)
+        assertEquals("ask", c3.effectivePermissionMode)
+    }
 }
