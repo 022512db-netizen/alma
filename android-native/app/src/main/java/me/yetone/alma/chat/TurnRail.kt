@@ -164,7 +164,11 @@ private val Tick = 6.dp
 private val LitTick = 11.dp
 private val Swell = 18.dp
 private val Reach = 26.dp
-private val TouchWidth = 30.dp
+internal const val TURN_RAIL_TOUCH_WIDTH_DP = 30f
+private val TouchWidth = TURN_RAIL_TOUCH_WIDTH_DP.dp
+
+/** Whether the chat pane currently shows a TurnRail scrubber on its right edge. */
+internal val LocalHasTurnRail = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
 private val CardHeight = 112.dp
 /** At rest a long chat shows this many ticks, the page holding the one
  *  being read; the whole rail, packed close, only while held. Hundreds of

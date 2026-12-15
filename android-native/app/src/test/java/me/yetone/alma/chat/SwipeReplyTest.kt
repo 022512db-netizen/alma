@@ -23,74 +23,103 @@ class SwipeReplyTest {
         createdAt = Instant.EPOCH,
     )
 
-    // MARK: Edge-back exclusion
+    // MARK: Right-edge & TurnRail exclusion
 
-    @Test fun edgeBackZoneExcludesLeftBezel() {
-        assertTrue(SwipeReplyMetrics.isInEdgeBackZone(0f))
-        assertTrue(SwipeReplyMetrics.isInEdgeBackZone(12f))
-        assertTrue(SwipeReplyMetrics.isInEdgeBackZone(SwipeReplyMetrics.EDGE_EXCLUSION_DP - 0.1f))
-        assertFalse(SwipeReplyMetrics.isInEdgeBackZone(SwipeReplyMetrics.EDGE_EXCLUSION_DP))
-        assertFalse(SwipeReplyMetrics.isInEdgeBackZone(80f))
-        assertTrue(SwipeReplyMetrics.isInEdgeBackZone(35f, edgeInset = 40f))
-        assertFalse(SwipeReplyMetrics.isInEdgeBackZone(40f, edgeInset = 40f))
+    @Test fun rightEdgeAndTurnRailExclusion() {
+        val width = 412f
+
+        // Default right-edge bezel exclusion (28dp)
+        assertTrue(SwipeReplyMetrics.isInRightEdgeZone(width, width))
+        assertTrue(SwipeReplyMetrics.isInRightEdgeZone(width - SwipeReplyMetrics.EDGE_EXCLUSION_DP + 0.1f, width))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(width - SwipeReplyMetrics.EDGE_EXCLUSION_DP, width))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(200f, width))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(200f, 0f))
+
+        // Left side is not blocked by right-edge exclusion (LTR is rejected by direction gating)
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(10f, width))
+
+        // TurnRail widens trailing exclusion to cover TurnRail touch width (30dp)
+        val noRailRight = SwipeReplyMetrics.rightEdgeInset(hasTurnRail = false)
+        val railRight = SwipeReplyMetrics.rightEdgeInset(hasTurnRail = true)
+        assertEquals(SwipeReplyMetrics.EDGE_EXCLUSION_DP, noRailRight, 0.001f)
+        assertEquals(maxOf(SwipeReplyMetrics.EDGE_EXCLUSION_DP, SwipeReplyMetrics.TURN_RAIL_EXCLUSION_DP), railRight, 0.001f)
+        assertTrue(railRight >= 30f)
+        assertTrue(SwipeReplyMetrics.isInRightEdgeZone(width - 29f, width, edgeInset = railRight))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(width - 29f, width, edgeInset = noRailRight))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(width - railRight, width, edgeInset = railRight))
+
+        // System gesture inset larger than default/TurnRail is respected
+        assertTrue(SwipeReplyMetrics.isInRightEdgeZone(width - 32f, width, edgeInset = 36f))
+        assertFalse(SwipeReplyMetrics.isInRightEdgeZone(width - 36f, width, edgeInset = 36f))
     }
 
-    // MARK: Horizontal vs vertical gating
+    // MARK: Horizontal vs vertical gating (right-to-left only)
 
-    @Test fun lockDecisionGating() {
-        // Sub-slop movement stays undecided.
+    @Test fun lockDecisionGatingRightToLeftOnly() {
+        // Sub-slop movement stays undecided (and exact negative slop stays undecided so inner scrollers claim first).
         assertEquals(SwipeReplyMetrics.LockDecision.Undecided, SwipeReplyMetrics.evaluateLock(5f, 2f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Undecided, SwipeReplyMetrics.evaluateLock(-5f, 2f))
         assertEquals(SwipeReplyMetrics.LockDecision.Undecided, SwipeReplyMetrics.evaluateLock(0f, 8f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Undecided, SwipeReplyMetrics.evaluateLock(-SwipeReplyMetrics.ACTIVATION_SLOP_DP, 0f))
 
-        // Clear rightward intent locks horizontal.
-        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(16f, 0f))
-        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(20f, 10f))
-        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(20f, -10f))
+        // Clear right-to-left intent locks horizontal.
+        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(-16f, 0f))
+        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(-20f, 10f))
+        assertEquals(SwipeReplyMetrics.LockDecision.LockHorizontal, SwipeReplyMetrics.evaluateLock(-20f, -10f))
+
+        // Left-to-right swipe ALWAYS rejects at/past slop so system back / NavStack pop / sidebar gestures stay untouched.
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(SwipeReplyMetrics.ACTIVATION_SLOP_DP, 0f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(16f, 0f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(20f, 10f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(20f, -10f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(80f, 0f))
 
         // Vertical scroll (up or down) or 45-degree diagonal rejects so LazyColumn scroll wins.
         assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(0f, 16f))
         assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(0f, -16f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(-14f, 14f))
+        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(-14f, -13f))
         assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(14f, 14f))
-        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(14f, -12f))
-
-        // Leftward swipe rejects immediately past slop.
-        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(-14f, 0f))
-        assertEquals(SwipeReplyMetrics.LockDecision.Reject, SwipeReplyMetrics.evaluateLock(-18f, 3f))
     }
 
-    // MARK: Rubber-band physics & progress
+    // MARK: Rubber-band physics & progress (right-to-left only)
 
-    @Test fun visualOffsetLinearThenRubberBandedAndBounded() {
-        assertEquals(0f, SwipeReplyMetrics.visualOffset(-25f), 0.001f)
+    @Test fun visualOffsetLinearThenRubberBandedLeftwardAndZeroForRightward() {
+        // Positive (left-to-right) and zero produce zero offset.
         assertEquals(0f, SwipeReplyMetrics.visualOffset(0f), 0.001f)
-        assertEquals(24f, SwipeReplyMetrics.visualOffset(24f), 0.001f)
+        assertEquals(0f, SwipeReplyMetrics.visualOffset(25f), 0.001f)
+        assertEquals(0f, SwipeReplyMetrics.visualOffset(100f), 0.001f)
+
+        // Negative (right-to-left): 1:1 linear down to -TRIGGER_THRESHOLD_DP, then rubber-banded toward -MAX_TRANSLATION_DP.
+        assertEquals(-24f, SwipeReplyMetrics.visualOffset(-24f), 0.001f)
         assertEquals(
-            SwipeReplyMetrics.TRIGGER_THRESHOLD_DP,
-            SwipeReplyMetrics.visualOffset(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP),
+            -SwipeReplyMetrics.TRIGGER_THRESHOLD_DP,
+            SwipeReplyMetrics.visualOffset(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP),
             0.001f,
         )
 
-        val over1 = SwipeReplyMetrics.visualOffset(80f)
-        val over2 = SwipeReplyMetrics.visualOffset(200f)
-        val huge = SwipeReplyMetrics.visualOffset(5_000f)
+        val over1 = SwipeReplyMetrics.visualOffset(-80f)
+        val over2 = SwipeReplyMetrics.visualOffset(-200f)
+        val huge = SwipeReplyMetrics.visualOffset(-5_000f)
 
-        assertTrue(over1 > SwipeReplyMetrics.TRIGGER_THRESHOLD_DP)
-        assertTrue(over2 > over1)
-        assertTrue(over1 < 80f)
-        assertTrue(over2 < SwipeReplyMetrics.MAX_TRANSLATION_DP)
-        assertTrue(huge < SwipeReplyMetrics.MAX_TRANSLATION_DP)
-        assertTrue(huge > SwipeReplyMetrics.MAX_TRANSLATION_DP - 0.2f)
+        assertTrue(over1 < -SwipeReplyMetrics.TRIGGER_THRESHOLD_DP)
+        assertTrue(over2 < over1)
+        assertTrue(over1 > -80f)
+        assertTrue(over2 > -SwipeReplyMetrics.MAX_TRANSLATION_DP)
+        assertTrue(huge > -SwipeReplyMetrics.MAX_TRANSLATION_DP)
+        assertTrue(huge < -SwipeReplyMetrics.MAX_TRANSLATION_DP + 0.2f)
     }
 
-    @Test fun progressClampsToUnitInterval() {
-        assertEquals(0f, SwipeReplyMetrics.progress(-10f), 0.001f)
+    @Test fun progressClampsToUnitIntervalForLeftwardAndZeroForRightward() {
+        assertEquals(0f, SwipeReplyMetrics.progress(100f), 0.001f)
+        assertEquals(0f, SwipeReplyMetrics.progress(10f), 0.001f)
         assertEquals(0f, SwipeReplyMetrics.progress(0f), 0.001f)
-        assertEquals(0.5f, SwipeReplyMetrics.progress(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP / 2f), 0.001f)
-        assertEquals(1f, SwipeReplyMetrics.progress(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP), 0.001f)
-        assertEquals(1f, SwipeReplyMetrics.progress(200f), 0.001f)
+        assertEquals(0.5f, SwipeReplyMetrics.progress(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP / 2f), 0.001f)
+        assertEquals(1f, SwipeReplyMetrics.progress(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP), 0.001f)
+        assertEquals(1f, SwipeReplyMetrics.progress(-200f), 0.001f)
     }
 
-    @Test fun badgeGeometryAndReduceMotion() {
+    @Test fun trailingBadgeGeometryAndReduceMotion() {
         // Normal bubble centers vertically regardless of touchY.
         assertEquals(30f, SwipeReplyMetrics.badgeCenterY(10f, 60f), 0.001f)
         // Tall bubble anchors near touchY, clamped inside margins.
@@ -112,47 +141,64 @@ class SwipeReplyTest {
         assertEquals(1f, SwipeReplyMetrics.badgeScale(0.2f, armed = false, reduceMotion = true), 0.001f)
         assertEquals(1f, SwipeReplyMetrics.badgeScale(1f, armed = true, reduceMotion = true), 0.001f)
 
-        // Leading badge center X moves smoothly into the gap without overlapping the bubble.
-        val cxAtTrigger = SwipeReplyMetrics.badgeCenterX(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP, 1f)
-        assertEquals(18f, cxAtTrigger, 0.001f)
-        assertTrue(cxAtTrigger + SwipeReplyMetrics.BADGE_SIZE_DP / 2f < SwipeReplyMetrics.TRIGGER_THRESHOLD_DP)
+        // Trailing badge center X moves cleanly into the right gap without overlapping the bubble.
+        val rowWidth = 360f
+        val trailingCx = SwipeReplyMetrics.badgeCenterX(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP, 1f, rowWidth)
+        assertEquals(rowWidth - 18f, trailingCx, 0.001f)
+        assertTrue(trailingCx - SwipeReplyMetrics.BADGE_SIZE_DP / 2f > rowWidth - SwipeReplyMetrics.TRIGGER_THRESHOLD_DP)
+
+        // Over-pull gently nudges the trailing badge deeper into the widened gap.
+        val insetOver = SwipeReplyMetrics.badgeCenterInset(-64f, 1f)
+        assertTrue(insetOver > 18f)
     }
 
-    // MARK: State machine (threshold, haptic, retreat / re-arm, cancel)
+    // MARK: State machine (right-to-left triggers, left-to-right never triggers)
 
-    @Test fun stateMachineThresholdHapticAndRetreatRearm() {
+    @Test fun stateMachineLeftSwipeThresholdHapticAndRetreatRearm() {
         val s = SwipeReplyState()
 
         // Inactive updates do nothing.
-        assertFalse(s.update(100f))
+        assertFalse(s.update(-100f))
         assertFalse(s.armed)
 
         s.begin()
         assertTrue(s.active)
         assertFalse(s.armed)
 
-        // Below threshold: not armed, no haptic.
-        assertFalse(s.update(30f))
+        // Below threshold: negative visualOffset, not armed, no haptic.
+        assertFalse(s.update(-30f))
         assertFalse(s.armed)
+        assertEquals(-30f, s.visualOffset, 0.001f)
+        assertEquals(30f / SwipeReplyMetrics.TRIGGER_THRESHOLD_DP, s.progress, 0.001f)
 
-        // Cross threshold: arms and fires haptic ONCE.
-        assertTrue(s.update(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP))
+        // Cross negative threshold: arms and fires haptic ONCE.
+        assertTrue(s.update(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP))
+        assertTrue(s.armed)
+        assertEquals(-SwipeReplyMetrics.TRIGGER_THRESHOLD_DP, s.visualOffset, 0.001f)
+
+        // Continuing further left does not re-fire haptic, visualOffset rubber-bands negatively.
+        assertFalse(s.update(-80f))
+        assertTrue(s.armed)
+        assertTrue(s.visualOffset < -SwipeReplyMetrics.TRIGGER_THRESHOLD_DP)
+        assertTrue(s.visualOffset > -SwipeReplyMetrics.MAX_TRANSLATION_DP)
+
+        // Small jitter above disarm magnitude stays armed without re-firing.
+        assertFalse(s.update(-(SwipeReplyMetrics.DISARM_THRESHOLD_DP + 1f)))
         assertTrue(s.armed)
 
-        // Continuing further does not re-fire haptic.
+        // Dragging back toward zero below disarm magnitude disarms cleanly.
+        assertFalse(s.update(-(SwipeReplyMetrics.DISARM_THRESHOLD_DP - 1f)))
+        assertFalse(s.armed)
+
+        // Overshooting past zero into positive clamps to 0 and NEVER arms.
         assertFalse(s.update(80f))
-        assertTrue(s.armed)
-
-        // Small jitter above disarm threshold stays armed without re-firing.
-        assertFalse(s.update(SwipeReplyMetrics.DISARM_THRESHOLD_DP + 1f))
-        assertTrue(s.armed)
-
-        // Dragging back below disarm threshold disarms cleanly.
-        assertFalse(s.update(SwipeReplyMetrics.DISARM_THRESHOLD_DP - 1f))
+        assertEquals(0f, s.rawTranslation, 0.001f)
+        assertEquals(0f, s.visualOffset, 0.001f)
+        assertEquals(0f, s.progress, 0.001f)
         assertFalse(s.armed)
 
-        // Re-crossing threshold re-arms and fires haptic again.
-        assertTrue(s.update(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP + 4f))
+        // Re-crossing negative threshold re-arms and fires haptic again.
+        assertTrue(s.update(-(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP + 4f)))
         assertTrue(s.armed)
 
         // Releasing while armed triggers reply and resets state.
@@ -162,16 +208,29 @@ class SwipeReplyTest {
         assertEquals(0f, s.rawTranslation, 0.001f)
     }
 
+    @Test fun stateMachineLeftToRightSwipeNeverTriggersReply() {
+        val s = SwipeReplyState()
+        s.begin()
+        assertFalse(s.update(30f))
+        assertFalse(s.update(SwipeReplyMetrics.TRIGGER_THRESHOLD_DP))
+        assertFalse(s.update(120f))
+        assertEquals(0f, s.rawTranslation, 0.001f)
+        assertEquals(0f, s.visualOffset, 0.001f)
+        assertEquals(0f, s.progress, 0.001f)
+        assertFalse(s.armed)
+        assertFalse("left-to-right swipe must NEVER trigger reply", s.end())
+    }
+
     @Test fun stateMachineRetreatReleaseAndCancelDoNotTriggerReply() {
         val s = SwipeReplyState()
         s.begin()
-        assertTrue(s.update(60f))
-        assertFalse(s.update(20f))
+        assertTrue(s.update(-60f))
+        assertFalse(s.update(-20f))
         assertFalse(s.armed)
         assertFalse("releasing after retreating below disarm must not trigger reply", s.end())
 
         s.begin()
-        assertTrue(s.update(60f))
+        assertTrue(s.update(-60f))
         s.cancel()
         assertFalse(s.active)
         assertFalse(s.armed)

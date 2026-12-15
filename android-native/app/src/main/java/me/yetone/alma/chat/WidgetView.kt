@@ -175,7 +175,7 @@ internal fun WidgetFrame(key: String, document: String, onMessage: (JsonValue) -
         WidgetDocumentCache.heights[key] = next
     }
 
-    Box {
+    Box(Modifier.blockSwipeReply()) {
         // A dead renderer leaves the web view unusable: a new one is built.
         androidx.compose.runtime.key(crashes) {
             WidgetWebView(

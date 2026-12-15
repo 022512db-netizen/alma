@@ -263,25 +263,37 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
         return size
     }
 
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    /// True when `touch` lands inside this rail's live touch strip (including
+    /// any blank trailing gutter beside a Duo side bar), so sibling gestures
+    /// such as `SwipeReply` yield to the rail even when safe-area insets shift
+    /// the rail inward from the scroll view's edge.
+    func containsTouchInStrip(_ touch: UITouch) -> Bool {
         guard let anchor, let window = anchor.window, onPress != nil, markCount > 1,
-              Self.isVisible(anchor),
-              let scroll = resolvedScroll(for: anchor, in: window)
+              Self.isVisible(anchor)
         else { return false }
-        let box = liveSize
-        let base = TurnRail.strip(box, count: markCount)
+        let base = TurnRail.strip(liveSize, count: markCount)
         guard !base.isNull else { return false }
         let loc = touch.location(in: anchor)
         guard loc.y >= base.minY, loc.y <= base.maxY, loc.x >= base.minX else { return false }
-        let windowPt = touch.location(in: window)
         if loc.x > base.maxX {
             // Only reach into the blank gutter beside a vertical side rail,
             // never onto a bar button's own frame.
+            let windowPt = touch.location(in: window)
             let anchorInWindow = anchor.convert(anchor.bounds, to: window)
             guard window.bounds.maxX - anchorInWindow.maxX >= 40 else { return false }
             let cap = Self.trailingAllowance(anchorMaxX: anchorInWindow.maxX, atWindowY: windowPt.y, in: window)
             guard loc.x <= base.maxX + cap else { return false }
         }
+        return true
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard containsTouchInStrip(touch),
+              let anchor, let window = anchor.window,
+              let scroll = resolvedScroll(for: anchor, in: window)
+        else { return false }
+        let loc = touch.location(in: anchor)
+        let windowPt = touch.location(in: window)
         guard let view = touch.view else { return false }
         guard Self.acceptsTouch(view, at: windowPt, anchor: anchor, scroll: scroll, in: window) else {
             Self.log.notice("rail: refused a touch at \(Int(loc.x)),\(Int(loc.y)) in \(Self.chain(view), privacy: .public)")
@@ -477,7 +489,9 @@ final class TurnRailGrip: NSObject, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        other !== scroll?.panGestureRecognizer && other !== scroll?.pinchGestureRecognizer
+        other !== scroll?.panGestureRecognizer
+            && other !== scroll?.pinchGestureRecognizer
+            && !(other is SwipeReplyPanGestureRecognizer)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
@@ -539,7 +553,7 @@ struct TurnRail: View {
     private static let litTick: CGFloat = 11
     private static let swell: CGFloat = 18
     private static let reach: CGFloat = 26
-    private static let touchWidth: CGFloat = 30
+    nonisolated static let touchWidth: CGFloat = 30
     /// pt to the left, at least twice the way along the rail, that make a
     /// touch a sideways swipe rather than the rail's.
     private static let sideways: CGFloat = 14

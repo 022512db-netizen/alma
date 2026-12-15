@@ -1,35 +1,42 @@
-// Swipe right on a message bubble to reply (Telegram/WhatsApp-style):
-// pulls the bubble right with rubber-band physics, reveals a circular
-// reply arrow badge on the leading side, ticks haptics when crossing
-// the trigger threshold, and on release invokes `thread.beginReply(...)`
-// so the composer shows the quote strip and opens the keyboard.
+// Swipe left (right-to-left) on a message bubble to reply (WeChat/Telegram/Feishu-style):
+// pulls the bubble left with C1-continuous rubber-band physics, reveals a
+// circular reply arrow badge on the trailing (right) side, ticks haptics once
+// when crossing the trigger threshold, and on release invokes
+// `thread.beginReply(...)` so the composer shows the quote strip and opens
+// the keyboard. Left-to-right swipes are intentionally ignored so system
+// back-navigation and sidebar gestures stay completely conflict-free.
 //
 // Driven by a lightweight UIKit UIPanGestureRecognizer attached to the
 // enclosing chat UIScrollView (never a SwiftUI DragGesture on the row)
-// so vertical scrolling, left-edge back swipes, horizontal scrolling in
-// code blocks / tables, long-press context menus, and TurnRail stay
-// completely conflict-free.
+// so vertical scrolling, left-to-right back swipes, right-edge system /
+// LeadingPush gestures, TurnRail scrubbing, horizontal scrolling in code
+// blocks / tables / math blocks, WebView widgets, text selection, and
+// long-press context menus stay completely conflict-free.
 
 import SwiftUI
 import UIKit
 import WebKit
 
 /// Pure geometry, gating, rubber-band physics, and eligibility rules for
-/// swipe-to-reply. Shared conceptually with Android's `SwipeReplyMetrics`.
+/// right-to-left swipe-to-reply. Shared conceptually with Android's
+/// `SwipeReplyMetrics`.
 enum SwipeReplyMetrics {
-    /// Left-edge bezel reserved for navigation back-swipe (`EdgeSwipeBack` = 28pt).
+    /// Right-edge bezel (pt) reserved for right-edge system / `LeadingPush` gestures.
     static let edgeExclusion: CGFloat = 28
+    /// Trailing-edge strip (pt) reserved when `TurnRail` is installed so
+    /// grabbing or scrubbing the turn rail never triggers swipe-to-reply.
+    static let turnRailExclusion: CGFloat = TurnRail.touchWidth
     /// Minimum horizontal travel (pt) before locking a swipe.
     static let activationSlop: CGFloat = 12
-    /// Required `dx / |dy|` ratio so diagonal vertical scrolls never lock.
+    /// Required `|dx| / |dy|` ratio so diagonal vertical scrolls never lock.
     static let horizontalSlopeRatio: CGFloat = 1.35
-    /// Positive horizontal pull (pt) past lock at which reply arms & ticks.
+    /// Leftward pull distance (pt) past lock at which reply arms & ticks.
     static let triggerThreshold: CGFloat = 52
     /// Retreat hysteresis threshold (pt): dragging back below this disarms
     /// the reply so micro-jitter at the trigger point cannot spam haptics or
     /// fail on thumb lift-off, while sliding back cancels cleanly.
     static let disarmThreshold: CGFloat = 44
-    /// Asymptotic upper bound (pt) for visual rubber-band pull offset.
+    /// Asymptotic upper bound (pt) for visual rubber-band pull offset magnitude.
     static let maxTranslation: CGFloat = 68
     /// Circular reply arrow badge diameter (pt).
     static let badgeSize: CGFloat = 32
@@ -44,52 +51,88 @@ enum SwipeReplyMetrics {
         case reject
     }
 
-    /// True when the touch starts inside the left-edge back-swipe zone.
-    static func isInEdgeBackZone(startX: CGFloat, edgeInset: CGFloat = edgeExclusion) -> Bool {
-        startX < edgeInset
+    /// Trailing-edge exclusion width (pt), widened to cover `TurnRail` when
+    /// the scrubber is visible on the chat pane.
+    static func rightEdgeInset(hasTurnRail: Bool) -> CGFloat {
+        hasTurnRail ? max(edgeExclusion, turnRailExclusion) : edgeExclusion
     }
 
-    /// Decides whether an accumulated `(dx, dy)` drag locks horizontal,
-    /// rejects (yielding to vertical scroll or leftward motion), or waits.
+    /// True when the touch starts inside the right-edge exclusion zone.
+    static func isInRightEdgeZone(
+        startX: CGFloat,
+        containerWidth: CGFloat,
+        edgeInset: CGFloat = edgeExclusion
+    ) -> Bool {
+        guard containerWidth > 0 else { return false }
+        return startX > containerWidth - edgeInset
+    }
+
+    /// True when an inner horizontal scroller overflows its visible bounds
+    /// (accounting for content insets) and therefore owns horizontal drags.
+    static func isHorizontallyScrollable(
+        contentWidth: CGFloat,
+        boundsWidth: CGFloat,
+        horizontalInsets: CGFloat = 0
+    ) -> Bool {
+        contentWidth + horizontalInsets > boundsWidth + 1
+    }
+
+    /// Decides whether an accumulated `(dx, dy)` drag locks horizontal
+    /// (right-to-left only, `dx < 0`), rejects (yielding to vertical scroll
+    /// or left-to-right back/sidebar gestures), or waits.
     static func evaluateLock(dx: CGFloat, dy: CGFloat, slop: CGFloat = activationSlop) -> LockDecision {
-        if dx <= -slop { return .reject }
+        if dx >= slop { return .reject }
         let adx = abs(dx)
         let ady = abs(dy)
-        if dx >= slop && dx > ady * horizontalSlopeRatio { return .lockHorizontal }
-        if ady >= slop && adx <= ady * horizontalSlopeRatio { return .reject }
+        if dx < -slop && adx > ady * horizontalSlopeRatio {
+            return .lockHorizontal
+        }
+        if ady > slop && adx <= ady * horizontalSlopeRatio {
+            return .reject
+        }
         return .undecided
     }
 
     /// UIKit `gestureRecognizerShouldBegin` direction check once pan
-    /// hysteresis has passed.
+    /// hysteresis has passed: right-to-left (`dx < 0`) only.
     static func shouldBeginPan(dx: CGFloat, dy: CGFloat) -> Bool {
-        dx > 0 && dx > abs(dy) * horizontalSlopeRatio
+        dx < 0 && -dx > abs(dy) * horizontalSlopeRatio
     }
 
-    /// Smooth C1-continuous rubber-band curve: 1:1 linear up to
-    /// `triggerThreshold`, then hyperbolically damped toward `maxTranslation`.
+    /// Smooth C1-continuous rubber-band curve for right-to-left pull (`rawTranslation < 0`):
+    /// 1:1 linear down to `-triggerThreshold`, then hyperbolically damped toward
+    /// `-maxTranslation`. Positive (left-to-right) translations clamp to `0`.
     static func visualOffset(rawTranslation: CGFloat) -> CGFloat {
-        guard rawTranslation > 0 else { return 0 }
-        if rawTranslation <= triggerThreshold { return rawTranslation }
-        let extra = rawTranslation - triggerThreshold
+        guard rawTranslation < 0 else { return 0 }
+        let mag = -rawTranslation
+        if mag <= triggerThreshold { return -mag }
+        let extra = mag - triggerThreshold
         let headroom = maxTranslation - triggerThreshold
-        guard headroom > 0 else { return triggerThreshold }
-        return triggerThreshold + headroom * (extra / (extra + headroom))
+        guard headroom > 0 else { return -triggerThreshold }
+        return -(triggerThreshold + headroom * (extra / (extra + headroom)))
     }
 
-    /// Normalized pull progress in `[0, 1]`.
+    /// Normalized right-to-left pull progress in `[0, 1]`. Positive
+    /// (left-to-right) translations yield `0`.
     static func progress(rawTranslation: CGFloat) -> CGFloat {
-        guard triggerThreshold > 0 else { return 0 }
-        return min(max(rawTranslation / triggerThreshold, 0), 1)
+        guard rawTranslation < 0, triggerThreshold > 0 else { return 0 }
+        return min(max(-rawTranslation / triggerThreshold, 0), 1)
     }
 
-    /// Leading-side badge center X so it glides cleanly into the gap opened
-    /// by the bubble without overlapping it.
-    static func badgeCenterX(visualOffset: CGFloat, progress: CGFloat) -> CGFloat {
-        if visualOffset <= triggerThreshold {
+    /// Distance inward from the trailing (right) edge to the badge center so
+    /// it glides cleanly into the gap opened by a left swipe without overlapping
+    /// the bubble.
+    static func badgeCenterInset(visualOffset: CGFloat, progress: CGFloat) -> CGFloat {
+        let mag = max(0, -visualOffset)
+        if mag <= triggerThreshold {
             return -8 + progress * 26
         }
-        return 18 + (visualOffset - triggerThreshold) * 0.25
+        return 18 + (mag - triggerThreshold) * 0.25
+    }
+
+    /// Trailing-side badge center X in row coordinates (`contentWidth - inset`).
+    static func badgeCenterX(visualOffset: CGFloat, progress: CGFloat, contentWidth: CGFloat) -> CGFloat {
+        contentWidth - badgeCenterInset(visualOffset: visualOffset, progress: progress)
     }
 
     /// Vertical badge center Y: centered on normal bubbles, or anchored near
@@ -134,8 +177,9 @@ enum SwipeReplyMetrics {
     }
 }
 
-/// Pure swipe-to-reply interaction state machine (tracks drag offset,
-/// threshold arming, retreat/re-arm haptic transitions, and release commit).
+/// Pure right-to-left swipe-to-reply interaction state machine (tracks negative
+/// drag offset, threshold arming, retreat/re-arm haptic transitions, and
+/// release commit).
 struct SwipeReplyState: Equatable, Sendable {
     private(set) var active = false
     private(set) var rawTranslation: CGFloat = 0
@@ -150,18 +194,20 @@ struct SwipeReplyState: Equatable, Sendable {
         armed = false
     }
 
-    /// Updates horizontal pull distance. Returns `true` on the exact crossing
-    /// where a threshold haptic tick should fire.
+    /// Updates horizontal pull distance (right-to-left, `dx <= 0`). Positive
+    /// (left-to-right) values clamp to `0` and never arm. Returns `true` on the
+    /// exact crossing where a threshold haptic tick should fire.
     @discardableResult
     mutating func update(rawTranslation dx: CGFloat) -> Bool {
         guard active else { return false }
-        let clamped = max(0, dx)
+        let clamped = min(0, dx)
         rawTranslation = clamped
-        if !armed, clamped >= SwipeReplyMetrics.triggerThreshold {
+        let mag = -clamped
+        if !armed, mag >= SwipeReplyMetrics.triggerThreshold {
             armed = true
             return true
         }
-        if armed, clamped < SwipeReplyMetrics.disarmThreshold {
+        if armed, mag < SwipeReplyMetrics.disarmThreshold {
             armed = false
         }
         return false
@@ -188,7 +234,8 @@ struct SwipeReplyState: Equatable, Sendable {
 // MARK: - SwiftUI Modifier & Badge
 
 extension View {
-    /// Right-swipe gesture on a message bubble / text block to quick-reply.
+    /// Right-to-left horizontal swipe gesture on a message bubble / text block
+    /// to quick-reply.
     func swipeToReply(enabled: Bool, onReply: @escaping () -> Void) -> some View {
         modifier(SwipeReplyModifier(enabled: enabled, onReply: onReply))
     }
@@ -213,13 +260,13 @@ private struct SwipeReplyModifier: ViewModifier {
         let armed = state.armed
         content
             .offset(x: offset)
-            .background(alignment: .topLeading) {
-                if offset > 0.5 {
-                    let cx = SwipeReplyMetrics.badgeCenterX(visualOffset: offset, progress: progress)
+            .background(alignment: .topTrailing) {
+                if offset < -0.5 {
+                    let inset = SwipeReplyMetrics.badgeCenterInset(visualOffset: offset, progress: progress)
                     let cy = SwipeReplyMetrics.badgeCenterY(touchY: touchY, contentHeight: contentHeight)
                     let half = SwipeReplyMetrics.badgeSize / 2
                     SwipeReplyBadge(progress: progress, armed: armed, reduceMotion: reduceMotion)
-                        .offset(x: cx - half, y: cy - half)
+                        .offset(x: half - inset, y: cy - half)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -255,10 +302,15 @@ private struct SwipeReplyModifier: ViewModifier {
                 )
             }
             .onChange(of: enabled) { _, now in
-                if !now, state.active || state.visualOffset > 0 {
+                if !now, state.active || state.visualOffset < 0 {
                     withAnimation(snapBackAnimation) {
                         state.cancel()
                     }
+                }
+            }
+            .onDisappear {
+                if state.active || state.visualOffset < 0 {
+                    state.cancel()
                 }
             }
     }
@@ -292,14 +344,16 @@ private struct SwipeReplyBadge: View {
 
 // MARK: - UIKit Pan Gesture Bridge
 
-/// Dedicated pan recognizer subclass so delegates can distinguish it cleanly.
-private final class SwipeReplyPanGestureRecognizer: UIPanGestureRecognizer {}
+/// Dedicated pan recognizer subclass so delegates (including `TurnRailGrip`)
+/// can distinguish it cleanly.
+final class SwipeReplyPanGestureRecognizer: UIPanGestureRecognizer {}
 
-/// Non-hit-blocking UIKit anchor that attaches a single-finger horizontal pan
-/// recognizer to the enclosing chat `UIScrollView`, scoped strictly to this
-/// view's bounds. Keeps vertical scrolling, left-edge back swipes, inner
-/// horizontal scrollers (code blocks / tables / math), widgets, long-press
-/// context menus, and TurnRail untouched.
+/// Non-hit-blocking UIKit anchor that attaches a single-finger right-to-left
+/// pan recognizer to the enclosing chat `UIScrollView`, scoped strictly to
+/// this view's bounds. Keeps vertical scrolling, left-to-right navigation back
+/// and sidebar gestures, right-edge system / LeadingPush gestures, TurnRail
+/// scrubbing, inner horizontal scrollers (code blocks / tables / math),
+/// WebView widgets, text selection, and long-press context menus untouched.
 private struct SwipeReplyAnchor: UIViewRepresentable {
     let enabled: Bool
     let onBegan: (CGFloat) -> Void
@@ -420,18 +474,57 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
             return nil
         }
 
+        private static func turnRailRecognizers(in window: UIWindow) -> [TurnRailPress] {
+            let windows = window.windowScene?.windows ?? [window]
+            return windows.flatMap { ($0.gestureRecognizers ?? []).compactMap { $0 as? TurnRailPress } }
+        }
+
+        private static func hasTurnRail(in window: UIWindow) -> Bool {
+            turnRailRecognizers(in: window).contains { $0.isEnabled }
+        }
+
+        private static func isTurnRailActive(in window: UIWindow) -> Bool {
+            turnRailRecognizers(in: window).contains {
+                $0.isEnabled && ($0.state == .began || $0.state == .changed)
+            }
+        }
+
+        private static func isTouchInTurnRailStrip(_ touch: UITouch, in window: UIWindow) -> Bool {
+            turnRailRecognizers(in: window).contains { press in
+                guard press.isEnabled, let grip = press.delegate as? TurnRailGrip else { return false }
+                return grip.containsTouchInStrip(touch)
+            }
+        }
+
+        private static func isHorizontallyScrollable(_ sv: UIScrollView) -> Bool {
+            guard sv.isScrollEnabled else { return false }
+            let insets = sv.adjustedContentInset.left + sv.adjustedContentInset.right
+            return SwipeReplyMetrics.isHorizontallyScrollable(
+                contentWidth: sv.contentSize.width,
+                boundsWidth: sv.bounds.width,
+                horizontalInsets: insets
+            )
+        }
+
         /// True if `touched` sits inside a horizontally scrollable inner
-        /// view (code block, markdown table, math formula), WebView widget,
-        /// or interactive slider that owns horizontal drags.
+        /// view (code block, markdown table, math formula, media carousel),
+        /// WebView widget, active text selection, or interactive slider that
+        /// owns horizontal drags.
         private static func shouldIgnoreTouchView(_ touched: UIView?, stoppingAt chatScroll: UIScrollView) -> Bool {
             guard let touched, touched.isDescendant(of: chatScroll) else { return true }
             var cur: UIView? = touched
             while let v = cur, v !== chatScroll {
-                if let inner = v as? UIScrollView, inner.isScrollEnabled,
-                   inner.contentSize.width > inner.bounds.width + 1 {
+                if let inner = v as? UIScrollView, isHorizontallyScrollable(inner) {
                     return true
                 }
                 if v is WKWebView || v is UISlider || v is UISwitch {
+                    return true
+                }
+                if let tv = v as? UITextView, tv.selectedRange.length > 0 {
+                    return true
+                }
+                let viewName = String(describing: type(of: v))
+                if viewName.contains("SelectionGrabber") || viewName.contains("SelectionHandle") {
                     return true
                 }
                 cur = v.superview
@@ -447,19 +540,38 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
                   anchor.alpha >= 0.01,
                   let scrollView,
                   !scrollView.isDecelerating else { return false }
+            // Never start a swipe while TurnRail scrubbing is active or when
+            // the touch lands inside TurnRail's live touch strip (including
+            // safe-area-inset rails on landscape / iPhone Duo).
+            if Self.isTurnRailActive(in: window) || Self.isTouchInTurnRailStrip(touch, in: window) {
+                return false
+            }
             // Ignore touches outside this bubble/row's bounds.
             let local = touch.location(in: anchor)
             guard anchor.bounds.contains(local) else { return false }
-            // Ignore touches in left-edge back-swipe bezel (both window & pane edges).
+            // Ignore touches in the right-edge bezel (both window & pane edges),
+            // extending the pane's right exclusion over TurnRail's touch strip
+            // whenever the turn rail is visible.
             let windowX = touch.location(in: window).x
-            let paneMinX = scrollView.convert(scrollView.bounds, to: window).minX
-            let paneX = windowX - paneMinX
-            if SwipeReplyMetrics.isInEdgeBackZone(startX: windowX)
-                || SwipeReplyMetrics.isInEdgeBackZone(startX: paneX) {
+            let windowWidth = window.bounds.width
+            let paneFrame = scrollView.convert(scrollView.bounds, to: window)
+            let paneX = windowX - paneFrame.minX
+            let paneWidth = paneFrame.width
+            let paneRightEdge = SwipeReplyMetrics.rightEdgeInset(hasTurnRail: Self.hasTurnRail(in: window))
+            if SwipeReplyMetrics.isInRightEdgeZone(
+                startX: windowX,
+                containerWidth: windowWidth,
+                edgeInset: SwipeReplyMetrics.edgeExclusion
+            ) || SwipeReplyMetrics.isInRightEdgeZone(
+                startX: paneX,
+                containerWidth: paneWidth,
+                edgeInset: paneRightEdge
+            ) {
                 return false
             }
-            // Never steal from inner horizontal scrollers (code blocks / tables),
-            // WebView widgets, or floating overlays outside `scrollView`.
+            // Never steal from inner horizontal scrollers (code blocks / tables /
+            // math / carousels), WebView widgets, text selection, or overlays
+            // outside `scrollView`.
             if Self.shouldIgnoreTouchView(touch.view, stoppingAt: scrollView) {
                 return false
             }
@@ -468,6 +580,7 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard enabled, let pan = g as? UIPanGestureRecognizer, let view = pan.view else { return false }
+            if let window = anchor?.window, Self.isTurnRailActive(in: window) { return false }
             let t = pan.translation(in: view)
             if t != .zero {
                 return SwipeReplyMetrics.shouldBeginPan(dx: t.x, dy: t.y)
@@ -478,6 +591,16 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
             if other is UIScreenEdgePanGestureRecognizer { return true }
+            if let inner = other.view as? UIScrollView,
+               let scrollView,
+               inner !== scrollView,
+               other === inner.panGestureRecognizer,
+               Self.isHorizontallyScrollable(inner) {
+                return true
+            }
+            if String(describing: type(of: other)).contains("TextRangeAdjustment") {
+                return true
+            }
             if let nav = navController {
                 if other === nav.interactivePopGestureRecognizer { return true }
                 // EdgeSwipeBack installs its own left-edge UIPanGestureRecognizer on the nav bar's pop view.
@@ -492,11 +615,10 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            if other === scrollView?.panGestureRecognizer { return true }
-            if #available(iOS 26.0, *), let nav = navController, other === nav.interactiveContentPopGestureRecognizer {
-                return true
-            }
-            return false
+            // Only the chat scroll view waits for this right-to-left pan;
+            // left-to-right navigation / interactiveContentPop recognizers are
+            // never delayed because LTR is disabled here.
+            other === scrollView?.panGestureRecognizer
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
@@ -515,6 +637,8 @@ private struct SwipeReplyAnchor: UIViewRepresentable {
             if name.contains("ContextMenu")
                 || name.contains("ClickPresentation")
                 || name.contains("TextSelection")
+                || name.contains("TextRangeAdjustment")
+                || name.contains("Loupe")
                 || name.contains("DragLift")
                 || name.contains("LongPress") {
                 return false

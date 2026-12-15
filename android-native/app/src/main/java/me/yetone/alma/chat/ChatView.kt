@@ -830,6 +830,7 @@ fun ChatView(
     // MARK: layout
 
     val systemUris = LocalUriHandler.current
+    val hasTurnRailRef = remember { booleanArrayOf(false) }
     CompositionLocalProvider(
         LocalApp provides app,
         LocalThread provides model,
@@ -839,6 +840,7 @@ fun ChatView(
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
+        LocalHasTurnRail provides remember(hasTurnRailRef) { { hasTurnRailRef[0] } },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1013,6 +1015,7 @@ fun ChatView(
                     allTurns,
                 )
             }
+            hasTurnRailRef[0] = railMarks.size > 1
             val lastSent = if (personalChat || model.earlierCount <= 0) "" else messages.lastOrNull { it.role == MessageRole.User }?.id ?: "-"
             LaunchedEffect(lastSent) { if (lastSent.isNotEmpty()) model.fetchTurns() }
             // The mark being read changes as the page scrolls: read in its own scope.

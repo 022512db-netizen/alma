@@ -2,86 +2,133 @@ import XCTest
 @testable import Alma
 
 final class SwipeReplyTests: XCTestCase {
-    // MARK: - Edge-Back Exclusion
+    // MARK: - Right-Edge & TurnRail Exclusion
 
-    func testEdgeBackZoneExcludesLeftBezel() {
-        XCTAssertTrue(SwipeReplyMetrics.isInEdgeBackZone(startX: 0))
-        XCTAssertTrue(SwipeReplyMetrics.isInEdgeBackZone(startX: 12))
-        XCTAssertTrue(SwipeReplyMetrics.isInEdgeBackZone(startX: SwipeReplyMetrics.edgeExclusion - 0.1))
-        XCTAssertFalse(SwipeReplyMetrics.isInEdgeBackZone(startX: SwipeReplyMetrics.edgeExclusion))
-        XCTAssertFalse(SwipeReplyMetrics.isInEdgeBackZone(startX: 80))
-        XCTAssertTrue(SwipeReplyMetrics.isInEdgeBackZone(startX: 35, edgeInset: 40))
-        XCTAssertFalse(SwipeReplyMetrics.isInEdgeBackZone(startX: 40, edgeInset: 40))
+    func testRightEdgeAndTurnRailExclusion() {
+        let width: CGFloat = 393
+
+        // Default right-edge bezel exclusion (28pt)
+        XCTAssertTrue(SwipeReplyMetrics.isInRightEdgeZone(startX: width, containerWidth: width))
+        XCTAssertTrue(SwipeReplyMetrics.isInRightEdgeZone(startX: width - SwipeReplyMetrics.edgeExclusion + 0.1, containerWidth: width))
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: width - SwipeReplyMetrics.edgeExclusion, containerWidth: width))
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: 200, containerWidth: width))
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: 200, containerWidth: 0))
+
+        // Left side is not blocked by right-edge exclusion (LTR is rejected by direction gating)
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: 10, containerWidth: width))
+
+        // TurnRail widens trailing exclusion to cover TurnRail.touchWidth (30pt)
+        let noRailRight = SwipeReplyMetrics.rightEdgeInset(hasTurnRail: false)
+        let railRight = SwipeReplyMetrics.rightEdgeInset(hasTurnRail: true)
+        XCTAssertEqual(noRailRight, SwipeReplyMetrics.edgeExclusion)
+        XCTAssertEqual(railRight, max(SwipeReplyMetrics.edgeExclusion, TurnRail.touchWidth))
+        XCTAssertGreaterThanOrEqual(railRight, 30)
+        XCTAssertTrue(SwipeReplyMetrics.isInRightEdgeZone(startX: width - 29, containerWidth: width, edgeInset: railRight))
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: width - 29, containerWidth: width, edgeInset: noRailRight))
+        XCTAssertFalse(SwipeReplyMetrics.isInRightEdgeZone(startX: width - railRight, containerWidth: width, edgeInset: railRight))
     }
 
-    // MARK: - Horizontal vs Vertical Gating
+    func testHorizontallyScrollableInnerViewGuard() {
+        // Fits within bounds (plus 1pt tolerance): not scrollable, allow swipe-to-reply.
+        XCTAssertFalse(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 200, boundsWidth: 300))
+        XCTAssertFalse(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 300, boundsWidth: 300))
+        XCTAssertFalse(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 301, boundsWidth: 300))
+        // Overflows bounds (directly or via content insets): horizontally scrollable, yield to inner scroll.
+        XCTAssertTrue(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 302, boundsWidth: 300))
+        XCTAssertTrue(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 600, boundsWidth: 300))
+        XCTAssertTrue(SwipeReplyMetrics.isHorizontallyScrollable(contentWidth: 295, boundsWidth: 300, horizontalInsets: 12))
+    }
 
-    func testLockDecisionGating() {
-        // Sub-slop movement stays undecided.
+    // MARK: - Horizontal vs Vertical Gating (Right-to-Left Only)
+
+    func testLockDecisionGatingRightToLeftOnly() {
+        // Sub-slop movement stays undecided (and exact negative slop stays undecided so inner scrollers claim first).
         XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 5, dy: 2), .undecided)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -5, dy: 2), .undecided)
         XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 0, dy: 8), .undecided)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -SwipeReplyMetrics.activationSlop, dy: 0), .undecided)
 
-        // Clear rightward intent locks horizontal.
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 16, dy: 0), .lockHorizontal)
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 20, dy: 10), .lockHorizontal)
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 20, dy: -10), .lockHorizontal)
+        // Clear right-to-left intent locks horizontal.
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -16, dy: 0), .lockHorizontal)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -20, dy: 10), .lockHorizontal)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -20, dy: -10), .lockHorizontal)
+
+        // Left-to-right swipe ALWAYS rejects at/past slop so system back/sidebar gestures stay untouched.
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: SwipeReplyMetrics.activationSlop, dy: 0), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 16, dy: 0), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 20, dy: 10), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 20, dy: -10), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 80, dy: 0), .reject)
 
         // Vertical scroll (up or down) or 45-degree diagonal rejects so vertical scroll wins.
         XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 0, dy: 16), .reject)
         XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 0, dy: -16), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -14, dy: 14), .reject)
+        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -14, dy: -13), .reject)
         XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 14, dy: 14), .reject)
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: 14, dy: -12), .reject)
-
-        // Leftward swipe rejects immediately past slop.
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -14, dy: 0), .reject)
-        XCTAssertEqual(SwipeReplyMetrics.evaluateLock(dx: -18, dy: 3), .reject)
     }
 
-    func testShouldBeginPanRequiresRightwardDominance() {
-        XCTAssertTrue(SwipeReplyMetrics.shouldBeginPan(dx: 14, dy: 0))
-        XCTAssertTrue(SwipeReplyMetrics.shouldBeginPan(dx: 20, dy: 10))
+    func testShouldBeginPanRequiresLeftwardDominanceAndRejectsRightward() {
+        // Right-to-left (negative dx) dominates vertical: begins.
+        XCTAssertTrue(SwipeReplyMetrics.shouldBeginPan(dx: -14, dy: 0))
+        XCTAssertTrue(SwipeReplyMetrics.shouldBeginPan(dx: -20, dy: 10))
+        XCTAssertTrue(SwipeReplyMetrics.shouldBeginPan(dx: -20, dy: -10))
+
+        // Left-to-right (positive dx): NEVER begins.
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 14, dy: 0))
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 20, dy: 10))
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 20, dy: -10))
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 100, dy: 0))
+
+        // Vertical / diagonal / zero: rejected.
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 0, dy: 0))
+        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: -10, dy: 10))
         XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 10, dy: 10))
         XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: 0, dy: 20))
-        XCTAssertFalse(SwipeReplyMetrics.shouldBeginPan(dx: -20, dy: 0))
     }
 
-    // MARK: - Rubber-Band Physics & Progress
+    // MARK: - Rubber-Band Physics & Progress (Right-to-Left Only)
 
-    func testVisualOffsetLinearThenRubberBandedAndBounded() {
-        XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: -25), 0)
+    func testVisualOffsetLinearThenRubberBandedLeftwardAndZeroForRightward() {
+        // Positive (left-to-right) and zero produce zero offset.
         XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: 0), 0)
-        XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: 24), 24, accuracy: 0.001)
+        XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: 25), 0)
+        XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: 100), 0)
+
+        // Negative (right-to-left): 1:1 linear down to -triggerThreshold, then rubber-banded toward -maxTranslation.
+        XCTAssertEqual(SwipeReplyMetrics.visualOffset(rawTranslation: -24), -24, accuracy: 0.001)
         XCTAssertEqual(
-            SwipeReplyMetrics.visualOffset(rawTranslation: SwipeReplyMetrics.triggerThreshold),
-            SwipeReplyMetrics.triggerThreshold,
+            SwipeReplyMetrics.visualOffset(rawTranslation: -SwipeReplyMetrics.triggerThreshold),
+            -SwipeReplyMetrics.triggerThreshold,
             accuracy: 0.001
         )
 
-        let over1 = SwipeReplyMetrics.visualOffset(rawTranslation: 80)
-        let over2 = SwipeReplyMetrics.visualOffset(rawTranslation: 200)
-        let huge = SwipeReplyMetrics.visualOffset(rawTranslation: 5_000)
+        let over1 = SwipeReplyMetrics.visualOffset(rawTranslation: -80)
+        let over2 = SwipeReplyMetrics.visualOffset(rawTranslation: -200)
+        let huge = SwipeReplyMetrics.visualOffset(rawTranslation: -5_000)
 
-        XCTAssertGreaterThan(over1, SwipeReplyMetrics.triggerThreshold)
-        XCTAssertGreaterThan(over2, over1)
-        XCTAssertLessThan(over1, 80)
-        XCTAssertLessThan(over2, SwipeReplyMetrics.maxTranslation)
-        XCTAssertLessThan(huge, SwipeReplyMetrics.maxTranslation)
-        XCTAssertGreaterThan(huge, SwipeReplyMetrics.maxTranslation - 0.2)
+        XCTAssertLessThan(over1, -SwipeReplyMetrics.triggerThreshold)
+        XCTAssertLessThan(over2, over1)
+        XCTAssertGreaterThan(over1, -80)
+        XCTAssertGreaterThan(over2, -SwipeReplyMetrics.maxTranslation)
+        XCTAssertGreaterThan(huge, -SwipeReplyMetrics.maxTranslation)
+        XCTAssertLessThan(huge, -SwipeReplyMetrics.maxTranslation + 0.2)
     }
 
-    func testProgressClampsToUnitInterval() {
-        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: -10), 0)
+    func testProgressClampsToUnitIntervalForLeftwardAndZeroForRightward() {
+        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: 100), 0)
+        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: 10), 0)
         XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: 0), 0)
         XCTAssertEqual(
-            SwipeReplyMetrics.progress(rawTranslation: SwipeReplyMetrics.triggerThreshold / 2),
+            SwipeReplyMetrics.progress(rawTranslation: -SwipeReplyMetrics.triggerThreshold / 2),
             0.5,
             accuracy: 0.001
         )
-        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: SwipeReplyMetrics.triggerThreshold), 1)
-        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: 200), 1)
+        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: -SwipeReplyMetrics.triggerThreshold), 1)
+        XCTAssertEqual(SwipeReplyMetrics.progress(rawTranslation: -200), 1)
     }
 
-    func testBadgeGeometryAndReduceMotion() {
+    func testTrailingBadgeGeometryAndReduceMotion() {
         // Normal bubble centers vertically regardless of touchY.
         XCTAssertEqual(SwipeReplyMetrics.badgeCenterY(touchY: 10, contentHeight: 60), 30, accuracy: 0.001)
         // Tall bubble anchors near touchY, clamped inside margins.
@@ -103,50 +150,68 @@ final class SwipeReplyTests: XCTestCase {
         XCTAssertEqual(SwipeReplyMetrics.badgeScale(progress: 0.2, armed: false, reduceMotion: true), 1.0, accuracy: 0.001)
         XCTAssertEqual(SwipeReplyMetrics.badgeScale(progress: 1.0, armed: true, reduceMotion: true), 1.0, accuracy: 0.001)
 
-        // Leading badge center X moves smoothly into the gap without overlapping the bubble.
-        let cxAtTrigger = SwipeReplyMetrics.badgeCenterX(
-            visualOffset: SwipeReplyMetrics.triggerThreshold,
-            progress: 1.0
+        // Trailing badge center X moves cleanly into the right gap without overlapping the bubble.
+        let rowWidth: CGFloat = 360
+        let trailingCx = SwipeReplyMetrics.badgeCenterX(
+            visualOffset: -SwipeReplyMetrics.triggerThreshold,
+            progress: 1.0,
+            contentWidth: rowWidth
         )
-        XCTAssertEqual(cxAtTrigger, 18, accuracy: 0.001)
-        XCTAssertLessThan(cxAtTrigger + SwipeReplyMetrics.badgeSize / 2, SwipeReplyMetrics.triggerThreshold)
+        XCTAssertEqual(trailingCx, rowWidth - 18, accuracy: 0.001)
+        XCTAssertGreaterThan(trailingCx - SwipeReplyMetrics.badgeSize / 2, rowWidth - SwipeReplyMetrics.triggerThreshold)
+
+        // Over-pull gently nudges the trailing badge deeper into the widened gap.
+        let insetOver = SwipeReplyMetrics.badgeCenterInset(visualOffset: -64, progress: 1.0)
+        XCTAssertGreaterThan(insetOver, 18)
     }
 
-    // MARK: - State Machine (Threshold, Haptic, Retreat / Re-arm, Cancel)
+    // MARK: - State Machine (Right-to-Left Triggers, Left-to-Right Never Triggers)
 
-    func testStateMachineThresholdHapticAndRetreatRearm() {
+    func testStateMachineLeftSwipeThresholdHapticAndRetreatRearm() {
         var s = SwipeReplyState()
 
         // Inactive updates do nothing.
-        XCTAssertFalse(s.update(rawTranslation: 100))
+        XCTAssertFalse(s.update(rawTranslation: -100))
         XCTAssertFalse(s.armed)
 
         s.begin()
         XCTAssertTrue(s.active)
         XCTAssertFalse(s.armed)
 
-        // Below threshold: not armed, no haptic.
-        XCTAssertFalse(s.update(rawTranslation: 30))
+        // Below threshold: negative visualOffset, not armed, no haptic.
+        XCTAssertFalse(s.update(rawTranslation: -30))
         XCTAssertFalse(s.armed)
+        XCTAssertEqual(s.visualOffset, -30, accuracy: 0.001)
+        XCTAssertEqual(s.progress, 30 / SwipeReplyMetrics.triggerThreshold, accuracy: 0.001)
 
-        // Cross threshold: arms and fires haptic ONCE.
-        XCTAssertTrue(s.update(rawTranslation: SwipeReplyMetrics.triggerThreshold))
+        // Cross negative threshold: arms and fires haptic ONCE.
+        XCTAssertTrue(s.update(rawTranslation: -SwipeReplyMetrics.triggerThreshold))
+        XCTAssertTrue(s.armed)
+        XCTAssertEqual(s.visualOffset, -SwipeReplyMetrics.triggerThreshold, accuracy: 0.001)
+
+        // Continuing further left does not re-fire haptic, visualOffset rubber-bands negatively.
+        XCTAssertFalse(s.update(rawTranslation: -80))
+        XCTAssertTrue(s.armed)
+        XCTAssertLessThan(s.visualOffset, -SwipeReplyMetrics.triggerThreshold)
+        XCTAssertGreaterThan(s.visualOffset, -SwipeReplyMetrics.maxTranslation)
+
+        // Small jitter above disarm magnitude stays armed without re-firing.
+        XCTAssertFalse(s.update(rawTranslation: -(SwipeReplyMetrics.disarmThreshold + 1)))
         XCTAssertTrue(s.armed)
 
-        // Continuing further does not re-fire haptic.
+        // Dragging back toward zero below disarm magnitude disarms cleanly.
+        XCTAssertFalse(s.update(rawTranslation: -(SwipeReplyMetrics.disarmThreshold - 1)))
+        XCTAssertFalse(s.armed)
+
+        // Overshooting past zero into positive clamps to 0 and NEVER arms.
         XCTAssertFalse(s.update(rawTranslation: 80))
-        XCTAssertTrue(s.armed)
-
-        // Small jitter above disarmThreshold stays armed without re-firing.
-        XCTAssertFalse(s.update(rawTranslation: SwipeReplyMetrics.disarmThreshold + 1))
-        XCTAssertTrue(s.armed)
-
-        // Dragging back below disarmThreshold disarms cleanly.
-        XCTAssertFalse(s.update(rawTranslation: SwipeReplyMetrics.disarmThreshold - 1))
+        XCTAssertEqual(s.rawTranslation, 0)
+        XCTAssertEqual(s.visualOffset, 0)
+        XCTAssertEqual(s.progress, 0)
         XCTAssertFalse(s.armed)
 
-        // Re-crossing threshold re-arms and fires haptic again.
-        XCTAssertTrue(s.update(rawTranslation: SwipeReplyMetrics.triggerThreshold + 4))
+        // Re-crossing negative threshold re-arms and fires haptic again.
+        XCTAssertTrue(s.update(rawTranslation: -(SwipeReplyMetrics.triggerThreshold + 4)))
         XCTAssertTrue(s.armed)
 
         // Releasing while armed triggers reply and resets state.
@@ -156,16 +221,29 @@ final class SwipeReplyTests: XCTestCase {
         XCTAssertEqual(s.rawTranslation, 0)
     }
 
+    func testStateMachineLeftToRightSwipeNeverTriggersReply() {
+        var s = SwipeReplyState()
+        s.begin()
+        XCTAssertFalse(s.update(rawTranslation: 30))
+        XCTAssertFalse(s.update(rawTranslation: SwipeReplyMetrics.triggerThreshold))
+        XCTAssertFalse(s.update(rawTranslation: 120))
+        XCTAssertEqual(s.rawTranslation, 0)
+        XCTAssertEqual(s.visualOffset, 0)
+        XCTAssertEqual(s.progress, 0)
+        XCTAssertFalse(s.armed)
+        XCTAssertFalse(s.end(), "left-to-right swipe must NEVER trigger reply")
+    }
+
     func testStateMachineRetreatReleaseAndCancelDoNotTriggerReply() {
         var s = SwipeReplyState()
         s.begin()
-        XCTAssertTrue(s.update(rawTranslation: 60))
-        XCTAssertFalse(s.update(rawTranslation: 20))
+        XCTAssertTrue(s.update(rawTranslation: -60))
+        XCTAssertFalse(s.update(rawTranslation: -20))
         XCTAssertFalse(s.armed)
         XCTAssertFalse(s.end(), "releasing after sliding back below disarm threshold must not trigger reply")
 
         s.begin()
-        XCTAssertTrue(s.update(rawTranslation: 60))
+        XCTAssertTrue(s.update(rawTranslation: -60))
         s.cancel()
         XCTAssertFalse(s.active)
         XCTAssertFalse(s.armed)
