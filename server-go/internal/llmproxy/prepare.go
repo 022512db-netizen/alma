@@ -586,7 +586,7 @@ func parseAnthropicRequest(b *jsonx.Object) (*anthReq, bool) {
 		}
 		msg := anthMsg{}
 		msg.role, _ = mo.Val("role").(string)
-		if msg.role != "user" && msg.role != "assistant" {
+		if msg.role != "user" && msg.role != "assistant" && msg.role != "system" {
 			return nil, false
 		}
 		switch c := mo.Val("content").(type) {
@@ -809,6 +809,24 @@ func imageDataURL(b *jsonx.Object) string {
 
 func toolCallID(v any) string { s, _ := slice64(v, "id").(string); return s }
 
+func systemMsgText(m anthMsg) string {
+	if m.isText {
+		if nonBlank(m.text) {
+			return m.text
+		}
+		return ""
+	}
+	var parts []string
+	for _, b := range m.blocks {
+		if b.Val("type") == "text" {
+			if t := blockText(b); nonBlank(t) {
+				parts = append(parts, t)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 // anthChatPayload is buildAnthropicChatPayload (convertToOpenAIMessages,
 // convertToOpenAITools, convertToolChoice) with the capped max tokens.
 func anthChatPayload(a *anthReq, maxTokens float64, stream bool, logf func(string, ...any)) *jsonx.Object {
@@ -829,9 +847,45 @@ func anthChatPayload(a *anthReq, maxTokens float64, stream bool, logf func(strin
 	if hasPre {
 		msgs = msgs[:len(msgs)-1]
 	}
+	pushSystem := func(text string) {
+		if text == "" {
+			return
+		}
+		if len(messages) > 0 {
+			if prev, ok := messages[len(messages)-1].(*jsonx.Object); ok && prev.Val("role") == "system" {
+				if s, ok := prev.Val("content").(string); ok {
+					messages[len(messages)-1] = obj("role", "system", "content", s+"\n\n"+text)
+					return
+				}
+			}
+		}
+		messages = append(messages, obj("role", "system", "content", text))
+	}
+	pendingToolCalls := false
+	var deferredSystem []string
+	flushDeferred := func() {
+		for _, text := range deferredSystem {
+			pushSystem(text)
+		}
+		deferredSystem = deferredSystem[:0]
+	}
 	for _, m := range msgs {
+		if m.role == "system" {
+			if text := systemMsgText(m); text != "" {
+				if pendingToolCalls {
+					deferredSystem = append(deferredSystem, text)
+				} else {
+					pushSystem(text)
+				}
+			}
+			continue
+		}
 		if m.isText {
 			if nonBlank(m.text) {
+				if pendingToolCalls {
+					flushDeferred()
+					pendingToolCalls = false
+				}
 				messages = append(messages, obj("role", m.role, "content", m.text))
 			}
 			continue
@@ -851,10 +905,22 @@ func anthChatPayload(a *anthReq, maxTokens float64, stream bool, logf func(strin
 					tools = append(tools, obj("role", "tool", "tool_call_id", toolCallID(b.Val("tool_use_id")), "content", text))
 				}
 			}
-			if len(parts) > 0 {
+			if len(tools) > 0 {
+				if len(parts) > 0 {
+					messages = append(messages, obj("role", "user", "content", parts))
+				}
+				messages = append(messages, tools...)
+				if pendingToolCalls {
+					pendingToolCalls = false
+					flushDeferred()
+				}
+			} else if len(parts) > 0 {
+				if pendingToolCalls {
+					flushDeferred()
+					pendingToolCalls = false
+				}
 				messages = append(messages, obj("role", "user", "content", parts))
 			}
-			messages = append(messages, tools...)
 			continue
 		}
 		texts, calls := []string{}, []any{}
@@ -871,15 +937,24 @@ func anthChatPayload(a *anthReq, maxTokens float64, stream bool, logf func(strin
 		}
 		switch {
 		case len(calls) > 0:
+			if pendingToolCalls {
+				flushDeferred()
+			}
 			content := " "
 			if len(texts) > 0 {
 				content = strings.Join(texts, "\n")
 			}
 			messages = append(messages, obj("role", "assistant", "content", content, "tool_calls", calls))
+			pendingToolCalls = true
 		case len(texts) > 0:
+			if pendingToolCalls {
+				flushDeferred()
+				pendingToolCalls = false
+			}
 			messages = append(messages, obj("role", "assistant", "content", strings.Join(texts, "\n")))
 		}
 	}
+	flushDeferred()
 	var tools any = undefined
 	if len(a.tools) > 0 {
 		list := make([]any, len(a.tools))
@@ -933,9 +1008,49 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 		msgs = msgs[:len(msgs)-1]
 	}
 	input := []any{}
+	pushSystem := func(text string) {
+		if text == "" {
+			return
+		}
+		if len(input) > 0 {
+			if prev, ok := input[len(input)-1].(*jsonx.Object); ok && prev.Val("type") == "message" && prev.Val("role") == "system" {
+				if parts, ok := prev.Val("content").([]any); ok && len(parts) == 1 {
+					if part, ok := parts[0].(*jsonx.Object); ok && part.Val("type") == "input_text" {
+						if s, ok := part.Val("text").(string); ok {
+							input[len(input)-1] = obj("type", "message", "role", "system", "content", []any{obj("type", "input_text", "text", s+"\n\n"+text)})
+							return
+						}
+					}
+				}
+			}
+		}
+		input = append(input, obj("type", "message", "role", "system", "content", []any{obj("type", "input_text", "text", text)}))
+	}
+	pendingToolCalls := false
+	var deferredSystem []string
+	flushDeferred := func() {
+		for _, text := range deferredSystem {
+			pushSystem(text)
+		}
+		deferredSystem = deferredSystem[:0]
+	}
 	for _, m := range msgs {
+		if m.role == "system" {
+			if text := systemMsgText(m); text != "" {
+				if pendingToolCalls {
+					deferredSystem = append(deferredSystem, text)
+				} else {
+					pushSystem(text)
+				}
+			}
+			continue
+		}
 		if m.isText {
 			if nonBlank(m.text) {
+				if pendingToolCalls {
+					flushDeferred()
+					pendingToolCalls = false
+				}
 				kind := "input_text"
 				if m.role == "assistant" {
 					kind = "output_text"
@@ -946,6 +1061,7 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 		}
 		if m.role == "user" {
 			parts := []any{}
+			hasToolResult := false
 			for _, b := range m.blocks {
 				switch b.Val("type") {
 				case "text":
@@ -956,15 +1072,25 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 					parts = append(parts, obj("type", "input_image", "image_url", imageDataURL(b)))
 				case "tool_result":
 					text, _ := toolResultText(b)
+					hasToolResult = true
 					input = append(input, obj("type", "function_call_output", "call_id", toolCallID(b.Val("tool_use_id")), "output", text))
 				}
 			}
+			if hasToolResult && pendingToolCalls {
+				pendingToolCalls = false
+				flushDeferred()
+			}
 			if len(parts) > 0 {
+				if pendingToolCalls {
+					flushDeferred()
+					pendingToolCalls = false
+				}
 				input = append(input, obj("type", "message", "role", "user", "content", parts))
 			}
 			continue
 		}
 		texts := []string{}
+		var toolUses []*jsonx.Object
 		for _, b := range m.blocks {
 			switch b.Val("type") {
 			case "text":
@@ -972,15 +1098,28 @@ func anthResponsesPayload(a *anthReq, maxTokens float64, stream bool) (*jsonx.Ob
 					texts = append(texts, t)
 				}
 			case "tool_use":
+				toolUses = append(toolUses, b)
+			}
+		}
+		if len(toolUses) > 0 || len(texts) > 0 {
+			if pendingToolCalls {
+				flushDeferred()
+				pendingToolCalls = false
+			}
+			for _, b := range toolUses {
 				input = append(input, obj("type", "function_call", "call_id", toolCallID(b.Val("id")), "name", b.Val("name"),
 					"arguments", jsonx.MarshalString(b.Val("input"))))
 			}
-		}
-		if len(texts) > 0 {
-			input = append(input, obj("type", "message", "role", "assistant", "content",
-				[]any{obj("type", "output_text", "text", strings.Join(texts, "\n"))}))
+			if len(texts) > 0 {
+				input = append(input, obj("type", "message", "role", "assistant", "content",
+					[]any{obj("type", "output_text", "text", strings.Join(texts, "\n"))}))
+			}
+			if len(toolUses) > 0 {
+				pendingToolCalls = true
+			}
 		}
 	}
+	flushDeferred()
 	var tools any = undefined
 	if len(a.tools) > 0 {
 		list := make([]any, len(a.tools))

@@ -42,11 +42,11 @@
   {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"origin":"number","code":"too_small","minimum":1,"inclusive":true,"path":["max_tokens"],"message":"Too small: expected number to be >=1"}]}}
 == anthropic bad messages -> 400
   access-control-allow-origin: *
-  content-length: 253
+  content-length: 273
   content-type: application/json; charset=utf-8
   etag: <etag>
   x-powered-by: Express
-  {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"code":"invalid_value","values":["user","assistant"],"path":["messages",0,"role"],"message":"Invalid option: expected one of \"user\"|\"assistant\""}]}}
+  {"type":"error","error":{"type":"invalid_request_error","message":"Invalid request body","details":[{"code":"invalid_value","values":["user","assistant","system"],"path":["messages",0,"role"],"message":"Invalid option: expected one of \"user\"|\"assistant\"|\"system\""}]}}
 == responses stream reasoning+text -> 200
   access-control-allow-origin: *
   cache-control: no-cache

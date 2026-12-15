@@ -206,3 +206,83 @@ func TestG277GoogleAbort(t *testing.T) {
 		t.Errorf("abort: %v %v", err, events)
 	}
 }
+
+// TestG277GoogleMidConversationSystemMessages verifies that role: "system"
+// messages never emit invalid Gemini role "system" in contents[].
+func TestG277GoogleMidConversationSystemMessages(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     string
+		wantBody string
+	}{
+		{
+			name: "trailing system after user merges into user turn",
+			body: `{"model":"gemini-2.5-flash","max_tokens":100,"system":"Top","messages":[` +
+				`{"role":"user","content":"hello"},` +
+				`{"role":"system","content":[{"type":"text","text":"<system-reminder>plan</system-reminder>","cache_control":{"type":"ephemeral"}}],"clear_at":"next_user_message"}` +
+				`]}`,
+			wantBody: `{"contents":[{"role":"user","parts":[{"text":"hello"},{"text":"<system-reminder>plan</system-reminder>"}]}],"systemInstruction":{"parts":[{"text":"Top"}]},"generationConfig":{"maxOutputTokens":100}}`,
+		},
+		{
+			name: "leading system folds into systemInstruction and mid system between user/assistant merges",
+			body: `{"model":"gemini-2.5-flash","max_tokens":100,"system":"Top","messages":[` +
+				`{"role":"system","content":"Lead"},` +
+				`{"role":"user","content":"u1"},` +
+				`{"role":"system","content":"m1"},` +
+				`{"role":"system","content":[],"output_config":{"effort":"low"}},` +
+				`{"role":"assistant","content":"a1"},` +
+				`{"role":"system","content":"m2"},` +
+				`{"role":"user","content":"u2"}` +
+				`]}`,
+			wantBody: `{"contents":[{"role":"user","parts":[{"text":"u1"},{"text":"m1"}]},{"role":"model","parts":[{"text":"a1"}]},{"role":"user","parts":[{"text":"m2"},{"text":"u2"}]}],"systemInstruction":{"parts":[{"text":"Top\n\nLead"}]},"generationConfig":{"maxOutputTokens":100}}`,
+		},
+		{
+			name: "system between tool_use and tool_result keeps functionResponse first",
+			body: `{"model":"gemini-2.5-flash","max_tokens":100,"messages":[` +
+				`{"role":"user","content":"read"},` +
+				`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"path":"/a"}}]},` +
+				`{"role":"system","content":"note"},` +
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}` +
+				`]}`,
+			wantBody: `{"contents":[{"role":"user","parts":[{"text":"read"}]},{"role":"model","parts":[{"functionCall":{"name":"Read","args":{"path":"/a"}}}]},{"role":"user","parts":[{"functionResponse":{"name":"Read","response":{"content":"ok"}}},{"text":"note"}]}],"generationConfig":{"maxOutputTokens":100}}`,
+		},
+		{
+			name: "trailing system after assistant emits user turn",
+			body: `{"model":"gemini-2.5-flash","max_tokens":100,"messages":[` +
+				`{"role":"user","content":"hi"},` +
+				`{"role":"assistant","content":"hey"},` +
+				`{"role":"system","content":"continue"}` +
+				`]}`,
+			wantBody: `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"text":"hey"}]},{"role":"user","parts":[{"text":"continue"}]}],"generationConfig":{"maxOutputTokens":100}}`,
+		},
+		{
+			name: "leading system without top-level system creates systemInstruction",
+			body: `{"model":"gemini-2.5-flash","max_tokens":100,"messages":[` +
+				`{"role":"system","content":"   "},` +
+				`{"role":"system","content":[{"type":"text","text":"Init"}]},` +
+				`{"role":"user","content":"hi"}` +
+				`]}`,
+			wantBody: `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"systemInstruction":{"parts":[{"text":"Init"}]},"generationConfig":{"maxOutputTokens":100}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeFetch{bare: []reply{jsonReply(200, `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1}}`)}}
+			s, b := g277Svc(g277Env(t), f)
+			rec, err := serve(t, s, "/anthropic-proxy/p1/v1/messages", tc.body)
+			if err != nil || rec.Code != 200 {
+				t.Fatalf("err=%v status=%d body=%s", err, rec.Code, rec.Body.String())
+			}
+			if len(b.prepIn) != 0 {
+				t.Fatalf("Node prepare asked: %v", b.prepIn)
+			}
+			if len(f.sent) != 1 {
+				t.Fatalf("sent %d", len(f.sent))
+			}
+			if got := string(f.sent[0].Body); got != tc.wantBody {
+				t.Errorf("gemini body:\n got %s\nwant %s", got, tc.wantBody)
+			}
+		})
+	}
+}

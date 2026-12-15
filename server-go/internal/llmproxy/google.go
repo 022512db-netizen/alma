@@ -68,8 +68,51 @@ func (p *Preparer) googleAnswer(a *anthReq, baseURL, apiKey string) *jsonx.Objec
 func geminiRequest(a *anthReq) (*jsonx.Object, bool) {
 	contents := []any{}
 	names := map[string]string{}
+	hasSys := a.sysOn
+	sysText := a.sysText
+	seenConv := false
+	var pendingSys []string
+	flushPendingSys := func() {
+		if len(pendingSys) == 0 {
+			return
+		}
+		sysParts := make([]any, 0, len(pendingSys))
+		for _, text := range pendingSys {
+			sysParts = append(sysParts, obj("text", text))
+		}
+		if len(contents) > 0 {
+			if last, ok := contents[len(contents)-1].(*jsonx.Object); ok && last.Val("role") == "user" {
+				if parts, ok := last.Val("parts").([]any); ok {
+					last.Set("parts", append(parts, sysParts...))
+					pendingSys = pendingSys[:0]
+					return
+				}
+			}
+		}
+		contents = append(contents, obj("role", "user", "parts", sysParts))
+		pendingSys = pendingSys[:0]
+	}
 	for _, m := range a.messages {
+		if m.role == "system" {
+			text := systemMsgText(m)
+			if text == "" {
+				continue
+			}
+			if !seenConv {
+				if hasSys && sysText != "" {
+					sysText = sysText + "\n\n" + text
+				} else {
+					sysText = text
+				}
+				hasSys = true
+			} else {
+				pendingSys = append(pendingSys, text)
+			}
+			continue
+		}
+		seenConv = true
 		parts := []any{}
+		hasFuncResp := false
 		if m.isText {
 			parts = append(parts, obj("text", m.text))
 		} else {
@@ -94,6 +137,7 @@ func geminiRequest(a *anthReq) (*jsonx.Object, bool) {
 						// The chat conversion's prefix; Gemini's has none.
 						text = strings.TrimPrefix(text, "Error: ")
 					}
+					hasFuncResp = true
 					parts = append(parts, obj("functionResponse", obj("name", name, "response", obj("content", text))))
 				case m.role == "assistant" && t == "tool_use":
 					id, _ := b.Val("id").(string)
@@ -103,16 +147,30 @@ func geminiRequest(a *anthReq) (*jsonx.Object, bool) {
 			}
 		}
 		if len(parts) > 0 {
-			role := "user"
-			if m.role == "assistant" {
-				role = "model"
+			if m.role == "user" {
+				if len(pendingSys) > 0 {
+					sysParts := make([]any, 0, len(pendingSys))
+					for _, text := range pendingSys {
+						sysParts = append(sysParts, obj("text", text))
+					}
+					if hasFuncResp {
+						parts = append(parts, sysParts...)
+					} else {
+						parts = append(sysParts, parts...)
+					}
+					pendingSys = pendingSys[:0]
+				}
+				contents = append(contents, obj("role", "user", "parts", parts))
+			} else {
+				flushPendingSys()
+				contents = append(contents, obj("role", "model", "parts", parts))
 			}
-			contents = append(contents, obj("role", role, "parts", parts))
 		}
 	}
+	flushPendingSys()
 	req := obj("contents", contents)
-	if a.sysOn {
-		req.Set("systemInstruction", obj("parts", []any{obj("text", a.sysText)}))
+	if hasSys {
+		req.Set("systemInstruction", obj("parts", []any{obj("text", sysText)}))
 	}
 	req.Set("generationConfig", obj("maxOutputTokens", a.maxTokens, "temperature", a.temp, "topP", a.topP,
 		"topK", a.topK, "stopSequences", a.stop))

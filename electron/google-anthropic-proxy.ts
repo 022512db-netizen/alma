@@ -209,16 +209,53 @@ function transformSchemaForGemini(schema: Record<string, unknown>): Record<strin
 // Conversion: Anthropic → Google Gemini
 // ============================================================================
 
-function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRequest {
+export function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRequest {
     const contents: GeminiContent[] = [];
 
     // Track tool names for tool_result mapping
     const toolCallNames = new Map<string, string>();
+    let hasSystemInstruction = Boolean(body.system);
+    let systemText = body.system ? (typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n')) : '';
+    let seenConversationMsg = false;
+    const pendingSystemTexts: string[] = [];
+
+    const flushPendingSystem = () => {
+        if (pendingSystemTexts.length === 0) return;
+        const sysParts: GeminiPart[] = pendingSystemTexts.map(text => ({ text }));
+        const last = contents[contents.length - 1];
+        if (last && last.role === 'user') {
+            last.parts.push(...sysParts);
+        } else {
+            contents.push({ role: 'user', parts: sysParts });
+        }
+        pendingSystemTexts.length = 0;
+    };
 
     // Convert messages
     for (const msg of body.messages) {
-        if (msg.role === 'user') {
+        if (msg.role === 'system') {
+            let text = '';
+            if (typeof msg.content === 'string') {
+                if (msg.content && msg.content.trim().length > 0) {
+                    text = msg.content;
+                }
+            } else {
+                text = msg.content
+                    .filter((block): block is AnthropicTextBlock => block.type === 'text' && Boolean(block.text) && block.text.trim().length > 0)
+                    .map(block => block.text)
+                    .join('\n');
+            }
+            if (!text) continue;
+            if (!seenConversationMsg) {
+                systemText = hasSystemInstruction && systemText !== '' ? `${systemText}\n\n${text}` : text;
+                hasSystemInstruction = true;
+            } else {
+                pendingSystemTexts.push(text);
+            }
+        } else if (msg.role === 'user') {
+            seenConversationMsg = true;
             const parts: GeminiPart[] = [];
+            let hasFunctionResponse = false;
 
             if (typeof msg.content === 'string') {
                 parts.push({ text: msg.content });
@@ -246,6 +283,7 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
                                         .map(b => b.text)
                                         .join('\n')
                                   : '';
+                        hasFunctionResponse = true;
                         parts.push({
                             functionResponse: {
                                 name: toolName,
@@ -257,9 +295,19 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
             }
 
             if (parts.length > 0) {
+                if (pendingSystemTexts.length > 0) {
+                    const sysParts: GeminiPart[] = pendingSystemTexts.map(text => ({ text }));
+                    if (hasFunctionResponse) {
+                        parts.push(...sysParts);
+                    } else {
+                        parts.unshift(...sysParts);
+                    }
+                    pendingSystemTexts.length = 0;
+                }
                 contents.push({ role: 'user', parts });
             }
         } else if (msg.role === 'assistant') {
+            seenConversationMsg = true;
             const parts: GeminiPart[] = [];
 
             if (typeof msg.content === 'string') {
@@ -283,10 +331,13 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
             }
 
             if (parts.length > 0) {
+                flushPendingSystem();
                 contents.push({ role: 'model', parts });
             }
         }
     }
+
+    flushPendingSystem();
 
     // Build request
     // Note: Don't include model in body - internal APIs get it from URL path
@@ -296,8 +347,7 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
     };
 
     // Add system instruction
-    if (body.system) {
-        const systemText = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+    if (hasSystemInstruction) {
         request.systemInstruction = {
             parts: [{ text: systemText }],
         };

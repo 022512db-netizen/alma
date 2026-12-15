@@ -150,7 +150,7 @@ const anthropicToolResultBlockSchema = z.object({
 const anthropicContentBlockSchema = z.union([anthropicTextBlockSchema, anthropicImageBlockSchema, anthropicToolUseBlockSchema, anthropicToolResultBlockSchema]);
 
 const anthropicMessageSchema = z.object({
-    role: z.enum(['user', 'assistant']),
+    role: z.enum(['user', 'assistant', 'system']),
     content: z.union([z.string(), z.array(anthropicContentBlockSchema)]),
 });
 
@@ -481,6 +481,29 @@ function coerceToolUseArguments(input: unknown): string {
     return '{}';
 }
 
+function extractSystemMessageText(content: string | AnthropicContentBlock[]): string {
+    if (typeof content === 'string') {
+        return content && content.trim().length > 0 ? content : '';
+    }
+    const textParts: string[] = [];
+    for (const block of content) {
+        if (block.type === 'text' && block.text && block.text.trim().length > 0) {
+            textParts.push(block.text);
+        }
+    }
+    return textParts.join('\n');
+}
+
+function pushOpenAISystemMessage(messages: ChatCompletionMessageParam[], text: string): void {
+    if (!text) return;
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === 'system' && typeof prev.content === 'string') {
+        messages[messages.length - 1] = { role: 'system', content: `${prev.content}\n\n${text}` };
+        return;
+    }
+    messages.push({ role: 'system', content: text });
+}
+
 function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompletionMessageParam[] {
     const messages: ChatCompletionMessageParam[] = [];
 
@@ -507,11 +530,34 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
     // Convert Anthropic messages to OpenAI format (excluding prefill if detected)
     const messagesToConvert = hasPrefill ? body.messages.slice(0, -1) : body.messages;
 
+    // Defer mid-conversation system messages that sit right after an assistant
+    // tool_calls message so we never break assistant(tool_calls) -> tool adjacency.
+    let pendingToolCalls = false;
+    const deferredSystem: string[] = [];
+    const flushDeferredSystem = () => {
+        for (const text of deferredSystem) {
+            pushOpenAISystemMessage(messages, text);
+        }
+        deferredSystem.length = 0;
+    };
+
     for (const msg of messagesToConvert) {
-        if (msg.role === 'user') {
+        if (msg.role === 'system') {
+            const text = extractSystemMessageText(msg.content);
+            if (!text) continue;
+            if (pendingToolCalls) {
+                deferredSystem.push(text);
+            } else {
+                pushOpenAISystemMessage(messages, text);
+            }
+        } else if (msg.role === 'user') {
             if (typeof msg.content === 'string') {
                 // Only add user message if there's actual content
                 if (msg.content && msg.content.trim().length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     messages.push({ role: 'user', content: msg.content });
                 }
             } else {
@@ -549,25 +595,42 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                     }
                 }
 
-                // Add user content parts if any
-                if (contentParts.length > 0) {
-                    messages.push({ role: 'user', content: contentParts });
-                }
+                if (toolResults.length > 0) {
+                    // Add user content parts if any
+                    if (contentParts.length > 0) {
+                        messages.push({ role: 'user', content: contentParts });
+                    }
 
-                // Add tool result messages
-                for (const result of toolResults) {
-                    messages.push({
-                        role: 'tool',
-                        // Truncate to 64 chars (OpenAI API limit)
-                        tool_call_id: result.tool_use_id.slice(0, 64),
-                        content: result.content,
-                    });
+                    // Add tool result messages
+                    for (const result of toolResults) {
+                        messages.push({
+                            role: 'tool',
+                            // Truncate to 64 chars (OpenAI API limit)
+                            tool_call_id: result.tool_use_id.slice(0, 64),
+                            content: result.content,
+                        });
+                    }
+
+                    if (pendingToolCalls) {
+                        pendingToolCalls = false;
+                        flushDeferredSystem();
+                    }
+                } else if (contentParts.length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
+                    messages.push({ role: 'user', content: contentParts });
                 }
             }
         } else if (msg.role === 'assistant') {
             if (typeof msg.content === 'string') {
                 // Only add assistant message if there's actual content
                 if (msg.content && msg.content.trim().length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     messages.push({ role: 'assistant', content: msg.content });
                 }
             } else {
@@ -599,6 +662,9 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                 }
 
                 if (toolCalls.length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                    }
                     // Some OpenAI-compatible providers (e.g. OneAPI) reject assistant messages that have
                     // tool_calls with empty/null content. Use a single whitespace as a safe placeholder.
                     const safeContent = textParts.length > 0 ? textParts.join('\n') : ' ';
@@ -607,7 +673,12 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                         content: safeContent,
                         tool_calls: toolCalls,
                     });
+                    pendingToolCalls = true;
                 } else if (textParts.length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     // Only add assistant message if there's actual content
                     messages.push({
                         role: 'assistant',
@@ -617,6 +688,8 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
             }
         }
     }
+
+    flushDeferredSystem();
 
     return messages;
 }
@@ -992,17 +1065,67 @@ function isNotChatModelError(error: unknown): boolean {
     return false;
 }
 
+function pushResponsesSystemMessage(input: Array<Record<string, unknown>>, text: string): void {
+    if (!text) return;
+    const prev = input[input.length - 1];
+    if (
+        prev &&
+        prev.type === 'message' &&
+        prev.role === 'system' &&
+        Array.isArray(prev.content) &&
+        prev.content.length === 1 &&
+        prev.content[0] &&
+        typeof prev.content[0] === 'object' &&
+        (prev.content[0] as Record<string, unknown>).type === 'input_text' &&
+        typeof (prev.content[0] as Record<string, unknown>).text === 'string'
+    ) {
+        const prevText = (prev.content[0] as { text: string }).text;
+        input[input.length - 1] = {
+            type: 'message',
+            role: 'system',
+            content: [{ type: 'input_text', text: `${prevText}\n\n${text}` }],
+        };
+        return;
+    }
+    input.push({
+        type: 'message',
+        role: 'system',
+        content: [{ type: 'input_text', text }],
+    });
+}
+
 /**
  * Convert Anthropic messages to Responses API input format
  */
 function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Record<string, unknown>> {
     const input: Array<Record<string, unknown>> = [];
 
+    let pendingToolCalls = false;
+    const deferredSystem: string[] = [];
+    const flushDeferredSystem = () => {
+        for (const text of deferredSystem) {
+            pushResponsesSystemMessage(input, text);
+        }
+        deferredSystem.length = 0;
+    };
+
     for (const msg of body.messages) {
-        if (msg.role === 'user') {
+        if (msg.role === 'system') {
+            const text = extractSystemMessageText(msg.content);
+            if (!text) continue;
+            if (pendingToolCalls) {
+                deferredSystem.push(text);
+            } else {
+                pushResponsesSystemMessage(input, text);
+            }
+        } else if (msg.role === 'user') {
             if (typeof msg.content === 'string') {
                 // Only add user message if there's actual content
                 if (msg.content && msg.content.trim().length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     input.push({
                         type: 'message',
                         role: 'user',
@@ -1011,6 +1134,7 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                 }
             } else {
                 const contentParts: Array<Record<string, unknown>> = [];
+                let hasToolResult = false;
                 for (const block of msg.content) {
                     if (block.type === 'text') {
                         // Skip empty text blocks to avoid "text content blocks must be non-empty" error
@@ -1033,6 +1157,7 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                                 .map(b => b.text)
                                 .join('\n');
                         }
+                        hasToolResult = true;
                         // Truncate call_id to 64 chars (OpenAI Responses API limit)
                         input.push({
                             type: 'function_call_output',
@@ -1041,7 +1166,15 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                         });
                     }
                 }
+                if (hasToolResult && pendingToolCalls) {
+                    pendingToolCalls = false;
+                    flushDeferredSystem();
+                }
                 if (contentParts.length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     input.push({
                         type: 'message',
                         role: 'user',
@@ -1053,6 +1186,10 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
             if (typeof msg.content === 'string') {
                 // Only add assistant message if there's actual content
                 if (msg.content && msg.content.trim().length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
                     input.push({
                         type: 'message',
                         role: 'assistant',
@@ -1061,6 +1198,7 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                 }
             } else {
                 const textParts: string[] = [];
+                const toolUses: AnthropicToolUseBlock[] = [];
                 for (const block of msg.content) {
                     if (block.type === 'text') {
                         // Skip empty text blocks to avoid "text content blocks must be non-empty" error
@@ -1068,6 +1206,15 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                             textParts.push(block.text);
                         }
                     } else if (block.type === 'tool_use') {
+                        toolUses.push(block);
+                    }
+                }
+                if (toolUses.length > 0 || textParts.length > 0) {
+                    if (pendingToolCalls) {
+                        flushDeferredSystem();
+                        pendingToolCalls = false;
+                    }
+                    for (const block of toolUses) {
                         // Add tool call as function_call
                         // Truncate call_id to 64 chars (OpenAI Responses API limit)
                         input.push({
@@ -1077,17 +1224,22 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                             arguments: JSON.stringify(block.input),
                         });
                     }
-                }
-                if (textParts.length > 0) {
-                    input.push({
-                        type: 'message',
-                        role: 'assistant',
-                        content: [{ type: 'output_text', text: textParts.join('\n') }],
-                    });
+                    if (textParts.length > 0) {
+                        input.push({
+                            type: 'message',
+                            role: 'assistant',
+                            content: [{ type: 'output_text', text: textParts.join('\n') }],
+                        });
+                    }
+                    if (toolUses.length > 0) {
+                        pendingToolCalls = true;
+                    }
                 }
             }
         }
     }
+
+    flushDeferredSystem();
 
     return input;
 }

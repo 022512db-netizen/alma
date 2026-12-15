@@ -200,7 +200,7 @@ func TestG271PrepareDefers(t *testing.T) {
 		{"max_tokens", "p1", `{"model":"m","max_tokens":1.5,"messages":[]}`, nil},
 		{"zero tokens", "p1", `{"model":"m","max_tokens":0,"messages":[]}`, nil},
 		{"temp", "p1", `{"model":"m","max_tokens":1,"messages":[],"temperature":1.5}`, nil},
-		{"role", "p1", `{"model":"m","max_tokens":1,"messages":[{"role":"system","content":"x"}]}`, nil},
+		{"role", "p1", `{"model":"m","max_tokens":1,"messages":[{"role":"bot","content":"x"}]}`, nil},
 		{"block", "p1", `{"model":"m","max_tokens":1,"messages":[{"role":"user","content":[{"type":"video"}]}]}`, nil},
 		{"media", "p1", `{"model":"m","max_tokens":1,"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/bmp","data":""}}]}]}`, nil},
 		{"input", "p1", `{"model":"m","max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"b","input":"{}"}]}]}`, nil},
@@ -347,5 +347,108 @@ func TestG271RouteServesWithoutNode(t *testing.T) {
 	}
 	if len(f.sent) != 1 || f.sent[0].URL != "https://up.example.invalid/v1/chat/completions" {
 		t.Fatalf("upstream: %+v", f.sent)
+	}
+}
+
+// TestAnthropicMidConversationSystemMessages verifies that role: "system"
+// messages inside messages[] (Anthropic beta mid-conversation-system-2026-04-07)
+// are accepted and converted identically to Node for both Chat Completions and
+// Responses API without deferring to Node.
+func TestAnthropicMidConversationSystemMessages(t *testing.T) {
+	cases := []struct {
+		name      string
+		body      string
+		wantChat  string
+		wantResp  string
+		wantInstr any
+	}{
+		{
+			name: "claude code turn 1 trailing system string",
+			body: `{"model":"m","max_tokens":100,"system":"Top system","messages":[` +
+				`{"role":"user","content":"hello"},` +
+				`{"role":"system","content":"<system-reminder>mode: plan</system-reminder>","clear_at":"next_user_message"}` +
+				`]}`,
+			wantChat:  `[{"role":"system","content":"Top system"},{"role":"user","content":"hello"},{"role":"system","content":"<system-reminder>mode: plan</system-reminder>"}]`,
+			wantResp:  `[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"message","role":"system","content":[{"type":"input_text","text":"<system-reminder>mode: plan</system-reminder>"}]}]`,
+			wantInstr: "Top system",
+		},
+		{
+			name: "mid-conversation system block array with cache_control and empty effort-only message",
+			body: `{"model":"m","max_tokens":100,"messages":[` +
+				`{"role":"user","content":"first"},` +
+				`{"role":"system","content":[{"type":"text","text":"line 1","cache_control":{"type":"ephemeral"}},{"type":"text","text":"   "},{"type":"text","text":"line 2"}]},` +
+				`{"role":"system","content":[],"output_config":{"effort":"high"}},` +
+				`{"role":"assistant","content":"ok"},` +
+				`{"role":"user","content":"second"}` +
+				`]}`,
+			wantChat:  `[{"role":"user","content":"first"},{"role":"system","content":"line 1\nline 2"},{"role":"assistant","content":"ok"},{"role":"user","content":"second"}]`,
+			wantResp:  `[{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]},{"type":"message","role":"system","content":[{"type":"input_text","text":"line 1\nline 2"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"second"}]}]`,
+			wantInstr: nil,
+		},
+		{
+			name: "leading and consecutive system messages merge",
+			body: `{"model":"m","max_tokens":100,"system":[{"type":"text","text":"Top"}],"messages":[` +
+				`{"role":"system","content":"Lead 1"},` +
+				`{"role":"user","content":"hi"},` +
+				`{"role":"system","content":"Mid 1"},` +
+				`{"role":"system","content":[{"type":"text","text":"Mid 2"}]},` +
+				`{"role":"assistant","content":"bye"}` +
+				`]}`,
+			wantChat:  `[{"role":"system","content":"Top\n\nLead 1"},{"role":"user","content":"hi"},{"role":"system","content":"Mid 1\n\nMid 2"},{"role":"assistant","content":"bye"}]`,
+			wantResp:  `[{"type":"message","role":"system","content":[{"type":"input_text","text":"Lead 1"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"message","role":"system","content":[{"type":"input_text","text":"Mid 1\n\nMid 2"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"bye"}]}]`,
+			wantInstr: "Top",
+		},
+		{
+			name: "system between tool_use and tool_result preserves tool adjacency",
+			body: `{"model":"m","max_tokens":100,"messages":[` +
+				`{"role":"user","content":"run tool"},` +
+				`{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"Read","input":{"path":"/a"}}]},` +
+				`{"role":"system","content":"keep concise"},` +
+				`{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"file contents"}]},` +
+				`{"role":"assistant","content":"done"}` +
+				`]}`,
+			wantChat:  `[{"role":"user","content":"run tool"},{"role":"assistant","content":" ","tool_calls":[{"id":"call_1","type":"function","function":{"name":"Read","arguments":"{\"path\":\"/a\"}"}}]},{"role":"tool","tool_call_id":"call_1","content":"file contents"},{"role":"system","content":"keep concise"},{"role":"assistant","content":"done"}]`,
+			wantResp:  `[{"type":"message","role":"user","content":[{"type":"input_text","text":"run tool"}]},{"type":"function_call","call_id":"call_1","name":"Read","arguments":"{\"path\":\"/a\"}"},{"type":"function_call_output","call_id":"call_1","output":"file contents"},{"type":"message","role":"system","content":[{"type":"input_text","text":"keep concise"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}]`,
+			wantInstr: nil,
+		},
+		{
+			name: "assistant prefill after mid-conversation system and whitespace-only system skipped",
+			body: `{"model":"m","max_tokens":100,"system":"Base","messages":[` +
+				`{"role":"user","content":"return json"},` +
+				`{"role":"system","content":"   \n\t "},` +
+				`{"role":"system","content":"strict schema"},` +
+				`{"role":"assistant","content":"{"}` +
+				`]}`,
+			wantChat:  `[{"role":"system","content":"Base\n\nIMPORTANT: Your response must start with \"{\" and be valid JSON."},{"role":"user","content":"return json"},{"role":"system","content":"strict schema"}]`,
+			wantResp:  `[{"type":"message","role":"user","content":[{"type":"input_text","text":"return json"}]},{"type":"message","role":"system","content":[{"type":"input_text","text":"strict schema"}]}]`,
+			wantInstr: "Base\n\nIMPORTANT: Your response must start with \"{\" and be valid JSON.",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newG271Env(t, "https://up.example.invalid/v1")
+			s := &Service{Prepare: e.preparer()}
+			got := s.prepareAnthropic(context.Background(), "p1", g271Obj(t, tc.body))
+			if got == nil {
+				t.Fatalf("deferred to Node; logs %q", e.logs)
+			}
+			if got.Val("kind") != "go" {
+				t.Fatalf("unexpected kind: %s", jsonx.MarshalString(got))
+			}
+			chat, _ := jsonx.AsObject(got.Val("chat"))
+			chatBody := g271Obj(t, chat.Val("body").(string))
+			if gotMsgs := jsonx.MarshalString(chatBody.Val("messages")); gotMsgs != tc.wantChat {
+				t.Errorf("chat messages:\n got %s\nwant %s", gotMsgs, tc.wantChat)
+			}
+			resp, _ := jsonx.AsObject(got.Val("responses"))
+			respBody := g271Obj(t, resp.Val("body").(string))
+			if gotInput := jsonx.MarshalString(respBody.Val("input")); gotInput != tc.wantResp {
+				t.Errorf("responses input:\n got %s\nwant %s", gotInput, tc.wantResp)
+			}
+			if respBody.Val("instructions") != tc.wantInstr {
+				t.Errorf("responses instructions: got %#v want %#v", respBody.Val("instructions"), tc.wantInstr)
+			}
+		})
 	}
 }
