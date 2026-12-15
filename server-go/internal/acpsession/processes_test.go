@@ -192,3 +192,70 @@ func TestDisposeAgent(t *testing.T) {
 		t.Fatal("no pid still cleans up")
 	}
 }
+
+func TestBackgroundProcessesPOSIX(t *testing.T) {
+	base := AgentTree(200, before)
+	// Same tree: no background processes.
+	if got := BackgroundProcesses("darwin", 200, base, before); len(got) != 0 {
+		t.Fatalf("baseline only: %+v", got)
+	}
+	// Agent internal node helper in agent's own pgid is ignored; user sandbox/zsh job is reported once as root.
+	got := BackgroundProcesses("darwin", 200, base, during)
+	if len(got) != 1 || got[0].Pid != 300 {
+		t.Fatalf("during: %+v", got)
+	}
+	// User background worker in its own process group (even if named node) is detected.
+	userNode := append(slices.Clone(before), pi(320, 203, "node", 320), pi(321, 203, "node", 203))
+	got = BackgroundProcesses("linux", 200, base, userNode)
+	if len(got) != 1 || got[0].Pid != 320 {
+		t.Fatalf("user node vs agent node: %+v", got)
+	}
+	// Reparented child whose group leader exited still differs from parent pgid.
+	reparented := append(slices.Clone(before), pi(330, 203, "node", 555))
+	got = BackgroundProcesses("linux", 200, base, reparented)
+	if len(got) != 1 || got[0].Pid != 330 {
+		t.Fatalf("reparented different pgid: %+v", got)
+	}
+}
+
+func TestBackgroundProcessesWindows(t *testing.T) {
+	winBefore := []ProcessInfo{
+		{Pid: 100, Ppid: 1, Comm: "Alma.exe"},
+		{Pid: 200, Ppid: 100, Comm: "codex-acp.exe"},
+		{Pid: 201, Ppid: 200, Comm: "codex.exe"},
+		{Pid: 202, Ppid: 200, Comm: "conhost.exe"},
+	}
+	base := AgentTree(200, winBefore)
+	// Console plumbing and agent infra node helpers do not defer idle reap.
+	infraOnly := append(slices.Clone(winBefore),
+		ProcessInfo{Pid: 300, Ppid: 201, Comm: "conhost.exe"},
+		ProcessInfo{Pid: 301, Ppid: 201, Comm: "OpenConsole.exe"},
+		ProcessInfo{Pid: 302, Ppid: 201, Comm: "node.exe", CmdLine: `C:\Program Files\nodejs\node.exe C:\Users\me\node_repl.js`},
+		ProcessInfo{Pid: 303, Ppid: 201, Comm: "codex.exe"},
+	)
+	if got := backgroundProcessesWithCmdLine("windows", 200, base, infraOnly, nil); len(got) != 0 {
+		t.Fatalf("infra only should be empty: %+v", got)
+	}
+	// PowerShell monitor + child python + conhost collapses to one root (powershell.exe),
+	// and a user node script (via lazy cmdline lookup) is also detected.
+	withJobs := append(slices.Clone(infraOnly),
+		ProcessInfo{Pid: 400, Ppid: 201, Comm: "powershell.exe"},
+		ProcessInfo{Pid: 401, Ppid: 400, Comm: "python.exe"},
+		ProcessInfo{Pid: 402, Ppid: 400, Comm: "conhost.exe"},
+		ProcessInfo{Pid: 410, Ppid: 201, Comm: "node.exe"},
+		ProcessInfo{Pid: 411, Ppid: 201, Comm: "node.exe"},
+	)
+	cmdLines := map[int]string{
+		410: `"C:\Program Files\nodejs\node.exe" C:\repo\scripts\monitor.js`,
+		411: `"C:\Program Files\nodejs\node.exe" -e "const MCP_VER='2024-11-05'; process.env.ACP_TOOL_PROXY_PORT"`,
+	}
+	got := backgroundProcessesWithCmdLine("windows", 200, base, withJobs, func(pid int) string { return cmdLines[pid] })
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.Pid)
+	}
+	if !reflect.DeepEqual(sorted(pids), []int{400, 410}) {
+		t.Fatalf("windows bg pids: got %+v", got)
+	}
+}
+

@@ -5,7 +5,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { agentTree, isCommandRoot, killTurnCommands, listProcessesDetailed, parsePsDetailed, type ProcessInfo, turnCommands } from './acp-turn-processes';
+import {
+    agentTree,
+    backgroundProcesses,
+    baseNameCrossPlatform,
+    formatBackgroundProcesses,
+    isCommandRoot,
+    killTurnCommands,
+    listProcessesDetailed,
+    parsePsDetailed,
+    parseWindowsProcessesDetailed,
+    type ProcessInfo,
+    turnCommands,
+} from './acp-turn-processes';
 
 const ALMA = 100;
 const p = (pid: number, ppid: number, comm: string, pgid = ALMA): ProcessInfo => ({ pid, ppid, pgid, comm });
@@ -91,6 +103,72 @@ describe('turnCommands', () => {
 
     it('nothing new, nothing to kill', () => {
         expect(turnCommands(200, agentTree(200, before), before, ALMA)).toEqual({ roots: [], pids: [], groups: [] });
+    });
+});
+
+describe('parseWindowsProcessesDetailed', () => {
+    it('parses tab-separated CIM output including command lines with tabs/spaces', () => {
+        const out = [
+            '100\t1\tAlma.exe\t"C:\\Program Files\\Alma\\Alma.exe"',
+            '200\t100\tnode.exe\tnode.exe C:\\app\\codex-acp\\index.js',
+            '300\t200\tpowershell.exe\tpowershell.exe -Command "cargo build --release"',
+            'bad\trow\tignored',
+        ].join('\r\n');
+        expect(parseWindowsProcessesDetailed(out)).toEqual([
+            { pid: 100, ppid: 1, pgid: 0, comm: 'Alma.exe', cmdLine: '"C:\\Program Files\\Alma\\Alma.exe"' },
+            { pid: 200, ppid: 100, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe C:\\app\\codex-acp\\index.js' },
+            { pid: 300, ppid: 200, pgid: 0, comm: 'powershell.exe', cmdLine: 'powershell.exe -Command "cargo build --release"' },
+        ]);
+    });
+});
+
+describe('backgroundProcesses', () => {
+    it('POSIX: detects surviving turn-spawned commands and detached workers, ignores agent infra helpers', () => {
+        const baseline = agentTree(200, before);
+        const table: ProcessInfo[] = [
+            ...before,
+            p(310, 203, 'node', 203), // agent infra helper in same pgid
+            p(320, 203, '/bin/zsh', 320), // surviving background shell
+            p(321, 320, 'cargo', 320), // descendant of 320 (collapsed)
+            p(330, 203, 'python3', 330), // detached background monitor
+            p(340, 203, 'node', 555), // reparented worker in different pgid
+        ];
+        const bg = backgroundProcesses(200, baseline, table, 'darwin');
+        expect(bg.map(r => r.pid)).toEqual([320, 330, 340]);
+    });
+
+    it('formats cross-platform process names with a 3-entry cap', () => {
+        expect(baseNameCrossPlatform('C:\\Windows\\System32\\powershell.exe')).toBe('powershell.exe');
+        expect(baseNameCrossPlatform('/bin/-zsh')).toBe('zsh');
+        expect(
+            formatBackgroundProcesses([
+                p(401, 201, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', 0),
+                p(402, 201, '/usr/bin/python3', 0),
+                p(403, 201, 'cargo.exe', 0),
+                p(404, 201, 'watch.exe', 0),
+            ])
+        ).toBe('401 powershell.exe, 402 python3, 403 cargo.exe, +1 more');
+    });
+
+    it('Windows: detects cmd/powershell/python/user-node jobs, ignores conhost and agent node helpers', () => {
+        const winBefore: ProcessInfo[] = [
+            { pid: 100, ppid: 1, pgid: 0, comm: 'Alma.exe' },
+            { pid: 200, ppid: 100, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe C:\\Users\\me\\codex-acp\\cli.js' },
+            { pid: 201, ppid: 200, pgid: 0, comm: 'codex.exe', cmdLine: 'codex.exe app-server' },
+        ];
+        const baseline = agentTree(200, winBefore);
+        const table: ProcessInfo[] = [
+            ...winBefore,
+            { pid: 210, ppid: 201, pgid: 0, comm: 'conhost.exe' },
+            { pid: 211, ppid: 201, pgid: 0, comm: 'OpenConsole.exe' },
+            { pid: 212, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe --eval node_repl' },
+            { pid: 213, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe C:\\mcp-server\\index.js' },
+            { pid: 300, ppid: 201, pgid: 0, comm: 'powershell.exe', cmdLine: 'powershell.exe -File build.ps1' },
+            { pid: 301, ppid: 300, pgid: 0, comm: 'cargo.exe', cmdLine: 'cargo.exe build' },
+            { pid: 310, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe scripts\\dev-server.js' },
+        ];
+        const bg = backgroundProcesses(200, baseline, table, 'win32');
+        expect(bg.map(r => r.pid)).toEqual([300, 310]);
     });
 });
 

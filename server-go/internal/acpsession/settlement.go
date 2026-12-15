@@ -22,17 +22,30 @@ type SideChannelResult struct {
 	IsError bool
 }
 
+type sideEntry struct {
+	res SideChannelResult
+	seq uint64
+}
+
 // SideChannel is the bounded store of those results (LRU by insertion).
 type SideChannel struct {
 	mu    sync.Mutex
+	seq   uint64
 	order []string
-	m     map[string]SideChannelResult
+	m     map[string]sideEntry
 }
 
 // NewSideChannel returns an empty store.
-func NewSideChannel() *SideChannel { return &SideChannel{m: map[string]SideChannelResult{}} }
+func NewSideChannel() *SideChannel { return &SideChannel{m: map[string]sideEntry{}} }
 
 var dupSuffixRE = regexp.MustCompile(`_dup_\d+$`)
+
+// Seq returns the current monotonic write sequence number.
+func (c *SideChannel) Seq() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.seq
+}
 
 // Record is recordSideChannelToolResult.
 func (c *SideChannel) Record(toolCallID string, r SideChannelResult) {
@@ -41,6 +54,7 @@ func (c *SideChannel) Record(toolCallID string, r SideChannelResult) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.seq++
 	if _, ok := c.m[toolCallID]; ok {
 		for i, k := range c.order {
 			if k == toolCallID {
@@ -49,7 +63,7 @@ func (c *SideChannel) Record(toolCallID string, r SideChannelResult) {
 			}
 		}
 	}
-	c.m[toolCallID] = r
+	c.m[toolCallID] = sideEntry{res: r, seq: c.seq}
 	c.order = append(c.order, toolCallID)
 	for len(c.order) > maxSideChannelResults {
 		delete(c.m, c.order[0])
@@ -57,21 +71,58 @@ func (c *SideChannel) Record(toolCallID string, r SideChannelResult) {
 	}
 }
 
-// Get is getSideChannelToolResult: the id, else its _dup_N base.
-func (c *SideChannel) Get(toolCallID string) (SideChannelResult, bool) {
+// Delete removes any stale cached result for toolCallID (and its base id when
+// suffixed) so a reused ACP tool call id never inherits a previous run's output.
+func (c *SideChannel) Delete(toolCallID string) {
+	if toolCallID == "" {
+		return
+	}
+	base := dupSuffixRE.ReplaceAllString(toolCallID, "")
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if r, ok := c.m[toolCallID]; ok {
-		return r, true
+	remove := func(id string) {
+		if _, ok := c.m[id]; !ok {
+			return
+		}
+		delete(c.m, id)
+		for i, k := range c.order {
+			if k == id {
+				c.order = append(c.order[:i], c.order[i+1:]...)
+				break
+			}
+		}
 	}
-	r, ok := c.m[dupSuffixRE.ReplaceAllString(toolCallID, "")]
-	return r, ok
+	remove(toolCallID)
+	if base != toolCallID {
+		remove(base)
+	}
+}
+
+// Get is getSideChannelToolResult: the id, else its _dup_N base.
+func (c *SideChannel) Get(toolCallID string) (SideChannelResult, bool) {
+	return c.GetSince(toolCallID, 0)
+}
+
+// GetSince returns a recorded result only if it was written strictly after minSeq.
+func (c *SideChannel) GetSince(toolCallID string, minSeq uint64) (SideChannelResult, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.m[toolCallID]; ok && e.seq > minSeq {
+		return e.res, true
+	}
+	base := dupSuffixRE.ReplaceAllString(toolCallID, "")
+	if base != toolCallID {
+		if e, ok := c.m[base]; ok && e.seq > minSeq {
+			return e.res, true
+		}
+	}
+	return SideChannelResult{}, false
 }
 
 // Clear is clearSideChannelToolResults.
 func (c *SideChannel) Clear() {
 	c.mu.Lock()
-	c.order, c.m = nil, map[string]SideChannelResult{}
+	c.order, c.m = nil, map[string]sideEntry{}
 	c.mu.Unlock()
 }
 

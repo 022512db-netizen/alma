@@ -12,17 +12,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { disposeAcpProvider, hooks, procs, turnFiles } = vi.hoisted(() => ({
+const { disposeAcpProvider, acpAgentPid, hooks, procs, turnFiles } = vi.hoisted(() => ({
     disposeAcpProvider: vi.fn(),
+    acpAgentPid: vi.fn((provider?: unknown) => (provider as { pid?: number } | undefined)?.pid ?? 200),
     hooks: { ctx: undefined as undefined | { threadId?: string; messageId?: string } },
     procs: {
-        listProcessesDetailed: vi.fn(async () => [] as Array<{ pid: number; ppid: number; pgid: number; comm: string }>),
+        listProcessesDetailed: vi.fn(async () => [] as Array<{ pid: number; ppid: number; pgid: number; comm: string; cmdLine?: string }>),
         killTurnCommands: vi.fn((_plan: unknown, _deps?: unknown) => 0),
     },
     turnFiles: { writes: [] as Array<[string, unknown]>, removed: [] as string[] },
 }));
 
-vi.mock('./acp-dispose', async importOriginal => ({ ...(await importOriginal<typeof import('./acp-dispose')>()), disposeAcpProvider, acpAgentPid: () => 200 }));
+vi.mock('./acp-dispose', async importOriginal => ({ ...(await importOriginal<typeof import('./acp-dispose')>()), disposeAcpProvider, acpAgentPid }));
 vi.mock('./acp-turn-processes', async importOriginal => ({ ...(await importOriginal<typeof import('./acp-turn-processes')>()), ...procs }));
 vi.mock('./acp-thread-env', async importOriginal => {
     const real = await importOriginal<typeof import('./acp-thread-env')>();
@@ -116,6 +117,7 @@ beforeEach(() => {
     turnFiles.removed.length = 0;
     procs.listProcessesDetailed.mockReset().mockResolvedValue([]);
     procs.killTurnCommands.mockClear();
+    acpAgentPid.mockReset().mockImplementation((provider?: unknown) => (provider as { pid?: number } | undefined)?.pid ?? 200);
 });
 
 afterEach(async () => {
@@ -128,10 +130,10 @@ describe('idle reaping', () => {
     it('kills an agent left idle past the TTL — a finished run does not keep its codex tree', async () => {
         const provider = await acpSessionManager.getOrCreateSession('run-1', 'codex', config());
         vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 1000);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         expect(acpSessionManager.hasSession('run-1', 'codex')).toBe(true);
         vi.advanceTimersByTime(1000);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         expect(disposeAcpProvider).toHaveBeenCalledWith(provider, expect.anything());
         expect(acpSessionManager.hasSession('run-1', 'codex')).toBe(false);
     });
@@ -139,6 +141,7 @@ describe('idle reaping', () => {
     it('the periodic sweep does it without anyone asking', async () => {
         await acpSessionManager.getOrCreateSession('run-2', 'codex', config());
         vi.advanceTimersByTime(ACP_IDLE_TTL_MS + 60_000);
+        await flush();
         expect(acpSessionManager.hasSession('run-2', 'codex')).toBe(false);
     });
 
@@ -153,10 +156,10 @@ describe('idle reaping', () => {
         prompts[0].resolve({ stopReason: 'end_turn' });
         await flush();
         vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 1000);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         expect(acpSessionManager.hasSession('long', 'codex')).toBe(true);
         vi.advanceTimersByTime(1000);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         expect(acpSessionManager.hasSession('long', 'codex')).toBe(false);
     });
 
@@ -170,11 +173,11 @@ describe('idle reaping', () => {
             vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
             // Past the default TTL, inside 30 minutes: only the cap of 1 reaps, the older first
             // (the periodic sweep may get there before this call does).
-            acpSessionManager.reapIdleSessions();
+            await acpSessionManager.reapIdleSessions();
             expect(acpSessionManager.hasSession('a', 'codex')).toBe(false);
             expect(acpSessionManager.hasSession('b', 'codex')).toBe(true);
             vi.advanceTimersByTime(20 * 60_000);
-            acpSessionManager.reapIdleSessions();
+            await acpSessionManager.reapIdleSessions();
             expect(acpSessionManager.hasSession('b', 'codex')).toBe(false);
         } finally {
             settings = null;
@@ -194,7 +197,7 @@ describe('idle reaping', () => {
         vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 1000);
         await acpSessionManager.getOrCreateSession('chat', 'codex', config());
         vi.advanceTimersByTime(2000);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         expect(acpSessionManager.hasSession('chat', 'codex')).toBe(true);
     });
 
@@ -205,7 +208,7 @@ describe('idle reaping', () => {
             vi.advanceTimersByTime(1000);
         }
         vi.advanceTimersByTime(ACP_MIN_IDLE_FOR_CAP_MS);
-        acpSessionManager.reapIdleSessions();
+        await acpSessionManager.reapIdleSessions();
         const alive = Array.from({ length: total }, (_, i) => acpSessionManager.hasSession(`t${i}`, 'codex'));
         expect(alive).toEqual([false, false, ...Array(ACP_MAX_IDLE_SESSIONS).fill(true)]);
     });
@@ -214,7 +217,111 @@ describe('idle reaping', () => {
         for (let i = 0; i < ACP_MAX_IDLE_SESSIONS + 3; i++) {
             await acpSessionManager.getOrCreateSession(`n${i}`, 'codex', config());
         }
-        expect(acpSessionManager.reapIdleSessions()).toEqual([]);
+        expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+    });
+
+    it('defers idle reap while turn-spawned background processes survive across turns, then reaps once they exit (Discord: wankeycheng)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'python3', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const provider = await acpSessionManager.getOrCreateSession('bg-job', 'codex', config());
+            // Turn 1 starts, captures sessionBaseline, then spawns a background job that survives end_turn.
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = withBgTable;
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Not yet eligible for reap -> must neither reap nor emit a defer log.
+            logSpy.mockClear();
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 60_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Deferring idle reap'))).toBe(false);
+
+            // Past TTL -> deferred because the background worker is still alive.
+            vi.advanceTimersByTime(120_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Deferring idle reap of bg-job:codex') && String(args[0]).includes('300 zsh'))).toBe(
+                true
+            );
+
+            // Turn 2 finishes while Turn 1's background job is still alive -> sessionBaseline is preserved so reap still defers.
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            prompts[1].resolve({ stopReason: 'end_turn' });
+            await flush();
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS + 60_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+
+            // Once the background job exits, the next reap reclaims the idle agent.
+            currentTable = baseTable;
+            expect(await acpSessionManager.reapIdleSessions()).toEqual(['bg-job:codex']);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(false);
+        } finally {
+            logSpy.mockRestore();
+        }
+    });
+
+    it('idle cap spares a session with active background jobs while explicit cleanup still disposes immediately', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        let nextPid = 200;
+        vi.mocked(createACPProvider).mockImplementation(() => {
+            const fp = Object.assign(fakeProvider(), { pid: nextPid });
+            nextPid += 100;
+            return fp as never;
+        });
+        try {
+            const baseTable = [
+                row(ALMA, 1, 'Alma'),
+                row(200, ALMA, 'codex-acp'),
+                row(201, 200, 'codex', 201),
+                row(300, ALMA, 'codex-acp'),
+                row(400, ALMA, 'codex-acp'),
+                row(500, ALMA, 'codex-acp'),
+                row(600, ALMA, 'codex-acp'),
+                row(700, ALMA, 'codex-acp'),
+            ];
+            let currentTable = baseTable;
+            procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+            const providerA = await acpSessionManager.getOrCreateSession('a', 'codex', config());
+            await (providerA.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = [...baseTable, row(250, 201, '/bin/zsh', 250), row(251, 250, 'python3', 250)];
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+            vi.advanceTimersByTime(60_000);
+
+            for (const id of ['b', 'c', 'd', 'e', 'f']) {
+                await acpSessionManager.getOrCreateSession(id, 'codex', config());
+                vi.advanceTimersByTime(60_000);
+            }
+            vi.advanceTimersByTime(ACP_MIN_IDLE_FOR_CAP_MS);
+            await flush();
+
+            // `a` has a background job; b..f are 5 truly idle sessions (> cap 4), so only `b` is reaped (either by periodic sweep or explicit reap).
+            await acpSessionManager.reapIdleSessions();
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('b', 'codex')).toBe(false);
+            for (const id of ['c', 'd', 'e', 'f']) {
+                expect(acpSessionManager.hasSession(id, 'codex')).toBe(true);
+            }
+
+            // Explicit cleanup still disposes immediately even with background jobs alive.
+            await acpSessionManager.cleanupSession('a');
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(false);
+        } finally {
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
     });
 });
 

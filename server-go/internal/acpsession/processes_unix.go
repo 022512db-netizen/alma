@@ -21,3 +21,7 @@ func osSignal(pid int, sig Signal) error {
 }
 
 func hideWindow(*exec.Cmd) {}
+
+func listWindowsProcesses() []ProcessInfo { return nil }
+
+func queryWindowsCmdLine(int) string { return "" }

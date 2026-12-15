@@ -17,10 +17,12 @@ import (
 // tree, read before anything is signalled; Stop takes the commands started
 // during the turn and leaves the agent's own long-lived processes alone.
 
-// ProcessInfo is one ps row (Pgid is 0 when ps was not asked for it).
+// ProcessInfo is one ps / Win32 process-table row (Pgid is 0 on Windows or
+// when ps was not asked for it; CmdLine is populated lazily when available).
 type ProcessInfo struct {
 	Pid, Ppid, Pgid int
 	Comm            string
+	CmdLine         string
 }
 
 // Signal names what is sent: "SIGTERM" or "SIGKILL"; a negative pid is a
@@ -74,18 +76,18 @@ func runPs(format string) string {
 	return string(out)
 }
 
-// ListProcesses is defaultListProcesses (POSIX; empty on Windows).
+// ListProcesses is defaultListProcesses (POSIX ps; native Win32 snapshot on Windows).
 func ListProcesses() []ProcessInfo {
 	if isWindows {
-		return nil
+		return listWindowsProcesses()
 	}
 	return ParsePsTable(runPs("pid=,ppid="))
 }
 
-// ListProcessesDetailed is listProcessesDetailed.
+// ListProcessesDetailed is listProcessesDetailed (POSIX ps; native Win32 snapshot on Windows).
 func ListProcessesDetailed() []ProcessInfo {
 	if isWindows {
-		return nil
+		return listWindowsProcesses()
 	}
 	return ParsePsDetailed(runPs("pid=,ppid=,pgid=,comm="))
 }
@@ -117,10 +119,150 @@ func DescendantsOf(root int, table []ProcessInfo) []int {
 
 var commandRoots = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "tcsh": true, "csh": true, "nu": true, "pwsh": true, "sandbox-exec": true, "codex-linux-sandbox": true}
 
+var windowsCommandRoots = map[string]bool{
+	"cmd.exe": true, "powershell.exe": true, "pwsh.exe": true,
+	"bash.exe": true, "sh.exe": true, "zsh.exe": true, "fish.exe": true,
+	"nu.exe": true, "wsl.exe": true, "git-bash.exe": true, "mintty.exe": true,
+}
+
+var windowsConsolePlumbing = map[string]bool{
+	"conhost.exe": true, "openconsole.exe": true, "csrss.exe": true,
+	"werfault.exe": true, "dllhost.exe": true, "fontdrvhost.exe": true,
+}
+
+var agentInfraComms = map[string]bool{
+	"node": true, "node.exe": true,
+	"codex": true, "codex.exe": true, "codex-acp": true, "codex-acp.exe": true,
+	"claude": true, "claude.exe": true, "claude-code": true, "claude-code.exe": true,
+	"claude-agent-acp": true, "claude-agent-acp.exe": true,
+	"claude-code-acp": true, "claude-code-acp.exe": true,
+	"agy": true, "agy.exe": true, "agy-acp": true, "agy-acp.exe": true,
+	"npm": true, "npx": true,
+	"conhost": true, "conhost.exe": true, "openconsole": true, "openconsole.exe": true,
+}
+
+var windowsNodeInfraMarkers = []string{
+	"node_repl", "code-mode-host", "codex-acp", "claude-code-acp",
+	"claude-agent-acp", "@anthropic-ai/claude-code", "acp_tool_proxy_port",
+	"mcp protocol version", "tool-proxy", "mcp-server", "@mcpc-tech/acp-ai-provider",
+}
+
+func baseNameCrossPlatform(comm string) string {
+	s := strings.TrimSpace(comm)
+	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.TrimPrefix(s, "-")
+}
+
 // IsCommandRoot is isCommandRoot: a shell (a login shell shows as "-zsh")
 // or codex's sandbox wrapper.
 func IsCommandRoot(comm string) bool {
 	return commandRoots[strings.TrimPrefix(filepath.Base(comm), "-")]
+}
+
+func isWindowsAgentInfra(baseLower string, p ProcessInfo, queryCmd func(int) string) bool {
+	if baseLower != "node.exe" {
+		return agentInfraComms[baseLower]
+	}
+	cmd := p.CmdLine
+	if cmd == "" && queryCmd != nil {
+		cmd = queryCmd(p.Pid)
+	}
+	if cmd == "" {
+		return false
+	}
+	lower := strings.ToLower(cmd)
+	for _, marker := range windowsNodeInfraMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// BackgroundProcesses returns the roots of active turn-spawned background
+// worker processes still alive under agentPid that were not present in
+// sessionBaseline (ignoring OS console plumbing and agent internal helpers).
+func BackgroundProcesses(goos string, agentPid int, baseline map[int]bool, table []ProcessInfo) []ProcessInfo {
+	return backgroundProcessesWithCmdLine(goos, agentPid, baseline, table, queryWindowsCmdLine)
+}
+
+func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]bool, table []ProcessInfo, queryCmd func(int) string) []ProcessInfo {
+	if agentPid <= 0 || baseline == nil || len(table) == 0 {
+		return nil
+	}
+	byPid := make(map[int]ProcessInfo, len(table))
+	for _, p := range table {
+		byPid[p.Pid] = p
+	}
+	var fresh []int
+	for _, pid := range DescendantsOf(agentPid, table) {
+		if !baseline[pid] {
+			fresh = append(fresh, pid)
+		}
+	}
+	if len(fresh) == 0 {
+		return nil
+	}
+	leadsOwnGroup := func(p ProcessInfo) bool {
+		if p.Pgid <= 0 || p.Pgid != p.Pid {
+			return false
+		}
+		parent, ok := byPid[p.Ppid]
+		return !ok || p.Pgid != parent.Pgid
+	}
+	inDifferentGroup := func(p ProcessInfo) bool {
+		if p.Pgid <= 0 {
+			return false
+		}
+		parent, ok := byPid[p.Ppid]
+		return ok && parent.Pgid > 0 && p.Pgid != parent.Pgid
+	}
+	covered := map[int]bool{}
+	var roots []ProcessInfo
+	for _, pid := range fresh {
+		if covered[pid] {
+			continue
+		}
+		p, ok := byPid[pid]
+		if !ok {
+			continue
+		}
+		isBg := false
+		if goos == "windows" {
+			baseLower := strings.ToLower(baseNameCrossPlatform(p.Comm))
+			switch {
+			case baseLower == "" || windowsConsolePlumbing[baseLower]:
+				isBg = false
+			case windowsCommandRoots[baseLower]:
+				isBg = true
+			case isWindowsAgentInfra(baseLower, p, queryCmd):
+				isBg = false
+			default:
+				isBg = true
+			}
+		} else {
+			base := baseNameCrossPlatform(p.Comm)
+			switch {
+			case IsCommandRoot(p.Comm) || leadsOwnGroup(p) || inDifferentGroup(p):
+				isBg = true
+			case base == "" || agentInfraComms[strings.ToLower(base)]:
+				isBg = false
+			default:
+				isBg = true
+			}
+		}
+		if !isBg {
+			continue
+		}
+		roots = append(roots, p)
+		covered[pid] = true
+		for _, desc := range DescendantsOf(pid, table) {
+			covered[desc] = true
+		}
+	}
+	return roots
 }
 
 // AgentTree is agentTree: the baseline a turn is measured from.

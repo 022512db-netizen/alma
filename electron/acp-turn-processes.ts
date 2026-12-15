@@ -32,8 +32,10 @@ export interface ProcessInfo {
     pid: number;
     ppid: number;
     pgid: number;
-    /** Executable name or path (`ps -o comm`). */
+    /** Executable name or path (`ps -o comm`, or Process Name on Windows). */
     comm: string;
+    /** Optional full command line (populated on Windows for agent-infra filtering). */
+    cmdLine?: string;
 }
 
 /** Parse `ps -A -o pid=,ppid=,pgid=,comm=`; comm may contain spaces. */
@@ -46,8 +48,42 @@ export function parsePsDetailed(output: string): ProcessInfo[] {
     return rows;
 }
 
+const WINDOWS_PS_DETAILED =
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { \"{0}`t{1}`t{2}`t{3}\" -f $_.ProcessId, $_.ParentProcessId, $_.Name, ($_.CommandLine -replace '[\\r\\n]+',' ') }";
+
+/** Parse tab-separated `ProcessId\tParentProcessId\tName\tCommandLine` from Windows CIM. */
+export function parseWindowsProcessesDetailed(output: string): ProcessInfo[] {
+    const rows: ProcessInfo[] = [];
+    for (const raw of output.split(/\r?\n/)) {
+        if (!raw.trim()) continue;
+        const [pidStr, ppidStr, name, ...rest] = raw.split('\t');
+        if (!/^\d+$/.test(pidStr?.trim() ?? '') || !/^\d+$/.test(ppidStr?.trim() ?? '')) continue;
+        const comm = (name ?? '').trim();
+        const cmdLine = rest.join('\t').trim();
+        rows.push({
+            pid: Number(pidStr.trim()),
+            ppid: Number(ppidStr.trim()),
+            pgid: 0,
+            comm,
+            ...(cmdLine ? { cmdLine } : {}),
+        });
+    }
+    return rows;
+}
+
 export function listProcessesDetailed(): Promise<ProcessInfo[]> {
-    if (process.platform === 'win32') return Promise.resolve([]);
+    if (process.platform === 'win32') {
+        return new Promise(resolve => {
+            execFile(
+                'powershell.exe',
+                ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PS_DETAILED],
+                { encoding: 'utf8', timeout: 5000, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+                (err, stdout) => {
+                    resolve(err && !stdout ? [] : parseWindowsProcessesDetailed(stdout));
+                }
+            );
+        });
+    }
     return new Promise(resolve => {
         execFile('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', timeout: 3000 }, (err, stdout) => {
             resolve(err ? [] : parsePsDetailed(stdout));
@@ -58,9 +94,157 @@ export function listProcessesDetailed(): Promise<ProcessInfo[]> {
 /** What runs a model's command: a shell, or the sandbox wrapper codex starts one in. */
 const COMMAND_ROOTS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'tcsh', 'csh', 'nu', 'pwsh', 'sandbox-exec', 'codex-linux-sandbox']);
 
+const WINDOWS_COMMAND_ROOTS = new Set([
+    'cmd.exe',
+    'powershell.exe',
+    'pwsh.exe',
+    'bash.exe',
+    'sh.exe',
+    'zsh.exe',
+    'fish.exe',
+    'nu.exe',
+    'wsl.exe',
+    'git-bash.exe',
+    'mintty.exe',
+]);
+
+const WINDOWS_CONSOLE_PLUMBING = new Set(['conhost.exe', 'openconsole.exe', 'csrss.exe', 'werfault.exe', 'dllhost.exe', 'fontdrvhost.exe']);
+
+const AGENT_INFRA_COMMS = new Set([
+    'node',
+    'node.exe',
+    'codex',
+    'codex.exe',
+    'codex-acp',
+    'codex-acp.exe',
+    'claude',
+    'claude.exe',
+    'claude-code',
+    'claude-code.exe',
+    'claude-agent-acp',
+    'claude-agent-acp.exe',
+    'claude-code-acp',
+    'claude-code-acp.exe',
+    'agy',
+    'agy.exe',
+    'agy-acp',
+    'agy-acp.exe',
+    'npm',
+    'npx',
+    'conhost',
+    'conhost.exe',
+    'openconsole',
+    'openconsole.exe',
+]);
+
+const WINDOWS_NODE_INFRA_MARKERS = [
+    'node_repl',
+    'code-mode-host',
+    'codex-acp',
+    'claude-code-acp',
+    'claude-agent-acp',
+    '@anthropic-ai/claude-code',
+    'acp_tool_proxy_port',
+    'mcp protocol version',
+    'tool-proxy',
+    'mcp-server',
+    '@mcpc-tech/acp-ai-provider',
+];
+
+export function baseNameCrossPlatform(comm: string): string {
+    const trimmed = comm.trim();
+    const sep = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+    const base = sep >= 0 ? trimmed.slice(sep + 1) : trimmed;
+    return base.replace(/^-/, '');
+}
+
+export function formatBackgroundProcesses(procs: ProcessInfo[]): string {
+    const limit = 3;
+    const shown = procs.slice(0, limit).map(p => `${p.pid} ${baseNameCrossPlatform(p.comm)}`);
+    if (procs.length > limit) {
+        shown.push(`+${procs.length - limit} more`);
+    }
+    return shown.join(', ');
+}
+
+function isWindowsAgentInfra(baseLower: string, p: ProcessInfo): boolean {
+    if (baseLower !== 'node.exe') {
+        return AGENT_INFRA_COMMS.has(baseLower);
+    }
+    const cmd = p.cmdLine?.toLowerCase() ?? '';
+    if (!cmd) return false;
+    return WINDOWS_NODE_INFRA_MARKERS.some(marker => cmd.includes(marker));
+}
+
 export function isCommandRoot(comm: string): boolean {
     // A login shell shows as "-zsh".
     return COMMAND_ROOTS.has(path.basename(comm).replace(/^-/, ''));
+}
+
+/**
+ * Active turn-spawned background worker roots still alive under `agentPid`
+ * that were not part of `baseline` (ignoring OS console plumbing and agent
+ * internal helper processes). Used by idle reaping so an idle ACP session
+ * hosting a long-running background build/monitor is not killed mid-job.
+ */
+export function backgroundProcesses(
+    agentPid: number,
+    baseline: ReadonlySet<number> | null | undefined,
+    table: ProcessInfo[],
+    platform: NodeJS.Platform = process.platform
+): ProcessInfo[] {
+    if (!agentPid || agentPid <= 0 || !baseline || table.length === 0) return [];
+    const byPid = new Map(table.map(p => [p.pid, p]));
+    const fresh = descendantsOf(agentPid, table).filter(pid => !baseline.has(pid));
+    if (fresh.length === 0) return [];
+
+    const leadsOwnGroup = (p: ProcessInfo): boolean => {
+        if (p.pgid <= 0 || p.pgid !== p.pid) return false;
+        const parent = byPid.get(p.ppid);
+        return !parent || p.pgid !== parent.pgid;
+    };
+    const inDifferentGroup = (p: ProcessInfo): boolean => {
+        if (p.pgid <= 0) return false;
+        const parent = byPid.get(p.ppid);
+        return !!parent && parent.pgid > 0 && p.pgid !== parent.pgid;
+    };
+
+    const covered = new Set<number>();
+    const roots: ProcessInfo[] = [];
+    for (const pid of fresh) {
+        if (covered.has(pid)) continue;
+        const p = byPid.get(pid);
+        if (!p) continue;
+        let isBg = false;
+        if (platform === 'win32') {
+            const baseLower = baseNameCrossPlatform(p.comm).toLowerCase();
+            if (!baseLower || WINDOWS_CONSOLE_PLUMBING.has(baseLower)) {
+                isBg = false;
+            } else if (WINDOWS_COMMAND_ROOTS.has(baseLower)) {
+                isBg = true;
+            } else if (isWindowsAgentInfra(baseLower, p)) {
+                isBg = false;
+            } else {
+                isBg = true;
+            }
+        } else {
+            const base = baseNameCrossPlatform(p.comm);
+            if (isCommandRoot(p.comm) || leadsOwnGroup(p) || inDifferentGroup(p)) {
+                isBg = true;
+            } else if (!base || AGENT_INFRA_COMMS.has(base.toLowerCase())) {
+                isBg = false;
+            } else {
+                isBg = true;
+            }
+        }
+        if (!isBg) continue;
+        roots.push(p);
+        covered.add(pid);
+        for (const desc of descendantsOf(pid, table)) {
+            covered.add(desc);
+        }
+    }
+    return roots;
 }
 
 /** The agent's tree (its pid and every descendant) — the baseline a turn is measured from. */

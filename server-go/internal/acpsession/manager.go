@@ -69,6 +69,21 @@ type AvailableCommand struct {
 	Input       any    `json:"input,omitempty"`
 }
 
+// baselineRead captures an agent's process tree once asynchronously and lets
+// multiple readers (Stop and idle reaping) wait on the same result.
+type baselineRead struct {
+	done chan struct{}
+	tree map[int]bool
+}
+
+func (r *baselineRead) wait() map[int]bool {
+	if r == nil {
+		return nil
+	}
+	<-r.done
+	return r.tree
+}
+
 // Session is one live agent.
 type Session struct {
 	Key, ThreadID, ProviderID string
@@ -83,9 +98,9 @@ type Session struct {
 	currentModelID    string
 	activePrompts     int
 	lastActiveAt      time.Time
-	baseline          chan map[int]bool // closed once read; nil value = unknown
-	baselineSet       map[int]bool
-	turnThread        string // the in-flight Alma turn's thread and message
+	baseline          *baselineRead // per-turn baseline for Stop
+	sessionBaseline   *baselineRead // initial session baseline preserved across turns for idle-reap bg check
+	turnThread        string        // the in-flight Alma turn's thread and message
 	turnMessage       string
 	// secretsStamp is which injected secrets the agent started with (G340).
 	secretsStamp string
@@ -370,11 +385,25 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			s.activePrompts++
 			s.lastActiveAt = m.d.Now()
 			tid, mid := s.turnThread, s.turnMessage
-			ch := make(chan map[int]bool, 1)
-			s.baseline = ch
+			r := &baselineRead{done: make(chan struct{})}
+			s.baseline = r
+			if s.sessionBaseline == nil {
+				s.sessionBaseline = r
+			} else {
+				select {
+				case <-s.sessionBaseline.done:
+					if s.sessionBaseline.tree == nil {
+						s.sessionBaseline = r
+					}
+				default:
+				}
+			}
 			s.mu.Unlock()
 			m.d.WriteTurnState(s.TurnFile, TurnStateFor(s.AlmaThreadID, tid, mid))
-			go func() { ch <- m.readAgentTree(s) }()
+			go func() {
+				r.tree = m.readAgentTree(s)
+				close(r.done)
+			}()
 		},
 		OnPromptSettled: func() {
 			s.mu.Lock()
@@ -382,7 +411,7 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			s.lastActiveAt = m.d.Now()
 			done := s.activePrompts == 0
 			if done {
-				s.baseline, s.baselineSet = nil, nil
+				s.baseline = nil
 			}
 			s.mu.Unlock()
 			if done {
@@ -425,24 +454,39 @@ func (m *Manager) readAgentTree(s *Session) map[int]bool {
 // baselineOf waits for the prompt-start tree read.
 func (s *Session) baselineOf() map[int]bool {
 	s.mu.Lock()
-	if s.baselineSet != nil || s.baseline == nil {
-		b := s.baselineSet
-		s.mu.Unlock()
-		return b
-	}
-	ch := s.baseline
+	r := s.baseline
 	s.mu.Unlock()
-	b := <-ch
+	return r.wait()
+}
+
+// sessionBaselineOf waits for the session's initial agent-tree baseline.
+func (s *Session) sessionBaselineOf() map[int]bool {
 	s.mu.Lock()
-	if s.baseline == ch {
-		s.baselineSet = b
-	}
+	r := s.sessionBaseline
 	s.mu.Unlock()
-	return b
+	return r.wait()
+}
+
+func (s *Session) hasSessionBaseline() bool {
+	s.mu.Lock()
+	r := s.sessionBaseline
+	s.mu.Unlock()
+	if r == nil {
+		return false
+	}
+	select {
+	case <-r.done:
+		return r.tree != nil
+	default:
+		return true
+	}
 }
 
 // killTurnCommands is Stop's kill of the shells the agent started this turn.
 func (m *Manager) killTurnCommands(s *Session) int {
+	if m.d.Host.GOOS == "windows" {
+		return 0
+	}
 	base := s.baselineOf()
 	pid := s.Agent.Pid()
 	if base == nil || pid == 0 {
@@ -578,9 +622,26 @@ func (m *Manager) ensureReaper() {
 	}()
 }
 
+func formatBackgroundProcesses(procs []ProcessInfo) string {
+	const limit = 3
+	n := len(procs)
+	if n > limit {
+		n = limit
+	}
+	parts := make([]string, 0, n+1)
+	for i := 0; i < n; i++ {
+		parts = append(parts, fmt.Sprintf("%d %s", procs[i].Pid, baseNameCrossPlatform(procs[i].Comm)))
+	}
+	if len(procs) > limit {
+		parts = append(parts, fmt.Sprintf("+%d more", len(procs)-limit))
+	}
+	return strings.Join(parts, ", ")
+}
+
 // ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
 // oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
-// flight. Returns the keys reaped.
+// flight or active turn-spawned background worker processes still alive under
+// its process tree. Returns the keys reaped.
 func (m *Manager) ReapIdle(now time.Time) []string {
 	type entry struct {
 		s    *Session
@@ -604,19 +665,76 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	})
 	reaped := []string{}
 	ttl, maxIdle := m.idleLimits()
+
+	anyEligible := false
+	needProcs := false
 	for i, e := range idle {
 		idleFor := now.Sub(e.last)
-		overCap := len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap
+		if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+			anyEligible = true
+		}
+		if e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
+			needProcs = true
+		}
+	}
+	if !anyEligible {
+		return reaped
+	}
+
+	var table []ProcessInfo
+	if needProcs {
+		table = m.d.ListProcesses()
+	}
+
+	trulyIdle := idle
+	if len(table) > 0 {
+		trulyIdle = make([]entry, 0, len(idle))
+		for i, e := range idle {
+			pid := e.s.Agent.Pid()
+			if pid > 0 {
+				if base := e.s.sessionBaselineOf(); base != nil {
+					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
+						idleFor := now.Sub(e.last)
+						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
+								e.s.Key, int(idleFor.Round(time.Second)/time.Second), len(bg), formatBackgroundProcesses(bg))
+						}
+						continue
+					}
+				}
+			}
+			trulyIdle = append(trulyIdle, e)
+		}
+	}
+
+	for i, e := range trulyIdle {
+		idleFor := now.Sub(e.last)
+		overCap := len(trulyIdle)-i > maxIdle && idleFor >= AcpMinIdleForCap
 		if !overCap && idleFor < ttl {
 			continue
 		}
+		m.mu.Lock()
+		if m.sessions[e.s.Key] != e.s {
+			m.mu.Unlock()
+			continue
+		}
+		e.s.mu.Lock()
+		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last)
+		e.s.mu.Unlock()
+		if !stillIdle {
+			m.mu.Unlock()
+			continue
+		}
+		m.dropLocked(e.s.Key, e.s)
+		m.mu.Unlock()
 		note := ""
 		if overCap {
 			note = ", over idle cap"
 		}
 		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
 		id := agentSessionID(e.s) // before dispose: cleanup forgets it
-		m.dispose(e.s, false)
+		m.d.Dispose(e.s, false)
+		m.d.RemoveTurnFile(e.s.TurnFile)
 		m.park(e.s, id, now)
 		reaped = append(reaped, e.s.Key)
 	}

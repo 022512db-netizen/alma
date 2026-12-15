@@ -27,6 +27,10 @@ type StreamDeps struct {
 	TaskSession func(taskToolCallID string) string
 	// SideChannel holds results reported through tool_call_update.
 	SideChannel *SideChannel
+	// MinSideSeq ignores SideChannel results written at or before this sequence
+	// (captured before the turn starts so cross-turn reused toolCallIDs never
+	// inherit a prior turn's cached result).
+	MinSideSeq uint64
 	// SubagentReader opens a subagent transcript reader (nil = the real one).
 	SubagentReader func(sessionID, taskToolCallID string) interface{ ReadBlocks() []SubagentBlock }
 	OnError        func(error)
@@ -45,6 +49,7 @@ type streamTool struct {
 	originalPartID       string
 	parentToolCallID     string
 	asyncAgentLaunched   bool
+	minSideSeq           uint64
 }
 
 // slot is a finished part, or the tool whose state renders there.
@@ -202,9 +207,9 @@ func (s *acpStream) adoptSideChannel(t *streamTool) {
 	if !IsUnfinishedToolState(t.state) || s.d.SideChannel == nil {
 		return
 	}
-	side, ok := s.d.SideChannel.Get(t.toolCallID)
+	side, ok := s.d.SideChannel.GetSince(t.toolCallID, t.minSideSeq)
 	if !ok && t.originalPartID != "" {
-		side, ok = s.d.SideChannel.Get(t.originalPartID)
+		side, ok = s.d.SideChannel.GetSince(t.originalPartID, t.minSideSeq)
 	}
 	if !ok {
 		return
@@ -257,13 +262,12 @@ func (s *acpStream) build() ai.UIMessage {
 }
 
 func (s *acpStream) find(id string) *streamTool {
-	if t := s.tools[id]; t != nil {
-		return t
-	}
 	if m, ok := s.partIDToToolCallID[id]; ok {
-		return s.tools[m]
+		if t := s.tools[m]; t != nil {
+			return t
+		}
 	}
-	return nil
+	return s.tools[id]
 }
 
 // findOpen is the tool-result/tool-error lookup: a terminal match falls
@@ -373,9 +377,15 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 	case "tool-input-start":
 		s.flushText()
 		id := part.ID
+		minSideSeq := s.d.MinSideSeq
 		if s.usedIDs[part.ID] {
 			s.dupCounter++
 			id = fmt.Sprintf("%s_dup_%d", part.ID, s.dupCounter)
+			if s.d.SideChannel != nil {
+				if seq := s.d.SideChannel.Seq(); seq > minSideSeq {
+					minSideSeq = seq
+				}
+			}
 			s.d.Log("[processACPFullStream] Duplicate tool_use id detected: %s, using %s instead", part.ID, id)
 		}
 		s.usedIDs[id] = true
@@ -383,7 +393,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 		parent := s.d.ToolParent(part.ID)
 		s.syncSubagent(parent)
 		t := &streamTool{toolCallID: id, toolName: part.ToolName, args: jsjson.NewObject(), state: "input-streaming",
-			partIndex: len(s.slots), providerExecuted: part.ProviderExecuted, originalPartID: part.ID, parentToolCallID: parent}
+			partIndex: len(s.slots), providerExecuted: part.ProviderExecuted, originalPartID: part.ID, parentToolCallID: parent, minSideSeq: minSideSeq}
 		s.slots = append(s.slots, slot{tool: t})
 		s.tools[id] = t
 		s.toolOrder = append(s.toolOrder, t)

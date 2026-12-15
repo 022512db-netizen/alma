@@ -524,16 +524,18 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "input-streaming",
+      "state": "output-available",
       "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
+      "input": {
+       "file_path": "/b"
+      },
       "state": "input-streaming"
      }
     ]
@@ -546,18 +548,20 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "output-error",
-      "output": "A",
-      "errorText": "denied"
+      "state": "output-available",
+      "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
-      "state": "input-streaming"
+      "input": {
+       "file_path": "/b"
+      },
+      "state": "output-error",
+      "errorText": "denied"
      }
     ]
    },
@@ -569,19 +573,21 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "output-error",
-      "output": "A",
-      "errorText": "denied"
+      "state": "output-available",
+      "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
+      "input": {
+       "file_path": "/b"
+      },
       "state": "output-available",
-      "output": "late"
+      "output": "late",
+      "errorText": "denied"
      }
     ]
    },
@@ -593,19 +599,21 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "output-error",
-      "output": "A",
-      "errorText": "denied"
+      "state": "output-available",
+      "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
+      "input": {
+       "file_path": "/b"
+      },
       "state": "output-available",
-      "output": "late"
+      "output": "late",
+      "errorText": "denied"
      },
      {
       "type": "tool-Read",
@@ -624,19 +632,21 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "output-error",
-      "output": "A",
-      "errorText": "denied"
+      "state": "output-available",
+      "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
+      "input": {
+       "file_path": "/b"
+      },
       "state": "output-available",
-      "output": "late"
+      "output": "late",
+      "errorText": "denied"
      },
      {
       "type": "tool-Read",
@@ -656,19 +666,21 @@
       "toolCallId": "dup",
       "toolName": "Read",
       "input": {
-       "file_path": "/b"
+       "file_path": "/a"
       },
-      "state": "output-error",
-      "output": "A",
-      "errorText": "denied"
+      "state": "output-available",
+      "output": "A"
      },
      {
       "type": "tool-Read",
       "toolCallId": "dup_dup_1",
       "toolName": "Read",
-      "input": {},
+      "input": {
+       "file_path": "/b"
+      },
       "state": "output-available",
-      "output": "late"
+      "output": "late",
+      "errorText": "denied"
      },
      {
       "type": "tool-Read",

@@ -964,7 +964,7 @@ import { cancelPendingQuestionsForThread, requestUserQuestion, subscribeUserQues
 import { approveWaitingRequests, autoApproveOn, requestToolApproval, subscribeToolApprovals, threadWaitsOnUser, useGoServer as useGoToolApprovals } from './tool-approval';
 import { installedAppIcon, installedAppsSupported, listInstalledApps } from './installed-apps';
 import { siteIcon } from './site-icon';
-import { getSideChannelToolResult, NO_TOOL_RESULT_RECORDED, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
+import { getSideChannelSeq, getSideChannelToolResult, NO_TOOL_RESULT_RECORDED, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 import { providerIconOf } from './provider-icon';
 import { magpieConnectTarget } from './magpie-provider';
@@ -2311,7 +2311,7 @@ async function* resilientAsyncIterable<T>(source: AsyncIterable<T>, onError?: (e
  */
 async function* processACPFullStream(
     fullStream: AsyncIterable<TextStreamPart<ToolSet>>,
-    options?: { onError?: (error: unknown) => void }
+    options?: { onError?: (error: unknown) => void; minSideSeq?: number }
 ): AsyncGenerator<UIMessage> {
     const parts: UIPart[] = [];
     let currentTextId: string | null = null;
@@ -2345,6 +2345,9 @@ async function* processACPFullStream(
             // working in the background. The UI shows the Task as running while the
             // turn streams (the agent settles the turn only after background drain).
             asyncAgentLaunched?: boolean;
+            // SideChannel sequence fence: ignores results recorded at or before this seq
+            // so duplicate/reused toolCallIds never inherit an earlier tool's result.
+            minSideSeq?: number;
         }
     >();
 
@@ -2400,9 +2403,13 @@ async function* processACPFullStream(
         error?: string;
         parentToolCallId?: string;
         asyncAgentLaunched?: boolean;
+        minSideSeq?: number;
     }) => {
         if (tool.state !== 'input-streaming' && tool.state !== 'input-available') return;
-        const side = getSideChannelToolResult(tool.toolCallId) ?? (tool.originalPartId ? getSideChannelToolResult(tool.originalPartId) : undefined);
+        const minSeq = tool.minSideSeq ?? 0;
+        const side =
+            getSideChannelToolResult(tool.toolCallId, minSeq) ??
+            (tool.originalPartId ? getSideChannelToolResult(tool.originalPartId, minSeq) : undefined);
         if (!side) return;
         applyAcpParent(tool as ReturnType<typeof findToolById>);
         const settled = settleUnfinishedToolPart({ state: tool.state, output: tool.output } as Record<string, unknown>, side);
@@ -2467,19 +2474,15 @@ async function* processACPFullStream(
 
     // Helper to find a tool by id (either part.id or toolCallId), handling duplicate id cases
     // When duplicate ids are detected, we store tools with unique toolCallIds.
-    // This function tries:
-    // 1. Direct lookup in toolCalls Map (works for unique ids or already-mapped ids)
-    // 2. Lookup via partIdToToolCallId mapping (for original duplicate ids)
+    // Check partIdToToolCallId first so events for a duplicate original id route to the
+    // newest occurrence instead of clobbering the earlier occurrence stored under raw id.
     const findToolById = (id: string) => {
-        // First try direct lookup
-        let tool = toolCalls.get(id);
-        if (tool) return tool;
-        // If not found, try using the mapped toolCallId (for duplicate handling)
         const mappedId = partIdToToolCallId.get(id);
         if (mappedId) {
-            tool = toolCalls.get(mappedId);
+            const mapped = toolCalls.get(mappedId);
+            if (mapped) return mapped;
         }
-        return tool;
+        return toolCalls.get(id);
     };
 
     // ACP subagent nesting: the parent Task linkage (parent_tool_use_id, forwarded by
@@ -2654,10 +2657,12 @@ async function* processACPFullStream(
                     // Generate unique toolCallId to avoid duplicate id errors from Anthropic API
                     // Some providers (e.g., ACP) may return multiple tool_use blocks with the same id
                     let toolCallId = part.id;
+                    let minSideSeq = options?.minSideSeq ?? 0;
                     if (usedToolCallIds.has(part.id)) {
                         // Duplicate detected! Generate unique id by appending counter
                         duplicateCounter++;
                         toolCallId = `${part.id}_dup_${duplicateCounter}`;
+                        minSideSeq = Math.max(minSideSeq, getSideChannelSeq());
                         console.warn(`[processACPFullStream] Duplicate tool_use id detected: ${part.id}, using ${toolCallId} instead`);
                     }
                     usedToolCallIds.add(toolCallId);
@@ -2695,6 +2700,7 @@ async function* processACPFullStream(
                         partIndex: toolPartIndex,
                         providerExecuted: part.providerExecuted,
                         originalPartId: part.id,
+                        minSideSeq,
                         ...(acpParentToolCallId ? { parentToolCallId: acpParentToolCallId } : {}),
                     });
                     yield buildUIMessage();
@@ -32433,6 +32439,7 @@ ${memoryList}`;
                 providerId: providerId ?? null,
             });
 
+            const turnMinSideSeq = getSideChannelSeq();
             const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
             // Mutable ref for subagent/bash streaming to reset the parent's inactivity timer.
@@ -32624,6 +32631,7 @@ ${memoryList}`;
             // ceiling. Only the newest snapshot is ever needed.
             const messageStream = isAcpProvider
                 ? processACPFullStream(result.stream, {
+                      minSideSeq: turnMinSideSeq,
                       onError: streamError => {
                           console.error('ACP stream error:', streamError);
                           if (!turn.capturedStreamError) {

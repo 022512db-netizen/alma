@@ -197,3 +197,130 @@ func TestSideChannelAndSettle(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestSideChannelSequenceAndDelete(t *testing.T) {
+	c := NewSideChannel()
+	if c.Seq() != 0 {
+		t.Fatalf("initial seq=%d", c.Seq())
+	}
+	c.Record("call_1", SideChannelResult{Output: "first"})
+	seq1 := c.Seq()
+	if seq1 != 1 {
+		t.Fatalf("seq1=%d", seq1)
+	}
+	// GetSince ignores writes at or before minSeq (exact and _dup_N base).
+	if _, ok := c.GetSince("call_1", seq1); ok {
+		t.Fatal("GetSince returned stale exact result at minSeq")
+	}
+	if _, ok := c.GetSince("call_1_dup_1", seq1); ok {
+		t.Fatal("GetSince returned stale base result at minSeq")
+	}
+	if r, ok := c.GetSince("call_1_dup_1", seq1-1); !ok || r.Output != "first" {
+		t.Fatalf("GetSince missed valid result: %+v %v", r, ok)
+	}
+	// A newer write advances Seq and becomes visible to GetSince(..., seq1).
+	c.Record("call_1", SideChannelResult{Output: "second"})
+	if r, ok := c.GetSince("call_1_dup_1", seq1); !ok || r.Output != "second" {
+		t.Fatalf("GetSince missed newer result: %+v %v", r, ok)
+	}
+	// Delete removes both exact and _dup_N base entries.
+	c.Record("call_2", SideChannelResult{Output: "base"})
+	c.Record("call_2_dup_1", SideChannelResult{Output: "dup"})
+	c.Delete("call_2_dup_1")
+	if _, ok := c.Get("call_2"); ok {
+		t.Fatal("Delete(dup) left base entry")
+	}
+	if _, ok := c.Get("call_2_dup_1"); ok {
+		t.Fatal("Delete(dup) left exact entry")
+	}
+	// Clear drops entries while keeping Seq monotonic.
+	beforeClear := c.Seq()
+	c.Clear()
+	if _, ok := c.Get("call_1"); ok {
+		t.Fatal("Clear left entry")
+	}
+	if c.Seq() != beforeClear {
+		t.Fatalf("Clear reset Seq from %d to %d", beforeClear, c.Seq())
+	}
+}
+
+func TestProcessFullStreamDuplicateAndCrossTurnSideChannelGuard(t *testing.T) {
+	// 1. Within the same turn, a duplicate tool_use id must NOT inherit the
+	// earlier tool's cached SideChannel result (otherwise it prematurely turns
+	// output-available and drops the watchdog out of the tool-execution tier).
+	side := NewSideChannel()
+	stream := func(yield func(ai.StreamPart) bool) {
+		if !yield(ai.StreamPart{Type: "tool-input-start", ID: "dup", ToolName: "Bash"}) {
+			return
+		}
+		if !yield(ai.StreamPart{Type: "tool-call", ToolCallID: "dup", ToolName: "Bash", Input: jsjson.Obj("command", "first")}) {
+			return
+		}
+		// Tool 1 finishes via tool_call_update side channel (and stream result).
+		side.Record("dup", SideChannelResult{Output: "first-out"})
+		if !yield(ai.StreamPart{Type: "tool-result", ToolCallID: "dup", Output: "first-out"}) {
+			return
+		}
+		// Tool 2 reuses the same id and waits silently before finishing.
+		if !yield(ai.StreamPart{Type: "tool-input-start", ID: "dup", ToolName: "Bash"}) {
+			return
+		}
+		if !yield(ai.StreamPart{Type: "tool-call", ToolCallID: "dup", ToolName: "Bash", Input: jsjson.Obj("command", "second")}) {
+			return
+		}
+		// Later, Tool 2 reports its own result via side channel.
+		side.Record("dup", SideChannelResult{Output: "second-out"})
+		yield(ai.StreamPart{Type: "finish"})
+	}
+	var snaps []ai.UIMessage
+	if err := ProcessFullStream(stream, StreamDeps{SideChannel: side}, func(m ai.UIMessage) bool {
+		snaps = append(snaps, m)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Snapshots: [0] t1 start, [1] t1 call, [2] t1 result, [3] t2 start, [4] t2 call, [5] finish, [6] final.
+	if len(snaps) < 6 {
+		t.Fatalf("expected >=6 snapshots, got %d", len(snaps))
+	}
+	if p := snaps[3].Parts[1]; p.ToolCallID != "dup_dup_1" || p.State != "input-streaming" {
+		t.Fatalf("duplicate tool start inherited stale side-channel result: %+v", p)
+	}
+	if p := snaps[4].Parts[1]; p.ToolCallID != "dup_dup_1" || p.State != "input-available" {
+		t.Fatalf("duplicate tool call must stay input-available for tool watchdog: %+v", p)
+	}
+	last := snaps[len(snaps)-1]
+	if p := last.Parts[1]; p.State != "output-available" || p.Output != "second-out" {
+		t.Fatalf("duplicate tool did not adopt its own later side-channel result: %+v", p)
+	}
+
+	// 2. Across turns, MinSideSeq captured before the turn prevents a reused
+	// toolCallId from inheriting the previous turn's cached SideChannel result.
+	turn2MinSeq := side.Seq()
+	stream2 := func(yield func(ai.StreamPart) bool) {
+		if !yield(ai.StreamPart{Type: "tool-input-start", ID: "dup", ToolName: "Bash"}) {
+			return
+		}
+		if !yield(ai.StreamPart{Type: "tool-call", ToolCallID: "dup", ToolName: "Bash", Input: jsjson.Obj("command", "turn2")}) {
+			return
+		}
+		side.Record("dup", SideChannelResult{Output: "turn2-out"})
+		yield(ai.StreamPart{Type: "finish"})
+	}
+	var snaps2 []ai.UIMessage
+	if err := ProcessFullStream(stream2, StreamDeps{SideChannel: side, MinSideSeq: turn2MinSeq}, func(m ai.UIMessage) bool {
+		snaps2 = append(snaps2, m)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p := snaps2[0].Parts[0]; p.State != "input-streaming" {
+		t.Fatalf("cross-turn tool start inherited prior turn result: %+v", p)
+	}
+	if p := snaps2[1].Parts[0]; p.State != "input-available" {
+		t.Fatalf("cross-turn tool call must stay input-available: %+v", p)
+	}
+	if p := snaps2[len(snaps2)-1].Parts[0]; p.State != "output-available" || p.Output != "turn2-out" {
+		t.Fatalf("cross-turn tool did not adopt fresh result: %+v", p)
+	}
+}

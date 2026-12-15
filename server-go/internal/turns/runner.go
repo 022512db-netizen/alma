@@ -1584,9 +1584,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		var acpTrace *acpStepTracker
 		var onChunk func(ai.StreamPart)
+		var turnMinSideSeq uint64
 		if acpHost != nil {
-			tp := acpHost.StreamDeps(nil).ToolParent
-			acpTrace = newACPStepTracker(tp, func(o *jsjson.Object) {
+			sd := acpHost.StreamDeps(nil)
+			if sd.SideChannel != nil {
+				turnMinSideSeq = sd.SideChannel.Seq()
+			}
+			acpTrace = newACPStepTracker(sd.ToolParent, func(o *jsjson.Object) {
 				t.emitTraceStep(o, nil)
 			})
 			onChunk = acpTrace.Observe
@@ -1775,6 +1779,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				log.Printf("ACP stream error: %v", err)
 				t.setCaptured(acpsession.WithAgyAcpHint(err, p.ACP.AcpCommand), true)
 			})
+			deps.MinSideSeq = turnMinSideSeq
 			snapshots = func(yield func(ai.UIMessage, error) bool) {
 				_ = acpsession.ProcessFullStream(result.Stream(), deps, func(m ai.UIMessage) bool { return yield(m, nil) })
 			}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -374,3 +376,155 @@ func TestManagerCommandsAndModels(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestManagerReapDefersWhileBackgroundProcessesAlive(t *testing.T) {
+	r := newRig(t)
+	r.table = before
+	s := r.session("t1")
+
+	// Prompt 1 starts and leaves a background process running after normal end_turn.
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond) // let sessionBaseline settle
+		r.mu.Lock()
+		r.table = during // adds sandbox-exec(300) -> zsh(301) -> sleep(302)
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Past AcpIdleTTL: idle reap must defer while the turn-spawned job is alive.
+	r.advance(AcpIdleTTL + time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped session with active background job: %v", got)
+	}
+
+	// Second turn runs and finishes; original background job from turn 1 is still alive.
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) { return nil, nil })
+	r.advance(AcpIdleTTL + time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped session across turns while turn-1 bg job still alive: %v", got)
+	}
+
+	// Once the background job exits, the next reap reclaims the idle agent.
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
+		t.Fatalf("did not reap after bg job exited: %v", got)
+	}
+}
+
+func TestManagerReapIdleCapSparesBackgroundSession(t *testing.T) {
+	r := newRig(t)
+	r.table = before
+	// Give each spawned agent a distinct pid so their trees do not collide.
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	baseTable := []ProcessInfo{
+		pi(alma, 1, "Alma"),
+		pi(200, alma, "codex-acp"),
+		pi(201, 200, "codex", 201),
+		pi(300, alma, "codex-acp"),
+		pi(400, alma, "codex-acp"),
+		pi(500, alma, "codex-acp"),
+		pi(600, alma, "codex-acp"),
+		pi(700, alma, "codex-acp"),
+	}
+	r.table = baseTable
+	sA := r.session("a")
+	r.m.Prompt(context.Background(), sA, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(slices.Clone(baseTable), pi(250, 201, "/bin/zsh", 250), pi(251, 250, "python3", 250))
+		r.mu.Unlock()
+		return nil, nil
+	})
+	r.advance(time.Minute)
+	for _, id := range []string{"b", "c", "d", "e", "f"} {
+		r.session(id)
+		r.advance(time.Minute)
+	}
+	r.advance(2 * time.Minute)
+	// a has a background job; b..f are 5 truly idle sessions (> cap 4), so only b is reaped.
+	got := r.m.ReapIdle(r.m.d.Now())
+	if !reflect.DeepEqual(got, []string{"b:p"}) {
+		t.Fatalf("expected only b:p reaped over cap, got %v", got)
+	}
+	if !r.m.Has("a", "p") {
+		t.Fatal("background session a was evicted by idle cap")
+	}
+	// Explicit thread cleanup still disposes immediately even with background jobs alive.
+	r.m.CleanupThread("a")
+	if r.m.Has("a", "p") {
+		t.Fatal("CleanupThread must still dispose immediately")
+	}
+}
+
+func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
+	r := newRig(t)
+	r.m.d.Host.GOOS = "windows"
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	winBase := []ProcessInfo{
+		{Pid: 100, Ppid: 1, Comm: "Alma.exe"},
+		{Pid: 200, Ppid: 100, Comm: "codex-acp.exe"},
+		{Pid: 201, Ppid: 200, Comm: "codex.exe"},
+	}
+	r.table = winBase
+	s := r.session("win-bg")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(slices.Clone(winBase),
+			ProcessInfo{Pid: 210, Ppid: 201, Comm: "conhost.exe"},
+			ProcessInfo{Pid: 211, Ppid: 201, Comm: `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`},
+			ProcessInfo{Pid: 212, Ppid: 201, Comm: `C:\Python311\python.exe`},
+			ProcessInfo{Pid: 213, Ppid: 201, Comm: `C:\cargo\cargo.exe`},
+			ProcessInfo{Pid: 214, Ppid: 201, Comm: `C:\tools\watch.exe`},
+		)
+		r.mu.Unlock()
+		return nil, nil
+	})
+	// Not yet eligible for reap -> no defer log.
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.advance(AcpIdleTTL - time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("unexpected early reap: %v", got)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("unexpected defer log before eligible: %v", logs)
+	}
+	// Past TTL -> deferred with cross-platform base names and "+1 more" cap.
+	r.advance(2 * time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("win-bg", "p") {
+		t.Fatalf("windows session reaped with bg processes alive: %v", got)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "4 background process(es) still running (211 powershell.exe, 212 python.exe, 213 cargo.exe, +1 more)") {
+		t.Fatalf("unexpected defer log: %v", logs)
+	}
+	// Stop on Windows must not try to signal POSIX process groups.
+	if killed := r.m.killTurnCommands(s); killed != 0 {
+		t.Fatalf("windows killTurnCommands expected 0, got %d", killed)
+	}
+	// Once only conhost.exe remains, session is reaped.
+	r.mu.Lock()
+	r.table = append(slices.Clone(winBase), ProcessInfo{Pid: 210, Ppid: 201, Comm: "conhost.exe"})
+	r.mu.Unlock()
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"win-bg:p"}) || r.m.Has("win-bg", "p") {
+		t.Fatalf("did not reap once only conhost remained: %v", got)
+	}
+}
+

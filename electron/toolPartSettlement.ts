@@ -13,6 +13,7 @@
 export const NO_TOOL_RESULT_RECORDED = 'No result was recorded for this tool call (the turn ended before its output reached Alma).';
 
 type SideChannelResult = { output: unknown; isError: boolean };
+type SideChannelEntry = { result: SideChannelResult; seq: number };
 
 // ACP agents (Claude Code, Codex) run their tools themselves and may report the
 // result only through a `tool_call_update` session notification, not through the
@@ -22,16 +23,22 @@ type SideChannelResult = { output: unknown; isError: boolean };
 // and the end-of-stream fixup then filled in `''`. The stream reads results from
 // here instead, so the one it persists is the one the agent reported.
 const MAX_SIDE_CHANNEL_RESULTS = 2_000;
-const sideChannelResults = new Map<string, SideChannelResult>();
+let sideChannelSeq = 0;
+const sideChannelResults = new Map<string, SideChannelEntry>();
 
 function baseToolCallId(toolCallId: string): string {
     return toolCallId.replace(/_dup_\d+$/, '');
 }
 
+export function getSideChannelSeq(): number {
+    return sideChannelSeq;
+}
+
 export function recordSideChannelToolResult(toolCallId: string, result: SideChannelResult): void {
     if (!toolCallId) return;
+    sideChannelSeq++;
     sideChannelResults.delete(toolCallId);
-    sideChannelResults.set(toolCallId, result);
+    sideChannelResults.set(toolCallId, { result, seq: sideChannelSeq });
     while (sideChannelResults.size > MAX_SIDE_CHANNEL_RESULTS) {
         const oldest = sideChannelResults.keys().next().value;
         if (oldest === undefined) break;
@@ -39,8 +46,24 @@ export function recordSideChannelToolResult(toolCallId: string, result: SideChan
     }
 }
 
-export function getSideChannelToolResult(toolCallId: string): SideChannelResult | undefined {
-    return sideChannelResults.get(toolCallId) ?? sideChannelResults.get(baseToolCallId(toolCallId));
+export function deleteSideChannelToolResult(toolCallId: string): void {
+    if (!toolCallId) return;
+    sideChannelResults.delete(toolCallId);
+    const base = baseToolCallId(toolCallId);
+    if (base !== toolCallId) {
+        sideChannelResults.delete(base);
+    }
+}
+
+export function getSideChannelToolResult(toolCallId: string, minSeq = 0): SideChannelResult | undefined {
+    const exact = sideChannelResults.get(toolCallId);
+    if (exact && exact.seq > minSeq) return exact.result;
+    const base = baseToolCallId(toolCallId);
+    if (base !== toolCallId) {
+        const baseEntry = sideChannelResults.get(base);
+        if (baseEntry && baseEntry.seq > minSeq) return baseEntry.result;
+    }
+    return undefined;
 }
 
 export function clearSideChannelToolResults(): void {

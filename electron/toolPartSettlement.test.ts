@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
     NO_TOOL_RESULT_RECORDED,
     clearSideChannelToolResults,
+    deleteSideChannelToolResult,
+    getSideChannelSeq,
     getSideChannelToolResult,
     recordSideChannelToolResult,
     settleUnfinishedToolPart,
@@ -60,5 +62,34 @@ describe('settleUnfinishedToolPart', () => {
         for (let i = 0; i < 2_100; i++) recordSideChannelToolResult(`id_${i}`, { output: i, isError: false });
         expect(getSideChannelToolResult('id_0')).toBeUndefined();
         expect(getSideChannelToolResult('id_2099')).toEqual({ output: 2099, isError: false });
+    });
+
+    it('filters stale cached results by minSeq and supports deletion of reused tool call ids', () => {
+        const beforeSeq = getSideChannelSeq();
+        recordSideChannelToolResult('reused_1', { output: 'first', isError: false });
+        const afterFirst = getSideChannelSeq();
+        expect(afterFirst).toBeGreaterThan(beforeSeq);
+
+        // Entries recorded at or before minSeq are ignored for both exact and _dup_N ids.
+        expect(getSideChannelToolResult('reused_1', afterFirst)).toBeUndefined();
+        expect(getSideChannelToolResult('reused_1_dup_1', afterFirst)).toBeUndefined();
+        expect(getSideChannelToolResult('reused_1_dup_1', afterFirst - 1)).toEqual({ output: 'first', isError: false });
+
+        // A newer write advances seq and becomes visible past the fence.
+        recordSideChannelToolResult('reused_1', { output: 'second', isError: false });
+        expect(getSideChannelToolResult('reused_1_dup_1', afterFirst)).toEqual({ output: 'second', isError: false });
+
+        // deleteSideChannelToolResult removes both the suffixed key and its base key.
+        recordSideChannelToolResult('reused_2', { output: 'base', isError: false });
+        recordSideChannelToolResult('reused_2_dup_1', { output: 'dup', isError: false });
+        deleteSideChannelToolResult('reused_2_dup_1');
+        expect(getSideChannelToolResult('reused_2')).toBeUndefined();
+        expect(getSideChannelToolResult('reused_2_dup_1')).toBeUndefined();
+
+        // clearSideChannelToolResults drops entries without resetting the monotonic sequence.
+        const beforeClear = getSideChannelSeq();
+        clearSideChannelToolResults();
+        expect(getSideChannelSeq()).toBe(beforeClear);
+        expect(getSideChannelToolResult('reused_1')).toBeUndefined();
     });
 });

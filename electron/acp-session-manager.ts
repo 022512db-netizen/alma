@@ -18,7 +18,7 @@ import { recordReportedContextWindow } from './contextLimits';
 import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
-import { agentTree, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
+import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
 import { guardAcpModel, noteAcpSessionUpdate } from './acp-turn-guard';
 import {
@@ -234,6 +234,8 @@ interface ACPSession {
     turnFile: string;
     /** The agent's process tree when the current prompt started — what Stop leaves running (acp-turn-processes.ts). */
     procBaseline?: Promise<Set<number> | null>;
+    /** The agent's initial process tree when its first prompt started — preserved across turns so idle reaping detects surviving background jobs. */
+    sessionBaseline?: Promise<Set<number> | null>;
     /** Which of the user's injected secrets (Settings → Secrets) the agent was started with. */
     secretsStamp?: string;
 }
@@ -1218,7 +1220,17 @@ class ACPSessionManager {
                 session.lastActiveAt = Date.now();
                 // The turn's message id, for `alma` commands the agent runs (ALMA_MESSAGE_ID).
                 writeAcpTurnState(session.turnFile, turnStateFor(session.almaThreadId, toolHooksContext.getContext()));
-                session.procBaseline = this.readAgentTree(session);
+                const treeRead = this.readAgentTree(session);
+                session.procBaseline = treeRead;
+                if (!session.sessionBaseline) {
+                    const captured = treeRead.then(base => {
+                        if (base === null && session.sessionBaseline === captured) {
+                            session.sessionBaseline = undefined;
+                        }
+                        return base;
+                    });
+                    session.sessionBaseline = captured;
+                }
             },
             onPromptSettled: () => {
                 session.activePrompts = Math.max(0, session.activePrompts - 1);
@@ -1228,7 +1240,7 @@ class ACPSessionManager {
                     session.procBaseline = undefined;
                 }
                 // A run that just ended may push the idle count over the cap.
-                this.reapIdleSessions();
+                void this.reapIdleSessions();
             },
             onCancel: () => {
                 void this.killTurnCommands(sessionKey, session);
@@ -1263,6 +1275,7 @@ class ACPSessionManager {
      * began, with their process groups and descendants (acp-turn-processes.ts).
      */
     private async killTurnCommands(sessionKey: string, session: ACPSession): Promise<number> {
+        if (process.platform === 'win32') return 0;
         const baseline = await session.procBaseline;
         const pid = acpAgentPid(session.provider);
         if (!baseline || !pid) return 0;
@@ -1282,23 +1295,70 @@ class ACPSessionManager {
 
     private ensureReaper(): void {
         if (this.reapTimer) return;
-        this.reapTimer = setInterval(() => this.reapIdleSessions(), ACP_REAP_INTERVAL_MS);
+        this.reapTimer = setInterval(() => {
+            void this.reapIdleSessions();
+        }, ACP_REAP_INTERVAL_MS);
         this.reapTimer.unref?.();
     }
 
     /**
      * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
-     * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight.
+     * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight
+     * or with active turn-spawned background processes still alive under its tree.
      * Returns the keys it reaped.
      */
-    reapIdleSessions(now: number = Date.now()): string[] {
+    async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
         const { ttlMs, maxIdle } = this.idleLimits();
-        const idle = [...this.sessions.entries()].filter(([, s]) => s.activePrompts === 0).sort((a, b) => a[1].lastActiveAt - b[1].lastActiveAt);
-        const reaped: string[] = [];
-        idle.forEach(([key, session], index) => {
-            const idleFor = now - session.lastActiveAt;
+        const idle = [...this.sessions.entries()]
+            .filter(([, s]) => s.activePrompts === 0)
+            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
+            .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
+        if (idle.length === 0) return [];
+
+        const anyEligible = idle.some((e, index) => {
+            const idleFor = now - e.lastActiveAt;
             const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
+            return overCap || idleFor >= ttlMs;
+        });
+        if (!anyEligible) return [];
+
+        const needsTable = idle.some(e => e.session.sessionBaseline !== undefined && acpAgentPid(e.session.provider) !== undefined);
+        let trulyIdle = idle;
+        if (needsTable) {
+            const table = await listProcessesDetailed();
+            if (table.length > 0) {
+                trulyIdle = [];
+                for (let index = 0; index < idle.length; index++) {
+                    const entry = idle[index];
+                    const pid = acpAgentPid(entry.session.provider);
+                    if (pid && entry.session.sessionBaseline) {
+                        const baseline = await entry.session.sessionBaseline;
+                        if (baseline) {
+                            const bg = backgroundProcesses(pid, baseline, table);
+                            if (bg.length > 0) {
+                                const idleFor = now - entry.lastActiveAt;
+                                if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
+                                    console.log(
+                                        `[ACP] Deferring idle reap of ${entry.key} (idle ${Math.round(idleFor / 1000)}s): ${bg.length} background process(es) still running (${formatBackgroundProcesses(bg)})`
+                                    );
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    trulyIdle.push(entry);
+                }
+            }
+        }
+
+        const reaped: string[] = [];
+        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
+            const idleFor = now - lastActiveAt;
+            const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
             if (!overCap && idleFor < ttlMs) return;
+            // Re-verify after any async process-table read: a prompt may have started
+            // or another cleanup may have already disposed this session.
+            if (this.sessions.get(key) !== session || session.activePrompts > 0 || session.lastActiveAt !== lastActiveAt) return;
             console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${overCap ? ', over idle cap' : ''})`);
             this.disposeSession(key, session);
             reaped.push(key);
