@@ -4,7 +4,9 @@
  * starting a second run over it (Discord: SongRenShuo).
  */
 
-import type { ModelMessage } from 'ai';
+import { stepCountIs, streamText, tool, zodSchema, type ModelMessage } from 'ai';
+import { MockLanguageModelV3 } from 'ai/test';
+import { z } from 'zod';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const running = new Set<string>();
@@ -49,7 +51,7 @@ describe('subagent control', () => {
         setTaskPersistence(null);
     });
 
-    it('a message sent mid-run goes in before the next step and stays where it arrived', async () => {
+    it('a message sent mid-run goes in once before the next step and is not duplicated on later steps', async () => {
         const run = beginSubagentRun('t1');
         const step0 = [u('write the release notes')];
         expect(applySubagentSteers('t1', step0)).toBe(step0);
@@ -59,16 +61,168 @@ describe('subagent control', () => {
         const out1 = applySubagentSteers('t1', step1);
         expect(texts(out1)).toEqual(['write the release notes', 'a', 'b', SUBAGENT_STEER_PREFIX + 'no release this time']);
 
-        const step2 = [...step1, u('c')];
-        expect(texts(applySubagentSteers('t1', step2))).toEqual([
-            'write the release notes',
-            'a',
-            'b',
-            SUBAGENT_STEER_PREFIX + 'no release this time',
-            'c',
-        ]);
+        // AI SDK streamText persists prepareStep's returned messages into the
+        // next step, so out1 already carries the steer; applying again with no
+        // new steer must return the same array unchanged.
+        const step2 = [...out1, u('c')];
+        expect(applySubagentSteers('t1', step2)).toBe(step2);
+        expect(texts(applySubagentSteers('t1', step2))).toEqual(['write the release notes', 'a', 'b', SUBAGENT_STEER_PREFIX + 'no release this time', 'c']);
         run.end();
         expect(await sendToSubagent('t1', 'late')).toEqual({ ok: false, reason: 'not_running' });
+    });
+
+    it('real streamText: two steers across parallel tool steps never duplicate or trigger MissingToolResultsError', async () => {
+        const run = beginSubagentRun('stream-two-steers');
+        const usage = {
+            inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 5, text: 5, reasoning: undefined },
+        };
+        const prompts: string[] = [];
+        let callNum = 0;
+        const model = new MockLanguageModelV3({
+            doStream: async options => {
+                prompts.push(JSON.stringify(options.prompt));
+                const step = callNum++;
+                return {
+                    stream: new ReadableStream({
+                        start(controller) {
+                            controller.enqueue({ type: 'stream-start', warnings: [] });
+                            if (step === 0) {
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_0', toolName: 'echo', input: '{"text":"s0"}' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else if (step === 1) {
+                                controller.enqueue({
+                                    type: 'tool-call',
+                                    toolCallId: 'call8d837afa9151435590251b16',
+                                    toolName: 'echo',
+                                    input: '{"text":"p1"}',
+                                });
+                                controller.enqueue({
+                                    type: 'tool-call',
+                                    toolCallId: 'calld615426850be46b2b9a877a1',
+                                    toolName: 'echo',
+                                    input: '{"text":"p2"}',
+                                });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else if (step === 2) {
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_2', toolName: 'echo', input: '{"text":"s2"}' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else {
+                                controller.enqueue({ type: 'text-start', id: 't' });
+                                controller.enqueue({ type: 'text-delta', id: 't', delta: 'done' });
+                                controller.enqueue({ type: 'text-end', id: 't' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage });
+                            }
+                            controller.close();
+                        },
+                    }),
+                };
+            },
+        });
+        try {
+            const result = streamText({
+                model,
+                messages: [{ role: 'user', content: 'start task' }],
+                tools: {
+                    echo: tool({
+                        inputSchema: zodSchema(z.object({ text: z.string() })),
+                        execute: async (_input, { toolCallId }) => {
+                            if (toolCallId === 'call_0') await sendToSubagent('stream-two-steers', 'first steer');
+                            if (toolCallId === 'call8d837afa9151435590251b16') await sendToSubagent('stream-two-steers', 'second steer');
+                            return `ok:${toolCallId}`;
+                        },
+                    }),
+                },
+                stopWhen: stepCountIs(6),
+                prepareStep: async ({ messages }) => {
+                    const steered = applySubagentSteers('stream-two-steers', messages);
+                    return steered !== messages ? { messages: steered } : {};
+                },
+            });
+            await result.consumeStream();
+            expect(await result.text).toBe('done');
+            expect(prompts).toHaveLength(4);
+            expect(prompts[3].split('first steer').length - 1).toBe(1);
+            expect(prompts[3].split('second steer').length - 1).toBe(1);
+        } finally {
+            run.end();
+        }
+    });
+
+    it('real streamText: a steer followed by mid-turn compaction never re-inserts into tool-call/result pairs', async () => {
+        const run = beginSubagentRun('stream-steer-compact');
+        const usage = {
+            inputTokens: { total: 10, noCache: 10, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 5, text: 5, reasoning: undefined },
+        };
+        let callNum = 0;
+        let compacted = false;
+        const model = new MockLanguageModelV3({
+            doStream: async () => {
+                const step = callNum++;
+                return {
+                    stream: new ReadableStream({
+                        start(controller) {
+                            controller.enqueue({ type: 'stream-start', warnings: [] });
+                            if (step === 0) {
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_0', toolName: 'echo', input: '{"text":"s0"}' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else if (step === 1) {
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_a', toolName: 'echo', input: '{"text":"a"}' });
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_b', toolName: 'echo', input: '{"text":"b"}' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else if (step === 2) {
+                                controller.enqueue({ type: 'tool-call', toolCallId: 'call_c', toolName: 'echo', input: '{"text":"c"}' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool-calls' }, usage });
+                            } else {
+                                controller.enqueue({ type: 'text-start', id: 't' });
+                                controller.enqueue({ type: 'text-delta', id: 't', delta: 'survived compaction' });
+                                controller.enqueue({ type: 'text-end', id: 't' });
+                                controller.enqueue({ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage });
+                            }
+                            controller.close();
+                        },
+                    }),
+                };
+            },
+        });
+        try {
+            const result = streamText({
+                model,
+                messages: [{ role: 'user', content: 'start task' }],
+                tools: {
+                    echo: tool({
+                        inputSchema: zodSchema(z.object({ text: z.string() })),
+                        execute: async (_input, { toolCallId }) => {
+                            if (toolCallId === 'call_0') await sendToSubagent('stream-steer-compact', 'stay focused');
+                            return `ok:${toolCallId}`;
+                        },
+                    }),
+                },
+                stopWhen: stepCountIs(6),
+                prepareStep: async ({ stepNumber, messages }) => {
+                    const steered = applySubagentSteers('stream-steer-compact', messages);
+                    if (stepNumber === 2 && !compacted) {
+                        compacted = true;
+                        const tail = steered.slice(-2);
+                        return {
+                            messages: [
+                                { role: 'user', content: '<context_summary>\nsummary\n</context_summary>' },
+                                { role: 'user', content: '<system-reminder>\ncontinue\n</system-reminder>' },
+                                ...tail,
+                            ],
+                        };
+                    }
+                    return steered !== messages ? { messages: steered } : {};
+                },
+            });
+            await result.consumeStream();
+            expect(await result.text).toBe('survived compaction');
+            expect(compacted).toBe(true);
+            expect(callNum).toBe(4);
+        } finally {
+            run.end();
+        }
     });
 
     it('stop aborts the run; the parent signal still aborts it too', async () => {
@@ -135,7 +289,8 @@ describe('subagent control', () => {
     it('tracks live startedAt/lastActivityAt across Node and Go, formats duration and stuck Task errors, and finds tasks by parentToolCallId', async () => {
         setTaskPersistence({ persist() {}, log() {} });
         const run = beginSubagentRun('node-1');
-        touchSubagentActivity('node-1', '2026-12-15T02:10:00.000Z');
+        const touchedAt = new Date(Date.now() + 60_000).toISOString();
+        touchSubagentActivity('node-1', touchedAt);
         vi.stubGlobal('fetch', async () =>
             new Response(
                 JSON.stringify({
@@ -151,7 +306,7 @@ describe('subagent control', () => {
         const { live, activity } = await liveSubagentMeta();
         expect(live.has('node-1')).toBe(true);
         expect(live.has('go-1')).toBe(true);
-        expect(activity.get('node-1')?.lastActivityAt).toBe('2026-12-15T02:10:00.000Z');
+        expect(activity.get('node-1')?.lastActivityAt).toBe(touchedAt);
         expect(activity.get('go-1')).toEqual({ startedAt: '2026-12-15T02:00:00.000Z', lastActivityAt: '2026-12-15T02:08:05.000Z' });
         run.end();
 

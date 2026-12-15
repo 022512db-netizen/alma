@@ -38,7 +38,6 @@ interface LiveRun {
     startedAt: string;
     lastActivityAt: string;
     pending: string[];
-    delivered: { at: number; text: string }[];
 }
 
 const lives = new Map<string, LiveRun>();
@@ -50,7 +49,7 @@ const MAX_RECENT_ACTIVITY = 256;
 export function beginSubagentRun(taskId: string, parent?: AbortSignal): { signal: AbortSignal; end: () => void } {
     const controller = new AbortController();
     const now = new Date().toISOString();
-    const live: LiveRun = { controller, mode: 'node', startedAt: now, lastActivityAt: now, pending: [], delivered: [] };
+    const live: LiveRun = { controller, mode: 'node', startedAt: now, lastActivityAt: now, pending: [] };
     lives.set(taskId, live);
     const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
     return {
@@ -96,26 +95,19 @@ export function isSubagentRunLive(taskId: string): boolean {
 }
 
 /**
- * The step's messages with what was sent so far, each where it arrived. The
- * step's messages are the prompt and every step's response, so a count
- * taken at one step points between the same two messages at the next.
+ * Appends messages queued since the previous step onto `messages` once.
+ * AI SDK `streamText` carries `prepareStep`'s returned `messages` forward
+ * into subsequent steps, so each steer stays in place automatically without
+ * re-inserting by index (re-inserting duplicated earlier steers and shifted
+ * indices into the middle of assistant tool-call / tool-result pairs on a
+ * second steer or after compaction, failing with AI_MissingToolResultsError).
  */
 export function applySubagentSteers(taskId: string, messages: ModelMessage[]): ModelMessage[] {
     const live = lives.get(taskId);
-    if (!live) return messages;
-    for (const text of live.pending) live.delivered.push({ at: messages.length, text });
+    if (!live || live.pending.length === 0) return messages;
+    const pending = live.pending;
     live.pending = [];
-    if (live.delivered.length === 0) return messages;
-    const out: ModelMessage[] = [];
-    let j = 0;
-    for (let i = 0; i <= messages.length; i++) {
-        while (j < live.delivered.length && Math.min(live.delivered[j].at, messages.length) === i) {
-            out.push({ role: 'user', content: SUBAGENT_STEER_PREFIX + live.delivered[j].text });
-            j++;
-        }
-        if (i < messages.length) out.push(messages[i]);
-    }
-    return out;
+    return [...messages, ...pending.map(text => ({ role: 'user' as const, content: SUBAGENT_STEER_PREFIX + text }))];
 }
 
 // ---- Go's runs ---------------------------------------------------------------

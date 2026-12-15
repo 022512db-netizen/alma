@@ -502,3 +502,184 @@ func TestSubagentNativeSkill(t *testing.T) {
 		t.Fatalf("second request %s", l.bodies[1])
 	}
 }
+
+// Regression for Discord: tangcuyu — subagent steering previously re-inserted
+// previously delivered steers by saved index on every subsequent step, even
+// though ai.StreamText persists PrepareStepResult.Messages across steps. On a
+// second steer or after mid-turn compaction that inserted a user message right
+// between an assistant tool-call and its tool result, failing with
+// AI_MissingToolResultsError.
+func TestSubagentSteerDoesNotSplitToolCallPairs(t *testing.T) {
+	t.Run("two_steers_with_parallel_tool_calls", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+			// Step 0: single tool call; steer #1 arrives while it runs.
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"echo","arguments":"{\"text\":\"step0\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 1: two parallel tool calls; steer #2 arrives while they run.
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call8d837afa9151435590251b16","type":"function","function":{"name":"echo","arguments":"{\"text\":\"p1\"}"}},{"index":1,"id":"calld615426850be46b2b9a877a1","type":"function","function":{"name":"echo","arguments":"{\"text\":\"p2\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 2: another tool call so step 3 runs with both steers in history.
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_2","type":"function","function":{"name":"echo","arguments":"{\"text\":\"step2\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 3: final answer (used to fail with MissingToolResultsError).
+			sse(chunk(`{"role":"assistant","content":"all done"}`, ""), chunk(`{}`, "stop"), usageChunk),
+		}}
+		const runID = "steer-two-parallel"
+		var mu sync.Mutex
+		sentTwo := false
+		events := runSub(t, l, map[string]any{
+			"runId": runID, "threadId": "t1", "prompt": "investigate", "tools": []any{echoTool()}, "maxSteps": 6,
+		}, func(op string, raw json.RawMessage) any {
+			switch op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(raw, &v)
+				return map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				var tr nodebridge.TurnToolRequest
+				_ = json.Unmarshal(raw, &tr)
+				mu.Lock()
+				switch tr.ToolCallID {
+				case "call_0":
+					ControlSubagent("send", runID, "first steer")
+				case "call8d837afa9151435590251b16":
+					if !sentTwo {
+						sentTwo = true
+						ControlSubagent("send", runID, "second steer")
+					}
+				}
+				mu.Unlock()
+				return map[string]any{"output": "ok:" + tr.ToolCallID}
+			}
+			return map[string]any{}
+		})
+		end := events[len(events)-1]
+		if end.Type != "end" || len(end.Error) > 0 || end.Text != "all done" {
+			t.Fatalf("end = %+v, error = %s", end, string(end.Error))
+		}
+		if len(l.bodies) != 4 {
+			t.Fatalf("expected 4 model requests, got %d", len(l.bodies))
+		}
+		// Each steer must appear exactly once in the final request, never duplicated.
+		if c := strings.Count(l.bodies[3], "first steer"); c != 1 {
+			t.Fatalf("first steer count in final request = %d, want 1\n%s", c, l.bodies[3])
+		}
+		if c := strings.Count(l.bodies[3], "second steer"); c != 1 {
+			t.Fatalf("second steer count in final request = %d, want 1\n%s", c, l.bodies[3])
+		}
+	})
+
+	t.Run("steer_then_mid_turn_compaction", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+			// Step 0: tool call; steer arrives during execution.
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"echo","arguments":"{\"text\":\"step0\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 1: parallel tool calls after steer.
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"echo","arguments":"{\"text\":\"a\"}"}},{"index":1,"id":"call_b","type":"function","function":{"name":"echo","arguments":"{\"text\":\"b\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 2: runs after compaction prepends [summary, continuation] before [asst(a,b), tool(a,b)].
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_c","type":"function","function":{"name":"echo","arguments":"{\"text\":\"c\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			// Step 3: final answer (used to fail when old steer re-inserted at odd index 3 between asst(a,b) and tool(a,b)).
+			sse(chunk(`{"role":"assistant","content":"survived compaction"}`, ""), chunk(`{}`, "stop"), usageChunk),
+		}}
+		const runID = "steer-then-compact"
+		compactedOnce := false
+		events := runSub(t, l, map[string]any{
+			"runId": runID, "threadId": "t1", "prompt": "investigate", "tools": []any{echoTool()}, "maxSteps": 6, "compaction": true,
+		}, func(op string, raw json.RawMessage) any {
+			switch op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(raw, &v)
+				return map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				var tr nodebridge.TurnToolRequest
+				_ = json.Unmarshal(raw, &tr)
+				if tr.ToolCallID == "call_0" {
+					ControlSubagent("send", runID, "stay focused")
+				}
+				return map[string]any{"output": "ok:" + tr.ToolCallID}
+			case "compact":
+				var req struct {
+					StepNumber int               `json:"stepNumber"`
+					Messages   []ai.ModelMessage `json:"messages"`
+				}
+				_ = json.Unmarshal(raw, &req)
+				if req.StepNumber == 2 && !compactedOnce && len(req.Messages) >= 2 {
+					compactedOnce = true
+					tail := req.Messages[len(req.Messages)-2:]
+					return map[string]any{
+						"messages": append([]ai.ModelMessage{
+							ai.UserMessage("<context_summary>\nsummary\n</context_summary>"),
+							ai.UserMessage("<system-reminder>\ncontinue\n</system-reminder>"),
+						}, tail...),
+					}
+				}
+				return map[string]any{}
+			}
+			return map[string]any{}
+		})
+		end := events[len(events)-1]
+		if end.Type != "end" || len(end.Error) > 0 || end.Text != "survived compaction" {
+			t.Fatalf("end = %+v, error = %s", end, string(end.Error))
+		}
+		if !compactedOnce {
+			t.Fatal("expected compaction to run on step 2")
+		}
+		if len(l.bodies) != 4 {
+			t.Fatalf("expected 4 model requests, got %d", len(l.bodies))
+		}
+	})
+
+	t.Run("steer_and_compaction_same_step", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){
+			sse(chunk(`{"role":"assistant","tool_calls":[{"index":0,"id":"call_0","type":"function","function":{"name":"echo","arguments":"{\"text\":\"step0\"}"}}]}`, ""),
+				chunk(`{}`, "tool_calls"), usageChunk),
+			sse(chunk(`{"role":"assistant","content":"got urgent redirect"}`, ""), chunk(`{}`, "stop"), usageChunk),
+		}}
+		const runID = "steer-and-compact-same"
+		sawSteerInCompact := false
+		events := runSub(t, l, map[string]any{
+			"runId": runID, "threadId": "t1", "prompt": "investigate", "tools": []any{echoTool()}, "maxSteps": 4, "compaction": true,
+		}, func(op string, raw json.RawMessage) any {
+			switch op {
+			case "validate":
+				var v nodebridge.TurnValidateRequest
+				_ = json.Unmarshal(raw, &v)
+				return map[string]any{"success": true, "value": v.Input}
+			case "tool":
+				ControlSubagent("send", runID, "urgent redirect")
+				return map[string]any{"output": "ok"}
+			case "compact":
+				var req struct {
+					StepNumber int               `json:"stepNumber"`
+					Messages   []ai.ModelMessage `json:"messages"`
+				}
+				_ = json.Unmarshal(raw, &req)
+				if len(req.Messages) > 0 && strings.Contains(req.Messages[len(req.Messages)-1].Content, "urgent redirect") {
+					sawSteerInCompact = true
+					return map[string]any{
+						"messages": []ai.ModelMessage{
+							ai.UserMessage("<context_summary>\nsummary\n</context_summary>"),
+							ai.UserMessage("<system-reminder>\ncontinue\n</system-reminder>"),
+							req.Messages[len(req.Messages)-1],
+						},
+					}
+				}
+				return map[string]any{}
+			}
+			return map[string]any{}
+		})
+		end := events[len(events)-1]
+		if end.Type != "end" || len(end.Error) > 0 || end.Text != "got urgent redirect" {
+			t.Fatalf("end = %+v, error = %s", end, string(end.Error))
+		}
+		if !sawSteerInCompact {
+			t.Fatal("expected compaction to see the newly appended steer")
+		}
+		if c := strings.Count(l.bodies[1], "urgent redirect"); c != 1 {
+			t.Fatalf("urgent redirect count = %d, want 1\n%s", c, l.bodies[1])
+		}
+	})
+}

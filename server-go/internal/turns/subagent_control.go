@@ -25,11 +25,6 @@ const SubagentControlPath = "/__alma_go/subagent/control"
 // subagentSteerPrefix is subagentControl.ts SUBAGENT_STEER_PREFIX.
 const subagentSteerPrefix = "A new message for you, sent while you were working on this task (from the agent that started you, or the user). Take it into account from here on; it does not end the task:\n\n"
 
-type subagentSteer struct {
-	at   int // where it went in: the step's message count when it arrived
-	text string
-}
-
 type subagentLive struct {
 	thread         string // the conversation that started it
 	cancel         context.CancelFunc
@@ -37,7 +32,6 @@ type subagentLive struct {
 	mu             sync.Mutex
 	lastActivityAt time.Time
 	pending        []string
-	delivered      []subagentSteer
 }
 
 // SubagentLiveMeta carries the live start and last-activity timestamps of a
@@ -100,33 +94,28 @@ func subagentLiveOf(id string) *subagentLive {
 	return subagentLives.m[id]
 }
 
-// apply puts the messages sent so far into a step's messages, each where it
-// arrived: the step's messages are the prompt and every step's response, so
-// a count taken at one step still points between the same two messages at
-// the next.
+// apply appends messages queued since the previous step onto msgs once.
+// ai.StreamText carries PrepareStepResult.Messages forward into every
+// subsequent step's o.Messages, so each steer stays in place automatically
+// without re-inserting by index (re-inserting duplicated earlier steers and
+// shifted indices into the middle of assistant tool-call / tool-result pairs
+// on a second steer or after compaction, failing with AI_MissingToolResultsError).
 func (l *subagentLive) apply(msgs []ai.ModelMessage) ([]ai.ModelMessage, bool) {
 	if l == nil {
 		return msgs, false
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, t := range l.pending {
-		l.delivered = append(l.delivered, subagentSteer{at: len(msgs), text: t})
-	}
-	l.pending = nil
-	if len(l.delivered) == 0 {
+	if len(l.pending) == 0 {
+		l.mu.Unlock()
 		return msgs, false
 	}
-	out := make([]ai.ModelMessage, 0, len(msgs)+len(l.delivered))
-	j := 0
-	for i := 0; i <= len(msgs); i++ {
-		for j < len(l.delivered) && min(l.delivered[j].at, len(msgs)) == i {
-			out = append(out, ai.UserMessage(subagentSteerPrefix+l.delivered[j].text))
-			j++
-		}
-		if i < len(msgs) {
-			out = append(out, msgs[i])
-		}
+	pending := l.pending
+	l.pending = nil
+	l.mu.Unlock()
+	out := make([]ai.ModelMessage, len(msgs), len(msgs)+len(pending))
+	copy(out, msgs)
+	for _, t := range pending {
+		out = append(out, ai.UserMessage(subagentSteerPrefix+t))
 	}
 	return out, true
 }

@@ -791,23 +791,33 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 	if r.closed {
 		return nil
 	}
-	clientCalls, clientOutputs, denied := 0, 0, 0
-	for _, c := range stepToolCalls {
-		if !provider.IsTrue(c.ProviderExecuted) {
-			clientCalls++
-		}
-	}
+	answered := make(map[string]bool, len(stepToolOutputs)+len(stepApprovalResps))
+	clientOutputs, denied := 0, 0
 	for _, o := range stepToolOutputs {
 		if !provider.IsTrue(o.ProviderExecuted) {
 			clientOutputs++
+			answered[o.ToolCallID] = true
 		}
 	}
 	for _, a := range stepApprovalResps {
 		if a.Approved != nil && !*a.Approved {
 			denied++
+			if a.ToolCall != nil {
+				answered[a.ToolCall.ToolCallID] = true
+			}
 		}
 	}
-	if clientCalls > 0 && clientCalls == clientOutputs+denied && !isStopConditionMet(r.stopConditions, r.steps) {
+	clientCalls := 0
+	allClientAnswered := true
+	for _, c := range stepToolCalls {
+		if !provider.IsTrue(c.ProviderExecuted) {
+			clientCalls++
+			if !answered[c.ToolCallID] {
+				allClientAnswered = false
+			}
+		}
+	}
+	if clientCalls > 0 && allClientAnswered && clientCalls == clientOutputs+denied && !isStopConditionMet(r.stopConditions, r.steps) {
 		if err := r.streamStep(currentStep+1, combined); err != nil {
 			r.emit(StreamPart{Type: "error", Error: err})
 			r.closeStream()
@@ -945,7 +955,7 @@ func languageModelStreamParts(ctx context.Context, in iter.Seq[provider.StreamPa
 				tc := parseToolCall(ctx, c, tools, repair, instructions, messages)
 				toolCalls[tc.ToolCallID] = tc
 				outs = append(outs, tc)
-				if tc.Invalid {
+				if tc.Invalid && !provider.IsTrue(tc.ProviderExecuted) {
 					outs = append(outs, StreamPart{Type: "tool-error", ToolCallID: tc.ToolCallID, ToolName: tc.ToolName,
 						Input: tc.Input, Error: provider.GetErrorMessage(tc.Error), Dynamic: provider.Bool(true),
 						Title: tc.Title, ToolMetadata: tc.ToolMetadata})

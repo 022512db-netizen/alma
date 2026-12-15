@@ -36,19 +36,32 @@ func TestSubagentControlSteerAndStop(t *testing.T) {
 		t.Fatal("send: run not held")
 	}
 	step1 := append(append([]ai.ModelMessage{}, step0...), ai.UserMessage("a"), ai.UserMessage("b"))
-	out, steered := live.apply(step1)
-	if !steered || len(out) != 4 {
-		t.Fatalf("step 1: steered=%v len=%d", steered, len(out))
+	out1, steered := live.apply(step1)
+	if !steered || len(out1) != 4 {
+		t.Fatalf("step 1: steered=%v len=%d", steered, len(out1))
 	}
-	got := steerTexts(out)
+	got := steerTexts(out1)
 	if !strings.Contains(got[3], "no release this time") || !strings.Contains(got[3], "sent while you were working") {
 		t.Fatalf("step 1: the message is not last: %v", got)
 	}
-	step2 := append(append([]ai.ModelMessage{}, step1...), ai.UserMessage("c"))
-	out, _ = live.apply(step2)
-	got = steerTexts(out)
-	if len(out) != 5 || !strings.Contains(got[3], "no release this time") || !strings.Contains(got[4], `"c"`) {
-		t.Fatalf("step 2: the message moved: %v", got)
+	// ai.StreamText carries PrepareStepResult.Messages forward into the next
+	// step's o.Messages: applying again with no new steer must be a no-op so
+	// earlier steers are never duplicated or re-inserted into tool pairs.
+	step2 := append(append([]ai.ModelMessage{}, out1...), ai.UserMessage("c"))
+	out2, steered2 := live.apply(step2)
+	got = steerTexts(out2)
+	if steered2 || len(out2) != 5 || !strings.Contains(got[3], "no release this time") || !strings.Contains(got[4], `"c"`) {
+		t.Fatalf("step 2: steered=%v got=%v", steered2, got)
+	}
+	// A second steer appends at the end without touching earlier positions.
+	if !ControlSubagent("send", "task-1", "also check the changelog") {
+		t.Fatal("second send: run not held")
+	}
+	step3 := append(append([]ai.ModelMessage{}, out2...), ai.UserMessage("d"))
+	out3, steered3 := live.apply(step3)
+	got = steerTexts(out3)
+	if !steered3 || len(out3) != 7 || !strings.Contains(got[3], "no release this time") || !strings.Contains(got[6], "also check the changelog") {
+		t.Fatalf("step 3: steered=%v got=%v", steered3, got)
 	}
 
 	if ids := LiveSubagents(); len(ids) != 1 || ids[0] != "task-1" {
