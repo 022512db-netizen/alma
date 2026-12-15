@@ -18,6 +18,7 @@ type sbState struct {
 	shift  ux21Shift                // ux21_shift.go: clicks on rows that just slid in
 	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
 	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
+	bg     bgRunShelf               // ux_bg_runs.go: tucked metadata.personalRun sessions
 	foot   map[sbFootKey]*sbFootFit // sx_sidebar.go: the footers' pills, icons alone when they do not fit
 	footIn *sbFootFit
 	fresh  map[string]bool // sb_fresh.go: chats made by a project's +, untouched so far
@@ -229,7 +230,7 @@ func (a *App) sbVisible() []int {
 	a.sb.pers.ti = -1
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || a.ux39Out(t, scope) {
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) {
 			continue
 		}
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {

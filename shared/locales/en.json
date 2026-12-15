@@ -4106,6 +4106,14 @@
             "unarchive": "Unarchive",
             "shelf": "Archived"
         },
+        "background": {
+            "shelf": "Background",
+            "title": "Background sessions",
+            "hint": "Favorite to keep on the main list",
+            "banner": "Background session",
+            "keep": "Keep",
+            "keepInSidebar": "Keep in sidebar"
+        },
         "contextMenu": {
             "rename": "Rename",
             "regenerateTitle": "Regenerate title",

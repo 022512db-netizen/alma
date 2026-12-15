@@ -131,6 +131,7 @@ func (a *App) cvIndAbove(c *ui.Context, p *theme.Palette, ts *threadState) {
 		a.ssBanner(c, p, id)   // ss_scheduled_send.go: Sends “继续” at 15:00 · Send now
 		a.ux28Banner(c, p, id) // ux28_snooze.go: Snoozed until … · Wake now
 		a.ux38Banner(c, p, id) // ux38_archive.go: Archived · Unarchive
+		a.bgRunBanner(c, p, id) // ux_bg_runs.go: Background session · Keep in sidebar
 	})
 }
 

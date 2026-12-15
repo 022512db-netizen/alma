@@ -4065,6 +4065,14 @@
             "unarchive": "アーカイブを解除",
             "shelf": "アーカイブ済み"
         },
+        "background": {
+            "shelf": "バックグラウンド",
+            "title": "バックグラウンドセッション",
+            "hint": "お気に入りにするとメインリストに残ります",
+            "banner": "バックグラウンドセッション",
+            "keep": "メインへ",
+            "keepInSidebar": "サイドバーに固定"
+        },
         "contextMenu": {
             "rename": "名前を変更",
             "regenerateTitle": "タイトルを再生成",

@@ -4105,6 +4105,14 @@
             "unarchive": "取消归档",
             "shelf": "已归档"
         },
+        "background": {
+            "shelf": "后台任务",
+            "title": "后台任务",
+            "hint": "收藏后可保留在主列表",
+            "banner": "后台任务",
+            "keep": "移至主列表",
+            "keepInSidebar": "移至主列表"
+        },
         "contextMenu": {
             "rename": "重命名",
             "regenerateTitle": "重新生成标题",

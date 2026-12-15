@@ -174,7 +174,7 @@ func (a *App) ux38ProjectThreads(wsID string) []string {
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
-			ux38Archived(t) || a.generating[t.ID] || sbIsCron(t) {
+			ux38Archived(t) || bgRunTucked(t) || a.generating[t.ID] || sbIsCron(t) {
 			continue
 		}
 		out = append(out, t.ID)
