@@ -908,6 +908,23 @@ describe('cron run time limit and failure notices', () => {
         expect(discord).not.toHaveBeenCalled();
         expect(service.getJobRuns(job.id)[0].error).toMatch(/^Timed out after 10m .*generation stopped$/);
     });
+
+    it('suppresses in-thread failure notices for silent personalCheckIn routines', async () => {
+        const posted: Array<{ threadId: string; text: string }> = [];
+        service.setPostToThread((threadId, text) => {
+            posted.push({ threadId, text });
+            return 'msg-1';
+        });
+        const job = service.addJob({
+            name: 'Check in',
+            scheduleType: 'cron',
+            schedule: '30 9,13,17,21 * * *',
+            executionMode: 'main',
+            payload: { systemEvent: 'Check in', threadId: 'personal-main', personalCheckIn: true },
+        });
+        service['failureNoticeInThread'](job, 'run-1', 'Timed out after 10m');
+        expect(posted).toHaveLength(0);
+    });
 });
 
 describe('cron timezone validation', () => {

@@ -989,6 +989,9 @@ export class CronService {
      * job's failure was silent outside Settings (yetone/alma-releases#789).
      */
     private failureNoticeInThread(job: CronJobRecord, runId: string, reason: string): void {
+        // Check in is an internal silent proactive routine: failures stay in
+        // cron_runs rather than spamming error cards into Alma's personal chat.
+        if (job.payload?.personalCheckIn) return;
         const threadId = job.payload?.threadId;
         const post = this.postToThread;
         if (job.executionMode !== 'main' || !threadId || !post || !databaseService.getThreadById(threadId)) return;

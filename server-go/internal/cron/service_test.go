@@ -1399,6 +1399,24 @@ func TestMainFailureNoticeGoesToItsConversation(t *testing.T) {
 	}
 }
 
+// Check in is an internal silent proactive routine: its failures stay in
+// cron_runs and must not spam error cards into Alma's personal chat.
+func TestPersonalCheckInFailureStaysSilentInChat(t *testing.T) {
+	h := newHarness(t)
+	job := h.mustAdd(`{"name":"Check in","scheduleType":"cron","schedule":"30 9,13,17,21 * * *","executionMode":"main","payload":{"systemEvent":"Check in","threadId":"personal-main","personalCheckIn":true}}`)
+	h.runNow(job)
+	h.do(func(*task) { h.s.active[mapKey(job.Val("id"))].retryCount = 3 })
+	h.fail(h.active(job), "dial tcp: lookup zeusnorun.com: no such host")
+	h.eventually("the failed run", func() bool { return strings.Contains(toStr(h.runError(job)), "no such host") })
+	time.Sleep(50 * time.Millisecond)
+	if posts := h.opsOf("post"); len(posts) != 0 {
+		t.Fatalf("Check in failure posted to chat: %v", posts)
+	}
+	if strings.Contains(toStr(h.runError(job)), "[Failure Notice Sent]") {
+		t.Fatalf("unexpected failure notice annotation: %v", h.runError(job))
+	}
+}
+
 // A main-session job with no chat of its own posts in the personal agent's
 // main chat, and a move to the main chat (threadId null) clears its chat
 // so it follows whichever chat is main (Discord: humorce).

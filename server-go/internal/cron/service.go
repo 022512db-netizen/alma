@@ -594,6 +594,11 @@ func (s *Service) deliverFailureNotice(t *task, job any, runID, reason string) {
 // silent outside Settings (yetone/alma-releases#789).
 func (s *Service) failureNoticeInThread(t *task, job any, runID, reason string) {
 	payload := get(job, "payload")
+	// Check in is an internal silent proactive routine: failures stay in
+	// cron_runs rather than spamming error cards into Alma's personal chat.
+	if truthy(get(payload, "personalCheckIn")) {
+		return
+	}
 	tid := toStr(get(payload, "threadId"))
 	if get(job, "executionMode") != "main" || !truthy(get(payload, "threadId")) || !s.threadExists(tid) {
 		return
