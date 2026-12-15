@@ -14,6 +14,19 @@ const _require = createRequire(import.meta.url);
 
 const MAX_MARKDOWN_CHARS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
+const DEFAULT_PONG_TIMEOUT_MS = 10_000;
+const DEFAULT_LIVENESS_TIMEOUT_MS = 45_000;
+const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+
+export interface ChromeRelayManagerOptions {
+    requestTimeoutMs?: number;
+    heartbeatIntervalMs?: number;
+    pongTimeoutMs?: number;
+    livenessTimeoutMs?: number;
+    probeTimeoutMs?: number;
+    now?: () => number;
+}
 
 /** Readability.js's source (the Go server's read injects it too, B71). */
 export const readabilitySource = (): string => readFileSync(_require.resolve('@mozilla/readability/Readability.js'), 'utf8');
@@ -45,6 +58,8 @@ interface PendingRequest {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     reject: (reason: any) => void;
     timer: ReturnType<typeof setTimeout>;
+    method: string;
+    tabId?: unknown;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -179,7 +194,7 @@ const describeElement = (f: ElementFacts | undefined): string => {
     return s;
 };
 
-class ChromeRelayManager {
+export class ChromeRelayManager {
     private ws: WebSocket | null = null;
     private pendingRequests: Map<string, PendingRequest> = new Map();
     private requestIdCounter = 0;
@@ -187,6 +202,25 @@ class ChromeRelayManager {
     private attachedTabs: number[] = [];
     /** Per-tab ref → element map from the most recent readDom. */
     private refSnapshots: Map<number, RefSnapshot> = new Map();
+    private lastActivityAt = 0;
+    private pingSentAt = 0;
+    private pingDeadlineAt = 0;
+    private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    private readonly requestTimeoutMs: number;
+    private readonly heartbeatIntervalMs: number;
+    private readonly pongTimeoutMs: number;
+    private readonly livenessTimeoutMs: number;
+    private readonly probeTimeoutMs: number;
+    private readonly nowFn: () => number;
+
+    constructor(options: ChromeRelayManagerOptions = {}) {
+        this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+        this.heartbeatIntervalMs = options.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
+        this.pongTimeoutMs = options.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS;
+        this.livenessTimeoutMs = options.livenessTimeoutMs ?? DEFAULT_LIVENESS_TIMEOUT_MS;
+        this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+        this.nowFn = options.now ?? (() => Date.now());
+    }
     /**
      * Go mode (server-go/PLAN.md "B37"): the Go server owns the extension's
      * socket, the token and the extension folder. Requests go to it through
@@ -258,6 +292,155 @@ class ChromeRelayManager {
     // WebSocket connection management
     // -------------------------
 
+    private touchActivity(): void {
+        this.lastActivityAt = this.nowFn();
+        this.pingSentAt = 0;
+        this.pingDeadlineAt = 0;
+    }
+
+    private isStale(now = this.nowFn()): boolean {
+        if (!this.ws) return false;
+        if (this.livenessTimeoutMs > 0 && this.lastActivityAt > 0 && now - this.lastActivityAt >= this.livenessTimeoutMs) {
+            return true;
+        }
+        if (this.pingSentAt > 0 && this.pingDeadlineAt > 0 && now >= this.pingDeadlineAt) {
+            return true;
+        }
+        return false;
+    }
+
+    private heartbeatTickMs(): number {
+        let tick = 5_000;
+        for (const d of [this.heartbeatIntervalMs, this.pongTimeoutMs, this.probeTimeoutMs, this.livenessTimeoutMs]) {
+            if (d > 0 && d / 2 < tick) {
+                tick = d / 2;
+            }
+        }
+        return Math.max(5, Math.floor(tick));
+    }
+
+    private startHeartbeat(): void {
+        this.stopHeartbeat();
+        if (this.heartbeatIntervalMs <= 0 && this.livenessTimeoutMs <= 0 && this.pongTimeoutMs <= 0) {
+            return;
+        }
+        this.heartbeatTimer = setInterval(() => {
+            this.checkLiveness();
+        }, this.heartbeatTickMs());
+        this.heartbeatTimer.unref?.();
+    }
+
+    private stopHeartbeat(): void {
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+    }
+
+    private safeSendFrame(socket: WebSocket, payload: string, onFailure?: () => void): boolean {
+        if (socket.readyState !== WebSocket.OPEN) {
+            onFailure?.();
+            return false;
+        }
+        let failed = false;
+        const handleFail = () => {
+            if (failed) return;
+            failed = true;
+            onFailure?.();
+        };
+        try {
+            socket.send(payload, err => {
+                if (err) handleFail();
+            });
+            return !failed;
+        } catch {
+            handleFail();
+            return false;
+        }
+    }
+
+    private evictDeadSocket(socket: WebSocket | null, reason: string): void {
+        if (!socket || socket !== this.ws) return;
+        this.ws = null;
+        this.attachedTabs = [];
+        this.lastActivityAt = 0;
+        this.pingSentAt = 0;
+        this.pingDeadlineAt = 0;
+        this.stopHeartbeat();
+        this.rejectPending(reason);
+        try {
+            if (typeof socket.terminate === 'function') {
+                socket.terminate();
+            } else {
+                socket.close();
+            }
+        } catch {
+            // ignore close errors on an already-broken socket
+        }
+    }
+
+    private checkLiveness(): void {
+        const socket = this.ws;
+        if (!socket) {
+            this.stopHeartbeat();
+            return;
+        }
+        const now = this.nowFn();
+        if (socket.readyState !== WebSocket.OPEN || this.isStale(now)) {
+            this.evictDeadSocket(socket, 'Chrome extension connection lost (unresponsive)');
+            return;
+        }
+        if (this.heartbeatIntervalMs > 0 && this.pingSentAt === 0 && now - this.lastActivityAt >= this.heartbeatIntervalMs) {
+            this.pingSentAt = now;
+            this.pingDeadlineAt = this.pongTimeoutMs > 0 ? now + this.pongTimeoutMs : 0;
+            this.safeSendFrame(socket, JSON.stringify({ type: 'ping' }), () => {
+                this.evictDeadSocket(socket, 'Chrome extension disconnected');
+            });
+        }
+    }
+
+    private triggerProbe(socket: WebSocket): void {
+        if (socket !== this.ws) return;
+        const now = this.nowFn();
+        if (socket.readyState !== WebSocket.OPEN || this.isStale(now)) {
+            this.evictDeadSocket(socket, 'Chrome extension connection lost (unresponsive)');
+            return;
+        }
+        if (this.probeTimeoutMs <= 0) return;
+        const deadline = now + this.probeTimeoutMs;
+        if (this.pingSentAt === 0) {
+            this.pingSentAt = now;
+            this.pingDeadlineAt = deadline;
+            this.safeSendFrame(socket, JSON.stringify({ type: 'ping' }), () => {
+                this.evictDeadSocket(socket, 'Chrome extension disconnected');
+            });
+        } else if (this.pingDeadlineAt === 0 || deadline < this.pingDeadlineAt) {
+            this.pingDeadlineAt = deadline;
+        }
+    }
+
+    private pruneAttachedTab(tabId: unknown): void {
+        if (typeof tabId !== 'number') return;
+        if (this.goPost) {
+            if (this.goState.attachedTabs.includes(tabId)) {
+                this.goState = {
+                    ...this.goState,
+                    attachedTabs: this.goState.attachedTabs.filter(id => id !== tabId),
+                };
+            }
+            return;
+        }
+        if (this.attachedTabs.includes(tabId)) {
+            this.attachedTabs = this.attachedTabs.filter(id => id !== tabId);
+        }
+        this.refSnapshots.delete(tabId);
+    }
+
+    dispose(): void {
+        this.stopHeartbeat();
+        this.evictDeadSocket(this.ws, 'Chrome extension disconnected');
+    }
+
     handleConnection(ws: WebSocket): void {
         this.notInGoMode('socket');
         // If there is an existing connection, close it. Requests in flight
@@ -266,11 +449,17 @@ class ChromeRelayManager {
         if (previous && previous !== ws) {
             this.rejectPending('Chrome extension reconnected');
             if (previous.readyState === WebSocket.OPEN || previous.readyState === WebSocket.CONNECTING) {
-                previous.close();
+                try {
+                    previous.close();
+                } catch {
+                    // ignore close errors on an already-broken socket
+                }
             }
         }
         this.ws = ws;
         this.attachedTabs = [];
+        this.touchActivity();
+        this.startHeartbeat();
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -278,6 +467,9 @@ class ChromeRelayManager {
         // A replaced socket's late messages (status, pong) describe a
         // connection that is gone.
         if (from && from !== this.ws) return;
+        if (data && typeof data === 'object') {
+            this.touchActivity();
+        }
         // Response to a pending request
         if (data.id && this.pendingRequests.has(data.id)) {
             const pending = this.pendingRequests.get(data.id)!;
@@ -288,6 +480,9 @@ class ChromeRelayManager {
                 const msg = typeof data.error === 'string' ? data.error : data.error.message || JSON.stringify(data.error);
                 pending.reject(new Error(msg));
             } else {
+                if (pending.method === 'tabs.close') {
+                    this.pruneAttachedTab(pending.tabId);
+                }
                 pending.resolve(data.result);
             }
             return;
@@ -301,9 +496,16 @@ class ChromeRelayManager {
 
         // Ping/pong
         if (data.type === 'ping') {
-            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                this.ws.send(JSON.stringify({ type: 'pong' }));
+            const socket = this.ws;
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                this.safeSendFrame(socket, JSON.stringify({ type: 'pong' }), () => {
+                    this.evictDeadSocket(socket, 'Chrome extension disconnected');
+                });
             }
+            return;
+        }
+
+        if (data.type === 'pong') {
             return;
         }
 
@@ -331,6 +533,10 @@ class ChromeRelayManager {
         if (ws && ws !== this.ws) return;
         this.ws = null;
         this.attachedTabs = [];
+        this.lastActivityAt = 0;
+        this.pingSentAt = 0;
+        this.pingDeadlineAt = 0;
+        this.stopHeartbeat();
         this.rejectPending('Chrome extension disconnected');
     }
 
@@ -344,11 +550,24 @@ class ChromeRelayManager {
 
     isConnected(): boolean {
         if (this.goPost) return this.goState.connected;
-        return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+        const socket = this.ws;
+        if (!socket) return false;
+        if (socket.readyState !== WebSocket.OPEN) {
+            if (socket.readyState === WebSocket.CLOSING || socket.readyState === WebSocket.CLOSED) {
+                this.evictDeadSocket(socket, 'Chrome extension disconnected');
+            }
+            return false;
+        }
+        if (this.isStale()) {
+            this.evictDeadSocket(socket, 'Chrome extension connection lost (unresponsive)');
+            return false;
+        }
+        return true;
     }
 
     getAttachedTabs(): number[] {
         if (this.goPost) return this.goState.attachedTabs;
+        if (!this.isConnected()) return [];
         return this.attachedTabs;
     }
 
@@ -367,26 +586,36 @@ class ChromeRelayManager {
             const post = this.goPost;
             return post({ op: 'request', method, params: params || {} }).then(r => {
                 if (typeof r?.error === 'string') throw new Error(r.error);
+                if (method === 'tabs.close') {
+                    this.pruneAttachedTab(params?.tabId);
+                }
                 return r?.result;
             });
         }
         return new Promise((resolve, reject) => {
-            if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+            if (!this.isConnected() || !this.ws) {
                 reject(new Error('Chrome extension is not connected'));
                 return;
             }
-
+            const socket = this.ws;
             const id = this.generateRequestId();
 
             const timer = setTimeout(() => {
                 this.pendingRequests.delete(id);
-                reject(new Error(`Request timed out after ${REQUEST_TIMEOUT_MS}ms: ${method}`));
-            }, REQUEST_TIMEOUT_MS);
+                reject(new Error(`Request timed out after ${this.requestTimeoutMs}ms: ${method}`));
+                this.triggerProbe(socket);
+            }, this.requestTimeoutMs);
 
-            this.pendingRequests.set(id, { resolve, reject, timer });
+            this.pendingRequests.set(id, { resolve, reject, timer, method, tabId: params?.tabId });
 
             const message = JSON.stringify({ id, method, params: params || {} });
-            this.ws.send(message);
+            this.safeSendFrame(socket, message, () => {
+                if (this.pendingRequests.delete(id)) {
+                    clearTimeout(timer);
+                    reject(new Error('Chrome extension is not connected'));
+                }
+                this.evictDeadSocket(socket, 'Chrome extension disconnected');
+            });
         });
     }
 
@@ -433,7 +662,9 @@ class ChromeRelayManager {
     }
 
     async closeTab(tabId: number): Promise<{ success: boolean; tabId: number }> {
-        return this.sendRequest('tabs.close', { tabId });
+        const result = await this.sendRequest('tabs.close', { tabId });
+        this.pruneAttachedTab(tabId);
+        return result;
     }
 
     async navigate(tabId: number, url: string): Promise<{ url: string; title: string }> {

@@ -60,6 +60,12 @@ func (s *refStore) set(tab any, snap *refSnapshot) {
 	s.tabs[mapKey(tab)] = snap
 }
 
+func (s *refStore) delete(tab any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tabs, mapKey(tab))
+}
+
 // mapKey is a Map key's SameValueZero identity for a JSON primitive; every
 // object is a key of its own.
 func mapKey(v any) string {

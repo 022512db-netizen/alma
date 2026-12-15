@@ -7,21 +7,30 @@ const MAX_RECONNECT_DELAY = 30000;
 const KEEPALIVE_INTERVAL_NAME = 'alma-keepalive';
 const KEEPALIVE_PERIOD_MINUTES = 25 / 60; // 25 seconds in minutes (chrome.alarms minimum is fine with fractional)
 const PING_INTERVAL_MS = 20000;
+const PONG_TIMEOUT_MS = 60000;
+const CONNECT_TIMEOUT_MS = 20000;
 
 let connectionState = 'disconnected'; // 'disconnected' | 'connecting' | 'connected'
 let attachedTabs = new Set();
 let config = { port: 23001, token: '' };
 let pingTimer = null;
+let reconnectTimer = null;
 let lastPongTime = 0;
+let connectStartedAt = 0;
+let configLoadPromise = null;
 
 // --- Initialization ---
 
+function ensureConfigLoaded() {
+    if (!configLoadPromise) {
+        configLoadPromise = loadConfig();
+    }
+    return configLoadPromise;
+}
+
 async function init() {
-    await loadConfig();
+    await ensureConfigLoaded();
     connect();
-    setupAlarms();
-    setupTabListeners();
-    setupDebuggerListeners();
 }
 
 async function loadConfig() {
@@ -73,24 +82,71 @@ function updateBadge() {
 
 // --- WebSocket Connection ---
 
+function clearReconnectTimer() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+}
+
+function forceCloseCurrentSocket(reason, shouldScheduleReconnect = true) {
+    const prev = ws;
+    ws = null;
+    connectStartedAt = 0;
+    const wasConnected = connectionState === 'connected';
+    connectionState = 'disconnected';
+    stopPingTimer();
+    if (wasConnected) {
+        updateBadge();
+    }
+    if (prev) {
+        try {
+            prev.close(1000, reason);
+        } catch {
+            // ignore close errors on an already-broken socket
+        }
+    }
+    if (shouldScheduleReconnect) {
+        scheduleReconnect();
+    }
+}
+
 // silent=true: background reconnect, don't flicker badge to "..."
 function connect(silent = false) {
-    if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) {
-        return;
+    clearReconnectTimer();
+
+    if (ws) {
+        if (ws.readyState === WebSocket.OPEN) {
+            return;
+        }
+        if (ws.readyState === WebSocket.CONNECTING) {
+            if (connectStartedAt && Date.now() - connectStartedAt > CONNECT_TIMEOUT_MS) {
+                console.warn('[Alma Relay] WebSocket connect timed out, resetting...');
+                forceCloseCurrentSocket('Connect timeout', false);
+            } else {
+                return;
+            }
+        } else {
+            ws = null;
+        }
     }
 
     connectionState = 'connecting';
+    connectStartedAt = Date.now();
     if (!silent) {
         updateBadge();
     }
 
     const url = `ws://127.0.0.1:${config.port}/ws/browser-relay?token=${encodeURIComponent(config.token)}`;
 
+    let socket;
     try {
-        ws = new WebSocket(url);
+        socket = new WebSocket(url);
+        ws = socket;
     } catch (e) {
         console.error('[Alma Relay] Failed to create WebSocket:', e);
         connectionState = 'disconnected';
+        connectStartedAt = 0;
         if (!silent) {
             updateBadge();
         }
@@ -98,23 +154,37 @@ function connect(silent = false) {
         return;
     }
 
-    ws.onopen = () => {
+    socket.onopen = () => {
+        if (ws !== socket) {
+            try {
+                socket.close(1000, 'Superseded');
+            } catch {
+                // ignore
+            }
+            return;
+        }
         console.log('[Alma Relay] Connected to Alma server');
         connectionState = 'connected';
+        connectStartedAt = 0;
         reconnectDelay = 1000;
+        lastPongTime = Date.now();
         updateBadge();
         sendStatus();
         startPingTimer();
     };
 
-    ws.onmessage = event => {
+    socket.onmessage = event => {
+        if (ws !== socket) return;
+        lastPongTime = Date.now();
         handleMessage(event.data);
     };
 
-    ws.onclose = event => {
+    socket.onclose = event => {
+        if (ws !== socket) return;
         const wasConnected = connectionState === 'connected';
         console.log('[Alma Relay] WebSocket closed:', event.code, event.reason);
         connectionState = 'disconnected';
+        connectStartedAt = 0;
         ws = null;
         // Only update badge if we were previously connected (lost connection)
         // or if this was a non-silent attempt. Avoid flicker during background retries.
@@ -125,23 +195,33 @@ function connect(silent = false) {
         scheduleReconnect();
     };
 
-    ws.onerror = error => {
+    socket.onerror = error => {
+        if (ws !== socket) return;
         console.error('[Alma Relay] WebSocket error:', error);
     };
 }
 
 function disconnect() {
-    if (ws) {
-        ws.close(1000, 'Manual disconnect');
-        ws = null;
-    }
+    clearReconnectTimer();
+    const prev = ws;
+    ws = null;
+    connectStartedAt = 0;
     connectionState = 'disconnected';
     updateBadge();
     stopPingTimer();
+    if (prev) {
+        try {
+            prev.close(1000, 'Manual disconnect');
+        } catch {
+            // ignore
+        }
+    }
 }
 
 function scheduleReconnect() {
-    setTimeout(() => {
+    clearReconnectTimer();
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
         if (connectionState === 'disconnected') {
             // Silent reconnect: don't flicker the badge
             connect(true);
@@ -153,8 +233,16 @@ function scheduleReconnect() {
 
 function send(data) {
     if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(data));
+        try {
+            ws.send(JSON.stringify(data));
+            return true;
+        } catch (e) {
+            console.warn('[Alma Relay] WebSocket send failed, reconnecting:', e);
+            forceCloseCurrentSocket('Send failed', true);
+            return false;
+        }
     }
+    return false;
 }
 
 // --- Ping / Pong ---
@@ -163,15 +251,19 @@ function startPingTimer() {
     stopPingTimer();
     lastPongTime = Date.now();
     pingTimer = setInterval(() => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-            // Check if we missed too many pongs (60s timeout)
-            if (Date.now() - lastPongTime > 60000) {
-                console.warn('[Alma Relay] Pong timeout, reconnecting...');
-                ws.close();
-                return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+            if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+                forceCloseCurrentSocket('Socket not open', true);
             }
-            send({ type: 'ping' });
+            return;
         }
+        // Check if we missed too many pongs (60s timeout)
+        if (Date.now() - lastPongTime > PONG_TIMEOUT_MS) {
+            console.warn('[Alma Relay] Pong timeout, reconnecting...');
+            forceCloseCurrentSocket('Pong timeout', true);
+            return;
+        }
+        send({ type: 'ping' });
     }, PING_INTERVAL_MS);
 }
 
@@ -189,14 +281,31 @@ function setupAlarms() {
         periodInMinutes: KEEPALIVE_PERIOD_MINUTES,
     });
 
-    chrome.alarms.onAlarm.addListener(alarm => {
+    chrome.alarms.onAlarm.addListener(async alarm => {
         if (alarm.name === KEEPALIVE_INTERVAL_NAME) {
-            // This fires periodically to keep the service worker alive
-            if (connectionState === 'disconnected') {
-                // Silent reconnect from alarm: don't flicker badge
+            // Wait for initial config load before opening a socket on service-worker wake
+            await ensureConfigLoaded();
+            // This fires periodically to keep the service worker alive and recover stale sockets
+            if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+                ws = null;
+                connectStartedAt = 0;
+                connectionState = 'disconnected';
+                stopPingTimer();
                 connect(true);
-            } else if (ws && ws.readyState === WebSocket.OPEN) {
-                send({ type: 'ping' });
+            } else if (ws.readyState === WebSocket.CONNECTING) {
+                if (connectStartedAt && Date.now() - connectStartedAt > CONNECT_TIMEOUT_MS) {
+                    console.warn('[Alma Relay] Alarm detected stuck connecting socket, reconnecting...');
+                    forceCloseCurrentSocket('Connect timeout', false);
+                    connect(true);
+                }
+            } else if (ws.readyState === WebSocket.OPEN) {
+                if (lastPongTime && Date.now() - lastPongTime > PONG_TIMEOUT_MS) {
+                    console.warn('[Alma Relay] Alarm detected stale socket (pong timeout), reconnecting...');
+                    forceCloseCurrentSocket('Alarm pong timeout', false);
+                    connect(true);
+                } else {
+                    send({ type: 'ping' });
+                }
             }
         }
     });
@@ -357,7 +466,12 @@ async function handleTabsClose(params) {
         }
         attachedTabs.delete(tabId);
     }
-    await chrome.tabs.remove(tabId);
+    try {
+        await chrome.tabs.remove(tabId);
+    } finally {
+        attachedTabs.delete(tabId);
+        sendStatus();
+    }
     return { success: true, tabId };
 }
 
@@ -508,7 +622,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === 'reconnect') {
         disconnect();
         // Explicit reconnect from user: show "..." badge
-        loadConfig().then(() => connect(false));
+        configLoadPromise = loadConfig();
+        configLoadPromise.then(() => connect(false));
         sendResponse({ ok: true });
         return true;
     }
@@ -531,5 +646,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 // --- Start ---
-
+// Register MV3 listeners synchronously at top-level so waking a suspended
+// service worker for an alarm, tab removal, or debugger event never misses it.
+setupAlarms();
+setupTabListeners();
+setupDebuggerListeners();
 init();

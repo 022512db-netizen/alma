@@ -1,6 +1,7 @@
 package ptchost
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -155,3 +156,29 @@ func TestSession(t *testing.T) {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func TestNativeInvokeErrorStatus(t *testing.T) {
+	setHome(t)
+	h := New(func() string { return "" }, "s3cret", http.DefaultTransport)
+	reg := router.New("")
+	h.Register(reg)
+
+	id, token := h.Open(Context{
+		Native: func(_ context.Context, _ []byte) ([]byte, []byte, bool) {
+			return []byte(`{"error":"No tab with id: 757718888.","isError":true}`),
+				[]byte(`{"name":"ChromeRelayCloseTab","ok":false,"durationMs":1,"error":"No tab with id: 757718888."}`),
+				true
+		},
+	})
+	body := `{"name":"ChromeRelayCloseTab","args":{"tabId":757718888},"session":"` + id + `","token":"` + token + `"}`
+	w, err := routetest.Do(t, reg, "POST", "/api/tools/invoke", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body = %s", w.Code, w.Body.String())
+	}
+	if w.Body.String() != `{"error":"No tab with id: 757718888.","isError":true}` {
+		t.Fatalf("body = %s", w.Body.String())
+	}
+}

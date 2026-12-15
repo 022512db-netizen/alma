@@ -35,7 +35,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(100 << 20)
-	c := newClient(conn)
+	c := newClient(conn, h.onClientDead)
 	if h.cfg.Revoked != nil && h.cfg.Revoked(r) {
 		c.closeAfterQueued(4403, "device_revoked")
 		c.wait()
@@ -132,7 +132,13 @@ func unhex(c byte) byte {
 // client is one socket: frames go out in order through a queue, as
 // ws.send does.
 type client struct {
-	conn *websocket.Conn
+	conn   *websocket.Conn
+	onDead func(*client)
+
+	// Liveness timestamps owned by Hub.mu.
+	lastActivity time.Time
+	pingSentAt   time.Time
+	pingDeadline time.Time
 
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -143,8 +149,8 @@ type client struct {
 	done    chan struct{}
 }
 
-func newClient(conn *websocket.Conn) *client {
-	c := &client{conn: conn, done: make(chan struct{})}
+func newClient(conn *websocket.Conn, onDead func(*client)) *client {
+	c := &client{conn: conn, onDead: onDead, done: make(chan struct{})}
 	c.cond = sync.NewCond(&c.mu)
 	go c.writeLoop()
 	return c
@@ -157,14 +163,17 @@ func (c *client) open() bool {
 	return !c.closing
 }
 
-// send queues a frame (dropped once the socket is closing).
-func (c *client) send(b []byte) {
+// send queues a frame and reports whether the socket was open.
+func (c *client) send(b []byte) bool {
 	c.mu.Lock()
-	if !c.closing {
-		c.queue = append(c.queue, b)
-		c.cond.Signal()
+	if c.closing {
+		c.mu.Unlock()
+		return false
 	}
+	c.queue = append(c.queue, b)
+	c.cond.Signal()
 	c.mu.Unlock()
+	return true
 }
 
 // closeAfterQueued is ws.close(code, reason): queued frames go first.
@@ -177,7 +186,20 @@ func (c *client) closeAfterQueued(code websocket.StatusCode, reason string) {
 	c.mu.Unlock()
 }
 
+// abort tears down a dead or half-open socket immediately without waiting on a
+// close handshake that may never finish.
+func (c *client) abort() {
+	c.mu.Lock()
+	c.closing = true
+	c.queue = nil
+	c.cond.Signal()
+	c.mu.Unlock()
+	_ = c.conn.CloseNow()
+}
+
 func (c *client) wait() { <-c.done }
+
+const writeFrameTimeout = 10 * time.Second
 
 func (c *client) writeLoop() {
 	defer close(c.done)
@@ -195,7 +217,7 @@ func (c *client) writeLoop() {
 		b := c.queue[0]
 		c.queue = c.queue[1:]
 		c.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), writeFrameTimeout)
 		err := c.conn.Write(ctx, websocket.MessageText, b)
 		cancel()
 		if err != nil {
@@ -203,6 +225,9 @@ func (c *client) writeLoop() {
 			c.closing, c.queue = true, nil
 			c.mu.Unlock()
 			_ = c.conn.CloseNow()
+			if c.onDead != nil {
+				c.onDead(c)
+			}
 			return
 		}
 	}

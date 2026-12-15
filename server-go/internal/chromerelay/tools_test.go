@@ -208,3 +208,33 @@ func TestCloseTabRoute(t *testing.T) {
 		t.Fatalf("requests = %v", reqs)
 	}
 }
+
+func TestRunToolCloseTabPrunesAttachedTabsAndPropagatesError(t *testing.T) {
+	f := newFixture(t, Config{})
+	e := connected(t, f)
+	e.send(`{"type":"status","attachedTabs":[42]}`)
+	waitFor(t, "attached", func() bool { return string(jsonx.Marshal(f.hub.AttachedTabs())) == "[42]" })
+
+	x := &toolExt{}
+	go x.serve(e, func(method string, params *jsonx.Object) string {
+		if method == "tabs.close" {
+			if params.Val("tabId") == 42.0 {
+				return `{"success":true,"tabId":42}`
+			}
+			return "!No tab with id: 757718888."
+		}
+		return "!unexpected " + method
+	})
+
+	out, err := f.hub.RunTool(context.Background(), "ChromeRelayCloseTab", []byte(`{"tabId":42}`))
+	if err != nil || string(out) != `{"success":true,"tabId":42}` {
+		t.Fatalf("close 42: %s %v", out, err)
+	}
+	if got := string(jsonx.Marshal(f.hub.AttachedTabs())); got != "[]" {
+		t.Fatalf("attachedTabs after ChromeRelayCloseTab = %s, want []", got)
+	}
+
+	if _, err := f.hub.RunTool(context.Background(), "ChromeRelayCloseTab", []byte(`{"tabId":757718888}`)); err == nil || err.Error() != "No tab with id: 757718888." {
+		t.Fatalf("close missing tab: err=%v", err)
+	}
+}

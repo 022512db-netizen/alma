@@ -260,7 +260,13 @@ func (h *Host) invoke(w http.ResponseWriter, r *http.Request, body []byte, _ boo
 	if c.Native != nil {
 		if answer, rec, ok := c.Native(r.Context(), body); ok {
 			h.record(id, rec)
-			httpx.Send(w, r, http.StatusOK, "application/json; charset=utf-8", answer)
+			status := http.StatusOK
+			if v, err := jsonx.Parse(answer); err == nil {
+				if ao, ok := v.(*jsonx.Object); ok && ao.Val("isError") == true {
+					status = http.StatusInternalServerError
+				}
+			}
+			httpx.Send(w, r, status, "application/json; charset=utf-8", answer)
 			return nil
 		}
 	}

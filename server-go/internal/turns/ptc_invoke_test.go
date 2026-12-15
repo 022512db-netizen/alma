@@ -74,7 +74,7 @@ func TestPtcInvokeNative(t *testing.T) {
 
 	// The tool's own error.
 	ans, rec, ok = invoke(ctx, []byte(`{"name":"Read","args":{"file_path":"missing.txt"}}`))
-	if !ok || string(ans) != `{"error":"File does not exist."}` ||
+	if !ok || string(ans) != `{"error":"File does not exist.","isError":true}` ||
 		norm(string(rec)) != `{"name":"Read","ok":false,"durationMs":<d>,"error":"File does not exist.","args":"{\"file_path\":\"missing.txt\"}"}` {
 		t.Errorf("missing: ok=%v answer=%s record=%s", ok, ans, rec)
 	}

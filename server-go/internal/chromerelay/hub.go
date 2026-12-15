@@ -38,6 +38,14 @@ const NodeBridgePath = "/__alma_go/chrome-relay-node"
 // RequestTimeout is REQUEST_TIMEOUT_MS.
 const RequestTimeout = 30 * time.Second
 
+// Liveness defaults for detecting half-open / suspended MV3 extension sockets.
+const (
+	DefaultHeartbeatInterval = 15 * time.Second
+	DefaultPongTimeout       = 10 * time.Second
+	DefaultLivenessTimeout   = 45 * time.Second
+	DefaultProbeTimeout      = 5 * time.Second
+)
+
 // tokenKey is the settings key the token is stored under.
 const tokenKey = "chromeRelayAuthToken"
 
@@ -59,8 +67,13 @@ type Config struct {
 	WaitReady       func(ctx context.Context) error
 	Revoked         func(r *http.Request) bool // mobilePush.isRevoked
 	IsPhone         func(r *http.Request) bool // isPhoneRequest
-	Logf            func(format string, args ...any)
-	Timeout         time.Duration // RequestTimeout when zero
+	Logf              func(format string, args ...any)
+	Timeout           time.Duration // RequestTimeout when zero
+	HeartbeatInterval time.Duration // DefaultHeartbeatInterval when zero; <0 disables heartbeat pings
+	PongTimeout       time.Duration // DefaultPongTimeout when zero
+	LivenessTimeout   time.Duration // DefaultLivenessTimeout when zero; <0 disables staleness expiry
+	ProbeTimeout      time.Duration // DefaultProbeTimeout when zero; <0 disables post-timeout probe
+	Now               func() time.Time // time.Now when nil (tests)
 	// Launch starts a browser (exec, detached); tests replace it.
 	Launch func(path string, args ...string) error
 	// Home is os.homedir(); tests replace it.
@@ -115,18 +128,35 @@ type reply struct {
 }
 
 type pendingReq struct {
-	ch    chan reply
-	timer *time.Timer
+	ch     chan reply
+	timer  *time.Timer
+	method string
+	tabID  any
 }
 
 // errHung is a request whose answer threw in Node's handleMessage after it
 // had left the pending map: its promise never settles.
 var errHung = errors.New("chromerelay: the request never settles")
 
-// New returns a hub and starts its state pusher.
+// New returns a hub and starts its state pusher and liveness monitor.
 func New(cfg Config) *Hub {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = RequestTimeout
+	}
+	if cfg.HeartbeatInterval == 0 {
+		cfg.HeartbeatInterval = DefaultHeartbeatInterval
+	}
+	if cfg.PongTimeout == 0 {
+		cfg.PongTimeout = DefaultPongTimeout
+	}
+	if cfg.LivenessTimeout == 0 {
+		cfg.LivenessTimeout = DefaultLivenessTimeout
+	}
+	if cfg.ProbeTimeout == 0 {
+		cfg.ProbeTimeout = DefaultProbeTimeout
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
@@ -140,6 +170,9 @@ func New(cfg Config) *Hub {
 		done:     make(chan struct{}),
 	}}
 	go h.pushLoop()
+	if cfg.HeartbeatInterval > 0 || cfg.LivenessTimeout > 0 || cfg.PongTimeout > 0 {
+		go h.heartbeatLoop()
+	}
 	return h
 }
 
@@ -156,18 +189,70 @@ func (h *Hub) Close() {
 
 // ---- connection state --------------------------------------------------
 
-// Connected is isConnected(): a socket, and it is open.
+func (h *Hub) now() time.Time {
+	return h.cfg.Now()
+}
+
+// isStaleLocked reports whether c has missed its liveness ceiling or an
+// in-flight ping/probe deadline without any incoming extension activity (h.mu held).
+func (h *Hub) isStaleLocked(c *client, now time.Time) bool {
+	if h.cfg.LivenessTimeout > 0 && !c.lastActivity.IsZero() && now.Sub(c.lastActivity) >= h.cfg.LivenessTimeout {
+		return true
+	}
+	if !c.pingSentAt.IsZero() && !c.pingDeadline.IsZero() && !now.Before(c.pingDeadline) {
+		return true
+	}
+	return false
+}
+
+// evictLocked tears down c if it is still the active socket (h.mu held).
+func (h *Hub) evictLocked(c *client, reason string) {
+	if c != h.cur {
+		return
+	}
+	h.cur = nil
+	h.attached = []any{}
+	h.rejectPending(reason)
+	h.changed()
+}
+
+// evictIfStaleLocked checks liveness of h.cur and evicts it if dead/stale (h.mu held).
+// Caller must call abort() on the returned client after releasing h.mu.
+func (h *Hub) evictIfStaleLocked(now time.Time) *client {
+	c := h.cur
+	if c == nil {
+		return nil
+	}
+	if !c.open() || h.isStaleLocked(c, now) {
+		h.cfg.Logf("Chrome Relay extension unresponsive/stale; closing dead socket")
+		h.evictLocked(c, "Chrome extension connection lost (unresponsive)")
+		return c
+	}
+	return nil
+}
+
+// Connected is isConnected(): a socket, and it is open and live.
 func (h *Hub) Connected() bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.cur != nil && h.cur.open()
+	dead := h.evictIfStaleLocked(h.now())
+	alive := h.cur != nil && h.cur.open()
+	h.mu.Unlock()
+	if dead != nil {
+		dead.abort()
+	}
+	return alive
 }
 
 // AttachedTabs is getAttachedTabs().
 func (h *Hub) AttachedTabs() any {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.attached
+	dead := h.evictIfStaleLocked(h.now())
+	attached := h.attached
+	h.mu.Unlock()
+	if dead != nil {
+		dead.abort()
+	}
+	return attached
 }
 
 // state is the mirror Node keeps (h.mu held).
@@ -191,8 +276,68 @@ func (h *Hub) changed() {
 // State is the mirror's current value.
 func (h *Hub) State() *jsonx.Object {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.state()
+	dead := h.evictIfStaleLocked(h.now())
+	st := h.state()
+	h.mu.Unlock()
+	if dead != nil {
+		dead.abort()
+	}
+	return st
+}
+
+func (h *Hub) heartbeatTickInterval() time.Duration {
+	tick := 5 * time.Second
+	for _, d := range []time.Duration{h.cfg.HeartbeatInterval, h.cfg.PongTimeout, h.cfg.ProbeTimeout, h.cfg.LivenessTimeout} {
+		if d > 0 && d/2 < tick {
+			tick = d / 2
+		}
+	}
+	if tick < 5*time.Millisecond {
+		tick = 5 * time.Millisecond
+	}
+	return tick
+}
+
+func (h *Hub) heartbeatLoop() {
+	ticker := time.NewTicker(h.heartbeatTickInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-h.done:
+			return
+		case <-ticker.C:
+			h.checkLiveness()
+		}
+	}
+}
+
+func (h *Hub) checkLiveness() {
+	var dead *client
+	h.mu.Lock()
+	now := h.now()
+	dead = h.evictIfStaleLocked(now)
+	if dead == nil && h.cur != nil && h.cfg.HeartbeatInterval > 0 {
+		c := h.cur
+		if c.pingSentAt.IsZero() && now.Sub(c.lastActivity) >= h.cfg.HeartbeatInterval {
+			c.pingSentAt = now
+			if h.cfg.PongTimeout > 0 {
+				c.pingDeadline = now.Add(h.cfg.PongTimeout)
+			}
+			if !c.send([]byte(`{"type":"ping"}`)) {
+				h.evictLocked(c, "Chrome extension disconnected")
+				dead = c
+			}
+		}
+	}
+	h.mu.Unlock()
+	if dead != nil {
+		dead.abort()
+	}
+}
+
+// onClientDead is called from writeLoop when writing a frame fails.
+func (h *Hub) onClientDead(c *client) {
+	h.disconnect(c)
 }
 
 func (h *Hub) pushLoop() {
@@ -223,6 +368,10 @@ func (h *Hub) connect(c *client) {
 		h.rejectPending("Chrome extension reconnected")
 		prev.closeAfterQueued(websocket.StatusNoStatusRcvd, "")
 	}
+	now := h.now()
+	c.lastActivity = now
+	c.pingSentAt = time.Time{}
+	c.pingDeadline = time.Time{}
 	h.cur = c
 	h.attached = []any{}
 	h.changed()
@@ -233,13 +382,32 @@ func (h *Hub) connect(c *client) {
 func (h *Hub) disconnect(c *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c != h.cur {
+	h.evictLocked(c, "Chrome extension disconnected")
+}
+
+// pruneAttachedTabLocked removes tabID from the cached attachedTabs list when
+// tabs.close succeeds so status never lags behind a closed tab (h.mu held).
+func (h *Hub) pruneAttachedTabLocked(tabID any) {
+	if isUndef(tabID) || tabID == nil {
 		return
 	}
-	h.cur = nil
-	h.attached = []any{}
-	h.rejectPending("Chrome extension disconnected")
-	h.changed()
+	tabs, ok := h.attached.([]any)
+	if !ok || len(tabs) == 0 {
+		return
+	}
+	filtered := make([]any, 0, len(tabs))
+	removed := false
+	for _, t := range tabs {
+		if strictEq(t, tabID) {
+			removed = true
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	if removed {
+		h.attached = filtered
+		h.changed()
+	}
 }
 
 // rejectPending fails every request in flight (h.mu held).
@@ -261,9 +429,13 @@ func (h *Hub) message(c *client, data any) {
 		return // a primitive or an array: no id, no type
 	}
 	var emit func()
+	var pruneRefs any
 	h.mu.Lock()
 	defer func() {
 		h.mu.Unlock()
+		if pruneRefs != nil {
+			h.refs.delete(pruneRefs)
+		}
 		if emit != nil {
 			emit()
 		}
@@ -271,6 +443,9 @@ func (h *Hub) message(c *client, data any) {
 	if c != h.cur {
 		return
 	}
+	c.lastActivity = h.now()
+	c.pingSentAt = time.Time{}
+	c.pingDeadline = time.Time{}
 	if id, ok := o.Val("id").(string); ok && id != "" {
 		if p := h.pending[id]; p != nil {
 			delete(h.pending, id)
@@ -285,6 +460,10 @@ func (h *Hub) message(c *client, data any) {
 				}
 				p.ch <- reply{err: errors.New(msg)}
 			} else {
+				if p.method == "tabs.close" && !isUndef(p.tabID) && p.tabID != nil {
+					h.pruneAttachedTabLocked(p.tabID)
+					pruneRefs = p.tabID
+				}
 				p.ch <- reply{result: field(o, "result")}
 			}
 			return
@@ -304,6 +483,9 @@ func (h *Hub) message(c *client, data any) {
 		}
 		return
 	}
+	if typ == "pong" {
+		return
+	}
 	// cdp_event: to the Go listeners (G198), once the lock is let go.
 	if typ == "cdp_event" {
 		if method, ok := o.Val("method").(string); ok && method != "" {
@@ -318,9 +500,13 @@ func (h *Hub) message(c *client, data any) {
 // (undefinedV when it sent none), or its error.
 func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 	h.mu.Lock()
+	dead := h.evictIfStaleLocked(h.now())
 	c := h.cur
 	if c == nil || !c.open() {
 		h.mu.Unlock()
+		if dead != nil {
+			dead.abort()
+		}
 		return nil, errors.New("Chrome extension is not connected")
 	}
 	h.counter++
@@ -329,15 +515,42 @@ func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 		prefix = "req_"
 	}
 	id := fmt.Sprintf("%s%d_%d", prefix, h.counter, time.Now().UnixMilli())
-	p := &pendingReq{ch: make(chan reply, 1)}
+	var tabID any
+	if method == "tabs.close" && params != nil {
+		tabID = field(params, "tabId")
+	}
+	p := &pendingReq{ch: make(chan reply, 1), method: method, tabID: tabID}
 	timeout := h.cfg.Timeout
 	p.timer = time.AfterFunc(timeout, func() {
+		var deadOnTimeout *client
 		h.mu.Lock()
 		if h.pending[id] == p {
 			delete(h.pending, id)
 			p.ch <- reply{err: fmt.Errorf("Request timed out after %dms: %s", timeout.Milliseconds(), method)}
+			if h.cur == c {
+				now := h.now()
+				if !c.open() || h.isStaleLocked(c, now) {
+					h.evictLocked(c, "Chrome extension connection lost (unresponsive)")
+					deadOnTimeout = c
+				} else if h.cfg.ProbeTimeout > 0 {
+					deadline := now.Add(h.cfg.ProbeTimeout)
+					if c.pingSentAt.IsZero() {
+						c.pingSentAt = now
+						c.pingDeadline = deadline
+						if !c.send([]byte(`{"type":"ping"}`)) {
+							h.evictLocked(c, "Chrome extension disconnected")
+							deadOnTimeout = c
+						}
+					} else if c.pingDeadline.IsZero() || deadline.Before(c.pingDeadline) {
+						c.pingDeadline = deadline
+					}
+				}
+			}
 		}
 		h.mu.Unlock()
+		if deadOnTimeout != nil {
+			deadOnTimeout.abort()
+		}
 	})
 	h.pending[id] = p
 	if params == nil {
@@ -347,7 +560,14 @@ func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 	msg.Set("id", id)
 	msg.Set("method", method)
 	msg.Set("params", params)
-	c.send(jsonx.Marshal(msg))
+	if !c.send(jsonx.Marshal(msg)) {
+		delete(h.pending, id)
+		p.timer.Stop()
+		h.evictLocked(c, "Chrome extension disconnected")
+		h.mu.Unlock()
+		c.abort()
+		return nil, errors.New("Chrome extension is not connected")
+	}
 	h.mu.Unlock()
 	r := <-p.ch
 	return r.result, r.err

@@ -480,3 +480,230 @@ func TestExtensionDir(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestHeartbeatKeepsAliveAndEvictsUnresponsive(t *testing.T) {
+	// 1. Live extension replies pong to server-initiated ping and stays connected.
+	fAlive := newFixture(t, Config{
+		HeartbeatInterval: 30 * time.Millisecond,
+		PongTimeout:       80 * time.Millisecond,
+		LivenessTimeout:   200 * time.Millisecond,
+	})
+	eAlive := connected(t, fAlive)
+	pongs := make(chan struct{}, 4)
+	go func() {
+		for {
+			m, err := eAlive.read()
+			if err != nil {
+				return
+			}
+			if m.Val("type") == "ping" {
+				eAlive.send(`{"type":"pong"}`)
+				select {
+				case pongs <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	select {
+	case <-pongs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected server heartbeat ping")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if !fAlive.hub.Connected() {
+		t.Fatal("live extension replying to ping should stay connected")
+	}
+
+	// 2. Half-open / frozen extension ignores pings: hub evicts it, rejects pending,
+	//    and subsequent requests fail immediately without waiting 30s.
+	fDead := newFixture(t, Config{
+		Timeout:           5 * time.Second,
+		HeartbeatInterval: 25 * time.Millisecond,
+		PongTimeout:       50 * time.Millisecond,
+		LivenessTimeout:   150 * time.Millisecond,
+	})
+	_ = connected(t, fDead)
+	errc := make(chan error, 1)
+	go func() { _, err := fDead.hub.Request("tabs.list", nil); errc <- err }()
+	select {
+	case err := <-errc:
+		if err == nil || !strings.Contains(err.Error(), "unresponsive") {
+			t.Fatalf("expected unresponsive error on dead socket, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pending request on dead socket was not rejected by liveness monitor")
+	}
+	if fDead.hub.Connected() {
+		t.Fatal("stale socket must report connected=false")
+	}
+	start := time.Now()
+	if _, err := fDead.hub.Request("tabs.list", nil); err == nil || err.Error() != "Chrome extension is not connected" {
+		t.Fatalf("subsequent request after eviction: %v", err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("subsequent request took too long: %v", time.Since(start))
+	}
+}
+
+func TestStaleClockEvictedImmediatelyOnStatusAndRequest(t *testing.T) {
+	var mu sync.Mutex
+	cur := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	now := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return cur
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		cur = cur.Add(d)
+		mu.Unlock()
+	}
+
+	f := newFixture(t, Config{
+		Timeout:           5 * time.Second,
+		HeartbeatInterval: -1,
+		LivenessTimeout:   45 * time.Second,
+		Now:               now,
+	})
+	_ = connected(t, f)
+	if !f.hub.Connected() {
+		t.Fatal("expected connected initially")
+	}
+	advance(46 * time.Second)
+	if f.hub.Connected() {
+		t.Fatal("stale connection past LivenessTimeout must report connected=false immediately")
+	}
+	if _, err := f.hub.Request("tabs.list", nil); err == nil || err.Error() != "Chrome extension is not connected" {
+		t.Fatalf("request after stale eviction: %v", err)
+	}
+}
+
+func TestTimeoutTriggersLivenessProbeAndEvictsDeadSocket(t *testing.T) {
+	// Dead socket: first request times out, probe fails within ProbeTimeout,
+	// socket is evicted so next request fails immediately instead of hanging again.
+	f := newFixture(t, Config{
+		Timeout:           40 * time.Millisecond,
+		HeartbeatInterval: 10 * time.Second,
+		PongTimeout:       10 * time.Second,
+		LivenessTimeout:   30 * time.Second,
+		ProbeTimeout:      40 * time.Millisecond,
+	})
+	_ = connected(t, f)
+	_, err := f.hub.Request("tabs.list", nil)
+	if err == nil || err.Error() != "Request timed out after 40ms: tabs.list" {
+		t.Fatalf("first timeout err: %v", err)
+	}
+	waitFor(t, "eviction after failed probe", func() bool { return !f.hub.Connected() })
+	if _, err := f.hub.Request("tabs.list", nil); err == nil || err.Error() != "Chrome extension is not connected" {
+		t.Fatalf("second request after probe eviction: %v", err)
+	}
+
+	// Live slow socket: command times out, but extension answers the ping probe,
+	// so the connection stays open.
+	fSlow := newFixture(t, Config{
+		Timeout:           40 * time.Millisecond,
+		HeartbeatInterval: 10 * time.Second,
+		PongTimeout:       10 * time.Second,
+		LivenessTimeout:   30 * time.Second,
+		ProbeTimeout:      200 * time.Millisecond,
+	})
+	eSlow := connected(t, fSlow)
+	probed := make(chan struct{}, 2)
+	go func() {
+		for {
+			m, err := eSlow.read()
+			if err != nil {
+				return
+			}
+			if m.Val("type") == "ping" {
+				eSlow.send(`{"type":"pong"}`)
+				select {
+				case probed <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+	if _, err := fSlow.hub.Request("cdp.send", nil); err == nil || !strings.Contains(err.Error(), "Request timed out") {
+		t.Fatalf("slow timeout err: %v", err)
+	}
+	select {
+	case <-probed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected liveness probe ping after request timeout")
+	}
+	time.Sleep(250 * time.Millisecond)
+	if !fSlow.hub.Connected() {
+		t.Fatal("live extension that answered probe pong must remain connected")
+	}
+}
+
+func TestTabsClosePrunesAttachedTabsImmediately(t *testing.T) {
+	var mu sync.Mutex
+	var lastPushed string
+	f := newFixture(t, Config{PushState: func(_ context.Context, s *jsonx.Object) error {
+		mu.Lock()
+		lastPushed = string(jsonx.Marshal(s.Val("attachedTabs")))
+		mu.Unlock()
+		return nil
+	}})
+	e := connected(t, f)
+	e.send(`{"type":"status","attachedTabs":[757718892,999]}`)
+	waitFor(t, "initial attachedTabs", func() bool {
+		return string(jsonx.Marshal(f.hub.AttachedTabs())) == "[757718892,999]"
+	})
+
+	// Extension answers tabs.close WITHOUT sending an async status frame:
+	// the hub must still prune 757718892 immediately before Request returns.
+	go func() {
+		m, err := e.read()
+		if err != nil {
+			return
+		}
+		e.send(`{"id":"` + m.Val("id").(string) + `","result":{"success":true,"tabId":757718892}}`)
+	}()
+	params := jsonx.NewObject()
+	params.Set("tabId", 757718892.0)
+	if _, err := f.hub.Request("tabs.close", params); err != nil {
+		t.Fatalf("tabs.close: %v", err)
+	}
+	if got := string(jsonx.Marshal(f.hub.AttachedTabs())); got != "[999]" {
+		t.Fatalf("attachedTabs after tabs.close = %s, want [999]", got)
+	}
+	waitFor(t, "pushed pruned attachedTabs", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return lastPushed == "[999]"
+	})
+}
+
+func TestPreSendValidationRejectsClosingSocketImmediately(t *testing.T) {
+	f := newFixture(t, Config{
+		Timeout:           5 * time.Second,
+		HeartbeatInterval: -1,
+		LivenessTimeout:   -1,
+	})
+	_ = connected(t, f)
+	f.hub.mu.Lock()
+	c := f.hub.cur
+	f.hub.mu.Unlock()
+	if c == nil {
+		t.Fatal("expected active client")
+	}
+	// Mark client closing (simulating writeLoop failure before disconnect callback finishes).
+	c.mu.Lock()
+	c.closing = true
+	c.mu.Unlock()
+
+	start := time.Now()
+	if _, err := f.hub.Request("tabs.list", nil); err == nil || err.Error() != "Chrome extension is not connected" {
+		t.Fatalf("expected immediate not-connected error, got %v", err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("pre-send check should fail immediately, took %v", time.Since(start))
+	}
+	if f.hub.Connected() {
+		t.Fatal("closing socket must be evicted and report connected=false")
+	}
+}

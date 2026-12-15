@@ -15327,8 +15327,9 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 //      with a message that reads as if the registration were broken.
                 if (sessionId) {
                     if (isPtcDenylisted(name)) {
-                        return res.status(200).json({
+                        return res.status(403).json({
                             error: `'${name}' cannot be called from run_script — call it directly as a normal tool so its output streams and stays observable in the UI.`,
+                            isError: true,
                         });
                     }
                     const allTools = this.resolveAllAvailableTools(ctx.threadId === 'cli' ? undefined : ctx.threadId);
@@ -15403,7 +15404,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const message = execErr instanceof Error ? execErr.message : String(execErr);
                 recordCall({ name, args: effectiveArgs, ok: false, durationMs, error: message });
                 emitInnerCall({ id: innerCallId, name, status: 'error', durationMs: Math.round(durationMs), error: message });
-                return res.status(200).json({ error: message });
+                return res.status(500).json({ error: message, isError: true });
             }
 
             const durationMs = performance.now() - started;
@@ -15415,7 +15416,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             emitInnerCall({ id: innerCallId, name, status: 'completed', durationMs: Math.round(durationMs), resultTokens, resultPreview });
             return res.status(200).json({ result });
         } catch (err) {
-            return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed' });
+            return res.status(500).json({ error: err instanceof Error ? err.message : 'invoke failed', isError: true });
         }
     }
 
@@ -24160,6 +24161,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 ws.on('close', () => {
                     chromeRelayManager.handleDisconnect(ws);
                     console.log('Chrome Relay extension disconnected');
+                });
+                ws.on('error', error => {
+                    console.error('Chrome Relay WebSocket error:', error);
+                    chromeRelayManager.handleDisconnect(ws);
                 });
             } else if (path.startsWith('/ws/terminal/')) {
                 // Terminal WebSocket

@@ -193,6 +193,7 @@ func (t *turn) ptcInvoke(ctx context.Context, c ptchost.Context, body []byte) ([
 		fin.Set("durationMs", durationMs)
 		fin.Set("error", errMsg)
 		ans.Set("error", errMsg)
+		ans.Set("isError", true)
 	} else {
 		rec.Set("args", argsPreview)
 		rec.Set("resultPreview", resultPreview)
