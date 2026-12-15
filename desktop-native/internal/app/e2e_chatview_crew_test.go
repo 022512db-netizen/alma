@@ -172,6 +172,7 @@ func TestE2EChatviewCrew(t *testing.T) {
 		tt.SetDark(scheme == "dark")
 		name := func(s string) string { return scheme + "-" + s }
 		a.sidebarShown = true
+		a.crew.missionOpen, a.crew.nodeOpen = nil, nil
 		a.crew.sprintOpen, a.crew.attemptOpen = nil, nil
 
 		enter(A.id)
@@ -195,8 +196,12 @@ func TestE2EChatviewCrew(t *testing.T) {
 		if !a.crew.open {
 			t.Fatal("crew panel did not open")
 		}
-		// The first handoff card at (60, 30) in its box (838.3, 200.2).
-		tt.Move(898.3, 230.2)
+		// Hover the first delegation tree card.
+		if r, ok := tt.Find("Find out how the launch team"); ok {
+			tt.Move(r.X+12, r.Y+6)
+		} else {
+			tt.Move(898.3, 250)
+		}
 		settle(400 * time.Millisecond)
 		shot(t, tt, name("crew-2b-card-hover"))
 		tt.Move(10, 400)
@@ -258,14 +263,18 @@ func TestE2EChatviewCrew(t *testing.T) {
 		t.Fatal("crew refetched for another thread's event")
 	}
 
-	// Jump: a click on a mission card scrolls the list to its message and
-	// leaves the message array alone (view-only, postmortem/011).
+	// Jump: a click on a delegation node card scrolls the list to its message
+	// and leaves the message array alone (view-only, postmortem/011).
 	before := len(a.states[A.id].data.Messages)
 	tt.ClickAt(pillX, pillY)
 	settle(800 * time.Millisecond)
 	tt.Move(10, 400)
 	settle(300 * time.Millisecond)
-	tt.ClickAt(898.3, 230.2)
+	if r, ok := tt.Find("Find out how the launch team"); ok {
+		tt.ClickAt(r.X+12, r.Y+6)
+	} else {
+		tt.ClickAt(898.3, 250)
+	}
 	p.until(t, "jump resolved", 10*time.Second, tt, func() bool { return a.crew.jump == nil })
 	settle(300 * time.Millisecond)
 	if !a.crew.open {

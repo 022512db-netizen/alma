@@ -527,7 +527,20 @@
             "evaluating": "Проверка",
             "iterating": "Доработка",
             "harnessMode": "Спринт-режим",
-            "jumpToWork": "Показать в беседе"
+            "jumpToWork": "Показать в беседе",
+            "lead": "Главный",
+            "statusCompleted": "Завершено",
+            "statusPending": "Ожидание",
+            "queued": "В очереди",
+            "cancelled": "Отменено",
+            "blocked": "Заблокировано",
+            "input": "Входные данные",
+            "model": "Модель",
+            "artifacts": "Артефакты",
+            "showDetails": "Показать детали",
+            "hideDetails": "Скрыть детали",
+            "expandMission": "Развернуть миссию",
+            "collapseMission": "Свернуть миссию"
         },
         "messageMenu": {
             "copy": "Копировать",

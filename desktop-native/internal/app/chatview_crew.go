@@ -20,24 +20,33 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// AgentCrewPanel: the "Crew N" pill in the title bar (TitleBar.tsx) and
-// its popover — the missions a thread's Task tool delegated work to, as a
-// timeline of handoffs and runs, or HarnessTimelineView for sprint-harness
-// missions (chatview_harness.go). It shows only when the open thread has
-// missions; the timeline refetches on generation/subagent broadcasts.
+// AgentCrewPanel: the "Crew N" pill in the title bar and its popover —
+// the missions a thread's Task tool delegated work to, shown as a paired
+// hierarchical delegation tree (handoff + spawned run unified per node),
+// or HarnessTimelineView for sprint-harness missions (chatview_harness.go).
+// It shows only when the open thread has missions; the timeline refetches
+// on generation/subagent broadcasts.
 
 const (
-	cvCrewMinW     = 360 // CREW_PANEL_MIN_WIDTH
-	cvCrewDefW     = 420
-	cvCrewPillH    = 22.75 // h-7
-	cvCrewThrottle = 700 * time.Millisecond
-	cvCrewDedupe   = time.Second // SWR dedupingInterval
-	cvCrewText11   = 11          // text-[11px]
-	cvCrewLh11     = 15.4 / 11   // its inherited 1.4 line height
-	cvCrewLh5      = 16.25       // leading-5
-	cvCrewRadiusLg = 8.125       // rounded-lg (--radius)
-	cvCrewTrack    = 1.98        // tracking-[0.18em] at 11px
-	cvCrewFade     = 500 * time.Millisecond
+	cvCrewMinW      = 360 // CREW_PANEL_MIN_WIDTH
+	cvCrewDefW      = 468
+	cvCrewPillH     = 22.75 // h-7
+	cvCrewThrottle  = 700 * time.Millisecond
+	cvCrewDedupe    = time.Second // SWR dedupingInterval
+	cvCrewText11    = 11          // text-[11px]
+	cvCrewText10    = 10          // text-[10px]
+	cvCrewLh11      = 15.4 / 11   // its inherited 1.4 line height
+	cvCrewLh10      = 1.4
+	cvCrewLh5       = 16.25 // leading-5
+	cvCrewRadiusLg  = 8.125 // rounded-lg (--radius)
+	cvCrewTrack     = 1.98  // tracking-[0.18em] at 11px
+	cvCrewFade      = 500 * time.Millisecond
+	cvCrewMaxIndent = 4
+	cvCrewIndentW   = 16
+	cvCrewRailX     = 7
+	cvCrewElbowY    = 16
+	cvCrewRowGap    = 6
+	cvCrewFlowMax   = 6
 )
 
 // cvCrewSpinStill holds every crew spinner at its first frame (the e2e
@@ -53,6 +62,14 @@ type (
 	cvCrewHandleKey struct{}
 )
 
+type cvCrewNodeKind uint8
+
+const (
+	cvCrewNodePaired cvCrewNodeKind = iota
+	cvCrewNodeRun
+	cvCrewNodeHandoff
+)
+
 // cvCrewData is one thread's timeline, prepared once per fetch so frames
 // format nothing.
 type cvCrewData struct {
@@ -62,28 +79,63 @@ type cvCrewData struct {
 }
 
 type cvCrewMV struct {
-	m         *api.CVCrewMission
-	harness   bool
-	objective string
-	status    string // capitalized
-	nActive   string
-	nDone     string
-	nHandoffs string
-	items     []cvCrewItem
-	h         cvHarnessMV
+	m            *api.CVCrewMission
+	harness      bool
+	defaultOpen  bool
+	objective    string
+	status       string
+	nActive      string
+	nDone        string
+	nFailed      string
+	nSteps       string
+	flowFromLead bool
+	flow         []cvCrewFlowChip
+	flowMore     int
+	rows         []cvCrewNode
+	h            cvHarnessMV
 }
 
-type cvCrewItem struct {
-	key     string
-	handoff *api.CVCrewHandoff
-	run     *api.CVCrewRun
-	jump    *api.CVCrewRun // the run a click lands on
-	time    string
-	kicker  string // "HANDOFF" / "RUN"
-	// handoff
-	verb, goal, writeBack, status, deliverable, result string
-	// run
-	mode, input, output string
+// cvCrewFlowChip is one node in a mission's compact flow overview strip.
+type cvCrewFlowChip struct {
+	nodeID   string
+	parentID string
+	name     string
+	status   string
+	arrow    bool // true = direct parent->child edge (→), false = sibling/branch separator (·)
+}
+
+// cvCrewNode is one row in a mission's flattened delegation tree.
+type cvCrewNode struct {
+	key          string
+	nodeID       string
+	parentID     string
+	kind         cvCrewNodeKind
+	handoff      *api.CVCrewHandoff
+	run          *api.CVCrewRun
+	jump         *api.CVCrewRun // nil jumps to mission root
+	depth        int
+	visualDepth  int
+	depthBadge   string // "L5", "L6" when depth > cvCrewMaxIndent
+	isLast       bool
+	hasChildren  bool
+	hasChildRail bool   // vertical drop rail under this node's own icon
+	railContinue bool   // immediate parent rail (col visualDepth-1) continues past elbow
+	guides       []bool // length max(0, visualDepth-1): ancestor continuation rails
+
+	fromLabel   string // parent agent name, localized "Lead", or "" for unhanded root run
+	agentName   string
+	mode        string
+	writeBack   string
+	rawStatus   string
+	statusLabel string
+	time        string
+	goal        string // concise objective (handoff goal preferred, fallback run input)
+	outcome     string // ONE deduplicated outcome/error (run output preferred, fallback handoff result)
+	deliverable string
+	inputDetail string // run input when distinct from goal (shown when expanded)
+	model       string
+	artifacts   string
+	hasDetails  bool
 }
 
 // cvCrewJumpReq is crewJumpAtom: the thread to land in, the run's task and
@@ -116,6 +168,8 @@ type cvCrewState struct {
 	lastRun  time.Time
 	trailing *time.Timer
 
+	missionOpen map[string]bool
+	nodeOpen    map[string]bool
 	sprintOpen  map[string]bool
 	attemptOpen map[string]int
 	expandH     map[string]float32
@@ -162,6 +216,7 @@ func (a *App) cvCrewSync(c *ui.Context) {
 		return
 	}
 	s.thread = a.current
+	s.missionOpen, s.nodeOpen = nil, nil
 	if s.open {
 		s.openedAt = c.Now()
 		s.sprintOpen, s.attemptOpen = nil, nil
@@ -276,6 +331,29 @@ func cvCrewMode(s string) string {
 	return string(b)
 }
 
+func cvCrewStatusLabel(status string) string {
+	switch status {
+	case "completed":
+		return i18n.T("chat.crew.statusCompleted", "Completed")
+	case "running":
+		return i18n.T("chat.crew.running", "Running")
+	case "failed":
+		return i18n.T("chat.crew.failed", "Failed")
+	case "cancelled":
+		return i18n.T("chat.crew.cancelled", "Cancelled")
+	case "queued":
+		return i18n.T("chat.crew.queued", "Queued")
+	case "blocked":
+		return i18n.T("chat.crew.blocked", "Blocked")
+	case "created":
+		return i18n.T("chat.crew.statusPending", "Pending")
+	case "accepted":
+		return i18n.T("chat.crew.running", "Running")
+	default:
+		return cvCrewCap(status)
+	}
+}
+
 // cvCrewTime is formatTimeLabel: Intl's short month, day, 2-digit time.
 func cvCrewTime(ts string) string {
 	t, err := time.Parse(time.RFC3339Nano, ts)
@@ -290,47 +368,55 @@ func cvCrewParse(ts string) time.Time {
 	return t
 }
 
+func cvCrewMissionTime(m *api.CVCrewMission) time.Time {
+	if t := cvCrewParse(m.UpdatedAt); !t.IsZero() {
+		return t
+	}
+	return cvCrewParse(m.CreatedAt)
+}
+
 func cvCrewPrepare(tl *api.CVCrewTimeline) *cvCrewData {
 	d := &cvCrewData{}
+	if tl == nil {
+		return d
+	}
+	latestIdx := 0
+	var latestTime time.Time
+	for i := range tl.Missions {
+		t := cvCrewMissionTime(&tl.Missions[i])
+		if i == 0 || (!t.IsZero() && (latestTime.IsZero() || t.After(latestTime))) {
+			latestIdx = i
+			latestTime = t
+		}
+	}
 	var runs, active int
+	multi := len(tl.Missions) > 1
 	for i := range tl.Missions {
 		m := &tl.Missions[i]
 		runs += m.Summary.TotalRuns
 		active += m.Summary.ActiveRuns
+		harness := m.HarnessMode == "sprint-harness"
+		defaultOpen := true
+		if multi && !harness {
+			isActive := m.Status == "running" || m.Summary.ActiveRuns > 0
+			defaultOpen = isActive || i == latestIdx
+		}
 		mv := cvCrewMV{
-			m:         m,
-			harness:   m.HarnessMode == "sprint-harness",
-			objective: cvCrewPreview(m.Objective),
-			status:    cvCrewCap(m.Status),
-			nActive:   strconv.Itoa(m.Summary.ActiveRuns),
-			nDone:     strconv.Itoa(m.Summary.CompletedRuns),
-			nHandoffs: strconv.Itoa(len(m.Handoffs)),
+			m:           m,
+			harness:     harness,
+			defaultOpen: defaultOpen,
+			objective:   cvCrewPreview(m.Objective),
+			status:      cvCrewStatusLabel(m.Status),
+			nActive:     strconv.Itoa(m.Summary.ActiveRuns),
+			nDone:       strconv.Itoa(m.Summary.CompletedRuns),
+			nFailed:     strconv.Itoa(m.Summary.FailedRuns),
 		}
-		for j := range m.Handoffs {
-			h := &m.Handoffs[j]
-			verb := i18n.T("chat.crew.spawned", "Spawned")
-			if h.FromRunID != "" {
-				verb = i18n.T("chat.crew.delegated", "Delegated")
-			}
-			mv.items = append(mv.items, cvCrewItem{
-				key: "h" + h.ID, kicker: strings.ToUpper(i18n.T("chat.crew.handoff", "Handoff")), handoff: h, jump: cvCrewRunForHandoff(m, h), time: cvCrewTime(h.CreatedAt),
-				verb: verb, goal: cvCrewPreview(h.Packet.Goal), writeBack: h.Packet.WriteBack, status: cvCrewCap(h.Status),
-				deliverable: cvCrewPreview(h.Packet.Deliverable), result: cvCrewPreview(h.ResultSummary),
-			})
-		}
-		for j := range m.Runs {
-			r := &m.Runs[j]
-			mv.items = append(mv.items, cvCrewItem{
-				key: "r" + r.ID, kicker: strings.ToUpper(i18n.T("chat.crew.run", "Run")), run: r, jump: r, time: cvCrewTime(r.CreatedAt),
-				status: cvCrewCap(r.Status), mode: cvCrewMode(r.ExecutionMode),
-				input: cvCrewPreview(r.InputSummary), output: cvCrewPreview(r.OutputSummary),
-			})
-		}
-		slices.SortStableFunc(mv.items, func(x, y cvCrewItem) int {
-			return cvCrewParse(x.created()).Compare(cvCrewParse(y.created()))
-		})
-		if mv.harness {
+		if harness {
 			mv.h = cvHarnessPrepare(m)
+		} else {
+			mv.rows = cvCrewBuildTree(m)
+			mv.nSteps = strconv.Itoa(len(mv.rows))
+			mv.flowFromLead, mv.flow, mv.flowMore = cvCrewBuildFlow(mv.rows)
 		}
 		d.missions = append(d.missions, mv)
 	}
@@ -340,26 +426,396 @@ func cvCrewPrepare(tl *api.CVCrewTimeline) *cvCrewData {
 	return d
 }
 
-func (it *cvCrewItem) created() string {
-	if it.handoff != nil {
-		return it.handoff.CreatedAt
-	}
-	return it.run.CreatedAt
+// cvCrewTreeItem is the intermediate graph node used during pairing and tree assembly.
+type cvCrewTreeItem struct {
+	nodeID      string
+	kind        cvCrewNodeKind
+	handoff     *api.CVCrewHandoff
+	run         *api.CVCrewRun
+	parentRunID string
+	sortTime    time.Time
+	order       int
+	parent      *cvCrewTreeItem
+	children    []*cvCrewTreeItem
 }
 
-// cvCrewRunForHandoff is runForHandoff: the run a handoff spawned.
-func cvCrewRunForHandoff(m *api.CVCrewMission, h *api.CVCrewHandoff) *api.CVCrewRun {
-	for i := range m.Runs {
-		if h.ToRunID != "" && m.Runs[i].ID == h.ToRunID {
-			return &m.Runs[i]
+func (it *cvCrewTreeItem) agentName() string {
+	if it.run != nil {
+		if s := strings.TrimSpace(it.run.AgentName); s != "" {
+			return s
+		}
+		if s := strings.TrimSpace(it.run.AgentID); s != "" {
+			return s
 		}
 	}
-	for i := range m.Runs {
-		if m.Runs[i].SpawnedByHandoffID == h.ID {
-			return &m.Runs[i]
+	if it.handoff != nil {
+		if s := strings.TrimSpace(it.handoff.ToAgentName); s != "" {
+			return s
+		}
+		if s := strings.TrimSpace(it.handoff.ToAgentID); s != "" {
+			return s
 		}
 	}
-	return nil
+	return i18n.T("chat.crew.run", "Run")
+}
+
+func cvCrewEarliestTime(h *api.CVCrewHandoff, r *api.CVCrewRun) time.Time {
+	var ht, rt time.Time
+	if h != nil {
+		ht = cvCrewParse(h.CreatedAt)
+	}
+	if r != nil {
+		rt = cvCrewParse(r.CreatedAt)
+	}
+	switch {
+	case ht.IsZero():
+		return rt
+	case rt.IsZero():
+		return ht
+	case ht.Before(rt):
+		return ht
+	default:
+		return rt
+	}
+}
+
+func cvCrewAgentMatches(h *api.CVCrewHandoff, r *api.CVCrewRun) bool {
+	if h.ToAgentID != "" && r.AgentID != "" && h.ToAgentID == r.AgentID {
+		return true
+	}
+	if h.ToAgentName != "" && r.AgentName != "" && strings.EqualFold(strings.TrimSpace(h.ToAgentName), strings.TrimSpace(r.AgentName)) {
+		return true
+	}
+	return false
+}
+
+func cvCrewCreatesCycle(par, child *cvCrewTreeItem) bool {
+	for cur := par; cur != nil; cur = cur.parent {
+		if cur == child {
+			return true
+		}
+	}
+	return false
+}
+
+// cvCrewBuildTree pairs handoffs with their spawned runs (eliminating duplicate
+// entries), assembles a cycle-safe parent -> child delegation tree, and flattens
+// it in DFS order with precomputed branch-connector geometry.
+func cvCrewBuildTree(m *api.CVCrewMission) []cvCrewNode {
+	if m == nil || (len(m.Runs) == 0 && len(m.Handoffs) == 0) {
+		return nil
+	}
+
+	runIdxByID := make(map[string]int, len(m.Runs))
+	for i := range m.Runs {
+		if m.Runs[i].ID != "" {
+			runIdxByID[m.Runs[i].ID] = i
+		}
+	}
+	hIdxByID := make(map[string]int, len(m.Handoffs))
+	for j := range m.Handoffs {
+		if m.Handoffs[j].ID != "" {
+			hIdxByID[m.Handoffs[j].ID] = j
+		}
+	}
+
+	handoffForRun := make([]*api.CVCrewHandoff, len(m.Runs))
+	handoffUsed := make([]bool, len(m.Handoffs))
+
+	// Pass 1a: run.SpawnedByHandoffID == handoff.ID (strongest link).
+	for i := range m.Runs {
+		hid := m.Runs[i].SpawnedByHandoffID
+		if hid == "" {
+			continue
+		}
+		if j, ok := hIdxByID[hid]; ok && !handoffUsed[j] {
+			handoffForRun[i] = &m.Handoffs[j]
+			handoffUsed[j] = true
+		}
+	}
+
+	// Pass 1b: handoff.ToRunID == run.ID.
+	for j := range m.Handoffs {
+		if handoffUsed[j] || m.Handoffs[j].ToRunID == "" {
+			continue
+		}
+		if i, ok := runIdxByID[m.Handoffs[j].ToRunID]; ok && handoffForRun[i] == nil {
+			handoffForRun[i] = &m.Handoffs[j]
+			handoffUsed[j] = true
+		}
+	}
+
+	// Pass 2: fallback pairing when neither side carries a foreign key
+	// (same target agent, same parent run, close creation timestamps).
+	for j := range m.Handoffs {
+		if handoffUsed[j] || m.Handoffs[j].ToRunID != "" {
+			continue
+		}
+		h := &m.Handoffs[j]
+		ht := cvCrewParse(h.CreatedAt)
+		bestIdx := -1
+		var bestAbs time.Duration
+		for i := range m.Runs {
+			if handoffForRun[i] != nil || m.Runs[i].SpawnedByHandoffID != "" {
+				continue
+			}
+			r := &m.Runs[i]
+			if !cvCrewAgentMatches(h, r) || h.FromRunID != r.ParentRunID {
+				continue
+			}
+			rt := cvCrewParse(r.CreatedAt)
+			var absDelta time.Duration
+			if !ht.IsZero() && !rt.IsZero() {
+				delta := rt.Sub(ht)
+				if delta < -5*time.Second || delta > 30*time.Second {
+					continue
+				}
+				absDelta = delta
+				if absDelta < 0 {
+					absDelta = -absDelta
+				}
+			}
+			if bestIdx < 0 || absDelta < bestAbs {
+				bestIdx = i
+				bestAbs = absDelta
+			}
+		}
+		if bestIdx >= 0 {
+			handoffForRun[bestIdx] = h
+			handoffUsed[j] = true
+		}
+	}
+
+	items := make([]*cvCrewTreeItem, 0, len(m.Runs)+len(m.Handoffs))
+	byRunID := make(map[string]*cvCrewTreeItem, len(m.Runs))
+	order := 0
+
+	for i := range m.Runs {
+		r := &m.Runs[i]
+		h := handoffForRun[i]
+		kind := cvCrewNodeRun
+		if h != nil {
+			kind = cvCrewNodePaired
+		}
+		parentRunID := r.ParentRunID
+		if parentRunID == "" && h != nil {
+			parentRunID = h.FromRunID
+		}
+		it := &cvCrewTreeItem{
+			nodeID:      "r:" + r.ID,
+			kind:        kind,
+			handoff:     h,
+			run:         r,
+			parentRunID: parentRunID,
+			sortTime:    cvCrewEarliestTime(h, r),
+			order:       order,
+		}
+		order++
+		items = append(items, it)
+		if r.ID != "" {
+			byRunID[r.ID] = it
+		}
+	}
+
+	for j := range m.Handoffs {
+		if handoffUsed[j] {
+			continue
+		}
+		h := &m.Handoffs[j]
+		it := &cvCrewTreeItem{
+			nodeID:      "h:" + h.ID,
+			kind:        cvCrewNodeHandoff,
+			handoff:     h,
+			parentRunID: h.FromRunID,
+			sortTime:    cvCrewParse(h.CreatedAt),
+			order:       order,
+		}
+		order++
+		items = append(items, it)
+	}
+
+	cmpItems := func(a, b *cvCrewTreeItem) int {
+		if c := a.sortTime.Compare(b.sortTime); c != 0 {
+			return c
+		}
+		return a.order - b.order
+	}
+	slices.SortStableFunc(items, cmpItems)
+
+	var roots []*cvCrewTreeItem
+	for _, it := range items {
+		if it.parentRunID != "" {
+			if par := byRunID[it.parentRunID]; par != nil && par != it && !cvCrewCreatesCycle(par, it) {
+				it.parent = par
+				par.children = append(par.children, it)
+				continue
+			}
+		}
+		roots = append(roots, it)
+	}
+	slices.SortStableFunc(roots, cmpItems)
+	for _, it := range items {
+		if len(it.children) > 1 {
+			slices.SortStableFunc(it.children, cmpItems)
+		}
+	}
+
+	leadLabel := i18n.T("chat.crew.lead", "Lead")
+	rows := make([]cvCrewNode, 0, len(items))
+
+	var walk func(list []*cvCrewTreeItem, depth int, colActive [cvCrewMaxIndent]bool)
+	walk = func(list []*cvCrewTreeItem, depth int, colActive [cvCrewMaxIndent]bool) {
+		for i, it := range list {
+			isLast := i == len(list)-1
+			vd := min(depth, cvCrewMaxIndent)
+			hasChildren := len(it.children) > 0
+			hasChildRail := depth < cvCrewMaxIndent && hasChildren
+
+			var guides []bool
+			railContinue := false
+			if vd > 0 {
+				c := vd - 1
+				if c > 0 {
+					guides = make([]bool, c)
+					for k := 0; k < c; k++ {
+						guides[k] = colActive[k]
+					}
+				}
+				railContinue = !isLast || (depth >= cvCrewMaxIndent && hasChildren) || (depth > cvCrewMaxIndent && colActive[c])
+			}
+
+			var depthBadge string
+			if depth > cvCrewMaxIndent {
+				depthBadge = "L" + strconv.Itoa(depth)
+			}
+
+			var parentID, fromLabel string
+			if it.parent != nil {
+				parentID = it.parent.nodeID
+				fromLabel = it.parent.agentName()
+			} else if it.handoff != nil {
+				fromLabel = leadLabel
+			}
+
+			var rawStatus, ts, mode, writeBack, goal, outcome, deliverable, inputDetail, model, artifacts string
+			if it.run != nil {
+				rawStatus = it.run.Status
+				mode = cvCrewMode(it.run.ExecutionMode)
+				model = strings.TrimSpace(it.run.Model)
+				ts = cvCrewTime(it.run.CreatedAt)
+				outcome = cvCrewPreview(it.run.OutputSummary)
+			}
+			if it.handoff != nil {
+				if rawStatus == "" {
+					rawStatus = it.handoff.Status
+				}
+				if ht := cvCrewTime(it.handoff.CreatedAt); ht != "" {
+					ts = ht
+				}
+				writeBack = strings.TrimSpace(it.handoff.Packet.WriteBack)
+				goal = cvCrewPreview(it.handoff.Packet.Goal)
+				deliverable = cvCrewPreview(it.handoff.Packet.Deliverable)
+				if outcome == "" {
+					outcome = cvCrewPreview(it.handoff.ResultSummary)
+				}
+				if len(it.handoff.Packet.ArtifactRefs) > 0 {
+					artifacts = strings.Join(it.handoff.Packet.ArtifactRefs, ", ")
+				}
+			}
+			if it.run != nil {
+				runIn := cvCrewPreview(it.run.InputSummary)
+				if goal == "" {
+					goal = runIn
+				} else if runIn != "" && !strings.EqualFold(runIn, goal) {
+					inputDetail = runIn
+				}
+			}
+
+			hasDetails := deliverable != "" || inputDetail != "" || model != "" || artifacts != "" ||
+				utf8.RuneCountInString(goal) > 64 || utf8.RuneCountInString(outcome) > 64
+
+			rows = append(rows, cvCrewNode{
+				key:          it.nodeID,
+				nodeID:       it.nodeID,
+				parentID:     parentID,
+				kind:         it.kind,
+				handoff:      it.handoff,
+				run:          it.run,
+				jump:         it.run,
+				depth:        depth,
+				visualDepth:  vd,
+				depthBadge:   depthBadge,
+				isLast:       isLast,
+				hasChildren:  hasChildren,
+				hasChildRail: hasChildRail,
+				railContinue: railContinue,
+				guides:       guides,
+				fromLabel:    fromLabel,
+				agentName:    it.agentName(),
+				mode:         mode,
+				writeBack:    writeBack,
+				rawStatus:    rawStatus,
+				statusLabel:  cvCrewStatusLabel(rawStatus),
+				time:         ts,
+				goal:         goal,
+				outcome:      outcome,
+				deliverable:  deliverable,
+				inputDetail:  inputDetail,
+				model:        model,
+				artifacts:    artifacts,
+				hasDetails:   hasDetails,
+			})
+
+			if hasChildren {
+				next := colActive
+				if depth >= 1 && depth < cvCrewMaxIndent {
+					next[depth-1] = !isLast
+				} else if depth >= cvCrewMaxIndent {
+					next[cvCrewMaxIndent-1] = colActive[cvCrewMaxIndent-1] || !isLast
+				}
+				walk(it.children, depth+1, next)
+			}
+		}
+	}
+
+	var emptyActive [cvCrewMaxIndent]bool
+	walk(roots, 0, emptyActive)
+	return rows
+}
+
+func cvCrewBuildFlow(rows []cvCrewNode) (fromLead bool, chips []cvCrewFlowChip, more int) {
+	if len(rows) == 0 {
+		return false, nil, 0
+	}
+	for i := range rows {
+		if rows[i].depth == 0 && rows[i].fromLabel != "" {
+			fromLead = true
+			break
+		}
+	}
+	n := len(rows)
+	if n > cvCrewFlowMax {
+		more = n - cvCrewFlowMax
+		n = cvCrewFlowMax
+	}
+	chips = make([]cvCrewFlowChip, 0, n)
+	for i := 0; i < n; i++ {
+		r := &rows[i]
+		arrow := false
+		if i == 0 {
+			arrow = fromLead
+		} else {
+			arrow = r.parentID != "" && r.parentID == rows[i-1].nodeID
+		}
+		chips = append(chips, cvCrewFlowChip{
+			nodeID:   r.nodeID,
+			parentID: r.parentID,
+			name:     r.agentName,
+			status:   r.rawStatus,
+			arrow:    arrow,
+		})
+	}
+	return fromLead, chips, more
 }
 
 // ---- width persistence (localStorage agent-crew-panel-width) ----
@@ -531,8 +987,26 @@ func cvCrewTone(p *theme.Palette, status string) ui.Color {
 		return cvCrewGreen(p)
 	case "failed", "cancelled":
 		return cvCrewRed(p)
+	case "running", "accepted":
+		return p.Foreground.Alpha(0.85)
 	}
 	return p.MutedForeground
+}
+
+func cvCrewStatusIcon(p *theme.Palette, status string, standaloneHandoff bool) (*ui.SVG, ui.Color, bool) {
+	if standaloneHandoff {
+		return cvciGitBranch, cvCrewTone(p, status), false
+	}
+	switch status {
+	case "completed":
+		return cvciCheckCircle2, cvCrewGreen(p), false
+	case "failed", "cancelled":
+		return cvciXCircle, cvCrewRed(p), false
+	case "running", "accepted":
+		return cvciLoader2, p.Foreground.Alpha(0.8), true
+	default:
+		return cvciClock3, p.MutedForeground.Alpha(0.75), false
+	}
 }
 
 // cvCrewSpin turns a Loader2 as animate-spin does.
@@ -557,6 +1031,36 @@ func (a *App) cvCrewFadeIn(c *ui.Context, e ui.Element, delay time.Duration) {
 	}
 	e.Opacity(twEaseOut(float32(el) / float32(cvCrewFade)))
 	c.After(time.Second / 120)
+}
+
+func (a *App) cvCrewMissionOpen(mv *cvCrewMV) bool {
+	if a.crew.missionOpen != nil {
+		if v, ok := a.crew.missionOpen[mv.m.ID]; ok {
+			return v
+		}
+	}
+	return mv.defaultOpen
+}
+
+func (a *App) cvCrewToggleMission(mv *cvCrewMV) {
+	if a.crew.missionOpen == nil {
+		a.crew.missionOpen = map[string]bool{}
+	}
+	a.crew.missionOpen[mv.m.ID] = !a.cvCrewMissionOpen(mv)
+}
+
+func (a *App) cvCrewNodeOpen(key string) bool {
+	if a.crew.nodeOpen == nil {
+		return false
+	}
+	return a.crew.nodeOpen[key]
+}
+
+func (a *App) cvCrewToggleNode(key string) {
+	if a.crew.nodeOpen == nil {
+		a.crew.nodeOpen = map[string]bool{}
+	}
+	a.crew.nodeOpen[key] = !a.crew.nodeOpen[key]
 }
 
 // cvCrewPill is the title bar's AgentCrewPanel: the pill and its popover.
@@ -629,7 +1133,7 @@ func (a *App) cvCrewPill(c *ui.Context, p *theme.Palette) {
 				for i := range d.missions {
 					mv := &d.missions[i]
 					sec := ui.Column(c.Key(mv.m.ID))
-					top, bot := float32(13), float32(13)
+					top, bot := float32(11), float32(11)
 					if i == 0 {
 						top = 0
 					} else {
@@ -689,12 +1193,12 @@ func (a *App) cvCrewHandle(c *ui.Context, p *theme.Palette, ww float32) {
 // cvCrewIconBtn is the ghost size-icon jump button (rounded-xl), muted at
 // alpha a, foreground on hover.
 func cvCrewIconBtn(c *ui.Context, p *theme.Palette, size, icon, alpha float32, label string) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c).Size(size, size).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(label).Tooltip(label)
 	hov := b.Hovered()
 	fg := p.MutedForeground.Alpha(alpha)
 	if hov {
 		fg = p.Foreground
-		b.Background(p.Muted.Alpha(0.5))
+		b.Background(p.Muted.Alpha(0.55))
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
@@ -704,127 +1208,363 @@ func cvCrewIconBtn(c *ui.Context, p *theme.Palette, size, icon, alpha float32, l
 	return b
 }
 
-// cvCrewMission is CrewMissionCard for a plain mission.
+func cvCrewStatusPill(c *ui.Context, p *theme.Palette, rawStatus, label string) {
+	tone := cvCrewTone(p, rawStatus)
+	borderCol := p.Border.Alpha(0.55)
+	bgCol := p.Muted.Alpha(0.35)
+	if rawStatus == "failed" || rawStatus == "cancelled" {
+		borderCol = cvCrewRed(p).Alpha(0.35)
+		bgCol = cvCrewRed(p).Alpha(0.08)
+	} else if rawStatus == "completed" {
+		borderCol = cvCrewGreen(p).Alpha(0.35)
+		bgCol = cvCrewGreen(p).Alpha(0.08)
+	}
+	ui.Row(c).Shrink(0).AlignItems(ui.Center).Padding(1.5, 6).Radius(9.5).
+		Background(bgCol).Border(1, borderCol).Children(func() {
+		ui.Text(c, label).FontSize(cvCrewText10).LineHeight(cvCrewLh10).FontWeight(600).TextColor(tone).NoWrap()
+	})
+}
+
+// cvCrewMission renders a non-harness mission with a collapsible header,
+// 1-line flow overview strip, and hierarchical delegation tree.
 func (a *App) cvCrewMission(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
 	m := mv.m
+	expanded := a.cvCrewMissionOpen(mv)
 	jumpLabel := i18n.T("chat.crew.jumpToWork", "View in thread")
-	ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(9.75).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, m.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground)
+	toggleLabel := i18n.T("chat.crew.collapseMission", "Collapse mission")
+	if !expanded {
+		toggleLabel = i18n.T("chat.crew.expandMission", "Expand mission")
+	}
+
+	hb := ui.ButtonBase(c.Key("mh-"+m.ID)).AlignItems(ui.Center).Gap(6).Padding(4, 5).Margin(0, -5, 0, -5).
+		Radius(cvCrewRadiusLg).Label(toggleLabel)
+	if hb.Hovered() {
+		hb.Background(rowHover(p))
+	}
+	hb.Transition(colorFade(hoverDuration))
+	var jump ui.Element
+	hb.Children(func() {
+		ch := ui.Icon(c, cvciChevronDown).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+		ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, -90*(1-boolf(expanded)), cvHarnessRotate, twDefault))
+		ui.Text(c, m.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).
+			Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
+		ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+			jump = cvCrewIconBtn(c, p, 22, 11, 0.6, jumpLabel)
+			cvCrewStatusPill(c, p, m.Status, mv.status)
+		})
+	})
+	switch {
+	case jump.Valid() && jump.Clicked():
+		a.cvCrewJump(m, nil)
+	case hb.Clicked():
+		a.cvCrewToggleMission(mv)
+	}
+
+	// Compact mission flow overview strip stays visible in both collapsed and expanded states.
+	if len(mv.flow) > 0 {
+		cvCrewFlowStrip(c, p, mv)
+	}
+
+	a.cvHarnessCollapse(c, "m:"+m.ID, expanded, func() {
+		ui.Column(c).Padding(4, 0, 0, 0).Children(func() {
 			if mv.objective != "" {
 				ui.Text(c, mv.objective).FontSize(textXs).LineHeight(cvCrewLh5/textXs).TextColor(p.MutedForeground).
-					MaxLines(2).Ellipsis("…").Margin(3.25, 0, 0, 0)
+					MaxLines(2).Ellipsis("…").Margin(2, 0, 0, 0)
 			}
-		})
-		ui.Row(c).Shrink(0).Gap(3.25).AlignItems(ui.Center).Children(func() {
-			if cvCrewIconBtn(c, p, iconBtn, 11.375, 0.6, jumpLabel).Clicked() {
-				a.cvCrewJump(m, nil)
-			}
-			ui.Text(c, mv.status).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(cvCrewTone(p, m.Status))
-		})
-	})
-	ui.Row(c).Gap(13).Margin(6.5, 0, 0, 0).Children(func() {
-		cvCrewCount(c, p, mv.nActive, i18n.T("chat.crew.running", "Running"))
-		cvCrewCount(c, p, mv.nDone, i18n.T("chat.crew.completed", "Done"))
-		cvCrewCount(c, p, mv.nHandoffs, i18n.T("chat.crew.handoffs", "Handoffs"))
-	})
-	ui.Column(c).Gap(6.5).Margin(9.75, 0, 0, 0).Children(func() {
-		for i := range mv.items {
-			it := &mv.items[i]
-			last := i == len(mv.items)-1
-			ui.Row(c.Key(it.key)).AlignItems(ui.Stretch).Gap(3.25).Children(func() {
-				ui.Box(c).Width(14).Shrink(0).Children(func() {
-					ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Background(p.Foreground.Alpha(0.7)).Margin(4.875, 0, 0, 2.9375)
-					if !last {
-						ui.Box(c).Absolute().Left(6.5).Top(13).Bottom(-14).Width(1).Background(p.Border.Alpha(0.8))
+			cvCrewMissionStats(c, p, mv)
+			if len(mv.rows) > 0 {
+				ui.Column(c).Gap(cvCrewRowGap).Margin(8, 0, 0, 0).Children(func() {
+					for i := range mv.rows {
+						a.cvCrewTreeRow(c, p, mv, &mv.rows[i], jumpLabel)
 					}
 				})
-				a.cvCrewCard(c, p, mv, it, jumpLabel)
+			}
+		})
+	})
+}
+
+func cvCrewFlowStrip(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
+	ui.Row(c).Margin(6, 0, 0, 0).Padding(4.5, 7).Radius(radiusSm).
+		Background(p.Muted.Alpha(0.28)).Border(1, p.Border.Alpha(0.35)).
+		AlignItems(ui.Center).Wrap().GapX(4).GapY(3).Children(func() {
+		if mv.flowFromLead {
+			ui.Text(c, i18n.T("chat.crew.lead", "Lead")).FontSize(cvCrewText10).LineHeight(cvCrewLh10).
+				FontWeight(600).TextColor(p.MutedForeground).NoWrap()
+		}
+		for i := range mv.flow {
+			chip := &mv.flow[i]
+			if i > 0 || mv.flowFromLead {
+				if chip.arrow {
+					ui.Icon(c, cvciArrowRight).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.65)).Shrink(0)
+				} else {
+					ui.Text(c, "·").FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(600).TextColor(p.MutedForeground.Alpha(0.7)).NoWrap()
+				}
+			}
+			icSVG, icCol, spin := cvCrewStatusIcon(p, chip.status, false)
+			ui.Row(c).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
+				ic := ui.Icon(c, icSVG).Size(9.5, 9.5).TextColor(icCol).Shrink(0)
+				if spin {
+					cvCrewSpin(ic)
+				}
+				nameCol := p.Foreground.Alpha(0.88)
+				if chip.status == "failed" || chip.status == "cancelled" {
+					nameCol = cvCrewRed(p)
+				}
+				ui.Text(c, chip.name).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).
+					TextColor(nameCol).MaxLines(1).Ellipsis("…").MaxWidth(120)
 			})
+		}
+		if mv.flowMore > 0 {
+			ui.Text(c, "+"+strconv.Itoa(mv.flowMore)).FontSize(cvCrewText10).LineHeight(cvCrewLh10).
+				FontWeight(600).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
 		}
 	})
 }
 
-func cvCrewCount(c *ui.Context, p *theme.Palette, n, label string) {
+func cvCrewMissionStats(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
+	m := mv.m
+	ui.Row(c).Gap(10).Margin(6, 0, 0, 0).AlignItems(ui.Center).Wrap().Children(func() {
+		if m.Summary.ActiveRuns > 0 {
+			cvCrewCount(c, p, mv.nActive, i18n.T("chat.crew.running", "Running"), p.Foreground)
+		}
+		if m.Summary.CompletedRuns > 0 || (m.Summary.ActiveRuns == 0 && m.Summary.FailedRuns == 0) {
+			cvCrewCount(c, p, mv.nDone, i18n.T("chat.crew.completed", "Done"), p.Foreground)
+		}
+		if m.Summary.FailedRuns > 0 {
+			cvCrewCount(c, p, mv.nFailed, i18n.T("chat.crew.failed", "Failed"), cvCrewRed(p))
+		}
+		if len(mv.rows) > 0 {
+			cvCrewCount(c, p, mv.nSteps, i18n.T("chat.crew.run", "Run"), p.MutedForeground)
+		}
+	})
+}
+
+func cvCrewCount(c *ui.Context, p *theme.Palette, n, label string, numCol ui.Color) {
 	ui.Row(c).Gap(2.71).AlignItems(ui.Baseline).Children(func() {
-		ui.Text(c, n).FontSize(textXs).LineHeight(lhXs).FontWeight(600).FontFeatures("tnum").TextColor(p.Foreground)
+		ui.Text(c, n).FontSize(textXs).LineHeight(lhXs).FontWeight(600).FontFeatures("tnum").TextColor(numCol)
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	})
 }
 
-// cvCrewCard is one timeline entry: flat, hover is the only fill, and a
-// click anywhere jumps to the work.
-func (a *App) cvCrewCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, it *cvCrewItem, jumpLabel string) {
-	card := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Padding(4.875, 6.5).Margin(0, -6.5, 0, 0).Radius(cvCrewRadiusLg).Label(jumpLabel).Cursor(ui.CursorPointer)
-	if card.Hovered() {
-		card.Background(rowHover(p))
-	}
-	card.Transition(colorFade(hoverDuration))
-	jumped := false
-	muted7 := p.MutedForeground.Alpha(0.7)
-	card.Children(func() {
-		ui.Row(c).Height(iconBtn).AlignItems(ui.Center).Gap(6.5).Children(func() {
-			if it.handoff != nil {
-				ui.Icon(c, cvciGitBranch).Size(11.375, 11.375).TextColor(muted7)
+// cvCrewTreeRow draws one node in the delegation tree with quiet monochrome
+// vertical/horizontal branch connectors on the left and a unified card on the right.
+func (a *App) cvCrewTreeRow(c *ui.Context, p *theme.Palette, mv *cvCrewMV, row *cvCrewNode, jumpLabel string) {
+	railCol := p.Border.Alpha(0.85)
+	ui.Row(c.Key(row.key)).AlignItems(ui.Stretch).Children(func() {
+		// Ancestor guide columns (0 .. visualDepth-2) + immediate elbow column (visualDepth-1).
+		for k := 0; k < row.visualDepth; k++ {
+			col := ui.Box(c).Width(cvCrewIndentW).Shrink(0)
+			if k < row.visualDepth-1 {
+				if k < len(row.guides) && row.guides[k] {
+					col.Children(func() {
+						ui.Box(c).Absolute().Left(cvCrewRailX).Top(0).Bottom(-cvCrewRowGap).Width(1).Background(railCol)
+					})
+				}
 			} else {
-				var icon = cvciClock3
-				switch it.run.Status {
-				case "completed":
-					icon = cvciCheckCircle2
-				case "failed", "cancelled":
-					icon = cvciXCircle
-				case "running":
-					icon = cvciLoader2
-				}
-				ic := ui.Icon(c, icon).Size(11.375, 11.375).TextColor(muted7)
-				if it.run.Status == "running" {
-					cvCrewSpin(ic)
-				}
+				col.Children(func() {
+					v := ui.Box(c).Absolute().Left(cvCrewRailX).Top(0).Width(1).Background(railCol)
+					if row.railContinue {
+						v.Bottom(-cvCrewRowGap)
+					} else {
+						v.Height(cvCrewElbowY + 0.5)
+					}
+					ui.Box(c).Absolute().Left(cvCrewRailX).Top(cvCrewElbowY).Width(cvCrewIndentW - cvCrewRailX).Height(1).Background(railCol)
+				})
 			}
-			ui.Text(c, it.kicker).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).LetterSpacing(cvCrewTrack).TextColor(muted7)
-			ui.Box(c).Grow(1)
-			ui.Text(c, it.time).FontSize(cvCrewText11).LineHeight(cvCrewLh11).FontWeight(500).TextColor(muted7)
-			if cvCrewIconBtn(c, p, iconBtn, 9.75, 0.5, jumpLabel).Clicked() {
-				jumped = true
-			}
-		})
-		if it.handoff != nil {
-			ui.Row(c).Gap(6.5).AlignItems(ui.Center).Margin(4.875, 0, 0, 0).Children(func() {
-				ui.Text(c, it.verb).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
-				ui.Icon(c, cvciArrowRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
-				ui.Text(c, it.handoff.ToAgentName).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground)
-			})
-			cvCrewClamp(c, it.goal, textXs, 2, p.MutedForeground, 4.875)
-			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(3.25, 0, 0, 0).Children(func() {
-				ui.Text(c, it.writeBack).FontSize(cvCrewText11).LineHeight(cvCrewLh11).TextColor(p.MutedForeground)
-				ui.Text(c, "·").FontSize(cvCrewText11).LineHeight(cvCrewLh11).TextColor(p.MutedForeground)
-				ui.Text(c, it.status).FontSize(cvCrewText11).LineHeight(cvCrewLh11).TextColor(p.MutedForeground)
-			})
-			cvCrewClamp(c, it.deliverable, cvCrewText11, 2, p.MutedForeground, 4.875)
-			cvCrewClamp(c, it.result, cvCrewText11, 2, p.Foreground.Alpha(0.8), 4.875)
-			return
 		}
-		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(9.75).Margin(4.875, 0, 0, 0).Children(func() {
-			ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-				ui.Text(c, it.run.AgentName).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				ui.Text(c, it.mode).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(1.625, 0, 0, 0)
-			})
-			ui.Text(c, it.status).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(cvCrewTone(p, it.run.Status)).Shrink(0)
+
+		// Node's own status icon column + child drop rail when this node has nested children.
+		ui.Box(c).Width(cvCrewIndentW).Shrink(0).Children(func() {
+			icSVG, icCol, spin := cvCrewStatusIcon(p, row.rawStatus, row.kind == cvCrewNodeHandoff)
+			ic := ui.Icon(c, icSVG).Size(12, 12).TextColor(icCol).Absolute().Left(1.5).Top(cvCrewElbowY - 6)
+			if spin {
+				cvCrewSpin(ic)
+			}
+			if row.hasChildRail {
+				ui.Box(c).Absolute().Left(cvCrewRailX).Top(cvCrewElbowY + 8).Bottom(-cvCrewRowGap).Width(1).Background(railCol)
+			}
 		})
-		cvCrewClamp(c, it.input, textXs, 2, p.MutedForeground, 4.875)
-		cvCrewClamp(c, it.output, cvCrewText11, 3, p.Foreground.Alpha(0.8), 4.875)
+
+		a.cvCrewNodeCard(c, p, mv, row, jumpLabel)
 	})
-	if jumped || card.Clicked() {
-		a.cvCrewJump(mv.m, it.jump)
-	}
 }
 
-// cvCrewClamp is CrewRichText's clamped plain-text preview (leading-5).
-func cvCrewClamp(c *ui.Context, s string, size float32, lines int, col ui.Color, mt float32) {
+// cvCrewNodeCard is one unified paired (handoff+run), standalone-run, or
+// standalone-handoff card: header/summary jumps to the subagent card in chat
+// while the chevron toggles full details inline without closing or jumping.
+func (a *App) cvCrewNodeCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, row *cvCrewNode, jumpLabel string) {
+	expanded := a.cvCrewNodeOpen(row.key)
+
+	borderCol := p.Border.Alpha(0.45)
+	if row.rawStatus == "failed" || row.rawStatus == "cancelled" {
+		borderCol = cvCrewRed(p).Alpha(0.32)
+	} else if row.rawStatus == "running" || row.rawStatus == "accepted" {
+		borderCol = p.Foreground.Alpha(0.22)
+	}
+
+	frame := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Margin(0, 0, 0, 2).
+		Radius(cvCrewRadiusLg).Background(p.Muted.Alpha(0.18)).Border(1, borderCol).Clip()
+
+	frame.Children(func() {
+		head := ui.Column(c.Key("hd-"+row.key)).Padding(6, 8).Label(jumpLabel).Cursor(ui.CursorPointer)
+		if head.Hovered() {
+			head.Background(rowHover(p))
+		}
+		head.Transition(colorFade(hoverDuration))
+
+		var jumpBtn, toggleBtn ui.Element
+		head.Children(func() {
+			// Row 1: [Handoff tag] [From →] AgentName [L5]   ...   Status  [↗]  [▸]
+			ui.Row(c).Height(20).AlignItems(ui.Center).Gap(5).Children(func() {
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(4).Children(func() {
+					if row.kind == cvCrewNodeHandoff {
+						cvCrewTag(c, p, i18n.T("chat.crew.handoff", "Handoff"), false)
+					}
+					if row.fromLabel != "" {
+						ui.Text(c, row.fromLabel).FontSize(cvCrewText11).LineHeight(cvCrewLh11).
+							TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						ui.Icon(c, cvciArrowRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.65)).Shrink(0)
+					}
+					ui.Text(c, row.agentName).FontSize(textSm).LineHeight(lhSm).FontWeight(600).
+						TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					if row.depthBadge != "" {
+						cvCrewTag(c, p, row.depthBadge, true)
+					}
+				})
+
+				ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(3).Children(func() {
+					ui.Text(c, row.statusLabel).FontSize(cvCrewText10).LineHeight(cvCrewLh10).
+						FontWeight(500).TextColor(cvCrewTone(p, row.rawStatus)).NoWrap()
+					jumpBtn = cvCrewIconBtn(c, p, 20, 10.5, 0.55, jumpLabel)
+					if row.hasDetails {
+						lbl := i18n.T("chat.crew.showDetails", "Show details")
+						if expanded {
+							lbl = i18n.T("chat.crew.hideDetails", "Hide details")
+						}
+						tb := ui.ButtonBase(c.Key("tg-"+row.key)).Size(20, 20).Radius(radiusMd).
+							Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
+						fg := p.MutedForeground.Alpha(0.6)
+						if tb.Hovered() {
+							fg = p.Foreground
+							tb.Background(p.Muted.Alpha(0.55))
+						}
+						tb.Transition(colorFade(hoverDuration))
+						tb.Children(func() {
+							ch := ui.Icon(c, cvciChevronRight).Size(10.5, 10.5).TextColor(fg)
+							ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, 90*boolf(expanded), cvHarnessRotate, twDefault))
+						})
+						toggleBtn = tb
+					}
+				})
+			})
+
+			// Row 2: Mode · [writeBack]   <spacer>   Timestamp
+			if row.mode != "" || row.writeBack != "" || row.time != "" {
+				ui.Row(c).AlignItems(ui.Center).Gap(5).Margin(2.5, 0, 0, 0).Children(func() {
+					ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(5).Children(func() {
+						if row.mode != "" {
+							ui.Text(c, row.mode).FontSize(cvCrewText10).LineHeight(cvCrewLh10).
+								TextColor(p.MutedForeground.Alpha(0.85)).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						}
+						if row.writeBack != "" {
+							cvCrewTag(c, p, row.writeBack, true)
+						}
+					})
+					if row.time != "" {
+						ui.Text(c, row.time).FontSize(cvCrewText10).LineHeight(cvCrewLh10).
+							FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(0.65)).Shrink(0).NoWrap()
+					}
+				})
+			}
+
+			// Row 3: ONE concise goal/objective line (unclamped when expanded).
+			if row.goal != "" {
+				cvCrewPreviewText(c, row.goal, textXs, expanded, 2, p.MutedForeground, 4.5)
+			}
+
+			// Row 4: ONE deduplicated outcome/error preview with subtle left accent bar.
+			if row.outcome != "" {
+				barCol := p.Border.Alpha(0.9)
+				outCol := p.Foreground.Alpha(0.84)
+				switch row.rawStatus {
+				case "completed":
+					barCol = cvCrewGreen(p).Alpha(0.55)
+				case "failed", "cancelled":
+					barCol = cvCrewRed(p).Alpha(0.7)
+					outCol = cvCrewRed(p)
+				}
+				ui.Column(c).Margin(4.5, 0, 0, 0).Padding(1, 0, 1, 7).
+					BorderWidth(0, 0, 0, 2).BorderColor(barCol).Children(func() {
+					cvCrewPreviewText(c, row.outcome, cvCrewText11, expanded, 2, outCol, 0)
+				})
+			}
+		})
+
+		switch {
+		case toggleBtn.Valid() && toggleBtn.Clicked():
+			a.cvCrewToggleNode(row.key)
+		case jumpBtn.Valid() && jumpBtn.Clicked():
+			a.cvCrewJump(mv.m, row.jump)
+		case head.Clicked():
+			a.cvCrewJump(mv.m, row.jump)
+		}
+
+		// Expanded details drawer: extra fields only (deliverable, distinct input, model, artifacts).
+		hasDrawer := row.deliverable != "" || row.inputDetail != "" || row.model != "" || row.artifacts != ""
+		if hasDrawer {
+			a.cvHarnessCollapse(c, "nd:"+row.key, expanded, func() {
+				ui.Column(c).Padding(6, 8, 7, 8).Gap(5).
+					BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
+					if row.deliverable != "" {
+						cvCrewDetailField(c, p, i18n.T("chat.crew.deliverable", "Deliverable"), row.deliverable, false)
+					}
+					if row.inputDetail != "" {
+						cvCrewDetailField(c, p, i18n.T("chat.crew.input", "Input"), row.inputDetail, false)
+					}
+					if row.artifacts != "" {
+						cvCrewDetailField(c, p, i18n.T("chat.crew.artifacts", "Artifacts"), row.artifacts, true)
+					}
+					if row.model != "" {
+						cvCrewDetailField(c, p, i18n.T("chat.crew.model", "Model"), row.model, true)
+					}
+				})
+			})
+		}
+	})
+}
+
+func cvCrewTag(c *ui.Context, p *theme.Palette, text string, mono bool) {
+	ui.Row(c).Shrink(0).Padding(1, 4.5).Radius(radiusXs).Background(p.Muted.Alpha(0.55)).Children(func() {
+		t := ui.Text(c, text).FontSize(cvCrewText10).LineHeight(cvCrewLh10).FontWeight(500).
+			TextColor(p.MutedForeground).NoWrap()
+		if mono {
+			t.Font(theme.FontMono)
+		}
+	})
+}
+
+func cvCrewDetailField(c *ui.Context, p *theme.Palette, label, val string, mono bool) {
+	ui.Column(c).Gap(1.5).Children(func() {
+		ui.Text(c, label).FontSize(cvCrewText10).LineHeight(cvCrewLh10).FontWeight(600).
+			TextColor(p.MutedForeground.Alpha(0.75))
+		t := ui.Text(c, val).FontSize(cvCrewText11).LineHeight(cvCrewLh5 / cvCrewText11).
+			TextColor(p.Foreground.Alpha(0.82)).Wrap()
+		if mono {
+			t.Font(theme.FontMono)
+		}
+	})
+}
+
+func cvCrewPreviewText(c *ui.Context, s string, size float32, expanded bool, maxLines int, col ui.Color, mt float32) {
 	if s == "" {
 		return
 	}
-	ui.Text(c, s).FontSize(size).LineHeight(cvCrewLh5/size).TextColor(col).MaxLines(lines).Ellipsis("…").Margin(mt, 0, 0, 0)
+	t := ui.Text(c, s).FontSize(size).LineHeight(cvCrewLh5/size).TextColor(col).Margin(mt, 0, 0, 0)
+	if expanded {
+		t.Wrap()
+	} else {
+		t.MaxLines(maxLines).Ellipsis("…")
+	}
 }
 
 // cvCrewTrim is a string's first n runes (grade.feedback.slice(0, 100)).

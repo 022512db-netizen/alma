@@ -524,7 +524,20 @@
             "evaluating": "评估中",
             "iterating": "迭代中",
             "harnessMode": "冲刺编排",
-            "jumpToWork": "跳转到工作现场"
+            "jumpToWork": "跳转到工作现场",
+            "lead": "主控",
+            "statusCompleted": "已完成",
+            "statusPending": "待执行",
+            "queued": "排队中",
+            "cancelled": "已取消",
+            "blocked": "已阻塞",
+            "input": "任务输入",
+            "model": "模型",
+            "artifacts": "引用产物",
+            "showDetails": "展开详情",
+            "hideDetails": "收起详情",
+            "expandMission": "展开任务",
+            "collapseMission": "收起任务"
         },
         "messageMenu": {
             "copy": "复制",

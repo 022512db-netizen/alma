@@ -525,7 +525,20 @@
             "evaluating": "Evaluating",
             "iterating": "Iterating",
             "harnessMode": "Sprint Harness",
-            "jumpToWork": "View in thread"
+            "jumpToWork": "View in thread",
+            "lead": "Lead",
+            "statusCompleted": "Completed",
+            "statusPending": "Pending",
+            "queued": "Queued",
+            "cancelled": "Cancelled",
+            "blocked": "Blocked",
+            "input": "Input",
+            "model": "Model",
+            "artifacts": "Artifacts",
+            "showDetails": "Show details",
+            "hideDetails": "Hide details",
+            "expandMission": "Expand mission",
+            "collapseMission": "Collapse mission"
         },
         "messageMenu": {
             "copy": "Copy",

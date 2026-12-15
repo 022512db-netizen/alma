@@ -51,28 +51,33 @@ type CVCrewRun struct {
 	ParentRunID        string `json:"parentRunId"`
 	SpawnedByHandoffID string `json:"spawnedByHandoffId"`
 	ExecutionMode      string `json:"executionMode"`
+	Model              string `json:"model"`
 	Status             string `json:"status"` // queued | running | completed | failed | cancelled
 	InputSummary       string `json:"inputSummary"`
 	OutputSummary      string `json:"outputSummary"`
 	SprintID           string `json:"sprintId"`
 	AttemptNumber      int    `json:"attemptNumber"`
 	CreatedAt          string `json:"createdAt"`
+	UpdatedAt          string `json:"updatedAt"`
 }
 
 // CVCrewHandoff is AgentHandoffRecord.
 type CVCrewHandoff struct {
 	ID          string `json:"id"`
 	FromRunID   string `json:"fromRunId"`
+	ToAgentID   string `json:"toAgentId"`
 	ToAgentName string `json:"toAgentName"`
 	ToRunID     string `json:"toRunId"`
 	Status      string `json:"status"`
 	Packet      struct {
-		Goal        string `json:"goal"`
-		Deliverable string `json:"deliverable"`
-		WriteBack   string `json:"writeBack"`
+		Goal         string   `json:"goal"`
+		Deliverable  string   `json:"deliverable"`
+		WriteBack    string   `json:"writeBack"`
+		ArtifactRefs []string `json:"artifactRefs"`
 	} `json:"packet"`
 	ResultSummary string `json:"resultSummary"`
 	CreatedAt     string `json:"createdAt"`
+	UpdatedAt     string `json:"updatedAt"`
 }
 
 // CVHarnessSprint is MissionSprintRecord.
