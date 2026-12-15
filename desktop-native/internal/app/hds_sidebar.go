@@ -1745,8 +1745,20 @@ func hdsRowStatus(cv herdr.Conversation) herdr.AgentStatus {
 	return cv.Pane.AgentStatus
 }
 
+// hdsRowFold adds an inline fold chevron to an hdsRow (for Legion commanders
+// and multi-level nested agents).
+type hdsRowFold struct {
+	open    bool
+	tip     string
+	onClick func()
+}
+
 // hdsRow is ConversationRow.
 func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64) ui.Element {
+	return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, nil)
+}
+
+func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold) ui.Element {
 	s := &a.hds
 	task := herdr.LatestTask(cv.Pane, cv.Title)
 	// A search found it by what it said: the words around the match stand
@@ -1846,6 +1858,29 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
 		}
 		var lit *sbLit // the torch lights the row's icons with its title
+		if fold != nil {
+			cb := ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
+			if twoLine {
+				cb.Margin(2.5, 0, 0, 0)
+			}
+			cb.Children(func() {
+				rot := float32(-90)
+				if fold.open {
+					rot = 0
+				}
+				sz := w3Num(11, 12)
+				ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg.Alpha(.65))
+				if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
+					ic.Rotate(rot)
+				}
+			})
+			if cb.Clicked() {
+				actClicked = true
+				if fold.onClick != nil {
+					fold.onClick()
+				}
+			}
+		}
 		m := hdsAgentMark(c, p, agent, true, !active)
 		if twoLine {
 			m.Margin(4.5, 0, 0, 0)

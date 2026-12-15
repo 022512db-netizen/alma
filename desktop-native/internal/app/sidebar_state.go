@@ -153,6 +153,7 @@ type sbProjKey struct {
 	current  string
 	settings int
 	rev      int
+	leadVer  int
 	minute   int64
 	filt     uint64 // sb_filter.go
 }

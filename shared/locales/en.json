@@ -7490,6 +7490,12 @@
             "rev": "Reviewer",
             "sco": "Scout"
         },
+        "nest": {
+            "showAgents": "Show squad agents",
+            "hideAgents": "Hide squad agents",
+            "showSessions": "Show sub-sessions",
+            "hideSessions": "Hide sub-sessions"
+        },
         "fromBarracks": "From barracks",
         "fromBarracksEmpty": "Everyone in the barracks is already in this squad.",
         "formationLabel": "Formation",

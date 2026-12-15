@@ -63,6 +63,7 @@ const (
 	sbPKIdleFold    // ux25_idleproj.go
 	sbPKAdd         // the Add Project row at the list's end
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
+	sbPKLgRow       // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
 // sbProjItem is one row of the flattened, virtualized list.
@@ -79,6 +80,7 @@ type sbProjItem struct {
 	ago       string     // sbPKRow: the short time at the line's end (sbShortAgo)
 	last      bool       // the project's last item: .nav-sub's margin under it
 	nest      sbNestMark // sbPKRow: under its source, or the source of rows under it (fork_nest.go)
+	lgRow     lgFlatRow  // sbPKLgRow: 2-level Legion row
 	tg        *sbThreadGroup
 	tgCount   int
 	tgMembers []int
@@ -596,7 +598,7 @@ func sbParseChronologyFast(b []byte, out *sbChronology) bool {
 // change.
 func (a *App) sbProjBuild() {
 	s := &a.sb
-	k := sbProjKey{vis: a.sbVisKeyNow(), ws: len(s.workspaces), current: a.current, settings: s.settingsVer, rev: s.proj.rev, minute: time.Now().Unix() / 60, filt: a.sbFilterSig()}
+	k := sbProjKey{vis: a.sbVisKeyNow(), ws: len(s.workspaces), current: a.current, settings: s.settingsVer, rev: s.proj.rev, leadVer: a.leadHub().allVer, minute: time.Now().Unix() / 60, filt: a.sbFilterSig()}
 	if k == s.projKey && s.projItems != nil {
 		return
 	}
@@ -658,16 +660,59 @@ func (a *App) sbProjBuild() {
 	}
 	var uncat []int
 	src := a.sbProjSources()
+	// Keep nested lead/legion/fork threads in their commander's workspace group
+	// so a squad member never splits into Uncategorized or another project.
+	nestParent := a.sbNestParents()
+	var lgGroup map[string]string
+	if lgIdx := a.lgNestIndex(src); lgIdx != nil {
+		lgGroup = lgIdx.groupOf
+	}
+	inSrc := map[string]bool{}
+	threadByID := map[string]*api.Thread{}
+	if len(nestParent) > 0 || len(lgGroup) > 0 {
+		inSrc = make(map[string]bool, len(src))
+		threadByID = make(map[string]*api.Thread, len(src))
+		for _, ti := range src {
+			if t := a.sbThread(ti); t != nil {
+				inSrc[t.ID] = true
+				threadByID[t.ID] = t
+			}
+		}
+	}
+	// For Herdr-commanded Legion ops, keep all Alma members in the first member's workspace.
+	lgGroupWs := map[string]*string{}
+	if len(lgGroup) > 0 {
+		for _, ti := range src {
+			t := a.sbThread(ti)
+			if t == nil {
+				continue
+			}
+			if g := lgGroup[t.ID]; g != "" && strings.HasPrefix(g, "lgcmd:") {
+				if _, ok := lgGroupWs[g]; !ok && t.WorkspaceID != nil {
+					lgGroupWs[g] = t.WorkspaceID
+				}
+			}
+		}
+	}
 	updated := make([]int64, len(a.threads)+len(s.mo.ghosts))
 	for _, ti := range src {
 		t := a.sbThread(ti)
 		updated[ti] = sbParseTime(t.UpdatedAt).UnixMilli()
-		if t.WorkspaceID != nil && hidden(*t.WorkspaceID) {
+		wsIDPtr := t.WorkspaceID
+		if len(inSrc) > 0 {
+			rk := a.sbTreeRoot(t.ID, nestParent, inSrc, lgGroup)
+			if rt := threadByID[rk]; rt != nil && rt != t {
+				wsIDPtr = rt.WorkspaceID
+			} else if w, ok := lgGroupWs[rk]; ok {
+				wsIDPtr = w
+			}
+		}
+		if wsIDPtr != nil && hidden(*wsIDPtr) {
 			continue
 		}
 		var ws *api.Workspace
-		if t.WorkspaceID != nil {
-			ws = byID[*t.WorkspaceID]
+		if wsIDPtr != nil {
+			ws = byID[*wsIDPtr]
 		}
 		if ws == nil {
 			uncat = append(uncat, ti)
@@ -819,17 +864,93 @@ func (a *App) sbProjBuild() {
 		}
 		revealed := s.projRevealed[g.id]
 		clear(marks)
-		list := a.sbNestList(g.threads, true, marks) // fork_nest.go: forks under their source
-		nrow := func(ti, k int) sbProjItem {
-			it := row(gi, ti, k)
-			it.nest = marks[a.sbThread(ti).ID]
-			return it
+		flat := a.sbExpandTree(g.threads, true, false)
+		hasLg := false
+		for _, fr := range flat {
+			if fr.kind != lgFlatThread {
+				hasLg = true
+				break
+			}
 		}
-		wsID := ""
-		if g.ws != nil {
-			wsID = g.ws.ID
+		if !hasLg {
+			list := make([]int, 0, len(flat))
+			for _, fr := range flat {
+				list = append(list, fr.rowIdx)
+				if fr.depth > 0 || fr.kids > 0 {
+					if t := a.sbThread(fr.rowIdx); t != nil {
+						marks[t.ID] = sbNestMark{fr.depth, fr.kids}
+					}
+				}
+			}
+			nrow := func(ti, k int) sbProjItem {
+				it := row(gi, ti, k)
+				it.nest = marks[a.sbThread(ti).ID]
+				return it
+			}
+			wsID := ""
+			if g.ws != nil {
+				wsID = g.ws.ID
+			}
+			items = a.sbProjEmitGrouped(items, gi, g.id, wsID, list, recentN, revealed, nrow)
+			continue
 		}
-		items = a.sbProjEmitGrouped(items, gi, g.id, wsID, list, recentN, revealed, nrow)
+		// Emit 2-level Legion rows alongside regular project threads.
+		topCount := 0
+		for _, fr := range flat {
+			if fr.depth == 0 {
+				topCount++
+			}
+		}
+		folds := topCount > recentN
+		emitFlat := func(fr lgFlatRow, k int) {
+			if fr.kind == lgFlatThread {
+				it := row(gi, fr.rowIdx, k)
+				it.nest = sbNestMark{fr.depth, fr.kids}
+				items = append(items, it)
+				return
+			}
+			var keyID string
+			switch fr.kind {
+			case lgFlatCmd:
+				keyID = "lgcmd:" + fr.tree.LeadRef
+			case lgFlatAgent:
+				keyID = "lgag:" + fr.agent.Key
+			case lgFlatHerdr:
+				keyID = "lgh:" + fr.session.Ref
+			}
+			items = append(items, sbProjItem{
+				key:   sbProjItemKey{sbPKLgRow, keyID},
+				kind:  sbPKLgRow,
+				g:     gi,
+				idx:   k,
+				lgRow: fr,
+			})
+		}
+		if folds && !revealed {
+			seenTop := 0
+			hiddenTop := 0
+			inHidden := false
+			for k, fr := range flat {
+				if fr.depth == 0 {
+					seenTop++
+					inHidden = seenTop > recentN
+					if inHidden {
+						hiddenTop++
+					}
+				}
+				if !inHidden || (fr.kind == lgFlatThread && a.sbThread(fr.rowIdx).ID == a.current) {
+					emitFlat(fr, k)
+				}
+			}
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: hiddenTop})
+			continue
+		}
+		for k, fr := range flat {
+			emitFlat(fr, k)
+		}
+		if folds {
+			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
+		}
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
@@ -1410,6 +1531,23 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
 			a.sbThreadGroupHeader(c, p, "ptg:"+g.id+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
+		})
+	case sbPKLgRow:
+		leftPad := w3Num(sbNavSubInset, 26)
+		box := ui.Box(c.Key(it.key)).Padding(0, 0, sbLastGap(it), leftPad)
+		a.sbProjMotion(c, box, it, g.id)
+		box.Children(func() {
+			sbNavSubRule(c, p, it)
+			rowGap := w3Num(6, 4.875)
+			ind := leadNestIndent(it.lgRow.depth, rowGap)
+			switch it.lgRow.kind {
+			case lgFlatCmd:
+				a.lgCmdRow(c, p, it.lgRow.tree, ind)
+			case lgFlatAgent:
+				a.lgAgentRow(c, p, it.lgRow.agent, ind)
+			case lgFlatHerdr:
+				a.lgHerdrSessionRow(c, p, it.lgRow.session, ind)
+			}
 		})
 	case sbPKRow:
 		t := a.sbThread(it.ti)

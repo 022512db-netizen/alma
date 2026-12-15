@@ -997,10 +997,25 @@ func (s *Service) All(ctx context.Context) *jsonx.Object {
 		// The threads' refs, oldest first: a sidebar files them under the lead.
 		stableSort(kids, func(a, b *childRec) bool { return a.N < b.N })
 		refs := make([]any, len(kids))
+		items := make([]any, len(kids))
 		for i, c := range kids {
 			refs[i] = c.Ref
+			kind := "alma"
+			if p := ParseRef(c.Ref); p != nil {
+				kind = p.Kind
+			}
+			it := jsonx.NewObject()
+			it.Set("ref", c.Ref)
+			it.Set("n", c.N)
+			it.Set("agent", c.Agent)
+			it.Set("kind", kind)
+			it.Set("title", s.followTitle(ctx, c.Ref, c.Title))
+			it.Set("state", s.stateOr(c, "idle"))
+			it.Set("open", openOf(c.Ref, c.Computer))
+			items[i] = it
 		}
 		o.Set("children", refs)
+		o.Set("childItems", items)
 		out = append(out, o)
 	}
 	r := jsonx.NewObject()

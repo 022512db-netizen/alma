@@ -82,7 +82,9 @@ func (a *App) inboxWorking(id string, now time.Time) bool {
 	return ok && now.Before(until)
 }
 
-// inboxSplit parts the rows into the Working group and the rest.
+// inboxSplit parts the rows into the Working group and the rest, keeping
+// nested lead/legion/fork trees united so a running member never detaches
+// from its commander as a standalone row.
 func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	st := &inbox
 	if !st.read {
@@ -98,34 +100,125 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	work, rest = st.work[:0], st.rest[:0]
 	st.extra = 0
 	next := map[string]bool{}
-	for _, ri := range rows {
-		if ri < 0 || ri >= len(a.threads) { // a ghost: a deleted row lifting away
-			rest = append(rest, ri)
-			continue
-		}
-		id := a.threads[ri].ID
-		if st.folded[id] && !a.generating[id] {
-			if _, ok := st.held[id]; !ok {
-				st.held[id] = now.Add(inboxHold)
-				a.inboxWake()
+
+	parent := a.sbNestParents()
+	var lgGroup map[string]string
+	if idx := a.lgNestIndex(rows); idx != nil {
+		lgGroup = idx.groupOf
+	}
+	grouped := len(parent) > 0 || len(lgGroup) > 0
+
+	if !grouped {
+		for _, ri := range rows {
+			if ri < 0 || ri >= len(a.threads) { // a ghost: a deleted row lifting away
+				rest = append(rest, ri)
+				continue
 			}
-		} else if a.generating[id] {
-			delete(st.held, id)
-		}
-		if a.inboxFolds(id, now) {
-			work = append(work, ri)
-			next[id] = true
-		} else if id == a.current && a.inboxWorking(id, now) {
-			if st.open || st.shut == id {
-				work = append(work, ri) // expanded: it stays where it was opened
+			id := a.threads[ri].ID
+			if st.folded[id] && !a.generating[id] {
+				if _, ok := st.held[id]; !ok {
+					st.held[id] = now.Add(inboxHold)
+					a.inboxWake()
+				}
+			} else if a.generating[id] {
+				delete(st.held, id)
+			}
+			if a.inboxFolds(id, now) {
+				work = append(work, ri)
+				next[id] = true
+			} else if id == a.current && a.inboxWorking(id, now) {
+				if st.open || st.shut == id {
+					work = append(work, ri) // expanded: it stays where it was opened
+				} else {
+					rest = append(rest, ri)
+					st.extra++
+				}
 			} else {
 				rest = append(rest, ri)
-				st.extra++
 			}
-		} else {
-			rest = append(rest, ri)
+		}
+	} else {
+		inRows := make(map[string]bool, len(rows))
+		for _, ri := range rows {
+			if ri >= 0 && ri < len(a.threads) {
+				id := a.threads[ri].ID
+				inRows[id] = true
+				if st.folded[id] && !a.generating[id] {
+					if _, ok := st.held[id]; !ok {
+						st.held[id] = now.Add(inboxHold)
+						a.inboxWake()
+					}
+				} else if a.generating[id] {
+					delete(st.held, id)
+				}
+			}
+		}
+		type treeAgg struct {
+			anyWork    bool
+			anyNeed    bool
+			hasCurrent bool
+		}
+		agg := make(map[string]*treeAgg, len(rows))
+		rootOf := make(map[string]string, len(rows))
+		for _, ri := range rows {
+			if ri < 0 || ri >= len(a.threads) {
+				continue
+			}
+			id := a.threads[ri].ID
+			rk := a.sbTreeRoot(id, parent, inRows, lgGroup)
+			rootOf[id] = rk
+			g := agg[rk]
+			if g == nil {
+				g = &treeAgg{}
+				agg[rk] = g
+			}
+			if id == a.current {
+				g.hasCurrent = true
+			}
+			if sbWaitingCounts != nil {
+				if ap, q := sbWaitingCounts(a, id); ap > 0 || q > 0 {
+					g.anyNeed = true
+				}
+			}
+			if a.ux26Failed(id) {
+				g.anyNeed = true
+			}
+			if a.inboxWorking(id, now) {
+				g.anyWork = true
+			}
+		}
+		foldTree := make(map[string]bool, len(agg))
+		for rk, g := range agg {
+			if !g.anyWork || g.anyNeed {
+				continue
+			}
+			if g.hasCurrent {
+				if st.open || (a.current != "" && st.shut == a.current) {
+					foldTree[rk] = true
+				} else {
+					st.extra++
+				}
+				continue
+			}
+			foldTree[rk] = true
+		}
+		for _, ri := range rows {
+			if ri < 0 || ri >= len(a.threads) {
+				rest = append(rest, ri)
+				continue
+			}
+			id := a.threads[ri].ID
+			if foldTree[rootOf[id]] {
+				work = append(work, ri)
+				if a.inboxWorking(id, now) {
+					next[id] = true
+				}
+			} else {
+				rest = append(rest, ri)
+			}
 		}
 	}
+
 	for id, until := range st.held {
 		if !now.Before(until) || !next[id] {
 			delete(st.held, id)

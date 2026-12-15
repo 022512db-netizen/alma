@@ -7418,6 +7418,12 @@
             "rev": "査閲官",
             "sco": "斥候"
         },
+        "nest": {
+            "showAgents": "配下のエージェントを表示",
+            "hideAgents": "配下のエージェントを折りたたむ",
+            "showSessions": "サブセッションを表示",
+            "hideSessions": "サブセッションを折りたたむ"
+        },
         "fromBarracks": "兵舎から追加",
         "fromBarracksEmpty": "兵舎の全員がすでにこの小隊にいます。",
         "formationLabel": "陣形",

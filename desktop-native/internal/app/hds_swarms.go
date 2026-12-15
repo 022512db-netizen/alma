@@ -180,6 +180,35 @@ func hdsLeadTeams(all map[string]api.LeadSummary, hostID string) []hdsSwarmTeam 
 	return out
 }
 
+// hdsLegionTeams extracts herdr commander → herdr member teams directly from
+// Legion ops so members nest even before /api/lead/all refreshes.
+func hdsLegionTeams(ops map[string]api.LegionOp, hostID string) []hdsSwarmTeam {
+	if len(ops) == 0 {
+		return nil
+	}
+	refs := make([]string, 0, len(ops))
+	for ref := range ops {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	var out []hdsSwarmTeam
+	for _, ref := range refs {
+		host, lead := hdsLeadPane(ref)
+		if lead == "" || host != hostID {
+			continue
+		}
+		t := hdsSwarmTeam{Lead: lead}
+		for _, m := range ops[ref].Members {
+			if h, p := hdsLeadPane(m.Ref); p != "" && p != lead && h == hostID {
+				t.Panes = append(t.Panes, p)
+			}
+		}
+		if len(t.Panes) > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 // hdsLeadPane is a herdr ref's computer and pane: herdr:<pane> is this
 // computer's, herdr:<computerId>/<pane> another's. An Alma ref has none.
 func hdsLeadPane(ref string) (host, pane string) {
@@ -238,7 +267,9 @@ func (a *App) hdsConversations(sel hdsSel, act *herdr.ActivityState, pid string)
 		if h := a.hds.swarms[sel.Host.ID]; h != nil {
 			teams = append(teams, h.teams...)
 		}
-		teams = append(teams, hdsLeadTeams(a.leadHub().all, sel.Host.ID)...)
+		lh := a.leadHub()
+		teams = append(teams, hdsLeadTeams(lh.all, sel.Host.ID)...)
+		teams = append(teams, hdsLegionTeams(lh.legionOps, sel.Host.ID)...)
 	}
 	var under map[string]string
 	if len(teams) > 0 {

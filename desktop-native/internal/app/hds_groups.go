@@ -397,10 +397,35 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 		hostID = sel.Host.ID
 	}
 	blocks := hdsGroupUnits(units, a.hdsTabGroups(hostID))
+	almaOwners := a.hdsAlmaLegionOwners(snap, hostID)
+	var almaUnits map[string][]hdsUnit
+	if len(almaOwners) > 0 {
+		for _, blk := range blocks {
+			if blk.Group != nil {
+				continue
+			}
+			u := blk.Units[0]
+			if tree := almaOwners[u.Lead.Tab.ID]; tree != nil {
+				if almaUnits == nil {
+					almaUnits = map[string][]hdsUnit{}
+				}
+				almaUnits[tree.LeadRef] = append(almaUnits[tree.LeadRef], u)
+			}
+		}
+	}
+	emittedAlma := map[string]bool{}
 	for _, blk := range blocks {
 		blk := blk
 		if blk.Group == nil {
 			u := blk.Units[0]
+			if tree := almaOwners[u.Lead.Tab.ID]; tree != nil && len(almaUnits[tree.LeadRef]) > 0 {
+				if emittedAlma[tree.LeadRef] {
+					continue
+				}
+				emittedAlma[tree.LeadRef] = true
+				a.hdsRenderAlmaLegionBlock(c, p, sel, keyPrefix, tree, almaUnits[tree.LeadRef], showProject, activeTab, now, dim, trackRowAt)
+				continue
+			}
 			id := u.Lead.RowID()
 			space := ""
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
@@ -419,6 +444,60 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 		}
 		a.hdsRenderGroupBlock(c, p, sel, keyPrefix, blk, showProject, activeTab, now, dim, trackRowAt)
 	}
+}
+
+// hdsRenderAlmaLegionBlock renders all Herdr member units belonging to an
+// Alma-commanded Legion under one collapsible Commander row → Level-1 Agents →
+// Level-2 Sub-sessions.
+func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsSel, keyPrefix string, tree *lgNestTree, units []hdsUnit, showProject bool, activeTab string, now int64, dim bool, trackRowAt bool) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	hostID := ""
+	if sel.Host != nil {
+		hostID = sel.Host.ID
+	}
+	var allRows []herdr.Conversation
+	for _, u := range units {
+		allRows = append(allRows, u.rows()...)
+	}
+	groups := a.hdsMatchLegionKids(tree, allRows, hostID, activeTab)
+	if len(groups) == 0 {
+		return
+	}
+	status := hdsGroupStatus(units)
+	cmdOpen := !a.lgFolded(tree.FoldKey, true)
+	one := func(cv herdr.Conversation) ui.Element {
+		muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
+		space := ""
+		if w := snap.FindWorkspace(cv.Tab.WorkspaceID); w != nil {
+			space = w.Title()
+		}
+		active := cv.RowID() == activeTab
+		row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
+		if dim {
+			op := float32(.55)
+			if active || row.Hovered() {
+				op = 1
+			}
+			if op = fadeValue(row, hdsDimKey{}, op, 150*time.Millisecond); op < 1 {
+				row.Opacity(op)
+			}
+		}
+		return row
+	}
+	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(hdsItem())
+	if trackRowAt && len(units) > 0 {
+		if r := el.LayoutBounds(); r.H > 0 {
+			s.rowAt[units[0].Lead.RowID()] = r.Y
+		}
+	}
+	el.Children(func() {
+		head, toggled := a.hdsLegionAlmaCmdHeader(c, p, tree, cmdOpen, status, len(groups))
+		if toggled {
+			a.lgToggleFold(tree.FoldKey, true)
+		}
+		a.hdsRenderLegionGroups(c, p, head, groups, cmdOpen, activeTab, one)
+	})
 }
 
 func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, keyPrefix string, blk hdsListBlock, showProject bool, activeTab string, now int64, dim bool, trackRowAt bool) {

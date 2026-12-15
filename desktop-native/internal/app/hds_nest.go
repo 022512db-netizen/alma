@@ -262,9 +262,9 @@ func hdsKidsShown(kids []herdr.Conversation, activeTab string, open bool) (shown
 // lead's row.
 func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit, space string, showProject bool, activeTab string, now int64, dim bool) ui.Element {
 	muted := sel.State.MutedTabs[u.Lead.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[u.Lead.Tab.WorkspaceID])
-	one := func(cv herdr.Conversation) ui.Element {
+	oneFold := func(cv herdr.Conversation, fold *hdsRowFold) ui.Element {
 		active := cv.RowID() == activeTab
-		row := a.hdsRow(c, p, sel, cv, space, showProject, active, muted, now)
+		row := a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, fold)
 		if dim {
 			op := float32(.55)
 			if active || row.Hovered() {
@@ -276,6 +276,79 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		}
 		return row
 	}
+	one := func(cv herdr.Conversation) ui.Element { return oneFold(cv, nil) }
+
+	// 2-level Legion folding for a Herdr commander: Commander → Member Agents → Sub-sessions.
+	if sel.Host != nil && u.Lead.Pane.ID != "" {
+		leadRef := leadHerdrRef(sel.Host.ID, sel.Host.ID != herdr.LocalHostID, u.Lead.Pane.ID)
+		if tree := a.lgNestTreeFor(leadRef, nil); tree != nil {
+			if groups := a.hdsMatchLegionKids(tree, u.Kids, sel.Host.ID, activeTab); len(groups) > 0 {
+				cmdOpen := !a.lgFolded(tree.FoldKey, true)
+				tip := i18n.T("legion.nest.showAgents", "Show squad agents")
+				if cmdOpen {
+					tip = i18n.T("legion.nest.hideAgents", "Hide squad agents")
+				}
+				lead := oneFold(u.Lead, &hdsRowFold{
+					open:    cmdOpen,
+					tip:     tip,
+					onClick: func() { a.lgToggleFold(tree.FoldKey, true) },
+				})
+				a.hdsRenderLegionGroups(c, p, lead, groups, cmdOpen, activeTab, one)
+				return lead
+			}
+		}
+	}
+
+	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on w.
+	if topKids, subByParent := hdsUnitDirectTree(u); len(subByParent) > 0 {
+		lead := one(u.Lead)
+		for i, k := range topKids {
+			k := k
+			above := float32(0)
+			if i == 0 {
+				above = hdsLinkAbove(lead)
+			}
+			last := i == len(topKids)-1
+			subs := subByParent[k.RowID()]
+			ui.Column(c.Key("kid:"+k.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+				hdsKidLink(c, p, above, last)
+				if len(subs) == 0 {
+					one(k)
+					return
+				}
+				subKey := "hdsub:" + k.RowID()
+				subOpen := !a.lgFolded(subKey, false)
+				tip := i18n.T("legion.nest.showSessions", "Show sub-sessions")
+				if subOpen {
+					tip = i18n.T("legion.nest.hideSessions", "Hide sub-sessions")
+				}
+				parentEl := oneFold(k, &hdsRowFold{
+					open:    subOpen,
+					tip:     tip,
+					onClick: func() { a.lgToggleFold(subKey, false) },
+				})
+				var visSubs []herdr.Conversation
+				for _, sub := range subs {
+					if subOpen || (activeTab != "" && sub.RowID() == activeTab) || hdsRowStatus(sub) == herdr.StatusBlocked {
+						visSubs = append(visSubs, sub)
+					}
+				}
+				for j, sub := range visSubs {
+					sub := sub
+					subAbove := float32(0)
+					if j == 0 {
+						subAbove = hdsLinkAbove(parentEl)
+					}
+					ui.Column(c.Key("sub:"+sub.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+						hdsKidLink(c, p, subAbove, j == len(visSubs)-1)
+						one(sub)
+					})
+				}
+			})
+		}
+		return lead
+	}
+
 	lead := one(u.Lead)
 	foldKey := u.Lead.RowID()
 	open := a.hds.kidsOpen[foldKey]
@@ -316,6 +389,72 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		})
 	}
 	return lead
+}
+
+// hdsRenderLegionGroups renders Level-1 Legion member agents and their Level-2
+// sub-sessions (both Herdr panes and Alma threads) under leadEl.
+func (a *App) hdsRenderLegionGroups(c *ui.Context, p *theme.Palette, leadEl ui.Element, groups []hdsLegionGroup, cmdOpen bool, activeTab string, one func(herdr.Conversation) ui.Element) {
+	var vis []hdsLegionGroup
+	for _, g := range groups {
+		if cmdOpen || g.Active || g.Status == herdr.StatusBlocked {
+			vis = append(vis, g)
+		}
+	}
+	for i, g := range vis {
+		g := g
+		above := float32(0)
+		if i == 0 {
+			above = hdsLinkAbove(leadEl)
+		}
+		last := i == len(vis)-1
+		ui.Column(c.Key("lgag:"+g.Agent.Key)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+			hdsKidLink(c, p, above, last)
+			agOpen := !a.lgFolded(g.Agent.Key, true)
+			if a.hdsLegionAgentRow(c, p, g.Agent, agOpen, len(g.Panes)+len(g.Almas), g.Status) {
+				a.lgToggleFold(g.Agent.Key, true)
+			}
+			var visPanes []herdr.Conversation
+			for _, cv := range g.Panes {
+				if agOpen || (activeTab != "" && cv.RowID() == activeTab) || hdsRowStatus(cv) == herdr.StatusBlocked {
+					visPanes = append(visPanes, cv)
+				}
+			}
+			var visAlmas []lgNestSession
+			for _, s := range g.Almas {
+				if agOpen || (a.current != "" && s.ThreadID == a.current) || s.State == "needs_you" {
+					visAlmas = append(visAlmas, s)
+				}
+			}
+			total := len(visPanes) + len(visAlmas)
+			idx := 0
+			for _, cv := range visPanes {
+				cv := cv
+				subAbove := float32(0)
+				if idx == 0 {
+					subAbove = 6
+				}
+				isLast := idx == total-1
+				idx++
+				ui.Column(c.Key("lgsess:"+cv.RowID())).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+					hdsKidLink(c, p, subAbove, isLast)
+					one(cv)
+				})
+			}
+			for _, s := range visAlmas {
+				s := s
+				subAbove := float32(0)
+				if idx == 0 {
+					subAbove = 6
+				}
+				isLast := idx == total-1
+				idx++
+				ui.Column(c.Key("lgsess:"+s.Ref)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem()).Children(func() {
+					hdsKidLink(c, p, subAbove, isLast)
+					a.hdsLegionAlmaRow(c, p, s)
+				})
+			}
+		})
+	}
 }
 
 // hdsKidFold is the row the finished children fold into: "N finished",

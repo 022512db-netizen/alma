@@ -50,10 +50,15 @@ type sbSimpleItem struct {
 	group   sbThreadGroup
 	members []int // indices into a.sb.mo.shown (same index space as a.sbThread)
 	wsID    string
-	rowIdx  int  // when !isGroup: index into a.sbThread
+	rowIdx  int  // when !isGroup && lgKind == lgFlatThread: index into a.sbThread
 	inGroup bool // indented under a group header
 	tgFirst bool
 	tgLast  bool
+	lgKind  lgFlatKind // lgFlatCmd / lgFlatAgent / lgFlatHerdr for 2-level Legion rows
+	lgDepth int
+	lgTree  *lgNestTree
+	lgAgent *lgNestAgent
+	lgSess  *lgNestSession
 }
 
 // sbGroupOf returns t's validated thread group, or nil when ungrouped.
@@ -249,21 +254,37 @@ func (a *App) sbCommonWsID(rowIdxs []int) string {
 // sbBuildSimpleItems coalesces grouped rows in Simple mode under collapsible
 // group headers at each group's highest member position.
 func (a *App) sbBuildSimpleItems(rows []int) []sbSimpleItem {
+	return a.sbBuildSimpleFlatItems(a.sbExpandTree(rows, true, true))
+}
+
+func (a *App) sbBuildSimpleFlatItems(flat []lgFlatRow) []sbSimpleItem {
 	hasAny := false
-	for _, ri := range rows {
-		if sbGroupOf(a.sbThread(ri)) != nil {
+	for _, fr := range flat {
+		if fr.kind == lgFlatThread && sbGroupOf(a.sbThread(fr.rowIdx)) != nil {
 			hasAny = true
 			break
 		}
 	}
-	if !hasAny {
-		out := make([]sbSimpleItem, len(rows))
-		for i, ri := range rows {
-			k := strconv.Itoa(ri)
-			if t := a.sbThread(ri); t != nil {
+	makeItem := func(fr lgFlatRow) sbSimpleItem {
+		switch fr.kind {
+		case lgFlatCmd:
+			return sbSimpleItem{key: "lgcmd:" + fr.tree.LeadRef, lgKind: lgFlatCmd, lgDepth: fr.depth, lgTree: fr.tree}
+		case lgFlatAgent:
+			return sbSimpleItem{key: "lgag:" + fr.agent.Key, lgKind: lgFlatAgent, lgDepth: fr.depth, lgTree: fr.tree, lgAgent: fr.agent}
+		case lgFlatHerdr:
+			return sbSimpleItem{key: "lgh:" + fr.session.Ref, lgKind: lgFlatHerdr, lgDepth: fr.depth, lgTree: fr.tree, lgAgent: fr.agent, lgSess: fr.session}
+		default:
+			k := strconv.Itoa(fr.rowIdx)
+			if t := a.sbThread(fr.rowIdx); t != nil {
 				k = t.ID
 			}
-			out[i] = sbSimpleItem{key: k, rowIdx: ri}
+			return sbSimpleItem{key: k, rowIdx: fr.rowIdx, lgDepth: fr.depth}
+		}
+	}
+	if !hasAny {
+		out := make([]sbSimpleItem, len(flat))
+		for i, fr := range flat {
+			out[i] = makeItem(fr)
 		}
 		return out
 	}
@@ -271,34 +292,37 @@ func (a *App) sbBuildSimpleItems(rows []int) []sbSimpleItem {
 	type blk struct {
 		group   *sbThreadGroup
 		members []int
+		single  *lgFlatRow
 	}
 	var blocks []blk
 	idx := map[string]int{}
-	for _, ri := range rows {
-		t := a.sbThread(ri)
+	for i := range flat {
+		fr := flat[i]
+		if fr.kind != lgFlatThread {
+			frCopy := fr
+			blocks = append(blocks, blk{single: &frCopy})
+			continue
+		}
+		t := a.sbThread(fr.rowIdx)
 		g := sbGroupOf(t)
 		if g == nil {
-			blocks = append(blocks, blk{members: []int{ri}})
+			frCopy := fr
+			blocks = append(blocks, blk{single: &frCopy})
 			continue
 		}
 		if pos, ok := idx[g.ID]; ok {
-			blocks[pos].members = append(blocks[pos].members, ri)
+			blocks[pos].members = append(blocks[pos].members, fr.rowIdx)
 			continue
 		}
 		gCopy := *g
 		idx[g.ID] = len(blocks)
-		blocks = append(blocks, blk{group: &gCopy, members: []int{ri}})
+		blocks = append(blocks, blk{group: &gCopy, members: []int{fr.rowIdx}})
 	}
 
-	out := make([]sbSimpleItem, 0, len(rows)+len(idx))
+	out := make([]sbSimpleItem, 0, len(flat)+len(idx))
 	for _, b := range blocks {
 		if b.group == nil {
-			ri := b.members[0]
-			k := strconv.Itoa(ri)
-			if t := a.sbThread(ri); t != nil {
-				k = t.ID
-			}
-			out = append(out, sbSimpleItem{key: k, rowIdx: ri})
+			out = append(out, makeItem(*b.single))
 			continue
 		}
 		g := *b.group

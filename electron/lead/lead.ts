@@ -507,22 +507,43 @@ export class LeadService {
         return this.info(l);
     }
 
-    all(): { leads: (LeadInfo & { counts: { total: number; working: number; needs_you: number; done: number }; children: string[] })[] } {
+    all(): {
+        leads: (LeadInfo & {
+            counts: { total: number; working: number; needs_you: number; done: number };
+            children: string[];
+            childItems: { ref: string; n: number; agent: LeadAgent; kind: 'alma' | 'herdr'; title: string; state: ChildState; open: LeadOpen }[];
+        })[];
+    } {
         const leads = Object.values(this.store.leads)
             .filter(l => l.active || l.children.some(c => !c.archived))
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .map(l => {
-                const live = l.children.filter(c => !c.archived).map(c => this.live.get(c.ref)?.state ?? (c.lastState || 'idle'));
+                const ordered = l.children.filter(c => !c.archived).sort((a, b) => a.n - b.n);
+                const states = ordered.map(c => this.live.get(c.ref)?.state ?? (c.lastState || 'idle'));
                 return {
                     ...this.info(l),
                     counts: {
-                        total: live.length,
-                        working: live.filter(s => s === 'working' || s === 'starting').length,
-                        needs_you: live.filter(s => s === 'needs_you').length,
-                        done: live.filter(s => s === 'done' || s === 'idle').length,
+                        total: states.length,
+                        working: states.filter(s => s === 'working' || s === 'starting').length,
+                        needs_you: states.filter(s => s === 'needs_you').length,
+                        done: states.filter(s => s === 'done' || s === 'idle').length,
                     },
                     // The threads' refs, oldest first: a sidebar files them under the lead.
-                    children: l.children.filter(c => !c.archived).sort((a, b) => a.n - b.n).map(c => c.ref),
+                    children: ordered.map(c => c.ref),
+                    childItems: ordered.map((c, i) => {
+                        const p = parseRef(c.ref);
+                        const kind = p?.kind ?? 'alma';
+                        const title = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || c.title : c.title;
+                        return {
+                            ref: c.ref,
+                            n: c.n,
+                            agent: c.agent,
+                            kind,
+                            title,
+                            state: states[i],
+                            open: openOf(c.ref, c.computer),
+                        };
+                    }),
                 };
             });
         return { leads };

@@ -7549,6 +7549,12 @@
             "rev": "Ревьюер",
             "sco": "Разведчик"
         },
+        "nest": {
+            "showAgents": "Показать агентов отряда",
+            "hideAgents": "Скрыть агентов отряда",
+            "showSessions": "Показать подсессии",
+            "hideSessions": "Скрыть подсессии"
+        },
         "fromBarracks": "Из казармы",
         "fromBarracksEmpty": "Все из казармы уже в этом отряде.",
         "formationLabel": "Построение",

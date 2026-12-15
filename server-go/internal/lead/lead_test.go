@@ -712,9 +712,17 @@ func TestAttachArchiveAndRestart(t *testing.T) {
 	}
 	expectAt(t, again.All(r.ctx), map[string]any{"leads.0.ref": "alma:lead1", "leads.0.counts.total": 0})
 	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","archived":false}`)))
-	if got := js(at(r.svc.All(r.ctx), "leads.0.children")); got != `["alma:old"]` {
+	all := r.svc.All(r.ctx)
+	if got := js(at(all, "leads.0.children")); got != `["alma:old"]` {
 		t.Fatalf("children %s", got)
 	}
+	expectAt(t, all, map[string]any{
+		"leads.0.childItems.0.ref":           "alma:old",
+		"leads.0.childItems.0.kind":          "alma",
+		"leads.0.childItems.0.title":         "Old chat",
+		"leads.0.childItems.0.state":         "done",
+		"leads.0.childItems.0.open.threadId": "old",
+	})
 	expectAt(t, must(again.Links(r.ctx, obj(t, `{"ref":"alma:lead1"}`))), map[string]any{"children.0.archived": true})
 }
 

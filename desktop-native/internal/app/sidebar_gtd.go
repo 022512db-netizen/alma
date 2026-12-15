@@ -42,6 +42,7 @@ const (
 	sbGKHeader         // a collapsible section header
 	sbGKRow            // a thread
 	sbGKMore           // Show N more / Show less
+	sbGKLgRow          // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
 // sbGtdItem is one virtual row of the GTD list.
@@ -62,6 +63,7 @@ type sbGtdItem struct {
 	gap   bool       // a header after another group's rows: air above it
 	last  bool       // a group's last row (or its Show more): its rule ends short
 	nest  sbNestMark // fork_nest.go: under its source, or the source of rows under it
+	lgRow lgFlatRow  // sbGKLgRow: 2-level Legion row
 }
 
 // sbGtdMenuState is an open label-header or Labels menu: labelID ""
@@ -102,7 +104,7 @@ func (a *App) sbGtdOpen(sec string) bool {
 func (a *App) sbGtdBuild() {
 	s := &a.sb
 	labels := a.sbSortedLabels()
-	k := sbProjKey{vis: a.sbVisKeyNow(), labels: len(labels), settings: s.settingsVer, rev: s.gtdRev}
+	k := sbProjKey{vis: a.sbVisKeyNow(), labels: len(labels), settings: s.settingsVer, rev: s.gtdRev, leadVer: a.leadHub().allVer}
 	if k == s.gtdKey && s.gtdItems != nil && sbSameLabels(s.gtdLabels, labels) {
 		return
 	}
@@ -168,22 +170,33 @@ func (a *App) sbGtdBuild() {
 		}
 		items = append(items, it)
 	}
-	marks := map[string]sbNestMark{}
 	rows := func(list []int, sec string) {
-		clear(marks)
-		list = a.sbNestList(list, false, marks) // fork_nest.go: forks under their source
+		expanded := a.sbExpandTree(list, false, false)
 		exp := s.gtdMore[sec]
-		n := len(list)
+		n := len(expanded)
 		if !exp {
 			n = min(n, sbGtdMaxRows)
 		}
-		for _, ti := range list[:n] {
-			id := a.threads[ti].ID
-			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: ti, flat: len(flat), nest: marks[id]})
-			flat = append(flat, ti)
+		for _, fr := range expanded[:n] {
+			if fr.kind != lgFlatThread {
+				var keyID string
+				switch fr.kind {
+				case lgFlatCmd:
+					keyID = "lgcmd-" + fr.tree.LeadRef
+				case lgFlatAgent:
+					keyID = "lgag-" + fr.agent.Key
+				case lgFlatHerdr:
+					keyID = "lgh-" + fr.session.Ref
+				}
+				items = append(items, sbGtdItem{key: sec + "-" + keyID, kind: sbGKLgRow, sec: sec, lgRow: fr})
+				continue
+			}
+			id := a.threads[fr.rowIdx].ID
+			items = append(items, sbGtdItem{key: sec + "-thread-" + id, kind: sbGKRow, sec: sec, ti: fr.rowIdx, flat: len(flat), nest: sbNestMark{fr.depth, fr.kids}})
+			flat = append(flat, fr.rowIdx)
 		}
-		if len(list) > sbGtdMaxRows {
-			items = append(items, sbGtdItem{key: sec + "-show-more", kind: sbGKMore, sec: sec, more: len(list) - sbGtdMaxRows, exp: exp})
+		if len(expanded) > sbGtdMaxRows {
+			items = append(items, sbGtdItem{key: sec + "-show-more", kind: sbGKMore, sec: sec, more: len(expanded) - sbGtdMaxRows, exp: exp})
 		}
 	}
 	if nf := len(pinnedFav) + len(fav); nf > 0 {
@@ -222,8 +235,8 @@ func (a *App) sbGtdBuild() {
 		}
 	}
 	for i := range items {
-		if k := items[i].kind; k == sbGKRow || k == sbGKMore {
-			items[i].last = i+1 == len(items) || items[i+1].kind != sbGKRow && items[i+1].kind != sbGKMore
+		if k := items[i].kind; k == sbGKRow || k == sbGKMore || k == sbGKLgRow {
+			items[i].last = i+1 == len(items) || items[i+1].kind != sbGKRow && items[i+1].kind != sbGKMore && items[i+1].kind != sbGKLgRow
 		}
 	}
 	s.gtdItems, s.gtdFlat = items, flat
@@ -526,6 +539,18 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	case sbGKRow:
 		if it.ti < len(a.threads) {
 			a.sbGtdRow(c, p, it, &a.threads[it.ti])
+		}
+	case sbGKLgRow:
+		sbGtdRule(c, p, it)
+		_, _, _, denGap := p1DenRow()
+		ind := sbGtdRowX() + leadNestIndent(it.lgRow.depth, denGap)
+		switch it.lgRow.kind {
+		case lgFlatCmd:
+			a.lgCmdRow(c, p, it.lgRow.tree, ind)
+		case lgFlatAgent:
+			a.lgAgentRow(c, p, it.lgRow.agent, ind)
+		case lgFlatHerdr:
+			a.lgHerdrSessionRow(c, p, it.lgRow.session, ind)
 		}
 	case sbGKMore:
 		label := i18n.T("sidebar.gtd.showMore", "Show {{count}} more", "count", it.more)

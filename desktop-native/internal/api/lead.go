@@ -84,6 +84,18 @@ type LeadCounts struct {
 	Done     int `json:"done"`
 }
 
+// LeadSummaryChild is a lightweight summary of one thread under a lead in
+// GET /api/lead/all, used by sidebars to build two-level Legion trees.
+type LeadSummaryChild struct {
+	Ref   string   `json:"ref"`
+	N     int      `json:"n"`
+	Agent string   `json:"agent"`
+	Kind  string   `json:"kind"`
+	Title string   `json:"title"`
+	State string   `json:"state"`
+	Open  LeadOpen `json:"open"`
+}
+
 // LeadSummary is one lead in GET /api/lead/all.
 type LeadSummary struct {
 	Ref    string     `json:"ref"`
@@ -94,7 +106,8 @@ type LeadSummary struct {
 	Counts LeadCounts `json:"counts"`
 	// Children are its threads' refs (not archived), oldest first; an
 	// older server leaves them out.
-	Children []string `json:"children"`
+	Children   []string           `json:"children"`
+	ChildItems []LeadSummaryChild `json:"childItems,omitempty"`
 }
 
 // LeadTargetAgent is an agent the Hand off dialog offers.

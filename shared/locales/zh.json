@@ -7467,6 +7467,12 @@
             "rev": "审查官",
             "sco": "斥候"
         },
+        "nest": {
+            "showAgents": "展开其余 Agent",
+            "hideAgents": "折叠其余 Agent",
+            "showSessions": "展开子会话",
+            "hideSessions": "折叠子会话"
+        },
         "fromBarracks": "从兵营添加",
         "fromBarracksEmpty": "兵营里的人都已在这支小队里。",
         "formationLabel": "队形",

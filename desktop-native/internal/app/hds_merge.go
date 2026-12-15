@@ -191,8 +191,33 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 		hdsReveal(c, "mg-herdr-reveal", !m.folded, func(body ui.Element) {
 			body.Children(func() {
 				list := func() {
+					hostID := ""
+					if sel.Host != nil {
+						hostID = sel.Host.ID
+					}
+					almaOwners := a.hdsAlmaLegionOwners(snap, hostID)
+					var almaUnits map[string][]hdsUnit
+					if len(almaOwners) > 0 {
+						for _, u := range shown {
+							if tree := almaOwners[u.Lead.Tab.ID]; tree != nil {
+								if almaUnits == nil {
+									almaUnits = map[string][]hdsUnit{}
+								}
+								almaUnits[tree.LeadRef] = append(almaUnits[tree.LeadRef], u)
+							}
+						}
+					}
+					emittedAlma := map[string]bool{}
 					for _, u := range shown {
 						u := u
+						if tree := almaOwners[u.Lead.Tab.ID]; tree != nil && len(almaUnits[tree.LeadRef]) > 0 {
+							if emittedAlma[tree.LeadRef] {
+								continue
+							}
+							emittedAlma[tree.LeadRef] = true
+							a.hdsRenderAlmaLegionBlock(c, p, sel, "mg", tree, almaUnits[tree.LeadRef], true, activeTab, now.UnixMilli(), false, false)
+							continue
+						}
 						space := ""
 						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 							space = w.Title()

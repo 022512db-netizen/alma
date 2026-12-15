@@ -130,9 +130,33 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		rows = a.sbRows()
 	}
 	var work []int
+	var workFlat, mainFlat []lgFlatRow
 	if !a.selectMode && !collapsed {
 		work, rows = a.inboxSplit(rows) // ux_inbox.go: background work folds into Working
-		rows = a.leadNestRows(rows)     // lead_nest.go: a lead's threads under it
+		mainFlat = a.sbExpandTree(rows, true, true)
+		if len(work) > 0 {
+			workFlat = a.sbExpandTree(work, true, false)
+			// Record depth & kids for rows inside Working without wiping mainFlat's marks.
+			n := &a.leadHub().nest
+			for _, fr := range workFlat {
+				if fr.kind == lgFlatThread {
+					if t := a.sbThread(fr.rowIdx); t != nil {
+						if fr.depth > 0 {
+							n.depth[t.ID] = fr.depth
+						}
+						if fr.kids > 0 {
+							n.kids[t.ID] = fr.kids
+						}
+					}
+				}
+			}
+		}
+		rows = rows[:0]
+		for _, fr := range mainFlat {
+			if fr.kind == lgFlatThread {
+				rows = append(rows, fr.rowIdx)
+			}
+		}
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
@@ -150,9 +174,19 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if len(work)+inbox.extra > 0 {
 			a.inboxHeader(c, p, len(work)+inbox.extra)
 			if inbox.open {
-				for _, ri := range work {
-					if t := a.sbThread(ri); t != nil {
-						a.threadRow(c, p, t, false)
+				_, _, _, denGap := p1DenRow()
+				for _, fr := range workFlat {
+					switch fr.kind {
+					case lgFlatCmd:
+						a.lgCmdRow(c, p, fr.tree, leadNestIndent(fr.depth, denGap))
+					case lgFlatAgent:
+						a.lgAgentRow(c, p, fr.agent, leadNestIndent(fr.depth, denGap))
+					case lgFlatHerdr:
+						a.lgHerdrSessionRow(c, p, fr.session, leadNestIndent(fr.depth, denGap))
+					default:
+						if t := a.sbThread(fr.rowIdx); t != nil {
+							a.threadRow(c, p, t, false)
+						}
 					}
 				}
 			}
@@ -164,7 +198,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		var items []sbSimpleItem
 		if !a.selectMode && !collapsed {
-			items = a.sbBuildSimpleItems(rows)
+			items = a.sbBuildSimpleFlatItems(mainFlat)
 		}
 		a.sb.simpleItems = items
 		count := len(rows)
@@ -179,6 +213,19 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				it := items[i]
 				if it.isGroup {
 					a.sbThreadGroupHeader(c, p, it.key, it.group, it.members, it.wsID)
+					return
+				}
+				if it.lgKind != lgFlatThread {
+					_, _, _, denGap := p1DenRow()
+					ind := leadNestIndent(it.lgDepth, denGap)
+					switch it.lgKind {
+					case lgFlatCmd:
+						a.lgCmdRow(c, p, it.lgTree, ind)
+					case lgFlatAgent:
+						a.lgAgentRow(c, p, it.lgAgent, ind)
+					case lgFlatHerdr:
+						a.lgHerdrSessionRow(c, p, it.lgSess, ind)
+					}
 					return
 				}
 				t := a.sbThread(it.rowIdx)

@@ -14,9 +14,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// leadNestMax is how deep leads of leads nest.
-const leadNestMax = 3
-
+// leadNestMax is how deep leads/legion trees and forks nest.
+const leadNestMax = 4
 type leadNest struct {
 	ver    int
 	built  bool
@@ -82,6 +81,17 @@ func (a *App) leadNestParents(h *leadHub) map[string]string {
 			}
 		}
 	}
+	for leadRef, op := range h.legionOps {
+		lid, ok := strings.CutPrefix(leadRef, "alma:")
+		if !ok {
+			continue
+		}
+		for _, m := range op.Members {
+			if cid, ok := strings.CutPrefix(m.Ref, "alma:"); ok {
+				set(lid, cid)
+			}
+		}
+	}
 	return n.parent
 }
 
@@ -90,25 +100,17 @@ func (a *App) leadNestParents(h *leadHub) map[string]string {
 // thread whose lead is not in rows stays where it is. Forks file under
 // their source the same way (fork_nest.go).
 func (a *App) leadNestRows(rows []int) []int {
-	h := a.leadHub()
-	n := &h.nest
-	clear(n.depth)
-	clear(n.kids)
-	parent := a.sbNestParents()
-	if len(parent) == 0 || len(rows) == 0 {
+	flat := a.sbExpandTree(rows, true, true)
+	if len(flat) == 0 {
 		return rows
 	}
-	if n.depth == nil {
-		n.depth, n.kids = map[string]int{}, map[string]int{}
+	out := make([]int, 0, len(flat))
+	for _, fr := range flat {
+		if fr.kind == lgFlatThread {
+			out = append(out, fr.rowIdx)
+		}
 	}
-	return a.sbNestOrder(rows, parent, true, func(id string, d, kids int) {
-		if d > 0 {
-			n.depth[id] = d
-		}
-		if kids > 0 {
-			n.kids[id] = kids
-		}
-	})
+	return out
 }
 
 // sbNestOrder puts each row whose parent is in rows right under it, in
@@ -193,12 +195,17 @@ func (a *App) sbNestOrder(rows []int, parent map[string]string, keepCurrent bool
 const leadFoldPath = "ui.foldLeadThreads"
 
 // leadFolded is whether a lead's threads are folded: the person's own
-// choice on its chevron, else the setting. A conversation that only has
-// forks under it starts open.
+// choice on its chevron, else true for a Legion commander (so squad members
+// start tucked inside their commander), else the setting. A conversation
+// that only has forks under it starts open.
 func (a *App) leadFolded(id string) bool {
-	n := &a.leadHub().nest
+	h := a.leadHub()
+	n := &h.nest
 	if f, ok := n.folded[id]; ok {
 		return f
+	}
+	if _, isLg := h.legionOps[leadAlmaRef(id)]; isLg {
+		return true
 	}
 	if n.leads != nil && !n.leads[id] {
 		return false
@@ -227,9 +234,16 @@ func (a *App) sbNestChevron(c *ui.Context, p *theme.Palette, id string, kids int
 		return false
 	}
 	open := !a.leadFolded(id)
+	_, isLg := a.leadHub().legionOps[leadAlmaRef(id)]
 	tip := i18n.T("lead.hideThreads", "Hide its threads")
+	if isLg {
+		tip = i18n.T("legion.nest.hideAgents", "Hide squad agents")
+	}
 	if !open {
 		tip = i18n.T("lead.showThreads", "Show its threads")
+		if isLg {
+			tip = i18n.T("legion.nest.showAgents", "Show squad agents")
+		}
 	}
 	b := ui.ButtonBase(c.Key("lead-fold")).Size(12, 16).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
 	col := fg.Alpha(.55)

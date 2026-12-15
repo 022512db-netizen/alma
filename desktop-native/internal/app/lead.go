@@ -57,10 +57,11 @@ type leadHub struct {
 	refs  map[string]*leadRef
 	// all is GET /api/lead/all by ref: the sidebar's marks, Lead mode's
 	// check in the chat's menu.
-	all     map[string]api.LeadSummary
-	allVer  int // counts the answers, for the sidebar's nesting (lead_nest.go)
-	allAt   time.Time
-	allBusy bool
+	all       map[string]api.LeadSummary
+	legionOps map[string]api.LegionOp // newest Legion op by commander ref (GET /api/legion/ops)
+	allVer    int                     // counts the answers, for the sidebar's nesting (lead_nest.go)
+	allAt     time.Time
+	allBusy   bool
 	// unsupported: the server has no /api/lead (an older Alma); asked
 	// again after a while.
 	unsupportedAt time.Time
@@ -103,7 +104,7 @@ func (a *App) leadHub() *leadHub {
 	defer leadHubsMu.Unlock()
 	h := leadHubs[a]
 	if h == nil {
-		h = &leadHub{refs: map[string]*leadRef{}, all: map[string]api.LeadSummary{}}
+		h = &leadHub{refs: map[string]*leadRef{}, all: map[string]api.LeadSummary{}, legionOps: map[string]api.LegionOp{}}
 		leadHubs[a] = h
 	}
 	return h
@@ -313,6 +314,13 @@ func (a *App) leadFetchAll() {
 	c := a.client
 	go func() {
 		leads, err := c.LeadAll(a.ctx)
+		var ops []api.LegionOp
+		var opsOK bool
+		if err == nil {
+			if got, oerr := c.LegionOps(a.ctx, ""); oerr == nil {
+				ops, opsOK = got, true
+			}
+		}
 		a.update(func() {
 			h.allBusy, h.allAt = false, time.Now()
 			var ae *api.Error
@@ -327,7 +335,11 @@ func (a *App) leadFetchAll() {
 			for _, l := range leads {
 				h.all[l.Ref] = l
 			}
+			if opsOK {
+				h.legionOps = lgIndexOpsByLead(ops)
+			}
 			h.allVer++
+			a.sbTouch()
 		})
 	}()
 }

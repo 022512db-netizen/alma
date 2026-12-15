@@ -31,6 +31,9 @@ func (a *App) handleEvent(ev api.Event) {
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)   // bd_api.go: board_changed
 	a.lgOnEvent(ev)   // lg_page.go: legion_changed
+	if ev.Type == "lead_changed" || ev.Type == "legion_changed" {
+		a.leadRefreshAll()
+	}
 	a.cronOnEvent(ev) // ux25_cron.go: cron_state_changed
 	if sbWorkspaceEvent(ev.Type) {
 		a.sbFetchWorkspaces() // a project made, changed or removed elsewhere (alma project create)
