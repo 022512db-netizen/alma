@@ -80,7 +80,8 @@ const (
 )
 
 // btnOpt is an mgBtn: a variant, a size, and an optional leading icon
-// (spinning when Spin — a busy state keeps the button's shape).
+// (spinning when Spin, using luLoaderCircle when Icon is nil — a busy
+// state keeps the button's shape).
 type btnOpt struct {
 	V        btnVariant
 	Sm       bool // 26 high, 10 at the sides
@@ -166,12 +167,16 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 	mgPress(b, .96, b.Pressed() && !o.Disabled)
 	b.Transition(colorFade(hoverDuration))
 	return b.Children(func() {
-		if o.Icon != nil {
+		icon := o.Icon
+		if icon == nil && o.Spin {
+			icon = luLoaderCircle
+		}
+		if icon != nil {
 			var spin time.Duration
 			if o.Spin {
 				spin = 900 * time.Millisecond
 			}
-			mcIconSwap(c, "btn-ic", o.Icon, 13, fg, 0, 0, spin)
+			mcIconSwap(c, "btn-ic", icon, 13, fg, 0, 0, spin)
 		}
 		if !o.IconOnly {
 			lbl := ui.Text(c.Key("btn-lbl"), o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)

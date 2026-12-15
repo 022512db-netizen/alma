@@ -185,6 +185,7 @@ type fake struct {
 	sentRemote  []*jsonx.Object
 	nextID      int
 	leadBusy    bool
+	summarizeFn func(context.Context, string) (string, error)
 }
 
 func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
@@ -295,7 +296,12 @@ func (f *fake) InstalledAgents(context.Context) ([]string, error) {
 	return []string{"claude", "codex"}, nil
 }
 func (f *fake) DefaultAgent(context.Context) string               { return "claude" }
-func (f *fake) Summarize(context.Context, string) (string, error) { return "SUMMARY", nil }
+func (f *fake) Summarize(ctx context.Context, transcript string) (string, error) {
+	if f.summarizeFn != nil {
+		return f.summarizeFn(ctx, transcript)
+	}
+	return "SUMMARY", nil
+}
 func (f *fake) Changed([]string)                                  {}
 
 func (f *fake) setPane(i int, status string) {
@@ -1049,5 +1055,22 @@ func TestRouteErrors(t *testing.T) {
 	}
 	if code, b := do("GET", "/api/lead/status?lead=alma:lead1", ""); code != 200 || !strings.Contains(b, `"children"`) {
 		t.Fatalf("status: %d %s", code, b)
+	}
+}
+
+func TestHandoffStopsOnCanceledContext(t *testing.T) {
+	r := newRig(t)
+	r.f.threads["lead1"].messages = []Message{{Role: "user", Text: "investigate the bug"}}
+	ctx, cancel := context.WithCancel(r.ctx)
+	r.f.summarizeFn = func(c context.Context, _ string) (string, error) {
+		cancel()
+		return "", c.Err()
+	}
+	_, err := r.svc.Handoff(ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"claude"}}`))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got err=%v, want context.Canceled", err)
+	}
+	if len(r.f.starts()) != 0 {
+		t.Fatalf("canceled handoff must not start a target agent, got %d start(s)", len(r.f.starts()))
 	}
 }

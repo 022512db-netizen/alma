@@ -2,7 +2,11 @@ package app
 
 import (
 	"bytes"
+	"image"
 	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -174,5 +178,288 @@ func TestLeadHandoffSameRemoteComputerDialog(t *testing.T) {
 	settle()
 	if h.computer != hq || h.cwd != hqDir {
 		t.Fatalf("after clicking hq back: computer=%q cwd=%q", h.computer, h.cwd)
+	}
+}
+
+// rectPixelsDiffer reports whether any pixel inside r differs between a and b.
+func rectPixelsDiffer(a, b *image.RGBA, r ui.Rect, scale float32) bool {
+	x0 := max(0, int(r.X*scale))
+	y0 := max(0, int(r.Y*scale))
+	x1 := min(a.Bounds().Max.X, int((r.X+r.W)*scale))
+	y1 := min(a.Bounds().Max.Y, int((r.Y+r.H)*scale))
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestMgBtnSpinWithoutIconRendersAnimatedLoader: mgBtn with Spin: true and no
+// Icon falls back to a spinning luLoaderCircle instead of rendering no loader
+// at all (which left Hand off and other busy buttons dimmed with no spinner).
+func TestMgBtnSpinWithoutIconRendersAnimatedLoader(t *testing.T) {
+	theme.RegisterFonts()
+	spinning := false
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := theme.Dark()
+		ui.Box(c).Fill().Background(p.Background).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			mgBtn(c.Key("btn"), p, btnOpt{V: btnPrimary, Label: "Hand off", Spin: spinning, Disabled: spinning})
+		})
+	}, 260, 100)
+	tt.SetScale(2)
+	tt.SetDark(true)
+	tt.Frame()
+	idleRect, ok := tt.Find("Hand off")
+	if !ok {
+		t.Fatalf("idle button not found: %q", tt.Texts())
+	}
+
+	spinning = true
+	tt.Frame()
+	busyRect, ok := tt.Find("Hand off")
+	if !ok {
+		t.Fatalf("busy button not found: %q", tt.Texts())
+	}
+	if busyRect.W <= idleRect.W+8 {
+		t.Fatalf("expected busy button to include spinner icon width: idle=%.1f busy=%.1f", idleRect.W, busyRect.W)
+	}
+	img1 := tt.Image()
+	tt.Advance(225 * time.Millisecond)
+	tt.Frame()
+	img2 := tt.Image()
+	if !rectPixelsDiffer(img1, img2, busyRect, 2) {
+		t.Fatalf("spinner inside busy mgBtn did not animate across frames (rect=%+v)", busyRect)
+	}
+}
+
+// TestLeadHandoffBusySpinnerAndCancel: clicking Hand off immediately shows the
+// busy state ("Handing off…" + spinning loader), disables the form, ignores
+// Escape while submitting, and Cancel aborts the in-flight request without
+// navigating when a late response cannot arrive.
+func TestLeadHandoffBusySpinnerAndCancel(t *testing.T) {
+	theme.RegisterFonts()
+	i18n.SetLanguage("en")
+
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	unblock := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/lead/handoff" {
+			http.NotFound(w, r)
+			return
+		}
+		// Drain the POST body so net/http starts its background read to notice client disconnect.
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+			select {
+			case canceled <- struct{}{}:
+			default:
+			}
+		case <-unblock:
+		}
+	}))
+	defer func() {
+		close(unblock)
+		srv.Close()
+	}()
+
+	a, _ := liveApp()
+	a.client = api.NewClient(srv.URL)
+	var mu sync.Mutex
+	var queued []func()
+	a.post = func(fn func()) { mu.Lock(); queued = append(queued, fn); mu.Unlock() }
+
+	hq := "0123456789abcdef"
+	hqDir := "/Users/me/workspace/projects/alma"
+	h := &a.leadHub().handoff
+	*h = leadHandoff{open: true, from: "herdr:" + hq + "/hc:t14t"}
+	h.applyTargets(&api.LeadTargets{
+		Agents: []api.LeadTargetAgent{
+			{ID: "alma", Installed: true},
+			{ID: "claude", Installed: true},
+			{ID: "codex", Installed: true},
+			{ID: "pi", Installed: true},
+			{ID: "agy", Installed: true},
+		},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}},
+		Computer:     &hq,
+		Cwd:          &hqDir,
+		DefaultAgent: "pi",
+	}, "", "/Users/laptop")
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := theme.Dark()
+		ui.Box(c).Fill().Background(p.Background).Children(func() { a.leadHandoffDialog(c, p) })
+	}, 640, 600)
+	tt.SetScale(2)
+	tt.SetDark(true)
+	pump := func(steps int) {
+		for range steps {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			mu.Lock()
+			q := queued
+			queued = nil
+			mu.Unlock()
+			for _, fn := range q {
+				fn()
+			}
+		}
+	}
+	pump(30)
+
+	// Footer submit button is the lowest "Hand off" (header title is the top one).
+	var submitBtn ui.Rect
+	for _, r := range tt.FindAll("Hand off") {
+		if r.Y > submitBtn.Y {
+			submitBtn = r
+		}
+	}
+	if submitBtn.W == 0 {
+		t.Fatalf("submit button not found: %q", tt.Texts())
+	}
+	tt.ClickAt(submitBtn.X+submitBtn.W/2, submitBtn.Y+submitBtn.H/2)
+	pump(4)
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("POST /api/lead/handoff was not sent after clicking Hand off")
+	}
+	if !h.busy {
+		t.Fatal("expected h.busy == true while request is in flight")
+	}
+	if !tt.HasText("Handing off…") {
+		t.Fatalf("expected busy submit label 'Handing off…', got texts: %q", tt.Texts())
+	}
+	busyRect, ok := tt.Find("Handing off…")
+	if !ok {
+		t.Fatalf("busy submit button rect missing: %q", tt.Texts())
+	}
+	if dir := os.Getenv("ALMA_SHOT_DIR"); dir != "" {
+		var b bytes.Buffer
+		_ = png.Encode(&b, tt.Image())
+		_ = os.WriteFile(filepath.Join(dir, "handoff-busy.png"), b.Bytes(), 0o644)
+	}
+	// Verify the spinner animates while busy.
+	img1 := tt.Image()
+	tt.Advance(225 * time.Millisecond)
+	tt.Frame()
+	img2 := tt.Image()
+	if !rectPixelsDiffer(img1, img2, busyRect, 2) {
+		t.Fatalf("expected animated spinner in busy Hand off button (rect=%+v)", busyRect)
+	}
+
+	// Form controls are disabled while submitting: clicking Codex must not switch h.agent.
+	if r, ok := tt.Find("Codex"); ok {
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		pump(2)
+	}
+	if h.agent != "pi" {
+		t.Fatalf("expected agent to remain 'pi' while busy, got %q", h.agent)
+	}
+
+	// Escape must not accidentally dismiss while submitting.
+	tt.Key(0, ui.KeyEscape)
+	pump(2)
+	if !h.open || !h.busy {
+		t.Fatalf("Escape dismissed busy handoff: open=%v busy=%v", h.open, h.busy)
+	}
+
+	// Explicit Cancel aborts the request and closes the dialog cleanly.
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	pump(4)
+	if h.open || h.busy {
+		t.Fatalf("Cancel should close and clear busy: open=%v busy=%v", h.open, h.busy)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Cancel did not abort the in-flight POST /api/lead/handoff request")
+	}
+}
+
+// TestLeadHandoffSubmitOpensTarget: a completed handoff closes the modal and
+// navigates to the newly created target pane.
+func TestLeadHandoffSubmitOpensTarget(t *testing.T) {
+	theme.RegisterFonts()
+	i18n.SetLanguage("en")
+
+	hq := "0123456789abcdef"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/lead/handoff":
+			_, _ = w.Write([]byte(`{"target":{"ref":"herdr:` + hq + `/hc:t99","agent":"pi","kind":"herdr","computer":{"id":"` + hq + `","label":"hq"},"title":"Fix","at":1,"open":{"pane":"hc:t99","computer":{"id":"` + hq + `","label":"hq"}}},"child":null}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	a, _ := liveApp()
+	a.client = api.NewClient(srv.URL)
+	var mu sync.Mutex
+	var queued []func()
+	a.post = func(fn func()) { mu.Lock(); queued = append(queued, fn); mu.Unlock() }
+
+	hqDir := "/Users/me/workspace/projects/alma"
+	h := &a.leadHub().handoff
+	*h = leadHandoff{open: true, from: "herdr:" + hq + "/hc:t14t"}
+	h.applyTargets(&api.LeadTargets{
+		Agents:       []api.LeadTargetAgent{{ID: "pi", Installed: true}},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}},
+		Computer:     &hq,
+		Cwd:          &hqDir,
+		DefaultAgent: "pi",
+	}, "", "/Users/laptop")
+
+	a.leadHandoffSubmit()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		q := queued
+		queued = nil
+		mu.Unlock()
+		for _, fn := range q {
+			fn()
+		}
+		if !h.open && !h.busy {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if h.open || h.busy || h.err != "" {
+		t.Fatalf("handoff did not complete cleanly: open=%v busy=%v err=%q", h.open, h.busy, h.err)
+	}
+	wantRoute := herdr.PaneRoute(hq, "hc:t99")
+	if got := a.cvRoute(); got != wantRoute {
+		t.Fatalf("route after handoff = %q, want %q", got, wantRoute)
+	}
+}
+
+// TestLeadOpenRemoteHost: when viewing a remote computer's Alma chat and
+// opening a pane that computer reports as local (Computer == nil), leadOpen
+// opens it on that remote host in the root App rather than on "local".
+func TestLeadOpenRemoteHost(t *testing.T) {
+	root, _ := liveApp()
+	remote := New()
+	remote.rc.parent = root
+	remote.rc.host = "0123456789abcdef"
+
+	remote.leadOpen(api.LeadOpen{Pane: "hc:t42"})
+	want := herdr.PaneRoute("0123456789abcdef", "hc:t42")
+	if got := root.cvRoute(); got != want {
+		t.Fatalf("root route = %q, want %q", got, want)
 	}
 }

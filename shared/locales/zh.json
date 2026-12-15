@@ -7407,6 +7407,7 @@
             "notePlaceholder": "有什么要交代给下一位智能体的",
             "advanced": "高级",
             "submit": "交接",
+            "submitting": "交接中…",
             "noAgents": "没有已安装的智能体"
         }
     },

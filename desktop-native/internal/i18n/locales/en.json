@@ -7430,6 +7430,7 @@
             "notePlaceholder": "Anything the next agent should know",
             "advanced": "Advanced",
             "submit": "Hand off",
+            "submitting": "Handing off…",
             "noAgents": "No agents installed"
         }
     },

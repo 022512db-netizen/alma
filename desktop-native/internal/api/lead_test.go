@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // Lead: every /api/lead/* call sends the contract's body and decodes the
@@ -163,5 +164,36 @@ func TestLeadRequests(t *testing.T) {
 	tg, err := c.LeadTargets(ctx, "alma:t1")
 	if err != nil || len(tg.Agents) != 3 || tg.Agents[2].Installed || tg.Computer == nil || *tg.Computer != "ab12" || tg.Cwd == nil || *tg.Cwd != "/src/app" || tg.ProjectID != nil || tg.DefaultAgent != "claude" {
 		t.Fatalf("targets: %+v %v", tg, err)
+	}
+}
+
+func TestLeadHandoffOutlivesDefaultClientTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"target":{"ref":"herdr:w1:p4","agent":"pi","kind":"herdr","computer":null,"title":"Fix","at":1,"open":{"pane":"w1:p4"}},"child":null}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL)
+	c.HTTP.Timeout = 40 * time.Millisecond
+
+	h, err := c.LeadHandoff(context.Background(), "herdr:w1:p1", LeadTo{Agent: "pi"}, "")
+	if err != nil || h.Target.Open.Pane != "w1:p4" {
+		t.Fatalf("LeadHandoff should outlive Client.HTTP.Timeout: h=%+v err=%v", h, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(25 * time.Millisecond)
+		cancel()
+	}()
+	if _, err := c.LeadHandoff(ctx, "herdr:w1:p1", LeadTo{Agent: "pi"}, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ctx: got err=%v, want context.Canceled", err)
 	}
 }

@@ -321,6 +321,11 @@ func (c *Client) LeadArchive(ctx context.Context, lead, child string, archived b
 	return &out, nil
 }
 
+// leadHandoffTimeout bounds POST /api/lead/handoff, which can run a tool-model
+// summary (up to 45 s) followed by starting a local or remote coding agent
+// (up to 55 s+) and therefore outlives the client's 60 s default timeout.
+var leadHandoffTimeout = 3 * time.Minute
+
 // LeadHandoff hands the conversation from off to another agent, with an
 // optional note.
 func (c *Client) LeadHandoff(ctx context.Context, from string, to LeadTo, note string) (*LeadHandoffResult, error) {
@@ -328,8 +333,16 @@ func (c *Client) LeadHandoff(ctx context.Context, from string, to LeadTo, note s
 	if note != "" {
 		body["note"] = note
 	}
+	ctx, cancel := context.WithTimeout(ctx, leadHandoffTimeout)
+	defer cancel()
+	cc := *c
+	if c.HTTP != nil {
+		h := *c.HTTP
+		h.Timeout = 0
+		cc.HTTP = &h
+	}
 	var out LeadHandoffResult
-	if err := c.do(ctx, http.MethodPost, "/api/lead/handoff", body, &out); err != nil {
+	if err := cc.do(ctx, http.MethodPost, "/api/lead/handoff", body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

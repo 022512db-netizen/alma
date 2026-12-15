@@ -709,7 +709,7 @@ func (h *leadHost) DefaultAgent(ctx context.Context) string {
 	return h.s.herdrSvc.DefaultAgent(ctx)
 }
 
-func (h *leadHost) Summarize(_ context.Context, transcript string) (string, error) {
+func (h *leadHost) Summarize(ctx context.Context, transcript string) (string, error) {
 	if h.gen == nil {
 		st := &providers.Streamer{DB: h.s.DB}
 		if h.s.Bridge != nil {
@@ -717,7 +717,7 @@ func (h *leadHost) Summarize(_ context.Context, transcript string) (string, erro
 		}
 		h.gen = &toolgen.Service{DB: h.s.DB, Net: st}
 	}
-	text, err := h.s.herdrAsk(h.gen, lead.HandoffSummarySystem, leadSummaryTimeout)(transcript)
+	text, err := h.s.herdrAskCtx(ctx, h.gen, lead.HandoffSummarySystem, leadSummaryTimeout, transcript)
 	return jsonx.TrimJS(text), err
 }
 

@@ -298,7 +298,10 @@ func (a *App) leadOpen(o api.LeadOpen) {
 	case tid != "":
 		a.navigate(tid)
 	case pane != "":
-		a.hdsOpenPane(host, pane)
+		if a.rcRemote() && o.Computer == nil {
+			host = a.rcHostID()
+		}
+		a.rcRoot().hdsOpenPane(host, pane)
 	}
 }
 

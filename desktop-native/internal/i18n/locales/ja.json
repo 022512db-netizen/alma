@@ -7358,6 +7358,7 @@
             "notePlaceholder": "次のエージェントに伝えておきたいこと",
             "advanced": "詳細設定",
             "submit": "引き継ぐ",
+            "submitting": "引き継ぎ中…",
             "noAgents": "インストール済みのエージェントがありません"
         }
     },

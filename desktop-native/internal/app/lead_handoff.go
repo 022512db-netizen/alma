@@ -7,6 +7,8 @@ package app
 // folders) and a note. Hand off starts the target and opens it.
 
 import (
+	"context"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -36,6 +38,8 @@ type leadHandoff struct {
 	advanced     bool
 	busy         bool
 	browsing     bool // choosing a folder on h.computer (a.hds.browse)
+	seq          uint64
+	cancel       context.CancelFunc
 }
 
 // leadHandoffAgents are the agents offered: the installed ones.
@@ -300,13 +304,14 @@ func (a *App) leadHandoffStore(id string) *herdr.Store {
 	if leadHandoffStoreHook != nil {
 		return leadHandoffStoreHook(id)
 	}
-	if a.hds.reg == nil {
+	reg := a.rcRoot().hds.reg
+	if reg == nil {
 		return nil
 	}
 	if id == "" {
-		return a.hds.reg.Store(herdr.LocalHostID)
+		return reg.Store(a.rcHostID())
 	}
-	return a.hds.reg.Store(id)
+	return reg.Store(id)
 }
 
 // leadHandoffStoreHook stands in for the computers, in tests.
@@ -330,6 +335,18 @@ func (a *App) leadHandoffBrowse() {
 	a.hdsBrowseLoad(st, dir, "", true)
 }
 
+// leadHandoffClose closes the dialog and cancels any in-flight targets or
+// handoff request so a stale completion cannot mutate state or navigate.
+func (a *App) leadHandoffClose() {
+	h := &a.leadHub().handoff
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
+	h.seq++
+	h.open, h.loading, h.busy, h.browsing = false, false, false, false
+}
+
 // leadHandoffOpen opens the dialog for ref.
 func (a *App) leadHandoffOpen(ref string) {
 	c := a.client
@@ -337,13 +354,20 @@ func (a *App) leadHandoffOpen(ref string) {
 		return
 	}
 	h := &a.leadHub().handoff
-	*h = leadHandoff{open: true, pres: h.pres, from: ref, loading: true}
+	if h.cancel != nil {
+		h.cancel()
+	}
+	seq := h.seq + 1
+	ctx, cancel := context.WithCancel(a.ctx)
+	*h = leadHandoff{open: true, pres: h.pres, from: ref, loading: true, seq: seq, cancel: cancel}
 	go func() {
-		t, err := c.LeadTargets(a.ctx, ref)
+		defer cancel()
+		t, err := c.LeadTargets(ctx, ref)
 		a.update(func() {
-			if h.from != ref {
+			if h.seq != seq {
 				return
 			}
+			h.cancel = nil
 			h.loading = false
 			if err != nil {
 				h.err = leadErrText(err)
@@ -361,19 +385,48 @@ func (a *App) leadHandoffSubmit() {
 	if c == nil || h.busy || h.agent == "" {
 		return
 	}
+	if h.cancel != nil {
+		h.cancel()
+	}
+	seq := h.seq + 1
+	ctx, cancel := context.WithCancel(a.ctx)
+	h.seq, h.cancel = seq, cancel
 	h.busy, h.err = true, ""
 	from, to, note := h.from, leadHandoffTo(h.agent, h.computer, h.cwd), strings.TrimSpace(h.note)
 	go func() {
-		res, err := c.LeadHandoff(a.ctx, from, to, note)
+		defer cancel()
+		res, err := c.LeadHandoff(ctx, from, to, note)
 		a.update(func() {
+			if h.seq != seq {
+				return
+			}
+			h.cancel = nil
 			h.busy = false
 			if err != nil {
+				if errors.Is(err, context.Canceled) && !h.open {
+					return
+				}
 				h.err = leadErrText(err) // another computer's folder is in view, to change
 				return
 			}
 			h.open = false
 			a.leadRefresh(from)
 			a.leadRefreshAll()
+			if res.Target.Open.Pane != "" {
+				_, host, pane := leadOpenTarget(res.Target.Open)
+				if a.rcRemote() && res.Target.Open.Computer == nil {
+					host = a.rcHostID()
+				}
+				root := a.rcRoot()
+				if root.hds.reg != nil {
+					if st := root.hds.reg.Store(host); st == nil || st.State().Snapshot.FindPane(pane) == nil {
+						root.hds.fresh = herdr.Pane{ID: pane, Cwd: to.Cwd, Agent: res.Target.Agent, Scrollback: -1}
+						root.hds.freshHost = host
+						root.hds.freshUntil = time.Now().Add(hdsFreshFor)
+						time.AfterFunc(hdsFreshFor, func() { root.update(func() {}) })
+					}
+				}
+			}
 			a.leadOpen(res.Target.Open)
 		})
 	}()
@@ -394,8 +447,8 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			br.naming = false // Escape drops the new folder's name first
 		case browsing:
 			h.browsing = false // then leaves the browser, not the dialog
-		default:
-			h.open = false
+		case !h.busy:
+			a.leadHandoffClose()
 		}
 	}
 	g3Dialog(c, p, "lead-handoff", &h.pres, h.open, cancel, func() {
@@ -425,7 +478,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		g3DialogHeader(c, p, i18n.T("lead.handoff.title", "Hand off"))
-		ui.Column(c.Key("form")).Padding(0, sgStep16, 0, sgStep16).Gap(13).Children(func() {
+		ui.Column(c.Key("form")).Padding(0, sgStep16, 0, sgStep16).Gap(13).Disabled(h.busy).Children(func() {
 			switch {
 			case h.loading:
 				ui.Row(c.Key("load")).Height(58).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -514,10 +567,14 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 		})
 		g3DialogFooter(c, func() {
 			if g3Button(c, p, false, i18n.T("common.cancel", "Cancel"), false).Clicked() {
-				h.open = false
+				a.leadHandoffClose()
 			}
 			ok := h.targets != nil && h.agent != "" && !h.busy
-			if mgBtn(c, p, btnOpt{V: btnPrimary, Label: i18n.T("lead.handoff.submit", "Hand off"), Spin: h.busy, Disabled: !ok}).Clicked() && ok {
+			submitLabel := i18n.T("lead.handoff.submit", "Hand off")
+			if h.busy {
+				submitLabel = i18n.T("lead.handoff.submitting", "Handing off…")
+			}
+			if mgBtn(c.Key("submit"), p, btnOpt{V: btnPrimary, Label: submitLabel, Spin: h.busy, Disabled: !ok}).Clicked() && ok {
 				a.leadHandoffSubmit()
 			}
 		})

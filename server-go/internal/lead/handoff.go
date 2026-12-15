@@ -221,6 +221,9 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 			summary = sm
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if summary == "" {
 		summary = excerptSummary(messages, 6000)
 	}

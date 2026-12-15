@@ -56,14 +56,24 @@ func (s *Server) herdrToolModel(o *herdr.RuntimeOptions) {
 // herdrAsk asks the tool model with system; "" is null.
 func (s *Server) herdrAsk(gen *toolgen.Service, system string, timeout time.Duration) func(prompt string) (string, error) {
 	return func(prompt string) (string, error) {
-		ctx := context.Background()
-		text, inGo, err := genToolText(ctx, gen, s.DB, system, prompt, "", timeout)
-		if inGo || s.Bridge == nil {
-			return text, err
-		}
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		text, _, err = s.Bridge.CrystalSmallText(ctx, system, prompt)
+		return s.herdrAskCtx(context.Background(), gen, system, timeout, prompt)
+	}
+}
+
+// herdrAskCtx is herdrAsk honoring the caller's context for cancellation.
+func (s *Server) herdrAskCtx(ctx context.Context, gen *toolgen.Service, system string, timeout time.Duration, prompt string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	text, inGo, err := genToolText(ctx, gen, s.DB, system, prompt, "", timeout)
+	if inGo || s.Bridge == nil {
 		return text, err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	text, _, err = s.Bridge.CrystalSmallText(ctx, system, prompt)
+	return text, err
 }
