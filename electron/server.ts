@@ -1,8 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
-import { afterActive, userWaitState, type UserWaitState } from './user-wait';
+import { afterActive, userWaitState } from './user-wait';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
+import {
+    DEFAULT_TOOL_EXECUTION_TIMEOUT_MS,
+    StreamInactivityTimeoutError,
+    withInactivityTimeout,
+    type InactivityTimerResetRef,
+} from './stream-inactivity';
 import { parseThreadWindow } from './threadWindow';
 import { parseWslList, ResolvePathError, resolveWorkspaceForPath, terminalCwdWithin, wslGitEnv, wslUncDirs } from './workspaceResolvePath';
 import { cronNextRunAt } from './services/cronNextRun';
@@ -410,6 +416,7 @@ import {
     emitSSEDebug,
     setOnFunctionCallDone,
     addSSEActivityListener,
+    addSSEKeepaliveListener,
     getNetworkSettings,
     isSSEDebugActive,
     onSSEDebugActiveChange,
@@ -498,6 +505,8 @@ import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { applyToolOutputsCleared } from './tool-output-clearing';
 import { memoryAnchorsFromMessages } from './memory-chronology';
 import {
+    hasFinishedToolStep,
+    isDiscardablePartialReply,
     regenerateRetryTarget,
     retryNamesTrailingUserMessage,
     retryPromptAfterFailedAttempt,
@@ -1202,9 +1211,7 @@ const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming
 // tool fails into a model-readable error result (turn continues) BEFORE this
 // coarser backstop would abort the entire turn. This is now a true backstop;
 // per-tool timeouts are the primary bound (Claude Code resilience model).
-const TOOL_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
-/** Extra watchdog windows granted while this process's own event loop is what stalled the stream. */
-const LOCAL_STALL_REARMS = 3;
+const TOOL_EXECUTION_TIMEOUT_MS = DEFAULT_TOOL_EXECUTION_TIMEOUT_MS; // 10 minutes
 const MAX_GENERATION_TIME_MS = 4 * 60 * 60 * 1000; // 4 hours max generation time (watchdog for runaway generations)
 
 // Background-task → turn-resume tuning (see services/backgroundTaskResume.ts).
@@ -1214,278 +1221,6 @@ const BG_RESUME_MAX_PER_MIN = 6; // runaway backstop — defer (never drop) past
 /** Set once a legacy base64 image sweep finds nothing it can rewrite (see runLegacyImageMigrationOnce). */
 const LEGACY_IMAGE_SWEEP_DONE = 'legacy_base64_image_sweep_done_v1';
 const BG_RESUME_CONSUMED_TTL_MS = 5 * 60_000; // how long an in-turn-read id suppresses a late completion
-
-/**
- * Mutable ref for external callers to reset the inactivity timer.
- * Used by subagent/bash streaming to keep the parent stream alive during long tool execution.
- */
-interface InactivityTimerResetRef {
-    current: (() => void) | null;
-}
-
-interface InactivityTimeoutOptions<T> {
-    /** Allow external callers (subagent/bash streaming) to reset the timer */
-    externalResetRef?: InactivityTimerResetRef;
-    /**
-     * Return true when the timer should be paused (e.g. during tool execution).
-     * During tool execution, the timer switches to a longer tool-execution timeout
-     * instead of the normal streaming timeout. This prevents hung tools from blocking
-     * the generation indefinitely while still allowing tools reasonable execution time.
-     */
-    shouldPauseTimer?: (item: T) => boolean;
-    /**
-     * Timeout (ms) used during tool execution. Defaults to TOOL_EXECUTION_TIMEOUT_MS (5 min).
-     * If a tool produces no output (no stream items, no externalResetRef resets) for this
-     * duration, the stream is aborted. Tools that produce streaming output (bash, subagents)
-     * reset the timer via externalResetRef, so only truly hung tools trigger this.
-     */
-    toolTimeoutMs?: number;
-    /**
-     * When the timer fires and aborts, the reason it chose ('inactivity_timeout' or
-     * 'tool_execution_timeout') is written here so the trace can record WHY a turn
-     * was aborted instead of the bare 'unrecorded' sentinel.
-     */
-    abortReasonRef?: { current: string | null };
-    /**
-     * Shorter streaming timeout to use once the transport has PROVEN it emits
-     * byte-level activity for this turn (see `isTransportChatty`).
-     *
-     * The long streaming timeouts exist for one reason: some providers think in
-     * total silence and give the watchdog nothing to see, so anything less than
-     * minutes kills legitimate turns. That reasoning does not apply to a
-     * transport that has been feeding the SSE-activity keepalive all turn — for
-     * that one, silence is not thought, it is a dead socket, and every second
-     * spent waiting it out is dead wall clock. One 30-task benchmark run lost
-     * 240s three times over this; each retry then reconnected and produced
-     * tokens immediately, which is what a dead socket looks like.
-     *
-     * Only applied when `isTransportChatty()` returns true, so a provider that
-     * never emits keepalive bytes (native subprocess transports, plugin
-     * transports) keeps the generous timeout it needs.
-     */
-    chattyTransportTimeoutMs?: number;
-    /**
-     * Whether raw transport activity has been observed during this turn. False
-     * until the first keepalive arrives, so the generous timeout governs the
-     * window where we genuinely cannot tell silence from thought.
-     */
-    isTransportChatty?: () => boolean;
-    /**
-     * The thread's waits on its user (an approval card): not silence, so
-     * the timer counts active time only (user-wait.ts afterActive).
-     */
-    userWait?: () => UserWaitState;
-    /**
-     * Called right before abortController.abort() when the inactivity timer
-     * fires, so foreground tasks can be promoted to background without aborting.
-     */
-    onTimeout?: (duringTool: boolean) => void;
-}
-
-/**
- * Wraps an async iterable with an inactivity timeout.
- * If no item is yielded within `timeoutMs`, the provided AbortController is aborted
- * and a timeout error is thrown.
- *
- * When `shouldPauseTimer` returns true (tool executing), the timer switches to
- * `toolTimeoutMs` (default 5 min) instead of the normal `timeoutMs`. This ensures
- * hung tools are still caught, while tools that produce output (via externalResetRef
- * resets) can run longer.
- */
-async function* withInactivityTimeout<T>(
-    source: AsyncIterable<T>,
-    timeoutMs: number,
-    abortController: AbortController,
-    label: string,
-    options?: InactivityTimeoutOptions<T>
-): AsyncGenerator<T> {
-    let timer: (() => void) | null = null;
-    let timedOut = false;
-    let inToolExecution = false;
-    const toolTimeout = options?.toolTimeoutMs ?? TOOL_EXECUTION_TIMEOUT_MS;
-
-    // Interrupt latch: resolved the moment the watchdog fires OR the generation
-    // is aborted externally (user Stop, global watchdog). The pump below races
-    // the source's next() against this so a WEDGED source can never park the
-    // stream loop forever. Before this existed, `abortController.abort()` only
-    // took effect at the NEXT yield — a provider stream that stalled mid-tool-call
-    // (or an SDK stream that kept buffering after an error) never yielded again,
-    // so the conversation sat "generating" for hours (run_script hang family:
-    // the tool's own timeout was irrelevant because its result could never
-    // surface through a parked loop) and only an app restart recovered it.
-    let interruptResolve!: () => void;
-    const interrupted = new Promise<void>(resolve => {
-        interruptResolve = resolve;
-    });
-    const onExternalAbort = () => interruptResolve();
-    abortController.signal.addEventListener('abort', onExternalAbort, { once: true });
-
-    const clearTimer = () => {
-        if (timer) {
-            timer();
-            timer = null;
-        }
-    };
-
-    // What the watchdog was armed with when it fired, for the error it throws.
-    const lastArmed = { ms: timeoutMs, reason: '' };
-    let localStall = false;
-    let localStallRearms = 0;
-    startEventLoopLagMonitor();
-    const startTimer = (ms: number, reason: string) => {
-        clearTimer();
-        lastArmed.ms = ms;
-        lastArmed.reason = reason;
-        const armedAt = Date.now();
-        timer = afterActive(ms, options?.userWait, () => {
-            // Blocked for most of the window, this process could not read
-            // what the provider sent: give it another window rather than
-            // blame the provider, a few times, then say whose stall it was.
-            const blocked = eventLoopBlockedMsSince(armedAt);
-            if (blocked >= ms / 2) {
-                if (localStallRearms < LOCAL_STALL_REARMS) {
-                    localStallRearms++;
-                    console.warn(
-                        `[StreamTimeout] ${label}: the event loop was blocked ${Math.round(blocked)}ms of the ${ms}ms window — Alma was too busy to read the stream; waiting another window (${localStallRearms}/${LOCAL_STALL_REARMS})`
-                    );
-                    startTimer(ms, reason);
-                    return;
-                }
-                localStall = true;
-            }
-            timedOut = true;
-            if (options?.abortReasonRef) {
-                options.abortReasonRef.current = inToolExecution ? 'tool_execution_timeout' : 'inactivity_timeout';
-            }
-            console.error(`[StreamTimeout] ${label}: ${reason} (${ms}ms), aborting stream`);
-            if (options?.onTimeout) {
-                try {
-                    options.onTimeout(inToolExecution);
-                } catch (err) {
-                    console.warn(`[StreamTimeout] ${label}: onTimeout callback failed:`, err);
-                }
-            }
-            abortController.abort();
-            interruptResolve();
-        });
-    };
-
-    const streamingTimeout = () => {
-        // A transport that has been emitting keepalive bytes and then stops is
-        // not thinking, it is gone. Don't sit out a thinker's timeout for it.
-        const chatty = options?.chattyTransportTimeoutMs;
-        if (chatty !== undefined && chatty < timeoutMs && options?.isTransportChatty?.()) return chatty;
-        return timeoutMs;
-    };
-
-    const resetTimer = () => {
-        // Use the appropriate timeout based on whether a tool is executing
-        const streaming = streamingTimeout();
-        const activeTimeout = inToolExecution ? toolTimeout : streaming;
-        const reason = inToolExecution
-            ? `Tool execution produced no output for ${toolTimeout}ms`
-            : streaming === timeoutMs
-              ? `No LLM streaming data for ${streaming}ms`
-              : `No LLM streaming data for ${streaming}ms on a transport that had been sending keepalives (treating as a dead stream rather than a slow one)`;
-        startTimer(activeTimeout, reason);
-    };
-
-    const enterToolExecution = () => {
-        if (!inToolExecution) {
-            inToolExecution = true;
-            // Switch to the longer tool-execution timeout
-            resetTimer();
-        }
-    };
-
-    const exitToolExecution = () => {
-        if (inToolExecution) {
-            inToolExecution = false;
-            // Switch back to the normal streaming timeout
-            resetTimer();
-        }
-    };
-
-    // Expose a force-resume function to external callers (e.g. subagent/bash streaming,
-    // or permission denial that should unpause the timer).
-    if (options?.externalResetRef) {
-        options.externalResetRef.current = () => {
-            // Reset the timer — the tool is still active and producing output
-            resetTimer();
-        };
-    }
-
-    const iterator = source[Symbol.asyncIterator]();
-    try {
-        while (true) {
-            const nextPromise = iterator.next();
-            const winner = await Promise.race([
-                nextPromise.then(result => ({ kind: 'next' as const, result })),
-                interrupted.then(() => ({ kind: 'interrupted' as const })),
-            ]);
-
-            if (winner.kind === 'interrupted' || timedOut) {
-                // The abandoned next() may settle (or reject) much later once the
-                // wedged source finally dies — swallow it so it can't surface as
-                // an unhandled rejection.
-                nextPromise.catch(() => {});
-                // Ask the source to close, but DO NOT await it — a wedged source
-                // may never settle, and waiting on it would recreate the hang.
-                try {
-                    void Promise.resolve(iterator.return?.(undefined as never)).catch(() => {});
-                } catch {
-                    /* source cleanup is best-effort */
-                }
-                break;
-            }
-
-            if (winner.result.done) break;
-            const item = winner.result.value;
-
-            // Switch between streaming timeout and tool-execution timeout
-            if (options?.shouldPauseTimer?.(item)) {
-                enterToolExecution();
-            } else {
-                exitToolExecution();
-            }
-
-            // Reset timer AFTER every yield — the for-await gap measures time waiting
-            // for the next UIMessage. This gap includes AI SDK tool execution time
-            // (which can be long), so we restart the clock after each yield.
-            resetTimer();
-
-            yield item;
-        }
-    } finally {
-        clearTimer();
-        abortController.signal.removeEventListener('abort', onExternalAbort);
-        if (options?.externalResetRef) {
-            options.externalResetRef.current = null;
-        }
-    }
-
-    if (timedOut) {
-        throw new StreamInactivityTimeoutError(lastArmed.ms, lastArmed.reason, inToolExecution, localStall);
-    }
-}
-
-/**
- * The watchdog's error. Its `message` stays the bare sentinel because several
- * sites compare it with `===`; the threshold that fired travels in fields so
- * the user-facing error can say "no data for 60s" instead of "timed out".
- */
-class StreamInactivityTimeoutError extends Error {
-    constructor(
-        public readonly thresholdMs: number,
-        public readonly reason: string,
-        public readonly duringTool: boolean,
-        /** Alma's own event loop was blocked for most of the window: the provider was not the silent one. */
-        public readonly localStall = false
-    ) {
-        super('STREAM_INACTIVITY_TIMEOUT');
-        this.name = 'StreamInactivityTimeoutError';
-    }
-}
 
 /**
  * Per-request hints for the LLM call, carried as headers the network layer
@@ -31466,6 +31201,46 @@ ${memoryList}`;
      * token limit) or ends the turn: abort / takeover bookkeeping, `generation_error`,
      * unregister + `thread_generating: false`.
      */
+    private discardAttemptRow(threadId: string, opts: GenerateChatResponseOptions | undefined, attempt: TurnAttempt): boolean {
+        if (!attempt.messageStorageId) return false;
+        const cleanedUp =
+            opts?.retryOfMessageId && attempt.retryReplacementStorageId
+                ? databaseService.rollbackFailedReplacement(threadId, opts.retryOfMessageId, attempt.retryReplacementStorageId)
+                : databaseService.discardFailedAssistantMessage(threadId, attempt.messageStorageId);
+        if (cleanedUp) {
+            this.broadcastThreadSync('message_deleted', { id: attempt.messageStorageId, threadId });
+            const restoredThread = databaseService.getThreadById(threadId);
+            if (restoredThread) this.broadcastThreadSync('thread_updated', restoredThread);
+        }
+        return cleanedUp;
+    }
+
+    private discardPartialAttemptOnRetry(
+        threadId: string,
+        opts: GenerateChatResponseOptions | undefined,
+        attempt: TurnAttempt | undefined,
+        error: unknown
+    ): boolean {
+        if (!attempt?.messageStorageId || !attempt.discardablePartialOnRetry) return false;
+        if (error instanceof StreamInactivityTimeoutError && error.duringTool) return false;
+        return this.discardAttemptRow(threadId, opts, attempt);
+    }
+
+    private formatRetryDiag(error: unknown, progressed: boolean, discardedPartial: boolean): string {
+        const parts = [`progressed=${progressed}`, `discardedPartial=${discardedPartial}`];
+        if (error instanceof StreamInactivityTimeoutError) {
+            parts.push(`thresholdMs=${error.thresholdMs}`, `duringTool=${error.duringTool}`, `reason=${JSON.stringify(error.reason)}`);
+        }
+        return ` [${parts.join(' ')}]`;
+    }
+
+    /**
+     * Error path of one attempt (the catch of executeGeneration): either rethrows
+     * what the retry shell (executeWithRetry) handles (empty stream, inactivity
+     * timeout, retryable, image / thinking rejection, token limit) or ends the
+     * turn: abort / takeover bookkeeping, `generation_error`, unregister +
+     * `thread_generating: false`.
+     */
     private finalizeTurnError(turn: TurnContext, attempt: TurnAttempt, error: unknown, errorEnd?: TurnErrorEndByGo): void {
         const { threadId, model, opts, thinkingBindingRejectionError } = turn;
 
@@ -31480,6 +31255,9 @@ ${memoryList}`;
         const isTimeout = error instanceof Error && error.message === 'STREAM_INACTIVITY_TIMEOUT';
         const stuckToolErrorText = isTimeout ? `Stream timed out (${describeStreamTimeout(error)})` : 'Generation failed';
         if (attempt.messageStorageId) {
+            const currentRow = databaseService.getMessageById(attempt.messageStorageId)?.message;
+            attempt.discardablePartialOnRetry = isDiscardablePartialReply(currentRow);
+            attempt.hadFinishedToolStep = currentRow ? hasFinishedToolStep([currentRow]) : false;
             this.fixMessageStuckToolStates(attempt.messageStorageId, stuckToolErrorText, { threadId, isTimeout });
         } else if (isTimeout) {
             promoteForegroundTasks(threadId, 'timeout');
@@ -31489,15 +31267,7 @@ ${memoryList}`;
         // regeneration restores the response it replaced; a normal
         // turn discards only its own active-tail assistant row.
         if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM' && attempt.messageStorageId) {
-            const cleanedUp =
-                opts?.retryOfMessageId && attempt.retryReplacementStorageId
-                    ? databaseService.rollbackFailedReplacement(threadId, opts.retryOfMessageId, attempt.retryReplacementStorageId)
-                    : databaseService.discardFailedAssistantMessage(threadId, attempt.messageStorageId);
-            if (cleanedUp) {
-                this.broadcastThreadSync('message_deleted', { id: attempt.messageStorageId, threadId });
-                const restoredThread = databaseService.getThreadById(threadId);
-                if (restoredThread) this.broadcastThreadSync('thread_updated', restoredThread);
-            }
+            this.discardAttemptRow(threadId, opts, attempt);
         }
 
         // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
@@ -32238,10 +32008,9 @@ ${memoryList}`;
                 stepNumber: number;
                 messages: ModelMessage[];
             }): Promise<{ messages?: ModelMessage[]; activeTools?: string[] }> => {
-                // Reset inactivity timer — prepareStep runs between steps,
-                // after tool execution completes. Without this, the 60s timer
-                // fires during the yield gap caused by tool execution + model thinking.
-                inactivityTimerResetRef.current?.();
+                // Reset inactivity timer and per-request keepalive state —
+                // prepareStep runs between steps, after tool execution completes.
+                (inactivityStepResetRef.current ?? inactivityTimerResetRef.current)?.();
 
                 const sanitizedStepMessages = sanitizeStatelessResponseMessages(messages);
                 const result: { messages?: ModelMessage[]; activeTools?: string[] } =
@@ -32617,6 +32386,8 @@ ${memoryList}`;
             // Mutable ref for subagent/bash streaming to reset the parent's inactivity timer.
             // This prevents the parent stream from timing out while subagent tools are executing.
             const inactivityTimerResetRef: InactivityTimerResetRef = { current: null };
+            const inactivityKeepaliveRef: InactivityTimerResetRef = { current: null };
+            const inactivityStepResetRef: InactivityTimerResetRef = { current: null };
             this.generationTimerResetRefs.set(threadId, inactivityTimerResetRef);
             // Records WHY the stream was aborted (timeout / watchdog) so the trace
             // names the cause instead of the bare 'unrecorded' sentinel. Read by the
@@ -32881,22 +32652,14 @@ ${memoryList}`;
             // Tool execution timeout: if a tool produces no output for this duration, abort.
             // Cron jobs get a longer tool timeout since they may run heavy tasks.
             const toolTimeout = isCronJob ? TOOL_EXECUTION_TIMEOUT_MS * 2 : TOOL_EXECUTION_TIMEOUT_MS;
-            // Set by the SSE keepalive below on the first raw byte of this
-            // turn. Once it is true, the transport has shown it reports
-            // activity, so silence means the stream died rather than that
-            // the model is thinking quietly -- and we stop waiting out a
-            // thinker's timeout for a corpse.
-            let sawTransportActivity = false;
             const timeoutWrappedStream = withInactivityTimeout(coalesceLatest(messageStream), streamTimeout, turn.abortController, `thread:${threadId}`, {
                 externalResetRef: inactivityTimerResetRef,
+                externalKeepaliveRef: inactivityKeepaliveRef,
+                externalStepResetRef: inactivityStepResetRef,
                 toolTimeoutMs: toolTimeout,
                 abortReasonRef: streamAbortReasonRef,
                 // An explicit user idle timeout is exact: no shortcut to a shorter one.
                 chattyTransportTimeoutMs: userIdleTimeout > 0 ? undefined : isCronJob ? STREAM_INACTIVITY_TIMEOUT_MS * 2 : STREAM_INACTIVITY_TIMEOUT_MS,
-                // The SSE keepalive feed is keyed by this turn's
-                // requests, so `sawTransportActivity` is our provider's
-                // chatter and nobody else's.
-                isTransportChatty: () => sawTransportActivity,
                 userWait: () => userWaitState(threadId),
                 onTimeout: duringTool => {
                     if (duringTool) promoteForegroundTasks(threadId, 'timeout');
@@ -32954,8 +32717,10 @@ ${memoryList}`;
             // "generating" for hours by unrelated SSE traffic (title
             // generation, memory, other threads) until the 4h watchdog.
             const removeSSEActivityListener = addSSEActivityListener(sseActivityKey, () => {
-                sawTransportActivity = true;
                 inactivityTimerResetRef.current?.();
+            });
+            const removeSSEKeepaliveListener = addSSEKeepaliveListener(sseActivityKey, () => {
+                inactivityKeepaliveRef.current?.();
             });
 
             // Same keepalive for the claude-subscription provider, which drives a
@@ -32974,6 +32739,7 @@ ${memoryList}`;
 
             let lastStreamedParts: UIMessage['parts'] | undefined;
             const reasoningLoopGuard = createReasoningLoopGuard();
+            try {
             for await (const uiMessage of timeoutWrappedStream) {
                 lastStreamedParts = uiMessage.parts;
                 const _loopStartTs = performance.now();
@@ -33294,6 +33060,10 @@ ${memoryList}`;
                 // next token arrives (= actual waiting time for the next token).
                 _streamPerfPrevYieldTs = performance.now();
             }
+            } finally {
+                removeSSEActivityListener();
+                removeSSEKeepaliveListener();
+            }
 
             // Flush any pending throttled DB write so the final message state is persisted.
             // On abort the raw pending closure must NOT run: it would re-persist tools as
@@ -33352,6 +33122,7 @@ ${memoryList}`;
             turn.abortController.signal.removeEventListener('abort', onTurnAbortForSubagents);
             setOnFunctionCallDone(null);
             removeSSEActivityListener();
+            removeSSEKeepaliveListener();
             setOnClaudeCliActivity(null);
             emitSSEDebug(`LOOP_DONE iter=${streamLoopIterationCount} aborted=${turn.abortController.signal.aborted}`, 'delta');
             console.log(`[Stream] Generation stream completed for thread: ${threadId}, iterations: ${streamLoopIterationCount}`);
@@ -33904,6 +33675,7 @@ ${memoryList}`;
                 if (opts?.source === 'background-resume') this.bgResumeControllers.add(turn.abortController);
                 return this.genSetAcked('retry', threadId, turn.abortController);
             },
+            discardPartialOnRetry: (turn, attempt, error) => this.discardPartialAttemptOnRetry(turn.threadId, turn.opts, attempt, error),
             holdsAfterBackoff: turn => {
                 if (this.genHolds('retry', turn.threadId, turn.abortController)) return true;
                 console.log(`[RETRY] Generation stopped or superseded during backoff — not retrying (thread: ${turn.threadId})`);
@@ -33939,6 +33711,7 @@ ${memoryList}`;
         opts = turn.opts;
         const { perf: turnPerf, perfPhase: _perfPhase, refreshMessagesForRetry } = turn;
         let pendingAdopted = adopted;
+        let lastAttempt: TurnAttempt | undefined;
 
         // Execute the generation within the workspace context
         const executeGeneration = async () => {
@@ -33946,7 +33719,10 @@ ${memoryList}`;
             pendingAdopted = undefined;
             // A bridge turn whose finalizeTurnError already rethrew: hand that to the
             // retry loop exactly as this attempt's own rethrow would have reached it.
-            if (resumed && 'thrown' in resumed.first) throw resumed.first.thrown;
+            if (resumed && 'thrown' in resumed.first) {
+                lastAttempt = resumed.attempt;
+                throw resumed.first.thrown;
+            }
             if (!resumed) turn.capturedStreamError = null;
             // Per-attempt state shared by prepare / stream / finalize and the error
             // path (TurnAttempt, chat-turn-context.ts).
@@ -33958,6 +33734,7 @@ ${memoryList}`;
                 retryReplacementStorageId: null,
                 activeProviderId: undefined,
             };
+            lastAttempt = attempt;
             // Each retry attempt measures itself. Without this the first phase of
             // attempt 2 absorbs everything attempt 1 spent, including the stream
             // timeout that caused the retry.
@@ -34101,10 +33878,11 @@ ${memoryList}`;
                         const canRetry = retryBudget.fail();
                         const isTimeout = error.message === 'STREAM_INACTIVITY_TIMEOUT';
                         const errorType = isTimeout ? 'stream inactivity timeout' : `retryable error (${error.message.slice(0, 80)})`;
-                        console.log(
-                            `[RETRY] ${errorType}, retry attempt ${retryBudget.attempt}/${GENERATION_RETRY_MAX} (${retryBudget.failures} failure(s) this turn)`
-                        );
+                        const attemptProgressed = lastAttempt?.hadFinishedToolStep === true;
                         if (!canRetry) {
+                            console.log(
+                                `[RETRY] ${errorType}, retry attempt ${retryBudget.attempt}/${GENERATION_RETRY_MAX} (${retryBudget.failures} failure(s) this turn)${this.formatRetryDiag(error, attemptProgressed, false)}`
+                            );
                             console.error(`[RETRY] Retries exhausted (${retryBudget.attempt} in a row, ${retryBudget.failures} this turn) for ${errorType}`);
                             this.activeGenerations.delete(threadId);
                             this.generationTimerResetRefs.delete(threadId);
@@ -34132,6 +33910,10 @@ ${memoryList}`;
                             this.persistGenerationFailureNoticeForAutomatedTurn(threadId, opts?.source, error.message);
                             return;
                         }
+                        const discardedPartial = this.discardPartialAttemptOnRetry(threadId, opts, lastAttempt, error);
+                        console.log(
+                            `[RETRY] ${errorType}, retry attempt ${retryBudget.attempt}/${GENERATION_RETRY_MAX} (${retryBudget.failures} failure(s) this turn)${this.formatRetryDiag(error, attemptProgressed, discardedPartial)}`
+                        );
                         // Exponential backoff: 1s, 2s, 4s, … — but honor a provider Retry-After
                         // header when present (429/529), capped so a hostile value can't stall.
                         const backoff = retryBudget.backoffMs();
@@ -34183,8 +33965,9 @@ ${memoryList}`;
                             console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
                         }
                         // The attempt finished a tool step before it failed: a new
-                        // streak. A half-written reply alone keeps counting.
-                        if (resumed.progressed) retryBudget.progressed();
+                        // streak. A half-written reply alone — or a stuck tool fixed
+                        // into output-error by cleanup — keeps counting.
+                        if (resumed.progressed && (lastAttempt?.hadFinishedToolStep !== false || resumed.added > 1)) retryBudget.progressed();
                         continue;
                     }
 

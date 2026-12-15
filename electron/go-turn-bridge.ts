@@ -741,6 +741,12 @@ export interface GoRetryHost {
      * reserved for the new controller.
      */
     resetController(turn: TurnContext, gid?: number): Promise<boolean>;
+    /**
+     * Called when a retryable failure will retry (after `holds`, before the
+     * backoff): discards an unfulfilled partial assistant row with no executed
+     * or finished tool steps so retries do not stack duplicate preamble bubbles.
+     */
+    discardPartialOnRetry?: (turn: TurnContext, attempt: TurnAttempt, error: unknown) => boolean;
     /** After the backoff: false = stopped or superseded during it (logged). */
     holdsAfterBackoff(turn: TurnContext): boolean;
 }
@@ -2919,6 +2925,7 @@ export class GoTurnBridge {
                     this.host.settleTurnEnd(turn);
                     return { status: 200, body: { ok: true, stopped: true } };
                 }
+                host.discardPartialOnRetry?.(turn, rec.attempt, rec.error);
                 rec.setAcked = host.resetController(turn, isGoGid(body.gid) ? body.gid : undefined).catch(err => {
                     console.warn('[GoTurn] retry gen set ack failed:', err);
                     return false;
@@ -2951,8 +2958,9 @@ export class GoTurnBridge {
             if (resumed.rebased) console.log(`[RETRY] Rebased the retry prompt on the compaction the interrupted attempt persisted`);
             if (resumed.added > 0) console.log(`[RETRY] Resuming from ${resumed.added} message(s) persisted by the interrupted attempt`);
             // The attempt finished a tool step before it failed: a new streak
-            // (Go's budget). A half-written reply alone keeps counting.
-            progressed = resumed.progressed;
+            // (Go's budget). A half-written reply alone — or a stuck tool fixed
+            // into output-error by cleanup — keeps counting.
+            progressed = resumed.progressed && (rec.attempt.hadFinishedToolStep !== false || resumed.added > 1);
         } else {
             // The shell has no check here; a stop during the wait ends the next
             // attempt at its head. Go's next attempt never starts on one.

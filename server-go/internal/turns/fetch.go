@@ -26,25 +26,36 @@ import (
 // debug (optional) is the SSE debug stream: while it is active, every
 // non-empty raw line goes to it before any change (emitSSEDebug(line, 'api')).
 func withSSE(base providerutils.FetchFunc, onActivity func(), debug SSEDebugSink) providerutils.FetchFunc {
+	return withSSECallbacks(base, onActivity, nil, debug)
+}
+
+// withSSECallbacks is withSSE with an optional onKeepalive callback notified
+// ONLY when the transport sends an explicit keepalive line (`: keepalive`,
+// `ping`, `keepalive`, `heartbeat`, or repeated `response.in_progress`).
+// Keepalives never invoke onActivity (0140dcd95), and normal data lines never
+// invoke onKeepalive.
+func withSSECallbacks(base providerutils.FetchFunc, onActivity, onKeepalive func(), debug SSEDebugSink) providerutils.FetchFunc {
 	return func(req *http.Request) (*http.Response, error) {
 		resp, err := base(req)
 		if err != nil || resp == nil || resp.Body == nil {
 			return resp, err
 		}
 		if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
-			resp.Body = &sseFix{src: resp.Body, br: bufio.NewReaderSize(resp.Body, 64*1024), onActivity: onActivity, debug: debug}
+			resp.Body = &sseFix{src: resp.Body, br: bufio.NewReaderSize(resp.Body, 64*1024), onActivity: onActivity, onKeepalive: onKeepalive, debug: debug}
 		}
 		return resp, nil
 	}
 }
 
 type sseFix struct {
-	src        io.ReadCloser
-	br         *bufio.Reader
-	out        bytes.Buffer
-	err        error
-	onActivity func()
-	debug      SSEDebugSink
+	src         io.ReadCloser
+	br          *bufio.Reader
+	out         bytes.Buffer
+	err         error
+	onActivity  func()
+	onKeepalive func()
+	classifier  sseLineClassifier
+	debug       SSEDebugSink
 }
 
 // SSEDebugSink is Node's SSE debug stream as Go reaches it (threads.Service).
@@ -63,7 +74,7 @@ func (s *sseFix) Read(p []byte) (int, error) {
 			if debugOn && err == nil && len(line) > 1 {
 				debugLines = append(debugLines, string(line[:len(line)-1]))
 			}
-			s.out.Write(fixSSELine(line, s.onActivity))
+			s.out.Write(fixSSELineWith(line, &s.classifier, s.onActivity, s.onKeepalive))
 		}
 		if err != nil {
 			s.err = err
@@ -92,13 +103,28 @@ func (s *sseFix) lineBuffered() bool {
 }
 
 func fixSSELine(line []byte, onActivity func()) []byte {
+	return fixSSELineWith(line, nil, onActivity, nil)
+}
+
+func fixSSELineWith(line []byte, cls *sseLineClassifier, onActivity, onKeepalive func()) []byte {
 	content := bytes.TrimRight(line, "\r\n")
 	ending := line[len(content):]
-	// A gateway's keepalive is not data: Magpie sends one every few seconds
-	// while its upstream is quiet, so counting it kept a turn whose upstream
-	// had hung "thinking" until the user restarted Alma (network.ts 0140dcd95).
-	if len(bytes.TrimSpace(content)) > 0 && onActivity != nil && !isKeepaliveSSELine(content) {
-		onActivity()
+	// A gateway's keepalive is not model output: Magpie sends one every few
+	// seconds while its upstream is quiet, so counting it as activity kept
+	// a turn whose upstream had hung "thinking" until restart (0140dcd95).
+	// Keepalives are reported separately via onKeepalive so the watchdog can
+	// track socket liveness without slashing streamMs on normal data lines.
+	if len(bytes.TrimSpace(content)) > 0 {
+		switch cls.classify(content) {
+		case sseLineData:
+			if onActivity != nil {
+				onActivity()
+			}
+		case sseLineKeepalive:
+			if onKeepalive != nil {
+				onKeepalive()
+			}
+		}
 	}
 	if !bytes.HasPrefix(content, []byte("data:")) {
 		return line
@@ -127,37 +153,90 @@ func fixSSELine(line []byte, onActivity func()) []byte {
 	return line
 }
 
+type sseLineKind uint8
+
+const (
+	sseLineLifecycle sseLineKind = iota
+	sseLineData
+	sseLineKeepalive
+)
+
+// sseLineClassifier tells model output lines from explicit transport keepalives
+// and one-shot stream-open lifecycle events (response.created, the opening
+// response.in_progress). A repeated response.in_progress within the same
+// response stream is treated as a keepalive.
+type sseLineClassifier struct {
+	inProgressDataSeen int
+}
+
 // keepaliveSSETypes are network.ts KEEPALIVE_SSE_TYPES: event types that only
 // say the connection is open, never that the model produced anything.
 var keepaliveSSETypes = map[string]bool{"ping": true, "keepalive": true, "keep-alive": true, "heartbeat": true, "response.created": true, "response.in_progress": true}
 
+// transportKeepaliveSSETypes are explicit periodic transport keepalive types.
+var transportKeepaliveSSETypes = map[string]bool{"ping": true, "keepalive": true, "keep-alive": true, "heartbeat": true}
+
 var keepaliveTypeRe = regexp.MustCompile(`"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"`)
 
-// isKeepaliveSSELine is network.ts isKeepaliveSSELine: a comment
-// (`: keepalive`), or the event:/data: line of a ping (Anthropic's ping, the
-// Responses API's repeated response.in_progress).
-func isKeepaliveSSELine(line []byte) bool {
+func sseKeepaliveEventType(line []byte) (typ string, isData bool, ok bool) {
 	switch {
-	case bytes.HasPrefix(line, []byte(":")):
-		return true
 	case bytes.HasPrefix(line, []byte("event:")):
-		return keepaliveSSETypes[strings.TrimSpace(string(line[len("event:"):]))]
+		t := strings.TrimSpace(string(line[len("event:"):]))
+		return t, false, keepaliveSSETypes[t]
 	case !bytes.HasPrefix(line, []byte("data:")):
-		return false
+		return "", false, false
 	}
 	data := bytes.TrimSpace(line[len("data:"):])
 	// Every Responses delta has a "type": parse only lines that name a keepalive one.
 	if !bytes.HasPrefix(data, []byte("{")) || !keepaliveTypeRe.Match(data) {
-		return false
+		return "", true, false
 	}
 	var v struct {
 		Type any `json:"type"`
 	}
 	if json.Unmarshal(data, &v) != nil {
-		return false
+		return "", true, false
 	}
 	t, ok := v.Type.(string)
-	return ok && keepaliveSSETypes[t]
+	return t, true, ok && keepaliveSSETypes[t]
+}
+
+func (c *sseLineClassifier) classify(line []byte) sseLineKind {
+	if bytes.HasPrefix(line, []byte(":")) {
+		return sseLineKeepalive
+	}
+	typ, isData, isKA := sseKeepaliveEventType(line)
+	if !isKA {
+		return sseLineData
+	}
+	if transportKeepaliveSSETypes[typ] {
+		return sseLineKeepalive
+	}
+	if typ == "response.in_progress" && c != nil {
+		if isData {
+			if c.inProgressDataSeen > 0 {
+				c.inProgressDataSeen++
+				return sseLineKeepalive
+			}
+			c.inProgressDataSeen++
+			return sseLineLifecycle
+		}
+		if c.inProgressDataSeen > 0 {
+			return sseLineKeepalive
+		}
+	}
+	return sseLineLifecycle
+}
+
+// isKeepaliveSSELine is network.ts isKeepaliveSSELine: a comment
+// (`: keepalive`), or the event:/data: line of a ping (Anthropic's ping, the
+// Responses API's repeated response.in_progress).
+func isKeepaliveSSELine(line []byte) bool {
+	if bytes.HasPrefix(line, []byte(":")) {
+		return true
+	}
+	_, _, ok := sseKeepaliveEventType(line)
+	return ok
 }
 
 // SSESanitizer is openaiNetworkFetch's event-stream fix with no activity

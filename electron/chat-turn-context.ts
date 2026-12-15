@@ -214,6 +214,20 @@ export interface TurnAttempt {
     retryReplacementStorageId: string | null;
     activeProviderId: string | undefined;
     /**
+     * Captured in finalizeTurnError BEFORE fixMessageStuckToolStates mutates
+     * input-streaming parts into output-error: true when this attempt's row has
+     * no executed/finished tool steps or generated files and may be discarded
+     * if the retry shell decides to retry (never on give-up or user stop).
+     */
+    discardablePartialOnRetry?: boolean;
+    /**
+     * Captured in finalizeTurnError BEFORE fixMessageStuckToolStates: whether
+     * this attempt's row already had a completed tool step (`output-available`
+     * or `output-error`), so a stuck tool rewritten by cleanup is never
+     * mistaken for retry progress.
+     */
+    hadFinishedToolStep?: boolean;
+    /**
      * go-bridge(turns) B102: the attempt the Go server streams (go-turn-bridge
      * begin). An ACP provider's prepare then leaves the agent to Go (`acp`);
      * Node's own retries are fresh attempts and run the agent here.

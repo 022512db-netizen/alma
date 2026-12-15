@@ -490,7 +490,7 @@ func TestTaskRunForegroundActivityResetsParentWatchdog(t *testing.T) {
 	defer iterCancel()
 	// Short 180ms tool timeout; tool call sleeps 260ms total while emitting
 	// activity heartbeats every 50ms. Without watchdog resets, this would abort.
-	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 180, ToolTimeoutMs: 180}, iterCancel, nil, nil)
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 180, ToolTimeoutMs: 180}, iterCancel, nil)
 	wd.setInTool(true)
 	tr.mu.Lock()
 	tr.wd = wd
@@ -558,7 +558,7 @@ func TestTaskRunForegroundTimeoutPromotesAndReturnsTaskID(t *testing.T) {
 
 	iterCtx, iterCancel := context.WithCancel(turnCtx)
 	defer iterCancel()
-	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 60, ToolTimeoutMs: 60}, iterCancel, nil, nil)
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 60, ToolTimeoutMs: 60}, iterCancel, nil)
 	wd.setInTool(true)
 	tr.mu.Lock()
 	tr.wd = wd

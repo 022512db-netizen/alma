@@ -2490,7 +2490,14 @@ describe('GoTurnBridge: lifecycle slice D4 (Go ends a failed turn)', () => {
 });
 
 describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
-    function retryHarness(opts: { thrown: Error; holds?: () => boolean; afterBackoff?: () => boolean; added?: number; progressed?: boolean }) {
+    function retryHarness(opts: {
+        thrown: Error;
+        holds?: () => boolean;
+        afterBackoff?: () => boolean;
+        added?: number;
+        progressed?: boolean;
+        hadFinishedToolStep?: boolean;
+    }) {
         const steps: any[] = [];
         const retry: GoRetryHost = {
             classify: e => {
@@ -2509,11 +2516,16 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
                 steps.push(gid === undefined ? ['reset'] : ['reset', gid]);
                 return true;
             },
+            discardPartialOnRetry: (_t, attempt, e) => {
+                steps.push(['discardPartial', attempt.messageStorageId ?? null, (e as Error).message]);
+                return true;
+            },
             holdsAfterBackoff: () => (opts.afterBackoff ? opts.afterBackoff() : true),
         };
         const h = makeHarness({
             tools: echoTools(),
-            finalizeTurnError: () => {
+            finalizeTurnError: (_turn, attempt) => {
+                if (opts.hadFinishedToolStep !== undefined) attempt.hadFinishedToolStep = opts.hadFinishedToolStep;
                 throw opts.thrown;
             },
             retry,
@@ -2576,13 +2588,34 @@ describe('GoTurnBridge: lifecycle slice D1 (Go runs the retry shell)', () => {
     });
 
     it('a retryable error whose attempt only saved a half-written reply is no progress (Discord: Jerry)', async () => {
-        const { h, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 1, progressed: false });
+        const { h, steps, runs, begin } = retryHarness({ thrown: new Error('503 overloaded'), added: 1, progressed: false });
         const a = await begin();
         const fin = (await h.bridge.finish({ turnId: a.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
         await h.bridge.retry({ retryId: fin.retryId, op: 'reset' });
+        expect(steps.filter(s => s[0] === 'discardPartial')).toHaveLength(1);
         const st = { empty: 0, attempt: 3, failures: 3 };
         await h.bridge.retry({ retryId: fin.retryId, op: 'attempt', retryState: st });
         expect(runs[0][0].retry).toEqual(st);
+    });
+
+    it('discards partial row only on retry reset (never on giveup or stop) and does not count stuck-fixed single row as progress', async () => {
+        // On giveup: discardPartialOnRetry must NOT be called.
+        const giveUp = retryHarness({ thrown: new Error('503 overloaded') });
+        const g1 = await giveUp.begin();
+        const gFin = (await giveUp.h.bridge.finish({ turnId: g1.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        await giveUp.h.bridge.retry({ retryId: gFin.retryId, op: 'giveup', retryState: { empty: 0, attempt: 6, failures: 6 } });
+        expect(giveUp.steps.filter(s => s[0] === 'discardPartial')).toHaveLength(0);
+
+        // When finalizeTurnError records hadFinishedToolStep=false (e.g. a stuck tool rewritten
+        // to output-error by cleanup), refreshMessagesForRetry's progressed=true on that single
+        // row must NOT reset the consecutive retry streak.
+        const stuck = retryHarness({ thrown: new Error('503 overloaded'), added: 1, progressed: true, hadFinishedToolStep: false });
+        const s1 = await stuck.begin();
+        const sFin = (await stuck.h.bridge.finish({ turnId: s1.turnId, error: { message: '503 overloaded' }, retryByGo: true })).body as any;
+        await stuck.h.bridge.retry({ retryId: sFin.retryId, op: 'reset' });
+        const st = { empty: 0, attempt: 2, failures: 2 };
+        await stuck.h.bridge.retry({ retryId: sFin.retryId, op: 'attempt', retryState: st });
+        expect(stuck.runs[0][0].retry).toEqual(st);
     });
 
     it('lifecycle endgame F1: a reset hands the new controller the generation Go reserved (a non-Go id is dropped)', async () => {

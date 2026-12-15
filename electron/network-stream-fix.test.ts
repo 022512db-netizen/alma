@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createParser } from 'eventsource-parser';
-import { ALMA_ACTIVITY_KEY_HEADER, addSSEActivityListener, createOpenAIStreamFixTransform, isKeepaliveSSELine, isNonObjectDataLine, wrapFetchWithOpenAIStreamFix } from './network';
+import {
+    ALMA_ACTIVITY_KEY_HEADER,
+    addSSEActivityListener,
+    addSSEKeepaliveListener,
+    createOpenAIStreamFixTransform,
+    isKeepaliveSSELine,
+    isNonObjectDataLine,
+    wrapFetchWithOpenAIStreamFix,
+} from './network';
 
 async function runTransform(input: string): Promise<string> {
     const encoder = new TextEncoder();
@@ -115,7 +123,9 @@ describe('gateway keepalives are not activity', () => {
 
     it('a stream of only keepalives (upstream hung behind Magpie) wakes no watchdog', async () => {
         let calls = 0;
+        let keepalives = 0;
         const off = addSSEActivityListener('hung-turn', () => calls++);
+        const offKa = addSSEKeepaliveListener('hung-turn', () => keepalives++);
         const body =
             'event: response.created\ndata: {"type":"response.created","response":{}}\n\n' +
             ': keepalive\n\n'.repeat(3) +
@@ -124,8 +134,46 @@ describe('gateway keepalives are not activity', () => {
             const fetchFn = wrapFetchWithOpenAIStreamFix((async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })) as typeof fetch);
             await (await fetchFn('https://example.test/v1/responses', { headers: { [ALMA_ACTIVITY_KEY_HEADER]: 'hung-turn' } })).text();
             expect(calls).toBe(0);
+            expect(keepalives).toBeGreaterThan(0);
         } finally {
             off();
+            offKa();
         }
+    });
+
+    it('separates normal data lines, one-shot opening lifecycle events, and explicit keepalives', async () => {
+        async function runStream(key: string, body: string) {
+            let activity = 0;
+            let keepalive = 0;
+            const offAct = addSSEActivityListener(key, () => activity++);
+            const offKa = addSSEKeepaliveListener(key, () => keepalive++);
+            try {
+                const fetchFn = wrapFetchWithOpenAIStreamFix((async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } })) as typeof fetch);
+                await (await fetchFn('https://example.test/v1/responses', { headers: { [ALMA_ACTIVITY_KEY_HEADER]: key } })).text();
+                return { activity, keepalive };
+            } finally {
+                offAct();
+                offKa();
+            }
+        }
+
+        // Normal data token wakes activity ONLY, never keepalive.
+        expect(await runStream('k-data', 'data: {"choices":[{"delta":{"content":"正在生成 Excel..."}}]}\n\n')).toEqual({ activity: 1, keepalive: 0 });
+        // Opening response.created + single response.in_progress wake neither (silent reasoning keeps full streamMs).
+        expect(
+            await runStream(
+                'k-open',
+                'event: response.created\ndata: {"type":"response.created","response":{}}\n\nevent: response.in_progress\ndata: {"type":"response.in_progress","response":{}}\n\n'
+            )
+        ).toEqual({ activity: 0, keepalive: 0 });
+        // Repeated response.in_progress wakes keepalive ONLY.
+        const rep = await runStream(
+            'k-rep',
+            'event: response.in_progress\ndata: {"type":"response.in_progress","response":{}}\n\nevent: response.in_progress\ndata: {"type":"response.in_progress","response":{}}\n\n'
+        );
+        expect(rep.activity).toBe(0);
+        expect(rep.keepalive).toBeGreaterThan(0);
+        // Magpie `: keepalive` and Anthropic `ping` wake keepalive ONLY.
+        expect(await runStream('k-ka', ': keepalive\n\nevent: ping\ndata: {"type":"ping"}\n\n')).toEqual({ activity: 0, keepalive: 3 });
     });
 });

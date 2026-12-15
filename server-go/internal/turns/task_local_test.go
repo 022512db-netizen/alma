@@ -279,7 +279,7 @@ func TestLocalTaskRunWatchdogAndDuration(t *testing.T) {
 	var cancelled atomic.Bool
 	tr.r.taskRuns.Store("t1", context.CancelFunc(func() { cancelled.Store(true) }))
 
-	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 5000, ToolTimeoutMs: 5000}, func() {}, nil, nil)
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 5000, ToolTimeoutMs: 5000}, func() {}, nil)
 	wd.setInTool(true)
 	tr.mu.Lock()
 	tr.wd = wd

@@ -174,6 +174,29 @@ func (e *enteredSends) retarget(threadID string, send turnprep.EnteredSend) {
 	}
 }
 
+// recordKnown captures the message IDs present before attempt 1 ran, once per
+// send, so retries only trim trailing unfinished prose written by failed
+// attempts of this send.
+func (e *enteredSends) recordKnown(threadID string, msgs []*jsonx.Object) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r, ok := e.taken[threadID]
+	if !ok || r.send.KnownMessageIDs != nil {
+		return
+	}
+	ids := make(map[string]bool, len(msgs))
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		if id, _ := m.Val("id").(string); id != "" {
+			ids[id] = true
+		}
+	}
+	r.send.KnownMessageIDs = ids
+	e.taken[threadID] = r
+}
+
 // bodySections is turnprep.BodyInputs.Sections: the section routes Node's
 // process has (a section without its route has no body in Node's frame);
 // the history section rides whenever any section does.
@@ -232,7 +255,7 @@ func (s *Server) noteEntered(prepareID string, e turnprep.EnteredSend) {
 	facts := e.Facts
 	facts.Model = e.Model
 	s.prepReqs.Update(prepareID, func(q *turnprep.Request) {
-		q.Entered, q.Retry = &facts, e.Retry
+		q.Entered, q.Retry, q.RetryKnownIDs = &facts, e.Retry, e.KnownMessageIDs
 		if e.QuickChat {
 			snip := e.QuickSnippet
 			q.QuickSnippet = &snip
@@ -267,11 +290,17 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 	bi.Workspace = turnWorkspace(ctx, db, threadID)
 	bi.CrewCatalog, bi.Headless, bi.PromptWhy = s.turnPromptFacts(ctx, db, threadID)
 	bi.ACP = turnModelIsACP(ctx, db, e.Model)
-	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone()})
+	res, err := threadshttp.TurnMessages(ctx, db, threadID, threadshttp.TurnHistoryInput{
+		RetryOf: e.RetryOf, Source: e.Source(), Ephemeral: bi.Ephemeral, HostZone: s.hostZone(),
+		TrimUnfinishedTail: e.Retry != nil, RetryKnownIDs: e.KnownMessageIDs,
+	})
 	if err != nil {
 		bi.MessagesWhy = err.Error()
 		res = nil
 	} else {
+		if e.Retry == nil {
+			s.entered.recordKnown(threadID, res.Prompt)
+		}
 		bi.Messages = res.Prompt
 	}
 	bodies := turnprep.PromptBodies(e, bi)

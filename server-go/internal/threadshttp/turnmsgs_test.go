@@ -163,3 +163,108 @@ func TestG7cNotices(t *testing.T) {
 		t.Fatalf("notices:\n%s", s)
 	}
 }
+
+// TestWithoutUnfinishedReplyTail verifies Go parity with electron/retryResume.ts
+// withoutUnfinishedReplyTail on localRetry: completed tool steps stay while
+// trailing unfinished prose/reasoning and incomplete input-streaming tool args
+// are stripped; text-only failed attempts are dropped; earlier known replies
+// and compaction summaries/notices stay untouched.
+func TestWithoutUnfinishedReplyTail(t *testing.T) {
+	// 1. Completed tool step + trailing unfinished text: trims trailing prose, keeps tool step.
+	msgs := turnObjs(t, `[
+		{"id":"u1","role":"user","parts":[{"type":"text","text":"make excel"}]},
+		{"id":"a1","role":"assistant","parts":[
+			{"type":"text","text":"Checking data."},
+			{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls"},"output":"ok"},
+			{"type":"step-start"},
+			{"type":"reasoning","text":"writing workbook"},
+			{"type":"text","text":"正在生成 Excel..."}
+		]}
+	]`)
+	out := WithoutUnfinishedReplyTail(msgs, map[string]bool{"u1": true})
+	if len(out) != 2 {
+		t.Fatalf("len=%d", len(out))
+	}
+	parts, _ := out[1].Val("parts").([]any)
+	if len(parts) != 2 {
+		t.Fatalf("trimmed parts=%s", jsonx.Marshal(parts))
+	}
+	if orig, _ := msgs[1].Val("parts").([]any); len(orig) != 5 {
+		t.Fatalf("original message must not be mutated: len=%d", len(orig))
+	}
+
+	// 2. Completed tool step + trailing incomplete input-streaming tool call: trims past input-streaming too.
+	msgsStreaming := turnObjs(t, `[
+		{"id":"u1","role":"user","parts":[{"type":"text","text":"make excel"}]},
+		{"id":"a1","role":"assistant","parts":[
+			{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"ls"},"output":"ok"},
+			{"type":"text","text":"正在生成 Excel..."},
+			{"type":"tool-Write","toolCallId":"c2","state":"input-streaming","input":{"file_path":"out.py"}}
+		]}
+	]`)
+	outStreaming := WithoutUnfinishedReplyTail(msgsStreaming, map[string]bool{"u1": true})
+	partsStreaming, _ := outStreaming[1].Val("parts").([]any)
+	if len(partsStreaming) != 1 {
+		t.Fatalf("expected input-streaming tool trimmed, got %s", jsonx.Marshal(partsStreaming))
+	}
+
+	// 3. Text-only failed attempt: drops the trailing assistant message completely.
+	textOnly := turnObjs(t, `[
+		{"id":"u1","role":"user","parts":[{"type":"text","text":"make excel"}]},
+		{"id":"a1","role":"assistant","parts":[{"type":"reasoning","text":"hmm"},{"type":"text","text":"正在生成 Excel..."}]}
+	]`)
+	outTextOnly := WithoutUnfinishedReplyTail(textOnly, map[string]bool{"u1": true})
+	if len(outTextOnly) != 1 || outTextOnly[0].Val("id") != "u1" {
+		t.Fatalf("expected text-only failed attempt dropped, got %s", jsonx.Marshal(asAny(outTextOnly)))
+	}
+
+	// 4. Known earlier assistant reply is left untouched.
+	earlier := turnObjs(t, `[
+		{"id":"u0","role":"user","parts":[{"type":"text","text":"hi"}]},
+		{"id":"a0","role":"assistant","parts":[{"type":"text","text":"hello"}]}
+	]`)
+	outEarlier := WithoutUnfinishedReplyTail(earlier, map[string]bool{"u0": true, "a0": true})
+	if len(outEarlier) != 2 || outEarlier[1] != earlier[1] {
+		t.Fatalf("known assistant message must not be trimmed: %s", jsonx.Marshal(asAny(outEarlier)))
+	}
+
+	// 5. Thread notice is left untouched.
+	notice := turnObjs(t, `[
+		{"id":"u1","role":"user","parts":[{"type":"text","text":"hi"}]},
+		{"id":"n1","role":"assistant","parts":[{"type":"text","text":"bg done"}],"metadata":{"threadNotice":true}}
+	]`)
+	outNotice := WithoutUnfinishedReplyTail(notice, map[string]bool{"u1": true})
+	if len(outNotice) != 2 || outNotice[1] != notice[1] {
+		t.Fatalf("thread notice must not be trimmed: %s", jsonx.Marshal(asAny(outNotice)))
+	}
+
+	// 6. End-to-end TurnMessages with TrimUnfinishedTail against SQLite rows.
+	db, _, _ := setupB26(t)
+	thread(t, db, "tr", "T", `{"activePath":["u1","a1"],"_activePathRebuilt":true,"chronology":`+chron0+`}`)
+	message(t, db, "u1", "tr", "", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
+	message(t, db, "a1", "tr", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"u1","role":"user","parts":[{"type":"text","text":"build excel"}]}' WHERE id = 'u1'`)
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"a1","role":"assistant","parts":[{"type":"text","text":"Cleaning data."},{"type":"tool-Bash","toolCallId":"c1","state":"output-available","input":{"command":"python clean.py"},"output":"done"},{"type":"step-start"},{"type":"text","text":"正在生成 Excel..."}]}' WHERE id = 'a1'`)
+	got, err := TurnMessages(context.Background(), db, "tr", TurnHistoryInput{
+		HostZone:           "UTC",
+		TrimUnfinishedTail: true,
+		RetryKnownIDs:      map[string]bool{"u1": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("expected 2 messages, got %d", len(got.Messages))
+	}
+	a1Out, _ := jsonx.AsObject(got.Messages[1])
+	a1Parts, _ := a1Out.Val("parts").([]any)
+	if len(a1Parts) != 2 || strings.Contains(string(jsonx.Marshal(a1Out)), "正在生成 Excel") {
+		t.Fatalf("expected trailing unfinished prose trimmed from retry prompt, got %s", jsonx.Marshal(a1Out))
+	}
+	// Stored DB row itself must stay intact.
+	var stored string
+	db.QueryRow(`SELECT message FROM chat_messages WHERE id = 'a1'`).Scan(&stored)
+	if !strings.Contains(stored, "正在生成 Excel") {
+		t.Fatalf("stored DB row must not be mutated: %s", stored)
+	}
+}

@@ -13,6 +13,7 @@ package turns
 // before.
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"os"
@@ -96,9 +97,9 @@ func (t *turn) imageRejected(e *nodebridge.TurnError) bool {
 
 // imageRejectedRetry hands IMAGE_INPUT_REJECTED to the retry shell (a
 // retryable error: the shell's backoff and counts).
-func (t *turn) imageRejectedRetry(resp *nodebridge.TurnFinishResponse) {
+func (t *turn) imageRejectedRetry(ctx context.Context, storageID string, resp *nodebridge.TurnFinishResponse) {
 	sentinel := &nodebridge.TurnError{Name: "Error", Message: "IMAGE_INPUT_REJECTED"}
-	t.localShell(sentinel, classifyRetry(sentinel, time.Now()), resp)
+	t.localShell(ctx, storageID, sentinel, classifyRetry(sentinel, time.Now()), resp)
 }
 
 // imageAttemptSucceeded is finalizeTurn's attemptSucceeded: a turn that went

@@ -131,6 +131,18 @@ func TestEnteredSendRetake(t *testing.T) {
 	if !ok || e.Model != "p:m" || e.Retry == nil || *e.Retry != (nodebridge.TurnRetryState{Empty: 1, Attempt: 2, Failures: 3, Progressed: true}) {
 		t.Fatalf("retry: %+v %v", e, ok)
 	}
+	// recordKnown captures attempt 1's baseline message IDs once and preserves them across retakes.
+	u1 := jsonx.NewObject()
+	u1.Set("id", "u1")
+	a1 := jsonx.NewObject()
+	a1.Set("id", "a1")
+	m.recordKnown("t", []*jsonx.Object{u1})
+	m.recordKnown("t", []*jsonx.Object{u1, a1}) // second call must not overwrite baseline
+	m.retake("t", nodebridge.TurnRetryState{Attempt: 3, Failures: 4})
+	e, ok = m.take("t")
+	if !ok || !e.KnownMessageIDs["u1"] || e.KnownMessageIDs["a1"] {
+		t.Fatalf("known baseline across retake: %+v", e.KnownMessageIDs)
+	}
 	m.note("t", []byte(`{"data":{"model":"p:m"}}`), false) // a later send stays in Node
 	m.retake("t", nodebridge.TurnRetryState{Attempt: 1})
 	if _, ok := m.take("t"); ok {

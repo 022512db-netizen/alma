@@ -1650,7 +1650,29 @@ export function isNonObjectDataLine(line: string): boolean {
 
 /** Event types that only say the connection is open, never that the model produced anything. */
 const KEEPALIVE_SSE_TYPES = new Set(['ping', 'keepalive', 'keep-alive', 'heartbeat', 'response.created', 'response.in_progress']);
+/** Explicit periodic transport keepalive event types. */
+const TRANSPORT_KEEPALIVE_SSE_TYPES = new Set(['ping', 'keepalive', 'keep-alive', 'heartbeat']);
 const KEEPALIVE_TYPE_RE = /"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|response\.created|response\.in_progress)"/;
+
+function readKeepaliveSSEEventType(line: string): { type: string; isData: boolean } | null {
+    if (line.startsWith('event:')) {
+        const type = line.slice(6).trim();
+        return KEEPALIVE_SSE_TYPES.has(type) ? { type, isData: false } : null;
+    }
+    if (!line.startsWith('data:')) return null;
+    const dataStr = line.slice(5).trim();
+    // Cheap prefilter: every Responses delta has a "type", so parse only lines that name a keepalive one.
+    if (!dataStr.startsWith('{') || !KEEPALIVE_TYPE_RE.test(dataStr)) return null;
+    try {
+        const data = JSON.parse(dataStr) as { type?: unknown };
+        if (typeof data.type === 'string' && KEEPALIVE_SSE_TYPES.has(data.type)) {
+            return { type: data.type, isData: true };
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
 
 /**
  * An SSE line that carries no model output: a comment (`: keepalive`, the
@@ -1659,23 +1681,34 @@ const KEEPALIVE_TYPE_RE = /"type"\s*:\s*"(?:ping|keepalive|keep-alive|heartbeat|
  */
 export function isKeepaliveSSELine(line: string): boolean {
     if (line.startsWith(':')) return true;
-    if (line.startsWith('event:')) return KEEPALIVE_SSE_TYPES.has(line.slice(6).trim());
-    if (!line.startsWith('data:')) return false;
-    const dataStr = line.slice(5).trim();
-    // Cheap prefilter: every Responses delta has a "type", so parse only lines that name a keepalive one.
-    if (!dataStr.startsWith('{') || !KEEPALIVE_TYPE_RE.test(dataStr)) return false;
-    try {
-        const data = JSON.parse(dataStr) as { type?: unknown };
-        return typeof data.type === 'string' && KEEPALIVE_SSE_TYPES.has(data.type);
-    } catch {
-        return false;
-    }
+    return readKeepaliveSSEEventType(line) !== null;
 }
 
 export function createOpenAIStreamFixTransform(activityKey?: string): TransformStream<Uint8Array, Uint8Array> {
     let buffer = '';
+    let inProgressDataSeen = 0;
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
+
+    const classifySSELine = (line: string): 'data' | 'keepalive' | 'lifecycle' => {
+        const trimmed = line.replace(/\r$/, '');
+        if (trimmed.startsWith(':')) return 'keepalive';
+        const ka = readKeepaliveSSEEventType(trimmed);
+        if (!ka) return 'data';
+        if (TRANSPORT_KEEPALIVE_SSE_TYPES.has(ka.type)) return 'keepalive';
+        if (ka.type === 'response.in_progress') {
+            if (ka.isData) {
+                if (inProgressDataSeen > 0) {
+                    inProgressDataSeen++;
+                    return 'keepalive';
+                }
+                inProgressDataSeen++;
+                return 'lifecycle';
+            }
+            if (inProgressDataSeen > 0) return 'keepalive';
+        }
+        return 'lifecycle';
+    };
 
     return new TransformStream({
         transform(chunk, controller) {
@@ -1686,12 +1719,14 @@ export function createOpenAIStreamFixTransform(activityKey?: string): TransformS
                 // Emit every raw SSE line to debug listeners (before any transformation)
                 if (line.length > 0) {
                     emitSSEDebug(line, 'api');
-                    // Notify that SSE data is flowing — keeps inactivity timer alive
-                    // even when readUIMessageStream isn't yielding UIMessage updates.
-                    // A gateway's keepalive is not data: Magpie sends one every
-                    // few seconds while its upstream is quiet, so counting it kept
-                    // a turn whose upstream had hung "thinking" for hours.
-                    if (activityKey && !isKeepaliveSSELine(line)) notifySSEActivity(activityKey);
+                    // Notify model output activity vs transport keepalive separately:
+                    // keepalives never reset the main inactivity timer (0140dcd95),
+                    // and normal data lines never arm the dead-socket keepalive tier.
+                    if (activityKey && line.trim().length > 0) {
+                        const kind = classifySSELine(line);
+                        if (kind === 'data') notifySSEActivity(activityKey);
+                        else if (kind === 'keepalive') notifySSEKeepalive(activityKey);
+                    }
                 }
 
                 if (isNonObjectDataLine(line)) {
@@ -1777,6 +1812,7 @@ export function setOnFunctionCallDone(cb: FunctionCallDoneCallback | null) {
  * when it broke.
  */
 const _sseActivityListeners = new Map<string, Set<() => void>>();
+const _sseKeepaliveListeners = new Map<string, Set<() => void>>();
 
 /**
  * Keyed by generation. The feed used to be global: every listener heard every
@@ -1796,9 +1832,21 @@ function notifySSEActivity(key: string) {
     }
 }
 
+function notifySSEKeepalive(key: string) {
+    const listeners = _sseKeepaliveListeners.get(key);
+    if (!listeners) return;
+    for (const cb of listeners) {
+        try {
+            cb();
+        } catch {
+            /* one listener must not stop the others */
+        }
+    }
+}
+
 /**
- * Register a keepalive listener for the requests tagged with `key` (the
- * ALMA_ACTIVITY_KEY_HEADER value); returns the unsubscribe for that listener only.
+ * Register a model-output activity listener for requests tagged with `key`
+ * (the ALMA_ACTIVITY_KEY_HEADER value); returns the unsubscribe for that listener only.
  */
 export function addSSEActivityListener(key: string, cb: () => void): () => void {
     let listeners = _sseActivityListeners.get(key);
@@ -1812,6 +1860,26 @@ export function addSSEActivityListener(key: string, cb: () => void): () => void 
         if (!current) return;
         current.delete(cb);
         if (current.size === 0) _sseActivityListeners.delete(key);
+    };
+}
+
+/**
+ * Register a transport-keepalive listener for requests tagged with `key`
+ * (explicit `: keepalive`, `ping`, `keepalive`, `heartbeat`, or repeated
+ * `response.in_progress` lines). Never invoked on normal model output lines.
+ */
+export function addSSEKeepaliveListener(key: string, cb: () => void): () => void {
+    let listeners = _sseKeepaliveListeners.get(key);
+    if (!listeners) {
+        listeners = new Set();
+        _sseKeepaliveListeners.set(key, listeners);
+    }
+    listeners.add(cb);
+    return () => {
+        const current = _sseKeepaliveListeners.get(key);
+        if (!current) return;
+        current.delete(cb);
+        if (current.size === 0) _sseKeepaliveListeners.delete(key);
     };
 }
 

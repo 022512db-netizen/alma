@@ -505,3 +505,20 @@ func hasFinishedStep(parts []ai.UIMessagePart) bool {
 	}
 	return false
 }
+
+// hasExecutedToolOrFile: parts hold a generated file or any tool call that
+// moved past input-streaming (started executing, reached approval, or
+// finished). A failed attempt without one only emitted preamble text,
+// reasoning, or incomplete tool arguments that never executed, so it can be
+// safely discarded before retrying.
+func hasExecutedToolOrFile(parts []ai.UIMessagePart) bool {
+	for _, p := range parts {
+		if p.Type == "file" {
+			return true
+		}
+		if isToolType(p.Type) && p.State != "" && p.State != ai.ToolStateInputStreaming {
+			return true
+		}
+	}
+	return false
+}

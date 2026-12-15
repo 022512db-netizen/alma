@@ -147,6 +147,32 @@ const isToolPart = (part: unknown): boolean => {
     return t === 'dynamic-tool' || (typeof t === 'string' && t.startsWith('tool-'));
 };
 
+const isSettledOrRunningToolPart = (part: unknown): boolean => {
+    if (!isToolPart(part)) return false;
+    const state = (part as { state?: unknown }).state;
+    return state !== 'input-streaming';
+};
+
+/**
+ * Whether a failed attempt's assistant message has no executed/finished tool
+ * steps and no generated files (only preamble text, reasoning, step markers,
+ * or incomplete `input-streaming` tool arguments that never executed), so it
+ * can be safely discarded before retrying instead of stacking duplicate
+ * preamble bubbles. Must be evaluated BEFORE `fixMessageStuckToolStates`
+ * rewrites `input-streaming` parts to `output-error`.
+ */
+export function isDiscardablePartialReply(message: UIMessage | null | undefined): boolean {
+    if (!message || message.role !== 'assistant') return false;
+    for (const part of message.parts ?? []) {
+        const p = part as { type?: unknown; state?: unknown };
+        if (p.type === 'file') return false;
+        if (isToolPart(part) && typeof p.state === 'string' && p.state !== '' && p.state !== 'input-streaming') {
+            return false;
+        }
+    }
+    return true;
+}
+
 /**
  * The failed attempt's reply, cut back to its last tool step.
  *
@@ -156,14 +182,15 @@ const isToolPart = (part: unknown): boolean => {
  * prefill; Gemini through OpenRouter and other models without prefill answer
  * HTTP 400, so a stream timeout turned into a dead turn with a different
  * error (Discord: Ian). The tool steps stay -- they are the progress a retry
- * resumes from -- and the half-written text is written again.
+ * resumes from -- and the half-written text (or incomplete input-streaming
+ * tool args) is written again.
  */
 export function withoutUnfinishedReplyTail(messages: UIMessage[], known: ReadonlyMap<string, UIMessage>): UIMessage[] {
     const last = messages[messages.length - 1];
     if (!last || last.role !== 'assistant' || known.has(last.id) || isCompactionSummaryMessage(last)) return messages;
     const parts = last.parts ?? [];
     let end = parts.length;
-    while (end > 0 && !isToolPart(parts[end - 1])) end--;
+    while (end > 0 && !isSettledOrRunningToolPart(parts[end - 1])) end--;
     if (end === parts.length) return messages;
     if (end === 0) return messages.slice(0, -1);
     return [...messages.slice(0, -1), { ...last, parts: parts.slice(0, end) }];

@@ -15,7 +15,7 @@ import (
 func TestWatchdogHoldsWhileWaitingOnUser(t *testing.T) {
 	var tr userwait.Tracker
 	var cancelled atomic.Bool
-	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 60, ToolTimeoutMs: 60}, func() { cancelled.Store(true) }, nil,
+	wd := newWatchdog(&nodebridge.TurnPrepareResponse{StreamTimeoutMs: 60, ToolTimeoutMs: 60}, func() { cancelled.Store(true) },
 		func() (bool, time.Duration) { return tr.State("t1") })
 	wd.setInTool(true)
 	end := tr.Begin("t1")

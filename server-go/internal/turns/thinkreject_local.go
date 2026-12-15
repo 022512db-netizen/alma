@@ -12,6 +12,7 @@ package turns
 // before.
 
 import (
+	"context"
 	"log"
 	"os"
 	"regexp"
@@ -123,7 +124,7 @@ func (t *turn) thinkingRejected(e *nodebridge.TurnError) bool {
 }
 
 // thinkingRejectedRetry hands THINKING_BINDING_REJECTED to the retry shell.
-func (t *turn) thinkingRejectedRetry(resp *nodebridge.TurnFinishResponse) {
+func (t *turn) thinkingRejectedRetry(ctx context.Context, storageID string, resp *nodebridge.TurnFinishResponse) {
 	sentinel := &nodebridge.TurnError{Name: "Error", Message: "THINKING_BINDING_REJECTED"}
-	t.localShell(sentinel, classifyRetry(sentinel, time.Now()), resp)
+	t.localShell(ctx, storageID, sentinel, classifyRetry(sentinel, time.Now()), resp)
 }

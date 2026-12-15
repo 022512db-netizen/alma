@@ -64,6 +64,10 @@ type EnteredSend struct {
 	// Retry (G7 (d) step 5) is the counts a retry attempt Go's shell
 	// started goes on from (nil: the send's first attempt).
 	Retry *nodebridge.TurnRetryState
+	// KnownMessageIDs is the set of UIMessage IDs present before this send's
+	// first attempt ran, so retries only trim trailing unfinished prose from
+	// assistant messages created during this send (withoutUnfinishedReplyTail).
+	KnownMessageIDs map[string]bool
 	// G26, a branch send the idle driver took: RetryOf is
 	// opts.retryOfMessageId (the row the reply replaces), Replace
 	// opts.replaceMessageId (an edit: the user row's slot), Regenerate

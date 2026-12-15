@@ -194,6 +194,8 @@ type Request struct {
 	// retry attempt Go's shell started (EnteredSend.Retry): turn_run's
 	// retry, which Node echoes from Go's call.
 	Retry *nodebridge.TurnRetryState
+	// RetryKnownIDs is EnteredSend.KnownMessageIDs for withoutUnfinishedReplyTail.
+	RetryKnownIDs map[string]bool
 	// GalleryDir (G7 (d) step 1) is galleryCacheDir() under Go's data dir,
 	// the history wire's galleryCacheDir ("" with no data dir).
 	GalleryDir string

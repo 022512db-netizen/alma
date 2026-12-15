@@ -960,6 +960,10 @@ type turn struct {
 	// Write would otherwise reset the streak forever (Discord: Jerry, 41
 	// timeouts in one turn).
 	wroteStep atomic.Bool
+	// rowHasTool: the current assistant bubble carried a generated file or a
+	// tool part past input-streaming (started executing, reached approval, or
+	// finished). Reset when setBubbleID opens a new bubble.
+	rowHasTool atomic.Bool
 	// retryShown: true while an active `generation_retry` notice has been
 	// broadcast for this turn and not yet cleared by streaming output.
 	retryShown atomic.Bool
@@ -1018,9 +1022,8 @@ type turn struct {
 	giveUpErr *nodebridge.TurnError
 	// lastSent is turn.lastSentModelMessages (the thinking-binding
 	// rejection retry reads it).
-	lastSent     []ai.ModelMessage
-	wd           *watchdog
-	sawTransport bool
+	lastSent []ai.ModelMessage
+	wd       *watchdog
 	// activated: tools ToolSearch (or an overflow-archive pointer) turned on,
 	// in order; kept across auto-continue iterations like streamTurn's set.
 	activated []string
@@ -1191,11 +1194,19 @@ func (t *turn) setCaptured(err any, onlyIfNil bool) {
 
 func (t *turn) onTransport() {
 	t.mu.Lock()
-	t.sawTransport = true
 	wd := t.wd
 	t.mu.Unlock()
 	if wd != nil {
 		wd.reset()
+	}
+}
+
+func (t *turn) onKeepalive() {
+	t.mu.Lock()
+	wd := t.wd
+	t.mu.Unlock()
+	if wd != nil {
+		wd.keepalive()
 	}
 }
 
@@ -1386,7 +1397,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 	}
 	sink, _ := t.r.Threads.(SSEDebugSink)
-	fetch := withSSE(t.r.pluginBaseFetch(p), t.onTransport, sink)
+	fetch := withSSECallbacks(t.r.pluginBaseFetch(p), t.onTransport, t.onKeepalive, sink)
 	var acpHost ACPHost
 	if p.ACP != nil {
 		if t.r.ACP != nil {
@@ -1537,7 +1548,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
 		iterCtx, iterCancel := context.WithCancel(t.ctx)
-		wd := newWatchdog(p, iterCancel, func() bool { t.mu.Lock(); defer t.mu.Unlock(); return t.sawTransport }, t.userWait())
+		wd := newWatchdog(p, iterCancel, t.userWait())
 		t.mu.Lock()
 		t.wd = wd
 		t.mu.Unlock()
@@ -1593,7 +1604,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			if t.isAborted() || t.r == nil || t.r.Threads == nil {
 				return
 			}
-			wd.reset()
+			wd.resetStep()
 			code, msg := retryErrorInfo(ev.Error)
 			if code == 0 {
 				code = ev.StatusCode
@@ -1618,7 +1629,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			ProviderOptions: providerOptions,
 			StopWhen:        stopWhen,
 			PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
-				wd.reset()
+				wd.resetStep()
 				var res *ai.PrepareStepResult
 				if hdrs := t.stepFastHeaders(baseHeaders, supportsFast, initialFastVal, initialFastSet); hdrs != nil {
 					res = &ai.PrepareStepResult{Headers: hdrs}
@@ -1794,6 +1805,12 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				log.Printf("[turns] turn %s: marshal row: %v", p.TurnID, err)
 				return false, nil
 			}
+			if hasFinishedStep(store.Parts) {
+				t.wroteStep.Store(true)
+			}
+			if hasExecutedToolOrFile(store.Parts) {
+				t.rowHasTool.Store(true)
+			}
 			t.r.fence()
 			resp, err := t.row(nodebridge.RowFirst, body, ended)
 			t.firstRowDone()
@@ -1880,6 +1897,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), eff)
 			}
 			store := ai.UIMessage{ID: t.uiMessageID, Role: msg.Role, Metadata: msg.Metadata, Parts: eff}
+			if hasExecutedToolOrFile(eff) {
+				t.rowHasTool.Store(true)
+			}
 			if emittedDelta || hasStreamingOutputForRetryClear(eff) {
 				t.clearRetryStatus()
 			}
@@ -2539,6 +2559,9 @@ func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) bool {
 	t.r.fence()
 	if hasFinishedStep(msg.Parts) {
 		t.wroteStep.Store(true)
+	}
+	if hasExecutedToolOrFile(msg.Parts) {
+		t.rowHasTool.Store(true)
 	}
 	wrote := t.streamRowGo(msg.ID, body, ended)
 	if !wrote {
@@ -3610,6 +3633,7 @@ func (t *turn) setBubbleID(storageID, uiID string) {
 		t.firstRowClosed = false
 	}
 	t.mu.Unlock()
+	t.rowHasTool.Store(false)
 	t.resetRowState()
 }
 

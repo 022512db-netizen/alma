@@ -37,6 +37,8 @@ import (
 	"context"
 	"log"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -83,6 +85,15 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 	if e.Message != "LLM_EMPTY_STREAM" {
 		return
 	}
+	t.localDiscardAttempt(ctx, storageID)
+}
+
+// localDiscardAttempt removes or rolls back a failed attempt's provisional
+// assistant row and broadcasts message_deleted + thread_updated.
+func (t *turn) localDiscardAttempt(ctx context.Context, storageID string) bool {
+	if storageID == "" {
+		return false
+	}
 	var th *jsonx.Object
 	// A retry restores the row it replaced; a plain turn discards its own
 	// active-tail row.
@@ -90,22 +101,22 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 		rb := t.r.RollbackReplacement
 		if rb == nil {
 			localGap(t, "the failed replacement is not rolled back")
-			return
+			return false
 		}
 		th = rb(ctx, t.p.ThreadID, t.p.RetryOf, *t.p.RetryReplacementStorageID)
 	} else if t.p.RetryReplacementStorageID != nil {
 		localGap(t, "the failed replacement is not rolled back (no retried row)")
-		return
+		return false
 	} else {
 		d := t.r.DiscardFailed
 		if d == nil {
 			localGap(t, "the empty attempt's row is not discarded")
-			return
+			return false
 		}
 		th = d(ctx, t.p.ThreadID, storageID)
 	}
 	if th == nil {
-		return
+		return false
 	}
 	del := jsonx.NewObject()
 	del.Set("id", storageID)
@@ -116,13 +127,41 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 	if err := t.r.Threads.Broadcast(ctx, "thread_updated", th, nil); err != nil {
 		log.Printf("[local-retry] turn %s: thread_updated: %v", t.p.TurnID, err)
 	}
+	return true
+}
+
+// retryDiagSuffix formats concise diagnostic metadata appended to [RETRY] logs.
+func retryDiagSuffix(e *nodebridge.TurnError, progressed, discarded, includeDiscarded bool) string {
+	var b strings.Builder
+	b.WriteString(" [progressed=")
+	b.WriteString(strconv.FormatBool(progressed))
+	if includeDiscarded {
+		b.WriteString(" discardedPartial=")
+		b.WriteString(strconv.FormatBool(discarded))
+	}
+	if e != nil && e.Message == "STREAM_INACTIVITY_TIMEOUT" {
+		if e.ThresholdMs != nil {
+			b.WriteString(" thresholdMs=")
+			b.WriteString(jsMs(*e.ThresholdMs))
+		}
+		if e.DuringTool != nil {
+			b.WriteString(" duringTool=")
+			b.WriteString(strconv.FormatBool(*e.DuringTool))
+		}
+		if e.Reason != "" {
+			b.WriteString(" reason=")
+			b.WriteString(strconv.Quote(e.Reason))
+		}
+	}
+	b.WriteByte(']')
+	return b.String()
 }
 
 // localShell is executeWithRetry's catch for an error finalizeTurnError
 // rethrew (b.Kind set), past its stop check: true = the turn is retried
 // (t.localRetry); false = the shell gave up, and resp carries the end
 // state, the give-up's generation_error and the automated turn's notice.
-func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebridge.TurnFinishResponse) bool {
+func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.TurnError, b retryBranch, resp *nodebridge.TurnFinishResponse) bool {
 	t.mu.Lock()
 	st := t.retryState
 	st.ThinkingDisabled = t.thinkingDisabled // G282: for the generation
@@ -147,12 +186,26 @@ func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebrid
 		return true
 	default:
 		canRetry := budgetFail(&st)
-		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)", b.ErrorType, st.Attempt, retryMax, st.Failures)
+		progressed := t.wroteStep.Load()
 		if !canRetry {
+			log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
+				b.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(e, progressed, false, true))
 			log.Printf("[RETRY] Retries exhausted (%d in a row, %d this turn) for %s", st.Attempt, st.Failures, b.ErrorType)
 			t.localGiveUp(e, b.Kind, st.Attempt, resp)
 			return false
 		}
+		// Discard an unfulfilled partial assistant bubble (text/reasoning or
+		// incomplete input-streaming args only, no executed or finished tools)
+		// BEFORE retrying so repeated timeouts never stack duplicate preamble
+		// bubbles in SQLite or the UI. Never discard on give-up or after tool
+		// execution began.
+		duringTool := e != nil && e.DuringTool != nil && *e.DuringTool
+		discarded := false
+		if storageID != "" && !progressed && !t.rowHasTool.Load() && !duringTool {
+			discarded = t.localDiscardAttempt(ctx, storageID)
+		}
+		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
+			b.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(e, progressed, discarded, true))
 		delay := retryDelayMs(st, b.RetryAfterMs)
 		suffix := ""
 		if b.RetryAfterMs != nil {
@@ -162,7 +215,7 @@ func (t *turn) localShell(e *nodebridge.TurnError, b retryBranch, resp *nodebrid
 		next := st
 		// The attempt finished a tool step before it failed (the row the
 		// next attempt resumes from moved the task on): a new streak.
-		next.Progressed = t.wroteStep.Load()
+		next.Progressed = progressed
 		t.localRetry = &localRetryPlan{
 			next:        next,
 			wait:        time.Duration(delay * float64(time.Millisecond)),

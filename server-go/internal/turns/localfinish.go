@@ -202,7 +202,7 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 		if b := classifyRetry(e, time.Now()); b.Kind != "" {
 			if retry {
 				// Retried (t.localRetry), or the give-up resp carries.
-				t.localShell(e, b, resp)
+				t.localShell(ctx, t.storageID, e, b, resp)
 				return resp
 			}
 			localGap(t, "the error ends the turn without the retry shell")
@@ -220,11 +220,11 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 		// G282: IMAGE_INPUT_REJECTED, retried with the images withheld;
 		// THINKING_BINDING_REJECTED, without the stale thinking blocks.
 		if t.imageRejected(check) {
-			t.imageRejectedRetry(resp)
+			t.imageRejectedRetry(ctx, t.storageID, resp)
 			return resp
 		}
 		if t.thinkingRejected(check) {
-			t.thinkingRejectedRetry(resp)
+			t.thinkingRejectedRetry(ctx, t.storageID, resp)
 			return resp
 		}
 	}
@@ -457,9 +457,9 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 				return resp
 			}
 			if image {
-				t.imageRejectedRetry(resp)
+				t.imageRejectedRetry(ctx, o.MessageStorageID, resp)
 			} else {
-				t.thinkingRejectedRetry(resp)
+				t.thinkingRejectedRetry(ctx, o.MessageStorageID, resp)
 			}
 			return resp
 		}
@@ -473,7 +473,7 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 				t.localUsageNow(ctx, resp)
 				resp.Completed = nil
 				if !t.localTakenOver() {
-					t.localShell(cand, b, resp)
+					t.localShell(ctx, o.MessageStorageID, cand, b, resp)
 				}
 				return resp
 			}

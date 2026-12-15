@@ -119,6 +119,18 @@ func TestG25DiscardFailedAssistant(t *testing.T) {
 	if m, _ := jsonx.AsObject(row.Val("metadata")); m == nil || len(m.Val("activePath").([]any)) != 1 {
 		t.Fatalf("thread row %s", jsonx.Marshal(row))
 	}
+
+	// Non-empty text/reasoning preamble row (retryable timeout with no tool steps) is also discarded cleanly.
+	message(t, db, "t--a2", "t", "", "2026-01-01T00:00:03.000Z", "2026-01-01T00:00:03.000Z")
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"a2","role":"assistant","parts":[{"type":"reasoning","text":"hmm"},{"type":"text","text":"正在生成 Excel..."}]}' WHERE id = 't--a2'`)
+	exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":["u1","t--a2"],"savedTails":{}}' WHERE id = 't'`)
+	if row2 := svc.DiscardFailedAssistant(ctx, "t", "t--a2"); row2 == nil {
+		t.Fatal("non-empty preamble row not discarded")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM chat_messages WHERE id = 't--a2'`).Scan(&n)
+	if n != 0 {
+		t.Fatal("non-empty preamble row is still in chat_messages")
+	}
 }
 
 func TestG26RollbackFailedReplacement(t *testing.T) {

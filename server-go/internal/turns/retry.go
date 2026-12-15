@@ -148,7 +148,8 @@ func (r *Runner) runRetry(p *nodebridge.TurnPrepareResponse, st nodebridge.TurnR
 		attempt, maxAttempts = st.Empty+1, maxEmptyStreamRetries
 	case nodebridge.RetryRetryable:
 		canRetry := budgetFail(&st)
-		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)", fr.ErrorType, st.Attempt, retryMax, st.Failures)
+		log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
+			fr.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(gerr, wrote, false, false))
 		if !canRetry {
 			log.Printf("[RETRY] Retries exhausted (%d in a row, %d this turn) for %s", st.Attempt, st.Failures, fr.ErrorType)
 			call(nodebridge.RetryOpGiveUp)

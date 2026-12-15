@@ -39,6 +39,12 @@ type TurnHistoryInput struct {
 	// HostZone is formatSentAtLocal's default zone ("" when unknown: a
 	// user row without its own zone is then not built).
 	HostZone string
+	// TrimUnfinishedTail applies retryResume.ts withoutUnfinishedReplyTail
+	// when building a retry attempt's prompt: trims trailing unfinished
+	// text/reasoning (and any incomplete input-streaming tool args) from a
+	// failed attempt's assistant reply not in RetryKnownIDs.
+	TrimUnfinishedTail bool
+	RetryKnownIDs      map[string]bool
 }
 
 // TurnMessagesResult is the built list and the thread row it was read with.
@@ -123,11 +129,67 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 			return nil, err
 		}
 	}
+	if in.TrimUnfinishedTail {
+		msgs = WithoutUnfinishedReplyTail(msgs, in.RetryKnownIDs)
+	}
 	out, err := noticesForModel(msgs)
 	if err != nil {
 		return nil, err
 	}
 	return &TurnMessagesResult{Messages: out, Thread: t, Prompt: msgs}, nil
+}
+
+func isSettledOrRunningToolPart(part any) bool {
+	o, ok := jsonx.AsObject(part)
+	if !ok || o == nil {
+		return false
+	}
+	t, _ := o.Val("type").(string)
+	if t != "dynamic-tool" && !strings.HasPrefix(t, "tool-") {
+		return false
+	}
+	state, _ := o.Val("state").(string)
+	return state != "input-streaming"
+}
+
+// WithoutUnfinishedReplyTail is electron/retryResume.ts withoutUnfinishedReplyTail:
+// cuts a failed retry attempt's trailing unfinished prose/reasoning (and any
+// incomplete input-streaming tool args) back to its last executed/finished tool
+// step, or drops a text-only failed attempt row completely. Earlier messages
+// present before the send (known) and compaction summaries/notices are left untouched.
+func WithoutUnfinishedReplyTail(msgs []*jsonx.Object, known map[string]bool) []*jsonx.Object {
+	if len(msgs) == 0 {
+		return msgs
+	}
+	last := msgs[len(msgs)-1]
+	if last == nil || last.Val("role") != "assistant" {
+		return msgs
+	}
+	if id, _ := last.Val("id").(string); id != "" && known[id] {
+		return msgs
+	}
+	if meta, ok := jsonx.AsObject(last.Val("metadata")); ok && meta != nil {
+		if meta.Val("isCompactionSummary") == true || meta.Val("threadNotice") == true {
+			return msgs
+		}
+	}
+	parts, _ := last.Val("parts").([]any)
+	end := len(parts)
+	for end > 0 && !isSettledOrRunningToolPart(parts[end-1]) {
+		end--
+	}
+	if end == len(parts) {
+		return msgs
+	}
+	if end == 0 {
+		return msgs[:len(msgs)-1]
+	}
+	trimmed := last.Clone()
+	trimmed.Set("parts", append([]any(nil), parts[:end]...))
+	out := make([]*jsonx.Object, len(msgs))
+	copy(out, msgs)
+	out[len(out)-1] = trimmed
+	return out
 }
 
 // HostZone is the zone Node's Intl reads: TZ, else /etc/localtime's link

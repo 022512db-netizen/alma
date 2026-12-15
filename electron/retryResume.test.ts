@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
 import {
+    isDiscardablePartialReply,
     messagesToFoldInOnRetry,
     regenerateRetryTarget,
     retryNamesTrailingUserMessage,
@@ -236,5 +237,55 @@ describe('retryPromptAfterFailedAttempt — the dead attempt\'s unfinished text'
         // Nothing folded in: the prompt is the one it was, even though it ends on an assistant.
         const same = retryPromptAfterFailedAttempt(current.slice(0, 2), rows(current.slice(0, 2)), current.slice(0, 2));
         expect(same.messages[1]).toBe(done);
+    });
+
+    it('trims trailing incomplete input-streaming tool args after a completed tool step', () => {
+        const current = [msg('u1', 'user')];
+        const partialWrite = { type: 'tool-Write', toolCallId: 'c2', state: 'input-streaming', input: { file_path: 'out.py' } } as unknown as UIMessage['parts'][number];
+        const a1 = msg('a1', 'assistant', [{ type: 'text', text: 'Looking.' }, tool, { type: 'text', text: '正在生成 Excel...' }, partialWrite] as UIMessage['parts']);
+        const r = retryPromptAfterFailedAttempt(current, rows([current[0], a1]), [current[0], a1]);
+        expect(r.messages[1].parts.map(p => p.type)).toEqual(['text', 'tool-Bash']);
+        expect(r.progressed).toBe(true);
+    });
+});
+
+describe('isDiscardablePartialReply', () => {
+    it('treats text/reasoning/input-streaming-only assistant messages as discardable before retry', () => {
+        expect(isDiscardablePartialReply(msg('a1', 'assistant', [{ type: 'text', text: '正在生成 Excel...' }] as UIMessage['parts']))).toBe(true);
+        expect(
+            isDiscardablePartialReply(
+                msg('a1', 'assistant', [
+                    { type: 'reasoning', text: 'planning' },
+                    { type: 'step-start' },
+                    { type: 'text', text: '正在生成 Excel...' },
+                    { type: 'tool-Write', toolCallId: 'c1', state: 'input-streaming', input: { file_path: 'x.py' } },
+                ] as unknown as UIMessage['parts'])
+            )
+        ).toBe(true);
+    });
+
+    it('preserves assistant messages with executing/finished tools or generated files, and rejects non-assistant rows', () => {
+        expect(
+            isDiscardablePartialReply(
+                msg('a1', 'assistant', [
+                    { type: 'text', text: 'Running.' },
+                    { type: 'tool-Bash', toolCallId: 'c1', state: 'input-available', input: { command: 'ls' } },
+                ] as unknown as UIMessage['parts'])
+            )
+        ).toBe(false);
+        expect(
+            isDiscardablePartialReply(
+                msg('a1', 'assistant', [
+                    { type: 'tool-Bash', toolCallId: 'c1', state: 'output-available', input: { command: 'ls' }, output: 'ok' },
+                ] as unknown as UIMessage['parts'])
+            )
+        ).toBe(false);
+        expect(
+            isDiscardablePartialReply(
+                msg('a1', 'assistant', [{ type: 'file', url: 'data:image/png;base64,abc', mediaType: 'image/png' }] as unknown as UIMessage['parts'])
+            )
+        ).toBe(false);
+        expect(isDiscardablePartialReply(msg('u1', 'user', [{ type: 'text', text: 'hi' }] as UIMessage['parts']))).toBe(false);
+        expect(isDiscardablePartialReply(null)).toBe(false);
     });
 });
