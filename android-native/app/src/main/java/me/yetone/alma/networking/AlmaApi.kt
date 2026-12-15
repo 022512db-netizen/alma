@@ -22,6 +22,15 @@ import java.net.URI
 import java.net.URL
 import java.util.TimeZone
 
+enum class ProjectThreadSort(val wire: String) {
+    Recent("recent"),
+    Manual("manual");
+
+    companion object {
+        fun from(raw: String?): ProjectThreadSort = if (raw == "manual") Manual else Recent
+    }
+}
+
 data class AppSettings(
     val defaultModel: String?,
     val theme: String,
@@ -37,6 +46,9 @@ data class AppSettings(
     /** Each project's chats in the order they were dragged to on the computer
      *  (settings.ui.projectThreadOrder, {projectId: [threadId, …]}). */
     val projectThreadOrder: Map<String, List<String>> = emptyMap(),
+    /** How chats inside each project sort: recent activity (default) or manual drag order
+     *  (settings.ui.projectThreadSort, "recent" | "manual"). */
+    val projectThreadSort: ProjectThreadSort = ProjectThreadSort.Recent,
     /** Settings → Chat → Companion persona (chat.companionEnabled, on unless
      *  set false). Off, the main conversation has no face to pat at its top
      *  (Discord: flydreamu2). */
@@ -56,6 +68,7 @@ data class AppSettings(
             projectThreadOrder = json?.get("ui")?.get("projectThreadOrder")?.obj.orEmpty()
                 .mapValues { (_, v) -> v.array?.mapNotNull { it.string }.orEmpty() }
                 .filterValues { it.isNotEmpty() },
+            projectThreadSort = ProjectThreadSort.from(json?.get("ui")?.get("projectThreadSort")?.string),
             companion = json?.get("chat")?.get("companionEnabled")?.bool ?: true,
         )
     }
@@ -178,6 +191,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         backend.post("/api/update/install", JsonValue.Obj(emptyMap())).json?.get("status")?.string ?: "error"
 
     suspend fun settings(): AppSettings = AppSettings.from(check(backend.get("/api/settings")).json)
+
+    suspend fun setProjectThreadSort(mode: ProjectThreadSort): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("projectThreadSort" to mode.wire)))).json)
 
     suspend fun models(): List<ModelInfo> = check(backend.get("/api/models")).json?.get("data")?.array.orEmpty().mapNotNull { ModelInfo.from(it) }
 

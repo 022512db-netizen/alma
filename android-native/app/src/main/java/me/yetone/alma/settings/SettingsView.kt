@@ -311,6 +311,27 @@ private fun SettingsRoot(
                 }
             }
 
+            if (current != null) {
+                val sortMode = app.projectThreadSort
+                IosSection(
+                    header = "Project Chat Order",
+                    footer = if (sortMode == me.yetone.alma.networking.ProjectThreadSort.Manual) {
+                        "Keep the order you dragged chats into on your computer. Synced with desktop."
+                    } else {
+                        "Active and newly updated chats move to the top of each project. Synced with desktop."
+                    },
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
+                        SegmentedPicker(
+                            me.yetone.alma.networking.ProjectThreadSort.entries.toList(),
+                            sortMode,
+                            { if (it == me.yetone.alma.networking.ProjectThreadSort.Manual) "Manual order" else "Recent activity" },
+                            { Haptics.selection(); app.setProjectThreadSort(it) },
+                        )
+                    }
+                }
+            }
+
             IosSection {
                 Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
                 Labeled("Skills", "", separator = false, disclosure = true) { push(SettingsPage.SKILLS) }

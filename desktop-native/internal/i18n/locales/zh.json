@@ -1939,6 +1939,11 @@
             "sidebarGtdDesc": "状态、标签和收藏",
             "sidebarProject": "项目",
             "sidebarProjectDesc": "按工作区分组",
+            "projectThreadSort": "项目聊天排序",
+            "projectThreadSortRecent": "最近活动",
+            "projectThreadSortManual": "手动排序",
+            "projectThreadSortRecentDesc": "正在进行或刚更新的对话自动移到顶部",
+            "projectThreadSortManualDesc": "按各项目内手动拖动的顺序固定排列",
             "manageLabels": "管理标签",
             "addLabel": "添加标签",
             "editLabel": "编辑标签",
@@ -4284,7 +4289,8 @@
             "filterWaiting": "等我处理",
             "filterUnread": "有未读回复",
             "filterClear": "显示全部对话",
-            "filterEmpty": "没有符合的对话"
+            "filterEmpty": "没有符合的对话",
+            "sort": "聊天排序"
         },
         "hideExternalChats": "隐藏外部对话",
         "showExternalChats": "显示外部对话",

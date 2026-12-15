@@ -29,7 +29,8 @@ final class ThreadGroupingTests: XCTestCase {
         XCTAssertEqual(groups[1].threads.map(\.id), ["y", "x"])
     }
 
-    /// The order a project's chats were dragged to on the Mac (Discord: zyd147_79408).
+    /// Project chats default to recent activity even when a saved drag order exists;
+    /// manual mode applies the Mac's dragged order (Discord: zyd147_79408, 不想睡觉).
     func testMacDraggedOrderWithinAProject() {
         let ws = Workspace(.object(["id": "p", "name": "Proj"]))!
         let threads = [
@@ -38,11 +39,59 @@ final class ThreadGroupingTests: XCTestCase {
             thread("c", day: 3, ws: "p"),
             thread("n", day: 9, ws: "p"),
         ]
-        let groups = ThreadGrouping.groups(threads: threads, workspaces: [ws], threadOrder: ["p": ["c", "a", "b"]])
-        XCTAssertEqual(groups[0].threads.map(\.id), ["n", "c", "a", "b"])
-        XCTAssertEqual(AppSettings(.object(["ui": .object(["projectThreadOrder": .object(["p": .array([.string("c")])])])])).projectThreadOrder, ["p": ["c"]])
+        let recent = ThreadGrouping.groups(threads: threads, workspaces: [ws], threadOrder: ["p": ["c", "a", "b"]])
+        XCTAssertEqual(recent[0].threads.map(\.id), ["n", "a", "b", "c"])
+
+        let manual = ThreadGrouping.groups(threads: threads, workspaces: [ws], threadOrder: ["p": ["c", "a", "b"]], threadSort: .manual)
+        XCTAssertEqual(manual[0].threads.map(\.id), ["n", "c", "a", "b"])
+
+        let parsedDefault = AppSettings(.object(["ui": .object(["projectThreadOrder": .object(["p": .array([.string("c")])])])]))
+        XCTAssertEqual(parsedDefault.projectThreadOrder, ["p": ["c"]])
+        XCTAssertEqual(parsedDefault.projectThreadSort, .recent)
+
+        let parsedManual = AppSettings(.object(["ui": .object(["projectThreadSort": .string("manual")])]))
+        XCTAssertEqual(parsedManual.projectThreadSort, .manual)
     }
 
+    @MainActor
+    func testLiveEventsPromoteUpdatedThread() {
+        let app = AppModel()
+        app.seedThreadsForTesting([
+            thread("a", day: 5, ws: "p"),
+            thread("b", day: 4, ws: "p"),
+            thread("c", day: 3, ws: "p"),
+        ])
+        // Reset sync must not bump c.
+        app.handleForTesting(ThreadEvent(.object([
+            "type": .string("thread_generating"),
+            "timestamp": .string("2026-01-06T00:00:00Z"),
+            "data": .object(["id": .string("c"), "isGenerating": .bool(true), "reason": .string("reset")]),
+        ]))!)
+        XCTAssertEqual(app.threads.map(\.id), ["a", "b", "c"])
+
+        // Live generation start promotes c to top.
+        app.handleForTesting(ThreadEvent(.object([
+            "type": .string("thread_generating"),
+            "timestamp": .string("2026-01-07T00:00:00Z"),
+            "data": .object(["id": .string("c"), "isGenerating": .bool(true)]),
+        ]))!)
+        XCTAssertEqual(app.threads.map(\.id), ["c", "a", "b"])
+
+        // Message update promotes b to top; subagent messages do not.
+        app.handleForTesting(ThreadEvent(.object([
+            "type": .string("message_added"),
+            "timestamp": .string("2026-01-08T00:00:00Z"),
+            "data": .object(["threadId": .string("b"), "parentToolCallId": .string("tc1"), "updatedAt": .string("2026-01-08T00:00:00Z")]),
+        ]))!)
+        XCTAssertEqual(app.threads.map(\.id), ["c", "a", "b"])
+
+        app.handleForTesting(ThreadEvent(.object([
+            "type": .string("message_added"),
+            "timestamp": .string("2026-01-09T00:00:00Z"),
+            "data": .object(["threadId": .string("b"), "updatedAt": .string("2026-01-09T00:00:00Z")]),
+        ]))!)
+        XCTAssertEqual(app.threads.map(\.id), ["b", "c", "a"])
+    }
     func testPendingFavoriteStateDecides() {
         let threads = [thread("a", day: 2, ws: "p"), thread("b", day: 1, ws: "p")]
         XCTAssertEqual(ThreadGrouping.projectOrdered(threads, isFavorited: { $0.id == "b" }).map(\.id), ["b", "a"])

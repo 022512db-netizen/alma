@@ -51,11 +51,18 @@ func TestRcSidebarUIIsTheHosts(t *testing.T) {
 
 	k.rcApplyHostUI(map[string]any{
 		"projectSidebarOrder":    []any{"h2", "h1"},
+		"projectThreadSort":      "manual",
 		"projectSidebarSections": map[string]any{"h2": true, "h1": false},
 		"sidebarWidth":           float64(400),
 	})
 	if o := k.sbProjOrder(); !reflect.DeepEqual(o, []string{"h2", "h1"}) {
 		t.Fatalf("order = %v, want the host's", o)
+	}
+	if got := k.z9SortMode(); got != z9SortManual {
+		t.Fatalf("sort = %q, want %q", got, z9SortManual)
+	}
+	if got := r.z9SortMode(); got != z9SortRecent {
+		t.Fatalf("local sort = %q, want %q", got, z9SortRecent)
 	}
 	if !k.sb.projCollapsed["h2"] || k.sb.projCollapsed["h1"] {
 		t.Fatalf("collapsed = %v, want the host's", k.sb.projCollapsed)

@@ -37,6 +37,7 @@ func init() {
 		"ui.useSystemCaret":         false,
 		"ui.showEditDiffPreview":    true,
 		"ui.sidebarMode":            "simple",
+		"ui.projectThreadSort":      z9SortRecent,
 		"ui.projectRecentLimit":     float64(sbRecentLimit),
 		"ui.toolCardDefaultExpand":  "auto",
 		"ui.haptics.enabled":        true,
@@ -219,6 +220,15 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				{"simple", T("settings.ui.sidebarSimple", "Simple")},
 				{"gtd", T("settings.ui.sidebarGtd", "GTD")},
 			}, siUiFolderKanban, siUiList, siUiLayoutGrid)
+			sortMode := z9NormalizeSort(s.str("ui.projectThreadSort"))
+			sortDesc := T("settings.ui.projectThreadSortRecentDesc", "Active and newly updated chats move to the top")
+			if sortMode == z9SortManual {
+				sortDesc = T("settings.ui.projectThreadSortManualDesc", "Keep the order you dragged chats into within each project")
+			}
+			seg("settings-ui-project-thread-sort", "ui.projectThreadSort", T("settings.ui.projectThreadSort", "Project Chat Order"), sortDesc, []selOpt{
+				{z9SortRecent, T("settings.ui.projectThreadSortRecent", "Recent activity")},
+				{z9SortManual, T("settings.ui.projectThreadSortManual", "Manual order")},
+			}, sbIClock, luGripVertical)
 			if mode == "gtd" {
 				ui.Column(c.Key("labels")).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Children(func() {
 					a.uiSLabelSection(c, p, st)

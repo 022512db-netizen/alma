@@ -78,6 +78,7 @@ enum ThreadGrouping {
     /// newest first; "No project" is newest first.
     static func groups(threads: [ChatThread], workspaces: [Workspace], order: [String] = [],
                        threadOrder: [String: [String]] = [:],
+                       threadSort: ProjectThreadSort = .recent,
                        isFavorited: (ChatThread) -> Bool = { $0.isFavorited }) -> [Group] {
         let map = Dictionary(workspaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var buckets: [String: [ChatThread]] = [:]
@@ -88,7 +89,9 @@ enum ThreadGrouping {
         }
         var out: [Group] = []
         for (key, ts) in buckets where key != uncategorized {
-            out.append(Group(id: key, workspace: map[key], threads: dragOrdered(projectOrdered(ts, isFavorited: isFavorited), order: threadOrder[key])))
+            let ordered = projectOrdered(ts, isFavorited: isFavorited)
+            let finalThreads = threadSort == .manual ? dragOrdered(ordered, order: threadOrder[key]) : ordered
+            out.append(Group(id: key, workspace: map[key], threads: finalThreads))
         }
         out = ordered(out, order: order, id: \.id, name: { $0.workspace?.name ?? "" })
         if let rest = buckets[uncategorized], !rest.isEmpty {

@@ -1901,6 +1901,11 @@
             "sidebarGtdDesc": "ステータス、ラベル、お気に入り",
             "sidebarProject": "プロジェクト",
             "sidebarProjectDesc": "ワークスペース別にグループ化",
+            "projectThreadSort": "プロジェクト内のチャット並び順",
+            "projectThreadSortRecent": "最近のアクティビティ",
+            "projectThreadSortManual": "手動順",
+            "projectThreadSortRecentDesc": "進行中または更新されたチャットを自動的に先頭へ移動",
+            "projectThreadSortManualDesc": "各プロジェクト内でドラッグした手動の順序を維持",
             "manageLabels": "ラベルを管理",
             "addLabel": "ラベルを追加",
             "editLabel": "ラベルを編集",
@@ -4244,7 +4249,8 @@
             "filterWaiting": "対応待ち",
             "filterUnread": "未読の返信",
             "filterClear": "すべてのチャットを表示",
-            "filterEmpty": "該当するチャットはありません"
+            "filterEmpty": "該当するチャットはありません",
+            "sort": "チャットの並び順"
         },
         "groups": {
             "group": "グループ",

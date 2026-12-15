@@ -14,10 +14,66 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-const z9OrderKey = "projectThreadOrder"
+const (
+	z9OrderKey   = "projectThreadOrder"
+	z9SortKey    = "projectThreadSort"
+	z9SortRecent = "recent"
+	z9SortManual = "manual"
+)
 
+// z9NormalizeSort maps any unknown or empty value to "recent".
+func z9NormalizeSort(v string) string {
+	if v == z9SortManual {
+		return z9SortManual
+	}
+	return z9SortRecent
+}
+
+// z9SortMode is the project chat sort mode ("recent" by default, or "manual").
+func (a *App) z9SortMode() string {
+	v, _ := a.sbUI()[z9SortKey].(string)
+	return z9NormalizeSort(v)
+}
+
+// z9SetSortMode switches between recent-activity and manual ordering, keeping
+// any saved projectThreadOrder intact so toggling back preserves it.
+func (a *App) z9SetSortMode(mode string) {
+	mode = z9NormalizeSort(mode)
+	if mode != z9SortManual {
+		if st := z9States[a]; st != nil && st.dragged != "" {
+			*st = z9State{}
+		}
+	}
+	a.sbSaveUI(map[string]any{z9SortKey: mode})
+	a.sb.settingsVer++
+	a.sb.proj.rev++
+}
+
+// z9SortMenu adds the Recent activity / Manual order switcher to a project
+// header's context menu.
+func (a *App) z9SortMenu(c *ui.Context, p *theme.Palette, open bool) {
+	cur := a.z9SortMode()
+	ui.Text(c, i18n.T("sidebar.project.sort", "Sort chats")).Padding(4.875, 6.5).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.MutedForeground)
+	item := func(key string, icon *ui.SVG, label, mode string) {
+		var tr func()
+		if cur == mode {
+			tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
+		}
+		if sbMenuItem(c, p, key, icon, p.MutedForeground, label, p.Foreground, tr).Clicked() && open {
+			if cur != mode {
+				a.z9SetSortMode(mode)
+			}
+			a.sb.wsMenu = nil
+		}
+	}
+	item("s-recent", sbIClock, i18n.T("settings.ui.projectThreadSortRecent", "Recent activity"), z9SortRecent)
+	item("s-manual", luGripVertical, i18n.T("settings.ui.projectThreadSortManual", "Manual order"), z9SortManual)
+}
 type z9State struct {
 	dragged, group string   // the chat dragged, its project
 	initial, local []string // the project's chats at drag start, and now
@@ -60,6 +116,9 @@ func (a *App) z9Order(gid string) []string {
 // order) in the project's chat order; the chats it doesn't know lead, in
 // their usual order.
 func (a *App) z9Apply(gid string, th []int) {
+	if a.z9SortMode() != z9SortManual {
+		return
+	}
 	order := a.z9Order(gid)
 	if len(order) == 0 || len(th) < 2 {
 		return
@@ -91,7 +150,7 @@ func (a *App) z9Apply(gid string, th []int) {
 // z9RowDrag makes a project's chat row a reorder source and target. Called
 // after w8ThreadDrag has made it draggable.
 func (a *App) z9RowDrag(row ui.Element, gi int, id string) {
-	if a.sb.mo.x.drawing || gi < 0 || gi >= len(a.sb.proj.groups) {
+	if a.z9SortMode() != z9SortManual || a.sb.mo.x.drawing || gi < 0 || gi >= len(a.sb.proj.groups) {
 		return
 	}
 	g := &a.sb.proj.groups[gi]

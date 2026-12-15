@@ -1872,6 +1872,23 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
+	{
+		// Sync project sort / order settings changes to mobile clients over /ws/threads
+		// (mobile opens /ws/threads rather than /ws/settings; Discord: 不想睡觉).
+		prev := s.Settings.AfterWrite
+		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
+			if prev != nil {
+				prev(previous, current)
+			}
+			if s.Threads != nil && projectSortUIChanged(previous, current) {
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = s.Threads.Broadcast(ctx, "settings_changed", map[string]any{}, nil)
+				}()
+			}
+		}
+	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
 		// restartSettingsDependents' auto-archive line: a new
 		// chat.autoArchiveInactiveDays runs a pass at once.
@@ -2371,6 +2388,25 @@ func (s *Server) onNodeSettingsSync(msg []byte) {
 	if data, ok := jsonx.AsObject(o.Val("data")); ok && threadshttp.AutoArchiveDays(data) > 0 {
 		s.trash.KickAutoArchive()
 	}
+}
+
+func projectSortUIChanged(previous, current *jsonx.Object) bool {
+	readUI := func(o *jsonx.Object, key string) string {
+		if o == nil {
+			return ""
+		}
+		u, ok := jsonx.AsObject(o.Val("ui"))
+		if !ok || !u.Has(key) {
+			return ""
+		}
+		return string(jsonx.Marshal(u.Val(key)))
+	}
+	for _, k := range []string{"projectThreadSort", "projectThreadOrder", "projectSidebarOrder"} {
+		if readUI(previous, k) != readUI(current, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // syncChildEnv tells Node where to hand its /ws/settings and /ws/providers

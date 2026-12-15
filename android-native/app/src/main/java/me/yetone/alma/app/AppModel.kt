@@ -28,6 +28,7 @@ import me.yetone.alma.chat.ThreadModel
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.AppSettings
+import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.DesktopUpdate
 import me.yetone.alma.settings.DesktopRestart
@@ -52,6 +53,7 @@ import me.yetone.alma.relay.TunnelRoute
 import me.yetone.alma.chat.SendOutbox
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.PairingScoped
+import me.yetone.alma.support.Iso
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Log
 import java.time.Instant
@@ -1318,11 +1320,13 @@ class AppModel {
      *  this launch's settings arrive the list keeps the order it had,
      *  rather than sorting by name and then jumping (Discord: Been). */
     private val macProjectOrderKey: String? get() = pairing?.let { "threads.macProjectOrder.${it.id}" }
+    private val macProjectThreadSortKey: String? get() = pairing?.let { "threads.macProjectThreadSort.${it.id}" }
 
     private fun adoptSettings(s: AppSettings) {
         settings = s
         settingsFresh = true
         macProjectOrderKey?.let { Defaults.setStringList(it, s.projectOrder) }
+        macProjectThreadSortKey?.let { Defaults.set(it, s.projectThreadSort.wire) }
     }
 
     val projectWorkspaces: List<Workspace>
@@ -1331,6 +1335,26 @@ class AppModel {
         ?: (if (!settingsFresh) macProjectOrderKey?.let { Defaults.stringList(it) } else null)
         ?: settings.projectOrder
 
+
+    /** How chats inside each project sort: recent activity (default) or manual order.
+     *  Kept cached per paired computer so restarts stay consistent before settings arrive. */
+    val projectThreadSort: ProjectThreadSort
+        get() = if (!settingsFresh) {
+            macProjectThreadSortKey?.let { Defaults.string(it) }?.let { ProjectThreadSort.from(it) } ?: settings.projectThreadSort
+        } else {
+            settings.projectThreadSort
+        }
+
+    fun setProjectThreadSort(mode: ProjectThreadSort) {
+        settings = settings.copy(projectThreadSort = mode)
+        settingsFresh = true
+        macProjectThreadSortKey?.let { Defaults.set(it, mode.wire) }
+        val api = api ?: return
+        scope.launch {
+            val updated = runCatching { api.setProjectThreadSort(mode) }.getOrNull()
+            if (updated != null && this@AppModel.api === api) adoptSettings(updated) else refreshSettings()
+        }
+    }
     fun updatePhoneProjectOrder(ids: List<String>?) {
         phoneProjectOrder = ids
         val key = projectOrderKey ?: return
@@ -1760,6 +1784,18 @@ class AppModel {
         threads = list.sortedByDescending { it.updatedAt }
     }
 
+    internal fun handleForTesting(e: ThreadEvent) = handle(e)
+
+    /** Advance a thread's updatedAt monotonically on live conversation activity
+     *  so recent-activity project lists move it to the top immediately (Discord: 不想睡觉). */
+    private fun bumpThreadActivity(id: String, at: Instant) {
+        val i = threads.indexOfFirst { it.id == id }
+        if (i < 0 || !at.isAfter(threads[i].updatedAt)) return
+        val list = threads.toMutableList()
+        list[i] = list[i].copy(updatedAt = at)
+        threads = list.sortedByDescending { it.updatedAt }
+    }
+
     /** A tapped notification: show this conversation next. */
     fun open(threadId: String, mac: String? = null, push: Boolean = false) {
         var threadId = threadId
@@ -2004,12 +2040,29 @@ class AppModel {
                 val id = e.data["id"]?.string
                 if (id != null) {
                     val on = e.data["isGenerating"]?.bool ?: false
-                    PushCenter.noteGenerating(this, id, id in generatingIds, on, e.data["reason"]?.string)
-                    if (!on) newReplies.generatingOff(id, id in generatingIds, visibleThread?.threadId)
+                    val was = id in generatingIds
+                    PushCenter.noteGenerating(this, id, was, on, e.data["reason"]?.string)
+                    if (!on) newReplies.generatingOff(id, was, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
                     patchThread(id) { it.copy(isGenerating = on) }
+                    if (e.data["reason"]?.string != "reset" && (on || was)) {
+                        bumpThreadActivity(id, e.timestamp)
+                    }
                 }
             }
+            "message_added", "message_updated" -> {
+                if (e.data["parentToolCallId"]?.string == null) {
+                    val tid = e.threadId
+                    if (tid != null) {
+                        val at = Iso.parse(e.data["updatedAt"]?.string) ?: Iso.parse(e.data["timestamp"]?.string) ?: e.timestamp
+                        bumpThreadActivity(tid, at)
+                    }
+                }
+            }
+            "generation_completed" -> {
+                e.threadId?.let { bumpThreadActivity(it, e.timestamp) }
+            }
+            "settings_changed" -> scope.launch { refreshSettings() }
             "lead_changed" -> scope.launch { refreshActiveLeads() }
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)

@@ -5,6 +5,7 @@ package me.yetone.alma.threads
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.networking.ProjectThreadSort
 
 object ThreadGrouping {
     const val UNCATEGORIZED = "__uncategorized__"
@@ -86,6 +87,7 @@ object ThreadGrouping {
     fun groups(
         threads: List<ChatThread>, workspaces: List<Workspace>, order: List<String> = emptyList(),
         threadOrder: Map<String, List<String>> = emptyMap(),
+        threadSort: ProjectThreadSort = ProjectThreadSort.Recent,
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<Group> {
         val map = workspaces.associateBy { it.id }
@@ -96,7 +98,9 @@ object ThreadGrouping {
             buckets.getOrPut(key) { mutableListOf() }.add(t)
         }
         var out = buckets.filterKeys { it != UNCATEGORIZED }.map { (k, ts) ->
-            Group(k, map[k], dragOrdered(projectOrdered(ts, isFavorited), threadOrder[k]))
+            val ordered = projectOrdered(ts, isFavorited)
+            val finalThreads = if (threadSort == ProjectThreadSort.Manual) dragOrdered(ordered, threadOrder[k]) else ordered
+            Group(k, map[k], finalThreads)
         }
         out = ordered(out, order, { it.id }, { it.workspace?.name ?: "" })
         val rest = buckets[UNCATEGORIZED]

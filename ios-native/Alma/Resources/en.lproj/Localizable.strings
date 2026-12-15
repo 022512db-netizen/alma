@@ -25,3 +25,8 @@
 "Undo optimization" = "Undo optimization";
 "Couldn't optimize prompt" = "Couldn't optimize prompt";
 "Failed to optimize prompt" = "Failed to optimize prompt";
+"Project Chat Order" = "Project Chat Order";
+"Recent activity" = "Recent activity";
+"Manual order" = "Manual order";
+"Active and newly updated chats move to the top of each project. Synced with desktop." = "Active and newly updated chats move to the top of each project. Synced with desktop.";
+"Keep the order you dragged chats into on your computer. Synced with desktop." = "Keep the order you dragged chats into on your computer. Synced with desktop.";

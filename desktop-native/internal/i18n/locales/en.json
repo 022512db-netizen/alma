@@ -1940,6 +1940,11 @@
             "sidebarGtdDesc": "Status, labels & favorites",
             "sidebarProject": "Projects",
             "sidebarProjectDesc": "Grouped by workspace",
+            "projectThreadSort": "Project Chat Order",
+            "projectThreadSortRecent": "Recent activity",
+            "projectThreadSortManual": "Manual order",
+            "projectThreadSortRecentDesc": "Active and newly updated chats move to the top",
+            "projectThreadSortManualDesc": "Keep the order you dragged chats into within each project",
             "manageLabels": "Manage Labels",
             "addLabel": "Add Label",
             "editLabel": "Edit Label",
@@ -4285,7 +4290,8 @@
             "filterWaiting": "Waiting for me",
             "filterUnread": "Unread replies",
             "filterClear": "Show all chats",
-            "filterEmpty": "No matching chats"
+            "filterEmpty": "No matching chats",
+            "sort": "Sort chats"
         },
         "hideExternalChats": "Hide External Chats",
         "showExternalChats": "Show External Chats",

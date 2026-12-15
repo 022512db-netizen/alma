@@ -21882,9 +21882,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
 
             // Broadcast settings update to all connected clients
             this.broadcastSettingsSync('settings_updated', result);
+            const prevUi = (existingData?.ui && typeof existingData.ui === 'object' ? existingData.ui : {}) as Record<string, unknown>;
+            const nextUi = (mergedSettings?.ui && typeof mergedSettings.ui === 'object' ? mergedSettings.ui : {}) as Record<string, unknown>;
+            if (
+                JSON.stringify(prevUi.projectThreadSort) !== JSON.stringify(nextUi.projectThreadSort) ||
+                JSON.stringify(prevUi.projectThreadOrder) !== JSON.stringify(nextUi.projectThreadOrder) ||
+                JSON.stringify(prevUi.projectSidebarOrder) !== JSON.stringify(nextUi.projectSidebarOrder)
+            ) {
+                this.broadcastThreadSync('settings_changed', {});
+            }
 
             this.restartSettingsDependents(existingData, mergedSettings);
-
             res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);

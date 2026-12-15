@@ -250,6 +250,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-terminal-shell", "settings.ui.terminalShell", "Shell", "terminal shell zsh bash fish powershell pwsh cmd git bash program", ""},
 	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large Window Corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
 	{"ui", "settings-ui-project-recent", "settings.ui.projectRecentLimit", "Recent Chats per Project", "recent chats per project sidebar limit count 最近 对话 项目 数量", ""},
+	{"ui", "settings-ui-project-thread-sort", "settings.ui.projectThreadSort", "Project Chat Order", "project chat order sort recent activity manual drag top sidebar 项目 聊天 排序 最近 活动 手动 拖动 置顶 並び替え", ""},
 	{"ui", "settings-ui-fold-lead", "settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It", "lead sub chats threads children fold collapse nested sidebar default 子会话 收起 折叠 主会话 サブ 折りたたむ", ""},
 	{"ui", "settings-ui-merge-agents", "settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar", "herdr agents merge merged unified combine one sidebar list alma threads together 合并 侧边栏 统一 エージェント 統合 サイドバー", ""},
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},

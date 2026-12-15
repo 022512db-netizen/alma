@@ -4,6 +4,15 @@
 import Foundation
 import os
 
+enum ProjectThreadSort: String, Sendable, Equatable, CaseIterable {
+    case recent
+    case manual
+
+    init(raw: String?) {
+        self = raw == "manual" ? .manual : .recent
+    }
+}
+
 struct AppSettings: Sendable, Equatable {
     var defaultModel: String?
     var theme: String
@@ -16,7 +25,9 @@ struct AppSettings: Sendable, Equatable {
     /// Each project's chats in the order they were dragged to on the Mac
     /// (settings.ui.projectThreadOrder, {projectId: [threadId, …]}).
     var projectThreadOrder: [String: [String]]
-    /// Models starred on the Mac (`providerId:modelId`), in starred order.
+    /// How chats inside each project sort: recent activity (default) or manual drag order
+    /// (settings.ui.projectThreadSort, "recent" | "manual").
+    var projectThreadSort: ProjectThreadSort
     var favoriteModels: [String]
     /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
     var autoCollapseReasoning: Bool
@@ -40,6 +51,7 @@ struct AppSettings: Sendable, Equatable {
             if !ids.isEmpty { threadOrder[k] = ids }
         }
         projectThreadOrder = threadOrder
+        projectThreadSort = ProjectThreadSort(raw: json?["ui"]?["projectThreadSort"]?.string)
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
         autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
@@ -153,6 +165,11 @@ final class AlmaAPI: Sendable {
 
     func settings() async throws -> AppSettings {
         AppSettings(try check(await backend.get("/api/settings")).json)
+    }
+
+    func setProjectThreadSort(_ mode: ProjectThreadSort) async throws -> AppSettings {
+        let r = try check(await backend.put("/api/settings", json: .object(["ui": .object(["projectThreadSort": .string(mode.rawValue)])])))
+        return AppSettings(r.json)
     }
 
     func models() async throws -> [ModelInfo] {

@@ -1203,13 +1203,14 @@ final class AppModel {
     /// launch's settings arrive the list keeps the order it had, rather
     /// than sorting by name and then jumping (Discord: Been).
     private var macProjectOrderKey: String? { pairing.map { "threads.macProjectOrder.\($0.id)" } }
+    private var macProjectThreadSortKey: String? { pairing.map { "threads.macProjectThreadSort.\($0.id)" } }
 
     private func adoptSettings(_ s: AppSettings) {
         settings = s
         settingsFresh = true
         if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
+        if let key = macProjectThreadSortKey { UserDefaults.standard.set(s.projectThreadSort.rawValue, forKey: key) }
     }
-
     /// Settings were read from the Mac on screen (not left from another).
     private var settingsFresh = false
 
@@ -1223,6 +1224,29 @@ final class AppModel {
         if let phoneProjectOrder { return phoneProjectOrder }
         if !settingsFresh, let key = macProjectOrderKey, let kept = UserDefaults.standard.stringArray(forKey: key) { return kept }
         return settings.projectOrder
+    }
+
+    /// How chats inside each project sort: recent activity (default) or manual order.
+    /// Kept cached per paired computer so restarts stay consistent before settings arrive.
+    var projectThreadSort: ProjectThreadSort {
+        if !settingsFresh, let key = macProjectThreadSortKey, let raw = UserDefaults.standard.string(forKey: key) {
+            return ProjectThreadSort(raw: raw)
+        }
+        return settings.projectThreadSort
+    }
+
+    func setProjectThreadSort(_ mode: ProjectThreadSort) {
+        settings.projectThreadSort = mode
+        settingsFresh = true
+        if let key = macProjectThreadSortKey { UserDefaults.standard.set(mode.rawValue, forKey: key) }
+        guard let api else { return }
+        Task {
+            if let updated = try? await api.setProjectThreadSort(mode), self.api === api {
+                adoptSettings(updated)
+            } else {
+                await refreshSettings()
+            }
+        }
     }
 
     func setPhoneProjectOrder(_ ids: [String]?) {
@@ -1665,6 +1689,14 @@ final class AppModel {
         threads.sort { $0.updatedAt > $1.updatedAt }
     }
 
+    /// Advance a thread's updatedAt monotonically on live conversation activity
+    /// so recent-activity project lists move it to the top immediately (Discord: 不想睡觉).
+    private func bumpThreadActivity(_ id: String, at date: Date) {
+        guard let i = threads.firstIndex(where: { $0.id == id }), date > threads[i].updatedAt else { return }
+        threads[i].updatedAt = date
+        threads.sort { $0.updatedAt > $1.updatedAt }
+    }
+
     // MARK: Notifications
 
     func didReceivePushToken(_ hex: String) {
@@ -2084,11 +2116,26 @@ final class AppModel {
         case "thread_generating":
             guard let id = e.data["id"]?.string else { break }
             let on = e.data["isGenerating"]?.bool ?? false
+            let was = generatingIds.contains(id)
             if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else {
-                if generatingIds.contains(id) { noteReplyEnded(id) }
+                if was { noteReplyEnded(id) }
                 generatingIds.remove(id)
             }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
+            if e.data["reason"]?.string != "reset", on || was {
+                bumpThreadActivity(id, at: e.timestamp)
+            }
+        case "message_added", "message_updated":
+            if e.data["parentToolCallId"]?.string == nil, let tid = e.threadId {
+                let at = Date.fromISO(e.data["updatedAt"]?.string) ?? Date.fromISO(e.data["timestamp"]?.string) ?? e.timestamp
+                bumpThreadActivity(tid, at: at)
+            }
+        case "generation_completed":
+            if let tid = e.threadId {
+                bumpThreadActivity(tid, at: e.timestamp)
+            }
+        case "settings_changed":
+            Task { await refreshSettings() }
         case "lead_changed":
             Task { await refreshActiveLeads() }
         case "thread_created", "thread_updated":

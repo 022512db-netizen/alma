@@ -210,6 +210,7 @@ var movedSearchCases = []searchCase{
 	{"density", "ui", "settings-ui-density", ""},
 	{"chat width", "ui", "settings-ui-chat-width", ""},
 	{"sidebar mode", "ui", "settings-ui-sidebar", ""},
+	{"project chat order", "ui", "settings-ui-project-thread-sort", ""},
 	{"tool card", "ui", "settings-ui-tool-card-expand", ""},
 	{"line numbers", "ui", "settings-ui-line-numbers", ""},
 	{"word wrap", "ui", "settings-ui-word-wrap", ""},

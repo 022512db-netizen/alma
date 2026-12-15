@@ -874,6 +874,37 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 	}
 }
 
+// bumpThreadActivity advances a thread's UpdatedAt monotonically on live
+// conversation activity (sending, generating, receiving a reply, finishing) so
+// recent-activity lists move it to the top at once without waiting for reload.
+func (a *App) bumpThreadActivity(threadID, ts string) {
+	if threadID == "" || a.goneThreads[threadID] {
+		return
+	}
+	at := sbParseTime(ts)
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	for i := range a.threads {
+		if a.threads[i].ID != threadID {
+			continue
+		}
+		if !at.After(sbParseTime(a.threads[i].UpdatedAt)) {
+			return
+		}
+		t := a.threads[i]
+		t.UpdatedAt = at.UTC().Format("2006-01-02T15:04:05.000Z")
+		a.threads = slices.Delete(a.threads, i, i+1)
+		j := 0
+		for j < len(a.threads) && !threadListedBefore(&t, &a.threads[j]) {
+			j++
+		}
+		a.threads = slices.Insert(a.threads, j, t)
+		a.sbTouch()
+		return
+	}
+}
+
 // threadListedBefore reports whether GET /api/threads lists x before y:
 // favorites first, pinned ones before them in their order, then the
 // latest updated (database-sqlite.ts getAllThreads' ORDER BY).

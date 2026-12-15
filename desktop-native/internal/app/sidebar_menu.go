@@ -725,6 +725,11 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	if openLabel != "" {
 		w = ux40MenuWidth(c, w, openLabel)
 	}
+	if a.sidebarMode == "project" {
+		trW := float32(13 + sbMenuItemGap)
+		w = sbMenuWidthFor(c, w, i18n.T("settings.ui.projectThreadSortRecent", "Recent activity"), sbMenuItemIcon, trW, ux40MenuMax)
+		w = sbMenuWidthFor(c, w, i18n.T("settings.ui.projectThreadSortManual", "Manual order"), sbMenuItemIcon, trW, ux40MenuMax)
+	}
 	for _, sp := range sps {
 		var trW float32
 		if sp.ID == in {
@@ -763,11 +768,13 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					s.wsMenu = nil
 				}
 			}
-			if a.sidebarMode == "project" { // sb_filter.go
+			if a.sidebarMode == "project" { // sb_filter.go + z9_threadorder.go
 				if canOpen {
 					menuSeparator(c, p)
 				}
 				a.sbFilterMenu(c, p, ws.ID, open)
+				menuSeparator(c, p)
+				a.z9SortMenu(c, p, open)
 				canOpen = true
 			}
 			if len(sps) > 0 { // ux72_spaces.go: move to a workspace

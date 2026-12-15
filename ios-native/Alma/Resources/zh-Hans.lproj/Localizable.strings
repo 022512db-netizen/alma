@@ -2026,3 +2026,10 @@
 "Upstream error (%lld) · retrying (%lld/%lld)…" = "上游返回 %1$lld，正在第 %2$lld/%3$lld 次重试…";
 "%@ · retrying in %llds (%lld/%lld)…" = "%1$@，%2$lld 秒后重试（第 %3$lld/%4$lld 次）…";
 "%@ · retrying (%lld/%lld)…" = "%1$@，正在第 %2$lld/%3$lld 次重试…";
+
+/* Project chat sort order */
+"Project Chat Order" = "项目聊天排序";
+"Recent activity" = "最近活动";
+"Manual order" = "手动排序";
+"Active and newly updated chats move to the top of each project. Synced with desktop." = "正在进行或刚更新的对话自动移到各项目顶部，与桌面端同步。";
+"Keep the order you dragged chats into on your computer. Synced with desktop." = "保持在电脑上手动拖动的顺序，与桌面端同步。";

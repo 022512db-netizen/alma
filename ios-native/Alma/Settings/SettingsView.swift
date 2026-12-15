@@ -237,6 +237,25 @@ struct SettingsView: View {
                 } footer: {
                     Text("herdr opens on the agent you had open last.")
                 }
+                if app.pairing != nil {
+                    Section {
+                        Picker("Project Chat Order", selection: Binding(
+                            get: { app.projectThreadSort },
+                            set: { Haptics.selection(); app.setProjectThreadSort($0) }
+                        )) {
+                            Text("Recent activity").tag(ProjectThreadSort.recent)
+                            Text("Manual order").tag(ProjectThreadSort.manual)
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("settings.projectThreadSort")
+                    } header: {
+                        Text("Project Chat Order")
+                    } footer: {
+                        Text(app.projectThreadSort == .manual
+                            ? "Keep the order you dragged chats into on your computer. Synced with desktop."
+                            : "Active and newly updated chats move to the top of each project. Synced with desktop.")
+                    }
+                }
                 Section("Appearance") {
                     Picker("Theme", selection: $appearance) {
                         Text("System").tag("system")

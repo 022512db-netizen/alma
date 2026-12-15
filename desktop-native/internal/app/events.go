@@ -68,6 +68,9 @@ func (a *App) handleEvent(ev api.Event) {
 			if !was {
 				a.sb.gtdRev++
 			}
+			if d.Reason != "reset" {
+				a.bumpThreadActivity(d.ID, ev.Timestamp)
+			}
 			a.uxNoteStreamActivity(d.ID)
 			if !was {
 				ux50Since[d.ID] = time.Now() // ux50: the hover card's Working for
@@ -90,6 +93,7 @@ func (a *App) handleEvent(ev api.Event) {
 			}
 			// A real turn transition (postmortem/012): never on a reset sync.
 			if was && d.Reason != "reset" {
+				a.bumpThreadActivity(d.ID, ev.Timestamp)
 				a.ux1TurnEnded(d.ID)
 				a.onTurnFinished(d.ID)
 			}
@@ -98,6 +102,7 @@ func (a *App) handleEvent(ev api.Event) {
 	case "generation_completed", "generation_stopped":
 		id := ev.ThreadID()
 		if ev.Type == "generation_completed" {
+			a.bumpThreadActivity(id, ev.Timestamp)
 			a.w8OnCompleted(ev) // w8_shell.go: UnreadThreadsContext
 			// gb1_analytics.go: the analytics event
 			a.gb1GenCompleted(ev)
@@ -143,8 +148,17 @@ func (a *App) handleEvent(ev api.Event) {
 			log.Printf("%s: %v", ev.Type, err)
 			return
 		}
+		if m.ParentToolCallID == nil {
+			ts := m.UpdatedAt
+			if ts == "" {
+				ts = m.Timestamp
+			}
+			if ts == "" {
+				ts = ev.Timestamp
+			}
+			a.bumpThreadActivity(m.ThreadID, ts)
+		}
 		a.onMessage(m, ev.Type == "message_added")
-
 	case "message_delta":
 		var d struct {
 			MessageID string      `json:"messageId"`
