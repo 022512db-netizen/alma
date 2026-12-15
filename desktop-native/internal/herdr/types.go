@@ -149,6 +149,9 @@ type Pane struct {
 	Disconnected *PaneDisconnected
 	// ScheduledResume is set when an auto-resume "Continue" send is armed on the server.
 	ScheduledResume *PaneScheduledResume
+	// ScheduledSend is the message the server sends by itself at a time
+	// (scheduled_send, sched_send.go); nil when none is set.
+	ScheduledSend *PaneScheduledSend
 	// PermissionMode is the per-pane permission tier ("ask" or "bypass") for
 	// supported coding agent panes; "" for other panes or older servers.
 	PermissionMode string
@@ -176,6 +179,31 @@ type PaneScheduledResume struct {
 	Auto      bool   // true when auto-armed on usage_limit
 	Reason    string // "usage_limit" | "manual"
 	SnoozedAt int64  // Unix ms
+}
+
+// PaneScheduledSend mirrors the server's scheduled_send pane field: text
+// goes to the agent at At, or once it is idle after that.
+type PaneScheduledSend struct {
+	Text      string
+	At        int64 // Unix ms
+	CreatedAt int64 // Unix ms
+}
+
+// Time is when it goes out.
+func (s *PaneScheduledSend) Time() time.Time { return time.UnixMilli(s.At) }
+
+// ParseScheduledSend reads a scheduled_send object; nil for none, no time
+// or no text.
+func ParseScheduledSend(v any) *PaneScheduledSend {
+	m := jobj(v)
+	if m == nil {
+		return nil
+	}
+	at, text := jms(m, "at"), jstr(m, "text")
+	if at <= 0 || text == "" {
+		return nil
+	}
+	return &PaneScheduledSend{Text: text, At: at, CreatedAt: jms(m, "created_at")}
 }
 
 // IsSnoozed reports whether p currently has an active future snooze / scheduled resume.
@@ -342,6 +370,7 @@ func ParseSnapshot(v any) Snapshot {
 			Scrollback: sb, LastActive: jms(p, "last_active"), Sleeping: p["sleeping"] == true,
 			Parent:      jstr(p, "parent_pane_id"),
 			BlockedKind: jstr(p, "blocked_kind"), UsageLimit: usageLimit, Disconnected: disc, ScheduledResume: schedResume,
+			ScheduledSend:  ParseScheduledSend(p["scheduled_send"]),
 			PermissionMode: jstr(p, "permission_mode"),
 		})
 	}

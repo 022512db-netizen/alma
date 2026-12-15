@@ -29,6 +29,7 @@ type ChatPane struct {
 	UsageLimit      *PaneUsageLimit
 	Disconnected    *PaneDisconnected
 	ScheduledResume *PaneScheduledResume
+	ScheduledSend   *PaneScheduledSend
 	Sleeping        bool
 	PermissionMode  string // "ask" | "auto" | "bypass" | ""
 	// From the snapshot: the tab's label and number, the workspace's label.
@@ -253,6 +254,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		UsageLimit:      p.UsageLimit,
 		Disconnected:    p.Disconnected,
 		ScheduledResume: p.ScheduledResume,
+		ScheduledSend:   p.ScheduledSend,
 		Sleeping:        p.Sleeping,
 		PermissionMode:  p.PermissionMode,
 	}

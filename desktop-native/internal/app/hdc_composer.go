@@ -586,7 +586,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if q := d.quote; q != nil { // hd_quote.go: the preview's quote, as Alma's composer shows it
 			a.tkQuoteCardOf(c, p, q, 0, func() { d.quote, d.focus = nil, true })
 		}
-		a.hdcEditBanner(c, p, d) // hdc_resend.go
+		a.hdcSsBanner(c, p, ps, d) // hdc_sched_send.go: Sends “继续” at 15:00 · Send now
+		a.hdcEditBanner(c, p, d)   // hdc_resend.go
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
 		card.Radius(cardR)
@@ -744,6 +745,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}()
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
+				a.hdcSsButton(c, p, ps, d)           // hdc_sched_send.go: schedule a send
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
 				// hdc_picker.go: the same model and thinking pickers as a new
 				// chat's; hdc_sessioninfo.go: model · effort for an agent that
@@ -763,6 +765,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			})
 		})
 	})
+
+	a.ssDialogFor(c, p, ps) // ss_scheduled_send.go, for this chat
 
 	if d.text != d.saved {
 		d.saved = d.text

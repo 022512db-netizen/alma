@@ -33,6 +33,10 @@ var ssDlg struct {
 	fromDraft   bool // text is the draft, cleared once it is scheduled
 	focus       bool
 	busy        bool
+	// hd: the herdr chat it is for (hdc_sched_send.go), nil for a thread;
+	// hdDraft, the composer's text it was opened on.
+	hd      *hdcPaneSt
+	hdDraft string
 }
 
 // ssPresets are the dialog's quick times.
@@ -59,6 +63,7 @@ func (a *App) ssOpen(id string) {
 		text, fromDraft, at = s.Text, false, s.Time()
 	}
 	ssDlg.open, ssDlg.thread, ssDlg.focus, ssDlg.busy = true, id, true, false
+	ssDlg.hd, ssDlg.hdDraft = nil, ""
 	ssDlg.text, ssDlg.fromDraft = text, fromDraft
 	ssDlg.date, ssDlg.clock = at.Format("2006-01-02"), at.Format("15:04")
 }
@@ -74,14 +79,25 @@ func ssAt(date, clock string, now time.Time) (time.Time, bool) {
 	return at, ok
 }
 
-func (a *App) ssDialog(c *ui.Context, p *theme.Palette) {
+func (a *App) ssDialog(c *ui.Context, p *theme.Palette) { a.ssDialogFor(c, p, nil) }
+
+// ssDialogFor is the dialog where hd's view draws it: the thread view
+// (hd nil) or a herdr chat's, so only one of them draws it.
+func (a *App) ssDialogFor(c *ui.Context, p *theme.Palette, hd *hdcPaneSt) {
+	if ssDlg.hd != hd {
+		return
+	}
 	cancel := func() { ssDlg.open = false }
 	now := time.Now()
 	at, ok := ssAt(ssDlg.date, ssDlg.clock, now)
 	text := strings.TrimSpace(ssDlg.text)
 	can := ok && text != "" && !ssDlg.busy
 	submit := func() {
-		if can {
+		switch {
+		case !can:
+		case ssDlg.hd != nil:
+			a.hdcSsSchedule(ssDlg.hd, text, at, ssDlg.fromDraft, ssDlg.hdDraft)
+		default:
 			a.ssSchedule(ssDlg.thread, text, at, ssDlg.fromDraft)
 		}
 	}

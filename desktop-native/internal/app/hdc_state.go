@@ -100,6 +100,7 @@ type hdcPaneSt struct {
 	menuPres      presence
 	permPop       cmpHover
 	og            hdOgPaneSt // hd_ongoing.go: the goal and loop's card and editor
+	ss            hdcSsSt    // hdc_sched_send.go: the scheduled send just set or taken off here
 	seen          string
 	modeFade      float32
 	shown         string // the mode on screen, which crossfades to the chosen one
