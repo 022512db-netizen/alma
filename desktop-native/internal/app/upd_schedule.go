@@ -355,6 +355,11 @@ func (a *App) updPrefs() updPrefs {
 // automatic restart when one waits.
 func (a *App) updTick(now time.Time) {
 	st := a.cvApp()
+	if a.settingsTree == nil && !a.gd1IsClientOnly() && a.backendErr == "" && a.settingsLoadErr == "" {
+		// Wait for settings to finish loading before scheduling background
+		// checks so manual/daily/maxUpdatesPerDay caps are never bypassed.
+		return
+	}
 	pr := a.updPrefs()
 	if pr.schedule != st.updSched {
 		// Switched to daily here: the first daily check is the next slot,
@@ -397,6 +402,9 @@ func (a *App) updOnBgDownloaded() bool {
 	pr := a.updPrefs()
 	if !pr.autoRestart || pr.schedule == updSchedManual {
 		return false
+	}
+	if updUsedUp(pr, time.Now()) {
+		return true
 	}
 	a.cvApp().updArmed = true
 	return true
@@ -481,6 +489,7 @@ func (a *App) updMaybeRestart() {
 					u.restarting, st.updArmed = false, true
 					return
 				}
+				a.updSaveRestore()
 				updCountRestart(time.Now())
 				updRelaunch()
 			})

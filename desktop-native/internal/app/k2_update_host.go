@@ -366,7 +366,10 @@ func (a *App) k2UpdInstall() {
 		log.Printf("update host: install asked with nothing downloaded (%s)", u.status)
 		return
 	}
-	a.updRestartLatest(false, k2UpdRelaunch) // upd_latest.go: into the newest
+	a.updRestartLatest(false, func() { // upd_latest.go: into the newest
+		a.updSaveRestore()
+		k2UpdRelaunch()
+	})
 }
 
 // k2UpdAsk is confirmAndQuitAndInstall's question, over the visible main

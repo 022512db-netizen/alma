@@ -65,12 +65,23 @@ func (a *App) c3UpdPrewarmStart() {
 		return
 	}
 	time.AfterFunc(c3UpdPrewarmDelay, func() {
-		if nm1Metered() {
-			return // a metered or low-data network: no download nobody asked for
-		}
-		if err := u.Prewarm(a.ctx); err != nil {
-			log.Printf("updater: cache pre-warm failed: %v", err)
-		}
+		a.update(func() {
+			if a.settingsTree == nil && !a.gd1IsClientOnly() && a.backendErr == "" && a.settingsLoadErr == "" {
+				return
+			}
+			pr := a.updPrefs()
+			if pr.schedule == updSchedManual || updChecksPaused(pr, time.Now()) {
+				return
+			}
+			go func() {
+				if nm1Metered() {
+					return // a metered or low-data network: no download nobody asked for
+				}
+				if err := u.Prewarm(a.ctx); err != nil {
+					log.Printf("updater: cache pre-warm failed: %v", err)
+				}
+			}()
+		})
 	})
 }
 

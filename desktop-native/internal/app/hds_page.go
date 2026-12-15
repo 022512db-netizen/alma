@@ -51,9 +51,9 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	}
 
 	// No conversation chosen: open the one on top, in the project the
-	// sidebar shows.
+	// sidebar shows (unless a post-update restore is waiting for a specific pane).
 	var top *herdr.Conversation
-	if !screen && paneID == "" && archiveID == "" && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
+	if !screen && paneID == "" && archiveID == "" && !a.updRestorePendingHerdr() && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
 		pid := a.hdsProject(sel.Host.ID)
 		list := a.hdsConversations(sel, &act, pid)

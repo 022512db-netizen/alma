@@ -164,6 +164,7 @@ func (a *App) openPathReady() bool {
 // openPathRequest queues a local folder or file to open in Alma, processing it
 // immediately once the backend client and workspaces have loaded.
 func (a *App) openPathRequest(raw string) {
+	a.updRestoreMarkExplicit()
 	a.gd1.mu.Lock()
 	a.gd1.startMin = "" // explicit open cancels Start minimized
 	a.gd1.mu.Unlock()

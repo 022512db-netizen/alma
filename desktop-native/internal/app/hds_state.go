@@ -318,10 +318,12 @@ func (a *App) hdsConnect(base string) {
 		hdmRemote().OnStatus(reg.TakeStatus)
 		a.hds.reg = reg
 		a.hds.watched = map[string]bool{}
-		reg.Subscribe(func() { a.update(func() {}) })
+		reg.Subscribe(func() { a.update(func() { a.updRestoreStep() }) })
 		a.hds.notifier = herdr.StartNotifier(reg,
 			func(al herdr.Alert) { a.update(func() { a.hdsAlert(al) }) },
 			func(n int) { a.update(func() { a.hdsBadge(n) }) })
+		a.updRestoreArm()
+		a.updRestoreStep()
 	})
 }
 
@@ -338,7 +340,9 @@ func (a *App) hdsConnectClientOnly() {
 		hdmRemote().OnStatus(reg.TakeStatus)
 		a.hds.reg = reg
 		a.hds.watched = map[string]bool{}
-		reg.Subscribe(func() { a.update(func() {}) })
+		reg.Subscribe(func() { a.update(func() { a.updRestoreStep() }) })
+		a.updRestoreArm()
+		a.updRestoreStep()
 	})
 }
 
@@ -440,7 +444,7 @@ func (a *App) hdsWatch(id string) (*herdr.Store, *herdr.Activity) {
 	act := r.Activity(id)
 	if !a.hds.watched[id] {
 		a.hds.watched[id] = true
-		redraw := func() { a.update(func() {}) }
+		redraw := func() { a.update(func() { a.updRestoreStep() }) }
 		st.Subscribe(redraw)
 		act.Subscribe(redraw)
 	}

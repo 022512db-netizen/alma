@@ -140,8 +140,9 @@ type App struct {
 	// diff turned from how it starts.
 	hdcChangedShown, hdcChangedAll, hdcChangedFlip map[string]bool
 
-	gd1      gd1State      // the launch target and client-only mode (gd1_launch.go)
-	openPath openPathState // single-folder / single-file "Open with Alma" queue (open_path.go)
+	gd1        gd1State        // the launch target and client-only mode (gd1_launch.go)
+	openPath   openPathState   // single-folder / single-file "Open with Alma" queue (open_path.go)
+	updRestore updRestoreState // post-update route/view restore (upd_restore.go)
 
 	cvs cvSplitState // split panes (chatview_split.go)
 
@@ -376,6 +377,7 @@ func (a *App) Connect(base string) {
 			a.connected = true
 			a.refreshAll()
 			a.openPathFlush()
+			a.rcRoot().updRestoreStep()
 		})
 		// Every (re)connect: a load that failed while the server was still
 		// starting, or changes made while disconnected, are picked up. The
@@ -393,6 +395,8 @@ func (a *App) Connect(base string) {
 		a.settingsLoading = false
 		a.settingsLoadErr = ""
 		a.openPathFlush()
+		a.updRestoreArm()
+		a.rcRoot().updRestoreStep()
 	})
 	go sock.Run(a.ctx)
 	a.syncSocketsStart(client) // /ws/settings, /ws/providers (sync_ws.go)
@@ -473,6 +477,7 @@ func (a *App) fetchThreads() {
 			a.threadsReady = true
 			a.ux25SettleLoaded()  // ux25_autosettle.go
 			a.rsApplyReadAt(live) // rs_readsync.go
+			a.rcRoot().updRestoreStep()
 			if !a.genSnapSeen {
 				for _, t := range ts {
 					if t.IsGenerating {
@@ -596,6 +601,7 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		// The tray, now: a window that starts minimized to it draws no
 		// frames, where menusSync runs otherwise.
 		a.menusSync()
+		a.rcRoot().updRestoreStep()
 	})
 	go a.loadToolModel(c, seq)
 }
@@ -657,6 +663,9 @@ func (a *App) evictStates() {
 // openThread enters a thread: a new entry fence, then a fetch requested
 // after it (rule 8: no cached object is ever submit-capable history).
 func (a *App) openThread(id string) {
+	if id != "" {
+		a.rcRoot().updRestoreUserNav()
+	}
 	a.sbLeaveFresh(a.current, id) // sb_fresh.go: an untouched + chat goes
 	a.cv.page = ""
 	a.current = id

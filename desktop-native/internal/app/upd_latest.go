@@ -88,7 +88,7 @@ func (a *App) updProgressFn() func(done, total int64) {
 // staged: something newer downloads over it, unless the network is
 // metered, where it waits for a check on another network or the restart.
 func (a *App) updSupersedeAuto(up *pkgUpdate) {
-	if !updNewer(up, aboutUpd.version) || aboutUpd.next != nil {
+	if !updNewer(up, aboutUpd.version) || aboutUpd.next != nil || updChecksPaused(a.updPrefs(), time.Now()) {
 		return
 	}
 	go func() {
@@ -96,6 +96,9 @@ func (a *App) updSupersedeAuto(up *pkgUpdate) {
 		a.update(func() {
 			if metered {
 				log.Printf("updater: metered or low-data network, %s waits", up.Version)
+				return
+			}
+			if updChecksPaused(a.updPrefs(), time.Now()) {
 				return
 			}
 			a.updSupersede(up, nil)
@@ -182,7 +185,7 @@ func (a *App) updRestartLatest(auto bool, relaunch func()) {
 			if err != nil {
 				log.Printf("updater: restarting into %s without a fresh look at the feed: %v", u.version, err)
 			}
-			if may && auto && up.Version == u.nextFailed {
+			if may && auto && (up.Version == u.nextFailed || updUsedUp(a.updPrefs(), time.Now())) {
 				may = false
 			}
 			if may && u.status == "update-downloaded" && u.next == nil && updNewer(up, u.version) {

@@ -573,10 +573,7 @@ func (a *App) aboutRestartDialog(c *ui.Context, p *theme.Palette, st *aboutPage,
 							st.restartOpen = false
 							u.restarting = true
 							if mygo.App.IsReady() {
-								a.updRestartLatest(false, func() { // upd_latest.go: into the newest
-									lcNoteQuit("update-install:user-button", nil)
-									pkgRelaunch()
-								})
+								a.updRestartUser() // upd_restore.go + upd_latest.go
 							}
 						}
 					})

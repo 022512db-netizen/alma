@@ -356,6 +356,7 @@ func (a *App) cvTeamFetchChannels(st *cvTeamState) {
 		a.update(func() {
 			if err == nil {
 				st.channels = chs
+				a.updRestoreTeamChannelVerify(st)
 			}
 		})
 	}()

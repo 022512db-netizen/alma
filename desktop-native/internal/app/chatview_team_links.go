@@ -174,10 +174,16 @@ func (a *App) CVTeamOpenURL(raw string) bool {
 	switch route {
 	case "team/join":
 		link := u.Query().Get("link")
-		a.update(func() { a.cvTeamOpen(link, "", "") })
+		a.update(func() {
+			a.updRestoreMarkExplicit()
+			a.cvTeamOpen(link, "", "")
+		})
 		return true
 	case "team":
-		a.update(func() { a.cvTeamOpen("", "", "") })
+		a.update(func() {
+			a.updRestoreMarkExplicit()
+			a.cvTeamOpen("", "", "")
+		})
 		return true
 	}
 	return false

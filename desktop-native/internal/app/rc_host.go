@@ -419,6 +419,7 @@ func (a *App) rcConnect(base string) {
 			a.connected = true
 			a.refreshAll()
 			a.lgOnConnected()
+			a.rcRoot().updRestoreStep()
 			if a.sw.win != nil || a.sw.opening {
 				go a.rcLoadSettings() // its Settings opened before the computer answered
 			}
@@ -607,6 +608,7 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 				}
 			})
 			if b.Clicked() && r.rc.menu {
+				r.updRestoreUserNav()
 				r.rcSelect(h.ID)
 			}
 		}

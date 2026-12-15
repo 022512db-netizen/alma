@@ -30,7 +30,7 @@ var a2BgDownload bool
 // low-data network (nm1_metered.go) the update waits, shown as available,
 // for the next check on another network or the user's own Download.
 func (a *App) a2AutoDownload() {
-	if aboutUpd.pending == nil || aboutUpd.downloading {
+	if aboutUpd.pending == nil || aboutUpd.downloading || updChecksPaused(a.updPrefs(), time.Now()) {
 		return
 	}
 	go func() {
@@ -39,7 +39,7 @@ func (a *App) a2AutoDownload() {
 			return
 		}
 		a.update(func() {
-			if aboutUpd.pending == nil || aboutUpd.downloading || aboutUpd.status == "update-downloaded" {
+			if aboutUpd.pending == nil || aboutUpd.downloading || aboutUpd.status == "update-downloaded" || updChecksPaused(a.updPrefs(), time.Now()) {
 				return
 			}
 			a2BgDownload = true

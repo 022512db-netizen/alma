@@ -152,6 +152,7 @@ func (a *App) menusDeliverLink(raw string) {
 	if err != nil || !strings.EqualFold(u.Scheme, "alma") {
 		return
 	}
+	a.updRestoreMarkExplicit()
 	if a.sessionLinkOpen(raw) { // session_link.go: alma://thread/<id>
 		return
 	}

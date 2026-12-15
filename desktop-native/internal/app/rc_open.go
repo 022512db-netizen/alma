@@ -17,12 +17,20 @@ const rcOpenWait = 5 * time.Second
 // brings the window forward. false: there is no native chat for it (yet).
 // On the UI thread.
 func (a *App) rcOpenHost(id string) bool {
+	return a.rcOpenHostMode(id, false, false)
+}
+
+func (a *App) rcOpenHostMode(id string, stay, restoring bool) bool {
 	r := a.rcRoot()
 	r.rcLoad()
 	if r.rcKid(id) == nil {
 		return false
 	}
-	r.rcSelect(id)
+	if restoring {
+		r.updRestoreWithApply(func() { r.rcPick(id, stay) })
+	} else {
+		r.rcPick(id, stay)
+	}
 	r.menusShowWindow()
 	return true
 }
@@ -31,12 +39,24 @@ func (a *App) rcOpenHost(id string) bool {
 // rcOpenWait) for the herdr registry to start and read the remembered
 // computers. It blocks; not on the UI thread.
 func (a *App) rcOpenHostWait(id string) bool {
+	return a.rcOpenHostWaitMode(id, false, false)
+}
+
+// rcOpenHostRestoreWait is rcOpenHostWait invoked by gd1OpenRemoteHost
+// while a post-update restore is active: it keeps Herdr open when restoring
+// an /agents route and marks the host switch as restore-originated so it
+// never self-cancels the pending restore.
+func (a *App) rcOpenHostRestoreWait(id string, stay bool) bool {
+	return a.rcOpenHostWaitMode(id, stay, true)
+}
+
+func (a *App) rcOpenHostWaitMode(id string, stay, restoring bool) bool {
 	deadline := time.Now().Add(rcOpenWait)
 	for {
 		ch := make(chan [2]bool, 1)
 		a.update(func() {
 			r := a.rcRoot()
-			ok := a.rcOpenHost(id)
+			ok := a.rcOpenHostMode(id, stay, restoring)
 			// Worth waiting only while the herdr registry has not read
 			// the remembered computers (or, starting, is not made yet).
 			wait := !ok && (r.hds.reg == nil || !r.hds.reg.State().Ready)

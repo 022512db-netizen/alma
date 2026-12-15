@@ -17,6 +17,10 @@ func TestK2UpdatePhoneInstall(t *testing.T) {
 	lcp := lcPath
 	lcPath = func() string { return filepath.Join(t.TempDir(), "lifecycle.log") }
 	t.Cleanup(func() { lcPath = lcp })
+	prevLocal := cvLocalPath
+	localFile := filepath.Join(t.TempDir(), "ls.json")
+	cvLocalPath = func() string { return localFile }
+	t.Cleanup(func() { cvLocalPath = prevLocal; cvLocal.loaded = false })
 	var asked, relaunched atomic.Int32
 	conf, rel := k2UpdConfirm, k2UpdRelaunch
 	k2UpdConfirm = func(*App, string) bool { asked.Add(1); return false }

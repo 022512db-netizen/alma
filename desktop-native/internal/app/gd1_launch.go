@@ -341,10 +341,17 @@ func (a *App) gd1OpenLaunchTarget() {
 		if target.Kind == "remote" {
 			id = target.HostID
 		}
+		if active, rHost, _ := a.updRestoreLaunchSession(); active && rHost != "" && rHost != "local" {
+			id = rHost
+		}
 		a.gd1ConnectClientOnly(id, "")
 		return
 	}
 	if a.openPathHasPending() {
+		a.gd1ShowLocal()
+		return
+	}
+	if active, _, _ := a.updRestoreLaunchSession(); active {
 		a.gd1ShowLocal()
 		return
 	}
@@ -416,6 +423,8 @@ func (a *App) gd1OpenRemoteHost(id string) error {
 	open := a.rcOpenHostWait
 	if fn := a.gd1.openFn; fn != nil {
 		open = fn
+	} else if active, _, agents := a.updRestoreLaunchSession(); active {
+		open = func(hostID string) bool { return a.rcOpenHostRestoreWait(hostID, agents) }
 	}
 	if !open(id) {
 		return errors.New(gd1LaunchCopy(gd1Locale()).chatUnavailable)

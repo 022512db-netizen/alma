@@ -38,6 +38,9 @@ type hdcState struct {
 	rewind hdcRewindSt
 	// msgMenu: the per-message "More" menu (hdc_msgmenu.go).
 	msgMenu hdcMsgMenuSt
+	// upd_restore.go: one-shot mode ("chat" or "screen") to apply when the
+	// restored pane initializes in hdcSync.
+	restoreModeKey, restoreMode string
 }
 
 var (
@@ -278,6 +281,12 @@ func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
 		s.store.Start()
 		ps := s.pane(sel)
 		ps.mode, ps.shown, ps.menuOpen = "", "", false
+		if s.restoreModeKey == key && (s.restoreMode == "chat" || s.restoreMode == "screen") {
+			if s.restoreMode != "screen" || hdcPaneHasLiveTerminal(sel, ps) {
+				ps.mode, ps.shown = s.restoreMode, s.restoreMode
+			}
+			s.restoreModeKey, s.restoreMode = "", ""
+		}
 	}
 	return s, s.pane(sel)
 }

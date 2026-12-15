@@ -78,6 +78,7 @@ func (a *App) cvApp() *cvAppState {
 var cvLocal struct {
 	mu     sync.Mutex
 	loaded bool
+	from   string
 	m      map[string]string
 }
 
@@ -95,12 +96,14 @@ var cvLocalPath = func() string {
 }
 
 func cvLocalGet(key string) (string, bool) {
+	p := cvLocalPath()
 	cvLocal.mu.Lock()
 	defer cvLocal.mu.Unlock()
-	if !cvLocal.loaded {
+	if !cvLocal.loaded || cvLocal.from != p {
 		cvLocal.loaded = true
+		cvLocal.from = p
 		cvLocal.m = map[string]string{}
-		if p := cvLocalPath(); p != "" {
+		if p != "" {
 			if b, err := os.ReadFile(p); err == nil {
 				_ = json.Unmarshal(b, &cvLocal.m)
 			}
@@ -114,6 +117,22 @@ func cvLocalSet(key, value string) {
 	cvLocalGet(key) // loads
 	cvLocal.mu.Lock()
 	cvLocal.m[key] = value
+	b, err := json.Marshal(cvLocal.m)
+	cvLocal.mu.Unlock()
+	if p := cvLocalPath(); p != "" && err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, b, 0o644)
+	}
+}
+
+func cvLocalDel(key string) {
+	cvLocalGet(key) // loads
+	cvLocal.mu.Lock()
+	if _, ok := cvLocal.m[key]; !ok {
+		cvLocal.mu.Unlock()
+		return
+	}
+	delete(cvLocal.m, key)
 	b, err := json.Marshal(cvLocal.m)
 	cvLocal.mu.Unlock()
 	if p := cvLocalPath(); p != "" && err == nil {
@@ -229,6 +248,10 @@ func (a *App) cvUpdaterStart() {
 func (a *App) cvUpdaterCheck(done func(answered bool)) {
 	st := a.cvApp()
 	u := &aboutUpd
+	if updChecksPaused(a.updPrefs(), time.Now()) {
+		done(false)
+		return
+	}
 	if st.updChecking || u.downloading || u.status == "downloading" || u.status == "checking" || u.next != nil || u.restarting {
 		done(true)
 		return
@@ -243,6 +266,9 @@ func (a *App) cvUpdaterCheck(done func(answered bool)) {
 		a.update(func() {
 			st.updChecking = false
 			done(err == nil)
+			if updChecksPaused(a.updPrefs(), time.Now()) {
+				return
+			}
 			if u.downloading || u.status == "downloading" {
 				return
 			}
@@ -479,10 +505,7 @@ func (a *App) cvUpdaterDialog(c *ui.Context, p *theme.Palette) {
 							if cvUpdButton(c, p, "restart", btnPrimary, icon, u.restarting, label, u.restarting).Clicked() && open && !u.restarting {
 								u.restarting = true
 								if mygo.App.IsReady() {
-									a.updRestartLatest(false, func() { // upd_latest.go: into the newest
-										lcNoteQuit("update-install:user-button", nil)
-										pkgRelaunch()
-									})
+									a.updRestartUser() // upd_restore.go + upd_latest.go
 								}
 							}
 						}
