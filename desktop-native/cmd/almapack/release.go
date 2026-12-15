@@ -96,8 +96,15 @@ func (p *packer) release(app string) error {
 		if err := command("", nil, "/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, zipPath); err != nil {
 			return err
 		}
-	} else if err := p.zipApp(app, zipPath); err != nil {
-		return err
+	} else {
+		if p.goos == "linux" {
+			if err := x4PatchDesktopFilesInDir(app); err != nil {
+				return err
+			}
+		}
+		if err := p.zipApp(app, zipPath); err != nil {
+			return err
+		}
 	}
 	if p.goos == "darwin" && p.dmg {
 		dmg := filepath.Join(rel, nupdate.ArtifactName(p.version, p.goos, p.goarch, "dmg"))

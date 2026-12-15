@@ -48,7 +48,8 @@ func (p *packer) fa6Include(win map[string]any, identifier string) error {
 	return nil
 }
 
-// fa6NSIS is the include: z1's macros when takeover is on, and the hooks.
+// fa6NSIS is the include: z1's macros when takeover is on, the Explorer
+// "Open with Alma" context menu registration, and the hooks.
 func fa6NSIS(takeover bool, identifier string) string {
 	var b strings.Builder
 	b.WriteString("; Written by almapack (cmd/almapack/fa6_win.go).\n")
@@ -58,8 +59,17 @@ func fa6NSIS(takeover bool, identifier string) string {
 		guid, product := fa6MachineID()
 		b.WriteString(fa6MachineNSISFor(guid, product))
 		b.WriteString("\n!macro customInit\n  !insertmacro fa6MachineInit\n  !insertmacro z1Init\n!macroend\n")
-		b.WriteString("\n!macro customInstall\n  !insertmacro fa6MachineInstall\n  !insertmacro z1Install\n!macroend\n")
 	}
+	b.WriteString(fa6OpenWithNSIS)
+	b.WriteString("\n!macro customInstall\n")
+	if takeover {
+		b.WriteString("  !insertmacro fa6MachineInstall\n")
+	}
+	b.WriteString("  !insertmacro fa6OpenWithInstall\n")
+	if takeover {
+		b.WriteString("  !insertmacro z1Install\n")
+	}
+	b.WriteString("!macroend\n")
 	fmt.Fprintf(&b, `
 !macro customUnInstall
   ; The Alma Screen service (Settings > Remote Access > Unlock from phone):
@@ -71,10 +81,38 @@ func fa6NSIS(takeover bool, identifier string) string {
   ${EndIf}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" %[1]s
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" %[1]s
+  !insertmacro fa6OpenWithUnInstall
 !macroend
 `, fa6NSISString(identifier))
 	return b.String()
 }
+
+// fa6OpenWithNSIS registers per-user Explorer "Open with Alma" context menu
+// entries (folders, folder background, files, and Open With Applications) on
+// install and removes them cleanly on uninstall.
+const fa6OpenWithNSIS = `
+!macro fa6OpenWithInstall
+  WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma" "" "Open with Alma"
+  WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'
+  WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma" "" "Open with Alma"
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'
+  WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%V"'
+  WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma" "" "Open with Alma"
+  WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'
+  WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\Alma.exe\shell\open\command" "" '"$INSTDIR\Alma.exe" "%1"'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+
+!macro fa6OpenWithUnInstall
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\OpenWithAlma"
+  DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma"
+  DeleteRegKey HKCU "Software\Classes\*\shell\OpenWithAlma"
+  DeleteRegKey HKCU "Software\Classes\Applications\Alma.exe"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+!macroend
+`
 
 // fa6NSISString quotes s for NSIS.
 func fa6NSISString(s string) string {

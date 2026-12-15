@@ -4753,6 +4753,11 @@
         "trustProject": "Trust This Project",
         "openInFinder": "Open in Finder",
         "openInExplorer": "Open in File Explorer",
+        "openPath": {
+            "missing": "Path could not be found: {{path}}",
+            "unreadable": "Cannot read path: {{path}}",
+            "failed": "Failed to open in Alma: {{error}}"
+        },
         "deleteConfirm": "Delete this project? Its conversations are not deleted: they are hidden with the project and come back if you add this folder as a project again. The project folder is not touched.",
         "deleteFailed": "Failed to delete project",
         "deleteKeepThreads": {

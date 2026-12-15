@@ -4710,6 +4710,11 @@
         "trustProject": "このプロジェクトを信頼",
         "openInFinder": "Finderで開く",
         "openInExplorer": "エクスプローラーで開く",
+        "openPath": {
+            "missing": "パスが見つかりません：{{path}}",
+            "unreadable": "パスを読み取れません：{{path}}",
+            "failed": "Alma で開けませんでした：{{error}}"
+        },
         "deleteConfirm": "このプロジェクトを削除しますか？会話は削除されずプロジェクトと一緒に非表示になり、このフォルダを再びプロジェクトとして追加すると元に戻ります。プロジェクトフォルダもそのままです。",
         "deleteFailed": "プロジェクトの削除に失敗しました",
         "deleteKeepThreads": {

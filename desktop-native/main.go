@@ -57,6 +57,7 @@ func main() {
 	// beachball can be matched to its cause (Discord: Sloan).
 	ui.LogSlowFrames(300 * time.Millisecond)
 	a := app.New()
+	a.MenusRegisterOpenHandlers()             // capture macOS cold-launch Finder "Open With" / Dock drops before Run
 	var server atomic.Pointer[sidecar.Server] // set as soon as it is spawned: a quit while it starts stops it too
 	launchSettings := app.Gd1Prefetch()       // gd1_launch.go: the remembered launch target, read before any window
 

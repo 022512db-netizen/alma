@@ -4752,6 +4752,11 @@
         "trustProject": "信任此项目",
         "openInFinder": "在访达中打开",
         "openInExplorer": "在资源管理器中打开",
+        "openPath": {
+            "missing": "找不到路径：{{path}}",
+            "unreadable": "无法读取路径：{{path}}",
+            "failed": "无法在 Alma 中打开：{{error}}"
+        },
         "deleteConfirm": "确定要删除此项目吗？项目里的对话不会被删除，会随项目一起隐藏；以后再把这个文件夹添加为项目，对话会一起恢复。项目文件夹也不会动。",
         "deleteFailed": "删除项目失败",
         "deleteKeepThreads": {

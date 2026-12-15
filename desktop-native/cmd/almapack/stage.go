@@ -578,21 +578,7 @@ func (p *packer) stage() error {
 			// The bundled Node runs JavaScript under the hardened runtime:
 			// it needs Electron's JIT and library-validation exemptions.
 			"helperEntitlements": map[string]string{z1RuntimeRel("darwin"): ent},
-			"infoPlist": map[string]any{
-				"NSMicrophoneUsageDescription":          "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
-				"NSCalendarsUsageDescription":           "Alma needs access to your calendars to query and manage events.",
-				"NSCalendarsFullAccessUsageDescription": "Alma needs full access to your calendars to query and manage events.",
-				"LSApplicationCategoryType":             "public.app-category.productivity",
-				// The built-in browser opens what the user types, plain http
-				// included: App Transport Security let WKWebView reach http
-				// on private LAN addresses only, and refused a Tailscale
-				// 100.x one with -1022 (Discord: soulz). Web content only;
-				// the app's own connections keep ATS.
-				"NSAppTransportSecurity": map[string]any{
-					"NSAllowsArbitraryLoadsInWebContent": true,
-					"NSAllowsLocalNetworking":            true,
-				},
-			},
+			"infoPlist":          macInfoPlist(),
 		},
 	}
 	// Info.plist keys desktop-native's own mygo.json sets (speech input's
@@ -799,4 +785,43 @@ func ptyHelpersExecutable(nodeModules string) error {
 		}
 	}
 	return nil
+}
+
+// macDocumentTypes declares Finder "Open With -> Alma" and Dock-drop support
+// for folders and files. LSHandlerRank MUST remain "Alternate" so Alma never
+// takes over default file associations.
+func macDocumentTypes() []any {
+	return []any{
+		map[string]any{
+			"CFBundleTypeName":   "Folder",
+			"CFBundleTypeRole":   "Viewer",
+			"LSHandlerRank":      "Alternate",
+			"LSItemContentTypes": []any{"public.folder"},
+		},
+		map[string]any{
+			"CFBundleTypeName":   "File",
+			"CFBundleTypeRole":   "Viewer",
+			"LSHandlerRank":      "Alternate",
+			"LSItemContentTypes": []any{"public.data"},
+		},
+	}
+}
+
+func macInfoPlist() map[string]any {
+	return map[string]any{
+		"NSMicrophoneUsageDescription":          "Alma needs access to the microphone for speech-to-text transcription using Whisper.",
+		"NSCalendarsUsageDescription":           "Alma needs access to your calendars to query and manage events.",
+		"NSCalendarsFullAccessUsageDescription": "Alma needs full access to your calendars to query and manage events.",
+		"LSApplicationCategoryType":             "public.app-category.productivity",
+		// The built-in browser opens what the user types, plain http
+		// included: App Transport Security let WKWebView reach http
+		// on private LAN addresses only, and refused a Tailscale
+		// 100.x one with -1022 (Discord: soulz). Web content only;
+		// the app's own connections keep ATS.
+		"NSAppTransportSecurity": map[string]any{
+			"NSAllowsArbitraryLoadsInWebContent": true,
+			"NSAllowsLocalNetworking":            true,
+		},
+		"CFBundleDocumentTypes": macDocumentTypes(),
+	}
 }

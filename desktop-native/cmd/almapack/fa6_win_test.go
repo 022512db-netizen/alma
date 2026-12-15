@@ -10,9 +10,17 @@ import (
 func TestFa6NSISHooks(t *testing.T) {
 	for _, takeover := range []bool{true, false} {
 		s := fa6NSIS(takeover, "com.yetone.alma")
-		want := map[string]int{"!macro customUnInstall": 1, "!macro customInit": 0, "!macro customInstall": 0}
+		want := map[string]int{
+			"!macro customUnInstall":              1,
+			"!macro customInit":                   0,
+			"!macro customInstall":                1,
+			"!macro fa6OpenWithInstall":           1,
+			"!macro fa6OpenWithUnInstall":         1,
+			"  !insertmacro fa6OpenWithInstall":   1,
+			"  !insertmacro fa6OpenWithUnInstall": 1,
+		}
 		if takeover {
-			want["!macro customInit"], want["!macro customInstall"] = 1, 1
+			want["!macro customInit"] = 1
 			want["!macro z1Init"], want["!macro z1Install"] = 1, 1
 			want["!macro fa6MachineInit"], want["!macro fa6MachineInstall"] = 1, 1
 			want["!insertmacro z1Init"], want["!insertmacro fa6MachineInit"] = 1, 1
@@ -23,11 +31,31 @@ func TestFa6NSISHooks(t *testing.T) {
 			}
 		}
 		for _, line := range []string{
+			`WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma" "" "Open with Alma"`,
+			`WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'`,
+			`WriteRegStr HKCU "Software\Classes\Directory\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%1"'`,
+			`WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma" "" "Open with Alma"`,
+			`WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'`,
+			`WriteRegStr HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%V"'`,
+			`WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma" "" "Open with Alma"`,
+			`WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma" "Icon" '"$INSTDIR\Alma.exe",0'`,
+			`WriteRegStr HKCU "Software\Classes\*\shell\OpenWithAlma\command" "" '"$INSTDIR\Alma.exe" "%1"'`,
+			`WriteRegStr HKCU "Software\Classes\Applications\Alma.exe\shell\open\command" "" '"$INSTDIR\Alma.exe" "%1"'`,
+			`DeleteRegKey HKCU "Software\Classes\Directory\shell\OpenWithAlma"`,
+			`DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\OpenWithAlma"`,
+			`DeleteRegKey HKCU "Software\Classes\*\shell\OpenWithAlma"`,
+			`DeleteRegKey HKCU "Software\Classes\Applications\Alma.exe"`,
 			`DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.yetone.alma"`,
 			`DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.yetone.alma"`,
 		} {
 			if !strings.Contains(s, line) {
 				t.Errorf("takeover=%v: no %s", takeover, line)
+			}
+		}
+		if takeover {
+			// Explorer context menu keys are written before z1Install may relaunch Alma.
+			if strings.Index(s, "!insertmacro fa6OpenWithInstall") > strings.Index(s, "!insertmacro z1Install") {
+				t.Error("fa6OpenWithInstall must run before z1Install")
 			}
 		}
 	}

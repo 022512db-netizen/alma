@@ -64,6 +64,7 @@ func (p *packer) x4LinuxPackages(app, rel string) ([]string, error) {
 		return nil, fmt.Errorf("%s: no /%s in the package", debs[0], opt)
 	}
 
+	data = x4WithDesktopOpenWith(data)
 	data = p.z1WithCompatLink(data, opt)
 	debPath := filepath.Join(rel, nupdate.ArtifactName(p.version, p.goos, p.goarch, "deb"))
 	if err := x4WriteDeb(debPath, p.z1DebControl(control), x4WithPackageType(data, opt, "deb")); err != nil {
@@ -180,6 +181,132 @@ func x4HasEntry(entries []x4Entry, name string) bool {
 		}
 	}
 	return false
+}
+
+// x4DesktopMimeTypes are the MIME types Alma's Linux .desktop entry declares
+// so file managers offer "Open with Alma" for folders and files alongside
+// alma:// deep links.
+var x4DesktopMimeTypes = []string{
+	"inode/directory",
+	"text/plain",
+	"x-scheme-handler/alma",
+}
+
+// x4PatchDesktopEntry updates a FreeDesktop .desktop file so Exec passes %U
+// (if no file/URL placeholder is already present) and MimeType includes
+// inode/directory, text/plain, and x-scheme-handler/alma.
+func x4PatchDesktopEntry(raw string) string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	hasTrailingNewline := len(lines) > 0 && lines[len(lines)-1] == ""
+	if hasTrailingNewline {
+		lines = lines[:len(lines)-1]
+	}
+	inMain := false
+	sawMain := false
+	hasMime := false
+	insertAt := -1
+	out := make([]string, 0, len(lines)+1)
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "[") && strings.HasSuffix(trim, "]") {
+			if inMain && !hasMime {
+				insertAt = len(out)
+			}
+			inMain = trim == "[Desktop Entry]"
+			if inMain {
+				sawMain = true
+			}
+			out = append(out, line)
+			continue
+		}
+		if inMain && strings.HasPrefix(line, "Exec=") {
+			val := strings.TrimSpace(strings.TrimPrefix(line, "Exec="))
+			if val != "" && !x4HasExecArg(val) {
+				line = "Exec=" + val + " %U"
+			}
+		} else if inMain && strings.HasPrefix(line, "MimeType=") {
+			hasMime = true
+			line = "MimeType=" + x4MergeMimeTypes(strings.TrimPrefix(line, "MimeType="))
+		}
+		out = append(out, line)
+	}
+	if sawMain && !hasMime {
+		mimeLine := "MimeType=" + x4MergeMimeTypes("")
+		if insertAt >= 0 && insertAt <= len(out) {
+			out = append(out[:insertAt], append([]string{mimeLine}, out[insertAt:]...)...)
+		} else {
+			out = append(out, mimeLine)
+		}
+	}
+	res := strings.Join(out, "\n")
+	if hasTrailingNewline || res != "" {
+		res += "\n"
+	}
+	return res
+}
+
+func x4HasExecArg(execVal string) bool {
+	for _, tok := range strings.Fields(execVal) {
+		switch tok {
+		case "%U", "%u", "%F", "%f":
+			return true
+		}
+	}
+	return false
+}
+
+func x4MergeMimeTypes(existing string) string {
+	var list []string
+	seen := map[string]bool{}
+	add := func(m string) {
+		m = strings.TrimSpace(m)
+		if m == "" || seen[m] {
+			return
+		}
+		seen[m] = true
+		list = append(list, m)
+	}
+	for _, part := range strings.Split(existing, ";") {
+		add(part)
+	}
+	for _, m := range x4DesktopMimeTypes {
+		add(m)
+	}
+	return strings.Join(list, ";") + ";"
+}
+
+// x4WithDesktopOpenWith patches every usr/share/applications/*.desktop entry
+// inside the Linux package data archive.
+func x4WithDesktopOpenWith(entries []x4Entry) []x4Entry {
+	out := make([]x4Entry, len(entries))
+	copy(out, entries)
+	for i := range out {
+		e := &out[i]
+		if e.typ == tar.TypeReg && strings.HasPrefix(e.name, "usr/share/applications/") && strings.HasSuffix(e.name, ".desktop") {
+			e.data = []byte(x4PatchDesktopEntry(string(e.data)))
+		}
+	}
+	return out
+}
+
+// x4PatchDesktopFilesInDir patches any top-level *.desktop files in dir
+// (used for Linux AppImage and zip staging).
+func x4PatchDesktopFilesInDir(dir string) error {
+	desktops, err := filepath.Glob(filepath.Join(dir, "*.desktop"))
+	if err != nil {
+		return err
+	}
+	for _, p := range desktops {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		patched := x4PatchDesktopEntry(string(b))
+		if err := os.WriteFile(p, []byte(patched), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // x4WithPackageType is entries with <opt>/package-type saying kind, right

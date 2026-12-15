@@ -132,7 +132,8 @@ type App struct {
 	// diff turned from how it starts.
 	hdcChangedShown, hdcChangedAll, hdcChangedFlip map[string]bool
 
-	gd1 gd1State // the launch target and client-only mode (gd1_launch.go)
+	gd1      gd1State      // the launch target and client-only mode (gd1_launch.go)
+	openPath openPathState // single-folder / single-file "Open with Alma" queue (open_path.go)
 
 	cvs cvSplitState // split panes (chatview_split.go)
 
@@ -364,6 +365,7 @@ func (a *App) Connect(base string) {
 		a.update(func() {
 			a.connected = true
 			a.refreshAll()
+			a.openPathFlush()
 		})
 		// Every (re)connect: a load that failed while the server was still
 		// starting, or changes made while disconnected, are picked up. The
@@ -377,6 +379,7 @@ func (a *App) Connect(base string) {
 		a.client = client
 		a.socket = sock
 		a.backendErr = ""
+		a.openPathFlush()
 	})
 	go sock.Run(a.ctx)
 	a.syncSocketsStart(client) // /ws/settings, /ws/providers (sync_ws.go)

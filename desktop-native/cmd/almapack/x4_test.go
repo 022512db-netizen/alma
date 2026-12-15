@@ -160,7 +160,7 @@ func x4FakeDeb(t *testing.T, dir string) string {
 		{name: "opt/alma/resources", typ: tar.TypeDir, mode: 0o755, mt: 1700000000},
 		{name: "opt/alma/resources/a.txt", typ: tar.TypeReg, mode: 0o644, data: []byte("abc"), mt: 1700000000},
 		{name: "opt/alma/resources/link", typ: tar.TypeSymlink, mode: 0o777, link: "a.txt", mt: 1700000000},
-		{name: "usr/share/applications/alma.desktop", typ: tar.TypeReg, mode: 0o644, data: []byte("[Desktop Entry]\n"), mt: 1700000000},
+		{name: "usr/share/applications/alma.desktop", typ: tar.TypeReg, mode: 0o644, data: []byte("[Desktop Entry]\nType=Application\nName=Alma\nExec=/opt/alma/alma\nMimeType=x-scheme-handler/alma;\n"), mt: 1700000000},
 	}
 	control := []x4Entry{
 		{name: "control", typ: tar.TypeReg, mode: 0o644, data: []byte("Package: alma\nVersion: 1.2.3~beta.1\nArchitecture: amd64\nDescription: Alma\n Alma is a desktop application.\n"), mt: 1700000000},
@@ -199,6 +199,17 @@ func TestX4LinuxPackages(t *testing.T) {
 		names = append(names, e.name)
 		if e.name == "opt/alma/package-type" && string(e.data) != "deb\n" {
 			t.Errorf("package-type %q", e.data)
+		}
+		if e.name == "usr/share/applications/alma.desktop" {
+			got := string(e.data)
+			if !strings.Contains(got, "Exec=/opt/alma/alma %U\n") {
+				t.Errorf("deb desktop Exec not patched: %q", got)
+			}
+			for _, mime := range []string{"inode/directory;", "text/plain;", "x-scheme-handler/alma;"} {
+				if !strings.Contains(got, mime) {
+					t.Errorf("deb desktop missing %s: %q", mime, got)
+				}
+			}
 		}
 	}
 	if strings.Join(names[:3], " ") != "opt opt/alma opt/alma/package-type" || len(names) != 11 {
@@ -267,6 +278,16 @@ func TestX4LinuxPackages(t *testing.T) {
 		}
 		if f.name == "./opt/alma/resources/link" && (f.body != "a.txt" || f.mode&0o170000 != 0o120000) {
 			t.Errorf("link %q %o", f.body, f.mode)
+		}
+		if f.name == "./usr/share/applications/alma.desktop" {
+			if !strings.Contains(f.body, "Exec=/opt/alma/alma %U\n") {
+				t.Errorf("rpm desktop Exec not patched: %q", f.body)
+			}
+			for _, mime := range []string{"inode/directory;", "text/plain;", "x-scheme-handler/alma;"} {
+				if !strings.Contains(f.body, mime) {
+					t.Errorf("rpm desktop missing %s: %q", mime, f.body)
+				}
+			}
 		}
 	}
 	if rpm, err := exec.LookPath("rpm"); err == nil {
@@ -384,5 +405,45 @@ func TestX4UpstreamSeries(t *testing.T) {
 	}
 	if x4AllUpstream(append(s, x4SeriesEntry{"c.patch", "c"})) {
 		t.Fatal("a real patch is not upstream")
+	}
+}
+
+func TestX4PatchDesktopEntry(t *testing.T) {
+	in := "[Desktop Entry]\nType=Application\nName=Alma\nExec=alma %U\nIcon=alma\nCategories=Utility;\nTerminal=false\nMimeType=x-scheme-handler/alma;\n"
+	got := x4PatchDesktopEntry(in)
+	if !strings.Contains(got, "Exec=alma %U\n") {
+		t.Fatalf("Exec modified unexpectedly: %q", got)
+	}
+	if !strings.Contains(got, "MimeType=x-scheme-handler/alma;inode/directory;text/plain;\n") {
+		t.Fatalf("MimeType = %q", got)
+	}
+	// Idempotent: patching twice never duplicates entries or %U.
+	if again := x4PatchDesktopEntry(got); again != got {
+		t.Fatalf("not idempotent:\nfirst:  %q\nsecond: %q", got, again)
+	}
+
+	// Missing MimeType and %U, plus a second section that must stay untouched.
+	noMime := "[Desktop Entry]\nType=Application\nName=Alma\nExec=/opt/alma/alma\n\n[Desktop Action New]\nName=New\nExec=/opt/alma/alma --new\n"
+	patched := x4PatchDesktopEntry(noMime)
+	if !strings.Contains(patched, "Exec=/opt/alma/alma %U\n") {
+		t.Fatalf("main Exec missing %%U: %q", patched)
+	}
+	if !strings.Contains(patched, "MimeType=inode/directory;text/plain;x-scheme-handler/alma;\n") {
+		t.Fatalf("missing inserted MimeType: %q", patched)
+	}
+	if !strings.Contains(patched, "[Desktop Action New]\nName=New\nExec=/opt/alma/alma --new\n") {
+		t.Fatalf("secondary section should stay untouched: %q", patched)
+	}
+
+	// Directory helper updates *.desktop in place.
+	dir := t.TempDir()
+	p := filepath.Join(dir, "alma.desktop")
+	x4Write(t, p, "[Desktop Entry]\nExec=alma\nMimeType=x-scheme-handler/alma;\n")
+	if err := x4PatchDesktopFilesInDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	disk := x4Read(t, p)
+	if !strings.Contains(disk, "Exec=alma %U\n") || !strings.Contains(disk, "inode/directory;") || !strings.Contains(disk, "text/plain;") {
+		t.Fatalf("patched file = %q", disk)
 	}
 }

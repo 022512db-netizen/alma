@@ -51,6 +51,7 @@ type sbState struct {
 	// Projects and labels from the server.
 	workspaces []api.Workspace
 	wsAsked    bool
+	wsLoaded   bool
 	lp         uiSPage // the label list and LabelDialog (settings' own)
 
 	// Project mode.
@@ -475,11 +476,21 @@ func (a *App) sbFetchWorkspaces() {
 	go func() {
 		ws, err := c.Workspaces(a.ctx, true, true)
 		if err != nil {
+			a.update(func() {
+				a.openPath.mu.Lock()
+				a.openPath.wsAsking = false
+				a.openPath.mu.Unlock()
+			})
 			return
 		}
 		a.update(func() {
 			a.sb.workspaces = ws
+			a.sb.wsLoaded = true
 			a.sbTouch()
+			a.openPath.mu.Lock()
+			a.openPath.wsAsking = false
+			a.openPath.mu.Unlock()
+			a.openPathFlush()
 		})
 	}()
 }

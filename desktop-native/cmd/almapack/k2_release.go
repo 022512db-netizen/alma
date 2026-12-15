@@ -292,6 +292,9 @@ func (p *packer) k2AppImage(app, rel string) (string, error) {
 	if len(desktops) != 1 {
 		return "", fmt.Errorf("want one desktop entry in %s, found %v", app, desktops)
 	}
+	if err := x4PatchDesktopFilesInDir(appDir); err != nil {
+		return "", err
+	}
 	if err := os.Symlink(exe, filepath.Join(appDir, "AppRun")); err != nil {
 		return "", err
 	}

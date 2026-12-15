@@ -344,6 +344,10 @@ func (a *App) gd1OpenLaunchTarget() {
 		a.gd1ConnectClientOnly(id, "")
 		return
 	}
+	if a.openPathHasPending() {
+		a.gd1ShowLocal()
+		return
+	}
 	hostID := ""
 	switch target.Kind {
 	case "remote":

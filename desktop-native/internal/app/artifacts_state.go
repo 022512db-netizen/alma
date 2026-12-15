@@ -60,6 +60,7 @@ type artState struct {
 	diffMem        map[string]artDiffMem
 	filesMem       map[string]map[string]bool
 	tab            string
+	keepTab        bool    // keep the requested tab across the next workspace bind (open_path.go)
 	branchReq      bool    // ⌘⇧G: open the Commit tab's branch picker
 	width          float32 // requested width (settings.ui.artifactPanelWidth)
 	widthFromSet   bool    // width came from settings (or a drag) already
@@ -513,8 +514,12 @@ func (a *App) artBind(id string) {
 			s.wsHidden = hidden
 			s.git, s.fileWrites, s.preview = nil, nil, nil
 			s.pollAt = time.Time{}
-			if t := artSavedTab(ws.ID); t != "" {
-				s.tab = t
+			keep := s.keepTab || s.files.pending != ""
+			s.keepTab = false
+			if !keep {
+				if t := artSavedTab(ws.ID); t != "" {
+					s.tab = t
+				}
 			}
 			a.artWatch(ws.ID)
 			a.artWorkspaceBound()

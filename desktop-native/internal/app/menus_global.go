@@ -88,16 +88,28 @@ func (a *App) menusAppsChanged() {
 	}
 }
 
-// menusLinks handles alma:// links from the OS and from a second
-// instance's command line; a second instance without one only brings the
-// window forward.
+// MenusRegisterOpenHandlers wires OS open-URL and open-file callbacks. Calling
+// it before mygo.App.Run ensures macOS cold-launch Apple Events (Finder "Open
+// With" / Dock icon drops / alma:// links) are captured and queued until ready.
+func (a *App) MenusRegisterOpenHandlers() {
+	if a.menus.sys.openHooksSet {
+		return
+	}
+	a.menus.sys.openHooksSet = true
+	mygo.App.OnOpenURL(func(u string) { a.update(func() { a.menusDeliverLink(u) }) })
+	mygo.App.OnOpenFile(func(p string) { a.update(func() { a.openPathRequest(p) }) })
+}
+
+// menusLinks handles alma:// links and local folder/file arguments from the OS,
+// initial launch CLI args, and a second instance's command line; a second
+// instance without one only brings the window forward.
 func (a *App) menusLinks() {
 	if mygo.App.IsPackaged() {
 		if err := mygo.App.RegisterURLScheme("alma"); err != nil {
 			log.Printf("[DeepLink] %v", err)
 		}
 	}
-	mygo.App.OnOpenURL(func(u string) { a.update(func() { a.menusDeliverLink(u) }) })
+	a.MenusRegisterOpenHandlers()
 	mygo.Screen.OnDisplaysChanged(func() {
 		a.update(func() {
 			if a.menusLive() {
@@ -105,24 +117,35 @@ func (a *App) menusLinks() {
 			}
 		})
 	})
-	mygo.App.OnSecondInstance(func(args []string, _ string) {
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		// mygo delivers the link itself (deliverArgs → OnOpenURL), as it does
 		// the launch arguments: delivering it here too doubled every action.
 		a.update(func() {
+			if paths := openPathsFromArgs(args, workingDir); len(paths) > 0 {
+				for _, p := range paths {
+					a.openPathRequest(p)
+				}
+				return
+			}
 			if menusDeepLink(args) == "" && !a.gd1OnActivate() { // gd1_launch.go
 				a.menusShowWindow()
 			}
 		})
 	})
+	wd, _ := openPathWorkDir()
+	for _, p := range openPathsFromArgs(menusArgs(), wd) {
+		a.openPathRequest(p)
+	}
 }
 
-// menusArgs is the process's own arguments (a launch by link on Linux and
-// Windows).
+// menusArgs is the process's own arguments (a launch by link or path on Linux
+// and Windows, or direct CLI launch on macOS).
 var menusArgs = func() []string { return os.Args[1:] }
 
 // menusDeliverLink is deliverDeepLink plus TeamNavHost's routes:
-// alma://team and alma://team/join?link=<invite>, and alma://new
-// (?prompt=…), a new chat with the prompt in its composer.
+// alma://team and alma://team/join?link=<invite>, alma://new (?prompt=…),
+// a new chat with the prompt in its composer, and alma://open?path=…
+// (open a local folder or file in Alma).
 func (a *App) menusDeliverLink(raw string) {
 	a.menusShowWindow()
 	u, err := url.Parse(raw)
@@ -144,6 +167,8 @@ func (a *App) menusDeliverLink(raw string) {
 		a.palRun("open-team", i18n.T("team.title", "Team"))
 	case "new", "chat/new":
 		a.menusNewChatLink(u.Query().Get("prompt"))
+	case "open":
+		a.openPathRequest(u.Query().Get("path"))
 	}
 }
 

@@ -21,18 +21,19 @@ import (
 
 // menusSys is that state. UI thread only, except where noted.
 type menusSys struct {
-	setUp    bool
-	tree     uintptr           // the settings tree last applied
-	quick    string            // the registered Quick Chat accelerator
-	apps     map[string]string // prompt app id → its registered accelerator
-	tray      *mygo.Tray
-	trayOff   bool // general.hideTrayIcon
-	trayStyle string
-	recOn     bool // the activity recorder is running
-	recStore  bool // the activity store answers (the digest item's enabled)
-	trayMenu  string
-	quitting  bool   // isIntentionalQuit
-	link     string // pendingDeepLink, until the app has settled
+	setUp        bool
+	tree         uintptr           // the settings tree last applied
+	quick        string            // the registered Quick Chat accelerator
+	apps         map[string]string // prompt app id → its registered accelerator
+	tray         *mygo.Tray
+	trayOff      bool // general.hideTrayIcon
+	trayStyle    string
+	recOn        bool // the activity recorder is running
+	recStore     bool // the activity store answers (the digest item's enabled)
+	trayMenu     string
+	quitting     bool   // isIntentionalQuit
+	openHooksSet bool   // OnOpenURL / OnOpenFile already wired (menus_global.go)
+	link         string // pendingDeepLink, until the app has settled
 	// suspended and resumedAt are powerSuspended and lastPowerResumeAt,
 	// which the stall reports read.
 	suspended bool
