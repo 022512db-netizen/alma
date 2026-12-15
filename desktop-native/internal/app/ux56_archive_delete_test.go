@@ -53,15 +53,26 @@ func TestUx56ArchiveDelete(t *testing.T) {
 			t.Fatalf("no Archived pill: %v", tt.Texts())
 		}
 		frames()
+		tt.Move(0, 0)
+		frames()
 		r, ok := tt.Find("Scratch: regex for log lines")
 		if !ok {
 			t.Fatalf("list not open: %v", tt.Texts())
+		}
+		nextRest, ok := tt.Find("Release notes draft")
+		if !ok {
+			t.Fatalf("next row missing: %v", tt.Texts())
 		}
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		frames()
 		dels := tt.FindAll("Delete")
 		if len(dels) != 1 {
 			t.Fatalf("hover shows %d Delete buttons", len(dels))
+		}
+		hovR, _ := tt.Find("Scratch: regex for log lines")
+		nextHov, _ := tt.Find("Release notes draft")
+		if hovR.H != r.H || nextHov.Y != nextRest.Y {
+			t.Fatalf("hover shifted archive row: rest=(h=%v nextY=%v) hover=(h=%v nextY=%v)", r.H, nextRest.Y, hovR.H, nextHov.Y)
 		}
 		snap("ux56-1-hover")
 		d := dels[0]
@@ -71,6 +82,11 @@ func TestUx56ArchiveDelete(t *testing.T) {
 		frames()
 		if a.armedDelete != "x2" || a.threadByID("x2") == nil {
 			t.Fatalf("first click: armed %q", a.armedDelete)
+		}
+		armR, _ := tt.Find("Scratch: regex for log lines")
+		nextArm, _ := tt.Find("Release notes draft")
+		if armR.H != r.H || nextArm.Y != nextRest.Y {
+			t.Fatalf("armed delete shifted archive row: rest=(h=%v nextY=%v) armed=(h=%v nextY=%v)", r.H, nextRest.Y, armR.H, nextArm.Y)
 		}
 		snap("ux56-2-armed")
 		b, ok := tt.Find("Click again to confirm")

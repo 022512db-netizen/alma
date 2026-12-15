@@ -94,3 +94,85 @@ func TestBgRunsTuckedAndPromotable(t *testing.T) {
 		t.Fatalf("expected disp promoted to main list: bg=%d vis=%d", len(a.bgRunList()), len(a.sbVisible()))
 	}
 }
+
+func TestBgRunsHoverRowHeightStable(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	meta := json.RawMessage(`{"personalRun":{"runId":"r1","kind":"dispatch","parentThreadId":null}}`)
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	for _, density := range []string{"compact", "spacious"} {
+		t.Run(density, func(t *testing.T) {
+			a, _ := liveApp()
+			a.settingsTree = map[string]any{"ui": map[string]any{"density": density}}
+			a.sidebarMode = "chrono"
+			a.sidebarShown = true
+			a.threads = []api.Thread{
+				{ID: "b1", Title: "查 Twitter 上用户的那个安卓任务", UpdatedAt: now, Metadata: meta},
+				{ID: "b2", Title: "Second background run", UpdatedAt: now, Metadata: meta},
+				{ID: "b3", Title: "Third background run", UpdatedAt: now, Metadata: meta},
+			}
+			a.sbTouch()
+			tt := ui.NewTester(a.View, 1200, 800)
+			frames := func() {
+				for range 20 {
+					tt.Advance(16 * time.Millisecond)
+					tt.Frame()
+				}
+			}
+			frames()
+			if err := tt.Click("Background 3"); err != nil {
+				t.Fatalf("Background 3 pill missing: %v", err)
+			}
+			frames()
+			tt.Move(0, 0)
+			frames()
+
+			rest1All := tt.FindAll("查 Twitter 上用户的那个安卓任务")
+			if len(rest1All) < 2 {
+				t.Fatalf("first row missing: %v", tt.Texts())
+			}
+			rest1, rest1Txt := rest1All[0], rest1All[1]
+			rest2, ok := tt.Find("Second background run")
+			if !ok {
+				t.Fatalf("second row missing: %v", tt.Texts())
+			}
+			if rest1.H != 30 {
+				t.Fatalf("resting row height = %v, want 30", rest1.H)
+			}
+
+			// Hover the first row so Keep, Archive, and Delete mount.
+			tt.Move(rest1.X+rest1.W/2, rest1.Y+rest1.H/2)
+			frames()
+			if !tt.HasText("Keep") || len(tt.FindAll("Delete")) != 1 {
+				t.Fatalf("hover actions missing: texts=%v", tt.Texts())
+			}
+			hov1All := tt.FindAll("查 Twitter 上用户的那个安卓任务")
+			hov1, hov1Txt := hov1All[0], hov1All[1]
+			hov2, _ := tt.Find("Second background run")
+			if hov1.H != rest1.H || hov1Txt.Y != rest1Txt.Y || hov2.Y != rest2.Y {
+				t.Fatalf("hover changed row layout: rest=(h=%v txtY=%v nextY=%v) hover=(h=%v txtY=%v nextY=%v)",
+					rest1.H, rest1Txt.Y, rest2.Y, hov1.H, hov1Txt.Y, hov2.Y)
+			}
+
+			// First click on Delete arms the destructive confirm pill; row height must still hold.
+			d := tt.FindAll("Delete")[0]
+			tt.Move(d.X+d.W/2, d.Y+d.H/2)
+			frames()
+			tt.ClickAt(d.X+d.W/2, d.Y+d.H/2)
+			frames()
+			if a.armedDelete != "b1" {
+				t.Fatalf("expected b1 delete armed, got %q", a.armedDelete)
+			}
+			arm1All := tt.FindAll("查 Twitter 上用户的那个安卓任务")
+			arm1, arm1Txt := arm1All[0], arm1All[1]
+			arm2, _ := tt.Find("Second background run")
+			if arm1.H != rest1.H || arm1Txt.Y != rest1Txt.Y || arm2.Y != rest2.Y {
+				t.Fatalf("armed delete changed row layout: rest=(h=%v txtY=%v nextY=%v) armed=(h=%v txtY=%v nextY=%v)",
+					rest1.H, rest1Txt.Y, rest2.Y, arm1.H, arm1Txt.Y, arm2.Y)
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -164,7 +165,9 @@ func (a *App) bgRunPill(c *ui.Context, p *theme.Palette) {
 func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	id := t.ID
 	title := sbTitle(t)
-	r := ui.ButtonBase(c.Key("bg-" + id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	// Fixed height with zero vertical padding so mounting 22px Archive/Delete
+	// icons or the 26px armed confirm pill on hover never grows the row.
+	r := ui.ButtonBase(c.Key("bg-"+id)).Height(30).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {
 		r.Background(p.Muted)
@@ -183,17 +186,20 @@ func (a *App) bgRunRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 				ui.Text(c, ago).FontSize(10.5).LineHeight(1.3).TextColor(p.MutedForeground).Shrink(0)
 			}
 		} else {
-			lbl := i18n.T("sidebar.background.keep", "Keep")
-			w := ui.ButtonBase(c.Key("keep")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl).
-				Tooltip(i18n.T("sidebar.background.keepInSidebar", "Keep in sidebar"))
-			if w.Hovered() {
-				w.Background(p.Foreground.Alpha(0.08))
+			armed := a.armedDelete == id && c.Now().Sub(a.armedAt) < 3*time.Second
+			if !armed {
+				lbl := i18n.T("sidebar.background.keep", "Keep")
+				w := ui.ButtonBase(c.Key("keep")).Shrink(0).Padding(1.625, 6.5).Radius(999).Label(lbl).
+					Tooltip(i18n.T("sidebar.background.keepInSidebar", "Keep in sidebar"))
+				if w.Hovered() {
+					w.Background(p.Foreground.Alpha(0.08))
+				}
+				w.Children(func() {
+					ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				})
+				promote = w.Clicked()
+				arch = a.sbArchiveButton(c, p, t)
 			}
-			w.Children(func() {
-				ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-			})
-			promote = w.Clicked()
-			arch = a.sbArchiveButton(c, p, t)
 			del = a.deleteButton(c, p, id)
 		}
 	})

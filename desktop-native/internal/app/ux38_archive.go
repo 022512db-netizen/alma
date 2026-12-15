@@ -346,9 +346,11 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bool) {
 	id := t.ID
 	title := sbTitle(t)
-	r := ui.ButtonBase(c.Key("ar-"+id)).MinHeight(30).Radius(radiusSm).Padding(4.875, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
+	// Fixed height with zero vertical padding so mounting Delete on hover
+	// (22px icon, 26px armed pill) never grows the row.
+	r := ui.ButtonBase(c.Key("ar-"+id)).Height(30).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(title)
 	if grouped {
-		r.Padding(4.875, 6.5, 4.875, 22.75)
+		r.Padding(0, 6.5, 0, 22.75)
 	}
 	hov := r.Hovered()
 	if hov || r.FocusVisible() {
