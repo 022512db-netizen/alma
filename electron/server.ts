@@ -11707,7 +11707,8 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 const enabledModelIds = ((provider.models || []) as unknown[])
                     .map(m => (typeof m === 'string' ? m : (m as { id?: unknown } | null)?.id))
                     .filter((id): id is string => typeof id === 'string' && id.length > 0);
-                return enabledModelIds.map(modelId => {
+                const magpieProvider = isMagpieProvider(provider);
+                return enabledModelIds.flatMap(modelId => {
                     // Get model data from availableModels
                     const modelData = modelDataMap.get(modelId);
                     // A blank or source-only name (" · routing group") shows the id: see modelDisplayName.
@@ -11720,10 +11721,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                         userCapabilities: modelData?.capabilityOverrides,
                         forApiResponse: true,
                         autoCapabilities: hasStoredCaps ? storedCaps : undefined,
-                        gatewayTakesTools: isMagpieProvider(provider),
+                        gatewayTakesTools: magpieProvider,
                     });
+                    // Magpie syncs its image-generation drawer into the magpie provider
+                    // with imageOutput: true solely for Settings → Image Generation
+                    // (GET /api/image/models); exclude it from the chat model list
+                    // (Discord: 南京最清纯).
+                    if (magpieProvider && mergedCapabilities.imageOutput === true) {
+                        return [];
+                    }
 
-                    return {
+                    return [{
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
@@ -11746,7 +11754,7 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                                 ? withInferredReasoningLevels(modelId)
                                 : {}),
                         },
-                    };
+                    }];
                 });
             });
 

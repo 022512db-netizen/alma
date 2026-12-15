@@ -1066,7 +1066,11 @@ func (c *Catalog) withOverrides(ctx context.Context, sync bool, id, pt string, o
 			}
 		}
 	}
-	if gatewayTakesTools {
+	userImgOut := false
+	if uo, ok := jsonx.AsObject(user); ok && uo.Val("imageOutput") == true {
+		userImgOut = true
+	}
+	if gatewayTakesTools && !userImgOut {
 		if auto, err = withGatewayToolCalling(auto); err != nil {
 			return nil, err
 		}

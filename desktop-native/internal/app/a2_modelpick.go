@@ -81,7 +81,7 @@ func (a *App) a2PickLoad() {
 		noVision := map[string]bool{}
 		for i, p := range use {
 			for _, m := range lists[i] {
-				if m.ID == "" {
+				if m.ID == "" || (m.Capabilities.ImageOutput != nil && *m.Capabilities.ImageOutput) {
 					continue
 				}
 				mm := api.Model{ProviderID: p.ID, ProviderName: p.Name, ProviderType: p.Type, ID: m.ID, Name: m.Name}
@@ -113,6 +113,14 @@ func a2AvailableModels(raw []map[string]any) []api.A2PickModel {
 		if caps, ok := m["capabilities"].(map[string]any); ok {
 			if v, ok := caps["vision"].(bool); ok {
 				pm.Capabilities.Vision = &v
+			}
+			if img, ok := caps["imageOutput"].(bool); ok {
+				pm.Capabilities.ImageOutput = &img
+			}
+		}
+		if ov, ok := m["capabilityOverrides"].(map[string]any); ok {
+			if img, ok := ov["imageOutput"].(bool); ok {
+				pm.Capabilities.ImageOutput = &img
 			}
 		}
 		out = append(out, pm)

@@ -9,8 +9,9 @@
  */
 
 import { databaseService } from '../database-sqlite';
+import { isMagpieProvider } from '../gateway-model-hints';
+import { isImageModelForPicker } from '../image-model-selection';
 import { providerRegistry } from '../plugins/providerRegistry';
-
 export interface ModelPickerProvider {
     id: string;
     name: string;
@@ -21,14 +22,35 @@ export interface ModelPickerProvider {
     enabledModels: string[];
 }
 
-function parseDbProviderModels(models: unknown): string[] {
+function parseDbProviderModels(provider: {
+    id?: string;
+    apiKey?: string | null;
+    baseURL?: string | null;
+    models?: unknown;
+    availableModels?: unknown;
+}): string[] {
+    let ids: string[] = [];
     try {
-        if (typeof models === 'string') return JSON.parse(models);
-        if (Array.isArray(models)) return models;
+        if (typeof provider.models === 'string') ids = JSON.parse(provider.models);
+        else if (Array.isArray(provider.models)) ids = provider.models;
     } catch {
-        // fall through
+        return [];
     }
-    return [];
+    if (!isMagpieProvider(provider)) return ids;
+    const imgIds = new Set<string>();
+    if (Array.isArray(provider.availableModels)) {
+        for (const item of provider.availableModels as Array<{
+            id?: string;
+            capabilities?: { imageOutput?: boolean };
+            capabilityOverrides?: { imageOutput?: boolean };
+        }>) {
+            if (!item?.id) continue;
+            if (item.capabilityOverrides?.imageOutput === true || item.capabilities?.imageOutput === true) {
+                imgIds.add(item.id);
+            }
+        }
+    }
+    return ids.filter(id => !imgIds.has(id) && !isImageModelForPicker(id));
 }
 
 /**
@@ -83,7 +105,7 @@ export async function getModelPickerProvider(providerId: string): Promise<ModelP
         name: provider.name,
         type: provider.type,
         isPlugin: false,
-        enabledModels: parseDbProviderModels(provider.models),
+        enabledModels: parseDbProviderModels(provider),
     };
 }
 
@@ -97,7 +119,7 @@ export async function listModelPickerProviders(): Promise<ModelPickerProvider[]>
             name: provider.name,
             type: provider.type,
             isPlugin: false,
-            enabledModels: parseDbProviderModels(provider.models),
+            enabledModels: parseDbProviderModels(provider),
         });
     }
 

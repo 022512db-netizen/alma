@@ -893,7 +893,7 @@ const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partia
         // a provider /models fetch stores them WITHOUT imageOutput — e.g. gpt-image-2). Force it on
         // authoritatively so image features (the aspect control, image routing) recognize them.
         pattern:
-            /(?:^(?:chatgpt-image|gpt-image))|mai-image|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|(?<![a-z])imagen(?![a-z])|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
+            /(?:^(?:chatgpt-image|gpt-image))|mai-image|seedream|nano-banana|gemini-[\w.-]*image|grok.*imag(?:e|ine)|(?<![a-z])imagen(?![a-z])|dall[-.\s]?e|stable[-\s]?diffusion|\bsdxl\b|\bflux\b/i,
         overrides: {
             imageOutput: true,
         },
@@ -1293,7 +1293,7 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
               ? withLookedUpMissing(injectedAuto, await getModelCapabilities(modelId, providerType))
               : injectedAuto;
     let autoCapabilities = await applyProviderCatalogCapabilities(providerType, modelId, resolvedAutoCapabilities);
-    if (gatewayTakesTools) autoCapabilities = withGatewayToolCalling(autoCapabilities);
+    if (gatewayTakesTools && userCapabilities?.imageOutput !== true) autoCapabilities = withGatewayToolCalling(autoCapabilities);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
@@ -1355,7 +1355,7 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
     for (const { pattern, overrides } of HARDCODED_CAPABILITY_OVERRIDES) {
         if (pattern.test(modelId)) autoCapabilities = { ...autoCapabilities, ...overrides };
     }
-    if (gatewayTakesTools) autoCapabilities = withGatewayToolCalling(autoCapabilities);
+    if (gatewayTakesTools && userCapabilities?.imageOutput !== true) autoCapabilities = withGatewayToolCalling(autoCapabilities);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {

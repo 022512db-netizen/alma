@@ -10,7 +10,7 @@
  */
 export const IMAGEN_MODEL_NAME_RE = /(?<![a-z])imagen(?![a-z])/i;
 
-const IMAGE_ONLY_MODEL_NAME_PATTERNS = ['nano-banana', 'image-generation', 'dall-e', 'stable-diffusion'];
+const IMAGE_ONLY_MODEL_NAME_PATTERNS = ['nano-banana', 'image-generation', 'dall-e', 'stable-diffusion', 'seedream'];
 
 /** An image-only model, which can't hold a text chat (default model, tools). */
 export function isImageOnlyModelName(modelId: string): boolean {

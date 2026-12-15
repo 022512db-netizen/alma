@@ -94,7 +94,7 @@ func normalizeStoredNetworkTimeouts(network *jsonx.Object) {
 // of /(?<![a-z])imagen(?![a-z])/i spelled out: Go's regexp has none).
 func isImageOnlyModelName(modelID string) bool {
 	id := jsLower(modelID)
-	for _, p := range []string{"nano-banana", "image-generation", "dall-e", "stable-diffusion"} {
+	for _, p := range []string{"nano-banana", "image-generation", "dall-e", "stable-diffusion", "seedream"} {
 		if strings.Contains(id, p) {
 			return true
 		}

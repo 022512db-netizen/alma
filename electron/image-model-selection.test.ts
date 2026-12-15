@@ -8,12 +8,14 @@ describe('isImageModelForPicker', () => {
         expect(isImageModelForPicker('vendor/custom-renderer', { imageOutput: true })).toBe(true);
     });
 
-    it('recognizes manually entered Microsoft MAI image model ids', () => {
+    it('recognizes manually entered Microsoft MAI and Seedream image model ids', () => {
         expect(isImageModelForPicker('microsoft/mai-image-2.6')).toBe(true);
         expect(isImageModelForPicker('microsoft/mai-image-2.6-flash')).toBe(true);
         expect(getModelCapabilitiesForApiSync('microsoft/mai-image-2.6', 'openrouter').imageOutput).toBe(true);
+        expect(isImageModelForPicker('custom/doubao-seedream-5.5')).toBe(true);
+        expect(isImageOnlyModelName('custom/doubao-seedream-5.5')).toBe(true);
+        expect(getModelCapabilitiesForApiSync('custom/doubao-seedream-5.5', 'custom').imageOutput).toBe(true);
     });
-
     // Discord (yuancjun): a custom provider whose namespace merely contained the
     // letters "imagen" sent every chat message down the image-generation path.
     it('treats imagen as a word, not a substring', () => {

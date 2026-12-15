@@ -14,7 +14,8 @@ type A2PickModel struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	Capabilities struct {
-		Vision *bool `json:"vision"`
+		Vision      *bool `json:"vision"`
+		ImageOutput *bool `json:"imageOutput"`
 	} `json:"capabilities"`
 }
 

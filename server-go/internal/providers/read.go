@@ -226,6 +226,13 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	list := make([]any, 0, len(entries)+len(plugins))
 	for k, e := range entries {
 		merged := res[k]
+		// Magpie syncs its image-generation drawer into the magpie provider
+		// with imageOutput: true solely for Settings → Image Generation
+		// (GET /api/image/models); exclude it from the chat model list
+		// (Discord: 南京最清纯).
+		if IsMagpieProviderRow(e.row) && merged.Val("imageOutput") == true {
+			continue
+		}
 		o := jsonx.NewObject()
 		o.Set("providerId", e.row.Val("id"))
 		o.Set("providerName", e.row.Val("name"))

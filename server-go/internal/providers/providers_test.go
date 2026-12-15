@@ -518,3 +518,41 @@ func TestTimeoutMessage(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestModelsExcludesMagpieImageDrawer(t *testing.T) {
+	r := newRig(t)
+	r.insert(t, map[string]any{
+		"id":     "magpie",
+		"name":   "magpie",
+		"type":   "custom",
+		"models": `["custom/qwen4-max","custom/doubao-seedream-5.5"]`,
+		"availableModels": `[` +
+			`{"id":"custom/qwen4-max","name":"Qwen4 Max · 电信"},` +
+			`{"id":"custom/doubao-seedream-5.5","name":"doubao-seedream-5.5 · 电信","capabilityOverrides":{"imageOutput":true}}` +
+			`]`,
+	})
+	r.insert(t, map[string]any{
+		"id":              "openai",
+		"name":            "OpenAI",
+		"type":            "openai",
+		"models":          `["gpt-image-2"]`,
+		"availableModels": `[{"id":"gpt-image-2","name":"GPT Image 2","capabilityOverrides":{"imageOutput":true}}]`,
+	})
+	rec, err := r.do(t, http.MethodGet, "/api/models", "")
+	if err != nil {
+		t.Fatalf("/api/models err=%v", err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"custom/qwen4-max"`) {
+		t.Fatalf("expected magpie chat model in /api/models: %s", body)
+	}
+	if strings.Contains(body, `"custom/doubao-seedream-5.5"`) {
+		t.Fatalf("magpie image drawer leaked into /api/models: %s", body)
+	}
+	if !strings.Contains(body, `"gpt-image-2"`) {
+		t.Fatalf("non-magpie image model should remain in /api/models: %s", body)
+	}
+}

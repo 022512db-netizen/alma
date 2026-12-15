@@ -312,6 +312,7 @@ func TestGatewayTakesToolsForMagpie(t *testing.T) {
 		{"magpie, user turned tools off", "group/hydrogen", stale, `{"functionCalling":false}`, true, true, `{"streaming":true,"reasoning":true,"contextWindow":1048576,"functionCalling":false,"functionCallingViaXml":true}`},
 		{"magpie known false", "group/x", `{"streaming":true,"functionCalling":false,"vision":false,"functionCallingViaXml":true}`, "", true, true, `{"streaming":true,"functionCalling":false,"vision":false,"functionCallingViaXml":true}`},
 		{"magpie image model", "aihubmix/gpt-image-2", `{"imageOutput":true,"streaming":false,"vision":true}`, "", true, true, `{"imageOutput":true,"streaming":false,"vision":true}`},
+		{"magpie drawer via override", "custom/some-drawer", "", `{"imageOutput":true}`, true, true, `{"streaming":true,"functionCallingViaXml":true,"imageOutput":true}`},
 		{"other provider stale", "group/hydrogen", stale, "", false, true, stale},
 		{"other provider nothing stored", "group/hydrogen", "", "", false, true, `{"streaming":true,"functionCallingViaXml":true}`},
 	} {

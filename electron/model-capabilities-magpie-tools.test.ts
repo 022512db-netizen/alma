@@ -99,6 +99,12 @@ describe('a Magpie routing group', () => {
             gatewayTakesTools: true,
         });
         expect(drawer.functionCalling).toBeUndefined();
+        const drawerOverride = caps.getModelCapabilitiesWithOverridesSync('custom/doubao-seedream-5.5', 'custom', {
+            userCapabilities: { imageOutput: true },
+            gatewayTakesTools: true,
+        });
+        expect(drawerOverride.imageOutput).toBe(true);
+        expect(drawerOverride.functionCalling).toBeUndefined();
     });
 });
 

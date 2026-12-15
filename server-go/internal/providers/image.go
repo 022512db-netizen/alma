@@ -37,7 +37,7 @@ const jsSpace = `\t\n\x0B\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\
 // lookarounds (hasImagen), matched against asciiLower(id): `/i` without
 // the u flag folds ASCII letters only, and \b is the ASCII word boundary
 // in both engines.
-var legacyImageRe = regexp.MustCompile(`gpt-image|chatgpt-image|mai-image|dall[` + jsSpace + `.-]?e|stable[` + jsSpace + `-]?diffusion|\bsdxl\b|\bflux\b|nano-banana|grok[^\n\r\x{2028}\x{2029}]*imag`)
+var legacyImageRe = regexp.MustCompile(`gpt-image|chatgpt-image|mai-image|seedream|dall[` + jsSpace + `.-]?e|stable[` + jsSpace + `-]?diffusion|\bsdxl\b|\bflux\b|nano-banana|grok[^\n\r\x{2028}\x{2029}]*imag`)
 
 // asciiLower lowers A–Z only.
 func asciiLower(s string) string {

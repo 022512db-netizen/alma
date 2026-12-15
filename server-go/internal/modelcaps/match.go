@@ -38,7 +38,7 @@ var (
 	functionCallingName    = regexp.MustCompile(`gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|gpt-5|(?:^|[/:])o[34](?:$|[-_.:/])|claude-3|claude-4|claude-opus|claude-sonnet|claude-haiku|gemini-|grok-[234]|deepseek[-_](?:chat|reasoner|flash|v?[34](?:[._-]\d+)?|r1-0528)|qwen(?:-?2\.5|-?[34](?:\.\d+)?|-(?:plus|max|turbo|flash|coder|long|vl-max|vl-plus))|qwq(?:-32b|-plus|$)|glm-[45]|kimi-k2|moonshot-v1|minimax-m[12]|doubao-(?:seed|1\.5)|mistral-(?:small|medium|large)|devstral|codestral|llama-?3\.[1-9]|llama-?4`)
 
 	chatgpt4oLatest = regexp.MustCompile(`^chatgpt-4o-latest$`)
-	imageModel      = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)|mai-image|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`)
+	imageModel      = regexp.MustCompile(`^(?:chatgpt-image|gpt-image)|mai-image|seedream|nano-banana|gemini-[\w.-]*image|grok` + jsDot + `*imag(?:e|ine)|dall[-.]?e|dall` + jsSpace + `e|stable(?:-|` + jsSpace + `)?diffusion|\bsdxl\b|\bflux\b`)
 
 	hcNanoBanana  = regexp.MustCompile(`nano-banana`)
 	hcGeminiImage = regexp.MustCompile(`gemini-` + jsDot + `*image`)
