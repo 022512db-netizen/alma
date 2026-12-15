@@ -24,9 +24,10 @@ func init() { settingsPages["themeConfig"] = (*App).settingsThemeConfig }
 // palette reads. It outlives the Settings window, as the main window's
 // colors come from it too.
 type tcData struct {
-	customs      []api.CustomTheme
-	customsState int // 0 not asked, 1 loading, 2 loaded
-	plugins      *api.PluginThemes
+	customs        []api.CustomTheme
+	customsState   int // 0 not asked, 1 loading, 2 loaded
+	customsPending bool
+	plugins        *api.PluginThemes
 	pluginsState int
 	full         map[string]*api.PluginTheme
 	fullAsked    map[string]bool
@@ -84,10 +85,17 @@ type tcPageState struct {
 
 func (a *App) tcLoadCustoms(force bool) {
 	d := a.tcStore()
-	if a.client == nil || d.customsState == 1 || (d.customsState == 2 && !force) {
+	if a.client == nil || (d.customsState == 2 && !force) {
+		return
+	}
+	if d.customsState == 1 {
+		if force {
+			d.customsPending = true
+		}
 		return
 	}
 	d.customsState = 1
+	d.customsPending = false
 	client, ctx := a.client, a.ctx
 	go func() {
 		list, err := client.CustomThemes(ctx)
@@ -98,8 +106,54 @@ func (a *App) tcLoadCustoms(force bool) {
 			}
 			d.gen++
 			a.tcInvalidateMain()
+			if d.customsPending {
+				d.customsPending = false
+				a.tcLoadCustoms(true)
+			}
 		})
 	}()
+}
+
+// tcEnsureSelectedCustoms reloads custom themes when settings select a
+// custom:<name> scheme that is not in the cached list yet.
+func (a *App) tcEnsureSelectedCustoms(tree map[string]any) {
+	cfg, _ := tree["themeConfig"].(map[string]any)
+	if cfg == nil {
+		return
+	}
+	d := a.tcStore()
+	for _, slot := range []string{"darkTheme", "lightTheme"} {
+		v, _ := cfg[slot].(string)
+		name, ok := strings.CutPrefix(v, "custom:")
+		if !ok || name == "" {
+			continue
+		}
+		found := false
+		for _, t := range d.customs {
+			if t.Name == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			a.tcLoadCustoms(true)
+			return
+		}
+	}
+}
+
+// tcCreateWithAI opens a fresh chat pre-filled with a prompt that invokes the
+// bundled theme-creator skill, then closes Settings and brings the main
+// window forward so the user can describe the theme they want to design.
+func (a *App) tcCreateWithAI() {
+	prompt := i18n.T("settings.themeConfig.createWithAIPrompt",
+		"Use the theme-creator skill to guide me step by step through creating a custom Alma theme.")
+	if a.draft == nil {
+		a.draft = map[string]string{}
+	}
+	a.menusNewChatLink(prompt)
+	a.closeSettings()
+	a.rcRoot().menusShowWindow()
 }
 
 func (a *App) tcLoadPlugins(force bool) {
@@ -372,15 +426,23 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 		sCard(c.Key("tc-custom"), p, func() {
 			a.tcCardHeader(c, p, siTcPalette, T("settings.themeConfig.customThemes", "Custom Themes"),
 				T("settings.themeConfig.customThemesDesc", ""), func() {
-					if tcButton(c.Key("create"), p, tcBtnPrimarySm, siTcPlus, T("settings.themeConfig.createTheme", "Create Theme"), false).Clicked() {
-						st.ed.open(nil)
-						st.edOpen = true
-					}
+					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
+						if tcButton(c.Key("create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
+							a.tcCreateWithAI()
+						}
+						if tcButton(c.Key("create"), p, tcBtnPrimarySm, siTcPlus, T("settings.themeConfig.createTheme", "Create Theme"), false).Clicked() {
+							st.ed.open(nil)
+							st.edOpen = true
+						}
+					})
 				})
 			if len(d.customs) == 0 {
-				ui.Box(c).Padding(sgEmptyPadY, 0).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
+				ui.Column(c).Padding(sgEmptyPadY, sgCardPadX).Gap(sgFieldY).AlignItems(ui.Center).Radius(sgRadius).Border(sgRule, p.Border).BorderStyle(ui.BorderDashed).Children(func() {
 					ui.Text(c, T("settings.themeConfig.noCustomThemes", "No custom themes yet. Click 'Create Theme' to get started.")).
 						FontSize(13).LineHeight(czDenLH()).TextColor(p.MutedForeground).TextAlign(ui.Center).FillWidth()
+					if tcButton(c.Key("empty-create-ai"), p, tcBtnOutlineSm, siTcSparkles, T("settings.themeConfig.createWithAI", "Create with AI"), false).Clicked() {
+						a.tcCreateWithAI()
+					}
 				})
 				return
 			}

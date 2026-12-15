@@ -2700,6 +2700,8 @@
             "customThemes": "Custom Themes",
             "customThemesDesc": "Create and manage your own custom color schemes",
             "createTheme": "Create Theme",
+            "createWithAI": "Create with AI",
+            "createWithAIPrompt": "Use the theme-creator skill to guide me step by step through creating a custom Alma theme.",
             "noCustomThemes": "No custom themes yet. Click 'Create Theme' to get started.",
             "customDarkThemes": "Custom Dark Themes",
             "customLightThemes": "Custom Light Themes",

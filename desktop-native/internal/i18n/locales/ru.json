@@ -2702,6 +2702,8 @@
             "customThemes": "Свои темы",
             "customThemesDesc": "Создавайте свои цветовые схемы и управляйте ими",
             "createTheme": "Создать тему",
+            "createWithAI": "Создать с ИИ",
+            "createWithAIPrompt": "Используй навык theme-creator, чтобы шаг за шагом помочь мне создать собственную тему Alma.",
             "noCustomThemes": "Своих тем пока нет. Нажмите «Создать тему», чтобы начать.",
             "customDarkThemes": "Свои тёмные темы",
             "customLightThemes": "Свои светлые темы",

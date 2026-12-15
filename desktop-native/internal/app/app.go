@@ -534,6 +534,7 @@ func (a *App) loadSettings(c *api.Client) {
 			return
 		}
 		a.settingsTree = tree
+		a.tcEnsureSelectedCustoms(tree)
 		herdrApplySkipPerms(tree) // herdr_skipperms.go
 		// gb1_analytics.go: analyticsEnabled opt-in/out
 		a.gb1OnSettings(tree)

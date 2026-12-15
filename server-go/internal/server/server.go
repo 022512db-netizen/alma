@@ -937,7 +937,7 @@ func New(cfg Config) *Server {
 	secrets.RegisterKeyedWrites(r, s.DB, s.Bridge.SecretsWritten, func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") }) // B52, G332
 	providers.KeyRoutesKey = func() string { return s.nodeGetenvOS()("ALMA_SAFE_STORAGE_KEY") }                                       // G338
 	prompts.Register(r, s.DB)
-	customthemes.Register(r, s.DB)
+	customthemes.Register(r, s.DB, s.settingsChannel())
 	(&agents.Service{DB: s.DB, Tasks: s.agentTasks, Task: s.agentTask}).Register(r) // B35
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,

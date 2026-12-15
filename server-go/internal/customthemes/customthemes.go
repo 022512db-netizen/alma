@@ -1,16 +1,23 @@
 // Package customthemes is the Go port of the custom-theme routes of
 // electron/server.ts (/api/custom-themes): CRUD over the custom_themes
 // table, which Node also reads for backup export. Node keeps no copy.
+//
+// Every write broadcasts custom_themes_updated (data null) on /ws/settings
+// after the commit and before the response, like Node's broadcastSettingsSync.
+// That needs the Go server to own /ws/settings: when it does not, writes
+// defer to Node so connected clients still receive the broadcast.
 package customthemes
 
 import (
 	"database/sql"
 	"net/http"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/wshub"
 )
 
 // Group is the route group's kill-switch name.
@@ -31,11 +38,14 @@ var table = &dbrow.Table{Name: "custom_themes", Cols: []dbrow.Col{
 // Service serves the group.
 type Service struct {
 	DB func() *sql.DB // nil until the database is open
+	// Settings is /ws/settings when the Go server owns it, else nil.
+	Settings *wshub.Channel
 }
 
-// Register adds the group's routes, in Node's order.
-func Register(r *router.Registry, db func() *sql.DB) {
-	s := &Service{DB: db}
+// Register adds the group's routes, in Node's order. settings is the Go
+// server's /ws/settings channel, or nil when Node serves it.
+func Register(r *router.Registry, db func() *sql.DB, settings *wshub.Channel) {
+	s := &Service{DB: db, Settings: settings}
 	r.Handle(http.MethodGet, "/api/custom-themes", Group, false, s.list)
 	r.Handle(http.MethodGet, "/api/custom-themes/:id", Group, false, s.get)
 	r.Handle(http.MethodPost, "/api/custom-themes", Group, true, s.create)
@@ -48,6 +58,22 @@ func (s *Service) db() (*sql.DB, error) {
 		return nil, httpx.ErrDefer
 	}
 	return s.DB(), nil
+}
+
+// writeDB is db() for a write: it also needs the broadcast channel.
+func (s *Service) writeDB() (*sql.DB, error) {
+	if s.Settings == nil {
+		return nil, httpx.ErrDefer
+	}
+	return s.db()
+}
+
+func (s *Service) broadcast() {
+	m := jsonx.NewObject()
+	m.Set("type", "custom_themes_updated")
+	m.Set("data", nil)
+	m.Set("timestamp", time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+	s.Settings.Broadcast(jsonx.Marshal(m), nil)
 }
 
 // fail leaves a failed statement to Node: every call is before the
@@ -100,7 +126,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if !ok {
 		return httpx.ErrDefer
 	}
-	db, err := s.db()
+	db, err := s.writeDB()
 	if err != nil {
 		return err
 	}
@@ -164,6 +190,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if err != nil {
 		return fail(w, r, "create custom theme", err)
 	}
+	s.broadcast()
 	httpx.JSON(w, r, 201, out)
 	return nil
 }
@@ -174,7 +201,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if !ok {
 		return httpx.ErrDefer
 	}
-	db, err := s.db()
+	db, err := s.writeDB()
 	if err != nil {
 		return err
 	}
@@ -230,13 +257,14 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.Error(w, r, 404, "Custom theme not found")
 		return nil
 	}
+	s.broadcast()
 	httpx.JSON(w, r, 200, row)
 	return nil
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	id := router.Param(r, "id")
-	db, err := s.db()
+	db, err := s.writeDB()
 	if err != nil {
 		return err
 	}
@@ -252,6 +280,7 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		httpx.Error(w, r, 404, "Custom theme not found")
 		return nil
 	}
+	s.broadcast()
 	httpx.NoContent(w)
 	return nil
 }

@@ -2699,6 +2699,8 @@
             "customThemes": "自定义主题",
             "customThemesDesc": "创建和管理您自己的配色方案",
             "createTheme": "创建主题",
+            "createWithAI": "AI 创建主题",
+            "createWithAIPrompt": "请使用 theme-creator 技能，一步步引导我创建一个自定义 Alma 主题。",
             "noCustomThemes": "暂无自定义主题。点击「创建主题」开始创建。",
             "customDarkThemes": "自定义深色主题",
             "customLightThemes": "自定义浅色主题",

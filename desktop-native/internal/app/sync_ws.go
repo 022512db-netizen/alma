@@ -83,6 +83,12 @@ func (a *App) syncSettingsEvent(client *api.Client, ev api.Event) {
 				a.uiSFetchLabels(&a.sb.lp.labels)
 			}
 		})
+	case "custom_themes_updated":
+		// Refresh custom themes whenever created, refined, or deleted via API
+		// (e.g. by the theme-creator skill) so active palettes repaint live.
+		a.update(func() {
+			a.tcLoadCustoms(true)
+		})
 	case "plugin_updates_available":
 		// usePluginUpdates: the badge's list.
 		var list []json.RawMessage

@@ -2653,6 +2653,8 @@
             "customThemes": "カスタムテーマ",
             "customThemesDesc": "独自のカラースキームを作成・管理",
             "createTheme": "テーマを作成",
+            "createWithAI": "AI で作成",
+            "createWithAIPrompt": "theme-creator スキルを使って、カスタム Alma テーマの作成を順を追って案内してください。",
             "noCustomThemes": "カスタムテーマがありません。「テーマを作成」をクリックして始めましょう。",
             "customDarkThemes": "カスタムダークテーマ",
             "customLightThemes": "カスタムライトテーマ",

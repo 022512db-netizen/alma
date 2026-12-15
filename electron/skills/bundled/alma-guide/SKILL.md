@@ -153,9 +153,10 @@ Sections, top to bottom, with what each holds:
 - **Team** — shared projects and threads with teammates.
 - **User Interface** — font family and size, interface density, Chat Width,
   Reply Style, Sidebar Width.
-- **Color Scheme** — Light / Dark / System and the colour themes
-  (Cmd/Ctrl+Alt+A tries themes live; Cmd/Ctrl+Alt+Shift+A cycles
-  Light/Dark/System).
+- **Color Scheme** — Light / Dark / System, built-in and custom colour themes,
+  and **Create with AI** (or use the bundled `theme-creator` skill in chat to
+  design and apply custom themes from natural language; Cmd/Ctrl+Alt+A tries
+  themes live; Cmd/Ctrl+Alt+Shift+A cycles Light/Dark/System).
 - **Network** — proxy (incl. a separate one for the in-app browser),
   request timeout and retries, AI generation timeouts, custom User-Agent.
 - **Keybindings** — every shortcut below can be rebound here.

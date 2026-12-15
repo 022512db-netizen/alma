@@ -38156,6 +38156,7 @@ ${memoryList}`;
                 base16,
                 basedOn,
             });
+            this.broadcastSettingsSync('custom_themes_updated', null);
             res.status(201).json(newTheme);
         } catch (error) {
             console.error('Error creating custom theme:', error);
@@ -38187,6 +38188,7 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Custom theme not found' });
             }
 
+            this.broadcastSettingsSync('custom_themes_updated', null);
             res.json(updatedTheme);
         } catch (error) {
             console.error('Error updating custom theme:', error);
@@ -38203,6 +38205,7 @@ ${memoryList}`;
                 return res.status(404).json({ error: 'Custom theme not found' });
             }
 
+            this.broadcastSettingsSync('custom_themes_updated', null);
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting custom theme:', error);
