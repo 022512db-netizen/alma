@@ -82,3 +82,48 @@ describe('a numbered list the agent wrote is no question', () => {
         expect(parsePrompt(['Pick one:', '1. Build', '2. Test', '', 'Note.', 'Enter to select · Esc to cancel'].join('\n'))?.options).toHaveLength(2);
     });
 });
+
+describe('omp tool-approval dialog', () => {
+    const OMP = path.join(__dirname, '..', '..', '..', 'desktop-native', 'internal', 'herdr', 'testdata', 'omp-approval-screens');
+    const omp = (name: string) => fs.readFileSync(path.join(OMP, name), 'utf8');
+
+    it('reads omp approval boxes cleanly without bleeding into tool frames above', () => {
+        const shot = omp('bash-screenshot.txt');
+        const p = parsePrompt(shot);
+        expect(p?.question).toBe('Allow tool: bash');
+        expect(p?.options.map(o => o.label)).toEqual(['Approve', 'Approve bash for this session', 'Deny']);
+        expect(p?.cursor).toBe(0);
+        expect(p?.context?.command).toBe('git log -n 15 --oneline; echo "---"; ls -la');
+        expect(p?.context?.raw).toBeUndefined();
+        expect(inputBoxShows(shot)).toBe(false);
+        expect(inputBoxShows(omp('narrow-bash.txt'))).toBe(false);
+    });
+
+    it('supports grants, strict mode, drafting mode, ascii/nerd presets, and scrolled details', () => {
+        const grants = parsePrompt(omp('grants.txt'));
+        expect(grants?.options.map(o => o.label)).toEqual(['Remember across sessions', 'Approve Directory: ~/src', 'Approve File', 'Approve Once', 'Deny']);
+        expect(grants?.options[0].checked).toBe(false);
+        expect(grants?.cursor).toBe(3);
+
+        const strict = parsePrompt(omp('strict.txt'));
+        expect(strict?.cursor).toBeNull();
+        expect(strict?.options[0].keys).toEqual([['ctrl+q']]);
+        expect(strict?.options[1].keys).toEqual([['esc']]);
+        expect(strict?.context?.notes).toEqual(['Critical command pattern matched']);
+
+        const drafting = parsePrompt(omp('drafting.txt'));
+        expect(drafting?.cursor).toBeNull();
+        expect(drafting?.options[0].keys).toEqual([['ctrl+q']]);
+        expect(drafting?.options[1].keys).toEqual([['enter']]);
+
+        for (const name of ['ascii.txt', 'nerd.txt']) {
+            const parsed = parsePrompt(omp(name));
+            expect(parsed?.question, name).toBe('Allow tool: bash');
+            expect(parsed?.context?.command, name).toBe('ls -la');
+        }
+
+        const scroll = parsePrompt(omp('scrollbar.txt'));
+        expect(scroll?.context?.raw).not.toMatch(/[█│]/);
+        expect(scroll?.context?.raw).toContain('Command:\n  ✓ step 1 (allowed: rule)');
+    });
+});

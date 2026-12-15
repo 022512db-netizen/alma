@@ -592,3 +592,11 @@
 {"name":"inputBoxBelow composer no space 1","out":false}
 {"name":"pickerOpen omp switch narrow","out":true}
 {"name":"pickerOpen omp switch closed","out":false}
+{"name":"waitsOnPerson omp approval bash","out":true}
+{"name":"showsChoice omp approval bash","out":true}
+{"name":"waitsOnPerson omp approval strict","out":true}
+{"name":"showsChoice omp approval strict","out":true}
+{"name":"waitsOnPerson omp approval ascii","out":true}
+{"name":"showsChoice omp approval ascii","out":true}
+{"name":"waitsOnPerson omp approval hc quoted","out":false}
+{"name":"showsChoice omp approval hc quoted","out":true}

@@ -9,6 +9,8 @@ export interface PromptOption {
     selected: boolean;
     /** Ticked or not in a multiple-choice question (`[✔]` / `[ ]`); null for a plain choice. */
     checked: boolean | null;
+    /** Keys that answer this option in place of its number or cursor movement (strict/drafting omp approval). */
+    keys?: string[][];
 }
 
 /** What the question is about, from the panel above it. */
@@ -124,6 +126,8 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     // The choices are among the last 40 rows; what they are about may reach the top of the screen (a long
     // command), so the whole screen is kept.
     let whole = blankHcNotes(screen.split('\n'));
+    const omp = ompApproval(whole);
+    if (omp) return omp;
     const off = Math.max(0, whole.length - 40);
     let raw = whole.slice(off);
     // A panel beside the prompt (Claude Code's diff view) shares its rows: keep only what is left of the divider.
@@ -312,6 +316,247 @@ export function agyApprovalRow(lines: string[]): number {
     return -1;
 }
 
+const OMP_APPROVAL_TOP_UNI = /^[╭┌]─\s*(.*?)\s*─+[╮┐]$/;
+const OMP_APPROVAL_TOP_ASCII = /^\+-\s*(.*?)\s*-+\+$/;
+const OMP_APPROVAL_HINTS = /(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove\s*·)/i;
+const OMP_APPROVAL_SELECT = /\b(?:choose|select|deny and send)\b/i;
+const OMP_APPROVAL_DRAFTING = /\bdeny and send\b/i;
+const OMP_APPROVAL_CURSOR = /^([❯›→▶➤>]|\uf054)\s+(\S.*)$/;
+const OMP_APPROVAL_REMEMBER = /^(?:(☐|\[ \]|\uf096)|(☑|▣|\[[xX]\]|\uf14a))\s+(Rem\S*.*)$/;
+const OMP_APPROVAL_APPROVE = /^(?:Always\s+)?Approve(?:\b|…|\.\.\.|$)/;
+const OMP_APPROVAL_DENY = /^Deny(?:\b|…|\.\.\.|$)/;
+
+type OmpChoiceKind = 'approve' | 'remember' | 'deny';
+type OmpChoiceRow = { kind: OmpChoiceKind; label: string; selected: boolean; checked: boolean | null };
+
+function isOmpApprovalBottom(t: string): { ascii: boolean; ok: boolean } {
+    if ([...t].length < 6) return { ascii: false, ok: false };
+    if (t.startsWith('╰') && t.endsWith('╯')) return { ascii: false, ok: allIn(t.slice(1, -1), '─') };
+    if (t.startsWith('└') && t.endsWith('┘')) return { ascii: false, ok: allIn(t.slice(1, -1), '─') };
+    if (t.startsWith('+') && t.endsWith('+')) return { ascii: true, ok: allIn(t.slice(1, -1), '-') };
+    return { ascii: false, ok: false };
+}
+
+function isOmpApprovalRule(t: string, ascii: boolean): boolean {
+    if ([...t].length < 6) return false;
+    if (ascii) return t.startsWith('+') && t.endsWith('+') && allIn(t.slice(1, -1), '-');
+    return t.startsWith('├') && t.endsWith('┤') && allIn(t.slice(1, -1), '─');
+}
+
+function ompApprovalInner(line: string, ascii: boolean): string | null {
+    const t = line.trim();
+    const v = ascii ? '|' : '│';
+    if (t.length < 2 || !t.startsWith(v) || !t.endsWith(v)) return null;
+    let s = t.slice(1, -1);
+    if (s.startsWith(' ')) s = s.slice(1);
+    if (s.endsWith(' ')) s = s.slice(0, -1);
+    return s;
+}
+
+function ompApprovalTopTitle(line: string, ascii: boolean): string | null {
+    const t = line.trim();
+    if ([...t].length < 6) return null;
+    if (ascii) {
+        const m = OMP_APPROVAL_TOP_ASCII.exec(t);
+        return m ? m[1].trim() : null;
+    }
+    if (!((t.startsWith('╭') && t.endsWith('╮')) || (t.startsWith('┌') && t.endsWith('┐')))) return null;
+    const m = OMP_APPROVAL_TOP_UNI.exec(t);
+    return m ? m[1].trim() : null;
+}
+
+function parseOmpApprovalChoice(inner: string): OmpChoiceRow | null {
+    const s = inner.replace(/[ \t]+$/, '');
+    let selected = false;
+    let rest: string;
+    const cm = OMP_APPROVAL_CURSOR.exec(s);
+    if (cm) {
+        selected = true;
+        rest = cm[2].trim();
+    } else if (s.startsWith('  ') && s.length > 2 && s[2] !== ' ' && s[2] !== '\t') {
+        rest = s.slice(2).trim();
+    } else {
+        return null;
+    }
+    if (OMP_APPROVAL_DENY.test(rest)) return { kind: 'deny', label: rest, selected, checked: null };
+    if (OMP_APPROVAL_APPROVE.test(rest)) return { kind: 'approve', label: rest, selected, checked: null };
+    const rm = OMP_APPROVAL_REMEMBER.exec(rest);
+    if (rm) return { kind: 'remember', label: rm[3].trim(), selected, checked: rm[2] !== undefined };
+    return null;
+}
+
+function extractOmpApprovalChoices(rawInner: string[]): OmpChoiceRow[] | null {
+    let k = rawInner.length - 1;
+    if (k < 1) return null;
+    const deny = parseOmpApprovalChoice(rawInner[k]);
+    if (!deny || deny.kind !== 'deny') return null;
+    const rev: OmpChoiceRow[] = [deny];
+    k--;
+    const c = parseOmpApprovalChoice(rawInner[k]);
+    if (!c || c.kind !== 'approve') return null;
+    let once = c;
+    if (c.label !== 'Approve' && c.label !== 'Approve Once') {
+        rev.push(c);
+        k--;
+        if (k < 0) return null;
+        const prev = parseOmpApprovalChoice(rawInner[k]);
+        if (!prev || prev.kind !== 'approve' || (prev.label !== 'Approve' && prev.label !== 'Approve Once')) return null;
+        once = prev;
+    }
+    rev.push(once);
+    k--;
+    if (once.label === 'Approve Once') {
+        while (k >= 0) {
+            const g = parseOmpApprovalChoice(rawInner[k]);
+            if (!g) break;
+            if (g.kind === 'remember') {
+                rev.push(g);
+                break;
+            }
+            if (g.kind === 'approve') {
+                rev.push(g);
+                k--;
+                continue;
+            }
+            break;
+        }
+    }
+    const choices = rev.reverse();
+    return choices.length >= 2 ? choices : null;
+}
+
+function ompApprovalContext(details: string[]): PromptContext {
+    let cmd: string | null = null;
+    let cmdCount = 0;
+    const detail: string[] = [];
+    const notes: string[] = [];
+    let canExtract = true;
+    for (const d of details) {
+        if (d.startsWith('Command: ') && d.slice('Command: '.length).trim()) {
+            cmd = d.slice('Command: '.length).trim();
+            cmdCount++;
+        } else if (d.startsWith('Reason: ') && d.slice('Reason: '.length).trim()) {
+            notes.push(d.slice('Reason: '.length).trim());
+        } else if (d.startsWith('Origin: ')) {
+            detail.push(d);
+        } else {
+            canExtract = false;
+            break;
+        }
+    }
+    if (canExtract && cmdCount === 1 && cmd !== null) {
+        return { title: '', detail, command: cmd, notes };
+    }
+    return { title: '', detail: [], command: null, notes: [], raw: details.join('\n') };
+}
+
+function parseOmpApproval(lines: string[]): { prompt: PendingPrompt; row: number } | null {
+    let nonBlank = 0;
+    for (let bottom = lines.length - 1; bottom >= 0 && nonBlank < 16; bottom--) {
+        const t = lines[bottom].trim();
+        if (!t) continue;
+        nonBlank++;
+        const { ascii, ok } = isOmpApprovalBottom(t);
+        if (!ok || bottom < 5) continue;
+        const hintIdx = bottom - 1;
+        const hintInner = ompApprovalInner(lines[hintIdx], ascii);
+        if (hintInner === null) continue;
+        const hints = hintInner.trim();
+        if (!OMP_APPROVAL_HINTS.test(hints)) continue;
+        const ruleIdx = bottom - 2;
+        if (!isOmpApprovalRule(lines[ruleIdx].trim(), ascii)) continue;
+        let top = -1;
+        let title = '';
+        for (let i = ruleIdx - 1; i >= 0 && ruleIdx - i <= 32; i--) {
+            const tt = ompApprovalTopTitle(lines[i], ascii);
+            if (tt !== null) {
+                top = i;
+                title = tt;
+                break;
+            }
+            if (ompApprovalInner(lines[i], ascii) === null) break;
+        }
+        if (top < 0 || ruleIdx - top - 1 < 2) continue;
+        const rawInner: string[] = [];
+        let valid = true;
+        for (let r = top + 1; r < ruleIdx; r++) {
+            const inner = ompApprovalInner(lines[r], ascii);
+            if (inner === null) {
+                valid = false;
+                break;
+            }
+            rawInner.push(inner);
+        }
+        if (!valid) continue;
+        const choices = extractOmpApprovalChoices(rawInner);
+        if (!choices) continue;
+        let cursor = -1;
+        let cursorCount = 0;
+        choices.forEach((c, idx) => {
+            if (c.selected) {
+                cursor = idx;
+                cursorCount++;
+            }
+        });
+        if (cursorCount !== 1) continue;
+
+        const choiceStart = rawInner.length - choices.length;
+        let detailRaw = rawInner.slice(0, choiceStart);
+        if (detailRaw.length === 8 && detailRaw.every(d => d.endsWith('█') || d.endsWith('│')) && detailRaw.some(d => d.endsWith('█'))) {
+            detailRaw = detailRaw.map(d => d.slice(0, -1));
+        }
+        const details = detailRaw.map(d => d.replace(/[ \t]+$/, ''));
+        while (details.length > 0 && !details[0].trim()) details.shift();
+        while (details.length > 0 && !details[details.length - 1].trim()) details.pop();
+
+        const strict = !OMP_APPROVAL_SELECT.test(hints);
+        const draftingDeny = !strict && OMP_APPROVAL_DRAFTING.test(hints) && choices[cursor].kind === 'deny';
+        let options: PromptOption[];
+        let finalCursor: number | null;
+        if (strict || draftingDeny) {
+            const onceLabel = choices.find(c => c.label === 'Approve' || c.label === 'Approve Once')?.label ?? 'Approve';
+            const denyLabel = choices[choices.length - 1].label;
+            const denyKey = draftingDeny ? 'enter' : 'esc';
+            options = [
+                { number: '1', label: onceLabel, selected: false, checked: null, keys: [['ctrl+q']] },
+                { number: '2', label: denyLabel, selected: false, checked: null, keys: [[denyKey]] },
+            ];
+            finalCursor = null;
+        } else {
+            options = choices.map((c, idx) => ({
+                number: String(idx + 1),
+                label: c.label,
+                selected: c.selected,
+                checked: c.checked,
+            }));
+            finalCursor = cursor;
+        }
+        const prompt: PendingPrompt = {
+            question: title || 'Approve this action?',
+            options,
+            context: details.length > 0 ? ompApprovalContext(details) : null,
+            submit: null,
+            cursor: finalCursor,
+            hints,
+        };
+        return { prompt, row: hintIdx };
+    }
+    return null;
+}
+
+/**
+ * The hints row of omp's framed tool-approval box when one stands over its
+ * composer, -1 otherwise. Mirrors desktop-native's `ompApprovalRow`.
+ */
+export function ompApprovalRow(lines: string[]): number {
+    return parseOmpApproval(lines)?.row ?? -1;
+}
+
+/** omp's framed tool-approval box as a PendingPrompt, null without one. */
+export function ompApproval(lines: string[]): PendingPrompt | null {
+    return parseOmpApproval(lines)?.prompt ?? null;
+}
+
 /** agy's footer when it gives no keys: "? for shortcuts", or "Press up to edit queued messages" while a message waits. */
 const AGY_FOOTER = /^(\? for shortcuts|Press up to edit queued messages)\b/;
 
@@ -323,7 +568,7 @@ const AGY_FOOTER = /^(\? for shortcuts|Press up to edit queued messages)\b/;
  */
 export function inputBoxShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
-    if (agyApprovalRow(lines) >= 0) return false;
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return false;
     let h = hintRow(lines);
     if (h < 0) {
         for (let i = lines.length - 1; i >= 0; i--) {
@@ -559,28 +804,37 @@ const BARS = new Set('│┃║');
 /**
  * The display column of a vertical divider that most rows cross, such as a side panel's edge (Claude Code's /diff
  * panel). The panel draws its edge down rows left blank too, so a mostly empty screen still counts them; at least two
- * rows need text on its left, so a box's left edge never counts.
+ * rows need text on both its left and right, so a box's edges and internal scroll bar never count.
  */
 export function dividerColumn(lines: string[]): number | null {
     const hits = new Map<number, number>();
     const texted = new Map<number, number>();
+    const righted = new Map<number, number>();
     let rows = 0;
     for (const line of lines) {
         if (!/\S/.test(line)) continue;
         rows++;
         let col = 0;
         let text = false;
+        const pending: number[] = [];
         for (const ch of graphemes(line)) {
             if (BARS.has(ch)) {
-                if (col > 0) hits.set(col, (hits.get(col) ?? 0) + 1);
+                if (col > 0) {
+                    hits.set(col, (hits.get(col) ?? 0) + 1);
+                    pending.push(col);
+                }
                 if (text) texted.set(col, (texted.get(col) ?? 0) + 1);
-            } else if (/\S/.test(ch)) text = true;
+            } else if (/\S/.test(ch)) {
+                text = true;
+                for (const pc of pending) righted.set(pc, (righted.get(pc) ?? 0) + 1);
+                pending.length = 0;
+            }
             col += cellWidth(ch);
         }
     }
     let top: [number, number] | null = null;
     for (const e of hits) {
-        if ((texted.get(e[0]) ?? 0) < 2) continue;
+        if ((texted.get(e[0]) ?? 0) < 2 || (righted.get(e[0]) ?? 0) < 2) continue;
         if (!top || e[1] > top[1] || (e[1] === top[1] && e[0] < top[0])) top = e;
     }
     if (rows < 4 || !top || top[1] * 2 < rows) return null;

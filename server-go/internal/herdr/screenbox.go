@@ -68,7 +68,7 @@ var agyFooter = regexp.MustCompile(`^(\? for shortcuts|Press up to edit queued m
 // input box's place.
 func InputBoxShows(screen string) bool {
 	lines := BlankHcNotes(crlf.Split(screen, -1))
-	if AgyApprovalRow(lines) >= 0 {
+	if AgyApprovalRow(lines) >= 0 || OmpApprovalRow(lines) >= 0 {
 		return false
 	}
 	h := hintRow(lines)

@@ -3528,5 +3528,85 @@
   "name": "parse/agy-question",
   "op": "parsePrompt",
   "screen": "────────────────────────────────────────────────────────────\n> Use your shell tool to run exactly this command: echo hello-alma . After it runs, reply with a short\n  heading line and then a numbered list of exactly 2 items describing what you did. Do not ask me anything.\n\n● Ran (echo hello-alma) (ctrl+o to expand)\n\n  Command Execution Summary\n\n  1. Ran echo hello-alma using the shell tool.\n  2. Confirmed the command exited with status 0 and printed hello-alma.\n\n────────────────────────────────────────────────────────────\n> Run this shell command: date +%s > stamp.txt . Then use your ask_question tool to ask me whether I prefer\n  red or blue, as a multiple choice.\n\n○ Thought for 6.5s (Preference between red and blue requires user input via a targeted query. Structuring...)\n● Ran (date +%s > stamp.txt) (ctrl+o to expand)\n\n? Do you prefer red or blue?\n\nQuestion\n────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/1: Do you prefer red or blue?\n\n> 1. Red\n  2. Blue\n  3. Write-in...\n\n  ↑/↓ Navigate · enter Select · esc Skip\nesc to cancel                                                                             Gemini 4 Neon · high\n"
+ },
+ {
+  "name": "parse/omp-approval-bash",
+  "op": "parsePrompt",
+  "screen": "⚠ Grep: Popover|Overlay|Menu|DropDown|Dropdown|Shadow\\( in desktop-native/internal/app 95 matches · 20 files · truncated\n└─ ... 95 more matches\nGrep timed out after 30s; narrow paths or pattern, or scope with `glob` first\n╭─── Checking recent git commits and repo directories ───────────────────────────────────╮\n│ git log -n 15 --oneline; echo \"---\"; ls -la                                            │\n╰─── elapsed 3.0s ───────────────────────────────────────────────────────────────────────╯\n⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma > ⑂ main ▶─12%┃─1M─\n╰─\n\n──────────────────────────────────────────────────────────────────────────────────────────\n >\n──────────────────────────────────────────────────────────────────────────────────────────\n"
+ },
+ {
+  "name": "parse/omp-approval-narrow",
+  "op": "parsePrompt",
+  "screen": "╭─ Allow tool: bash ─────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls … │\n│ ❯ Approve                                          │\n│   Approve bash for this session                    │\n│   Deny                                             │\n├────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · … │\n╰────────────────────────────────────────────────────╯\n──────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────\n  ~/workspace/projects/alma\n"
+ },
+ {
+  "name": "parse/omp-approval-grants",
+  "op": "parsePrompt",
+  "screen": "╭─ Allow tool: write ──────────────────────────────────────────────────────────╮\n│ Path: ~/src/app.ts · Content: const x = 1; …                                 │\n│ Folder: ~/src — 3 entries (1 folder, 2 files)                                │\n│   - sub/                                                                     │\n│   - app.ts                                                                   │\n│   - util.ts                                                                  │\n│   ☐ Remember across sessions                                                 │\n│   Approve Directory: ~/src                                                   │\n│   Approve File                                                               │\n│ ❯ Approve Once                                                               │\n│   Deny                                                                       │\n├──────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny … │\n╰──────────────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/src\n╰─\n"
+ },
+ {
+  "name": "parse/omp-approval-strict",
+  "op": "parsePrompt",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Reason: Critical command pattern matched                             │\n│ Command: rm -rf /tmp/test-dir                                        │\n│ ❯ Approve                                                            │\n│   Approve bash for this session                                      │\n│   Deny                                                               │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⌃⏎/⌃Q approve · ⎋ deny                                               │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─\n"
+ },
+ {
+  "name": "parse/omp-approval-drafting",
+  "op": "parsePrompt",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Command: git push --force                                            │\n│   Approve                                                            │\n│ ❯ Deny and send message                                              │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⏎ deny and send · ⌃⏎/⌃Q approve · ⎋ deny                             │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─ use --force-with-lease instead\n"
+ },
+ {
+  "name": "parse/omp-approval-ascii",
+  "op": "parsePrompt",
+  "screen": "+- Allow tool: bash ---------------------------------------------------+\n| Command: ls -la                                                      |\n| > Approve                                                            |\n|   Approve bash for this session                                      |\n|   Deny                                                               |\n+----------------------------------------------------------------------+\n| Up/Down choose · Enter select · Ctrl+Enter/Ctrl+Q approve · Esc deny |\n+----------------------------------------------------------------------+\n >\n"
+ },
+ {
+  "name": "parse/omp-approval-scrollbar",
+  "op": "parsePrompt",
+  "screen": "╭─ Allow tool: bash ─────────────────────────────────────────────╮\n│ Command:                                                     █ │\n│   ✓ step 1 (allowed: rule)                                   █ │\n│   ✓ step 2 (allowed: rule)                                   █ │\n│   ✓ step 3 (allowed: rule)                                   █ │\n│   ✓ step 4 (allowed: rule)                                   │ │\n│   ✓ step 5 (allowed: rule)                                   │ │\n│   ✓ step 6 (allowed: rule)                                   │ │\n│   ✓ step 7 (allowed: rule)                                   │ │\n│ ❯ Approve                                                      │\n│   Approve bash for this session                                │\n│   Deny                                                         │\n├────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · PgUp/PgDn sc… │\n╰────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─\n"
+ },
+ {
+  "name": "parse/omp-approval-hc-quoted",
+  "op": "parsePrompt",
+  "screen": "❯ <hc>\n  ⚠ Grep: Popover|Overlay|Menu|DropDown|Dropdown|Shadow\\( in desktop-native/internal/app 95 matches · 20 files · truncated\n  └─ ... 95 more matches\n  Grep timed out after 30s; narrow paths or pattern, or scope with `glob` first\n  ╭─── Checking recent git commits and repo directories ───────────────────────────────────╮\n  │ git log -n 15 --oneline; echo \"---\"; ls -la                                            │\n  ╰─── elapsed 3.0s ───────────────────────────────────────────────────────────────────────╯\n  ⟳ Checking recent git commits and repo directories\n    SHADOW: Fix background shadow black flas\n  ╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n  │ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n  │ ❯ Approve                                                                              │\n  │   Approve bash for this session                                                        │\n  │   Deny                                                                                 │\n  ├────────────────────────────────────────────────────────────────────────────────────────┤\n  │ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n  ╰────────────────────────────────────────────────────────────────────────────────────────╯\n   π > ◕ xhigh > …/alma > ⑂ main ▶─12%┃─1M─\n  ╰─\n  </hc>\n"
+ },
+ {
+  "name": "answer/omp-approval/session",
+  "op": "answerSteps",
+  "screen": "⚠ Grep: Popover|Overlay|Menu|DropDown|Dropdown|Shadow\\( in desktop-native/internal/app 95 matches · 20 files · truncated\n└─ ... 95 more matches\nGrep timed out after 30s; narrow paths or pattern, or scope with `glob` first\n╭─── Checking recent git commits and repo directories ───────────────────────────────────╮\n│ git log -n 15 --oneline; echo \"---\"; ls -la                                            │\n╰─── elapsed 3.0s ───────────────────────────────────────────────────────────────────────╯\n⟳ Checking recent git commits and repo directories\n  SHADOW: Fix background shadow black flas\n╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮\n│ Command: git log -n 15 --oneline; echo \"---\"; ls -la                                   │\n│ ❯ Approve                                                                              │\n│   Approve bash for this session                                                        │\n│   Deny                                                                                 │\n├────────────────────────────────────────────────────────────────────────────────────────┤\n│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │\n╰────────────────────────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma > ⑂ main ▶─12%┃─1M─\n╰─\n\n──────────────────────────────────────────────────────────────────────────────────────────\n >\n──────────────────────────────────────────────────────────────────────────────────────────\n",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/omp-approval-strict/approve",
+  "op": "answerSteps",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Reason: Critical command pattern matched                             │\n│ Command: rm -rf /tmp/test-dir                                        │\n│ ❯ Approve                                                            │\n│   Approve bash for this session                                      │\n│   Deny                                                               │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⌃⏎/⌃Q approve · ⎋ deny                                               │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─\n",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/omp-approval-strict/deny",
+  "op": "answerSteps",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Reason: Critical command pattern matched                             │\n│ Command: rm -rf /tmp/test-dir                                        │\n│ ❯ Approve                                                            │\n│   Approve bash for this session                                      │\n│   Deny                                                               │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⌃⏎/⌃Q approve · ⎋ deny                                               │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─\n",
+  "choice": {
+   "option": 2
+  }
+ },
+ {
+  "name": "answer/omp-approval-drafting/approve",
+  "op": "answerSteps",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Command: git push --force                                            │\n│   Approve                                                            │\n│ ❯ Deny and send message                                              │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⏎ deny and send · ⌃⏎/⌃Q approve · ⎋ deny                             │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─ use --force-with-lease instead\n",
+  "choice": {
+   "option": 1
+  }
+ },
+ {
+  "name": "answer/omp-approval-drafting/deny",
+  "op": "answerSteps",
+  "screen": "╭─ Allow tool: bash ───────────────────────────────────────────────────╮\n│ Command: git push --force                                            │\n│   Approve                                                            │\n│ ❯ Deny and send message                                              │\n├──────────────────────────────────────────────────────────────────────┤\n│ ⏎ deny and send · ⌃⏎/⌃Q approve · ⎋ deny                             │\n╰──────────────────────────────────────────────────────────────────────╯\n π > ◕ xhigh > …/alma\n╰─ use --force-with-lease instead\n",
+  "choice": {
+   "option": 2
+  }
  }
 ]

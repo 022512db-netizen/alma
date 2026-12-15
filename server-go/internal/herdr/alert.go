@@ -62,36 +62,57 @@ func ParsePermissionPrompt(screen string) *PermissionPrompt {
 			break
 		}
 	}
-	if yes <= 0 {
-		return nil
-	}
 	no := -1
-	for i := yes + 1; i < len(rows); i++ {
-		m := permissionOptionRe.FindStringSubmatch(rows[i])
-		if m == nil {
-			break
-		}
-		if permissionNoRe.MatchString(m[2]) {
-			no = i
+	if yes > 0 {
+		for i := yes + 1; i < len(rows); i++ {
+			m := permissionOptionRe.FindStringSubmatch(rows[i])
+			if m == nil {
+				break
+			}
+			if permissionNoRe.MatchString(m[2]) {
+				no = i
+			}
 		}
 	}
-	if no < 0 {
+	if yes > 0 && no >= 0 {
+		question := rows[yes-1]
+		if question == "" {
+			return nil
+		}
+		// As much above the question as fits; the question itself must.
+		fits := func(from int) bool { return len(strings.Join(lines[from:], "\n")) <= permissionScreenMax }
+		from := max(0, yes-20)
+		for from < yes-1 && !fits(from) {
+			from++
+		}
+		if !fits(from) {
+			return nil
+		}
+		return &PermissionPrompt{Question: question, Screen: strings.Join(lines[from:], "\n")}
+	}
+	h := OmpApprovalRow(lines)
+	if h < 0 {
 		return nil
 	}
-	question := rows[yes-1]
-	if question == "" {
+	p := parsePrompt(strings.Join(lines, "\n"))
+	if p == nil || p.question == nil || *p.question == "" {
 		return nil
 	}
-	// As much above the question as fits; the question itself must.
-	fits := func(from int) bool { return len(strings.Join(lines[from:], "\n")) <= permissionScreenMax }
-	from := max(0, yes-20)
-	for from < yes-1 && !fits(from) {
+	end := min(len(lines), h+2)
+	fits := func(k int) bool { return len(strings.Join(lines[k:end], "\n")) <= permissionScreenMax }
+	from := max(0, h-20)
+	for from < h && !fits(from) {
 		from++
 	}
 	if !fits(from) {
 		return nil
 	}
-	return &PermissionPrompt{Question: question, Screen: strings.Join(lines[from:], "\n")}
+	slice := strings.Join(lines[from:end], "\n")
+	sp := parsePrompt(slice)
+	if sp == nil || sp.question == nil || *sp.question != *p.question {
+		return nil
+	}
+	return &PermissionPrompt{Question: *p.question, Screen: slice}
 }
 
 // AgentAlert is HerdrAgentAlert, a push for an agent that needs the user:

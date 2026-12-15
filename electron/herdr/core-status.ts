@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { blankHcNotes, inputBoxBelow, underInputBox } from '../../shared/lib/herdr/prompt';
+import { blankHcNotes, inputBoxBelow, ompApprovalRow, underInputBox } from '../../shared/lib/herdr/prompt';
 
 /**
  * An agent's turn as its own transcript tells it, for terminals hc reports
@@ -324,6 +324,7 @@ function stripFrameLeft(s: string): string {
  */
 export function showsChoice(screen: string): boolean {
     const raw = screen.split(/\r?\n/);
+    if (ompApprovalRow(raw) >= 0) return true;
     let hint = -1;
     for (let i = raw.length - 1, seen = 0; i >= 0 && seen < 6; i--) {
         const t = raw[i].replace(FRAME, '');

@@ -1,0 +1,17 @@
+╭─ Allow tool: bash ─────────────────────────────────────────────╮
+│ Command:                                                     █ │
+│   ✓ step 1 (allowed: rule)                                   █ │
+│   ✓ step 2 (allowed: rule)                                   █ │
+│   ✓ step 3 (allowed: rule)                                   █ │
+│   ✓ step 4 (allowed: rule)                                   │ │
+│   ✓ step 5 (allowed: rule)                                   │ │
+│   ✓ step 6 (allowed: rule)                                   │ │
+│   ✓ step 7 (allowed: rule)                                   │ │
+│ ❯ Approve                                                      │
+│   Approve bash for this session                                │
+│   Deny                                                         │
+├────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · PgUp/PgDn sc… │
+╰────────────────────────────────────────────────────────────────╯
+ π > ◕ xhigh > …/alma
+╰─

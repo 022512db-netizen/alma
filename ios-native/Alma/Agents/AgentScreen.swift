@@ -591,7 +591,15 @@ struct PendingPrompt: Equatable, Sendable {
         if let ca = context, let cb = other.context, let a = ca.command.map(Self.unspaced), let b = cb.command.map(Self.unspaced),
            !a.isEmpty, !b.isEmpty {
             let endOnly = { (c: Context) in c.clipped && !c.fromCall }
-            if endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall { return a.contains(b) || b.contains(a) }
+            if endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall {
+                let trim = { (s: String) -> String in
+                    if s.hasSuffix("…") { return String(s.dropLast()) }
+                    if s.hasSuffix("...") { return String(s.dropLast(3)) }
+                    return s
+                }
+                let ta = trim(a), tb = trim(b)
+                return !ta.isEmpty && !tb.isEmpty && (ta.contains(tb) || tb.contains(ta))
+            }
             return a == b
         }
         if let a = context?.raw, let b = other.context?.raw { return Self.unspaced(a) == Self.unspaced(b) }
@@ -658,7 +666,10 @@ struct PendingPrompt: Equatable, Sendable {
         // A command waiting for permission: the call has it whole. Compared
         // without spaces, since the screen wraps it; a command taller than
         // the screen shows only its end, so it is found inside the call's.
-        if var context, let seen = context.command.map(Self.unspaced), !seen.isEmpty {
+        if var context, let rawCmd = context.command {
+            let trimmedCmd = rawCmd.hasSuffix("…") ? String(rawCmd.dropLast()) : (rawCmd.hasSuffix("...") ? String(rawCmd.dropLast(3)) : rawCmd)
+            let seen = Self.unspaced(trimmedCmd)
+            if !seen.isEmpty {
             for call in calls.reversed() where call.name == "Bash" {
                 guard let command = call.string("command") else { continue }
                 let whole = Self.unspaced(command)
@@ -675,6 +686,7 @@ struct PendingPrompt: Equatable, Sendable {
                 if let description = call.string("description"), !description.isEmpty { context.detail = [description] }
                 out.context = context
                 break
+            }
             }
         }
         return out
@@ -748,6 +760,7 @@ struct PendingPrompt: Equatable, Sendable {
         // is kept.
         var whole = blankHcNotes(screen.components(separatedBy: "\n"))
         if let approval = agyApproval(whole) { return approval }
+        if let approval = ompApproval(whole) { return approval }
         if let sheet = ompSwitchSheet(whole) { return sheet }
         let off = max(0, whole.count - 40)
         var raw = Array(whole[off...])
@@ -973,8 +986,8 @@ struct PendingPrompt: Equatable, Sendable {
     /// (X: @Orz_C). desktop-native's herdr.InputBoxShows.
     static func inputBoxShows(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
-        // agy's approval panel stands over its input box (`agyApproval`).
-        if agyApprovalRow(lines) != nil { return false }
+        // agy's and omp's approval panels stand over their input boxes.
+        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil { return false }
         var h = hintRow(lines)
         if h == nil, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: frame).isEmpty }),
            lines[last].trimmingCharacters(in: frame).prefixMatch(of: /(\? for shortcuts|Press up to edit queued messages)\b/) != nil {
@@ -1026,7 +1039,7 @@ struct PendingPrompt: Equatable, Sendable {
     /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
     static func screenDialog(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
-        if agyApprovalRow(lines) != nil || ompSwitchSheet(lines) != nil { return true }
+        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil || ompSwitchSheet(lines) != nil { return true }
         guard let h = hintRow(lines) else { return false }
         // Keys above the input box are the transcript's: a dialog takes its place.
         return !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -1214,8 +1227,12 @@ struct PendingPrompt: Equatable, Sendable {
         }
         func blank(_ i: Int) -> Bool { raw[i].trimmingCharacters(in: frame).isEmpty }
         /// Row i is the rest of the row above it, wrapped to the pane's edge.
+        /// Never absorb a box border or divider row (`├────┤`).
         func wrapped(_ i: Int) -> Bool {
             guard col >= 2, i > 0, !blank(i), !blank(i - 1) else { return false }
+            let t = raw[i].trimmingCharacters(in: frame)
+            if t.isEmpty || t.allSatisfy({ "─━═╭╮╰╯├┤┌┐└┘┬┴┼╌┄┈╍▔▁".contains($0) }) { return false }
+            if ompApprovalTopTitle(t, ascii: false) != nil { return false }
             return lead(stripFrameLeft(raw[i])) == 0 && row(i) == nil
         }
         var first = cur, last = cur
@@ -1259,11 +1276,16 @@ struct PendingPrompt: Equatable, Sendable {
         guard options.count >= 2 else { return nil }
         // The question: the dialog's first sentence under its rule, else the
         // line just above the list; the lines between say what it is about.
+        // A titled box top border (`╭─ Title ───╮`) ends the dialog and supplies its title.
         var above: [String] = []
         i = first - 1
         while i >= 0, first - i <= 14 {
             let t = raw[i].trimmingCharacters(in: frame)
-            if !t.isEmpty, t.allSatisfy({ "─━═╭╮╰╯▔▁".contains($0) }) { break }
+            if !t.isEmpty, t.allSatisfy({ "─━═╭╮╰╯├┤┌┐└┘▔▁".contains($0) }) { break }
+            if let title = ompApprovalTopTitle(t, ascii: false) {
+                if !title.isEmpty { above.insert(title, at: 0) }
+                break
+            }
             above.insert(t, at: 0)
             i -= 1
         }
@@ -1511,28 +1533,37 @@ struct PendingPrompt: Equatable, Sendable {
     /// The display column of a vertical divider that most rows cross, such
     /// as a side panel's edge (Claude Code's /diff panel). The panel draws
     /// its edge down rows left blank too, so a mostly empty screen still
-    /// counts them; at least two rows need text on its left, so a box's
-    /// left edge never counts. Its right edge may, and cutting there only
-    /// drops the frame.
+    /// counts them; at least two rows need text on both its left and right,
+    /// so a box's edges and internal scroll bar never count.
     static func dividerColumn(_ lines: [String]) -> Int? {
         var hits: [Int: Int] = [:]
         var texted: [Int: Int] = [:]
+        var righted: [Int: Int] = [:]
         var rows = 0
         for line in lines where line.contains(where: { !$0.isWhitespace }) {
             rows += 1
             var col = 0
             var text = false
+            var pending: [Int] = []
             for ch in line {
                 if bars.contains(ch) {
-                    if col > 0 { hits[col, default: 0] += 1 }
+                    if col > 0 {
+                        hits[col, default: 0] += 1
+                        pending.append(col)
+                    }
                     if text { texted[col, default: 0] += 1 }
                 } else if !ch.isWhitespace {
                     text = true
+                    if !pending.isEmpty {
+                        for pc in pending { righted[pc, default: 0] += 1 }
+                        pending.removeAll(keepingCapacity: true)
+                    }
                 }
                 col += TerminalCells.width(of: ch)
             }
         }
-        let top = hits.filter { (texted[$0.key] ?? 0) >= 2 }.max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
+        let top = hits.filter { (texted[$0.key] ?? 0) >= 2 && (righted[$0.key] ?? 0) >= 2 }
+            .max { $0.value < $1.value || ($0.value == $1.value && $0.key > $1.key) }
         guard rows >= 4, let top, top.value * 2 >= rows else { return nil }
         return top.key
     }
@@ -3561,6 +3592,273 @@ extension PendingPrompt {
 
     /// The keys an option takes in place of its number or a move to its row.
     func keys(of number: String) -> [[String]]? { options.first { $0.number == number }?.keys }
+}
+
+/// omp (oh-my-pi) draws tool-approval prompts in a framed box docked above
+/// its composer (`Allow tool: bash`, details, choices ending on `Deny`,
+/// `├───┤`, key hints, `╰───╯`). Mirrors desktop-native's `ompApproval`.
+extension PendingPrompt {
+    private static let ompApprovalHintsRe = try! NSRegularExpression(
+        pattern: #"(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove\s*·)"#,
+        options: [.caseInsensitive])
+    private static let ompApprovalSelectRe = try! NSRegularExpression(
+        pattern: #"\b(?:choose|select|deny and send)\b"#,
+        options: [.caseInsensitive])
+    private static let ompApprovalDraftingRe = try! NSRegularExpression(
+        pattern: #"\bdeny and send\b"#,
+        options: [.caseInsensitive])
+
+    private static func isOmpApprovalBottom(_ t: String) -> (ascii: Bool, ok: Bool) {
+        guard t.count >= 6 else { return (false, false) }
+        if t.hasPrefix("╰"), t.hasSuffix("╯") {
+            return (false, t.dropFirst().dropLast().allSatisfy { $0 == "─" })
+        }
+        if t.hasPrefix("└"), t.hasSuffix("┘") {
+            return (false, t.dropFirst().dropLast().allSatisfy { $0 == "─" })
+        }
+        if t.hasPrefix("+"), t.hasSuffix("+") {
+            return (true, t.dropFirst().dropLast().allSatisfy { $0 == "-" })
+        }
+        return (false, false)
+    }
+
+    private static func isOmpApprovalRule(_ t: String, ascii: Bool) -> Bool {
+        guard t.count >= 6 else { return false }
+        if ascii {
+            return t.hasPrefix("+") && t.hasSuffix("+") && t.dropFirst().dropLast().allSatisfy { $0 == "-" }
+        }
+        return t.hasPrefix("├") && t.hasSuffix("┤") && t.dropFirst().dropLast().allSatisfy { $0 == "─" }
+    }
+
+    private static func ompApprovalInner(_ line: String, ascii: Bool) -> String? {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        let v: Character = ascii ? "|" : "│"
+        guard t.count >= 2, t.first == v, t.last == v else { return nil }
+        var s = t.dropFirst().dropLast()
+        if s.first == " " { s = s.dropFirst() }
+        if s.last == " " { s = s.dropLast() }
+        return String(s)
+    }
+
+    static func ompApprovalTopTitle(_ line: String, ascii: Bool) -> String? {
+        let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count >= 6 else { return nil }
+        if ascii {
+            guard let m = t.wholeMatch(of: /\+-\s*(.*?)\s*-+\+/) else { return nil }
+            return m.output.1.trimmingCharacters(in: .whitespaces)
+        }
+        guard (t.hasPrefix("╭") && t.hasSuffix("╮")) || (t.hasPrefix("┌") && t.hasSuffix("┐")) else { return nil }
+        guard let m = t.wholeMatch(of: /[╭┌]─\s*(.*?)\s*─+[╮┐]/) else { return nil }
+        return m.output.1.trimmingCharacters(in: .whitespaces)
+    }
+
+    private enum OmpApprovalChoiceKind { case approve, remember, deny }
+
+    private struct OmpApprovalChoice {
+        var kind: OmpApprovalChoiceKind
+        var label: String
+        var selected: Bool
+        var checked: Bool?
+    }
+
+    private static func parseOmpApprovalChoice(_ inner: String) -> OmpApprovalChoice? {
+        var s = Substring(inner)
+        while let c = s.last, c == " " || c == "\t" { s = s.dropLast() }
+        let line = String(s)
+        let selected: Bool
+        let rest: String
+        if let m = line.wholeMatch(of: /([❯›→▶➤>]|\u{f054})\s+(\S.*)/) {
+            selected = true
+            rest = m.output.2.trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("  "), line.count > 2,
+                  let third = line.dropFirst(2).first, third != " " && third != "\t" {
+            selected = false
+            rest = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        } else {
+            return nil
+        }
+        if rest.prefixMatch(of: /Deny(?:\b|…|\.\.\.|$)/) != nil {
+            return OmpApprovalChoice(kind: .deny, label: rest, selected: selected, checked: nil)
+        }
+        if rest.prefixMatch(of: /(?:Always\s+)?Approve(?:\b|…|\.\.\.|$)/) != nil {
+            return OmpApprovalChoice(kind: .approve, label: rest, selected: selected, checked: nil)
+        }
+        if let m = rest.wholeMatch(of: /(?:(☐|\[ \]|\u{f096})|(☑|▣|\[[xX]\]|\u{f14a}))\s+(Rem\S*.*)/) {
+            return OmpApprovalChoice(
+                kind: .remember,
+                label: m.output.3.trimmingCharacters(in: .whitespaces),
+                selected: selected,
+                checked: m.output.2 != nil)
+        }
+        return nil
+    }
+
+    private static func extractOmpApprovalChoices(_ rawInner: [String]) -> [OmpApprovalChoice]? {
+        var k = rawInner.count - 1
+        guard k >= 1, let deny = parseOmpApprovalChoice(rawInner[k]), deny.kind == .deny else { return nil }
+        var rev: [OmpApprovalChoice] = [deny]
+        k -= 1
+        guard let c = parseOmpApprovalChoice(rawInner[k]), c.kind == .approve else { return nil }
+        var once = c
+        if c.label != "Approve" && c.label != "Approve Once" {
+            rev.append(c)
+            k -= 1
+            guard k >= 0, let prev = parseOmpApprovalChoice(rawInner[k]),
+                  prev.kind == .approve, prev.label == "Approve" || prev.label == "Approve Once" else { return nil }
+            once = prev
+        }
+        rev.append(once)
+        k -= 1
+        if once.label == "Approve Once" {
+            while k >= 0 {
+                guard let g = parseOmpApprovalChoice(rawInner[k]) else { break }
+                if g.kind == .remember {
+                    rev.append(g)
+                    break
+                }
+                if g.kind == .approve {
+                    rev.append(g)
+                    k -= 1
+                    continue
+                }
+                break
+            }
+        }
+        let choices = Array(rev.reversed())
+        return choices.count >= 2 ? choices : nil
+    }
+
+    static func ompApprovalRow(_ lines: [String]) -> Int? {
+        parseOmpApproval(lines)?.row
+    }
+
+    static func ompApproval(_ lines: [String]) -> PendingPrompt? {
+        parseOmpApproval(lines)?.prompt
+    }
+
+    private static func parseOmpApproval(_ lines: [String]) -> (prompt: PendingPrompt, row: Int)? {
+        var nonBlank = 0
+        for bottom in lines.indices.reversed() {
+            if nonBlank >= 16 { break }
+            let t = lines[bottom].trimmingCharacters(in: .whitespacesAndNewlines)
+            if t.isEmpty { continue }
+            nonBlank += 1
+            let edge = isOmpApprovalBottom(t)
+            guard edge.ok, bottom >= 5 else { continue }
+            let ascii = edge.ascii
+            let hintIdx = bottom - 1
+            guard let hintInner = ompApprovalInner(lines[hintIdx], ascii: ascii) else { continue }
+            let hints = hintInner.trimmingCharacters(in: .whitespaces)
+            guard ompApprovalHintsRe.firstMatch(in: hints, range: NSRange(hints.startIndex..., in: hints)) != nil else { continue }
+            let ruleIdx = bottom - 2
+            guard isOmpApprovalRule(lines[ruleIdx].trimmingCharacters(in: .whitespacesAndNewlines), ascii: ascii) else { continue }
+            var top = -1
+            var title = ""
+            var i = ruleIdx - 1
+            while i >= 0, ruleIdx - i <= 32 {
+                if let tt = ompApprovalTopTitle(lines[i], ascii: ascii) {
+                    top = i
+                    title = tt
+                    break
+                }
+                guard ompApprovalInner(lines[i], ascii: ascii) != nil else { break }
+                i -= 1
+            }
+            guard top >= 0, ruleIdx - top - 1 >= 2 else { continue }
+            let rawInner = ((top + 1)..<ruleIdx).compactMap { ompApprovalInner(lines[$0], ascii: ascii) }
+            guard rawInner.count == ruleIdx - top - 1,
+                  let choices = extractOmpApprovalChoices(rawInner) else { continue }
+            var cursor = -1
+            var cursorCount = 0
+            for (idx, c) in choices.enumerated() where c.selected {
+                cursor = idx
+                cursorCount += 1
+            }
+            guard cursorCount == 1 else { continue }
+
+            let choiceStart = rawInner.count - choices.count
+            var detailRaw = Array(rawInner[..<choiceStart])
+            if detailRaw.count == 8 {
+                let allBar = detailRaw.allSatisfy { $0.hasSuffix("█") || $0.hasSuffix("│") }
+                let hasThumb = detailRaw.contains { $0.hasSuffix("█") }
+                if allBar && hasThumb {
+                    detailRaw = detailRaw.map { String($0.dropLast()) }
+                }
+            }
+            var details = detailRaw.map { line -> String in
+                var s = Substring(line)
+                while let c = s.last, c == " " || c == "\t" { s = s.dropLast() }
+                return String(s)
+            }
+            while let first = details.first, first.trimmingCharacters(in: .whitespaces).isEmpty { details.removeFirst() }
+            while let last = details.last, last.trimmingCharacters(in: .whitespaces).isEmpty { details.removeLast() }
+
+            let strict = ompApprovalSelectRe.firstMatch(in: hints, range: NSRange(hints.startIndex..., in: hints)) == nil
+            let draftingDeny = !strict
+                && ompApprovalDraftingRe.firstMatch(in: hints, range: NSRange(hints.startIndex..., in: hints)) != nil
+                && choices[cursor].kind == .deny
+            var options: [Option]
+            var finalCursor: Int?
+            if strict || draftingDeny {
+                let onceLabel = choices.first { $0.label == "Approve" || $0.label == "Approve Once" }?.label ?? "Approve"
+                let denyLabel = choices[choices.count - 1].label
+                let denyKey = draftingDeny ? "enter" : "esc"
+                options = [
+                    Option(number: "1", label: onceLabel, selected: false, keys: [["ctrl+q"]]),
+                    Option(number: "2", label: denyLabel, selected: false, keys: [[denyKey]]),
+                ]
+                finalCursor = nil
+            } else {
+                options = choices.enumerated().map { idx, c in
+                    Option(number: String(idx + 1), label: c.label, selected: c.selected, checked: c.checked)
+                }
+                finalCursor = cursor
+            }
+            var p = PendingPrompt(question: title.isEmpty ? "Approve this action?" : title, options: options)
+            p.cursor = finalCursor
+            p.bare = true
+            p.cancel = true
+            p.hints = hints
+            if !details.isEmpty {
+                p.context = ompApprovalContext(details)
+            }
+            return (p, hintIdx)
+        }
+        return nil
+    }
+
+    private static func ompApprovalContext(_ details: [String]) -> Context {
+        var cmd: String?
+        var cmdCount = 0
+        var detail: [String] = []
+        var notes: [String] = []
+        var canExtract = true
+        for d in details {
+            if d.hasPrefix("Command: ") {
+                let rest = String(d.dropFirst("Command: ".count)).trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty {
+                    cmd = rest
+                    cmdCount += 1
+                    continue
+                }
+            } else if d.hasPrefix("Reason: ") {
+                let rest = String(d.dropFirst("Reason: ".count)).trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty {
+                    notes.append(rest)
+                    continue
+                }
+            } else if d.hasPrefix("Origin: ") {
+                detail.append(d)
+                continue
+            }
+            canExtract = false
+            break
+        }
+        if canExtract, cmdCount == 1, let cmd {
+            return Context(title: "", detail: detail, command: cmd, notes: notes)
+        }
+        return Context(title: "", raw: details.joined(separator: "\n"))
+    }
 }
 
 /// omp's /switch (and alt+p) opens a framed sheet at the bottom of the pane,

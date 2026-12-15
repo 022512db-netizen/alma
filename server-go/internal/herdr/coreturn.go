@@ -456,6 +456,9 @@ func runeLen(s string) int {
 // screen is a choice drawn without numbers, waiting for a key.
 func ShowsChoice(screen string) bool {
 	raw := crlf.Split(screen, -1)
+	if OmpApprovalRow(raw) >= 0 {
+		return true
+	}
 	hint := -1
 	for i, seen := len(raw)-1, 0; i >= 0 && seen < 6; i-- {
 		t := strings.TrimFunc(raw[i], isFrame)

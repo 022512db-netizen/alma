@@ -1,0 +1,16 @@
+╭─ Allow tool: write ──────────────────────────────────────────────────────────╮
+│ Path: ~/src/app.ts · Content: const x = 1; …                                 │
+│ Folder: ~/src — 3 entries (1 folder, 2 files)                                │
+│   - sub/                                                                     │
+│   - app.ts                                                                   │
+│   - util.ts                                                                  │
+│   ☐ Remember across sessions                                                 │
+│   Approve Directory: ~/src                                                   │
+│   Approve File                                                               │
+│ ❯ Approve Once                                                               │
+│   Deny                                                                       │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny … │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ π > ◕ xhigh > …/src
+╰─

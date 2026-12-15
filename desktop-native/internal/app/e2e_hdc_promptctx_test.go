@@ -124,3 +124,47 @@ func TestE2EHdcPromptRaw(t *testing.T) {
 	e.idle(900 * time.Millisecond)
 	shot(t, tt, "promptctx-raw-light")
 }
+
+func hdcOmpApprovalScreen(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "herdr", "testdata", "omp-approval-screens", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// omp's boxed tool-approval dialog (e.g. "╭─ Allow tool: bash ──╮"): must show
+// the clean header, extracted command, choices, and hints without box borders or
+// transcript bleed from above.
+func TestE2EHdcPromptOmpApproval(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		scheme := map[bool]string{false: "light", true: "dark"}[dark]
+		t.Run(scheme, func(t *testing.T) {
+			e := hdcPromptSetup(t, dark, hdcOmpApprovalScreen(t, "bash-screenshot.txt"))
+			tt := e.tt
+			e.until(t, "omp approval banner", func() bool { return tt.HasText("Allow tool: bash") })
+			for _, want := range []string{
+				"Allow tool: bash",
+				"Command",
+				`git log -n 15 --oneline; echo "---"; ls -la`,
+				"Approve",
+				"Approve bash for this session",
+				"Deny",
+				"↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer",
+			} {
+				if !tt.HasText(want) {
+					t.Fatalf("%q not shown; texts: %q", want, tt.Texts())
+				}
+			}
+			for _, bad := range []string{"╭", "╰", "├", "│", "SHADOW:", "Checking recent git"} {
+				if hdcHasTextPart(tt.Texts(), bad) {
+					t.Fatalf("garbled fragment %q leaked into prompt card; texts: %q", bad, tt.Texts())
+				}
+			}
+			tt.Move(640, 5)
+			e.idle(900 * time.Millisecond)
+			shot(t, tt, "promptctx-omp-approval-"+scheme)
+		})
+	}
+}

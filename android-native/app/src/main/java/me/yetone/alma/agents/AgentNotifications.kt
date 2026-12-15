@@ -152,7 +152,8 @@ object AgentNotifications {
                     if (model.snapshot.pane(pane.id)?.agentStatus != AgentStatus.Blocked) return@launch
                     val prompt = screen?.let { PendingPrompt.parse(it) }
                     val what = prompt?.question?.trim()?.takeIf { it.isNotEmpty() } ?: "Needs your input"
-                    post(model, pane, what, screen.takeIf { prompt?.options?.any { it.number == "1" && it.label.startsWith("Yes") } == true }, ring)
+                    val canAct = prompt != null && notificationKeys(true, prompt, prompt) != null && notificationKeys(false, prompt, prompt) != null
+                    post(model, pane, what, screen.takeIf { canAct }, ring)
                 }
             } else {
                 post(model, pane, "Finished", null, ring)
@@ -265,9 +266,13 @@ object AgentNotifications {
      *  question the notification showed (`seen`); null otherwise. */
     fun notificationKeys(allow: Boolean, seen: PendingPrompt, now: PendingPrompt): List<String>? {
         if (!now.isSameQuestion(seen)) return null
-        val index = if (allow) now.options.indexOfFirst { it.number == "1" && it.label.startsWith("Yes") }
-        else now.options.indexOfFirst { it.label.startsWith("No") }
+        val index = if (allow) now.options.indexOfFirst {
+            (it.number == "1" && it.label.startsWith("Yes")) || it.label == "Approve" || it.label == "Approve Once"
+        }
+        else now.options.indexOfFirst { it.label.startsWith("No") || it.label == "Deny" || it.label.startsWith("Deny ") }
         if (index < 0) return null
+        val keys = now.options[index].keys
+        if (keys != null && keys.size == 1) return keys[0]
         val steps = now.steps(now.row(index)) ?: return null
         return List(kotlin.math.abs(steps)) { if (steps < 0) "up" else "down" } + "enter"
     }

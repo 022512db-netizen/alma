@@ -42,7 +42,7 @@ var (
 // 2026-11-25).
 func ScreenDialog(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
-	if agyApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil {
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != nil {
 		return true
 	}
 	h := hintRow(lines)
@@ -60,8 +60,8 @@ func ScreenDialog(screen string) bool {
 // queued messages" while a message waits for the turn to end (agy 1.5.25).
 func InputBoxShows(screen string) bool {
 	lines := blankHcNotes(strings.Split(PromptStripAnsi(screen), "\n"))
-	// agy's approval panel stands over its input box (agyApproval).
-	if agyApprovalRow(lines) >= 0 {
+	// agy's and omp's approval panels stand over their input boxes.
+	if agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 {
 		return false
 	}
 	h := hintRow(lines)
@@ -242,9 +242,16 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 		return ok
 	}
 	// wrapped: row i is the rest of the row above it, wrapped to the
-	// pane's left edge.
+	// pane's left edge. Never absorb a box border or divider row (├────┤).
 	wrapped := func(i int) bool {
 		if col < 2 || i == 0 || blank(i) || blank(i-1) {
+			return false
+		}
+		t := trimFrame(raw[i])
+		if t == "" || allIn(t, "─━═╭╮╰╯├┤┌┐└┘┬┴┼╌┄┈╍▔▁") {
+			return false
+		}
+		if _, ok := ompApprovalTopTitle(t, false); ok {
 			return false
 		}
 		return len([]rune(reLeadSpace.FindString(stripFrameLeft(raw[i])))) == 0 && !isRow(i)
@@ -328,10 +335,17 @@ func parseBareAt(raw []string) (*PendingPrompt, int) {
 	}
 	// The question: the first sentence of the dialog, under its rule, else
 	// the line just above the list; the lines between say what it is about.
+	// A titled box top border (╭─ Title ───╮) ends the dialog and supplies its title.
 	var above []string
 	for i := first - 1; i >= 0 && first-i <= 14; i-- {
 		t := trimFrame(raw[i])
-		if t != "" && allIn(t, "─━═╭╮╰╯▔▁") {
+		if t != "" && allIn(t, "─━═╭╮╰╯├┤┌┐└┘▔▁") {
+			break
+		}
+		if title, ok := ompApprovalTopTitle(t, false); ok {
+			if title != "" {
+				above = append([]string{title}, above...)
+			}
 			break
 		}
 		above = append([]string{t}, above...)

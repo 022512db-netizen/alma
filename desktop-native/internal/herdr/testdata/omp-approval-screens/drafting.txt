@@ -1,0 +1,9 @@
+╭─ Allow tool: bash ───────────────────────────────────────────────────╮
+│ Command: git push --force                                            │
+│   Approve                                                            │
+│ ❯ Deny and send message                                              │
+├──────────────────────────────────────────────────────────────────────┤
+│ ⏎ deny and send · ⌃⏎/⌃Q approve · ⎋ deny                             │
+╰──────────────────────────────────────────────────────────────────────╯
+ π > ◕ xhigh > …/alma
+╰─ use --force-with-lease instead

@@ -515,7 +515,12 @@ data class PendingPrompt(
         val b = cb?.command?.let { flat(it) }
         if (ca != null && cb != null && !a.isNullOrEmpty() && !b.isNullOrEmpty()) {
             fun endOnly(c: Context) = c.clipped && !c.fromCall
-            if (endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall) return a.contains(b) || b.contains(a)
+            if (endOnly(ca) || endOnly(cb) || ca.fromCall != cb.fromCall) {
+                fun trimEllipsis(s: String) = s.removeSuffix("…").removeSuffix("...")
+                val ta = trimEllipsis(a)
+                val tb = trimEllipsis(b)
+                return ta.isNotEmpty() && tb.isNotEmpty() && (ta.contains(tb) || tb.contains(ta))
+            }
             return a == b
         }
         val ra = ca?.raw
@@ -592,7 +597,7 @@ data class PendingPrompt(
         // Compared without spaces, since the screen wraps it; a command taller
         // than the screen shows only its end, so it is found inside the call's.
         val ctx = context
-        val seen = ctx?.command?.let(::bare)?.let(::codePoints)
+        val seen = ctx?.command?.removeSuffix("…")?.removeSuffix("...")?.let(::bare)?.let(::codePoints)
         if (ctx != null && !seen.isNullOrEmpty()) {
             for (call in calls.asReversed()) {
                 if (call.name != "Bash") continue
@@ -735,6 +740,7 @@ data class PendingPrompt(
             // screen is kept.
             var whole = blankHcNotes(screen.split("\n"))
             agyApproval(whole)?.let { return it }
+            ompApproval(whole)?.let { return it }
             ompSwitchSheet(whole)?.let { return it }
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
@@ -969,8 +975,8 @@ data class PendingPrompt(
          *  herdr.InputBoxShows. */
         fun inputBoxShows(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
-            // agy's approval panel stands over its input box ([agyApproval]).
-            if (agyApprovalRow(lines) >= 0) return false
+            // agy's and omp's approval panels stand over their input boxes.
+            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return false
             var h = hintRow(lines)
             if (h < 0) {
                 val last = lines.indexOfLast { trimFrame(it).isNotEmpty() }
@@ -1061,9 +1067,13 @@ data class PendingPrompt(
                 if (k != null) return text.substring(k.range.last + 1).trim() to true
                 return text.trim() to false
             }
-            /** Row i is the rest of the row above it, wrapped to the pane's edge. */
+            /** Row i is the rest of the row above it, wrapped to the pane's edge.
+             *  Never absorb a box border or divider row (`├────┤`). */
             fun wrapped(i: Int): Boolean {
                 if (col < 2 || i == 0 || blank(i) || blank(i - 1)) return false
+                val t = trimFrame(raw[i])
+                if (t.isEmpty() || allIn(t, "─━═╭╮╰╯├┤┌┐└┘┬┴┼╌┄┈╍▔▁")) return false
+                if (ompApprovalTopTitle(t, ascii = false) != null) return false
                 return lead(stripFrameLeft(raw[i])) == 0 && row(i) == null
             }
             // The rows level with the cursor's, blank lines between them allowed.
@@ -1109,11 +1119,17 @@ data class PendingPrompt(
             if (options.size < 2) return null
             // The question: the dialog's first sentence under its rule, else
             // the line just above the list; the lines between say what it is about.
+            // A titled box top border (`╭─ Title ───╮`) ends the dialog and supplies its title.
             val above = ArrayList<String>()
             i = first - 1
             while (i >= 0 && first - i <= 14) {
                 val t = trimFrame(raw[i])
-                if (t.isNotEmpty() && allIn(t, "─━═╭╮╰╯▔▁")) break
+                if (t.isNotEmpty() && allIn(t, "─━═╭╮╰╯├┤┌┐└┘▔▁")) break
+                val title = ompApprovalTopTitle(t, ascii = false)
+                if (title != null) {
+                    if (title.isNotEmpty()) above.add(0, title)
+                    break
+                }
                 above.add(0, t)
                 i -= 1
             }
@@ -1161,7 +1177,7 @@ data class PendingPrompt(
          *  herdr.ScreenDialog. */
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
-            if (agyApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null) return true
+            if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null) return true
             val h = hintRow(lines)
             // Keys above the input box are the transcript's: a dialog takes its place.
             return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -1261,6 +1277,240 @@ data class PendingPrompt(
                 if (m != null) Context(m.groupValues[1], command = m.groupValues[2]) else Context("", detail = body.toList())
             }
             return PendingPrompt(question ?: "Approve this action?", agyApprovalOptions, context = context)
+        }
+
+        private val ompApprovalTopUni = Regex("""^[╭┌]─\s*(.*?)\s*─+[╮┐]$""")
+        private val ompApprovalTopAscii = Regex("""^\+-\s*(.*?)\s*-+\+$""")
+        private val ompApprovalHints = Regex("""(?i)(?:\bchoose\b.*\bselect\b|\bdeny and send\b|\bapprove\b.*\bdeny\b|\bapprove\s*·)""")
+        private val ompApprovalSelect = Regex("""(?i)\b(?:choose|select|deny and send)\b""")
+        private val ompApprovalDrafting = Regex("""(?i)\bdeny and send\b""")
+        private val ompApprovalCursor = Regex("""^([❯›→▶➤>]|\uf054)\s+(\S.*)$""")
+        private val ompApprovalRemember = Regex("""^(?:(☐|\[ \]|\uf096)|(☑|▣|\[[xX]\]|\uf14a))\s+(Rem\S*.*)$""")
+        private val ompApprovalApprove = Regex("""^(?:Always\s+)?Approve(?:\b|…|\.\.\.|$)""")
+        private val ompApprovalDeny = Regex("""^Deny(?:\b|…|\.\.\.|$)""")
+
+        private enum class OmpChoiceKind { Approve, Remember, Deny }
+        private data class OmpChoiceRow(val kind: OmpChoiceKind, val label: String, val selected: Boolean, val checked: Boolean? = null)
+
+        private fun isOmpApprovalBottom(t: String): Pair<Boolean, Boolean> {
+            if (codePointLen(t) < 6) return false to false
+            if (t.startsWith("╰") && t.endsWith("╯")) return false to allIn(t.substring(1, t.length - 1), "─")
+            if (t.startsWith("└") && t.endsWith("┘")) return false to allIn(t.substring(1, t.length - 1), "─")
+            if (t.startsWith("+") && t.endsWith("+")) return true to allIn(t.substring(1, t.length - 1), "-")
+            return false to false
+        }
+
+        private fun isOmpApprovalRule(t: String, ascii: Boolean): Boolean {
+            if (codePointLen(t) < 6) return false
+            if (ascii) return t.startsWith("+") && t.endsWith("+") && allIn(t.substring(1, t.length - 1), "-")
+            return t.startsWith("├") && t.endsWith("┤") && allIn(t.substring(1, t.length - 1), "─")
+        }
+
+        private fun ompApprovalInner(line: String, ascii: Boolean): String? {
+            val t = line.trim()
+            val v = if (ascii) '|' else '│'
+            if (t.length < 2 || t.first() != v || t.last() != v) return null
+            var s = t.substring(1, t.length - 1)
+            if (s.startsWith(' ')) s = s.substring(1)
+            if (s.endsWith(' ')) s = s.substring(0, s.length - 1)
+            return s
+        }
+
+        internal fun ompApprovalTopTitle(line: String, ascii: Boolean): String? {
+            val t = line.trim()
+            if (codePointLen(t) < 6) return null
+            if (ascii) {
+                val m = ompApprovalTopAscii.matchEntire(t) ?: return null
+                return m.groupValues[1].trim()
+            }
+            if (!((t.startsWith("╭") && t.endsWith("╮")) || (t.startsWith("┌") && t.endsWith("┐")))) return null
+            val m = ompApprovalTopUni.matchEntire(t) ?: return null
+            return m.groupValues[1].trim()
+        }
+
+        private fun parseOmpApprovalChoice(inner: String): OmpChoiceRow? {
+            val s = inner.trimEnd { it == ' ' || it == '\t' }
+            val selected: Boolean
+            val rest: String
+            val cm = ompApprovalCursor.matchEntire(s)
+            if (cm != null) {
+                selected = true
+                rest = cm.groupValues[2].trim()
+            } else if (s.startsWith("  ") && s.length > 2 && s[2] != ' ' && s[2] != '\t') {
+                selected = false
+                rest = s.substring(2).trim()
+            } else {
+                return null
+            }
+            if (ompApprovalDeny.containsMatchIn(rest)) return OmpChoiceRow(OmpChoiceKind.Deny, rest, selected)
+            if (ompApprovalApprove.containsMatchIn(rest)) return OmpChoiceRow(OmpChoiceKind.Approve, rest, selected)
+            val rm = ompApprovalRemember.matchEntire(rest)
+            if (rm != null) return OmpChoiceRow(OmpChoiceKind.Remember, rm.groupValues[3].trim(), selected, rm.groups[2] != null)
+            return null
+        }
+
+        private fun extractOmpApprovalChoices(rawInner: List<String>): List<OmpChoiceRow>? {
+            var k = rawInner.size - 1
+            if (k < 1) return null
+            val deny = parseOmpApprovalChoice(rawInner[k]) ?: return null
+            if (deny.kind != OmpChoiceKind.Deny) return null
+            val rev = mutableListOf(deny)
+            k--
+            val c = parseOmpApprovalChoice(rawInner[k]) ?: return null
+            if (c.kind != OmpChoiceKind.Approve) return null
+            var once = c
+            if (c.label != "Approve" && c.label != "Approve Once") {
+                rev.add(c)
+                k--
+                if (k < 0) return null
+                val prev = parseOmpApprovalChoice(rawInner[k]) ?: return null
+                if (prev.kind != OmpChoiceKind.Approve || (prev.label != "Approve" && prev.label != "Approve Once")) return null
+                once = prev
+            }
+            rev.add(once)
+            k--
+            if (once.label == "Approve Once") {
+                while (k >= 0) {
+                    val g = parseOmpApprovalChoice(rawInner[k]) ?: break
+                    if (g.kind == OmpChoiceKind.Remember) {
+                        rev.add(g)
+                        break
+                    }
+                    if (g.kind == OmpChoiceKind.Approve) {
+                        rev.add(g)
+                        k--
+                        continue
+                    }
+                    break
+                }
+            }
+            val choices = rev.asReversed()
+            return if (choices.size >= 2) choices else null
+        }
+
+        private fun ompApprovalContext(details: List<String>): Context {
+            var cmd: String? = null
+            var cmdCount = 0
+            val detail = mutableListOf<String>()
+            val notes = mutableListOf<String>()
+            var canExtract = true
+            for (d in details) {
+                when {
+                    d.startsWith("Command: ") && d.removePrefix("Command: ").trim().isNotEmpty() -> {
+                        cmd = d.removePrefix("Command: ").trim()
+                        cmdCount++
+                    }
+                    d.startsWith("Reason: ") && d.removePrefix("Reason: ").trim().isNotEmpty() -> {
+                        notes.add(d.removePrefix("Reason: ").trim())
+                    }
+                    d.startsWith("Origin: ") -> detail.add(d)
+                    else -> {
+                        canExtract = false
+                        break
+                    }
+                }
+            }
+            if (canExtract && cmdCount == 1 && cmd != null) {
+                return Context("", detail = detail.toList(), command = cmd, notes = notes.toList())
+            }
+            return Context("", raw = details.joinToString("\n"))
+        }
+
+        /** omp (oh-my-pi) draws tool-approval prompts in a framed box docked
+         *  above its composer. Port of desktop-native's `ompApproval`. */
+        fun ompApprovalRow(lines: List<String>): Int = parseOmpApproval(lines)?.second ?: -1
+
+        fun ompApproval(lines: List<String>): PendingPrompt? = parseOmpApproval(lines)?.first
+
+        private fun parseOmpApproval(lines: List<String>): Pair<PendingPrompt, Int>? {
+            var nonBlank = 0
+            for (bottom in lines.size - 1 downTo 0) {
+                if (nonBlank >= 16) break
+                val t = lines[bottom].trim()
+                if (t.isEmpty()) continue
+                nonBlank++
+                val (ascii, ok) = isOmpApprovalBottom(t)
+                if (!ok || bottom < 5) continue
+                val hintIdx = bottom - 1
+                val hintInner = ompApprovalInner(lines[hintIdx], ascii) ?: continue
+                val hints = hintInner.trim()
+                if (!ompApprovalHints.containsMatchIn(hints)) continue
+                val ruleIdx = bottom - 2
+                if (!isOmpApprovalRule(lines[ruleIdx].trim(), ascii)) continue
+                var top = -1
+                var title = ""
+                var i = ruleIdx - 1
+                while (i >= 0 && ruleIdx - i <= 32) {
+                    val tt = ompApprovalTopTitle(lines[i], ascii)
+                    if (tt != null) {
+                        top = i
+                        title = tt
+                        break
+                    }
+                    if (ompApprovalInner(lines[i], ascii) == null) break
+                    i--
+                }
+                if (top < 0 || ruleIdx - top - 1 < 2) continue
+                val rawInner = ArrayList<String>(ruleIdx - top - 1)
+                var valid = true
+                for (r in top + 1 until ruleIdx) {
+                    val inner = ompApprovalInner(lines[r], ascii)
+                    if (inner == null) { valid = false; break }
+                    rawInner.add(inner)
+                }
+                if (!valid) continue
+                val choices = extractOmpApprovalChoices(rawInner) ?: continue
+                var cursor = -1
+                var cursorCount = 0
+                for ((idx, c) in choices.withIndex()) {
+                    if (c.selected) {
+                        cursor = idx
+                        cursorCount++
+                    }
+                }
+                if (cursorCount != 1) continue
+
+                val choiceStart = rawInner.size - choices.size
+                var detailRaw: List<String> = rawInner.subList(0, choiceStart)
+                if (detailRaw.size == 8 &&
+                    detailRaw.all { it.endsWith("█") || it.endsWith("│") } &&
+                    detailRaw.any { it.endsWith("█") }
+                ) {
+                    detailRaw = detailRaw.map { it.dropLast(1) }
+                }
+                val details = detailRaw.map { it.trimEnd { c -> c == ' ' || c == '\t' } }.toMutableList()
+                while (details.firstOrNull()?.isBlank() == true) details.removeAt(0)
+                while (details.lastOrNull()?.isBlank() == true) details.removeAt(details.size - 1)
+
+                val strict = !ompApprovalSelect.containsMatchIn(hints)
+                val draftingDeny = !strict && ompApprovalDrafting.containsMatchIn(hints) && choices[cursor].kind == OmpChoiceKind.Deny
+                val options: List<Option>
+                val finalCursor: Int?
+                if (strict || draftingDeny) {
+                    val onceLabel = choices.firstOrNull { it.label == "Approve" || it.label == "Approve Once" }?.label ?: "Approve"
+                    val denyLabel = choices.last().label
+                    val denyKey = if (draftingDeny) "enter" else "esc"
+                    options = listOf(
+                        Option("1", onceLabel, selected = false, keys = listOf(listOf("ctrl+q"))),
+                        Option("2", denyLabel, selected = false, keys = listOf(listOf(denyKey))),
+                    )
+                    finalCursor = null
+                } else {
+                    options = choices.mapIndexed { idx, c -> Option((idx + 1).toString(), c.label, c.selected, c.checked) }
+                    finalCursor = cursor
+                }
+                val prompt = PendingPrompt(
+                    question = title.ifEmpty { "Approve this action?" },
+                    options = options,
+                    context = if (details.isEmpty()) null else ompApprovalContext(details),
+                    cursor = finalCursor,
+                    bare = true,
+                    cancel = true,
+                    hints = hints,
+                )
+                return prompt to hintIdx
+            }
+            return null
         }
 
         /** omp's /switch (and alt+p) opens a framed sheet at the bottom of
@@ -1671,27 +1921,39 @@ data class PendingPrompt(
         }
 
         /** The display column of a vertical divider that most rows cross with
-         *  text on its left, such as a side panel's edge. A box's left edge has
-         *  nothing before it, so it never counts; its right edge may, and
-         *  cutting there only drops the frame. */
+         *  content on both its left and right (such as a side panel's edge),
+         *  never a box's right border or internal scroll bar. */
         fun dividerColumn(lines: List<String>): Int? {
-            val counts = HashMap<Int, Int>()
+            val hits = HashMap<Int, Int>()
+            val texted = HashMap<Int, Int>()
+            val righted = HashMap<Int, Int>()
             var rows = 0
+            val pending = ArrayList<Int>(4)
             for (line in lines) {
                 if (!line.any { !it.isWhitespace() }) continue
                 rows += 1
                 var col = 0
                 var text = false
+                pending.clear()
                 for (ch in graphemes(line)) {
                     if (ch in bars) {
-                        if (text) counts[col] = (counts[col] ?: 0) + 1
+                        if (col > 0) {
+                            hits[col] = (hits[col] ?: 0) + 1
+                            pending.add(col)
+                        }
+                        if (text) texted[col] = (texted[col] ?: 0) + 1
                     } else if (!ch.isBlank()) {
                         text = true
+                        for (pc in pending) righted[pc] = (righted[pc] ?: 0) + 1
+                        pending.clear()
                     }
                     col += TerminalCells.width(ch)
                 }
             }
-            val top = counts.entries.maxByOrNull { it.value } ?: return null
+            val top = hits.entries
+                .filter { (texted[it.key] ?: 0) >= 2 && (righted[it.key] ?: 0) >= 2 }
+                .maxWithOrNull(compareBy<Map.Entry<Int, Int>> { it.value }.thenByDescending { it.key })
+                ?: return null
             if (rows < 4 || top.value * 2 < rows) return null
             return top.key
         }

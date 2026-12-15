@@ -36,9 +36,10 @@ extension AgentsModel {
     nonisolated static func notificationKeys(allow: Bool, seen: PendingPrompt, now: PendingPrompt) -> [String]? {
         guard now.isSameQuestion(as: seen) else { return nil }
         let index = allow
-            ? now.options.firstIndex { $0.number == "1" && $0.label.hasPrefix("Yes") }
-            : now.options.firstIndex { $0.label.hasPrefix("No") }
+            ? now.options.firstIndex { ($0.number == "1" && $0.label.hasPrefix("Yes")) || $0.label == "Approve" || $0.label == "Approve Once" }
+            : now.options.firstIndex { $0.label.hasPrefix("No") || $0.label == "Deny" || $0.label.hasPrefix("Deny ") }
         guard let index else { return nil }
+        if let keys = now.options[index].keys, keys.count == 1 { return keys[0] }
         guard let steps = now.steps(to: now.row(ofOption: index)) else { return nil }
         return Array(repeating: steps < 0 ? "up" : "down", count: abs(steps)) + ["enter"]
     }

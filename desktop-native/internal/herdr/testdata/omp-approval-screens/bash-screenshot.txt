@@ -1,0 +1,18 @@
+⚠ Grep: Popover|Overlay|Menu|DropDown|Dropdown|Shadow\( in desktop-native/internal/app 95 matches · 20 files · truncated
+└─ ... 95 more matches
+Grep timed out after 30s; narrow paths or pattern, or scope with `glob` first
+╭─── Checking recent git commits and repo directories ───────────────────────────────────╮
+│ git log -n 15 --oneline; echo "---"; ls -la                                            │
+╰─── elapsed 3.0s ───────────────────────────────────────────────────────────────────────╯
+⟳ Checking recent git commits and repo directories
+  SHADOW: Fix background shadow black flas
+╭─ Allow tool: bash ─────────────────────────────────────────────────────────────────────╮
+│ Command: git log -n 15 --oneline; echo "---"; ls -la                                   │
+│ ❯ Approve                                                                              │
+│   Approve bash for this session                                                        │
+│   Deny                                                                                 │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details · type to deny and steer   │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+ π > ◕ xhigh > …/alma > ⑂ main ▶─12%┃─1M─
+╰─

@@ -86,6 +86,7 @@ type promptOption struct {
 	label    string
 	selected bool
 	checked  *bool
+	keys     [][]string
 }
 
 type promptContext struct {
@@ -141,6 +142,13 @@ func (p *pendingPrompt) json() *jsonx.Object {
 			x.Set("checked", *op.checked)
 		} else {
 			x.Set("checked", nil)
+		}
+		if len(op.keys) > 0 {
+			ks := make([]any, len(op.keys))
+			for j, grp := range op.keys {
+				ks[j] = strs(grp)
+			}
+			x.Set("keys", ks)
 		}
 		opts[i] = x
 	}
@@ -373,11 +381,14 @@ func cellWidth(ch string) int {
 }
 
 // dividerColumn is the display column of a vertical divider most rows
-// cross with text on its left; -1 for none.
+// cross with content on both its left and right; -1 for none.
 func dividerColumn(lines []string) int {
-	counts := map[int]int{}
+	hits := map[int]int{}
+	texted := map[int]int{}
+	righted := map[int]int{}
 	var order []int
 	rows := 0
+	var pendingBuf [4]int
 	for _, line := range lines {
 		if !hasNonSpace(line) {
 			continue
@@ -385,24 +396,33 @@ func dividerColumn(lines []string) int {
 		rows++
 		col := 0
 		text := false
+		pending := pendingBuf[:0]
 		for _, ch := range graphemes(line) {
 			if ch == "│" || ch == "┃" || ch == "║" {
-				if text {
-					if _, ok := counts[col]; !ok {
+				if col > 0 {
+					if _, ok := hits[col]; !ok {
 						order = append(order, col)
 					}
-					counts[col]++
+					hits[col]++
+					pending = append(pending, col)
+				}
+				if text {
+					texted[col]++
 				}
 			} else if hasNonSpace(ch) {
 				text = true
+				for _, pc := range pending {
+					righted[pc]++
+				}
+				pending = pending[:0]
 			}
 			col += cellWidth(ch)
 		}
 	}
 	top, topN := -1, 0
 	for _, c := range order {
-		if top < 0 || counts[c] > topN {
-			top, topN = c, counts[c]
+		if texted[c] >= 2 && righted[c] >= 2 && (top < 0 || hits[c] > topN || (hits[c] == topN && c < top)) {
+			top, topN = c, hits[c]
 		}
 	}
 	if rows < 4 || top < 0 || topN*2 < rows {
@@ -429,7 +449,10 @@ func prefixColumns(line string, columns int) string {
 func parsePrompt(screen string) *pendingPrompt {
 	// The choices are among the last 40 rows; what they are about may reach
 	// the top of the screen (a long command), so the whole screen is kept.
-	whole := strings.Split(screen, "\n")
+	whole := BlankHcNotes(strings.Split(screen, "\n"))
+	if p := ompApproval(whole); p != nil {
+		return p
+	}
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	if d := dividerColumn(raw); d >= 0 {
@@ -998,6 +1021,13 @@ func answerSteps(p *pendingPrompt, option int, text *string, submit bool) ([]ans
 	}
 	i := n - 1
 	opt := p.options[i]
+	if len(opt.keys) > 0 {
+		out := make([]answerStep, len(opt.keys))
+		for j, ks := range opt.keys {
+			out[j] = answerStep{keys: ks}
+		}
+		return out, ""
+	}
 	steps, ok := stepsTo(p, rowOfOption(p, i))
 	if isFreeText(p, i) {
 		words := ""

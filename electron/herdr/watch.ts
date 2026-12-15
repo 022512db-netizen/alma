@@ -524,6 +524,7 @@ export function answerSteps(p: PendingPrompt, choice: { option?: number; text?: 
     if (!n || n < 1 || n > p.options.length) return `pick an option from 1 to ${p.options.length}`;
     const i = n - 1;
     const option = p.options[i];
+    if (option.keys?.length) return option.keys.map(keys => ({ keys }));
     const steps = stepsTo(p, rowOfOption(p, i));
     if (isFreeText(p, i)) {
         const words = (choice.text ?? '').trim();

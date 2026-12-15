@@ -1,0 +1,9 @@
++- Allow tool: bash ---------------------------------------------------+
+| Command: ls -la                                                      |
+| > Approve                                                            |
+|   Approve bash for this session                                      |
+|   Deny                                                               |
++----------------------------------------------------------------------+
+| Up/Down choose · Enter select · Ctrl+Enter/Ctrl+Q approve · Esc deny |
++----------------------------------------------------------------------+
+ >

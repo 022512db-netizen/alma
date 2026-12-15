@@ -238,6 +238,9 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if p := agyApproval(whole); p != nil {
 		return p
 	}
+	if p := ompApproval(whole); p != nil {
+		return p
+	}
 	if p := ompSwitchSheet(whole); p != nil {
 		return p
 	}
@@ -534,12 +537,15 @@ func chatItoa(n int) string {
 	return string(rune('0'+n/10)) + string(rune('0'+n%10))
 }
 
-// DividerColumn is dividerColumn.
+// DividerColumn is dividerColumn: a vertical divider with content on both its
+// left and right (a side panel's edge), never a box's right border or scroll bar.
 func DividerColumn(lines []string) (int, bool) {
 	hits := map[int]int{}
 	texted := map[int]int{}
+	righted := map[int]int{}
 	order := []int{}
 	rows := 0
+	var pendingBuf [4]int
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -547,6 +553,7 @@ func DividerColumn(lines []string) (int, bool) {
 		rows++
 		col := 0
 		text := false
+		pending := pendingBuf[:0]
 		for _, ch := range promptGraphemes(line) {
 			if ch == "│" || ch == "┃" || ch == "║" {
 				if col > 0 {
@@ -554,19 +561,24 @@ func DividerColumn(lines []string) (int, bool) {
 						order = append(order, col)
 					}
 					hits[col]++
+					pending = append(pending, col)
 				}
 				if text {
 					texted[col]++
 				}
 			} else if strings.TrimSpace(ch) != "" {
 				text = true
+				for _, pc := range pending {
+					righted[pc]++
+				}
+				pending = pending[:0]
 			}
 			col += promptCellWidth(ch)
 		}
 	}
 	top, topN := -1, 0
 	for _, c := range order {
-		if texted[c] >= 2 && (hits[c] > topN || hits[c] == topN && c < top) {
+		if texted[c] >= 2 && righted[c] >= 2 && (hits[c] > topN || hits[c] == topN && c < top) {
 			top, topN = c, hits[c]
 		}
 	}

@@ -1317,3 +1317,72 @@ final class GrokAndWorkspaceMachineTests: XCTestCase {
         XCTAssertEqual(p.context?.detail.first, "/private/tmp/alma")
     }
 }
+
+final class OmpApprovalTests: XCTestCase {
+    private func fixture(_ name: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/omp-approval-screens/\(name)")
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    func testOmpApprovalFixturesAndAlign() throws {
+        let shot = try fixture("bash-screenshot.txt")
+        XCTAssertTrue(PendingPrompt.screenDialog(shot))
+        XCTAssertTrue(PendingPrompt.screenAsks(shot))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(shot))
+        let p = try XCTUnwrap(PendingPrompt.parse(shot))
+        XCTAssertEqual(p.question, "Allow tool: bash")
+        XCTAssertTrue(p.bare)
+        XCTAssertTrue(p.cancel)
+        XCTAssertEqual(p.cursor, 0)
+        XCTAssertEqual(p.options.map(\.label), ["Approve", "Approve bash for this session", "Deny"])
+        XCTAssertEqual(p.context?.command, #"git log -n 15 --oneline; echo "---"; ls -la"#)
+        XCTAssertNil(p.context?.raw)
+        XCTAssertNil(PendingPrompt.dividerColumn(shot.components(separatedBy: "\n")))
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: true, seen: p, now: p), ["enter"])
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: false, seen: p, now: p), ["down", "down", "enter"])
+
+        let narrow = try XCTUnwrap(PendingPrompt.parse(try fixture("narrow-bash.txt")))
+        let whole = #"git log -n 15 --oneline; echo "---"; ls -la --color=auto"#
+        let bash = try XCTUnwrap(HerdrToolCall(.object(["id": .string("c1"), "name": .string("Bash"), "input": .object(["command": .string(whole)])])))
+        let aligned = narrow.aligned(with: [bash])
+        XCTAssertEqual(aligned.context?.command, whole)
+        XCTAssertEqual(aligned.context?.fromCall, true)
+        XCTAssertTrue(narrow.isSameSubject(as: aligned))
+
+        let grants = try XCTUnwrap(PendingPrompt.parse(try fixture("grants.txt")))
+        XCTAssertEqual(grants.question, "Allow tool: write")
+        XCTAssertEqual(grants.options.map(\.label), ["Remember across sessions", "Approve Directory: ~/src", "Approve File", "Approve Once", "Deny"])
+        XCTAssertEqual(grants.options[0].checked, false)
+        XCTAssertEqual(grants.cursor, 3)
+
+        let strict = try XCTUnwrap(PendingPrompt.parse(try fixture("strict.txt")))
+        XCTAssertNil(strict.cursor)
+        XCTAssertEqual(strict.keys(of: "1"), [["ctrl+q"]])
+        XCTAssertEqual(strict.keys(of: "2"), [["esc"]])
+        XCTAssertEqual(strict.context?.command, "rm -rf /tmp/test-dir")
+        XCTAssertEqual(strict.context?.notes, ["Critical command pattern matched"])
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: true, seen: strict, now: strict), ["ctrl+q"])
+        XCTAssertEqual(AgentsModel.notificationKeys(allow: false, seen: strict, now: strict), ["esc"])
+
+        let drafting = try XCTUnwrap(PendingPrompt.parse(try fixture("drafting.txt")))
+        XCTAssertNil(drafting.cursor)
+        XCTAssertEqual(drafting.keys(of: "1"), [["ctrl+q"]])
+        XCTAssertEqual(drafting.keys(of: "2"), [["enter"]])
+
+        for name in ["ascii.txt", "nerd.txt"] {
+            let s = try fixture(name)
+            XCTAssertTrue(PendingPrompt.screenDialog(s), name)
+            let parsed = try XCTUnwrap(PendingPrompt.parse(s), name)
+            XCTAssertEqual(parsed.question, "Allow tool: bash", name)
+            XCTAssertEqual(parsed.context?.command, "ls -la", name)
+        }
+
+        let scroll = try XCTUnwrap(PendingPrompt.parse(try fixture("scrollbar.txt")))
+        let raw = try XCTUnwrap(scroll.context?.raw)
+        XCTAssertFalse(raw.contains("█"))
+        XCTAssertFalse(raw.contains("│"))
+        XCTAssertTrue(raw.contains("Command:\n  ✓ step 1 (allowed: rule)"))
+    }
+}

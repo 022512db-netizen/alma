@@ -5,7 +5,7 @@
  * whether the push gets Allow/Deny buttons and what screen it was made on,
  * so the phone can check the question is still there before it answers.
  */
-import { parsePrompt } from '../../shared/lib/herdr/prompt';
+import { ompApprovalRow, parsePrompt } from '../../shared/lib/herdr/prompt';
 
 export interface HerdrPermissionPrompt {
     question: string;
@@ -27,21 +27,34 @@ export function permissionPrompt(screen: string): HerdrPermissionPrompt | null {
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
     const rows = lines.map(inner);
     const yes = rows.findIndex(r => OPTION.exec(r)?.[1] === '1' && /^Yes\b/.test(OPTION.exec(r)?.[2] ?? ''));
-    if (yes <= 0) return null;
     let no = -1;
-    for (let i = yes + 1; i < rows.length; i++) {
-        const m = OPTION.exec(rows[i]);
-        if (!m) break;
-        if (/^No\b/.test(m[2])) no = i;
+    if (yes > 0) {
+        for (let i = yes + 1; i < rows.length; i++) {
+            const m = OPTION.exec(rows[i]);
+            if (!m) break;
+            if (/^No\b/.test(m[2])) no = i;
+        }
     }
-    if (no < 0) return null;
-    const question = rows[yes - 1];
-    if (!question) return null;
-    // As much above the question as fits; the question itself must.
-    const fits = (from: number) => Buffer.byteLength(lines.slice(from).join('\n'), 'utf8') <= SCREEN_MAX;
-    let from = Math.max(0, yes - 20);
-    while (from < yes - 1 && !fits(from)) from++;
-    return fits(from) ? { question, screen: lines.slice(from).join('\n') } : null;
+    if (yes > 0 && no >= 0) {
+        const question = rows[yes - 1];
+        if (!question) return null;
+        // As much above the question as fits; the question itself must.
+        const fits = (from: number) => Buffer.byteLength(lines.slice(from).join('\n'), 'utf8') <= SCREEN_MAX;
+        let from = Math.max(0, yes - 20);
+        while (from < yes - 1 && !fits(from)) from++;
+        return fits(from) ? { question, screen: lines.slice(from).join('\n') } : null;
+    }
+    const h = ompApprovalRow(lines);
+    if (h < 0) return null;
+    const p = parsePrompt(lines.join('\n'));
+    if (!p?.question) return null;
+    const end = Math.min(lines.length, h + 2);
+    const fits = (k: number) => Buffer.byteLength(lines.slice(k, end).join('\n'), 'utf8') <= SCREEN_MAX;
+    let from = Math.max(0, h - 20);
+    while (from < h && !fits(from)) from++;
+    if (!fits(from)) return null;
+    const slice = lines.slice(from, end).join('\n');
+    return parsePrompt(slice)?.question === p.question ? { question: p.question, screen: slice } : null;
 }
 
 /**

@@ -34,6 +34,26 @@ describe('permissionPrompt', () => {
         expect(Buffer.byteLength(p!.screen, 'utf8')).toBeLessThanOrEqual(1_500);
         expect(p?.screen).toContain('Do you want to proceed?');
     });
+
+    it('finds an omp tool-approval box and drops the composer under it', () => {
+        const omp = [
+            '╭─ Allow tool: bash ─────────────────────────────────────────╮',
+            '│ Command: git log -n 15 --oneline                           │',
+            '│ ❯ Approve                                                  │',
+            '│   Approve bash for this session                            │',
+            '│   Deny                                                     │',
+            '├────────────────────────────────────────────────────────────┤',
+            '│ ↑/↓ choose · ⏎ select · ⌃⏎/⌃Q approve · ⎋ deny · ⌃O details│',
+            '╰────────────────────────────────────────────────────────────╯',
+            ' π > ◕ xhigh > …/alma',
+            '╰─',
+        ].join('\n');
+        const p = permissionPrompt(omp);
+        expect(p?.question).toBe('Allow tool: bash');
+        expect(p?.screen.startsWith('╭─ Allow tool: bash')).toBe(true);
+        expect(p?.screen.endsWith('╯')).toBe(true);
+        expect(p?.screen).not.toContain('xhigh');
+    });
 });
 
 describe('trustPrompt', () => {

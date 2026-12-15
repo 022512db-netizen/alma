@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -202,5 +203,69 @@ cancel
         assertNull(PendingPrompt.parse(screen))
         val dialog = listOf("⣿ Working...", rule, " Allow this?", " → Yes", "   No", rule, "  ● [22:47:17] sleep 40 running", rule, " enter select · esc cancel")
         assertTrue(PendingPrompt.screenDialog(dialog.joinToString("\n")))
+    }
+
+    @Test
+    fun ompApprovalCaptured() {
+        val ompDir = File(dir.parentFile, "omp-approval-screens")
+        val shot = File(ompDir, "bash-screenshot.txt").readText()
+        assertTrue(PendingPrompt.screenDialog(shot))
+        assertTrue(PendingPrompt.screenAsks(shot))
+        assertFalse(PendingPrompt.inputBoxShows(shot))
+        assertNull(PendingPrompt.dividerColumn(shot.split("\n")))
+        val p = PendingPrompt.parse(shot)
+        assertNotNull(p)
+        p!!
+        assertTrue(p.bare)
+        assertTrue(p.cancel)
+        assertEquals(0, p.cursor)
+        assertEquals("Allow tool: bash", p.question)
+        assertEquals(listOf("Approve", "Approve bash for this session", "Deny"), p.options.map { it.label })
+        assertEquals("""git log -n 15 --oneline; echo "---"; ls -la""", p.context?.command)
+        assertNull(p.context?.raw)
+        assertEquals(listOf("enter"), AgentNotifications.notificationKeys(true, p, p))
+        assertEquals(listOf("down", "down", "enter"), AgentNotifications.notificationKeys(false, p, p))
+
+        val narrow = PendingPrompt.parse(File(ompDir, "narrow-bash.txt").readText())!!
+        val whole = """git log -n 15 --oneline; echo "---"; ls -la --color=auto"""
+        val bash = HerdrToolCall.from(JsonValue.parse("""{"id":"c1","name":"Bash","input":{"command":"git log -n 15 --oneline; echo \"---\"; ls -la --color=auto"}}""")!!)!!
+        val aligned = narrow.aligned(listOf(bash))
+        assertEquals(whole, aligned.context?.command)
+        assertEquals(true, aligned.context?.fromCall)
+        assertTrue(narrow.isSameSubject(aligned))
+
+        val grants = PendingPrompt.parse(File(ompDir, "grants.txt").readText())!!
+        assertEquals("Allow tool: write", grants.question)
+        assertEquals(listOf("Remember across sessions", "Approve Directory: ~/src", "Approve File", "Approve Once", "Deny"), grants.options.map { it.label })
+        assertEquals(false, grants.options[0].checked)
+        assertEquals(3, grants.cursor)
+
+        val strict = PendingPrompt.parse(File(ompDir, "strict.txt").readText())!!
+        assertNull(strict.cursor)
+        assertEquals(listOf(listOf("ctrl+q")), strict.keys("1"))
+        assertEquals(listOf(listOf("esc")), strict.keys("2"))
+        assertEquals("rm -rf /tmp/test-dir", strict.context?.command)
+        assertEquals(listOf("Critical command pattern matched"), strict.context?.notes)
+        assertEquals(listOf("ctrl+q"), AgentNotifications.notificationKeys(true, strict, strict))
+        assertEquals(listOf("esc"), AgentNotifications.notificationKeys(false, strict, strict))
+
+        val drafting = PendingPrompt.parse(File(ompDir, "drafting.txt").readText())!!
+        assertNull(drafting.cursor)
+        assertEquals(listOf(listOf("ctrl+q")), drafting.keys("1"))
+        assertEquals(listOf(listOf("enter")), drafting.keys("2"))
+
+        for (name in listOf("ascii.txt", "nerd.txt")) {
+            val s = File(ompDir, name).readText()
+            assertTrue(name, PendingPrompt.screenDialog(s))
+            val parsed = PendingPrompt.parse(s)!!
+            assertEquals(name, "Allow tool: bash", parsed.question)
+            assertEquals(name, "ls -la", parsed.context?.command)
+        }
+
+        val scroll = PendingPrompt.parse(File(ompDir, "scrollbar.txt").readText())!!
+        val raw = scroll.context?.raw!!
+        assertFalse(raw.contains("█"))
+        assertFalse(raw.contains("│"))
+        assertTrue(raw.contains("Command:\n  ✓ step 1 (allowed: rule)"))
     }
 }

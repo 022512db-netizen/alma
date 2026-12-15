@@ -356,6 +356,17 @@ describe('showsChoice', () => {
         // A dialog in the input box's place still asks.
         expect(showsChoice([...talk.slice(0, 3), rule, ' Allow this?', ' → Yes', '   No', '', ' enter select · esc cancel'].join('\n'))).toBe(true);
     });
+
+    it("sees omp's framed tool-approval dialog across all modes and presets, and ignores quoted <hc> notes", () => {
+        const dir = path.join(__dirname, '../../desktop-native/internal/herdr/testdata/omp-approval-screens');
+        for (const name of ['bash-screenshot.txt', 'narrow-bash.txt', 'grants.txt', 'strict.txt', 'drafting.txt', 'ascii.txt', 'nerd.txt', 'scrollbar.txt']) {
+            const screen = fs.readFileSync(path.join(dir, name), 'utf8');
+            expect(showsChoice(screen), name).toBe(true);
+            expect(waitsOnPerson(screen), name).toBe(true);
+        }
+        const quoted = `<hc from="t7">\n${fs.readFileSync(path.join(dir, 'bash-screenshot.txt'), 'utf8')}</hc>\n π > ◕ xhigh\n╰─\n`;
+        expect(waitsOnPerson(quoted)).toBe(false);
+    });
 });
 
 describe('piTurnRuns', () => {

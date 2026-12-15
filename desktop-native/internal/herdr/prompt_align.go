@@ -106,7 +106,8 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 	// Compared without spaces, since the screen wraps it; a command taller
 	// than the screen shows only its end, so it is found inside the call's.
 	if p.Context != nil && p.Context.Command != nil {
-		seen := []rune(alignBare(*p.Context.Command))
+		rawSeen := strings.TrimSuffix(strings.TrimSuffix(*p.Context.Command, "…"), "...")
+		seen := []rune(alignBare(rawSeen))
 		for k := len(calls) - 1; k >= 0 && len(seen) > 0; k-- {
 			call := calls[k]
 			if call.Name != "Bash" {

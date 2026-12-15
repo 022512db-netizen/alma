@@ -1,0 +1,11 @@
+╭─ Allow tool: bash ───────────────────────────────────────────────────╮
+│ Reason: Critical command pattern matched                             │
+│ Command: rm -rf /tmp/test-dir                                        │
+│ ❯ Approve                                                            │
+│   Approve bash for this session                                      │
+│   Deny                                                               │
+├──────────────────────────────────────────────────────────────────────┤
+│ ⌃⏎/⌃Q approve · ⎋ deny                                               │
+╰──────────────────────────────────────────────────────────────────────╯
+ π > ◕ xhigh > …/alma
+╰─
