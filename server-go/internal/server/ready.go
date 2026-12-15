@@ -46,13 +46,71 @@ const (
 // nodeReadyTimeout bounds a wait for the Node child.
 const nodeReadyTimeout = 30 * time.Second
 
+// earlyReadyCh returns a channel closed once s.early turns true.
+func (s *Server) earlyReadyCh() <-chan struct{} {
+	s.earlyMu.Lock()
+	defer s.earlyMu.Unlock()
+	if s.earlyCh == nil {
+		s.earlyCh = make(chan struct{})
+		if s.early.Load() {
+			close(s.earlyCh)
+		}
+	}
+	return s.earlyCh
+}
+
+// setEarlyReady marks early serving active and wakes any goroutine blocked
+// in goReady before markStartupDone ran.
+func (s *Server) setEarlyReady() {
+	s.earlyMu.Lock()
+	s.early.Store(true)
+	if s.earlyCh == nil {
+		s.earlyCh = make(chan struct{})
+	}
+	select {
+	case <-s.earlyCh:
+	default:
+		close(s.earlyCh)
+	}
+	s.earlyMu.Unlock()
+}
+
 // goReady is waitReady for what Go serves itself: nil at once when the
-// launch serves early, else the wait for Node.
+// launch serves early, else it waits for either early serving to activate
+// (markStartupDone) or the Node child to become ready. Without watching
+// earlyCh, a request that arrived during runStartupSteps (after s.openDB
+// but before markStartupDone) blocked in Child.WaitReady for the full 30s
+// timeout whenever the lazy Node child was never demanded.
 func (s *Server) goReady(ctx context.Context) error {
 	if s.early.Load() {
 		return nil
 	}
-	return s.waitReady(ctx)
+	earlyCh := s.earlyReadyCh()
+	if s.early.Load() {
+		return nil
+	}
+	if s.Child == nil {
+		select {
+		case <-earlyCh:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-earlyCh:
+			cancel()
+		case <-wctx.Done():
+		}
+	}()
+	err := s.waitReady(wctx)
+	if err == nil || s.early.Load() {
+		return nil
+	}
+	return err
 }
 
 // nodeAddr is the Node child's address for the bridge: it waits (bounded)
@@ -114,6 +172,6 @@ func (s *Server) markStartupDone(allDone bool) {
 		s.earlyWhy = "marker not written"
 		return
 	}
-	s.early.Store(true)
+	s.setEarlyReady()
 	log.Printf("[alma-server] startup steps done in Go: serving before Node")
 }

@@ -452,18 +452,26 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 	_ = json.Unmarshal(s["chat"], &chat)
 	_ = json.Unmarshal(s["favoriteModels"], &fav)
 	_ = json.Unmarshal(s["ui"], &hostUI)
-	tm, tmErr := c.ToolModel(a.ctx)
 	a.update(func() {
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
-		if tmErr == nil {
-			a.toolModel, a.toolModelKnown = tm, true
-		}
 		a.rcTakeHostIncognito(chat.IncognitoByDefault)
 		a.rc.hostSelActions, a.rc.hostSelKnown = chat.SelectionActions, true
 		a.rcApplyHostUI(hostUI)
 		a.rcTakeHostEffort(hostUI)
 	})
+	go func() {
+		tm, tmErr := c.ToolModel(a.ctx)
+		if tmErr != nil {
+			return
+		}
+		a.update(func() {
+			if a.client != nil && a.client != c {
+				return
+			}
+			a.toolModel, a.toolModelKnown = tm, true
+		})
+	}()
 }
 
 // rcTakeHostIncognito keeps the host's chat.incognitoByDefault for the

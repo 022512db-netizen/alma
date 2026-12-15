@@ -342,7 +342,14 @@ type Server struct {
 	limitResume *limitResume
 
 	// early: G18d, Go serves without waiting for Node (ready.go).
-	early atomic.Bool
+	early   atomic.Bool
+	earlyMu sync.Mutex
+	earlyCh chan struct{}
+	// nodeReadyOnce: true once the Node child has answered healthy at least
+	// once, so /api/health stays 200 across a subsequent Node restart (G18)
+	// without falsely reporting 200 during initial startup before Go's
+	// startup steps finish (s.early) or Node finishes booting.
+	nodeReadyOnce atomic.Bool
 	// earlyWhy (G371): why early stayed off, a fixed phrase for the boot
 	// wake ("schema left: <step>", "steps off", ...); set before lazyBoot.
 	earlyWhy string
@@ -530,6 +537,7 @@ func New(cfg Config) *Server {
 	cfg.Child.Prime = s.childPrime // G23: what Go stood in for while Node was idle
 	userReady := cfg.Child.OnReady
 	cfg.Child.OnReady = func(port int) {
+		s.nodeReadyOnce.Store(true)
 		s.openDB()
 		if userReady != nil {
 			userReady(port)
@@ -591,7 +599,13 @@ func New(cfg Config) *Server {
 		return s.Bridge.PluginProvidersEmpty(ctx)
 	})
 
-	s.Health = &health.Service{DB: s.DB, Ready: health.Ready(s.Child.Ready, func() bool { return s.DB() != nil }), DataDir: s.cfg.DataDir}
+	s.Health = &health.Service{
+		DB: s.DB,
+		Ready: health.Ready(s.Child.Ready, func() bool {
+			return s.early.Load() || (s.DB() != nil && s.nodeReadyOnce.Load())
+		}),
+		DataDir: s.cfg.DataDir,
+	}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",
 		WaitReady: s.waitReady,

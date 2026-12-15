@@ -1174,6 +1174,8 @@
         "resetSettings": "Reset Settings",
         "more": "More",
         "loadingSettings": "Loading settings...",
+        "loadFailed": "Failed to load settings",
+        "retryLoad": "Retry",
         "tabRenderError": "This settings page failed to load. The error has been reported — please try again or switch to another tab.",
         "interface": "Interface",
         "responseSettings": "Response Settings",

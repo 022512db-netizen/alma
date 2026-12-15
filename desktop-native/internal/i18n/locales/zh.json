@@ -1173,6 +1173,8 @@
         "resetSettings": "重置设置",
         "more": "更多",
         "loadingSettings": "加载设置中...",
+        "loadFailed": "加载设置失败",
+        "retryLoad": "重试",
         "tabRenderError": "此设置页面加载失败，错误已上报。请重试或切换到其他标签页。",
         "interface": "界面",
         "responseSettings": "响应设置",

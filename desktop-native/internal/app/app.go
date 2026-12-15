@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -87,12 +88,17 @@ type App struct {
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
 	connected  bool
 
-	threads          []api.Thread
-	threadsReady     bool
-	threadsFetchSeq  atomic.Uint64
-	modelsFetchSeq   atomic.Uint64
-	settingsFetchSeq atomic.Uint64
-	generating       map[string]bool
+	threads            []api.Thread
+	threadsReady       bool
+	threadsFetchSeq    atomic.Uint64
+	modelsFetchSeq     atomic.Uint64
+	settingsFetchSeq   atomic.Uint64
+	settingsLoading    bool
+	settingsLoadErr    string
+	settingsLoadMu     sync.Mutex
+	settingsLoadCancel context.CancelFunc
+	settingsLoadWake   chan struct{}
+	generating         map[string]bool
 	// genSnapSeen: a generating_snapshot came in on this connection, so the
 	// live socket owns a.generating and a list fetch's isGenerating (a
 	// database flag, behind the socket) may not put a finished chat back
@@ -376,10 +382,13 @@ func (a *App) Connect(base string) {
 	}
 	sock.OnClose = func(error) { a.update(func() { a.connected = false; a.genSnapSeen = false }) }
 	gb1Bind(a, client, sock) // gb1_analytics.go: whose window an event is from
+	a.cancelSettingsLoad()
 	a.update(func() {
 		a.client = client
 		a.socket = sock
 		a.backendErr = ""
+		a.settingsLoading = false
+		a.settingsLoadErr = ""
 		a.openPathFlush()
 	})
 	go sock.Run(a.ctx)
@@ -489,15 +498,42 @@ func (a *App) loadModels(c *api.Client) {
 }
 
 func (a *App) loadSettings(c *api.Client) {
-	seq := a.settingsFetchSeq.Add(1)
-	s, err := c.Settings(a.ctx)
-	if err != nil {
-		log.Printf("settings: %v", err)
+	if c == nil {
+		return
+	}
+	seq, reqCtx, cancel, wake := a.beginSettingsLoad()
+	a.update(func() {
+		if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+			return
+		}
+		if a.settingsTree == nil {
+			a.settingsLoading = true
+			a.settingsLoadErr = ""
+		}
+	})
+	a.loadSettingsRun(c, seq, reqCtx, cancel, wake)
+}
+
+func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context, cancel context.CancelFunc, wake <-chan struct{}) {
+	defer cancel()
+	s, err := a.fetchSettingsWithRetry(reqCtx, wake, c, seq, "settings", func() {
 		a.update(func() {
 			if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
 				return
 			}
 			a.frRevealSettingsFailed() // fr_reveal.go: loadOnboardingState catch
+		})
+	})
+	if err != nil {
+		a.update(func() {
+			if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+				return
+			}
+			a.clearSettingsLoadHandle(seq)
+			a.settingsLoading = false
+			if a.settingsTree == nil {
+				a.settingsLoadErr = err.Error()
+			}
 		})
 		return
 	}
@@ -528,12 +564,14 @@ func (a *App) loadSettings(c *api.Client) {
 	fxNetSetRoutes(s["network"]) // remote computers' roads (fx_remoteroutes.go)
 	// x3_customca.go, x3_webproxy.go: the custom CA, the web views' proxy
 	a.x3NetChanged(s["network"])
-	tm, tmErr := c.ToolModel(a.ctx)
 	w7NormalizeTree(tree) // w7_misc.go: applyDefaultsAndNormalize's fixes
 	a.update(func() {
 		if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
 			return
 		}
+		a.clearSettingsLoadHandle(seq)
+		a.settingsLoading = false
+		a.settingsLoadErr = ""
 		a.settingsTree = tree
 		a.tcEnsureSelectedCustoms(tree)
 		herdrApplySkipPerms(tree) // herdr_skipperms.go
@@ -545,9 +583,6 @@ func (a *App) loadSettings(c *api.Client) {
 		a.sbApplySettings(tree)
 		a.cmpPublishEffort() // rc_effort.go: a remote chat starts at this computer's level
 		a.sidebarMode = uiS.SidebarMode
-		if tmErr == nil {
-			a.toolModel, a.toolModelKnown = tm, true
-		}
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
 		a.collapsedProv = folded
@@ -559,6 +594,7 @@ func (a *App) loadSettings(c *api.Client) {
 		// frames, where menusSync runs otherwise.
 		a.menusSync()
 	})
+	go a.loadToolModel(c, seq)
 }
 
 // setSidebarMode switches Simple / Project / GTD (settings.ui.sidebarMode).

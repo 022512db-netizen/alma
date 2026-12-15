@@ -10,9 +10,10 @@ package app
 // stays in this computer's Settings.
 
 import (
+	"context"
 	"encoding/json"
-	"log"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -57,15 +58,39 @@ func (a *App) rcSettingsTab(tab string) (string, bool) {
 }
 
 // rcLoadSettings reads the host's whole settings tree for its Settings
-// window.
+// window, with bounded automatic retry on transient errors.
 func (a *App) rcLoadSettings() {
 	c := a.client
 	if c == nil {
 		return
 	}
-	s, err := c.Settings(a.ctx)
+	seq, reqCtx, cancel, wake := a.beginSettingsLoad()
+	a.update(func() {
+		if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+			return
+		}
+		if a.rc.settings == nil {
+			a.settingsLoading = true
+			a.settingsLoadErr = ""
+		}
+	})
+	a.rcLoadSettingsRun(c, seq, reqCtx, cancel, wake)
+}
+
+func (a *App) rcLoadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context, cancel context.CancelFunc, wake <-chan struct{}) {
+	defer cancel()
+	s, err := a.fetchSettingsWithRetry(reqCtx, wake, c, seq, "remote settings", nil)
 	if err != nil {
-		log.Printf("remote settings: %v", err)
+		a.update(func() {
+			if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+				return
+			}
+			a.clearSettingsLoadHandle(seq)
+			a.settingsLoading = false
+			if a.rc.settings == nil {
+				a.settingsLoadErr = err.Error()
+			}
+		})
 		return
 	}
 	tree := map[string]any{}
@@ -77,6 +102,12 @@ func (a *App) rcLoadSettings() {
 	}
 	w7NormalizeTree(tree)
 	a.update(func() {
+		if a.client != nil && a.client != c || a.settingsFetchSeq.Load() != seq {
+			return
+		}
+		a.clearSettingsLoadHandle(seq)
+		a.settingsLoading = false
+		a.settingsLoadErr = ""
 		if a.sw.dirty() {
 			return // an edit not written yet stays; its save brings the tree
 		}

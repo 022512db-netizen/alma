@@ -283,7 +283,7 @@ func (a *App) showSettings(tab, anchor string) {
 			return
 		}
 		tab = t
-		go a.rcLoadSettings() // read again each time: the host may have changed them
+		a.startRcSettingsLoad() // read again each time: the host may have changed them
 	}
 	if tab == "tts" { // Read Aloud is a group of the Voice page now
 		tab = "whisper"
@@ -297,6 +297,11 @@ func (a *App) showSettings(tab, anchor string) {
 	}
 	a.settingsAnchor = anchor
 	a.settingsOpen = true
+	if a.rc.parent == nil && a.swTree() == nil {
+		// Opening or reopening Settings while settings haven't loaded yet
+		// forces a fresh fetch (if closed) or wakes an active retry.
+		a.ensureSettingsLoaded(a.sw.win == nil)
+	}
 	if a.sw.win != nil {
 		a.sw.win.Focus()
 		a.sw.win.Invalidate()
@@ -776,6 +781,9 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		}
 		s.tab = t.id
 		a.settingsTab = t.id
+		if a.swTree() == nil {
+			a.ensureSettingsLoaded(false)
+		}
 	}
 }
 

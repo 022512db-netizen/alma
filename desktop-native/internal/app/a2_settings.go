@@ -60,7 +60,7 @@ func (a *App) a2St() *a2State { return pageState[a2State](&a.sw, "a2") }
 // and takes the tab's #anchor.
 func (a *App) a2PageEnter(c *ui.Context, p *theme.Palette, tab string) bool {
 	if a.swTree() == nil {
-		a2Loading(c, p)
+		a.a2SettingsUnavailable(c, p)
 		return true
 	}
 	st := a.a2St()
@@ -96,6 +96,30 @@ func (a *App) a2FocusRevalidate(st *a2State, tab string) {
 	st.focused = f
 }
 
+// a2SettingsUnavailable draws either the Settings loading spinner or a
+// recoverable error state with a Retry button whenever the settings tree has
+// not loaded yet.
+func (a *App) a2SettingsUnavailable(c *ui.Context, p *theme.Palette) {
+	if a.client == nil {
+		if a.backendErr != "" {
+			a.a2SettingsLoadError(c, p, a.backendErr)
+			return
+		}
+		a2Loading(c, p)
+		return
+	}
+	if a.settingsLoading || a.settingsLoadActive() {
+		a2Loading(c, p)
+		return
+	}
+	if a.settingsLoadErr == "" {
+		a.ensureSettingsLoaded(false)
+		a2Loading(c, p)
+		return
+	}
+	a.a2SettingsLoadError(c, p, a.settingsLoadErr)
+}
+
 // a2Loading is the h-8 w-8 border-b-2 border-primary spinner over
 // settings.loadingSettings, centred in the content area.
 func a2Loading(c *ui.Context, p *theme.Palette) {
@@ -103,6 +127,29 @@ func a2Loading(c *ui.Context, p *theme.Palette) {
 		ic := ui.Icon(c, siLoaderCircle).Size(26, 26).TextColor(p.Primary)
 		g4Spin(ic, ic)
 		ui.Text(c, i18n.T("settings.loadingSettings", "Loading settings...")).FontSize(textBody).TextColor(p.MutedForeground)
+	})
+}
+
+// a2SettingsLoadError is the recoverable fallback shown when Settings loading
+// fails after bounded retries (or when the backend failed to start).
+func (a *App) a2SettingsLoadError(c *ui.Context, p *theme.Palette, detail string) {
+	ui.Column(c.Key("settings-load-error")).Grow(1).MinHeight(260).Justify(ui.Center).AlignItems(ui.Center).Gap(10).Padding(24).Children(func() {
+		ui.Icon(c, a1iCircleAlert).Size(24, 24).TextColor(p.Destructive)
+		ui.Text(c, i18n.T("settings.loadFailed", "Failed to load settings")).
+			FontSize(textBody).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Center)
+		if detail != "" {
+			ui.Text(c, detail).Selectable().FontSize(textXs).LineHeight(lhXs).Font(theme.FontMono).
+				TextColor(p.MutedForeground).TextAlign(ui.Center).MaxWidth(460)
+		}
+		ui.Row(c.Key("settings-load-actions")).Margin(6, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
+			if sButton(c.Key("settings-load-retry"), p, btnOutline, i18n.T("settings.retryLoad", "Retry"), false).Shrink(0).Clicked() {
+				if a.client == nil && a.backendErr != "" {
+					mygo.App.Relaunch()
+				} else {
+					a.ensureSettingsLoaded(true)
+				}
+			}
+		})
 	})
 }
 
