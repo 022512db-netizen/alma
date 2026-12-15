@@ -78,17 +78,70 @@ func (a *App) tgs() *tgsState {
 // tgsSegmentKey computes `<scope>:<first 16 hex chars of SHA-256(scope + ":" + join(ids, "|"))>`,
 // identical to server-go, electron, iOS, and Android.
 func tgsSegmentKey(scope string, ids []string) string {
-	clean := make([]string, 0, len(ids))
+	var stack [256]byte
+	n := 0
+	// Fast path: assemble directly into stack buffer when small enough.
+	fit := len(scope)+1 <= len(stack)
+	var b []byte
+	if fit {
+		b = stack[:0]
+		b = append(b, scope...)
+		b = append(b, ':')
+	}
+	count := 0
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
-		if id != "" {
-			clean = append(clean, id)
+		if id == "" {
+			continue
 		}
+		if fit {
+			extra := len(id)
+			if count > 0 {
+				extra++
+			}
+			if len(b)+extra <= len(stack) {
+				if count > 0 {
+					b = append(b, '|')
+				}
+				b = append(b, id...)
+			} else {
+				fit = false
+			}
+		}
+		count++
+		n += len(id) + 1
 	}
-	if len(clean) == 0 {
+	if count == 0 {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(scope + ":" + strings.Join(clean, "|")))
+	var sum [sha256.Size]byte
+	if fit {
+		sum = sha256.Sum256(b)
+	} else {
+		h := sha256.New()
+		h.Write([]byte(scope))
+		h.Write([]byte{':'})
+		first := true
+		for _, id := range ids {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if !first {
+				h.Write([]byte{'|'})
+			}
+			first = false
+			h.Write([]byte(id))
+		}
+		h.Sum(sum[:0])
+	}
+	var out [32]byte
+	if len(scope)+1+16 <= len(out) {
+		pos := copy(out[:], scope)
+		out[pos] = ':'
+		hex.Encode(out[pos+1:pos+17], sum[:8])
+		return string(out[:pos+17])
+	}
 	return scope + ":" + hex.EncodeToString(sum[:8])
 }
 
@@ -177,7 +230,8 @@ func (a *App) tgsAlmaFor(m *api.Message, g *msgGroup, settled bool) string {
 	if a == nil || m == nil || g == nil {
 		return ""
 	}
-	var ids []string
+	var idBuf [16]string
+	ids := idBuf[:0]
 	for _, ph := range g.phases {
 		for _, idx := range ph.items {
 			if idx < 0 || idx >= len(m.Message.Parts) {
@@ -207,10 +261,11 @@ func (a *App) tgsAlmaFor(m *api.Message, g *msgGroup, settled bool) string {
 		return ""
 	}
 	st.asked[key] = true
+	idsCopy := append([]string(nil), ids...)
 	st.almaQ[m.ThreadID] = append(st.almaQ[m.ThreadID], api.ToolGroupSummarySegment{
 		SegmentKey:  key,
 		MessageID:   m.ID,
-		ToolCallIDs: ids,
+		ToolCallIDs: idsCopy,
 	})
 	if st.almaTimer == nil {
 		st.almaTimer = time.AfterFunc(40*time.Millisecond, a.tgsFlushAlma)
@@ -284,36 +339,21 @@ func (a *App) tgsHerdrFor(sel *hdcSel, items []herdr.ChatItem, settled bool) str
 	if a == nil || len(items) == 0 {
 		return ""
 	}
-	var ids []string
-	var tools []tgsHerdrToolPayload
-	var thinking []string
+	// Collect only tool IDs first so cache hits and already-asked groups skip
+	// building payload structs and running strings.Fields on tool args every frame.
+	var idBuf [16]string
+	ids := idBuf[:0]
 	for i := range items {
 		it := &items[i]
-		switch it.Kind {
-		case herdr.KindThinking:
-			if txt := strings.TrimSpace(it.Text); txt != "" && len(thinking) < 3 {
-				thinking = append(thinking, hdcClip(txt, 240))
-			}
-		case herdr.KindTool:
-			if it.Tool == nil {
-				continue
-			}
-			id := it.Tool.ID
-			if id == "" {
-				id = it.ID
-			}
-			if id != "" {
-				ids = append(ids, id)
-			}
-			if len(tools) < 24 {
-				tools = append(tools, tgsHerdrToolPayload{
-					ID:      id,
-					Name:    it.Tool.Name,
-					Summary: hdcClip(strings.TrimSpace(it.Tool.Summary), 120),
-					Arg:     tgsHerdrToolArg(it.Tool),
-					IsError: it.Tool.IsError,
-				})
-			}
+		if it.Kind != herdr.KindTool || it.Tool == nil {
+			continue
+		}
+		id := it.Tool.ID
+		if id == "" {
+			id = it.ID
+		}
+		if id != "" {
+			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
@@ -334,6 +374,34 @@ func (a *App) tgsHerdrFor(sel *hdcSel, items []herdr.ChatItem, settled bool) str
 		return ""
 	}
 	st.asked[key] = true
+	var tools []tgsHerdrToolPayload
+	var thinking []string
+	for i := range items {
+		it := &items[i]
+		switch it.Kind {
+		case herdr.KindThinking:
+			if txt := strings.TrimSpace(it.Text); txt != "" && len(thinking) < 3 {
+				thinking = append(thinking, hdcClip(txt, 240))
+			}
+		case herdr.KindTool:
+			if it.Tool == nil {
+				continue
+			}
+			id := it.Tool.ID
+			if id == "" {
+				id = it.ID
+			}
+			if len(tools) < 24 {
+				tools = append(tools, tgsHerdrToolPayload{
+					ID:      id,
+					Name:    it.Tool.Name,
+					Summary: hdcClip(strings.TrimSpace(it.Tool.Summary), 120),
+					Arg:     tgsHerdrToolArg(it.Tool),
+					IsError: it.Tool.IsError,
+				})
+			}
+		}
+	}
 	bKey := sel.HostID + "\x00" + sel.Pane.ID
 	batch := st.herdrQ[bKey]
 	if batch == nil {

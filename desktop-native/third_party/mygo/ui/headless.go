@@ -470,6 +470,23 @@ func (t *Tester) FramePending() bool { return t.asked() }
 // Image returns the last frame.
 func (t *Tester) Image() *image.RGBA { return t.h.image() }
 
+// SceneBackdropEffects returns how many backdrop-reading effect operations the
+// last frame emitted into its scene.
+func (t *Tester) SceneBackdropEffects() int {
+	s := &t.rt.scene
+	n := 0
+	for i := range s.Ops {
+		op := &s.Ops[i]
+		if op.Kind != scene.OpEffect || int(op.Start) >= len(s.Effects) {
+			continue
+		}
+		if fx := &s.Effects[op.Start]; fx.Effect != nil && fx.Effect.Backdrop {
+			n++
+		}
+	}
+	return n
+}
+
 // Find returns the box of the first element showing text s, or labeled s,
 // in the window's DIPs: zoomed (SetZoom), z times the content's.
 func (t *Tester) Find(s string) (Rect, bool) {

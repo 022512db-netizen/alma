@@ -97,13 +97,27 @@ func hdcResolvePath(path, cwd, home string) string {
 	return filepath.Join(cwd, path)
 }
 
+type hdcReplyLinkKey struct {
+	dirs string
+	home string
+	text string
+}
+
 var (
 	hdcFileMu     sync.Mutex
 	hdcFileExist  = map[string]bool{}
 	hdcFileMissed = map[string]time.Time{}
 	hdcLinkedMu   sync.Mutex
-	hdcLinked     = map[string]hdcLinkedText{}
+	hdcLinked     = map[hdcReplyLinkKey]hdcLinkedText{}
+	hdcLinkedPrev = map[hdcReplyLinkKey]hdcLinkedText{}
 )
+
+func hdcResetLinkedCache() {
+	hdcLinkedMu.Lock()
+	hdcLinked = map[hdcReplyLinkKey]hdcLinkedText{}
+	hdcLinkedPrev = map[hdcReplyLinkKey]hdcLinkedText{}
+	hdcLinkedMu.Unlock()
+}
 
 // hdcIsFile reports whether path is a file here. A file found stays found;
 // one missing is asked again after a few seconds, as the agent may be
@@ -137,21 +151,44 @@ func hdcReplyLinked(text, cwd, home string) string {
 // hdcReplyLinkedIn is hdcReplyLinked for a chat whose paths are looked
 // for in dirs, in turn (hdcLinkDirs).
 func hdcReplyLinkedIn(text string, dirs []string, home string) string {
-	dirs = hdcNonEmpty(dirs)
-	if len(dirs) == 0 || !strings.ContainsAny(text, "`/\\") {
+	if len(dirs) == 1 {
+		if dirs[0] == "" {
+			return text
+		}
+	} else {
+		dirs = hdcNonEmpty(dirs)
+		if len(dirs) == 0 {
+			return text
+		}
+	}
+	if !strings.ContainsAny(text, "`/\\") {
 		return text
 	}
-	key := strings.Join(dirs, "\x01") + "\x00" + text
+	dirKey := dirs[0]
+	if len(dirs) > 1 {
+		dirKey = strings.Join(dirs, "\x01")
+	}
+	key := hdcReplyLinkKey{dirs: dirKey, home: home, text: text}
 	hdcLinkedMu.Lock()
 	e, ok := hdcLinked[key]
+	if !ok {
+		if e, ok = hdcLinkedPrev[key]; ok {
+			if len(hdcLinked) >= 512 {
+				hdcLinkedPrev = hdcLinked
+				hdcLinked = make(map[hdcReplyLinkKey]hdcLinkedText, 64)
+			}
+			hdcLinked[key] = e
+		}
+	}
 	hdcLinkedMu.Unlock()
 	if ok && (!e.missed || time.Since(e.at) < 5*time.Second) {
 		return e.out
 	}
 	out, missed := hdcLinkFilePathsIn(text, dirs, home)
 	hdcLinkedMu.Lock()
-	if len(hdcLinked) > 400 {
-		hdcLinked = map[string]hdcLinkedText{}
+	if len(hdcLinked) >= 512 {
+		hdcLinkedPrev = hdcLinked
+		hdcLinked = make(map[hdcReplyLinkKey]hdcLinkedText, 64)
 	}
 	hdcLinked[key] = hdcLinkedText{out, missed, time.Now()}
 	hdcLinkedMu.Unlock()

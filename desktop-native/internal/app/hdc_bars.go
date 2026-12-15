@@ -190,7 +190,7 @@ const hdcBarItemH = 24
 // radius, one height for every bar over the composer.
 func hdcCapsule(c *ui.Context, p *theme.Palette, key string) ui.Element {
 	return ui.Row(c.Key(key)).AlignItems(ui.Center).Gap(8.125).Radius(9999).
-		Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.95)).BackdropBlur(8).
+		Border(1, p.Border.Alpha(.7)).Background(p.Background.Alpha(.95)).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).MinHeight(hdcBarItemH + 2*4.875 + 2)
 }
 

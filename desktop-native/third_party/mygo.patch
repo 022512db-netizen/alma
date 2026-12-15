@@ -30040,6 +30040,399 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/gpu.go third_pa
  			}
  			w := b.wideOf(s, op.Wide)
  			c2 := wideColor(w, scene.WideColor2, op.Color2)
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go third_party/mygo/internal/gpu/metal/metal.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/gpu/metal/metal.go	2026-12-15 21:26:24
+@@ -17,8 +17,11 @@
+ 	"image"
+ 	"os"
+ 	"runtime"
++	"runtime/debug"
++	"runtime/metrics"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 	"unsafe"
+ 	"weak"
+@@ -414,6 +417,11 @@
+ 	// pipelines of the classes and the worker that makes them.
+ 	source string
+ 	pipes  pipeState
++	// canSpecialize tells that the device draws with the pipelines of the
++	// classes: those of Metal's Mac2 family, Apple's among them, do. Older
++	// ones, as Intel's Haswell (#1566), draw every batch with the general
++	// pipeline, and their batches are not separated by class.
++	canSpecialize bool
+ 	// formats has what draws into BGRA8 targets, as frames do, and into
+ 	// RGBA16Float ones, as frames showing colors outside the sRGB gamut do
+ 	// (SetWide), made for the first of those; cur is that of the target
+@@ -422,9 +430,9 @@
+ 	cur     *formatState
+ 	// wide tells that frames show the colors of scenes outside the sRGB
+ 	// gamut, and layerWide that the layer's drawables hold them; wideErr
+-	// is why they cannot.
+-	wide, layerWide bool
+-	wideErr         error
++	// is why they cannot. layerOpaque mirrors CAMetalLayer.opaque.
++	wide, layerWide, layerOpaque bool
++	wideErr                      error
+ 	// layer is the CAMetalLayer in superlayer, the view's.
+ 	layer, superlayer id
+ 	w, h              int
+@@ -460,6 +468,8 @@
+ 	blurTmp  [2]texture
+ 	stopsTex id
+ 	frame    uint64
++	// swept is the frame sweep last ran in.
++	swept uint64
+ 	// Command buffers retain every resource used by their frame slot.
+ 	inflight    [ringSize]id
+ 	slot, inUse int
+@@ -537,6 +547,7 @@
+ 		r.Release()
+ 		return nil, err
+ 	}
++	heapWatch.Do(func() { go watchHeap() })
+ 	return r, nil
+ }
+ 
+@@ -550,7 +561,6 @@
+ 	// pixel more, as they draw at whole pixels.
+ 	r.diff.Reach = 2
+ 	r.ages.Forget = func(tex uintptr) { release(&tex) }
+-	r.b.Classes = true
+ 	r.b.Opaque = true // Metal's GPUs discard what opaque cores cover
+ 	r.formats = [2]formatState{{format: pixelFormatBGRA8Unorm}, {format: pixelFormatRGBA16Float}}
+ 	r.cur = &r.formats[0]
+@@ -559,6 +569,7 @@
+ 		r.Release()
+ 		return nil, err
+ 	}
++	r.b.Classes = r.canSpecialize
+ 	return r, nil
+ }
+ 
+@@ -569,6 +580,11 @@
+ 		"newBufferWithLength:options:"); err != nil {
+ 		return err
+ 	}
++	// Specialized pipelines compile on a worker while frames draw: a
++	// Haswell GPU on macOS 14 (through OpenCore Legacy Patcher) hung in
++	// a frame drawn while two of them compiled (#1566). GPUs older than
++	// the Mac2 family keep to the general pipeline, from the first frame.
++	r.canSpecialize = respondsTo(r.device, "supportsFamily:") && byte(send(r.device, "supportsFamily:", gpuFamilyMac2)) != 0
+ 	return nil
+ }
+ 
+@@ -640,12 +656,10 @@
+ 	if f.holePipe, err = r.newPipeline(lib, "ps", f.format, blendHole); err != nil {
+ 		return err
+ 	}
+-	if f.format == pixelFormatRGBA16Float {
+-		// Opaque cores are exactly 1 in coverage only to within the rasterizer's
+-		// interpolation of the fragment's position, whose noise (a unit in the
+-		// last place of a half, in the columns where the position crosses a
+-		// power of two) blending hides in the destination's alpha but a plain
+-		// write keeps: float16 targets blend them, byte for byte as whole fills.
++	if r.coresBlend(f.format) {
++		// The cores draw with the pipeline the frame already uses (see
++		// coresBlend); what they lose is the tile-based win of writing
++		// without blending.
+ 		f.opaquePipe = send(f.pipeline, "retain")
+ 	} else if f.opaquePipe, err = r.newPipeline(lib, "ps", f.format, blendNone); err != nil {
+ 		return err
+@@ -699,6 +713,35 @@
+ 	return true
+ }
+ 
++// sceneOpaque reports whether every pixel of s's Metal drawable is opaque:
++// the root covers the frame with an opaque background (ui/paint.go) and no
++// web-view hole punches alpha below 1. Rounded window corners are clipped by
++// the superlayer's masksToBounds, so marking the CAMetalLayer opaque lets
++// WindowServer skip per-pixel alpha compositing across the entire drawable.
++func sceneOpaque(s *scene.Scene, holes bool) bool {
++	return s.Background.A == 255 && !holes
++}
++
++// setLayerOpaque updates CAMetalLayer.opaque when the scene switches between
++// fully opaque frames and frames needing transparency (vibrancy, transparent
++// windows, or embedded web-view holes).
++func (r *Renderer) setLayerOpaque(on bool) (changed bool) {
++	if r.layerOpaque == on || r.layer == 0 {
++		return false
++	}
++	tx := class("CATransaction")
++	send(tx, "begin")
++	send(tx, "setDisableActions:", 1)
++	v := uintptr(0)
++	if on {
++		v = 1
++	}
++	send(r.layer, "setOpaque:", v)
++	send(tx, "commit")
++	r.layerOpaque = on
++	return true
++}
++
+ // blendMode is how a pipeline blends the shader's colors with the target.
+ type blendMode int
+ 
+@@ -707,6 +750,19 @@
+ 	blendHole                  // takes the coverage of holes away
+ 	blendNone                  // none: writes the colors, for opaque cores
+ )
++
++// coresBlend reports whether the cores of opaque fills draw with the blended
++// pipeline in targets of format. Float16 targets blend them: a core is exactly
++// 1 in coverage only to within the rasterizer's interpolation of the
++// fragment's position, and blending hides that noise in the destination's
++// alpha where a plain write keeps it. GPUs outside Metal's Mac2 family blend
++// them too: one, an Intel Iris (Haswell) whose driver OpenCore Legacy Patcher
++// backported, hung in the unblended pipeline (#1566) — a 320×740 opaque fill
++// never completed, while the same fill blended drew every time. What those
++// GPUs lose is the tile-based win of writing without blending.
++func (r *Renderer) coresBlend(format uint) bool {
++	return format == pixelFormatRGBA16Float || !r.canSpecialize
++}
+ 
+ // newPipeline returns a pipeline drawing instances with the vertex
+ // function vs and the fragment function fs of lib, blending premultiplied
+@@ -1621,6 +1677,10 @@
+ 		// pixels a DIP, not more a point.
+ 		scale /= float64(s.Zoom)
+ 	}
++	if r.trimmed && r.unchangedSinceTrim(s, scale) {
++		r.redrew = redrewNothing
++		return nil
++	}
+ 	changes := r.layerChanges(s, scale)
+ 	if r.pending.cb != 0 {
+ 		// A frame not paced by the display, as a resize's, draws after
+@@ -1638,14 +1698,15 @@
+ 	if r.wide {
+ 		r.cur = &r.formats[1]
+ 	}
++	holes := hasHoles(s)
+ 	changed := r.setLayerWide(r.wide)
+ 	changed = r.fit(s.Width, s.Height, scale) || changed
++	changed = r.setLayerOpaque(sceneOpaque(s, holes)) || changed
+ 	// A frame changing the layer, or showing web views, which move with
+ 	// the window's other changes, presents with the Core Animation
+ 	// transaction, so that they show together, as during a live resize.
+ 	// Others present as soon as the GPU has them, sparing a commit of the
+ 	// transaction for each.
+-	holes := hasHoles(s)
+ 	sync := changed || holes || r.holes
+ 	r.holes = holes
+ 	if sync {
+@@ -1713,9 +1774,7 @@
+ 	r.track(cb)
+ 	r.lastRender = time.Now()
+ 	r.armTrim()
+-	if r.frame%120 == 0 {
+-		r.sweep()
+-	}
++	r.sweepNow()
+ 	return nil
+ }
+ 
+@@ -1862,7 +1921,7 @@
+ 		}
+ 	}
+ 	r.b.Release()
+-	r.b.Classes = true
++	r.b.Classes = r.canSpecialize
+ 	r.b.Opaque = true // Release empties the builder
+ }
+ 
+@@ -1918,7 +1977,7 @@
+ 		r.waitLast()
+ 		r.releaseTextures()
+ 		r.ages.Reset()
+-		r.diff.Release()
++		// The diff stays, for unchangedSinceTrim.
+ 		tx := class("CATransaction")
+ 		send(tx, "begin")
+ 		send(tx, "setDisableActions:", 1)
+@@ -1926,8 +1985,59 @@
+ 		send(tx, "commit")
+ 	})
+ 	r.trimmed = true
++	releaseHeap()
++}
++
++// unchangedSinceTrim reports whether s draws what the frame the trimmed
++// layer still shows drew, at the same size: Core Animation keeps showing
++// that frame, so drawing s would make the drawables and the textures again
++// only to draw the same. A window that rebuilds its view while idle, as
++// for a timer that changes nothing, would otherwise draw itself whole each
++// time trimAfter passed, and never stay trimmed.
++func (r *Renderer) unchangedSinceTrim(s *scene.Scene, scale float64) bool {
++	holes := hasHoles(s)
++	if r.pending.cb != 0 || r.holes || holes || r.layerWide != r.wide || r.layerOpaque != sceneOpaque(s, holes) ||
++		s.Width != r.w || s.Height != r.h || scale != r.scale || msgRect(r.superlayer, sel("bounds")) != r.bounds {
++		return false
++	}
++	r.diff.Wide = r.wide
++	damage, known := r.diff.Diff(s)
++	return known && len(damage) == 0
+ }
+ 
++// heapWatch starts watchHeap with the first renderer.
++var heapWatch sync.Once
++
++// watchHeap gives Go's free heap back every 30 s it holds more than
++// 32 MB of it, for a window that never idles long enough to trim, as one
++// showing a spinner: after a burst of work, as loading a long thread, the
++// collector would otherwise keep what it freed for as long as the
++// process lives.
++func watchHeap() {
++	sample := []metrics.Sample{{Name: "/memory/classes/heap/free:bytes"}}
++	for range time.Tick(30 * time.Second) {
++		metrics.Read(sample)
++		if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > 32<<20 {
++			releaseHeap()
++		}
++	}
++}
++
++// lastHeapRelease is when releaseHeap last gave Go's free heap back.
++var lastHeapRelease atomic.Int64
++
++// releaseHeap gives the memory Go's heap holds free back to the system, as
++// a window idles: the collector keeps up to as much again as the heap
++// uses, for allocating without asking the system, which an idle window
++// does not need. At most every 30 s, as it collects the whole heap.
++func releaseHeap() {
++	now, last := time.Now().UnixNano(), lastHeapRelease.Load()
++	if now-last < int64(30*time.Second) || !lastHeapRelease.CompareAndSwap(last, now) {
++		return
++	}
++	go debug.FreeOSMemory()
++}
++
+ // renderOffscreen draws s into a texture of its own and returns its
+ // premultiplied BGRA rows, for tests.
+ func (r *Renderer) renderOffscreen(s *scene.Scene) (pix []byte, err error) {
+@@ -2019,9 +2129,18 @@
+ 	return info
+ }
+ 
++// sweepNow sweeps once every 120 frames, after a frame built, whichever
++// way it presents: frames drawn into a drawable fetched ahead (stash) count
++// as those render draws at once.
++func (r *Renderer) sweepNow() {
++	if r.frame-r.swept >= 120 {
++		r.swept = r.frame
++		r.sweep()
++	}
++}
++
+ // sweep frees the textures of images no frame drew for a while, and
+-// those of canvases gone, or transient and not drawn this frame: render
+-// calls it every 120 frames.
++// those of canvases gone, or transient and not drawn this frame.
+ func (r *Renderer) sweep() {
+ 	for key, t := range r.images {
+ 		if r.frame-t.lastFrame > 240 {
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/opaque_test.go third_party/mygo/internal/gpu/metal/opaque_test.go
+--- /dev/null	2026-12-15 21:27:10
++++ third_party/mygo/internal/gpu/metal/opaque_test.go	2026-12-15 21:26:24
+@@ -0,0 +1,36 @@
++package metal
++
++import (
++	"testing"
++
++	"github.com/egoist/mygo/internal/scene"
++)
++
++func TestSceneOpaqueHelper(t *testing.T) {
++	opaque := &scene.Scene{Background: scene.Color{R: 255, G: 255, B: 255, A: 255}}
++	if !sceneOpaque(opaque, false) {
++		t.Fatal("opaque background without holes should be opaque")
++	}
++	if sceneOpaque(opaque, true) {
++		t.Fatal("scene with web-view holes must not mark CAMetalLayer opaque")
++	}
++	clear := &scene.Scene{Background: scene.Color{}}
++	if sceneOpaque(clear, false) {
++		t.Fatal("transparent background must not mark CAMetalLayer opaque")
++	}
++	semi := &scene.Scene{Background: scene.Color{R: 20, G: 20, B: 20, A: 200}}
++	if sceneOpaque(semi, false) {
++		t.Fatal("translucent background must not mark CAMetalLayer opaque")
++	}
++
++	withHole := &scene.Scene{
++		Background: scene.Color{R: 255, G: 255, B: 255, A: 255},
++		Ops:        []scene.Op{{Kind: scene.OpFill}, {Kind: scene.OpHole}},
++	}
++	if !hasHoles(withHole) {
++		t.Fatal("expected hasHoles to detect OpHole")
++	}
++	if sceneOpaque(withHole, hasHoles(withHole)) {
++		t.Fatal("scene containing OpHole must not be opaque")
++	}
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/present.go third_party/mygo/internal/gpu/metal/present.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/present.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/gpu/metal/present.go	2026-12-15 21:26:24
+@@ -162,11 +162,12 @@
+ // content may build anew meanwhile (a capture).
+ type pendingFrame struct {
+ 	cb id
+-	// size and clear are the scene's, and whole tells that its effects
+-	// read their backdrops, which drawing in part would add to the area
+-	// drawn: it is drawn whole.
+-	size  scene.Scene
+-	whole bool
++	// size and clear are the scene's, and backdrops holds the backdrop+op
++	// need rects snapshotted before r.diff.Remember(s) so finishPending can
++	// expand partial damage accurately instead of forcing a full-frame redraw
++	// whenever the scene contains any backdrop effect.
++	size      scene.Scene
++	backdrops []image.Rectangle
+ }
+ 
+ // SetPost gives the renderer post, which runs a function on the main
+@@ -196,7 +197,8 @@
+ // layerChanges reports whether drawing s at scale changes the layer, its
+ // drawables' size or format.
+ func (r *Renderer) layerChanges(s *scene.Scene, scale float64) bool {
+-	return r.layerWide != r.wide || s.Width != r.w || s.Height != r.h || scale != r.scale || r.trimmed ||
++	return r.layerWide != r.wide || r.layerOpaque != sceneOpaque(s, hasHoles(s)) ||
++		s.Width != r.w || s.Height != r.h || scale != r.scale || r.trimmed ||
+ 		msgRect(r.superlayer, sel("bounds")) != r.bounds
+ }
+ 
+@@ -210,10 +212,12 @@
+ 	}
+ 	damage = r.pipelineDamage(damage, known)
+ 	r.ages.Add(damage, !known)
+-	r.pending = pendingFrame{cb: send(cb, "retain"), whole: len(s.Effects) > 0}
++	backdrops := r.diff.BackdropRects(s)
++	r.pending = pendingFrame{cb: send(cb, "retain"), backdrops: backdrops}
+ 	r.pending.size.Width, r.pending.size.Height, r.pending.size.Clear = s.Width, s.Height, s.Clear
+ 	r.diff.Remember(s)
+ 	r.pipelines.Remember()
++	r.sweepNow()
+ 	return nil
+ }
+ 
+@@ -238,9 +242,8 @@
+ 		return nil
+ 	}
+ 	tex := send(drawable, "texture")
+-	backdrops := func(d []image.Rectangle) []image.Rectangle { return d }
+-	if p.whole {
+-		backdrops = nil
++	backdrops := func(d []image.Rectangle) []image.Rectangle {
++		return scene.ExpandBackdrops(p.backdrops, d)
+ 	}
+ 	if err := r.drawBuilt(p.cb, &p.size, tex, &r.drawState, r.partIn(p.size.Width, p.size.Height, tex, backdrops)); err != nil {
+ 		r.forgetFrames()
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/shader.metal third_party/mygo/internal/gpu/metal/shader.metal
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/shader.metal	2026-11-02 03:31:10
 +++ third_party/mygo/internal/gpu/metal/shader.metal	2026-11-05 04:53:50
@@ -40788,25 +41181,74 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/group_anim_test.go third_
 +	})
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/mygo/ui/headless.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/headless.go	2026-11-06 03:55:30
-@@ -443,6 +443,10 @@
- 	t.h.rtl = d == RightToLeft
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/headless.go	2026-12-15 21:26:24
+@@ -235,6 +235,7 @@
+ 	// that of the last frame.
+ 	now     time.Time
+ 	frameAt time.Time
++	onFrame func(*image.RGBA) // OnFrame
+ }
+ 
+ // NewTester starts testing view in a window of width×height DIPs. Two
+@@ -261,6 +262,9 @@
+ 		t.h.invalidated.Store(false)
+ 		t.runLater()
+ 		t.rt.runFrame()
++		if t.onFrame != nil {
++			t.onFrame(t.h.image())
++		}
+ 		if !t.asked() {
+ 			return
+ 		}
+@@ -444,9 +448,19 @@
  	t.Frame()
  }
-+
+ 
 +// SetRefreshRate sets the display's refresh rate, the pace of the frames
 +// Advance runs while something moves; 60 by default (alma patch).
 +func (t *Tester) SetRefreshRate(hz float32) { t.h.hz = hz }
- 
++
  // Frame renders another frame, as when the view's state changed.
  func (t *Tester) Frame() { t.h.requested.Store(true); t.settle() }
-@@ -466,6 +470,20 @@
- 		}
- 	}
- 	return Rect{}, false
+ 
++// OnFrame calls fn with the image of every frame the Tester runs, the
++// ones a call settles through included (nil stops it): a frame drawn
++// wrong and put right by the next is still shown for a refresh, though
++// Image only ever sees the last. fn must copy what it keeps.
++func (t *Tester) OnFrame(fn func(*image.RGBA)) { t.onFrame = fn }
++
+ // FramePending reports whether the view still asks for a frame, as one
+ // that animates or never settles does after an input or Frame. The
+ // frames of After and Painter.After wait for Advance to reach their
+@@ -456,6 +470,23 @@
+ // Image returns the last frame.
+ func (t *Tester) Image() *image.RGBA { return t.h.image() }
+ 
++// SceneBackdropEffects returns how many backdrop-reading effect operations the
++// last frame emitted into its scene.
++func (t *Tester) SceneBackdropEffects() int {
++	s := &t.rt.scene
++	n := 0
++	for i := range s.Ops {
++		op := &s.Ops[i]
++		if op.Kind != scene.OpEffect || int(op.Start) >= len(s.Effects) {
++			continue
++		}
++		if fx := &s.Effects[op.Start]; fx.Effect != nil && fx.Effect.Backdrop {
++			n++
++		}
++	}
++	return n
 +}
 +
+ // Find returns the box of the first element showing text s, or labeled s,
+ // in the window's DIPs: zoomed (SetZoom), z times the content's.
+ func (t *Tester) Find(s string) (Rect, bool) {
+@@ -468,6 +499,20 @@
+ 	return Rect{}, false
+ }
+ 
 +// FindAll returns the boxes of every element showing text s, or labeled
 +// s, in the order Find would try them.
 +func (t *Tester) FindAll(s string) []Rect {
@@ -40819,10 +41261,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
 +		}
 +	}
 +	return out
- }
- 
++}
++
  // Texts returns the texts of the last frame, in order.
-@@ -562,6 +580,12 @@
+ func (t *Tester) Texts() []string {
+ 	var out []string
+@@ -562,6 +607,12 @@
  	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 1})
  }
  
@@ -40835,19 +41279,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // Menu returns the labels of the items of the context menu shown, "-" for
  // separators, or nil when none is.
  func (t *Tester) Menu() []string {
-@@ -678,8 +702,20 @@
- 	taken := t.rt.event(platform.SurfaceEvent{Kind: platform.FileDrop, X: float64(x), Y: float64(y), Files: paths})
- 	t.settle()
+@@ -680,6 +731,18 @@
  	return taken
-+}
-+
+ }
+ 
 +// DragFiles moves files dragged from another app over (x, y) without
 +// dropping them, for the cue a drop target shows meanwhile; LeaveFiles
 +// takes them away again.
 +func (t *Tester) DragFiles(x, y float32) {
 +	t.send(platform.SurfaceEvent{Kind: platform.FileDragOver, X: float64(x), Y: float64(y)})
- }
- 
++}
++
 +// LeaveFiles reports the files dragged over the window (DragFiles) left it.
 +func (t *Tester) LeaveFiles() {
 +	t.send(platform.SurfaceEvent{Kind: platform.FileDragLeave})
@@ -40856,6 +41298,33 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/headless.go third_party/m
  // Wheel scrolls by dx, dy DIPs with the pointer at (x, y), as a notch of
  // a mouse wheel does: a scroll container glides there over a moment,
  // which advancing the clock (Advance) shows.
+@@ -765,6 +828,12 @@
+ 	t.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: name})
+ }
+ 
++// CommandEnabled reports whether the menus would offer the edit command
++// name, as macOS asks before a menu item or its key equivalent acts.
++func (t *Tester) CommandEnabled(name string) bool {
++	return t.rt.event(platform.SurfaceEvent{Kind: platform.SurfaceCommandEnabled, Text: name})
++}
++
+ // TextCaret returns where input methods compose, and whether one would:
+ // the caret of the focused text input, or of an element's TextCaret, and
+ // not while it turned them off (InputMethod).
+@@ -837,3 +906,13 @@
+ 	}
+ 	return false
+ }
++
++// PlacedWebViews lists the web views the last frame placed, bottom to
++// top as the host stacks them, and whether each is inert (alma patch,
++// for tests).
++func (t *Tester) PlacedWebViews() (views []NativeWebView, inert []bool) {
++	for _, v := range t.h.webViews {
++		views, inert = append(views, v.v), append(inert, v.inert)
++	}
++	return views, inert
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/inline.go third_party/mygo/ui/inline.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/inline.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/inline.go	2026-11-05 04:53:50
@@ -43262,7 +43731,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/menu.go third_party/mygo/
  	)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo/ui/paint.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go	2026-12-07 22:18:48
-+++ third_party/mygo/ui/paint.go	2026-12-15 20:58:26
++++ third_party/mygo/ui/paint.go	2026-12-15 21:26:24
 @@ -41,6 +41,11 @@
  	// window's scene, and asked that it asked to be painted again (see
  	// paintPart).
@@ -43275,17 +43744,50 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // opaqueBox is the box of an element painting an opaque background, and
-@@ -64,6 +69,9 @@
- 	// window's vibrancy.
+@@ -59,21 +64,31 @@
+ 	rt.paints++
+ 	rt.drawn = rt.drawn[:0]
+ 	s := &rt.scene
+-	// The root paints the theme's background: frames start transparent, so
+-	// that a transparent root shows what is behind the content, such as a
+-	// window's vibrancy.
++	// The root paints the theme's background: frames start transparent unless
++	// the root covers the whole frame with an opaque background, in which case
++	// clearing to that background keeps every pixel opaque even along a 1px
++	// fractional-scale/zoom edge where ceil(w*scale) exceeds round(w*scale).
  	pw, ph := rt.pixels(w, h, scale)
- 	s.Reset(pw, ph, scene.Color{})
+-	s.Reset(pw, ph, scene.Color{})
++	opaque := !rt.c.vibrancy && root.bg.A == 255 && root.fill == fillColor && root.ownAlpha() >= 1 &&
++		root.flags&flagInvisible == 0 && root.radius == [4]float32{} && !root.world.Set &&
++		root.effect == nil && root.blur <= 0 && root.cache == nil &&
++		root.styleFn == nil && (root.st == nil || root.st.trec == nil) &&
++		root.x <= 0 && root.y <= 0 && root.x+root.w >= w && root.y+root.h >= h
++	var clear scene.Color
++	if opaque {
++		clear = root.bg.scene()
++	}
++	s.Reset(pw, ph, clear)
 +	if rt.vector != nil {
 +		rt.vector.items = rt.vector.items[:0] // vector.go
 +	}
  	s.Scale, s.Zoom = scale, rt.zoomFactor()
  	s.MaskAtlas, s.ColorAtlas = rt.text.MaskAtlas, rt.text.ColorAtlas
  	s.Text = rt.text.TextParams()
-@@ -183,11 +191,13 @@
+-	opaque := root.bg.A == 255 && root.fill == fillColor && (!root.opacitySet || root.opacity >= 1)
+-	s.Background = scene.Color{}
+-	if opaque {
+-		// What the window shows where it grew before the frame of its new
+-		// size shows (platform.BackgroundSurface).
+-		s.Background = root.bg.scene()
+-	}
++	// What the window shows where it grew before the frame of its new
++	// size shows (platform.BackgroundSurface), and what Metal uses to mark
++	// CAMetalLayer opaque when no web-view holes are present.
++	s.Background = clear
+ 	// The painter is the engine's, which draw callbacks get, so that
+ 	// painting allocates none.
+ 	under := rt.under[:0]
+@@ -183,11 +198,13 @@
  }
  
  // shadowMargin returns how far beyond its box the element's shadows reach.
@@ -43300,7 +43802,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  	}
  	return margin
-@@ -241,7 +251,16 @@
+@@ -241,7 +258,16 @@
  	if e.themed != nil {
  		p.theme = e.themed
  	}
@@ -43318,7 +43820,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  
  	if e.styleFn != nil {
  		e.styleFn(e)
-@@ -256,19 +275,14 @@
+@@ -256,19 +282,14 @@
  		p.paintInline(e)
  		return
  	}
@@ -43342,7 +43844,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if p.opacity <= 0.001 {
  		p.opacity = saved
  		return
-@@ -295,20 +309,26 @@
+@@ -295,20 +316,26 @@
  	if !own && e.kind == kindText && e.first != nil {
  		own = p.inlineVisible(e)
  	}
@@ -43375,7 +43877,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  			}
  		}
  		if e.paintFn != nil {
-@@ -320,7 +340,7 @@
+@@ -320,7 +347,7 @@
  			ox, oy := e.x+e.contentX(), e.y+e.contentY()
  			var sp spanPaint
  			p.inline = e
@@ -43384,7 +43886,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  				p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
  				if e.objectFn != nil {
  					paintObjects(p, e.tl, ox, oy, e.objectFn)
-@@ -337,7 +357,7 @@
+@@ -337,7 +364,7 @@
  				c = c.gray()
  			}
  			if !e.contentSet || !p.contentIcon(e, e.contentBox(), c) {
@@ -43393,7 +43895,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  			}
  		case kindInput:
  			e.paintInput(p)
-@@ -346,9 +366,15 @@
+@@ -346,9 +373,15 @@
  	savedClip := p.clip
  	if clips {
  		inner, rad := e.clipRect()
@@ -43410,7 +43912,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if e.ghosts {
  			// Elements leaving go under their siblings.
  			for c := e.first; c != nil; c = c.next {
-@@ -362,6 +388,7 @@
+@@ -362,6 +395,7 @@
  				p.element(c)
  			}
  		}
@@ -43418,7 +43920,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if e.flags&flagDividers != 0 && !e.grid {
  			p.dividers(e)
  		}
-@@ -379,7 +406,7 @@
+@@ -379,7 +413,7 @@
  		p.scrollbars(e)
  	}
  	if own && borderOver {
@@ -43427,7 +43929,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if own && e.paintAfterFn != nil {
  		p.draw(e, box, true)
-@@ -414,6 +441,10 @@
+@@ -414,6 +448,10 @@
  	return false
  }
  
@@ -43438,11 +43940,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // clipRect returns the box an element clips its children to, inside its
  // border, and its radii: as far as the clip reaches along an axis it does
  // not clip.
-@@ -424,6 +455,14 @@
- 	if all {
+@@ -425,6 +463,14 @@
  		for i, side := range [4][2]int{{0, 3}, {0, 1}, {2, 1}, {2, 3}} {
  			rad[i] = max(e.radius[i]-max(e.border[side[0]], e.border[side[1]]), 0)
-+		}
+ 		}
 +		// A scroller that only scrolls down and has square corners lets a
 +		// focus ring through its sides (alma patch): a field flush with its
 +		// edge had the left of its 3px ring cut off, everywhere a page
@@ -43450,10 +43951,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		if e.flags&(flagScrollX|flagScrollY|flagClipX) == flagScrollY && rad == [4]float32{} {
 +			r.X -= scrollRingBleed
 +			r.W += 2 * scrollRingBleed
- 		}
++		}
  		return r, rad
  	}
-@@ -497,7 +536,7 @@
+ 	const far = 1e6
+@@ -497,7 +543,7 @@
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Color: e.bg.scene(), Opacity: p.opacity}
  	var bc Color // the border's, if op draws it
  	if border {
@@ -43462,7 +43964,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		bc = e.borderC
  	}
  	c, c2 := e.bg, Color{}
-@@ -545,7 +584,7 @@
+@@ -545,7 +591,7 @@
  // border paints e's border alone.
  func (p *Painter) border(e *node, box Rect) {
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Opacity: p.opacity,
@@ -43471,7 +43973,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g := e.grads; g != nil && g.border != borderColor {
  		// The gradient paints it, times opaque white.
  		op.BorderPaint, op.BorderColor, op.Wide = true, scene.Color{R: 255, G: 255, B: 255, A: 255}, 0
-@@ -773,6 +812,7 @@
+@@ -773,6 +819,7 @@
  // background, underline or strikethrough of ts, and the colors, backgrounds
  // and lines of the spans of sp, if any.
  func (p *Painter) textLayout(l *text.Layout, x, y float32, color Color, ts textStyle, sp *spanPaint) {
@@ -43479,7 +43981,45 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	p.textBackgrounds(l, x, y, ts, sp)
  	// Content transitions also paint the old layout; only the current text
  	// carries its selection, in the same position, clip and opacity as its glyphs.
-@@ -851,6 +891,9 @@
+@@ -803,6 +850,7 @@
+ 		return
+ 	}
+ 	var spans []text.Span
++	moves := p.inlineTransforms()
+ 	saved := p.transform
+ 	defer func() { p.transform = saved }()
+ 	for li := range l.Lines {
+@@ -816,7 +864,9 @@
+ 			}
+ 			h, d := objectMetrics(spans, g.Cluster)
+ 			r := Rect{x + g.X, y + line.Baseline - h, g.Advance, h + d}
+-			p.transform = saved.Mul(p.inlineTransform(g.Cluster))
++			if moves {
++				p.transform = saved.Mul(p.inlineTransform(g.Cluster))
++			}
+ 			if p.visible(r, 0) {
+ 				fn(p, g.Cluster, r)
+ 			}
+@@ -831,7 +881,8 @@
+ 		return
+ 	}
+ 	// Inline transforms do not change while the text paints; look for them once.
+-	clips := !p.transform.Set && !p.inlineTransforms()
++	moves := p.inlineTransforms()
++	clips := !p.transform.Set && !moves
+ 	for li := range l.Lines {
+ 		line := &l.Lines[li]
+ 		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
+@@ -841,7 +892,7 @@
+ 			p.Fill(Rect{x + line.X, y + line.Y, line.Width, line.Height}, ts.background, 0)
+ 		}
+ 		if sp != nil {
+-			sp.backgrounds(p, line, x, y)
++			sp.backgrounds(p, line, x, y, moves)
+ 		}
+ 	}
+ }
+@@ -851,10 +902,18 @@
  	if l == nil {
  		return
  	}
@@ -43489,7 +44029,16 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	sys := p.rt.text
  	s := p.scale
  	deco := decoration{underline: ts.underline, wavy: ts.wavy, dotted: ts.dotted, strike: ts.strike, color: ts.decoColor, thick: ts.decoThick}
-@@ -870,7 +913,9 @@
+ 	shade := text.ShadeOf(color.R, color.G, color.B)
++	baseAlpha := color.Alpha(p.opacity)
++	baseScene := baseAlpha.scene()
++	baseHasWide := baseAlpha.wide.ok() && baseAlpha.A > 0
++	var baseWide uint16
++	baseWideSet := !baseHasWide
+ 	start := int32(len(p.s.Glyphs))
+ 	// Inline transforms do not change while the text paints; look for them once.
+ 	moves := p.inlineTransforms()
+@@ -870,7 +929,9 @@
  		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
  			continue
  		}
@@ -43500,21 +44049,55 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		for _, g := range line.Glyphs {
  			pen := (x + g.X) * s
  			if g.Object || clips && (pen > (p.clip.X+p.clip.W)*s || pen+(g.Advance+g.Size)*s < p.clip.X*s) {
-@@ -888,26 +933,32 @@
+@@ -878,36 +939,61 @@
+ 			}
+ 			ix := float32(math.Floor(float64(pen)))
+ 			glyphColor, glyphShade := color, shade
++			sameColor := true
+ 			if sp != nil {
+ 				if glyphColor = sp.color(sp.at(g.Cluster), color); glyphColor != color {
+ 					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
++					sameColor = false
+ 				}
+ 			}
+ 			gi := sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves)
+ 			if !gi.OK {
  				continue
  			}
- 			glyphColor = glyphColor.Alpha(p.opacity)
+-			glyphColor = glyphColor.Alpha(p.opacity)
+-			sg := scene.Glyph{
+-				X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
+-				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
+-				Transform: p.inlineTransform(g.Cluster).Pixels(s),
+-				Color:     glyphColor.scene(), Wide: p.glyphWide(glyphColor), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
++			var sc scene.Color
++			var wide uint16
++			if sameColor {
++				sc = baseScene
++				if !baseWideSet {
++					baseWide = p.glyphWide(baseAlpha)
++					baseWideSet = true
++				}
++				wide = baseWide
++			} else {
++				glyphColor = glyphColor.Alpha(p.opacity)
++				sc = glyphColor.scene()
++				wide = p.glyphWide(glyphColor)
+ 			}
+-			if run != nil {
++			var xform scene.Affine
++			if moves {
++				xform = p.inlineTransform(g.Cluster).Pixels(s)
++			}
 +			// A glyph off its line's baseline (Span.BaselineShift: a
 +			// superscript, a subscript) draws there, whole pixels away.
 +			shift := float32(math.Round(float64((g.Y - line.Baseline) * s)))
- 			sg := scene.Glyph{
--				X: ix + gi.Left, Y: baseline + gi.Top, W: float32(gi.W), H: float32(gi.H),
++			sg := scene.Glyph{
 +				X: ix + gi.Left, Y: baseline + shift + gi.Top, W: float32(gi.W), H: float32(gi.H),
- 				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
- 				Transform: p.inlineTransform(g.Cluster).Pixels(s),
- 				Color:     glyphColor.scene(), Wide: p.glyphWide(glyphColor), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
- 			}
--			if run != nil {
++				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
++				Transform: xform,
++				Color:     sc, Wide: wide, Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
++			}
 +			if run != nil && shift == 0 {
  				run.add(p, g, gi, pen, sg, glyphShade, baseline)
  				continue
@@ -43529,7 +44112,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  		if sp != nil {
 -			sp.lines(p, l, li, x, y, color, deco)
-+			sp.lines(p, l, li, x, y+dy, color, deco)
++			sp.lines(p, l, li, x, y+dy, color, deco, moves)
  		}
  		if deco.underline || deco.strike {
 -			p.decorations(l, li, 0, len(line.Glyphs), x, y, deco, color)
@@ -43537,7 +44120,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  	}
  	if end := int32(len(p.s.Glyphs)); end > start {
-@@ -1054,14 +1105,14 @@
+@@ -1054,14 +1140,14 @@
  
  func (p *Painter) image(e *node) {
  	if s := e.svg; s != nil {
@@ -43554,7 +44137,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // fitIn returns where a picture w×h DIPs goes in box as fit says, and
-@@ -1097,7 +1148,15 @@
+@@ -1097,13 +1183,31 @@
  	}
  	// Far smaller than its pixels, a level of it, as smooth.
  	shrink := min(frac.W*iw/(dst.W*p.scale), frac.H*ih/(dst.H*p.scale))
@@ -43571,10 +44154,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	// The bitmap in the pixels of the level shown: all of it, but for the
  	// part of a canvas an effect gets (Canvas.region).
  	sw, sh := iw*float32(shown.W)/float32(img.img.W), ih*float32(shown.H)/float32(img.img.H)
-@@ -1106,6 +1165,16 @@
+ 	src := scene.Rect{X: frac.X * sw, Y: frac.Y * sh, W: frac.W * sw, H: frac.H * sh}
+ 	p.add(scene.Op{Kind: scene.OpImage, Rect: p.snap(dst), Radii: p.radii(radius), Continuous: continuousCorners, Image: shown, Src: src, Opacity: p.opacity, Grayscale: gray,
  		Pixelated: img.pixelated && shrink <= 1})
- }
- 
++}
++
 +// unscaled tells that what the painter draws lands on the screen at its
 +// size: no transform, or one that only moves it.
 +func (p *Painter) unscaled() bool {
@@ -43583,12 +44167,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +	}
 +	_, _, ok := p.transform.Translation()
 +	return ok
-+}
-+
+ }
+ 
  // scrollbars draws the thumbs of a scroll container whose content
- // overflows it.
- func (p *Painter) scrollbars(e *node) {
-@@ -1120,13 +1189,19 @@
+@@ -1120,13 +1224,19 @@
  		}
  	}
  	dragging := rt.scrollDrag.st == st
@@ -43611,7 +44193,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	w, h := e.contentW, e.contentH
  	x, y := st.scrollX, st.scrollY
  	if dragging {
-@@ -1137,7 +1212,35 @@
+@@ -1137,13 +1247,95 @@
  		x = rescale(x, e.contentW-float64(e.w), w-float64(e.w))
  		y = rescale(y, e.contentH-float64(e.h), h-float64(e.h))
  	}
@@ -43648,10 +44230,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g.vertical {
  		p.scrollThumbFill(g.v, false, dragging && !rt.scrollDrag.horizontal, color)
  	}
-@@ -1146,6 +1249,51 @@
- 	}
- }
- 
+ 	if g.horizontal {
+ 		p.scrollThumbFill(g.h, true, dragging && rt.scrollDrag.horizontal, color)
++	}
++}
++
 +// barGutter is the strip e's classic scroll bars take
 +// (Theme.ScrollbarGutter): 0 for overlay bars. (alma patch)
 +func (e *node) barGutter() float32 {
@@ -43670,12 +44253,13 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +// overlayBarAlpha is how opaque e's bars paint under ScrollbarsOnScroll.
 +func (p *Painter) overlayBarAlpha(e *node, hovered bool) float32 {
 +	st, rt := e.st, e.c.rt
++	now := rt.c.now
 +	// Only a scroll the user makes shows the bars, as Chromium's overlay
 +	// scrollers: a page setting scrollLeft, or ScrollTo, does not.
 +	if st.barX != st.scrollX || st.barY != st.scrollY {
 +		st.barX, st.barY = st.scrollX, st.scrollY
 +		if st.barSeen && st.userScrolled {
-+			st.scrolledAt = rt.now()
++			st.scrolledAt = now
 +		}
 +	}
 +	st.barSeen, st.userScrolled = true, false
@@ -43686,21 +44270,27 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		return 0
 +	}
 +	const hold, fade = time.Second, 300 * time.Millisecond
-+	since := rt.now().Sub(st.scrolledAt)
++	since := now.Sub(st.scrolledAt)
 +	if since >= hold+fade {
 +		return 0
 +	}
-+	rt.animating = true
 +	if since < hold {
++		if since < 0 {
++			since = 0
++		}
++		// Alpha stays constant at 1.0 during the hold window; arm a one-shot
++		// repaint timer for when fade-out begins rather than spinning frames.
++		p.After(hold - since)
 +		return 1
-+	}
+ 	}
++	// Only the scrollbar alpha changes during fade-out: a lightweight repaint
++	// frame suffices unless another animation already requested a full frame.
++	p.AnimationFrame()
 +	return 1 - float32(since-hold)/float32(fade)
-+}
-+
+ }
+ 
  // rescale returns offset off of content scrolling as far as now as far
- // through content scrolling as far as then.
- func rescale(off, now, then float64) float64 {
-@@ -1160,6 +1308,10 @@
+@@ -1160,6 +1352,10 @@
  	vertical, horizontal bool
  	// v and h are the thumbs, vTrack and hTrack the tracks they move on.
  	v, h, vTrack, hTrack Rect
@@ -43711,7 +44301,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // scrollBars returns the scroll bars of a container box scrolled by
-@@ -1170,10 +1322,19 @@
+@@ -1170,10 +1366,19 @@
  // left, as in Flutter, browsers and GTK, the corner at the bottom left,
  // and x, which counts from the right, puts the horizontal thumb at the
  // right at 0.
@@ -43732,7 +44322,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	corner := float32(0)
  	if g.vertical && g.horizontal {
  		corner = width + 3
-@@ -1184,9 +1345,15 @@
+@@ -1184,9 +1389,15 @@
  		g.vTrack = Rect{box.X + box.W - right - width - 6, box.Y + top, width + 6, track}
  		t := scrollThumb(box.Y+top, track, box.H, h, y)
  		g.v = Rect{box.X + box.W - right - width - 3, t.Y, width, t.H}
@@ -43749,7 +44339,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  	}
  	if g.horizontal {
-@@ -1194,6 +1361,7 @@
+@@ -1194,6 +1405,7 @@
  		g.hTrack = Rect{box.X + left, box.Y + box.H - bottom - width - 6, track, width + 6}
  		t := scrollThumb(box.X+left, track, box.W, w, x)
  		g.h = Rect{t.Y, box.Y + box.H - bottom - width - 3, t.H, width}
@@ -43757,12 +44347,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if rtl {
  			g.hTrack.X += corner
  			// As far from the right of the track as the thumb would be
-@@ -1202,6 +1370,48 @@
- 		}
- 	}
+@@ -1204,6 +1416,48 @@
  	return g
-+}
-+
+ }
+ 
 +// classicBars lays out classic scroll bars, as Chromium's on Windows and
 +// Linux: each in a strip gutter wide at the edge, the content's (layout
 +// leaves it, barGutter), with an arrow button gutter square at each end
@@ -43803,10 +44391,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		g.h = Rect{box.X + left + at, hy + 2, length, gutter - 4}
 +		g.hTravel = travel
 +	}
- }
- 
++}
++
  // scrollThumb returns the thumb's position (Y) and length (H) along a
-@@ -1253,6 +1463,19 @@
+ // track starting at pos, track long, for a view of content of size content
+ // scrolled by offset.
+@@ -1253,6 +1507,19 @@
  	p.fill(r, [4]float32{radius, radius, radius, radius}, Color{}, width, c)
  }
  
@@ -43826,7 +44416,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // StrokeDashed paints the outline of a rounded rectangle in dashes, as a
  // dashed border.
  func (p *Painter) StrokeDashed(r Rect, c Color, radius, width float32) {
-@@ -1290,7 +1513,7 @@
+@@ -1290,7 +1557,7 @@
  	pad := p.snap(box)
  	padRadii := scene.FitRadii(pad, p.radii(rad))
  	if scene.HasBorder(bw) {
@@ -43835,7 +44425,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if pad.Empty() {
  		return
-@@ -1410,6 +1633,15 @@
+@@ -1410,6 +1677,15 @@
  	p.fill(o, radius, Color{}, w, p.Theme().Focus)
  }
  
@@ -43895,8 +44485,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/pointer_menu.go third_par
 +	return link, own
 +}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/mygo/ui/richtext.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/richtext.go	2026-11-06 04:34:45
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/richtext.go	2026-12-15 21:26:24
 @@ -32,10 +32,18 @@
  	// Radius rounds the corners of the Background, which then hugs the
  	// span's glyphs, a little wider than them, rather than filling the
@@ -43920,26 +44510,186 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
  	// ObjectWidth and ObjectHeight, when ObjectWidth is set, make each
  	// rune of the span, an object replacement character (U+FFFC), an
  	// inline object: a box of that size in DIPs standing on the baseline,
-@@ -339,7 +347,7 @@
- 		saved := p.transform
- 		p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
- 		defer func() { p.transform = saved }()
+@@ -113,9 +121,13 @@
+ 	// inside the text's included, and those encoded for the layout (see
+ 	// text.EncodeSpans); paints tells whether a span has a color, lines
+ 	// or a background, which paint the text in more than its color.
+-	styles []text.Span
+-	key    string
+-	paints bool
++	// byteEnds records each span's end byte offset in text so unchanged
++	// RichText spans skip UTF-8 rune counting without retaining caller
++	// string backing arrays.
++	styles   []text.Span
++	byteEnds []int
++	key      string
++	paints   bool
+ 	// inline holds the spans of a paragraph with elements inside it, its
+ 	// own and theirs, made again each frame (inlineSpans).
+ 	inline []Span
+@@ -132,6 +144,11 @@
+ // join returns the text of spans, as the last call made it when that
+ // text is the same.
+ func (sc *spanCache) join(spans []Span) string {
++	if len(spans) == 0 {
++		sc.text = ""
++		sc.byteEnds = sc.byteEnds[:0]
++		return ""
++	}
+ 	n := 0
+ 	same := true
+ 	for _, s := range spans {
+@@ -148,31 +165,68 @@
+ 		b.WriteString(s.Text)
+ 	}
+ 	sc.text = b.String()
++	sc.byteEnds = sc.byteEnds[:0]
+ 	return sc.text
+ }
+ 
+ // update makes the styles of the cache those of spans, unless they are
+ // already.
+ func (sc *spanCache) update(spans []Span) {
++	if len(spans) == len(sc.styles) && len(spans) == len(sc.byteEnds) && sc.key != "" {
++		pos := 0
++		same := true
++		paints := false
++		for i, s := range spans {
++			nextPos := pos + len(s.Text)
++			if nextPos != sc.byteEnds[i] || nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text {
++				same = false
++				break
++			}
++			pos = nextPos
++			paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
++			if sc.styles[i] != spanStyle(s, sc.styles[i].End) {
++				same = false
++				break
++			}
++		}
++		if same && pos == len(sc.text) {
++			sc.paints = paints
++			return
++		}
++	}
+ 	same := len(spans) == len(sc.styles) && sc.key != ""
+ 	end := 0
++	pos := 0
++	matchesText := true
+ 	paints := false
+ 	for i, s := range spans {
+ 		end += utf8.RuneCountInString(s.Text)
++		nextPos := pos + len(s.Text)
++		if matchesText && (nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text) {
++			matchesText = false
++		}
++		pos = nextPos
+ 		paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
+ 		same = same && sc.styles[i] == spanStyle(s, end)
+ 	}
+ 	sc.paints = paints
+-	if same {
+-		return
++	if !same {
++		sc.styles = sc.styles[:0]
++		end = 0
++		for _, s := range spans {
++			end += utf8.RuneCountInString(s.Text)
++			sc.styles = append(sc.styles, spanStyle(s, end))
++		}
++		sc.key = text.EncodeSpans(sc.styles)
+ 	}
+-	sc.styles = sc.styles[:0]
+-	end = 0
+-	for _, s := range spans {
+-		end += utf8.RuneCountInString(s.Text)
+-		sc.styles = append(sc.styles, spanStyle(s, end))
++	sc.byteEnds = sc.byteEnds[:0]
++	if matchesText && pos == len(sc.text) {
++		pos = 0
++		for _, s := range spans {
++			pos += len(s.Text)
++			sc.byteEnds = append(sc.byteEnds, pos)
++		}
+ 	}
+-	sc.key = text.EncodeSpans(sc.styles)
+ }
+ 
+ // spanStyle returns the style of a span ending at rune end, for its
+@@ -278,16 +332,32 @@
+ 	if e.spans == nil {
+ 		return nil
+ 	}
++	sc := e.spanStyles()
++	if !sc.paints {
++		return nil
++	}
++	*sp = spanPaint{spans: e.spans, styles: sc.styles}
++	return sp
++}
++
++// spanStyles returns a spanCache holding the styles of the element's own
++// spans, to paint them by. It is the state's, but for an element that
++// shares its state with another (a duplicate key, which only a Tester
++// panics for): the one laid out after it left its own spans' styles
++// there, which, more than this one's spans, index past them as it paints.
++func (e *node) spanStyles() *spanCache {
+ 	sc := e.st.spanCache()
+ 	if e.spansKey == "" {
+ 		// Not laid out by the frame, so not cached yet.
+ 		sc.update(e.spans)
++		return sc
+ 	}
+-	if !sc.paints {
+-		return nil
++	if sc.key != e.spansKey || len(sc.styles) != len(e.spans) {
++		own := &spanCache{}
++		own.update(e.spans)
++		return own
+ 	}
+-	*sp = spanPaint{spans: e.spans, styles: sc.styles}
+-	return sp
++	return sc
+ }
+ 
+ // at returns the index of the span holding rune r, or -1.
+@@ -334,34 +404,103 @@
+ 
+ // backgrounds fills behind the spans of a line that have a background,
+ // from the top-left of the text at (x, y), in DIPs.
+-func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32) {
++func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32, moves bool) {
+ 	sp.runs(line, func(k, i, _ int, x0, x1 float32) {
+-		saved := p.transform
+-		p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
+-		defer func() { p.transform = saved }()
 -		if k < 0 || sp.spans[k].Background.A == 0 {
 +		if k < 0 || sp.spans[k].Background.A == 0 || sp.spans[k].BackgroundPadding > 0 {
  			return
  		}
++		saved := p.transform
++		if moves {
++			p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
++		}
  		if r := sp.spans[k].Radius; r > 0 {
-@@ -351,8 +359,65 @@
- 		}
- 		p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
- 	})
-+	sp.boxes(p, line, x, y)
- }
- 
+ 			size := line.Glyphs[i].Size
+ 			px := min(size*0.22, r)
+ 			base := line.Baseline - sp.spans[k].BaselineShift
+ 			p.Fill(Rect{x + x0 - px, y + base - size*0.98, x1 - x0 + 2*px, size * 1.32}, sp.spans[k].Background, r)
++		} else {
++			p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
++		}
++		if moves {
++			p.transform = saved
++		}
++	})
++	sp.boxes(p, line, x, y, moves)
++}
++
 +// boxes fills the backgrounds of the spans of a line that have a
 +// BackgroundPadding, a box for each run of such spans of the same
 +// background.
-+func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32) {
++func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32, moves bool) {
 +	type box struct {
 +		k            int
 +		x0, x1, t, b float32
@@ -43951,17 +44701,22 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
 +	cur.k = -1
 +	flush := func() {
 +		if cur.k < 0 {
-+			return
-+		}
+ 			return
+ 		}
+-		p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
 +		s := &sp.spans[cur.k]
 +		if !cur.metrics {
 +			cur.t, cur.b = cur.size*0.8, cur.size*0.2
 +		}
 +		base := line.Baseline - cur.shift
 +		saved := p.transform
-+		p.transform = saved.Mul(p.inlineTransform(cur.cl))
++		if moves {
++			p.transform = saved.Mul(p.inlineTransform(cur.cl))
++		}
 +		p.Fill(Rect{x + cur.x0, y + base - cur.t - s.BackgroundPadding, cur.x1 - cur.x0, cur.t + cur.b + 2*s.BackgroundPadding}, s.Background, s.Radius)
-+		p.transform = saved
++		if moves {
++			p.transform = saved
++		}
 +		cur.k = -1
 +	}
 +	sp.runs(line, func(k, i, j int, x0, x1 float32) {
@@ -43988,14 +44743,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
 +			cur.t, cur.b = max(cur.t, g.Font.Ascent), max(cur.b, g.Font.Descent)
 +			cur.metrics = true
 +		}
-+	})
+ 	})
 +	flush()
-+}
-+
+ }
+ 
  // lines draws the underlines and strikethroughs of the spans of line li
  // of l, laid out from (x, y) in DIPs, with the color and thickness of base
  // where the spans set none.
-@@ -362,6 +427,10 @@
+-func (sp *spanPaint) lines(p *Painter, l *text.Layout, li int, x, y float32, color Color, base decoration) {
++func (sp *spanPaint) lines(p *Painter, l *text.Layout, li int, x, y float32, color Color, base decoration, moves bool) {
+ 	sp.runs(&l.Lines[li], func(k, i, j int, _, _ float32) {
+ 		if k < 0 {
  			return
  		}
  		span := &sp.spans[k]
@@ -44006,6 +44764,21 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
  		d := decoration{underline: span.Underline || span.WavyUnderline || span.DottedUnderline, wavy: span.WavyUnderline, dotted: span.DottedUnderline, strike: span.Strikethrough, color: base.color, thick: base.thick}
  		if !d.underline && !d.strike {
  			return
+@@ -373,8 +512,12 @@
+ 			d.thick = span.DecorationThickness
+ 		}
+ 		saved := p.transform
+-		p.transform = saved.Mul(p.inlineTransform(l.Lines[li].Glyphs[i].Cluster))
++		if moves {
++			p.transform = saved.Mul(p.inlineTransform(l.Lines[li].Glyphs[i].Cluster))
++		}
+ 		p.decorationRun(l, li, i, j, x, y, d, sp.color(k, color))
+-		p.transform = saved
++		if moves {
++			p.transform = saved
++		}
+ 	})
+ }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/mygo/ui/runtime.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/runtime.go	2026-11-09 15:46:21
@@ -44266,6 +45039,559 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scroll.go third_party/myg
  	}
  	return x, y
  }
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scroll_perf_test.go third_party/mygo/ui/scroll_perf_test.go
+--- /dev/null	2026-12-15 21:27:10
++++ third_party/mygo/ui/scroll_perf_test.go	2026-12-15 21:26:24
+@@ -0,0 +1,549 @@
++package ui
++
++import (
++	"testing"
++	"time"
++
++	"github.com/egoist/mygo/internal/scene"
++)
++
++func TestOverlayScrollbarHoldDoesNotSpinFrames(t *testing.T) {
++	old := ScrollbarsOnScroll
++	ScrollbarsOnScroll = true
++	defer func() { ScrollbarsOnScroll = old }()
++
++	var sc ScrollState
++	viewBuilds := 0
++	var scID uint64
++	view := func(c *Context) {
++		viewBuilds++
++		e := Scroll(c.Key("sc")).TrackScroll(&sc).Width(400).Height(300).Background(RGB(255, 255, 255))
++		scID = e.ID()
++		e.Children(func() {
++			for i := 0; i < 60; i++ {
++				Box(c.Key(i)).Height(40).Background(RGB(255, 255, 255))
++			}
++		})
++	}
++	tt := NewTester(view, 400, 300)
++	tt.SetRefreshRate(120)
++	tt.Frame()
++	tt.Move(200, 150)
++
++	// One precise scroll tick downward from Y=0: scrollbar appears and holds at alpha=1 for 1.0s.
++	tt.Scroll(200, 150, 0, 24)
++	if sc.Y <= 0 {
++		t.Fatalf("expected scroll offset > 0 after downward scroll, got %v", sc.Y)
++	}
++	st := tt.rt.states[scID]
++	if st == nil || !st.barsShown {
++		t.Fatal("expected overlay scrollbar to show immediately after user scroll")
++	}
++	if tt.rt.animating {
++		t.Fatal("overlay scrollbar hold must not set rt.animating=true")
++	}
++	if tt.rt.repaintDue.IsZero() {
++		t.Fatal("expected one-shot repaint timer to be armed for end of hold window")
++	}
++
++	// Allow the single post-scroll rehover catch-up at scrollLatchGap (200ms),
++	// then confirm zero frames run for the remainder of the 1.0s stationary hold.
++	buildsAfterScroll := viewBuilds
++	tt.Advance(scrollLatchGap + 20*time.Millisecond)
++	if viewBuilds-buildsAfterScroll > 2 {
++		t.Fatalf("expected at most the single rehover catch-up frame, got %d builds", viewBuilds-buildsAfterScroll)
++	}
++	buildsMidHold := viewBuilds
++	paintsMidHold := tt.rt.paints
++	tt.Advance(950*time.Millisecond - (scrollLatchGap + 20*time.Millisecond))
++	if viewBuilds != buildsMidHold {
++		t.Fatalf("view built %d extra times during stationary hold; want 0", viewBuilds-buildsMidHold)
++	}
++	if tt.rt.paints != paintsMidHold {
++		t.Fatalf("painted %d extra times during stationary hold; want 0", tt.rt.paints-paintsMidHold)
++	}
++	if !st.barsShown {
++		t.Fatal("scrollbar disappeared before 1.0s hold elapsed")
++	}
++
++	// Crossing 1.0s wakes via lightweight repaintFrame (no view rebuild!) and fades out.
++	tt.Advance(100 * time.Millisecond)
++	if viewBuilds != buildsMidHold {
++		t.Fatalf("fade-out triggered %d full view rebuilds; want 0 (repaintFrame only)", viewBuilds-buildsMidHold)
++	}
++	if tt.rt.paints <= paintsMidHold {
++		t.Fatal("expected repaint frames during fade-out window")
++	}
++
++	// Past 1.3s, fade finishes cleanly and barsShown turns false.
++	tt.Advance(350 * time.Millisecond)
++	if viewBuilds != buildsMidHold {
++		t.Fatalf("fade completion triggered %d full view rebuilds; want 0", viewBuilds-buildsMidHold)
++	}
++	if st.barsShown {
++		t.Fatal("expected overlay scrollbar to hide after 1.3s hold+fade")
++	}
++
++	// Fully idle afterwards: zero frames for another second.
++	paintsAtRest := tt.rt.paints
++	tt.Advance(time.Second)
++	if tt.rt.paints != paintsAtRest || viewBuilds != buildsMidHold {
++		t.Fatalf("unexpected frames after fade completed: paints +%d, builds +%d", tt.rt.paints-paintsAtRest, viewBuilds-buildsMidHold)
++	}
++}
++
++func TestOverlayScrollbarContinuous50HzOn120Hz(t *testing.T) {
++	old := ScrollbarsOnScroll
++	ScrollbarsOnScroll = true
++	defer func() { ScrollbarsOnScroll = old }()
++
++	var sc ScrollState
++	viewBuilds := 0
++	var scID uint64
++	view := func(c *Context) {
++		viewBuilds++
++		e := Scroll(c.Key("sc")).TrackScroll(&sc).Width(400).Height(300)
++		scID = e.ID()
++		e.Children(func() {
++			for i := 0; i < 200; i++ {
++				Box(c.Key(i)).Height(40)
++			}
++		})
++	}
++	tt := NewTester(view, 400, 300)
++	tt.SetRefreshRate(120)
++	tt.Frame()
++	tt.Move(200, 150)
++
++	buildsBefore := viewBuilds
++	// 50 scroll ticks at 20ms intervals (50 Hz) on a 120 Hz display (down 25, up 25).
++	for i := 0; i < 50; i++ {
++		dy := float32(12)
++		if i >= 25 {
++			dy = -12
++		}
++		tt.Scroll(200, 150, 0, dy)
++		tt.Advance(20 * time.Millisecond)
++	}
++	gotBuilds := viewBuilds - buildsBefore
++	if gotBuilds > 55 {
++		t.Fatalf("50 scroll events at 50Hz on 120Hz display triggered %d full frames (expected ~50, not 120Hz spin)", gotBuilds)
++	}
++	st := tt.rt.states[scID]
++	if st == nil || !st.barsShown {
++		t.Fatal("expected scrollbar visible during continuous scroll")
++	}
++
++	// After stopping, at most the single rehover timer fires at scrollLatchGap;
++	// zero spin frames occur during the hold window, and the bar hides by 1.4s.
++	tt.Advance(scrollLatchGap + 20*time.Millisecond)
++	paintsMidHold := tt.rt.paints
++	buildsMidHold := viewBuilds
++	tt.Advance(900*time.Millisecond - (scrollLatchGap + 20*time.Millisecond))
++	if tt.rt.paints != paintsMidHold || viewBuilds != buildsMidHold {
++		t.Fatalf("expected 0 spin frames during post-scroll hold, got paints +%d builds +%d", tt.rt.paints-paintsMidHold, viewBuilds-buildsMidHold)
++	}
++	tt.Advance(500 * time.Millisecond)
++	if viewBuilds != buildsMidHold {
++		t.Fatalf("fade-out triggered %d full view rebuilds; want 0", viewBuilds-buildsMidHold)
++	}
++	if st.barsShown {
++		t.Fatal("expected scrollbar hidden after post-scroll hold+fade")
++	}
++}
++
++func TestOverlayScrollbarHoverAndConcurrentAnimation(t *testing.T) {
++	old := ScrollbarsOnScroll
++	ScrollbarsOnScroll = true
++	defer func() { ScrollbarsOnScroll = old }()
++
++	var sc ScrollState
++	animating := true
++	viewBuilds := 0
++	var scID uint64
++	view := func(c *Context) {
++		viewBuilds++
++		if animating {
++			c.AnimationFrame()
++		}
++		e := Scroll(c.Key("sc")).TrackScroll(&sc).Width(400).Height(300)
++		scID = e.ID()
++		e.Children(func() {
++			for i := 0; i < 60; i++ {
++				Box(c.Key(i)).Height(40)
++			}
++		})
++	}
++	tt := NewTester(view, 400, 300)
++	tt.SetRefreshRate(60)
++	tt.Frame()
++	tt.Move(200, 150)
++
++	// Scroll while another view animation is running: view animation must not be starved.
++	tt.Scroll(200, 150, 0, 24)
++	before := viewBuilds
++	tt.Advance(100 * time.Millisecond)
++	if viewBuilds-before < 4 {
++		t.Fatalf("concurrent view animation starved: only %d builds in 100ms at 60Hz", viewBuilds-before)
++	}
++
++	// Hovering over the scrollbar track keeps it visible with no spin once other animations stop.
++	animating = false
++	tt.Move(396, 40)
++	tt.Frame()
++	st := tt.rt.states[scID]
++	if st == nil || !st.barsShown {
++		t.Fatal("expected scrollbar shown while hovered")
++	}
++	paintsHovered := tt.rt.paints
++	tt.Advance(2 * time.Second)
++	if tt.rt.paints != paintsHovered {
++		t.Fatalf("hovered scrollbar spun %d frames", tt.rt.paints-paintsHovered)
++	}
++	if !st.barsShown {
++		t.Fatal("hovered scrollbar should remain visible")
++	}
++}
++
++func TestTextForegroundInlineTransformFastPath(t *testing.T) {
++	t.Run("plain_and_rich_without_inline_transforms", func(t *testing.T) {
++		view := func(c *Context) {
++			Column(c).Fill().Padding(16).Gap(8).Children(func() {
++				Text(c, "Plain text paragraph").FontSize(14)
++				RichText(c,
++					Span{Text: "Styled "},
++					Span{Text: "code", Background: RGBA(0, 0, 0, 0.1), Radius: 4, BackgroundPadding: 2},
++					Span{Text: " and "},
++					Span{Text: "link", Color: RGB(20, 100, 220), Underline: true},
++				).FontSize(14)
++			})
++		}
++		tt := NewTester(view, 400, 200)
++		tt.Frame()
++		s := &tt.rt.scene
++		if len(s.Glyphs) == 0 {
++			t.Fatal("expected glyphs to be emitted")
++		}
++		for i, g := range s.Glyphs {
++			if g.Transform.Set {
++				t.Fatalf("glyph %d unexpectedly had non-identity Transform: %+v", i, g.Transform)
++			}
++		}
++	})
++
++	t.Run("inline_and_nested_transforms", func(t *testing.T) {
++		view := func(c *Context) {
++			Column(c).Fill().Padding(16).Children(func() {
++				RichText(c).FontSize(16).Children(func() {
++					Text(c, "AAA")
++					Text(c, "BBB").Translate(5, -3)
++					RichText(c).Translate(10, 0).Children(func() {
++						Text(c, "CCC")
++						Text(c, "DDD").Scale(1.5, 1.5)
++					})
++				})
++			})
++		}
++		tt := NewTester(view, 400, 200)
++		tt.Frame()
++		s := &tt.rt.scene
++		if len(s.Glyphs) < 12 {
++			t.Fatalf("expected at least 12 glyphs, got %d", len(s.Glyphs))
++		}
++		// Untransformed prefix "AAA" has identity transform; transformed runs have Set=true.
++		setCount := 0
++		unsetCount := 0
++		for _, g := range s.Glyphs {
++			if g.Transform.Set {
++				setCount++
++			} else {
++				unsetCount++
++			}
++		}
++		if unsetCount == 0 || setCount == 0 {
++			t.Fatalf("expected both untransformed (%d) and transformed (%d) glyphs", unsetCount, setCount)
++		}
++	})
++
++	t.Run("singular_parent_transform", func(t *testing.T) {
++		view := func(c *Context) {
++			Column(c).Fill().Background(RGB(255, 255, 255)).Children(func() {
++				Box(c).Scale(0, 0).Children(func() {
++					Text(c, "Hidden by singular scale").FontSize(16).TextColor(RGB(0, 0, 0))
++				})
++			})
++		}
++		tt := NewTester(view, 200, 100)
++		tt.Frame()
++		img := tt.Image()
++		b := img.Bounds()
++		for y := b.Min.Y; y < b.Max.Y; y++ {
++			for x := b.Min.X; x < b.Max.X; x++ {
++				px := img.RGBAAt(x, y)
++				if px.R != 255 || px.G != 255 || px.B != 255 {
++					t.Fatalf("singular parent text painted non-white pixel at (%d,%d): %v", x, y, px)
++				}
++			}
++		}
++	})
++}
++
++func TestSpanCacheUnchangedAndMutated(t *testing.T) {
++	var sc spanCache
++	s1 := []Span{
++		{Text: "Hello "},
++		{Text: "世界", Color: RGB(10, 20, 30)},
++		{Text: "!", Weight: 700},
++	}
++	if got := sc.join(s1); got != "Hello 世界!" {
++		t.Fatalf("join s1 = %q", got)
++	}
++	sc.update(s1)
++	if !sc.paints || len(sc.styles) != 3 || sc.styles[0].End != 6 || sc.styles[1].End != 8 || sc.styles[2].End != 9 {
++		t.Fatalf("unexpected styles after s1: paints=%v styles=%+v", sc.paints, sc.styles)
++	}
++	k1 := sc.key
++
++	// Unchanged fast path.
++	if got := sc.join(s1); got != "Hello 世界!" {
++		t.Fatalf("re-join s1 = %q", got)
++	}
++	sc.update(s1)
++	if sc.key != k1 || !sc.paints {
++		t.Fatalf("unchanged update mutated cache: key=%q paints=%v", sc.key, sc.paints)
++	}
++
++	// Paint-only change (color cleared) must update sc.paints even though layout key matches.
++	s2 := []Span{
++		{Text: "Hello "},
++		{Text: "世界"},
++		{Text: "!", Weight: 700},
++	}
++	_ = sc.join(s2)
++	sc.update(s2)
++	if sc.paints {
++		t.Fatal("expected sc.paints=false after clearing span color")
++	}
++
++	// Text mutation with same byte length but different rune count ("世界" 6 bytes/2 runes vs "abcdef" 6 bytes/6 runes).
++	s3 := []Span{
++		{Text: "Hello "},
++		{Text: "abcdef"},
++		{Text: "!", Weight: 700},
++	}
++	if got := sc.join(s3); got != "Hello abcdef!" {
++		t.Fatalf("join s3 = %q", got)
++	}
++	sc.update(s3)
++	if sc.styles[1].End != 12 || sc.styles[2].End != 13 {
++		t.Fatalf("rune ends not recomputed on text change: %+v", sc.styles)
++	}
++
++	// Empty spans clear cleanly.
++	if got := sc.join(nil); got != "" {
++		t.Fatalf("join nil = %q", got)
++	}
++}
++
++func TestPrepareSelectableNestedScopes(t *testing.T) {
++	var outerID, innerID uint64
++	var plainID, btnTextID, unselTextID, innerTextID uint64
++	view := func(c *Context) {
++		outer := Column(c.Key("outer")).Selectable()
++		outerID = outer.ID()
++		outer.Children(func() {
++			plainID = Text(c.Key("plain"), "Outer selectable").ID()
++			ButtonBase(c.Key("btn")).Children(func() {
++				btnTextID = Text(c.Key("btntxt"), "Button label").ID()
++			})
++			Column(c.Key("unsel")).Unselectable().Children(func() {
++				unselTextID = Text(c.Key("unseltxt"), "Unselectable").ID()
++			})
++			inner := Column(c.Key("inner")).Selectable()
++			innerID = inner.ID()
++			inner.Children(func() {
++				innerTextID = Text(c.Key("innertxt"), "Inner selectable").ID()
++			})
++		})
++	}
++	tt := NewTester(view, 400, 300)
++	tt.Frame()
++	if got := tt.rt.states[plainID].textScope; got != outerID {
++		t.Fatalf("plain text scope = %d, want outer %d", got, outerID)
++	}
++	if got := tt.rt.states[btnTextID].textScope; got != 0 {
++		t.Fatalf("button text scope = %d, want 0", got)
++	}
++	if got := tt.rt.states[unselTextID].textScope; got != 0 {
++		t.Fatalf("unselectable text scope = %d, want 0", got)
++	}
++	if got := tt.rt.states[innerTextID].textScope; got != innerID {
++		t.Fatalf("inner text scope = %d, want inner %d", got, innerID)
++	}
++}
++
++func TestSceneBackgroundOpaqueFlag(t *testing.T) {
++	tt := NewTester(func(c *Context) {
++		Box(c).Fill().Background(RGB(250, 250, 250))
++	}, 200, 120)
++	tt.Frame()
++	if tt.rt.scene.Background.A != 255 {
++		t.Fatalf("opaque root scene Background.A = %d, want 255", tt.rt.scene.Background.A)
++	}
++	if tt.rt.scene.Clear != tt.rt.scene.Background {
++		t.Fatalf("opaque root scene Clear = %+v, want Background %+v", tt.rt.scene.Clear, tt.rt.scene.Background)
++	}
++
++	tt.SetVibrancy(true)
++	tt.Frame()
++	if tt.rt.scene.Background.A != 0 || tt.rt.scene.Clear.A != 0 {
++		t.Fatalf("vibrancy window scene Background=%+v Clear=%+v, want transparent", tt.rt.scene.Background, tt.rt.scene.Clear)
++	}
++
++	tt2 := NewTester(func(c *Context) {
++		c.Root().Background(Transparent)
++		Box(c).Fill()
++	}, 200, 120)
++	tt2.Frame()
++	if tt2.rt.scene.Background.A != 0 || tt2.rt.scene.Clear.A != 0 {
++		t.Fatalf("transparent root scene Background=%+v Clear=%+v, want transparent", tt2.rt.scene.Background, tt2.rt.scene.Clear)
++	}
++
++	tt3 := NewTester(func(c *Context) {
++		c.Root().Radius(16)
++		Box(c).Fill()
++	}, 200, 120)
++	tt3.Frame()
++	if tt3.rt.scene.Background.A != 0 || tt3.rt.scene.Clear.A != 0 {
++		t.Fatalf("rounded root scene Background=%+v Clear=%+v, want transparent", tt3.rt.scene.Background, tt3.rt.scene.Clear)
++	}
++}
++
++func BenchmarkTextForeground_Plain(b *testing.B) {
++	const para = "Scrolling a conversation at fifty events per second on a 120Hz display should avoid per-glyph matrix inverse and multiply calls when no inline element transforms are set."
++	view := func(c *Context) {
++		Column(c).Fill().Padding(16).Gap(8).Children(func() {
++			for i := 0; i < 20; i++ {
++				Text(c.Key(i), para).FontSize(14).LineHeight(1.5).FillWidth()
++			}
++		})
++	}
++	tt := NewTester(view, 800, 900)
++	tt.Frame()
++	rt := tt.rt
++	root := rt.c.root
++	rt.text.BeginFrame()
++	rt.paint(root, 800, 900, 2)
++	rt.text.EndFrame()
++	b.ReportAllocs()
++	b.ResetTimer()
++	for b.Loop() {
++		rt.text.BeginFrame()
++		rt.paint(root, 800, 900, 2)
++		rt.text.EndFrame()
++	}
++}
++
++func BenchmarkTextForeground_RichNoInlineTransform(b *testing.B) {
++	spans := []Span{
++		{Text: "Checked "},
++		{Text: "desktop-native/third_party/mygo/ui/paint.go", Background: RGBA(0, 0, 0, 0.08), Radius: 4, BackgroundPadding: 2},
++		{Text: " and "},
++		{Text: "overlayBarAlpha", Weight: 600, Color: RGB(30, 100, 220)},
++		{Text: " across repeated scroll frames without inline transforms."},
++	}
++	view := func(c *Context) {
++		Column(c).Fill().Padding(16).Gap(8).Children(func() {
++			for i := 0; i < 20; i++ {
++				RichText(c.Key(i), spans...).FontSize(14).LineHeight(1.5).FillWidth()
++			}
++		})
++	}
++	tt := NewTester(view, 800, 900)
++	tt.Frame()
++	rt := tt.rt
++	root := rt.c.root
++	rt.text.BeginFrame()
++	rt.paint(root, 800, 900, 2)
++	rt.text.EndFrame()
++	b.ReportAllocs()
++	b.ResetTimer()
++	for b.Loop() {
++		rt.text.BeginFrame()
++		rt.paint(root, 800, 900, 2)
++		rt.text.EndFrame()
++	}
++}
++
++func BenchmarkSpanCache_Unchanged(b *testing.B) {
++	spans := []Span{
++		{Text: "func "},
++		{Text: "overlayBarAlpha", Color: RGB(40, 120, 220)},
++		{Text: "(e *node, hovered bool) float32 // 中文注释和性能分析，跳过每帧重复 UTF-8 解码"},
++		{Text: " { return 1 }"},
++	}
++	var sc spanCache
++	_ = sc.join(spans)
++	sc.update(spans)
++	b.ReportAllocs()
++	b.ResetTimer()
++	for b.Loop() {
++		_ = sc.join(spans)
++		sc.update(spans)
++	}
++}
++
++func BenchmarkPrepareSelectable_DeepTree(b *testing.B) {
++	view := func(c *Context) {
++		Column(c).Fill().Selectable().Children(func() {
++			for i := 0; i < 40; i++ {
++				Column(c.Key(i)).Children(func() {
++					Column(c).Children(func() {
++						Column(c).Children(func() {
++							Column(c).Children(func() {
++								Text(c, "Message paragraph text inside a deep selectable container.")
++							})
++						})
++					})
++				})
++			}
++		})
++	}
++	tt := NewTester(view, 800, 900)
++	tt.Frame()
++	rt := tt.rt
++	root := rt.c.root
++	b.ReportAllocs()
++	b.ResetTimer()
++	for b.Loop() {
++		rt.prepareSelectable(root)
++	}
++}
++
++func BenchmarkOverlayScroll_50HzOn120Hz(b *testing.B) {
++	old := ScrollbarsOnScroll
++	ScrollbarsOnScroll = true
++	defer func() { ScrollbarsOnScroll = old }()
++	var sc ScrollState
++	view := func(c *Context) {
++		Scroll(c.Key("sc")).TrackScroll(&sc).Width(400).Height(300).Children(func() {
++			for i := 0; i < 80; i++ {
++				Box(c.Key(i)).Height(40)
++			}
++		})
++	}
++	tt := NewTester(view, 400, 300)
++	tt.SetRefreshRate(120)
++	tt.Frame()
++	tt.Move(200, 150)
++	b.ReportAllocs()
++	b.ResetTimer()
++	for b.Loop() {
++		tt.Scroll(200, 150, 0, 12)
++		tt.Advance(20 * time.Millisecond)
++		tt.Scroll(200, 150, 0, -12)
++		tt.Advance(20 * time.Millisecond)
++	}
++	// Ensure scene import stays referenced cleanly.
++	_ = scene.Affine{}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scrollbar.go third_party/mygo/ui/scrollbar.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/scrollbar.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/scrollbar.go	2026-11-06 04:32:45
@@ -44934,6 +46260,137 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textinput.go third_party/
  			out[n-1].End = to // a run as one, as an attributed string's
  			continue
  		}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textselection.go third_party/mygo/ui/textselection.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textselection.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/textselection.go	2026-12-15 21:26:24
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"runtime"
++	"slices"
+ 	"strings"
+ )
+ 
+@@ -22,14 +23,33 @@
+ 	dragging      bool
+ 	desiredX      float32
+ 	hasDesired    bool
++	// all is set by Select All until the selection moves: the container's
++	// whole content, as SelectedText.All tells its CopyData.
++	all bool
+ }
+ 
+ // prepareSelectable waits until inline children have finished their text,
+ // so rebuilding a paragraph does not reset its selection to its own text.
+ func (rt *engine) prepareSelectable(e *node) {
+-	e.prepareSelectable()
++	rt.prepareSelectableIn(e, 0)
++}
++
++func (rt *engine) prepareSelectableIn(e *node, scope uint64) {
++	if e.kind == kindText {
++		s := scope
++		if e.flags&(flagClickable|flagFocusable|flagUnselectable) != 0 || e.inputFn != nil {
++			s = 0
++		}
++		e.prepareSelectableScope(s)
++	}
++	childScope := scope
++	if e.kind == kindBox && e.flags&flagSelectable != 0 {
++		childScope = e.id
++	} else if e.flags&(flagClickable|flagFocusable|flagEditable|flagUnselectable) != 0 || e.inputFn != nil {
++		childScope = 0
++	}
+ 	for ch := e.first; ch != nil; ch = ch.next {
+-		rt.prepareSelectable(ch)
++		rt.prepareSelectableIn(ch, childScope)
+ 	}
+ }
+ 
+@@ -53,6 +73,14 @@
+ 			}
+ 		}
+ 	}
++	e.prepareSelectableScope(scope)
++}
++
++func (e *node) prepareSelectableScope(scope uint64) {
++	if e.isInline() {
++		e.st.textScope = 0
++		return
++	}
+ 	if old := e.st.textScope; old != 0 && old != scope {
+ 		if e.c.rt.selection.scope == old && e.c.rt.textSelectionIncludes(e.id) {
+ 			e.c.rt.selection = textSelection{}
+@@ -102,6 +130,25 @@
+ 	if !hidden && e.kind == kindText && !e.isInline() && e.st.flags&flagDisabled == 0 && e.flags&flagSelectable != 0 {
+ 		rt.texts = append(rt.texts, e.st)
+ 	}
++	if e.list != nil {
++		// A list's rows in their order, not the order they were built in:
++		// a row kept for the focus or a selection comes after those in view.
++		var rows []*node
++		for ch := e.first; ch != nil; ch = ch.next {
++			if ch.listRow {
++				rows = append(rows, ch)
++			}
++		}
++		slices.SortStableFunc(rows, func(a, b *node) int { return a.rowIndex - b.rowIndex })
++		next := 0
++		for ch := e.first; ch != nil; ch = ch.next {
++			if ch.listRow { // each row's place takes the next row in order
++				ch, next = rows[next], next+1
++			}
++			rt.collectSelectable(ch, hidden)
++		}
++		return
++	}
+ 	for ch := e.first; ch != nil; ch = ch.next {
+ 		rt.collectSelectable(ch, hidden)
+ 	}
+@@ -301,7 +348,7 @@
+ 	if t.scope != scope || mods&Shift == 0 || rt.textPointIndex(t.anchor) < 0 {
+ 		*t = textSelection{scope: scope, anchor: p, caret: p}
+ 	}
+-	t.caret, t.unit, t.dragging, t.hasDesired = p, min(clicks, 3), true, false
++	t.caret, t.unit, t.dragging, t.hasDesired, t.all = p, min(clicks, 3), true, false, false
+ 	if t.unit > 1 {
+ 		a, b := textUnit(rt.states[p.id], p.at, t.unit)
+ 		t.anchor, t.caret = textPoint{p.id, a}, textPoint{p.id, b}
+@@ -324,6 +371,7 @@
+ 	if p.id == 0 {
+ 		return
+ 	}
++	t.all = false
+ 	if t.unit > 1 {
+ 		a, b := textUnit(rt.states[p.id], p.at, t.unit)
+ 		if rt.compareTextPoints(p, t.start[0]) < 0 {
+@@ -358,7 +406,7 @@
+ 			}
+ 		}
+ 		if first != nil {
+-			rt.selection = textSelection{scope: s.textScope, anchor: textPoint{first.id, 0}, caret: textPoint{last.id, last.editor.buf.n}}
++			rt.selection = textSelection{scope: s.textScope, anchor: textPoint{first.id, 0}, caret: textPoint{last.id, last.editor.buf.n}, all: true}
+ 		}
+ 	case "copy":
+ 		a, b, selected := rt.textSelectionBounds()
+@@ -416,7 +464,7 @@
+ 		if i == last {
+ 			to = min(b.at, to)
+ 		}
+-		parts = append(parts, SelectedText{ID: p.id, Text: p.editor.source, Start: from, End: to})
++		parts = append(parts, SelectedText{ID: p.id, Text: p.editor.source, Start: from, End: to, All: rt.selection.all})
+ 	}
+ 	return parts
+ }
+@@ -449,6 +497,7 @@
+ 		p := textPoint{s.id, s.editor.caret}
+ 		*t = textSelection{scope: s.textScope, anchor: p, caret: p}
+ 	}
++	defer func(was textPoint) { t.all = t.all && t.caret == was }(t.caret) // moved: no longer all
+ 	s = rt.states[t.caret.id]
+ 	ed, at := s.editor, t.caret.at
+ 	mods := k.mods &^ Shift
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/textselection_query.go third_party/mygo/ui/textselection_query.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/ui/textselection_query.go	2026-11-05 05:10:34
@@ -45131,6 +46588,66 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/tooltipnow.go third_party
 +	_ctx.rt.endBuild()
 +	return wrapElement(_e)
 +}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transform.go third_party/mygo/ui/transform.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transform.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/transform.go	2026-12-15 21:26:24
+@@ -370,36 +370,36 @@
+ 	p.s.Ops = append(p.s.Ops, op)
+ }
+ 
+-func (p *Painter) inlineTransforms() bool {
+-	if p.inline == nil {
+-		return false
++func hasInlineTransform(e *node) bool {
++	for ch := e.first; ch != nil; ch = ch.next {
++		if ch.transform.set() || ch.poseM.Set || hasInlineTransform(ch) {
++			return true
++		}
+ 	}
+-	var walk func(*node) bool
+-	walk = func(e *node) bool {
+-		for ch := e.first; ch != nil; ch = ch.next {
+-			if ch.transform.set() || walk(ch) {
+-				return true
+-			}
++	return false
++}
++
++func findInlineNode(e *node, runeIndex, offset int) *node {
++	for ch := e.first; ch != nil; ch = ch.next {
++		if runeIndex >= offset+ch.runes[0] && runeIndex < offset+ch.runes[1] {
++			return findInlineNode(ch, runeIndex, offset+ch.runes[0])
+ 		}
++	}
++	return e
++}
++
++func (p *Painter) inlineTransforms() bool {
++	if p.inline == nil || p.inline.first == nil {
+ 		return false
+ 	}
+-	return walk(p.inline)
++	return hasInlineTransform(p.inline)
+ }
+ 
+ func (p *Painter) inlineTransform(runeIndex int) scene.Affine {
+ 	if p.inline == nil {
+ 		return scene.Affine{}
+ 	}
+-	var find func(e *node, offset int) *node
+-	find = func(e *node, offset int) *node {
+-		for ch := e.first; ch != nil; ch = ch.next {
+-			if runeIndex >= offset+ch.runes[0] && runeIndex < offset+ch.runes[1] {
+-				return find(ch, offset+ch.runes[0])
+-			}
+-		}
+-		return e
+-	}
+-	e := find(p.inline, 0)
++	e := findInlineNode(p.inline, runeIndex, 0)
+ 	inv, ok := p.inline.world.Inverse()
+ 	if !ok {
+ 		return scene.Scaling(0, 0)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transition.go third_party/mygo/ui/transition.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/transition.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/transition.go	2026-11-05 04:53:50

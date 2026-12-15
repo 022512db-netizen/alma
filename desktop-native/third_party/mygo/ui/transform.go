@@ -370,36 +370,36 @@ func (p *Painter) add(op scene.Op) {
 	p.s.Ops = append(p.s.Ops, op)
 }
 
-func (p *Painter) inlineTransforms() bool {
-	if p.inline == nil {
-		return false
-	}
-	var walk func(*node) bool
-	walk = func(e *node) bool {
-		for ch := e.first; ch != nil; ch = ch.next {
-			if ch.transform.set() || walk(ch) {
-				return true
-			}
+func hasInlineTransform(e *node) bool {
+	for ch := e.first; ch != nil; ch = ch.next {
+		if ch.transform.set() || ch.poseM.Set || hasInlineTransform(ch) {
+			return true
 		}
+	}
+	return false
+}
+
+func findInlineNode(e *node, runeIndex, offset int) *node {
+	for ch := e.first; ch != nil; ch = ch.next {
+		if runeIndex >= offset+ch.runes[0] && runeIndex < offset+ch.runes[1] {
+			return findInlineNode(ch, runeIndex, offset+ch.runes[0])
+		}
+	}
+	return e
+}
+
+func (p *Painter) inlineTransforms() bool {
+	if p.inline == nil || p.inline.first == nil {
 		return false
 	}
-	return walk(p.inline)
+	return hasInlineTransform(p.inline)
 }
 
 func (p *Painter) inlineTransform(runeIndex int) scene.Affine {
 	if p.inline == nil {
 		return scene.Affine{}
 	}
-	var find func(e *node, offset int) *node
-	find = func(e *node, offset int) *node {
-		for ch := e.first; ch != nil; ch = ch.next {
-			if runeIndex >= offset+ch.runes[0] && runeIndex < offset+ch.runes[1] {
-				return find(ch, offset+ch.runes[0])
-			}
-		}
-		return e
-	}
-	e := find(p.inline, 0)
+	e := findInlineNode(p.inline, runeIndex, 0)
 	inv, ok := p.inline.world.Inverse()
 	if !ok {
 		return scene.Scaling(0, 0)

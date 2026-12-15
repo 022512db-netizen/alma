@@ -430,9 +430,9 @@ type Renderer struct {
 	cur     *formatState
 	// wide tells that frames show the colors of scenes outside the sRGB
 	// gamut, and layerWide that the layer's drawables hold them; wideErr
-	// is why they cannot.
-	wide, layerWide bool
-	wideErr         error
+	// is why they cannot. layerOpaque mirrors CAMetalLayer.opaque.
+	wide, layerWide, layerOpaque bool
+	wideErr                      error
 	// layer is the CAMetalLayer in superlayer, the view's.
 	layer, superlayer id
 	w, h              int
@@ -710,6 +710,35 @@ func (r *Renderer) setLayerWide(on bool) (changed bool) {
 	send(r.layer, "setColorspace:", space)
 	send(tx, "commit")
 	r.layerWide = on
+	return true
+}
+
+// sceneOpaque reports whether every pixel of s's Metal drawable is opaque:
+// the root covers the frame with an opaque background (ui/paint.go) and no
+// web-view hole punches alpha below 1. Rounded window corners are clipped by
+// the superlayer's masksToBounds, so marking the CAMetalLayer opaque lets
+// WindowServer skip per-pixel alpha compositing across the entire drawable.
+func sceneOpaque(s *scene.Scene, holes bool) bool {
+	return s.Background.A == 255 && !holes
+}
+
+// setLayerOpaque updates CAMetalLayer.opaque when the scene switches between
+// fully opaque frames and frames needing transparency (vibrancy, transparent
+// windows, or embedded web-view holes).
+func (r *Renderer) setLayerOpaque(on bool) (changed bool) {
+	if r.layerOpaque == on || r.layer == 0 {
+		return false
+	}
+	tx := class("CATransaction")
+	send(tx, "begin")
+	send(tx, "setDisableActions:", 1)
+	v := uintptr(0)
+	if on {
+		v = 1
+	}
+	send(r.layer, "setOpaque:", v)
+	send(tx, "commit")
+	r.layerOpaque = on
 	return true
 }
 
@@ -1669,14 +1698,15 @@ func (r *Renderer) render(s *scene.Scene) error {
 	if r.wide {
 		r.cur = &r.formats[1]
 	}
+	holes := hasHoles(s)
 	changed := r.setLayerWide(r.wide)
 	changed = r.fit(s.Width, s.Height, scale) || changed
+	changed = r.setLayerOpaque(sceneOpaque(s, holes)) || changed
 	// A frame changing the layer, or showing web views, which move with
 	// the window's other changes, presents with the Core Animation
 	// transaction, so that they show together, as during a live resize.
 	// Others present as soon as the GPU has them, sparing a commit of the
 	// transaction for each.
-	holes := hasHoles(s)
 	sync := changed || holes || r.holes
 	r.holes = holes
 	if sync {
@@ -1965,7 +1995,8 @@ func (r *Renderer) trim() {
 // for a timer that changes nothing, would otherwise draw itself whole each
 // time trimAfter passed, and never stay trimmed.
 func (r *Renderer) unchangedSinceTrim(s *scene.Scene, scale float64) bool {
-	if r.pending.cb != 0 || r.holes || hasHoles(s) || r.layerWide != r.wide ||
+	holes := hasHoles(s)
+	if r.pending.cb != 0 || r.holes || holes || r.layerWide != r.wide || r.layerOpaque != sceneOpaque(s, holes) ||
 		s.Width != r.w || s.Height != r.h || scale != r.scale || msgRect(r.superlayer, sel("bounds")) != r.bounds {
 		return false
 	}

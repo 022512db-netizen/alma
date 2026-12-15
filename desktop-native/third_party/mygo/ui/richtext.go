@@ -121,9 +121,13 @@ type spanCache struct {
 	// inside the text's included, and those encoded for the layout (see
 	// text.EncodeSpans); paints tells whether a span has a color, lines
 	// or a background, which paint the text in more than its color.
-	styles []text.Span
-	key    string
-	paints bool
+	// byteEnds records each span's end byte offset in text so unchanged
+	// RichText spans skip UTF-8 rune counting without retaining caller
+	// string backing arrays.
+	styles   []text.Span
+	byteEnds []int
+	key      string
+	paints   bool
 	// inline holds the spans of a paragraph with elements inside it, its
 	// own and theirs, made again each frame (inlineSpans).
 	inline []Span
@@ -140,6 +144,11 @@ func (s *state) spanCache() *spanCache {
 // join returns the text of spans, as the last call made it when that
 // text is the same.
 func (sc *spanCache) join(spans []Span) string {
+	if len(spans) == 0 {
+		sc.text = ""
+		sc.byteEnds = sc.byteEnds[:0]
+		return ""
+	}
 	n := 0
 	same := true
 	for _, s := range spans {
@@ -156,31 +165,68 @@ func (sc *spanCache) join(spans []Span) string {
 		b.WriteString(s.Text)
 	}
 	sc.text = b.String()
+	sc.byteEnds = sc.byteEnds[:0]
 	return sc.text
 }
 
 // update makes the styles of the cache those of spans, unless they are
 // already.
 func (sc *spanCache) update(spans []Span) {
+	if len(spans) == len(sc.styles) && len(spans) == len(sc.byteEnds) && sc.key != "" {
+		pos := 0
+		same := true
+		paints := false
+		for i, s := range spans {
+			nextPos := pos + len(s.Text)
+			if nextPos != sc.byteEnds[i] || nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text {
+				same = false
+				break
+			}
+			pos = nextPos
+			paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
+			if sc.styles[i] != spanStyle(s, sc.styles[i].End) {
+				same = false
+				break
+			}
+		}
+		if same && pos == len(sc.text) {
+			sc.paints = paints
+			return
+		}
+	}
 	same := len(spans) == len(sc.styles) && sc.key != ""
 	end := 0
+	pos := 0
+	matchesText := true
 	paints := false
 	for i, s := range spans {
 		end += utf8.RuneCountInString(s.Text)
+		nextPos := pos + len(s.Text)
+		if matchesText && (nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text) {
+			matchesText = false
+		}
+		pos = nextPos
 		paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
 		same = same && sc.styles[i] == spanStyle(s, end)
 	}
 	sc.paints = paints
-	if same {
-		return
+	if !same {
+		sc.styles = sc.styles[:0]
+		end = 0
+		for _, s := range spans {
+			end += utf8.RuneCountInString(s.Text)
+			sc.styles = append(sc.styles, spanStyle(s, end))
+		}
+		sc.key = text.EncodeSpans(sc.styles)
 	}
-	sc.styles = sc.styles[:0]
-	end = 0
-	for _, s := range spans {
-		end += utf8.RuneCountInString(s.Text)
-		sc.styles = append(sc.styles, spanStyle(s, end))
+	sc.byteEnds = sc.byteEnds[:0]
+	if matchesText && pos == len(sc.text) {
+		pos = 0
+		for _, s := range spans {
+			pos += len(s.Text)
+			sc.byteEnds = append(sc.byteEnds, pos)
+		}
 	}
-	sc.key = text.EncodeSpans(sc.styles)
 }
 
 // spanStyle returns the style of a span ending at rune end, for its
@@ -358,30 +404,34 @@ func (sp *spanPaint) runs(line *text.Line, fn func(k, i, j int, x0, x1 float32))
 
 // backgrounds fills behind the spans of a line that have a background,
 // from the top-left of the text at (x, y), in DIPs.
-func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32) {
+func (sp *spanPaint) backgrounds(p *Painter, line *text.Line, x, y float32, moves bool) {
 	sp.runs(line, func(k, i, _ int, x0, x1 float32) {
-		saved := p.transform
-		p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
-		defer func() { p.transform = saved }()
 		if k < 0 || sp.spans[k].Background.A == 0 || sp.spans[k].BackgroundPadding > 0 {
 			return
+		}
+		saved := p.transform
+		if moves {
+			p.transform = saved.Mul(p.inlineTransform(line.Glyphs[i].Cluster))
 		}
 		if r := sp.spans[k].Radius; r > 0 {
 			size := line.Glyphs[i].Size
 			px := min(size*0.22, r)
 			base := line.Baseline - sp.spans[k].BaselineShift
 			p.Fill(Rect{x + x0 - px, y + base - size*0.98, x1 - x0 + 2*px, size * 1.32}, sp.spans[k].Background, r)
-			return
+		} else {
+			p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
 		}
-		p.Fill(Rect{x + x0, y + line.Y, x1 - x0, line.Height}, sp.spans[k].Background, 0)
+		if moves {
+			p.transform = saved
+		}
 	})
-	sp.boxes(p, line, x, y)
+	sp.boxes(p, line, x, y, moves)
 }
 
 // boxes fills the backgrounds of the spans of a line that have a
 // BackgroundPadding, a box for each run of such spans of the same
 // background.
-func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32) {
+func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32, moves bool) {
 	type box struct {
 		k            int
 		x0, x1, t, b float32
@@ -401,9 +451,13 @@ func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32) {
 		}
 		base := line.Baseline - cur.shift
 		saved := p.transform
-		p.transform = saved.Mul(p.inlineTransform(cur.cl))
+		if moves {
+			p.transform = saved.Mul(p.inlineTransform(cur.cl))
+		}
 		p.Fill(Rect{x + cur.x0, y + base - cur.t - s.BackgroundPadding, cur.x1 - cur.x0, cur.t + cur.b + 2*s.BackgroundPadding}, s.Background, s.Radius)
-		p.transform = saved
+		if moves {
+			p.transform = saved
+		}
 		cur.k = -1
 	}
 	sp.runs(line, func(k, i, j int, x0, x1 float32) {
@@ -437,7 +491,7 @@ func (sp *spanPaint) boxes(p *Painter, line *text.Line, x, y float32) {
 // lines draws the underlines and strikethroughs of the spans of line li
 // of l, laid out from (x, y) in DIPs, with the color and thickness of base
 // where the spans set none.
-func (sp *spanPaint) lines(p *Painter, l *text.Layout, li int, x, y float32, color Color, base decoration) {
+func (sp *spanPaint) lines(p *Painter, l *text.Layout, li int, x, y float32, color Color, base decoration, moves bool) {
 	sp.runs(&l.Lines[li], func(k, i, j int, _, _ float32) {
 		if k < 0 {
 			return
@@ -458,8 +512,12 @@ func (sp *spanPaint) lines(p *Painter, l *text.Layout, li int, x, y float32, col
 			d.thick = span.DecorationThickness
 		}
 		saved := p.transform
-		p.transform = saved.Mul(p.inlineTransform(l.Lines[li].Glyphs[i].Cluster))
+		if moves {
+			p.transform = saved.Mul(p.inlineTransform(l.Lines[li].Glyphs[i].Cluster))
+		}
 		p.decorationRun(l, li, i, j, x, y, d, sp.color(k, color))
-		p.transform = saved
+		if moves {
+			p.transform = saved
+		}
 	})
 }

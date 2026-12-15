@@ -55,18 +55,24 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	}
 	hovered := b.Hovered()
 	fg := p.Foreground.Alpha(0.8)
-	border := p.Border.Alpha(0.6)
-	tint := p.Background.Alpha(0.7)
+	border := p.Border.Alpha(0.65)
+	bg := p.Popover.Alpha(0.94)
 	if p.Dark {
 		fg = ui.RGBA(255, 255, 255, 0.8)
-		border = ui.RGBA(255, 255, 255, 0.1)
-		tint = p.Background.Alpha(0.3)
+		border = ui.RGBA(255, 255, 255, 0.14)
+		bg = p.Muted.Alpha(0.92)
 	}
 	if hovered {
 		fg = p.Foreground
+		if p.Dark {
+			bg = p.Muted
+		} else {
+			bg = p.Popover
+		}
 	}
-	frost(b, true, 16, tint)
-	b.Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
+	// Clean translucent surface without BackdropBlur so scrolling under the
+	// follow-bottom button avoids Metal encoder splits and offscreen blur passes.
+	b.Background(bg).Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 	sc := float32(1)
 	if hovered {
 		sc = 1.1

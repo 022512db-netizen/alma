@@ -79,9 +79,16 @@ type hdcCardsE struct {
 	at    time.Time
 }
 
+type hdcReplyFilesKey struct {
+	cwd  string
+	home string
+	text string
+}
+
 var (
-	hdcCardsMu sync.Mutex
-	hdcCardsM  = map[string]hdcCardsE{}
+	hdcCardsMu   sync.Mutex
+	hdcCardsM    = map[hdcReplyFilesKey]hdcCardsE{}
+	hdcCardsPrev = map[hdcReplyFilesKey]hdcCardsE{}
 )
 
 // hdcReplyFiles is the files a reply in cwd hands over. Kept per reply; a
@@ -91,9 +98,18 @@ func hdcReplyFiles(text, cwd, home string) []string {
 	if cwd == "" || !strings.Contains(text, "/") {
 		return nil
 	}
-	key := cwd + "\x00" + text
+	key := hdcReplyFilesKey{cwd: cwd, home: home, text: text}
 	hdcCardsMu.Lock()
 	e, ok := hdcCardsM[key]
+	if !ok {
+		if e, ok = hdcCardsPrev[key]; ok {
+			if len(hdcCardsM) >= 512 {
+				hdcCardsPrev = hdcCardsM
+				hdcCardsM = make(map[hdcReplyFilesKey]hdcCardsE, 64)
+			}
+			hdcCardsM[key] = e
+		}
+	}
 	hdcCardsMu.Unlock()
 	if ok && (len(e.files) > 0 || time.Since(e.at) < 5*time.Second) {
 		return e.files
@@ -105,8 +121,9 @@ func hdcReplyFiles(text, cwd, home string) []string {
 		}
 	}
 	hdcCardsMu.Lock()
-	if len(hdcCardsM) > 400 {
-		hdcCardsM = map[string]hdcCardsE{}
+	if len(hdcCardsM) >= 512 {
+		hdcCardsPrev = hdcCardsM
+		hdcCardsM = make(map[hdcReplyFilesKey]hdcCardsE, 64)
 	}
 	hdcCardsM[key] = hdcCardsE{files, time.Now()}
 	hdcCardsMu.Unlock()

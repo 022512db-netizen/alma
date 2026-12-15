@@ -573,7 +573,7 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, workin
 			label = i18n.T("chat.followLiveReply", "Follow live reply")
 		}
 		b := ui.ButtonBase(c.Key("btn")).Height(26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-			BackdropBlur(12).TransformOrigin(.5, .5)
+			TransformOrigin(.5, .5)
 		if unseen > 0 {
 			b.Padding(0, 9, 0, 7).Gap(4)
 		} else if working {
@@ -581,10 +581,13 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, workin
 		} else {
 			b.Width(26)
 		}
-		bg, hbg, fg, hfg, ring := p.Popover.Alpha(.9), p.Popover, p.MutedForeground, p.Foreground, p.Border.Alpha(.7)
+		// Translucent tinted pill without BackdropBlur so scrolling under this
+		// floating button never splits the Metal render pass or runs 3 offscreen
+		// blur passes per frame.
+		bg, hbg, fg, hfg, ring := p.Popover.Alpha(.94), p.Popover, p.MutedForeground, p.Foreground, p.Border.Alpha(.75)
 		shadow := ui.RGBA(0, 0, 0, .12)
 		if p.Dark {
-			bg, hbg, fg, hfg, ring = p.Muted.Alpha(.9), p.Muted, p.Foreground.Alpha(.75), p.Foreground, p.Input.Alpha(.7)
+			bg, hbg, fg, hfg, ring = p.Muted.Alpha(.94), p.Muted, p.Foreground.Alpha(.75), p.Foreground, p.Input.Alpha(.75)
 			shadow = ui.RGBA(0, 0, 0, .45)
 		}
 		if b.Hovered() {

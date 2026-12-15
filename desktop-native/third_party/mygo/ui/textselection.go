@@ -31,9 +31,25 @@ type textSelection struct {
 // prepareSelectable waits until inline children have finished their text,
 // so rebuilding a paragraph does not reset its selection to its own text.
 func (rt *engine) prepareSelectable(e *node) {
-	e.prepareSelectable()
+	rt.prepareSelectableIn(e, 0)
+}
+
+func (rt *engine) prepareSelectableIn(e *node, scope uint64) {
+	if e.kind == kindText {
+		s := scope
+		if e.flags&(flagClickable|flagFocusable|flagUnselectable) != 0 || e.inputFn != nil {
+			s = 0
+		}
+		e.prepareSelectableScope(s)
+	}
+	childScope := scope
+	if e.kind == kindBox && e.flags&flagSelectable != 0 {
+		childScope = e.id
+	} else if e.flags&(flagClickable|flagFocusable|flagEditable|flagUnselectable) != 0 || e.inputFn != nil {
+		childScope = 0
+	}
 	for ch := e.first; ch != nil; ch = ch.next {
-		rt.prepareSelectable(ch)
+		rt.prepareSelectableIn(ch, childScope)
 	}
 }
 
@@ -56,6 +72,14 @@ func (e *node) prepareSelectable() {
 				break // a control owns its text
 			}
 		}
+	}
+	e.prepareSelectableScope(scope)
+}
+
+func (e *node) prepareSelectableScope(scope uint64) {
+	if e.isInline() {
+		e.st.textScope = 0
+		return
 	}
 	if old := e.st.textScope; old != 0 && old != scope {
 		if e.c.rt.selection.scope == old && e.c.rt.textSelectionIncludes(e.id) {

@@ -107,7 +107,7 @@ func (a *App) cvIndOnEvent(ev api.Event) {
 func cvBanner(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, fn func()) {
 	ui.Row(c.Key(key+"-wrap")).Shrink(0).Justify(ui.Center).Margin(0, 0, 6.5, 0).Children(func() {
 		ui.Row(c.Key(key)).Grow(1).MaxWidth(720).AlignItems(ui.Center).Gap(8.125).Padding(6.5, 9.75).Radius(radiusXl).
-			Border(1, p.Border.Alpha(0.7)).Background(p.Popover.Alpha(0.9)).BackdropBlur(8).
+			Border(1, p.Border.Alpha(0.7)).Background(p.Popover.Alpha(0.95)).
 			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1)).Children(func() {
 			ui.Icon(c, icon).Size(15, 15).TextColor(p.Primary.Alpha(0.8)).Shrink(0)
 			fn()

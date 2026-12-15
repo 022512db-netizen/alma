@@ -24,10 +24,10 @@ var (
 	// leadIcFrom (Lucide's corner-down-left): Continued from.
 	leadIcFrom = lucide(`<polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>`)
 	// leadIcAlma (Lucide's message-circle): an Alma chat among agents.
-	leadIcAlma     = lucide(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`)
-	leadIcArchive  = lucide(`<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>`)
-	leadIcOpen     = lucide(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
-	leadIcChevronR = lucide(`<path d="m9 18 6-6-6-6"/>`)
+	leadIcAlma      = lucide(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`)
+	leadIcArchive   = lucide(`<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>`)
+	leadIcOpen      = lucide(`<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>`)
+	leadIcChevronR  = lucide(`<path d="m9 18 6-6-6-6"/>`)
 	leadIcSort      = lucide(`<path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/>`)
 	leadIcArrowDown = lucide(`<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>`)
 	leadIcArrowUp   = lucide(`<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>`)
@@ -120,7 +120,7 @@ func (a *App) leadStripBody(c *ui.Context, p *theme.Palette, r *leadRef) {
 	summary, needs := leadStripText(n)
 	open := h.panelRef == r.ref
 	b := ui.ButtonBase(c.Key("lead-strip")).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(8.125).Radius(12).
-		Padding(4.875, 9.75, 4.875, 9.75).Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Label(i18n.T("lead.openPanel", "Open the lead")).
+		Padding(4.875, 9.75, 4.875, 9.75).Border(1, p.Border.Alpha(.7)).Label(i18n.T("lead.openPanel", "Open the lead")).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .06))
 	bg := p.Background.Alpha(.95)
 	if b.Hovered() || open {

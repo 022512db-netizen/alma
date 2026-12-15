@@ -457,7 +457,7 @@ func (a *App) hdcSwarmStripBody(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, 
 	st := &ps.swarm
 	title := hdcSwarmTitle(s)
 	b := ui.ButtonBase(c.Key("hdc-swarm-strip")).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(8.125).Radius(12).
-		Padding(4.875, 9.75, 4.875, 8.125).Border(1, p.Border.Alpha(.7)).BackdropBlur(8).Label(i18n.T("herdr.swarm.open", "Open the swarm")).
+		Padding(4.875, 9.75, 4.875, 8.125).Border(1, p.Border.Alpha(.7)).Label(i18n.T("herdr.swarm.open", "Open the swarm")).
 		Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .06))
 	bg := p.Background.Alpha(.95)
 	if b.Hovered() {
@@ -790,7 +790,7 @@ func (a *App) hdcSwarmOverview(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s
 			})
 			// The threads of the plan, each with its tasks.
 			for _, sec := range hdcSwarmSections(s) {
-				ui.Column(c.Key("th-"+sec.id)).FillWidth().Gap(3.25).Children(func() {
+				ui.Column(c.Key("th-" + sec.id)).FillWidth().Gap(3.25).Children(func() {
 					ui.Row(c.Key("h")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(0, 0, 3.25, 0).Children(func() {
 						ui.Text(c, sec.title).FontSize(12.5).FontWeight(600).TextColor(p.MutedForeground).SingleLine()
 						if sec.goal != "" {
@@ -1120,7 +1120,7 @@ func (a *App) hdcSwarmBoard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s *h
 				h, known := st.postH[pp.Seq]
 				// Keep the last 8 posts and animating posts unculled so tail scroll stays crisp.
 				if cullOn && known && !animating && i < len(posts)-8 && (y+h < scrollTop-swarmOverscan || y > scrollTop+viewH+swarmOverscan) {
-					ui.Box(c.Key("p-"+strconv.Itoa(pp.Seq))).FillWidth().Height(h)
+					ui.Box(c.Key("p-" + strconv.Itoa(pp.Seq))).FillWidth().Height(h)
 					y += h + swarmGap
 					prev = pp
 					continue
@@ -1251,7 +1251,7 @@ func hdcSwarmAvatar(c *ui.Context, p *theme.Palette, s *hdcSwarmSnap, name strin
 			ui.Icon(c, hdciHourglass).Size(size*.5, size*.5).TextColor(p.MutedForeground)
 			return
 		}
-		ui.Text(c, hdcSwarmInitial(name)).FontSize(size*.46).FontWeight(600).TextColor(fg)
+		ui.Text(c, hdcSwarmInitial(name)).FontSize(size * .46).FontWeight(600).TextColor(fg)
 	})
 	if m := s.member(name); m != nil && name != hdcSwarmCoord && (m.State == "working" || m.State == "blocked") {
 		box.Border(1.5, hdcSwarmStateColor(p, m.State))
@@ -1339,7 +1339,7 @@ func (a *App) hdcSwarmMembers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s 
 	ui.Scroll(c.Key("sc")).FillWidth().Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("rows")).FillWidth().Gap(1.625).Padding(9.75, 13, 16.25, 13).Children(func() {
 			for _, m := range rows {
-				ui.Column(c.Key("m-"+m.Name)).FillWidth().Children(func() {
+				ui.Column(c.Key("m-" + m.Name)).FillWidth().Children(func() {
 					a.hdcSwarmMemberRow(c, p, ps, s, m, depth[m.Name])
 				})
 			}

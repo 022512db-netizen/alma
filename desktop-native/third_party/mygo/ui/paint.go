@@ -64,24 +64,31 @@ func (rt *engine) paint(root *node, w, h, scale float32) {
 	rt.paints++
 	rt.drawn = rt.drawn[:0]
 	s := &rt.scene
-	// The root paints the theme's background: frames start transparent, so
-	// that a transparent root shows what is behind the content, such as a
-	// window's vibrancy.
+	// The root paints the theme's background: frames start transparent unless
+	// the root covers the whole frame with an opaque background, in which case
+	// clearing to that background keeps every pixel opaque even along a 1px
+	// fractional-scale/zoom edge where ceil(w*scale) exceeds round(w*scale).
 	pw, ph := rt.pixels(w, h, scale)
-	s.Reset(pw, ph, scene.Color{})
+	opaque := !rt.c.vibrancy && root.bg.A == 255 && root.fill == fillColor && root.ownAlpha() >= 1 &&
+		root.flags&flagInvisible == 0 && root.radius == [4]float32{} && !root.world.Set &&
+		root.effect == nil && root.blur <= 0 && root.cache == nil &&
+		root.styleFn == nil && (root.st == nil || root.st.trec == nil) &&
+		root.x <= 0 && root.y <= 0 && root.x+root.w >= w && root.y+root.h >= h
+	var clear scene.Color
+	if opaque {
+		clear = root.bg.scene()
+	}
+	s.Reset(pw, ph, clear)
 	if rt.vector != nil {
 		rt.vector.items = rt.vector.items[:0] // vector.go
 	}
 	s.Scale, s.Zoom = scale, rt.zoomFactor()
 	s.MaskAtlas, s.ColorAtlas = rt.text.MaskAtlas, rt.text.ColorAtlas
 	s.Text = rt.text.TextParams()
-	opaque := root.bg.A == 255 && root.fill == fillColor && (!root.opacitySet || root.opacity >= 1)
-	s.Background = scene.Color{}
-	if opaque {
-		// What the window shows where it grew before the frame of its new
-		// size shows (platform.BackgroundSurface).
-		s.Background = root.bg.scene()
-	}
+	// What the window shows where it grew before the frame of its new
+	// size shows (platform.BackgroundSurface), and what Metal uses to mark
+	// CAMetalLayer opaque when no web-view holes are present.
+	s.Background = clear
 	// The painter is the engine's, which draw callbacks get, so that
 	// painting allocates none.
 	under := rt.under[:0]
@@ -843,6 +850,7 @@ func (p *Painter) textObjects(l *text.Layout, x, y float32, fn func(p *Painter, 
 		return
 	}
 	var spans []text.Span
+	moves := p.inlineTransforms()
 	saved := p.transform
 	defer func() { p.transform = saved }()
 	for li := range l.Lines {
@@ -856,7 +864,9 @@ func (p *Painter) textObjects(l *text.Layout, x, y float32, fn func(p *Painter, 
 			}
 			h, d := objectMetrics(spans, g.Cluster)
 			r := Rect{x + g.X, y + line.Baseline - h, g.Advance, h + d}
-			p.transform = saved.Mul(p.inlineTransform(g.Cluster))
+			if moves {
+				p.transform = saved.Mul(p.inlineTransform(g.Cluster))
+			}
 			if p.visible(r, 0) {
 				fn(p, g.Cluster, r)
 			}
@@ -871,7 +881,8 @@ func (p *Painter) textBackgrounds(l *text.Layout, x, y float32, ts textStyle, sp
 		return
 	}
 	// Inline transforms do not change while the text paints; look for them once.
-	clips := !p.transform.Set && !p.inlineTransforms()
+	moves := p.inlineTransforms()
+	clips := !p.transform.Set && !moves
 	for li := range l.Lines {
 		line := &l.Lines[li]
 		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
@@ -881,7 +892,7 @@ func (p *Painter) textBackgrounds(l *text.Layout, x, y float32, ts textStyle, sp
 			p.Fill(Rect{x + line.X, y + line.Y, line.Width, line.Height}, ts.background, 0)
 		}
 		if sp != nil {
-			sp.backgrounds(p, line, x, y)
+			sp.backgrounds(p, line, x, y, moves)
 		}
 	}
 }
@@ -898,6 +909,11 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 	s := p.scale
 	deco := decoration{underline: ts.underline, wavy: ts.wavy, dotted: ts.dotted, strike: ts.strike, color: ts.decoColor, thick: ts.decoThick}
 	shade := text.ShadeOf(color.R, color.G, color.B)
+	baseAlpha := color.Alpha(p.opacity)
+	baseScene := baseAlpha.scene()
+	baseHasWide := baseAlpha.wide.ok() && baseAlpha.A > 0
+	var baseWide uint16
+	baseWideSet := !baseHasWide
 	start := int32(len(p.s.Glyphs))
 	// Inline transforms do not change while the text paints; look for them once.
 	moves := p.inlineTransforms()
@@ -923,24 +939,43 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 			}
 			ix := float32(math.Floor(float64(pen)))
 			glyphColor, glyphShade := color, shade
+			sameColor := true
 			if sp != nil {
 				if glyphColor = sp.color(sp.at(g.Cluster), color); glyphColor != color {
 					glyphShade = text.ShadeOf(glyphColor.R, glyphColor.G, glyphColor.B)
+					sameColor = false
 				}
 			}
 			gi := sys.Glyph(g.Font, g.ID, s, pen, glyphShade, p.opaque && !moves)
 			if !gi.OK {
 				continue
 			}
-			glyphColor = glyphColor.Alpha(p.opacity)
+			var sc scene.Color
+			var wide uint16
+			if sameColor {
+				sc = baseScene
+				if !baseWideSet {
+					baseWide = p.glyphWide(baseAlpha)
+					baseWideSet = true
+				}
+				wide = baseWide
+			} else {
+				glyphColor = glyphColor.Alpha(p.opacity)
+				sc = glyphColor.scene()
+				wide = p.glyphWide(glyphColor)
+			}
+			var xform scene.Affine
+			if moves {
+				xform = p.inlineTransform(g.Cluster).Pixels(s)
+			}
 			// A glyph off its line's baseline (Span.BaselineShift: a
 			// superscript, a subscript) draws there, whole pixels away.
 			shift := float32(math.Round(float64((g.Y - line.Baseline) * s)))
 			sg := scene.Glyph{
 				X: ix + gi.Left, Y: baseline + shift + gi.Top, W: float32(gi.W), H: float32(gi.H),
 				U: gi.X, V: gi.Y, UW: gi.W, VH: gi.H,
-				Transform: p.inlineTransform(g.Cluster).Pixels(s),
-				Color:     glyphColor.scene(), Wide: p.glyphWide(glyphColor), Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
+				Transform: xform,
+				Color:     sc, Wide: wide, Colored: gi.Colored, Subpixel: gi.Subpixel, Thin: gi.Thin,
 			}
 			if run != nil && shift == 0 {
 				run.add(p, g, gi, pen, sg, glyphShade, baseline)
@@ -955,7 +990,7 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 			run.flush(p, baseline)
 		}
 		if sp != nil {
-			sp.lines(p, l, li, x, y+dy, color, deco)
+			sp.lines(p, l, li, x, y+dy, color, deco, moves)
 		}
 		if deco.underline || deco.strike {
 			p.decorations(l, li, 0, len(line.Glyphs), x, y+dy, deco, color)
@@ -1267,12 +1302,13 @@ var ScrollbarsOnScroll bool
 // overlayBarAlpha is how opaque e's bars paint under ScrollbarsOnScroll.
 func (p *Painter) overlayBarAlpha(e *node, hovered bool) float32 {
 	st, rt := e.st, e.c.rt
+	now := rt.c.now
 	// Only a scroll the user makes shows the bars, as Chromium's overlay
 	// scrollers: a page setting scrollLeft, or ScrollTo, does not.
 	if st.barX != st.scrollX || st.barY != st.scrollY {
 		st.barX, st.barY = st.scrollX, st.scrollY
 		if st.barSeen && st.userScrolled {
-			st.scrolledAt = rt.now()
+			st.scrolledAt = now
 		}
 	}
 	st.barSeen, st.userScrolled = true, false
@@ -1283,14 +1319,22 @@ func (p *Painter) overlayBarAlpha(e *node, hovered bool) float32 {
 		return 0
 	}
 	const hold, fade = time.Second, 300 * time.Millisecond
-	since := rt.now().Sub(st.scrolledAt)
+	since := now.Sub(st.scrolledAt)
 	if since >= hold+fade {
 		return 0
 	}
-	rt.animating = true
 	if since < hold {
+		if since < 0 {
+			since = 0
+		}
+		// Alpha stays constant at 1.0 during the hold window; arm a one-shot
+		// repaint timer for when fade-out begins rather than spinning frames.
+		p.After(hold - since)
 		return 1
 	}
+	// Only the scrollbar alpha changes during fade-out: a lightweight repaint
+	// frame suffices unless another animation already requested a full frame.
+	p.AnimationFrame()
 	return 1 - float32(since-hold)/float32(fade)
 }
 

@@ -107,7 +107,7 @@ func (a *App) hdsTrayPill(c *ui.Context, p *theme.Palette, blocked, done int) {
 	}
 	ui.Row(c.Key("hds-tray-row")).Absolute().Left(0).Right(0).Top(6).Justify(ui.Center).PassThrough().Children(func() {
 		label := i18n.T("herdr.sidebar.queuePill", "{{blocked}} waiting on you, {{done}} finished", "blocked", strconv.Itoa(blocked), "done", strconv.Itoa(done))
-		b := ui.ButtonBase(c.Key("hds-tray")).Height(28).Radius(14).Padding(0, 12).Gap(10).AlignItems(ui.Center).Label(label).BackdropBlur(12)
+		b := ui.ButtonBase(c.Key("hds-tray")).Height(28).Radius(14).Padding(0, 12).Gap(10).AlignItems(ui.Center).Label(label)
 		d := hdcLeaveD
 		if open {
 			d = hdcEnterD
@@ -115,10 +115,13 @@ func (a *App) hdsTrayPill(c *ui.Context, p *theme.Palette, blocked, done int) {
 		v := s.trayPres.progress(b, open, d, hdcEaseOut)
 		sc := .95 + .05*v
 		b.TransformOrigin(.5, 0).Opacity(v).Scale(sc, sc)
-		bg, hbg, ring := p.Popover.Alpha(.9), p.Popover, p.Border.Alpha(.7)
+		// Translucent tinted pill without BackdropBlur so scrolling the
+		// sidebar underneath never splits the Metal render pass or runs
+		// offscreen blur passes per frame.
+		bg, hbg, ring := p.Popover.Alpha(.94), p.Popover, p.Border.Alpha(.75)
 		shadow := ui.RGBA(0, 0, 0, .12)
 		if p.Dark {
-			bg, hbg, ring = p.Muted.Alpha(.9), p.Muted, p.Input.Alpha(.7)
+			bg, hbg, ring = p.Muted.Alpha(.94), p.Muted, p.Input.Alpha(.75)
 			shadow = ui.RGBA(0, 0, 0, .45)
 		}
 		if b.Hovered() {

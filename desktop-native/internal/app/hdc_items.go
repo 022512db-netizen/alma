@@ -31,6 +31,9 @@ var hdcPastedRe = regexp.MustCompile(`</?pasted_content[^>]*>`)
 // hdcDisplayQueued is displayQueued: text sent with <pasted_content> around
 // it, shown without the tags.
 func hdcDisplayQueued(text string) string {
+	if !strings.Contains(text, "pasted_content") {
+		return strings.TrimSpace(text)
+	}
 	return strings.TrimSpace(hdcPastedRe.ReplaceAllString(text, ""))
 }
 
@@ -164,36 +167,170 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	return m
 }
 
-var hdcMdPunct = regexp.MustCompile("[\\\\`*_{}\\[\\]()#+\\-.!|<>~&$=:\"']")
 var hdcURLRe = regexp.MustCompile(`https?://[^\s<>"'` + "`" + `]+`)
+
+// hdcMdPunctTable marks the ASCII punctuation characters escaped by
+// hdcLinkedMarkdown (equivalent to `[\`*_{}\[\]()#+\-.!|<>~&$=:"']`).
+var hdcMdPunctTable = func() [128]bool {
+	var t [128]bool
+	for _, c := range "\\`*_{}[]()#+-.!|<>~&$=:\"'" {
+		t[c] = true
+	}
+	return t
+}()
+
+func hdcWriteEscapedMd(b *strings.Builder, s string) {
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 128 && hdcMdPunctTable[c] {
+			if i > start {
+				b.WriteString(s[start:i])
+			}
+			b.WriteByte('\\')
+			b.WriteByte(c)
+			start = i + 1
+		}
+	}
+	if start < len(s) {
+		b.WriteString(s[start:])
+	}
+}
+
+// hdcTwoGenCache is a bounded two-generation cache: when cur reaches cap,
+// prev is replaced by cur and a fresh cur starts, promoting hits from prev so
+// recently visible messages never suffer whole-cache eviction cliffs while
+// scrolling.
+type hdcTwoGenCache[K comparable, V any] struct {
+	mu   sync.Mutex
+	cap  int
+	cur  map[K]V
+	prev map[K]V
+}
+
+func (c *hdcTwoGenCache[K, V]) get(k K) (V, bool) {
+	c.mu.Lock()
+	if v, ok := c.cur[k]; ok {
+		c.mu.Unlock()
+		return v, true
+	}
+	if v, ok := c.prev[k]; ok {
+		if c.cur == nil {
+			c.cur = make(map[K]V, 64)
+		}
+		if len(c.cur) >= c.cap {
+			c.prev = c.cur
+			c.cur = make(map[K]V, 64)
+		}
+		c.cur[k] = v
+		c.mu.Unlock()
+		return v, true
+	}
+	c.mu.Unlock()
+	var zero V
+	return zero, false
+}
+
+func (c *hdcTwoGenCache[K, V]) put(k K, v V) {
+	c.mu.Lock()
+	if c.cur == nil {
+		c.cur = make(map[K]V, 64)
+	}
+	if len(c.cur) >= c.cap {
+		c.prev = c.cur
+		c.cur = make(map[K]V, 64)
+	}
+	c.cur[k] = v
+	c.mu.Unlock()
+}
+
+type hdcUserScan struct {
+	ups      []string
+	text     string
+	imgPaths []string
+}
+
+var (
+	hdcLinkedMdCache hdcTwoGenCache[string, string]      = hdcTwoGenCache[string, string]{cap: 512}
+	hdcUserScanCache hdcTwoGenCache[string, hdcUserScan] = hdcTwoGenCache[string, hdcUserScan]{cap: 512}
+	hdcImgPathsCache hdcTwoGenCache[string, []string]    = hdcTwoGenCache[string, []string]{cap: 512}
+)
+
+func hdcUserScanFor(raw string) hdcUserScan {
+	if v, ok := hdcUserScanCache.get(raw); ok {
+		return v
+	}
+	ups, text := herdr.UploadImagesIn(raw)
+	imgs := herdr.ImagePathsIn(text)
+	res := hdcUserScan{ups: ups, text: text, imgPaths: imgs}
+	hdcUserScanCache.put(raw, res)
+	return res
+}
+
+func hdcImagePathsCached(text string) []string {
+	if v, ok := hdcImgPathsCache.get(text); ok {
+		return v
+	}
+	imgs := herdr.ImagePathsIn(text)
+	hdcImgPathsCache.put(text, imgs)
+	return imgs
+}
 
 // hdcLinkedMarkdown is LinkedText as Markdown: the typed text escaped
 // line for line, with each link an autolink (behind its favicon).
 func hdcLinkedMarkdown(text string) string {
+	if v, ok := hdcLinkedMdCache.get(text); ok {
+		return v
+	}
+	out := hdcLinkedMarkdownBuild(text)
+	hdcLinkedMdCache.put(text, out)
+	return out
+}
+
+func hdcLinkedMarkdownBuild(text string) string {
 	var b strings.Builder
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
+	b.Grow(len(text) + len(text)/8 + 8)
+	rem := text
+	for {
+		var line string
+		nl := strings.IndexByte(rem, '\n')
+		if nl >= 0 {
+			line = rem[:nl]
+			rem = rem[nl+1:]
+		} else {
+			line = rem
+		}
 		// Leading spaces would make a code block: keep them as NBSPs.
-		n := len(line) - len(strings.TrimLeft(line, " \t"))
-		b.WriteString(strings.Repeat(" ", n))
+		n := 0
+		for n < len(line) && (line[n] == ' ' || line[n] == '\t') {
+			n++
+		}
+		for k := 0; k < n; k++ {
+			b.WriteString(" ")
+		}
 		line = line[n:]
 		if line == "" && n == 0 {
 			b.WriteString(" ")
 		}
 		cur := 0
-		for _, m := range hdcURLRe.FindAllStringIndex(line, -1) {
-			url := strings.TrimRight(line[m[0]:m[1]], ".,;:!?*_~")
-			for strings.HasSuffix(url, ")") && strings.Count(url, "(") < strings.Count(url, ")") {
-				url = url[:len(url)-1]
+		if strings.Contains(line, "http") {
+			for _, m := range hdcURLRe.FindAllStringIndex(line, -1) {
+				url := strings.TrimRight(line[m[0]:m[1]], ".,;:!?*_~")
+				for strings.HasSuffix(url, ")") && strings.Count(url, "(") < strings.Count(url, ")") {
+					url = url[:len(url)-1]
+				}
+				hdcWriteEscapedMd(&b, line[cur:m[0]])
+				b.WriteByte('<')
+				b.WriteString(url)
+				b.WriteByte('>')
+				cur = m[0] + len(url)
 			}
-			b.WriteString(hdcMdPunct.ReplaceAllString(line[cur:m[0]], `\$0`))
-			b.WriteString("<" + url + ">")
-			cur = m[0] + len(url)
 		}
-		b.WriteString(hdcMdPunct.ReplaceAllString(line[cur:], `\$0`))
-		if i < len(lines)-1 {
-			b.WriteString("\\\n")
+		hdcWriteEscapedMd(&b, line[cur:])
+		if nl < 0 {
+			break
 		}
+		b.WriteString("\\\n")
 	}
 	return b.String()
 }
@@ -431,13 +568,14 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 		images = append(images, im.URL)
 	}
 	// What the composer attached shows as pictures, its paths out of the text.
-	ups, text := herdr.UploadImagesIn(it.Text)
-	for _, u := range ups {
+	scan := hdcUserScanFor(it.Text)
+	text := scan.text
+	for _, u := range scan.ups {
 		if !slices.Contains(images, u) {
 			images = append(images, u)
 		}
 	}
-	for _, u := range herdr.ImagePathsIn(text) {
+	for _, u := range scan.imgPaths {
 		if !slices.Contains(images, u) {
 			images = append(images, u)
 		}
@@ -554,7 +692,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 		} else {
 			hdcReplyMD(c, shown, &md.reply, live)
 		}
-		for _, src := range herdr.ImagePathsIn(text) {
+		for _, src := range hdcImagePathsCached(text) {
 			a.hdcImageCol(c, p, ps, src, 260)
 		}
 		a.hdcFileCards(c, p, ps, text) // hdc_filecards.go
@@ -1073,7 +1211,9 @@ func (a *App) hdcToolCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t *her
 		return
 	}
 	id := "tool:" + t.ID
-	open := hdcOpenAs(ps, id, func() bool { return !ps.readOnly && !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name) })
+	open := hdcOpenAs(ps, id, func() bool {
+		return !ps.readOnly && !hdcIsSubagent(t) && hdcToolDefaultOpen(a.ux25ToolExpandMode(), t.Name)
+	})
 	// A line, not a card ("你不要用卡片，设计的精致一点"): glyph, name, the
 	// call's gist in mono, the status at the end; a soft wash on hover, and
 	// the detail opens indented under the name, with no box around it.
@@ -1190,26 +1330,27 @@ const hdcToolIndent = hdcToolPadX + 11.375 + 6.5
 
 var hdcStepOrder = []string{"command", "edit", "read", "search", "web", "agent", "other"}
 
-var (
-	hdcStepPrefix  = regexp.MustCompile(`^(?:default_api:|functions\.|mcp_tools_)`)
-	hdcStepMCP     = regexp.MustCompile(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
-	hdcStepCommand = regexp.MustCompile(`^(bash|bashoutput|shell|exec_command|local_shell|run_command|terminal)$`)
-	hdcStepEdit    = regexp.MustCompile(`^(edit|multiedit|write|notebookedit|apply_patch|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content)$`)
-	hdcStepRead    = regexp.MustCompile(`^(read|view|read_file|view_file|view_file_outline|view_code_item|list_dir)$`)
-	hdcStepSearch  = regexp.MustCompile(`^(grep|glob|ls|find|search|grep_search|find_by_name|search_files|ripgrep)$`)
-	hdcStepWeb     = regexp.MustCompile(`^(webfetch|websearch|web_search|search_web|read_url_content|fetch_url)$`)
-)
+var hdcStepMCP = regexp.MustCompile(`^mcp__([^_]+(?:_[^_]+)*)__(.+)$`)
 
 func hdcNormalizeStepTool(name string) string {
 	s := strings.TrimSpace(name)
-	s = hdcStepPrefix.ReplaceAllString(s, "")
+	switch {
+	case strings.HasPrefix(s, "default_api:"):
+		return s[len("default_api:"):]
+	case strings.HasPrefix(s, "functions."):
+		return s[len("functions."):]
+	case strings.HasPrefix(s, "mcp_tools_"):
+		return s[len("mcp_tools_"):]
+	}
 	return s
 }
 
 func hdcPrettyStepToolName(name string) string {
 	s := hdcNormalizeStepTool(name)
-	if m := hdcStepMCP.FindStringSubmatch(s); m != nil {
-		s = m[2]
+	if strings.HasPrefix(s, "mcp__") {
+		if m := hdcStepMCP.FindStringSubmatch(s); m != nil {
+			s = m[2]
+		}
 	}
 	s = strings.NewReplacer("_", " ", "-", " ").Replace(strings.TrimSpace(s))
 	if r := []rune(s); len(r) > 0 {
@@ -1219,19 +1360,18 @@ func hdcPrettyStepToolName(name string) string {
 }
 
 func hdcStepKind(name string) string {
-	n := strings.ToLower(hdcNormalizeStepTool(name))
-	switch {
-	case hdcStepCommand.MatchString(n):
+	switch strings.ToLower(hdcNormalizeStepTool(name)) {
+	case "bash", "bashoutput", "shell", "exec_command", "local_shell", "run_command", "terminal":
 		return "command"
-	case hdcStepEdit.MatchString(n):
+	case "edit", "multiedit", "write", "notebookedit", "apply_patch", "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content":
 		return "edit"
-	case hdcStepRead.MatchString(n):
+	case "read", "view", "read_file", "view_file", "view_file_outline", "view_code_item", "list_dir":
 		return "read"
-	case hdcStepSearch.MatchString(n):
+	case "grep", "glob", "ls", "find", "search", "grep_search", "find_by_name", "search_files", "ripgrep":
 		return "search"
-	case hdcStepWeb.MatchString(n):
+	case "webfetch", "websearch", "web_search", "search_web", "read_url_content", "fetch_url":
 		return "web"
-	case n == "task" || n == "agent" || n == "invoke_subagent" || n == "subagent":
+	case "task", "agent", "invoke_subagent", "subagent":
 		return "agent"
 	}
 	return "other"

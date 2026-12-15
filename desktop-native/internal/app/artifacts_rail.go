@@ -123,8 +123,7 @@ func (a *App) artRail(c *ui.Context, p *theme.Palette) {
 	if blur > 0.01 {
 		rail.Blur(blur)
 	}
-	rail.BackdropBlur(8) // backdrop-blur-sm
-	z6rArtRail(rail)     // z6: retro rail (z6r_chrome.go)
+	z6rArtRail(rail) // z6: retro rail (z6r_chrome.go)
 	if !s.railPinned && !hidden {
 		a.artPeekHover(c, s, rail.Hovered(), "rail")
 	} else if s.railHover["rail"] {

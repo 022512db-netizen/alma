@@ -408,11 +408,80 @@ func ParseNoticeEvent(text string) *NoticeEvent {
 // as the Mac's "Application Support" has).
 var reUploadImage = regexp.MustCompile(`(?i)"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)`)
 
+// containsFoldASCII reports whether s contains the lowercase ASCII substring
+// sub, case-insensitively and without allocating.
+func containsFoldASCII(s, sub string) bool {
+	n := len(sub)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := sub[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		if s[i]|0x20 != first {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			b := s[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b |= 0x20
+			}
+			if b != sub[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAnyImageExtASCII reports whether s contains a dot followed by one of the
+// image extensions ImagePathsIn recognizes (case-insensitive ASCII), without
+// allocating. Used as a fast pre-filter before []rune conversion.
+func hasAnyImageExtASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '.' {
+			continue
+		}
+		rem := len(s) - i - 1
+		if rem < 3 {
+			continue
+		}
+		c0, c1, c2 := s[i+1]|0x20, s[i+2]|0x20, s[i+3]|0x20
+		switch {
+		case c0 == 'p' && c1 == 'n' && c2 == 'g':
+			return true
+		case c0 == 'j' && c1 == 'p' && c2 == 'g':
+			return true
+		case c0 == 'g' && c1 == 'i' && c2 == 'f':
+			return true
+		case rem >= 4:
+			c3 := s[i+4] | 0x20
+			if (c0 == 'j' && c1 == 'p' && c2 == 'e' && c3 == 'g') ||
+				(c0 == 'w' && c1 == 'e' && c2 == 'b' && c3 == 'p') ||
+				(c0 == 'h' && c1 == 'e' && c2 == 'i' && c3 == 'c') {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // UploadImagesIn finds the pictures the composer attached to a message and
 // gives the text without their paths: the bubble shows them as pictures,
 // not as a line of path (Discord: czr, a Windows path the image scan below
 // didn't take for one).
 func UploadImagesIn(text string) ([]string, string) {
+	if !strings.ContainsAny(text, "/\\") || !containsFoldASCII(text, "herdr") || !containsFoldASCII(text, "uploads") {
+		return nil, text
+	}
 	locs := reUploadImage.FindAllStringIndex(text, -1)
 	if locs == nil {
 		return nil, text
@@ -438,6 +507,9 @@ func UploadImagesIn(text string) ([]string, string) {
 // runs to whitespace or a stop character, and ends in an image extension
 // not followed by a word character or another extension.
 func ImagePathsIn(text string) []string {
+	if !strings.ContainsAny(text, "/\\") || !hasAnyImageExtASCII(text) {
+		return nil
+	}
 	const stops = "`)]\"'<>，。；、！？）」》"
 	isWordish := func(r rune) bool {
 		return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("_./~\\-", r))
@@ -447,7 +519,7 @@ func ImagePathsIn(text string) []string {
 	}
 	isAlnum := func(r rune) bool { return r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
 	rs := []rune(text)
-	seen := map[string]bool{}
+	var seen map[string]bool
 	var out []string
 	for i := 0; i < len(rs); i++ {
 		if i > 0 && isWordish(rs[i-1]) {
@@ -489,9 +561,23 @@ func ImagePathsIn(text string) []string {
 			continue
 		}
 		p := string(rs[i:found])
-		if !seen[p] {
-			seen[p] = true
+		if len(out) == 0 {
 			out = append(out, p)
+		} else if len(out) == 1 {
+			if out[0] != p {
+				out = append(out, p)
+			}
+		} else {
+			if seen == nil {
+				seen = make(map[string]bool, len(out)+2)
+				for _, prev := range out {
+					seen[prev] = true
+				}
+			}
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
 		}
 		i = found - 1
 	}
@@ -499,13 +585,31 @@ func ImagePathsIn(text string) []string {
 }
 
 func hasImageExt(r []rune) bool {
-	s := strings.ToLower(string(r))
-	for _, e := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic"} {
-		if strings.HasSuffix(s, e) && len(s) > len(e) {
+	n := len(r)
+	if n >= 5 && r[n-4] == '.' {
+		c0, c1, c2 := lowerASCIIRune(r[n-3]), lowerASCIIRune(r[n-2]), lowerASCIIRune(r[n-1])
+		if (c0 == 'p' && c1 == 'n' && c2 == 'g') ||
+			(c0 == 'j' && c1 == 'p' && c2 == 'g') ||
+			(c0 == 'g' && c1 == 'i' && c2 == 'f') {
+			return true
+		}
+	}
+	if n >= 6 && r[n-5] == '.' {
+		c0, c1, c2, c3 := lowerASCIIRune(r[n-4]), lowerASCIIRune(r[n-3]), lowerASCIIRune(r[n-2]), lowerASCIIRune(r[n-1])
+		if (c0 == 'j' && c1 == 'p' && c2 == 'e' && c3 == 'g') ||
+			(c0 == 'w' && c1 == 'e' && c2 == 'b' && c3 == 'p') ||
+			(c0 == 'h' && c1 == 'e' && c2 == 'i' && c3 == 'c') {
 			return true
 		}
 	}
 	return false
+}
+
+func lowerASCIIRune(r rune) rune {
+	if r >= 'A' && r <= 'Z' {
+		return r + ('a' - 'A')
+	}
+	return r
 }
 
 // Herdr Core (without its own ansi read) repaints each run of cells as
