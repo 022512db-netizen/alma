@@ -371,3 +371,69 @@ func TestAgentModelsFastColdDiskCacheAndSWR(t *testing.T) {
 		t.Fatalf("failed refresh should keep previous good models: %s", afterFail)
 	}
 }
+
+func TestCodexModelCatalogJSONFromConfigToml(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	codexHome := filepath.Join(home, ".codex")
+	project := filepath.Join(dir, "proj")
+	if err := os.MkdirAll(codexHome, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(project, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	magpieCat := filepath.Join(home, "magpie", "codex-models.json")
+	if err := os.MkdirAll(filepath.Dir(magpieCat), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(magpieCat, []byte(`{"models":[{"slug":"magpie/gpt-6.3","display_name":"GPT-6.3 via Magpie","visibility":"list","priority":1,"supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"}]},{"slug":"magpie/gpt-6.2","visibility":"list","priority":2}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model_provider = \"magpie\"\nmodel_catalog_json = \"~/magpie/codex-models.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	none := ""
+	s := &Service{DataDir: dir}
+	s.models.roots = func(cwd string) AgentConfigRoots {
+		return AgentConfigRoots{Env: map[string]string{}, Home: home, Cwd: cwd, Managed: &none}
+	}
+	get := func(q string) string {
+		w := httptest.NewRecorder()
+		if err := s.agentModelsRoute(w, httptest.NewRequest("GET", "/api/herdr/models"+q, nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+
+	got := get("?agent=codex")
+	if !strings.Contains(got, `"id":"magpie/gpt-6.3"`) || !strings.Contains(got, `"id":"magpie/gpt-6.2"`) || !strings.Contains(got, `"current":{"model":"magpie/gpt-6.3"}`) {
+		t.Fatalf("user config model_catalog_json failed: %s", got)
+	}
+
+	// Project .codex/config.toml relative model_catalog_json overrides user config.
+	projCat := filepath.Join(project, ".codex", "proj-models.json")
+	if err := os.WriteFile(projCat, []byte(`{"models":[{"slug":"proj/custom","visibility":"list","priority":0}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".codex", "config.toml"), []byte("model_catalog_json = \"proj-models.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotProj := get("?agent=codex&cwd=" + url.QueryEscape(project))
+	if !strings.Contains(gotProj, `"id":"proj/custom"`) || !strings.Contains(gotProj, `"current":{"model":"proj/custom"}`) {
+		t.Fatalf("project config model_catalog_json failed: %s", gotProj)
+	}
+
+	// Missing custom catalog falls back to models_cache.json.
+	if err := os.WriteFile(filepath.Join(codexHome, "models_cache.json"), []byte(`{"models":[{"slug":"cached-default","visibility":"list","priority":1}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte("model_catalog_json = \"/missing/file.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotFb := get("?agent=codex")
+	if !strings.Contains(gotFb, `"id":"cached-default"`) || !strings.Contains(gotFb, `"current":{"model":"cached-default"}`) {
+		t.Fatalf("fallback to models_cache.json failed: %s", gotFb)
+	}
+}

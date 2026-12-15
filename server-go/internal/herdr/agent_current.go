@@ -422,50 +422,53 @@ func firstExistingFile(paths ...string) string {
 	return ""
 }
 
-// codexCatalogDefaultModel returns Codex's default visible model from
-// $CODEX_HOME/models_cache.json (lowest finite numeric priority, else first visible).
-func codexCatalogDefaultModel(codexHome string) string {
-	obj := readJSONObject(filepath.Join(codexHome, "models_cache.json"))
-	if obj == nil {
-		return ""
-	}
-	models, ok := obj["models"].([]any)
-	if !ok {
-		return ""
-	}
-	bestSlug := ""
-	bestPrio := math.Inf(1)
-	for _, raw := range models {
-		m, ok := raw.(map[string]any)
+// codexCatalogDefaultModel returns Codex's default visible model from the
+// first readable catalog file (lowest finite numeric priority, else first visible).
+func codexCatalogDefaultModel(paths []string) string {
+	for _, file := range paths {
+		obj := readJSONObject(file)
+		if obj == nil {
+			continue
+		}
+		models, ok := obj["models"].([]any)
 		if !ok {
 			continue
 		}
-		slug, _ := m["slug"].(string)
-		slug = strings.TrimSpace(slug)
-		if slug == "" {
-			continue
+		bestSlug := ""
+		bestPrio := math.Inf(1)
+		for _, raw := range models {
+			m, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			slug, _ := m["slug"].(string)
+			slug = strings.TrimSpace(slug)
+			if slug == "" {
+				continue
+			}
+			if vis, hasVis := m["visibility"]; hasVis && vis != "list" {
+				continue
+			}
+			prio := math.Inf(1)
+			if p, ok := m["priority"].(float64); ok && !math.IsNaN(p) && !math.IsInf(p, 0) {
+				prio = p
+			}
+			if bestSlug == "" || prio < bestPrio {
+				bestSlug = slug
+				bestPrio = prio
+			}
 		}
-		if vis, hasVis := m["visibility"]; hasVis && vis != "list" {
-			continue
-		}
-		prio := math.Inf(1)
-		if p, ok := m["priority"].(float64); ok && !math.IsNaN(p) && !math.IsInf(p, 0) {
-			prio = p
-		}
-		if bestSlug == "" || prio < bestPrio {
-			bestSlug = slug
-			bestPrio = prio
-		}
+		return bestSlug
 	}
-	return bestSlug
+	return ""
 }
 
-// CodexCurrent is codexCurrent: `model` and `model_reasoning_effort` from
-// $CODEX_HOME/config.toml, then the folder's .codex/config.toml, a
-// `profile` set there taking its [profiles.<name>] values over the rest;
-// when `model` is unset, falls back to Codex's default visible model from
-// $CODEX_HOME/models_cache.json.
-func CodexCurrent(r AgentConfigRoots) AgentCurrent {
+type codexConfigEntry struct {
+	value   string
+	baseDir string
+}
+
+func readCodexConfigLayers(r AgentConfigRoots) (codexHome string, merged map[string]map[string]codexConfigEntry) {
 	homeDir := rootsHome(r)
 	home := jsonx.TrimJS(r.Env["CODEX_HOME"])
 	if home != "" {
@@ -479,35 +482,78 @@ func CodexCurrent(r AgentConfigRoots) AgentCurrent {
 	}
 	// The files merge key by key, the folder's last; a profile is looked up
 	// once, in the merged tables.
-	merged := map[string]map[string]string{}
+	merged = map[string]map[string]codexConfigEntry{}
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
 		}
+		baseDir := filepath.Dir(f)
 		for table, kv := range TomlStrings(string(b)) {
 			if merged[table] == nil {
-				merged[table] = map[string]string{}
+				merged[table] = map[string]codexConfigEntry{}
 			}
 			for k, v := range kv {
-				merged[table][k] = v
+				merged[table][k] = codexConfigEntry{value: v, baseDir: baseDir}
 			}
 		}
 	}
+	return home, merged
+}
+
+func codexCatalogCandidatesFromMerged(codexHome, homeDir string, merged map[string]map[string]codexConfigEntry) []string {
+	fallback := filepath.Join(codexHome, "models_cache.json")
 	top := merged[""]
-	var prof map[string]string
-	if p := strings.TrimSpace(top["profile"]); p != "" {
+	var prof map[string]codexConfigEntry
+	if p := strings.TrimSpace(top["profile"].value); p != "" {
+		prof = merged["profiles."+p]
+	}
+	entry, ok := prof["model_catalog_json"]
+	if !ok || strings.TrimSpace(entry.value) == "" {
+		entry = top["model_catalog_json"]
+	}
+	if raw := strings.TrimSpace(entry.value); raw != "" {
+		expanded := expandConfigHome(raw, homeDir)
+		custom := expanded
+		if !filepath.IsAbs(custom) {
+			custom = filepath.Join(entry.baseDir, custom)
+		}
+		if custom != fallback {
+			return []string{custom, fallback}
+		}
+	}
+	return []string{fallback}
+}
+
+// CodexCatalogPaths returns Codex's candidate catalog files in precedence
+// order: `model_catalog_json` from user/project config.toml (honoring the
+// active profile), followed by $CODEX_HOME/models_cache.json.
+func CodexCatalogPaths(r AgentConfigRoots) []string {
+	codexHome, merged := readCodexConfigLayers(r)
+	return codexCatalogCandidatesFromMerged(codexHome, rootsHome(r), merged)
+}
+
+// CodexCurrent is codexCurrent: `model` and `model_reasoning_effort` from
+// $CODEX_HOME/config.toml, then the folder's .codex/config.toml, a
+// `profile` set there taking its [profiles.<name>] values over the rest;
+// when `model` is unset, falls back to Codex's default visible model from
+// `model_catalog_json` or $CODEX_HOME/models_cache.json.
+func CodexCurrent(r AgentConfigRoots) AgentCurrent {
+	home, merged := readCodexConfigLayers(r)
+	top := merged[""]
+	var prof map[string]codexConfigEntry
+	if p := strings.TrimSpace(top["profile"].value); p != "" {
 		prof = merged["profiles."+p]
 	}
 	pick := func(key string) string {
 		if v, ok := prof[key]; ok {
-			return strings.TrimSpace(v)
+			return strings.TrimSpace(v.value)
 		}
-		return strings.TrimSpace(top[key])
+		return strings.TrimSpace(top[key].value)
 	}
 	model := pick("model")
 	if model == "" {
-		model = codexCatalogDefaultModel(home)
+		model = codexCatalogDefaultModel(codexCatalogCandidatesFromMerged(home, rootsHome(r), merged))
 	}
 	return AgentCurrent{Model: model, Effort: strings.ToLower(pick("model_reasoning_effort"))}
 }

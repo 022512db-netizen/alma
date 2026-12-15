@@ -4,15 +4,109 @@ import path from 'node:path';
 import { acpAlmaEffortLevels, acpEffortCapabilities, sameAcpEffortLevels } from './acp-session-model';
 
 /**
- * Codex's own model catalog, `$CODEX_HOME/models_cache.json`, which the Codex
- * app-server inside codex-acp keeps fresh. codex-acp shows its Fast switch
- * ("fast-mode") only for the session's current model, so a model the user has
- * not run yet had no recorded Fast and /fast refused it (Discord: Sloan). The
- * catalog lists every model's speed tiers up front.
+ * Codex's own model catalog: `model_catalog_json` from Codex's `config.toml`
+ * (user `$CODEX_HOME/config.toml` and optional project `<cwd>/.codex/config.toml`,
+ * honoring `[profiles.<name>]`), falling back to `$CODEX_HOME/models_cache.json`.
+ * codex-acp shows its Fast switch ("fast-mode") only for the session's current
+ * model, so a model the user has not run yet had no recorded Fast and /fast
+ * refused it (Discord: Sloan). The catalog lists every model's speed tiers up front.
  */
-export function codexCatalogPath(env: { CODEX_HOME?: string } = process.env): string {
-    const home = env.CODEX_HOME?.trim();
-    return path.join(home || path.join(os.homedir(), '.codex'), 'models_cache.json');
+function expandCodexHome(raw: string, home: string): string {
+    if (raw === '~') return home;
+    if (raw.startsWith('~/') || raw.startsWith('~\\')) return path.join(home, raw.slice(2));
+    return raw;
+}
+
+function parseTomlKeyStrings(text: string): Map<string, Map<string, string>> {
+    const tables = new Map<string, Map<string, string>>([['', new Map()]]);
+    let table = '';
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) continue;
+        if (line.startsWith('[[')) {
+            table = '\u0000';
+            continue;
+        }
+        const th = /^\[\s*(.+?)\s*\]\s*(?:#.*)?$/.exec(line);
+        if (th && !th[1].startsWith('[')) {
+            const parts = th[1]
+                .split('.')
+                .map(s => s.trim().replace(/^["']|["']$/g, ''));
+            table = parts.join('.');
+            if (!tables.has(table)) tables.set(table, new Map());
+            continue;
+        }
+        if (line.startsWith('[')) {
+            table = '\u0000';
+            continue;
+        }
+        if (table === '\u0000') continue;
+        const kv = /^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/.exec(line);
+        if (!kv) continue;
+        const val = kv[2] !== undefined ? kv[2].replace(/\\(.)/g, '$1') : (kv[3] ?? '');
+        tables.get(table)!.set(kv[1], val);
+    }
+    return tables;
+}
+
+function codexHomeDir(env: NodeJS.ProcessEnv | { CODEX_HOME?: string }, home: string): string {
+    const raw = env.CODEX_HOME?.trim();
+    return raw ? expandCodexHome(raw, home) : path.join(home, '.codex');
+}
+
+/**
+ * Candidate catalog files in precedence order: configured `model_catalog_json`
+ * (from user and optional project `config.toml`, honoring active `profile`),
+ * followed by `$CODEX_HOME/models_cache.json`.
+ */
+export function codexCatalogCandidates(
+    env: NodeJS.ProcessEnv | { CODEX_HOME?: string } = process.env,
+    home: string = os.homedir(),
+    cwd?: string | null
+): string[] {
+    const cHome = codexHomeDir(env, home);
+    const fallback = path.join(cHome, 'models_cache.json');
+    const files = [path.join(cHome, 'config.toml')];
+    if (cwd) files.push(path.join(cwd, '.codex', 'config.toml'));
+    const merged = new Map<string, Map<string, { value: string; baseDir: string }>>();
+    for (const f of files) {
+        let text: string;
+        try {
+            text = fs.readFileSync(f, 'utf8');
+        } catch {
+            continue;
+        }
+        const baseDir = path.dirname(f);
+        for (const [table, kv] of parseTomlKeyStrings(text)) {
+            const into = merged.get(table) ?? new Map<string, { value: string; baseDir: string }>();
+            for (const [k, v] of kv) into.set(k, { value: v, baseDir });
+            merged.set(table, into);
+        }
+    }
+    const top = merged.get('');
+    const profile = top?.get('profile')?.value.trim();
+    const prof = profile ? merged.get(`profiles.${profile}`) : undefined;
+    const entry = prof?.get('model_catalog_json') ?? top?.get('model_catalog_json');
+    const raw = entry?.value.trim();
+    if (raw) {
+        const expanded = expandCodexHome(raw, home);
+        const custom = path.isAbsolute(expanded) ? expanded : path.resolve(entry!.baseDir, expanded);
+        if (custom !== fallback) return [custom, fallback];
+    }
+    return [fallback];
+}
+
+export function codexCatalogPath(
+    env: NodeJS.ProcessEnv | { CODEX_HOME?: string } = process.env,
+    home: string = os.homedir(),
+    cwd?: string | null
+): string {
+    const candidates = codexCatalogCandidates(env, home, cwd);
+    if (candidates.length > 1) {
+        if (fs.existsSync(candidates[0])) return candidates[0];
+        if (fs.existsSync(candidates[1])) return candidates[1];
+    }
+    return candidates[0];
 }
 
 /**
@@ -27,14 +121,21 @@ export interface CodexCatalog {
 }
 
 /** The catalog, empty when there is no readable one. */
-export function readCodexCatalog(file: string = codexCatalogPath()): CodexCatalog {
+export function readCodexCatalog(file?: string): CodexCatalog {
     const out: CodexCatalog = { fast: new Set(), effort: new Map() };
+    const candidates = file !== undefined ? [file] : codexCatalogCandidates();
     let data: unknown;
-    try {
-        data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-        return out;
+    let parsed = false;
+    for (const f of candidates) {
+        try {
+            data = JSON.parse(fs.readFileSync(f, 'utf8'));
+            parsed = true;
+            break;
+        } catch {
+            /* try next candidate */
+        }
     }
+    if (!parsed) return out;
     const models = (data as { models?: unknown })?.models;
     if (!Array.isArray(models)) return out;
     for (const m of models) {

@@ -67,7 +67,32 @@ func TestG341ReadCodexCatalog(t *testing.T) {
 	if got := CodexCatalogPath("", "/h"); got != filepath.Join("/h", ".codex", "models_cache.json") {
 		t.Fatalf("home: %s", got)
 	}
-
+	home := t.TempDir()
+	codexDir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(home, "magpie-models.json")
+	if err := os.WriteFile(custom, []byte(`{"models":[{"slug":"magpie/m1"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("model_catalog_json = \"~/magpie-models.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := CodexCatalogPath("", home); got != custom {
+		t.Fatalf("model_catalog_json: got %q, want %q", got, custom)
+	}
+	// Missing custom catalog falls back to models_cache.json if present.
+	cacheFile := filepath.Join(codexDir, "models_cache.json")
+	if err := os.WriteFile(cacheFile, []byte(`{"models":[{"slug":"fallback"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("model_catalog_json = \"/missing/catalog.json\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := CodexCatalogPath("", home); got != cacheFile {
+		t.Fatalf("fallback: got %q, want %q", got, cacheFile)
+	}
 	for _, c := range []struct {
 		cmd  string
 		args any

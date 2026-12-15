@@ -465,14 +465,19 @@ func runListCommand(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// codexCatalogPath is codexCatalogPath(): $CODEX_HOME/models_cache.json.
+// codexCatalogPath is codexCatalogPath(): model_catalog_json from Codex config.toml
+// when configured, else $CODEX_HOME/models_cache.json.
 func codexCatalogPath() string {
-	home := jsonx.TrimJS(os.Getenv("CODEX_HOME"))
-	if home == "" {
-		h, _ := os.UserHomeDir()
-		home = filepath.Join(h, ".codex")
+	paths := CodexCatalogPaths(liveConfigRoots(""))
+	if len(paths) > 1 {
+		if _, err := os.Stat(paths[0]); err == nil {
+			return paths[0]
+		}
+		if _, err := os.Stat(paths[1]); err == nil {
+			return paths[1]
+		}
 	}
-	return filepath.Join(home, "models_cache.json")
+	return paths[0]
 }
 
 func (s *Service) modelsCachePathLocked() string {
@@ -698,21 +703,26 @@ func (s *Service) WarmAgentModels(installed []string) {
 	}
 }
 
-// agentModels is AgentModels with optional non-blocking cold fast path.
-func (s *Service) agentModels(agent string, fast bool) ([]AgentModel, bool) {
+// agentModels is AgentModels with optional non-blocking cold fast path and
+// config roots (so Codex honors project/user model_catalog_json).
+func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
 	switch agent {
 	case "claude":
 		return claudeModels, false
 	case "codex":
-		path := codexCatalogPath()
 		if s.models.codexCatalog != nil {
-			path = s.models.codexCatalog()
+			b, err := os.ReadFile(s.models.codexCatalog())
+			if err != nil {
+				return []AgentModel{}, false
+			}
+			return CodexCatalogModels(b), false
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return []AgentModel{}, false
+		for _, path := range CodexCatalogPaths(roots) {
+			if b, err := os.ReadFile(path); err == nil {
+				return CodexCatalogModels(b), false
+			}
 		}
-		return CodexCatalogModels(b), false
+		return []AgentModel{}, false
 	case "pi":
 		return s.listedModels(PiListedModels, fast, "pi", "--list-models")
 	case "omp":
@@ -747,7 +757,11 @@ func (s *Service) agentModels(agent string, fast bool) ([]AgentModel, bool) {
 // AgentModels is agentModels: the models agent can start on here, empty
 // when it has no list.
 func (s *Service) AgentModels(agent string) []AgentModel {
-	models, _ := s.agentModels(agent, false)
+	roots := liveConfigRoots("")
+	if s.models.roots != nil {
+		roots = s.models.roots("")
+	}
+	models, _ := s.agentModels(agent, roots, false)
 	return models
 }
 
@@ -755,16 +769,17 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
 func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
-	list, loading := s.agentModels(agent, fast)
+	rootsFn := liveConfigRoots
+	if s.models.roots != nil {
+		rootsFn = s.models.roots
+	}
+	roots := rootsFn(cwd)
+	list, loading := s.agentModels(agent, roots, fast)
 	models := make([]any, 0, len(list))
 	for _, m := range list {
 		models = append(models, m.JS())
 	}
-	roots := liveConfigRoots
-	if s.models.roots != nil {
-		roots = s.models.roots
-	}
-	cur := AgentCurrentWithModels(agent, roots(cwd), list).JS()
+	cur := AgentCurrentWithModels(agent, roots, list).JS()
 	l, ok := agentLaunches[agent]
 	if !ok {
 		out := obj("models", models, "efforts", []any{})

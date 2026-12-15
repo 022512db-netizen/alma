@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -26,16 +27,108 @@ type codexCatalog struct {
 	effort map[string][]string
 }
 
-// CodexCatalogPath is codexCatalogPath(): $CODEX_HOME/models_cache.json,
-// ~/.codex when CODEX_HOME is blank.
-func CodexCatalogPath(codexHome, home string) string {
-	h := jsonx.TrimJS(codexHome)
-	if h == "" {
-		h = filepath.Join(home, ".codex")
+var (
+	codexTomlLineSplit = regexp.MustCompile(`\r?\n`)
+	codexTomlTableRe   = regexp.MustCompile(`^\[\s*(.+?)\s*\]\s*(?:#.*)?$`)
+	codexTomlKVRe      = regexp.MustCompile(`^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$`)
+	codexTomlEscRe     = regexp.MustCompile(`\\(.)`)
+)
+
+func expandCodexTilde(raw, home string) string {
+	if raw == "~" {
+		return home
 	}
-	return filepath.Join(h, "models_cache.json")
+	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		return filepath.Join(home, raw[2:])
+	}
+	return raw
 }
 
+func parseCodexConfigCatalog(configFile, home string) string {
+	b, err := os.ReadFile(configFile)
+	if err != nil {
+		return ""
+	}
+	tables := map[string]map[string]string{"": {}}
+	table := ""
+	for _, raw := range codexTomlLineSplit.Split(string(b), -1) {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[[") {
+			table = "\x00"
+			continue
+		}
+		if m := codexTomlTableRe.FindStringSubmatch(line); m != nil && !strings.HasPrefix(m[1], "[") {
+			parts := strings.Split(m[1], ".")
+			for i, p := range parts {
+				parts[i] = strings.Trim(strings.TrimSpace(p), `"'`)
+			}
+			table = strings.Join(parts, ".")
+			if tables[table] == nil {
+				tables[table] = map[string]string{}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			table = "\x00"
+			continue
+		}
+		if table == "\x00" {
+			continue
+		}
+		m := codexTomlKVRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		val := m[3]
+		if m[2] != "" || strings.Contains(line, `"`) {
+			val = codexTomlEscRe.ReplaceAllString(m[2], "$1")
+		}
+		tables[table][m[1]] = val
+	}
+	top := tables[""]
+	var prof map[string]string
+	if p := strings.TrimSpace(top["profile"]); p != "" {
+		prof = tables["profiles."+p]
+	}
+	raw := strings.TrimSpace(prof["model_catalog_json"])
+	if raw == "" {
+		raw = strings.TrimSpace(top["model_catalog_json"])
+	}
+	if raw == "" {
+		return ""
+	}
+	expanded := expandCodexTilde(raw, home)
+	if filepath.IsAbs(expanded) {
+		return expanded
+	}
+	return filepath.Join(filepath.Dir(configFile), expanded)
+}
+
+// CodexCatalogPath is codexCatalogPath(): `model_catalog_json` from
+// $CODEX_HOME/config.toml (honoring active profile), falling back to
+// $CODEX_HOME/models_cache.json (~/.codex when CODEX_HOME is blank).
+func CodexCatalogPath(codexHome, home string) string {
+	h := jsonx.TrimJS(codexHome)
+	if h != "" {
+		h = expandCodexTilde(h, home)
+	} else {
+		h = filepath.Join(home, ".codex")
+	}
+	fallback := filepath.Join(h, "models_cache.json")
+	if custom := parseCodexConfigCatalog(filepath.Join(h, "config.toml"), home); custom != "" && custom != fallback {
+		if _, err := os.Stat(custom); err == nil {
+			return custom
+		}
+		if _, err := os.Stat(fallback); err == nil {
+			return fallback
+		}
+		return custom
+	}
+	return fallback
+}
 // readCodexCatalog is readCodexCatalog: empty when there is no readable one.
 func readCodexCatalog(file string) codexCatalog {
 	out := codexCatalog{fast: map[string]bool{}, effort: map[string][]string{}}

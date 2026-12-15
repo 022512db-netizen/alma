@@ -29,9 +29,33 @@ describe('codex model catalog', () => {
         expect(codexFastModelIds(path.join(dir, 'bad.json')).size).toBe(0);
     });
 
-    it('follows CODEX_HOME', () => {
+    it('follows CODEX_HOME and config.toml model_catalog_json (Discord: bang)', () => {
         expect(codexCatalogPath({ CODEX_HOME: '/x/codex' })).toBe(path.join('/x/codex', 'models_cache.json'));
-        expect(codexCatalogPath({})).toBe(path.join(os.homedir(), '.codex', 'models_cache.json'));
+        const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
+        expect(codexCatalogPath({}, fakeHome)).toBe(path.join(fakeHome, '.codex', 'models_cache.json'));
+
+        const codexDir = path.join(fakeHome, '.codex');
+        fs.mkdirSync(codexDir, { recursive: true });
+        const custom = path.join(fakeHome, 'magpie-models.json');
+        fs.writeFileSync(custom, JSON.stringify({ models: [{ slug: 'magpie/gpt-6.3', service_tiers: [{ id: 'priority' }] }] }));
+        fs.writeFileSync(path.join(codexDir, 'config.toml'), `model_catalog_json = "~/magpie-models.json"\n`);
+        expect(codexCatalogPath({}, fakeHome)).toBe(custom);
+
+        // Profile override + relative path resolution against config.toml directory.
+        const relCatalog = path.join(codexDir, 'custom', 'models.json');
+        fs.mkdirSync(path.dirname(relCatalog), { recursive: true });
+        fs.writeFileSync(relCatalog, JSON.stringify({ models: [{ slug: 'prof/model' }] }));
+        fs.writeFileSync(
+            path.join(codexDir, 'config.toml'),
+            `profile = "work"\nmodel_catalog_json = "~/magpie-models.json"\n\n[profiles.work]\nmodel_catalog_json = "custom/models.json"\n`
+        );
+        expect(codexCatalogPath({}, fakeHome)).toBe(relCatalog);
+
+        // Missing custom catalog falls back to models_cache.json when present.
+        const cacheFile = path.join(codexDir, 'models_cache.json');
+        fs.writeFileSync(cacheFile, JSON.stringify({ models: [{ slug: 'fallback-model' }] }));
+        fs.writeFileSync(path.join(codexDir, 'config.toml'), `model_catalog_json = "/no/such/catalog.json"\n`);
+        expect(codexCatalogPath({}, fakeHome)).toBe(cacheFile);
     });
 
     it('knows a Codex adapter', () => {

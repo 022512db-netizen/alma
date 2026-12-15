@@ -17,7 +17,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { augmentedAcpPath, resolveAgyCliPath } from '../acp-launch';
-import { codexCatalogPath } from '../codex-model-catalog';
+import { codexCatalogCandidates } from '../codex-model-catalog';
 import { claudeModelConfig, claudeSettingsLayers } from './claude-models';
 
 export interface AgentModel {
@@ -576,14 +576,15 @@ async function agentModelsWithLoading(agent: string, roots: AgentConfigRoots = {
         case 'claude':
             return { models: CLAUDE_MODELS, loading: false };
         case 'codex': {
-            const p = hasRoots
-                ? path.join(env.CODEX_HOME?.trim() ? expandHome(env.CODEX_HOME.trim(), home) : path.join(home, '.codex'), 'models_cache.json')
-                : codexCatalogPath();
-            try {
-                return { models: codexCatalogModels(await fs.promises.readFile(p, 'utf8')), loading: false };
-            } catch {
-                return { models: [], loading: false };
+            const candidates = codexCatalogCandidates(env, home, roots.cwd);
+            for (const p of candidates) {
+                try {
+                    return { models: codexCatalogModels(await fs.promises.readFile(p, 'utf8')), loading: false };
+                } catch {
+                    /* try fallback */
+                }
             }
+            return { models: [], loading: false };
         }
         case 'pi':
             return listedModels('pi', ['--list-models'], piListedModels, listOpts);
@@ -688,32 +689,35 @@ function readJsonObject(file: string, allowComments = false): Record<string, unk
     }
 }
 
-/** Codex's default visible model from `$CODEX_HOME/models_cache.json` (lowest numeric priority, else first visible). */
-function codexCatalogDefaultModel(codexHome: string): string | undefined {
-    const obj = readJsonObject(path.join(codexHome, 'models_cache.json'));
-    const models = obj?.models;
-    if (!Array.isArray(models)) return undefined;
-    let bestSlug: string | undefined;
-    let bestPriority = Infinity;
-    for (const raw of models) {
-        const m = (raw ?? {}) as { slug?: unknown; visibility?: unknown; priority?: unknown };
-        if (typeof m.slug !== 'string' || !m.slug.trim()) continue;
-        if (m.visibility !== undefined && m.visibility !== 'list') continue;
-        const prio = typeof m.priority === 'number' && Number.isFinite(m.priority) ? m.priority : Infinity;
-        if (bestSlug === undefined || prio < bestPriority) {
-            bestSlug = m.slug.trim();
-            bestPriority = prio;
+/** Codex's default visible model from the first readable catalog (lowest numeric priority, else first visible). */
+function codexCatalogDefaultModel(candidates: readonly string[]): string | undefined {
+    for (const file of candidates) {
+        const obj = readJsonObject(file);
+        const models = obj?.models;
+        if (!Array.isArray(models)) continue;
+        let bestSlug: string | undefined;
+        let bestPriority = Infinity;
+        for (const raw of models) {
+            const m = (raw ?? {}) as { slug?: unknown; visibility?: unknown; priority?: unknown };
+            if (typeof m.slug !== 'string' || !m.slug.trim()) continue;
+            if (m.visibility !== undefined && m.visibility !== 'list') continue;
+            const prio = typeof m.priority === 'number' && Number.isFinite(m.priority) ? m.priority : Infinity;
+            if (bestSlug === undefined || prio < bestPriority) {
+                bestSlug = m.slug.trim();
+                bestPriority = prio;
+            }
         }
+        return bestSlug;
     }
-    return bestSlug;
+    return undefined;
 }
 
 /**
  * What Codex starts on: `model` and `model_reasoning_effort` from
  * `$CODEX_HOME/config.toml`, then the folder's `.codex/config.toml`, a
  * `profile` set there taking its `[profiles.<name>]` values over the rest;
- * when `model` is unset, Codex's default visible model from
- * `$CODEX_HOME/models_cache.json`.
+ * when `model` is unset, Codex's default visible model from `model_catalog_json`
+ * or `$CODEX_HOME/models_cache.json`.
  */
 export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const env = roots.env ?? process.env;
@@ -736,7 +740,10 @@ export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
     const top = merged.get('') ?? new Map<string, string>();
     const profile = top.get('profile')?.trim();
     const prof = profile ? merged.get(`profiles.${profile}`) : undefined;
-    const model = (prof?.get('model') ?? top.get('model'))?.trim() || codexCatalogDefaultModel(home) || undefined;
+    const model =
+        (prof?.get('model') ?? top.get('model'))?.trim() ||
+        codexCatalogDefaultModel(codexCatalogCandidates(env, homeDir, roots.cwd)) ||
+        undefined;
     const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;
     return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }

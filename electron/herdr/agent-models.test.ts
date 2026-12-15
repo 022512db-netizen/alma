@@ -366,4 +366,49 @@ describe('agent models', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('honors Codex config.toml model_catalog_json (user, profile, project) with models_cache.json fallback (Discord: bang)', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-codex-cat-'));
+        try {
+            const home = path.join(dir, 'home');
+            const codexHome = path.join(home, '.codex');
+            const project = path.join(dir, 'proj');
+            fs.mkdirSync(codexHome, { recursive: true });
+            fs.mkdirSync(path.join(project, '.codex'), { recursive: true });
+            const magpieCatalog = path.join(home, 'magpie', 'codex-models.json');
+            fs.mkdirSync(path.dirname(magpieCatalog), { recursive: true });
+            fs.writeFileSync(
+                magpieCatalog,
+                JSON.stringify({
+                    models: [
+                        { slug: 'magpie/gpt-6.3', display_name: 'GPT-6.3 via Magpie', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'medium' }, { effort: 'high' }] },
+                        { slug: 'magpie/gpt-6.2', display_name: 'GPT-6.2 via Magpie', visibility: 'list', priority: 2 },
+                    ],
+                })
+            );
+            // No models_cache.json exists at all, only model_catalog_json in config.toml.
+            fs.writeFileSync(path.join(codexHome, 'config.toml'), `model_provider = "magpie"\nmodel_catalog_json = "~/magpie/codex-models.json"\n`);
+            const roots = { env: {}, home, managed: null };
+            const launched = await agentLaunch('codex', roots);
+            expect(launched.models.map(m => m.id)).toEqual(['magpie/gpt-6.3', 'magpie/gpt-6.2']);
+            expect(launched.current).toEqual({ model: 'magpie/gpt-6.3' });
+
+            // Project .codex/config.toml relative model_catalog_json overrides user config.
+            const projCatalog = path.join(project, '.codex', 'proj-models.json');
+            fs.writeFileSync(projCatalog, JSON.stringify({ models: [{ slug: 'proj/custom', visibility: 'list', priority: 0 }] }));
+            fs.writeFileSync(path.join(project, '.codex', 'config.toml'), `model_catalog_json = "proj-models.json"\n`);
+            const projLaunched = await agentLaunch('codex', { ...roots, cwd: project });
+            expect(projLaunched.models.map(m => m.id)).toEqual(['proj/custom']);
+            expect(projLaunched.current).toEqual({ model: 'proj/custom' });
+
+            // Unreadable model_catalog_json falls back to models_cache.json when available.
+            fs.writeFileSync(path.join(codexHome, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'cached-default', visibility: 'list', priority: 1 }] }));
+            fs.writeFileSync(path.join(codexHome, 'config.toml'), `model_catalog_json = "/does/not/exist.json"\n`);
+            const fbLaunched = await agentLaunch('codex', roots);
+            expect(fbLaunched.models.map(m => m.id)).toEqual(['cached-default']);
+            expect(fbLaunched.current).toEqual({ model: 'cached-default' });
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
