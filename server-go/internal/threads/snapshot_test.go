@@ -91,4 +91,46 @@ func TestSnapshotFrameFromRegistry(t *testing.T) {
 			t.Fatalf("passthrough %s: %s", f, got)
 		}
 	}
+
+	// Node-less Go turns (MarkLocal) live only in Go's registry while Node is
+	// awake: Go must serve them in generating_snapshot instead of treating
+	// them as a mirror disagreement and sending Node's empty list.
+	logs.Reset()
+	locReg := &genreg.Registry{}
+	locSvc := &Service{ctl: &Controls{Gen: locReg}}
+	gid := locReg.Reserve("t-local", "claim-1")
+	locReg.Create("t-local", gid)
+	if !locReg.GoOwnGen("t-local", "turn-local", gid) || !locReg.MarkLocal("t-local", "turn-local") {
+		t.Fatal("failed to mark local turn")
+	}
+	nodeEmpty := `{"type":"generating_snapshot","data":{"ids":[],"compacting":[]}}`
+	wantLocal := `{"type":"generating_snapshot","data":{"ids":["t-local"],"compacting":[]}}`
+	if got := string(locSvc.snapshotFrame("c6", nodeEmpty)); got != wantLocal {
+		t.Fatalf("node-less turn dropped: got %s, want %s", got, wantLocal)
+	}
+	if strings.Contains(logs.String(), "disagrees") {
+		t.Fatalf("false disagreement for Node-less turn: %s", logs.String())
+	}
+
+	// Mixed Node-mirrored + Node-less turns: non-local matches Node's mirror,
+	// so Go serves the full ordered list including the Node-less turn.
+	logs.Reset()
+	locReg.NodeSet("t-node")
+	nodeWithOne := `{"type":"generating_snapshot","data":{"ids":["t-node"],"compacting":["t-c"]}}`
+	wantMixed := `{"type":"generating_snapshot","data":{"ids":["t-local","t-node"],"compacting":["t-c"]}}`
+	if got := string(locSvc.snapshotFrame("c7", nodeWithOne)); got != wantMixed {
+		t.Fatalf("mixed snapshot: got %s, want %s", got, wantMixed)
+	}
+	if strings.Contains(logs.String(), "disagrees") {
+		t.Fatalf("false disagreement for mixed snapshot: %s", logs.String())
+	}
+
+	// Even when Node carries an extra id (e.g. startupSubagentResumes),
+	// Go's active Node-less turn is merged rather than dropped.
+	logs.Reset()
+	nodeWithResume := `{"type":"generating_snapshot","data":{"ids":["t-node","t-resume"],"compacting":[]}}`
+	wantMerged := `{"type":"generating_snapshot","data":{"ids":["t-node","t-resume","t-local"],"compacting":[]}}`
+	if got := string(locSvc.snapshotFrame("c8", nodeWithResume)); got != wantMerged {
+		t.Fatalf("merged snapshot: got %s, want %s", got, wantMerged)
+	}
 }

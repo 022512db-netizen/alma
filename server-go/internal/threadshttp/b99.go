@@ -81,7 +81,7 @@ func (s *Service) sendVoice(w http.ResponseWriter, r *http.Request, body []byte,
 			httpx.Error(w, r, http.StatusBadRequest, "text must be at most 4000 characters")
 			return nil
 		}
-		return httpx.ErrDefer // read out by Node's on-device voice
+		return httpx.DeferBecause("send-voice: tts in Node") // read out by Node's on-device voice
 	}
 	filePath := str("filePath")
 	if filePath == "" || strings.ContainsRune(filePath, 0) {
@@ -104,9 +104,15 @@ func (s *Service) sendVoice(w http.ResponseWriter, r *http.Request, body []byte,
 		httpx.Error(w, r, http.StatusBadRequest, "Voice files are limited to 25 MB")
 		return nil
 	}
-	// A live turn's reply is Node's to put the capsule on.
-	if gen, err := s.generating(ctx, threadID); err != nil || gen {
+	// If Node owns the active turn, defer before converting/storing the audio
+	// so Node does not repeat StoreVoiceNote; a Node-less Go turn stays here.
+	if gen, err := s.generating(ctx, threadID); err != nil {
 		return httpx.ErrDefer
+	} else if gen && !s.ownsLiveDelivery(threadID) {
+		if requested != "" && s.AwaitLiveRow != nil {
+			s.AwaitLiveRow(ctx, threadID, requested)
+		}
+		return httpx.DeferBecause("send-voice: live turn not Go's")
 	}
 	b, err := os.ReadFile(filePath)
 	if err != nil {
@@ -130,6 +136,22 @@ func (s *Service) sendVoice(w http.ResponseWriter, r *http.Request, body []byte,
 	} else if !found {
 		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
 		return nil
+	}
+	// Re-read generation ownership after StoreVoiceNote (matching Node).
+	if gen, err := s.generating(ctx, threadID); err != nil {
+		return httpx.ErrDefer
+	} else if gen {
+		targetID, handled, err := s.resolveLiveDelivery(w, r, threadID, requested, "send-voice")
+		if err != nil || !handled {
+			return err
+		}
+		if targetID == "" {
+			return nil // 409 already written
+		}
+		return s.attachLiveMetadata(w, r, threadID, targetID, "Voice delivery message is unavailable", "send-voice", func(meta *jsonx.Object) error {
+			meta.Set("voice", voice.Object())
+			return nil
+		})
 	}
 	if requested != "" {
 		httpx.Error(w, r, http.StatusConflict, "File delivery turn is no longer active")

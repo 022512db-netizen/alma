@@ -69,6 +69,7 @@ func TestRequestRewrite(t *testing.T) {
 	req, _ := http.NewRequest("GET", f.URL+"/api/x?q=1", nil)
 	req.Host = "alma.example:23001"
 	req.Header.Set("X-Alma-Go-Secret", "client-forged")
+	req.Header.Set(LiveMessageHeader, "forged-msg")
 	req.Header.Set("X-Forwarded-For", "10.0.0.9")
 	req.Header.Set("Accept-Encoding", "gzip")
 	resp, err := http.DefaultClient.Do(req)
@@ -82,6 +83,9 @@ func TestRequestRewrite(t *testing.T) {
 	}
 	if r.Header.Get("X-Alma-Go-Secret") != "" {
 		t.Error("a client's bridge secret reached Node")
+	}
+	if r.Header.Get(LiveMessageHeader) != "" {
+		t.Error("a client's live message header reached Node")
 	}
 	if r.Header.Get("X-Forwarded-For") != "10.0.0.9" {
 		t.Errorf("X-Forwarded-For = %q", r.Header.Get("X-Forwarded-For"))
@@ -164,6 +168,36 @@ func TestDownBackendIs502AndNotReadyIs503(t *testing.T) {
 	p.ServeHTTP(w, httptest.NewRequest("GET", "/api/x", nil))
 	if w.Code != 503 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestExtraHeadersReplacesForgedInternalHeaders(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Clone()
+		w.WriteHeader(204)
+	}))
+	defer b.Close()
+	p := New(func() string { return strings.TrimPrefix(b.URL, "http://") }, nil)
+	p.ExtraHeaders = func(r *http.Request) http.Header {
+		return http.Header{
+			"X-Alma-Go-Secret": {`real-secret`},
+			LiveMessageHeader:  {`th--live`},
+		}
+	}
+	f := httptest.NewServer(p)
+	defer f.Close()
+	req, _ := http.NewRequest("POST", f.URL+"/api/threads/th/send-voice", nil)
+	req.Header.Set("X-Alma-Go-Secret", "forged")
+	req.Header.Set(LiveMessageHeader, "forged-msg")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	h := <-seen
+	if h.Get("X-Alma-Go-Secret") != "real-secret" || h.Get(LiveMessageHeader) != "th--live" {
+		t.Fatalf("got headers secret=%q live=%q", h.Get("X-Alma-Go-Secret"), h.Get(LiveMessageHeader))
 	}
 }
 

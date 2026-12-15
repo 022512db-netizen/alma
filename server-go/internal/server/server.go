@@ -569,6 +569,7 @@ func New(cfg Config) *Server {
 	s.nodeWakes = s.wireNodeWakes(&cfg.Child) // G342
 	s.Child = nodechild.New(cfg.Child)
 	s.Proxy = proxy.New(s.Child.Addr, s.nodeWait)
+	s.Proxy.ExtraHeaders = s.proxyLiveDeliveryHeaders
 	s.Bridge = nodebridge.New(s.nodeAddr, s.Secret)
 	s.sysProxy = &sysproxy.Resolver{} // G359
 	// G1: Go reads the enabled-plugin set itself (disk + database); with
@@ -956,11 +957,13 @@ func New(cfg Config) *Server {
 		ths.Busy = s.Threads.Busy
 		if s.turns != nil {
 			ths.OverlayLive = s.turns.OverlayLiveMessages
-			// G453: send-photo into a Node-less turn's live message.
+			// G453: send-photo/send-document/send-voice into a Node-less turn's live message.
 			ths.NodeLessTurn = s.turns.NodeLessTurn
 			ths.InjectParts = func(threadID, storageID string, raw []byte) bool {
 				return s.turns.InjectParts(threadID, storageID, raw)
 			}
+			ths.LocalGen = gen.Local
+			ths.AwaitLiveRow = s.turns.AwaitLiveRow
 			ths.CompactManual = s.compactManualGo // G454
 		}
 		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete

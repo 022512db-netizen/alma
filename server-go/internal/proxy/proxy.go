@@ -17,9 +17,15 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 )
 
+// LiveMessageHeader carries a Node-less Go turn's live assistant message
+// storage ID when Go defers a thread delivery request (e.g. on-device TTS
+// send-voice or a relative path) to Node. Stripped from all incoming client
+// requests via InternalHeaders and accepted by Node only with X-Alma-Go-Secret.
+const LiveMessageHeader = "X-Alma-Go-Live-Message-Id"
+
 // InternalHeaders are the Go↔Node bridge headers; a client's copies are
 // dropped so they never reach Node from outside.
-var InternalHeaders = []string{"X-Alma-Go-Secret", "X-Alma-Go-Ptc", "X-Alma-Go-Ptc-Call"}
+var InternalHeaders = []string{"X-Alma-Go-Secret", "X-Alma-Go-Ptc", "X-Alma-Go-Ptc-Call", LiveMessageHeader}
 
 // Proxy is the reverse proxy to the Node child.
 type Proxy struct {
@@ -36,6 +42,10 @@ type Proxy struct {
 	// func it gives back (nil: none) runs once the answer is done (G245:
 	// the parker leaves a Node that is answering up).
 	Track func(r *http.Request) func()
+	// ExtraHeaders, when set, returns trusted Go→Node headers to attach to
+	// the proxied request AFTER InternalHeaders have been stripped from the
+	// incoming client headers.
+	ExtraHeaders func(r *http.Request) http.Header
 
 	rp *httputil.ReverseProxy
 }
@@ -81,6 +91,11 @@ func (p *Proxy) rewrite(pr *httputil.ProxyRequest) {
 	}
 	for _, k := range InternalHeaders {
 		pr.Out.Header.Del(k)
+	}
+	if p.ExtraHeaders != nil {
+		for k, vs := range p.ExtraHeaders(pr.In) {
+			pr.Out.Header[k] = append([]string(nil), vs...)
+		}
 	}
 }
 

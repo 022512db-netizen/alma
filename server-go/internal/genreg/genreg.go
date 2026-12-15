@@ -473,15 +473,33 @@ func (r *Registry) Keys() []string {
 // the order of Node's activeGenerations.keys() (B27: the generating_snapshot
 // Go builds from the registry).
 func (r *Registry) Ordered() []string {
+	all, _, _ := r.OrderedSplit()
+	return all
+}
+
+// OrderedSplit returns the running threads in insertion order (all), split
+// into Node-mirrored threads (nonLocal) and Go's Node-less turns (local),
+// from one lock acquisition.
+func (r *Registry) OrderedSplit() (all, nonLocal, local []string) {
 	r.mu.Lock()
-	out := make([]string, 0, len(r.m))
+	all = make([]string, 0, len(r.m))
 	for id := range r.m {
-		out = append(out, id)
+		all = append(all, id)
 	}
 	seq := r.seq
-	sort.Slice(out, func(i, j int) bool { return seq[out[i]] < seq[out[j]] })
+	sort.Slice(all, func(i, j int) bool { return seq[all[i]] < seq[all[j]] })
+	nonLocal = make([]string, 0, len(all))
+	local = make([]string, 0)
+	for _, id := range all {
+		e := r.m[id]
+		if t, ok := r.local[id]; ok && e.Owner == OwnerGo && e.TurnID == t {
+			local = append(local, id)
+		} else {
+			nonLocal = append(nonLocal, id)
+		}
+	}
 	r.mu.Unlock()
-	return out
+	return all, nonLocal, local
 }
 
 // Reset empties the registry (the bridge to Node dropped) and returns the Go

@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage } from './threadFileDelivery';
+import {
+    mergeEndResources,
+    parseThreadFileDelivery,
+    prepareThreadFileResource,
+    resolveLiveThreadDeliveryState,
+    resolveThreadFileMessage,
+    ThreadFileDeliveryError,
+} from './threadFileDelivery';
 
 describe('GUI original file delivery', () => {
     let dir: string;
@@ -68,5 +75,63 @@ describe('GUI original file delivery', () => {
         expect(mergeEndResources([explicit], [{ type: 'file', path: filename, description: 'guessed' }, additional])).toEqual([explicit, additional]);
         expect(mergeEndResources([explicit], [])).toEqual([explicit]);
         expect(mergeEndResources(undefined, [explicit])).toEqual([explicit]);
+    });
+    it('honors bridge-authenticated Go live message id for deferred Node-less Go turns', () => {
+        // Node-less Go turn active while mirror is caught up & running: resolves to Go's live id.
+        const active = resolveLiveThreadDeliveryState({
+            goLiveMessageId: 'th--go-live',
+            mirror: { running: true, verdict: 'disagrees' },
+            nodeGenerating: false,
+            nodeInflightMessageId: null,
+        });
+        expect(active).toEqual({ generating: true, liveId: 'th--go-live' });
+        expect(resolveThreadFileMessage('th--go-live', active.liveId, active.generating)).toBe('th--go-live');
+        expect(() => resolveThreadFileMessage('th--stale', active.liveId, active.generating)).toThrow(ThreadFileDeliveryError);
+
+        // Node just woke on demand (mirror lagging or absent): still trusts Go's live id.
+        expect(
+            resolveLiveThreadDeliveryState({
+                goLiveMessageId: 'th--go-live',
+                mirror: { running: false, verdict: 'lagging' },
+                nodeGenerating: false,
+                nodeInflightMessageId: null,
+            })
+        ).toEqual({ generating: true, liveId: 'th--go-live' });
+        expect(
+            resolveLiveThreadDeliveryState({
+                goLiveMessageId: 'th--go-live',
+                mirror: null,
+                nodeGenerating: false,
+                nodeInflightMessageId: null,
+            })
+        ).toEqual({ generating: true, liveId: 'th--go-live' });
+
+        // Caught-up mirror says the Go turn ended/was stopped while e.g. TTS ran: rejects stale id.
+        const ended = resolveLiveThreadDeliveryState({
+            goLiveMessageId: 'th--go-live',
+            mirror: { running: false, verdict: 'agrees' },
+            nodeGenerating: false,
+            nodeInflightMessageId: null,
+        });
+        expect(ended).toEqual({ generating: false, liveId: null });
+        expect(() => resolveThreadFileMessage('th--go-live', ended.liveId, ended.generating)).toThrow('File delivery turn is no longer active');
+
+        // Without Go live header (Node turn or Node-prepared Go turn): uses Node's inflight map.
+        expect(
+            resolveLiveThreadDeliveryState({
+                goLiveMessageId: null,
+                mirror: { running: true, verdict: 'agrees' },
+                nodeGenerating: true,
+                nodeInflightMessageId: 'th--node-live',
+            })
+        ).toEqual({ generating: true, liveId: 'th--node-live' });
+        expect(
+            resolveLiveThreadDeliveryState({
+                goLiveMessageId: null,
+                mirror: null,
+                nodeGenerating: false,
+                nodeInflightMessageId: 'th--leftover',
+            })
+        ).toEqual({ generating: false, liveId: null });
     });
 });

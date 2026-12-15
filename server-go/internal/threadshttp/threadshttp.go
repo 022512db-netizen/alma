@@ -91,10 +91,17 @@ type Service struct {
 	// Node writes it (B29).
 	BeginWrite func(threadID string) (end func(), ok bool)
 	// NodeLessTurn and InjectParts (G453, turns.Runner): the Node-less turn
-	// a send-photo naming its message splices the photo into. nil = such a
-	// send-photo while the thread generates defers to Node.
+	// a send-photo/send-document/send-voice targets while it streams. nil =
+	// such requests while the thread generates defer to Node.
 	NodeLessTurn func(threadID string) (storageID string, ok bool)
 	InjectParts  func(threadID, storageID string, raw []byte) bool
+	// LocalGen reports whether threadID's running generation in genreg is a
+	// Node-less Go turn (including after streaming ends, e.g. finalizing or
+	// retry backoff, when Node holds no inflightAssistantMessages entry).
+	LocalGen func(threadID string) bool
+	// AwaitLiveRow waits until the active Go turn streaming storageID in
+	// threadID has committed its first assistant row to SQLite.
+	AwaitLiveRow func(ctx context.Context, threadID, storageID string)
 	// CompactManual (G454, the server): POST /api/threads/:id/compact for
 	// a thread that exists, with the body's model ("" none): the status and
 	// answer, or why it stays Node's. nil = Node's.

@@ -18,7 +18,14 @@ import { stripAlmaNotificationFromParts } from './alma-notification-channel';
 import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
-import { mergeEndResources, parseThreadFileDelivery, prepareThreadFileResource, resolveThreadFileMessage, ThreadFileDeliveryError } from './threadFileDelivery';
+import {
+    mergeEndResources,
+    parseThreadFileDelivery,
+    prepareThreadFileResource,
+    resolveLiveThreadDeliveryState,
+    resolveThreadFileMessage,
+    ThreadFileDeliveryError,
+} from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
@@ -8287,8 +8294,7 @@ export class APIServer {
                 // Re-read ownership AFTER asynchronous filesystem validation.
                 const thread = databaseService.getThreadById(threadId);
                 if (!thread) throw new ThreadFileDeliveryError(404, 'Thread not found');
-                const generating = this.genHas('file delivery', threadId);
-                const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
+                const { generating, liveId } = this.resolveLiveDeliveryTarget('file delivery', threadId, req);
                 const messageId = resolveThreadFileMessage(input.messageId, liveId, generating);
                 if (messageId) {
                     const current = databaseService.getMessageById(messageId);
@@ -22724,6 +22730,23 @@ Write it in the same language as the user's message. No quotes, no trailing punc
     private genHas(site: string, threadId: string): boolean {
         const go = this.genMirrorRead(site, threadId);
         return go ? go.running : this.activeGenerations.has(threadId);
+    }
+
+    /** Trusted live assistant message storage ID attached by Go's reverse proxy for a deferred Node-less Go turn. */
+    private goLiveTurnMessageId(req: express.Request): string | null {
+        const raw = req.headers['x-alma-go-live-message-id'];
+        if (typeof raw !== 'string' || !raw.trim() || !isGoBridgeRequest(req.headers)) return null;
+        return raw.trim();
+    }
+
+    /** Resolve live generation + assistant message storage ID for thread send-document / send-voice. */
+    private resolveLiveDeliveryTarget(site: string, threadId: string, req: express.Request): { generating: boolean; liveId: string | null } {
+        return resolveLiveThreadDeliveryState({
+            goLiveMessageId: this.goLiveTurnMessageId(req),
+            mirror: this.genMirrorRead(site, threadId),
+            nodeGenerating: this.activeGenerations.has(threadId),
+            nodeInflightMessageId: this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null,
+        });
     }
 
     /** Lifecycle slice B: whether `controller`'s generation holds the thread (Go's registry names the generation). */
@@ -44703,8 +44726,7 @@ Return a JSON array of 4-5 suggestion strings.`;
             }
             const thread = databaseService.getThreadById(threadId);
             if (!thread) return res.status(404).json({ error: 'Thread not found' });
-            const generating = this.genHas('voice note', threadId);
-            const liveId = generating ? (this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null) : null;
+            const { generating, liveId } = this.resolveLiveDeliveryTarget('voice note', threadId, req);
             const messageId = resolveThreadFileMessage(requestedId, liveId, generating);
             if (messageId) {
                 const current = databaseService.getMessageById(messageId);

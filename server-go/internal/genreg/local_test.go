@@ -43,6 +43,10 @@ func TestLocalSurvivesNode(t *testing.T) {
 	if got := r.Ordered(); !reflect.DeepEqual(got, []string{"other", "loc"}) {
 		t.Fatalf("order %v", got)
 	}
+	all, nonLocal, local := r.OrderedSplit()
+	if !reflect.DeepEqual(all, []string{"other", "loc"}) || !reflect.DeepEqual(nonLocal, []string{"other"}) || !reflect.DeepEqual(local, []string{"loc"}) {
+		t.Fatalf("OrderedSplit: all=%v nonLocal=%v local=%v", all, nonLocal, local)
+	}
 
 	r.NodeClear()
 	r.SteerClear()

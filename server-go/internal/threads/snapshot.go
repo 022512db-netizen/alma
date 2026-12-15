@@ -12,10 +12,13 @@ import (
 // built from genreg — the running threads in activeGenerations' key order —
 // and compared byte for byte with the frame Node built from its mirror.
 // Both are taken at the same point of the one ordered bridge stream (every
-// {op:"gen"} Node sent before the snapshot was applied first), so they
-// agree; when they do Go's frame is sent, else Node's, with a log line that
-// names the difference. `compacting` stays Node's (compaction is not in the
-// registry). With the controls off (TURNS off) Node's frame goes out as is.
+// {op:"gen"} Node sent before the snapshot was applied first), so their
+// Node-mirrored threads agree. Node-less Go turns (MarkLocal: G236/G326/…)
+// run in Go while Node is awake and are never in Node's activeGenerations,
+// so Go compares only its non-local entries against Node's mirror and keeps
+// the Node-less entries in the snapshot sent to the client. `compacting`
+// stays Node's (compaction is not in the registry). With the controls off
+// (TURNS off) Node's frame goes out as is.
 func (s *Service) snapshotFrame(clientID, payload string) []byte {
 	node := []byte(payload)
 	if s.ctl == nil || s.ctl.Gen == nil || !bytes.HasPrefix(node, []byte(`{"type":"generating_snapshot"`)) {
@@ -35,19 +38,62 @@ func (s *Service) snapshotFrame(clientID, payload string) []byte {
 		return node
 	}
 	compacting, _ := data.Get("compacting")
-	ids := s.ctl.Gen.Ordered()
+	ids, nonLocal, local := s.ctl.Gen.OrderedSplit()
+	built := buildSnapshotFrame(ids, compacting)
+	if len(local) == 0 {
+		if bytes.Equal(built, node) {
+			log.Printf("[genreg] client %s: generating_snapshot served from Go's registry (%d ids, agrees with Node's mirror)", clientID, len(ids))
+			return built
+		}
+		nodeIDs, _ := data.Get("ids")
+		log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go %s, node %s): sending Node's", clientID, jsonx.Marshal(ids), jsonx.Marshal(nodeIDs))
+		return node
+	}
+	if bytes.Equal(buildSnapshotFrame(nonLocal, compacting), node) {
+		log.Printf("[genreg] client %s: generating_snapshot served from Go's registry (%d ids, %d Node-less, agrees with Node's mirror)", clientID, len(ids), len(local))
+		return built
+	}
+	nodeIDs, _ := data.Get("ids")
+	if merged, ok := mergeSnapshotIDs(nodeIDs, local); ok {
+		log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go-nonlocal %s, node %s): sending Node's + %d Node-less", clientID, jsonx.Marshal(nonLocal), jsonx.Marshal(nodeIDs), len(local))
+		return buildSnapshotFrame(merged, compacting)
+	}
+	log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go %s, node %s): sending Go's (%d Node-less)", clientID, jsonx.Marshal(ids), jsonx.Marshal(nodeIDs), len(local))
+	return built
+}
+
+func buildSnapshotFrame(ids []string, compacting any) []byte {
 	outData := jsonx.NewObject()
 	outData.Set("ids", ids)
 	outData.Set("compacting", compacting)
 	out := jsonx.NewObject()
 	out.Set("type", "generating_snapshot")
 	out.Set("data", outData)
-	built := jsonx.Marshal(out)
-	if bytes.Equal(built, node) {
-		log.Printf("[genreg] client %s: generating_snapshot served from Go's registry (%d ids, agrees with Node's mirror)", clientID, len(ids))
-		return built
+	return jsonx.Marshal(out)
+}
+
+func mergeSnapshotIDs(nodeIDs any, local []string) ([]string, bool) {
+	arr, ok := nodeIDs.([]any)
+	if !ok {
+		return nil, false
 	}
-	nodeIDs, _ := data.Get("ids")
-	log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go %s, node %s): sending Node's", clientID, jsonx.Marshal(ids), jsonx.Marshal(nodeIDs))
-	return node
+	merged := make([]string, 0, len(arr)+len(local))
+	seen := make(map[string]bool, len(arr)+len(local))
+	for _, x := range arr {
+		id, ok := x.(string)
+		if !ok {
+			return nil, false
+		}
+		if !seen[id] {
+			seen[id] = true
+			merged = append(merged, id)
+		}
+	}
+	for _, id := range local {
+		if !seen[id] {
+			seen[id] = true
+			merged = append(merged, id)
+		}
+	}
+	return merged, true
 }

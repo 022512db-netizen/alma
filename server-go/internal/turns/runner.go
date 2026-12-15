@@ -932,6 +932,7 @@ type turn struct {
 
 	mu              sync.Mutex
 	aborted         bool
+	streamDone      bool
 	gate            chan struct{} // B24: a Go-served stop holds the stopped turn here
 	gateHolds       int
 	injected        []injectedPart
@@ -941,11 +942,12 @@ type turn struct {
 	latestStepInput []ai.ModelMessage
 
 	// firstRow is closed once the assistant row is written (or the stream
-	// loop ended without one): a subagent's events wait for it, so Node's
-	// message_added for the assistant goes out before the subagent's
-	// (task_run.go). nil (a subagent's own turn, tests): no wait.
-	firstRow     chan struct{}
-	firstRowOnce sync.Once
+	// loop ended without one): a subagent's events and mid-turn file/voice
+	// deliveries wait for it, so the row exists in SQLite and message_added
+	// goes out first (task_run.go, b97.go, b99.go). Guarded by mu; nil (a
+	// subagent's own turn, tests): no wait.
+	firstRow       chan struct{}
+	firstRowClosed bool
 	// wroteStep: a row write carried a finished tool step (a tool part with
 	// its output). A retryable failure's row stays and the retry folds it
 	// in; only a finished step makes the next attempt's counts progressed. A
@@ -1219,6 +1221,7 @@ func (t *turn) run() {
 	t.startTrace()
 	t.openToolContext()
 	defer t.closeNodeShell()
+	defer t.firstRowDone()
 	// 4 h of the turn's own time: a card left waiting on the user stops it.
 	stopMax := userwait.AfterActive(maxGenerationTime, t.userWait(), func() {
 		log.Printf("[turns] turn %s exceeded %v, aborting", p.TurnID, maxGenerationTime)
@@ -1233,6 +1236,10 @@ func (t *turn) run() {
 	defer stopMax()
 
 	outcome, terr := t.stream()
+	t.mu.Lock()
+	t.streamDone = true
+	t.mu.Unlock()
+	t.firstRowDone()
 	if t.isAborted() {
 		t.waitStopGate()
 	}
@@ -1961,7 +1968,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					next := append(append([]ai.ModelMessage{}, current...), end.ResponseMessages...)
 					current = append(next, steers...)
 				}
-				t.storageID, t.uiMessageID = f.storageID, f.uiMessageID
+				t.setBubbleID(f.storageID, f.uiMessageID)
 				t.setInsertOptions(f.insert)
 				tr, seed, latest = nil, nil, nil
 				prevReasoning = false
@@ -2009,7 +2016,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					current = append(next, steers...)
 				}
 				if sr.MessageStorageID != "" {
-					t.storageID, t.uiMessageID = sr.MessageStorageID, sr.UIMessageID
+					t.setBubbleID(sr.MessageStorageID, sr.UIMessageID)
 					t.setInsertOptions(nil) // Node's take placed the bubble
 				}
 				tr, seed, latest = nil, nil, nil
@@ -2049,7 +2056,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					iterCancel()
 					return nil, &nodebridge.TurnError{Message: "Generation stopped", Name: "AbortError"}
 				default:
-					t.storageID, t.uiMessageID = cr.MessageStorageID, cr.UIMessageID
+					t.setBubbleID(cr.MessageStorageID, cr.UIMessageID)
 					t.setInsertOptions(ins) // nil: Node's continuation placed the bubble
 					tr, seed, latest = nil, nil, nil
 					prevReasoning = false
@@ -3513,11 +3520,29 @@ func stampGenerationRequested(p *nodebridge.TurnPrepareResponse, now time.Time) 
 	p.GoClock = true
 }
 
-// firstRowDone opens the subagent events' wait (firstRow).
-func (t *turn) firstRowDone() {
+// setBubbleID switches the turn to a fresh assistant bubble (steering fold,
+// ACP denial continuation) under t.mu and resets firstRow for the new row.
+func (t *turn) setBubbleID(storageID, uiID string) {
+	t.mu.Lock()
+	t.storageID, t.uiMessageID = storageID, uiID
 	if t.firstRow != nil {
-		t.firstRowOnce.Do(func() { close(t.firstRow) })
+		if !t.firstRowClosed {
+			close(t.firstRow)
+		}
+		t.firstRow = make(chan struct{})
+		t.firstRowClosed = false
 	}
+	t.mu.Unlock()
+}
+
+// firstRowDone opens the subagent events' and live delivery's wait (firstRow).
+func (t *turn) firstRowDone() {
+	t.mu.Lock()
+	if t.firstRow != nil && !t.firstRowClosed {
+		t.firstRowClosed = true
+		close(t.firstRow)
+	}
+	t.mu.Unlock()
 }
 
 // firstRowWait bounds awaitFirstRow: the row comes from the loop's own
@@ -3529,18 +3554,27 @@ const firstRowWait = 10 * time.Second
 // stream loop ended, ctx is done, or firstRowWait passed. Tools run in the stream's producer
 // (ai.StreamText executes them at the model call's end) while the loop
 // that writes the first row reads behind it, so without the wait a Task
-// tool's first pushed event could reach Node before the row did.
+// tool's first pushed event or an immediate `alma send voice/file` could
+// land before the assistant row is committed to SQLite.
 func (t *turn) awaitFirstRow(ctx context.Context) {
-	if t.firstRow == nil {
+	t.mu.Lock()
+	ch := t.firstRow
+	t.mu.Unlock()
+	if ch == nil {
 		return
+	}
+	select {
+	case <-ch:
+		return
+	default:
 	}
 	timer := time.NewTimer(firstRowWait)
 	defer timer.Stop()
 	select {
-	case <-t.firstRow:
+	case <-ch:
 	case <-ctx.Done():
 	case <-t.ctx.Done():
 	case <-timer.C:
-		log.Printf("[turns] turn %s: the assistant row was not written in %s; the Task's events go out first", t.p.TurnID, firstRowWait)
+		log.Printf("[turns] turn %s: the assistant row was not written in %s; continuing without waiting", t.p.TurnID, firstRowWait)
 	}
 }

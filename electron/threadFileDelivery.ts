@@ -47,6 +47,29 @@ export function resolveThreadFileMessage(requestedId: string | undefined, liveId
     return liveId;
 }
 
+/**
+ * Resolve live generation + message ownership for thread file/voice delivery.
+ * When a Node-less Go turn defers to Node (e.g. on-device TTS or a relative
+ * path), Go attaches the live turn's messageStorageId via a bridge-authenticated
+ * header; Node honors it unless a caught-up Go registry mirror already reports
+ * the turn has ended.
+ */
+export function resolveLiveThreadDeliveryState(opts: {
+    goLiveMessageId: string | null;
+    mirror: { running: boolean; verdict?: string } | null;
+    nodeGenerating: boolean;
+    nodeInflightMessageId: string | null;
+}): { generating: boolean; liveId: string | null } {
+    if (opts.goLiveMessageId) {
+        if (opts.mirror && opts.mirror.verdict !== 'lagging' && !opts.mirror.running) {
+            return { generating: false, liveId: null };
+        }
+        return { generating: true, liveId: opts.goLiveMessageId };
+    }
+    const generating = opts.mirror ? opts.mirror.running : opts.nodeGenerating;
+    return { generating, liveId: generating ? opts.nodeInflightMessageId : null };
+}
+
 /** Preserve explicit deliveries when slower semantic extraction completes after the turn. */
 export function mergeEndResources(existing: AssistantEndResource[] = [], incoming: AssistantEndResource[] = []): AssistantEndResource[] {
     const seen = new Set<string>();

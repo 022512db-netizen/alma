@@ -466,10 +466,28 @@ func (s *Service) sendDocument(w http.ResponseWriter, r *http.Request, body []by
 	if d := jsonx.TrimJS(caption); d != "" {
 		resource.Set("description", d)
 	}
-	// resolveThreadFileMessage: a live turn's target is Node's.
-	gen, err := s.generating(ctx, threadID)
-	if err != nil || gen {
+	// Re-read thread & generation ownership after filesystem validation.
+	if found, err := s.threadFound(ctx, threadID); err != nil {
 		return httpx.ErrDefer
+	} else if !found {
+		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+		return nil
+	}
+	gen, err := s.generating(ctx, threadID)
+	if err != nil {
+		return httpx.DeferBecause("send-document: generation unread")
+	}
+	if gen {
+		targetID, handled, err := s.resolveLiveDelivery(w, r, threadID, requested, "send-document")
+		if err != nil || !handled {
+			return err
+		}
+		if targetID == "" {
+			return nil // 409 already written
+		}
+		return s.attachLiveMetadata(w, r, threadID, targetID, "File delivery message is unavailable", "send-document", func(meta *jsonx.Object) error {
+			return mergeEndResourcesMeta(meta, resource)
+		})
 	}
 	if requested != "" {
 		httpx.Error(w, r, http.StatusConflict, "File delivery turn is no longer active")
