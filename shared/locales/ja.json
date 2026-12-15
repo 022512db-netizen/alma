@@ -3127,7 +3127,11 @@
             "noChannelsFound": "チャンネルが見つかりません。下に ID を手入力してください。",
             "typeIdManually": "または ID を手入力...",
             "workspace": "ワークスペース",
-            "selectWorkspace": "ワークスペースを選択..."
+            "selectWorkspace": "ワークスペースを選択...",
+            "prompt": "カスタムプロンプト（任意）",
+            "promptPlaceholder": "このワークスペースバインド用のカスタムプロンプト（既定では空）...",
+            "promptButton": "プロンプト",
+            "editPromptButton": "プロンプトを編集"
         },
         "readAloud": {
             "voiceChinese": "中国語",

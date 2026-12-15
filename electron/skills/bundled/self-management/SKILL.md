@@ -160,6 +160,7 @@ Bind specific Discord channels / Telegram chats / Feishu chats to workspaces so 
 | `discord.channelWorkspaceMap.<channelId>` | workspace ID | Bind a Discord channel to a workspace |
 | `telegram.channelWorkspaceMap.<chatId>` | workspace ID | Bind a Telegram chat to a workspace |
 | `feishu.channelWorkspaceMap.<chatId>` | workspace ID | Bind a Feishu chat to a workspace |
+| `<platform>.channelPromptMap.<channelId>` | string / `null` | Optional custom prompt injected for that bound channel/chat (empty by default) |
 
 ```bash
 # List available workspaces (get IDs)
@@ -168,11 +169,15 @@ alma workspace list
 # Bind current Discord channel to a workspace
 alma config set discord.channelWorkspaceMap.<channelId> <workspaceId>
 
+# Set an optional custom prompt for that channel
+alma config set discord.channelPromptMap.<channelId> "Always respond concisely in Chinese."
+
 # Check current binding
 alma config get discord.channelWorkspaceMap
 
-# Remove a binding (revert to default workspace)
+# Remove a binding (revert to default workspace) or clear its prompt
 alma config set discord.channelWorkspaceMap.<channelId> null
+alma config set discord.channelPromptMap.<channelId> null
 ```
 
 The channelId is available in the system prompt (e.g. `channelId: 987654321`). The binding takes effect on the next message.

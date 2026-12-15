@@ -87,7 +87,8 @@ func (a *App) w7ChRemount(st *chState, tab string) {
 		if platform != tab {
 			continue
 		}
-		b.input, b.workspace = "", ""
+		b.input, b.workspace, b.prompt = "", "", ""
+		b.editKey, b.editDraft = "", ""
 		b.chanOpen, b.chanSearch, b.chanFocused = false, "", false
 		b.selOpen, b.selHi = false, 0
 		if b.asked {

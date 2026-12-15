@@ -1133,6 +1133,9 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 type chBindState struct {
 	input     string
 	workspace string
+	prompt    string
+	editKey   string
+	editDraft string
 	known     []api.CHKnownChannel
 	asked     bool
 	at        time.Time
@@ -1198,6 +1201,14 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 		}
 	}
 	sort.Strings(keys)
+	prompts := map[string]string{}
+	if m, ok := s.get(platform + ".channelPromptMap").(map[string]any); ok {
+		for k, v := range m {
+			if vs, ok := v.(string); ok && strings.TrimSpace(vs) != "" {
+				prompts[k] = vs
+			}
+		}
+	}
 	var avail []api.CHKnownChannel
 	for _, ch := range b.known {
 		if _, ok := bindings[ch.ExternalChatID]; !ok {
@@ -1220,8 +1231,14 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 		}
 		return id
 	}
-	write := func(m map[string]string, removed string) {
+	writeBindings := func(m map[string]string, removed string, pm map[string]string, removedPrompt string, writePrompts bool) {
 		chUpdate(s, platform, "channelWorkspaceMap", chBindingsMap(m, removed))
+		if writePrompts {
+			chUpdate(s, platform, "channelPromptMap", chBindingsMap(pm, removedPrompt))
+		}
+	}
+	writePromptOnly := func(pm map[string]string, removedPrompt string) {
+		chUpdate(s, platform, "channelPromptMap", chBindingsMap(pm, removedPrompt))
 	}
 	chCard(c, p, sgStackY, func() {
 		chHeader(c, p, siChFolderGit2, 20, sgInlineX, T("settings.channelBindings.title", "Channel Workspace Bindings"), 0)
@@ -1256,38 +1273,127 @@ func (a *App) chBindings(c *ui.Context, p *theme.Palette, st *chState, platform,
 						next[k] = v
 					}
 					next[id] = b.workspace
-					write(next, "")
-					b.input, b.workspace = "", ""
+					trimmedPrompt := strings.TrimSpace(b.prompt)
+					var nextPrompts map[string]string
+					if trimmedPrompt != "" {
+						nextPrompts = map[string]string{}
+						for k, v := range prompts {
+							nextPrompts[k] = v
+						}
+						nextPrompts[id] = trimmedPrompt
+					}
+					writeBindings(next, "", nextPrompts, "", trimmedPrompt != "")
+					b.input, b.workspace, b.prompt = "", "", ""
 				}
 			}
+		})
+		ui.Column(c.Key("bind-prompt-box")).FillWidth().Children(func() {
+			ui.Text(c, T("settings.channelBindings.prompt", "Custom Prompt (optional)")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).
+				TextColor(p.MutedForeground).Margin(0, 0, sgListItemPad, 0)
+			g3Textarea(c.Key("bind-prompt"), p, &b.prompt,
+				T("settings.channelBindings.promptPlaceholder", "Optional custom prompt for this workspace binding (empty by default)..."), 4)
 		})
 		if len(keys) > 0 {
 			ui.Column(c.Key("bind-rows")).Gap(sgIconX).Children(func() {
 				for _, k := range keys {
-					ui.Row(c.Key("b-"+k)).Gap(sgIconX).AlignItems(ui.Center).Padding(sgIconX, sgListItemPad).Radius(radiusMd).Border(1, p.Border).Children(func() {
-						ui.Text(c, chanLabelOf(k)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
-							MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-						ui.Text(c, "→").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTextY)
-						ui.Text(c, wsName(bindings[k])).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
-							MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
-						del := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label("Remove binding")
-						fg := p.MutedForeground
-						if del.Hovered() {
-							del.Background(rowHover(p))
-							fg = p.Destructive
-						}
-						fg = fadeColor(del, fgKey{}, fg, hoverDuration)
-						del.Transition(colorFade(hoverDuration)).Children(func() {
-							ui.Icon(c, siChTrash2).Size(11.375, 11.375).TextColor(fg)
-						})
-						if del.Clicked() {
-							next := map[string]string{}
-							for kk, v := range bindings {
-								if kk != k {
-									next[kk] = v
+					k := k
+					curPrompt := strings.TrimSpace(prompts[k])
+					editing := b.editKey == k
+					ui.Column(c.Key("b-"+k)).Gap(sgIconX).Padding(sgIconX, sgListItemPad).Radius(radiusMd).Border(1, p.Border).Children(func() {
+						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, chanLabelOf(k)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
+								MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+							ui.Text(c, "→").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTextY)
+							ui.Text(c, wsName(bindings[k])).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0).
+								MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
+							promptLabel := T("settings.channelBindings.promptButton", "Prompt")
+							if curPrompt != "" {
+								promptLabel = T("settings.channelBindings.editPromptButton", "Edit prompt")
+							}
+							pb := ui.ButtonBase(c.Key("prompt-btn")).Height(20).Padding(0, 6).Shrink(0).Radius(swCardRadius).
+								AlignItems(ui.Center).Justify(ui.Center).Label(promptLabel)
+							pFg := p.MutedForeground
+							if editing || curPrompt != "" {
+								pFg = p.Foreground
+								pb.Border(1, p.Border)
+							}
+							if pb.Hovered() {
+								pb.Background(rowHover(p))
+								pFg = p.Foreground
+							}
+							pFg = fadeColor(pb, fgKey{}, pFg, hoverDuration)
+							pb.Transition(colorFade(hoverDuration)).Children(func() {
+								ui.Text(c, promptLabel).FontSize(textXs).LineHeight(lhXs).TextColor(pFg).NoWrap()
+							})
+							if pb.Clicked() {
+								if editing {
+									b.editKey, b.editDraft = "", ""
+								} else {
+									b.editKey, b.editDraft = k, prompts[k]
 								}
 							}
-							write(next, k)
+							del := ui.ButtonBase(c).Size(19.5, 19.5).Shrink(0).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).Label("Remove binding")
+							fg := p.MutedForeground
+							if del.Hovered() {
+								del.Background(rowHover(p))
+								fg = p.Destructive
+							}
+							fg = fadeColor(del, fgKey{}, fg, hoverDuration)
+							del.Transition(colorFade(hoverDuration)).Children(func() {
+								ui.Icon(c, siChTrash2).Size(11.375, 11.375).TextColor(fg)
+							})
+							if del.Clicked() {
+								next := map[string]string{}
+								for kk, v := range bindings {
+									if kk != k {
+										next[kk] = v
+									}
+								}
+								_, hadPrompt := prompts[k]
+								var nextPrompts map[string]string
+								if hadPrompt {
+									nextPrompts = map[string]string{}
+									for kk, v := range prompts {
+										if kk != k {
+											nextPrompts[kk] = v
+										}
+									}
+								}
+								if b.editKey == k {
+									b.editKey, b.editDraft = "", ""
+								}
+								writeBindings(next, k, nextPrompts, k, hadPrompt)
+							}
+						})
+						if editing {
+							ui.Column(c.Key("prompt-edit")).FillWidth().Gap(sgIconX).Children(func() {
+								g3Textarea(c.Key("edit-prompt-ta"), p, &b.editDraft,
+									T("settings.channelBindings.promptPlaceholder", "Optional custom prompt for this workspace binding (empty by default)..."), 6)
+								ui.Row(c).Justify(ui.End).Gap(sgIconX).Children(func() {
+									if sButton(c.Key("prompt-cancel"), p, btnGhost, T("common.cancel", "Cancel"), false).Clicked() {
+										b.editKey, b.editDraft = "", ""
+									}
+									if sButton(c.Key("prompt-save"), p, btnOutlineSm, T("common.save", "Save"), false).Clicked() {
+										trimmed := strings.TrimSpace(b.editDraft)
+										nextPrompts := map[string]string{}
+										for kk, v := range prompts {
+											if kk != k {
+												nextPrompts[kk] = v
+											}
+										}
+										if trimmed != "" {
+											nextPrompts[k] = trimmed
+											writePromptOnly(nextPrompts, "")
+										} else {
+											writePromptOnly(nextPrompts, k)
+										}
+										b.editKey, b.editDraft = "", ""
+									}
+								})
+							})
+						} else if curPrompt != "" {
+							ui.Text(c, curPrompt).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+								MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 						}
 					})
 				}

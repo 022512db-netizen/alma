@@ -3176,7 +3176,11 @@
             "noChannelsFound": "Каналы не найдены. Введите ID вручную ниже.",
             "typeIdManually": "Или введите ID вручную…",
             "workspace": "Рабочая папка",
-            "selectWorkspace": "Выберите рабочую папку…"
+            "selectWorkspace": "Выберите рабочую папку…",
+            "prompt": "Пользовательский промпт (необязательно)",
+            "promptPlaceholder": "Необязательный промпт для этой привязки (по умолчанию пустой)…",
+            "promptButton": "Промпт",
+            "editPromptButton": "Изменить промпт"
         },
         "readAloud": {
             "voiceChinese": "Китайский",

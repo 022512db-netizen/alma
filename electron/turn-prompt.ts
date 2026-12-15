@@ -81,6 +81,12 @@ export interface BasePromptFacts {
      * selfie sections (X: @soidasoidakenvx).
      */
     acp?: boolean;
+    /**
+     * Optional custom prompt configured for this channel's workspace binding
+     * (`settings[platform].channelPromptMap[externalChatId]`, Discord: smithereens).
+     * Empty by default.
+     */
+    channelBindingPrompt?: string;
 }
 
 export interface BasePrompt {
@@ -183,6 +189,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
     const mood = await loadMoodContext(req.threadId);
     const settings = databaseService.getSettings();
     const parsed = settings ? JSON.parse(settings.settingsData) : null;
+    const channelBindingPrompt = resolveChannelBindingPrompt(req.threadId, parsed);
     return {
         threadId: req.threadId,
         workspacePath,
@@ -199,7 +206,35 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         companionOff: parsed?.chat?.companionEnabled === false,
         poweredByAlma: parsed?.git?.poweredByAlma === true,
         acp: req.acp === true,
+        ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
     };
+}
+
+function resolveChannelBindingPrompt(threadId: string, parsed: Record<string, unknown> | null): string {
+    if (!threadId || !parsed || typeof parsed !== 'object') return '';
+    try {
+        const sqlite = databaseService.getSqlite?.();
+        if (!sqlite) return '';
+        const row = sqlite
+            .prepare('SELECT platform, external_chat_id FROM channel_mappings WHERE thread_id = ? ORDER BY is_active DESC, updated_at DESC LIMIT 1')
+            .get(threadId) as { platform?: unknown; external_chat_id?: unknown } | undefined;
+        if (typeof row?.platform !== 'string' || !row.platform || typeof row.external_chat_id !== 'string' || !row.external_chat_id) {
+            return '';
+        }
+        const plat = parsed[row.platform];
+        if (!plat || typeof plat !== 'object' || Array.isArray(plat)) return '';
+        const promptMap = (plat as Record<string, unknown>).channelPromptMap;
+        if (!promptMap || typeof promptMap !== 'object' || Array.isArray(promptMap)) return '';
+        const raw = (promptMap as Record<string, unknown>)[row.external_chat_id];
+        return typeof raw === 'string' ? raw.trim() : '';
+    } catch {
+        return '';
+    }
+}
+
+function formatChannelBindingPrompt(prompt: string | undefined): string {
+    const trimmed = typeof prompt === 'string' ? prompt.trim() : '';
+    return trimmed ? `\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\n${trimmed}` : '';
 }
 
 /** soulContext without the PERSONALITY EVOLUTION note persona-context appends after SOUL.md. */
@@ -546,7 +581,8 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             securityContext +
             userContext +
             ACP_ALMA_CLI_PROMPT +
-            (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '');
+            (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
+            formatChannelBindingPrompt(f.channelBindingPrompt);
         return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
     }
 
@@ -732,6 +768,7 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     systemPrompt +=
         '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
+    systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 
     return { systemPrompt, dynamicContext, fileMemoryContext };
 }

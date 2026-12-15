@@ -3174,7 +3174,11 @@
             "noChannelsFound": "No channels found. Type an ID manually below.",
             "typeIdManually": "Or type ID manually...",
             "workspace": "Workspace",
-            "selectWorkspace": "Select workspace..."
+            "selectWorkspace": "Select workspace...",
+            "prompt": "Custom Prompt (optional)",
+            "promptPlaceholder": "Optional custom prompt for this workspace binding (empty by default)...",
+            "promptButton": "Prompt",
+            "editPromptButton": "Edit prompt"
         },
         "readAloud": {
             "voiceChinese": "Chinese",

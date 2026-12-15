@@ -316,6 +316,7 @@ export interface AppSettings {
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+        channelPromptMap?: Record<string, string>; // chatId -> optional custom prompt for bound workspace
     };
 
     // The name phones and other devices see for this computer (Remote Access
@@ -371,6 +372,7 @@ export interface AppSettings {
         allowedChannelIds?: string[];
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // channelId -> workspaceId binding
+        channelPromptMap?: Record<string, string>; // channelId -> optional custom prompt for bound workspace
         ignoreNonMentionMessages?: boolean; // Only respond when @mentioned, replied to, or DMed
     };
 
@@ -387,6 +389,7 @@ export interface AppSettings {
         encryptKey?: string;
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+        channelPromptMap?: Record<string, string>; // chatId -> optional custom prompt for bound workspace
     };
 
     // Lark (international) settings — independent connection from Feishu (CN)
@@ -394,6 +397,7 @@ export interface AppSettings {
         enabled: boolean;
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+        channelPromptMap?: Record<string, string>; // chatId -> optional custom prompt for bound workspace
     };
 
     // WeChat (微信) settings
@@ -401,6 +405,7 @@ export interface AppSettings {
         enabled: boolean;
         defaultModel?: string;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
+        channelPromptMap?: Record<string, string>; // chatId -> optional custom prompt for bound workspace
     };
 
     // TTS settings (for text-to-speech in Telegram)

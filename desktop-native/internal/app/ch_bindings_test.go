@@ -126,6 +126,89 @@ func TestChBindingsMap(t *testing.T) {
 	}
 }
 
+func TestChannelBindingPromptEditAndDelete(t *testing.T) {
+	const chat = "oc_feishu_team"
+	var mu sync.Mutex
+	store := map[string]any{"feishu": map[string]any{
+		"enabled":             true,
+		"channelWorkspaceMap": map[string]any{chat: "ws-1"},
+		"channelPromptMap":    map[string]any{chat: "Reply in concise bullet points."},
+	}}
+	var sh *settingsHarness
+	sh = newSettingsHarnessWith(t, "channels", 1600, func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.URL.Path == "/api/settings" && r.Method == http.MethodPut:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			store = chJSMerge(store, body)
+			b, _ := json.Marshal(store)
+			mu.Unlock()
+			_, _ = w.Write(b)
+			sh.mu.Lock()
+			sh.puts = append(sh.puts, body)
+			sh.mu.Unlock()
+			return true
+		case r.URL.Path == "/api/channels/feishu":
+			_, _ = w.Write([]byte(`{"channels":[{"externalChatId":"` + chat + `","label":"Eng Group"}]}`))
+			return true
+		case r.URL.Path == "/api/workspaces":
+			_, _ = w.Write([]byte(`[{"id":"ws-1","name":"Alma Repo"}]`))
+			return true
+		}
+		return false
+	})
+	st := pageState[chState](&sh.a.sw, "channels")
+	st.tab = "feishu"
+	mu.Lock()
+	sh.a.sw.seed("feishu", deepCopy(store["feishu"]))
+	mu.Unlock()
+	sh.frames(30)
+
+	if !sh.tt.HasText("Reply in concise bullet points.") {
+		t.Fatalf("existing binding prompt preview missing: %q", sh.tt.Texts())
+	}
+	// Click "Edit prompt", modify draft, and save.
+	if err := sh.tt.Click("Edit prompt"); err != nil {
+		t.Fatalf("click Edit prompt: %v", err)
+	}
+	sh.frames(5)
+	b := st.bind("feishu")
+	if b.editKey != chat || b.editDraft != "Reply in concise bullet points." {
+		t.Fatalf("edit state = key=%q draft=%q", b.editKey, b.editDraft)
+	}
+	b.editDraft = "Always answer in Chinese."
+	sh.frames(2)
+	if err := sh.tt.Click("Save"); err != nil {
+		t.Fatalf("click Save: %v", err)
+	}
+	sh.waitPut(t, 1)
+	sh.frames(10)
+	mu.Lock()
+	pm, _ := store["feishu"].(map[string]any)["channelPromptMap"].(map[string]any)
+	mu.Unlock()
+	if got, _ := pm[chat].(string); got != "Always answer in Chinese." {
+		t.Fatalf("saved prompt = %q, want %q", got, "Always answer in Chinese.")
+	}
+
+	// Deleting the binding removes both workspace mapping and custom prompt.
+	if err := sh.tt.Click("Remove binding"); err != nil {
+		t.Fatalf("click Remove binding: %v", err)
+	}
+	sh.waitPut(t, 2)
+	sh.frames(10)
+	mu.Lock()
+	wm, _ := store["feishu"].(map[string]any)["channelWorkspaceMap"].(map[string]any)
+	pm, _ = store["feishu"].(map[string]any)["channelPromptMap"].(map[string]any)
+	mu.Unlock()
+	if ws, _ := wm[chat].(string); ws != "" {
+		t.Fatalf("workspace binding stayed %q", ws)
+	}
+	if pr, _ := pm[chat].(string); pr != "" {
+		t.Fatalf("prompt binding stayed %q", pr)
+	}
+}
+
 // chShot saves the tester's frame as name under ALMA_WXCHAN_SHOTS.
 func chShot(tt *ui.Tester, name string) {
 	if dir := os.Getenv("ALMA_WXCHAN_SHOTS"); dir != "" {

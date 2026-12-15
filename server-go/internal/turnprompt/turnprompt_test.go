@@ -168,3 +168,54 @@ func TestChildEnv(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestChannelBindingPrompt(t *testing.T) {
+	home := t.TempDir()
+	db := routetest.DB(t, `
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, parent_thread_id TEXT);
+CREATE TABLE channel_mappings (id TEXT PRIMARY KEY, platform TEXT NOT NULL, external_chat_id TEXT NOT NULL, external_user_id TEXT NOT NULL, thread_id TEXT NOT NULL, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE remote_hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, ssh_target TEXT NOT NULL);
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
+INSERT INTO chat_threads VALUES ('t-bound', 'Bound', NULL), ('t-unbound', 'Unbound', NULL), ('t-plain', 'Plain', NULL);
+INSERT INTO channel_mappings VALUES ('m1', 'feishu', 'oc_123', 'u1', 't-bound', 1, '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z');
+INSERT INTO channel_mappings VALUES ('m2', 'feishu', 'oc_empty', 'u1', 't-unbound', 1, '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z');
+INSERT INTO app_settings VALUES ('default', '{"feishu":{"channelWorkspaceMap":{"oc_123":"ws1"},"channelPromptMap":{"oc_123":"  Focus on backend Go code.  ","oc_empty":"   "}}}');
+`)
+	b := &Bridge{
+		DB:   func() *sql.DB { return db },
+		Home: func() string { return home },
+		Persona: func(persona.Request) (*persona.Context, error) {
+			return &persona.Context{OwnerName: "Ann"}, nil
+		},
+	}
+	f, err := b.Gather(Request{ThreadID: "t-bound", NowMs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.ChannelBindingPrompt != "Focus on backend Go code." {
+		t.Fatalf("ChannelBindingPrompt = %q, want %q", f.ChannelBindingPrompt, "Focus on backend Go code.")
+	}
+	p := Assemble(f)
+	wantTail := "\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code."
+	if !strings.HasSuffix(p.SystemPrompt, wantTail) {
+		t.Fatalf("standard prompt missing channel binding prompt tail: %q", p.SystemPrompt[max(0, len(p.SystemPrompt)-200):])
+	}
+	f.ACP = true
+	acp := Assemble(f)
+	if !strings.HasSuffix(acp.SystemPrompt, wantTail) {
+		t.Fatalf("ACP prompt missing channel binding prompt tail: %q", acp.SystemPrompt[max(0, len(acp.SystemPrompt)-200):])
+	}
+
+	for _, tid := range []string{"t-unbound", "t-plain"} {
+		f2, err := b.Gather(Request{ThreadID: tid, NowMs: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f2.ChannelBindingPrompt != "" {
+			t.Fatalf("%s: got ChannelBindingPrompt %q, want empty", tid, f2.ChannelBindingPrompt)
+		}
+		if strings.Contains(Assemble(f2).SystemPrompt, "CHANNEL WORKSPACE PROMPT") {
+			t.Fatalf("%s: unexpected CHANNEL WORKSPACE PROMPT section", tid)
+		}
+	}
+}

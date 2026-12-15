@@ -111,6 +111,9 @@ type Facts struct {
 	// acpAlmaCLIText, and the dynamic context has no emotion, fatigue or
 	// selfie sections (X: @soidasoidakenvx).
 	ACP bool `json:"acp"`
+	// ChannelBindingPrompt is settings[platform].channelPromptMap[externalChatId]
+	// for a channel-bound workspace (Discord: smithereens). Empty by default.
+	ChannelBindingPrompt string `json:"channelBindingPrompt,omitempty"`
 }
 
 // withoutEvolution is turn-prompt.ts withoutEvolution: soulContext without
@@ -321,6 +324,9 @@ func Assemble(f *Facts) Prompt {
 	if f.PoweredByAlma {
 		sp.WriteString(poweredByAlmaText)
 	}
+	if cp := channelBindingPromptText(f.ChannelBindingPrompt); cp != "" {
+		sp.WriteString(cp)
+	}
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 }
 
@@ -341,7 +347,48 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness string) string {
 	if f.PoweredByAlma {
 		b.WriteString(poweredByAlmaText)
 	}
+	if cp := channelBindingPromptText(f.ChannelBindingPrompt); cp != "" {
+		b.WriteString(cp)
+	}
 	return b.String()
+}
+
+func channelBindingPromptText(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return "\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\n" + s
+}
+
+// resolveChannelBindingPrompt reads settings[platform].channelPromptMap[externalChatId]
+// for threadID's channel mapping (Discord: smithereens). Returns "" when unset,
+// blank, or not a channel thread.
+func resolveChannelBindingPrompt(db *sql.DB, settings *jsonx.Object, threadID string) string {
+	if db == nil || settings == nil || threadID == "" {
+		return ""
+	}
+	var platform, chatID string
+	err := db.QueryRow(
+		`SELECT platform, external_chat_id FROM channel_mappings WHERE thread_id = ? ORDER BY is_active DESC, updated_at DESC LIMIT 1`,
+		threadID,
+	).Scan(&platform, &chatID)
+	if err != nil || platform == "" || chatID == "" {
+		return ""
+	}
+	p, ok := jsonx.AsObject(settings.Val(platform))
+	if !ok {
+		return ""
+	}
+	pm, ok := jsonx.AsObject(p.Val("channelPromptMap"))
+	if !ok {
+		return ""
+	}
+	raw, ok := pm.Val(chatID).(string)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(raw)
 }
 
 var errNode = errors.New("turnprompt: node")
@@ -451,6 +498,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 				on, isBool := git.Val("poweredByAlma").(bool)
 				f.PoweredByAlma = isBool && on
 			}
+			f.ChannelBindingPrompt = resolveChannelBindingPrompt(db, o, req.ThreadID)
 		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, errNode

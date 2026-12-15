@@ -3173,7 +3173,11 @@
             "noChannelsFound": "未找到频道。请在下方手动输入 ID。",
             "typeIdManually": "或手动输入 ID...",
             "workspace": "工作区",
-            "selectWorkspace": "选择工作区..."
+            "selectWorkspace": "选择工作区...",
+            "prompt": "自定义提示词（可选）",
+            "promptPlaceholder": "针对此工作区绑定的可选自定义提示词（默认为空）...",
+            "promptButton": "提示词",
+            "editPromptButton": "编辑提示词"
         },
         "readAloud": {
             "voiceChinese": "中文",

@@ -115,6 +115,23 @@ describe('assembleBasePrompt golden', () => {
         expect(assembleBasePrompt({ ...remote, remoteHost: null }).systemPrompt).not.toContain('skills installed on the user');
     });
 
+    it('appends channel workspace binding prompt when configured and stays empty by default (Discord: smithereens)', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const plain = cases.find(c => c.name === 'darwin-plain')!.facts;
+        const base = assembleBasePrompt(plain).systemPrompt;
+        expect(base).not.toContain('CHANNEL WORKSPACE PROMPT');
+        expect(assembleBasePrompt({ ...plain, channelBindingPrompt: '   ' }).systemPrompt).toBe(base);
+        const withPrompt = assembleBasePrompt({ ...plain, channelBindingPrompt: '  Focus on backend Go code.  ' }).systemPrompt;
+        expect(withPrompt).toBe(
+            base + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+        );
+        const acpBase = assembleBasePrompt({ ...plain, acp: true }).systemPrompt;
+        const acpWithPrompt = assembleBasePrompt({ ...plain, acp: true, channelBindingPrompt: 'Focus on backend Go code.' }).systemPrompt;
+        expect(acpWithPrompt).toBe(
+            acpBase + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+        );
+    });
+
     it('reads the clock as Date does', () => {
         const c = promptClock(new Date(2026, 11, 24, 18, 30, 5));
         expect([c.year, c.month, c.date, c.day, c.hours, c.minutes, c.time.slice(0, 8)]).toEqual([2026, 11, 24, 4, 18, 30, '18:30:05']);
