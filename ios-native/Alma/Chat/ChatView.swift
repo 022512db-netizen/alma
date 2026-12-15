@@ -231,6 +231,13 @@ struct ChatView: View {
         if showsModel {
             Button { showModelPicker = true } label: { Label("Change Model", systemImage: "cpu") }
         }
+        Button {
+            Haptics.impact(.light)
+            Task { await model.dedupeReplies() }
+        } label: {
+            Label("Remove Duplicate Replies", systemImage: "sparkles.rectangle.stack")
+        }
+        .disabled(!app.status.isOnline || model.thread == nil || model.isGenerating || model.dedupeNotice == .running)
         if !personalChat {
             // Before the first message, as the Mac composer's project chip.
             if model.messages.isEmpty {

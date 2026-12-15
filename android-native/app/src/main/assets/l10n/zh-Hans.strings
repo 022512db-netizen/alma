@@ -163,6 +163,12 @@
 "Couldn't attach" = "无法添加附件";
 "Couldn't create the project" = "无法创建项目";
 "Couldn't delete the message" = "无法删除消息";
+"Couldn't remove duplicate replies" = "无法删除重复回复";
+"No duplicate replies found" = "没有找到重复回复";
+"Remove Duplicate Replies" = "删除重复回复";
+"Removed %lld duplicate replies" = "已删除 %lld 条重复回复";
+"Removed 1 duplicate reply" = "已删除 1 条重复回复";
+"Removing duplicate replies…" = "正在删除重复回复…";
 "Couldn't load" = "无法加载";
 "Couldn't load files" = "无法加载文件";
 "Couldn't load the chat" = "无法加载对话";

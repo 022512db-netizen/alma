@@ -257,6 +257,27 @@ func (c *Client) DeleteMessage(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/api/messages/"+url.PathEscape(id), nil, nil)
 }
 
+// DedupeRepliesResult is the data payload of POST /api/threads/:id/dedupe-replies.
+type DedupeRepliesResult struct {
+	Removed int `json:"removed"`
+	Kept    int `json:"kept"`
+}
+
+// DedupeReplies collapses duplicate assistant replies on a thread's active path.
+// When messageID is non-empty, only duplicates of that assistant message's block are removed.
+func (c *Client) DedupeReplies(ctx context.Context, threadID, messageID string) (DedupeRepliesResult, error) {
+	body := map[string]any{}
+	if messageID != "" {
+		body["messageId"] = messageID
+	}
+	var out struct {
+		Success bool                `json:"success"`
+		Data    DedupeRepliesResult `json:"data"`
+	}
+	err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(threadID)+"/dedupe-replies", body, &out)
+	return out.Data, err
+}
+
 // BranchThread copies a thread up to targetMessageID into a new thread.
 func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID string) (*ThreadWithMessages, error) {
 	return c.BranchThreadTitled(ctx, sourceID, targetMessageID, "")

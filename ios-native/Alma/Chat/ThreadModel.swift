@@ -370,6 +370,47 @@ final class ThreadModel {
         }
     }
 
+    enum DedupeNotice: Equatable {
+        case running
+        case removed(Int)
+        case none
+        case failed(String)
+    }
+    /// Status strip for "Remove Duplicate Replies"; clears itself a few seconds after finishing.
+    private(set) var dedupeNotice: DedupeNotice?
+    private var dedupeClear: Task<Void, Never>?
+
+    func dedupeReplies(messageId: String? = nil) async {
+        guard draftId == nil || thread != nil, let api = self.api else {
+            setDedupeNotice(.none)
+            return
+        }
+        guard !isGenerating else { return }
+        setDedupeNotice(.running)
+        do {
+            let r = try await api.dedupeReplies(threadId, messageId: messageId)
+            if r.removed > 0 {
+                setDedupeNotice(.removed(r.removed))
+                await fetch()
+            } else {
+                setDedupeNotice(.none)
+            }
+        } catch {
+            setDedupeNotice(.failed(error.localizedDescription))
+        }
+    }
+
+    private func setDedupeNotice(_ n: DedupeNotice?) {
+        dedupeNotice = n
+        dedupeClear?.cancel()
+        guard n != nil, n != .running else { return }
+        dedupeClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            self?.dedupeNotice = nil
+        }
+    }
+
     /// The strip waits on a one-shot `context_compacted`; a socket that was
     /// down when it fired never delivers it. A divider that was not there
     /// when the compaction began means it finished.
@@ -1443,7 +1484,7 @@ final class ThreadModel {
             Log.chat.info("\(e.type) \(role) …\(id.suffix(6)) parts=\(parts) known=\(messages.contains { $0.id == id }) messages=\(messages.count) generating=\(isGenerating)")
         case "thread_generating":
             Log.chat.info("thread_generating \(isGenerating) reason=\(e.data["reason"]?.string ?? "-") messages=\(messages.count)")
-        case "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "thread_workspace_set", "title_generated":
+        case "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_messages_reloaded", "thread_updated", "thread_workspace_set", "title_generated":
             Log.chat.info("\(e.type) messages=\(messages.count)\(e.type == "generation_error" ? " error=\(lastError ?? "")" : "")")
         default:
             break
@@ -1575,6 +1616,8 @@ final class ThreadModel {
                     accumulators[id] = nil
                 }
             }
+        case "thread_messages_reloaded":
+            load()
         case "thread_updated":
             if let t = ChatThread(e.data) {
                 thread = t

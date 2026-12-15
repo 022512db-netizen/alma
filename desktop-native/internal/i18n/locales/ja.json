@@ -508,6 +508,13 @@
             "feedbackOpen": "レビュー {{ref}} から修正依頼あり",
             "after": "{{deps}} の後"
         },
+        "dedupeReplies": {
+            "menu": "重複する返信を削除",
+            "removedOne": "重複する返信を 1 件削除しました",
+            "removed": "重複する返信を {{count}} 件削除しました",
+            "none": "重複する返信はありません",
+            "failed": "重複する返信を削除できませんでした"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",

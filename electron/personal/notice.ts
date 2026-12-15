@@ -15,6 +15,8 @@ export interface NoticeStore<M extends { id: string }> {
     threadActivePath(threadId: string): unknown[] | null;
     /** The saved row, by its database id (`${threadId}--${uiId}`). */
     getMessageById(id: string): M | null | undefined;
+    /** Optional burst-dedup check: returns an existing recent tail notice id if identical text was just posted. */
+    findRecentDuplicate?(threadId: string, text: string): string | null;
     busy(threadId: string): boolean;
     generateId(): string;
     addMessage(
@@ -47,6 +49,8 @@ export function postPersonalNotice<M extends { id: string }>(
     }
     const activePath = store.threadActivePath(threadId);
     if (!activePath || store.busy(threadId)) return null;
+    const recentDup = store.findRecentDuplicate?.(threadId, text);
+    if (recentDup) return recentDup;
     const saved = store.addMessage(
         threadId,
         { id: keyed ?? store.generateId(), role: 'assistant', parts: [{ type: 'text', text }] },

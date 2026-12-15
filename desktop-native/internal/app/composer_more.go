@@ -75,6 +75,10 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, home, too
 			a.cmpMoreClose()
 			a.ssOpen(key)
 		}
+		if cmpMoreItem(c, p, luLayers, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), "", false, a.generating[key]).Clicked() && !a.generating[key] {
+			a.cmpMoreClose()
+			a.dedupeReplies(key, "")
+		}
 	}
 	if tools {
 		n := ""

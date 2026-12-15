@@ -192,8 +192,9 @@ func (s *Service) goalSet(w http.ResponseWriter, r *http.Request, body []byte, o
 
 // noticeOK is threadNoticeCore's 200 body, keys in its order.
 type noticeOK struct {
-	OK        bool   `json:"ok"`
-	MessageID string `json:"messageId"`
+	OK           bool   `json:"ok"`
+	MessageID    string `json:"messageId"`
+	Deduplicated bool   `json:"deduplicated,omitempty"`
 }
 
 // writeNotice (B30) is threadNoticeCore's addMessage: the row Node would
@@ -209,11 +210,19 @@ func (s *Service) writeNotice(ctx context.Context, w http.ResponseWriter, r *htt
 		return false, err
 	}
 	ctHoldNotice(threadID, text)
+	trimmed := jsonx.TrimJS(text)
+	if existingID, gen, matched := noticeBurstDuplicate(ctx, db, threadID, trimmed); gen {
+		return false, msgtree.ErrDefer
+	} else if matched {
+		log.Printf("[gen-b30] notify thread %s: burst-deduplicated identical notice (existing row %s)", threadID, existingID)
+		httpx.JSON(w, r, http.StatusOK, noticeOK{OK: true, MessageID: existingID, Deduplicated: true})
+		return true, nil
+	}
 	uiID := dbrow.NewID()
 	id := threadID + "--" + uiID
 	part := jsonx.NewObject()
 	part.Set("type", "text")
-	part.Set("text", jsonx.TrimJS(text))
+	part.Set("text", trimmed)
 	msg := jsonx.NewObject()
 	msg.Set("id", uiID)
 	msg.Set("role", "assistant")

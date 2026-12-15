@@ -397,3 +397,36 @@ fun CompactionStrip(state: ThreadModel.Compaction) {
         T(text, IosFont.caption, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
     }
 }
+
+@Composable
+fun DedupeStrip(state: ThreadModel.DedupeNotice) {
+    val symbol = when (state) {
+        ThreadModel.DedupeNotice.Running -> "sparkles.rectangle.stack"
+        is ThreadModel.DedupeNotice.Removed -> "checkmark"
+        ThreadModel.DedupeNotice.None -> "minus"
+        is ThreadModel.DedupeNotice.Failed -> "exclamationmark.triangle"
+    }
+    val text = when (state) {
+        ThreadModel.DedupeNotice.Running -> "Removing duplicate replies…"
+        is ThreadModel.DedupeNotice.Removed ->
+            if (state.count == 1) "Removed 1 duplicate reply" else "Removed ${state.count} duplicate replies"
+        ThreadModel.DedupeNotice.None -> "No duplicate replies found"
+        is ThreadModel.DedupeNotice.Failed -> state.message
+    }
+    Row(
+        Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Theme.Surface.code)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state == ThreadModel.DedupeNotice.Running) {
+            Spinner(SpinnerSize.small)
+        } else {
+            Sym(symbol, IosFont.caption.semibold, if (state is ThreadModel.DedupeNotice.Failed) Theme.Text.destructive else Theme.accent)
+        }
+        T(text, IosFont.caption, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+    }
+}

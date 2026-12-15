@@ -552,6 +552,13 @@
             "expandMission": "展开任务",
             "collapseMission": "收起任务"
         },
+        "dedupeReplies": {
+            "menu": "删除重复回复",
+            "removedOne": "已删除 1 条重复回复",
+            "removed": "已删除 {{count}} 条重复回复",
+            "none": "没有找到重复回复",
+            "failed": "无法删除重复回复"
+        },
         "messageMenu": {
             "copy": "复制",
             "copyAsMarkdown": "复制为 Markdown",

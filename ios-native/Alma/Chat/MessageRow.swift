@@ -1012,6 +1012,14 @@ private struct AssistantRow: View {
             MessageMenu(text: text ?? message.plainText) { selectText = text; selecting = true }
         }
         if quotable, !generating {
+            if let thread {
+                Button {
+                    Haptics.impact(.light)
+                    Task { await thread.dedupeReplies(messageId: message.id) }
+                } label: {
+                    Label("Remove Duplicate Replies", systemImage: "sparkles.rectangle.stack")
+                }
+            }
             DeleteMenuItem { deleting = true }
         }
     }

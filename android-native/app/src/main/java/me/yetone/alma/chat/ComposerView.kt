@@ -1241,6 +1241,12 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             if (compaction != null) last = compaction
             last?.let { CompactionStrip(it) }
         }
+        val dedupe = model.dedupeNotice
+        AnimatedVisibility(dedupe != null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(dedupe) }
+            if (dedupe != null) last = dedupe
+            last?.let { DedupeStrip(it) }
+        }
         for (q in model.queued) key(q.id) {
             QueuedStrip(q.text.ifEmpty { "Attachment" }, sendNow = {
                 Haptics.impact(Haptics.Impact.Light)

@@ -20,6 +20,10 @@ func (a *App) sbMoreItems(c *ui.Context, p *theme.Palette, t *api.Thread,
 		a.ux46Share(t) // ux46_share_item.go
 		close()
 	}
+	if !a.generating[t.ID] && item("dedupe-replies", luLayers, p.Foreground, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), p.Foreground) {
+		a.dedupeReplies(t.ID, "")
+		close()
+	}
 	if a.persMakeMainOffer(t) {
 		if item("pmain", d6UserRoundCheck, p.Foreground, i18n.T("sidebar.contextMenu.makePersonalMain", "Make Alma's main chat"), p.Foreground) {
 			a.persMakeMain(t.ID) // d6_persona.go, as Settings → Personal agent's Make main

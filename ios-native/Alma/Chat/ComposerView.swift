@@ -404,6 +404,10 @@ struct ComposerView: View {
             CompactionStrip(state: compaction)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        if let dedupe = model.dedupeNotice {
+            DedupeStrip(state: dedupe)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
         ForEach(model.queued) { q in
             QueuedStrip(text: q.text.isEmpty ? String(localized: "Attachment") : q.text, sendNow: {
                 Haptics.impact(.light)
@@ -692,6 +696,7 @@ struct ComposerView: View {
         .animation(Motion.snappy, value: model.replying)
         .animation(Motion.snappy, value: trigger)
         .animation(Motion.snappy, value: model.compaction)
+        .animation(Motion.snappy, value: model.dedupeNotice)
         .animation(Motion.snappy, value: hold == .recording)
         .animation(Motion.snappy, value: holdNote != nil)
         .alert("Microphone is off", isPresented: Binding(get: { dictation.accessDenied }, set: { if !$0 { dictation.dismissFailure() } })) {

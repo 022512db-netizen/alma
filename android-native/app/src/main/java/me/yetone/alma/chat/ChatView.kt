@@ -230,6 +230,14 @@ fun ChatView(
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
+        add(MenuItem(
+            "Remove Duplicate Replies",
+            "sparkles.rectangle.stack",
+            enabled = app.status.isOnline && model.thread != null && !model.isGenerating && model.dedupeNotice != ThreadModel.DedupeNotice.Running,
+        ) {
+            Haptics.impact(Haptics.Impact.Light)
+            scope.launch { model.dedupeReplies() }
+        })
         // An empty chat's project, as the Mac's composer picks it; locked
         // once the chat has messages (Discord: xiaoyumuxi).
         if (model.messages.isEmpty()) {

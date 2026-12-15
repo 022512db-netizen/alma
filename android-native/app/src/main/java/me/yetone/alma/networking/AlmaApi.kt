@@ -385,6 +385,16 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.delete("/api/messages/$id"))
     }
 
+    data class DedupeRepliesResult(val removed: Int, val kept: Int)
+
+    /** Collapse duplicate assistant replies on a thread's active path. */
+    suspend fun dedupeReplies(threadId: String, messageId: String? = null): DedupeRepliesResult {
+        val body = if (!messageId.isNullOrEmpty()) JsonValue.of("messageId" to messageId) else JsonValue.Obj(emptyMap())
+        val json = check(backend.post("/api/threads/${encode(threadId)}/dedupe-replies", body)).json
+        val data = json?.get("data") ?: json
+        return DedupeRepliesResult(removed = data?.get("removed")?.int ?: 0, kept = data?.get("kept")?.int ?: 0)
+    }
+
     suspend fun updateThread(id: String, fields: JsonValue) {
         check(backend.put("/api/threads/$id", fields))
     }

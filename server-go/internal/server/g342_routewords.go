@@ -30,41 +30,42 @@ const routeWordList = "" +
 	"confirm conflicts connect connect-account consult content context " +
 	"context-images context-usage continue copilot copy create " +
 	"create-branch cron crystal cua custom-themes daily data date-calendar " +
-	"days debug-sse delete delete-model detach detach-all detect " +
-	"detect-telegram-users diag dialog dictation diff diff-stats digest " +
-	"dirs disable discard disconnect discord dismiss dispatch dm document " +
-	"dom-click dom-type dormant download download-media draft drafts drag " +
-	"drop e2e email embedding-model enable engines ensure-model enter " +
-	"entries entry envs eval events exec execute execute-command executions " +
-	"exit export export-gsuite exports extension-path favicon feishu fetch " +
-	"file file-writes files files-abs files-abs-binary files-binary " +
-	"files-upload finish flow follow fonts forward frame freeze from-team " +
-	"from-turns fs gallery gate generate generate-commit-message " +
-	"generative-ui get-visible-dom get_app_state git github goal grant " +
-	"graph groups harness health heartbeat herdr herdr-remote hide history " +
-	"hooks host html-files iab iab-host iab-rtc-bridge icon ignore image " +
-	"images import inbound inbox info init inject-test-message input " +
-	"install installed-apps invalidate invite invites invoke is-repo jobs " +
-	"join keyword kinds known lan-firewall landed launch launch-chrome " +
-	"launch_app lead leave lens link link-drops list list_apps live " +
-	"live-activity local-embeddings local-status locator log logout loop " +
-	"loops machine main make-project material mcp mcp-client " +
-	"mcp-marketplace mcp-resources mcp-servers me members memories memory " +
-	"merge message messages migrate migration-status missions mkdir mobile " +
-	"mobile-relay model model-status models move mutes native-host " +
-	"native-power navigate notifications notify oauth oauth-callback " +
-	"onboard ongoing open open-access open-url optimize outlinks output " +
-	"overview past path people perform_secondary_action permission-mode " +
-	"permissions personal phones pin ping pinned-references pins pip plan " +
-	"plan-mode plugin-sign-in plugin-themes plugins plugins-path points " +
-	"policy polish pop pr prefill present presentations press press_key " +
-	"preview prewarm profile profiles progress project-card project-config " +
-	"project-suggestions promote prompt prompt-app-executions prompt-apps " +
-	"prompts propose providers proxy prs ptc pull push push-devices " +
-	"push-snapshot put qrcode quota raft raise reaction reactions read " +
-	"read-dom rearview rebase rebuild rebuild-progress recap recent recipes " +
-	"reclaim reconnect reference-voice refresh refresh-quotas refs " +
-	"regenerate regenerate-title reindex related relay reload remote-hosts " +
+	"days debug-sse dedupe-replies delete delete-model detach detach-all " +
+	"detect detect-telegram-users diag dialog dictation diff diff-stats " +
+	"digest dirs disable discard disconnect discord dismiss dispatch dm " +
+	"document dom-click dom-type dormant download download-media draft " +
+	"drafts drag drop e2e email embedding-model enable engines ensure-model " +
+	"enter entries entry envs eval events exec execute execute-command " +
+	"executions exit export export-gsuite exports extension-path favicon " +
+	"feishu fetch file file-writes files files-abs files-abs-binary " +
+	"files-binary files-upload finish flow follow fonts forward frame " +
+	"freeze from-team from-turns fs gallery gate generate " +
+	"generate-commit-message generative-ui get-visible-dom get_app_state " +
+	"git github goal grant graph groups harness health heartbeat herdr " +
+	"herdr-remote hide history hooks host html-files iab iab-host " +
+	"iab-rtc-bridge icon ignore image images import inbound inbox info init " +
+	"inject-test-message input install installed-apps invalidate invite " +
+	"invites invoke is-repo jobs join keyword kinds known lan-firewall " +
+	"landed launch launch-chrome launch_app lead leave lens link link-drops " +
+	"list list_apps live live-activity local-embeddings local-status " +
+	"locator log logout loop loops machine main make-project material mcp " +
+	"mcp-client mcp-marketplace mcp-resources mcp-servers me members " +
+	"memories memory merge message messages migrate migration-status " +
+	"missions mkdir mobile mobile-relay model model-status models move " +
+	"mutes native-host native-power navigate notifications notify oauth " +
+	"oauth-callback onboard ongoing open open-access open-url optimize " +
+	"outlinks output overview past path people perform_secondary_action " +
+	"permission-mode permissions personal phones pin ping pinned-references " +
+	"pins pip plan plan-mode plugin-sign-in plugin-themes plugins " +
+	"plugins-path points policy polish pop pr prefill present presentations " +
+	"press press_key preview prewarm profile profiles progress project-card " +
+	"project-config project-suggestions promote prompt " +
+	"prompt-app-executions prompt-apps prompts propose providers proxy prs " +
+	"ptc pull push push-devices push-snapshot put qrcode quota raft raise " +
+	"reaction reactions read read-dom rearview rebase rebuild " +
+	"rebuild-progress recap recent recipes reclaim reconnect " +
+	"reference-voice refresh refresh-quotas refs regenerate " +
+	"regenerate-title reindex related relay reload remote-hosts " +
 	"remote-launch remotes remove rename reopen reorder report reset " +
 	"resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
 	"resource-templates resources respond responses restart-agent restore " +

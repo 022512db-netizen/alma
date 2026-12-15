@@ -71,6 +71,12 @@ func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID strin
 	if why != "" {
 		return "", ErrCronPostDefer
 	}
+	if existingID, gen, matched := noticeBurstDuplicate(ctx, db, threadID, text); gen {
+		return "", ErrCronPostDefer
+	} else if matched {
+		log.Printf("[personal-go] notice in thread %s: burst-deduplicated identical notice (existing row %s)", threadID, existingID)
+		return existingID, nil
+	}
 	if quote != nil {
 		metadata.Set("replyTo", quote)
 	}

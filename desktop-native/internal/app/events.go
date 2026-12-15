@@ -192,6 +192,17 @@ func (a *App) handleEvent(ev api.Event) {
 			a.removeMessages(ts, d.DeletedMessageIDs, "message_rollback")
 		}
 
+	case "thread_messages_reloaded":
+		var d struct {
+			ThreadID string `json:"threadId"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" {
+			if ts := a.states[d.ThreadID]; ts != nil {
+				ts.lt.turnsKey = ""
+			}
+			a.refetchLive(d.ThreadID)
+		}
+
 	case "thread_created":
 		var t api.Thread
 		if json.Unmarshal(ev.Data, &t) == nil && t.ID != "" {

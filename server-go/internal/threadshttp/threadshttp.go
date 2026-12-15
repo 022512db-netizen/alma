@@ -271,6 +271,7 @@ func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodGet, "/api/threads/:threadId/subagent-messages", Group, false, s.subagentMessages)
 	r.Handle(http.MethodPost, "/api/messages/:messageId/switch-version", Group, true, s.switchVersion)
 	r.Handle(http.MethodDelete, "/api/messages/:messageId", Group, false, s.deleteMessage)
+	registerDedupe(r, s)
 	registerB8(r, s)
 	registerSearch(r, s)
 	registerB22(r, s)

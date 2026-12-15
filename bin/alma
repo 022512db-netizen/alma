@@ -892,6 +892,7 @@ Usage:
   alma react <emoji> [--message <id>] [--remove]  React to the user's latest message in this conversation
   alma thread search <query> [--project <id>] [--json]  Discover threads with project metadata
   alma thread compact <id>             Compact a thread's context
+  alma thread dedupe [id] [--message <msgId>] [--json]  Remove duplicate assistant replies from a thread (alias: alma dedupe)
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
   alma thread export <id> [--format md|full|json] [-o file]  Whole conversation as Markdown (full: with
                                        thinking and tool calls) or JSON; stdout unless -o
@@ -1791,6 +1792,47 @@ Environment:
         return;
     }
 
+    async function runThreadDedupe(rawArgs) {
+        const rest = [...rawArgs];
+        const jsonIdx = rest.indexOf('--json');
+        const asJson = jsonIdx !== -1;
+        if (asJson) rest.splice(jsonIdx, 1);
+
+        let messageId;
+        const msgIdx = rest.indexOf('--message');
+        if (msgIdx !== -1) {
+            messageId = rest[msgIdx + 1];
+            if (!messageId || messageId.startsWith('--')) {
+                console.error('Usage: alma thread dedupe [threadId] [--message <messageId>] [--json]');
+                process.exit(1);
+            }
+            rest.splice(msgIdx, 2);
+        }
+        if (rest.some(a => a.startsWith('--'))) {
+            console.error('Usage: alma thread dedupe [threadId] [--message <messageId>] [--json]');
+            process.exit(1);
+        }
+        const id = (rest[0] || process.env.ALMA_THREAD_ID || '').trim();
+        if (!id) {
+            console.error('Usage: alma thread dedupe <threadId> [--message <messageId>] [--json]');
+            process.exit(1);
+        }
+        const payload = messageId ? { messageId } : {};
+        const result = await api('POST', `/api/threads/${encodeURIComponent(id)}/dedupe-replies`, payload);
+        if (asJson) {
+            prettyPrint(result);
+            return;
+        }
+        const data = result?.data ?? result ?? {};
+        const removed = Number(data.removed ?? 0);
+        const kept = Number(data.kept ?? 0);
+        if (removed === 0) {
+            console.log(`No duplicate replies found in thread ${id} (${kept} kept).`);
+        } else {
+            console.log(`✅ Removed ${removed} duplicate ${removed === 1 ? 'reply' : 'replies'} from thread ${id} (${kept} kept).`);
+        }
+    }
+
     if (cmd === 'thread') {
         const subcmd = args[1];
 
@@ -1989,6 +2031,11 @@ Environment:
             return;
         }
 
+        if (subcmd === 'dedupe' || subcmd === 'dedupe-replies') {
+            await runThreadDedupe(args.slice(2));
+            return;
+        }
+
         if (subcmd === 'export') {
             // The thread menu's Export, for scripts (Discord: flydreamu2).
             const id = args[2];
@@ -2120,7 +2167,11 @@ Environment:
                 }
                 const result = await resp.json().catch(() => ({}));
                 if (resp.ok) {
-                    console.log(`✅ Notice added to thread ${threadId} (message ${result.messageId})`);
+                    if (result.deduplicated) {
+                        console.log(`✅ Notice deduplicated in thread ${threadId} (existing message ${result.messageId})`);
+                    } else {
+                        console.log(`✅ Notice added to thread ${threadId} (message ${result.messageId})`);
+                    }
                     return;
                 }
                 if (resp.status !== 409 || Date.now() >= deadline) {
@@ -2536,8 +2587,13 @@ Environment:
             process.exit(1);
         }
 
-        console.error('Usage: alma thread <create|info|rename|group|archive|unarchive|delete|search|compact|export|messages|notify|send|spawn|wait|switch>');
+        console.error('Usage: alma thread <create|info|rename|group|archive|unarchive|delete|search|compact|dedupe|export|messages|notify|send|spawn|wait|switch>');
         process.exit(1);
+    }
+
+    if (cmd === 'dedupe' || cmd === 'dedupe-replies') {
+        await runThreadDedupe(args.slice(1));
+        return;
     }
 
     // ── Memory ──────────────────────────────────────────────

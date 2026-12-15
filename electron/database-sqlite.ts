@@ -2,6 +2,7 @@
 /* eslint-disable no-empty */
 import { windowActivePath, type ThreadWindowRequest } from './threadWindow';
 import { threadTurns, type ThreadTurn } from './threadTurns';
+import { dedupeDuplicateRepliesInDb, findRecentDuplicateNoticeInDb, type DedupeRepliesResult } from './dedupeReplies';
 import { normalizeEnabledModelIds } from './enabledModelIds';
 import Database from 'better-sqlite3';
 import path from 'path';
@@ -6359,6 +6360,29 @@ export class DatabaseService {
         }
 
         return false;
+    }
+
+    /**
+     * Atomically remove duplicate assistant replies on a thread's active path and cleanly
+     * re-link surviving neighbors' parent_id + thread metadata.activePath/savedTails.
+     */
+    dedupeDuplicateReplies(threadId: string, options?: { messageId?: string }): DedupeRepliesResult {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        return dedupeDuplicateRepliesInDb(this.sqlite, threadId, {
+            messageId: options?.messageId,
+            deleteFts: id => this.deleteFtsForMessage(id),
+        });
+    }
+
+    /**
+     * Burst-dedup guard for automated/daemon notifications (POST /api/threads/:threadId/notify
+     * and personal notices).
+     */
+    findRecentDuplicateNotice(threadId: string, text: string, nowMs = Date.now()): string | null {
+        if (!this.sqlite) return null;
+        return findRecentDuplicateNoticeInDb(this.sqlite, threadId, text, nowMs);
     }
 
     // =====================================================================

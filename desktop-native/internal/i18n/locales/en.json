@@ -553,6 +553,13 @@
             "expandMission": "Expand mission",
             "collapseMission": "Collapse mission"
         },
+        "dedupeReplies": {
+            "menu": "Remove duplicate replies",
+            "removedOne": "Removed 1 duplicate reply",
+            "removed": "Removed {{count}} duplicate replies",
+            "none": "No duplicate replies found",
+            "failed": "Couldn't remove duplicate replies"
+        },
         "messageMenu": {
             "copy": "Copy",
             "copyAsMarkdown": "Copy as Markdown",

@@ -389,6 +389,48 @@ class ThreadModel private constructor(
         }
     }
 
+    sealed class DedupeNotice {
+        data object Running : DedupeNotice()
+        data class Removed(val count: Int) : DedupeNotice()
+        data object None : DedupeNotice()
+        data class Failed(val message: String) : DedupeNotice()
+    }
+    var dedupeNotice by mutableStateOf<DedupeNotice?>(null); private set
+    private var dedupeClear: Job? = null
+
+    suspend fun dedupeReplies(messageId: String? = null) {
+        val api = liveApi
+        if ((draftId != null && thread == null) || api == null) {
+            updateDedupeNotice(DedupeNotice.None)
+            return
+        }
+        if (isGenerating) return
+        updateDedupeNotice(DedupeNotice.Running)
+        try {
+            val r = api.dedupeReplies(threadId, messageId)
+            if (r.removed > 0) {
+                updateDedupeNotice(DedupeNotice.Removed(r.removed))
+                fetch()
+            } else {
+                updateDedupeNotice(DedupeNotice.None)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            updateDedupeNotice(DedupeNotice.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't remove duplicate replies")))
+        }
+    }
+
+    private fun updateDedupeNotice(n: DedupeNotice?) {
+        dedupeNotice = n
+        dedupeClear?.cancel()
+        if (n == null || n == DedupeNotice.Running) return
+        dedupeClear = app.scope.launch {
+            delay(4000)
+            dedupeNotice = null
+        }
+    }
+
     /**
      * The strip waits on a one-shot `context_compacted`; a socket that was down
      * when it fired never delivers it. A divider that was not there when the
@@ -1319,7 +1361,7 @@ class ThreadModel private constructor(
                 Log.chat.info("${e.type} $role …${id.takeLast(6)} parts=$parts known=${messages.any { it.id == id }} messages=${messages.size} generating=$isGenerating")
             }
             "thread_generating" -> Log.chat.info("thread_generating $isGenerating reason=${e.data["reason"]?.string ?: "-"} messages=${messages.size}")
-            "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_updated", "thread_workspace_set", "title_generated" ->
+            "generation_completed", "generation_error", "message_deleted", "message_rollback", "thread_messages_reloaded", "thread_updated", "thread_workspace_set", "title_generated" ->
                 Log.chat.info("${e.type} messages=${messages.size}${if (e.type == "generation_error") " error=${lastError ?: ""}" else ""}")
         }
     }
@@ -1439,6 +1481,7 @@ class ThreadModel private constructor(
                     messages = messages.filter { it.id !in ids }
                 }
             }
+            "thread_messages_reloaded" -> load()
             "thread_updated" -> {
                 val t = ChatThread.from(e.data) ?: return
                 thread = t

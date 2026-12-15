@@ -322,6 +322,12 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			}
 			a.msgMenuTraceRollback(c, p, ts, m, fg, hover, close) // messages_trace.go
 			ui.Box(c).Height(1).Margin(3.25, 0).Background(p.Border)
+			if m.Role() == "assistant" && !a.generating[ts.id] {
+				if a.msgMenuItem(c, p, "dedupe-replies", luLayers, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), fg, hover, true, nil).Clicked() {
+					a.dedupeReplies(ts.id, m.ID)
+					close()
+				}
+			}
 			if a.msgMenuItem(c, p, "delete", luTrash2, i18n.T("chat.messageMenu.deleteMessage", "Delete Message"), p.Destructive, p.Destructive.Alpha(.1), false, nil).Clicked() {
 				if a.generating[ts.id] && a.w4InLiveTurn(ts, m.ID) { // w4_text.go: only the running turn
 					a.stop(ts.id)

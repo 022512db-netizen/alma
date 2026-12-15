@@ -511,3 +511,45 @@ struct CompactionStrip: View {
         .padding(.top, 6)
     }
 }
+
+struct DedupeStrip: View {
+    let state: ThreadModel.DedupeNotice
+
+    private var symbol: String {
+        switch state {
+        case .running: "sparkles.rectangle.stack"
+        case .removed: "checkmark"
+        case .none: "minus"
+        case .failed: "exclamationmark.triangle"
+        }
+    }
+    private var text: String {
+        switch state {
+        case .running: String(localized: "Removing duplicate replies…")
+        case .removed(let count):
+            count == 1
+                ? String(localized: "Removed 1 duplicate reply")
+                : String(localized: "Removed \(count) duplicate replies")
+        case .none: String(localized: "No duplicate replies found")
+        case .failed(let why): why
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if case .running = state {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: symbol).font(.caption.weight(.semibold))
+                    .foregroundStyle({ if case .failed = state { Theme.Text.destructive } else { Theme.accent } }())
+            }
+            Text(text).font(.caption).foregroundStyle(Theme.Text.secondary).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
+        .padding(.top, 6)
+    }
+}

@@ -390,6 +390,21 @@ final class AlmaAPI: Sendable {
         _ = try check(await backend.delete("/api/messages/\(id)"))
     }
 
+    struct DedupeRepliesResult: Equatable, Sendable {
+        let removed: Int
+        let kept: Int
+    }
+
+    /// Collapse duplicate assistant replies on a thread's active path.
+    /// Pass `messageId` to deduplicate only copies in that assistant message's block.
+    func dedupeReplies(_ threadId: String, messageId: String? = nil) async throws -> DedupeRepliesResult {
+        var body: [String: JSONValue] = [:]
+        if let messageId, !messageId.isEmpty { body["messageId"] = .string(messageId) }
+        let r = try check(await backend.post("/api/threads/\(threadId)/dedupe-replies", json: .object(body)))
+        let data = r.json?["data"] ?? r.json
+        return DedupeRepliesResult(removed: data?["removed"]?.int ?? 0, kept: data?["kept"]?.int ?? 0)
+    }
+
     func updateThread(_ id: String, fields: JSONValue) async throws {
         _ = try check(await backend.put("/api/threads/\(id)", json: fields))
     }

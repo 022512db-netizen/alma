@@ -354,11 +354,13 @@ func (l *Ledger) ReconcileSnapshot(prev, snapshot *api.ThreadWithMessages, reque
 			cur = l.mergeHeld(cur, lm, prev.Messages, k)
 			continue
 		}
-		if lt, _ := l.LiveWriteTime(lm.ID); lt > requestedAt {
+		if lt, ok := l.LiveWriteTime(lm.ID); ok && lt > requestedAt {
 			cur = l.mergeHeld(cur, lm, prev.Messages, k)
 		} else {
 			dropped = append(dropped, lm.ID)
-			l.dropPath(lm.ID)
+			if ok {
+				l.dropPath(lm.ID)
+			}
 		}
 	}
 	return cur, dropped

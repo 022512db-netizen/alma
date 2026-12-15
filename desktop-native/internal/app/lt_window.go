@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -70,9 +71,24 @@ func (a *App) ltStitch(ts *threadState, snap *api.ThreadWithMessages) *api.Threa
 			}
 		}
 	}
+	var pathSet map[string]bool
+	if len(snap.Metadata) > 0 {
+		var meta struct {
+			ActivePath []string `json:"activePath"`
+		}
+		if json.Unmarshal(snap.Metadata, &meta) == nil && len(meta.ActivePath) > 0 {
+			pathSet = make(map[string]bool, len(meta.ActivePath))
+			for _, id := range meta.ActivePath {
+				pathSet[id] = true
+			}
+		}
+	}
 	keep := make([]api.Message, 0, len(prefix)+len(snap.Messages))
 	for _, m := range prefix {
 		if ts.ledger.IsTombstoned(m.ID) {
+			continue
+		}
+		if pathSet != nil && !pathSet[m.ID] {
 			continue
 		}
 		keep = append(keep, m)

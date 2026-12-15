@@ -6109,6 +6109,7 @@ export class APIServer {
         this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
         this.app.post('/api/threads/:id/switch', this.switchThread.bind(this));
         this.app.post('/api/threads/:id/compact', this.compactThread.bind(this));
+        this.app.post('/api/threads/:id/dedupe-replies', this.dedupeThreadReplies.bind(this));
         this.app.post('/api/threads/:id/regenerate-title', this.regenerateThreadTitle.bind(this));
 
         // Chat message routes
@@ -18738,6 +18739,40 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     }
 
+    /** POST /api/threads/:id/dedupe-replies — collapse duplicate assistant replies on the active path. */
+    private dedupeThreadReplies(req: express.Request, res: express.Response) {
+        try {
+            const { id: threadId } = req.params;
+            const rawMessageId = (req.body as { messageId?: unknown } | undefined)?.messageId;
+            if (rawMessageId !== undefined && rawMessageId !== null && typeof rawMessageId !== 'string') {
+                return res.status(400).json({ error: 'messageId must be a string' });
+            }
+            if (this.threadBusy(threadId, 'dedupe-replies')) {
+                return res.status(409).json({ error: 'Thread is generating' });
+            }
+            const result = databaseService.dedupeDuplicateReplies(threadId, {
+                messageId: typeof rawMessageId === 'string' ? rawMessageId : undefined,
+            });
+            if (result.status !== 200) {
+                return res.status(result.status).json({ error: result.error });
+            }
+            if (result.removed > 0) {
+                const updated = databaseService.getThreadById(threadId);
+                if (updated) this.broadcastThreadSync('thread_updated', updated);
+                this.broadcastThreadSync('thread_messages_reloaded', {
+                    threadId,
+                    removed: result.removed,
+                    kept: result.kept,
+                    reason: 'dedupe_replies',
+                });
+            }
+            res.json({ success: true, data: { removed: result.removed, kept: result.kept } });
+        } catch (error) {
+            console.error('Error deduplicating replies:', error);
+            res.status(500).json({ error: `Failed to deduplicate replies: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
     /**
      * Add or remove one emoji reaction. The read-modify-write is a single
      * synchronous better-sqlite3 sequence, so two clients reacting at once
@@ -21358,6 +21393,10 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             // A turn in progress owns the end of the active path; the CLI retries after it.
             const busy = goBusy === undefined ? this.threadBusy(threadId, 'notify') : this.goDecidedBusy('notify', threadId, goBusy);
             if (busy) throw new ThreadNoticeError(409, 'Thread is generating');
+            const recentDupId = databaseService.findRecentDuplicateNotice(threadId, text);
+            if (recentDupId) {
+                return { status: 200, body: { ok: true, messageId: recentDupId, deduplicated: true } };
+            }
             const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
             const [saved] = databaseService.addMessage(
                 threadId,
@@ -43832,6 +43871,7 @@ ${result.logs}
                             return Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
                         },
                         getMessageById: id => databaseService.getMessageById(id),
+                        findRecentDuplicate: (id, txt) => databaseService.findRecentDuplicateNotice(id, txt),
                         busy: id => this.threadBusy(id, 'channel notice'),
                         generateId: () => databaseService.generateId(),
                         addMessage: (id, message, options) => databaseService.addMessage(id, message, options)[0],

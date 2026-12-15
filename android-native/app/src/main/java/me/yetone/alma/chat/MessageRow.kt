@@ -1127,7 +1127,13 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (!workOnly) add(MenuItem.Divider)
         }
         if (!workOnly) addAll(MessageMenu(if (personalMenu) menuText ?: message.plainText else message.plainText) { selecting = true })
-        if (quotable && !generating) addAll(deleteMenuItems { deleting = true })
+        if (quotable && !generating) {
+            add(MenuItem("Remove Duplicate Replies", "sparkles.rectangle.stack") {
+                Haptics.impact(Haptics.Impact.Light)
+                scope.launch { thread!!.dedupeReplies(message.id) }
+            })
+            addAll(deleteMenuItems { deleting = true })
+        }
     }
 
     CompositionLocalProvider(LocalMarkdownSelectable provides false, LocalOnTextPress provides onTextPress) {
