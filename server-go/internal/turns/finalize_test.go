@@ -1,11 +1,16 @@
 package turns
 
 import (
+	"context"
+	"database/sql"
+	"encoding/base64"
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func finalizeObj(t *testing.T, s string) *jsonx.Object {
@@ -114,5 +119,131 @@ func TestFinalizePostGenLoadedTools(t *testing.T) {
 	post, _ = (&turn{}).postGenMetadata(o, resp, sel)
 	if got := string(jsonx.Marshal(post)); strings.Contains(got, "loadedTools") {
 		t.Fatalf("no loaded tools: %s", got)
+	}
+}
+
+// Regression (Discord 1582295335018176513): when stream row writes failed
+// mid-turn leaving SQLite frozen at step 1, finalizeGo must adopt the latest
+// in-memory snapshot instead of overwriting the completed multi-step reply with
+// the stale step-1 row, and must settle streaming text parts to done.
+func TestFinalizeNodeLessAdoptsDirtySnapshotAndSettlesText(t *testing.T) {
+	db := routetest.DB(t, `
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT);
+		CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT, created_at TEXT, updated_at TEXT);
+		CREATE TABLE gallery_images (id TEXT PRIMARY KEY, message_id TEXT, thread_id TEXT, thread_title TEXT, part_index INTEGER, media_type TEXT, filename TEXT, width INTEGER, height INTEGER, aspect_ratio REAL, file_path TEXT, created_at TEXT);
+		CREATE TABLE gallery_hidden (id TEXT PRIMARY KEY);
+		CREATE TABLE gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT);
+	`)
+	if _, err := db.Exec(`INSERT INTO chat_threads VALUES ('th', 'Math')`); err != nil {
+		t.Fatal(err)
+	}
+	stale := `{"id":"a","role":"assistant","parts":[{"type":"step-start"},{"type":"reasoning","text":"think","state":"done"},{"type":"text","text":"opening","state":"streaming"}]}`
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('th--a', 'th', ?, '{}', '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z')`, stale); err != nil {
+		t.Fatal(err)
+	}
+	tr := nodeLessTurn(t, db, t.TempDir())
+	tr.r.PublicPort = 23001
+	tr.r.Threads = &recThreads{}
+	zero := 0.0
+	tr.p.FinalizeWindow = &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &zero, GenerationRequestedAt: &zero}
+
+	// Simulate dirty in-memory snapshot after multi-step tool calls + widget + final text.
+	tr.rowMu.Lock()
+	tr.latestSnap = &ai.UIMessage{
+		ID:   "a",
+		Role: "assistant",
+		Parts: []ai.UIMessagePart{
+			{Type: "step-start"},
+			{Type: "reasoning", Text: "think", State: "done"},
+			{Type: "tool-widgetRender", ToolCallID: "c1", State: "output-available", Output: map[string]any{"ok": true, "x": -0.0}},
+			{Type: "text", Text: "complete multi-step answer", State: "streaming"},
+		},
+	}
+	tr.latestSnapStorageID = "th--a"
+	tr.rowDirty = true
+	tr.rowMu.Unlock()
+
+	reason := "stop"
+	out := &nodebridge.TurnOutcome{
+		MessageStorageID: "th--a",
+		UIMessageID:      "a",
+		TraceByGo:        true,
+		TurnEndReason:    &reason,
+	}
+	tr.finalizeGo(out, "")
+	if out.FinalizeByGo == nil || !out.FinalizeByGo.Written {
+		t.Fatalf("expected FinalizeByGo.Written=true, got %+v", out.FinalizeByGo)
+	}
+	var gotMsg, gotMeta string
+	if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = 'th--a'`).Scan(&gotMsg, &gotMeta); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(gotMsg, `"complete multi-step answer"`) || !strings.Contains(gotMsg, `"tool-widgetRender"`) {
+		t.Fatalf("finalize failed to persist full in-memory snapshot: %s", gotMsg)
+	}
+	if strings.Contains(gotMsg, `"state":"streaming"`) {
+		t.Fatalf("streaming text part was not settled to done: %s", gotMsg)
+	}
+	if !strings.Contains(gotMeta, `"turnEndReason":"stop"`) {
+		t.Fatalf("metadata not written: %s", gotMeta)
+	}
+
+	// Stopped rows must never be overwritten by overlayDirtySnapshot.
+	if _, err := db.Exec(`UPDATE chat_messages SET message = ?, metadata = '{"stopped":true}' WHERE id = 'th--a'`, stale); err != nil {
+		t.Fatal(err)
+	}
+	row, err := readFinalizeRowFor(context.Background(), db, "th--a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.overlayDirtySnapshot(row, "th--a")
+	if row.fromMemory {
+		t.Fatal("overlayDirtySnapshot must not overwrite a stopped row")
+	}
+}
+
+// Node-less turns streaming and stopping rows with WebP images and [-0] text
+// must persist completely in Go without touching noNodeBridge.
+func TestNodeLessStreamAndStoppedImageRow(t *testing.T) {
+	db := routetest.DB(t, `
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT);
+		CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT, created_at TEXT, updated_at TEXT);
+		CREATE TABLE gallery_images (id TEXT PRIMARY KEY, message_id TEXT, thread_id TEXT, thread_title TEXT, part_index INTEGER, media_type TEXT, filename TEXT, width INTEGER, height INTEGER, aspect_ratio REAL, file_path TEXT, created_at TEXT);
+		CREATE TABLE gallery_hidden (id TEXT PRIMARY KEY);
+		CREATE TABLE gallery_cache_meta (key TEXT PRIMARY KEY, value TEXT);
+	`)
+	if _, err := db.Exec(`INSERT INTO chat_threads VALUES ('th', 'T')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('th--a', 'th', '{"id":"a","role":"assistant","parts":[]}', '{}', '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	tr := nodeLessTurn(t, db, t.TempDir())
+	tr.r.PublicPort = 23001
+	tr.r.Threads = &recThreads{}
+	tr.r.TurnRows = &fakeRowStore{}
+	b64 := base64.StdEncoding.EncodeToString(riPNG)
+	body := []byte(`{"id":"a","role":"assistant","parts":[` +
+		`{"type":"tool-Read","toolCallId":"c1","state":"output-available","input":{"file_path":"/tmp/p.webp","n":-0},"output":{"is_image":true,"image_base64":"` + b64 + `","mime_type":"image/webp"}},` +
+		`{"type":"text","text":"coords:[-0], after image","state":"streaming"}]}`)
+	if !tr.streamRowGo("a", body, false) {
+		t.Fatal("Node-less streamRowGo declined WebP + -0 row")
+	}
+	var stored string
+	if err := db.QueryRow(`SELECT message FROM chat_messages WHERE id = 'th--a'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stored, `"image_cache_file":"inline-`) || !strings.Contains(stored, `after image`) {
+		t.Fatalf("unexpected stored stream row: %s", stored)
+	}
+	if !tr.stoppedRowGo(body) {
+		t.Fatal("Node-less stoppedRowGo declined image row")
+	}
+	var stoppedMsg, stoppedMeta sql.NullString
+	if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = 'th--a'`).Scan(&stoppedMsg, &stoppedMeta); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stoppedMsg.String, `"state":"done"`) || !strings.Contains(stoppedMeta.String, `"stopped":true`) {
+		t.Fatalf("unexpected stopped row: msg=%s meta=%s", stoppedMsg.String, stoppedMeta.String)
 	}
 }

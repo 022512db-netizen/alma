@@ -1050,10 +1050,13 @@ type turn struct {
 	path   []string
 
 	// throttled row writes
-	rowMu        sync.Mutex
-	lastWrite    time.Time
-	pending      *ai.UIMessage // serialized only when written
-	pendingTimer *time.Timer
+	rowMu               sync.Mutex
+	lastWrite           time.Time
+	pending             *ai.UIMessage // serialized only when written
+	pendingTimer        *time.Timer
+	latestSnap          *ai.UIMessage // newest snapshot handed to writeStream for latestSnapStorageID
+	latestSnapStorageID string
+	rowDirty            bool // latestSnap has not yet been written to SQLite
 	// streamRowLogged: the first streaming row Go wrote is logged (streamrow.go).
 	streamRowLogged bool
 	// endedRowLogged, readRowLogged: rowlocal.go's first reasoning-end
@@ -1817,6 +1820,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			trStorageID = t.storageID
 			tr.init(stored)
 			t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), stored)
+			t.resetRowState()
 			return false, nil
 		}
 		var loops loopGuard
@@ -2268,6 +2272,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 // sameBubbleSeed is captureSameBubbleContinuation: the stored assistant row
 // seeds the next call's snapshots (nil restarts from empty parts).
 func (t *turn) sameBubbleSeed() *ai.UIMessage {
+	if snap := t.dirtySnapshotFor(t.storageID); snap != nil {
+		cp := *snap
+		return &cp
+	}
 	if m, ok := t.readRowGo(); ok {
 		return m
 	}
@@ -2469,9 +2477,34 @@ func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodeb
 // ended or a second has passed since the last write, else deferred to the
 // end of that second (the latest snapshot wins). Each snapshot is a deep
 // copy nothing mutates once it is queued, so it is marshaled at write time.
+func (t *turn) resetRowState() {
+	t.rowMu.Lock()
+	if t.pendingTimer != nil {
+		t.pendingTimer.Stop()
+		t.pendingTimer = nil
+	}
+	t.pending = nil
+	t.latestSnap = nil
+	t.latestSnapStorageID = ""
+	t.rowDirty = false
+	t.rowMu.Unlock()
+}
+
+func (t *turn) dirtySnapshotFor(storageID string) *ai.UIMessage {
+	t.rowMu.Lock()
+	defer t.rowMu.Unlock()
+	if !t.rowDirty || t.latestSnap == nil || t.latestSnapStorageID != storageID {
+		return nil
+	}
+	return t.latestSnap
+}
+
 func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	t.rowMu.Lock()
 	defer t.rowMu.Unlock()
+	t.latestSnap = msg
+	t.latestSnapStorageID = t.p.ThreadID + "--" + msg.ID
+	t.rowDirty = true
 	if ended || time.Since(t.lastWrite) >= rowWriteInterval {
 		if t.pendingTimer != nil {
 			t.pendingTimer.Stop()
@@ -2497,24 +2530,29 @@ func (t *turn) writeStream(msg *ai.UIMessage, ended bool) {
 	}
 }
 
-func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) {
+func (t *turn) writeLocked(msg *ai.UIMessage, ended bool) bool {
 	body, err := json.Marshal(msg)
 	if err != nil {
 		log.Printf("[turns] turn %s: marshal row: %v", t.p.TurnID, err)
-		return
+		return false
 	}
 	t.r.fence()
 	if hasFinishedStep(msg.Parts) {
 		t.wroteStep.Store(true)
 	}
-	if t.streamRowGo(msg.ID, body, ended) {
-		t.lastWrite = time.Now()
-		return
-	}
-	if _, err := t.row(nodebridge.RowStream, body, ended); err != nil {
-		log.Printf("[turns] turn %s: stream row: %v", t.p.TurnID, err)
+	wrote := t.streamRowGo(msg.ID, body, ended)
+	if !wrote {
+		if _, err := t.row(nodebridge.RowStream, body, ended); err != nil {
+			log.Printf("[turns] turn %s: stream row: %v", t.p.TurnID, err)
+		} else {
+			wrote = true
+		}
 	}
 	t.lastWrite = time.Now()
+	if wrote && t.latestSnap == msg {
+		t.rowDirty = false
+	}
+	return wrote
 }
 
 func (t *turn) stopTimer() {
@@ -2533,6 +2571,10 @@ func (t *turn) flushPending() {
 		b := t.pending
 		t.pending = nil
 		t.writeLocked(b, false)
+		return
+	}
+	if t.rowDirty && t.latestSnap != nil {
+		t.writeLocked(t.latestSnap, false)
 	}
 }
 
@@ -3568,6 +3610,7 @@ func (t *turn) setBubbleID(storageID, uiID string) {
 		t.firstRowClosed = false
 	}
 	t.mu.Unlock()
+	t.resetRowState()
 }
 
 // firstRowDone opens the subagent events' and live delivery's wait (firstRow).

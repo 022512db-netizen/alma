@@ -64,6 +64,8 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodepath"
+	"github.com/yetone/alma/server-go/internal/turnprep"
+	_ "golang.org/x/image/webp"
 )
 
 // rowImagesInGo reports whether Go writes a row with images (kill switch
@@ -89,6 +91,71 @@ type imageRow struct {
 	assistant bool
 	items     []galleryItem
 	cacheDir  string
+	nodeLess  bool
+}
+
+// mediaTypeExtNodeLess mirrors server.ts AttachmentImageExtensions + fallback
+// extension derivation so a Node-less turn persists webp/pdf/audio/uppercase
+// MIME types without declining to ErrNodeLess.
+func mediaTypeExtNodeLess(mediaType string) string {
+	mt := strings.ToLower(strings.TrimSpace(mediaType))
+	if semi := strings.IndexByte(mt, ';'); semi >= 0 {
+		mt = strings.TrimSpace(mt[:semi])
+	}
+	if ext, ok := rowImageExt[mt]; ok {
+		return ext
+	}
+	if mt == "image/webp" {
+		return "webp"
+	}
+	if slash := strings.IndexByte(mt, '/'); slash >= 0 {
+		sub := mt[slash+1:]
+		var buf [8]byte
+		n := 0
+		for i := 0; i < len(sub) && n < len(buf); i++ {
+			c := sub[i]
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+				buf[n] = c
+				n++
+			}
+		}
+		if n > 0 {
+			return string(buf[:n])
+		}
+	}
+	return "bin"
+}
+
+// decodeBase64Lenient mirrors Node's Buffer.from(s, 'base64'): ignores
+// whitespace/non-base64 bytes, maps URL-safe -/_ to +//, stops at '=', and
+// tolerates missing padding.
+func decodeBase64Lenient(s string) ([]byte, bool) {
+	clean := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/':
+			clean = append(clean, c)
+		case c == '-':
+			clean = append(clean, '+')
+		case c == '_':
+			clean = append(clean, '/')
+		case c == '=':
+			i = len(s) // stop at padding, like Buffer.from
+		}
+	}
+	if rem := len(clean) % 4; rem == 1 {
+		clean = clean[:len(clean)-1]
+	}
+	if len(clean) == 0 {
+		return []byte{}, true
+	}
+	out := make([]byte, base64.RawStdEncoding.DecodedLen(len(clean)))
+	n, err := base64.RawStdEncoding.Decode(out, clean)
+	if err != nil {
+		return nil, false
+	}
+	return out[:n], true
 }
 
 // PersistUIMessageImages is persistUIMessageImages over a message's
@@ -139,11 +206,19 @@ func RewriteImageRow(ctx context.Context, tx *sql.Tx, dataDir string, publicPort
 // text of the snapshot), writing the cache files, and lists the gallery
 // images of the result. nil: Node writes the row.
 func (r *Runner) prepareImageRow(norm []byte) *imageRow {
+	return r.prepareImageRowFor(norm, false)
+}
+
+// prepareImageRowFor is prepareImageRow; when nodeLess is true (there is no
+// Node side to fall back to), it handles every inline mediaType/lenient base64
+// like server.ts persistUIMessageImages and degrades un-persisted parts in
+// place rather than returning nil.
+func (r *Runner) prepareImageRowFor(norm []byte, nodeLess bool) *imageRow {
 	if r.DataDir == "" || r.PublicPort <= 0 {
 		return nil
 	}
 	v, err := jsonx.Parse(norm)
-	if err != nil || !bytes.Equal(jsonx.Marshal(v), norm) {
+	if err != nil || (!nodeLess && !bytes.Equal(jsonx.Marshal(v), norm)) {
 		return nil
 	}
 	msg, ok := jsonx.AsObject(v)
@@ -154,15 +229,30 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 	if !ok {
 		return nil
 	}
-	row := &imageRow{cacheDir: filepath.Join(r.DataDir, "gallery_cache")}
+	row := &imageRow{cacheDir: filepath.Join(r.DataDir, "gallery_cache"), nodeLess: nodeLess}
 	persist := func(b64, mediaType string) (string, bool) {
-		ext, ok := rowImageExt[mediaType]
-		if !ok {
-			return "", false
-		}
-		buf, err := base64.StdEncoding.Strict().DecodeString(b64)
-		if err != nil {
-			return "", false
+		var (
+			ext string
+			buf []byte
+		)
+		if nodeLess {
+			ext = mediaTypeExtNodeLess(mediaType)
+			var decOK bool
+			buf, decOK = decodeBase64Lenient(b64)
+			if !decOK {
+				return "", false
+			}
+		} else {
+			var ok bool
+			ext, ok = rowImageExt[mediaType]
+			if !ok {
+				return "", false
+			}
+			var err error
+			buf, err = base64.StdEncoding.Strict().DecodeString(b64)
+			if err != nil {
+				return "", false
+			}
 		}
 		sum := sha256.Sum256(buf)
 		name := "inline-" + hex.EncodeToString(sum[:])[:16] + "." + ext
@@ -186,13 +276,26 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 			if !isStr {
 				continue // not isPersistableInlineFilePart; the gallery skips it too
 			}
+			if nodeLess {
+				mtLower := strings.ToLower(mt)
+				fn, _ := part.Val("filename").(string)
+				if turnprep.IsTextLikeAttachment(mtLower, fn) || mtLower == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" {
+					continue // text-like and DOCX data URLs stay inline
+				}
+			}
 			const marker = ";base64,"
 			at := strings.Index(url, marker)
 			if at < 0 {
+				if nodeLess {
+					continue // persistInlineDataUrlToCache leaves non-base64 data URLs untouched
+				}
 				return nil
 			}
 			name, ok := persist(url[at+len(marker):], mt)
 			if !ok {
+				if nodeLess {
+					continue
+				}
 				return nil
 			}
 			np := part.Clone()
@@ -209,11 +312,14 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 			continue
 		}
 		mt := "image/jpeg"
-		if s, ok := out.Val("mime_type").(string); ok && strings.HasPrefix(s, "image/") {
+		if s, ok := out.Val("mime_type").(string); ok && strings.HasPrefix(strings.ToLower(s), "image/") {
 			mt = s
 		}
 		name, ok := persist(b64, mt)
 		if !ok {
+			if nodeLess {
+				continue
+			}
 			return nil
 		}
 		no := out.Clone()
@@ -237,7 +343,7 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 		}
 		if typ, _ := part.Val("type").(string); typ == "file" {
 			mt, ok := part.Val("mediaType").(string)
-			if !ok || !strings.Contains(mt, "image") {
+			if !ok || !strings.Contains(strings.ToLower(mt), "image") {
 				continue
 			}
 			it := galleryItem{mediaType: mt}
@@ -246,6 +352,10 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 			}
 			if s, ok := part.Val("url").(string); ok {
 				if strings.HasPrefix(s, "data:") {
+					if nodeLess {
+						row.items = append(row.items, it)
+						continue
+					}
 					return nil
 				}
 				it.url = &s
@@ -253,7 +363,7 @@ func (r *Runner) prepareImageRow(norm []byte) *imageRow {
 			row.items = append(row.items, it)
 			continue
 		}
-		it, ok := toolGalleryItem(part)
+		it, ok := toolGalleryItem(part, nodeLess)
 		if !ok {
 			return nil
 		}
@@ -287,7 +397,7 @@ func flatToolImageOutput(part *jsonx.Object) *jsonx.Object {
 
 // toolGalleryItem is extractToolPartImage over a stored part (nil: no
 // image). ok=false: a shape Go leaves to Node.
-func toolGalleryItem(part *jsonx.Object) (*galleryItem, bool) {
+func toolGalleryItem(part *jsonx.Object, nodeLess bool) (*galleryItem, bool) {
 	typ, ok := part.Val("type").(string)
 	if !ok || !(strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool") {
 		return nil, true
@@ -300,7 +410,7 @@ func toolGalleryItem(part *jsonx.Object) (*galleryItem, bool) {
 		return nil, true
 	}
 	mt := "image/jpeg"
-	if s, ok := out.Val("mime_type").(string); ok && strings.HasPrefix(s, "image/") {
+	if s, ok := out.Val("mime_type").(string); ok && strings.HasPrefix(strings.ToLower(s), "image/") {
 		mt = s
 	}
 	it := &galleryItem{mediaType: mt}
@@ -311,6 +421,9 @@ func toolGalleryItem(part *jsonx.Object) (*galleryItem, bool) {
 		}
 	}
 	if b64, ok := out.Val("image_base64").(string); ok && jsLen(b64) >= 16 {
+		if nodeLess {
+			return nil, true
+		}
 		return nil, false // a data: URL Node decodes; Go externalized every one it can
 	}
 	cf, ok := out.Val("image_cache_file").(string)
@@ -452,6 +565,9 @@ func (img *imageRow) metadata(it galleryItem, prior priorGalleryRow) (galleryMet
 		return m, nil
 	}
 	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		if img.nodeLess {
+			return m, nil
+		}
 		return m, errGalleryToNode
 	}
 	m.filePath = sql.NullString{String: filepath.Join(img.cacheDir, name), Valid: true}
@@ -461,13 +577,16 @@ func (img *imageRow) metadata(it galleryItem, prior priorGalleryRow) (galleryMet
 	}
 	b, err := os.ReadFile(m.filePath.String)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || img.nodeLess {
 			return m, nil
 		}
 		return m, errGalleryToNode
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
+		if img.nodeLess {
+			return m, nil // keep file_path with null dimensions, matching database-sqlite.ts catch {}
+		}
 		return m, errGalleryToNode
 	}
 	if cfg.Width > 0 {

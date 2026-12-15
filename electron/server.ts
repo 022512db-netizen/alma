@@ -30808,8 +30808,8 @@ ${memoryList}`;
         if (preUpdateMessage?.message.parts) {
             let changed = false;
             const next = preUpdateMessage.message.parts.map(part => {
-                // Fix reasoning state: streaming -> done
-                if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                // Fix reasoning/text state: streaming -> done
+                if ((part.type === 'reasoning' || part.type === 'text') && (part as { state?: string }).state === 'streaming') {
                     changed = true;
                     return { ...part, state: 'done' as const };
                 }

@@ -99,16 +99,18 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 			return // a stop claimed the turn first: Node finalizes in its one tick
 		}
 		ctFinalizeHold(t.p)
-		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+		if row, err = readFinalizeRowFor(ctx, db, id, t.nodeLess()); err != nil {
 			return
 		}
+		t.overlayDirtySnapshot(row, id)
 		if resp, err = t.finalizeIngredients(ctx, fb, row); err != nil || resp == nil {
 			return
 		}
 	} else {
-		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+		if row, err = readFinalizeRowFor(ctx, db, id, t.nodeLess()); err != nil {
 			return
 		}
+		t.overlayDirtySnapshot(row, id)
 		resp, err = fb.TurnFinalize(ctx, nodebridge.TurnFinalizeRequest{TurnID: t.p.TurnID, ToolCallIDs: row.toolCallIDs, State: t.finishState()})
 		if err != nil {
 			log.Printf("[turns] turn %s: finalize window: %v (Node finalizes)", t.p.TurnID, err)
@@ -119,9 +121,10 @@ func (t *turn) finalizeGo(o *nodebridge.TurnOutcome, abortReason string) {
 		}
 		ctFinalizeHold(t.p)
 		// Re-read inside the window: nothing writes the row now but this.
-		if row, err = readFinalizeRow(ctx, db, id); err != nil {
+		if row, err = readFinalizeRowFor(ctx, db, id, t.nodeLess()); err != nil {
 			return
 		}
+		t.overlayDirtySnapshot(row, id)
 	}
 	t.finIngredients = resp
 	written, err := t.finalizeWrite(ctx, db, o, row, resp)
@@ -245,15 +248,20 @@ type finalizeRow struct {
 	parts       []any
 	metadata    *jsonx.Object // nil: none (existing.metadata || {})
 	toolCallIDs []string
+	fromMemory  bool // true when overlaid from t.latestSnap after a failed stream write
 }
 
 func readFinalizeRow(ctx context.Context, db *sql.DB, id string) (*finalizeRow, error) {
+	return readFinalizeRowFor(ctx, db, id, false)
+}
+
+func readFinalizeRowFor(ctx context.Context, db *sql.DB, id string, nodeLess bool) (*finalizeRow, error) {
 	var msg, meta sql.NullString
 	err := db.QueryRowContext(ctx, `SELECT message, metadata FROM chat_messages WHERE id = ?`, id).Scan(&msg, &meta)
 	if err != nil {
 		return nil, err // no row: updateMessage* answers undefined; Node keeps it
 	}
-	if !msg.Valid || loneSurrogate.MatchString(msg.String) || (meta.Valid && loneSurrogate.MatchString(meta.String)) {
+	if !msg.Valid || (!nodeLess && (loneSurrogate.MatchString(msg.String) || (meta.Valid && loneSurrogate.MatchString(meta.String)))) {
 		return nil, errFinalizeDecline
 	}
 	v, err := jsonx.Parse([]byte(msg.String))
@@ -278,18 +286,27 @@ func readFinalizeRow(ctx context.Context, db *sql.DB, id string) (*finalizeRow, 
 			r.metadata = mo
 		}
 	}
+	parts, ids, err := parseFinalizeParts(m)
+	if err != nil {
+		return nil, err
+	}
+	r.parts = parts
+	r.toolCallIDs = ids
+	return r, nil
+}
+
+func parseFinalizeParts(m *jsonx.Object) (parts []any, toolCallIDs []string, err error) {
 	pv := m.Val("parts")
 	if !jsonx.Truthy(pv) {
-		return r, nil // `if (preUpdateMessage?.message.parts)`
+		return nil, nil, nil // `if (preUpdateMessage?.message.parts)`
 	}
 	parts, ok := pv.([]any)
 	if !ok {
-		return nil, errFinalizeDecline // .map on a non-array throws
+		return nil, nil, errFinalizeDecline // .map on a non-array throws
 	}
-	r.parts = parts
 	for _, p := range parts {
 		if p == nil {
-			return nil, errFinalizeDecline // part.type on null throws
+			return nil, nil, errFinalizeDecline // part.type on null throws
 		}
 		po, ok := jsonx.AsObject(p)
 		if !ok {
@@ -298,7 +315,7 @@ func readFinalizeRow(ctx context.Context, db *sql.DB, id string) (*finalizeRow, 
 		typ, has := po.Get("type")
 		ts, isStr := typ.(string)
 		if has && typ != nil && !isStr {
-			return nil, errFinalizeDecline // part.type?.startsWith on a non-string throws
+			return nil, nil, errFinalizeDecline // part.type?.startsWith on a non-string throws
 		}
 		if !unfinishedToolPart(ts, po.Val("state")) {
 			continue
@@ -306,17 +323,57 @@ func readFinalizeRow(ctx context.Context, db *sql.DB, id string) (*finalizeRow, 
 		switch id := po.Val("toolCallId").(type) {
 		case string:
 			if id != "" {
-				r.toolCallIDs = append(r.toolCallIDs, id)
+				toolCallIDs = append(toolCallIDs, id)
 			}
 		default:
 			if jsonx.Truthy(id) {
-				return nil, errFinalizeDecline
+				return nil, nil, errFinalizeDecline
 			}
 		}
 	}
-	return r, nil
+	return parts, toolCallIDs, nil
 }
 
+// overlayDirtySnapshot replaces row's message/parts with the latest in-memory
+// streaming snapshot when the last stream row write did not reach SQLite, so
+// finalize never overwrites a completed multi-step reply with an earlier DB row.
+func (t *turn) overlayDirtySnapshot(row *finalizeRow, id string) {
+	if row == nil || (row.metadata != nil && row.metadata.Val("stopped") == true) {
+		return
+	}
+	snap := t.dirtySnapshotFor(id)
+	if snap == nil {
+		return
+	}
+	body, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	planned, _ := t.rowPlan(body)
+	if planned == nil {
+		if !t.nodeLess() {
+			return
+		}
+		planned = body
+	}
+	v, err := jsonx.Parse(planned)
+	if err != nil {
+		return
+	}
+	m, ok := jsonx.AsObject(v)
+	if !ok {
+		return
+	}
+	parts, ids, err := parseFinalizeParts(m)
+	if err != nil {
+		return
+	}
+	row.message = m
+	row.parts = parts
+	row.toolCallIDs = ids
+	row.fromMemory = true
+	log.Printf("[turns] turn %s: finalize adopting in-memory snapshot for %s (last stream write had failed)", t.p.TurnID, id)
+}
 func unfinishedToolPart(typ string, state any) bool {
 	return (strings.HasPrefix(typ, "tool-") || typ == "dynamic-tool") && (state == "input-streaming" || state == "input-available")
 }
@@ -328,7 +385,7 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 	if resp.PerfOffsetMs == nil || resp.GenerationRequestedAt == nil {
 		return false, errFinalizeDecline
 	}
-	if loneSurrogate.Match(resp.Selections) || loneSurrogate.Match(resp.SideChannel) {
+	if !t.nodeLess() && (loneSurrogate.Match(resp.Selections) || loneSurrogate.Match(resp.SideChannel)) {
 		return false, errFinalizeDecline
 	}
 	side := jsonx.NewObject()
@@ -363,7 +420,7 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 			}
 			typ, _ := po.Val("type").(string)
 			state := po.Val("state")
-			if typ == "reasoning" && state == "streaming" {
+			if (typ == "reasoning" || typ == "text") && state == "streaming" {
 				n := po.Clone()
 				n.Set("state", "done")
 				fixed[i], changed = n, true
@@ -387,7 +444,7 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 	if err != nil {
 		return false, err
 	}
-	hasContent := changed
+	hasContent := changed || row.fromMemory
 	hasMeta := post.Len() > 0
 	if !hasContent && !hasMeta {
 		return false, nil
@@ -397,7 +454,9 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 	var img *imageRow
 	if hasContent {
 		msg := row.message.Clone()
-		msg.Set("parts", fixed)
+		if row.parts != nil {
+			msg.Set("parts", fixed)
+		}
 		norm, images := t.rowPlan(jsonx.Marshal(msg))
 		if norm == nil {
 			return false, errFinalizeDecline
@@ -407,10 +466,14 @@ func (t *turn) finalizeWrite(ctx context.Context, db *sql.DB, o *nodebridge.Turn
 			if !rowImagesInGo() {
 				return false, errFinalizeDecline
 			}
-			if img = t.r.prepareImageRow(norm); img == nil {
-				return false, errFinalizeDecline
+			img = t.r.prepareImageRowFor(norm, t.nodeLess())
+			if img == nil {
+				if !t.nodeLess() {
+					return false, errFinalizeDecline
+				}
+			} else {
+				stored = img.stored
 			}
-			stored = img.stored
 		}
 	}
 	var metaText []byte

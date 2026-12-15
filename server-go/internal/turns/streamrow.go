@@ -25,7 +25,8 @@
 //     cuts (storageCuts; under 50,000 bytes none of its cuts can apply, as
 //     UTF-8 bytes are never fewer than UTF-16 units). A Node-less turn cuts
 //     it in Go instead (rowPlan);
-//   - a -0 anywhere (JSON.stringify writes 0, Go -0);
+//   - a -0 number anywhere (JSON.stringify writes 0, Go -0; normalized to 0
+//     in Go on a Node-less turn);
 //   - no row yet, or a row a stop already settled (metadata.stopped): the
 //     UPDATE matches nothing and Node's op decides, as before;
 //   - Node not knowing `touch` (an older child), and ALMA_NODE_TURN_ROW=1.
@@ -37,8 +38,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -57,8 +58,6 @@ const storedToolOutputMax = 50_000
 // ALMA_NODE_TURN_ROW=1).
 func streamRowInGo() bool { return os.Getenv("ALMA_NODE_TURN_ROW") != "1" }
 
-var negZero = regexp.MustCompile(`[:,\[]-0(?:\.0*)?(?:[eE][+-]?\d+)?[,\]}]`)
-
 // streamRowBytes is the text Node's stream op would store for body, or nil
 // when the snapshot needs one of Node's transforms (see the file comment).
 func streamRowBytes(body []byte) []byte {
@@ -73,11 +72,12 @@ func streamRowBytes(body []byte) []byte {
 // (a file part, or a tool output with image_base64 / image_cache_file), which
 // persistUIMessageImages and the gallery sync handle (rowimages.go). nil:
 // Node's stream op writes it.
-func streamRowPlan(body []byte) (norm []byte, images bool) { return planRow(body, false) }
+func streamRowPlan(body []byte) (norm []byte, images bool) { return planRow(body, false, false) }
 
 // planRow is streamRowPlan; cut: body is truncateMessageForStorage's output
-// already, whose cut fields keep their suffix past the bound.
-func planRow(body []byte, cut bool) (norm []byte, images bool) {
+// already, whose cut fields keep their suffix past the bound; nodeLess:
+// normalize -0/non-finite numbers in Go instead of declining to Node.
+func planRow(body []byte, cut, nodeLess bool) (norm []byte, images bool) {
 	var msg struct {
 		Parts []json.RawMessage `json:"parts"`
 	}
@@ -121,11 +121,76 @@ func planRow(body []byte, cut bool) (norm []byte, images bool) {
 			return nil, false
 		}
 	}
-	norm, err := jsjson.Normalize(body)
-	if err != nil || negZero.Match(norm) {
+	v, err := jsjson.Decode(body)
+	if err != nil {
+		return nil, false
+	}
+	if nodeLess {
+		v = sanitizeNodeLessJSON(v)
+	} else if hasNegZero(v) {
+		return nil, false
+	}
+	norm, err = jsjson.Marshal(v)
+	if err != nil {
 		return nil, false
 	}
 	return norm, images
+}
+
+// hasNegZero reports whether a decoded JSON value holds an actual IEEE-754
+// negative-zero number (never matching text inside string literals).
+func hasNegZero(v any) bool {
+	switch x := v.(type) {
+	case float64:
+		return x == 0 && math.Signbit(x)
+	case *jsjson.Object:
+		if x == nil {
+			return false
+		}
+		for _, k := range x.Keys() {
+			if val, ok := x.Get(k); ok && hasNegZero(val) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if hasNegZero(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sanitizeNodeLessJSON matches JS JSON.stringify on numeric edge cases
+// (-0 -> 0, NaN/±Inf -> null) so a Node-less turn never declines to ErrNodeLess.
+func sanitizeNodeLessJSON(v any) any {
+	switch x := v.(type) {
+	case float64:
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return nil
+		}
+		if x == 0 && math.Signbit(x) {
+			return 0.0
+		}
+		return x
+	case *jsjson.Object:
+		if x == nil {
+			return nil
+		}
+		for _, k := range x.Keys() {
+			if val, ok := x.Get(k); ok {
+				x.Set(k, sanitizeNodeLessJSON(val))
+			}
+		}
+		return x
+	case []any:
+		for i, e := range x {
+			x[i] = sanitizeNodeLessJSON(e)
+		}
+		return x
+	}
+	return v
 }
 
 // storageCuts reports whether truncateFieldForStorage would change this
@@ -155,15 +220,15 @@ var errRowNotWritten = errors.New("row not written in Go")
 // which answered "Node holds no side of this turn", and the reply vanished
 // at finalize).
 func (t *turn) rowPlan(body []byte) ([]byte, bool) {
-	norm, images := streamRowPlan(body)
-	if norm != nil || !t.nodeLess() {
+	nl := t.nodeLess()
+	norm, images := planRow(body, false, nl)
+	if norm != nil || !nl {
 		return norm, images
 	}
-	cut, ok := t.truncatedForStorage(body)
-	if !ok {
-		return nil, false
+	if cut, ok := t.truncatedForStorage(body); ok {
+		return planRow(cut, true, true)
 	}
-	return planRow(cut, true)
+	return planRow(body, true, true)
 }
 
 // truncatedForStorage is truncateMessageForStorage over a row's JSON; ok
@@ -245,10 +310,14 @@ func (t *turn) streamRowGo(msgID string, body []byte, ended bool) bool {
 	// does after its abort gate; a row Go cannot reproduce goes to Node.
 	var img *imageRow
 	if images {
-		if img = t.r.prepareImageRow(stored); img == nil {
-			return false
+		img = t.r.prepareImageRowFor(stored, t.nodeLess())
+		if img == nil {
+			if !t.nodeLess() {
+				return false
+			}
+		} else {
+			stored = img.stored
 		}
-		stored = img.stored
 	}
 	id := t.p.ThreadID + "--" + msgID
 	err := func() error {
@@ -281,8 +350,11 @@ func (t *turn) streamRowGo(msgID string, body []byte, ended bool) bool {
 		return false
 	}
 	if secs != nil && !rows.MarkReasoningDuration(ctx, id, *secs) {
-		// The row is written; Node's op redoes it and writes the metadata.
-		return false
+		if !t.nodeLess() {
+			// The row is written; Node's op redoes it and writes the metadata.
+			return false
+		}
+		log.Printf("[turns] turn %s: reasoningDuration metadata update skipped for %s (row already written)", t.p.TurnID, id)
 	}
 	if ended && !t.endedRowLogged {
 		t.endedRowLogged = true

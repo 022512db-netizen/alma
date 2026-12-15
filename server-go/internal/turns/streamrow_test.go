@@ -33,6 +33,8 @@ func TestStreamRowBytes(t *testing.T) {
 			`{"id":"m","parts":[{"type":"dynamic-tool","output":"` + big + `"}]}`},
 		{"negative zero", `{"id":"m","parts":[{"type":"tool-X","input":{"n":-0}}]}`, ""},
 		{"negative zero float", `{"id":"m","parts":[{"type":"tool-X","input":{"n":[-0.0e1]}}]}`, ""},
+		{"string containing [-0] is not negative zero", `{"id":"m","parts":[{"type":"text","text":"coords:[-0],matrix:[-0.0,1],x:-0}"}]}`,
+			`{"id":"m","parts":[{"type":"text","text":"coords:[-0],matrix:[-0.0,1],x:-0}"}]}`},
 		{"negative number", `{"id":"m","parts":[{"type":"tool-X","input":{"n":-0.5}}]}`, `{"id":"m","parts":[{"type":"tool-X","input":{"n":-0.5}}]}`},
 		{"not JSON", `{"id":`, ""},
 	}
@@ -108,6 +110,43 @@ func TestRowPlanWidgetReadmeGuidelines(t *testing.T) {
 		}
 		if !strings.Contains(string(got), `"text":"after"`) || strings.Contains(string(got), "TRUNCATED") {
 			t.Errorf("nodeLess=%v: row changed: %.200q", nodeLess, got)
+		}
+	}
+}
+
+// Node-less turns have no Node side: real JSON -0 (alone or combined with a
+// >50 KB tool output) must be normalized to 0 in Go rather than declined.
+func TestRowPlanNodeLessNormalizesNegZero(t *testing.T) {
+	dir := t.TempDir()
+	big := strings.Repeat("x", storedToolOutputMax+10)
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "standalone -0",
+			body: `{"id":"m","role":"assistant","parts":[{"type":"tool-X","input":{"x":-0,"arr":[-0.0e2,1]}},{"type":"text","text":"done"}]}`,
+			want: `{"id":"m","role":"assistant","parts":[{"type":"tool-X","input":{"x":0,"arr":[0,1]}},{"type":"text","text":"done"}]}`,
+		},
+		{
+			name: "big output plus -0",
+			body: `{"id":"m","role":"assistant","parts":[{"type":"tool-Read","state":"output-available","input":{"x":-0},"output":{"content":"` + big + `"}},{"type":"text","text":"after"}]}`,
+			want: `"x":0`,
+		},
+	}
+	for _, tc := range cases {
+		tr := &turn{p: &nodebridge.TurnPrepareResponse{
+			TurnID: "tu", ThreadID: "th", NodeLess: true,
+			NativeTools: &nodebridge.TurnNativeTools{TurnMCPDirect: nodebridge.TurnMCPDirect{Overflow: true}},
+			OverflowDir: dir,
+		}}
+		got, images := tr.rowPlan([]byte(tc.body))
+		if got == nil || images {
+			t.Fatalf("%s: Node-less row declined (images=%v)", tc.name, images)
+		}
+		if !strings.Contains(string(got), tc.want) || strings.Contains(string(got), "-0") {
+			t.Errorf("%s: got %.300q, want %q without -0", tc.name, got, tc.want)
 		}
 	}
 }

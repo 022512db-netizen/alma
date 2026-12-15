@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -86,5 +87,55 @@ func TestPrepareImageRowWindowsReadPath(t *testing.T) {
 	}
 	if !bytes.Contains(row.stored, []byte(`{"type":"text","text":"red"}`)) {
 		t.Fatalf("stored %s", row.stored)
+	}
+}
+
+// Node-less turns have no Node side: webp, pdf, text-like/docx inline parts,
+// lenient base64, lone surrogates, non-base64 data URLs, and un-sizeable
+// gallery files must all persist/degrade in Go rather than returning nil.
+func TestPrepareImageRowNodeLess(t *testing.T) {
+	r := &Runner{DataDir: t.TempDir(), PublicPort: 23001}
+	b64 := base64.StdEncoding.EncodeToString(riPNG)
+	// Lenient base64: embedded newline (JSON-escaped \n) and stripped '=' padding.
+	lenient := strings.TrimRight(b64[:12]+`\n`+b64[12:], "=")
+	in := `{"id":"m","role":"assistant","parts":[` +
+		`{"type":"file","mediaType":"application/pdf","filename":"doc.pdf","url":"data:application/pdf;base64,AAAA"},` +
+		`{"type":"file","mediaType":"text/plain","filename":"note.txt","url":"data:text/plain;base64,aGk="},` +
+		`{"type":"file","mediaType":"image/svg+xml","filename":"v.svg","url":"data:image/svg+xml,<svg/>"},` +
+		`{"type":"tool-Read","toolCallId":"c1","state":"output-available","input":{"file_path":"/x/a.webp"},"output":{"is_image":true,"image_base64":"` + lenient + `","mime_type":"image/webp"}},` +
+		`{"type":"text","text":"ok \ud800 tail"}]}`
+	row := r.prepareImageRowFor([]byte(in), true)
+	if row == nil {
+		t.Fatal("Node-less image row declined")
+	}
+	s := string(row.stored)
+	if !strings.Contains(s, `/api/gallery/cache/inline-`) || !strings.Contains(s, `.pdf"`) {
+		t.Errorf("pdf not cached: %s", s)
+	}
+	if !strings.Contains(s, `"url":"data:text/plain;base64,aGk="`) {
+		t.Errorf("text/plain data URL must stay inline: %s", s)
+	}
+	if !strings.Contains(s, `"url":"data:image/svg+xml,<svg/>"`) {
+		t.Errorf("non-base64 svg data URL must stay intact: %s", s)
+	}
+	if !strings.Contains(s, `"image_cache_file":"inline-`) || !strings.Contains(s, `.webp"`) {
+		t.Errorf("webp lenient base64 tool image not externalized: %s", s)
+	}
+	if !strings.Contains(s, "tail") {
+		t.Errorf("trailing text lost: %s", s)
+	}
+	// Un-sizeable bytes (e.g. corrupt/unsupported format) must degrade to null
+	// dimensions instead of returning errGalleryToNode and rolling back the row.
+	badFile := filepath.Join(row.cacheDir, "inline-deadbeef.webp")
+	if err := os.WriteFile(badFile, []byte("not-a-valid-image"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	badURL := "http://localhost:23001/api/gallery/cache/inline-deadbeef.webp"
+	meta, err := row.metadata(galleryItem{mediaType: "image/webp", url: &badURL}, priorGalleryRow{})
+	if err != nil {
+		t.Fatalf("Node-less metadata failed on un-sizeable file: %v", err)
+	}
+	if !meta.filePath.Valid || meta.filePath.String != badFile || meta.width.Valid || meta.height.Valid {
+		t.Fatalf("unexpected degraded metadata: %+v", meta)
 	}
 }

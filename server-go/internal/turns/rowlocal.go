@@ -44,6 +44,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -93,7 +94,7 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 		return nil, false
 	}
 	stored, images := t.rowPlan(body)
-	if stored == nil || images {
+	if stored == nil || (images && !t.nodeLess()) {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
@@ -115,18 +116,45 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 		return nil, false // a Node without the insert answer
 	}
 	t.checkInsertOptions(gate.InsertOptions)
+	var img *imageRow
+	if images {
+		if img = t.r.prepareImageRowFor(stored, true); img != nil {
+			stored = img.stored
+		}
+	}
 	var secs *float64
 	if ended {
 		secs = totalAnnotatedReasoningSeconds(body)
 	}
 	row, written := rows.InsertTurnAssistant(ctx, t.p.ThreadID, t.storageID, stored, gate.InsertOptions, secs)
+	if img != nil && written {
+		if db := t.r.DB(); db != nil {
+			if tx, err := db.BeginTx(ctx, nil); err == nil {
+				if err := img.syncGallery(ctx, tx, t.p.ThreadID, t.storageID); err == nil {
+					_ = tx.Commit()
+				} else {
+					_ = tx.Rollback()
+				}
+			}
+		}
+		if row == nil && t.r.BroadcastRow != nil {
+			row = t.r.BroadcastRow(ctx, t.storageID)
+		}
+	}
 	if row == nil {
 		if written {
+			if t.nodeLess() {
+				return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
+			}
 			log.Printf("[turn-row] turn %s: row %s inserted in Go; Node's op finishes it", t.p.TurnID, t.storageID)
 		}
 		return nil, false
 	}
 	if err := t.r.Threads.Broadcast(ctx, "message_added", row, nil); err != nil {
+		if t.nodeLess() {
+			log.Printf("[turn-row] turn %s: message_added of %s: %v", t.p.TurnID, t.storageID, err)
+			return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
+		}
 		log.Printf("[turn-row] turn %s: message_added of %s: %v — Node's op sends it", t.p.TurnID, t.storageID, err)
 		return nil, false
 	}
@@ -141,6 +169,19 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 		log.Printf("[turn-row] thread %s: assistant row %s written in Go", t.p.ThreadID, t.storageID)
 	}
 	return &nodebridge.TurnRowResponse{Parts: jsonx.Marshal(parts)}, true
+}
+
+// storedMessageParts returns the JSON-encoded parts array of a stored message
+// object (or [] when absent).
+func storedMessageParts(stored []byte) json.RawMessage {
+	if v, err := jsonx.Parse(stored); err == nil {
+		if m, ok := jsonx.AsObject(v); ok {
+			if ps, ok := m.Val("parts").([]any); ok {
+				return jsonx.Marshal(ps)
+			}
+		}
+	}
+	return json.RawMessage("[]")
 }
 
 // stoppedRowGo runs the `stopped` op in Go; false: Node's op runs.
@@ -158,12 +199,19 @@ func (t *turn) stoppedRowGo(body []byte) bool {
 		return false
 	}
 	stored, images := t.rowPlan(settled)
-	if stored == nil || images {
+	if stored == nil || (images && !t.nodeLess()) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
 	defer cancel()
 	rowID := t.p.ThreadID + "--" + id
+	if images {
+		var img *imageRow
+		if img = t.r.prepareImageRowFor(stored, true); img != nil {
+			stored = img.stored
+		}
+		return t.stoppedImageRowGo(ctx, rowID, stored, img)
+	}
 	row := rows.StopTurnAssistant(ctx, rowID, stored)
 	if row == nil {
 		return false
@@ -173,6 +221,67 @@ func (t *turn) stoppedRowGo(body []byte) bool {
 		return false
 	}
 	log.Printf("[turn-row] thread %s: stopped row %s settled in Go", t.p.ThreadID, rowID)
+	return true
+}
+
+// stoppedImageRowGo persists a Node-less stopped row that carries images:
+// updates chat_messages.message + metadata.stopped=true + gallery_images in
+// one transaction and broadcasts message_updated when BroadcastRow produces it.
+func (t *turn) stoppedImageRowGo(ctx context.Context, rowID string, stored []byte, img *imageRow) bool {
+	db := t.r.DB()
+	if db == nil {
+		return false
+	}
+	err := func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var curMeta sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT metadata FROM chat_messages WHERE id = ?`, rowID).Scan(&curMeta); err != nil {
+			return err
+		}
+		var curObj *jsonx.Object
+		if curMeta.Valid && curMeta.String != "" {
+			if v, err := jsonx.Parse([]byte(curMeta.String)); err == nil {
+				curObj, _ = jsonx.AsObject(v)
+			}
+		}
+		patch := jsonx.NewObject()
+		patch.Set("stopped", true)
+		merged, err := mergeMessageMetadata(curObj, patch)
+		if err != nil {
+			merged = patch
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE chat_messages SET message = ?, metadata = ?, updated_at = ? WHERE id = ?`,
+			string(stored), string(jsonx.Marshal(merged)), dbrow.Now(), rowID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errRowNotWritten
+		}
+		if img != nil {
+			if err := img.syncGallery(ctx, tx, t.p.ThreadID, rowID); err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, `DELETE FROM gallery_images WHERE message_id = ?`, rowID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		return false
+	}
+	if t.r.BroadcastRow != nil && t.r.Threads != nil {
+		if row := t.r.BroadcastRow(ctx, rowID); row != nil {
+			if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+				log.Printf("[turn-row] turn %s: stopped image message_updated of %s: %v", t.p.TurnID, rowID, err)
+			}
+		}
+	}
+	log.Printf("[turn-row] thread %s: stopped image row %s settled in Go", t.p.ThreadID, rowID)
 	return true
 }
 
