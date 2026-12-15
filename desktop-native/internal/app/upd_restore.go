@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"strings"
@@ -66,16 +67,26 @@ type updRestoreSnapshot struct {
 	DockOpen     bool   `json:"dockOpen,omitempty"`
 	DockTab      string `json:"dockTab,omitempty"`
 	SidebarShown *bool  `json:"sidebarShown,omitempty"`
+
+	// OS desktop workspace / virtual desktop (upd_workspace*.go).
+	OSWorkspace *updOSWorkspace `json:"osWorkspace,omitempty"`
 }
 
 // updRestoreState tracks pending post-update restoration on the root App.
 type updRestoreState struct {
-	mu            sync.Mutex // guards armed, hasSession, sessionHost, sessionAgents, explicitRoute
+	mu            sync.Mutex // guards armed, hasSession, sessionHost, sessionAgents, explicitRoute, silentLaunch, launchDone, routeDone, startedAt, osWS, osWSStarted, osWSCancel
 	armed         bool
 	hasSession    bool
 	sessionHost   string
 	sessionAgents bool
 	explicitRoute bool
+	silentLaunch  bool
+	launchDone    bool
+	routeDone     bool
+
+	osWS        *updOSWorkspace
+	osWSStarted bool
+	osWSCancel  context.CancelFunc
 
 	pending          *updRestoreSnapshot
 	startedAt        time.Time
@@ -83,6 +94,12 @@ type updRestoreState struct {
 	appliedChrome    bool
 	teamChannelCheck string
 	timer            *time.Timer
+}
+
+func (st *updRestoreState) maybeClearSilentLocked() {
+	if st.silentLaunch && st.launchDone && st.routeDone && st.osWS == nil && st.osWSCancel == nil {
+		st.silentLaunch = false
+	}
 }
 
 // updCaptureRestore reads the active view/route from the root App (and
@@ -188,10 +205,23 @@ func (a *App) updCaptureRestore() updRestoreSnapshot {
 	return snap
 }
 
-// updSaveRestore synchronously persists the current view/route right before
-// an update relaunch so the next launch lands back where the user was.
+func (a *App) updMainWindowHandle() uintptr {
+	r := a.rcRoot()
+	if r.win == nil || r.win.IsDestroyed() {
+		return 0
+	}
+	return r.win.NativeHandle()
+}
+
+// updSaveRestore synchronously persists the current view/route (and, where
+// supported, the OS workspace/virtual desktop) right before an update relaunch
+// so the next launch lands back where the user was.
 func (a *App) updSaveRestore() {
-	snap := a.updCaptureRestore()
+	r := a.rcRoot()
+	snap := r.updCaptureRestore()
+	if ws := updCaptureOSWorkspace(r.updMainWindowHandle()); ws != nil {
+		snap.OSWorkspace = ws
+	}
 	b, err := json.Marshal(snap)
 	if err != nil {
 		return
@@ -297,21 +327,100 @@ func updRestoreHasExplicitLaunchArg(args []string, wd string) bool {
 	return len(openPathsFromArgs(args, wd)) > 0
 }
 
+// UpdRestoreSilentLaunch reports whether this launch has a valid,
+// non-preempted post-update OS workspace restore waiting, so main.go should
+// map the window with ShowInactive() instead of stealing focus on the user's
+// current workspace.
+func (a *App) UpdRestoreSilentLaunch() bool {
+	if a.rc.parent != nil || a.nwExtra() {
+		return false
+	}
+	if !updRestoreAuto() || !updOSWorkspaceAuto() {
+		return false
+	}
+	st := &a.updRestore
+	st.mu.Lock()
+	armed, explicit, silent := st.armed, st.explicitRoute, st.silentLaunch
+	st.mu.Unlock()
+	if explicit {
+		return false
+	}
+	if armed {
+		return silent
+	}
+	snap, ok := updPeekRestore()
+	if !ok || !snap.OSWorkspace.Supported() {
+		return false
+	}
+	wd, _ := openPathWorkDir()
+	if a.openPathHasPending() || updRestoreHasExplicitLaunchArg(menusArgs(), wd) {
+		return false
+	}
+	return true
+}
+
+func (a *App) updRestoreIsSilentLaunch() bool {
+	r := a.rcRoot()
+	st := &r.updRestore
+	st.mu.Lock()
+	silent, explicit := st.silentLaunch, st.explicitRoute
+	st.mu.Unlock()
+	return silent && !explicit
+}
+
+func (a *App) updRestoreClearSilentLaunch() {
+	if a.rc.parent != nil || a.nwExtra() {
+		return
+	}
+	st := &a.updRestore
+	st.mu.Lock()
+	st.silentLaunch = false
+	st.mu.Unlock()
+}
+
+// updRestoreNoteLaunchDone records that the initial gd1OpenLaunchTarget pass
+// has queued its window-show action, allowing silentLaunch to clear once route
+// and OS workspace restoration have also finished.
+func (a *App) updRestoreNoteLaunchDone() {
+	r := a.rcRoot()
+	st := &r.updRestore
+	st.mu.Lock()
+	st.launchDone = true
+	st.maybeClearSilentLocked()
+	st.mu.Unlock()
+}
+
 // updRestoreMarkExplicit records that an explicit deep link or Open-With
 // path request arrived, cancelling any pending post-update restore.
 func (a *App) updRestoreMarkExplicit() {
 	r := a.rcRoot()
-	r.updRestore.mu.Lock()
-	r.updRestore.explicitRoute = true
-	r.updRestore.hasSession = false
-	r.updRestore.mu.Unlock()
+	st := &r.updRestore
+	st.mu.Lock()
+	st.explicitRoute = true
+	st.hasSession = false
+	st.silentLaunch = false
+	cancel := st.osWSCancel
+	hadOSWS := st.osWS != nil || cancel != nil
+	st.osWS = nil
+	st.osWSCancel = nil
+	st.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if hadOSWS {
+		log.Printf("updater: os workspace restore cancelled (explicit-route)")
+	}
 	if r.updRestore.pending != nil {
 		r.updRestoreCancel("explicit-route")
 	}
 }
 
-// updRestoreUserNav cancels a pending async post-update restore when the
-// user manually navigates before restore completes.
+// updRestoreUserNav cancels a pending async in-app route restore when
+// navigation happens before route restore completes. It intentionally leaves
+// OS workspace restoration alone because programmatic startup navigations
+// (e.g. rcCommit / hdsSync) also flow through navigate(); explicit user
+// activation cancels OS workspace restoration via updRestoreMarkExplicit /
+// menusShowWindow instead.
 func (a *App) updRestoreUserNav() {
 	r := a.rcRoot()
 	if r.updRestore.applying || r.updRestore.pending == nil {
@@ -325,6 +434,8 @@ func (a *App) updRestoreCancel(reason string) {
 	st := &r.updRestore
 	st.mu.Lock()
 	st.hasSession = false
+	st.routeDone = true
+	st.maybeClearSilentLocked()
 	st.mu.Unlock()
 	if st.timer != nil {
 		st.timer.Stop()
@@ -336,6 +447,123 @@ func (a *App) updRestoreCancel(reason string) {
 	}
 }
 
+func (a *App) updRestoreCancelOSWorkspace(reason string) {
+	r := a.rcRoot()
+	st := &r.updRestore
+	st.mu.Lock()
+	cancel := st.osWSCancel
+	had := st.osWS != nil || cancel != nil
+	st.osWS = nil
+	st.osWSCancel = nil
+	st.silentLaunch = false
+	st.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if had {
+		log.Printf("updater: os workspace restore cancelled (%s)", reason)
+	}
+}
+
+// updRestoreClose releases timers and cancels any in-flight OS workspace
+// restore when the root App shuts down.
+func (a *App) updRestoreClose() {
+	if a.rc.parent != nil || a.nwExtra() {
+		return
+	}
+	st := &a.updRestore
+	if st.timer != nil {
+		st.timer.Stop()
+		st.timer = nil
+	}
+	st.mu.Lock()
+	cancel := st.osWSCancel
+	st.osWS = nil
+	st.osWSCancel = nil
+	st.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// updRestoreOnWindowShow starts any armed OS workspace restore once the main
+// window transitions to visible.
+func (a *App) updRestoreOnWindowShow() {
+	r := a.rcRoot()
+	if r != a || a.nwExtra() {
+		return
+	}
+	a.updRestoreTryStartOSWorkspace()
+}
+
+// updRestoreTryStartOSWorkspace starts the async OS workspace restore once the
+// main window is visible (or immediately in headless tests with a.win == nil).
+// Must be called on the UI thread so NativeHandle / IsVisible never deadlock.
+func (a *App) updRestoreTryStartOSWorkspace() {
+	r := a.rcRoot()
+	if r != a || a.nwExtra() || !updOSWorkspaceAuto() {
+		return
+	}
+	st := &a.updRestore
+	st.mu.Lock()
+	if st.explicitRoute || st.osWS == nil || st.osWSStarted {
+		st.mu.Unlock()
+		return
+	}
+	if !st.startedAt.IsZero() && updRestoreNow().Sub(st.startedAt) > updRestoreMaxAge {
+		st.osWS = nil
+		st.silentLaunch = false
+		st.mu.Unlock()
+		return
+	}
+	target := *st.osWS
+	st.mu.Unlock()
+
+	if !target.Supported() {
+		return
+	}
+
+	var winHandle uintptr
+	if a.win != nil {
+		if a.win.IsDestroyed() || !a.win.IsVisible() {
+			return
+		}
+		winHandle = a.win.NativeHandle()
+	}
+
+	timeout := updOSWorkspaceRestoreTimeout
+	restoreFn := updRestoreOSWorkspaceFn
+	if restoreFn == nil {
+		return
+	}
+
+	st.mu.Lock()
+	if st.explicitRoute || st.osWS == nil || st.osWSStarted {
+		st.mu.Unlock()
+		return
+	}
+	st.osWSStarted = true
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(baseCtx)
+	st.osWSCancel = cancel
+	st.mu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			st.mu.Lock()
+			st.osWSCancel = nil
+			st.osWS = nil
+			st.maybeClearSilentLocked()
+			st.mu.Unlock()
+		}()
+		updRestoreOSWorkspaceWith(ctx, &target, winHandle, timeout, restoreFn)
+	}()
+}
+
 func (a *App) updRestoreFinish(reason string) {
 	r := a.rcRoot()
 	st := &r.updRestore
@@ -343,6 +571,10 @@ func (a *App) updRestoreFinish(reason string) {
 		st.timer.Stop()
 		st.timer = nil
 	}
+	st.mu.Lock()
+	st.routeDone = true
+	st.maybeClearSilentLocked()
+	st.mu.Unlock()
 	if st.pending != nil {
 		log.Printf("updater: post-update restore done (%s)", reason)
 		st.pending = nil
@@ -386,19 +618,30 @@ func (a *App) updRestoreArm() {
 		log.Printf("updater: skipping post-update restore (explicit launch target)")
 		return
 	}
+	hasOSWS := updOSWorkspaceAuto() && snap.OSWorkspace.Supported()
 	st.hasSession = true
 	st.sessionHost = snap.HostID
 	st.sessionAgents = herdr.IsAgentsPath(snap.Route)
+	st.startedAt = updRestoreNow()
+	st.routeDone = false
+	st.launchDone = false
+	if hasOSWS {
+		cp := *snap.OSWorkspace
+		st.osWS = &cp
+		st.silentLaunch = true
+	}
 	st.mu.Unlock()
 
 	st.pending = snap
-	st.startedAt = updRestoreNow()
 	if updRestoreWaitTimeout > 0 {
 		st.timer = time.AfterFunc(updRestoreWaitTimeout, func() {
 			a.update(func() { a.updRestoreStep() })
 		})
 	}
 	a.updRestoreStep()
+	if hasOSWS {
+		a.updRestoreTryStartOSWorkspace()
+	}
 }
 
 // updRestoreFrame runs on each main-window frame on the root App.
@@ -452,6 +695,7 @@ func (a *App) updRestoreStep() {
 	explicit := st.explicitRoute
 	st.mu.Unlock()
 	if explicit || a.openPathHasPending() || a.draft[""] != "" || (a.rcFront() != a && a.rcFront().draft[""] != "") {
+		a.updRestoreCancelOSWorkspace("preempted")
 		a.updRestoreCancel("preempted")
 		return
 	}

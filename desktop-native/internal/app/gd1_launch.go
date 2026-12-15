@@ -130,9 +130,13 @@ func (a *App) Gd1Start(shown bool) {
 	clientOnly := s.clientOnly
 	s.mu.Unlock()
 	if w := a.win; w != nil {
-		w.OnShow(func() { a.gd1SetLocalShown() })
+		w.OnShow(func() {
+			a.gd1SetLocalShown()
+			a.updRestoreOnWindowShow()
+		})
 		w.OnFocus(func() { a.gd1NoteFocused("local", "") })
 	}
+	a.updRestoreArm()
 	if clientOnly {
 		go gd1InstallCLI() // main.go's go sidecar.Fa6InstallCLI(), which the backend path runs
 		log.Printf("[RemoteLaunch] Client-only mode: not starting the local backend")
@@ -230,6 +234,7 @@ func (a *App) gd1SetLocalShown() {
 // target opens again. It reports whether it handled the event; false
 // leaves it to menusShowWindow (the local window exists).
 func (a *App) gd1OnActivate() bool {
+	a.updRestoreCancelOSWorkspace("activate")
 	s := &a.gd1
 	s.mu.Lock()
 	s.startMin = "" // asked for the window: Start minimized is over
@@ -323,6 +328,7 @@ func (a *App) gd1Launch() {
 }
 
 func (a *App) gd1OpenLaunchTarget() {
+	defer a.update(func() { a.updRestoreNoteLaunchDone() })
 	s := &a.gd1
 	s.mu.Lock()
 	clientOnly := s.clientOnly
@@ -389,6 +395,7 @@ func (a *App) gd1ShowLocal() {
 	a.gd1.startMin = ""
 	a.gd1.mu.Unlock()
 	if mode == startMinHide {
+		a.updRestoreCancelOSWorkspace("start-minimized")
 		log.Printf("[Startup] Start minimized: the window stays hidden")
 		return
 	}
@@ -398,7 +405,11 @@ func (a *App) gd1ShowLocal() {
 			fn()
 			return
 		}
-		a.menusShowWindow()
+		if a.updRestoreIsSilentLaunch() {
+			a.menusShowWindowSilent()
+		} else {
+			a.menusShowWindow()
+		}
 		if mode == startMinMinimize && a.win != nil && !a.win.IsDestroyed() {
 			a.win.Minimize()
 		}

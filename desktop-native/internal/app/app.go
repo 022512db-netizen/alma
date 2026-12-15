@@ -316,6 +316,7 @@ func (a *App) Close() {
 		}
 		return
 	}
+	a.updRestoreClose()
 	a.asClose() // Appshots: disarm the daemon's tap (as_service.go)
 	a.z5LayoutResetDrop()
 	if a.socket != nil {

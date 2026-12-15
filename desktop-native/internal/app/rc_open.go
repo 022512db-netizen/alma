@@ -31,7 +31,11 @@ func (a *App) rcOpenHostMode(id string, stay, restoring bool) bool {
 	} else {
 		r.rcPick(id, stay)
 	}
-	r.menusShowWindow()
+	if restoring && r.updRestoreIsSilentLaunch() {
+		r.menusShowWindowSilent()
+	} else {
+		r.menusShowWindow()
+	}
 	return true
 }
 

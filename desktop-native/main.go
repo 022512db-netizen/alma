@@ -87,8 +87,9 @@ func main() {
 		if opensLocal && a.StartMinimized(launchSettings()) { // menus_a3.go: Start minimized
 			opensLocal = false // shown (or minimized) by the launch, not at once
 		}
+		silentRestore := opensLocal && a.UpdRestoreSilentLaunch()
 		first := opts
-		first.Hidden = !opensLocal // a remembered host opens instead (or asks first)
+		first.Hidden = !opensLocal || silentRestore // a remembered host opens instead (or asks first); silent OS-workspace restore shows inactive
 		win := mygo.NewWindow(first)
 		a.C3SetMainWindowFactory(func() *mygo.Window { // tray Show Alma recreates a destroyed window
 			o := opts
@@ -99,6 +100,9 @@ func main() {
 		a.Attach(win)
 		if a.Gd1Boot(opensLocal) {
 			return // gd1_launch.go: client-only: no backend, no tray, no ports
+		}
+		if silentRestore {
+			win.ShowInactive()
 		}
 		a.SetupSystem()
 		app.Z1AfterReady() // z1_electron_migrate.go: Electron's login item

@@ -82,6 +82,7 @@ func (a *App) SetupSystem() {
 // menusShowWindow is the tray's Show Alma and activate: restore, show,
 // focus.
 func (a *App) menusShowWindow() {
+	a.updRestoreCancelOSWorkspace("show-window")
 	a.gd1.mu.Lock()
 	a.gd1.startMin = "" // shown before the launch got to it: Start minimized is over
 	a.gd1.mu.Unlock()
@@ -97,6 +98,24 @@ func (a *App) menusShowWindow() {
 	winBringOnScreen(a.win) // win_onscreen.go
 	a.win.Show()
 	a.win.Focus()
+}
+
+// menusShowWindowSilent maps the main window without stealing focus, used
+// during post-update OS workspace restoration so the window returns to its
+// pre-update workspace quietly.
+func (a *App) menusShowWindowSilent() {
+	a.gd1.mu.Lock()
+	a.gd1.startMin = ""
+	a.gd1.mu.Unlock()
+	if !a.menusLive() || a.win.IsDestroyed() {
+		return
+	}
+	if a.win.IsVisible() {
+		a.updRestoreOnWindowShow()
+		return
+	}
+	winBringOnScreen(a.win) // win_onscreen.go
+	a.win.ShowInactive()
 }
 
 // menusSync applies the settings the main process reads (the Quick Chat
