@@ -510,6 +510,9 @@ struct MarkdownText: View, Equatable {
 
 extension MarkdownUI.Theme {
     @MainActor private static var almaSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
+    @MainActor private static var almaFullscreenTableSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
+    @MainActor private static var almaTableCellHeaderSized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
+    @MainActor private static var almaTableCellBodySized: [DynamicTypeSize: MarkdownUI.Theme] = [:]
 
     /// A reply's look at this Text Size, its body drawn at
     /// `typeSize.markdownBody`: the size of the user's bubble (Font.body),
@@ -556,13 +559,7 @@ extension MarkdownUI.Theme {
         }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.25)) }
         .table { cfg in
-            ScrollsIfWide {
-                cfg.label
-                    .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
-                    .markdownTableBackgroundStyle(.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 1))
-            }
+            MarkdownTableBlockView(content: cfg.content, label: cfg.label)
         }
         .tableCell { cfg in
             cfg.label
@@ -588,6 +585,53 @@ extension MarkdownUI.Theme {
         alma(typeSize)
         .text { FontSize(typeSize.markdownThemePoints(round(typeSize.markdownBody * 14 / 17))); ForegroundColor(Theme.Text.secondary) }
         .listItem { cfg in cfg.label.markdownMargin(top: .em(0.15)) }
+    }
+
+    /// Fallback theme for the fullscreen table viewer when a table cannot be
+    /// decomposed into a sticky grid: keeps the table chrome without a nested
+    /// expand button.
+    @MainActor static func almaFullscreenTable(_ typeSize: DynamicTypeSize) -> MarkdownUI.Theme {
+        if let theme = almaFullscreenTableSized[typeSize] { return theme }
+        let theme = alma(typeSize)
+            .table { cfg in
+                cfg.label
+                    .markdownTableBorderStyle(.init(.insideHorizontalBorders, color: Theme.Surface.separator))
+                    .markdownTableBackgroundStyle(.clear)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.code, style: .continuous).strokeBorder(Theme.Surface.separator, lineWidth: 1))
+            }
+        almaFullscreenTableSized[typeSize] = theme
+        return theme
+    }
+
+    /// Cell theme for the fullscreen sticky-header table grid.
+    @MainActor static func almaTableCell(_ typeSize: DynamicTypeSize, isHeader: Bool) -> MarkdownUI.Theme {
+        if isHeader, let theme = almaTableCellHeaderSized[typeSize] { return theme }
+        if !isHeader, let theme = almaTableCellBodySized[typeSize] { return theme }
+        let bodySize = typeSize.markdownThemePoints(round(typeSize.markdownBody * 15.0 / 17.0))
+        let theme = MarkdownUI.Theme()
+            .text {
+                FontSize(bodySize)
+                if isHeader { FontWeight(.semibold) }
+            }
+            .code {
+                FontFamilyVariant(.monospaced)
+                FontSize(.em(0.9))
+                BackgroundColor(Theme.Surface.inlineCode)
+                CodeLinkLook()
+            }
+            .paragraph { cfg in
+                cfg.label
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+            }
+            .link { ForegroundColor(Theme.accent) }
+        if isHeader {
+            almaTableCellHeaderSized[typeSize] = theme
+        } else {
+            almaTableCellBodySized[typeSize] = theme
+        }
+        return theme
     }
 }
 

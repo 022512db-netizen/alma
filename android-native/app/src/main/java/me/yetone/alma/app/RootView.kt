@@ -71,6 +71,9 @@ fun RootView(app: AppModel) {
                 UpdateNote()
                 me.yetone.alma.settings.DesktopUpdateNote(app, noteEnter, noteExit)
             }
+            // Fullscreen landscape Markdown table viewer: mounted above ThreadsView
+            // so rotating to landscape never disposes it via LazyColumn recycling.
+            me.yetone.alma.markdown.MarkdownTableFullscreenHost()
         }
         // A shortcut with no Mac to talk to: say so rather than open on
         // the pairing page with nothing happening.

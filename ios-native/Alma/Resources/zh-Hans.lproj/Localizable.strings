@@ -2038,3 +2038,8 @@
 "Show sub-sessions" = "展开子会话";
 "Hide sub-sessions" = "折叠子会话";
 
+/* Markdown table fullscreen viewer (Markdown/MarkdownTableFullscreen.swift) */
+"Table" = "表格";
+"Expand table" = "全屏查看表格";
+"Copy Markdown" = "复制 Markdown";
+"Copy TSV" = "复制 TSV";

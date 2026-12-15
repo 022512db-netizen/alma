@@ -30,3 +30,9 @@
 "Manual order" = "Manual order";
 "Active and newly updated chats move to the top of each project. Synced with desktop." = "Active and newly updated chats move to the top of each project. Synced with desktop.";
 "Keep the order you dragged chats into on your computer. Synced with desktop." = "Keep the order you dragged chats into on your computer. Synced with desktop.";
+
+/* Markdown table fullscreen viewer (Markdown/MarkdownTableFullscreen.swift) */
+"Table" = "Table";
+"Expand table" = "Expand table";
+"Copy Markdown" = "Copy Markdown";
+"Copy TSV" = "Copy TSV";
