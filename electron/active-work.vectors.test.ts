@@ -57,7 +57,8 @@ const cases: Case[] = [
         summary: '## Active work\n- **Original request:** do X\n- **Not done:** None\n\n## Conversation Summary\nbody',
         src: {
             previous: null,
-            persisted: '<!-- Alma -->\n## Active work\n- **Promised, not yet delivered:** reply on Discord\n- **Hard facts (verbatim):**\n  - `pane w9:pZ`\n  - None',
+            persisted:
+                '<!-- Alma -->\n## Active work\n- **Promised, not yet delivered:** reply on Discord\n- **Hard facts (verbatim):**\n  - `pane w9:pZ`\n  - None',
             formatted: transcript,
             todos: [
                 { content: 'Port Go', status: 'in_progress' },
@@ -79,9 +80,11 @@ const cases: Case[] = [
     },
     {
         name: 'rewritten fact lines',
-        summary: '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z, (UTC+08:00)；还有 2026-11-29T15:01:12.977Z\n  - see `/tmp/a b` and ver 1.2',
+        summary:
+            '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z, (UTC+08:00)；还有 2026-11-29T15:01:12.977Z\n  - see `/tmp/a b` and ver 1.2',
         src: {
-            previous: '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z（UTC+08:00）\n  - `old wrapped 2026-11-29T15:00:30.165Z`\n  - see `/tmp/a b` (“x”)\n  - lost `/tmp/c` here\n  * plain words only\n  1. [v9.9.9] and 2026-01-01',
+            previous:
+                '## Active work\n- **Hard facts (verbatim):**\n  - 时间：2026-11-29T15:00:30.165Z（UTC+08:00）\n  - `old wrapped 2026-11-29T15:00:30.165Z`\n  - see `/tmp/a b` (“x”)\n  - lost `/tmp/c` here\n  * plain words only\n  1. [v9.9.9] and 2026-01-01',
             persisted: null,
             formatted: '',
             todos: [],
@@ -89,9 +92,11 @@ const cases: Case[] = [
     },
     {
         name: 'a same-label line updates a prior fact only with a newer value of each identifier it lost',
-        summary: '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1289`',
+        summary:
+            '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-voice-fix`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1289`',
         src: {
-            previous: '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-ticket-export`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1285`',
+            previous:
+                '## Active work\n- **Hard facts (verbatim):**\n  - Worktrees: `~/dev/wt/alma-ticket-export`, `~/dev/wt/alma-composer-align`\n  - Desktop release: `0.4.1285`',
             persisted: null,
             formatted: '',
             todos: [],
@@ -104,6 +109,65 @@ const cases: Case[] = [
             previous: null,
             persisted: null,
             formatted: Array.from({ length: 50 }, (_, i) => `commit ${(0x1000000 + i).toString(16)}0 and w${i}:p${i}`).join('\n'),
+            todos: [],
+        },
+    },
+    {
+        name: 'finished and retired facts skipped when carrying over or inheriting',
+        summary: [
+            '## Active work',
+            '- **Original request:** finish pending branch',
+            '- **Done:** Merged `feat/old-shipped` and retired `23011`',
+            '- **In progress:** debugging `feat/live-now` on pane `w9:p1A`',
+            '- **Hard facts (verbatim):**',
+            '  - Branch: `feat/live-now`',
+        ].join('\n'),
+        src: {
+            previous: [
+                '## Active work',
+                '- **Done:**',
+                '  - Shipped `feat/ancient-done` (commit `1122334`)',
+                '- **Hard facts (verbatim):**',
+                '  - Branch: `feat/old-shipped` (commit `998877a`)',
+                '  - Old port: `23011`',
+                '  - Closed PR: `#404` (merged)',
+                '  - Pane: `w9:p1A`',
+                '  - Worktree: `~/dev/wt/alma-closed-tab`',
+            ].join('\n'),
+            persisted: null,
+            formatted: 'ASSISTANT:\nPane `w9:p1A` still running. Worktree `~/dev/wt/alma-closed-tab` open.',
+            todos: [],
+        },
+    },
+    {
+        name: 'multi-line label consolidation keeps open sibling and supersedes stale lines',
+        summary: ['## Active work', '- **Original request:** release desktop', '- **Hard facts (verbatim):**', '  - Release: `0.4.1295`'].join('\n'),
+        src: {
+            previous: [
+                '## Active work',
+                '- **Hard facts (verbatim):**',
+                '  - Release: `0.4.1285`',
+                '  - Release: `0.4.1289` (still pending verification)',
+            ].join('\n'),
+            persisted: null,
+            formatted: '',
+            todos: [],
+        },
+    },
+    {
+        name: 'bounded facts pin open-work handles ahead of older unpinned facts',
+        summary: [
+            '## Active work',
+            '- **Original request:** verify pinned handle',
+            '- **In progress:** watching `~/dev/wt/alma-pin-me`',
+            '- **Hard facts (verbatim):**',
+            '  - Pinned worktree: `~/dev/wt/alma-pin-me` (port `23099`)',
+            ...Array.from({ length: 34 }, (_, i) => `  - Item ${i}: \`handle-${String(i).padStart(2, '0')}\``),
+        ].join('\n'),
+        src: {
+            previous: ['## Active work', '- **Hard facts (verbatim):**', '  - Unpinned old branch: `feat/very-old-00`'].join('\n'),
+            persisted: null,
+            formatted: '',
             todos: [],
         },
     },
@@ -123,14 +187,25 @@ function build() {
     return {
         ensure: cases.map(c => ({ ...c, out: ensureActiveWork(c.summary, c.src) })),
         facts: factTexts.map(text => ({ text, out: extractHardFacts(text) })),
-        blocks: [ownBlock, cases[4].summary, '', 'no block', '## Active wor\u212A\n- **Done:** x', '## active work\n- **Done:** a\u2028b\n- **Next step:** n'].map(text => ({ text, out: activeWorkBlockOf(text) })),
+        blocks: [
+            ownBlock,
+            cases[4].summary,
+            '',
+            'no block',
+            '## Active wor\u212A\n- **Done:** x',
+            '## active work\n- **Done:** a\u2028b\n- **Next step:** n',
+        ].map(text => ({ text, out: activeWorkBlockOf(text) })),
         hints: [
             { block: '', objective: '', out: resumeHint('', '') },
             { block: activeWorkBlockOf(ownBlock), objective: '继续', out: resumeHint(activeWorkBlockOf(ownBlock), '继续') },
         ],
         persisted: [
             { persisted: '', todos: [], out: persistedActiveWorkPrompt('', []) },
-            { persisted: ownBlock, todos: [{ content: 'A', status: 'pending' }], out: persistedActiveWorkPrompt(ownBlock, [{ content: 'A', status: 'pending' }]) },
+            {
+                persisted: ownBlock,
+                todos: [{ content: 'A', status: 'pending' }],
+                out: persistedActiveWorkPrompt(ownBlock, [{ content: 'A', status: 'pending' }]),
+            },
             { persisted: '', todos: [{ content: 'B', status: 'completed' }], out: persistedActiveWorkPrompt('', [{ content: 'B', status: 'completed' }]) },
         ],
     };

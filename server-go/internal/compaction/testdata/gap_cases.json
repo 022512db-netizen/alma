@@ -627,5 +627,31 @@
    "GitHub Actions：`https://github.com/yetone/alma-docs/actions/runs/19877123456` 跑完核对 `/docs/contributors`。"
   ],
   "rules": []
+ },
+ {
+  "name": "handles in previousSummary's Done field are not re-audited as gap candidates",
+  "transcript": "USER:\ncontinue",
+  "note": "## Active work\n- **In progress:** testing `feat/live`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Done:**\n  - Merged `~/dev/wt/alma-already-done` (build `202611291530`, commit `a1b2c3d`)\n- **In progress:** `w8:p3B` running live task\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "answer": "1: keep — `w8:p3B` still running\n2: drop — chat",
+  "marked": "## Active work\n- **In progress:** testing `feat/live`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "items": [
+   {
+    "kind": "id",
+    "value": "w8:p3B",
+    "line": "- **In progress:** `w8:p3B` running live task",
+    "open": true
+   },
+   {
+    "kind": "rule",
+    "value": "continue",
+    "line": "continue"
+   }
+  ],
+  "ok": true,
+  "facts": [
+   "`w8:p3B` still running"
+  ],
+  "rules": []
  }
 ]

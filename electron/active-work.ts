@@ -34,7 +34,23 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { sanitizeThreadId } from './compaction-archive';
-import { labelOf, singleLabels, updatesValues } from './compaction-checkpoint';
+import {
+    boundFactLines,
+    factAtoms,
+    factCoveredByAny,
+    fitCandidatesToBudget,
+    isFinishedFactLine,
+    isOpenFactLine,
+    isPinnedFact,
+    isRetiredInDoneOrTranscript,
+    labelOf,
+    lineBudgetLen,
+    MAX_HARD_FACTS_CHARS,
+    MAX_HARD_FACTS_LINES,
+    singleLabels,
+    stripActiveWorkDone,
+    updatesValues,
+} from './compaction-checkpoint';
 
 export const ACTIVE_WORK_HEADING = '## Active work';
 
@@ -193,7 +209,10 @@ export function renderActiveWork(fields: Fields): string {
 const FACT_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
     [/(?:checkout|switch|worktree add[ -~]{0,200}?) -[bcBC] ([A-Za-z0-9][A-Za-z0-9._/-]{1,80})/g, 'branch'],
     [/(?:Current branch|On branch|[Bb]ranch:)[ \t]+([A-Za-z0-9][A-Za-z0-9._/-]{1,80})/g, 'branch'],
-    [/((?:~|\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+|\/Volumes\/[A-Za-z0-9._-]+)(?:\/[A-Za-z0-9._+@-]+)*\/(?:wt|worktrees|\.worktrees)\/[A-Za-z0-9._+@-]+)/g, 'worktree'],
+    [
+        /((?:~|\/Users\/[A-Za-z0-9._-]+|\/home\/[A-Za-z0-9._-]+|\/Volumes\/[A-Za-z0-9._-]+)(?:\/[A-Za-z0-9._+@-]+)*\/(?:wt|worktrees|\.worktrees)\/[A-Za-z0-9._+@-]+)/g,
+        'worktree',
+    ],
     [/\b(w[0-9]+:p[0-9A-Za-z]+)\b/g, 'pane'],
     [/\b[Pp]ane(?:[ _-]?[Ii][Dd])?[ \t]*[:=]?[ \t]*(%[0-9]+)/g, 'pane'],
     [/\b(20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9])\b/g, 'build'],
@@ -206,8 +225,6 @@ const FACT_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
 
 /** At most this many facts are taken from a transcript (the latest ones). */
 const MAX_EXTRACTED_FACTS = 30;
-/** At most this many facts are appended to a block. */
-const MAX_APPENDED_FACTS = 40;
 
 export interface HardFact {
     label: string;
@@ -242,22 +259,6 @@ function factNeedle(line: string): string {
     let s = factLine(line);
     if (s.length >= 2 && s.startsWith('`') && s.endsWith('`')) s = s.slice(1, -1);
     return trimJS(s);
-}
-
-/**
- * The identifiers in a fact line: its `code` spans, and its ASCII words of 4+
- * characters with a digit or a slash (paths, ids, build numbers, timestamps).
- * A line the model rewrote is covered when every identifier is still there;
- * carrying the old wording too would grow the field at every compaction.
- */
-function factAtoms(needle: string): string[] {
-    const atoms: string[] = [];
-    for (const m of needle.matchAll(/`([^`\n]+)`/g)) atoms.push(m[1]);
-    for (const m of needle.replace(/`[^`\n]+`/g, ' ').matchAll(/[!-~]+/g)) {
-        const word = m[0].replace(/^[("'[{<]+/, '').replace(/[)"'\]}>,.;:!?]+$/, '');
-        if (word.length >= 4 && /[0-9/]/.test(word)) atoms.push(word);
-    }
-    return atoms;
 }
 
 // ---------------------------------------------------------------------------
@@ -362,7 +363,40 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
     // transcript's only when the summarizer wrote none: a summary with its own
     // hard facts has had the left-out identifiers audited (compaction-gaps.ts),
     // and appending every one the pattern finds brings back retired builds,
-    // versions and panes by the dozen (postmortem/358).
+    // versions and panes by the dozen (postmortem/358). Finished/retired lines
+    // are never resurrected, near-duplicates are skipped, and the field stays
+    // bounded by MAX_HARD_FACTS_LINES / MAX_HARD_FACTS_CHARS (Discord: iamguantik).
+    const openWorkText = ACTIVE_WORK_FIELDS.filter(([key]) => key !== 'done' && key !== 'facts')
+        .map(([key]) => fields[key] ?? '')
+        .join('\n');
+    const doneLines =
+        fields.done && fields.done !== FALLBACK.done && !NONE_RE.test(fields.done)
+            ? fields.done
+                  .split('\n')
+                  .map(trimJS)
+                  .filter(l => l !== '' && !NONE_RE.test(l))
+            : [];
+    // When the summarizer omitted Hard facts and we inherited them from
+    // persisted/previous, drop lines that are already finished or newly retired
+    // (unless still referenced by open work).
+    if (own?.fields.facts === undefined && fields.facts && !blank('facts')) {
+        const filtered = fields.facts
+            .split('\n')
+            .filter(l => trimJS(l) !== '')
+            .filter(l => !isFinishedFactLine(l) && !isRetiredInDoneOrTranscript(l, doneLines, openWorkText, src.formatted));
+        fields.facts = filtered.length > 0 ? filtered.join('\n') : undefined;
+    }
+
+    const existingFacts: string[] = [];
+    if (!blank('facts') && fields.facts) {
+        const rawLines = fields.facts.split('\n').filter(l => trimJS(l) !== '');
+        const bounded = boundFactLines(rawLines, openWorkText, MAX_HARD_FACTS_LINES, MAX_HARD_FACTS_CHARS);
+        existingFacts.push(...bounded);
+        if (bounded.length !== rawLines.length || bounded.some((l, i) => l !== rawLines[i])) {
+            fields.facts = bounded.join('\n');
+        }
+    }
+
     const candidates: { needle: string; line: string }[] = [];
     const priorFacts = [persisted?.fields.facts, previous?.fields.facts].filter((v): v is string => typeof v === 'string');
     for (const value of priorFacts) {
@@ -374,43 +408,102 @@ export function ensureActiveWork(summary: string, src: ActiveWorkSources): strin
     const ownFacts = own?.fields.facts;
     // A prior line was updated when a line of the summary's own facts under the
     // same label has an identifier it lacks (a new value: finalizeSummary's
-    // rule); a rewrite that only lost identifiers does not replace it. A label
-    // either side puts on several lines names a list: no update (singleLabels).
+    // rule); a rewrite that only lost identifiers does not replace it. Multi-line
+    // consolidation (2+ prior lines -> 1 new line with a brand-new matching-shape
+    // identifier) supersedes non-open stale lines instead of locking the label.
     const ownLines = (ownFacts ?? '').split('\n');
     const single = singleLabels(ownLines);
     const priorSingle = singleLabels(candidates.map(c => c.line));
     const ownByLabel = new Map<string, string[]>();
+    const ownLinesByLabel = new Map<string, string[]>();
     for (const line of ownLines) {
         const label = labelOf(line);
+        if (!label) continue;
         if (single.has(label)) ownByLabel.set(label, factAtoms(factNeedle(line)));
+        let list = ownLinesByLabel.get(label);
+        if (!list) {
+            list = [];
+            ownLinesByLabel.set(label, list);
+        }
+        list.push(line);
+    }
+    const priorAtomsByLabel = new Map<string, Set<string>>();
+    for (const c of candidates) {
+        const label = labelOf(c.line);
+        if (!label) continue;
+        let set = priorAtomsByLabel.get(label);
+        if (!set) {
+            set = new Set();
+            priorAtomsByLabel.set(label, set);
+        }
+        for (const a of factAtoms(c.needle)) set.add(a);
+    }
+    const consolidatedByLabel = new Map<string, string[]>();
+    for (const [label, lines] of ownLinesByLabel) {
+        if (priorSingle.has(label)) continue;
+        const priorSet = priorAtomsByLabel.get(label);
+        if (!priorSet) continue;
+        let brandNew: string[] | null = null;
+        let valid = true;
+        for (const curLine of lines) {
+            const curAtoms = factAtoms(factNeedle(curLine));
+            if (curAtoms.some(a => !priorSet.has(a))) {
+                if (brandNew) {
+                    valid = false;
+                    break;
+                }
+                brandNew = curAtoms;
+            } else if (!isOpenFactLine(curLine)) {
+                valid = false;
+                break;
+            }
+        }
+        if (valid && brandNew) consolidatedByLabel.set(label, brandNew);
     }
     // ...and only with a newer value of the shape of each one it lost
     // (updatesValues): another worktree under "Worktrees:" is not an update.
     const updated = (line: string, needle: string) => {
-        const own = ownByLabel.get(labelOf(line)) ?? [];
-        return priorSingle.has(labelOf(line)) && own.some(a => !needle.includes(a)) && updatesValues(factAtoms(needle), own);
+        const label = labelOf(line);
+        if (!label) return false;
+        const oldAtoms = factAtoms(needle);
+        if (!oldAtoms.length) return false;
+        if (priorSingle.has(label)) {
+            const ownAtoms = ownByLabel.get(label);
+            if (!ownAtoms) return false;
+            return ownAtoms.some(a => !needle.includes(a)) && updatesValues(oldAtoms, ownAtoms);
+        }
+        if (isOpenFactLine(line)) return false;
+        const consolidated = consolidatedByLabel.get(label);
+        return Boolean(consolidated && updatesValues(oldAtoms, consolidated));
     };
     const summarizerLeftFactsOut = ownFacts === undefined || ownFacts === FALLBACK.facts || NONE_RE.test(ownFacts);
-    const extracted = summarizerLeftFactsOut ? [...extractHardFacts(src.previous ?? ''), ...extractHardFacts(src.formatted)] : [];
-    const appended: string[] = [];
+    const extracted = summarizerLeftFactsOut ? [...extractHardFacts(stripActiveWorkDone(src.previous ?? '')), ...extractHardFacts(src.formatted)] : [];
+    const liveSummary = `${openWorkText}\n${existingFacts.join('\n')}`;
+    const candidateLines: string[] = [];
     const seen = new Set<string>();
-    const present = (needle: string) => blockText().includes(needle) || rest.includes(needle) || appended.some(line => line.includes(needle));
+    const present = (needle: string) => blockText().includes(needle) || rest.includes(needle) || candidateLines.some(line => line.includes(needle));
     for (const { needle, line } of candidates) {
-        if (appended.length >= MAX_APPENDED_FACTS) break;
         if (seen.has(needle)) continue;
         seen.add(needle);
         if (present(needle)) continue;
+        if (isFinishedFactLine(line)) continue;
+        if (isRetiredInDoneOrTranscript(line, doneLines, liveSummary, src.formatted)) continue;
         if (updated(line, needle)) continue;
         const atoms = factAtoms(needle);
         if (atoms.length > 0 && atoms.every(present)) continue;
-        appended.push(`- ${line}`);
+        const asBullet = `- ${line}`;
+        if (factCoveredByAny(asBullet, existingFacts) || factCoveredByAny(asBullet, candidateLines)) continue;
+        candidateLines.push(asBullet);
     }
     for (const fact of extracted) {
-        if (appended.length >= MAX_APPENDED_FACTS) break;
         if (seen.has(fact.value)) continue;
         seen.add(fact.value);
-        if (!present(fact.value)) appended.push(`- \`${fact.label} ${fact.value}\``);
+        if (!present(fact.value)) candidateLines.push(`- \`${fact.label} ${fact.value}\``);
     }
+    let existingChars = 0;
+    for (const l of existingFacts) existingChars += lineBudgetLen(l);
+    const tiers = candidateLines.map(l => (isPinnedFact(l, openWorkText) ? 2 : 1));
+    const appended = fitCandidatesToBudget(existingFacts.length, existingChars, candidateLines, tiers, MAX_HARD_FACTS_LINES, MAX_HARD_FACTS_CHARS);
     if (appended.length > 0) {
         const lines = appended.join('\n');
         fields.facts = blank('facts') ? lines : `${fields.facts}\n${lines}`;

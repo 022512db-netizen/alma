@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -73,6 +74,54 @@ func TestCompactSubagentMessages(t *testing.T) {
 	// Nothing older than the kept turns.
 	if res, err = compactSubagentMessages(context.Background(), subagentTurns(1), target, 2, ok, func(string, string) {}); res != nil || err != nil {
 		t.Errorf("one turn: %v %v", res, err)
+	}
+}
+
+func TestCompactSubagentMessagesTrimsOversizedCheckpoint(t *testing.T) {
+	target := compactionTargetTokenLimit(12_000, 100, 1)
+	var topics []string
+	for i := range 40 {
+		topics = append(topics, fmt.Sprintf("### Topic %d\n- Background %d: %s", i, i, strings.Repeat("verbose subagent log ", 35)))
+	}
+	bloated := strings.Join([]string{
+		"## Active work",
+		`- **Original request:** "audit compaction"`,
+		"- **Done:** initial scan",
+		"- **In progress:** validating `feat/subagent-budget`",
+		"- **Not done (priority order):**",
+		"  1. P0 finish tests",
+		"- **Promised, not yet delivered:** None",
+		"- **Waiting on:** None",
+		"- **First next action:** `go test ./internal/turns`",
+		"- **Hard facts (verbatim):**",
+		"  - Branch: `feat/subagent-budget`",
+		"",
+		"## Constraints",
+		`- "保留关键分支名和约束"`,
+		"",
+		"## Decisions",
+		"- Keep summary compact — avoid truncation",
+		"",
+		"## Context",
+		strings.Join(topics, "\n\n"),
+	}, "\n")
+
+	msgs := subagentTurns(8)
+	res, err := compactSubagentMessages(context.Background(), msgs, target, 2, func(context.Context, compaction.Request) (string, error) {
+		return bloated, nil
+	}, func(string, string) {})
+	if err != nil || res == nil {
+		t.Fatalf("compact: %v %v", res, err)
+	}
+	if res.compact >= res.originalTokens {
+		t.Fatalf("expected compacted tokens < original: %d >= %d", res.compact, res.originalTokens)
+	}
+	summaryMsg := firstContent(t, res.messages)
+	if !strings.Contains(summaryMsg, "feat/subagent-budget") || !strings.Contains(summaryMsg, `"保留关键分支名和约束"`) {
+		t.Fatalf("summary lost Active work or Constraints:\n%s", summaryMsg)
+	}
+	if strings.Contains(summaryMsg, "### Topic 0") {
+		t.Fatalf("expected oldest Context topic to be trimmed")
 	}
 }
 

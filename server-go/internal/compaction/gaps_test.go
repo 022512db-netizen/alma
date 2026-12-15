@@ -98,3 +98,29 @@ func TestGapBackstop(t *testing.T) {
 		t.Fatalf("backstop %q", got)
 	}
 }
+
+func TestGapBackstopSkipsFinishedAndPreviousDone(t *testing.T) {
+	previous := strings.Join([]string{
+		"## Active work",
+		"- **Done:**",
+		"  - Merged branch `feat/old-done` (commit `deadbeef1`)",
+		"- **In progress:** testing `feat/open-live`",
+		"- **Hard facts (verbatim):**",
+		"  - Branch: `feat/open-live`",
+	}, "\n")
+	transcript := strings.Join([]string{
+		"ASSISTANT:",
+		"Branch `feat/merged-now` merged into main and closed.",
+		"Uploaded build 202611291530 to TestFlight for verification.",
+	}, "\n")
+	items := GapCandidates(transcript, "## Active work\n- **In progress:** verifying build", previous)
+	for _, it := range items {
+		if it.Value == "feat/old-done" || it.Value == "deadbeef1" {
+			t.Fatalf("Done handle leaked into candidates: %+v", items)
+		}
+	}
+	got := GapBackstop(items, transcript, previous)
+	if len(got) != 1 || got[0] != "`202611291530` — Uploaded build 202611291530 to TestFlight for verification." {
+		t.Fatalf("backstop %q", got)
+	}
+}

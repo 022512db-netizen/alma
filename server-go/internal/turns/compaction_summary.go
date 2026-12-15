@@ -229,8 +229,8 @@ func (c *midTurnCompaction) answerSummary(ctx context.Context, resp *nodebridge.
 
 // checkpointShape is context-compactor.ts checkpointShape: FinalizeSummary,
 // logged when it had to put hard facts back.
-func checkpointShape(summary, previous string) string {
-	out, restored := compaction.FinalizeSummary(summary, previous)
+func checkpointShape(summary, previous, transcript string) string {
+	out, restored := compaction.FinalizeSummaryWithTranscript(summary, previous, transcript, nil, nil)
 	if restored > 0 {
 		log.Printf("[ContextCompactor] Summary dropped %d Constraints/Facts line(s) of the previous one; restored", restored)
 	}

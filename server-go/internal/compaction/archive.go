@@ -779,25 +779,44 @@ func StripArchiveBlocks(text string) string {
 	return jsTrim(b.String())
 }
 
+// MaxRenderedArchiveRefs is MAX_RENDERED_ARCHIVE_REFS: maximum number of
+// archive file paths listed in <compaction_archives> inside a summary so very
+// long-lived threads don't accumulate an unbounded pointer block (Discord: iamguantik).
+const MaxRenderedArchiveRefs = 10
+
 // RenderArchiveBlock is renderArchiveBlock.
 func RenderArchiveBlock(refs []ArchiveRef) string {
 	if len(refs) == 0 {
 		return ""
 	}
-	latest := refs[len(refs)-1]
-	lines := make([]string, len(refs))
-	for i, r := range refs {
+	truncated := len(refs) > MaxRenderedArchiveRefs
+	shown := refs
+	if truncated {
+		shown = refs[len(refs)-MaxRenderedArchiveRefs:]
+	}
+	latest := shown[len(shown)-1]
+	lines := make([]string, len(shown))
+	for i, r := range shown {
 		lines[i] = "- `" + r.Path + "` (" + strconv.Itoa(r.MessageCount) + " messages)"
-		if i == len(refs)-1 {
+		if i == len(shown)-1 {
 			lines[i] += " — latest"
 		}
 	}
-	files := "one file"
-	if len(refs) != 1 {
-		files = strconv.Itoa(len(refs)) + " files, oldest first; each covers one compaction"
+	var scope string
+	if truncated {
+		slash := strings.LastIndexAny(latest.Path, `/\`)
+		dir := latest.Path
+		if slash > 0 {
+			dir = latest.Path[:slash]
+		}
+		scope = "showing the latest " + strconv.Itoa(len(shown)) + " files, oldest first; earlier archives live in `" + dir + "` and are linked from `" + shown[0].Path + "`"
+	} else if len(shown) == 1 {
+		scope = "one file"
+	} else {
+		scope = strconv.Itoa(len(shown)) + " files, oldest first; each covers one compaction"
 	}
 	return archivesOpen + "\n" +
-		"The full original text of the compacted messages is archived on this machine (" + files + "):\n" +
+		"The full original text of the compacted messages is archived on this machine (" + scope + "):\n" +
 		strings.Join(lines, "\n") + "\n" +
 		"This summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with `" + latest.Path + "`.\n" +
 		archivesClose

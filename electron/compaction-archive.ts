@@ -356,13 +356,31 @@ export function stripArchiveBlocks(text: string): string {
     return text.replace(ARCHIVES_BLOCK_REGEX, '').trim();
 }
 
+/**
+ * Maximum number of archive file paths listed in `<compaction_archives>` inside
+ * a summary so very long-lived threads with dozens of compactions don't accumulate
+ * an unbounded pointer block (Discord: iamguantik). Earlier files remain on disk
+ * in the same directory and are chained in each archive file's header.
+ */
+export const MAX_RENDERED_ARCHIVE_REFS = 10;
+
 export function renderArchiveBlock(refs: CompactionArchiveRef[]): string {
     if (refs.length === 0) return '';
-    const latest = refs[refs.length - 1];
-    const lines = refs.map((r, i) => `- \`${r.path}\` (${r.messageCount} messages)${i === refs.length - 1 ? ' — latest' : ''}`);
+    const truncated = refs.length > MAX_RENDERED_ARCHIVE_REFS;
+    const shown = truncated ? refs.slice(-MAX_RENDERED_ARCHIVE_REFS) : refs;
+    const latest = shown[shown.length - 1];
+    const lines = shown.map((r, i) => `- \`${r.path}\` (${r.messageCount} messages)${i === shown.length - 1 ? ' — latest' : ''}`);
+    let scope: string;
+    if (truncated) {
+        const slash = Math.max(latest.path.lastIndexOf('/'), latest.path.lastIndexOf('\\'));
+        const dir = slash > 0 ? latest.path.slice(0, slash) : latest.path;
+        scope = `showing the latest ${shown.length} files, oldest first; earlier archives live in \`${dir}\` and are linked from \`${shown[0].path}\``;
+    } else {
+        scope = shown.length === 1 ? 'one file' : `${shown.length} files, oldest first; each covers one compaction`;
+    }
     return (
         `<${ARCHIVES_TAG}>\n` +
-        `The full original text of the compacted messages is archived on this machine (${refs.length === 1 ? 'one file' : `${refs.length} files, oldest first; each covers one compaction`}):\n` +
+        `The full original text of the compacted messages is archived on this machine (${scope}):\n` +
         `${lines.join('\n')}\n` +
         `This summary is lossy. When you need an exact detail — a path, a command, an error message, a tool output, what the user literally said — grep these files or Read them with offset/limit instead of guessing from the summary. Start with \`${latest.path}\`.\n` +
         `</${ARCHIVES_TAG}>`

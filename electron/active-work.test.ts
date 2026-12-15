@@ -18,6 +18,7 @@ import {
     threadStateDir,
     type ActiveWorkSources,
 } from './active-work';
+import { MAX_HARD_FACTS_CHARS, MAX_HARD_FACTS_LINES } from './compaction-checkpoint';
 import { buildEffectiveMessages } from './compaction-view';
 import { compactContext, compactModelMessages, fallbackCompaction } from './context-compactor';
 
@@ -141,7 +142,8 @@ describe('parseActiveWork / ensureActiveWork', () => {
     });
 
     it('takes the request from the latest real user message when nothing else has it', () => {
-        const formatted = 'USER:\n[Message sent-at: x]\nfirst ask\n\n---\n\nUSER:\nsecond ask\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>';
+        const formatted =
+            'USER:\n[Message sent-at: x]\nfirst ask\n\n---\n\nUSER:\nsecond ask\n\n---\n\nUSER:\n<system-reminder>\nnot the user\n</system-reminder>';
         const out = ensureActiveWork('no block', src({ formatted }));
         expect(parseActiveWork(out)!.fields.request).toContain('> second ask');
     });
@@ -178,7 +180,8 @@ describe('parseActiveWork / ensureActiveWork', () => {
         const line1 = '消息时间：2026-11-29T15:00:30.165Z（= 2026-11-29 23:00:30 Sun Asia/Shanghai, UTC+08:00）';
         const line2 = `${line1}；2026-11-29T15:00:45.457Z（"好，做第 2 步。"）`;
         const line3 = `${line2}；2026-11-29T15:01:12.977Z（咖啡）`;
-        const block = (lines: string[]) => `## Active work\n- **Original request:** six steps\n- **Hard facts (verbatim):**\n${lines.map(l => `  - ${l}`).join('\n')}`;
+        const block = (lines: string[]) =>
+            `## Active work\n- **Original request:** six steps\n- **Hard facts (verbatim):**\n${lines.map(l => `  - ${l}`).join('\n')}`;
         const kept = ['`分支 aw-e2e-branch`', '约束：`每一步只做一步，做完就停`', '只在用户要求时推进'];
         let previous = ensureActiveWork(block([...kept, line1]), src({}));
         for (const next of [line2, line3]) {
@@ -194,7 +197,7 @@ describe('parseActiveWork / ensureActiveWork', () => {
         expect(parseActiveWork(lossy)!.fields.facts).toContain(`- ${line3}`);
     });
 
-    it('leaves the transcript facts to the gap pass when the summarizer wrote Hard facts, but keeps the previous block\'s', () => {
+    it("leaves the transcript facts to the gap pass when the summarizer wrote Hard facts, but keeps the previous block's", () => {
         const formatted = noisyThread(2)
             .map(m => `${m.role.toUpperCase()}:\n${(m.parts[0] as { text: string }).text}`)
             .join('\n\n---\n\n');
@@ -207,6 +210,36 @@ describe('parseActiveWork / ensureActiveWork', () => {
         expect(facts).toContain('- `w9:p1Z`');
         expect(facts).not.toContain('``');
         expect(ensureActiveWork(out, src({ formatted, previous }))).toBe(out);
+    });
+
+    it('drops retired/finished facts and bounds Hard facts while pinning open-work handles', () => {
+        const previous = [
+            '## Active work',
+            '- **Hard facts (verbatim):**',
+            '  - Pinned worktree: `~/dev/wt/alma-keep-me` (port `23099`)',
+            '  - Shipped branch: `feat/already-done` (merged)',
+            '  - Retired build: `202611200100`',
+            ...Array.from({ length: 20 }, (_, i) => `  - Old item ${i}: \`old-id-${String(i).padStart(2, '0')}\``),
+        ].join('\n');
+        const summary = [
+            '## Active work',
+            '- **Original request:** finish the pinned worktree',
+            '- **Done:** retired `202611200100` after shipping',
+            '- **In progress:** verifying `~/dev/wt/alma-keep-me`',
+            '- **Hard facts (verbatim):**',
+            '  - Pinned worktree: `~/dev/wt/alma-keep-me` (port `23099`)',
+            ...Array.from({ length: 28 }, (_, i) => `  - New item ${i}: \`new-id-${String(i).padStart(2, '0')}\``),
+        ].join('\n');
+        const out = ensureActiveWork(summary, src({ previous }));
+        const facts = parseActiveWork(out)!.fields.facts!;
+        const lines = facts.split('\n').filter(Boolean);
+        expect(lines.length).toBeLessThanOrEqual(MAX_HARD_FACTS_LINES);
+        expect(facts.length).toBeLessThanOrEqual(MAX_HARD_FACTS_CHARS);
+        expect(facts).toContain('~/dev/wt/alma-keep-me');
+        expect(facts).toContain('23099');
+        expect(facts).not.toContain('feat/already-done');
+        expect(facts).not.toContain('202611200100');
+        expect(ensureActiveWork(out, src({ previous }))).toBe(out);
     });
 
     it('renders the resume hint as an internal reminder carrying the block', () => {
@@ -288,7 +321,7 @@ describe('compaction keeps the Active work', () => {
             .mockImplementation(() => mockSummary('## Conversation Summary\n\nround N'));
 
         let history: UIMessage[] = noisyThread(30, '-r1');
-        let summaries: string[] = [];
+        const summaries: string[] = [];
         for (let round = 1; round <= 3; round++) {
             const result = await compactContext(history, '', { targetTokenLimit: 4_000, keepRecentMessages: 1, model: {} as never, archiveThreadId: THREAD });
             expect(result.success, `round ${round}`).toBe(true);
@@ -330,7 +363,12 @@ describe('compaction keeps the Active work', () => {
             { role: 'user', content: '继续' },
             { role: 'assistant', content: 'ok' },
         ];
-        const result = await compactModelMessages(messages, '', { targetTokenLimit: 8_000, keepRecentMessages: 1, model: {} as never, archiveThreadId: THREAD });
+        const result = await compactModelMessages(messages, '', {
+            targetTokenLimit: 8_000,
+            keepRecentMessages: 1,
+            model: {} as never,
+            archiveThreadId: THREAD,
+        });
         expect(result).not.toBeNull();
         expect(result!.summary.startsWith('## Active work\n')).toBe(true);
         const continuation = result!.messages[1].content as string;

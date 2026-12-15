@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
 // testdata/c5_ui_fixture.json is Node's compactContext / fallbackCompaction
@@ -189,5 +192,224 @@ func TestCompactTurnStartRefuses(t *testing.T) {
 	t.Setenv("ALMA_NODE_COMPACT_TURNSTART", "1")
 	if _, ok := r.CompactTurnStart("t", json.RawMessage(`{}`)); ok {
 		t.Fatal("kill switch")
+	}
+}
+
+func TestUICompactionTrimsOversizedCheckpoint(t *testing.T) {
+	var contextBlocks []string
+	for i := range 45 {
+		contextBlocks = append(contextBlocks, fmt.Sprintf("### Topic %d\n- Detailed background note %d: %s", i, i, strings.Repeat("verbose architectural context ", 35)))
+	}
+	var decisions []string
+	for i := range 25 {
+		decisions = append(decisions, fmt.Sprintf("- Decision %d — historical rationale %s", i, strings.Repeat("explained in length ", 12)))
+	}
+	bloated := strings.Join([]string{
+		"## Active work",
+		`- **Original request:** "fix compaction growth"`,
+		"- **Done:**",
+		"  - Verified initial reproduction",
+		"- **In progress:** validating branch `feat/compact-budget`",
+		"- **Not done (priority order):**",
+		"  1. P0 finish Go parity tests",
+		"- **Promised, not yet delivered:** None",
+		"- **Waiting on:** None",
+		"- **First next action:** `go test ./internal/turns`",
+		"- **Hard facts (verbatim):**",
+		"  - Branch: `feat/compact-budget`",
+		"  - Worktree: `~/dev/wt/alma-compact-growth`",
+		"",
+		"## Constraints",
+		`- "始终用中文回复，不要省略硬事实"`,
+		"",
+		"## Decisions",
+		strings.Join(decisions, "\n"),
+		"",
+		"## Context",
+		strings.Join(contextBlocks, "\n\n"),
+	}, "\n")
+
+	msgs := c4Msgs(t, fmt.Sprintf(`[
+		{"id":"u1","role":"user","parts":[{"type":"text","text":%q}]},
+		{"id":"a1","role":"assistant","parts":[{"type":"text","text":%q}]},
+		{"id":"u2","role":"user","parts":[{"type":"text","text":%q}]},
+		{"id":"a2","role":"assistant","parts":[{"type":"text","text":%q}]},
+		{"id":"u3","role":"user","parts":[{"type":"text","text":"Continue verifying feat/compact-budget"}]},
+		{"id":"a3","role":"assistant","parts":[{"type":"text","text":"On it."}]}
+	]`,
+		"Old context turn 1: "+strings.Repeat("long debugging output ", 260),
+		"Reply 1: "+strings.Repeat("analysis details ", 260),
+		"Old context turn 2: "+strings.Repeat("more logs ", 260),
+		"Reply 2: "+strings.Repeat("findings ", 260),
+	))
+	in := &UICompactInput{
+		Messages:     msgs,
+		SystemPrompt: "system",
+		Target:       12_000,
+		KeepTurns:    1,
+		LogPrefix:    "[AutoCompact]",
+	}
+	pl, err := planUICompaction(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := pl.run(context.Background(), func(context.Context, compaction.Request) (string, error) {
+		return bloated, nil
+	})
+	if !res.Success {
+		t.Fatalf("unexpected failure: %s", res.Error)
+	}
+	if res.CompactedTokenCount >= res.OriginalTokenCount {
+		t.Fatalf("expected compacted tokens < original: %d >= %d", res.CompactedTokenCount, res.OriginalTokenCount)
+	}
+	body := compaction.StripArchiveBlocks(res.Summary)
+	if got, capTok := estimateTextTokens(body), compaction.CheckpointTokenCap(in.Target); got > capTok {
+		t.Fatalf("summary body tokens %d > cap %d", got, capTok)
+	}
+	for _, want := range []string{"feat/compact-budget", "~/dev/wt/alma-compact-growth", `"始终用中文回复，不要省略硬事实"`} {
+		if !strings.Contains(res.Summary, want) {
+			t.Errorf("summary missing %q", want)
+		}
+	}
+	if strings.Contains(res.Summary, "### Topic 0") {
+		t.Errorf("oldest context topic should have been trimmed")
+	}
+}
+
+func TestUICompactionRepeatedRoundsStayBounded(t *testing.T) {
+	archiveRoot := t.TempDir()
+	threadID := "thread-growth-14"
+	target := 16_000.0
+	var current []any
+	var lastSummary string
+
+	for round := 1; round <= 14; round++ {
+		var retiredBranch string
+		if round > 1 {
+			retiredBranch = fmt.Sprintf("feat/round-%02d", round-1)
+		}
+		liveBranch := fmt.Sprintf("feat/round-%02d", round)
+		var roundFacts []string
+		for k := range 4 {
+			roundFacts = append(roundFacts, fmt.Sprintf("  - R%d handle %d: `id-r%02d-k%d`", round, k, round, k))
+		}
+		var roundConstraints []string
+		for k := range 3 {
+			roundConstraints = append(roundConstraints, fmt.Sprintf(`- "必须遵守第 %d 轮规则 %d，不得跳过检查"`, round, k))
+		}
+		doneLine := "- **Done:** None"
+		if retiredBranch != "" {
+			doneLine = fmt.Sprintf("- **Done:** Merged and retired `%s`", retiredBranch)
+		}
+		summaryBody := strings.Join(append(append([]string{
+			"## Active work",
+			`- **Original request:** "keep long threads bounded"`,
+			doneLine,
+			fmt.Sprintf("- **In progress:** testing `%s`", liveBranch),
+			"- **Not done (priority order):**",
+			fmt.Sprintf("  1. P0 finish `%s`", liveBranch),
+			"- **Promised, not yet delivered:** None",
+			"- **Waiting on:** None",
+			fmt.Sprintf("- **First next action:** run tests for `%s`", liveBranch),
+			"- **Hard facts (verbatim):**",
+			fmt.Sprintf("  - Active branch: `%s`", liveBranch),
+		}, roundFacts...), append([]string{
+			"",
+			"## Constraints",
+		}, append(roundConstraints,
+			"",
+			"## Decisions",
+			fmt.Sprintf("- Decision round %d — keep summary concise", round),
+			"",
+			"## Context",
+			fmt.Sprintf("### Round %d", round),
+			fmt.Sprintf("- Notes for round %d: %s", round, strings.Repeat("context detail ", 25)),
+		)...)...), "\n")
+
+		newTurns := c4Msgs(t, fmt.Sprintf(`[
+			{"id":"u-%d-a","role":"user","parts":[{"type":"text","text":%q}]},
+			{"id":"a-%d-a","role":"assistant","parts":[{"type":"text","text":%q}]},
+			{"id":"u-%d-b","role":"user","parts":[{"type":"text","text":%q}]},
+			{"id":"a-%d-b","role":"assistant","parts":[{"type":"text","text":%q}]}
+		]`,
+			round, fmt.Sprintf("Round %d work on %s: %s", round, liveBranch, strings.Repeat("transcript padding ", 120)),
+			round, fmt.Sprintf("Completed step %d: %s", round, strings.Repeat("output ", 120)),
+			round, fmt.Sprintf("Keep working on %s", liveBranch),
+			round, fmt.Sprintf("Still on %s.", liveBranch),
+		))
+		input := append(append([]any(nil), current...), newTurns...)
+		pl, err := planUICompaction(&UICompactInput{
+			Messages:     input,
+			SystemPrompt: "system",
+			Target:       target,
+			KeepTurns:    1,
+			Archive:      nodebridge.CompactionArchive{Enabled: true, Root: archiveRoot},
+			ThreadID:     threadID,
+			LogPrefix:    "[AutoCompact]",
+		})
+		if err != nil {
+			t.Fatalf("round %d plan: %v", round, err)
+		}
+		res := pl.run(context.Background(), func(context.Context, compaction.Request) (string, error) {
+			return summaryBody, nil
+		})
+		if !res.Success {
+			t.Fatalf("round %d failed: %s", round, res.Error)
+		}
+		lastSummary = res.Summary
+		rebuilt := rebuildUIResult(t, res, input)
+		current = rebuilt.Val("compactedMessages").([]any)
+
+		refs, ok := compaction.ParseArchiveRefs(lastSummary)
+		wantRefs := min(round, compaction.MaxRenderedArchiveRefs)
+		if !ok || len(refs) != wantRefs {
+			t.Fatalf("round %d archive refs = %d (%v), want %d", round, len(refs), ok, wantRefs)
+		}
+		body := compaction.StripArchiveBlocks(lastSummary)
+		if got, capTok := estimateTextTokens(body), compaction.CheckpointTokenCap(target); got > capTok {
+			t.Fatalf("round %d body tokens %d > cap %d", round, got, capTok)
+		}
+		awBlock := compaction.ActiveWorkBlockOf(body)
+		if awBlock == "" {
+			t.Fatalf("round %d missing Active work", round)
+		}
+		factsIdx := strings.Index(awBlock, "- **Hard facts (verbatim):**\n")
+		if factsIdx < 0 {
+			t.Fatalf("round %d missing Hard facts field:\n%s", round, awBlock)
+		}
+		factsField := awBlock[factsIdx+len("- **Hard facts (verbatim):**\n"):]
+		var factLines []string
+		for _, l := range strings.Split(factsField, "\n") {
+			if strings.TrimSpace(l) != "" {
+				factLines = append(factLines, l)
+			}
+		}
+		if len(factLines) > compaction.MaxHardFactsLines || len([]rune(factsField)) > compaction.MaxHardFactsChars {
+			t.Fatalf("round %d facts exceeded ceiling: %d lines, %d chars", round, len(factLines), len([]rune(factsField)))
+		}
+		if !strings.Contains(factsField, liveBranch) {
+			t.Fatalf("round %d missing live branch %s", round, liveBranch)
+		}
+		if retiredBranch != "" && strings.Contains(factsField, retiredBranch) {
+			t.Fatalf("round %d resurrected retired branch %s", round, retiredBranch)
+		}
+		cStart := strings.Index(body, "## Constraints\n")
+		cEnd := strings.Index(body, "\n\n## Decisions")
+		if cStart < 0 || cEnd <= cStart {
+			t.Fatalf("round %d missing Constraints section", round)
+		}
+		cBody := body[cStart+len("## Constraints\n") : cEnd]
+		var cLines []string
+		for _, l := range strings.Split(cBody, "\n") {
+			if strings.TrimSpace(l) != "" {
+				cLines = append(cLines, l)
+			}
+		}
+		if len(cLines) > compaction.MaxConstraintsLines || len([]rune(cBody)) > compaction.MaxConstraintsChars {
+			t.Fatalf("round %d constraints exceeded ceiling: %d lines, %d chars", round, len(cLines), len([]rune(cBody)))
+		}
+	}
+	if !strings.Contains(lastSummary, fmt.Sprintf("showing the latest %d files, oldest first", compaction.MaxRenderedArchiveRefs)) {
+		t.Fatalf("expected truncated archive scope after 14 rounds:\n%s", lastSummary)
 	}
 }

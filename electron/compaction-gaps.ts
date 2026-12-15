@@ -18,7 +18,7 @@
  * and lengths are code points, so the two ports agree byte for byte.
  */
 import { extractHardFacts, parseActiveWork } from './active-work';
-import { QUESTION, ruleLike, shapeOf } from './compaction-checkpoint';
+import { isFinishedFactLine, QUESTION, ruleLike, shapeOf, stripActiveWorkDone } from './compaction-checkpoint';
 import { extractIdentifiers, looksLikeHandle } from './compaction-identifiers';
 
 export interface GapItem {
@@ -40,7 +40,6 @@ const OPEN_FIELDS = ['inProgress', 'notDone', 'promises', 'waiting', 'next'] as 
 export const MAX_GAP_RULES = 80;
 const MIN_RULE = 4;
 const MAX_RULE = 200;
-
 
 /** A transcript line written by a tool call, not by a person. */
 const TOOL_LINE = /^(call:|result:|error:|\[Tool:|\[Message sent-at)/;
@@ -95,6 +94,9 @@ export function gapCandidates(transcript: string, note: string, previousSummary:
     const listed = new Set<string>();
     const prev = parseActiveWork(previousSummary);
     const openWork = prev ? OPEN_FIELDS.map(k => prev.fields[k] ?? '').join('\n') : '';
+    // Skip previousSummary's Done field so already-completed handles retired in an
+    // earlier round are not re-audited back into Hard facts (Discord: iamguantik).
+    const prevActive = previousSummary ? stripActiveWorkDone(previousSummary) : '';
     const item = (value: string, line: string): GapItem => ({
         kind: 'id',
         value,
@@ -102,12 +104,12 @@ export function gapCandidates(transcript: string, note: string, previousSummary:
         ...(abbreviated(value, note) ? { abbreviated: true as const } : {}),
         ...(openWork.includes(value) ? { open: true as const } : {}),
     });
-    for (const i of [...(previousSummary ? extractIdentifiers(previousSummary) : []), ...extractIdentifiers(transcript)]) {
+    for (const i of [...(prevActive ? extractIdentifiers(prevActive) : []), ...extractIdentifiers(transcript)]) {
         if (TOOL_LINE.test(i.line) || note.includes(i.value) || listed.has(i.value)) continue;
         listed.add(i.value);
         ids.push(item(i.value, i.line));
     }
-    for (const text of [previousSummary ?? '', transcript]) {
+    for (const text of [prevActive, transcript]) {
         for (const f of extractHardFacts(text)) {
             // Part of an item already listed (a run id of its URL, a folder of a path): that item carries it.
             if (note.includes(f.value) || Array.from(listed).some(v => carriesValue(v, f.value))) continue;
@@ -172,9 +174,7 @@ function wrapBare(segment: string, value: string, atLineStart: boolean, atLineEn
  * are the user's words, and finalizeSummary carries them line by line.
  */
 export function markIdentifiers(note: string, transcript: string, previousSummary: string | null): string {
-    const values = Array.from(
-        new Set([...(previousSummary ? extractIdentifiers(previousSummary) : []), ...extractIdentifiers(transcript)].map(i => i.value))
-    )
+    const values = Array.from(new Set([...(previousSummary ? extractIdentifiers(previousSummary) : []), ...extractIdentifiers(transcript)].map(i => i.value)))
         .filter(v => !v.startsWith('http') && note.includes(v))
         .sort((a, b) => Array.from(b).length - Array.from(a).length);
     if (!values.length) return note;
@@ -221,9 +221,12 @@ Answer with one line per item, in the items' order, and nothing else:
  * ones a new value under the same label replaced.
  */
 export function gapBackstop(items: GapItem[], transcript: string, previousSummary: string | null): string[] {
-    const found = [...extractHardFacts(previousSummary ?? ''), ...extractHardFacts(transcript)].map(f => f.value);
+    const prevActive = previousSummary ? stripActiveWorkDone(previousSummary) : '';
+    const found = [...extractHardFacts(prevActive), ...extractHardFacts(transcript)].map(f => f.value);
     const carriedOver = parseActiveWork(previousSummary)?.fields.facts ?? '';
-    return items.filter(it => it.kind === 'id' && !carriedOver.includes(it.value) && found.some(f => carriesValue(it.value, f))).map(factLine);
+    return items
+        .filter(it => it.kind === 'id' && !carriedOver.includes(it.value) && !isFinishedFactLine(it.line) && found.some(f => carriesValue(it.value, f)))
+        .map(factLine);
 }
 
 /**
@@ -252,18 +255,21 @@ const CARRIED_CLAIM = /constraint|carrie[sd]|already (?:in|listed|noted|recorded
  * A drop reason that calls the identifier's work still open ("still blocked",
  * "pending", "尚未"): that is not the evidence of an end GAP_SYSTEM asks for.
  */
-const OPEN_CLAIM = /\b(?:still|pending|waiting|blocked|in progress|not yet|not (?:merged|deployed|released|switched|verified|tested)|unverified|unchecked|queued)\b|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|待(?:验证|合并|发布|上线|确认|审)|等待|阻塞|排队/i;
+const OPEN_CLAIM =
+    /\b(?:still|pending|waiting|blocked|in progress|not yet|not (?:merged|deployed|released|switched|verified|tested)|unverified|unchecked|queued)\b|仍|还在|还没|还未|还差|尚未|未完成|未核|未合|未上线|未发|待(?:验证|合并|发布|上线|确认|审)|等待|阻塞|排队/i;
 const NO_LONGER = /\bno longer\b|不再/i;
 /** A drop reason that says a newer value replaced it. */
 const REPLACED_CLAIM = /\b(?:superseded|replaced|newer|obsolete)\b|取代|替代|替换|新版/i;
 /** A drop reason that says the work ended: it must cite the handle that shows it. */
-const END_CLAIM = /\b(?:merged|completed?|done|finished|closed|shipped|released|landed|superseded|replaced|resolved|fixed)\b|合并|完成|关闭|发布|上线|取代|替代|修复|解决/i;
+const END_CLAIM =
+    /\b(?:merged|completed?|done|finished|closed|shipped|released|landed|superseded|replaced|resolved|fixed)\b|合并|完成|关闭|发布|上线|取代|替代|修复|解决/i;
 /**
  * An item's own line that says its work ended. Stricter than END_CLAIM: a
  * summary's "npm 发布 `plugin-sdk-v2.3.0`" names the release, it does not say
  * it happened.
  */
-const ITEM_ENDED = /\b(?:merged|completed|done|finished|closed|shipped|released|landed|resolved|fixed)\b|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|修复|解决)|(?:合并|合入|完成|关闭|发布|上线|修复|解决)了|✅|✓/i;
+const ITEM_ENDED =
+    /\b(?:merged|completed|done|finished|closed|shipped|released|landed|resolved|fixed)\b|已(?:经)?(?:合并|合入|完成|关闭|发布|上线|修复|解决)|(?:合并|合入|完成|关闭|发布|上线|修复|解决)了|✅|✓/i;
 /** Whether some line of `text` that holds `a` also holds `b`. */
 function onOneLine(text: string, a: string, b: string): boolean {
     for (let i = text.indexOf(a); i >= 0; i = text.indexOf(a, i + a.length)) {
@@ -274,12 +280,14 @@ function onOneLine(text: string, a: string, b: string): boolean {
     return false;
 }
 /** A drop reason that admits it does not know: GAP_SYSTEM says keep then. */
-const UNSURE_CLAIM = /\b(?:not mentioned|never mentioned|no (?:later |further |new )?(?:mention|evidence|update|news)|unknown|unclear|uncertain|not sure)\b|未提及|没(?:有)?(?:再)?提|未知|不清楚|不确定|不明/i;
+const UNSURE_CLAIM =
+    /\b(?:not mentioned|never mentioned|no (?:later |further |new )?(?:mention|evidence|update|news)|unknown|unclear|uncertain|not sure)\b|未提及|没(?:有)?(?:再)?提|未知|不清楚|不确定|不明/i;
 /**
  * A user line that sets a rule for the work from now on, not a one-off
  * request: it is not "handled" by being followed once.
  */
-const STANDING = /一定|必须|务必|不要|不许|不能|不准|禁止|每次|总是|永远|以后|一律|始终|都要|只能|要|别|\b(?:always|never|must|don't|do not|every time|from now on|only)\b/i;
+const STANDING =
+    /一定|必须|务必|不要|不许|不能|不准|禁止|每次|总是|永远|以后|一律|始终|都要|只能|要|别|\b(?:always|never|must|don't|do not|every time|from now on|only)\b/i;
 const ONE_OFF = /一下|帮我|帮忙|麻烦|\b(?:please|can you|could you)\b/i;
 /** A drop reason that says the user withdrew or replaced a rule. */
 const RETRACTED = /retract|withdr[ae]w|revok|supersed|replac|cancel|overrid|reversed|changed (?:to|their mind)|撤回|取消|改[为成]|不再需要|作废|推翻/i;
@@ -346,7 +354,8 @@ function dropProven(item: GapItem, reason: string, note: string, source: string)
     // handle named on one line with it ("合并 `x-v3`，commit `abc1234`"). A
     // real commit of some other fix is not ("Branch merged to main as
     // `88c1aa1b6`", the input-bar fix, dropped the unmerged `ticket-export-v2`).
-    const tied = (t: string) => shapeOf(t) === shapeOf(item.value) || item.line.includes(t) || onOneLine(note, item.value, t) || onOneLine(source, item.value, t);
+    const tied = (t: string) =>
+        shapeOf(t) === shapeOf(item.value) || item.line.includes(t) || onOneLine(note, item.value, t) || onOneLine(source, item.value, t);
     const fresh = cited.some(t => isFresh(t) && tied(t));
     if (UNSURE_CLAIM.test(reason)) return false;
     if (item.kind === 'id') {

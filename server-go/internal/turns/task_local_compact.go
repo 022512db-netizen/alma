@@ -133,8 +133,13 @@ func compactSubagentMessages(ctx context.Context, messages []ai.ModelMessage, ta
 			failure = "Generated summary is empty"
 			return
 		}
-		summary = checkpointShape(summary, prev)
-		summary = active.Complete(summary, prev, full)
+		trim, err := modelCheckpointTrimmer(toKeep, refs, objective, sum, target, estimate)
+		if err != nil {
+			failure = "estimate"
+			return
+		}
+		summary = checkpointShape(summary, prev, full)
+		summary = active.CompleteWithTrim(summary, prev, full, trim)
 		summary = compaction.WithArchiveBlock(summary, refs)
 		list, omitted, total, err := build(summary)
 		if err != nil {

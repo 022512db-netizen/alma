@@ -1,8 +1,10 @@
 package compaction
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +35,48 @@ func TestArchiveBlockRoundTrip(t *testing.T) {
 	// A line separator Go's multiline mode does not split on: Node parses.
 	if _, ok := ParseArchiveRefs("<compaction_archives> </compaction_archives>"); ok {
 		t.Fatal("U+2028 parsed in Go")
+	}
+}
+
+func TestArchiveBlockCapsLatestRefs(t *testing.T) {
+	makeRef := func(n int) ArchiveRef {
+		return ArchiveRef{Path: fmt.Sprintf("/tmp/archives/thread-1/%04d-t.md", n), MessageCount: n + 1}
+	}
+	exact := make([]ArchiveRef, MaxRenderedArchiveRefs)
+	for i := range exact {
+		exact[i] = makeRef(i + 1)
+	}
+	exactBlock := RenderArchiveBlock(exact)
+	if !strings.Contains(exactBlock, fmt.Sprintf("(%d files, oldest first; each covers one compaction)", MaxRenderedArchiveRefs)) {
+		t.Fatalf("exact block: %q", exactBlock)
+	}
+	if parsed, ok := ParseArchiveRefs(exactBlock); !ok || !reflect.DeepEqual(parsed, exact) {
+		t.Fatalf("exact parsed: %v %v", parsed, ok)
+	}
+
+	many := make([]ArchiveRef, MaxRenderedArchiveRefs+4)
+	for i := range many {
+		many[i] = makeRef(i + 1)
+	}
+	shown := many[len(many)-MaxRenderedArchiveRefs:]
+	capped := WithArchiveBlock("## Active work\n- **Original request:** keep going", many)
+	wantScope := fmt.Sprintf(
+		"showing the latest %d files, oldest first; earlier archives live in `/tmp/archives/thread-1` and are linked from `%s`",
+		MaxRenderedArchiveRefs, shown[0].Path,
+	)
+	if !strings.Contains(capped, wantScope) {
+		t.Fatalf("capped scope missing:\n%s", capped)
+	}
+	if strings.Contains(capped, many[0].Path) {
+		t.Fatalf("oldest ref should be truncated:\n%s", capped)
+	}
+	last := shown[len(shown)-1]
+	if !strings.Contains(capped, fmt.Sprintf("- `%s` (%d messages) — latest", last.Path, last.MessageCount)) ||
+		!strings.Contains(capped, fmt.Sprintf("Start with `%s`.", last.Path)) {
+		t.Fatalf("latest marker missing:\n%s", capped)
+	}
+	if parsed, ok := ParseArchiveRefs(capped); !ok || !reflect.DeepEqual(parsed, shown) {
+		t.Fatalf("capped parsed: %v %v", parsed, ok)
 	}
 }
 

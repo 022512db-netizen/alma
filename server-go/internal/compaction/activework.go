@@ -270,10 +270,7 @@ var awFactPatterns = []awFactPattern{
 	{regexp.MustCompile(`(?:^|\n)\[[A-Za-z0-9._/-]+ ([0-9a-f]{7,12})\] `), "commit"},
 }
 
-const (
-	maxExtractedFacts = 30
-	maxAppendedFacts  = 40
-)
+const maxExtractedFacts = 30
 
 // HardFact is HardFact.
 type HardFact struct {
@@ -328,33 +325,6 @@ func awFactNeedle(line string) string {
 		s = s[1 : len(s)-1]
 	}
 	return jsTrim(s)
-}
-
-var (
-	awCodeSpanRE   = regexp.MustCompile("`([^`\n]+)`")
-	awASCIIWordRE  = regexp.MustCompile(`[!-~]+`)
-	awWordLeadRE   = regexp.MustCompile(`^[("'\[{<]+`)
-	awWordTrailRE  = regexp.MustCompile(`[)"'\]}>,.;:!?]+$`)
-	awAtomSignalRE = regexp.MustCompile(`[0-9/]`)
-)
-
-// awFactAtoms are the identifiers in a fact line: its `code` spans, and its
-// ASCII words of 4+ characters with a digit or a slash (paths, ids, build
-// numbers, timestamps). A line the model rewrote is covered when every
-// identifier is still there; carrying the old wording too would grow the
-// field at every compaction.
-func awFactAtoms(needle string) []string {
-	var atoms []string
-	for _, m := range awCodeSpanRE.FindAllStringSubmatch(needle, -1) {
-		atoms = append(atoms, m[1])
-	}
-	for _, w := range awASCIIWordRE.FindAllString(awCodeSpanRE.ReplaceAllLiteralString(needle, " "), -1) {
-		w = awWordTrailRE.ReplaceAllLiteralString(awWordLeadRE.ReplaceAllLiteralString(w, ""), "")
-		if len(w) >= 4 && awAtomSignalRE.MatchString(w) {
-			atoms = append(atoms, w)
-		}
-	}
-	return atoms
 }
 
 // ---------------------------------------------------------------------------
@@ -526,8 +496,75 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		appendTo(awDone, missingDone)
 	}
 
-	// The transcript's facts only when the summarizer wrote none (see
-	// active-work.ts).
+	// Hard facts: the previous blocks' fact lines, then the transcript's. The
+	// transcript's only when the summarizer wrote none. Finished/retired lines
+	// are never resurrected, near-duplicates are skipped, and the field stays
+	// bounded by MaxHardFactsLines / MaxHardFactsChars (Discord: iamguantik).
+	var openParts []string
+	for k := 0; k < awCount; k++ {
+		if k == awDone || k == awFacts {
+			continue
+		}
+		if f.set[k] {
+			openParts = append(openParts, f.v[k])
+		} else {
+			openParts = append(openParts, "")
+		}
+	}
+	openWorkText := strings.Join(openParts, "\n")
+	var doneLines []string
+	if f.set[awDone] && f.v[awDone] != awFallback[awDone] && !awNoneRE.MatchString(f.v[awDone]) {
+		for _, raw := range strings.Split(f.v[awDone], "\n") {
+			if t := jsTrim(raw); t != "" && !awNoneRE.MatchString(t) {
+				doneLines = append(doneLines, t)
+			}
+		}
+	}
+
+	// When the summarizer omitted Hard facts and we inherited them from
+	// persisted/previous, drop lines that are already finished or newly retired
+	// (unless still referenced by open work).
+	if (own == nil || !own.fields.set[awFacts]) && f.set[awFacts] && !blank(awFacts) {
+		var filtered []string
+		for _, l := range strings.Split(f.v[awFacts], "\n") {
+			if jsTrim(l) == "" {
+				continue
+			}
+			if !IsFinishedFactLine(l) && !IsRetiredInDoneOrTranscript(l, doneLines, openWorkText, src.Formatted) {
+				filtered = append(filtered, l)
+			}
+		}
+		if len(filtered) > 0 {
+			f.v[awFacts] = strings.Join(filtered, "\n")
+		} else {
+			f.v[awFacts], f.set[awFacts] = "", false
+		}
+	}
+
+	var existingFacts []string
+	if !blank(awFacts) && f.set[awFacts] {
+		var rawLines []string
+		for _, l := range strings.Split(f.v[awFacts], "\n") {
+			if jsTrim(l) != "" {
+				rawLines = append(rawLines, l)
+			}
+		}
+		bounded := BoundFactLines(rawLines, openWorkText, MaxHardFactsLines, MaxHardFactsChars)
+		existingFacts = append(existingFacts, bounded...)
+		changed := len(bounded) != len(rawLines)
+		if !changed {
+			for i := range bounded {
+				if bounded[i] != rawLines[i] {
+					changed = true
+					break
+				}
+			}
+		}
+		if changed {
+			f.v[awFacts] = strings.Join(bounded, "\n")
+		}
+	}
+
 	type candidate struct{ needle, line string }
 	var candidates []candidate
 	for _, p := range []*awParsed{persisted, previous} {
@@ -542,8 +579,8 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 	}
 	// A prior line was updated when a line of the summary's own facts under
 	// the same label has an identifier it lacks (see active-work.ts).
-	// A label either side puts on several lines names a list: no update
-	// (singleLabels).
+	// Multi-line consolidation (2+ prior lines -> 1 new line with a brand-new
+	// matching-shape identifier) supersedes non-open stale lines.
 	var ownLines, priorLines []string
 	if own != nil && own.fields.set[awFacts] {
 		ownLines = strings.Split(own.fields.v[awFacts], "\n")
@@ -553,37 +590,107 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 	}
 	single, priorSingle := singleLabels(ownLines), singleLabels(priorLines)
 	ownByLabel := map[string][]string{}
+	ownLinesByLabel := map[string][]string{}
 	for _, line := range ownLines {
-		if l := labelOf(line); single[l] {
-			ownByLabel[l] = awFactAtoms(awFactNeedle(line))
+		l := labelOf(line)
+		if l == "" {
+			continue
+		}
+		if single[l] {
+			ownByLabel[l] = FactAtoms(awFactNeedle(line))
+		}
+		ownLinesByLabel[l] = append(ownLinesByLabel[l], line)
+	}
+	priorAtomsByLabel := map[string]map[string]bool{}
+	for _, c := range candidates {
+		l := labelOf(c.line)
+		if l == "" {
+			continue
+		}
+		set := priorAtomsByLabel[l]
+		if set == nil {
+			set = map[string]bool{}
+			priorAtomsByLabel[l] = set
+		}
+		for _, a := range FactAtoms(c.needle) {
+			set[a] = true
+		}
+	}
+	consolidatedByLabel := map[string][]string{}
+	for l, lines := range ownLinesByLabel {
+		if priorSingle[l] {
+			continue
+		}
+		priorSet := priorAtomsByLabel[l]
+		if priorSet == nil {
+			continue
+		}
+		var brandNew []string
+		valid := true
+		for _, curLine := range lines {
+			curAtoms := FactAtoms(awFactNeedle(curLine))
+			hasNew := false
+			for _, a := range curAtoms {
+				if !priorSet[a] {
+					hasNew = true
+					break
+				}
+			}
+			if hasNew {
+				if brandNew != nil {
+					valid = false
+					break
+				}
+				brandNew = curAtoms
+			} else if !IsOpenFactLine(curLine) {
+				valid = false
+				break
+			}
+		}
+		if valid && brandNew != nil {
+			consolidatedByLabel[l] = brandNew
 		}
 	}
 	updated := func(line, needle string) bool {
-		if !priorSingle[labelOf(line)] {
+		l := labelOf(line)
+		if l == "" {
 			return false
 		}
-		own := ownByLabel[labelOf(line)]
-		for _, a := range own {
-			if !strings.Contains(needle, a) {
-				// ...and only with a newer value of the shape of each one
-				// it lost: another worktree is not an update.
-				return updatesValues(awFactAtoms(needle), own)
-			}
+		oldAtoms := FactAtoms(needle)
+		if len(oldAtoms) == 0 {
+			return false
 		}
-		return false
+		if priorSingle[l] {
+			ownAtoms, ok := ownByLabel[l]
+			if !ok {
+				return false
+			}
+			for _, a := range ownAtoms {
+				if !strings.Contains(needle, a) {
+					return updatesValues(oldAtoms, ownAtoms)
+				}
+			}
+			return false
+		}
+		if IsOpenFactLine(line) {
+			return false
+		}
+		consolidated, ok := consolidatedByLabel[l]
+		return ok && updatesValues(oldAtoms, consolidated)
 	}
 	var extracted []HardFact
 	if own == nil || !own.fields.set[awFacts] || own.fields.v[awFacts] == awFallback[awFacts] || awNoneRE.MatchString(own.fields.v[awFacts]) {
-		extracted = append(ExtractHardFacts(src.Previous), ExtractHardFacts(src.Formatted)...)
+		extracted = append(ExtractHardFacts(StripActiveWorkDone(src.Previous)), ExtractHardFacts(src.Formatted)...)
 	}
-	var appended []string
-	seen := map[string]bool{}
 	bt = blockText()
+	liveSummary := openWorkText + "\n" + strings.Join(existingFacts, "\n")
+	var candidateLines []string
+	seen := map[string]bool{}
 	present := func(needle string) bool {
 		if strings.Contains(bt, needle) || strings.Contains(rest, needle) {
 			return true
 		}
-		for _, line := range appended {
+		for _, line := range candidateLines {
 			if strings.Contains(line, needle) {
 				return true
 			}
@@ -591,9 +698,6 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		return false
 	}
 	for _, c := range candidates {
-		if len(appended) >= maxAppendedFacts {
-			break
-		}
 		if seen[c.needle] {
 			continue
 		}
@@ -601,10 +705,16 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 		if present(c.needle) {
 			continue
 		}
+		if IsFinishedFactLine(c.line) {
+			continue
+		}
+		if IsRetiredInDoneOrTranscript(c.line, doneLines, liveSummary, src.Formatted) {
+			continue
+		}
 		if updated(c.line, c.needle) {
 			continue
 		}
-		atoms := awFactAtoms(c.needle)
+		atoms := FactAtoms(c.needle)
 		covered := len(atoms) > 0
 		for _, a := range atoms {
 			if !present(a) {
@@ -612,22 +722,37 @@ func EnsureActiveWork(summary string, src ActiveWorkSources) string {
 				break
 			}
 		}
-		if !covered {
-			appended = append(appended, "- "+c.line)
+		if covered {
+			continue
 		}
+		asBullet := "- " + c.line
+		if FactCoveredByAny(asBullet, existingFacts) || FactCoveredByAny(asBullet, candidateLines) {
+			continue
+		}
+		candidateLines = append(candidateLines, asBullet)
 	}
 	for _, fact := range extracted {
-		if len(appended) >= maxAppendedFacts {
-			break
-		}
 		if seen[fact.Value] {
 			continue
 		}
 		seen[fact.Value] = true
 		if !present(fact.Value) {
-			appended = append(appended, "- `"+fact.Label+" "+fact.Value+"`")
+			candidateLines = append(candidateLines, "- `"+fact.Label+" "+fact.Value+"`")
 		}
 	}
+	existingChars := 0
+	for _, l := range existingFacts {
+		existingChars += LineBudgetLen(l)
+	}
+	tiers := make([]int, len(candidateLines))
+	for i, l := range candidateLines {
+		if IsPinnedFact(l, openWorkText) {
+			tiers[i] = 2
+		} else {
+			tiers[i] = 1
+		}
+	}
+	appended := FitCandidatesToBudget(len(existingFacts), existingChars, candidateLines, tiers, MaxHardFactsLines, MaxHardFactsChars)
 	if len(appended) > 0 {
 		appendTo(awFacts, appended)
 	}
@@ -836,9 +961,23 @@ func (s ActiveWorkState) WithPersisted(formatted string) string {
 // Complete is completeActiveWork: summary (before its archive block) with
 // its block completed, and saved to active-work.md.
 func (s ActiveWorkState) Complete(summary, previous, formatted string) string {
+	return s.CompleteWithTrim(summary, previous, formatted, nil)
+}
+
+// CompleteWithTrim is completeActiveWork with an optional budget trimmer
+// applied before active-work.md is persisted.
+func (s ActiveWorkState) CompleteWithTrim(summary, previous, formatted string, trim func(string) string) string {
 	ensured := EnsureActiveWork(StripArchiveBlocks(summary), ActiveWorkSources{Previous: previous, Persisted: s.Persisted, Formatted: formatted, Todos: s.Todos})
-	WriteActiveWorkFile(s.Root, s.ThreadID, ensured)
-	return ensured
+	finalSummary := ensured
+	if trim != nil {
+		finalSummary = trim(ensured)
+	}
+	if finalSummary != ensured {
+		log.Printf("[ContextCompactor] Trimmed checkpoint summary from ~%d to ~%d tokens to stay within budget",
+			EstimateTokensFromText(ensured), EstimateTokensFromText(finalSummary))
+	}
+	WriteActiveWorkFile(s.Root, s.ThreadID, finalSummary)
+	return finalSummary
 }
 
 // Notice is noticeWithActiveWork: a summarizer-less summary carrying the

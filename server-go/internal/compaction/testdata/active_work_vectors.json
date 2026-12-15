@@ -125,6 +125,39 @@
         "todos": []
       },
       "out": "## Active work\n- **Original request:** Not recorded by the summarizer: the latest user message (kept verbatim after this summary) is the current request.\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - `commit 10000230`\n  - `pane w35:p35`\n  - `commit 10000240`\n  - `pane w36:p36`\n  - `commit 10000250`\n  - `pane w37:p37`\n  - `commit 10000260`\n  - `pane w38:p38`\n  - `commit 10000270`\n  - `pane w39:p39`\n  - `commit 10000280`\n  - `pane w40:p40`\n  - `commit 10000290`\n  - `pane w41:p41`\n  - `commit 100002a0`\n  - `pane w42:p42`\n  - `commit 100002b0`\n  - `pane w43:p43`\n  - `commit 100002c0`\n  - `pane w44:p44`\n  - `commit 100002d0`\n  - `pane w45:p45`\n  - `commit 100002e0`\n  - `pane w46:p46`\n  - `commit 100002f0`\n  - `pane w47:p47`\n  - `commit 10000300`\n  - `pane w48:p48`\n  - `commit 10000310`\n  - `pane w49:p49`\n\n## Conversation Summary\n\nx"
+    },
+    {
+      "name": "finished and retired facts skipped when carrying over or inheriting",
+      "summary": "## Active work\n- **Original request:** finish pending branch\n- **Done:** Merged `feat/old-shipped` and retired `23011`\n- **In progress:** debugging `feat/live-now` on pane `w9:p1A`\n- **Hard facts (verbatim):**\n  - Branch: `feat/live-now`",
+      "src": {
+        "previous": "## Active work\n- **Done:**\n  - Shipped `feat/ancient-done` (commit `1122334`)\n- **Hard facts (verbatim):**\n  - Branch: `feat/old-shipped` (commit `998877a`)\n  - Old port: `23011`\n  - Closed PR: `#404` (merged)\n  - Pane: `w9:p1A`\n  - Worktree: `~/dev/wt/alma-closed-tab`",
+        "persisted": null,
+        "formatted": "ASSISTANT:\nPane `w9:p1A` still running. Worktree `~/dev/wt/alma-closed-tab` open.",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** finish pending branch\n- **Done:** Merged `feat/old-shipped` and retired `23011`\n- **In progress:** debugging `feat/live-now` on pane `w9:p1A`\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - Branch: `feat/live-now`\n  - Worktree: `~/dev/wt/alma-closed-tab`"
+    },
+    {
+      "name": "multi-line label consolidation keeps open sibling and supersedes stale lines",
+      "summary": "## Active work\n- **Original request:** release desktop\n- **Hard facts (verbatim):**\n  - Release: `0.4.1295`",
+      "src": {
+        "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Release: `0.4.1285`\n  - Release: `0.4.1289` (still pending verification)",
+        "persisted": null,
+        "formatted": "",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** release desktop\n- **Done:** None recorded.\n- **In progress:** None recorded.\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - Release: `0.4.1295`\n  - Release: `0.4.1289` (still pending verification)"
+    },
+    {
+      "name": "bounded facts pin open-work handles ahead of older unpinned facts",
+      "summary": "## Active work\n- **Original request:** verify pinned handle\n- **In progress:** watching `~/dev/wt/alma-pin-me`\n- **Hard facts (verbatim):**\n  - Pinned worktree: `~/dev/wt/alma-pin-me` (port `23099`)\n  - Item 0: `handle-00`\n  - Item 1: `handle-01`\n  - Item 2: `handle-02`\n  - Item 3: `handle-03`\n  - Item 4: `handle-04`\n  - Item 5: `handle-05`\n  - Item 6: `handle-06`\n  - Item 7: `handle-07`\n  - Item 8: `handle-08`\n  - Item 9: `handle-09`\n  - Item 10: `handle-10`\n  - Item 11: `handle-11`\n  - Item 12: `handle-12`\n  - Item 13: `handle-13`\n  - Item 14: `handle-14`\n  - Item 15: `handle-15`\n  - Item 16: `handle-16`\n  - Item 17: `handle-17`\n  - Item 18: `handle-18`\n  - Item 19: `handle-19`\n  - Item 20: `handle-20`\n  - Item 21: `handle-21`\n  - Item 22: `handle-22`\n  - Item 23: `handle-23`\n  - Item 24: `handle-24`\n  - Item 25: `handle-25`\n  - Item 26: `handle-26`\n  - Item 27: `handle-27`\n  - Item 28: `handle-28`\n  - Item 29: `handle-29`\n  - Item 30: `handle-30`\n  - Item 31: `handle-31`\n  - Item 32: `handle-32`\n  - Item 33: `handle-33`",
+      "src": {
+        "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Unpinned old branch: `feat/very-old-00`",
+        "persisted": null,
+        "formatted": "",
+        "todos": []
+      },
+      "out": "## Active work\n- **Original request:** verify pinned handle\n- **Done:** None recorded.\n- **In progress:** watching `~/dev/wt/alma-pin-me`\n- **Not done (priority order):** Not recorded by the summarizer: re-read the original request and the archive, and check what is still missing before acting.\n- **Promised, not yet delivered:** None recorded.\n- **Waiting on:** None recorded.\n- **First next action:** Re-read the original request, check what is already done, then continue with the first unfinished item. Do not start over.\n- **Hard facts (verbatim):**\n  - Pinned worktree: `~/dev/wt/alma-pin-me` (port `23099`)\n  - Item 5: `handle-05`\n  - Item 6: `handle-06`\n  - Item 7: `handle-07`\n  - Item 8: `handle-08`\n  - Item 9: `handle-09`\n  - Item 10: `handle-10`\n  - Item 11: `handle-11`\n  - Item 12: `handle-12`\n  - Item 13: `handle-13`\n  - Item 14: `handle-14`\n  - Item 15: `handle-15`\n  - Item 16: `handle-16`\n  - Item 17: `handle-17`\n  - Item 18: `handle-18`\n  - Item 19: `handle-19`\n  - Item 20: `handle-20`\n  - Item 21: `handle-21`\n  - Item 22: `handle-22`\n  - Item 23: `handle-23`\n  - Item 24: `handle-24`\n  - Item 25: `handle-25`\n  - Item 26: `handle-26`\n  - Item 27: `handle-27`\n  - Item 28: `handle-28`\n  - Item 29: `handle-29`\n  - Item 30: `handle-30`\n  - Item 31: `handle-31`\n  - Item 32: `handle-32`\n  - Item 33: `handle-33`"
     }
   ],
   "facts": [

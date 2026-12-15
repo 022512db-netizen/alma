@@ -28,7 +28,16 @@ vi.mock('./remote/workspaceFs', () => ({
 
 import { compactContext, compactModelMessages, fallbackCompaction } from './context-compactor';
 import { buildEffectiveMessages } from './compaction-view';
-import { compactionArchiveRoot, localCompactionArchivePath, parseArchiveRefs, renderCompactionArchive, MAX_ARCHIVE_VALUE_CHARS } from './compaction-archive';
+import {
+    compactionArchiveRoot,
+    localCompactionArchivePath,
+    MAX_ARCHIVE_VALUE_CHARS,
+    MAX_RENDERED_ARCHIVE_REFS,
+    parseArchiveRefs,
+    renderArchiveBlock,
+    renderCompactionArchive,
+    withArchiveBlock,
+} from './compaction-archive';
 import { readTool } from './tools/read';
 import { runWithWorkspace } from './tools/utils';
 
@@ -201,5 +210,24 @@ describe('compaction archive', () => {
             'ssh-host'
         )) as { content?: string };
         expect(JSON.stringify(read)).toContain('Compaction archive #1');
+    });
+
+    it('caps rendered archive refs to the latest MAX_RENDERED_ARCHIVE_REFS entries', () => {
+        const makeRef = (n: number) => ({ path: `/tmp/archives/thread-1/${String(n).padStart(4, '0')}-t.md`, messageCount: n + 1 });
+        const exact = Array.from({ length: MAX_RENDERED_ARCHIVE_REFS }, (_, i) => makeRef(i + 1));
+        const exactBlock = renderArchiveBlock(exact);
+        expect(exactBlock).toContain(`(${MAX_RENDERED_ARCHIVE_REFS} files, oldest first; each covers one compaction)`);
+        expect(parseArchiveRefs(exactBlock)).toEqual(exact);
+
+        const many = Array.from({ length: MAX_RENDERED_ARCHIVE_REFS + 4 }, (_, i) => makeRef(i + 1));
+        const capped = withArchiveBlock('## Active work\n- **Original request:** keep going', many);
+        const shown = many.slice(-MAX_RENDERED_ARCHIVE_REFS);
+        expect(capped).toContain(
+            `showing the latest ${MAX_RENDERED_ARCHIVE_REFS} files, oldest first; earlier archives live in \`/tmp/archives/thread-1\` and are linked from \`${shown[0].path}\``
+        );
+        expect(capped).not.toContain(many[0].path);
+        expect(capped).toContain(`- \`${shown[shown.length - 1].path}\` (${shown[shown.length - 1].messageCount} messages) — latest`);
+        expect(capped).toContain(`Start with \`${shown[shown.length - 1].path}\`.`);
+        expect(parseArchiveRefs(capped)).toEqual(shown);
     });
 });

@@ -228,14 +228,15 @@ func gapFactLine(it GapItem) string {
 // the items ExtractHardFacts finds in either text, unjudged — not the
 // previous summary's Hard facts, which FinalizeSummary puts back.
 func GapBackstop(items []GapItem, transcript, previousSummary string) []string {
-	found := append(ExtractHardFacts(previousSummary), ExtractHardFacts(transcript)...)
+	prevActive := StripActiveWorkDone(previousSummary)
+	found := append(ExtractHardFacts(prevActive), ExtractHardFacts(transcript)...)
 	carriedOver := ""
 	if p := parseActiveWork(previousSummary); p != nil {
 		carriedOver = p.fields.v[awFacts]
 	}
 	var out []string
 	for _, it := range items {
-		if it.Kind != "id" || strings.Contains(carriedOver, it.Value) {
+		if it.Kind != "id" || strings.Contains(carriedOver, it.Value) || IsFinishedFactLine(it.Line) {
 			continue
 		}
 		for _, f := range found {
@@ -260,12 +261,15 @@ func GapCandidates(transcript, note, previousSummary string) []GapItem {
 			openWork += prev.fields.v[k] + "\n"
 		}
 	}
+	// Skip previousSummary's Done field so already-completed handles retired in an
+	// earlier round are not re-audited back into Hard facts (Discord: iamguantik).
+	prevActive := StripActiveWorkDone(previousSummary)
 	item := func(value, line string) GapItem {
 		return GapItem{Kind: "id", Value: value, Line: line, Abbreviated: abbreviated(value, note), Open: strings.Contains(openWork, value)}
 	}
 	var all []Identifier
-	if previousSummary != "" {
-		all = append(all, ExtractIdentifiers(previousSummary, MaxIdentifiers)...)
+	if prevActive != "" {
+		all = append(all, ExtractIdentifiers(prevActive, MaxIdentifiers)...)
 	}
 	all = append(all, ExtractIdentifiers(transcript, MaxIdentifiers)...)
 	for _, i := range all {
@@ -275,7 +279,7 @@ func GapCandidates(transcript, note, previousSummary string) []GapItem {
 		listed[i.Value] = true
 		ids = append(ids, item(i.Value, i.Line))
 	}
-	for _, text := range []string{previousSummary, transcript} {
+	for _, text := range []string{prevActive, transcript} {
 		for _, f := range ExtractHardFacts(text) {
 			// Part of an item already listed (a run id of its URL, a folder
 			// of a path): that item carries it.

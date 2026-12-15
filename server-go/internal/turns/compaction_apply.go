@@ -435,19 +435,24 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		failure = "Generated summary is empty"
 	}
 	if failure == "" {
-		summary = checkpointShape(summary, pl.previousSummary)
-		summary = pl.active.Complete(summary, pl.previousSummary, pl.fullFormatted)
-		summary = compaction.WithArchiveBlock(summary, refs)
-		list, omitted, total, err := build(summary)
+		trim, err := modelCheckpointTrimmer(pl.toKeep, refs, pl.objective, pl.originalTokenCount, pl.target, estimate)
 		if err != nil {
 			failure = "estimate"
 		} else {
-			fitted, compactT = list, total
-			images := ""
-			if omitted > 0 {
-				images = " and omitted " + strconv.Itoa(omitted) + " oversized inline image(s)"
+			summary = checkpointShape(summary, pl.previousSummary, pl.fullFormatted)
+			summary = pl.active.CompleteWithTrim(summary, pl.previousSummary, pl.fullFormatted, trim)
+			summary = compaction.WithArchiveBlock(summary, refs)
+			list, omitted, total, err := build(summary)
+			if err != nil {
+				failure = "estimate"
+			} else {
+				fitted, compactT = list, total
+				images := ""
+				if omitted > 0 {
+					images = " and omitted " + strconv.Itoa(omitted) + " oversized inline image(s)"
+				}
+				progress("completed", "Compacted "+strconv.Itoa(len(pl.toCompact))+" messages"+images)
 			}
-			progress("completed", "Compacted "+strconv.Itoa(len(pl.toCompact))+" messages"+images)
 		}
 	}
 	if failure != "" {

@@ -1,8 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { streamText } from 'ai';
 import type { ModelMessage, UIMessage } from 'ai';
-import { estimateMessageTokens } from './token-counter';
-import { SUMMARY_SECTIONS } from './compaction-checkpoint';
+import { estimateMessageTokens, estimateTokensFromText } from './token-counter';
+import { parseActiveWork } from './active-work';
+import { MAX_RENDERED_ARCHIVE_REFS, parseArchiveRefs, stripArchiveBlocks } from './compaction-archive';
+import {
+    checkpointTokenCap,
+    MAX_CONSTRAINTS_CHARS,
+    MAX_CONSTRAINTS_LINES,
+    MAX_HARD_FACTS_CHARS,
+    MAX_HARD_FACTS_LINES,
+    SUMMARY_SECTIONS,
+} from './compaction-checkpoint';
 
 import {
     capSummaryInput,
@@ -1014,7 +1026,11 @@ describe('compactContext — summarizer output limit', () => {
 
     it('keeps the summary and the pattern-found facts when the gap answer is not one or the gap call fails', async () => {
         const note = '## Active work\n- **Original request:** Ship it.\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone';
-        const messages = [userMsg('u1', '端口 `23017` 给 e2e 专用，分支 `x-v2`\nTestFlight build 202611291530 等审核'), giantAssistant('a1', 3), userMsg('u2', 'next')];
+        const messages = [
+            userMsg('u1', '端口 `23017` 给 e2e 专用，分支 `x-v2`\nTestFlight build 202611291530 等审核'),
+            giantAssistant('a1', 3),
+            userMsg('u2', 'next'),
+        ];
         streamTextMock.mockImplementationOnce(() => mockSummary(note)).mockImplementationOnce(() => mockSummary('K1 D'));
         const unusable = (await compactContext(messages, '', { targetTokenLimit: 100_000, keepRecentMessages: 1, model: {} as never })).summary;
         streamTextMock.mockReset();
@@ -1268,7 +1284,13 @@ describe('getClearingAwareKeepIndex (Discord: Chicring)', () => {
             for (let k = 0; k < 3; k++) {
                 parts.push(
                     { type: 'step-start' },
-                    { type: 'tool-Bash', toolCallId: `t${t}c${k}`, state: 'output-available', input: { command: 'cat' }, output: String.fromCharCode(97 + k).repeat(40_000) }
+                    {
+                        type: 'tool-Bash',
+                        toolCallId: `t${t}c${k}`,
+                        state: 'output-available',
+                        input: { command: 'cat' },
+                        output: String.fromCharCode(97 + k).repeat(40_000),
+                    }
                 );
             }
             parts.push({ type: 'text', text: `done ${t}` });
@@ -1291,5 +1313,189 @@ describe('getClearingAwareKeepIndex (Discord: Chicring)', () => {
         const msgs = toolHeavyThread(6);
         expect(getClearingAwareKeepIndex(msgs, 4, 100_000, undefined)).toEqual({ index: getBudgetAwareKeepIndex(msgs, 4, 100_000), cleared: false });
         expect(getClearingAwareKeepIndex(msgs, 4, 1_000_000, 'thread-1')).toEqual({ index: getKeepIndexByTurns(msgs, 4), cleared: false });
+    });
+});
+
+describe('bounded compaction growth and budget trimming (Discord: iamguantik)', () => {
+    let prevHome: string | undefined;
+    let tempHome: string | null = null;
+
+    beforeEach(() => {
+        streamTextMock.mockReset();
+        prevHome = process.env.HOME;
+        tempHome = null;
+    });
+
+    afterEach(() => {
+        if (tempHome) {
+            process.env.HOME = prevHome;
+            fs.rmSync(tempHome, { recursive: true, force: true });
+            tempHome = null;
+        }
+    });
+
+    const bloatedCheckpoint = (opts?: { activeBranch?: string; constraint?: string }) => {
+        const branch = opts?.activeBranch ?? 'feat/compact-budget';
+        const constraint = opts?.constraint ?? '"始终用中文回复，不要省略硬事实"';
+        const contextTopics = Array.from(
+            { length: 45 },
+            (_, i) => `### Topic ${i}\n- Detailed background note ${i}: ${'verbose architectural context '.repeat(35)}`
+        ).join('\n\n');
+        const decisions = Array.from({ length: 25 }, (_, i) => `- Decision ${i} — historical rationale ${'explained in length '.repeat(12)}`).join('\n');
+        return [
+            '## Active work',
+            '- **Original request:** "fix compaction growth"',
+            '- **Done:**',
+            '  - Verified initial reproduction',
+            `- **In progress:** validating branch \`${branch}\``,
+            '- **Not done (priority order):**',
+            '  1. P0 finish Go parity tests',
+            '- **Promised, not yet delivered:** None',
+            '- **Waiting on:** None',
+            '- **First next action:** `pnpm exec vitest run electron/context-compactor.test.ts`',
+            '- **Hard facts (verbatim):**',
+            `  - Branch: \`${branch}\``,
+            '  - Worktree: `~/dev/wt/alma-compact-growth`',
+            '',
+            '## Constraints',
+            `- ${constraint}`,
+            '',
+            '## Decisions',
+            decisions,
+            '',
+            '## Context',
+            contextTopics,
+        ].join('\n');
+    };
+
+    it('trims an oversized checkpoint in compactContext so compaction shrinks tokens while keeping Active work and Constraints', async () => {
+        streamTextMock.mockImplementation(() => mockSummary(bloatedCheckpoint()));
+        const messages: UIMessage[] = [
+            userMsg('u1', `Old context turn 1: ${'long debugging output '.repeat(260)}`),
+            asUIMessage({ id: 'a1', role: 'assistant', parts: [{ type: 'text', text: `Reply 1: ${'analysis details '.repeat(260)}` }] }),
+            userMsg('u2', `Old context turn 2: ${'more logs '.repeat(260)}`),
+            asUIMessage({ id: 'a2', role: 'assistant', parts: [{ type: 'text', text: `Reply 2: ${'findings '.repeat(260)}` }] }),
+            userMsg('u3', 'Continue verifying feat/compact-budget'),
+            asUIMessage({ id: 'a3', role: 'assistant', parts: [{ type: 'text', text: 'On it.' }] }),
+        ];
+        const target = 12_000;
+        const result = await compactContext(messages, 'system', { targetTokenLimit: target, keepRecentMessages: 1, model: {} as never });
+
+        expect(result.success).toBe(true);
+        expect(result.compactedTokenCount).toBeLessThan(result.originalTokenCount);
+        expect(estimateTokensFromText(stripArchiveBlocks(result.summary))).toBeLessThanOrEqual(checkpointTokenCap(target));
+        expect(result.summary).toContain('feat/compact-budget');
+        expect(result.summary).toContain('~/dev/wt/alma-compact-growth');
+        expect(result.summary).toContain('"始终用中文回复，不要省略硬事实"');
+        expect(result.summary).not.toContain('### Topic 0');
+    });
+
+    it('trims an oversized checkpoint in compactModelMessages so mid-turn compaction stays bounded', async () => {
+        streamTextMock.mockImplementation(() => mockSummary(bloatedCheckpoint()));
+        const messages: ModelMessage[] = [
+            { role: 'user', content: `Old ask 1: ${'long log payload '.repeat(260)}` },
+            { role: 'assistant', content: `Old reply 1: ${'investigation '.repeat(260)}` },
+            { role: 'user', content: `Old ask 2: ${'trace output '.repeat(260)}` },
+            { role: 'assistant', content: `Old reply 2: ${'summary notes '.repeat(260)}` },
+            { role: 'user', content: 'Keep going on feat/compact-budget' },
+            { role: 'assistant', content: 'Checking tests.' },
+        ];
+        const target = 12_000;
+        const result = await compactModelMessages(messages, 'system', { targetTokenLimit: target, keepRecentMessages: 1, model: {} as never });
+
+        expect(result).not.toBeNull();
+        expect(result!.compactedTokenCount).toBeLessThan(result!.originalTokenCount);
+        expect(estimateTokensFromText(stripArchiveBlocks(result!.summary))).toBeLessThanOrEqual(checkpointTokenCap(target));
+        expect(result!.summary).toContain('feat/compact-budget');
+        expect(result!.summary).toContain('"始终用中文回复，不要省略硬事实"');
+        expect(result!.summary).not.toContain('### Topic 0');
+    });
+
+    it('keeps Hard facts, Constraints, archive refs, and total size bounded across 14 repeated compactions', async () => {
+        tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-growth-test-'));
+        process.env.HOME = tempHome;
+        const threadId = 'thread-growth-14';
+        const target = 16_000;
+        let currentMessages: UIMessage[] = [];
+        let lastSummary = '';
+
+        for (let round = 1; round <= 14; round++) {
+            const retiredBranch = round > 1 ? `feat/round-${String(round - 1).padStart(2, '0')}` : null;
+            const liveBranch = `feat/round-${String(round).padStart(2, '0')}`;
+            const roundFacts = Array.from({ length: 4 }, (_, k) => `  - R${round} handle ${k}: \`id-r${String(round).padStart(2, '0')}-k${k}\``);
+            const roundConstraints = Array.from({ length: 3 }, (_, k) => `- "必须遵守第 ${round} 轮规则 ${k}，不得跳过检查"`);
+            const summaryBody = [
+                '## Active work',
+                '- **Original request:** "keep long threads bounded"',
+                retiredBranch ? `- **Done:** Merged and retired \`${retiredBranch}\`` : '- **Done:** None',
+                `- **In progress:** testing \`${liveBranch}\``,
+                '- **Not done (priority order):**',
+                `  1. P0 finish \`${liveBranch}\``,
+                '- **Promised, not yet delivered:** None',
+                '- **Waiting on:** None',
+                `- **First next action:** run tests for \`${liveBranch}\``,
+                '- **Hard facts (verbatim):**',
+                `  - Active branch: \`${liveBranch}\``,
+                ...roundFacts,
+                '',
+                '## Constraints',
+                ...roundConstraints,
+                '',
+                '## Decisions',
+                `- Decision round ${round} — keep summary concise`,
+                '',
+                '## Context',
+                `### Round ${round}`,
+                `- Notes for round ${round}: ${'context detail '.repeat(25)}`,
+            ].join('\n');
+
+            // First call returns the summary; any gap-pass call drops all extra candidates cleanly.
+            let callCount = 0;
+            streamTextMock.mockImplementation(() => {
+                callCount++;
+                if (callCount === 1) return mockSummary(summaryBody);
+                return mockSummary('1: drop — already covered');
+            });
+
+            const newTurns: UIMessage[] = [
+                userMsg(`u-${round}-a`, `Round ${round} work on ${liveBranch}: ${'transcript padding '.repeat(120)}`),
+                asUIMessage({ id: `a-${round}-a`, role: 'assistant', parts: [{ type: 'text', text: `Completed step ${round}: ${'output '.repeat(120)}` }] }),
+                userMsg(`u-${round}-b`, `Keep working on ${liveBranch}`),
+                asUIMessage({ id: `a-${round}-b`, role: 'assistant', parts: [{ type: 'text', text: `Still on ${liveBranch}.` }] }),
+            ];
+            const input = currentMessages.length ? [...currentMessages, ...newTurns] : newTurns;
+            const res = await compactContext(input, 'system', {
+                targetTokenLimit: target,
+                keepRecentMessages: 1,
+                model: {} as never,
+                archiveThreadId: threadId,
+            });
+            expect(res.success).toBe(true);
+            lastSummary = res.summary;
+            currentMessages = res.compactedMessages;
+
+            const refs = parseArchiveRefs(lastSummary);
+            expect(refs.length).toBe(Math.min(round, MAX_RENDERED_ARCHIVE_REFS));
+
+            const body = stripArchiveBlocks(lastSummary);
+            expect(estimateTokensFromText(body)).toBeLessThanOrEqual(checkpointTokenCap(target));
+
+            const aw = parseActiveWork(body);
+            expect(aw).not.toBeNull();
+            const factLines = (aw!.fields.facts ?? '').split('\n').filter(Boolean);
+            expect(factLines.length).toBeLessThanOrEqual(MAX_HARD_FACTS_LINES);
+            expect((aw!.fields.facts ?? '').length).toBeLessThanOrEqual(MAX_HARD_FACTS_CHARS);
+            expect(aw!.fields.facts).toContain(liveBranch);
+            if (retiredBranch) expect(aw!.fields.facts).not.toContain(retiredBranch);
+
+            const constraintsMatch = body.match(/## Constraints\n([\s\S]*?)\n\n## Decisions/);
+            expect(constraintsMatch).not.toBeNull();
+            const constraintLines = constraintsMatch![1].split('\n').filter(l => l.trim() !== '');
+            expect(constraintLines.length).toBeLessThanOrEqual(MAX_CONSTRAINTS_LINES);
+            expect(constraintsMatch![1].length).toBeLessThanOrEqual(MAX_CONSTRAINTS_CHARS);
+        }
+
+        // After 14 rounds, archive block shows the latest 10 with pointer to earlier files.
+        expect(lastSummary).toContain(`showing the latest ${MAX_RENDERED_ARCHIVE_REFS} files, oldest first`);
     });
 });

@@ -46,6 +46,26 @@ describe('gap pass', () => {
         expect(gapBackstop(items, transcript, null)).toEqual(['`202611291530` — Uploaded build 202611291530 to TestFlight.']);
     });
 
+    it('gapBackstop skips finished fact lines and Done-only items from previousSummary', () => {
+        const previous = [
+            '## Active work',
+            '- **Done:**',
+            '  - Merged branch `feat/old-done` (commit `deadbeef1`)',
+            '- **In progress:** testing `feat/open-live`',
+            '- **Hard facts (verbatim):**',
+            '  - Branch: `feat/open-live`',
+        ].join('\n');
+        const transcript = [
+            'ASSISTANT:',
+            'Branch `feat/merged-now` merged into main and closed.',
+            'Uploaded build 202611291530 to TestFlight for verification.',
+        ].join('\n');
+        const items = gapCandidates(transcript, '## Active work\n- **In progress:** verifying build', previous);
+        expect(items.map(i => i.value)).not.toContain('feat/old-done');
+        expect(items.map(i => i.value)).not.toContain('deadbeef1');
+        expect(gapBackstop(items, transcript, previous)).toEqual(['`202611291530` — Uploaded build 202611291530 to TestFlight for verification.']);
+    });
+
     it('keeps only the latest user lines', () => {
         const transcript = ['USER:', ...Array.from({ length: MAX_GAP_RULES + 5 }, (_, i) => `rule number ${i}`)].join('\n');
         const rules = gapCandidates(transcript, '', null);

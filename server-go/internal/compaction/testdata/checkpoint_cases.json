@@ -162,5 +162,41 @@
   "previous": "",
   "want": "## Active work\n- **Original request:** 多条并行，最新几条原文：\n  - \"这两个应该 merge 在一起，不管是功能还是这个按钮。\"（2026-11-29 19:57）\n- **In progress:** 合并翻译按钮\n- **Hard facts:**\n  - \"e2e 专用的 alma-server 固定在端口 `23017`\" (2026-11-26)\n\n## Constraints\n- \"以后发版之前先在 mac2 上跑一遍 e2e\" (2026-11-26)\n- \"回复用户时用中文\" (2026-11-29)\n\n## Decisions\n- 翻译按钮并进 quote 菜单 — 用户要求两者合一\n\n## Context\n### 端口\n- 示例：\n  ```\n  - \"回复用户时用中文\" (2026-11-29)\n  ```\n- \"回复用户时用中文\"：\n  - 包括 commit 说明之外的所有汇报",
   "restored": 0
+ },
+ {
+  "name": "finished hard facts are not resurrected, but status words inside code spans or paths and still-open lines stay alive",
+  "summary": "## Active work\n- **Original request:** Fix compaction\n- **Done:** None\n- **In progress:** Working on new branch\n- **Hard facts (verbatim):**\n  - Branch: `feat/new-task`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - PR #401 (`feat/old-fix`) — merged and cleaned up\n  - Branch `fix/done-cn` — 已合并到 main\n  - Worktree: `~/dev/wt/alma-closed-tab`\n  - Branch `feat/still-open` — merged earlier draft, still pending review\n  - Branch `feat/no-longer` — no longer pending, merged\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Original request:** Fix compaction\n- **Done:** None\n- **In progress:** Working on new branch\n- **Hard facts (verbatim):**\n  - Branch: `feat/new-task`\n  - Worktree: `~/dev/wt/alma-closed-tab`\n  - Branch `feat/still-open` — merged earlier draft, still pending review\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 2
+ },
+ {
+  "name": "hard facts retired in Done (with supporting commit hash) are not resurrected, while independent open handles, dual commits, live-handle commits and prefix collisions stay alive",
+  "summary": "## Active work\n- **Original request:** Ship fixes\n- **Done:**\n  - Merged PR #1234 and removed `~/dev/wt/alma-done`\n  - Phase 1 complete on `feat/live-branch`\n  - Cherry-picked `a1b2c3d`\n- **In progress:** Phase 2 on `feat/live-branch`\n- **Hard facts (verbatim):**\n  - Active branch: `feat/live-branch`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - PR #1234 (commit `9f8e7d6`)\n  - PR #123 (commit `5e4d3c2`)\n  - Worktrees: `~/dev/wt/alma-done`, `~/dev/wt/alma-still-open`\n  - Commits: `a1b2c3d`, `b2c3d4e`\n  - Pending commit `deadbee` on `feat/live-branch`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Original request:** Ship fixes\n- **Done:**\n  - Merged PR #1234 and removed `~/dev/wt/alma-done`\n  - Phase 1 complete on `feat/live-branch`\n  - Cherry-picked `a1b2c3d`\n- **In progress:** Phase 2 on `feat/live-branch`\n- **Hard facts (verbatim):**\n  - Active branch: `feat/live-branch`\n  - PR #123 (commit `5e4d3c2`)\n  - Worktrees: `~/dev/wt/alma-done`, `~/dev/wt/alma-still-open`\n  - Commits: `a1b2c3d`, `b2c3d4e`\n  - Pending commit `deadbee` on `feat/live-branch`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 4
+ },
+ {
+  "name": "transcript narrative retires a handle only on its latest mention and ignores tool lines and persisted reminders",
+  "summary": "## Active work\n- **Original request:** Clean up worktrees\n- **Done:** None\n- **In progress:** Checking remaining branches\n- **Hard facts (verbatim):**\n  - Active: `feat/current`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Worktree: `~/dev/wt/alma-retired-in-chat`\n  - Worktree: `~/dev/wt/alma-reopened`\n  - Worktree: `~/dev/wt/alma-tool-only`\n  - Worktree: `~/dev/wt/alma-reminder-only`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "transcript": "<persisted-active-work>\n- Worktree: `~/dev/wt/alma-reminder-only` merged\n</persisted-active-work>\nASSISTANT:\nDeleted `~/dev/wt/alma-retired-in-chat` after merging.\nMerged `~/dev/wt/alma-reopened`.\n[Tool: Bash]\n  call: echo \"merged ~/dev/wt/alma-tool-only\"\n  result: ~/dev/wt/alma-tool-only deleted\nUSER:\nActually reopen `~/dev/wt/alma-reopened` — still pending a follow-up.",
+  "want": "## Active work\n- **Original request:** Clean up worktrees\n- **Done:** None\n- **In progress:** Checking remaining branches\n- **Hard facts (verbatim):**\n  - Active: `feat/current`\n  - Worktree: `~/dev/wt/alma-reopened`\n  - Worktree: `~/dev/wt/alma-tool-only`\n  - Worktree: `~/dev/wt/alma-reminder-only`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 3
+ },
+ {
+  "name": "multi-line label consolidation supersedes non-open stale values when a brand-new matching-shape or hex value arrives, while keeping open lines",
+  "summary": "## Active work\n- **Hard facts (verbatim):**\n  - Release: `0.4.1295`\n  - Commit: `12ab34cd`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Release: `0.4.1285`\n  - Release: `0.4.1289` (still pending verification)\n  - Commit: `a1b2c3d4`\n  - Commit: `9f8e7d6c`\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - Release: `0.4.1295`\n  - Commit: `12ab34cd`\n  - Release: `0.4.1289` (still pending verification)\n\n## Constraints\nNone\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 1
+ },
+ {
+  "name": "near-duplicate Constraints and Hard facts are consolidated without merging opposite negations, distinct backtick spans or distinct atoms",
+  "summary": "## Active work\n- **Hard facts (verbatim):**\n  - e2e server: `127.0.0.1:23017`\n  - Active pane: `w1:p20`\n\n## Constraints\n- \"Always run pnpm instead of npm for workspace builds\" (2026-12-01)\n- \"e2e server must listen on `23017` only\"\n- \"Never push directly to prod branch\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "previous": "## Active work\n- **Hard facts (verbatim):**\n  - Port `23017`\n  - Debug port `23018`\n\n## Constraints\n- \"Always run pnpm instead of npm for workspace builds.\" (2026-11-20)\n- \"e2e server must listen on `23018` only\"\n- \"Always push directly to prod branch\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "want": "## Active work\n- **Hard facts (verbatim):**\n  - e2e server: `127.0.0.1:23017`\n  - Active pane: `w1:p20`\n  - Debug port `23018`\n\n## Constraints\n- \"Always run pnpm instead of npm for workspace builds\" (2026-12-01)\n- \"e2e server must listen on `23017` only\"\n- \"Never push directly to prod branch\"\n- \"e2e server must listen on `23018` only\"\n- \"Always push directly to prod branch\"\n\n## Decisions\nNone\n\n## Context\nNone",
+  "restored": 3
  }
 ]

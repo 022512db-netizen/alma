@@ -678,6 +678,90 @@ func continuationModelMessage(objective, summary string) *jsonx.Object {
 	return o
 }
 
+// hasOmittableToolResultImage mirrors context-compactor.ts hasOmittableToolResultImage.
+func hasOmittableToolResultImage(msgs []any) bool {
+	for _, m := range msgs {
+		o, ok := jsonx.AsObject(m)
+		if !ok {
+			continue
+		}
+		content, isArr := o.Val("content").([]any)
+		if !isArr {
+			continue
+		}
+		for _, part := range content {
+			p, ok := jsonx.AsObject(part)
+			if !ok || p.Val("type") != "tool-result" {
+				continue
+			}
+			output := orUndefined(p, "output", "result")
+			out, ok := output.(*jsonx.Object)
+			if !ok {
+				continue
+			}
+			if vals, isArr := out.Val("value").([]any); out.Val("type") == "content" && isArr {
+				for _, item := range vals {
+					io, ok := jsonx.AsObject(item)
+					if !ok {
+						continue
+					}
+					if t := io.Val("type"); t == "file" || t == "image" || t == "image-data" {
+						return true
+					}
+				}
+			}
+			if _, ok := out.Val("image_base64").(string); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// modelCheckpointTrimmer returns the TrimCheckpointForBudget callback used by
+// compactModelMessages (both compaction_apply.go and task_local_compact.go).
+func modelCheckpointTrimmer(toKeep []any, refs []compaction.ArchiveRef, objective string, originalTokenCount int, target float64, estimate func(any) (int, error)) (func(string) string, error) {
+	sanitizedKept := sanitizeForCompactionOutput(toKeep)
+	keptTokens := 0
+	for _, m := range sanitizedKept {
+		t, err := estimate(m)
+		if err != nil {
+			return nil, err
+		}
+		keptTokens += t
+	}
+	keptHasImages := hasOmittableToolResultImage(sanitizedKept)
+	return func(ensured string) string {
+		return compaction.TrimCheckpointForBudget(ensured, compaction.TrimCheckpointForBudgetOpts{
+			BodyTokens: estimateTextTokens,
+			TotalTokens: func(candidate string) int {
+				withArchives := compaction.WithArchiveBlock(candidate, refs)
+				sumMsg := summaryModelMessage(withArchives)
+				contMsg := continuationModelMessage(objective, withArchives)
+				st, err1 := estimate(sumMsg)
+				ct, err2 := estimate(contMsg)
+				if err1 != nil || err2 != nil {
+					return originalTokenCount
+				}
+				base := st + ct + keptTokens
+				if !keptHasImages || float64(base) <= target {
+					return base
+				}
+				list := make([]any, 0, len(sanitizedKept)+2)
+				list = append(list, sumMsg, contMsg)
+				list = append(list, sanitizedKept...)
+				_, _, total, err := fitToolResultImages(list, target, estimate)
+				if err != nil {
+					return base
+				}
+				return total
+			},
+			OriginalTokenCount: originalTokenCount,
+			TargetTokenLimit:   target,
+		})
+	}, nil
+}
+
 // sanitizeForCompactionOutput is sanitizeModelMessagesForCompactionOutput.
 func sanitizeForCompactionOutput(msgs []any) []any {
 	out := make([]any, len(msgs))
