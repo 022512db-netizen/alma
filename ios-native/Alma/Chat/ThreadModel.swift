@@ -107,6 +107,10 @@ final class ThreadModel {
     /// The message the composer is replying to (Telegram-style); the
     /// composer takes it when it sends (`takeReply`).
     private(set) var replying: ReplyTo?
+    /// Monotonic token incremented whenever `beginReply` or `beginQuote` runs,
+    /// so the composer focuses and pops the keyboard even when re-replying to
+    /// the same message after the keyboard was dismissed.
+    private(set) var replyFocusToken = 0
     /// A reply's quote was tapped: ChatView scrolls to the original and
     /// flashes it. The token lets the same quote be tapped twice.
     /// `cite`: the jump is a cite's, which marks its passage at the source.
@@ -1219,6 +1223,7 @@ final class ThreadModel {
     func beginReply(_ m: ChatMessage, text: String) {
         guard editing == nil, let reply = ReplyTo(replyingTo: m, text: text) else { return }
         replying = reply
+        replyFocusToken &+= 1
     }
 
     /// Quote a passage the reader selected in `m`, whose text as shown
@@ -1229,6 +1234,7 @@ final class ThreadModel {
         guard editing == nil, var reply = ReplyTo(replyingTo: m, text: text) else { return }
         reply.cite = Cite(quoting: text, in: shown, selected: selected, messageId: m.id, threadId: m.threadId)
         replying = reply
+        replyFocusToken &+= 1
     }
 
     func cancelReply() { replying = nil }

@@ -1315,7 +1315,9 @@ struct ChatView: View {
                                 scrollMemo.noteUserInteraction()
                             }
                             if pinToBubble { pinToBubble = false }
-                            if value.translation.height > 0, follow { withAnimation(Motion.snappy) { follow = false } }
+                            if value.translation.height > 0, value.translation.height > abs(value.translation.width), follow {
+                                withAnimation(Motion.snappy) { follow = false }
+                            }
                         }
                         .onEnded { _ in
                             // On iOS 18+, `onScrollDrag` owns the full

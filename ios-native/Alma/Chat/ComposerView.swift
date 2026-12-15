@@ -814,9 +814,10 @@ struct ComposerView: View {
             attachments = refill.files.map(Self.attachment) + attachments
             requestFocus()
         }
-        .onChange(of: model.replying) { old, new in
-            // Picking Reply puts the cursor in the field, as in Messages.
-            if new != nil, new != old { requestFocus() }
+        .onChange(of: model.replyFocusToken) { _, _ in
+            // Picking or swiping Reply puts the cursor in the field and pops
+            // the keyboard, even when re-replying to the same message.
+            if model.replying != nil { requestFocus() }
         }
         .onChange(of: editing) { _, now in
             if !now { closeTrigger() }

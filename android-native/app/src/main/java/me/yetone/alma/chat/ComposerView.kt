@@ -1207,9 +1207,14 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         runCatching { focusRequester.requestFocus() }
     }
 
-    // Replying puts the cursor in the field.
-    LaunchedEffect(model.replying) {
-        if (model.replying != null) runCatching { focusRequester.requestFocus() }
+    // Replying puts the cursor in the field and opens the soft keyboard,
+    // even when re-replying to the same message or when the field kept focus
+    // after the user dismissed the keyboard.
+    LaunchedEffect(model.replyFocusToken) {
+        if (model.replyFocusToken > 0 && model.replying != null) {
+            runCatching { focusRequester.requestFocus() }
+            softKeyboard?.show()
+        }
     }
 
     // MARK: layout

@@ -447,8 +447,22 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         else if (unsent) addAll(deleteMenuItems { thread!!.discardUnsent() })
     }
 
+    val canSwipeReply = SwipeReplyMetrics.canReply(
+        hasThread = thread != null,
+        isOptimistic = message.isOptimistic,
+        isStreaming = false,
+        isEditing = thread?.editing != null,
+        role = message.role,
+        replyText = parsed.plain,
+    )
+
+    SwipeToReply(
+        enabled = canSwipeReply,
+        onReply = { thread?.beginReply(message, parsed.plain) },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+    ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).contextMenuAnchor(anchor).longPressMenu { menu = true },
+        Modifier.fillMaxWidth().contextMenuAnchor(anchor).longPressMenu { menu = true },
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.End,
     ) {
@@ -523,6 +537,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 TurnFoldButton(it, Modifier.offset(x = 2.dp))
             }
         }
+    }
     }
     if (menu) {
         MessageContextMenu(
@@ -1104,13 +1119,26 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
     val workOnly = MessageText.stripToolPlaceholderLines(message.plainText).isBlank() &&
         message.parts.none { it.kind == PartKind.File || it.widgetHTML != null }
 
+    val notice = PersonalNotice.from(message.metadata.raw["personal"])
+    val strippedReplyText = MessageText.stripToolPlaceholderLines(
+        if (notice == null) message.plainText else PersonalNoticeText.stripRunLink(message.plainText),
+    )
+    val canSwipeRow = SwipeReplyMetrics.canReply(
+        hasThread = thread != null,
+        isOptimistic = message.isOptimistic,
+        isStreaming = streaming,
+        isEditing = thread?.editing != null,
+        role = message.role,
+        replyText = strippedReplyText,
+    )
+
     val personalMenu = LocalPersonalChat.current
     val menuItems = buildList {
         if (personalMenu && quotable) add(MenuItem.Header(me.yetone.alma.personal.ReplyTime.label(message.createdAt)))
         if (thread != null && quotable && !workOnly) {
             add(MenuItem("Reply", "arrowshape.turn.up.left") {
                 Haptics.selection()
-                thread.beginReply(message, MessageText.stripToolPlaceholderLines(message.plainText))
+                thread.beginReply(message, if (personalMenu) menuText ?: strippedReplyText else strippedReplyText)
             })
             if (message.plainText.isNotEmpty()) add(quoteMenuItem { selecting = true })
         }
@@ -1151,27 +1179,40 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             val answer = answerStart(groups)
             // The compaction's seam opens the first group of the kept tail.
             val seamAt = cut?.let { c -> groups.firstOrNull { it.start >= c }?.id }
-            val notice = PersonalNotice.from(message.metadata.raw["personal"])
             if (notice != null && notice.isRoutineReply && !streaming) {
-                PersonalRoutineReply(notice, message.plainText, message.createdAt)
+                SwipeToReply(
+                    enabled = canSwipeRow,
+                    onReply = { thread?.beginReply(message, strippedReplyText) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    PersonalRoutineReply(notice, message.plainText, message.createdAt)
+                }
             } else if (LocalPersonalChat.current) {
-                PersonalBody(message, groups, answer, streaming)
+                PersonalBody(message, groups, answer, streaming, strippedReplyText, canSwipeRow)
                 compaction?.let { CompactionRow(it) }
             } else {
-                groups.forEach { group ->
-                    if (group.id == seamAt) compaction?.let { CompactionRow(it) }
-                    androidx.compose.runtime.key(group.id) {
-                        // A marker, not the row's key: the row keeps its
-                        // identity when a later tool call moves the answer on.
-                        Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
-                            GroupView(
-                                message, group, streaming, isLast = group.id == groups.lastOrNull()?.id,
-                                fold = segmentFold,
-                            )
+                SwipeToReply(
+                    enabled = canSwipeRow,
+                    onReply = { thread?.beginReply(message, strippedReplyText) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        groups.forEach { group ->
+                            if (group.id == seamAt) compaction?.let { CompactionRow(it) }
+                            androidx.compose.runtime.key(group.id) {
+                                // A marker, not the row's key: the row keeps its
+                                // identity when a later tool call moves the answer on.
+                                Box(if (group.id == answer) Modifier.answerAnchor(message.id) else Modifier) {
+                                    GroupView(
+                                        message, group, streaming, isLast = group.id == groups.lastOrNull()?.id,
+                                        fold = segmentFold,
+                                    )
+                                }
+                            }
                         }
+                        if (cut != null && seamAt == null) compaction?.let { CompactionRow(it) }
                     }
                 }
-                if (cut != null && seamAt == null) compaction?.let { CompactionRow(it) }
             }
             if (streaming && message.parts.isEmpty() && !LocalPersonalChat.current && thread?.retryStatus == null) {
                 ThinkingIndicator()
@@ -1267,6 +1308,17 @@ private fun withoutRepeats(groups: List<Group>): List<Group> {
     return out
 }
 
+/** The visible words one of Alma's personal-chat bubbles shows. */
+private fun personalBubbleText(message: ChatMessage, group: Group): String? = when (group) {
+    is Group.Text -> {
+        val raw = if (message.metadata.raw["personal"]?.get("type")?.string == null) group.p.text
+        else PersonalNoticeText.stripRunLink(group.p.text)
+        MessageText.stripToolPlaceholderLines(raw).takeIf { it.isNotBlank() }
+    }
+    is Group.Completion -> group.p.completionResult?.takeIf { it.isNotBlank() }
+    else -> null
+}
+
 /**
  * The messenger look: she texts, she doesn't show her work. Thinking and
  * tool calls never appear; a message appears whole once she has finished
@@ -1274,7 +1326,15 @@ private fun withoutRepeats(groups: List<Group>): List<Group> {
  * the turn ends she murmurs by her badge.
  */
 @Composable
-private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: String?, streaming: Boolean) {
+private fun PersonalBody(
+    message: ChatMessage,
+    groups: List<Group>,
+    answer: String?,
+    streaming: Boolean,
+    strippedReplyText: String,
+    canSwipeVoice: Boolean,
+) {
+    val thread = LocalThread.current
     val shown = withoutRepeats(sent(groups, streaming))
     // With a routine card under the reply, the last bubble stretches to the
     // same width so the two line up.
@@ -1299,7 +1359,13 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
                 transformOrigin = TransformOrigin(0f, 1f)
             },
         ) {
-            PersonalBubble { VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary) }
+            SwipeToReply(
+                enabled = canSwipeVoice,
+                onReply = { thread?.beginReply(message, strippedReplyText) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                PersonalBubble { VoiceCapsule(voice, Theme.Personal.ink, Theme.Personal.onPrimary) }
+            }
         }
     }
     shown.forEach { g ->
@@ -1317,14 +1383,29 @@ private fun PersonalBody(message: ChatMessage, groups: List<Group>, answer: Stri
                 },
             ) {
                 if (g is Group.Text || g is Group.Completion) {
-                    PersonalBubble(fill = g.id == lastText) {
-                        if (g.id == speakerAt && spoken != null) {
-                            Box(Modifier.widthIn(min = 64.dp)) {
-                                Box(Modifier.padding(bottom = 18.dp)) { GroupView(message, g, streaming, isLast = false) }
-                                SpeakButton(message.id, spoken, Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 6.dp))
+                    val words = personalBubbleText(message, g)
+                    val canSwipeBubble = SwipeReplyMetrics.canReply(
+                        hasThread = thread != null,
+                        isOptimistic = message.isOptimistic,
+                        isStreaming = streaming,
+                        isEditing = thread?.editing != null,
+                        role = message.role,
+                        replyText = words,
+                    )
+                    SwipeToReply(
+                        enabled = canSwipeBubble,
+                        onReply = { if (words != null) thread?.beginReply(message, words) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        PersonalBubble(fill = g.id == lastText) {
+                            if (g.id == speakerAt && spoken != null) {
+                                Box(Modifier.widthIn(min = 64.dp)) {
+                                    Box(Modifier.padding(bottom = 18.dp)) { GroupView(message, g, streaming, isLast = false) }
+                                    SpeakButton(message.id, spoken, Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 6.dp))
+                                }
+                            } else {
+                                GroupView(message, g, streaming, isLast = false)
                             }
-                        } else {
-                            GroupView(message, g, streaming, isLast = false)
                         }
                     }
                 } else {

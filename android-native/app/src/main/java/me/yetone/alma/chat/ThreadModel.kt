@@ -119,9 +119,32 @@ class ThreadModel private constructor(
 
     data class EditTarget(val id: String, val text: String, val replyTo: ReplyTo? = null)
     var editing by mutableStateOf<EditTarget?>(null); private set
+    /** Pure value-state for the composer's reply target and keyboard focus
+     *  trigger. Monotonic [focusToken] ensures the composer focuses and pops
+     *  the soft keyboard even when re-replying to the same message after the
+     *  keyboard was dismissed. */
+    data class ReplySelection(val replying: ReplyTo? = null, val focusToken: Int = 0) {
+        fun begin(message: ChatMessage, text: String, isEditing: Boolean): ReplySelection {
+            if (isEditing) return this
+            val next = ReplyTo.replyingTo(message, text) ?: return this
+            return ReplySelection(replying = next, focusToken = focusToken + 1)
+        }
+
+        fun restore(reply: ReplyTo?): ReplySelection =
+            if (reply != null) copy(replying = reply) else this
+
+        fun cancel(): ReplySelection = copy(replying = null)
+
+        fun clearIfMatches(messageId: String): ReplySelection =
+            if (replying?.messageId == messageId) copy(replying = null) else this
+    }
+
+    private var replySelection by mutableStateOf(ReplySelection())
     /** The message the composer is replying to (Telegram-style); the
      *  composer takes it when it sends (`takeReply`). */
-    var replying by mutableStateOf<ReplyTo?>(null); private set
+    val replying: ReplyTo? get() = replySelection.replying
+    /** Monotonic counter incremented every time [beginReply] starts a reply. */
+    val replyFocusToken: Int get() = replySelection.focusToken
     /** A reply's quote was tapped: ChatView scrolls to the original and
      *  flashes it. The token lets the same quote be tapped twice. */
     /** [flash]: light the message up once there (a quote's tap); the turn
@@ -1069,7 +1092,7 @@ class ThreadModel private constructor(
     fun editUnsent() {
         val p = pendingSend ?: return
         discardUnsent()
-        p.replyTo?.let { replying = it }
+        replySelection = replySelection.restore(p.replyTo)
         refill = Refill(p.text, p.files, (refill?.token ?: 0) + 1)
     }
 
@@ -1120,7 +1143,7 @@ class ThreadModel private constructor(
     // Versions
 
     fun beginEdit(m: ChatMessage) {
-        replying = null
+        replySelection = replySelection.cancel()
         editing = EditTarget(m.id, m.plainText, m.metadata.replyTo)
     }
     fun cancelEdit() { editing = null }
@@ -1130,11 +1153,10 @@ class ThreadModel private constructor(
     /** Reply to `m`, whose visible text is `text`. Not while an edit is in
      *  the field: the edit owns it (and keeps its own reply). */
     fun beginReply(m: ChatMessage, text: String) {
-        if (editing != null) return
-        replying = ReplyTo.replyingTo(m, text) ?: return
+        replySelection = replySelection.begin(m, text, isEditing = editing != null)
     }
 
-    fun cancelReply() { replying = null }
+    fun cancelReply() { replySelection = replySelection.cancel() }
 
     // Deleting
 
@@ -1156,13 +1178,13 @@ class ThreadModel private constructor(
         ledger.addTombstone(m.id)
         messages = messages.filter { it.id != m.id }
         accumulators.remove(m.id)
-        if (replying?.messageId == m.id) replying = null
+        replySelection = replySelection.clearIfMatches(m.id)
         if (editing?.id == m.id) editing = null
         return null
     }
 
     /** The reply for the message being sent now, cleared from the composer. */
-    fun takeReply(): ReplyTo? = replying.also { replying = null }
+    fun takeReply(): ReplyTo? = replySelection.replying.also { replySelection = replySelection.cancel() }
 
     /** Whether the message a quote points at is in the list (else the quote
      *  is inert: compacted away, on another branch, or not loaded). */

@@ -317,6 +317,14 @@ private struct UserRow: View {
     var body: some View {
         let parsed = MessageText.parse(message.plainText, skills: message.metadata.slashSelectedSkills)
         let cite = message.metadata.voice == nil && parsed.imageEdit == nil ? message.metadata.userCite : nil
+        let canSwipeReply = SwipeReplyMetrics.canReply(
+            hasThread: thread != nil,
+            isOptimistic: message.isOptimistic,
+            isStreaming: false,
+            isEditing: thread?.editing != nil,
+            role: message.role,
+            replyText: parsed.plain
+        )
         HStack(alignment: .bottom) {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 6) {
@@ -400,6 +408,9 @@ private struct UserRow: View {
             // dimmed until the Mac echoed it, and brightening then was a
             // second change a moment after the first.
             .opacity(thread?.unsentId == message.id ? 0.7 : 1)
+        }
+        .swipeToReply(enabled: canSwipeReply) {
+            thread?.beginReply(message, text: parsed.plain)
         }
         .padding(.horizontal, Theme.Spacing.gutter)
         .contextMenu {
@@ -931,16 +942,43 @@ private struct AssistantRow: View {
         streaming ? [] : PersonalSessionRef.find(notice: notice, parts: message.parts, ownThread: message.threadId)
     }
 
+    /// Stripped visible reply text used when swiping or replying to the whole
+    /// assistant message (routine replies, voice notes, non-personal turns).
+    private var strippedReplyText: String {
+        let raw = notice == nil ? message.plainText : PersonalNoticeBar.stripRunLink(message.plainText)
+        return MessageText.stripToolPlaceholderLines(raw)
+    }
+
+    private var canSwipeRow: Bool {
+        SwipeReplyMetrics.canReply(
+            hasThread: thread != nil,
+            isOptimistic: message.isOptimistic,
+            isStreaming: streaming,
+            isEditing: thread?.editing != nil,
+            role: message.role,
+            replyText: strippedReplyText
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let groups = groupedParts()
             if let notice, notice.isRoutineReply, !streaming {
                 PersonalRoutineReply(notice: notice, text: message.plainText, at: message.createdAt)
+                    .swipeToReply(enabled: canSwipeRow) {
+                        thread?.beginReply(message, text: strippedReplyText)
+                    }
             } else if personal {
                 personalBody(groups)
                 if let compaction { CompactionRow(message: compaction) }
             } else {
-                workLogBody(groups)
+                VStack(alignment: .leading, spacing: 10) {
+                    workLogBody(groups)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .swipeToReply(enabled: canSwipeRow) {
+                    thread?.beginReply(message, text: strippedReplyText)
+                }
             }
             if !streaming {
                 EndResourceCards(resources: message.endResources)
@@ -994,7 +1032,7 @@ private struct AssistantRow: View {
             ReactionPalette(message: message, thread: thread)
         }
         if let thread, quotable, !workOnly {
-            ReplyMenuItem(thread: thread, message: message, text: message.plainText)
+            ReplyMenuItem(thread: thread, message: message, text: text ?? strippedReplyText)
             if !message.plainText.isEmpty { QuoteMenuItem { selectText = text; selecting = true } }
         }
         if let thread, !generating || quotable {
@@ -1046,6 +1084,10 @@ private struct AssistantRow: View {
             VoiceCapsule(voice: voice)
                 .padding(.leading, -7)
                 .modifier(PersonalBubble())
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .swipeToReply(enabled: canSwipeRow) {
+                    thread?.beginReply(message, text: strippedReplyText)
+                }
                 .transition(VoiceCapsule.arrivalTransition(reduceMotion: reduceMotion))
         }
         // With several bubbles, each lifts on its own long press, with its
@@ -1056,13 +1098,31 @@ private struct AssistantRow: View {
                 SwiftUI.Group {
                     switch g {
                     case .text, .completion:
+                        let words = bubbleText(g)
+                        let canSwipeBubble = SwipeReplyMetrics.canReply(
+                            hasThread: thread != nil,
+                            isOptimistic: message.isOptimistic,
+                            isStreaming: streaming,
+                            isEditing: thread?.editing != nil,
+                            role: message.role,
+                            replyText: words
+                        )
                         let bubble = groupView(g, isLast: false).modifier(PersonalBubble(
                             fill: g.id == lastText,
                             accessory: g.id == speakerGroup ? AnyView(SpeakButton(id: message.id, text: message.plainText)) : nil))
-                        if bubbles > 1, !workOnly, let words = bubbleText(g) {
-                            bubble.contextMenu { menu(text: words) } preview: { MessagePreview(text: words, user: false) }
+                        if bubbles > 1, !workOnly, let words {
+                            bubble
+                                .contextMenu { menu(text: words) } preview: { MessagePreview(text: words, user: false) }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .swipeToReply(enabled: canSwipeBubble) {
+                                    thread?.beginReply(message, text: words)
+                                }
                         } else {
                             bubble
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .swipeToReply(enabled: canSwipeBubble) {
+                                    if let words { thread?.beginReply(message, text: words) }
+                                }
                         }
                     default: groupView(g, isLast: false)
                     }
