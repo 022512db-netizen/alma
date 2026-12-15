@@ -406,7 +406,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
         me.yetone.alma.support.PairingScoped.set(FOLDED_PARENTS_KEY, app.pairing?.id, encoded)
     }
     var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest) } }
+    val activeLeadPanes = app.workingHerdrLeadPaneIds
+    LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest, activeLeadPanes) } }
 
     // `.sensoryFeedback(.warning)` when an agent newly needs you.
     var lastNeeds by remember { mutableStateOf(needsYou.map { it.id }.toSet()) }
@@ -528,7 +529,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
         if (byWorkspace) {
             for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         } else {
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest, activeLeadPanes)
             (working + settled).forEach { out += it to route(it) }
         }
         later.entries.sortedBy { it.value }.mapNotNull { snapshot.tab(it.key) }.forEach { out += it to route(it) }
@@ -604,7 +605,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
      *  to need it and the computer says when they moved. */
     val scrubGrid: AgentScrubGrid? = run {
         if (!snapshot.knowsTimes || searching || byWorkspace || editing) return@run null
-        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest)
+        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest, activeLeadPanes)
         // One space's page: its own chats, with no project columns.
         val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == (snapshot.workspace(workspaceID)?.id ?: workspaceID) } else settledAll
         if (tabs.size < 12) return@run null
@@ -641,7 +642,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             return "pinned"
         }
         if (byWorkspace) return "ws-" + tab.workspaceID
-        if (AgentAttention.isWorking(tab, snapshot, nest)) {
+        if (AgentAttention.isWorking(tab, snapshot, nest, activeLeadPanes)) {
             if (workingFolded) { workingFolded = false; Defaults.set("agents.workingFolded", false) }
             return "working"
         }
@@ -1099,6 +1100,9 @@ fun AgentsHomeView(workspaceID: String? = null) {
             val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
             val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane.local, prModel) }
             val goal = agents?.goalLoop(tab)
+            val leadWorking = activeLeadPanes.isNotEmpty() && snapshot.panes(tab).any {
+                it.agent != null && !it.sleeping && it.agentStatus != AgentStatus.Blocked && it.id in activeLeadPanes
+            }
             TabListRow(
                 tab, snapshot,
                 separator = separator,
@@ -1111,6 +1115,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 note = note(tab),
                 pr = pr?.pr,
                 landed = agents?.landed(tab),
+                workingOverride = leadWorking,
                 goalLoop = goal?.first,
                 goalLoopSkew = goal?.second ?: 0L,
                 open = { nav?.push(route) },
@@ -1428,7 +1433,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
             }
         } else {
             // Working, dimmed: nothing to do there yet; then Snoozed; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys + snoozedTabIDs, nest)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys + snoozedTabIDs, nest, activeLeadPanes)
             item("working") {
                 Column(foldingSection()) {
                     if (working.isNotEmpty() || starting != null) {
@@ -1646,6 +1651,8 @@ internal fun TabListRow(
     landed: HerdrLanded? = null,
     /** Manual parent-child collapse control when this tab has nested sub-sessions. */
     parentFold: ParentFoldControl? = null,
+    /** Promote non-blocked row to Working when a Herdr Lead has working children. */
+    workingOverride: Boolean = false,
 ) {
     var menu by remember { mutableStateOf(false) }
     val anchor = rememberContextMenuAnchor()
@@ -1665,7 +1672,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed, workingOverride)
                     if (parentFold != null) {
                         Spacer(Modifier.width(6.dp))
                         ParentFoldButton(parentFold)
@@ -1780,11 +1787,17 @@ internal fun RowScope.TabRow(
     goalLoopSkew: Long = 0L,
     /** An orange branch until its work is in origin's default branch, a quiet merge once it is. */
     landed: HerdrLanded? = null,
+    /** Promote non-blocked row to Working when a Herdr Lead has working children. */
+    workingOverride: Boolean = false,
 ) {
     val panes = snapshot.panes(tab)
     val lead = snapshot.leadPane(tab)
     val title = snapshot.title(tab)
-    val status = if (read && tab.agentStatus == AgentStatus.Done) AgentStatus.Idle else tab.agentStatus
+    val status = when {
+        workingOverride && tab.agentStatus != AgentStatus.Blocked -> AgentStatus.Working
+        read && tab.agentStatus == AgentStatus.Done -> AgentStatus.Idle
+        else -> tab.agentStatus
+    }
     // Greyed: its state is the last the computer sent.
     val grey by androidx.compose.animation.core.animateFloatAsState(if (offline) 1f else 0f, Motion.snappy(), label = "offline")
     Row(
@@ -3156,6 +3169,7 @@ object AgentAttention {
         /** The chats pinned to the top, which are in Pinned instead. */
         pinned: Set<String> = emptySet(),
         under: Map<String, String> = emptyMap(),
+        activeLeadPanes: Set<String> = emptySet(),
     ): Pair<List<HerdrTab>, List<HerdrTab>> {
         val listed = urgent.map { home(it.tabID, under) }.toSet() + pinned + under.keys
         val working = mutableListOf<HerdrTab>()
@@ -3163,7 +3177,7 @@ object AgentAttention {
         for (ws in workspaces) {
             for (tab in snapshot.tabs(ws, sort)) {
                 if (tab.id in listed) continue
-                val busy = pin?.takeIf { it.first == tab.id }?.second ?: isWorking(tab, snapshot, under)
+                val busy = pin?.takeIf { it.first == tab.id }?.second ?: isWorking(tab, snapshot, under, activeLeadPanes)
                 if (busy) working.add(tab) else settled.add(tab)
             }
         }
@@ -3184,11 +3198,25 @@ object AgentAttention {
     /** An agent at work, read from the panes as the desktop does: a plain
      *  shell's busy prompt is not one, and the tab's own status is the
      *  Mac's roll-up, which an older herdr leaves out. */
-    fun isWorking(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String> = emptyMap()): Boolean =
-        snapshot.panes.any { it.agent != null && it.agentStatus == AgentStatus.Working && home(it.tabID, under) == tab.id }
+    fun isWorking(
+        tab: HerdrTab,
+        snapshot: HerdrSnapshot,
+        under: Map<String, String> = emptyMap(),
+        activeLeadPanes: Set<String> = emptySet(),
+    ): Boolean =
+        snapshot.panes.any { pane ->
+            pane.agent != null && !pane.sleeping && home(pane.tabID, under) == tab.id &&
+                (pane.agentStatus == AgentStatus.Working || (pane.agentStatus != AgentStatus.Blocked && pane.id in activeLeadPanes))
+        }
 
     /** The section the tab a route opens is in now; none for one waiting on you. */
-    fun pinned(route: String, snapshot: HerdrSnapshot, urgent: List<HerdrPane>, under: Map<String, String> = emptyMap()): Pair<String, Boolean>? {
+    fun pinned(
+        route: String,
+        snapshot: HerdrSnapshot,
+        urgent: List<HerdrPane>,
+        under: Map<String, String> = emptyMap(),
+        activeLeadPanes: Set<String> = emptySet(),
+    ): Pair<String, Boolean>? {
         val id = when {
             route.startsWith(AgentRoute.PANE_PREFIX) -> snapshot.pane(route.removePrefix(AgentRoute.PANE_PREFIX))?.tabID
             route.startsWith(AgentRoute.TAB_PREFIX) -> route.removePrefix(AgentRoute.TAB_PREFIX)
@@ -3196,7 +3224,7 @@ object AgentAttention {
         }?.let { home(it, under) } ?: return null
         val tab = snapshot.tab(id) ?: return null
         if (urgent.any { home(it.tabID, under) == id }) return null
-        return id to isWorking(tab, snapshot, under)
+        return id to isWorking(tab, snapshot, under, activeLeadPanes)
     }
 }
 

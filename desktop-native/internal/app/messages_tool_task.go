@@ -70,6 +70,79 @@ func (s *msgToolStore) subRun(ctx api.MsgSubagentContext) *msgSubRun {
 	return r
 }
 
+// msgSubHasRunning reports whether threadID currently has at least one active
+// streaming subagent run (foreground or background).
+func (a *App) msgSubHasRunning(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	s := a.msgToolsPeek()
+	if s == nil {
+		return false
+	}
+	if s.subSnap[threadID] {
+		return true
+	}
+	for _, r := range s.subs {
+		if r.streaming && r.threadID == threadID {
+			return true
+		}
+	}
+	return false
+}
+
+// msgSubHasAnyRunning reports whether any thread currently has an active
+// streaming subagent run.
+func (a *App) msgSubHasAnyRunning() bool {
+	s := a.msgToolsPeek()
+	if s == nil {
+		return false
+	}
+	if len(s.subSnap) > 0 {
+		return true
+	}
+	for _, r := range s.subs {
+		if r.streaming && r.threadID != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// msgSubApplySnapshot syncs the connect-time generating_snapshot's live
+// subagent thread IDs, hydrating their live runs and settling any previously
+// streaming threads that are no longer reported live.
+func (a *App) msgSubApplySnapshot(subagentThreads []string) {
+	s := a.msgToolsPeek()
+	if len(subagentThreads) == 0 && (s == nil || (len(s.subSnap) == 0 && !a.msgSubHasAnyRunning())) {
+		return
+	}
+	s = a.msgTools()
+	next := make(map[string]bool, len(subagentThreads))
+	for _, id := range subagentThreads {
+		if id != "" {
+			next[id] = true
+		}
+	}
+	s.subSnap = next
+	for id := range next {
+		a.msgSubFetchLive(id, false)
+	}
+	// Re-check any previously streaming thread not listed in next so stale
+	// runs from before a reconnect clear cleanly (without dropping live runs
+	// on older servers that don't include subagents in generating_snapshot).
+	seen := map[string]bool{}
+	for _, r := range s.subs {
+		if r.streaming && r.threadID != "" && !next[r.threadID] && !seen[r.threadID] {
+			seen[r.threadID] = true
+			a.msgSubSettle(r.threadID)
+		}
+	}
+	a.sb.gtdRev++
+	a.sbTouch()
+	a.ux22AwakeSync()
+}
+
 // msgSubOnEvent folds the subagent_message_* frames into their runs. A
 // delta for a run this client never saw start asks for the live snapshot.
 func (a *App) msgSubOnEvent(typ string, data json.RawMessage) {
@@ -78,8 +151,16 @@ func (a *App) msgSubOnEvent(typ string, data json.RawMessage) {
 		return
 	}
 	s := a.msgTools()
+	tid := ev.Context.ThreadID
+	if existing := s.subs[ev.Context.SubagentMessageID]; tid == "" && existing != nil {
+		tid = existing.threadID
+	}
+	wasRunning := a.msgSubHasRunning(tid)
 	_, known := s.subs[ev.Context.SubagentMessageID]
 	r := s.subRun(ev.Context)
+	if tid == "" {
+		tid = r.threadID
+	}
 	switch typ {
 	case "subagent_message_added":
 		if ev.Message != nil {
@@ -99,6 +180,27 @@ func (a *App) msgSubOnEvent(typ string, data json.RawMessage) {
 		}
 		r.acc.Finalize()
 		r.streaming = false
+		if tid != "" {
+			still := false
+			for _, other := range s.subs {
+				if other.streaming && other.threadID == tid {
+					still = true
+					break
+				}
+			}
+			if !still {
+				if s.subSnap[tid] && !known && a.client != nil {
+					a.msgSubFetchLive(tid, false)
+				} else {
+					delete(s.subSnap, tid)
+				}
+			}
+		}
+	}
+	if a.msgSubHasRunning(tid) != wasRunning {
+		a.sb.gtdRev++
+		a.sbTouch()
+		a.ux22AwakeSync()
 	}
 }
 
@@ -160,6 +262,8 @@ func (a *App) msgSubFetchLive(threadID string, throttled bool) {
 			return
 		}
 		a.update(func() {
+			wasRunning := a.msgSubHasRunning(threadID)
+			delete(s.subSnap, threadID)
 			for _, l := range live {
 				if l.Context.ThreadID == "" {
 					l.Context.ThreadID = threadID
@@ -171,6 +275,11 @@ func (a *App) msgSubFetchLive(threadID string, throttled bool) {
 				acc := api.NewAccumulator(api.Message{ID: r.key, ThreadID: threadID, Message: l.Message})
 				acc.LastSeq = l.LastSeq
 				r.acc, r.streaming = acc, true
+			}
+			if a.msgSubHasRunning(threadID) != wasRunning {
+				a.sb.gtdRev++
+				a.sbTouch()
+				a.ux22AwakeSync()
 			}
 		})
 	}()
@@ -186,11 +295,13 @@ func (a *App) msgSubSettle(threadID string) {
 	if threadID == "" || a.client == nil {
 		return
 	}
-	stale := false
-	for _, r := range s.subs {
-		if r.streaming && r.threadID == threadID {
-			stale = true
-			break
+	stale := s.subSnap[threadID]
+	if !stale {
+		for _, r := range s.subs {
+			if r.streaming && r.threadID == threadID {
+				stale = true
+				break
+			}
 		}
 	}
 	if !stale {
@@ -202,7 +313,18 @@ func (a *App) msgSubSettle(threadID string) {
 		if err != nil {
 			return
 		}
-		a.update(func() { msgSubSettleLive(s, threadID, live) })
+		a.update(func() {
+			wasRunning := a.msgSubHasRunning(threadID)
+			msgSubSettleLive(s, threadID, live)
+			if len(live) == 0 {
+				delete(s.subSnap, threadID)
+			}
+			if a.msgSubHasRunning(threadID) != wasRunning {
+				a.sb.gtdRev++
+				a.sbTouch()
+				a.ux22AwakeSync()
+			}
+		})
 	}()
 }
 

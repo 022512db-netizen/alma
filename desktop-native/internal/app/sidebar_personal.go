@@ -238,7 +238,7 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
 		Margin(0, 0, 6.5, 0).Label(name).Tooltip(tip)
 	ring := sbMascotRing(p, active, menuOpen || card.Hovered())
-	working := a.generating[id]
+	working := a.sbThreadWorking(id)
 	// The layout itself grows, frame by frame, so the rows under her make
 	// room as she grows rather than jumping. She grows under the Windows
 	// themes too (Discord: Alex); under POI's chrome she keeps her size:

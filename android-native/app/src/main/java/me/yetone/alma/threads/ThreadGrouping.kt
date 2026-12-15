@@ -187,20 +187,22 @@ object ThreadGrouping {
     data class GtdSection(val id: String, val kind: GtdKind, val title: String, val symbol: String, val threads: List<ChatThread>)
 
     /** Effective GTD status in GTD view: persisted non-inbox statuses are always
-     *  respected; an inbox thread that is actively generating, actively leading,
-     *  or a Lead child of an in_progress Lead surfaces under `in_progress`. */
+     *  respected; an inbox thread that is actively generating, running a
+     *  background subagent, actively leading, or a Lead child of an in_progress
+     *  Lead surfaces under `in_progress`. */
     fun effectiveGtdStatus(
         thread: ChatThread,
         byId: Map<String, ChatThread>,
         activeLeadIds: Set<String> = emptySet(),
         memo: MutableMap<String, String> = HashMap(),
+        subagentWorkingIds: Set<String> = emptySet(),
     ): String {
         memo[thread.id]?.let { return it }
         if (thread.gtdStatus != "inbox") {
             memo[thread.id] = thread.gtdStatus
             return thread.gtdStatus
         }
-        if (thread.isGenerating || thread.id in activeLeadIds) {
+        if (thread.isGenerating || thread.id in subagentWorkingIds || thread.id in activeLeadIds) {
             memo[thread.id] = "in_progress"
             return "in_progress"
         }
@@ -208,7 +210,7 @@ object ThreadGrouping {
         val pid = thread.leadParentId
         if (pid != null) {
             val parent = byId[pid]
-            if (parent != null && effectiveGtdStatus(parent, byId, activeLeadIds, memo) == "in_progress") {
+            if (parent != null && effectiveGtdStatus(parent, byId, activeLeadIds, memo, subagentWorkingIds) == "in_progress") {
                 memo[thread.id] = "in_progress"
                 return "in_progress"
             }
@@ -224,6 +226,7 @@ object ThreadGrouping {
         threads: List<ChatThread>,
         labels: List<ThreadLabel>,
         activeLeadIds: Set<String> = emptySet(),
+        subagentWorkingIds: Set<String> = emptySet(),
         isFavorited: (ChatThread) -> Boolean = { it.isFavorited },
     ): List<GtdSection> {
         val newest = threads.sortedByDescending { it.updatedAt }
@@ -236,7 +239,7 @@ object ThreadGrouping {
             out += GtdSection("favorites", GtdKind.Favorites, "Favorites", "star.fill", pinnedFavs + favs.filter { !it.isFavoritePinned })
         }
         for (s in GTD_STATUSES) {
-            val list = newest.filter { effectiveGtdStatus(it, byId, activeLeadIds, memo) == s.id }
+            val list = newest.filter { effectiveGtdStatus(it, byId, activeLeadIds, memo, subagentWorkingIds) == s.id }
             if (list.isNotEmpty()) out += GtdSection("status-${s.id}", GtdKind.Status, s.title, s.symbol, list)
         }
         for (l in labels.sortedBy { it.sortOrder }) {

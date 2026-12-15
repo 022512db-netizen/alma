@@ -35,6 +35,9 @@ type PaneExtras struct {
 	PiRunsByTranscript func(paneID string, p *jsonx.Object) bool
 	// PiGoalGoesOn is piGoalGoesOn: omp in goal mode only between rounds.
 	PiGoalGoesOn func(paneID string, p *jsonx.Object) bool
+	// SubagentsRunning reports whether an idle/done pane still has active
+	// background subagents or teammates working in its session.
+	SubagentsRunning func(paneID string, p *jsonx.Object, session any) bool
 	// OpencodeSince and GrokSince are opencodeStarts.since and
 	// grokStarts.since; OpencodeSession and GrokSession opencodeSessionFor
 	// and grokSessionFor ("" for none).
@@ -171,7 +174,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	agyBusy := !agyAsking && agyNow.Busy && status == "blocked"
 	agyIdle := !agyAsking && !agyBusy && !agyNow.Pending && call1(x.AgyBoxOnScreen, id, p)
 	asks := (claudeAsks || piAsks || agyAsking) && status != "blocked"
-	runs := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p) || call1(x.PiGoalGoesOn, id, p))
+	mainRuns := !asks && (agyBusy || call1(x.PiRunsByTranscript, id, p) || call1(x.PiGoalGoesOn, id, p))
 	kind := ""
 	switch {
 	case agyAsking:
@@ -225,6 +228,14 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.PaneHealth != nil {
 		usageLimit, disconnected = x.PaneHealth(id, p)
 	}
+	sleeping := jsonx.Truthy(pane.Val("sleeping"))
+	subRuns := false
+	if x.SubagentsRunning != nil && !asks && !mainRuns && !sleeping && agentStr != "" &&
+		disconnected == nil && usageLimit == nil &&
+		status != "working" && (status != "blocked" || agyIdle) {
+		subRuns = x.SubagentsRunning(id, p, session)
+	}
+	runs := mainRuns || subRuns
 	var schedResume *ScheduledResume
 	if disconnected == nil && usageLimit != nil && status != "working" && !runs && !asks && x.ObserveUsageLimit != nil {
 		schedResume = x.ObserveUsageLimit(id, usageLimit)
@@ -264,7 +275,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	case runs:
 		out.Set("agent_status", "working")
 	}
-	if agyIdle {
+	if agyIdle && !subRuns {
 		out.Set("agent_status", "idle")
 	}
 	if kind != "" {

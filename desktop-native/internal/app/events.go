@@ -43,7 +43,8 @@ func (a *App) handleEvent(ev api.Event) {
 		a.sbFocusThread(ev.ThreadID()) // sidebar_motion.go: reveal + highlight the row
 	case "generating_snapshot":
 		var d struct {
-			IDs []string `json:"ids"`
+			IDs       []string `json:"ids"`
+			Subagents []string `json:"subagents"`
 		}
 		_ = json.Unmarshal(ev.Data, &d)
 		a.generating = map[string]bool{}
@@ -51,6 +52,7 @@ func (a *App) handleEvent(ev api.Event) {
 		for _, id := range d.IDs {
 			a.generating[id] = true
 		}
+		a.msgSubApplySnapshot(d.Subagents)
 		a.sb.gtdRev++
 
 	case "thread_generating":

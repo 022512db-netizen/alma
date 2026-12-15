@@ -105,8 +105,18 @@ final class AppModel {
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+    /// Alma thread IDs with an active background subagent run still streaming.
+    private(set) var subagentWorkingIds: Set<String> = []
     /// Alma thread IDs currently actively leading (Lead mode on or working/needs-you children).
     private(set) var activeLeadIds: Set<String> = []
+    /// Alma thread IDs that are Leads with at least one actively working child.
+    private(set) var workingLeadIds: Set<String> = []
+    /// Local Herdr pane IDs that are Leads with at least one actively working child.
+    private(set) var workingHerdrLeadPaneIds: Set<String> = []
+    /// Connect-time generating_snapshot subagent thread IDs, before individual runs are fetched.
+    @ObservationIgnored private var subagentSnapshotIds: Set<String> = []
+    /// Live subagent message IDs seen streaming per thread.
+    @ObservationIgnored private var liveSubagentRuns: [String: Set<String>] = [:]
     /// `generatingIds` is the Mac's word only from the connect-time
     /// snapshot until the socket drops: a turn that ends while it is down
     /// stays in the set until the next snapshot.
@@ -407,6 +417,12 @@ final class AppModel {
         threadsLoaded = false
         models = []
         generatingIds = []
+        subagentWorkingIds = []
+        activeLeadIds = []
+        workingLeadIds = []
+        workingHerdrLeadPaneIds = []
+        subagentSnapshotIds = []
+        liveSubagentRuns = [:]
         generatingIdsCurrent = false
         generatingSeenAt = [:]
         personalRuns.reset()
@@ -1110,18 +1126,58 @@ final class AppModel {
         Task { await refreshActiveLeads() }
     }
 
+    func isThreadWorking(_ thread: ChatThread) -> Bool {
+        thread.isGenerating || generatingIds.contains(thread.id) || subagentWorkingIds.contains(thread.id) || workingLeadIds.contains(thread.id)
+    }
+
+    func hasActiveSubagent(_ id: String) -> Bool {
+        subagentWorkingIds.contains(id)
+    }
+
+    private func syncSubagentWorkingIds() {
+        var next = subagentSnapshotIds
+        for (tid, runs) in liveSubagentRuns where !runs.isEmpty {
+            next.insert(tid)
+        }
+        if subagentWorkingIds != next { subagentWorkingIds = next }
+    }
+
+    private func settleLiveSubagents(threadId: String) async {
+        guard let api else { return }
+        guard let live = try? await api.liveSubagents(threadId: threadId) else { return }
+        guard self.api === api else { return }
+        subagentSnapshotIds.remove(threadId)
+        let ids = Set(live.map(\.message.id))
+        if ids.isEmpty {
+            liveSubagentRuns.removeValue(forKey: threadId)
+        } else {
+            liveSubagentRuns[threadId] = ids
+        }
+        syncSubagentWorkingIds()
+    }
+
     func refreshActiveLeads() async {
         guard let api else { return }
         guard let summaries = try? await LeadAPI(backend: api.backend).all() else { return }
         guard self.api === api else { return }
         var ids: Set<String> = []
-        for l in summaries where l.active || l.working > 0 || l.needsYou > 0 {
+        var workingAlma: Set<String> = []
+        var workingHerdr: Set<String> = []
+        for l in summaries {
+            let active = l.active || l.working > 0 || l.needsYou > 0
             if l.ref.hasPrefix("alma:") {
                 let tid = String(l.ref.dropFirst(5))
-                if !tid.isEmpty { ids.insert(tid) }
+                if !tid.isEmpty {
+                    if active { ids.insert(tid) }
+                    if l.working > 0 { workingAlma.insert(tid) }
+                }
+            } else if l.working > 0, case let .herdr(pane, computer)? = LeadRef(l.ref), computer == nil, !pane.isEmpty {
+                workingHerdr.insert(pane)
             }
         }
         if activeLeadIds != ids { activeLeadIds = ids }
+        if workingLeadIds != workingAlma { workingLeadIds = workingAlma }
+        if workingHerdrLeadPaneIds != workingHerdr { workingHerdrLeadPaneIds = workingHerdr }
     }
 
     // Linearizability: monotonic sequences + API-instance identity fences so
@@ -1436,7 +1492,7 @@ final class AppModel {
         guard let api, let i = threads.firstIndex(where: { $0.id == id }) else { return }
         let prev = threads[i].gtdStatus
         guard prev != status else { return }
-        if status == "archived" && threads[i].isGenerating { return }
+        if status == "archived" && (threads[i].isGenerating || subagentWorkingIds.contains(id)) { return }
         let snapshots: [(String, JSONValue)] = [(id, threads[i].raw)] + leadDescendantIds(of: id).compactMap { cid in
             threads.first(where: { $0.id == cid }).map { (cid, $0.raw) }
         }
@@ -1525,7 +1581,7 @@ final class AppModel {
                 if newStatus == "done" {
                     if cs == "done" || cs == "archived" { continue }
                 } else {
-                    if cs == "archived" || child.isGenerating { continue }
+                    if cs == "archived" || child.isGenerating || subagentWorkingIds.contains(cid) { continue }
                 }
                 var patch: [String: JSONValue] = [
                     "gtdStatus": .string(newStatus),
@@ -2112,6 +2168,12 @@ final class AppModel {
             generatingIdsCurrent = true
             for id in generatingIds { generatingSeenAt[id] = Date() }
             for i in threads.indices { threads[i].isGenerating = generatingIds.contains(threads[i].id) }
+            let nextSub = Set(e.data["subagents"]?.array?.compactMap(\.string) ?? [])
+            subagentSnapshotIds = nextSub
+            for tid in Array(liveSubagentRuns.keys) where !nextSub.contains(tid) {
+                Task { await settleLiveSubagents(threadId: tid) }
+            }
+            syncSubagentWorkingIds()
             for m in openThreadModels() { m.applyGeneratingSnapshot(e.data) }
         case "thread_generating":
             guard let id = e.data["id"]?.string else { break }
@@ -2120,6 +2182,9 @@ final class AppModel {
             if on { generatingIds.insert(id); generatingSeenAt[id] = Date() } else {
                 if was { noteReplyEnded(id) }
                 generatingIds.remove(id)
+                if subagentWorkingIds.contains(id) {
+                    Task { await settleLiveSubagents(threadId: id) }
+                }
             }
             if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].isGenerating = on }
             if e.data["reason"]?.string != "reset", on || was {
@@ -2136,6 +2201,32 @@ final class AppModel {
             }
         case "settings_changed":
             Task { await refreshSettings() }
+        case "subagent_message_added", "subagent_message_delta":
+            let ctx = e.data["context"]
+            let tid = ctx?["threadId"]?.string ?? e.threadId
+            let subId = ctx?["subagentMessageId"]?.string
+            if let tid, !tid.isEmpty, let subId, !subId.isEmpty {
+                liveSubagentRuns[tid, default: []].insert(subId)
+                syncSubagentWorkingIds()
+            }
+        case "subagent_message_completed":
+            let ctx = e.data["context"]
+            let tid = ctx?["threadId"]?.string ?? e.threadId
+            let subId = ctx?["subagentMessageId"]?.string
+            if let tid, !tid.isEmpty {
+                if let subId, !subId.isEmpty {
+                    liveSubagentRuns[tid]?.remove(subId)
+                    if liveSubagentRuns[tid]?.isEmpty == true { liveSubagentRuns.removeValue(forKey: tid) }
+                }
+                if subagentSnapshotIds.contains(tid) && liveSubagentRuns[tid] == nil {
+                    if api != nil {
+                        Task { await settleLiveSubagents(threadId: tid) }
+                    } else {
+                        subagentSnapshotIds.remove(tid)
+                    }
+                }
+                syncSubagentWorkingIds()
+            }
         case "lead_changed":
             Task { await refreshActiveLeads() }
         case "thread_created", "thread_updated":
@@ -2216,7 +2307,7 @@ extension AppModel {
     var shownUnseenReplies: [ChatThread] {
         let unseen = unseenReplies
         guard !unseen.isEmpty else { return [] }
-        return threads.filter { unseen[$0.id] != nil && !$0.isGenerating }
+        return threads.filter { unseen[$0.id] != nil && !isThreadWorking($0) }
             .sorted { unseen[$0.id]! > unseen[$1.id]! }
     }
 

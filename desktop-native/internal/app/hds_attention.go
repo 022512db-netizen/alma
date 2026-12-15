@@ -76,6 +76,10 @@ func (a *App) hdsSections(shown, urgent []herdr.Conversation, activeTab string) 
 }
 
 func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation) {
+	return a.hdsSectionsForHost("", shown, urgent, activeTab, groups)
+}
+
+func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversation, activeTab string, groups map[string]herdr.ThreadGroup) (working, settled []herdr.Conversation) {
 	s := &a.hds
 	if activeTab != s.pinTab {
 		s.pinTab, s.pinSec = activeTab, ""
@@ -83,6 +87,13 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 	isUrgent := make(map[string]bool, len(urgent))
 	for _, cv := range urgent {
 		isUrgent[cv.RowID()] = true
+	}
+	leadWorking := a.hdsActiveHerdrLeads(hostID)
+	convWorks := func(cv herdr.Conversation) bool {
+		if cv.Pane.Agent == "" || cv.Pane.Sleeping {
+			return false
+		}
+		return cv.Pane.AgentStatus == herdr.StatusWorking || leadWorking[cv.Pane.ID]
 	}
 	units := hdsUnits(shown)
 	// Group cohesion: if any non-urgent unit in a ThreadGroup is Working,
@@ -97,7 +108,7 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 			asks, works := false, false
 			for _, cv := range u.rows() {
 				asks = asks || isUrgent[cv.RowID()]
-				works = works || (cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking)
+				works = works || convWorks(cv)
 			}
 			if !asks && works {
 				groupWorking[g.ID] = true
@@ -110,7 +121,7 @@ func (a *App) hdsSectionsGrouped(shown, urgent []herdr.Conversation, activeTab s
 		for _, cv := range rows {
 			id := cv.RowID()
 			asks = asks || isUrgent[id]
-			works = works || (cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusWorking)
+			works = works || convWorks(cv)
 			open = open || (id == s.pinTab && id != "")
 		}
 		if asks {
@@ -147,7 +158,7 @@ func (a *App) hdsAttention(c *ui.Context, p *theme.Palette, sel hdsSel, project 
 		hostID = sel.Host.ID
 	}
 	groups := a.hdsTabGroups(hostID)
-	working, settled := a.hdsSectionsGrouped(shown, urgent, activeTab, groups)
+	working, settled := a.hdsSectionsForHost(hostID, shown, urgent, activeTab, groups)
 	if len(working) > 0 {
 		a.hdsFoldSection(c, p, "wk", i18n.T("herdr.sidebar.workingSection", "Working"), len(hdsUnits(working)), false, &s.workingFolded, "alma.herdr.workingFolded", func() {
 			a.hdsWorkingRows(c, p, sel, working, project == nil, activeTab, now)

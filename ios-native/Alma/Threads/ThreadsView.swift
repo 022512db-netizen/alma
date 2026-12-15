@@ -385,7 +385,7 @@ struct ThreadsView: View {
         // rest, and a search still finds it (Discord: Shrimp).
         let keepsArchived = layout == .gtd
         let base = all.filter { t in
-            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || t.isGenerating)
+            !removed.contains(t.id) && (!q.isEmpty || (later[t.id] == nil && (keepsReplies || unseen[t.id] == nil || app.isThreadWorking(t))
                 && (keepsArchived || !t.isArchived)))
         }
         // Chats Alma started in the background sit one row away (see
@@ -1410,7 +1410,7 @@ struct ThreadsView: View {
         let scope = searching ? [] : listScope
         let grouped = layout == .projects ? ThreadGrouping.groups(threads: shown, workspaces: app.workspaces, order: app.projectOrder, threadOrder: app.settings.projectThreadOrder, threadSort: app.projectThreadSort, isFavorited: app.isFavorited)
             .filter { scope.isEmpty || scope.contains($0.id) } : []
-        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds) : []
+        let gtd = layout == .gtd ? ThreadGrouping.gtdSections(threads: shown, labels: app.threadLabels, isFavorited: app.isFavorited, activeLeadIds: app.activeLeadIds, subagentWorkingIds: app.subagentWorkingIds) : []
         let projectFilters = layout == .projects ? ProjectChatFilter.decode(projectFiltersRaw) : [:]
         let waitingIds = projectFilters.isEmpty ? [] : Set(app.pendingApprovals.compactMap(\.threadId) + app.pendingQuestions.compactMap(\.threadId))
         let backgroundCount = searching ? 0 : backgroundSessions.count
@@ -1910,7 +1910,8 @@ extension ThreadsView {
             PersonalEntryRow(model: id.map { app.threadModel(for: $0) },
                              thread: id.flatMap { id in app.threads.first { $0.id == id } },
                              picked: path.first == PersonalRoute.home,
-                             inCards: showsGroups)
+                             inCards: showsGroups,
+                             workingOverride: id.map { app.subagentWorkingIds.contains($0) || app.workingLeadIds.contains($0) } ?? false)
                 .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
         }
         .accessibilityLabel("Alma, your conversation")
@@ -1979,7 +1980,7 @@ extension ThreadsView {
         let baseInsets = inCard ? Self.cardChatInsets : pageChatInsets
         let insets = EdgeInsets(top: baseInsets.top, leading: baseInsets.leading + CGFloat(min(depth, 3)) * 16, bottom: baseInsets.bottom, trailing: baseInsets.trailing)
         pickOrLink(t.id) {
-            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id))
+            ThreadRow(thread: t, project: showProject ? app.workspace(for: t)?.displayName : nil, favoritePending: app.pendingFavorites[t.id], laterUntil: laterUntil, unread: unread, hasDraft: ComposerDrafts.hasDraft(t.id, mac: app.pairing?.id), working: app.isThreadWorking(t))
                 .pullProbe(probe && !personalOnTop, scroll: searchCollapse) { pulled(to: $0) }
         }
         .listRowInsets(insets)
@@ -2006,7 +2007,7 @@ extension ThreadsView {
                                 Label(st.title, systemImage: st.symbol)
                             }
                         }
-                        .disabled(st.id == "archived" && t.isGenerating)
+                        .disabled(st.id == "archived" && (t.isGenerating || app.hasActiveSubagent(t.id)))
                     }
                 } label: {
                     Label("Set Status", systemImage: "checklist")
@@ -2015,7 +2016,7 @@ extension ThreadsView {
             } else if t.isArchived {
                 Button { Task { await app.unarchiveThread(t.id) } } label: { Label("Unarchive", systemImage: "tray") }
                     .disabled(!app.status.isOnline)
-            } else if !t.isGenerating {
+            } else if !t.isGenerating && !app.hasActiveSubagent(t.id) {
                 Button { Task { await app.archiveThread(t.id) } } label: { Label("Archive", systemImage: "archivebox") }
                     .disabled(!app.status.isOnline)
             }
@@ -2386,6 +2387,10 @@ struct ThreadRow: View {
     var unread = false
     /// Unsent composer text saved for this chat (information scent).
     var hasDraft = false
+    /// Working state override (includes active subagents or working Lead children).
+    var working: Bool? = nil
+
+    private var isWorking: Bool { working ?? thread.isGenerating }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -2406,7 +2411,7 @@ struct ThreadRow: View {
                         Text(project).lineLimit(1).layoutPriority(1)
                         Text("·")
                     }
-                    if thread.isGenerating {
+                    if isWorking {
                         GeneratingDot()
                         Text("Working…").foregroundStyle(Theme.accent)
                     } else {
@@ -2862,6 +2867,8 @@ struct PersonalEntryRow: View {
     /// theirs, so its edges and corners are theirs to the point; this
     /// draws only what is on it.
     var inCards = false
+    /// Working override when a background subagent or Lead child is running.
+    var workingOverride = false
 
     /// The card behind her row among the group cards: theirs, picked
     /// the way a row in them is. Her own white card vanishes on the
@@ -2870,7 +2877,7 @@ struct PersonalEntryRow: View {
         picked ? Theme.Palette.pillHover : Theme.Surface.card
     }
 
-    private var working: Bool { model?.isGenerating ?? thread?.isGenerating ?? false }
+    private var working: Bool { workingOverride || (model?.isGenerating ?? thread?.isGenerating ?? false) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)

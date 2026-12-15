@@ -34,6 +34,24 @@ type sbStatusRow struct {
 
 type sbStatusHKey struct{}
 
+// sbHasActiveSubagent reports whether an Alma chat thread has an actively
+// running background Task subagent or working/starting Lead child threads.
+func (a *App) sbHasActiveSubagent(id string) bool {
+	return a.msgSubHasRunning(id) || a.leadHasWorkingChildren(id)
+}
+
+// sbHasAnyActiveSubagent reports whether any Alma chat thread currently has
+// an active subagent or working Lead child.
+func (a *App) sbHasAnyActiveSubagent() bool {
+	return a.msgSubHasAnyRunning() || a.leadHasAnyWorkingAlmaLead()
+}
+
+// sbThreadWorking reports whether thread id is actively working — either its
+// main agent is generating or a subagent/Lead child inside it is working.
+func (a *App) sbThreadWorking(id string) bool {
+	return a.generating[id] || a.sbHasActiveSubagent(id)
+}
+
 // sbStatusRows is the group's rows, needs-you first, then running, then
 // unread, each part in the sidebar's order.
 func (a *App) sbStatusRows() []sbStatusRow {
@@ -51,7 +69,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		}
 	}
 	listed := a.sb.proj.statusListed
-	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 {
+	if len(needs) == 0 && len(a.generating) == 0 && len(a.unread) == 0 && !a.sbHasAnyActiveSubagent() {
 		if len(listed) > 0 {
 			a.sb.proj.statusListed = nil
 		}
@@ -72,7 +90,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		switch {
 		case needs[t.ID]:
 			n = append(n, sbStatusRow{*t, sbStNeeds})
-		case a.generating[t.ID]:
+		case a.sbThreadWorking(t.ID):
 			r = append(r, sbStatusRow{*t, sbStRunning})
 		case a.unread[t.ID] && len(u) < sbStUnreadMax:
 			u = append(u, sbStatusRow{*t, sbStUnread})

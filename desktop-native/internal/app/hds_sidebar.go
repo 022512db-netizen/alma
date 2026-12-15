@@ -1767,6 +1767,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		task = snip.text
 	}
 	status := hdsRowStatus(cv)
+	if status != herdr.StatusBlocked && status != herdr.StatusWorking && sel.Host != nil && cv.Pane.Agent != "" && !cv.Pane.Sleeping && a.hdsLeadHasWorkingChild(sel.Host.ID, cv.Pane.ID) {
+		status = herdr.StatusWorking
+	}
 	// Magpie's .nav-sub rows are one line: what the agent is on goes in
 	// the tooltip, and only a search's snippet (what it found) or a retro
 	// look keeps a second line.

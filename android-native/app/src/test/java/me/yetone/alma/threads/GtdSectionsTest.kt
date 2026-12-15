@@ -77,4 +77,39 @@ class GtdSectionsTest {
         val nested = ThreadGrouping.nested(sections[2].threads)
         assertEquals(listOf("run:0", "lead:0", "k1:1"), nested.map { "${it.thread.id}:${it.depth}" })
     }
+
+    @Test fun activeSubagentKeepsInboxThreadInProgressAndRespectsPersistedStatus() {
+        fun mk(id: String, day: Int, status: String? = null, leadParentId: String? = null): ChatThread {
+            val meta = buildMap<String, Any?> {
+                if (status != null) put("gtdStatus", status)
+                if (leadParentId != null) put("leadParentId", leadParentId)
+            }
+            return ChatThread.from(JsonValue.of(
+                "id" to id,
+                "updatedAt" to "2026-01-%02dT00:00:00Z".format(day),
+                "createdAt" to "2026-01-01T00:00:00Z",
+                "isGenerating" to false,
+                "metadata" to meta,
+            ))!!
+        }
+        val threads = listOf(
+            mk("sub", 5),
+            mk("subDone", 4, status = "done"),
+            mk("kidOfSub", 3, leadParentId = "sub"),
+            mk("idle", 1),
+        )
+        val sections = ThreadGrouping.gtdSections(threads, emptyList(), subagentWorkingIds = setOf("sub", "subDone"))
+        assertEquals(listOf("status-inbox", "status-in_progress", "status-done"), sections.map { it.id })
+        assertEquals(listOf("idle"), sections[0].threads.map { it.id })
+        assertEquals(listOf("sub", "kidOfSub"), sections[1].threads.map { it.id })
+        assertEquals(listOf("subDone"), sections[2].threads.map { it.id })
+
+        val unseen = mapOf(
+            "sub" to java.time.Instant.parse("2026-01-05T00:00:00Z"),
+            "idle" to java.time.Instant.parse("2026-01-01T00:00:00Z"),
+        )
+        val newReplies = NewReplies.section(threads, unseen, searching = false, workingIds = setOf("sub"))
+        assertEquals(listOf("idle"), newReplies.map { it.id })
+        assertTrue(NewReplies.onMainList(threads[0], unseen, searching = false, workingIds = setOf("sub")))
+    }
 }

@@ -91,7 +91,7 @@ func TestOngoingIndexSource(t *testing.T) {
 		"if ('error' in found || found.transcript.format !== kind) continue;",
 		"const d = this.ongoing.detail(kind, found.transcript.path, found.sessionId);",
 		"return (await this.ongoing.ofWhole(kind, found.transcript.path, found.sessionId)) !== null;",
-		"const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));",
+		"const mainRuns = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));",
 		"if (this.remoteAddress(id) || !isPiAgent(p.agent) || !s?.value || !s.kind || (p.agent_status !== 'idle' && p.agent_status !== 'done')) {",
 		"Math.max(1_000, e.mtime + PI_GOAL_GAP_MS - now + 250)",
 		"const pane = typeof req.query.pane === 'string' && req.query.pane ? req.query.pane : undefined;",

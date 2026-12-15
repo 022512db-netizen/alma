@@ -51,9 +51,23 @@ type PaneReaders struct {
 	piGoals      map[string]*piGoalSeen
 	piTitleFiles map[string]*piTitleFileSeen
 	health       map[string]*paneHealthSeen
+	subagents    map[string]*subagentsSeen
 
 	// Ongoing is the runtime's OngoingScan (nil: one of its own).
 	Ongoing *herdrtranscript.OngoingScan
+}
+
+type subagentsSeen struct {
+	agent     string
+	session   string
+	file      string
+	at        float64
+	mtime     float64
+	size      int64
+	pending   []herdrtranscript.PendingSubagent
+	checkedAt float64
+	active    bool
+	again     bool
 }
 
 type piTitleFileSeen struct {
@@ -174,6 +188,9 @@ func (r *PaneReaders) init() {
 	}
 	if r.health == nil {
 		r.health = map[string]*paneHealthSeen{}
+	}
+	if r.subagents == nil {
+		r.subagents = map[string]*subagentsSeen{}
 	}
 	if r.Ongoing == nil {
 		r.Ongoing = herdrtranscript.NewOngoingScan(r.now)
@@ -487,6 +504,152 @@ func (r *PaneReaders) AgyTurnOf(id string, p *jsonx.Object, session any) AgyTurn
 		Busy:    TranscriptBusy(e.turn, e.mtime, now),
 		Pending: e.turn != nil && e.turn.ToolPending && now-e.mtime < 10*60_000,
 	}
+}
+
+// SubagentsRunning reports whether an idle/done local agent pane still has
+// active background subagents or teammates working in its session transcript.
+// Parent transcript reads are cached by (mtime, size), side-file liveness
+// checks are throttled to at most once every 2 s, and while active a 3 s
+// redecorate timer ensures the pane cleanly settles as soon as its subagents
+// finish.
+func (r *PaneReaders) SubagentsRunning(id string, p *jsonx.Object, session any) bool {
+	agent := agentOf(p)
+	if r.remote(id) || jsonx.Truthy(p.Val("sleeping")) {
+		r.mu.Lock()
+		delete(r.subagents, id)
+		r.mu.Unlock()
+		return false
+	}
+	switch agent {
+	case "claude", "codex", "pi", "omp", "agy":
+	default:
+		r.mu.Lock()
+		delete(r.subagents, id)
+		r.mu.Unlock()
+		return false
+	}
+	sess, _ := session.(string)
+	if sess == "" {
+		r.mu.Lock()
+		delete(r.subagents, id)
+		r.mu.Unlock()
+		return false
+	}
+	kind := ""
+	if s := objOf(p.Val("agent_session")); s != nil {
+		kind, _ = s.Val("kind").(string)
+	}
+	if herdrtranscript.IsPiAgent(agent) && kind == "" {
+		r.mu.Lock()
+		delete(r.subagents, id)
+		r.mu.Unlock()
+		return false
+	}
+
+	r.mu.Lock()
+	r.init()
+	now := r.now()
+	e := r.subagents[id]
+	findFile := func() string {
+		switch agent {
+		case "claude":
+			if known := r.claudeFiles[sess]; known != nil && (known.file != "" && fileExists(known.file) || (known.file == "" && now-known.at <= 30_000)) {
+				return known.file
+			}
+			cwd, _ := p.Val("foreground_cwd").(string)
+			if cwd == "" {
+				cwd, _ = p.Val("cwd").(string)
+			}
+			envDir := r.getenv("CLAUDE_CONFIG_DIR")
+			file := herdrtranscript.FindClaudeTranscript(sess, cwd, r.home(), nil, envDir)
+			if file == "" && r.ClaudeDirs != nil {
+				file = herdrtranscript.FindClaudeTranscript(sess, cwd, r.home(), r.ClaudeDirs(), envDir)
+			}
+			r.claudeFiles[sess] = &claudeFileSeen{file: file, at: now}
+			return file
+		case "codex":
+			osHome, _ := os.UserHomeDir()
+			homes := herdrtranscript.CodexHomes(r.home(), osHome, r.getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
+			return herdrtranscript.FindCodexTranscript(sess, homes)
+		case "pi", "omp":
+			return herdrtranscript.FindPiTranscript(kind, sess, r.home())
+		case "agy":
+			if at := r.agyTurns[id]; at != nil && at.session == sess && at.file != "" && fileExists(at.file) {
+				return at.file
+			}
+			return herdrtranscript.FindAgyTranscript(sess, herdrtranscript.AgyDataDirs(r.home(), r.getenv))
+		}
+		return ""
+	}
+	retryMS := 30_000.0
+	if agent == "agy" {
+		retryMS = 5_000.0
+	}
+	if e == nil || e.agent != agent || e.session != sess || (e.file == "" && now-e.at > retryMS) {
+		e = &subagentsSeen{agent: agent, session: sess, file: findFile(), at: now, size: -1}
+		r.subagents[id] = e
+	}
+	if e.file == "" {
+		r.mu.Unlock()
+		return false
+	}
+	st, err := os.Stat(e.file)
+	if err != nil {
+		e.file = ""
+		e.pending = nil
+		e.active = false
+		r.mu.Unlock()
+		return false
+	}
+	mt := mtimeMS(st)
+	sz := st.Size()
+	fileChanged := mt != e.mtime || sz != e.size
+	if fileChanged {
+		e.mtime = mt
+		e.size = sz
+		e.pending = herdrtranscript.ParsePendingSubagents(agent, TailLines(e.file, 0), mt)
+	}
+	if len(e.pending) == 0 {
+		e.active = false
+		r.mu.Unlock()
+		return false
+	}
+	if fileChanged || now-e.checkedAt >= 2_000 {
+		e.checkedAt = now
+		e.active = herdrtranscript.HasLivePendingSubagents(agent, e.file, e.pending, now, herdrtranscript.SubagentCheckOpts{
+			AgyDirs: func() []string { return herdrtranscript.AgyDataDirs(r.home(), r.getenv) },
+			CodexHomes: func() []string {
+				osHome, _ := os.UserHomeDir()
+				return herdrtranscript.CodexHomes(r.home(), osHome, r.getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
+			},
+			IsSubagentTranscriptDone: func(subAgent, subFile string) bool {
+				switch subAgent {
+				case herdrtranscript.Agy:
+					t := AgyTurn(TailLines(subFile, 0))
+					return t != nil && t.State == "done"
+				case herdrtranscript.Codex:
+					t := CodexTurn(TailLines(subFile, 0))
+					return t != nil && t.State == "done"
+				}
+				return false
+			},
+		})
+	}
+	active := e.active
+	again := active && !e.again
+	if again {
+		e.again = true
+	}
+	r.mu.Unlock()
+	if again {
+		r.after(3_000, func() {
+			r.mu.Lock()
+			e.again = false
+			r.mu.Unlock()
+			r.redecorate()
+		})
+	}
+	return active
 }
 
 // SessionTitle is sessionTitle: the session's own title from its agent's

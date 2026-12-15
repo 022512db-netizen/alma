@@ -323,4 +323,26 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertEqual(encoded, "t1\nt2")
         XCTAssertEqual(AgentAttention.decodeFoldedParents(encoded), Set(["t1", "t2"]))
     }
+
+    func testHerdrLeadWithWorkingChildrenStaysWorking() {
+        let snap = HerdrSnapshot(.object([
+            "workspaces": .array([.object(["workspace_id": "w1", "label": "alma"])]),
+            "tabs": .array([
+                .object(["tab_id": "t-lead", "workspace_id": "w1"]),
+                .object(["tab_id": "t-sleep", "workspace_id": "w1"]),
+                .object(["tab_id": "t-shell", "workspace_id": "w1"]),
+                .object(["tab_id": "t-idle", "workspace_id": "w1"]),
+            ]),
+            "panes": .array([
+                .object(["pane_id": "p-lead", "workspace_id": "w1", "tab_id": "t-lead", "agent": "claude", "agent_status": "done"]),
+                .object(["pane_id": "p-sleep", "workspace_id": "w1", "tab_id": "t-sleep", "agent": "claude", "agent_status": "idle", "sleeping": .bool(true)]),
+                .object(["pane_id": "p-shell", "workspace_id": "w1", "tab_id": "t-shell", "agent_status": "idle"]),
+                .object(["pane_id": "p-idle", "workspace_id": "w1", "tab_id": "t-idle", "agent": "codex", "agent_status": "idle"]),
+            ]),
+        ]))
+        let activeLeads: Set<String> = ["p-lead", "p-sleep", "p-shell"]
+        let split = AgentAttention.split(snap, workspaces: snap.workspaces, sort: .herdr, urgent: [], pin: nil, activeLeadPanes: activeLeads)
+        XCTAssertEqual(split.working.map(\.id), ["t-lead"])
+        XCTAssertEqual(split.settled.map(\.id), ["t-sleep", "t-shell", "t-idle"])
+    }
 }

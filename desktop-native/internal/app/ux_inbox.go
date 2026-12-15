@@ -75,7 +75,7 @@ func (a *App) inboxWorking(id string, now time.Time) bool {
 	if a.ux26Failed(id) {
 		return false
 	}
-	if a.generating[id] {
+	if a.sbThreadWorking(id) {
 		return true
 	}
 	until, ok := inbox.held[id]
@@ -115,12 +115,12 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 				continue
 			}
 			id := a.threads[ri].ID
-			if st.folded[id] && !a.generating[id] {
+			if st.folded[id] && !a.sbThreadWorking(id) {
 				if _, ok := st.held[id]; !ok {
 					st.held[id] = now.Add(inboxHold)
 					a.inboxWake()
 				}
-			} else if a.generating[id] {
+			} else if a.sbThreadWorking(id) {
 				delete(st.held, id)
 			}
 			if a.inboxFolds(id, now) {
@@ -143,12 +143,12 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			if ri >= 0 && ri < len(a.threads) {
 				id := a.threads[ri].ID
 				inRows[id] = true
-				if st.folded[id] && !a.generating[id] {
+				if st.folded[id] && !a.sbThreadWorking(id) {
 					if _, ok := st.held[id]; !ok {
 						st.held[id] = now.Add(inboxHold)
 						a.inboxWake()
 					}
-				} else if a.generating[id] {
+				} else if a.sbThreadWorking(id) {
 					delete(st.held, id)
 				}
 			}

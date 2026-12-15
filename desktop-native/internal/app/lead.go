@@ -113,6 +113,128 @@ func (a *App) leadHub() *leadHub {
 	return h
 }
 
+func (a *App) leadHubPeek() *leadHub {
+	leadHubsMu.Lock()
+	defer leadHubsMu.Unlock()
+	return leadHubs[a]
+}
+
+// leadRefHasWorkingChild reports whether a lead ref ("alma:<id>" or
+// "herdr:<pane>" / "herdr:<host>/<pane>") currently has at least one
+// non-archived child thread/pane actively working or starting.
+func leadRefHasWorkingChild(h *leadHub, ref string) bool {
+	if h == nil || ref == "" {
+		return false
+	}
+	if r := h.refs[ref]; r != nil && r.links != nil {
+		for _, ch := range r.links.Children {
+			if !ch.Archived && (ch.State == "working" || ch.State == "starting") {
+				return true
+			}
+		}
+		return false
+	}
+	if s, ok := h.all[ref]; ok {
+		return s.Counts.Working > 0
+	}
+	return false
+}
+
+// leadHasWorkingChildren reports whether an Alma chat thread is a Lead with at
+// least one actively working/starting child thread or pane.
+func (a *App) leadHasWorkingChildren(threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	return leadRefHasWorkingChild(a.leadHubPeek(), "alma:"+threadID)
+}
+
+// leadHasAnyWorkingAlmaLead reports whether any Alma chat thread is currently
+// leading at least one working/starting child.
+func (a *App) leadHasAnyWorkingAlmaLead() bool {
+	h := a.leadHubPeek()
+	if h == nil {
+		return false
+	}
+	seen := map[string]bool{}
+	for ref := range h.refs {
+		if strings.HasPrefix(ref, "alma:") {
+			seen[ref] = true
+			if leadRefHasWorkingChild(h, ref) {
+				return true
+			}
+		}
+	}
+	for ref := range h.all {
+		if strings.HasPrefix(ref, "alma:") && !seen[ref] {
+			if leadRefHasWorkingChild(h, ref) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hdsLeadHasWorkingChild reports whether Herdr pane paneID on hostID is a Lead
+// with at least one working/starting child thread or pane.
+func (a *App) hdsLeadHasWorkingChild(hostID, paneID string) bool {
+	if paneID == "" {
+		return false
+	}
+	h := a.leadHubPeek()
+	if h == nil {
+		return false
+	}
+	remote := hostID != "" && hostID != herdr.LocalHostID
+	return leadRefHasWorkingChild(h, leadHerdrRef(hostID, remote, paneID))
+}
+
+// hdsActiveHerdrLeads returns the set of Herdr pane IDs on hostID that are
+// currently leading at least one working/starting child thread or pane.
+func (a *App) hdsActiveHerdrLeads(hostID string) map[string]bool {
+	h := a.leadHubPeek()
+	if h == nil {
+		return nil
+	}
+	remote := hostID != "" && hostID != herdr.LocalHostID
+	matchPane := func(ref string) (string, bool) {
+		rest, ok := strings.CutPrefix(ref, "herdr:")
+		if !ok || rest == "" {
+			return "", false
+		}
+		if remote {
+			pane, ok := strings.CutPrefix(rest, hostID+"/")
+			return pane, ok && pane != ""
+		}
+		if strings.Contains(rest, "/") {
+			return "", false
+		}
+		return rest, true
+	}
+	out := map[string]bool{}
+	checked := map[string]bool{}
+	for ref := range h.refs {
+		if pane, ok := matchPane(ref); ok {
+			checked[ref] = true
+			if leadRefHasWorkingChild(h, ref) {
+				out[pane] = true
+			}
+		}
+	}
+	for ref := range h.all {
+		if checked[ref] {
+			continue
+		}
+		if pane, ok := matchPane(ref); ok && leadRefHasWorkingChild(h, ref) {
+			out[pane] = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // ---- Refs ----
 
 // leadAlmaRef is an Alma chat's ref.

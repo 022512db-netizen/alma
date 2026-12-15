@@ -38,34 +38,56 @@ func (s *Service) snapshotFrame(clientID, payload string) []byte {
 		return node
 	}
 	compacting, _ := data.Get("compacting")
+	nodeSubs, hasNodeSubs := data.Get("subagents")
+	var goSubs []string
+	if s.LiveSubagents != nil {
+		goSubs = s.LiveSubagents()
+	}
+	outSubs, hasOutSubs := nodeSubs, hasNodeSubs
+	if len(goSubs) > 0 {
+		if merged, ok := mergeSnapshotIDs(nodeSubs, goSubs); ok {
+			outSubs, hasOutSubs = merged, len(merged) > 0
+		} else if !hasNodeSubs {
+			outSubs, hasOutSubs = goSubs, true
+		}
+	}
 	ids, nonLocal, local := s.ctl.Gen.OrderedSplit()
-	built := buildSnapshotFrame(ids, compacting)
+	builtForNode := buildSnapshotFrame(ids, compacting, nodeSubs, hasNodeSubs)
+	builtOut := buildSnapshotFrame(ids, compacting, outSubs, hasOutSubs)
 	if len(local) == 0 {
-		if bytes.Equal(built, node) {
+		if bytes.Equal(builtForNode, node) {
 			log.Printf("[genreg] client %s: generating_snapshot served from Go's registry (%d ids, agrees with Node's mirror)", clientID, len(ids))
-			return built
+			return builtOut
 		}
 		nodeIDs, _ := data.Get("ids")
 		log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go %s, node %s): sending Node's", clientID, jsonx.Marshal(ids), jsonx.Marshal(nodeIDs))
+		if len(goSubs) > 0 {
+			if merged, ok := mergeSnapshotIDs(nodeIDs, nil); ok {
+				return buildSnapshotFrame(merged, compacting, outSubs, hasOutSubs)
+			}
+		}
 		return node
 	}
-	if bytes.Equal(buildSnapshotFrame(nonLocal, compacting), node) {
+	if bytes.Equal(buildSnapshotFrame(nonLocal, compacting, nodeSubs, hasNodeSubs), node) {
 		log.Printf("[genreg] client %s: generating_snapshot served from Go's registry (%d ids, %d Node-less, agrees with Node's mirror)", clientID, len(ids), len(local))
-		return built
+		return builtOut
 	}
 	nodeIDs, _ := data.Get("ids")
 	if merged, ok := mergeSnapshotIDs(nodeIDs, local); ok {
 		log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go-nonlocal %s, node %s): sending Node's + %d Node-less", clientID, jsonx.Marshal(nonLocal), jsonx.Marshal(nodeIDs), len(local))
-		return buildSnapshotFrame(merged, compacting)
+		return buildSnapshotFrame(merged, compacting, outSubs, hasOutSubs)
 	}
 	log.Printf("[genreg] client %s: generating_snapshot disagrees with Node's mirror (go %s, node %s): sending Go's (%d Node-less)", clientID, jsonx.Marshal(ids), jsonx.Marshal(nodeIDs), len(local))
-	return built
+	return builtOut
 }
 
-func buildSnapshotFrame(ids []string, compacting any) []byte {
+func buildSnapshotFrame(ids []string, compacting any, subagents any, hasSubagents bool) []byte {
 	outData := jsonx.NewObject()
 	outData.Set("ids", ids)
 	outData.Set("compacting", compacting)
+	if hasSubagents {
+		outData.Set("subagents", subagents)
+	}
 	out := jsonx.NewObject()
 	out.Set("type", "generating_snapshot")
 	out.Set("data", outData)

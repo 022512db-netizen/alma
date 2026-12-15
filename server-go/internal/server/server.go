@@ -875,6 +875,7 @@ func New(cfg Config) *Server {
 		// threads service further down).
 		tr.AfterTurn = afterTurnHost{s}
 		s.Threads.Turns = tr
+		s.Threads.LiveSubagents = tr.LiveSubagentThreads
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
 			s.subagents = tr
 		}

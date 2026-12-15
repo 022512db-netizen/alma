@@ -126,16 +126,27 @@ class NewReplies(
 
         /** Replies that ended while their chat was closed, newest on top;
          *  none while searching, and none that runs again. */
-        fun section(threads: List<ChatThread>, unseen: Map<String, Instant>, searching: Boolean): List<ChatThread> {
+        fun section(
+            threads: List<ChatThread>,
+            unseen: Map<String, Instant>,
+            searching: Boolean,
+            workingIds: Set<String> = emptySet(),
+        ): List<ChatThread> {
             if (searching || unseen.isEmpty()) return emptyList()
-            return threads.filter { unseen[it.id] != null && !it.isGenerating }.sortedByDescending { unseen[it.id] }
+            return threads.filter { unseen[it.id] != null && !it.isGenerating && it.id !in workingIds }.sortedByDescending { unseen[it.id] }
         }
 
         /** Recents leaves a chat to New Replies until it's read or runs
          *  again; a search still finds it. Grouped by project or GTD it
          *  stays in its group too: leaving it read as the chat lost
          *  (Discord: Been, as on iOS). */
-        fun onMainList(t: ChatThread, unseen: Map<String, Instant>, searching: Boolean, keepsReplies: Boolean = false): Boolean =
-            searching || keepsReplies || unseen[t.id] == null || t.isGenerating
+        fun onMainList(
+            t: ChatThread,
+            unseen: Map<String, Instant>,
+            searching: Boolean,
+            keepsReplies: Boolean = false,
+            workingIds: Set<String> = emptySet(),
+        ): Boolean =
+            searching || keepsReplies || unseen[t.id] == null || t.isGenerating || t.id in workingIds
     }
 }

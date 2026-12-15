@@ -21,6 +21,7 @@ import (
 // App (keyed by it) so that no shared struct had to grow a field.
 type msgToolStore struct {
 	subs      map[string]*msgSubRun // subagent runs, by subagentMessageId
+	subSnap   map[string]bool       // threads reported as having live subagents in generating_snapshot
 	subLoaded map[string]bool       // threads whose persisted runs were fetched
 	liveAt    map[string]time.Time  // threads whose live snapshots were last fetched
 
@@ -40,7 +41,7 @@ func (a *App) msgTools() *msgToolStore {
 	s := msgToolStores[a]
 	if s == nil {
 		s = &msgToolStore{
-			subs: map[string]*msgSubRun{}, subLoaded: map[string]bool{}, liveAt: map[string]time.Time{},
+			subs: map[string]*msgSubRun{}, subSnap: map[string]bool{}, subLoaded: map[string]bool{}, liveAt: map[string]time.Time{},
 			ptc: map[string][]msgPtcCall{}, skill: map[string]*msgSkillProgress{},
 			open: map[string]bool{}, taskSet: map[string]bool{}, typedAt: map[string]time.Time{},
 		}
@@ -48,6 +49,8 @@ func (a *App) msgTools() *msgToolStore {
 	}
 	return s
 }
+
+func (a *App) msgToolsPeek() *msgToolStore { return msgToolStores[a] }
 
 // msgIsCompletion is isAttemptCompletionToolName.
 var msgCompletionRe = regexp.MustCompile(`[:.]AttemptCompletion$`)

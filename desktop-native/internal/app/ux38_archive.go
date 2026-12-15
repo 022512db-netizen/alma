@@ -130,7 +130,7 @@ func (a *App) ux38Hides() bool { return a.sidebarMode != "gtd" }
 // ux38Archive archives id.
 func (a *App) ux38Archive(id string) {
 	t := a.threadByID(id)
-	if t == nil || ux38Archived(t) || a.generating[id] {
+	if t == nil || ux38Archived(t) || a.generating[id] || a.msgSubHasRunning(id) {
 		return
 	}
 	prev := sbThreadMeta(t).GtdStatus
@@ -167,7 +167,7 @@ func (a *App) ux38ArchiveMany(ids []string) int {
 	var done []string
 	for _, id := range ordered {
 		t := a.threadByID(id)
-		if t == nil || ux38Archived(t) || a.generating[id] || sbIsCron(t) {
+		if t == nil || ux38Archived(t) || a.generating[id] || a.msgSubHasRunning(id) || sbIsCron(t) {
 			continue
 		}
 		a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": sbThreadMeta(t).GtdStatus})
@@ -193,7 +193,7 @@ func (a *App) ux38ProjectThreads(wsID string) []string {
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
-			ux38Archived(t) || bgRunTucked(t) || a.generating[t.ID] || sbIsCron(t) {
+			ux38Archived(t) || bgRunTucked(t) || a.generating[t.ID] || a.msgSubHasRunning(t.ID) || sbIsCron(t) {
 			continue
 		}
 		out = append(out, t.ID)
@@ -392,7 +392,7 @@ func (a *App) ux38Row(c *ui.Context, p *theme.Palette, t *api.Thread, grouped bo
 // Not on a scheduled thread or one already archived, as the menu. It
 // reports a click.
 func (a *App) sbArchiveButton(c *ui.Context, p *theme.Palette, t *api.Thread) bool {
-	if t == nil || sbIsCron(t) || ux38Archived(t) || a.generating[t.ID] {
+	if t == nil || sbIsCron(t) || ux38Archived(t) || a.generating[t.ID] || a.msgSubHasRunning(t.ID) {
 		return false
 	}
 	lbl := i18n.T("sidebar.contextMenu.archive", "Archive")

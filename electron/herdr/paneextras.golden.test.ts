@@ -169,6 +169,7 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         return has('piRuns', id);
     };
     s.piGoalGoesOn = (id: string) => has('piGoal', id);
+    s.subagentsRunning = (id: string) => has('subagents', id);
     s.sessionTitle = () => null;
     s.paneTurns.get = (id: string, session: string | null | undefined) => {
         rec(['turn', id, session ?? null]);

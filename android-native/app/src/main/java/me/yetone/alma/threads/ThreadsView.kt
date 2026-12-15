@@ -329,7 +329,10 @@ fun ThreadsView(app: AppModel) {
     val orderNow = app.projectOrder
     val favoritesNow = app.pendingFavorites
     val unseenNow = app.newReplies.unseen
-    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow, layout) {
+    val subagentWorkingNow = app.subagentWorkingIds
+    val workingLeadsNow = app.workingLeadIds
+    val extraWorkingIds = remember(subagentWorkingNow, workingLeadsNow) { subagentWorkingNow + workingLeadsNow }
+    val filtered = remember(threadsNow, workspacesNow, favoritesNow, query, personalEntryShown, personalId, unseenNow, layout, extraWorkingIds) {
         val q = query.trim()
         // Beside the list the personal conversation has its own row on top.
         val all = if (personalEntryShown && personalId != null) threadsNow.filter { it.id != personalId } else threadsNow
@@ -338,7 +341,7 @@ fun ThreadsView(app: AppModel) {
         // lists it under Archived, the Archived row at the foot opens the
         // rest, and a search still finds it (Discord: Shrimp).
         val keepsArchived = layout == ThreadsLayout.Gtd || q.isNotEmpty()
-        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty(), keepsReplies = layout != ThreadsLayout.Recents) && (keepsArchived || !it.isArchived) }
+        val base = all.filter { NewReplies.onMainList(it, unseenNow, q.isNotEmpty(), keepsReplies = layout != ThreadsLayout.Recents, workingIds = extraWorkingIds) && (keepsArchived || !it.isArchived) }
         // Chats Alma started in the background sit one row away (the
         // "Background sessions" row), unless the reader kept one; a search
         // finds them.
@@ -379,12 +382,12 @@ fun ThreadsView(app: AppModel) {
     val labelsNow = app.threadLabels
     // The desktop's GTD sidebar: Favorites, then statuses, then labels.
     val activeLeadsNow = app.activeLeadIds
-    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow) {
-        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow) { app.isFavorited(it) } else emptyList()
+    val gtd = remember(layout, filtered, labelsNow, app.threads, activeLeadsNow, subagentWorkingNow) {
+        if (layout == ThreadsLayout.Gtd) ThreadGrouping.gtdSections(filtered, labelsNow, activeLeadsNow, subagentWorkingNow) { app.isFavorited(it) } else emptyList()
     }
     val showsGroups = layout == ThreadsLayout.Gtd || (layout == ThreadsLayout.Projects && (anyProjectChat || scopeNow.isNotEmpty()))
     // Replies that ended while their chat was closed, newest on top.
-    val replies = remember(threadsNow, unseenNow, searching) { NewReplies.section(threadsNow, unseenNow, searching) }
+    val replies = remember(threadsNow, unseenNow, searching, extraWorkingIds) { NewReplies.section(threadsNow, unseenNow, searching, extraWorkingIds) }
     fun isFolded(g: ThreadGrouping.Group) = collapsed.contains(g.id) && !searching
 
     fun setProjectFilter(id: String, f: Int) {
@@ -1102,13 +1105,14 @@ private fun LazyListScope.personalEntry(app: AppModel, inCard: Boolean, slot: Al
         // corner). On Recents they are the line the chats' text starts and
         // ends on. Kept inside the row's room (6 over, 12 under): the lift's
         // shadow must not be cut by the next row.
+        val workingOverride = personalId != null && (personalId in app.subagentWorkingIds || personalId in app.workingLeadIds)
         if (inCard) {
             Box(Modifier.padding(start = gutter, end = gutter, bottom = cardGap)) {
-                PersonalEntryRow(slot, model, thread, picked, inCards = true) { open(home) }
+                PersonalEntryRow(slot, model, thread, picked, inCards = true, workingOverride = workingOverride) { open(home) }
             }
         } else {
             Box(Modifier.padding(start = gutter, end = gutter, top = 6.dp, bottom = 12.dp)) {
-                PersonalEntryRow(slot, model, thread, picked) { open(home) }
+                PersonalEntryRow(slot, model, thread, picked, workingOverride = workingOverride) { open(home) }
             }
         }
     }
@@ -1128,9 +1132,10 @@ private fun PersonalEntryRow(
     /** Among the Projects layout's group cards: one of them, their card
      *  behind it (picked the way a row in them is), no lift of its own. */
     inCards: Boolean = false,
+    workingOverride: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val working = model?.isGenerating ?: thread?.isGenerating ?: false
+    val working = workingOverride || (model?.isGenerating ?: thread?.isGenerating ?: false)
     val chrome = if (inCards) {
         val shape = RoundedCornerShape(26.dp)
         Modifier.clip(shape).background(if (picked) Theme.Surface.cardPicked else Theme.Surface.card)
@@ -1376,7 +1381,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                         Spacer(Modifier.width(12.dp))
                     }
                     Box(Modifier.weight(1f)) {
-                        ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id))
+                        ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t))
                     }
                     if (!sidebar && picked == null) {
                         Spacer(Modifier.width(12.dp))
@@ -1399,7 +1404,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                         st.title,
                         st.symbol,
                         checked = t.gtdStatus == st.id,
-                        enabled = app.status.isOnline && !(st.id == "archived" && t.isGenerating),
+                        enabled = app.status.isOnline && !(st.id == "archived" && (t.isGenerating || app.hasActiveSubagent(t.id))),
                     ) {
                         Haptics.selection()
                         app.scope.launch { app.setThreadStatus(t.id, st.id) }
@@ -1407,7 +1412,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
                 },
             ) else null,
             if (!a.gtdLayout && t.isArchived) MenuItem("Unarchive", "tray", enabled = app.status.isOnline) { app.scope.launch { app.unarchiveThread(t.id) } } else null,
-            if (!a.gtdLayout && !t.isArchived && !t.isGenerating) MenuItem("Archive", "archivebox", enabled = app.status.isOnline) { app.scope.launch { app.archiveThread(t.id) } } else null,
+            if (!a.gtdLayout && !t.isArchived && !t.isGenerating && !app.hasActiveSubagent(t.id)) MenuItem("Archive", "archivebox", enabled = app.status.isOnline) { app.scope.launch { app.archiveThread(t.id) } } else null,
             MenuItem(if (app.isFavorited(t)) "Unfavorite" else "Favorite", if (app.isFavorited(t)) "star.slash" else "star") { app.scope.launch { app.toggleFavorite(t) } },
             if (a.picking == null && a.pick != null) MenuItem("Select", "checkmark.circle") { a.pick.invoke(t.id) } else null,
             MenuItem("Delete", "trash", destructive = true) { app.scope.launch { app.deleteThread(t.id) } },
@@ -1415,7 +1420,7 @@ internal fun ThreadListRow(t: ChatThread, project: String?, inCard: Boolean, fir
             // The row itself, drawn again on its own background.
             Row(Modifier.fillMaxSize().padding(start = start, end = gutter), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id))
+                    ThreadRow(t, project, app.pendingFavorites[t.id], unread, me.yetone.alma.chat.ComposerDrafts.hasDraft(app.pairing?.id, t.id), working = app.isThreadWorking(t))
                 }
                 Spacer(Modifier.width(12.dp))
                 DisclosureChevron()
@@ -1449,10 +1454,10 @@ private val RowTitleUnread = IosFont.body.semibold.pitch((17 * 1.193f).sp)
 private val RowSubtitle = IosFont.subheadline.pitch((15 * 1.193f).sp)
 
 @Composable
-fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null, unread: Boolean = false, hasDraft: Boolean = false) {
+fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Boolean? = null, unread: Boolean = false, hasDraft: Boolean = false, working: Boolean = thread.isGenerating) {
     // A reply waiting under New Replies: its title bolder, a dot at the end.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { ThreadRowText(thread, project, favoritePending, unread, hasDraft) }
+        Box(Modifier.weight(1f)) { ThreadRowText(thread, project, favoritePending, unread, hasDraft, working) }
         if (unread) {
             Spacer(Modifier.width(12.dp))
             val label = me.yetone.alma.support.L10n.tr("Unread")
@@ -1462,7 +1467,7 @@ fun ThreadRow(thread: ChatThread, project: String? = null, favoritePending: Bool
 }
 
 @Composable
-private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending: Boolean?, unread: Boolean, hasDraft: Boolean) {
+private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending: Boolean?, unread: Boolean, hasDraft: Boolean, working: Boolean) {
     // iOS (equal-size shots): a 63.3pt row whatever the script, the subtitle's ink 24pt
     // under the title's. The lines are pitched, not trimmed: a trimmed line takes the
     // fallback font's height, so a Chinese title made its row 1.7pt taller than "New chat".
@@ -1481,7 +1486,7 @@ private fun ThreadRowText(thread: ChatThread, project: String?, favoritePending:
                 T(project, RowSubtitle, secondary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 T("·", RowSubtitle, secondary)
             }
-            if (thread.isGenerating) {
+            if (working) {
                 GeneratingDot()
                 T("Working…", RowSubtitle, Theme.accent, maxLines = 1)
             } else {

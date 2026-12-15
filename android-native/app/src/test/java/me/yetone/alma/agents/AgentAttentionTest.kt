@@ -139,4 +139,27 @@ class AgentAttentionTest {
         assertEquals(listOf(AgentSwarmTeam("pc", listOf("p1", "p2"))), AgentSwarmTeam.leadTeams(leads))
         assertEquals(emptyList<AgentSwarmTeam>(), AgentSwarmTeam.leadTeams(null))
     }
+
+    @Test fun herdrLeadWithWorkingChildrenStaysWorking() {
+        val snap = HerdrSnapshot.from(
+            JsonValue.of(
+                "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w1", "label" to "alma"))),
+                "tabs" to JsonValue.Arr(
+                    listOf("t-lead", "t-sleep", "t-shell", "t-idle").map { JsonValue.of("tab_id" to it, "workspace_id" to "w1") },
+                ),
+                "panes" to JsonValue.Arr(
+                    listOf(
+                        JsonValue.of("pane_id" to "p-lead", "workspace_id" to "w1", "tab_id" to "t-lead", "agent" to "claude", "agent_status" to "done"),
+                        JsonValue.of("pane_id" to "p-sleep", "workspace_id" to "w1", "tab_id" to "t-sleep", "agent" to "claude", "agent_status" to "idle", "sleeping" to true),
+                        JsonValue.of("pane_id" to "p-shell", "workspace_id" to "w1", "tab_id" to "t-shell", "agent_status" to "idle"),
+                        JsonValue.of("pane_id" to "p-idle", "workspace_id" to "w1", "tab_id" to "t-idle", "agent" to "codex", "agent_status" to "idle"),
+                    ),
+                ),
+            ),
+        )
+        val activeLeads = setOf("p-lead", "p-sleep", "p-shell")
+        val (working, settled) = AgentAttention.split(snap, snap.workspaces, AgentSort.Herdr, emptyList(), null, activeLeadPanes = activeLeads)
+        assertEquals(listOf("t-lead"), working.map { it.id })
+        assertEquals(listOf("t-sleep", "t-shell", "t-idle"), settled.map { it.id })
+    }
 }

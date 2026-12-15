@@ -46,7 +46,7 @@ func (a *App) ux22AwakeSync() {
 	if a.rc.parent != nil {
 		return
 	}
-	want := (len(a.generating) > 0 && a.ux22KeepAwakeOn()) || a.ux22KeepAwakeForPhones()
+	want := ((len(a.generating) > 0 || a.msgSubHasAnyRunning()) && a.ux22KeepAwakeOn()) || a.ux22KeepAwakeForPhones()
 	switch {
 	case want && a.awakeRelease == nil:
 		a.awakeRelease = ux22KeepAwake()

@@ -209,4 +209,30 @@ final class ThreadGroupingTests: XCTestCase {
         let inProgNested = ThreadGrouping.nested(sections[2].threads)
         XCTAssertEqual(inProgNested.map { "\($0.thread.id):\($0.depth)" }, ["run:0", "lead:0", "k1:1"])
     }
+
+    func testActiveSubagentKeepsInboxThreadInProgressAndRespectsPersistedStatus() {
+        func makeThread(_ id: String, day: Int, status: String? = nil, leadParentId: String? = nil) -> ChatThread {
+            var meta: [String: JSONValue] = [:]
+            if let status { meta["gtdStatus"] = .string(status) }
+            if let leadParentId { meta["leadParentId"] = .string(leadParentId) }
+            return ChatThread(.object([
+                "id": .string(id),
+                "updatedAt": .string(String(format: "2026-01-%02dT00:00:00Z", day)),
+                "isGenerating": .bool(false),
+                "metadata": .object(meta),
+            ]))!
+        }
+
+        let threads = [
+            makeThread("sub", day: 5),
+            makeThread("subDone", day: 4, status: "done"),
+            makeThread("kidOfSub", day: 3, leadParentId: "sub"),
+            makeThread("idle", day: 1),
+        ]
+        let sections = ThreadGrouping.gtdSections(threads: threads, labels: [], subagentWorkingIds: ["sub", "subDone"])
+        XCTAssertEqual(sections.map(\.id), ["status-inbox", "status-in_progress", "status-done"])
+        XCTAssertEqual(sections[0].threads.map(\.id), ["idle"])
+        XCTAssertEqual(sections[1].threads.map(\.id), ["sub", "kidOfSub"])
+        XCTAssertEqual(sections[2].threads.map(\.id), ["subDone"])
+    }
 }

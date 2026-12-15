@@ -163,7 +163,7 @@ func (a *App) sbGtdEffectiveStatus(t *api.Thread, activeLeads map[string]bool, l
 		memo[t.ID] = m.GtdStatus
 		return m.GtdStatus, false
 	}
-	if a.generating[t.ID] || t.IsGenerating || activeLeads[t.ID] {
+	if a.generating[t.ID] || t.IsGenerating || activeLeads[t.ID] || a.msgSubHasRunning(t.ID) {
 		memo[t.ID] = "in_progress"
 		return "in_progress", true
 	}
@@ -174,7 +174,7 @@ func (a *App) sbGtdEffectiveStatus(t *api.Thread, activeLeads map[string]bool, l
 			ps, pLive := a.sbGtdEffectiveStatus(pt, activeLeads, leadParents, byID, memo)
 			if ps == "in_progress" {
 				memo[t.ID] = "in_progress"
-				return "in_progress", pLive || a.generating[pt.ID] || pt.IsGenerating || activeLeads[pt.ID]
+				return "in_progress", pLive || a.generating[pt.ID] || pt.IsGenerating || activeLeads[pt.ID] || a.msgSubHasRunning(pt.ID)
 			}
 		}
 	}

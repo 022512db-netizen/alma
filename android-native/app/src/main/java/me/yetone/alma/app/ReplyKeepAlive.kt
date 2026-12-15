@@ -93,7 +93,7 @@ class ReplyKeepAlive : Service() {
             app.scope.launch {
                 // ALMA_DEV_KEEPALIVE=1 holds it on, to test without a real turn.
                 val pinned = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEEPALIVE") == "1"
-                snapshotFlow { pinned || app.generatingIds.isNotEmpty() }.distinctUntilChanged().collect { on ->
+                snapshotFlow { pinned || app.generatingIds.isNotEmpty() || app.subagentWorkingIds.isNotEmpty() }.distinctUntilChanged().collect { on ->
                     wanted = on
                     if (on) start(c) else stop(c)
                 }

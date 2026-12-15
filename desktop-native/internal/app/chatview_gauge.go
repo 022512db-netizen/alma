@@ -234,10 +234,10 @@ func (a *App) cvSetCompacting(id string, on bool) {
 	}
 }
 
-// sbBusy is what puts the spinner on a sidebar row: a running turn, or a
-// compaction (auto or /compact) still in flight there.
+// sbBusy is what puts the spinner on a sidebar row: a running turn, an active
+// subagent/Lead child, or a compaction (auto or /compact) still in flight there.
 func (a *App) sbBusy(id string) bool {
-	return a.generating[id] || a.cv.compactingIDs[id] || a.cmp.compacting[id]
+	return a.generating[id] || a.sbHasActiveSubagent(id) || a.cv.compactingIDs[id] || a.cmp.compacting[id]
 }
 
 // cvOnEvent tracks Chat.tsx's isCompacting and overflowPending from the

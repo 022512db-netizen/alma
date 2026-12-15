@@ -155,8 +155,16 @@ class AppModel {
     var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
     var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Alma thread IDs with an active background subagent run still streaming. */
+    var subagentWorkingIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs currently actively leading (Lead mode on or working/needs-you children). */
     var activeLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Alma thread IDs that are Leads with at least one actively working child. */
+    var workingLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Local Herdr pane IDs that are Leads with at least one actively working child. */
+    var workingHerdrLeadPaneIds by mutableStateOf<Set<String>>(emptySet()); private set
+    private var subagentSnapshotIds: Set<String> = emptySet()
+    private val liveSubagentRuns = HashMap<String, MutableSet<String>>()
     /** The personal agent's background runs, for the session chips on screen. */
     val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
     /** The computer's boards (docs/board.md). */
@@ -495,6 +503,12 @@ class AppModel {
         trashUnsupported = false
         models = emptyList()
         generatingIds = emptySet()
+        subagentWorkingIds = emptySet()
+        activeLeadIds = emptySet()
+        workingLeadIds = emptySet()
+        workingHerdrLeadPaneIds = emptySet()
+        subagentSnapshotIds = emptySet()
+        liveSubagentRuns.clear()
         newReplies.reset()
         personalRuns.reset()
         boards.reset()
@@ -1222,19 +1236,68 @@ class AppModel {
         scope.launch { refreshActiveLeads() }
     }
 
+    fun isThreadWorking(thread: ChatThread): Boolean =
+        thread.isGenerating || thread.id in generatingIds || thread.id in subagentWorkingIds || thread.id in workingLeadIds
+
+    fun hasActiveSubagent(id: String): Boolean = id in subagentWorkingIds
+
+    private fun syncSubagentWorkingIds() {
+        val next = buildSet {
+            addAll(subagentSnapshotIds)
+            for ((tid, runs) in liveSubagentRuns) {
+                if (runs.isNotEmpty()) add(tid)
+            }
+        }
+        if (subagentWorkingIds != next) subagentWorkingIds = next
+    }
+
+    private suspend fun settleLiveSubagents(threadId: String) {
+        val api = api ?: return
+        val live = runCatching { api.liveSubagents(threadId) }.getOrNull() ?: return
+        if (this.api !== api) return
+        subagentSnapshotIds = subagentSnapshotIds - threadId
+        val ids = live.mapTo(HashSet()) { it.message.id }
+        if (ids.isEmpty()) {
+            liveSubagentRuns.remove(threadId)
+        } else {
+            liveSubagentRuns[threadId] = ids
+        }
+        syncSubagentWorkingIds()
+    }
+
+    private fun localHerdrLeadPane(ref: String): String? {
+        if (!ref.startsWith("herdr:")) return null
+        val rest = ref.removePrefix("herdr:")
+        if (rest.isEmpty()) return null
+        val slash = rest.indexOf('/')
+        if (slash == 16 && rest.substring(0, 16).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            return null
+        }
+        return rest
+    }
+
     suspend fun refreshActiveLeads() {
         val api = api ?: return
         val summaries = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
         if (this.api !== api) return
-        val ids = buildSet {
-            for (l in summaries) {
-                if ((l.active || l.working > 0 || l.needsYou > 0) && l.ref.startsWith("alma:")) {
-                    val tid = l.ref.removePrefix("alma:")
-                    if (tid.isNotEmpty()) add(tid)
+        val ids = HashSet<String>()
+        val workingAlma = HashSet<String>()
+        val workingHerdr = HashSet<String>()
+        for (l in summaries) {
+            val active = l.active || l.working > 0 || l.needsYou > 0
+            if (l.ref.startsWith("alma:")) {
+                val tid = l.ref.removePrefix("alma:")
+                if (tid.isNotEmpty()) {
+                    if (active) ids.add(tid)
+                    if (l.working > 0) workingAlma.add(tid)
                 }
+            } else if (l.working > 0) {
+                localHerdrLeadPane(l.ref)?.let { workingHerdr.add(it) }
             }
         }
         if (activeLeadIds != ids) activeLeadIds = ids
+        if (workingLeadIds != workingAlma) workingLeadIds = workingAlma
+        if (workingHerdrLeadPaneIds != workingHerdr) workingHerdrLeadPaneIds = workingHerdr
     }
 
     // Linearizability: monotonic fetch sequences + API-instance identity checks
@@ -1564,7 +1627,7 @@ class AppModel {
         val before = threads.firstOrNull { it.id == id } ?: return
         val prev = before.gtdStatus
         if (prev == status) return
-        if (status == "archived" && before.isGenerating) return
+        if (status == "archived" && (before.isGenerating || id in subagentWorkingIds)) return
         val snapshots = buildList {
             add(id to before.raw)
             leadDescendantIds(id).forEach { cid ->
@@ -1652,7 +1715,7 @@ class AppModel {
                 if (newStatus == "done") {
                     if (cs == "done" || cs == "archived") continue
                 } else {
-                    if (cs == "archived" || child.isGenerating) continue
+                    if (cs == "archived" || child.isGenerating || cid in subagentWorkingIds) continue
                 }
                 val patch = LinkedHashMap<String, Any?>()
                 patch["gtdStatus"] = newStatus
@@ -2034,6 +2097,12 @@ class AppModel {
                 newReplies.snapshot(generatingIds, next, visibleThread?.threadId)
                 generatingIds = next
                 threads = threads.map { it.copy(isGenerating = it.id in generatingIds) }
+                val nextSub = e.data["subagents"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
+                subagentSnapshotIds = nextSub
+                for (tid in liveSubagentRuns.keys.toList()) {
+                    if (tid !in nextSub) scope.launch { settleLiveSubagents(tid) }
+                }
+                syncSubagentWorkingIds()
                 for (m in openThreadModels()) m.applyGeneratingSnapshot(e.data)
             }
             "thread_generating" -> {
@@ -2044,6 +2113,7 @@ class AppModel {
                     PushCenter.noteGenerating(this, id, was, on, e.data["reason"]?.string)
                     if (!on) newReplies.generatingOff(id, was, visibleThread?.threadId)
                     generatingIds = if (on) generatingIds + id else generatingIds - id
+                    if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }
                     patchThread(id) { it.copy(isGenerating = on) }
                     if (e.data["reason"]?.string != "reset" && (on || was)) {
                         bumpThreadActivity(id, e.timestamp)
@@ -2063,6 +2133,35 @@ class AppModel {
                 e.threadId?.let { bumpThreadActivity(it, e.timestamp) }
             }
             "settings_changed" -> scope.launch { refreshSettings() }
+            "subagent_message_added", "subagent_message_delta" -> {
+                val ctx = e.data["context"]
+                val tid = ctx?.get("threadId")?.string ?: e.threadId
+                val subId = ctx?.get("subagentMessageId")?.string
+                if (!tid.isNullOrEmpty() && !subId.isNullOrEmpty()) {
+                    liveSubagentRuns.getOrPut(tid) { HashSet() }.add(subId)
+                    syncSubagentWorkingIds()
+                }
+            }
+            "subagent_message_completed" -> {
+                val ctx = e.data["context"]
+                val tid = ctx?.get("threadId")?.string ?: e.threadId
+                val subId = ctx?.get("subagentMessageId")?.string
+                if (!tid.isNullOrEmpty()) {
+                    if (!subId.isNullOrEmpty()) {
+                        val set = liveSubagentRuns[tid]
+                        set?.remove(subId)
+                        if (set != null && set.isEmpty()) liveSubagentRuns.remove(tid)
+                    }
+                    if (tid in subagentSnapshotIds && tid !in liveSubagentRuns) {
+                        if (api != null) {
+                            scope.launch { settleLiveSubagents(tid) }
+                        } else {
+                            subagentSnapshotIds = subagentSnapshotIds - tid
+                        }
+                    }
+                    syncSubagentWorkingIds()
+                }
+            }
             "lead_changed" -> scope.launch { refreshActiveLeads() }
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)

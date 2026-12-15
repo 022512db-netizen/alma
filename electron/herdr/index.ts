@@ -22,7 +22,8 @@ import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
 import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { HerdrCoreIds, meshOf } from './core-ids';
-import { agyTurn, claudeTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
+import { agyTurn, claudeTurn, codexTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
+import { hasLivePendingSubagents, parsePendingSubagents, type PendingSubagent } from './subagents-active';
 import { SUBMIT_SETTLE_MS, ensureSubmitted, hasSlashArg, piComposerHolds } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
@@ -903,7 +904,7 @@ export class HerdrService {
             const asks = (claudeAsks || piAsks || agyAsking) && p.agent_status !== 'blocked';
             // herdr may have dropped pi's or omp's own "working" (see piTurnRuns);
             // and omp in goal mode is only between rounds (piGoalBetweenRounds).
-            const runs = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));
+            const mainRuns = !asks && (agyBusy || this.piRunsByTranscript(id, p) || this.piGoalGoesOn(id, p));
             // What a blocked agent waits for: an answer to its question, or
             // leave to go on. herdr-core panes say so in their snapshot,
             // except for agy's question, which hc doesn't know either.
@@ -928,6 +929,19 @@ export class HerdrService {
             // computers of one hc mesh lists it once (core-ids.ts, X: @Orz_C).
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
             const health = this.paneHealthOf(id, pane);
+            const sleeping = Boolean((pane as { sleeping?: unknown }).sleeping);
+            const subRuns =
+                !asks &&
+                !mainRuns &&
+                !sleeping &&
+                typeof pane.agent === 'string' &&
+                pane.agent !== '' &&
+                !health.disc &&
+                !health.limit &&
+                p.agent_status !== 'working' &&
+                (p.agent_status !== 'blocked' || agyIdle) &&
+                this.subagentsRunning(id, p, agy ?? p.agent_session?.value);
+            const runs = mainRuns || subRuns;
             let schedResume =
                 !health.disc && health.limit && p.agent_status !== 'working' && !runs && !asks
                     ? this.observeUsageLimit(id, health.limit)
@@ -945,7 +959,7 @@ export class HerdrService {
                 ...(title ? { turn_title: title } : {}),
                 ...(asks ? { agent_status: 'blocked' } : {}),
                 ...(runs ? { agent_status: 'working' } : {}),
-                ...(agyIdle ? { agent_status: 'idle' } : {}),
+                ...(agyIdle && !subRuns ? { agent_status: 'idle' } : {}),
                 ...(kind ? { blocked_kind: kind } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
@@ -2718,6 +2732,108 @@ export class HerdrService {
         }
         // A call of its waiting (an approval, a question) is on screen until answered.
         return { asks: e.turn?.asks === true, busy: transcriptBusy(e.turn, e.mtime, now), pending: e.turn?.toolPending === true && now - e.mtime < 10 * 60_000 };
+    }
+
+    /** Cached subagent transcript checks per pane, for subagentsRunning. */
+    private readonly subagentChecks = new Map<
+        string,
+        { agent: string; session: string; file: string | null; at: number; mtime: number; size: number; pending: PendingSubagent[]; checkedAt: number; active: boolean; again?: boolean }
+    >();
+
+    /**
+     * Whether an idle/done local agent pane still has active background
+     * subagents or teammates working in its session transcript.
+     */
+    private subagentsRunning(id: string, p: PaneSession & { agent_status?: string | null; sleeping?: boolean }, session: string | undefined): boolean {
+        const agent = p.agent ?? '';
+        if (this.remoteAddress(id) || p.sleeping) {
+            this.subagentChecks.delete(id);
+            return false;
+        }
+        if (agent !== 'claude' && agent !== 'codex' && agent !== 'pi' && agent !== 'omp' && agent !== 'agy') {
+            this.subagentChecks.delete(id);
+            return false;
+        }
+        if (!session) {
+            this.subagentChecks.delete(id);
+            return false;
+        }
+        const kind = p.agent_session?.kind ?? '';
+        if (isPiAgent(agent) && !kind) {
+            this.subagentChecks.delete(id);
+            return false;
+        }
+        const now = Date.now();
+        const retryMs = agent === 'agy' ? 5_000 : 30_000;
+        let e = this.subagentChecks.get(id);
+        const findFile = (): string | null => {
+            if (agent === 'claude') {
+                const known = this.claudeFiles.get(session);
+                if (known && ((known.file && fs.existsSync(known.file)) || (!known.file && now - known.at <= 30_000))) {
+                    return known.file;
+                }
+                const cwd = p.foreground_cwd || p.cwd || undefined;
+                const file = findClaudeTranscript(session, cwd) ?? findClaudeTranscript(session, cwd, undefined, this.claudeConfigDirsNow());
+                this.claudeFiles.set(session, { file, at: now });
+                return file;
+            }
+            if (agent === 'codex') {
+                return findCodexTranscript(session);
+            }
+            if (isPiAgent(agent)) {
+                return findPiTranscript(kind, session);
+            }
+            if (agent === 'agy') {
+                const at = this.agyTurns.get(id);
+                if (at && at.session === session && at.file && fs.existsSync(at.file)) return at.file;
+                return findAgyTranscript(session);
+            }
+            return null;
+        };
+        if (!e || e.agent !== agent || e.session !== session || (!e.file && now - e.at > retryMs)) {
+            e = { agent, session, file: findFile(), at: now, mtime: 0, size: -1, pending: [], checkedAt: 0, active: false };
+            this.subagentChecks.set(id, e);
+        }
+        if (!e.file) return false;
+        let st: fs.Stats;
+        try {
+            st = fs.statSync(e.file);
+        } catch {
+            e.file = null;
+            e.pending = [];
+            e.active = false;
+            return false;
+        }
+        const fileChanged = st.mtimeMs !== e.mtime || st.size !== e.size;
+        if (fileChanged) {
+            e.mtime = st.mtimeMs;
+            e.size = st.size;
+            e.pending = parsePendingSubagents(agent, tailLines(e.file), st.mtimeMs);
+        }
+        if (e.pending.length === 0) {
+            e.active = false;
+            return false;
+        }
+        if (fileChanged || now - e.checkedAt >= 2_000) {
+            e.checkedAt = now;
+            e.active = hasLivePendingSubagents(agent, e.file, e.pending, now, {
+                agyDirs: () => agyDataDirs(),
+                codexHomes: () => codexHomes(),
+                isSubagentTranscriptDone: (subAgent, subFile) => {
+                    const turn = subAgent === 'agy' ? agyTurn(tailLines(subFile)) : codexTurn(tailLines(subFile));
+                    return turn?.state === 'done';
+                },
+            });
+        }
+        if (e.active && !e.again) {
+            e.again = true;
+            const entry = e;
+            setTimeout(() => {
+                entry.again = false;
+                this.hub.redecorate();
+            }, 3_000).unref?.();
+        }
+        return e.active;
     }
 
     /** The agent session a pane is in, as the snapshot says: no file lookups. */

@@ -23628,13 +23628,24 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         return run;
     }
 
+    /** Unique thread IDs that currently have at least one live streaming subagent. */
+    private liveSubagentThreadIds(): string[] {
+        const ids = new Set<string>();
+        for (const acc of this.subagentAccumulators.values()) {
+            if (acc.threadId) ids.add(acc.threadId);
+        }
+        return Array.from(ids).sort();
+    }
+
     /** The generation-state snapshot a /ws/threads client gets when it connects. */
     private generatingSnapshotMessage(): string {
+        const subagents = this.liveSubagentThreadIds();
         return JSON.stringify({
             type: 'generating_snapshot',
             data: {
                 ids: Array.from(new Set([...this.activeGenerations.keys(), ...this.startupSubagentResumes.keys()])),
                 compacting: this.liveCompactingThreadIds(),
+                ...(subagents.length > 0 ? { subagents } : {}),
             },
         });
     }

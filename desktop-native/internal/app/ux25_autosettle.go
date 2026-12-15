@@ -52,7 +52,7 @@ func (a *App) ux25AutoSettle(now time.Time) []string {
 	var ids []string
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.ID == a.current || t.IsGenerating || a.generating[t.ID] || t.IsFavorited || t.IsFavoritePinned ||
+		if t.ID == a.current || t.IsGenerating || a.sbThreadWorking(t.ID) || t.IsFavorited || t.IsFavoritePinned ||
 			t.SidebarPinSlot != nil || a.goneThreads[t.ID] || sbIsCron(t) {
 			continue
 		}

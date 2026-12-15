@@ -74,6 +74,10 @@ func (a *App) hdsShownSide() int {
 // still while they run; then the finished and unread, then the rest, each
 // newest first. A shell (no agent) stays on the Herdr side.
 func hdsMergeOrder(list []herdr.Conversation) []hdsUnit {
+	return hdsMergeOrderWithLeads(list, nil)
+}
+
+func hdsMergeOrderWithLeads(list []herdr.Conversation, activeLeads map[string]bool) []hdsUnit {
 	var agents []herdr.Conversation
 	for _, cv := range list {
 		if cv.Pane.Agent != "" || cv.Pane.SessionAgent != "" {
@@ -88,7 +92,7 @@ func hdsMergeOrder(list []herdr.Conversation) []hdsUnit {
 		}
 		r := 3
 		for _, cv := range u.rows() {
-			switch hdsRowStatus(cv) {
+			switch hdsEffectiveRowStatus(cv, activeLeads) {
 			case herdr.StatusBlocked:
 				r = min(r, 0)
 			case herdr.StatusWorking:
@@ -142,7 +146,7 @@ func (a *App) hdsMergeUnits() (hdsSel, []hdsUnit, bool) {
 		return hdsSel{}, nil, false
 	}
 	act := sel.Activity.State()
-	units := hdsMergeOrder(a.hdsConversations(sel, &act, ""))
+	units := hdsMergeOrderWithLeads(a.hdsConversations(sel, &act, ""), a.hdsActiveHerdrLeads(sel.Host.ID))
 	return sel, units, len(units) > 0
 }
 

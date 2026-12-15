@@ -325,13 +325,27 @@ func hdsByTimeGrouped(settled []herdr.Conversation, groups map[string]herdr.Thre
 	return out
 }
 
+// hdsEffectiveRowStatus is hdsRowStatus promoted to StatusWorking when a
+// non-blocked, non-sleeping Herdr Lead pane has actively working children.
+func hdsEffectiveRowStatus(cv herdr.Conversation, activeLeads map[string]bool) herdr.AgentStatus {
+	st := hdsRowStatus(cv)
+	if st != herdr.StatusBlocked && st != herdr.StatusWorking && cv.Pane.Agent != "" && !cv.Pane.Sleeping && activeLeads[cv.Pane.ID] {
+		return herdr.StatusWorking
+	}
+	return st
+}
+
 // hdsGroupStatus returns the highest-urgency status across units in a group
 // (Blocked > Working > unread Done > none).
 func hdsGroupStatus(units []hdsUnit) herdr.AgentStatus {
+	return hdsGroupStatusWithLeads(units, nil)
+}
+
+func hdsGroupStatusWithLeads(units []hdsUnit, activeLeads map[string]bool) herdr.AgentStatus {
 	var best herdr.AgentStatus
 	for _, u := range units {
 		for _, cv := range u.rows() {
-			st := hdsRowStatus(cv)
+			st := hdsEffectiveRowStatus(cv, activeLeads)
 			switch st {
 			case herdr.StatusBlocked:
 				return herdr.StatusBlocked
@@ -464,7 +478,7 @@ func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsS
 	if len(groups) == 0 {
 		return
 	}
-	status := hdsGroupStatus(units)
+	status := hdsGroupStatusWithLeads(units, a.hdsActiveHerdrLeads(hostID))
 	cmdOpen := !a.lgFolded(tree.FoldKey, true)
 	one := func(cv herdr.Conversation) ui.Element {
 		muted := sel.State.MutedTabs[cv.Tab.ID] || (sel.State.Muted != nil && sel.State.Muted[cv.Tab.WorkspaceID])
@@ -625,7 +639,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				Shrink(1).MaxLines(1).Ellipsis("…")
 		}
 		if collapsed {
-			switch st := hdsGroupStatus(units); st {
+			switch st := hdsGroupStatusWithLeads(units, a.hdsActiveHerdrLeads(hostID)); st {
 			case herdr.StatusBlocked:
 				hdsStatusDot(c, p, herdr.StatusBlocked, key+"-st")
 			case herdr.StatusWorking:

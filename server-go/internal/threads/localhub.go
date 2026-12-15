@@ -94,6 +94,11 @@ func (s *Service) localSnapshot() []byte {
 	data := jsonx.NewObject()
 	data.Set("ids", ids)
 	data.Set("compacting", s.liveCompactingLocked())
+	if s.LiveSubagents != nil {
+		if subs := s.LiveSubagents(); len(subs) > 0 {
+			data.Set("subagents", subs)
+		}
+	}
 	out := jsonx.NewObject()
 	out.Set("type", "generating_snapshot")
 	out.Set("data", data)

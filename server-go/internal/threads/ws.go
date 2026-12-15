@@ -174,8 +174,9 @@ type Service struct {
 	// G7 part 6 (localhub.go): LocalHub reports that Go's hub may serve
 	// the clients alone (the lazy Node child is idle); nil = never. Demand
 	// asks for the Node child. Both set before serving.
-	LocalHub func() bool
-	Demand   func(reason string)
+	LocalHub      func() bool
+	Demand        func(reason string)
+	LiveSubagents func() []string
 	// upEver: the bridge has connected (the hub is Node's from then).
 	upEver atomic.Bool
 	// localMu orders Go's own fan-out with a client's snapshot and join.

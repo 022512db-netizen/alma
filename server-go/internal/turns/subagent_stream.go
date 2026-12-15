@@ -533,6 +533,27 @@ func (r *Runner) HasLiveSubagents(threadID string) bool {
 	return found
 }
 
+// LiveSubagentThreads returns the sorted unique thread IDs that currently have
+// at least one live streaming subagent in Go.
+func (r *Runner) LiveSubagentThreads() []string {
+	seen := map[string]bool{}
+	r.subStreams.Range(func(_, v any) bool {
+		if tid := v.(*subagentStream).ctx.ThreadID; tid != "" {
+			seen[tid] = true
+		}
+		return true
+	})
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for tid := range seen {
+		out = append(out, tid)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // writeRow is addMessage (insert true: the row is inserted when missing)
 // or updateMessageContent (a missing row is left missing); fts reindexes.
 func (s *subagentStream) writeRow(msg *jsjson.Object, insert, fts bool) {
