@@ -524,12 +524,14 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 }
 
 // msgFooter is the toolbar row: `mt-3 px-2 flex items-center gap-3`, the
-// background agents still running, then the hover actions. Worked for is
+// background agents still running, the compact inline usage summary (when
+// chat.showTokenUsage is enabled), then the hover actions. Worked for is
 // the divider above (msgWorkedDivider).
 func (a *App) msgFooter(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, d *msgDerived, hovered bool) {
-	row := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(0, 6.5).Gap(9.75).AlignItems(ui.Center).Height(iconBtn)
+	row := ui.Row(c).Margin(9.75, 0, 0, 0).Padding(0, 6.5).GapX(9.75).GapY(2).Wrap().AlignItems(ui.Center).MinHeight(iconBtn)
 	row.Children(func() {
 		a.mzBgAgents(c, p, m) // mz_tools.go: in place of Worked for
+		a.msgInlineUsage(c, p, ts, m)
 		a.msgHoverActions(c, p, ts, m, d, hovered)
 	})
 }

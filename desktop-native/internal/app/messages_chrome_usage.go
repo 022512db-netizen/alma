@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,11 +15,12 @@ import (
 )
 
 const (
-	msgDetailW     = 240 * .8125 // w-[240px]
-	msgDetailGap   = 10 * .8125  // computeUsagePopoverPosition's gap
-	msgDetailEdge  = 12 * .8125  // its window margin
-	msgDetailHide  = 80 * time.Millisecond
-	msgDetailTitle = 11 * .8125 // text-[11px]
+	msgDetailW        = 240 * .8125 // w-[240px]
+	msgDetailGap      = 10 * .8125  // computeUsagePopoverPosition's gap
+	msgInlineUsageGap = 6.5         // gap between inline usage label and its popover
+	msgDetailEdge     = 12 * .8125  // its window margin
+	msgDetailHide     = 80 * time.Millisecond
+	msgDetailTitle    = 11 * .8125 // text-[11px]
 )
 
 // msgUsageStats is metadata.usage.
@@ -29,10 +31,93 @@ type msgUsageStats struct {
 	CacheWriteInputTokens *float64 `json:"cacheWriteInputTokens"`
 	TotalTokens           *float64 `json:"totalTokens"`
 	TimeToFirstTokenMs    *float64 `json:"timeToFirstTokenMs"`
+	StreamingDurationMs   *float64 `json:"streamingDurationMs"`
 	TokensPerSecond       *float64 `json:"tokensPerSecond"`
 }
 
 type msgDetailRow struct{ label, value string }
+
+func msgUsageValidNonNeg(v *float64) bool {
+	return v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v >= 0
+}
+
+// msgUsageTotalMs derives the turn's total elapsed duration in ms:
+// timeToFirstTokenMs + streamingDurationMs when both are valid (>= 0),
+// otherwise streamingDurationMs if valid, otherwise timeToFirstTokenMs if
+// valid. Returns ok=false when no positive duration is available.
+func msgUsageTotalMs(u msgUsageStats) (float64, bool) {
+	hasTTFT := msgUsageValidNonNeg(u.TimeToFirstTokenMs)
+	hasStream := msgUsageValidNonNeg(u.StreamingDurationMs)
+	var total float64
+	switch {
+	case hasTTFT && hasStream:
+		total = *u.TimeToFirstTokenMs + *u.StreamingDurationMs
+	case hasStream:
+		total = *u.StreamingDurationMs
+	case hasTTFT:
+		total = *u.TimeToFirstTokenMs
+	default:
+		return 0, false
+	}
+	if math.IsNaN(total) || math.IsInf(total, 0) || math.Round(total) <= 0 {
+		return 0, false
+	}
+	return total, true
+}
+
+func msgFormatTPSNumber(v float64) string {
+	if v >= 10 {
+		return fmt.Sprintf("%.1f", v)
+	}
+	return fmt.Sprintf("%.2f", v)
+}
+
+// msgUsageSummaryFromStats formats the compact inline footer summary
+// ("16 秒 · 129.9 tok/s" / "16 s · 129.9 tok/s"), falling back to a single
+// metric when only duration or speed is present, or compact total tokens
+// for legacy messages that only carry token counts.
+func msgUsageSummaryFromStats(u msgUsageStats) string {
+	var parts []string
+	if totalMs, ok := msgUsageTotalMs(u); ok {
+		parts = append(parts, msgFormatDuration(totalMs))
+	}
+	if v := u.TokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
+		parts = append(parts, i18n.T("chat.messageMenu.tokensPerSecondShort", "{{value}} tok/s", "value", msgFormatTPSNumber(*v)))
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " · ")
+	}
+	var totalTokens int
+	if msgUsageValidNonNeg(u.TotalTokens) {
+		totalTokens = int(math.Round(*u.TotalTokens))
+	}
+	if totalTokens <= 0 {
+		var sum float64
+		if msgUsageValidNonNeg(u.InputTokens) {
+			sum += *u.InputTokens
+		}
+		if msgUsageValidNonNeg(u.OutputTokens) {
+			sum += *u.OutputTokens
+		}
+		totalTokens = int(math.Round(sum))
+	}
+	if totalTokens > 0 {
+		return i18n.T("chat.messageMenu.inlineTokens", "{{count}} tokens", "count", msgThousands(totalTokens))
+	}
+	return ""
+}
+
+// msgUsageSummary returns the compact inline usage summary for m, or "".
+func msgUsageSummary(m *api.Message) string {
+	if m == nil {
+		return ""
+	}
+	var u msgUsageStats
+	if !msgMeta(m, "usage", &u) {
+		return ""
+	}
+	return msgUsageSummaryFromStats(u)
+}
 
 // msgUsageRows is usageRows: the rows that have a value.
 func msgUsageRows(m *api.Message) []msgDetailRow {
@@ -40,7 +125,7 @@ func msgUsageRows(m *api.Message) []msgDetailRow {
 	if !msgMeta(m, "usage", &u) {
 		return nil
 	}
-	ok := func(v *float64) bool { return v != nil && !math.IsNaN(*v) && *v >= 0 }
+	ok := msgUsageValidNonNeg
 	tokens := func(v *float64) string {
 		if !ok(v) {
 			return ""
@@ -64,26 +149,300 @@ func msgUsageRows(m *api.Message) []msgDetailRow {
 	if ok(u.TimeToFirstTokenMs) {
 		add("timeToFirstToken", "Time to first token", msgFormatDuration(math.Round(*u.TimeToFirstTokenMs)))
 	}
-	if v := u.TokensPerSecond; v != nil && !math.IsNaN(*v) && *v > 0 {
-		f := "%.2f"
-		if *v >= 10 {
-			f = "%.1f"
-		}
-		add("tokensPerSecond", "Tokens / second", fmt.Sprintf(f, *v))
+	if totalMs, hasTotal := msgUsageTotalMs(u); hasTotal {
+		add("totalDuration", "Total duration", msgFormatDuration(totalMs))
+	}
+	if v := u.TokensPerSecond; v != nil && !math.IsNaN(*v) && !math.IsInf(*v, 0) && *v > 0 {
+		add("tokensPerSecond", "Tokens / second", msgFormatTPSNumber(*v))
 	}
 	return rows
 }
 
-// msgFormatDuration is ChatMessageCard's formatDuration.
+// msgFormatDuration formats a millisecond duration cleanly in the current
+// locale: <1s in ms, 1s..<10s with one decimal, 10s..<60s in whole seconds,
+// 1m..<60m in minutes/seconds, and >=1h in hours/minutes.
 func msgFormatDuration(ms float64) string {
-	if ms >= 1000 {
-		s := ms / 1000
-		if s >= 10 {
-			return fmt.Sprintf("%d s", int(math.Round(s)))
-		}
-		return fmt.Sprintf("%.1f s", s)
+	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
+		ms = 0
 	}
-	return fmt.Sprintf("%d ms", int(ms))
+	ms = math.Round(ms)
+	if ms < 1000 {
+		return i18n.T("chat.messageMenu.durationMs", "{{value}} ms", "value", strconv.Itoa(int(ms)))
+	}
+	tenths := int(math.Round(ms / 100))
+	if tenths < 100 {
+		return i18n.T("chat.messageMenu.durationSec", "{{value}} s", "value", fmt.Sprintf("%.1f", float64(tenths)/10))
+	}
+	sec := int(math.Round(ms / 1000))
+	if sec < 60 {
+		return i18n.T("chat.messageMenu.durationSec", "{{value}} s", "value", strconv.Itoa(sec))
+	}
+	if sec < 3600 {
+		m, s := sec/60, sec%60
+		if s == 0 {
+			return i18n.T("chat.messageMenu.durationMin", "{{minutes}}m", "minutes", strconv.Itoa(m))
+		}
+		return i18n.T("chat.messageMenu.durationMinSec", "{{minutes}}m {{seconds}}s", "minutes", strconv.Itoa(m), "seconds", strconv.Itoa(s))
+	}
+	h, m := sec/3600, (sec%3600)/60
+	if m == 0 {
+		return i18n.T("chat.messageMenu.durationHour", "{{hours}}h", "hours", strconv.Itoa(h))
+	}
+	return i18n.T("chat.messageMenu.durationHourMin", "{{hours}}h {{minutes}}m", "hours", strconv.Itoa(h), "minutes", strconv.Itoa(m))
+}
+
+// msgInlineUsageState tracks the inline usage summary popover (opened on
+// hover with grace delay, or pinned open on click).
+type msgInlineUsageState struct {
+	msgID           string
+	threadID        string
+	pinned          bool
+	hoverDismissMsg string // suppresses immediate hover re-open after explicit dismiss while cursor stays over label
+	hideAt          time.Time
+	popH            float32
+	anchorY         float32
+	haveAnchorY     bool
+	listOff         float64
+	haveListOff     bool
+	seen            bool
+}
+
+func (s *msgInlineUsageState) clear() {
+	*s = msgInlineUsageState{}
+}
+
+func (a *App) msgShowTokenUsage() bool {
+	return truthy(a.settingAt("chat.showTokenUsage"))
+}
+
+// msgInlineUsagePos anchors the inline usage popover cleanly to the inline
+// usage label: preferring above (left-aligned), then below if above would
+// clip, then beside (right/left) in short viewports, always clamped inside
+// the window bounds.
+func msgInlineUsagePos(anchor ui.Rect, ww, wh, w, h float32) (left, top float32) {
+	edge := float32(msgDetailEdge)
+	gap := float32(msgInlineUsageGap)
+	maxLeft := max(edge, ww-w-edge)
+	maxTop := max(edge, wh-h-edge)
+
+	left = min(max(anchor.X, edge), maxLeft)
+	availAbove := anchor.Y - edge - gap
+	availBelow := wh - edge - (anchor.Y + anchor.H + gap)
+
+	switch {
+	case h <= availAbove:
+		top = anchor.Y - gap - h
+	case h <= availBelow:
+		top = anchor.Y + anchor.H + gap
+	default:
+		if right := anchor.X + anchor.W + msgDetailGap; right+w <= ww-edge {
+			left = right
+			top = min(max(anchor.Y+anchor.H/2-h/2, edge), maxTop)
+		} else if l := anchor.X - msgDetailGap - w; l >= edge {
+			left = l
+			top = min(max(anchor.Y+anchor.H/2-h/2, edge), maxTop)
+		} else if availAbove >= availBelow {
+			top = edge
+		} else {
+			top = maxTop
+		}
+	}
+	top = min(max(top, edge), maxTop)
+	left = min(max(left, edge), maxLeft)
+	return left, top
+}
+
+// msgInlineUsage renders the compact inline usage summary at the bottom of
+// a finished assistant message when chat.showTokenUsage is enabled. Hovering
+// reveals the full Usage popover with a grace delay; clicking pins/toggles
+// it open until clicked again, clicked outside, escaped, or scrolled.
+func (a *App) msgInlineUsage(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message) {
+	if m == nil || m.Role() != "assistant" {
+		return
+	}
+	st := &a.msgChrome().inlineUsage
+	if !a.msgShowTokenUsage() {
+		if st.msgID == m.ID {
+			st.clear()
+		}
+		return
+	}
+	summary := msgUsageSummary(m)
+	if summary == "" {
+		if st.msgID == m.ID {
+			st.clear()
+		}
+		return
+	}
+	rows := msgUsageRows(m)
+	if len(rows) == 0 {
+		if st.msgID == m.ID {
+			st.clear()
+		}
+		return
+	}
+
+	now := c.Now()
+	threadID := ""
+	if ts != nil {
+		threadID = ts.id
+	}
+	open := st.msgID == m.ID
+	if open {
+		st.seen = true
+	}
+
+	label := i18n.T("chat.messageMenu.usage", "Usage") + ": " + summary
+	b := ui.ButtonBase(c.Key("msg-inline-usage")).Height(iconBtn).Padding(0, 6.5).Radius(radiusXl).
+		AlignItems(ui.Center).Shrink(0).Cursor(ui.CursorPointer).Label(label)
+	hov := b.Hovered()
+	hot := hov || b.FocusVisible() || open
+	fg := p.MutedForeground.Alpha(.75)
+	if hot {
+		b.Background(p.Muted.Alpha(.5))
+		fg = p.Foreground
+	}
+	b.Transition(colorFade(hoverDuration))
+	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+	b.Children(func() {
+		ui.Text(c, summary).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").
+			TextColor(fg).NoWrap().Unselectable()
+	})
+
+	if st.hoverDismissMsg == m.ID && !hov {
+		st.hoverDismissMsg = ""
+	}
+
+	r := b.Bounds()
+	var listOff float64
+	haveListOff := false
+	if ts != nil {
+		if ls := a.chatListState(ts); ls != nil {
+			listOff = ls.Offset()
+			haveListOff = true
+		}
+	}
+
+	openFor := func(pin bool) {
+		if st.msgID != m.ID {
+			st.popH = 0
+		}
+		st.msgID = m.ID
+		st.threadID = threadID
+		st.pinned = pin
+		st.hideAt = time.Time{}
+		st.hoverDismissMsg = ""
+		st.seen = true
+		st.anchorY, st.haveAnchorY = r.Y, r.H > 0
+		st.listOff, st.haveListOff = listOff, haveListOff
+		a.msgMenu = ""
+	}
+	closePop := func(suppressHover bool) {
+		st.clear()
+		if suppressHover && hov {
+			st.hoverDismissMsg = m.ID
+		}
+		c.Invalidate()
+	}
+
+	// Keep out of the way while a message menu is open.
+	if a.msgMenu != "" || a.n3aS().menu != nil {
+		if open {
+			st.clear()
+		}
+		return
+	}
+
+	clicked := b.Clicked()
+	if clicked {
+		if open && st.pinned {
+			closePop(true)
+			return
+		}
+		openFor(true)
+		open = true
+	} else if hov && st.hoverDismissMsg != m.ID {
+		if !open && (!st.pinned || st.msgID == "") {
+			openFor(false)
+			open = true
+		} else if open {
+			st.hideAt = time.Time{}
+		}
+	}
+
+	if !open || st.msgID != m.ID {
+		return
+	}
+
+	// Dismiss when the list scrolls or the anchor shifts vertically.
+	if st.haveListOff && haveListOff && math.Abs(listOff-st.listOff) >= 0.5 {
+		closePop(true)
+		return
+	}
+	if st.haveAnchorY && r.H > 0 && math.Abs(float64(r.Y-st.anchorY)) >= 0.5 {
+		closePop(true)
+		return
+	}
+	if !st.haveAnchorY && r.H > 0 {
+		st.anchorY, st.haveAnchorY = r.Y, true
+	}
+
+	ww, wh := c.Size()
+	w := min(float32(msgDetailW), max(0, ww-2*msgDetailEdge))
+	popHovered := false
+	dismissed := false
+	dismissSuppress := false
+	ui.Overlay(c, func() {
+		box := ui.Column(c.Key("msg-inline-usage-pop-" + m.ID))
+		if lb := box.LayoutBounds(); lb.H > 0 {
+			st.popH = lb.H
+		}
+		h := st.popH
+		left, top := msgInlineUsagePos(r, ww, wh, w, h)
+		if dpr := c.DeviceScale(); dpr > 0 {
+			left = float32(math.Round(float64(left*dpr))) / dpr
+			top = float32(math.Round(float64(top*dpr))) / dpr
+		}
+		popShadow(box.Absolute().Left(left).Top(top).Width(w).MaxHeight(max(0, wh-2*msgDetailEdge)).
+			Radius(radiusXl).Border(1, p.Border).Background(p.Popover).Clip(), p)
+		if h == 0 {
+			box.Opacity(0).PassThrough() // measure once before showing in place
+			c.Invalidate()
+		}
+		_ = box.Clicked() // consume presses inside the popover
+		popHovered = box.Hovered()
+		box.Children(func() {
+			ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(func() {
+				a.msgUsageBody(c, p, rows)
+			})
+		})
+		if box.OverlayShortcut(0, ui.KeyEscape) {
+			dismissed, dismissSuppress = true, true
+		} else if !b.Pressed() && !clicked && box.PressedOutside() {
+			dismissed = true
+		}
+	})
+	if dismissed {
+		closePop(dismissSuppress)
+		return
+	}
+	if st.pinned {
+		st.hideAt = time.Time{}
+		return
+	}
+	if hov || popHovered {
+		st.hideAt = time.Time{}
+		return
+	}
+	if st.hideAt.IsZero() {
+		st.hideAt = now.Add(msgDetailHide)
+	}
+	if rem := st.hideAt.Sub(now); rem > 0 {
+		c.After(rem)
+		return
+	}
+	st.clear()
+	c.Invalidate()
 }
 
 // msgMemoryItem is a memory in the message's metadata.

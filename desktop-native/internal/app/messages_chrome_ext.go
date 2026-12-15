@@ -16,13 +16,16 @@ import (
 var msgOpenSnippet func(a *App, text, threadID, messageID string)
 
 // msgChromeState is the message chrome's view state: the menu's detail
-// popovers, the memory popover, the selection toolbar and the inline
-// translations.
+// popovers, the inline usage popover, the memory popover, the selection
+// toolbar and the inline translations.
 type msgChromeState struct {
 	// The Usage / Context popover off the more menu.
 	detailKind, detailMsg string
 	detailHideAt          time.Time
 	detailH               float32
+
+	// The inline usage summary popover off an assistant message's footer.
+	inlineUsage msgInlineUsageState
 
 	// The memory popover off the Brain button.
 	memMsg    string
@@ -94,6 +97,26 @@ func (a *App) msgChromeOverlay(c *ui.Context, p *theme.Palette, ts *threadState)
 	a.x1TxFrame() // x1_translate.go
 	if a.msgMenu == "" {
 		st.detailKind, st.detailMsg = "", ""
+	} else {
+		st.inlineUsage.clear()
+	}
+	if a.n3aS().menu != nil {
+		st.inlineUsage.clear()
+	}
+	if st.inlineUsage.msgID != "" {
+		if !a.msgShowTokenUsage() {
+			st.inlineUsage.clear()
+		} else if ts != nil {
+			if st.inlineUsage.threadID == ts.id || st.inlineUsage.threadID == "" {
+				if !st.inlineUsage.seen {
+					st.inlineUsage.clear()
+				} else {
+					st.inlineUsage.seen = false
+				}
+			} else if cvSplitTreeOf(a.cvs.trees, a.current) == nil {
+				st.inlineUsage.clear()
+			}
+		}
 	}
 	a.msgSelectionToolbar(c, p, ts) // messages_chrome_select.go
 	a.msgChromeSnippetDialog(c, p)
