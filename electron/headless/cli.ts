@@ -22,6 +22,8 @@ export interface CliOptions {
     newCode: boolean;
     /** update: only report whether a newer version is out. */
     checkOnly: boolean;
+    /** serve: running as a managed background daemon (launchd / systemd). */
+    daemon: boolean;
     error?: string;
 }
 
@@ -29,6 +31,7 @@ const COMMANDS = new Set<CliCommand>(['serve', 'pair', 'unpair', 'status', 'chat
 
 export function parseArgs(argv: string[], env: Record<string, string | undefined> = process.env): CliOptions {
     const envPort = Number.parseInt(env.ALMA_PORT || '', 10);
+    const daemonEnv = (env.ALMA_DAEMON || '').trim().toLowerCase();
     const options: CliOptions = {
         command: 'serve',
         port: Number.isFinite(envPort) && envPort > 0 ? envPort : DEFAULT_PORT,
@@ -36,6 +39,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         e2e: true,
         newCode: false,
         checkOnly: false,
+        daemon: daemonEnv === '1' || daemonEnv === 'true' || daemonEnv === 'yes',
     };
     let commandSeen = false;
     for (let i = 0; i < argv.length; i++) {
@@ -91,6 +95,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
             case '--check':
                 options.checkOnly = true;
                 break;
+            case '--daemon':
+                options.daemon = true;
+                break;
             default:
                 if (!arg.startsWith('-') && !commandSeen && COMMANDS.has(arg as CliCommand)) {
                     options.command = arg as CliCommand;
@@ -120,6 +127,7 @@ Options:
   -p, --port <port>      Loopback port of the API and web UI (default ${DEFAULT_PORT}, env ALMA_PORT)
       --data-dir <dir>   Where threads and settings live (env ALMA_DATA_DIR,
                          default ~/.local/share/alma)
+      --daemon           serve: run as a background OS daemon (env ALMA_DAEMON=1)
       --token <token>    pair: relay token from ${RELAY_TOKEN_PAGE}
       --relay <url>      pair: a self-hosted relay instead of ${DEFAULT_RELAY_URL}
       --no-e2e           pair: turn off end-to-end encryption (not recommended)

@@ -63,6 +63,7 @@ function locateResources(): void {
 
 async function serve(options: CliOptions) {
     let runningServer: { stopChatBotsForExit(timeoutMs: number): Promise<void> } | null = null;
+    if (options.daemon) process.env.ALMA_DAEMON = '1';
     if (options.dataDir) process.env.ALMA_DATA_DIR = path.resolve(options.dataDir);
     locateResources();
     // Like the desktop main process, a stray async error must not take the

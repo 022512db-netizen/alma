@@ -25,6 +25,12 @@ type Options struct {
 	// OnSpawn is told of the server as soon as it is started, before it
 	// answers, so that a quit while it starts can stop it.
 	OnSpawn func(*Server)
+	// AppVersion is the current desktop app version, used to detect and
+	// restart a stale background daemon after an app update.
+	AppVersion string
+	// KeychainService is the OS credential-store service name (e.g.
+	// com.yetone.alma) written into refreshed daemon definitions.
+	KeychainService string
 }
 
 // Launch is how to start the backend.
@@ -146,6 +152,40 @@ func GoServerPath(dir string) string {
 	}
 	if isFile(p) {
 		return p
+	}
+	return ""
+}
+
+// BundleVersion reads the server version from a bundle directory: VERSION
+// ("alma-server X.Y.Z") first, then lib/server.mjs's "// alma-version: X.Y.Z"
+// header. Returns "" if neither exists.
+func BundleVersion(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "VERSION")); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "alma-server "); ok {
+				if v = strings.TrimSpace(v); v != "" {
+					return v
+				}
+			}
+		}
+		if first := strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0]); first != "" && !strings.ContainsAny(first, " \t") {
+			return first
+		}
+	}
+	if f, err := os.Open(filepath.Join(dir, "lib", "server.mjs")); err == nil {
+		defer f.Close()
+		buf := make([]byte, 1024)
+		n, _ := io.ReadFull(f, buf)
+		for _, line := range strings.SplitN(string(buf[:n]), "\n", 8) {
+			if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "// alma-version: "); ok {
+				if v = strings.TrimSpace(v); v != "" {
+					return v
+				}
+			}
+		}
 	}
 	return ""
 }

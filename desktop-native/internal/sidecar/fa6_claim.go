@@ -12,7 +12,68 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/daemon"
 )
+
+// HealthInfo is the subset of GET /api/health desktop-native inspects to
+// distinguish foreign users' servers, app-owned servers, and managed
+// background daemons (plus version/binary identity for auto-updates).
+type HealthInfo struct {
+	Status   string `json:"status"`
+	UID      *int   `json:"uid,omitempty"`
+	Daemon   bool   `json:"daemon,omitempty"`
+	Version  string `json:"version,omitempty"`
+	DataDir  string `json:"dataDir,omitempty"`
+	ExecPath string `json:"execPath,omitempty"`
+}
+
+func (h HealthInfo) isForeignUser() bool {
+	me := os.Getuid()
+	return me >= 0 && h.UID != nil && *h.UID != me
+}
+
+// ProbeHealth queries GET <base>/api/health and returns the parsed payload
+// plus whether the server answered 200 OK.
+func ProbeHealth(ctx context.Context, base string) (HealthInfo, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/health", nil)
+	if err != nil {
+		return HealthInfo{}, false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return HealthInfo{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return HealthInfo{}, false
+	}
+	var h HealthInfo
+	_ = json.NewDecoder(resp.Body).Decode(&h)
+	return h, true
+}
+
+type fa6DaemonController struct {
+	supported      func() bool
+	status         func() daemon.Info
+	buildSpec      func(port int, appVersion, keychainService string) (daemon.Spec, error)
+	install        func(spec daemon.Spec) error
+	restart        func(ctx context.Context) error
+	upgradeTimeout time.Duration
+	bootTimeout    time.Duration
+}
+
+var fa6Daemon = fa6DaemonController{
+	supported:      daemon.Supported,
+	status:         daemon.Status,
+	buildSpec:      BuildDaemonSpec,
+	install:        daemon.Install,
+	restart:        daemon.Restart,
+	upgradeTimeout: 20 * time.Second,
+	bootTimeout:    15 * time.Second,
+}
 
 // What already holds the port when the app starts (X: DgdOahd58462: after
 // an update the window came up with a spinner for a sidebar and no models,
@@ -37,19 +98,51 @@ import (
 // fa6Claim clears port of an earlier run's server and reports whether the
 // app should attach to what answers there.
 func fa6Claim(ctx context.Context, base string, port int) (attach bool) {
-	healthy := Healthy(ctx, base)
-	if healthy && fa6ForeignUser(ctx, base) {
+	attach, _ = fa6ClaimInfo(ctx, base, port, Options{Attach: true})
+	return attach
+}
+
+// fa6ClaimInfo clears port of an earlier run's non-daemon server and reports
+// whether the app should attach to what answers there (and whether it is a
+// managed background daemon).
+func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (attach bool, isDaemon bool) {
+	h, healthy := ProbeHealth(ctx, base)
+	if healthy && h.isForeignUser() {
 		// Another user signed in on this computer runs Alma: its server
 		// holds the port, and its chats, settings and keys are its own. Ours
 		// starts on the next free port (Discord: Alex).
 		log.Printf("backend: port %d is another user's alma-server; starting ours on a free port", port)
-		return false
+		return false, false
+	}
+	if healthy && h.Daemon {
+		// Managed background daemon belonging to this user: attach instead of
+		// terminating it. If the desktop app was updated to a newer bundle,
+		// upgrade the service definition and restart the daemon cleanly first.
+		if finalH, ok := fa6MaybeUpgradeDaemon(ctx, base, port, h, opts); ok {
+			log.Printf("backend: attaching to background daemon on port %d (version %q)", port, finalH.Version)
+			return true, true
+		}
+		return false, false
+	}
+	if !healthy && os.Getenv("ALMA_SERVER_CMD") == "" && fa6Daemon.supported() && !fa6Held(port) {
+		if fa6StartInstalledDaemon(ctx, base, port, opts) {
+			return true, true
+		}
 	}
 	pid := fa6ListenerPid(port)
 	if pid <= 0 || pid == os.Getpid() {
-		return healthy
+		return healthy, false
 	}
 	cmd := fa6Command(pid)
+	if !healthy && strings.Contains(cmd, "--daemon") {
+		log.Printf("backend: background daemon %d on port %d is still starting; waiting for it", pid, port)
+		wctx, cancel := context.WithTimeout(ctx, fa6Daemon.bootTimeout)
+		_, ok := WaitDaemonHealthy(wctx, base, "")
+		cancel()
+		if ok {
+			return true, true
+		}
+	}
 	if fa6Ours(pid, cmd, port) && !fa6OwnerRuns(port, pid) {
 		state := "does not answer"
 		if healthy {
@@ -59,12 +152,115 @@ func fa6Claim(ctx context.Context, base string, port int) (attach bool) {
 		fa6Terminate(pid)
 		fa6RemovePidOf(port, pid)
 		fa6WaitFree(port, 3*time.Second)
-		return false
+		return false, false
 	}
 	if !healthy {
 		log.Printf("backend: port %d is held by pid %d, which does not answer (%s)", port, pid, cmd)
 	}
-	return healthy
+	return healthy, false
+}
+
+func fa6SamePath(a, b string) bool {
+	if a == "" || b == "" {
+		return true
+	}
+	norm := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		return filepath.Clean(p)
+	}
+	return norm(a) == norm(b)
+}
+
+func fa6DaemonNeedsUpgrade(h HealthInfo, info daemon.Info, spec daemon.Spec, opts Options) bool {
+	wantVer := strings.TrimSpace(opts.AppVersion)
+	if wantVer == "" {
+		wantVer = strings.TrimSpace(spec.Env["ALMA_VERSION"])
+	}
+	if wantVer != "" && h.Version != "" && h.Version != wantVer {
+		return true
+	}
+	if spec.Program != "" && h.ExecPath != "" && !fa6SamePath(h.ExecPath, spec.Program) {
+		return true
+	}
+	if info.Installed && spec.Program != "" && info.Program != "" && !fa6SamePath(info.Program, spec.Program) {
+		return true
+	}
+	return false
+}
+
+// fa6MaybeUpgradeDaemon checks whether a healthy background daemon was
+// launched from an older Alma bundle; when so, it rewrites the LaunchAgent /
+// systemd unit to point to the current bundle, restarts the daemon, and waits
+// for it to become healthy again.
+func fa6MaybeUpgradeDaemon(ctx context.Context, base string, port int, h HealthInfo, opts Options) (HealthInfo, bool) {
+	if !fa6Daemon.supported() {
+		return h, true
+	}
+	spec, err := fa6Daemon.buildSpec(port, opts.AppVersion, opts.KeychainService)
+	if err != nil {
+		// Dev build or non-bundled launch: attach without modifying user's daemon.
+		return h, true
+	}
+	info := fa6Daemon.status()
+	if !info.Installed {
+		// User started a standalone --daemon manually; leave it untouched.
+		return h, true
+	}
+	if !fa6DaemonNeedsUpgrade(h, info, spec, opts) {
+		return h, true
+	}
+	wantVer := strings.TrimSpace(opts.AppVersion)
+	if wantVer == "" {
+		wantVer = strings.TrimSpace(spec.Env["ALMA_VERSION"])
+	}
+	log.Printf("backend: background daemon on port %d is stale (running version=%q exec=%q, bundle version=%q exec=%q); updating service and restarting",
+		port, h.Version, h.ExecPath, wantVer, spec.Program)
+	if err := fa6Daemon.install(spec); err != nil {
+		log.Printf("backend: background daemon upgrade failed: %v", err)
+		return ProbeHealth(ctx, base)
+	}
+	timeout := fa6Daemon.upgradeTimeout
+	if timeout <= 0 {
+		timeout = 20 * time.Second
+	}
+	wctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	if upgraded, ok := WaitDaemonHealthy(wctx, base, wantVer); ok {
+		log.Printf("backend: background daemon upgraded on port %d (version %q)", port, upgraded.Version)
+		return upgraded, true
+	}
+	log.Printf("backend: background daemon did not answer healthy after upgrade within %v", timeout)
+	return ProbeHealth(ctx, base)
+}
+
+// fa6StartInstalledDaemon starts an already-installed background daemon if
+// nothing is holding port yet, keeping daemon mode active on desktop launch.
+func fa6StartInstalledDaemon(ctx context.Context, base string, port int, opts Options) bool {
+	info := fa6Daemon.status()
+	if !info.Installed {
+		return false
+	}
+	if info.Port != port && !(info.Port == 0 && port == DefaultPort) {
+		return false
+	}
+	spec, err := fa6Daemon.buildSpec(port, opts.AppVersion, opts.KeychainService)
+	if err != nil {
+		return false
+	}
+	if err := fa6Daemon.install(spec); err != nil {
+		log.Printf("backend: failed to start installed daemon: %v", err)
+		return false
+	}
+	timeout := fa6Daemon.bootTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	wctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	_, ok := WaitDaemonHealthy(wctx, base, "")
+	return ok
 }
 
 // fa6BundlePrefix is this app's bundled server directory with a trailing
@@ -215,26 +411,6 @@ func (s *Server) base() string {
 // user than this app (GET /api/health's uid). A server that does not say
 // (an older one, or Windows) is not taken for another user's.
 func fa6ForeignUser(ctx context.Context, base string) bool {
-	me := os.Getuid()
-	if me < 0 {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/health", nil)
-	if err != nil {
-		return false
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	var h struct {
-		UID *int `json:"uid"`
-	}
-	if json.NewDecoder(resp.Body).Decode(&h) != nil || h.UID == nil {
-		return false
-	}
-	return *h.UID != me
+	h, ok := ProbeHealth(ctx, base)
+	return ok && h.isForeignUser()
 }

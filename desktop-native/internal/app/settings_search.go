@@ -202,6 +202,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision Model", "image vision model", ""},
 	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate To", "translate translation", ""},
 	{"general", "settings-general-startup", "settings.startup.autoStart", "Launch at login", "startup boot autostart login", ""},
+	{"general", "settings-general-daemon", "settings.daemon.title", "Background daemon", "daemon headless background service launchd systemd quit channels cron 后台 常驻 守护进程 退出 保持运行 バックグラウンド デーモン фоновая служба демон", ""},
 	{"general", "settings-general-start-minimized", "settings.startup.startMinimized", "Start minimized", "startup minimized hidden", ""},
 	{"general", "settings-general-window", "settings.window.minimizeToTray", "Minimize to tray", "window tray minimize", ""},
 	{"general", "settings-general-close-to-tray", "settings.window.closeToTray", "Close to tray", "window tray close", ""},
@@ -338,7 +339,9 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
-		if it.goos != "" && it.goos != runtime.GOOS || it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() {
+		if it.goos != "" && it.goos != runtime.GOOS ||
+			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
+			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue
 		}
 		add(settingsHit{id: "extra:" + it.key, title: i18n.T(it.key, it.fallback), tab: it.tab, anchor: it.anchor}, it.keywords, it.fallback)

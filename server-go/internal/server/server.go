@@ -191,6 +191,8 @@ type Config struct {
 	PublicPort int    // the port this server listens on
 	Routes     string // ALMA_GO_ROUTES (router.ParseGroups)
 	DataDir    string // where chat_threads.db lives
+	Daemon     bool   // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
+	ExecPath   string // resolved executable path, for daemon upgrade detection
 	Child      nodechild.Config
 }
 
@@ -604,7 +606,10 @@ func New(cfg Config) *Server {
 		Ready: health.Ready(s.Child.Ready, func() bool {
 			return s.early.Load() || (s.DB() != nil && s.nodeReadyOnce.Load())
 		}),
-		DataDir: s.cfg.DataDir,
+		DataDir:  s.cfg.DataDir,
+		Daemon:   s.cfg.Daemon,
+		Version:  s.serverVersion(),
+		ExecPath: s.cfg.ExecPath,
 	}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",

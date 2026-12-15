@@ -4,7 +4,7 @@
  * Alma CLI — manage Alma app settings and status from the command line.
  */
 
-import { execSync as _execSync } from 'child_process';
+import { execSync as _execSync, execFileSync as _execFileSync, spawn as _spawn } from 'child_process';
 import _os from 'os';
 import _path from 'path';
 import _fs from 'fs';
@@ -882,6 +882,11 @@ Usage:
   alma status                          Check if Alma is running
   alma --version                       Print the running Alma's version
   alma health                          Detailed health check
+  alma daemon status [--json]          Show background daemon status (launchd / systemd)
+  alma daemon install [--port <p>] [--data-dir <dir>] [--bundle <dir>] [--dry-run]  Install and start background daemon
+  alma daemon uninstall                Stop and remove the background daemon
+  alma daemon restart                  Restart the background daemon
+  alma daemon logs [-n <lines>] [-f]   Show background daemon logs
 
   alma config get [path]               Read settings (e.g., "tts.auto")
   alma config set <path> <value>       Update a setting
@@ -1405,6 +1410,842 @@ Environment:
         const data = await api('GET', '/api/health');
         prettyPrint(data);
         return;
+    }
+
+    // ── Daemon (background launchd / systemd service) ───────
+    if (cmd === 'daemon') {
+        const LAUNCHD_LABEL = 'com.yetone.alma.server';
+        const SYSTEMD_UNIT = 'alma-server.service';
+        const DEFAULT_PORT = 23001;
+        const SECRET_ENV_KEYS = new Set([
+            'ALMA_SAFE_STORAGE_KEY',
+            'ALMA_SAFE_STORAGE_ELECTRON_KEY',
+            'ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY',
+        ]);
+
+        const plat = process.env.ALMA_DAEMON_PLATFORM || process.platform;
+        const homeDir = process.env.HOME || _os.homedir();
+        const skipOsQuery = process.env.ALMA_DAEMON_SKIP_OS_QUERY === '1' || plat !== process.platform;
+        const asJson = args.includes('--json');
+
+        const isFile = p => {
+            try { return _fs.statSync(p).isFile(); } catch { return false; }
+        };
+        const isAppImagePath = p => typeof p === 'string' && p.startsWith('/tmp/.mount_');
+        const managerName = () => plat === 'darwin' ? 'launchd' : plat === 'linux' ? 'systemd' : '';
+
+        const hasSystemctl = () => {
+            if (plat !== 'linux') return false;
+            if (plat !== process.platform) return true;
+            try {
+                _execFileSync('systemctl', ['--version'], { stdio: 'ignore' });
+                return true;
+            } catch {
+                return false;
+            }
+        };
+
+        const isSupported = () => plat === 'darwin' || (plat === 'linux' && hasSystemctl());
+
+        const defaultDataDir = () => {
+            if (process.env.ALMA_DATA_DIR && process.env.ALMA_DATA_DIR.trim()) {
+                return process.env.ALMA_DATA_DIR.trim();
+            }
+            if (plat === 'darwin') return _path.join(homeDir, 'Library', 'Application Support', 'alma');
+            if (plat === 'win32') return _path.join(process.env.APPDATA || _path.join(homeDir, 'AppData', 'Roaming'), 'alma');
+            return _path.join(process.env.XDG_CONFIG_HOME?.trim() || _path.join(homeDir, '.config'), 'alma');
+        };
+
+        const daemonConfigPath = () => {
+            if (plat === 'darwin') return _path.join(homeDir, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
+            if (plat === 'linux') return _path.join(process.env.XDG_CONFIG_HOME?.trim() || _path.join(homeDir, '.config'), 'systemd', 'user', SYSTEMD_UNIT);
+            return '';
+        };
+
+        const daemonLogPath = dataDir => _path.join(dataDir || defaultDataDir(), 'logs', 'daemon.log');
+
+        const xmlEscape = s => String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&#34;')
+            .replace(/'/g, '&#39;');
+
+        const xmlUnescape = s => String(s)
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&#34;|&quot;/g, '"')
+            .replace(/&gt;/g, '>')
+            .replace(/&lt;/g, '<')
+            .replace(/&amp;/g, '&');
+
+        const systemdQuote = s => {
+            let out = '"';
+            for (const ch of String(s)) {
+                if (ch === '\\') out += '\\\\';
+                else if (ch === '"') out += '\\"';
+                else if (ch === '%') out += '%%';
+                else if (ch === '\n') out += '\\n';
+                else if (ch === '\r') out += '\\r';
+                else out += ch;
+            }
+            return out + '"';
+        };
+
+        const splitSystemdArgs = raw => {
+            const out = [];
+            let cur = '';
+            let inQuote = false;
+            let escaped = false;
+            let hasToken = false;
+            for (let i = 0; i < raw.length; i++) {
+                const ch = raw[i];
+                if (escaped) {
+                    if (ch === 'n') cur += '\n';
+                    else if (ch === 'r') cur += '\r';
+                    else cur += ch;
+                    escaped = false;
+                    hasToken = true;
+                    continue;
+                }
+                if (ch === '\\') {
+                    escaped = true;
+                    hasToken = true;
+                    continue;
+                }
+                if (ch === '"') {
+                    inQuote = !inQuote;
+                    hasToken = true;
+                    continue;
+                }
+                if (!inQuote && (ch === ' ' || ch === '\t')) {
+                    if (hasToken) {
+                        out.push(cur.replace(/%%/g, '%'));
+                        cur = '';
+                        hasToken = false;
+                    }
+                    continue;
+                }
+                cur += ch;
+                hasToken = true;
+            }
+            if (hasToken) out.push(cur.replace(/%%/g, '%'));
+            return out;
+        };
+
+        const mergePath = (...lists) => {
+            const sep = plat === 'win32' ? ';' : ':';
+            const defaults = plat === 'darwin'
+                ? ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', ...(homeDir ? [_path.join(homeDir, '.local', 'bin'), _path.join(homeDir, '.bun', 'bin'), _path.join(homeDir, '.cargo', 'bin')] : []), '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+                : plat === 'linux'
+                    ? [...(homeDir ? [_path.join(homeDir, '.local', 'bin'), _path.join(homeDir, '.bun', 'bin'), _path.join(homeDir, '.cargo', 'bin')] : []), '/usr/local/bin', '/usr/bin', '/bin']
+                    : [];
+            const all = [...lists, defaults.join(sep)];
+            const seen = new Set();
+            const out = [];
+            for (const list of all) {
+                if (!list) continue;
+                for (const raw of String(list).split(sep)) {
+                    const entry = raw.trim();
+                    if (!entry || seen.has(entry)) continue;
+                    seen.add(entry);
+                    out.push(entry);
+                }
+            }
+            return out.join(sep);
+        };
+
+        const readBundleVersion = bundleDir => {
+            try {
+                const first = _fs.readFileSync(_path.join(bundleDir, 'VERSION'), 'utf8').split('\n')[0].trim();
+                if (first) return first.replace(/^alma-server\s+/, '').trim();
+            } catch { /* ignore */ }
+            try {
+                const fd = _fs.openSync(_path.join(bundleDir, 'lib', 'server.mjs'), 'r');
+                try {
+                    const buf = Buffer.alloc(1024);
+                    const n = _fs.readSync(fd, buf, 0, buf.length, 0);
+                    const head = buf.subarray(0, n).toString('utf8');
+                    const m = head.match(/^\/\/\s*alma-version:\s*(.+)$/m);
+                    if (m && m[1].trim()) return m[1].trim();
+                } finally {
+                    _fs.closeSync(fd);
+                }
+            } catch { /* ignore */ }
+            return '';
+        };
+
+        const parseBundleIdentifier = bundleDir => {
+            if (process.env.ALMA_NATIVE_IDENTIFIER && process.env.ALMA_NATIVE_IDENTIFIER.trim()) {
+                return process.env.ALMA_NATIVE_IDENTIFIER.trim();
+            }
+            if (plat === 'darwin') {
+                const plistPath = _path.resolve(bundleDir, '..', '..', 'Info.plist');
+                try {
+                    const xml = _fs.readFileSync(plistPath, 'utf8');
+                    const m = xml.match(/<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/);
+                    if (m && m[1].trim()) return xmlUnescape(m[1].trim());
+                } catch { /* ignore */ }
+            }
+            return 'com.yetone.alma';
+        };
+
+        const resolveBundleLaunch = bundleDir => {
+            const absDir = _path.resolve(bundleDir);
+            if (isAppImagePath(absDir)) {
+                return { appImage: true };
+            }
+            const runtimeAlias = _path.join(absDir, 'runtime', 'alma-server');
+            const runtimeNode = _path.join(absDir, 'runtime', 'node');
+            const nodeBin = isFile(runtimeAlias) ? runtimeAlias : runtimeNode;
+            const serverMjs = _path.join(absDir, 'lib', 'server.mjs');
+            const version = readBundleVersion(absDir);
+            const keychainService = parseBundleIdentifier(absDir);
+            const toolApproval = process.env.ALMA_TOOL_APPROVAL || 'ask';
+
+            if (isFile(nodeBin) && isFile(serverMjs)) {
+                const env = {
+                    ALMA_RESOURCES_PATH: _path.join(absDir, 'resources'),
+                    ALMA_NATIVE_BUNDLE: '1',
+                    ALMA_APP_PATH: absDir,
+                    ALMA_KEYCHAIN_SERVICE: keychainService,
+                    ALMA_TOOL_APPROVAL: toolApproval,
+                    PATH: `${_path.dirname(nodeBin)}:${process.env.PATH || ''}`,
+                };
+                if (version) env.ALMA_VERSION = version;
+                const goServer = _path.join(absDir, 'go', 'alma-server');
+                if (isFile(goServer) && process.env.ALMA_GO_SERVER !== '0') {
+                    env.ALMA_NODE_BIN = nodeBin;
+                    env.ALMA_NODE_SERVER = serverMjs;
+                    return { program: goServer, args: [], env, bundleDir: absDir };
+                }
+                return { program: nodeBin, args: [serverMjs], env, bundleDir: absDir };
+            }
+            const binServer = _path.join(absDir, 'bin', 'alma-server');
+            if (isFile(binServer)) {
+                const env = {
+                    ALMA_KEYCHAIN_SERVICE: keychainService,
+                    ALMA_TOOL_APPROVAL: toolApproval,
+                };
+                if (version) env.ALMA_VERSION = version;
+                return { program: binServer, args: [], env, bundleDir: absDir };
+            }
+            return null;
+        };
+
+        const discoverBundle = explicitBundle => {
+            const explicit = explicitBundle || process.env.ALMA_DAEMON_BUNDLE;
+            if (explicit) {
+                const found = resolveBundleLaunch(explicit);
+                if (found?.appImage) {
+                    throw new Error('Background daemon is not supported from a temporary AppImage mount; install the .deb or .rpm package.');
+                }
+                if (!found) {
+                    throw new Error(`No packaged alma-server found in ${explicit} (expected runtime/node + lib/server.mjs or bin/alma-server).`);
+                }
+                return found;
+            }
+            const candidates = [];
+            try {
+                const realSelf = _fs.realpathSync(__alma_filename);
+                candidates.push(_path.resolve(_path.dirname(realSelf), '..', '..'));
+            } catch {
+                candidates.push(_path.resolve(__alma_dirname, '..', '..'));
+            }
+            if (plat === 'darwin') {
+                candidates.push(
+                    '/Applications/Alma.app/Contents/Resources/alma-server',
+                    _path.join(homeDir, 'Applications', 'Alma.app', 'Contents', 'Resources', 'alma-server'),
+                );
+            } else if (plat === 'linux') {
+                candidates.push(
+                    '/opt/alma/alma-server',
+                    '/usr/lib/alma/alma-server',
+                    '/usr/local/lib/alma/alma-server',
+                );
+            }
+            let sawAppImage = false;
+            for (const dir of candidates) {
+                const found = resolveBundleLaunch(dir);
+                if (found?.appImage) { sawAppImage = true; continue; }
+                if (found) return found;
+            }
+            if (sawAppImage) {
+                throw new Error('Background daemon is not supported from a temporary AppImage mount; install the .deb or .rpm package.');
+            }
+            throw new Error('Could not find packaged Alma server bundle. Install the Alma desktop app or pass --bundle <path/to/alma-server>.');
+        };
+
+        const sanitizeDaemonEnv = spec => {
+            const out = {};
+            for (const [k, v] of Object.entries(spec.env || {})) {
+                if (!k || SECRET_ENV_KEYS.has(k) || v == null) continue;
+                out[k] = String(v);
+            }
+            out.ALMA_DAEMON = '1';
+            out.ALMA_PORT = String(spec.port);
+            if (spec.dataDir) out.ALMA_DATA_DIR = spec.dataDir;
+            if (!out.ALMA_TOOL_APPROVAL) out.ALMA_TOOL_APPROVAL = 'ask';
+            if (homeDir && !out.HOME) out.HOME = homeDir;
+            const pathLists = [];
+            if (out.ALMA_NODE_BIN) pathLists.push(_path.dirname(out.ALMA_NODE_BIN));
+            if (out.PATH) pathLists.push(out.PATH);
+            out.PATH = mergePath(...pathLists);
+            return out;
+        };
+
+        const programArgs = spec => {
+            const argv = [spec.program, ...(spec.args || []), 'serve', '--daemon', '--port', String(spec.port)];
+            if (spec.dataDir) argv.push('--data-dir', spec.dataDir);
+            return argv;
+        };
+
+        const renderLaunchdPlist = spec => {
+            const env = sanitizeDaemonEnv(spec);
+            const argv = programArgs(spec);
+            const keys = Object.keys(env).sort();
+            const lines = [
+                '<?xml version="1.0" encoding="UTF-8"?>',
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+                '<plist version="1.0">',
+                '<dict>',
+                '\t<key>Label</key>',
+                `\t<string>${xmlEscape(LAUNCHD_LABEL)}</string>`,
+                '\t<key>ProgramArguments</key>',
+                '\t<array>',
+                ...argv.map(a => `\t\t<string>${xmlEscape(a)}</string>`),
+                '\t</array>',
+                '\t<key>EnvironmentVariables</key>',
+                '\t<dict>',
+                ...keys.flatMap(k => [`\t\t<key>${xmlEscape(k)}</key>`, `\t\t<string>${xmlEscape(env[k])}</string>`]),
+                '\t</dict>',
+                '\t<key>WorkingDirectory</key>',
+                `\t<string>${xmlEscape(spec.workingDir)}</string>`,
+                '\t<key>RunAtLoad</key>',
+                '\t<true/>',
+                '\t<key>KeepAlive</key>',
+                '\t<dict>',
+                '\t\t<key>SuccessfulExit</key>',
+                '\t\t<false/>',
+                '\t</dict>',
+                '\t<key>ThrottleInterval</key>',
+                '\t<integer>3</integer>',
+                '\t<key>StandardOutPath</key>',
+                `\t<string>${xmlEscape(spec.logPath)}</string>`,
+                '\t<key>StandardErrorPath</key>',
+                `\t<string>${xmlEscape(spec.logPath)}</string>`,
+                '</dict>',
+                '</plist>',
+                '',
+            ];
+            return lines.join('\n');
+        };
+
+        const renderSystemdUnit = spec => {
+            const env = sanitizeDaemonEnv(spec);
+            const argv = programArgs(spec).map(systemdQuote);
+            const keys = Object.keys(env).sort();
+            const escLog = String(spec.logPath).replace(/%/g, '%%');
+            const lines = [
+                '[Unit]',
+                'Description=Alma Background Server',
+                'After=network-online.target',
+                '',
+                '[Service]',
+                'Type=simple',
+                `WorkingDirectory=${systemdQuote(spec.workingDir)}`,
+                `ExecStart=${argv.join(' ')}`,
+                ...keys.map(k => `Environment=${systemdQuote(`${k}=${env[k]}`)}`),
+                'Restart=on-failure',
+                'RestartSec=3',
+                `StandardOutput=append:${escLog}`,
+                `StandardError=append:${escLog}`,
+                '',
+                '[Install]',
+                'WantedBy=default.target',
+                '',
+            ];
+            return lines.join('\n');
+        };
+
+        const parseLaunchdPlist = text => {
+            let program = '';
+            let port = 0;
+            let dataDir = '';
+            let logPath = '';
+            const arrMatch = text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/);
+            if (arrMatch) {
+                const progArgs = [...arrMatch[1].matchAll(/<string>([\s\S]*?)<\/string>/g)].map(m => xmlUnescape(m[1]));
+                if (progArgs.length > 0) {
+                    program = progArgs[0];
+                    for (let i = 1; i < progArgs.length; i++) {
+                        if ((progArgs[i] === '--port' || progArgs[i] === '-p') && i + 1 < progArgs.length) {
+                            const p = Number.parseInt(progArgs[i + 1], 10);
+                            if (p > 0) port = p;
+                        } else if (progArgs[i] === '--data-dir' && i + 1 < progArgs.length) {
+                            dataDir = progArgs[i + 1];
+                        }
+                    }
+                }
+            }
+            const envMatch = text.match(/<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/);
+            if (envMatch) {
+                const pairs = [...envMatch[1].matchAll(/<key>([\s\S]*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g)];
+                for (const [, kRaw, vRaw] of pairs) {
+                    const k = xmlUnescape(kRaw);
+                    const v = xmlUnescape(vRaw);
+                    if (k === 'ALMA_PORT' && !port) {
+                        const p = Number.parseInt(v, 10);
+                        if (p > 0) port = p;
+                    }
+                    if (k === 'ALMA_DATA_DIR' && !dataDir) dataDir = v;
+                }
+            }
+            const outMatch = text.match(/<key>StandardOutPath<\/key>\s*<string>([\s\S]*?)<\/string>/);
+            if (outMatch) logPath = xmlUnescape(outMatch[1]);
+            return { program, port, dataDir, logPath };
+        };
+
+        const parseSystemdUnit = text => {
+            let program = '';
+            let port = 0;
+            let dataDir = '';
+            let logPath = '';
+            const envMap = {};
+            for (const rawLine of text.split('\n')) {
+                const line = rawLine.trim();
+                if (!line || line.startsWith('#') || line.startsWith(';')) continue;
+                if (line.startsWith('ExecStart=')) {
+                    const argv = splitSystemdArgs(line.slice('ExecStart='.length));
+                    if (argv.length > 0) {
+                        program = argv[0];
+                        for (let i = 1; i < argv.length; i++) {
+                            if ((argv[i] === '--port' || argv[i] === '-p') && i + 1 < argv.length) {
+                                const p = Number.parseInt(argv[i + 1], 10);
+                                if (p > 0) port = p;
+                            } else if (argv[i] === '--data-dir' && i + 1 < argv.length) {
+                                dataDir = argv[i + 1];
+                            }
+                        }
+                    }
+                } else if (line.startsWith('Environment=')) {
+                    for (const part of splitSystemdArgs(line.slice('Environment='.length))) {
+                        const eq = part.indexOf('=');
+                        if (eq > 0) envMap[part.slice(0, eq)] = part.slice(eq + 1);
+                    }
+                } else if (line.startsWith('StandardOutput=')) {
+                    const val = line.slice('StandardOutput='.length).replace(/^(?:append|file):/, '');
+                    logPath = val.replace(/%%/g, '%');
+                }
+            }
+            if (!port && envMap.ALMA_PORT) {
+                const p = Number.parseInt(envMap.ALMA_PORT, 10);
+                if (p > 0) port = p;
+            }
+            if (!dataDir && envMap.ALMA_DATA_DIR) dataDir = envMap.ALMA_DATA_DIR;
+            return { program, port, dataDir, logPath };
+        };
+
+        const readInstalledConfig = () => {
+            const cfgPath = daemonConfigPath();
+            if (!cfgPath) return { installed: false, configPath: '' };
+            try {
+                const text = _fs.readFileSync(cfgPath, 'utf8');
+                const parsed = plat === 'darwin' ? parseLaunchdPlist(text) : parseSystemdUnit(text);
+                return { installed: true, configPath: cfgPath, ...parsed };
+            } catch {
+                return { installed: false, configPath: cfgPath };
+            }
+        };
+
+        const runCmd = (bin, argv) => {
+            try {
+                const out = _execFileSync(bin, argv, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+                return { ok: true, out: out || '' };
+            } catch (e) {
+                const out = `${e.stdout || ''}${e.stderr || ''}`.trim();
+                return { ok: false, out, err: e };
+            }
+        };
+
+        const launchdDomain = () => `gui/${typeof process.getuid === 'function' ? process.getuid() : 0}`;
+        const launchdTarget = () => `${launchdDomain()}/${LAUNCHD_LABEL}`;
+
+        const queryOsStatus = () => {
+            if (skipOsQuery) return { loaded: false, running: false, pid: 0 };
+            if (plat === 'darwin') {
+                const r = runCmd('/bin/launchctl', ['print', launchdTarget()]);
+                if (!r.ok) return { loaded: false, running: false, pid: 0 };
+                let running = false;
+                let pid = 0;
+                for (const line of r.out.split('\n')) {
+                    const t = line.trim();
+                    const sm = t.match(/^state\s*=\s*(\S+)/);
+                    if (sm && sm[1] === 'running') running = true;
+                    const pm = t.match(/^pid\s*=\s*(\d+)/);
+                    if (pm) pid = Number.parseInt(pm[1], 10);
+                }
+                if (pid > 0) running = true;
+                return { loaded: true, running, pid };
+            }
+            if (plat === 'linux' && hasSystemctl()) {
+                const r = runCmd('systemctl', ['--user', 'show', '--property=ActiveState,SubState,MainPID,LoadState', SYSTEMD_UNIT]);
+                if (!r.ok) return { loaded: false, running: false, pid: 0 };
+                const kv = {};
+                for (const line of r.out.split('\n')) {
+                    const eq = line.indexOf('=');
+                    if (eq > 0) kv[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+                }
+                const loaded = kv.LoadState === 'loaded';
+                const pid = Number.parseInt(kv.MainPID || '0', 10) || 0;
+                const running = kv.ActiveState === 'active' || (kv.SubState === 'running' && pid > 0);
+                return { loaded, running, pid };
+            }
+            return { loaded: false, running: false, pid: 0 };
+        };
+
+        const probeHealthUrl = async url => {
+            try {
+                const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(2000) });
+                if (!res.ok) return { reachable: false, daemon: false, statusCode: res.status };
+                const data = await res.json().catch(() => ({}));
+                return {
+                    reachable: true,
+                    daemon: Boolean(data?.daemon),
+                    version: typeof data?.version === 'string' ? data.version : '',
+                    dataDir: typeof data?.dataDir === 'string' ? data.dataDir : '',
+                    execPath: typeof data?.execPath === 'string' ? data.execPath : '',
+                    status: typeof data?.status === 'string' ? data.status : 'ok',
+                };
+            } catch (e) {
+                return { reachable: false, daemon: false, error: e?.cause?.code || e?.message || 'unreachable' };
+            }
+        };
+
+        const waitDaemonHealthy = async (port, timeoutMs = 15000) => {
+            const url = `http://127.0.0.1:${port}`;
+            const deadline = Date.now() + timeoutMs;
+            while (Date.now() < deadline) {
+                const h = await probeHealthUrl(url);
+                if (h.reachable && h.daemon) return h;
+                await new Promise(r => setTimeout(r, 200));
+            }
+            return await probeHealthUrl(url);
+        };
+
+        const writeFileAtomic = (targetPath, content) => {
+            _fs.mkdirSync(_path.dirname(targetPath), { recursive: true });
+            const tmp = `${targetPath}.tmp.${process.pid}`;
+            _fs.writeFileSync(tmp, content, { mode: 0o644 });
+            try {
+                _fs.renameSync(tmp, targetPath);
+            } catch (e) {
+                try { _fs.unlinkSync(tmp); } catch { /* ignore */ }
+                throw e;
+            }
+        };
+
+        const readFlag = (rest, names) => {
+            for (let i = 0; i < rest.length; i++) {
+                const tok = rest[i];
+                for (const name of names) {
+                    if (tok === name) {
+                        const val = rest[i + 1];
+                        if (val === undefined || val.startsWith('-')) {
+                            throw new Error(`Missing value for ${name}`);
+                        }
+                        return val;
+                    }
+                    if (tok.startsWith(`${name}=`)) {
+                        return tok.slice(name.length + 1);
+                    }
+                }
+            }
+            return undefined;
+        };
+
+        const subcmd = args[1] && !args[1].startsWith('-') ? args[1] : 'status';
+        const rest = args[1] && !args[1].startsWith('-') ? args.slice(2) : args.slice(1);
+
+        if (subcmd === 'status') {
+            const supported = isSupported();
+            const cfg = readInstalledConfig();
+            const osState = supported ? queryOsStatus() : { loaded: false, running: false, pid: 0 };
+            const port = cfg.port || DEFAULT_PORT;
+            const healthUrl = (!cfg.port && process.env.ALMA_API_URL) ? BASE_URL : `http://127.0.0.1:${port}`;
+            const health = await probeHealthUrl(healthUrl);
+            const info = {
+                supported,
+                platform: managerName() || plat,
+                installed: Boolean(cfg.installed),
+                loaded: osState.loaded,
+                running: osState.running || (Boolean(cfg.installed) && health.reachable && health.daemon),
+                pid: osState.pid,
+                program: cfg.program || '',
+                port,
+                dataDir: cfg.dataDir || defaultDataDir(),
+                configPath: cfg.configPath || '',
+                logPath: cfg.logPath || daemonLogPath(cfg.dataDir),
+                health,
+            };
+            if (asJson) {
+                prettyPrint(info);
+                return;
+            }
+            if (!info.supported) {
+                console.log(`Background daemon is not supported on ${info.platform}.`);
+                return;
+            }
+            console.log(`Manager:    ${info.platform}`);
+            console.log(`Installed:  ${info.installed ? 'yes' : 'no'}`);
+            console.log(`Service:    ${info.running ? `running${info.pid ? ` (pid ${info.pid})` : ''}` : info.loaded ? 'loaded (stopped)' : 'not running'}`);
+            if (health.reachable) {
+                const mode = health.daemon ? 'daemon' : 'non-daemon (app sidecar / manual)';
+                console.log(`Health:     ok — ${mode}${health.version ? ` v${health.version}` : ''} (${healthUrl})`);
+            } else {
+                console.log(`Health:     unreachable (${healthUrl})`);
+            }
+            console.log(`Port:       ${info.port}`);
+            if (info.configPath) console.log(`Config:     ${info.configPath}`);
+            console.log(`Data dir:   ${info.dataDir}`);
+            console.log(`Log file:   ${info.logPath}`);
+            return;
+        }
+
+        if (subcmd === 'install') {
+            const dryRun = rest.includes('--dry-run');
+            if (!dryRun && !isSupported()) {
+                console.error(`❌ Background daemon is not supported on ${managerName() || plat}.`);
+                process.exit(1);
+            }
+            if (plat !== 'darwin' && plat !== 'linux') {
+                console.error(`❌ Background daemon is only supported on macOS (launchd) and Linux (systemd).`);
+                process.exit(1);
+            }
+            let port = DEFAULT_PORT;
+            let dataDir = defaultDataDir();
+            let bundleArg;
+            try {
+                const portStr = readFlag(rest, ['--port', '-p']);
+                if (portStr !== undefined) {
+                    const parsed = Number.parseInt(portStr, 10);
+                    if (!Number.isFinite(parsed) || String(parsed) !== portStr.trim() || parsed < 1 || parsed > 65535) {
+                        throw new Error(`Invalid port: ${portStr}`);
+                    }
+                    port = parsed;
+                }
+                const dd = readFlag(rest, ['--data-dir']);
+                if (dd !== undefined) dataDir = _path.resolve(dd);
+                bundleArg = readFlag(rest, ['--bundle']);
+            } catch (e) {
+                console.error(`❌ ${e.message}`);
+                process.exit(1);
+            }
+
+            let launch;
+            try {
+                launch = discoverBundle(bundleArg);
+            } catch (e) {
+                console.error(`❌ ${e.message}`);
+                process.exit(1);
+            }
+
+            const spec = {
+                program: launch.program,
+                args: launch.args,
+                port,
+                dataDir,
+                logPath: daemonLogPath(dataDir),
+                workingDir: homeDir || dataDir,
+                env: launch.env,
+            };
+            const content = plat === 'darwin' ? renderLaunchdPlist(spec) : renderSystemdUnit(spec);
+            const cfgPath = daemonConfigPath();
+
+            if (dryRun) {
+                if (asJson) {
+                    prettyPrint({ configPath: cfgPath, platform: managerName(), port, dataDir, logPath: spec.logPath, program: spec.program, content });
+                } else {
+                    process.stdout.write(content);
+                }
+                return;
+            }
+
+            const existingHealth = await probeHealthUrl(`http://127.0.0.1:${port}`);
+            if (existingHealth.reachable && !existingHealth.daemon) {
+                console.error(`❌ Port ${port} is currently held by a non-daemon Alma instance (likely Alma Desktop's sidecar).`);
+                console.error(`   Switch on "Background daemon" in Alma Settings → General for a live zero-restart handoff, or quit Alma Desktop and re-run \`alma daemon install\`.`);
+                process.exit(1);
+            }
+
+            _fs.mkdirSync(_path.dirname(spec.logPath), { recursive: true });
+            writeFileAtomic(cfgPath, content);
+
+            if (plat === 'darwin') {
+                const target = launchdTarget();
+                const domain = launchdDomain();
+                runCmd('/bin/launchctl', ['bootout', target]);
+                const deadline = Date.now() + 3000;
+                while (Date.now() < deadline) {
+                    if (!runCmd('/bin/launchctl', ['print', target]).ok) break;
+                    await new Promise(r => setTimeout(r, 150));
+                }
+                runCmd('/bin/launchctl', ['enable', target]);
+                const boot = runCmd('/bin/launchctl', ['bootstrap', domain, cfgPath]);
+                if (!boot.ok) {
+                    const kick = runCmd('/bin/launchctl', ['kickstart', '-k', target]);
+                    if (!kick.ok) {
+                        console.error(`❌ launchctl bootstrap failed: ${boot.out || kick.out}`);
+                        process.exit(1);
+                    }
+                }
+            } else {
+                const reload = runCmd('systemctl', ['--user', 'daemon-reload']);
+                if (!reload.ok) {
+                    console.error(`❌ systemctl --user daemon-reload failed: ${reload.out}`);
+                    process.exit(1);
+                }
+                const en = runCmd('systemctl', ['--user', 'enable', SYSTEMD_UNIT]);
+                if (!en.ok) {
+                    console.error(`❌ systemctl --user enable failed: ${en.out}`);
+                    process.exit(1);
+                }
+                const rs = runCmd('systemctl', ['--user', 'restart', SYSTEMD_UNIT]);
+                if (!rs.ok) {
+                    console.error(`❌ systemctl --user restart failed: ${rs.out}`);
+                    process.exit(1);
+                }
+            }
+
+            const health = await waitDaemonHealthy(port, 15000);
+            if (!health.reachable || !health.daemon) {
+                console.error(`❌ Background daemon was registered (${cfgPath}), but did not answer healthy on http://127.0.0.1:${port}/api/health within 15s.`);
+                console.error(`   Check logs: ${spec.logPath}`);
+                process.exit(1);
+            }
+            if (asJson) {
+                prettyPrint({ installed: true, running: true, platform: managerName(), port, configPath: cfgPath, logPath: spec.logPath, health });
+            } else {
+                console.log(`✅ Alma background daemon installed and running via ${managerName()} on port ${port}.`);
+                console.log(`   Config: ${cfgPath}`);
+                console.log(`   Logs:   ${spec.logPath}`);
+            }
+            return;
+        }
+
+        if (subcmd === 'uninstall') {
+            if (!isSupported()) {
+                console.error(`❌ Background daemon is not supported on ${managerName() || plat}.`);
+                process.exit(1);
+            }
+            const cfgPath = daemonConfigPath();
+            if (plat === 'darwin') {
+                runCmd('/bin/launchctl', ['bootout', launchdTarget()]);
+                try { _fs.unlinkSync(cfgPath); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+            } else {
+                runCmd('systemctl', ['--user', 'disable', '--now', SYSTEMD_UNIT]);
+                try { _fs.unlinkSync(cfgPath); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+                runCmd('systemctl', ['--user', 'daemon-reload']);
+            }
+            if (asJson) {
+                prettyPrint({ installed: false, removed: cfgPath });
+            } else {
+                console.log(`✅ Alma background daemon stopped and removed (${cfgPath}).`);
+            }
+            return;
+        }
+
+        if (subcmd === 'restart') {
+            if (!isSupported()) {
+                console.error(`❌ Background daemon is not supported on ${managerName() || plat}.`);
+                process.exit(1);
+            }
+            const cfg = readInstalledConfig();
+            if (!cfg.installed) {
+                console.error('❌ Background daemon is not installed. Run `alma daemon install` first.');
+                process.exit(1);
+            }
+            const port = cfg.port || DEFAULT_PORT;
+            if (plat === 'darwin') {
+                const target = launchdTarget();
+                const kick = runCmd('/bin/launchctl', ['kickstart', '-k', target]);
+                if (!kick.ok) {
+                    runCmd('/bin/launchctl', ['enable', target]);
+                    const boot = runCmd('/bin/launchctl', ['bootstrap', launchdDomain(), cfg.configPath]);
+                    if (!boot.ok) {
+                        console.error(`❌ Failed to restart launchd service: ${boot.out || kick.out}`);
+                        process.exit(1);
+                    }
+                }
+            } else {
+                runCmd('systemctl', ['--user', 'daemon-reload']);
+                const rs = runCmd('systemctl', ['--user', 'restart', SYSTEMD_UNIT]);
+                if (!rs.ok) {
+                    console.error(`❌ systemctl --user restart failed: ${rs.out}`);
+                    process.exit(1);
+                }
+            }
+            const health = await waitDaemonHealthy(port, 15000);
+            if (!health.reachable || !health.daemon) {
+                console.error(`❌ Daemon restarted, but did not answer healthy on http://127.0.0.1:${port}/api/health within 15s.`);
+                console.error(`   Check logs: ${cfg.logPath || daemonLogPath(cfg.dataDir)}`);
+                process.exit(1);
+            }
+            if (asJson) {
+                prettyPrint({ restarted: true, port, health });
+            } else {
+                console.log(`✅ Alma background daemon restarted on port ${port}${health.version ? ` (v${health.version})` : ''}.`);
+            }
+            return;
+        }
+
+        if (subcmd === 'logs') {
+            let lines = 80;
+            try {
+                const nStr = readFlag(rest, ['-n', '--lines']);
+                if (nStr !== undefined) {
+                    const parsed = Number.parseInt(nStr, 10);
+                    if (!Number.isFinite(parsed) || parsed < 1) {
+                        throw new Error(`Invalid line count: ${nStr}`);
+                    }
+                    lines = parsed;
+                }
+            } catch (e) {
+                console.error(`❌ ${e.message}`);
+                process.exit(1);
+            }
+            const follow = rest.includes('-f') || rest.includes('--follow');
+            const cfg = readInstalledConfig();
+            const logPath = cfg.logPath || daemonLogPath(cfg.dataDir);
+            if (!isFile(logPath)) {
+                console.error(`❌ No daemon log file found at ${logPath}`);
+                process.exit(1);
+            }
+            if (follow) {
+                const child = _spawn('tail', ['-n', String(lines), '-f', logPath], { stdio: 'inherit' });
+                await new Promise(resolve => {
+                    child.on('exit', code => {
+                        if (code) process.exitCode = code;
+                        resolve();
+                    });
+                    child.on('error', err => {
+                        console.error(`❌ Failed to tail ${logPath}: ${err.message}`);
+                        process.exitCode = 1;
+                        resolve();
+                    });
+                });
+                return;
+            }
+            const content = _fs.readFileSync(logPath, 'utf8');
+            const allLines = content.endsWith('\n') ? content.slice(0, -1).split('\n') : content.split('\n');
+            const tail = allLines.slice(-lines);
+            if (tail.length && !(tail.length === 1 && tail[0] === '')) {
+                console.log(tail.join('\n'));
+            }
+            return;
+        }
+
+        console.error('Usage: alma daemon <status|install|uninstall|restart|logs> [options]');
+        process.exit(1);
     }
 
     // ── Version ─────────────────────────────────────────────

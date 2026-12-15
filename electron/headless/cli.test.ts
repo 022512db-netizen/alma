@@ -33,6 +33,15 @@ describe('alma-server parseArgs', () => {
         expect(parseArgs(['--verbose'], {}).error).toMatch(/Unknown option/);
     });
 
+    it('parses --daemon flag and ALMA_DAEMON env', () => {
+        expect(parseArgs([], {})).toMatchObject({ command: 'serve', daemon: false });
+        expect(parseArgs(['--daemon'], {})).toMatchObject({ command: 'serve', daemon: true });
+        expect(parseArgs(['serve', '--daemon', '--port', '24123'], {})).toMatchObject({ command: 'serve', daemon: true, port: 24123 });
+        expect(parseArgs([], { ALMA_DAEMON: '1' })).toMatchObject({ command: 'serve', daemon: true });
+        expect(parseArgs([], { ALMA_DAEMON: 'true' })).toMatchObject({ command: 'serve', daemon: true });
+        expect(parseArgs([], { ALMA_DAEMON: '0' })).toMatchObject({ command: 'serve', daemon: false });
+    });
+
     it('stops at --help and --version', () => {
         expect(parseArgs(['pair', '--help', '--bogus'], {}).command).toBe('help');
         expect(parseArgs(['-v'], {}).command).toBe('version');

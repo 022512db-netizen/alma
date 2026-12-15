@@ -77,6 +77,12 @@ func fa6ReapOrphan(ctx context.Context, base string, port int) {
 	if err != nil || !strings.Contains(string(out), lines[1]) {
 		return // the pid is someone else's now
 	}
+	if strings.Contains(string(out), "--daemon") {
+		return // managed background daemon: never reap as an orphan
+	}
+	if h, ok := ProbeHealth(ctx, base); ok && h.Daemon && !h.isForeignUser() && fa6ListenerPid(port) == pid {
+		return // running background daemon answering on this port
+	}
 	log.Printf("alma-server %d was left by an earlier run: stopping it", pid)
 	_ = syscall.Kill(pid, syscall.SIGTERM)
 	deadline := time.Now().Add(5 * time.Second)

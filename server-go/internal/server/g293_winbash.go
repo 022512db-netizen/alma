@@ -136,7 +136,7 @@ func (s *Server) nodeProcessEnvWin() (*orderedEnv, bool) {
 		delFold(e, k)
 	}
 	for _, k := range []string{"ALMA_SERVER_VERSIONS", "ALMA_SERVER_HOME", "ALMA_SAFE_STORAGE_KEY", "ALMA_SAFE_STORAGE_ELECTRON_KEY",
-		"ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY"} {
+		"ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY", "ALMA_DAEMON", "ALMA_KEYCHAIN_SERVICE"} {
 		delFold(e, k)
 	}
 	return e, true

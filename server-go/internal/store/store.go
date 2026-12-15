@@ -41,6 +41,34 @@ func DataDir() string {
 	return filepath.Join(home, ".local", "share", "alma")
 }
 
+// DesktopDataDir is where the Alma desktop app keeps its user data:
+// ALMA_DATA_DIR if set; on Linux, $XDG_CONFIG_HOME/alma (or ~/.config/alma),
+// matching desktop-native/internal/sidecar.DataDir and Electron userData;
+// elsewhere the same as DataDir().
+func DesktopDataDir() string {
+	return desktopDataDirFor(runtime.GOOS, os.Getenv, os.UserHomeDir)
+}
+
+func desktopDataDirFor(goos string, getenv func(string) string, userHome func() (string, error)) string {
+	if d := getenv("ALMA_DATA_DIR"); d != "" {
+		return d
+	}
+	home, _ := userHome()
+	switch goos {
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", "alma")
+	case "windows":
+		if a := getenv("APPDATA"); a != "" {
+			return filepath.Join(a, "alma")
+		}
+		return filepath.Join(home, "AppData", "Roaming", "alma")
+	}
+	if x := getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "alma")
+	}
+	return filepath.Join(home, ".config", "alma")
+}
+
 // Open opens the database at path, with sqlite-vec loaded on every
 // connection (driver.go).
 func Open(path string) (*sql.DB, error) {

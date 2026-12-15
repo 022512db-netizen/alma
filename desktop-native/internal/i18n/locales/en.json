@@ -1158,6 +1158,16 @@
             "autoStart": "Auto Start",
             "startMinimized": "Start minimized to system tray"
         },
+        "daemon": {
+            "title": "Background daemon",
+            "desc": "Keep alma-server running in the background ({{manager}}) after quitting Alma so chat channels, scheduled tasks, and mobile access stay active.",
+            "running": "Running via {{manager}}",
+            "stopped": "Stopped",
+            "switching": "Switching…",
+            "unavailable": "Unavailable",
+            "devUnavailable": "Requires a packaged Alma app build to register a background service.",
+            "appImageUnavailable": "Not available when running from a temporary AppImage. Install the .deb or .rpm package to use background daemon mode."
+        },
         "window": {
             "title": "Window Behavior",
             "minimizeToTray": "Minimize to system tray",

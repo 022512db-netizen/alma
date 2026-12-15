@@ -1264,6 +1264,16 @@
             "autoStart": "システム起動時に開始",
             "startMinimized": "起動時にシステムトレイに最小化"
         },
+        "daemon": {
+            "title": "バックグラウンドデーモン",
+            "desc": "Alma を終了した後もバックグラウンド（{{manager}}）で alma-server を常駐させ、チャットチャンネル・定期タスク・モバイル接続を維持します。",
+            "running": "{{manager}} で実行中",
+            "stopped": "停止中",
+            "switching": "切り替え中…",
+            "unavailable": "利用不可",
+            "devUnavailable": "バックグラウンドサービスの登録にはパッケージ版 Alma アプリが必要です。",
+            "appImageUnavailable": "一時的な AppImage マウントでは利用できません。.deb または .rpm パッケージをインストールしてご使用ください。"
+        },
         "window": {
             "title": "ウィンドウ動作",
             "minimizeToTray": "システムトレイに最小化",

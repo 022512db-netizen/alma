@@ -33,11 +33,26 @@ func (a *App) syncSocketsStart(client *api.Client) {
 			a.syncProvidersChanged(client)
 		}
 	}
+	syncProviderSockets.Store(a, prov)
 	go prov.Run(a.ctx)
 }
 
 // syncSettingsSockets is each App's /ws/settings socket, for sends.
 var syncSettingsSockets sync.Map // *App → *api.Socket
+
+// syncProviderSockets is each App's /ws/providers socket, for reconnect kicks.
+var syncProviderSockets sync.Map // *App → *api.Socket
+
+// syncSocketsKick wakes /ws/settings and /ws/providers out of reconnect
+// backoff immediately (e.g. after a live sidecar ↔ daemon handoff).
+func (a *App) syncSocketsKick() {
+	if v, ok := syncSettingsSockets.Load(a); ok {
+		v.(*api.Socket).Kick()
+	}
+	if v, ok := syncProviderSockets.Load(a); ok {
+		v.(*api.Socket).Kick()
+	}
+}
 
 // syncSendThemePreview is settingsSyncClient.sendThemePreview: dropped
 // while the socket is down.

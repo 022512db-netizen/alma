@@ -321,6 +321,9 @@ func (s *Server) nodeProcessEnv() (*orderedEnv, bool) {
 	e.del("ALMA_SAFE_STORAGE_KEY")
 	e.del("ALMA_SAFE_STORAGE_ELECTRON_KEY")
 	e.del("ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY")
+	// Daemon markers are consumed at startup by Go and Node (APIServer ctor).
+	e.del("ALMA_DAEMON")
+	e.del("ALMA_KEYCHAIN_SERVICE")
 	if runtime.GOOS == "darwin" && e.get("__CF_USER_TEXT_ENCODING") == "" {
 		v, ok := cfUserTextEncoding()
 		if !ok {

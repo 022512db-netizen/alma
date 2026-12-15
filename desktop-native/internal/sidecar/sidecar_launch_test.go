@@ -2,6 +2,7 @@ package sidecar
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -46,7 +47,28 @@ func fakeServer() {
 	}
 	fmt.Printf("[alma-server] Go server on http://127.0.0.1:%d; Node on 127.0.0.1:1\n", port+off)
 	http.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"status":"ok","dataDir":%q}`, os.Getenv("ALMA_DATA_DIR"))
+		payload := map[string]any{
+			"status":  "ok",
+			"dataDir": os.Getenv("ALMA_DATA_DIR"),
+		}
+		if os.Getenv("ALMA_DAEMON") == "1" {
+			payload["daemon"] = true
+		}
+		if v := os.Getenv("SIDECAR_FAKE_VERSION"); v != "" {
+			payload["version"] = v
+		}
+		if ep := os.Getenv("SIDECAR_FAKE_EXEC"); ep != "" {
+			payload["execPath"] = ep
+		}
+		if u := os.Getenv("SIDECAR_FAKE_UID"); u != "" {
+			if n, err := strconv.Atoi(u); err == nil {
+				payload["uid"] = n
+			}
+		} else if uid := os.Getuid(); uid >= 0 {
+			payload["uid"] = uid
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
 	})
 	http.Serve(l, nil)
 	os.Exit(0)

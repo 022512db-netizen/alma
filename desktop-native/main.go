@@ -59,6 +59,7 @@ func main() {
 	a := app.New()
 	a.MenusRegisterOpenHandlers()             // capture macOS cold-launch Finder "Open With" / Dock drops before Run
 	var server atomic.Pointer[sidecar.Server] // set as soon as it is spawned: a quit while it starts stops it too
+	a.SetSidecarHolder(&server)               // settings_daemon.go: live sidecar <-> background daemon handoff
 	launchSettings := app.Gd1Prefetch()       // gd1_launch.go: the remembered launch target, read before any window
 
 	mygo.App.WhenReady(func() {
@@ -106,9 +107,14 @@ func main() {
 		go sidecar.Fa6InstallCLI()
 		a.BackendDeadline() // bk_wait.go: no endless spinner
 		go func() {
-			s, err := sidecar.StartWith(context.Background(), sidecar.Options{Attach: true, Output: app.Fa6LogOutput(),
-				Env:     app.SafeStorageEnv(), // ss_server_key.go: the secrets table's keychain key
-				OnSpawn: func(s *sidecar.Server) { server.Store(s) }})
+			s, err := sidecar.StartWith(context.Background(), sidecar.Options{
+				Attach:          true,
+				Output:          app.Fa6LogOutput(),
+				Env:             app.SafeStorageEnv(), // ss_server_key.go: the secrets table's keychain key
+				AppVersion:      mygo.App.Version(),
+				KeychainService: sidecar.DetectKeychainService(),
+				OnSpawn:         func(s *sidecar.Server) { server.Store(s) },
+			})
 			if err != nil {
 				log.Printf("backend: %v", err)
 				win.Update(func() { a.SetBackendError(err) })

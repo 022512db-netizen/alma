@@ -4894,9 +4894,16 @@ export class APIServer {
     private teamHostAppliedConfig: string | null = null;
     private teamSubscribers = new Set<WebSocket>();
     private mobileRelayOAuth = new MobileRelayOAuthFlow(ALMA_COMMUNITY_URL);
+    private readonly isDaemon: boolean;
 
     constructor(port: number = 23001) {
         this.port = port;
+        const daemonEnv = (process.env.ALMA_DAEMON || '').trim().toLowerCase();
+        this.isDaemon = daemonEnv === '1' || daemonEnv === 'true' || daemonEnv === 'yes';
+        // Scrub daemon markers once captured so child shells / terminals / MCP
+        // servers spawned by the daemon never inherit ALMA_DAEMON=1.
+        delete process.env.ALMA_DAEMON;
+        delete process.env.ALMA_KEYCHAIN_SERVICE;
         this.app = express();
         recordRouteTable(this.app); // ALMA_NODE_ROUTE_TABLE only (route-table.ts)
         // Settings → Token Savings → RTK: settings.advanced.rtkEnabled, default on.
@@ -7505,13 +7512,17 @@ export class APIServer {
             // `deviceId` tells one computer reached two ways from two
             // computers with the same name (mobile-identity stableDeviceId).
             const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
-            const deviceId = stableDeviceId(app?.getPath ? app.getPath('userData') : process.cwd());
+            const dataDir = app?.getPath ? app.getPath('userData') : process.cwd();
+            const deviceId = stableDeviceId(dataDir);
+            const version = app?.getVersion ? app.getVersion() : process.env.ALMA_VERSION || '';
             res.json({
                 status: 'ok',
                 timestamp: new Date().toISOString(),
                 name: macDisplayName(),
                 ...(deviceId ? { deviceId } : {}),
                 ...(uid !== undefined ? { uid } : {}),
+                ...(this.isDaemon ? { daemon: true, ...(dataDir ? { dataDir } : {}) } : {}),
+                ...(version ? { version } : {}),
             });
         });
 
@@ -36208,7 +36219,21 @@ ${memoryList}`;
         // URL this server hands out names — and runs us on a private loopback
         // port of its choosing (ALMA_LISTEN_PORT). Unset: we listen on this.port.
         this.listenPort = Number(process.env.ALMA_LISTEN_PORT) || 0;
-        if (!this.listenPort) this.port = await this.findAvailablePort(this.port);
+        if (!this.listenPort) {
+            if (this.isDaemon) {
+                // Daemon mode must stay on its configured port (launchd/systemd
+                // retries cleanly on restart instead of silently drifting to port+1).
+                const deadline = Date.now() + 3000;
+                while (!(await this.isPortAvailable(this.port))) {
+                    if (Date.now() >= deadline) {
+                        throw new Error(`Port ${this.port} is already in use (daemon mode does not drift ports)`);
+                    }
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+            } else {
+                this.port = await this.findAvailablePort(this.port);
+            }
+        }
         logServer(`Found port: ${this.port}`);
 
         return new Promise((resolve, reject) => {

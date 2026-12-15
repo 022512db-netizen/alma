@@ -1157,6 +1157,16 @@
             "autoStart": "开机启动",
             "startMinimized": "启动时最小化到系统托盘"
         },
+        "daemon": {
+            "title": "后台常驻服务",
+            "desc": "退出 Alma 桌面窗口后继续在后台（{{manager}}）运行 alma-server，保持微信/飞书/Telegram/Discord 渠道、定时任务与手机远程连接在线。",
+            "running": "运行中（{{manager}}）",
+            "stopped": "已停止",
+            "switching": "切换中…",
+            "unavailable": "不可用",
+            "devUnavailable": "需要打包版 Alma 应用才能注册后台常驻服务。",
+            "appImageUnavailable": "临时 AppImage 挂载不支持后台常驻服务，请安装 .deb 或 .rpm 包后使用。"
+        },
         "window": {
             "title": "窗口行为",
             "minimizeToTray": "最小化到系统托盘",

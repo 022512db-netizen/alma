@@ -37,6 +37,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/secrets"
 	"github.com/yetone/alma/server-go/internal/server"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -49,17 +50,28 @@ type options struct {
 	command string
 	port    int
 	dataDir string
+	daemon  bool
 	err     bool
 }
 
-// parseArgs is enough of cli.ts parseArgs to tell `serve` (with its port
-// and data dir) from the rest; anything it is unsure of goes to Node.
+func isTruthyEnv(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+// parseArgs is enough of cli.ts parseArgs to tell `serve` (with its port,
+// data dir and daemon mode) from the rest; anything it is unsure of goes
+// to Node.
 func parseArgs(argv []string) options {
 	o := options{command: "serve", port: defaultPort}
 	if p := leadingInt(os.Getenv("ALMA_PORT")); p > 0 {
 		o.port = p
 	}
 	o.dataDir = os.Getenv("ALMA_DATA_DIR")
+	o.daemon = isTruthyEnv(os.Getenv("ALMA_DAEMON"))
 	commandSeen := false
 	for i := 0; i < len(argv); i++ {
 		arg := argv[i]
@@ -106,6 +118,8 @@ func parseArgs(argv []string) options {
 				o.err = true
 				return o
 			}
+		case "--daemon":
+			o.daemon = true
 		case "--no-e2e", "--new-code":
 		default:
 			if !strings.HasPrefix(arg, "-") && !commandSeen && commands[arg] {
@@ -193,6 +207,28 @@ func listen(port int) (net.Listener, int, error) {
 	return nil, 0, fmt.Errorf("no free port from %d: %w", port, last)
 }
 
+// listenDaemon binds 127.0.0.1:port strictly (never drifting to port+1),
+// retrying briefly so a restart or desktop→daemon handoff doesn't fail on a
+// transient bind race. If the port stays occupied, alma-server exits non-zero
+// and launchd/systemd retries after ThrottleInterval / RestartSec.
+func listenDaemon(port int, retryFor time.Duration) (net.Listener, error) {
+	addr := "127.0.0.1:" + strconv.Itoa(port)
+	deadline := time.Now().Add(retryFor)
+	var last error
+	for {
+		l, err := net.Listen("tcp", addr)
+		if err == nil {
+			return l, nil
+		}
+		last = err
+		if !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return nil, fmt.Errorf("daemon port %d is in use: %w", port, last)
+}
+
 func setEnv(env []string, key, value string) []string {
 	out := env[:0:0]
 	for _, kv := range env {
@@ -203,6 +239,77 @@ func setEnv(env []string, key, value string) []string {
 	return append(out, key+"="+value)
 }
 
+func getEnvValue(env []string, key string) string {
+	prefix := key + "="
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], prefix); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// daemonKeyLoader reads the safe-storage key from the OS credential store;
+// tests override it.
+var daemonKeyLoader = secrets.LoadDaemonKey
+
+// prepareDaemonEnv ensures daemon mode runs against the desktop data dir
+// and loads ALMA_SAFE_STORAGE_KEY from the OS credential store in memory
+// (passing it only in the returned child env slice, never writing it to
+// os.Environ or disk).
+func prepareDaemonEnv(ctx context.Context, baseEnv []string, o options) (env []string, dataDir string) {
+	env = append([]string(nil), baseEnv...)
+	if o.daemon {
+		dataDir = store.DesktopDataDir()
+		env = setEnv(env, "ALMA_DAEMON", "1")
+	} else {
+		dataDir = store.DataDir()
+	}
+	if o.dataDir != "" {
+		if abs, err := filepath.Abs(o.dataDir); err == nil {
+			dataDir = abs
+		} else {
+			dataDir = o.dataDir
+		}
+		env = setEnv(env, "ALMA_DATA_DIR", dataDir)
+	} else if o.daemon && dataDir != "" {
+		env = setEnv(env, "ALMA_DATA_DIR", dataDir)
+	}
+	if o.daemon && getEnvValue(env, "ALMA_SAFE_STORAGE_KEY") == "" && !isTruthyEnv(getEnvValue(env, "ALMA_DAEMON_NO_KEYCHAIN")) {
+		key, src, err := daemonKeyLoader(ctx, getEnvValue(env, "ALMA_KEYCHAIN_SERVICE"), dataDir)
+		if err == nil && key != "" {
+			env = setEnv(env, "ALMA_SAFE_STORAGE_KEY", key)
+			log.Printf("[alma-server] daemon loaded safe-storage key from OS credential store (%s)", src)
+		} else if err != nil {
+			log.Printf("[alma-server] daemon could not load safe-storage key (%v); encrypted secrets may be unavailable", err)
+		}
+	}
+	env = deleteEnv(env, "ALMA_KEYCHAIN_SERVICE")
+	return env, dataDir
+}
+
+func deleteEnv(env []string, key string) []string {
+	prefix := key + "="
+	out := env[:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, prefix) {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func resolvedExecPath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		return real
+	}
+	return exe
+}
+
 func main() {
 	argv := os.Args[1:]
 	o := parseArgs(argv)
@@ -211,7 +318,17 @@ func main() {
 	}
 	gctune.Start()
 
-	l, port, err := listen(o.port)
+	var (
+		l    net.Listener
+		port int
+		err  error
+	)
+	if o.daemon {
+		l, err = listenDaemon(o.port, 3*time.Second)
+		port = o.port
+	} else {
+		l, port, err = listen(o.port)
+	}
 	if err != nil {
 		log.Fatalf("[alma-server] listen: %v", err)
 	}
@@ -222,24 +339,22 @@ func main() {
 	os.Unsetenv("ALMA_SAFE_STORAGE_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_KEY")
 	os.Unsetenv("ALMA_SAFE_STORAGE_ELECTRON_CBC_KEY")
+	// Prevent terminals/CLIs spawned by the daemon from inheriting daemon markers.
+	os.Unsetenv("ALMA_DAEMON")
+	os.Unsetenv("ALMA_KEYCHAIN_SERVICE")
 	// The package launcher's wiring for the self-updater is read from the
 	// child's env (Go's, G182, or Node's electron/headless/self-update.ts).
 	os.Unsetenv("ALMA_SERVER_VERSIONS")
 	os.Unsetenv("ALMA_SERVER_HOME")
-	dataDir := store.DataDir()
-	if o.dataDir != "" {
-		abs, err := filepath.Abs(o.dataDir)
-		if err == nil {
-			dataDir = abs
-		}
-		env = setEnv(env, "ALMA_DATA_DIR", dataDir)
-	}
+	env, dataDir := prepareDaemonEnv(context.Background(), env, o)
 	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
 
 	srv := server.New(server.Config{
 		PublicPort: port,
 		Routes:     os.Getenv("ALMA_GO_ROUTES"),
 		DataDir:    dataDir,
+		Daemon:     o.daemon,
+		ExecPath:   resolvedExecPath(),
 		Child: nodechild.Config{
 			Node:   nodeBin(),
 			Script: nodeScript(),

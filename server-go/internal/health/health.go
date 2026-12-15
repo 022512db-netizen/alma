@@ -48,9 +48,12 @@ func Ready(nodeUp, dbOpen func() bool) func() bool {
 
 // Service answers /api/health.
 type Service struct {
-	DB      func() *sql.DB // nil until the database is open
-	Ready   func() bool    // the server is ready (Ready)
-	DataDir string         // where chat_threads.db and the device id live
+	DB       func() *sql.DB // nil until the database is open
+	Ready    func() bool    // the server is ready (Ready)
+	DataDir  string         // where chat_threads.db and the device id live
+	Daemon   bool           // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
+	Version  string         // server version (ALMA_VERSION or bundle VERSION / server.mjs header)
+	ExecPath string         // resolved executable path, for daemon upgrade detection
 
 	deviceID string
 
@@ -88,6 +91,20 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		// Whose server this is: another user's desktop app on the same
 		// computer must not attach to it (desktop sidecar fa6Claim).
 		o.Set("uid", uid)
+	}
+	if s.Daemon {
+		// Tells the desktop app (sidecar fa6Claim) this server is the user's
+		// managed background daemon and must be attached to rather than killed.
+		o.Set("daemon", true)
+		if s.DataDir != "" {
+			o.Set("dataDir", s.DataDir)
+		}
+		if s.ExecPath != "" {
+			o.Set("execPath", s.ExecPath)
+		}
+	}
+	if s.Version != "" {
+		o.Set("version", s.Version)
 	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil

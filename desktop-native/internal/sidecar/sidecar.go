@@ -30,6 +30,8 @@ type Server struct {
 	Port    int
 	// Owned is true when this process started the server.
 	Owned bool
+	// Daemon is true when attached to a managed background daemon (ALMA_DAEMON=1).
+	Daemon bool
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
@@ -101,8 +103,8 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	if opts.Attach {
 		fa6ReapOrphan(ctx, base, port) // fa6_supervise.go: ours, left by a crash
-		if fa6Claim(ctx, base, port) { // fa6_claim.go: ours, left by an update; or someone else's
-			return &Server{BaseURL: base, Port: port, settled: true}, nil
+		if attach, isDaemon := fa6ClaimInfo(ctx, base, port, opts); attach { // fa6_claim.go: daemon, ours left by an update, or someone else's
+			return &Server{BaseURL: base, Port: port, Daemon: isDaemon, settled: true}, nil
 		}
 	}
 	if fa6Held(port) {
