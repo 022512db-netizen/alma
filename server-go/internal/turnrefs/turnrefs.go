@@ -18,11 +18,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -190,9 +192,11 @@ func usageRules() string {
 
 // resolver reads cards in one read transaction.
 type resolver struct {
-	ctx  context.Context
-	tx   *sql.Tx
-	full bool // the resolve route's full=1 (a block never asks for it)
+	ctx      context.Context
+	tx       *sql.Tx
+	full     bool // the resolve route's full=1 (a block never asks for it)
+	threadID string
+	agents   func(ctx context.Context) (*jsonx.Object, error)
 }
 
 // str is a text column as Node templates it; errNode for anything else.
@@ -225,6 +229,11 @@ func (r *resolver) resolve(uri, kind string) (card, error) {
 		c, err = r.message(uri, id)
 	case "snippet":
 		c, err = r.snippet(uri, id)
+	case "agent":
+		if r.agents == nil {
+			return card{}, leave("ref kind " + kind)
+		}
+		c, err = r.agent(uri, id)
 	default:
 		return card{}, leave("ref kind " + kind) // a fixed word of refs.Kinds
 	}
@@ -704,8 +713,247 @@ func (r *resolver) pins(threadID string) ([]mention, error) {
 	return out, nil
 }
 
+// localWorkspacePath returns the thread's local workspace path, if any.
+func (r *resolver) localWorkspacePath() string {
+	if r.threadID == "" || r.tx == nil {
+		return ""
+	}
+	var wsID, artID sql.NullString
+	err := r.tx.QueryRowContext(r.ctx, `SELECT workspace_id, artifact_workspace_id FROM chat_threads WHERE id = ?`, r.threadID).Scan(&wsID, &artID)
+	if err != nil {
+		return ""
+	}
+	id := wsID.String
+	if artID.Valid && artID.String != "" {
+		id = artID.String
+	}
+	if id == "" {
+		return ""
+	}
+	var p sql.NullString
+	var remote sql.NullString
+	if err := r.tx.QueryRowContext(r.ctx, `SELECT path, remote_host_id FROM workspaces WHERE id = ?`, id).Scan(&p, &remote); err != nil {
+		return ""
+	}
+	if remote.Valid && remote.String != "" {
+		return ""
+	}
+	if !p.Valid || !filepath.IsAbs(p.String) {
+		return ""
+	}
+	return p.String
+}
+
+func (r *resolver) agent(uri, id string) (*card, error) {
+	n, err := r.agents(r.ctx)
+	if err != nil || n == nil {
+		return nil, errNode
+	}
+	settingsEnabled, ok1 := n.Val("enabled").(bool)
+	subagentsOn, ok2 := n.Val("subagents").(bool)
+	profilesRaw, ok3 := n.Val("profiles").([]any)
+	if !ok1 || !ok2 || !ok3 {
+		return nil, errNode
+	}
+	var matched *jsonx.Object
+	lower := strings.ToLower(id)
+	for _, raw := range profilesRaw {
+		o, ok := jsonx.AsObject(raw)
+		if !ok {
+			return nil, errNode
+		}
+		if pid, _ := o.Val("id").(string); pid == id {
+			matched = o
+			break
+		}
+	}
+	if matched == nil {
+		for _, raw := range profilesRaw {
+			o, _ := jsonx.AsObject(raw)
+			if pid, _ := o.Val("id").(string); strings.ToLower(pid) == lower {
+				matched = o
+				break
+			}
+		}
+	}
+	if matched == nil {
+		for _, raw := range profilesRaw {
+			o, _ := jsonx.AsObject(raw)
+			if pname, _ := o.Val("name").(string); strings.ToLower(pname) == lower {
+				matched = o
+				break
+			}
+		}
+	}
+	if matched != nil {
+		pid, okA := matched.Val("id").(string)
+		pname, okB := matched.Val("name").(string)
+		mode, okC := matched.Val("executionMode").(string)
+		penabled, okD := matched.Val("enabled").(bool)
+		psummary, okE := matched.Val("summary").(string)
+		pprompt, okF := matched.Val("prompt").(string)
+		if !(okA && okB && okC && okD && okE && okF) {
+			return nil, errNode
+		}
+		var modelVal any
+		modelStr := ""
+		if mv := matched.Val("model"); mv != nil {
+			s, ok := mv.(string)
+			if !ok {
+				return nil, errNode
+			}
+			modelStr = s
+			modelVal = s
+		}
+		focusList, _ := matched.Val("focus").([]any)
+		var focusStrs []string
+		for _, f := range focusList {
+			s, ok := f.(string)
+			if !ok {
+				return nil, errNode
+			}
+			focusStrs = append(focusStrs, s)
+		}
+		delList, _ := matched.Val("delegatesTo").([]any)
+		var delStrs []string
+		for _, d := range delList {
+			s, ok := d.(string)
+			if !ok {
+				return nil, errNode
+			}
+			delStrs = append(delStrs, s)
+		}
+		enabled := penabled && settingsEnabled && subagentsOn
+		sub := mode
+		if modelStr != "" {
+			sub += " · " + modelStr
+		}
+		if !enabled {
+			sub += " (disabled)"
+		}
+		clipped, err := clip(psummary, 300)
+		if err != nil {
+			return nil, err
+		}
+		focusText := "—"
+		if len(focusStrs) > 0 {
+			focusText = strings.Join(focusStrs, ", ")
+		}
+		summary := clipped + " Focus: " + focusText + "."
+		if len(delStrs) > 0 {
+			summary += " Delegates to: " + strings.Join(delStrs, ", ") + "."
+		}
+		actions := []string{`Task(agent_id: "` + pid + `", description: "...", prompt: "...")`}
+		c := &card{
+			uri:      uri,
+			kind:     "agent",
+			exists:   true,
+			title:    pname,
+			subtitle: sub,
+			summary:  summary,
+			actions:  actions,
+		}
+		o := cardObj(c, pid)
+		if r.full {
+			o.Set("body", pprompt)
+		}
+		o.Set("payload", obj(
+			"id", pid,
+			"name", pname,
+			"enabled", enabled,
+			"executionMode", mode,
+			"model", modelVal,
+			"focus", strSlice(focusStrs),
+			"delegatesTo", strSlice(delStrs),
+		))
+		o.Set("actions", strSlice(actions))
+		o.Set("nav", obj("settingsSection", "agents", "settingsAnchor", pid))
+		c.obj = o
+		return c, nil
+	}
+
+	wsPath := r.localWorkspacePath()
+	if custom := fileagents.Find(id, fileagents.Roots{WorkspacePath: wsPath}); custom != nil {
+		enabled := subagentsOn
+		sub := "custom subagent · " + custom.Source
+		if !enabled {
+			sub += " (disabled)"
+		}
+		clipped, err := clip(custom.Description, 300)
+		if err != nil {
+			return nil, err
+		}
+		summary := clipped + " Custom subagent from " + custom.FilePath + `. Delegate to it with Task(agent_id: "` + custom.Name + `", ...).`
+		actions := []string{`Task(agent_id: "` + custom.Name + `", description: "...", prompt: "...")`}
+		c := &card{
+			uri:      uri,
+			kind:     "agent",
+			exists:   true,
+			title:    custom.Name,
+			subtitle: sub,
+			summary:  summary,
+			actions:  actions,
+		}
+		o := cardObj(c, custom.Name)
+		if r.full {
+			o.Set("body", custom.Body)
+		}
+		o.Set("payload", obj(
+			"id", custom.Name,
+			"name", custom.Name,
+			"enabled", enabled,
+			"executionMode", "general-purpose",
+			"source", custom.Source,
+			"filePath", custom.FilePath,
+		))
+		o.Set("actions", strSlice(actions))
+		o.Set("nav", obj("filePath", custom.FilePath))
+		c.obj = o
+		return c, nil
+	}
+
+	if builtin := fileagents.FindBuiltin(id); builtin != nil {
+		enabled := subagentsOn
+		sub := "built-in subagent"
+		if !enabled {
+			sub += " (disabled)"
+		}
+		summary := builtin.Description + " Built-in subagent type (" + builtin.ID + `). Delegate to it with Task(subagent_type: "` + builtin.ID + `", ...).`
+		actions := []string{`Task(subagent_type: "` + builtin.ID + `", description: "...", prompt: "...")`}
+		c := &card{
+			uri:      uri,
+			kind:     "agent",
+			exists:   true,
+			title:    builtin.ID,
+			subtitle: sub,
+			summary:  summary,
+			actions:  actions,
+		}
+		o := cardObj(c, builtin.ID)
+		o.Set("payload", obj(
+			"id", builtin.ID,
+			"name", builtin.Label,
+			"enabled", enabled,
+			"executionMode", builtin.ID,
+			"builtInType", true,
+		))
+		o.Set("actions", strSlice(actions))
+		o.Set("nav", obj("settingsSection", "agents"))
+		c.obj = o
+		return c, nil
+	}
+
+	return nil, nil
+}
+
 // Build is buildReferencedObjectsContext(messages, {threadId}, pins).
 func Build(ctx context.Context, db *sql.DB, threadID string, messages []any) (string, error) {
+	return BuildWith(ctx, db, threadID, messages, nil)
+}
+
+// BuildWith is Build with an optional managed-agents reader so alma://agent/…
+// references resolve in Go without waking Node.
+func BuildWith(ctx context.Context, db *sql.DB, threadID string, messages []any, agents func(ctx context.Context) (*jsonx.Object, error)) (string, error) {
 	current, earlier, err := plan(messages)
 	if err != nil {
 		return "", err
@@ -715,7 +963,7 @@ func Build(ctx context.Context, db *sql.DB, threadID string, messages []any) (st
 		return "", leave("database")
 	}
 	defer tx.Rollback()
-	r := &resolver{ctx: ctx, tx: tx}
+	r := &resolver{ctx: ctx, tx: tx, threadID: threadID, agents: agents}
 	pinned, err := r.pins(threadID)
 	if err != nil {
 		return "", leave("project pins")
@@ -798,7 +1046,8 @@ var loneSurrogate = regexp.MustCompile(`\\u[dD][89a-fA-F][0-9a-fA-F]{2}`)
 
 // Service answers the bridge.
 type Service struct {
-	DB func() *sql.DB
+	DB     func() *sql.DB
+	Agents func(ctx context.Context) (*jsonx.Object, error)
 }
 
 func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -831,7 +1080,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if db == nil {
 			return "", leave("no database")
 		}
-		return Build(r.Context(), db, threadID, messages)
+		return BuildWith(r.Context(), db, threadID, messages, s.Agents)
 	}()
 	if err != nil {
 		out := jsonx.NewObject()
@@ -848,6 +1097,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // stored messages and its workspace pins. found=false: no such thread;
 // errNode where Node's read would repair the thread or differ.
 func ThreadContext(ctx context.Context, db *sql.DB, threadID string) (text string, found bool, err error) {
+	return ThreadContextWith(ctx, db, threadID, nil)
+}
+
+// ThreadContextWith is ThreadContext with an optional managed-agents reader.
+func ThreadContextWith(ctx context.Context, db *sql.DB, threadID string, agents func(ctx context.Context) (*jsonx.Object, error)) (text string, found bool, err error) {
 	if err := threadshttp.RepairForRead(ctx, db, threadID); err != nil {
 		return "", false, errNode
 	}
@@ -872,7 +1126,7 @@ func ThreadContext(ctx context.Context, db *sql.DB, threadID string) (text strin
 		}
 		messages = append(messages, m.Val("message"))
 	}
-	text, err = Build(ctx, db, threadID, messages)
+	text, err = BuildWith(ctx, db, threadID, messages, agents)
 	if err != nil {
 		return "", false, errNode
 	}
@@ -941,12 +1195,21 @@ func setUpdated(o *jsonx.Object, ms float64) {
 // down). found=false: not a reference URI. errNode for any other kind,
 // and wherever Node's provider would differ.
 func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx.Object, found bool, err error) {
+	return ResolveWith(ctx, db, raw, full, nil)
+}
+
+// ResolveWith is Resolve with an optional managed-agents reader.
+func ResolveWith(ctx context.Context, db *sql.DB, raw string, full bool, agents func(ctx context.Context) (*jsonx.Object, error)) (out *jsonx.Object, found bool, err error) {
 	uri, kind, ok := refs.ParseURI(raw)
 	if !ok {
 		return nil, false, nil
 	}
 	switch kind {
 	case "thread", "message", "snippet":
+	case "agent":
+		if agents == nil {
+			return nil, false, errNode
+		}
 	default:
 		return nil, false, errNode
 	}
@@ -963,7 +1226,7 @@ func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx
 		return nil, false, errNode
 	}
 	defer tx.Rollback() //nolint:errcheck
-	r := &resolver{ctx: ctx, tx: tx, full: full}
+	r := &resolver{ctx: ctx, tx: tx, full: full, threadID: refs.ResolveThreadID(ctx), agents: agents}
 	c, err := r.resolve(uri, kind)
 	if err != nil {
 		return nil, false, err

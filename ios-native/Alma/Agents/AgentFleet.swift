@@ -403,6 +403,16 @@ struct AgentFleet {
         await member(for: workspaceID)?.model.launchOptions(agent, cwd: cwd, fast: fast)
     }
 
+    /// Slash commands for a lazy new chat tab before its pane exists.
+    func commands(_ agent: AgentKind, forWorkspace workspaceID: String, cwd: String? = nil) async -> [AgentCommand] {
+        await member(for: workspaceID)?.model.commands(agent: agent.rawValue, cwd: cwd) ?? []
+    }
+
+    /// "@" subagents / "$" skills for a lazy new chat tab before its pane exists.
+    func mentions(_ agent: AgentKind, forWorkspace workspaceID: String, cwd: String? = nil) async -> [AgentCommand] {
+        await member(for: workspaceID)?.model.mentions(agent: agent.rawValue, cwd: cwd) ?? []
+    }
+
     /// Saves draft text for a scoped pane (used to carry follow-up text typed while its worktree was being created).
     func saveDraft(_ text: String, forScopedPane scopedID: String) {
         let (scope, local) = HerdrScope.split(scopedID)

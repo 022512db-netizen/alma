@@ -731,8 +731,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     /** The pane's agent's own slash commands, from its folders on the computer. */
-    suspend fun commands(pane: HerdrPane): List<AgentCommand> {
-        val path = "/api/herdr/commands?agent=" + queryEncode(pane.agent ?: "") + "&pane=" + queryEncode(pane.id)
+    suspend fun commands(pane: HerdrPane): List<AgentCommand> =
+        commands(pane.agent ?: "", pane.id, pane.cwd)
+
+    /** Slash commands for a lazy new chat (no pane yet) or an existing pane. */
+    suspend fun commands(agent: String, paneId: String = "", cwd: String? = null): List<AgentCommand> {
+        val path = "/api/herdr/commands?agent=" + queryEncode(agent) + "&pane=" + queryEncode(paneId) +
+            (cwd?.takeIf { it.isNotBlank() }?.let { "&cwd=" + queryEncode(it) } ?: "")
         val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (r == null || !r.isOK) return emptyList()
         return r.json?.get("commands")?.array.orEmpty().mapNotNull { AgentCommand.from(it) }
@@ -741,8 +746,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** What the pane's agent takes after "@" or "$" (Claude Code's
      *  subagents, codex's skills), from its folders on the computer; none
      *  from one too old to say. */
-    suspend fun mentions(pane: HerdrPane): List<AgentCommand> {
-        val path = "/api/herdr/commands?kind=mentions&agent=" + queryEncode(pane.agent ?: "") + "&pane=" + queryEncode(pane.id)
+    suspend fun mentions(pane: HerdrPane): List<AgentCommand> =
+        mentions(pane.agent ?: "", pane.id, pane.cwd)
+
+    /** Mentions for a lazy new chat (no pane yet) or an existing pane. */
+    suspend fun mentions(agent: String, paneId: String = "", cwd: String? = null): List<AgentCommand> {
+        val path = "/api/herdr/commands?kind=mentions&agent=" + queryEncode(agent) + "&pane=" + queryEncode(paneId) +
+            (cwd?.takeIf { it.isNotBlank() }?.let { "&cwd=" + queryEncode(it) } ?: "")
         val r = try { backend.get(path) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (r == null || !r.isOK) return emptyList()
         return r.json?.get("commands")?.array.orEmpty().mapNotNull { AgentCommand.from(it) }

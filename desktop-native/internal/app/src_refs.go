@@ -24,7 +24,7 @@ import (
 
 // srcRefKinds are REFERENCE_KINDS with REFERENCE_KIND_META's labels.
 var srcRefKinds = map[string]string{
-	"date": "Date", "file": "File", "project": "Project", "host": "Host", "agent": "Agent", "skill": "Skill",
+	"date": "Date", "file": "File", "project": "Project", "host": "Host", "agent": "Subagent", "skill": "Skill",
 	"prompt": "Prompt", "thread": "Thread", "message": "Message", "snippet": "Snippet", "mission": "Mission",
 	"plan": "Plan", "mcp": "MCP Server", "model": "Model", "memory": "Memory", "artifact": "Artifact",
 	"tool": "Tool Call", "task": "Task", "provider": "Provider", "cron": "Scheduled Task", "module": "Module",

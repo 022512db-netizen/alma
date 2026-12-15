@@ -11,6 +11,14 @@ import { databaseService, type ReferenceSnippetRow } from '../database-sqlite';
 import type { ChatMessage, ChatThread, Workspace } from '../database-schema';
 import { skillsManager } from '../skills/skillsManager';
 import { getManagedAgentsSettings } from '../tools/managedAgents';
+import {
+    BUILTIN_SUBAGENT_DEFS,
+    discoverFileSubagents,
+    findBuiltinSubagent,
+    findFileSubagent,
+    isSubagentAliasQuery,
+    stripAgentMentionPrefix,
+} from '../tools/fileSubagents';
 import { memoryService } from '../memory-service';
 import { mcpClientManager } from '../mcp-client';
 import { buildFileTreeShared } from '../fileWatcher';
@@ -757,50 +765,164 @@ const skillProvider: ReferenceProvider = {
 };
 
 // ---------------------------------------------------------------------------
-// agent (managed profiles)
+// agent (managed profiles, file-based custom subagents, built-in subagent types)
 // ---------------------------------------------------------------------------
+
+function localWorkspacePathForContext(ctx: ReferenceContext): string | null {
+    const ws = contextWorkspace(ctx);
+    if (!ws || ws.remoteHostId || !path.isAbsolute(ws.path)) return null;
+    return ws.path;
+}
 
 const agentProvider: ReferenceProvider = {
     kind: 'agent',
-    async search({ query, limit = 8 }) {
+    async search({ query, limit = 8 }, ctx) {
         const settings = getManagedAgentsSettings();
-        const cand = settings.profiles.map(p => ({
-            uri: formatReferenceUri('agent', p.id),
-            kind: 'agent' as const,
-            id: p.id,
-            title: p.name,
-            subtitle: clip(p.summary, 90),
-            score: (query ? fuzzyScore(query, p.name, p.id, p.summary, ...p.focus) : 1) * (p.enabled ? 1 : 0.5),
-            meta: { enabled: p.enabled, executionMode: p.executionMode, color: p.color },
-        }));
+        const subagentsOn = settings.subagents;
+        const stripped = stripAgentMentionPrefix(query);
+        const eff = stripped.query;
+        const aliasHit = isSubagentAliasQuery(query);
+        const scoreFor = (enabled: boolean, ...fields: Array<string | null | undefined>): number => {
+            const mult = enabled ? 1 : 0.5;
+            if (!query) return 1 * mult;
+            if (stripped.hadPrefix && !eff) return 80 * mult;
+            let s = fuzzyScore(eff, ...fields);
+            if (aliasHit) s = Math.max(s, 60);
+            return s * mult;
+        };
+
+        const seen = new Set<string>();
+        const cand: ReferenceCandidate[] = [];
+
+        for (const p of settings.profiles) {
+            seen.add(p.id.toLowerCase());
+            const enabled = p.enabled && subagentsOn;
+            cand.push({
+                uri: formatReferenceUri('agent', p.id),
+                kind: 'agent' as const,
+                id: p.id,
+                title: p.name,
+                subtitle: clip(p.summary, 90),
+                score: scoreFor(enabled, p.name, p.id, p.summary, p.executionMode, ...p.focus),
+                meta: { enabled, executionMode: p.executionMode, color: p.color },
+            });
+        }
+
+        const workspacePath = localWorkspacePathForContext(ctx);
+        for (const f of discoverFileSubagents({ workspacePath })) {
+            const key = f.name.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cand.push({
+                uri: formatReferenceUri('agent', f.name),
+                kind: 'agent' as const,
+                id: f.name,
+                title: f.name,
+                subtitle: clip(f.description, 90),
+                score: scoreFor(subagentsOn, f.name, f.description, f.source),
+                meta: { enabled: subagentsOn, source: f.source, filePath: f.filePath },
+            });
+        }
+
+        for (const b of BUILTIN_SUBAGENT_DEFS) {
+            const key = b.id.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            cand.push({
+                uri: formatReferenceUri('agent', b.id),
+                kind: 'agent' as const,
+                id: b.id,
+                title: b.id,
+                subtitle: clip(b.description, 90),
+                score: scoreFor(subagentsOn, b.id, b.label, b.description),
+                meta: { enabled: subagentsOn, executionMode: b.id, builtInType: true },
+            });
+        }
+
         if (!query) return cand.slice(0, limit);
         return rankCandidates(cand, limit);
     },
-    async resolve(ref, { full }) {
+    async resolve(ref, { full }, ctx) {
         const settings = getManagedAgentsSettings();
-        const profile = settings.profiles.find(p => p.id === ref.id) ?? settings.profiles.find(p => p.name.toLowerCase() === ref.id.toLowerCase());
-        if (!profile) return null;
-        return {
-            uri: ref.uri,
-            kind: 'agent',
-            id: profile.id,
-            exists: true,
-            title: profile.name,
-            subtitle: `${profile.executionMode}${profile.model ? ` · ${profile.model}` : ''}${profile.enabled && settings.enabled ? '' : ' (disabled)'}`,
-            summary: `${clip(profile.summary, 300)} Focus: ${profile.focus.join(', ') || '—'}.${profile.delegatesTo.length ? ` Delegates to: ${profile.delegatesTo.join(', ')}.` : ''}`,
-            body: full ? profile.prompt : undefined,
-            payload: {
+        const profile =
+            settings.profiles.find(p => p.id === ref.id) ??
+            settings.profiles.find(p => p.id.toLowerCase() === ref.id.toLowerCase()) ??
+            settings.profiles.find(p => p.name.toLowerCase() === ref.id.toLowerCase());
+        if (profile) {
+            const enabled = profile.enabled && settings.enabled && settings.subagents;
+            return {
+                uri: ref.uri,
+                kind: 'agent',
                 id: profile.id,
-                name: profile.name,
-                enabled: profile.enabled && settings.enabled,
-                executionMode: profile.executionMode,
-                model: profile.model ?? null,
-                focus: profile.focus,
-                delegatesTo: profile.delegatesTo,
-            },
-            actions: [`Task(agent_id: "${profile.id}", description: "...", prompt: "...")`],
-            nav: { settingsSection: 'agents', settingsAnchor: profile.id },
-        };
+                exists: true,
+                title: profile.name,
+                subtitle: `${profile.executionMode}${profile.model ? ` · ${profile.model}` : ''}${enabled ? '' : ' (disabled)'}`,
+                summary: `${clip(profile.summary, 300)} Focus: ${profile.focus.join(', ') || '—'}.${profile.delegatesTo.length ? ` Delegates to: ${profile.delegatesTo.join(', ')}.` : ''}`,
+                body: full ? profile.prompt : undefined,
+                payload: {
+                    id: profile.id,
+                    name: profile.name,
+                    enabled,
+                    executionMode: profile.executionMode,
+                    model: profile.model ?? null,
+                    focus: profile.focus,
+                    delegatesTo: profile.delegatesTo,
+                },
+                actions: [`Task(agent_id: "${profile.id}", description: "...", prompt: "...")`],
+                nav: { settingsSection: 'agents', settingsAnchor: profile.id },
+            };
+        }
+
+        const workspacePath = localWorkspacePathForContext(ctx);
+        const custom = findFileSubagent(ref.id, { workspacePath });
+        if (custom) {
+            const enabled = settings.subagents;
+            return {
+                uri: ref.uri,
+                kind: 'agent',
+                id: custom.name,
+                exists: true,
+                title: custom.name,
+                subtitle: `custom subagent · ${custom.source}${enabled ? '' : ' (disabled)'}`,
+                summary: `${clip(custom.description, 300)} Custom subagent from ${custom.filePath}. Delegate to it with Task(agent_id: "${custom.name}", ...).`,
+                body: full ? custom.body : undefined,
+                payload: {
+                    id: custom.name,
+                    name: custom.name,
+                    enabled,
+                    executionMode: 'general-purpose',
+                    source: custom.source,
+                    filePath: custom.filePath,
+                },
+                actions: [`Task(agent_id: "${custom.name}", description: "...", prompt: "...")`],
+                nav: { filePath: custom.filePath },
+            };
+        }
+
+        const builtin = findBuiltinSubagent(ref.id);
+        if (builtin) {
+            const enabled = settings.subagents;
+            return {
+                uri: ref.uri,
+                kind: 'agent',
+                id: builtin.id,
+                exists: true,
+                title: builtin.id,
+                subtitle: `built-in subagent${enabled ? '' : ' (disabled)'}`,
+                summary: `${builtin.description} Built-in subagent type (${builtin.id}). Delegate to it with Task(subagent_type: "${builtin.id}", ...).`,
+                payload: {
+                    id: builtin.id,
+                    name: builtin.label,
+                    enabled,
+                    executionMode: builtin.id,
+                    builtInType: true,
+                },
+                actions: [`Task(subagent_type: "${builtin.id}", description: "...", prompt: "...")`],
+                nav: { settingsSection: 'agents' },
+            };
+        }
+
+        return null;
     },
 };
 

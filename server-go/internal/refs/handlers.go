@@ -1,6 +1,7 @@
 package refs
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"strings"
@@ -9,6 +10,22 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 )
+
+type resolveThreadKey struct{}
+
+// ResolveThreadID returns the threadId carried on ctx by /api/refs/resolve.
+func ResolveThreadID(ctx context.Context) string {
+	s, _ := ctx.Value(resolveThreadKey{}).(string)
+	return s
+}
+
+// WithResolveThreadID attaches threadID to ctx for /api/refs/resolve callers.
+func WithResolveThreadID(ctx context.Context, threadID string) context.Context {
+	if threadID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, resolveThreadKey{}, threadID)
+}
 
 const maxSnippetTitleChars = 80
 
@@ -93,8 +110,15 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 	}
 	fq, _ := qstr(v, "full")
 	full := fq == "1" || fq == "true" || b.Val("full") == true
+	tid, _ := qstr(v, "threadId")
+	if tid == "" {
+		if s, ok := b.Val("threadId").(string); ok {
+			tid = s
+		}
+	}
+	rctx := WithResolveThreadID(r.Context(), tid)
 	if many, ok := b.Val("uris").([]any); ok {
-		return s.resolveMany(w, r, many, full)
+		return s.resolveMany(w, r.WithContext(rctx), many, full)
 	}
 	var single any
 	if q, has := qstr(v, "uri"); has {
@@ -118,7 +142,7 @@ func (s *Service) resolve(w http.ResponseWriter, r *http.Request, body []byte, o
 	if s.Resolve == nil || !s.linksIdle() {
 		return httpx.DeferBecause("links not idle")
 	}
-	res, _, err := s.Resolve(r.Context(), u, full)
+	res, _, err := s.Resolve(rctx, u, full)
 	if err != nil {
 		return httpx.DeferBecause("kind " + kind) // G447: a fixed word of Kinds
 	}

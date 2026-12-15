@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const local = vi.hoisted(() => ({
@@ -98,5 +101,37 @@ describe('resolveTaskInputs', () => {
         const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
         expect(sent.agentId).toBeUndefined();
         expect(sent.subagentType).toBe('Explore');
+    });
+
+    it('resolves a built-in subagent type case-insensitively and resolves user file-based subagents', async () => {
+        await expect(resolveTaskInputs({ agent_id: 'explore' })).resolves.toEqual({
+            managedAgent: null,
+            subagentType: 'Explore',
+            model: undefined,
+            fromCaller: false,
+        });
+
+        const home = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-taskresolve-home-'));
+        const prevHome = process.env.HOME;
+        const prevCfg = process.env.CLAUDE_CONFIG_DIR;
+        try {
+            process.env.HOME = home;
+            process.env.CLAUDE_CONFIG_DIR = '';
+            const agentsDir = path.join(home, '.claude', 'agents');
+            fs.mkdirSync(agentsDir, { recursive: true });
+            fs.writeFileSync(path.join(agentsDir, 'auditor.md'), '---\nname: sec-auditor\ndescription: Audits auth\n---\nAudit tokens.\n');
+            await expect(resolveTaskInputs({ agent_id: 'sec-auditor' })).resolves.toEqual({
+                managedAgent: { id: 'sec-auditor', name: 'sec-auditor', executionMode: 'general-purpose', reasoningEffort: undefined, model: undefined },
+                subagentType: 'general-purpose',
+                model: undefined,
+                fromCaller: false,
+            });
+        } finally {
+            if (prevHome === undefined) delete process.env.HOME;
+            else process.env.HOME = prevHome;
+            if (prevCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+            else process.env.CLAUDE_CONFIG_DIR = prevCfg;
+            fs.rmSync(home, { recursive: true, force: true });
+        }
     });
 });

@@ -41,6 +41,9 @@ final class AgentMentionTests: XCTestCase {
         XCTAssertEqual(AgentCommand.matchingMentions("agent-exp", in: agents, sigil: "@").map(\.name), ["Explore"])
         // A description is no match: "@code" lists the reviewer only.
         XCTAssertEqual(AgentCommand.matchingMentions("code", in: agents, sigil: "@").map(\.name), ["code-reviewer"])
+        // Colon-segment prefix ranks ahead of mid-word substring matches.
+        let colonAgents = [AgentCommand("mytest-agent", "Mid match"), AgentCommand("tools:tester", "Segment prefix")]
+        XCTAssertEqual(AgentCommand.matchingMentions("test", in: colonAgents, sigil: "@").map(\.name), ["tools:tester", "mytest-agent"])
     }
 
     func testInsertedText() {

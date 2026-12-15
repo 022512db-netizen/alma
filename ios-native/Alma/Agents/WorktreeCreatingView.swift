@@ -96,6 +96,10 @@ final class WorktreeCreation: Identifiable {
     fileprivate let failedAway: (String) -> Void
     fileprivate let uploadData: ((Data, String, String?) async throws -> String)?
     fileprivate let uploadFile: ((URL, String, String) async throws -> String)?
+    fileprivate let loadCommands: (() async -> [AgentCommand])?
+    fileprivate let loadMentions: (() async -> [AgentCommand])?
+    fileprivate(set) var ownCommands: [AgentCommand]?
+    fileprivate(set) var mentions: [AgentCommand]?
 
     var canUpload: Bool { uploadData != nil }
 
@@ -117,7 +121,9 @@ final class WorktreeCreation: Identifiable {
         open: @escaping (String, String?) -> Void,
         failedAway: @escaping (String) -> Void,
         uploadData: ((Data, String, String?) async throws -> String)?,
-        uploadFile: ((URL, String, String) async throws -> String)?
+        uploadFile: ((URL, String, String) async throws -> String)?,
+        loadCommands: (() async -> [AgentCommand])?,
+        loadMentions: (() async -> [AgentCommand])?
     ) {
         self.id = id
         self.title = title
@@ -133,6 +139,8 @@ final class WorktreeCreation: Identifiable {
         self.failedAway = failedAway
         self.uploadData = uploadData
         self.uploadFile = uploadFile
+        self.loadCommands = loadCommands
+        self.loadMentions = loadMentions
     }
 }
 
@@ -160,7 +168,9 @@ final class WorktreeCreations {
         open: @escaping (String, String?) -> Void,
         failedAway: @escaping (String) -> Void,
         uploadData: ((Data, String, String?) async throws -> String)? = nil,
-        uploadFile: ((URL, String, String) async throws -> String)? = nil
+        uploadFile: ((URL, String, String) async throws -> String)? = nil,
+        loadCommands: (() async -> [AgentCommand])? = nil,
+        loadMentions: (() async -> [AgentCommand])? = nil
     ) -> String {
         seq += 1
         let c = WorktreeCreation(
@@ -176,10 +186,22 @@ final class WorktreeCreations {
             open: open,
             failedAway: failedAway,
             uploadData: uploadData,
-            uploadFile: uploadFile
+            uploadFile: uploadFile,
+            loadCommands: loadCommands,
+            loadMentions: loadMentions
         )
         items[c.id] = c
-        if !lazy { run(c, worktree: true) } else { c.picker?.start() }
+        if !lazy {
+            run(c, worktree: true)
+        } else {
+            c.picker?.start()
+            if let loadCommands {
+                Task { c.ownCommands = await loadCommands() }
+            }
+            if let loadMentions {
+                Task { c.mentions = await loadMentions() }
+            }
+        }
         return AgentRoute.creating(c.id)
     }
 
@@ -322,6 +344,7 @@ struct WorktreeCreatingView: View {
     @State private var takingPhoto = false
     @State private var choosingFiles = false
     @State private var picks: [PhotosPickerItem] = []
+    @State private var slashClosed = false
     private var creations: WorktreeCreations { .shared }
 
     var body: some View {
@@ -655,7 +678,36 @@ struct WorktreeCreatingView: View {
             Haptics.impact(.light)
             creations.submit(c)
         }
+        let agentRaw = c.agent?.rawValue
+        let slashQuery = slashClosed ? nil : AgentCommand.slashQuery(c.draft)
+        let mentionSigil = AgentCommand.mentionSigil(agentRaw)
+        let mention = (slashClosed || slashQuery != nil) ? nil : mentionSigil.flatMap { AgentCommand.mentionQuery(c.draft, sigil: $0) }
+        let matchedSlash: [AgentCommand] = slashQuery.map { q in
+            let own = c.ownCommands ?? []
+            let ownNames = Set(own.map(\.name))
+            let all = AgentCommand.builtIn(agentRaw).filter { !ownNames.contains($0.name) } + own
+            return AgentCommand.matching(q, in: all)
+        } ?? []
+        let matchedMentions: [AgentCommand] = (mention != nil && mentionSigil != nil)
+            ? AgentCommand.matchingMentions(mention!.query, in: c.mentions ?? [], sigil: mentionSigil!)
+            : []
+        let listShown = !matchedSlash.isEmpty || !matchedMentions.isEmpty
         VStack(spacing: 6) {
+            if !matchedSlash.isEmpty {
+                SlashCommandList(commands: matchedSlash) { cmd in
+                    Haptics.selection()
+                    c.draft = "/\(cmd.name) "
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let mention, let sigil = mentionSigil, !matchedMentions.isEmpty {
+                SlashCommandList(commands: matchedMentions, sigil: String(sigil)) { cmd in
+                    Haptics.selection()
+                    c.draft = String(c.draft[..<mention.start]) + AgentCommand.mentionText(cmd.name, sigil: sigil) + " "
+                }
+                .padding(.horizontal, Theme.Spacing.gutter)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let uploadError = c.uploadError {
                 Text(uploadError)
                     .font(.caption)
@@ -719,6 +771,12 @@ struct WorktreeCreatingView: View {
                     placeholder: placeholder,
                     focusRequest: focusRequest,
                     onReturn: submit,
+                    onEscape: {
+                        guard listShown else { return false }
+                        slashClosed = true
+                        return true
+                    },
+                    onEndEditing: { if listShown { slashClosed = true } },
                     onPasteImages: { images in
                         guard c.canUpload else { return }
                         let room = max(0, WorktreeCreation.maxAttachments - c.attachments.count)
@@ -754,6 +812,12 @@ struct WorktreeCreatingView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
+        .onChange(of: c.draft) { _, now in
+            if slashClosed, AgentCommand.slashQuery(now) == nil,
+               AgentCommand.mentionSigil(c.agent?.rawValue).flatMap({ AgentCommand.mentionQuery(now, sigil: $0) }) == nil {
+                slashClosed = false
+            }
+        }
         .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: max(1, WorktreeCreation.maxAttachments - c.attachments.count), matching: .any(of: [.images, .videos]))
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }

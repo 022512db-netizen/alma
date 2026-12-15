@@ -121,10 +121,24 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
         scope: 'global',
     },
     agent: {
-        label: 'Agent',
+        label: 'Subagent',
         order: 40,
-        prefixes: ['agent', 'a', '智能体', 'エージェント'],
-        modelHint: 'A managed specialist agent profile. Delegate to it with the Task tool using `agent_id: <id>`.',
+        prefixes: [
+            'agent',
+            'subagent',
+            'sub',
+            'a',
+            '子代理',
+            '子智能体',
+            '子agent',
+            '智能体',
+            'サブエージェント',
+            'エージェント',
+            'субагент',
+            'агент',
+        ],
+        modelHint:
+            'A subagent (managed specialist profile, built-in subagent type, or custom agent definition). Delegate to it with the Task tool using the parameter shown on the card (`agent_id` or `subagent_type`).',
         scope: 'global',
     },
     skill: {
@@ -216,7 +230,7 @@ export const REFERENCE_KIND_META: Record<ReferenceKind, ReferenceKindMeta> = {
     task: {
         label: 'Task',
         order: 45,
-        prefixes: ['task', 'run', 'subagent', '子任务', 'タスク'],
+        prefixes: ['task', 'run', '子任务', 'タスク', 'задача'],
         modelHint: 'A specific subagent run. Resolve gives its agent, status and output summary; resume/inspect via the Task tooling.',
         scope: 'global',
     },

@@ -42,9 +42,23 @@ data class ReferenceKindInfo(
             else -> "everywhere"
         }
 
+    private fun normalizeAlias(raw: String): String =
+        raw.trim().lowercase().replace(" ", "")
+
+    private val allAliases: List<String>
+        get() = listOf(kind, label) + prefixes
+
     fun matches(alias: String): Boolean {
-        val a = alias.lowercase()
-        return a == kind || a == label.lowercase() || prefixes.any { it.lowercase() == a }
+        val a = normalizeAlias(alias)
+        if (a.isEmpty()) return false
+        return allAliases.any { normalizeAlias(it) == a }
+    }
+
+    /** Whether a typed head (without colon) starts any alias of this kind, e.g. `@sub` → Subagent. */
+    fun matchesPrefix(typed: String): Boolean {
+        val t = normalizeAlias(typed)
+        if (t.isEmpty()) return false
+        return allAliases.any { normalizeAlias(it).startsWith(t) }
     }
 
     val symbol: String get() = symbol(kind)

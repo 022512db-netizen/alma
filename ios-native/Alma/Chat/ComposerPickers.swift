@@ -375,6 +375,7 @@ struct ReferencePanel: View {
     let query: String
     let kinds: [ReferenceKindInfo]
     let activeKind: ReferenceKindInfo?
+    var matchingKinds: [ReferenceKindInfo] = []
     let results: [ReferenceCandidate]
     let searching: Bool
     let onKind: (ReferenceKindInfo) -> Void
@@ -386,6 +387,10 @@ struct ReferencePanel: View {
         let byKind = Dictionary(grouping: results, by: \.kind)
         return kinds.compactMap { k in byKind[k.kind].map { (k, $0) } }
     }
+    private var visibleKindPills: [ReferenceKindInfo] {
+        guard activeKind == nil else { return [] }
+        return query.isEmpty ? kinds.filter(\.available) : matchingKinds
+    }
 
     var body: some View {
         PickerPanel(maxHeight: 320) {
@@ -393,7 +398,7 @@ struct ReferencePanel: View {
                 if let activeKind {
                     HStack(spacing: 6) {
                         Image(systemName: activeKind.symbol).font(.caption.weight(.medium))
-                        Text(activeKind.label).font(.caption.weight(.semibold))
+                        Text(activeKind.localizedLabel).font(.caption.weight(.semibold))
                         Text(activeKind.scopeLabel)
                             .font(.caption2).foregroundStyle(Theme.Text.tertiary)
                             .padding(.horizontal, 5).padding(.vertical, 1)
@@ -409,16 +414,16 @@ struct ReferencePanel: View {
                     }
                     .foregroundStyle(Theme.Text.secondary)
                     .padding(.leading, 14).padding(.trailing, 6).padding(.top, 8)
-                } else if query.isEmpty {
+                } else if !visibleKindPills.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            ForEach(kinds.filter(\.available)) { k in
+                            ForEach(visibleKindPills) { k in
                                 Button {
                                     onKind(k)
                                 } label: {
                                     HStack(spacing: 4) {
                                         Image(systemName: k.symbol).font(.caption2.weight(.medium))
-                                        Text(k.label).font(.caption.weight(.medium))
+                                        Text(k.localizedLabel).font(.caption.weight(.medium))
                                     }
                                     .foregroundStyle(Theme.Text.primary)
                                     .padding(.horizontal, 9).padding(.vertical, 5)
@@ -437,7 +442,7 @@ struct ReferencePanel: View {
                             ForEach(groups, id: \.kind.kind) { g in
                                 // The active kind already names itself in the panel's header.
                                 if activeKind == nil {
-                                    PickerSectionHeader(title: g.kind.label, detail: g.kind.scopeLabel)
+                                    PickerSectionHeader(title: g.kind.localizedLabel, detail: g.kind.scopeLabel)
                                 }
                                 ForEach(g.items) { c in
                                     PickerRow(symbol: g.kind.symbol, title: c.title, subtitle: c.subtitle) { onPick(c) }
@@ -449,7 +454,7 @@ struct ReferencePanel: View {
                             }
                             .padding(.top, 6)
                         }
-                        if results.isEmpty {
+                        if results.isEmpty && visibleKindPills.isEmpty {
                             if searching {
                                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Searching…") }
                                     .font(.caption).foregroundStyle(Theme.Text.secondary)

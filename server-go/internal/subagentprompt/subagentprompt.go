@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/winshell"
@@ -220,6 +221,11 @@ func (b *Builder) Build(ctx context.Context, in *Input) (string, error) {
 	profile, catalog, err := settings.SubagentManagedPrompts(agents, in.AgentProfileID)
 	if err != nil {
 		return "", ErrNode
+	}
+	if profile == "" && in.AgentProfileID != "" {
+		if custom := fileagents.Find(in.AgentProfileID, fileagents.Roots{WorkspacePath: in.WorkspacePath}); custom != nil {
+			profile = fileagents.SystemPrompt(custom)
+		}
 	}
 	if profile != "" {
 		sb.WriteString("\n\n<managed_agent_profile>\n" + profile + "\n</managed_agent_profile>")

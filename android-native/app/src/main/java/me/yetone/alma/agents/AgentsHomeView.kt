@@ -433,6 +433,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 onFollowUpDraft = { paneID, followUp -> model.saveDraft(followUp, paneID) },
                 uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
                 uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
+                loadCommands = agent?.let { kind -> { model.commands(ws, kind, cwd) } },
+                loadMentions = agent?.takeIf { AgentCommand.mentionSigil(it.raw) != null }?.let { kind -> { model.mentions(ws, kind, cwd) } },
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
                     model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), onStep)

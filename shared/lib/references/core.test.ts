@@ -203,6 +203,13 @@ describe('picker query', () => {
     it('parses kind prefixes', () => {
         expect(parsePickerQuery('skill:brow')).toEqual({ kind: 'skill', query: 'brow' });
         expect(parsePickerQuery('vps:deb')).toEqual({ kind: 'host', query: 'deb' });
+        expect(parsePickerQuery('subagent:Explore')).toEqual({ kind: 'agent', query: 'Explore' });
+        expect(parsePickerQuery('sub:dev')).toEqual({ kind: 'agent', query: 'dev' });
+        expect(parsePickerQuery('子代理：coder')).toEqual({ kind: 'agent', query: 'coder' });
+        expect(parsePickerQuery('子agent:plan')).toEqual({ kind: 'agent', query: 'plan' });
+        expect(parsePickerQuery('サブエージェント:Explore')).toEqual({ kind: 'agent', query: 'Explore' });
+        expect(parsePickerQuery('субагент:Explore')).toEqual({ kind: 'agent', query: 'Explore' });
+        expect(parsePickerQuery('task:run1')).toEqual({ kind: 'task', query: 'run1' });
         expect(parsePickerQuery('nope:x')).toEqual({ kind: null, query: 'nope:x' });
         expect(parsePickerQuery('plain')).toEqual({ kind: null, query: 'plain' });
     });

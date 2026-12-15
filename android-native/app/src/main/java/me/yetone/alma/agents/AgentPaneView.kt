@@ -3711,7 +3711,7 @@ private class ComposerStash(val paneID: String, val text: String, val attachment
 
 /** The agent's slash commands above the field, narrowing as the name is typed. */
 @Composable
-private fun SlashCommandList(commands: List<AgentCommand>, sigil: String = "/", pick: (AgentCommand) -> Unit) {
+internal fun SlashCommandList(commands: List<AgentCommand>, sigil: String = "/", pick: (AgentCommand) -> Unit) {
     if (commands.isEmpty()) return
     Column(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()

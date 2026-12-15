@@ -61,10 +61,32 @@ struct ReferenceKindInfo: Identifiable, Sendable, Hashable {
         }
     }
 
-    /// `@thread:`, `@t:` and the label all narrow the picker to this kind.
+    var localizedLabel: String {
+        String(localized: String.LocalizationValue(label))
+    }
+
+    private static func normalizeAlias(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespaces)
+            .lowercased()
+            .replacingOccurrences(of: " ", with: "")
+    }
+
+    private var allAliases: [String] {
+        [kind, label, localizedLabel] + prefixes
+    }
+
+    /// `@thread:`, `@t:`, `@subagent:` and localized labels all narrow the picker to this kind.
     func matches(alias: String) -> Bool {
-        let a = alias.lowercased()
-        return a == kind || a == label.lowercased() || prefixes.contains { $0.lowercased() == a }
+        let a = Self.normalizeAlias(alias)
+        guard !a.isEmpty else { return false }
+        return allAliases.contains { Self.normalizeAlias($0) == a }
+    }
+
+    /// Whether a typed head (without colon) starts any alias of this kind, e.g. `@sub` → Subagent.
+    func matchesPrefix(_ typed: String) -> Bool {
+        let t = Self.normalizeAlias(typed)
+        guard !t.isEmpty else { return false }
+        return allAliases.contains { Self.normalizeAlias($0).hasPrefix(t) }
     }
 
     var symbol: String { ReferenceKindInfo.symbol(for: kind) }

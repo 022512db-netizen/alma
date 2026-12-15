@@ -1265,7 +1265,7 @@ func New(cfg Config) *Server {
 		// G22: readCronJobs reads CRON_DIR whether or not the scheduler
 		// started (a lazy server's Node never sent start).
 		return userConfigDir("cron")
-	}, SearchRuntime: s.refsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, // B84; G22: refsSearchRuntime
+	}, SearchRuntime: s.refsSearchRuntime, Agents: s.Settings.ManagedAgentProfiles, AgentsSettings: s.Settings.ManagedAgents, // B84; G22: refsSearchRuntime
 		Tasks: s.agentTasks, HasPlan: plan.HasPlanRoot,
 		LinksIdle: func() bool { return s.idleFor("REFSLINK") }, // G23
 		Context: func(ctx context.Context, threadID string) (string, bool, error) {
@@ -1273,14 +1273,14 @@ func New(cfg Config) *Server {
 			if db == nil {
 				return "", false, httpx.ErrDefer
 			}
-			return turnrefs.ThreadContext(ctx, db, threadID)
+			return turnrefs.ThreadContextWith(ctx, db, threadID, s.Settings.ManagedAgents)
 		},
 		Resolve: func(ctx context.Context, uri string, full bool) (*jsonx.Object, bool, error) {
 			db := s.DB()
 			if db == nil {
 				return nil, false, httpx.ErrDefer
 			}
-			return turnrefs.Resolve(ctx, db, uri, full)
+			return turnrefs.ResolveWith(ctx, db, uri, full, s.Settings.ManagedAgents)
 		},
 		FileTree: func(ctx context.Context, p string) ([]any, bool, error) { // G324
 			db := s.DB()
@@ -3008,7 +3008,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turnrefs.Path && s.fromNode(r) {
 		s.openDB()
-		(&turnrefs.Service{DB: s.DB}).ServeHTTP(w, r)
+		(&turnrefs.Service{DB: s.DB, Agents: s.Settings.ManagedAgents}).ServeHTTP(w, r)
 		return
 	}
 	if r.Method == http.MethodPost && r.URL.Path == turns.ProviderOptionsPath && s.fromNode(r) {

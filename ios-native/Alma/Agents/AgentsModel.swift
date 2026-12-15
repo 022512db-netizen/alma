@@ -678,9 +678,16 @@ final class AgentsModel {
 
     /// The pane's agent's own slash commands, from its folders on the Mac.
     func commands(for pane: HerdrPane) async -> [AgentCommand] {
+        await commands(agent: pane.agent ?? "", paneID: pane.id, cwd: pane.cwd)
+    }
+
+    /// Slash commands for a lazy new chat (no pane yet) or an existing pane.
+    func commands(agent: String, paneID: String = "", cwd: String? = nil) async -> [AgentCommand] {
         var c = URLComponents()
         c.path = "/api/herdr/commands"
-        c.queryItems = [URLQueryItem(name: "agent", value: pane.agent ?? ""), URLQueryItem(name: "pane", value: pane.id)]
+        var items = [URLQueryItem(name: "agent", value: agent), URLQueryItem(name: "pane", value: paneID)]
+        if let cwd, !cwd.isEmpty { items.append(URLQueryItem(name: "cwd", value: cwd)) }
+        c.queryItems = items
         guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
         return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
     }
@@ -689,9 +696,20 @@ final class AgentsModel {
     /// subagents, codex's skills), from its folders on the Mac; none from
     /// one too old to say.
     func mentions(for pane: HerdrPane) async -> [AgentCommand] {
+        await mentions(agent: pane.agent ?? "", paneID: pane.id, cwd: pane.cwd)
+    }
+
+    /// Mentions for a lazy new chat (no pane yet) or an existing pane.
+    func mentions(agent: String, paneID: String = "", cwd: String? = nil) async -> [AgentCommand] {
         var c = URLComponents()
         c.path = "/api/herdr/commands"
-        c.queryItems = [URLQueryItem(name: "kind", value: "mentions"), URLQueryItem(name: "agent", value: pane.agent ?? ""), URLQueryItem(name: "pane", value: pane.id)]
+        var items = [
+            URLQueryItem(name: "kind", value: "mentions"),
+            URLQueryItem(name: "agent", value: agent),
+            URLQueryItem(name: "pane", value: paneID),
+        ]
+        if let cwd, !cwd.isEmpty { items.append(URLQueryItem(name: "cwd", value: cwd)) }
+        c.queryItems = items
         guard let r = try? await backend.get(c.string ?? c.path), r.isOK else { return [] }
         return (r.json?["commands"]?.array ?? []).compactMap(AgentCommand.init)
     }

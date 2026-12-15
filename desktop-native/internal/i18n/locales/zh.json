@@ -5592,7 +5592,7 @@
             "file": "文件",
             "project": "项目",
             "host": "主机",
-            "agent": "Agent",
+            "agent": "子 Agent",
             "skill": "技能",
             "prompt": "提示词",
             "thread": "会话",

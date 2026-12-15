@@ -131,7 +131,11 @@ internal class PendingTab(
     private val onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
     val uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
     val uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
+    val loadCommands: (suspend () -> List<AgentCommand>)? = null,
+    val loadMentions: (suspend () -> List<AgentCommand>)? = null,
 ) {
+    var ownCommands by mutableStateOf<List<AgentCommand>?>(null)
+    var mentions by mutableStateOf<List<AgentCommand>?>(null)
     val route: String get() = AgentRoute.NEW_PREFIX + id
     var worktree by mutableStateOf(true)
         private set
@@ -276,6 +280,8 @@ internal object PendingTabs {
         onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
         uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
         uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
+        loadCommands: (suspend () -> List<AgentCommand>)? = null,
+        loadMentions: (suspend () -> List<AgentCommand>)? = null,
         create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
     ): PendingTab {
         val t = PendingTab(
@@ -292,6 +298,8 @@ internal object PendingTabs {
             onFollowUpDraft = onFollowUpDraft,
             uploadData = uploadData,
             uploadFile = uploadFile,
+            loadCommands = loadCommands,
+            loadMentions = loadMentions,
         )
         all[t.id] = t
         return t
@@ -776,7 +784,53 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
             t.submit(scope)
         }
     }
+    var slashClosed by remember(t.id) { mutableStateOf(false) }
+    val agentRaw = t.agent?.raw
+    val mentionSigil = AgentCommand.mentionSigil(agentRaw)
+    LaunchedEffect(t.id) {
+        if (t.ownCommands == null && t.loadCommands != null) t.ownCommands = t.loadCommands.invoke()
+    }
+    LaunchedEffect(t.id, mentionSigil) {
+        if (t.mentions == null && t.loadMentions != null) t.mentions = t.loadMentions.invoke()
+    }
+    LaunchedEffect(t.draft) {
+        if (slashClosed && AgentCommand.slashQuery(t.draft) == null &&
+            mentionSigil?.let { AgentCommand.mentionQuery(t.draft, it) } == null
+        ) {
+            slashClosed = false
+        }
+    }
+    val slash = if (slashClosed) null else AgentCommand.slashQuery(t.draft)
+    val mention = if (slashClosed || slash != null || mentionSigil == null) null else AgentCommand.mentionQuery(t.draft, mentionSigil)
+    val matchedSlash = if (slash != null) {
+        val own = t.ownCommands.orEmpty()
+        val ownNames = own.map { it.name }.toSet()
+        val all = AgentCommand.builtIn(agentRaw).filter { it.name !in ownNames } + own
+        AgentCommand.matching(slash, all)
+    } else {
+        emptyList()
+    }
+    val matchedMentions = if (mention != null && mentionSigil != null) {
+        AgentCommand.matchingMentions(mention.first, t.mentions.orEmpty(), mentionSigil)
+    } else {
+        emptyList()
+    }
+    val listShown = matchedSlash.isNotEmpty() || matchedMentions.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AnimatedVisibility(matchedSlash.isNotEmpty(), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            SlashCommandList(matchedSlash) { cmd ->
+                Haptics.selection()
+                t.draft = "/${cmd.name} "
+            }
+        }
+        AnimatedVisibility(mention != null && mentionSigil != null && matchedMentions.isNotEmpty(), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+            val sigil = mentionSigil ?: '@'
+            SlashCommandList(matchedMentions, sigil.toString()) { cmd ->
+                Haptics.selection()
+                val at = AgentCommand.mentionQuery(t.draft, sigil)?.second ?: return@SlashCommandList
+                t.draft = t.draft.substring(0, at) + AgentCommand.mentionText(cmd.name, sigil) + " "
+            }
+        }
         t.uploadError?.let { err ->
             T(err, IosFont.caption, Theme.Text.destructive, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         }
@@ -868,6 +922,10 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 focusRequest = focusRequest,
                 onReturn = submit,
+                onEscape = {
+                    if (!listShown) false else { slashClosed = true; true }
+                },
+                onFocusLost = { if (listShown) slashClosed = true },
                 onPasteImages = { images ->
                     if (!t.canUpload) return@AgentComposerField
                     val room = (MAX_PENDING_ATTACHMENTS - t.attachments.size).coerceAtLeast(0)

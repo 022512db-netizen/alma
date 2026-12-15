@@ -71,7 +71,7 @@ func (s *Server) turnPromptHandler(section string) http.HandlerFunc {
 	case "refs":
 		return func(w http.ResponseWriter, r *http.Request) {
 			s.openDB()
-			(&turnrefs.Service{DB: s.DB}).ServeHTTP(w, r)
+			(&turnrefs.Service{DB: s.DB, Agents: s.Settings.ManagedAgents}).ServeHTTP(w, r)
 		}
 	}
 	return nil

@@ -76,6 +76,7 @@ function resolveLocalAgentCwd(workspacePath: string | undefined): string {
     return cwd;
 }
 import { getManagedAgentCatalogPrompt, getManagedAgentSystemPrompt, getManagedAgentsSettings, resolveSubagentMaxSteps } from './managedAgents';
+import { buildFileSubagentSystemPrompt, findFileSubagent } from './fileSubagents';
 import { parseModelString } from '../model-utils';
 import { explicitACPModel } from './explicit-acp-model';
 import { pluginHooks } from '../plugins/hooks';
@@ -619,12 +620,20 @@ export function buildSubagentEnvironmentNote(task: TaskRecord): string {
     return `\n\n<environment>\n${lines.join('\n')}\n</environment>`;
 }
 
+function resolveAgentProfileSystemPrompt(agentProfileId: string | undefined, workspacePath?: string): string {
+    if (!agentProfileId) return '';
+    const managed = getManagedAgentSystemPrompt(agentProfileId);
+    if (managed) return managed;
+    const custom = findFileSubagent(agentProfileId, { workspacePath: workspacePath || null });
+    return custom ? buildFileSubagentSystemPrompt(custom) : '';
+}
+
 function buildExternalTaskPrompt(task: TaskRecord): string {
     if (!task.agentProfileId) {
         return task.prompt;
     }
 
-    const profilePrompt = getManagedAgentSystemPrompt(task.agentProfileId);
+    const profilePrompt = resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
     const catalogPrompt = getManagedAgentCatalogPrompt(task.agentProfileId);
 
     return [
@@ -1840,7 +1849,7 @@ async function executeAgentRun(
         const tools = getToolsForSubagent(task.subagentType);
         let systemPrompt = getSystemPromptForSubagent(task.subagentType) + buildSubagentEnvironmentNote(task);
 
-        const managedAgentPrompt = getManagedAgentSystemPrompt(task.agentProfileId);
+        const managedAgentPrompt = resolveAgentProfileSystemPrompt(task.agentProfileId, task.workspacePath);
         if (managedAgentPrompt) {
             systemPrompt += `\n\n<managed_agent_profile>\n${managedAgentPrompt}\n</managed_agent_profile>`;
             systemPrompt +=

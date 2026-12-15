@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -264,5 +265,38 @@ func TestBuildNode(t *testing.T) {
 	f.b.GOOS = "windows"
 	if _, err := f.b.Build(ctx, input("Plan", "", "/work/proj")); err != ErrNode {
 		t.Errorf("windows: %v", err)
+	}
+}
+
+func TestBuildFileSubagentPrompt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	ws := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws, ".alma", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, ".alma", "agents", "auditor.md"),
+		[]byte("---\nname: sec-auditor\ndescription: Audits auth\n---\nCheck every token carefully.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := setup(t)
+	got, err := f.b.Build(context.Background(), input("general-purpose", "sec-auditor", ws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<managed_agent_profile>`,
+		`You are operating as custom subagent "sec-auditor".`,
+		`Summary: Audits auth`,
+		`Check every token carefully.`,
+		`</managed_agent_profile>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Build missing %q in:\n%s", want, got)
+		}
 	}
 }

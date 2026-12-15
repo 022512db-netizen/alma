@@ -294,6 +294,7 @@ fun ReferencePanel(
     activeKind: ReferenceKindInfo?,
     results: List<ReferenceCandidate>,
     searching: Boolean,
+    matchingKinds: List<ReferenceKindInfo> = emptyList(),
     onKind: (ReferenceKindInfo) -> Unit,
     onClearKind: () -> Unit,
     onPick: (ReferenceCandidate) -> Unit,
@@ -301,6 +302,7 @@ fun ReferencePanel(
     val grouped = activeKind != null || query.trim(' ').isEmpty()
     val byKind = results.groupBy { it.kind }
     val groups = kinds.mapNotNull { k -> byKind[k.kind]?.let { k to it } }
+    val visibleKindPills = if (activeKind != null) emptyList() else if (query.isEmpty()) kinds.filter { it.available } else matchingKinds
 
     PickerPanel(320.dp) {
         if (activeKind != null) {
@@ -323,12 +325,12 @@ fun ReferencePanel(
                     contentAlignment = Alignment.Center,
                 ) { Sym("xmark", IosFont.caption2.bold, Theme.Text.secondary) }
             }
-        } else if (query.isEmpty()) {
+        } else if (visibleKindPills.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                kinds.filter { it.available }.forEach { k ->
+                visibleKindPills.forEach { k ->
                     Row(
                         Modifier.pressable { onKind(k) }.clip(CircleShape).background(Theme.Surface.code)
                             .padding(horizontal = 9.dp, vertical = 5.dp),
@@ -353,7 +355,7 @@ fun ReferencePanel(
                     results.forEach { c -> PickerRow(ReferenceKindInfo.symbol(c.kind), c.title, c.subtitle) { onPick(c) } }
                 }
             }
-            if (results.isEmpty()) {
+            if (results.isEmpty() && visibleKindPills.isEmpty()) {
                 if (searching) PickerLoading("Searching…")
                 else PickerEmpty(if (query.isEmpty()) "Type to search, or pick a kind" else "Nothing matches “$query”")
             }

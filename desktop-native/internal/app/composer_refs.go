@@ -665,11 +665,18 @@ func (a *App) cmpRefKey(key string, k ui.TextKey) bool {
 		if n == 0 {
 			return false
 		}
-		st, _ := k.Selection()
 		if s.sel >= n {
 			s.sel = 0
 		}
-		t, at, ok := a.cmpRefActivate(key, s.flat[s.sel], k.Text(), st)
+		row := s.flat[s.sel]
+		// Stale candidates from an earlier query (debounce pending or request
+		// in flight) must never hijack Enter when typing an ordinary "@word".
+		// Synchronous kind suggestions (row.kind != nil) are always fresh.
+		if row.cand != nil && (s.query != s.dq || s.loading) {
+			return false
+		}
+		st, _ := k.Selection()
+		t, at, ok := a.cmpRefActivate(key, row, k.Text(), st)
 		if ok {
 			k.SetText(t)
 			a.draft[key] = t
@@ -1004,8 +1011,31 @@ func (a *App) cmpRefPicker(c *ui.Context, p *theme.Palette, key string, ta ui.El
 				})
 			})
 			if s.kind == "" && s.invalid == "" {
-				ui.Box(c).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(4.875, 6.5).Children(func() {
-					ui.Text(c, i18n.T("references.picker.filterHint", "Filter:")).FontSize(10).FixedLineHeight(14).TextColor(p.MutedForeground.Alpha(0.7))
+				ui.Row(c).Shrink(0).Gap(6.5).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Padding(4.875, 6.5).Children(func() {
+					ui.Text(c, i18n.T("references.picker.filterHint", "Filter:")).FontSize(10).FixedLineHeight(14).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+					for _, qk := range []struct{ kind, prefix string }{
+						{"agent", "subagent"},
+						{"file", "file"},
+						{"skill", "skill"},
+						{"thread", "thread"},
+					} {
+						kinfo := s.info(qk.kind)
+						if kinfo != nil && !kinfo.Available {
+							continue
+						}
+						b := ui.ButtonBase(c.Key("qf-"+qk.kind)).Padding(0, 3.25).Radius(3.25).Shrink(0).Label(qk.prefix + ":")
+						fg := p.MutedForeground.Alpha(0.8)
+						if b.Hovered() {
+							b.Background(p.Foreground.Alpha(0.06))
+							fg = p.Foreground
+						}
+						b.Children(func() {
+							ui.Text(c, qk.prefix+":").Font(theme.FontMono).FontSize(10).FixedLineHeight(14).TextColor(fg)
+						})
+						if b.Clicked() {
+							set(a.cmpRefKindPick(qk.prefix, *text, s.caret))
+						}
+					}
 				})
 			}
 		})

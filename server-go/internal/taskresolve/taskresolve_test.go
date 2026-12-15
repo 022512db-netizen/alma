@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,8 +25,8 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT N
 CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT, name TEXT, icon TEXT, remote_host_id TEXT, is_temporary INTEGER NOT NULL DEFAULT 0,
  show_in_list INTEGER NOT NULL DEFAULT 1, is_session INTEGER NOT NULL DEFAULT 0, is_worktree INTEGER NOT NULL DEFAULT 0, parent_workspace_id TEXT,
  worktree_branch TEXT, auto_worktree INTEGER NOT NULL DEFAULT 0, auto_worktree_base_branch TEXT, pr_number INTEGER, pr_url TEXT, pr_state TEXT,
- pr_base_branch TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
-CREATE TABLE chat_threads (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, workspace_id TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
+ pr_base_branch TEXT, pinned_references TEXT, project_card TEXT, project_config TEXT, archived_at TEXT, additional_paths TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, workspace_id TEXT, artifact_workspace_id TEXT, created_at TEXT NOT NULL DEFAULT 'c', updated_at TEXT NOT NULL DEFAULT 'u');
 INSERT INTO providers (id, name, type, enabled) VALUES ('oa', 'OpenAI', 'openai', 1), ('off', 'Off', 'openai', 0), ('cp', 'Copilot', 'copilot', 1),
  ('az', 'Azure', 'azure', 1), ('az2', 'Azure 2', 'azure', 1), ('cu', 'Custom', 'custom', 1), ('cuh', 'Custom H', 'custom', 1), ('odd', 'Odd', 'mystery', 1);
 UPDATE providers SET base_url = 'https://r.openai.azure.com' WHERE id = 'az2';
@@ -206,5 +207,29 @@ func TestChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_TASK_RESOLVE", "1")
 	if env := ChildEnv([]string{Env + "=old"}, "http://x"); len(env) != 0 {
 		t.Errorf("kill switch: %v", env)
+	}
+}
+
+func TestResolveFileSubagentAndCaseInsensitiveBuiltin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.MkdirAll(filepath.Join(home, ".claude", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".claude", "agents", "auditor.md"),
+		[]byte("---\nname: sec-auditor\ndescription: Audits auth\n---\nAudit tokens.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := rig(t, customAgents)
+
+	res, errText, err := r.Resolve(context.Background(), Input{AgentID: "explore"})
+	if err != nil || errText != "" || res.SubagentType != "Explore" || res.Agent != nil {
+		t.Fatalf("case-insensitive builtin: res=%+v errText=%q err=%v", res, errText, err)
+	}
+
+	res, errText, err = r.Resolve(context.Background(), Input{AgentID: "sec-auditor"})
+	if err != nil || errText != "" || res.SubagentType != "general-purpose" || res.Agent == nil || res.Agent.ID != "sec-auditor" {
+		t.Fatalf("file subagent: res=%+v errText=%q err=%v", res, errText, err)
 	}
 }

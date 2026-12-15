@@ -511,7 +511,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	// Code's subagents, as its own lists them (X: @Michael25651150).
 	mSigil := herdr.MentionSigil(agent)
 	mQuery, mAt, mAsked := "", 0, false
-	if !asked && mSigil != "" && len(d.atts) == 0 {
+	if !asked && mSigil != "" {
 		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
 	}
 	if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {

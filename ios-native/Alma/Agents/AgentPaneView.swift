@@ -5281,11 +5281,23 @@ struct AgentCommand: Identifiable, Equatable {
     }
 
     /// The mentions whose names match, "agent-" typed in front of a
-    /// subagent's or not.
+    /// subagent's or not. Ranks full-name prefixes first, then `:`-segment
+    /// prefixes (e.g. `tools:tester` for `test`), then substring matches.
     static func matchingMentions(_ query: String, in all: [AgentCommand], sigil: Character) -> [AgentCommand] {
-        var q = query
-        if sigil == "@", q.lowercased().hasPrefix("agent-") { q = String(q.dropFirst(6)) }
-        return matching(q, in: all)
+        var raw = query
+        if sigil == "@", raw.lowercased().hasPrefix("agent-") { raw = String(raw.dropFirst(6)) }
+        let q = raw.lowercased()
+        guard !q.isEmpty else { return all }
+        let fullPrefix = all.filter { $0.name.lowercased().hasPrefix(q) }
+        let segPrefix = all.filter { cmd in
+            let n = cmd.name.lowercased()
+            return !n.hasPrefix(q) && n.split(separator: ":").contains { $0.hasPrefix(q) }
+        }
+        let contains = all.filter { cmd in
+            let n = cmd.name.lowercased()
+            return !n.hasPrefix(q) && !n.split(separator: ":").contains { $0.hasPrefix(q) } && n.contains(q)
+        }
+        return fullPrefix + segPrefix + contains
     }
 
     /// What a picked mention puts in the message: "@agent-<name>", the
@@ -5305,7 +5317,7 @@ struct AgentCommand: Identifiable, Equatable {
 }
 
 /// The agent's slash commands above the field, narrowing as the name is typed.
-private struct SlashCommandList: View {
+struct SlashCommandList: View {
     let commands: [AgentCommand]
     /// What the names are typed after: "/", or "@" and "$" for mentions.
     var sigil = "/"

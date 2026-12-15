@@ -9,12 +9,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/fileagents"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
@@ -694,46 +696,148 @@ func (c *searchCtx) skill() ([]candidate, error) {
 	return c.pick(cand), nil
 }
 
+func (c *searchCtx) localWorkspacePath() (string, error) {
+	ws, err := c.contextWorkspace()
+	if err != nil || ws == nil {
+		return "", err
+	}
+	if truthy(ws.Val("remote_host_id")) {
+		return "", nil
+	}
+	p, _ := ws.Val("path").(string)
+	if p == "" || !filepath.IsAbs(p) {
+		return "", nil
+	}
+	return p, nil
+}
+
 func (c *searchCtx) agent() ([]candidate, error) {
-	if c.s.Agents == nil {
+	var profiles []*jsonx.Object
+	subagentsOn := true
+	if c.s.AgentsSettings != nil {
+		n, err := c.s.AgentsSettings(c.ctx)
+		if err != nil || n == nil {
+			return nil, errDefer
+		}
+		if v, ok := n.Val("subagents").(bool); ok {
+			subagentsOn = v
+		}
+		list, ok := n.Val("profiles").([]any)
+		if !ok {
+			return nil, errDefer
+		}
+		profiles = make([]*jsonx.Object, 0, len(list))
+		for _, v := range list {
+			o, ok := jsonx.AsObject(v)
+			if !ok {
+				return nil, errDefer
+			}
+			profiles = append(profiles, o)
+		}
+	} else if c.s.Agents != nil {
+		var err error
+		profiles, err = c.s.Agents(c.ctx)
+		if err != nil {
+			return nil, errDefer
+		}
+	} else {
 		return nil, errDefer
 	}
-	profiles, err := c.s.Agents(c.ctx)
-	if err != nil {
-		return nil, errDefer
+
+	eff, hadPrefix := fileagents.StripMentionPrefix(c.query)
+	aliasHit := fileagents.IsAliasQuery(c.query)
+	scoreFor := func(enabled bool, fields ...any) (float64, error) {
+		mult := 1.0
+		if !enabled {
+			mult = 0.5
+		}
+		if c.query == "" {
+			return mult, nil
+		}
+		if hadPrefix && eff == "" {
+			return 80 * mult, nil
+		}
+		s, ok := fuzzyScore(eff, fields...)
+		if !ok {
+			return 0, errDefer
+		}
+		if aliasHit && s < 60 {
+			s = 60
+		}
+		return s * mult, nil
 	}
+
+	seen := map[string]bool{}
 	var cand []candidate
 	for _, p := range profiles {
 		id, err := strOf(p, "id")
 		if err != nil {
 			return nil, err
 		}
+		seen[strings.ToLower(id)] = true
 		enabled, isBool := p.Val("enabled").(bool)
 		if !isBool {
 			return nil, errDefer
 		}
+		effEnabled := enabled && subagentsOn
 		sub, err := cl(p.Val("summary"), 90)
 		if err != nil {
 			return nil, err
 		}
-		score := 1.0
-		if c.query != "" {
-			fields := []any{p.Val("name"), id, p.Val("summary")}
-			focus, _ := p.Val("focus").([]any)
-			fields = append(fields, focus...)
-			if score, err = c.fz(fields...); err != nil {
-				return nil, err
-			}
+		fields := []any{p.Val("name"), id, p.Val("summary"), p.Val("executionMode")}
+		focus, _ := p.Val("focus").([]any)
+		fields = append(fields, focus...)
+		score, err := scoreFor(effEnabled, fields...)
+		if err != nil {
+			return nil, err
 		}
-		if !enabled {
-			score *= 0.5
-		}
-		meta := obj("enabled", enabled, "executionMode", p.Val("executionMode"))
+		meta := obj("enabled", effEnabled, "executionMode", p.Val("executionMode"))
 		if col, has := p.Get("color"); has {
 			meta.Set("color", col)
 		}
 		cand = append(cand, mk("agent", FormatURI("agent", id), id, p.Val("name"), sub, score, meta))
 	}
+
+	wsPath, err := c.localWorkspacePath()
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range fileagents.Discover(fileagents.Roots{WorkspacePath: wsPath}) {
+		key := strings.ToLower(f.Name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		sub, err := cl(f.Description, 90)
+		if err != nil {
+			return nil, err
+		}
+		score, err := scoreFor(subagentsOn, f.Name, f.Description, f.Source)
+		if err != nil {
+			return nil, err
+		}
+		meta := obj("enabled", subagentsOn, "source", f.Source, "filePath", f.FilePath)
+		cand = append(cand, mk("agent", FormatURI("agent", f.Name), f.Name, f.Name, sub, score, meta))
+	}
+
+	for _, b := range fileagents.BuiltinDefs {
+		key := strings.ToLower(b.ID)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		sub, err := cl(b.Description, 90)
+		if err != nil {
+			return nil, err
+		}
+		score, err := scoreFor(subagentsOn, b.ID, b.Label, b.Description)
+		if err != nil {
+			return nil, err
+		}
+		meta := obj("enabled", subagentsOn, "executionMode", b.ID, "builtInType", true)
+		cand = append(cand, mk("agent", FormatURI("agent", b.ID), b.ID, b.ID, sub, score, meta))
+	}
+
 	return c.pick(cand), nil
 }
 

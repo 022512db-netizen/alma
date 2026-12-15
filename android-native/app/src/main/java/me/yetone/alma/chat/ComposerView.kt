@@ -1253,6 +1253,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             Box(Modifier.padding(top = 6.dp)) {
                 ReferencePanel(
                     rs.text, kinds, rs.kind, results, searching,
+                    matchingKinds = rs.matchingKinds,
                     onKind = ::pickKind, onClearKind = ::clearKind, onPick = ::pickReference,
                 )
             }
@@ -1627,22 +1628,28 @@ private fun displayName(context: Context, uri: Uri): String {
 }
 
 /**
- * `@kind:query` narrows the search to one kind; the prefix is any of the
- * kind's aliases (id, label, short prefixes).
+ * `@kind:query` (or full-width `：` from a CJK keyboard) narrows the search to
+ * one kind; the prefix is any of the kind's aliases (id, label, short
+ * prefixes). Without a colon, [matchingKinds] offers kind pills whose alias
+ * starts with the typed query (e.g. `@sub` → Subagent).
  */
 class ReferenceScope(query: String, kinds: List<ReferenceKindInfo>) {
     val kind: ReferenceKindInfo?
     val text: String
+    val matchingKinds: List<ReferenceKindInfo>
 
     init {
-        val colon = query.indexOf(':')
-        val k = if (colon > 0) kinds.firstOrNull { it.matches(query.substring(0, colon)) } else null
+        val colon = query.indexOfFirst { it == ':' || it == '：' }
+        val k = if (colon > 0) kinds.firstOrNull { it.available && it.matches(query.substring(0, colon)) } else null
         if (k != null) {
             kind = k
             text = query.substring(colon + 1).trim(' ', '\t')
+            matchingKinds = emptyList()
         } else {
             kind = null
-            text = query.trim(' ', '\t')
+            val trimmed = query.trim(' ', '\t')
+            text = trimmed
+            matchingKinds = if (trimmed.isEmpty()) emptyList() else kinds.filter { it.available && it.matchesPrefix(trimmed) }
         }
     }
 }

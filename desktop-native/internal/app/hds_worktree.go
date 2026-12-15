@@ -665,10 +665,10 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	}
 	mSigil := herdr.MentionSigil(agent)
 	mQuery, mAt, mAsked := "", 0, false
-	if !asked && mSigil != "" && len(d.atts) == 0 {
+	if !asked && mSigil != "" {
 		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
 	}
-	if backend != nil && mAsked && (d.mentionsFor != ownKey || time.Since(d.mentionsAt) >= time.Minute) {
+	if backend != nil && mSigil != "" && (d.mentionsFor != ownKey || (mAsked && time.Since(d.mentionsAt) >= time.Minute)) {
 		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
 		b, cwd := backend, cr.cwd
 		go func() {

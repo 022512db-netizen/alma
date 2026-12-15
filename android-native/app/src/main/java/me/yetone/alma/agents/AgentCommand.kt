@@ -296,10 +296,22 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
         }
 
         /** The mentions whose names match, "agent-" typed in front of a
-         *  subagent's or not. */
+         *  subagent's or not. Ranks full-name prefixes first, then `:`-segment
+         *  prefixes (e.g. `tools:tester` for `test`), then substring matches. */
         fun matchingMentions(query: String, all: List<AgentCommand>, sigil: Char): List<AgentCommand> {
-            val q = if (sigil == '@' && query.lowercase().startsWith("agent-")) query.drop(6) else query
-            return matching(q, all)
+            val raw = if (sigil == '@' && query.lowercase().startsWith("agent-")) query.drop(6) else query
+            val q = raw.lowercase()
+            if (q.isEmpty()) return all
+            val fullPrefix = all.filter { it.name.lowercase().startsWith(q) }
+            val segPrefix = all.filter { cmd ->
+                val n = cmd.name.lowercase()
+                !n.startsWith(q) && n.split(':').any { it.startsWith(q) }
+            }
+            val contains = all.filter { cmd ->
+                val n = cmd.name.lowercase()
+                !n.startsWith(q) && !n.split(':').any { it.startsWith(q) } && n.contains(q)
+            }
+            return fullPrefix + segPrefix + contains
         }
 
         /** What a picked mention puts in the message: "@agent-<name>", the

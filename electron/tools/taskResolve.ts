@@ -1,7 +1,10 @@
+import path from 'path';
 import { checkAgentAgainstBoundary } from '../projectCard';
+import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { resolveManagedAgentProfile, subagentsEnabled } from './managedAgents';
+import { findBuiltinSubagent, findFileSubagent } from './fileSubagents';
 import { resolveTaskModel, type ManagedAgentProfile } from '../../shared/lib/managedAgents';
 
 /** What a Task call goes on with once its inputs are resolved. */
@@ -38,18 +41,18 @@ type GoAnswer = {
     };
 };
 
-/** taskSchema.ts's subagent_type enum. */
-const BUILTIN_SUBAGENT_TYPES = new Set(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator', 'coder']);
-
 /**
  * A model that names a built-in subagent type (alma-guide, Explore, …) as
- * agent_id meant subagent_type: with no managed profile by that id, the call
- * runs as that type instead of failing with "unavailable or disabled".
+ * agent_id meant subagent_type: with no managed profile or custom file agent
+ * by that id, the call runs as that type instead of failing with
+ * "unavailable or disabled".
  */
-export function builtinTypeAsAgentId<T extends { agent_id?: string; subagent_type?: string }>(input: T): T {
+export function builtinTypeAsAgentId<T extends { agent_id?: string; subagent_type?: string; threadId?: string }>(input: T): T {
     const id = input.agent_id;
-    if (!id || !BUILTIN_SUBAGENT_TYPES.has(id) || resolveManagedAgentProfile(id)) return input;
-    return { ...input, agent_id: undefined, subagent_type: input.subagent_type || id };
+    if (!id) return input;
+    const builtin = findBuiltinSubagent(id);
+    if (!builtin || resolveManagedAgentProfile(id) || findFileSubagent(id, { workspacePath: localWorkspacePathForThread(input.threadId) })) return input;
+    return { ...input, agent_id: undefined, subagent_type: input.subagent_type || builtin.id };
 }
 
 /**
@@ -113,6 +116,20 @@ function logIgnoredModel(input: TaskResolveInput, resolved: ResolvedTaskInputs):
     }
 }
 
+function localWorkspacePathForThread(threadId?: string): string | null {
+    if (!threadId) return null;
+    try {
+        const thread = databaseService.getThreadById(threadId);
+        const wsId = thread?.artifactWorkspaceId || thread?.workspaceId;
+        if (!wsId) return null;
+        const ws = databaseService.getWorkspaceById(wsId);
+        if (!ws || ws.remoteHostId || !path.isAbsolute(ws.path)) return null;
+        return ws.path;
+    } catch {
+        return null;
+    }
+}
+
 async function resolveTaskInputsLocally({ agent_id, subagent_type, model, threadId }: TaskResolveInput): Promise<ResolvedTaskInputs> {
     // Sub-agents switched off app-wide: the tool is left out of every
     // chat's tool set, and a call that still arrives (an old transcript,
@@ -120,7 +137,21 @@ async function resolveTaskInputsLocally({ agent_id, subagent_type, model, thread
     if (!subagentsEnabled()) {
         throw new Error('Sub-agents are turned off in Settings → Agents. Do the work directly in this conversation.');
     }
-    const managedAgent = agent_id ? resolveManagedAgentProfile(agent_id) : null;
+    let managedAgent: Pick<ManagedAgentProfile, 'id' | 'name' | 'executionMode' | 'reasoningEffort' | 'model'> | null = agent_id
+        ? resolveManagedAgentProfile(agent_id)
+        : null;
+    if (agent_id && !managedAgent) {
+        const custom = findFileSubagent(agent_id, { workspacePath: localWorkspacePathForThread(threadId) });
+        if (custom) {
+            managedAgent = {
+                id: custom.name,
+                name: custom.name,
+                executionMode: 'general-purpose',
+                reasoningEffort: undefined,
+                model: undefined,
+            };
+        }
+    }
     if (agent_id && !managedAgent) {
         throw new Error(`Managed agent "${agent_id}" is unavailable or disabled.`);
     }

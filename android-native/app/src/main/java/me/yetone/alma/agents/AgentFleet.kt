@@ -382,6 +382,14 @@ class AgentFleet(val members: List<Member>) {
     suspend fun launchCatalog(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null, fast: Boolean = false): AgentLaunchCatalog? =
         member(ws.id)?.model?.launchCatalog(agent, cwd, fast)
 
+    /** Slash commands for a lazy new chat tab before its pane exists. */
+    suspend fun commands(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null): List<AgentCommand> =
+        member(ws.id)?.model?.commands(agent.raw, cwd = cwd).orEmpty()
+
+    /** "@" subagents / "$" skills for a lazy new chat tab before its pane exists. */
+    suspend fun mentions(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null): List<AgentCommand> =
+        member(ws.id)?.model?.mentions(agent.raw, cwd = cwd).orEmpty()
+
     /** Saves follow-up text typed while a lazy worktree chat was being created. */
     fun saveDraft(text: String, scopedPaneId: String) {
         val (scope, local) = HerdrScope.split(scopedPaneId)

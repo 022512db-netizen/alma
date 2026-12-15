@@ -5600,7 +5600,7 @@
             "file": "File",
             "project": "Project",
             "host": "Host",
-            "agent": "Agent",
+            "agent": "Subagent",
             "skill": "Skill",
             "prompt": "Prompt",
             "thread": "Thread",

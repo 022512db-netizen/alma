@@ -56,9 +56,10 @@ type Service struct {
 	Effect func(invalidate *string, typ string, data any) error // tests: replaces Bridge.RefsEffect
 
 	// B84 search: each nil makes the kinds that need it defer.
-	SearchRuntime func(ctx context.Context, want []string) (*jsonx.Object, error) // nodebridge.RefsSearchRuntime
-	Agents        func(ctx context.Context) ([]*jsonx.Object, error)              // settings ManagedAgentProfiles
-	Tasks         func(ctx context.Context) (string, error)                       // nodebridge.AgentTasks
+	SearchRuntime  func(ctx context.Context, want []string) (*jsonx.Object, error) // nodebridge.RefsSearchRuntime
+	Agents         func(ctx context.Context) ([]*jsonx.Object, error)              // settings ManagedAgentProfiles
+	AgentsSettings func(ctx context.Context) (*jsonx.Object, error)                // settings ManagedAgents (includes subagents flag)
+	Tasks          func(ctx context.Context) (string, error)                       // nodebridge.AgentTasks
 	Rearview      func(ctx context.Context, limit float64) ([]*jsonx.Object, error)
 	HasPlan       func(dir string) (found, ok bool) // plan.HasPlanRoot
 

@@ -335,7 +335,7 @@ struct ComposerView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
             let scope = ReferenceScope(query: query, kinds: kinds)
-            ReferencePanel(query: scope.text, kinds: kinds, activeKind: scope.kind, results: results, searching: searching,
+            ReferencePanel(query: scope.text, kinds: kinds, activeKind: scope.kind, matchingKinds: scope.matchingKinds, results: results, searching: searching,
                            onKind: pickKind, onClearKind: clearKind, onPick: pickReference)
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1595,25 +1595,30 @@ struct ComposerView: View {
     }
 }
 
-/// `@kind:query` narrows the search to one kind; the prefix is any of the
-/// kind's aliases (id, label, short prefixes).
+/// `@kind:query` (or full-width `：` from a CJK keyboard) narrows the search
+/// to one kind; the prefix is any of the kind's aliases (id, label, localized
+/// label, short prefixes). Without a colon, `matchingKinds` offers kind pills
+/// whose alias starts with the typed query (e.g. `@sub` → Subagent).
 struct ReferenceScope {
     let kind: ReferenceKindInfo?
     let text: String
+    let matchingKinds: [ReferenceKindInfo]
 
     init(query: String, kinds: [ReferenceKindInfo]) {
-        if let colon = query.firstIndex(of: ":"), colon > query.startIndex {
+        if let colon = query.firstIndex(where: { $0 == ":" || $0 == "：" }), colon > query.startIndex {
             let alias = String(query[..<colon])
-            if let k = kinds.first(where: { $0.matches(alias: alias) }) {
+            if let k = kinds.first(where: { $0.available && $0.matches(alias: alias) }) {
                 kind = k
                 text = String(query[query.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                matchingKinds = []
                 return
             }
         }
         kind = nil
-        text = query.trimmingCharacters(in: .whitespaces)
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        text = trimmed
+        matchingKinds = trimmed.isEmpty ? [] : kinds.filter { $0.available && $0.matchesPrefix(trimmed) }
     }
-
 }
 
 /// "Editing" banner above the field: what is being rewritten, and a way out.

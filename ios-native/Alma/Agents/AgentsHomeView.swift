@@ -1948,7 +1948,13 @@ struct AgentsHomeView: View {
             },
             failedAway: failedAway,
             uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, forWorkspace: ws.id) },
-            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) })
+            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) },
+            loadCommands: agent.map { kind in { await agents.commands(kind, forWorkspace: ws.id, cwd: cwd) } },
+            loadMentions: agent.flatMap { kind in
+                AgentCommand.mentionSigil(kind.rawValue) != nil
+                    ? { await agents.mentions(kind, forWorkspace: ws.id, cwd: cwd) }
+                    : nil
+            })
     }
 
     #if DEBUG

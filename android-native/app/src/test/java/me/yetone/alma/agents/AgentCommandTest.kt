@@ -73,5 +73,7 @@ class AgentCommandTest {
         assertEquals(listOf("code-reviewer"), AgentCommand.matchingMentions("code", all, '@').map { it.name })
         assertEquals("@agent-tools:tester", AgentCommand.mentionText("tools:tester", '@'))
         assertEquals("\$deploy", AgentCommand.mentionText("deploy", '$'))
+        val colonAgents = listOf(AgentCommand("mytest-agent", "Mid match"), AgentCommand("tools:tester", "Segment prefix"))
+        assertEquals(listOf("tools:tester", "mytest-agent"), AgentCommand.matchingMentions("test", colonAgents, '@').map { it.name })
     }
 }

@@ -276,7 +276,7 @@ func agentSlashCommands(agent string) []SlashCommand {
 	return nil
 }
 
-var reCommandName = regexp.MustCompile(`^[\w:.-]+$`)
+var reCommandName = regexp.MustCompile(`^[\w:.@-]+$`)
 
 // ParseSlashCommands is parseSlashCommands, given the "commands" array.
 func ParseSlashCommands(v any) []SlashCommand {
@@ -294,7 +294,7 @@ func ParseSlashCommands(v any) []SlashCommand {
 		c := SlashCommand{Name: name, Source: "command"}
 		c.Description, _ = m["description"].(string)
 		c.Hint, _ = m["hint"].(string)
-		if s, _ := m["source"].(string); s == "skill" || s == "prompt" {
+		if s, _ := m["source"].(string); s == "skill" || s == "prompt" || s == "agent" {
 			c.Source = s
 		}
 		out = append(out, c)
