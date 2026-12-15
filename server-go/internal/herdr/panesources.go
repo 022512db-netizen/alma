@@ -59,6 +59,8 @@ type PaneSourcesOptions struct {
 	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
 	ScheduledResume func(paneID string) *ScheduledResume
+	// ScheduledSend returns the user's scheduled send for a pane (nil for none).
+	ScheduledSend func(paneID string) *ScheduledSend
 	// PermissionMode reports a pane's permission tier ("ask" | "bypass"), "" for none.
 	PermissionMode func(paneID string, p *jsonx.Object) string
 	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
@@ -197,6 +199,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		ObserveUsageLimit: o.ObserveUsageLimit,
 		ScheduledResume:   o.ScheduledResume,
 		PermissionMode:    o.PermissionMode,
+		ScheduledSend:     o.ScheduledSend,
 	}
 	return s
 }

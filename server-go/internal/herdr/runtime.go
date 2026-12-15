@@ -185,6 +185,8 @@ type Runtime struct {
 
 	// Resume schedules auto-resume "Continue" sends for usage-limited panes.
 	Resume *ResumeScheduler
+	// SchedSends are the user's scheduled sends, one per chat (sched_send.go).
+	SchedSends *SendScheduler
 	// The auto-archived chats tried this run, and a restore under way
 	// (runtime_restore.go).
 	restoreMu    sync.Mutex
@@ -366,6 +368,33 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Now:         func() time.Time { return time.UnixMilli(int64(r.o.Now())) },
 		File:        resumeFile,
 	}
+	schedFile := ""
+	if o.DataDir != "" {
+		schedFile = filepath.Join(o.DataDir, "scheduled-sends.json")
+	}
+	r.SchedSends = &SendScheduler{
+		Send: func(paneID, text string) error {
+			_, err := r.Calls.Call("agent.prompt", obj("target", paneID, "text", text), 15*time.Second)
+			return err
+		},
+		// A due send waits while the agent works or waits on the user (its
+		// question would take the text as an answer), and while herdr is
+		// offline; an unknown pane is tried, and gives up after its tries.
+		Hold: func(paneID string) bool {
+			if !r.Hub.Online() || r.Sources == nil {
+				return true
+			}
+			p := r.Sources.PaneSession(paneID)
+			if p == nil {
+				return false
+			}
+			st := p.Val("agent_status")
+			return st == "working" || st == "blocked"
+		},
+		Redecorate: r.Hub.Redecorate,
+		Now:        func() time.Time { return time.UnixMilli(int64(r.o.Now())) },
+		File:       schedFile,
+	}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
 		Home:              r.o.Home,
 		Getenv:            r.o.Getenv,
@@ -388,6 +417,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		EnableHealth:      o.EnableHealth || (o.Old == nil && o.Core == nil),
 		ObserveUsageLimit: r.Resume.ObserveUsageLimit,
 		ScheduledResume:   r.Resume.Get,
+		ScheduledSend:     r.SchedSends.Get,
 		PermissionMode:    r.panePermissionMode,
 		RemoteGrokSession: func(paneID, cwd string, since float64) string {
 			if r.CoreSource == nil {
@@ -402,6 +432,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	})
 	r.Resume.ClearHealth = r.Sources.Readers.ClearHealth
 	r.Resume.Load()
+	r.SchedSends.Load()
 	namers := SessionNamersOptions{Call: oldCall, Now: r.o.Now, After: r.o.After}
 	if o.Finders != nil {
 		namers = o.Finders(namers)
@@ -664,6 +695,9 @@ func (r *Runtime) Stop() {
 	}
 	if r.Resume != nil {
 		r.Resume.StopAll()
+	}
+	if r.SchedSends != nil {
+		r.SchedSends.StopAll()
 	}
 	r.Hub.Stop()
 	r.Listener.Wait()

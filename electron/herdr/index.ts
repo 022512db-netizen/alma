@@ -16,6 +16,7 @@ import path from 'path';
 import type { WebSocket } from 'ws';
 import { buildFileTree, buildFileTreeShared, getFileContent } from '../fileWatcher';
 import { HerdrClient, HerdrRpcError, herdrSocketCandidates, herdrSocketPath } from './client';
+import { HerdrSendScheduler, parseSchedSendAt } from './sched-send';
 import { ChatTextIndex, type ChatContentHit } from './content-search';
 import { HerdrCoreClient, herdrCoreSocketCandidates, type HerdrCoreHold } from './core-client';
 import { ParkedHolds, ViewHold, type TakenHold } from './hold-park';
@@ -681,6 +682,8 @@ export class HerdrService {
     private readonly firedResumeIncidents = new Map<string, string>();
     private readonly autoResumeRuns = new Map<string, number>();
     private readonly scheduledResumesFile: string | null;
+    /** The user's scheduled sends, one per chat (sched-send.ts). */
+    readonly schedSends: HerdrSendScheduler;
     /** Snapshots of the worktrees agents work in, for rewinding code (checkpoints.ts). */
     readonly checkpoints: HerdrCheckpoints;
     /** One rewind per pane at a time. */
@@ -845,6 +848,20 @@ export class HerdrService {
         this.phoneSeen = fs.existsSync(this.phoneSeenFile);
         this.scheduledResumesFile = options.dataDir ? path.join(options.dataDir, 'scheduled-resumes.json') : null;
         this.loadScheduledResumes();
+        this.schedSends = new HerdrSendScheduler({
+            send: (paneId, text) => this.call('agent.prompt', { target: paneId, text }, 15_000),
+            // A due send waits while the agent works or waits on the user (its
+            // question would take the text as an answer), and while herdr is
+            // offline; an unknown pane is tried, and gives up after its tries.
+            hold: paneId => {
+                if (!this.hub.isOnline()) return true;
+                const p = this.paneSession(paneId) as (PaneSession & { agent_status?: string }) | null;
+                return p?.agent_status === 'working' || p?.agent_status === 'blocked';
+            },
+            redecorate: () => this.hub.redecorate(),
+            file: options.dataDir ? path.join(options.dataDir, 'scheduled-sends.json') : null,
+        });
+        this.schedSends.load();
         this.activity = new HerdrLiveActivity(path.join(options.dataDir, 'live-activity.json'), push => options.onLiveActivity?.(push));
         this.hub.setPaneExtras((id, rawPane) => {
             // A sleeping chat shows its agent and session as they were.
@@ -955,8 +972,9 @@ export class HerdrService {
                     ? this.observeUsageLimit(id, health.limit)
                     : null;
             if (!schedResume) schedResume = this.scheduledResumeOf(id);
+            const schedSend = this.schedSends.get(id);
             const permMode = this.panePermissionMode(id, { ...p, sleeping });
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !permMode)
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !schedSend && !permMode)
                 return undefined;
             return {
                 ...(zz.overlay ?? {}),
@@ -992,6 +1010,7 @@ export class HerdrService {
                         }
                       : {}),
                 ...(schedResume ? { scheduled_resume: schedResume } : {}),
+                ...(schedSend ? { scheduled_send: schedSend } : {}),
                 ...(permMode ? { permission_mode: permMode } : {}),
             };
         });
@@ -5840,6 +5859,33 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
     };
     app.delete('/api/herdr/schedule-resume', cancelResumeHandler);
     app.post('/api/herdr/cancel-resume', cancelResumeHandler);
+
+    // A chat's scheduled send (sched-send.ts), as /api/threads/:id/scheduled-send.
+    // An `at` already past goes out as soon as the agent is idle: Send Now.
+    const schedSendPane = (req: Request): string =>
+        (typeof req.body?.pane_id === 'string' && req.body.pane_id) ||
+        (typeof req.query.pane_id === 'string' && req.query.pane_id) ||
+        (typeof req.query.pane === 'string' && req.query.pane) ||
+        '';
+    app.get('/api/herdr/scheduled-send', (req: Request, res: Response) => {
+        const pane = schedSendPane(req);
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane_id=' } });
+        res.json({ result: svc.schedSends.get(pane) });
+    });
+    app.put('/api/herdr/scheduled-send', (req: Request, res: Response) => {
+        const pane = schedSendPane(req);
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, text, at}' } });
+        const at = parseSchedSendAt(req.body?.at);
+        if (at === null) return res.status(400).json({ error: { code: 'bad_request', message: 'at must be a time (ms epoch or ISO 8601)' } });
+        const r = svc.schedSends.set(pane, req.body?.text, at);
+        if ('error' in r) return res.status(400).json({ error: { code: 'bad_request', message: r.error } });
+        res.json({ result: r.send });
+    });
+    app.delete('/api/herdr/scheduled-send', (req: Request, res: Response) => {
+        const pane = schedSendPane(req);
+        if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected ?pane_id= or {pane_id}' } });
+        res.json({ cancelled: svc.schedSends.cancel(pane) });
+    });
 
     app.post('/api/herdr/resume-now', async (req: Request, res: Response) => {
         const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';

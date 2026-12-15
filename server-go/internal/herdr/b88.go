@@ -415,6 +415,9 @@ func (s *Service) registerB88(r *router.Registry) {
 	r.Handle(http.MethodDelete, "/api/herdr/schedule-resume", Group, true, s.cancelScheduleResumeRoute)
 	r.Handle(http.MethodPost, "/api/herdr/cancel-resume", Group, true, s.cancelScheduleResumeRoute)
 	r.Handle(http.MethodPost, "/api/herdr/resume-now", Group, true, s.resumeNowRoute)
+	r.Handle(http.MethodGet, "/api/herdr/scheduled-send", Group, false, s.getSchedSendRoute)
+	r.Handle(http.MethodPut, "/api/herdr/scheduled-send", Group, true, s.putSchedSendRoute)
+	r.Handle(http.MethodDelete, "/api/herdr/scheduled-send", Group, true, s.deleteSchedSendRoute)
 }
 
 // info is GET /api/herdr/info.
