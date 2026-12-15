@@ -16,6 +16,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// hdcPromptAnswering tracks an in-flight answer so duplicate clicks on the
+// same ask wait for it, while the next queued ask ("Do you want to proceed?"
+// for another command) is never blocked and an older goroutine's cleanup
+// never clobbers a newer click.
+type hdcPromptAnswering struct {
+	seq    int
+	prompt *herdr.PendingPrompt
+	at     time.Time
+}
+
 // hdcPromptSt is PromptBanner's state; gen stands for the mounted banner,
 // so a read that lands after it went away changes nothing.
 type hdcPromptSt struct {
@@ -25,9 +35,11 @@ type hdcPromptSt struct {
 	screen        string
 	showScreen    bool
 	screenPres    presence
-	chosen        string          // the choice just sent, ticked until the agent moves on
-	pendingChecks map[string]bool // optimistic checkbox overrides while toggle RPC is in flight
-	cmdOpen       string          // the command shown whole ("Show all"); another one folds again
+	chosen        string             // the choice just sent, ticked until the agent moves on
+	answerSeq     int                // monotonic per-banner click token
+	answering     hdcPromptAnswering // in-flight answer guard, scoped to one ask
+	pendingChecks map[string]bool    // optimistic checkbox overrides while toggle RPC is in flight
+	cmdOpen       string             // the command shown whole ("Show all"); another one folds again
 	submitting    bool
 	editing       string // the "Type something" row being written in
 	draft         string
@@ -486,13 +498,13 @@ func hdcPromptUnmatched(p *herdr.PendingPrompt) bool {
 	return p != nil && p.Context != nil && p.Context.Command != nil && !p.Context.FromCall
 }
 
-// hdcPromptReread reads the screen and takes the question on it; false
-// when it read no question of its own (nothing, or only the transcript's).
-func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) bool {
+// hdcPromptRereadPrompt reads the screen, updates the mounted banner, and
+// returns the parsed prompt along with whether the screen read succeeded.
+func (a *App) hdcPromptRereadPrompt(ctx context.Context, ps *hdcPaneSt, gen int) (*herdr.PendingPrompt, bool) {
 	sel := ps.sel
 	text, err := hdcPromptRead(ctx, sel)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	next := ps.readPrompt(text)
 	a.update(func() {
@@ -502,15 +514,23 @@ func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) bool 
 		}
 		pr.screen = text
 		if !herdr.SamePrompt(pr.prompt, next) {
-			if pr.prompt == nil || next == nil || !herdr.IsSameQuestion(pr.prompt, next) {
-				// Another question: the keyboard starts at its cursor, and
-				// nothing on it has been chosen yet.
-				pr.kb, pr.chosen, pr.pendingChecks = 0, "", nil
+			if pr.prompt == nil || next == nil || !herdr.IsSameAsk(pr.prompt, next) {
+				// Another question (or the next queued permission): the
+				// keyboard starts at its cursor, and nothing on it has
+				// been chosen yet.
+				pr.kb, pr.chosen, pr.pendingChecks, pr.answering = 0, "", nil, hdcPromptAnswering{}
 			}
 			pr.prompt = next
 		}
 	})
-	return next != nil && !next.FromCall
+	return next, true
+}
+
+// hdcPromptReread reads the screen and takes the question on it; false
+// when it read no question of its own (nothing, or only the transcript's).
+func (a *App) hdcPromptReread(ctx context.Context, ps *hdcPaneSt, gen int) bool {
+	next, ok := a.hdcPromptRereadPrompt(ctx, ps, gen)
+	return ok && next != nil && !next.FromCall
 }
 
 // hdcPromptConfirm is confirm: the question on screen now, if it is still
@@ -525,8 +545,9 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		// The choice ticked goes back, and says why: a link that drops
 		// otherwise left it ticked, nothing sent.
 		a.update(func() {
-			if ps.prompt.gen == gen {
-				ps.prompt.chosen = ""
+			pr := &ps.prompt
+			if pr.gen == gen && (pr.answering.seq == 0 || herdr.IsSameAsk(pr.answering.prompt, seen)) {
+				pr.chosen, pr.answering = "", hdcPromptAnswering{}
 			}
 			a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
 		})
@@ -550,7 +571,13 @@ func (a *App) hdcPromptConfirm(ctx context.Context, ps *hdcPaneSt, gen int, seen
 		}
 		pr.screen = text
 		if !same {
-			pr.prompt, pr.chosen, pr.kb, pr.pendingChecks = now, "", 0, nil
+			if pr.prompt == nil || !herdr.SamePrompt(pr.prompt, now) {
+				pr.prompt = now
+				pr.kb, pr.pendingChecks = 0, nil
+			}
+			if pr.answering.seq == 0 || herdr.IsSameAsk(pr.answering.prompt, seen) {
+				pr.chosen, pr.answering = "", hdcPromptAnswering{}
+			}
 			a.showToast(i18n.T("herdr.prompt.changed", "The question changed on the computer. Nothing was sent."))
 		} else if !herdr.SamePrompt(pr.prompt, now) {
 			pr.prompt = now
@@ -660,15 +687,32 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 			})
 		}()
 	default:
-		if pr.chosen != "" {
+		if pr.answering.seq != 0 && herdr.IsSameAsk(pr.answering.prompt, seen) && time.Since(pr.answering.at) < 8*time.Second {
 			return
 		}
+		pr.answerSeq++
+		seq := pr.answerSeq
+		pr.answering = hdcPromptAnswering{seq: seq, prompt: seen, at: time.Now()}
 		pr.chosen = option.Number
 		a.uxCommitHaptic()
 		dispatch := func() {
 			go func() {
 				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 30*time.Second)
 				defer cancel()
+				// However it ends, release this attempt's guard if nothing newer
+				// took over so a card still on screen always accepts another click
+				// without clobbering the next queued ask.
+				defer func() {
+					a.update(func() {
+						p := &ps.prompt
+						if p.gen == gen && p.answering.seq == seq {
+							p.answering = hdcPromptAnswering{}
+							if p.chosen == option.Number {
+								p.chosen = ""
+							}
+						}
+					})
+				}()
 				now := a.hdcPromptConfirm(ctx, ps, gen, seen)
 				if now == nil {
 					return
@@ -676,33 +720,37 @@ func (a *App) hdcPromptChoose(ps *hdcPaneSt, index int, seen *herdr.PendingPromp
 				i := herdr.PromptIndex(index, seen, now)
 				if err := hdcPromptPress(ctx, sel, now.Options[i].Number, now.RowOfOption(i), now); err != nil {
 					a.update(func() {
-						if ps.prompt.gen == gen && ps.prompt.chosen == option.Number {
-							ps.prompt.chosen = ""
-						}
 						a.showToast(i18n.T("herdr.prompt.notReached", "The computer didn't answer. Nothing was sent."))
 					})
 					return
 				}
-				if strings.HasPrefix(option.Label, "Chat about this") {
+				if strings.HasPrefix(option.Label, "Chat about this") || strings.HasPrefix(option.Label, "No, and tell") {
 					a.update(onChat)
 					return
 				}
 				// One of a few questions: the agent moves on to the next with
 				// its status unchanged, so nothing else reads the screen again.
-				for _, d := range []time.Duration{300, 700, 1500} {
+				nilReads := 0
+				for _, d := range []time.Duration{150, 350, 700, 1500} {
 					if !hdcSleep(ctx, d*time.Millisecond) {
 						return
 					}
-					a.hdcPromptReread(ctx, ps, gen)
-				}
-				// Liveness: if the exact same question is still sitting on screen
-				// after all re-reads, release chosen so the user can retry.
-				a.update(func() {
-					p := &ps.prompt
-					if p.gen == gen && p.chosen == option.Number && p.prompt != nil && herdr.IsSameAsk(p.prompt, seen) {
-						p.chosen = ""
+					cur, ok := a.hdcPromptRereadPrompt(ctx, ps, gen)
+					if !ok {
+						continue
 					}
-				})
+					if cur != nil && !herdr.IsSameAsk(cur, seen) {
+						return
+					}
+					if cur == nil {
+						nilReads++
+						if nilReads >= 2 {
+							return
+						}
+					} else {
+						nilReads = 0
+					}
+				}
 			}()
 		}
 		if a.win != nil {
@@ -832,7 +880,7 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 		ps.effect("prompt-read", sel.Pane.ID+"|"+sel.Pane.AgentStatus+"|"+itoa(gen), func(ctx context.Context) {
 			a.update(func() {
 				if ps.prompt.gen == gen {
-					ps.prompt.chosen = ""
+					ps.prompt.chosen, ps.prompt.answering = "", hdcPromptAnswering{}
 				}
 			})
 			for i := 0; i < 2 && ctx.Err() == nil; i++ {
@@ -1047,7 +1095,14 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			title = i18n.T("herdr.prompt.command", "Command")
 		}
 		if title != "" {
-			ui.Text(c.Key("title"), title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			if ctx.Queue != "" {
+				ui.Row(c.Key("title-row")).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
+					ui.Text(c.Key("title"), title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start).Grow(1).MinWidth(0)
+					ui.Text(c.Key("queue"), ctx.Queue).FontSize(12).LineHeight(1.4).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.75)).Shrink(0)
+				})
+			} else {
+				ui.Text(c.Key("title"), title).FontSize(12).LineHeight(1.4).TextColor(p.MutedForeground).TextAlign(ui.Start)
+			}
 		}
 		for i, line := range ctx.Detail {
 			ui.Text(c.Key(i), line).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start)

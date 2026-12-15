@@ -1,6 +1,68 @@
 package herdr
 
-import "strings"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var rePromptQueueSuffix = regexp.MustCompile(`^(.+?)(\s+)(\d+)\s+of\s+(\d+)$`)
+
+// splitPromptQueue extracts Claude Code's right-aligned queue counter ("5 of 16")
+// from the panel's title row before unwrap runs. Requiring either a multi-space
+// gap or reaching the panel's right edge avoids false positives on titles like
+// "Step 2 of 5" while handling tight narrow terminals where gap is 1 column.
+func splitPromptQueue(line string, cells, width int) (string, string) {
+	m := rePromptQueueSuffix.FindStringSubmatch(line)
+	if m == nil {
+		return line, ""
+	}
+	title := strings.TrimSpace(m[1])
+	if title == "" {
+		return line, ""
+	}
+	n, err1 := strconv.Atoi(m[3])
+	total, err2 := strconv.Atoi(m[4])
+	if err1 != nil || err2 != nil || n < 1 || total < 2 || n > total {
+		return line, ""
+	}
+	if len(m[2]) < 2 && (width <= 0 || cells < width-2) {
+		return line, ""
+	}
+	return title, m[3] + " of " + m[4]
+}
+
+// promptQueueIndex returns N from "N of M", or 0 when absent or malformed.
+func promptQueueIndex(queue string) int {
+	before, after, ok := strings.Cut(strings.TrimSpace(queue), " of ")
+	if !ok {
+		return 0
+	}
+	n, err1 := strconv.Atoi(strings.TrimSpace(before))
+	total, err2 := strconv.Atoi(strings.TrimSpace(after))
+	if err1 != nil || err2 != nil || n < 1 || total < 2 || n > total {
+		return 0
+	}
+	return n
+}
+
+// stripPromptQueueFromRaw removes the extracted right-aligned queue counter
+// from the first line of a Raw context so total-count growth ("5 of 16" ->
+// "5 of 21") still compares equal while position changes are caught by QueuePos.
+func stripPromptQueueFromRaw(raw, queue string) string {
+	if queue == "" {
+		return raw
+	}
+	first, rest, hasNL := strings.Cut(raw, "\n")
+	trimmed := strings.TrimRight(first, " ")
+	if before, ok := strings.CutSuffix(trimmed, queue); ok {
+		first = strings.TrimRight(before, " ")
+	}
+	if !hasNL {
+		return first
+	}
+	return first + "\n" + rest
+}
 
 // promptContext reads what the question at row q is about from the rows
 // above it, by their shape rather than their count: up to the rule that
@@ -142,7 +204,11 @@ func promptContext(raw []string, q int) *PromptContext {
 		if text == "" {
 			return nil
 		}
-		return &PromptContext{Detail: []string{}, Notes: []string{}, Clipped: clipped, Raw: &text}
+		queue := ""
+		if !clipped && len(blocks) > 0 && len(blocks[0].rows) > 0 {
+			_, queue = splitPromptQueue(blocks[0].rows[0].text, blocks[0].rows[0].cells, width)
+		}
+		return &PromptContext{Detail: []string{}, Notes: []string{}, Queue: queue, Clipped: clipped, Raw: &text}
 	}
 	if len(blocks) == 0 {
 		return nil
@@ -153,13 +219,25 @@ func promptContext(raw []string, q int) *PromptContext {
 		if blocks[0].quoted {
 			return rawText()
 		}
-		head := unwrap(blocks[0].rows)
 		if clipped {
 			// The top of the screen is part of something taller: no title.
-			ctx.Detail = append(ctx.Detail, head...)
+			ctx.Detail = append(ctx.Detail, unwrap(blocks[0].rows)...)
 		} else {
-			ctx.Title = head[0]
-			ctx.Detail = append(ctx.Detail, head[1:]...)
+			title, queue := splitPromptQueue(blocks[0].rows[0].text, blocks[0].rows[0].cells, width)
+			if queue != "" {
+				// Claude Code renders the right-aligned queue aside ("5 of 16")
+				// only when title + source + aside fit on a single row, so row 0
+				// never wraps onto row 1.
+				ctx.Title = title
+				ctx.Queue = queue
+				if len(blocks[0].rows) > 1 {
+					ctx.Detail = append(ctx.Detail, unwrap(blocks[0].rows[1:])...)
+				}
+			} else {
+				head := unwrap(blocks[0].rows)
+				ctx.Title = head[0]
+				ctx.Detail = append(ctx.Detail, head[1:]...)
+			}
 		}
 		rest = blocks[1:]
 	}

@@ -153,6 +153,17 @@ func (a *App) hdcPromptEsc(ps *hdcPaneSt, seen *herdr.PendingPrompt) {
 		if a.hdcPromptConfirm(ctx, ps, gen, seen) == nil {
 			return
 		}
-		_ = sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc")
+		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, "esc"); err != nil {
+			return
+		}
+		for _, d := range []time.Duration{150, 450} {
+			if !hdcSleep(ctx, d*time.Millisecond) {
+				return
+			}
+			cur, ok := a.hdcPromptRereadPrompt(ctx, ps, gen)
+			if ok && (cur == nil || !herdr.IsSameAsk(cur, seen)) {
+				return
+			}
+		}
 	}()
 }

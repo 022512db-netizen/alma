@@ -39,6 +39,8 @@ type PromptContext struct {
 	Detail  []string `json:"detail"`
 	Command *string  `json:"command"`
 	Notes   []string `json:"notes"`
+	// Queue: the right-aligned queue counter on the panel's title row ("5 of 16").
+	Queue string `json:"queue,omitempty"`
 	// Clipped: the panel runs past the top of the screen, so its title and
 	// the start of its command aren't on it (a command taller than the pane).
 	Clipped bool `json:"clipped,omitempty"`
@@ -164,12 +166,102 @@ func IsSameQuestion(a, b *PendingPrompt) bool {
 	return strPtrEq(a.Question, b.Question) && sa == sb && promptOptionKey(a) == promptOptionKey(b)
 }
 
-// IsSameAsk is IsSameQuestion with the boxes' ticks left out: a multiple
-// choice whose ticks changed is still the question that was seen. A second
-// click on a box, before the screen was read again after the first, saw the
-// ticks from before it, and was refused as another question (ftrybe on
-// Discord: the second pick in a multiple choice was skipped).
+// QueuePos returns the 1-based queue position (N in "N of M") from the
+// prompt's panel header, or 0 when no queue counter is shown.
+func (p *PendingPrompt) QueuePos() int {
+	if p == nil || p.Context == nil {
+		return 0
+	}
+	return promptQueueIndex(p.Context.Queue)
+}
+
+func trimPromptEllipsis(s string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(s, "…"), "...")
+}
+
+// IsSameSubject reports whether a and b ask about the same underlying action:
+// background agents ask in turn the same question with the same choices
+// ("Do you want to proceed?" Yes / No), often sharing a `cd` prefix into one
+// worktree. Commands are compared whole without spaces; substring / token
+// matching applies only when the two reads differ in shape (a clipped screen
+// vs a full one, or screen vs transcript-aligned). Queue position N in
+// "N of M" separates consecutive agents asking the exact same command while
+// tolerating total growth (5 of 16 -> 5 of 17) and first-prompt queue onset
+// (unnumbered -> 1 of 2).
+func IsSameSubject(a, b *PendingPrompt) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ca, cb := a.Context, b.Context
+	pa, pb := a.QueuePos(), b.QueuePos()
+	if pa > 0 && pb > 0 && pa != pb {
+		return false
+	}
+	clipped := (ca != nil && ca.Clipped) || (cb != nil && cb.Clipped)
+	if !clipped && ((pa == 0 && pb > 1) || (pb == 0 && pa > 1)) {
+		return false
+	}
+	if ca == nil || cb == nil {
+		if ca == cb {
+			return true
+		}
+		if ca != nil && ca.Command != nil && alignBare(*ca.Command) != "" {
+			return false
+		}
+		if cb != nil && cb.Command != nil && alignBare(*cb.Command) != "" {
+			return false
+		}
+		return true
+	}
+	sa, sb := "", ""
+	if ca.Command != nil {
+		sa = alignBare(*ca.Command)
+	}
+	if cb.Command != nil {
+		sb = alignBare(*cb.Command)
+	}
+	if sa != "" || sb != "" {
+		if sa == "" || sb == "" {
+			return false
+		}
+		endOnly := func(c *PromptContext) bool { return c.Clipped && !c.FromCall }
+		if endOnly(ca) || endOnly(cb) || ca.FromCall != cb.FromCall {
+			ta, tb := trimPromptEllipsis(sa), trimPromptEllipsis(sb)
+			if ta == "" || tb == "" {
+				return false
+			}
+			if strings.Contains(ta, tb) || strings.Contains(tb, ta) {
+				return true
+			}
+			if ca.FromCall && !cb.FromCall && !cb.Clipped && alignCommandMatches(*cb.Command, sa) {
+				return true
+			}
+			if cb.FromCall && !ca.FromCall && !ca.Clipped && alignCommandMatches(*ca.Command, sb) {
+				return true
+			}
+			return false
+		}
+		return sa == sb
+	}
+	if ca.Raw != nil || cb.Raw != nil {
+		if ca.Raw == nil || cb.Raw == nil {
+			return false
+		}
+		return alignBare(stripPromptQueueFromRaw(*ca.Raw, ca.Queue)) == alignBare(stripPromptQueueFromRaw(*cb.Raw, cb.Queue))
+	}
+	return alignBare(ca.Title) == alignBare(cb.Title) &&
+		alignBare(strings.Join(ca.Detail, "\n")) == alignBare(strings.Join(cb.Detail, "\n"))
+}
+
+// IsSameAsk reports whether a and b are the same question about the same
+// subject, with checkbox ticks left out so a second click on a multi-select
+// box before the screen re-reads still lands on the same ask (ftrybe on
+// Discord), while queued permissions with identical "Do you want to proceed?"
+// choices are told apart by their subject.
 func IsSameAsk(a, b *PendingPrompt) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
 	strip := func(p *PendingPrompt) *PendingPrompt {
 		q := *p
 		q.Options = make([]PromptOption, len(p.Options))
@@ -179,7 +271,7 @@ func IsSameAsk(a, b *PendingPrompt) bool {
 		}
 		return &q
 	}
-	return IsSameQuestion(strip(a), strip(b))
+	return IsSameQuestion(strip(a), strip(b)) && IsSameSubject(a, b)
 }
 
 // SamePrompt is samePrompt.

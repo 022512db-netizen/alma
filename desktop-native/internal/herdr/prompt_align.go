@@ -105,9 +105,15 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 	// A command waiting for permission: the call has it whole.
 	// Compared without spaces, since the screen wraps it; a command taller
 	// than the screen shows only its end, so it is found inside the call's.
+	// Every screen token must appear in order so parallel background agents
+	// sharing the same `cd ~/worktree && ...` prefix don't align onto each
+	// other's calls; an exact match wins over a partial prefix match.
 	if p.Context != nil && p.Context.Command != nil {
-		rawSeen := strings.TrimSuffix(strings.TrimSuffix(*p.Context.Command, "…"), "...")
-		seen := []rune(alignBare(rawSeen))
+		rawSeen := trimPromptEllipsis(*p.Context.Command)
+		seenBare := alignBare(rawSeen)
+		seen := []rune(seenBare)
+		var matched *ToolCall
+		var matchedCmd string
 		for k := len(calls) - 1; k >= 0 && len(seen) > 0; k-- {
 			call := calls[k]
 			if call.Name != "Bash" {
@@ -117,29 +123,63 @@ func AlignPrompt(p *PendingPrompt, calls []ToolCall) *PendingPrompt {
 			whole := alignBare(command)
 			if p.Context.Clipped {
 				n := min(32, len(seen))
-				if n < 8 || !strings.Contains(whole, string(seen[:n])) {
+				if n < 8 || !strings.Contains(whole, string(seen[:n])) || !alignCommandMatches(rawSeen, whole) {
 					continue
 				}
 			} else {
-				n := min(24, len(seen), len([]rune(whole)))
-				if n < 4 || string(seen[:n]) != string([]rune(whole)[:n]) {
+				wholeRunes := []rune(whole)
+				n := min(24, len(seen), len(wholeRunes))
+				if n < 4 || string(seen[:n]) != string(wholeRunes[:n]) || !alignCommandMatches(rawSeen, whole) {
 					continue
 				}
 			}
+			if seenBare == whole {
+				c := call
+				matched, matchedCmd = &c, command
+				break
+			}
+			if matched == nil {
+				c := call
+				matched, matchedCmd = &c, command
+			}
+		}
+		if matched != nil {
 			ctx := *p.Context
-			ctx.Command = &command
+			cmd := matchedCmd
+			ctx.Command = &cmd
 			ctx.FromCall = true
 			if ctx.Title == "" {
 				ctx.Title = "Bash command"
 			}
-			if d, _ := call.Input["description"].(string); d != "" {
+			if d, _ := matched.Input["description"].(string); d != "" {
 				ctx.Detail = []string{d}
 			}
 			out.Context = &ctx
-			break
 		}
 	}
 	return &out
+}
+
+// alignCommandMatches reports whether every whitespace-delimited token of
+// rawSeen appears in order inside whole (an unspaced candidate command).
+func alignCommandMatches(rawSeen, whole string) bool {
+	tokens := strings.Fields(trimPromptEllipsis(rawSeen))
+	if len(tokens) == 0 {
+		return false
+	}
+	pos := 0
+	for _, tok := range tokens {
+		tok = trimPromptEllipsis(tok)
+		if tok == "" {
+			continue
+		}
+		i := strings.Index(whole[pos:], tok)
+		if i < 0 {
+			return false
+		}
+		pos += i + len(tok)
+	}
+	return pos > 0
 }
 
 func alignLabels(q map[string]any) []string {
