@@ -111,7 +111,7 @@ func selfTest(args []string) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	start := time.Now()
-	s, err := sidecar.StartWith(ctx, sidecar.Options{Port: port, DataDir: data, Env: env, Output: log})
+	s, err := sidecar.StartWith(ctx, sidecar.Options{Port: port, DataDir: data, Env: env, Output: log, AppVersion: mygo.App.Version()})
 	if err != nil {
 		log.Sync()
 		if b, rerr := os.ReadFile(log.Name()); rerr == nil {

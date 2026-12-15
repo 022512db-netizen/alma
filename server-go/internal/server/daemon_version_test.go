@@ -41,14 +41,22 @@ func TestServerVersionResolution(t *testing.T) {
 			t.Fatalf("serverVersion = %q, want 0.4.2755", got)
 		}
 	})
+
+	t.Run("falls back to stamped BuildVersion", func(t *testing.T) {
+		s := &Server{cfg: Config{BuildVersion: "0.4.2758"}}
+		if got := s.serverVersion(); got != "0.4.2758" {
+			t.Fatalf("serverVersion = %q, want 0.4.2758", got)
+		}
+	})
 }
 
 func TestHealthEndpointExposesDaemonAndVersion(t *testing.T) {
 	dataDir := t.TempDir()
 	s := New(Config{
-		DataDir:  dataDir,
-		Daemon:   true,
-		ExecPath: "/Applications/Alma.app/Contents/Resources/alma-server/go/alma-server",
+		DataDir:      dataDir,
+		Daemon:       true,
+		ExecPath:     "/Applications/Alma.app/Contents/Resources/alma-server/go/alma-server",
+		BuildVersion: "0.4.2705",
 		Child: nodechild.Config{
 			Env: []string{"ALMA_VERSION=0.4.2752"},
 		},
@@ -60,16 +68,18 @@ func TestHealthEndpointExposesDaemonAndVersion(t *testing.T) {
 		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
 	}
 	var got struct {
-		Status   string `json:"status"`
-		Daemon   bool   `json:"daemon"`
-		Version  string `json:"version"`
-		DataDir  string `json:"dataDir"`
-		ExecPath string `json:"execPath"`
+		Status          string `json:"status"`
+		Daemon          bool   `json:"daemon"`
+		Version         string `json:"version"`
+		GoVersion       string `json:"goVersion"`
+		VersionMismatch bool   `json:"versionMismatch"`
+		DataDir         string `json:"dataDir"`
+		ExecPath        string `json:"execPath"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if got.Status != "ok" || !got.Daemon || got.Version != "0.4.2752" || got.DataDir != dataDir || got.ExecPath == "" {
+	if got.Status != "ok" || !got.Daemon || got.Version != "0.4.2752" || got.GoVersion != "0.4.2705" || !got.VersionMismatch || got.DataDir != dataDir || got.ExecPath == "" {
 		t.Fatalf("got %+v", got)
 	}
 }

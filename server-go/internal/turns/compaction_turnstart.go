@@ -172,7 +172,7 @@ func (r *Runner) planCompactFrom(threadID string, in *TurnStartInput, msgs []any
 	// go-bridge(session admission): Node builds a summary model with the
 	// thread (getAIModel's threadId: opencode-go's and claude-subscription's session).
 	m, err := r.summaryModelFor(threadID, &sm)
-	if err != nil {
+	if err != nil || m == nil {
 		log.Printf("%s thread %s: summary model: %v — Node compacts", logPrefix, threadID, err)
 		return nil, nil, false
 	}

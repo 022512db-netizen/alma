@@ -48,12 +48,13 @@ func Ready(nodeUp, dbOpen func() bool) func() bool {
 
 // Service answers /api/health.
 type Service struct {
-	DB       func() *sql.DB // nil until the database is open
-	Ready    func() bool    // the server is ready (Ready)
-	DataDir  string         // where chat_threads.db and the device id live
-	Daemon   bool           // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
-	Version  string         // server version (ALMA_VERSION or bundle VERSION / server.mjs header)
-	ExecPath string         // resolved executable path, for daemon upgrade detection
+	DB           func() *sql.DB // nil until the database is open
+	Ready        func() bool    // the server is ready (Ready)
+	DataDir      string         // where chat_threads.db and the device id live
+	Daemon       bool           // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
+	Version      string         // server version (ALMA_VERSION or bundle VERSION / server.mjs header)
+	BuildVersion string         // Go binary build version stamped via -ldflags -X main.buildVersion
+	ExecPath     string         // resolved executable path, for daemon upgrade detection
 
 	deviceID string
 
@@ -105,6 +106,12 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	}
 	if s.Version != "" {
 		o.Set("version", s.Version)
+	}
+	if s.BuildVersion != "" {
+		o.Set("goVersion", s.BuildVersion)
+		if s.Version != "" && s.BuildVersion != s.Version {
+			o.Set("versionMismatch", true)
+		}
 	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil

@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -167,6 +168,11 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 		go func() {
 			defer cancel()
 			defer t.r.taskRuns.Delete(taskID)
+			defer func() {
+				if rec := recover(); rec != nil {
+					log.Printf("[subagent %s] recovered panic in background run: %v\n%s", taskID, rec, debug.Stack())
+				}
+			}()
 			if _, err := run.run(runCtx, cancel, &in); err != nil {
 				log.Printf("[subagent %s] background run: %v", taskID, err)
 			}
@@ -192,8 +198,15 @@ func (t *turn) runTaskPre(ctx context.Context, tb TaskBridge, rb TaskRunBridge, 
 	}
 	done := make(chan ranResult, 1)
 	go func() {
-		out, err := run.run(runCtx, cancel, &in)
-		done <- ranResult{out, err}
+		var res ranResult
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[subagent %s] recovered panic in foreground run: %v\n%s", taskID, rec, debug.Stack())
+				res = ranResult{err: fmt.Errorf("subagent panic: %v", rec)}
+			}
+			done <- res
+		}()
+		res.out, res.err = run.run(runCtx, cancel, &in)
 	}()
 	finish := func(res ranResult) (*nodebridge.TurnTaskResponse, bool, error) {
 		stopTurn()

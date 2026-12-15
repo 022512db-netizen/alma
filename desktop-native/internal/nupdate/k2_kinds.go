@@ -296,9 +296,10 @@ var k2Signer = func(path string) (string, bool) {
 	return s, s != ""
 }
 
-// The NSIS helper: wait for the app to exit, run the installer silently
-// into the app's folder (/D= must come last and unquoted), relaunch the
-// app when asked to, and leave "failed" with the exit code otherwise.
+// The NSIS helper: wait for the app and any remaining sidecar processes
+// running from its folder to exit, run the installer silently into the
+// app's folder (/D= must come last and unquoted), relaunch the app when
+// asked to, and leave "failed" with the exit code or start error otherwise.
 const k2NSISHelper = `param([int]$procId, [string]$target, [string]$installer, [string]$work, [string]$exe)
 try { Wait-Process -Id $procId -ErrorAction SilentlyContinue } catch {}
 if ((Test-Path (Join-Path $work 'on-quit-only')) -and -not (Test-Path (Join-Path $work 'quit')) -and -not (Test-Path (Join-Path $work 'relaunch'))) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue; exit 0 }
@@ -308,13 +309,82 @@ function Remove-Retry($dir) {
     if (Test-Path -LiteralPath $dir) { Start-Sleep -Milliseconds 500 }
   }
 }
+$targetDirs = New-Object System.Collections.Generic.List[string]
+function Add-TargetDir([string]$p) {
+  if (-not $p) { return }
+  $p = ($p -replace '^\\\\\?\\', '').Replace('/', '\').TrimEnd('\') + '\'
+  foreach ($d in $targetDirs) {
+    if ($d.Equals($p, [StringComparison]::OrdinalIgnoreCase)) { return }
+  }
+  [void]$targetDirs.Add($p)
+}
+Add-TargetDir $target
+try { Add-TargetDir ([IO.Path]::GetFullPath($target)) } catch {}
+try {
+  if (Test-Path -LiteralPath $target) {
+    $fso = New-Object -ComObject Scripting.FileSystemObject
+    $folder = $fso.GetFolder($target)
+    Add-TargetDir $folder.Path
+    Add-TargetDir $folder.ShortPath
+  }
+} catch {}
+function Test-InTargetDir([string]$path) {
+  if (-not $path) { return $false }
+  $norm = ($path -replace '^\\\\\?\\', '').Replace('/', '\')
+  foreach ($d in $targetDirs) {
+    if ($norm.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $false
+}
+function Get-TargetPids {
+  $seen = @{}
+  try {
+    foreach ($c in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
+      $id = [int]$c.ProcessId
+      if ($id -ne $PID -and (Test-InTargetDir $c.ExecutablePath)) { $seen[$id] = $true }
+    }
+  } catch {}
+  try {
+    foreach ($p in @(Get-Process -ErrorAction Stop)) {
+      $id = [int]$p.Id
+      if ($id -eq $PID) { continue }
+      $path = $null
+      try { $path = $p.Path } catch {}
+      if (-not $path) { try { $path = $p.MainModule.FileName } catch {} }
+      if (Test-InTargetDir $path) { $seen[$id] = $true }
+    }
+  } catch {}
+  return @($seen.Keys)
+}
+$waitDeadline = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $waitDeadline) {
+  if (@(Get-TargetPids).Count -eq 0) { break }
+  Start-Sleep -Milliseconds 200
+}
+$killRound = 0
+$killDeadline = (Get-Date).AddSeconds(5)
+while ((Get-Date) -lt $killDeadline) {
+  $rem = @(Get-TargetPids)
+  if ($rem.Count -eq 0) { break }
+  foreach ($id in $rem) {
+    $killed = $false
+    try { Stop-Process -Id $id -Force -ErrorAction Stop; $killed = $true } catch {}
+    if (-not $killed -or $killRound -gt 0) {
+      try { & "$env:SystemRoot\System32\taskkill.exe" /F /PID $id 2>$null | Out-Null } catch {}
+    }
+  }
+  $killRound++
+  Start-Sleep -Milliseconds 200
+}
 $code = -1
+$startErr = ''
 try {
   $p = Start-Process -FilePath $installer -ArgumentList "/S /D=$target" -Wait -PassThru -ErrorAction Stop
   $code = $p.ExitCode
-} catch { Set-Content (Join-Path $work 'failed') ("installer did not start: " + $_) }
+} catch { $startErr = "installer did not start: " + $_ }
 if ($code -ne 0) {
-  Set-Content (Join-Path $work 'failed') ("installer exit code " + $code)
+  $msg = if ($startErr) { $startErr } else { "installer exit code " + $code }
+  Set-Content (Join-Path $work 'failed') $msg
   if (Test-Path (Join-Path $work 'relaunch')) { Start-Process -FilePath $exe }
   Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
   exit 1

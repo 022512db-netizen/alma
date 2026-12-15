@@ -173,14 +173,14 @@ func WaitPortFree(port int, d time.Duration) bool {
 }
 
 // WaitDaemonHealthy polls GET <base>/api/health until the server answers 200 OK
-// (requiring h.Daemon == true and, when wantVersion != "", h.Version == wantVersion
-// if the server reports a version).
+// (requiring h.Daemon == true and, when wantVersion != "", h.Version and
+// h.GoVersion match wantVersion when reported, with no VersionMismatch).
 func WaitDaemonHealthy(ctx context.Context, base, wantVersion string) (HealthInfo, bool) {
 	ticker := time.NewTicker(150 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if h, ok := ProbeHealth(ctx, base); ok && h.Daemon {
-			if wantVersion == "" || h.Version == "" || h.Version == wantVersion {
+			if wantVersion == "" || (!h.VersionMismatch && (h.Version == "" || h.Version == wantVersion) && (h.GoVersion == "" || h.GoVersion == wantVersion)) {
 				return h, true
 			}
 		}

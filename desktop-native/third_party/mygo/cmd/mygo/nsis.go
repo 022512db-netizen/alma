@@ -110,6 +110,37 @@ func installerPrefix(c *Config) string { return c.slug() + installerMark }
 // uploads publishes.
 const installerMark = "-setup-"
 
+// nsisFileCommands formats the File / File /r commands for installed entries
+// in stage, placing the main executable exe last so an aborted update cannot
+// advance the app binary (and its reported version) before sidecar directories
+// and supporting files finish extracting.
+func nsisFileCommands(stage, exe string, installed []string) string {
+	var files strings.Builder
+	var deferred []string
+	for _, name := range installed {
+		if strings.EqualFold(name, exe) {
+			deferred = append(deferred, name)
+			continue
+		}
+		p := filepath.Join(stage, name)
+		if isDir(p) {
+			fmt.Fprintf(&files, "  File /r %s\n", nsisString(p))
+		} else {
+			fmt.Fprintf(&files, "  File %s\n", nsisString(p))
+		}
+	}
+	if files.Len() > 0 && len(deferred) > 0 {
+		// Bail out before advancing the main executable if any sidecar or
+		// supporting file failed to overwrite.
+		files.WriteString("  IfErrors mygo_extract_err\n  SetOutPath \"$INSTDIR\"\n")
+	}
+	for _, name := range deferred {
+		p := filepath.Join(stage, name)
+		fmt.Fprintf(&files, "  File %s\n", nsisString(p))
+	}
+	return files.String()
+}
+
 // writeInstaller builds installerFileName in stage from the app files
 // installed, built for goarch, the executable exe among them, and returns
 // its path, or "" without NSIS.
@@ -123,15 +154,7 @@ func writeInstaller(c *Config, stage, work, exe, goarch string, installed []stri
 		return "", nil
 	}
 	out := filepath.Join(stage, installerFileName(c, goarch))
-	var files strings.Builder
-	for _, name := range installed {
-		p := filepath.Join(stage, name)
-		if isDir(p) {
-			fmt.Fprintf(&files, "  File /r %s\n", nsisString(p))
-		} else {
-			fmt.Fprintf(&files, "  File %s\n", nsisString(p))
-		}
-	}
+	files := nsisFileCommands(stage, exe, installed)
 	icon := ""
 	if c.Icon != "" {
 		src, err := os.ReadFile(c.path(c.Icon))
@@ -152,7 +175,7 @@ func writeInstaller(c *Config, stage, work, exe, goarch string, installed []stri
 	if err != nil {
 		return "", err
 	}
-	script, err := installerScript(c, out, exe, files.String(), icon, signing)
+	script, err := installerScript(c, out, exe, files, icon, signing)
 	if err != nil {
 		return "", err
 	}
@@ -196,6 +219,7 @@ func installerScript(c *Config, out, exe, files, icon, signing string) (string, 
 	if err != nil {
 		return "", err
 	}
+	extractFailed := nsisString(c.windowsName() + " could not update all files because one or more files are in use. Quit " + c.windowsName() + ", then try again.")
 	return `Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -223,8 +247,31 @@ BrandingText " "
 Section
   Push "$INSTDIR"
   Call CloseApp
+  ; In silent mode (/S), NSIS skips locked files on File / File /r, sets the
+  ; error flag and keeps going: without ClearErrors + IfErrors, a partial
+  ; install (e.g. locked sidecar binary) would silently exit 0. SetOverwrite on
+  ; clears read-only attributes before overwriting (unlike SetOverwrite try),
+  ; and we retry with CloseApp and abort non-zero if any file still fails.
+  StrCpy $R0 0
+  mygo_extract_retry:
+  ClearErrors
+  SetOverwrite on
   SetOutPath "$INSTDIR"
 ` + files + `  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfErrors mygo_extract_err mygo_extract_ok
+  mygo_extract_err:
+  IntOp $R0 $R0 + 1
+  IntCmp $R0 3 mygo_extract_fail 0 mygo_extract_fail
+  Sleep 1000
+  Push "$INSTDIR"
+  Call CloseApp
+  Goto mygo_extract_retry
+  mygo_extract_fail:
+  MessageBox MB_OK|MB_ICONSTOP ` + extractFailed + ` /SD IDOK
+  SetErrorLevel 2
+  Quit
+  mygo_extract_ok:
+  SetOutPath "$INSTDIR"
 ` + nsisRenamedShortcuts(c) + `  CreateShortCut "$SMPROGRAMS\` + shortcut + `" "$INSTDIR\` + nsisEscape(exe) + `"
 ` + nsisUninstallEntry(c, uninstallKey, exe) + register + install + `SectionEnd
 
@@ -358,38 +405,193 @@ func nsisUninstallEntry(c *Config, uninstallKey, exe string) string {
 // their windows to close and, after 10 s, stops those still running, as an
 // app in the tray or menu bar keeps running without windows. With
 // $env:MYGO_APP_CHECK=1, it only tells whether any runs: exit code 2 when
-// one does. Exit code 1 is for processes that did not stop. It finds the
-// processes with CIM, which sees the paths of 64-bit processes from a
-// 32-bit PowerShell too.
+// one does. With $env:MYGO_APP_LOCK_CHECK=1 (install/update), it also waits
+// until existing executables/DLLs/native addons under the folder can be
+// opened exclusively for write, re-stopping any process that respawns, so
+// files are never partially overwritten. Exit code 1 is for processes that
+// did not stop or files that stayed locked; exit code 3 is when both CIM
+// and Get-Process failed to enumerate processes.
 const closeAppPS1 = `$ErrorActionPreference = 'SilentlyContinue'
-$dir = $env:MYGO_APP_DIR.TrimEnd('\') + '\'
+$rawDir = $env:MYGO_APP_DIR
+if (-not $rawDir) { exit 0 }
+$dirs = New-Object System.Collections.Generic.List[string]
+function Add-NormDir([string]$p) {
+	if (-not $p) { return }
+	$p = $p -replace '^\\\\\?\\', ''
+	$p = $p.Replace('/', '\').TrimEnd('\') + '\'
+	foreach ($d in $dirs) {
+		if ($d.Equals($p, [StringComparison]::OrdinalIgnoreCase)) { return }
+	}
+	[void]$dirs.Add($p)
+}
+Add-NormDir $rawDir
+try { Add-NormDir ([IO.Path]::GetFullPath($rawDir)) } catch {}
+try {
+	if (Test-Path -LiteralPath $rawDir) {
+		$item = Get-Item -LiteralPath $rawDir -ErrorAction Stop
+		Add-NormDir $item.FullName
+		foreach ($t in @($item.Target)) { Add-NormDir $t }
+		try {
+			$fso = New-Object -ComObject Scripting.FileSystemObject
+			$folder = $fso.GetFolder($rawDir)
+			Add-NormDir $folder.Path
+			Add-NormDir $folder.ShortPath
+		} catch {}
+	}
+} catch {}
 # Not the installer, which starts this.
-$installer = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
-function Get-AppProcess {
-	@(Get-CimInstance Win32_Process | Where-Object {
-		$_.ExecutablePath -and $_.ProcessId -ne $PID -and $_.ProcessId -ne $installer -and $_.ExecutablePath.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase)
-	} | ForEach-Object { Get-Process -Id $_.ProcessId })
+$installer = 0
+if ($env:MYGO_INSTALLER_PID) { [void][int]::TryParse($env:MYGO_INSTALLER_PID, [ref]$installer) }
+if ($installer -eq 0) {
+	try {
+		$selfProc = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
+		if ($selfProc) { $installer = [int]$selfProc.ParentProcessId }
+	} catch {}
 }
-$running = Get-AppProcess
-if ($running.Count -eq 0) { exit 0 }
-if ($env:MYGO_APP_CHECK -eq '1') { exit 2 }
-foreach ($p in $running) { [void]$p.CloseMainWindow() }
-$deadline = (Get-Date).AddSeconds(10)
-foreach ($p in $running) {
-	$left = [int]($deadline - (Get-Date)).TotalMilliseconds
-	if ($left -lt 0) { $left = 0 }
-	[void]$p.WaitForExit($left)
+function Test-InAppDir([string]$path) {
+	if (-not $path) { return $false }
+	$norm = ($path -replace '^\\\\\?\\', '').Replace('/', '\')
+	foreach ($d in $dirs) {
+		if ($norm.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+	}
+	return $false
 }
-$running = @(Get-AppProcess)
-if ($running.Count -eq 0) { exit 0 }
-$running | Stop-Process -Force
-$deadline = (Get-Date).AddSeconds(10)
-foreach ($p in $running) {
-	$left = [int]($deadline - (Get-Date)).TotalMilliseconds
-	if ($left -lt 0) { $left = 0 }
-	[void]$p.WaitForExit($left)
+function Get-AppProcessIds {
+	$seen = @{}
+	$queried = $false
+	try {
+		$cims = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+		$queried = $true
+		foreach ($c in $cims) {
+			$id = [int]$c.ProcessId
+			if ($id -ne $PID -and $id -ne $installer -and (Test-InAppDir $c.ExecutablePath)) {
+				$seen[$id] = $true
+			}
+		}
+	} catch {}
+	try {
+		$procs = @(Get-Process -ErrorAction Stop)
+		$queried = $true
+		foreach ($p in $procs) {
+			$id = [int]$p.Id
+			if ($id -eq $PID -or $id -eq $installer) { continue }
+			$path = $null
+			try { $path = $p.Path } catch {}
+			if (-not $path) { try { $path = $p.MainModule.FileName } catch {} }
+			if (Test-InAppDir $path) { $seen[$id] = $true }
+		}
+	} catch {}
+	if (-not $queried) { exit 3 }
+	return @($seen.Keys)
 }
-if (@(Get-AppProcess).Count -gt 0) { exit 1 }
+function Stop-AppProcesses([int[]]$ids, [int]$graceSec, [int]$forceSec) {
+	if ($ids.Count -eq 0) { return }
+	$procs = @()
+	foreach ($id in $ids) {
+		try {
+			$p = Get-Process -Id $id -ErrorAction Stop
+			[void]$p.CloseMainWindow()
+			$procs += $p
+		} catch {}
+	}
+	$deadline = (Get-Date).AddSeconds($graceSec)
+	foreach ($p in $procs) {
+		$left = [int]($deadline - (Get-Date)).TotalMilliseconds
+		if ($left -lt 0) { $left = 0 }
+		try { [void]$p.WaitForExit($left) } catch {}
+	}
+	$round = 0
+	$forceDeadline = (Get-Date).AddSeconds($forceSec)
+	while ((Get-Date) -lt $forceDeadline) {
+		$rem = @(Get-AppProcessIds)
+		if ($rem.Count -eq 0) { return }
+		foreach ($id in $rem) {
+			$killed = $false
+			try { Stop-Process -Id $id -Force -ErrorAction Stop; $killed = $true } catch {}
+			if (-not $killed -or $round -gt 0) {
+				try { & "$env:SystemRoot\System32\taskkill.exe" /F /PID $id 2>$null | Out-Null } catch {}
+			}
+		}
+		$round++
+		Start-Sleep -Milliseconds 250
+	}
+}
+function Test-FileLocked([string]$path) {
+	try {
+		if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReadOnly) -ne 0) { return $false }
+		# Match NSIS's CreateFile(GENERIC_WRITE, FILE_SHARE_READ): executing
+		# images and write-locked files fail, while Explorer/AV shared readers do not.
+		$s = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+		$s.Close()
+		return $false
+	} catch [IO.FileNotFoundException] {
+		return $false
+	} catch [IO.DirectoryNotFoundException] {
+		return $false
+	} catch {
+		return $true
+	}
+}
+$installerExe = ''
+if ($env:MYGO_INSTALLER_EXE) {
+	$installerExe = ($env:MYGO_INSTALLER_EXE -replace '^\\\\\?\\', '').Replace('/', '\')
+}
+function Get-LockedAppFiles {
+	if ($dirs.Count -eq 0) { return @() }
+	$root = $dirs[0].TrimEnd('\')
+	if (-not (Test-Path -LiteralPath $root)) { return @() }
+	$locked = @()
+	$stack = New-Object System.Collections.Generic.Stack[string]
+	$stack.Push($root)
+	while ($stack.Count -gt 0) {
+		$cur = $stack.Pop()
+		try {
+			foreach ($sub in [IO.Directory]::EnumerateDirectories($cur)) {
+				if (([IO.File]::GetAttributes($sub) -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+					$stack.Push($sub)
+				}
+			}
+		} catch {}
+		try {
+			foreach ($f in [IO.Directory]::EnumerateFiles($cur)) {
+				if ($installerExe -and $f.Equals($installerExe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+				$ext = [IO.Path]::GetExtension($f).ToLowerInvariant()
+				if ($ext -eq '.exe' -or $ext -eq '.dll' -or $ext -eq '.node') {
+					if (Test-FileLocked $f) { $locked += $f }
+				}
+			}
+		} catch {}
+	}
+	return @($locked)
+}
+$running = @(Get-AppProcessIds)
+if ($env:MYGO_APP_CHECK -eq '1') {
+	if ($running.Count -gt 0) { exit 2 }
+	exit 0
+}
+if ($running.Count -gt 0) {
+	Stop-AppProcesses $running 10 10
+}
+if (@(Get-AppProcessIds).Count -gt 0) { exit 1 }
+if ($env:MYGO_APP_LOCK_CHECK -eq '1') {
+	$lockDeadline = (Get-Date).AddSeconds(10)
+	$locked = @(Get-LockedAppFiles)
+	while ($locked.Count -gt 0) {
+		$rem = @(Get-AppProcessIds)
+		if ($rem.Count -gt 0) { Stop-AppProcesses $rem 2 5 }
+		if ((Get-Date) -ge $lockDeadline) { exit 1 }
+		Start-Sleep -Milliseconds 250
+		$still = @()
+		foreach ($p in $locked) {
+			if (Test-FileLocked $p) { $still += $p }
+		}
+		if ($still.Count -eq 0) {
+			$locked = @(Get-LockedAppFiles)
+		} else {
+			$locked = $still
+		}
+	}
+}
 exit 0
 `
 
@@ -415,6 +617,10 @@ func nsisCloseApp(c *Config) string {
 	stuck := nsisString(c.windowsName() + " is still running. Quit it, then try again.")
 	var out strings.Builder
 	for _, prefix := range []string{"", "un."} {
+		lockCheck := "1"
+		if prefix != "" {
+			lockCheck = ""
+		}
 		out.WriteString(`; Quits the app running from the folder on the stack.
 Function ` + prefix + `CloseApp
   Exch $0
@@ -427,22 +633,31 @@ Function ` + prefix + `CloseApp
   StrCpy $1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   IfFileExists $1 0 done
   InitPluginsDir
+  ClearErrors
   FileOpen $2 "$PLUGINSDIR\close-app.ps1" w
+  IfErrors fail
 ` + write.String() + `  FileClose $2
   System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_SCRIPT", t "$PLUGINSDIR\close-app.ps1")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_DIR", t r0)'
+  System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_LOCK_CHECK", t "` + lockCheck + `")'
+  System::Call 'Kernel32::GetCurrentProcessId() i .r2'
+  System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_INSTALLER_PID", t r2)'
+  System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_INSTALLER_EXE", t "$EXEPATH")'
   IfSilent close
   System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_CHECK", t "1")'
   nsExec::Exec ` + command + `
   Pop $2
   System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_CHECK", t "")'
-  StrCmp $2 "2" 0 done
+  StrCmp $2 "0" done
+  StrCmp $2 "2" 0 close
   MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION ` + running + ` IDOK close
   Abort
   close:
+  System::Call 'Kernel32::SetEnvironmentVariable(t "MYGO_APP_CHECK", t "")'
   nsExec::Exec ` + command + `
   Pop $2
-  StrCmp $2 "1" 0 done
+  StrCmp $2 "0" done
+  fail:
   MessageBox MB_OK|MB_ICONSTOP ` + stuck + ` /SD IDOK
   SetErrorLevel 2
   Quit

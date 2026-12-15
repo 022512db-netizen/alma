@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // The Go server (server-go's cmd/alma-server) is packaged as
@@ -34,6 +35,24 @@ func gs1Rel(goos string) string {
 	return "alma-server/go/alma-server"
 }
 
+// gs1Ldflags returns the linker flags for server-go's alma-server binary:
+// stripped symbols, the stamped release version in main.buildVersion (so
+// /api/health and desktop sidecar can detect a stale binary left behind by a
+// partial update), and macMinimumSystemVersion on macOS.
+func gs1Ldflags(goos, version string) string {
+	ldflags := "-s -w"
+	if v := strings.TrimSpace(version); v != "" && !strings.ContainsAny(v, " \t\r\n'\"") {
+		ldflags += " -X main.buildVersion=" + v
+	}
+	if goos == "darwin" {
+		// The app starts it, so it runs where the app does (m12): Go's
+		// linker otherwise writes its own floor (13.0), newer than
+		// LSMinimumSystemVersion, as mygo does for the app's executable.
+		ldflags += " -macos=" + macMinimumSystemVersion
+	}
+	return ldflags
+}
+
 // gs1Stage builds the Go server for the target into res (the target's
 // resources directory) and signs it on Windows.
 func (p *packer) gs1Stage(res string) error {
@@ -49,13 +68,7 @@ func (p *packer) gs1Stage(res string) error {
 	// The toolchain that built almapack (desktop-native's), not
 	// server-go's older go line: the -macos link flag is Go 1.27's.
 	env := []string{"GOOS=" + p.goos, "GOARCH=" + p.goarch, "CGO_ENABLED=0", "GOTOOLCHAIN=" + runtime.Version()}
-	ldflags := "-s -w"
-	if p.goos == "darwin" {
-		// The app starts it, so it runs where the app does (m12): Go's
-		// linker otherwise writes its own floor (13.0), newer than
-		// LSMinimumSystemVersion, as mygo does for the app's executable.
-		ldflags += " -macos=" + macMinimumSystemVersion
-	}
+	ldflags := gs1Ldflags(p.goos, p.version)
 	if err := command(src, env, "go", "build", "-trimpath", "-ldflags="+ldflags, "-o", out, "./cmd/alma-server"); err != nil {
 		return err
 	}

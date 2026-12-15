@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -159,12 +161,13 @@ func (b *partBuffer) all() iter.Seq[StreamPart] {
 // StreamTextResult is the result of StreamText. The call runs eagerly in
 // a background goroutine; every stream accessor replays from the start.
 type StreamTextResult struct {
-	ctx    context.Context
-	opts   StreamTextOptions
-	model  provider.LanguageModel
-	callID string
-	now    func() time.Time
-	genID  func() string
+	ctx       context.Context
+	opts      StreamTextOptions
+	model     provider.LanguageModel
+	stepModel provider.LanguageModel
+	callID    string
+	now       func() time.Time
+	genID     func() string
 
 	out  *partBuffer
 	done chan struct{}
@@ -177,29 +180,29 @@ type StreamTextResult struct {
 	textPM      provider.ProviderMetadata
 
 	// event processor state
-	content            []StreamPart
-	activeText         map[string]int
-	textGrowers        map[int]*textGrower
-	activeReasoning    map[string]int
-	recordedRequest    RequestMetadata
-	recordedWarnings   []provider.Warning
-	noOutputErr        error
-	steps              []*StepResult
-	totalUsage         *Usage
-	finishReason       string
-	rawFinishReason    string
-	currentStepMsgs    []ModelMessage
-	nextStepMsgs       []ModelMessage
-	hasNextStepMsgs    bool
-	requestMsgs        []ModelMessage
-	initialMessages    []ModelMessage
-	initialResponse    []ModelMessage
-	initialInstr       *Instructions
-	instructionsNext   *Instructions
-	stopConditions     []StopCondition
-	maxRetries         int
-	err                error
-	end                *EndEvent
+	content          []StreamPart
+	activeText       map[string]int
+	textGrowers      map[int]*textGrower
+	activeReasoning  map[string]int
+	recordedRequest  RequestMetadata
+	recordedWarnings []provider.Warning
+	noOutputErr      error
+	steps            []*StepResult
+	totalUsage       *Usage
+	finishReason     string
+	rawFinishReason  string
+	currentStepMsgs  []ModelMessage
+	nextStepMsgs     []ModelMessage
+	hasNextStepMsgs  bool
+	requestMsgs      []ModelMessage
+	initialMessages  []ModelMessage
+	initialResponse  []ModelMessage
+	initialInstr     *Instructions
+	instructionsNext *Instructions
+	stopConditions   []StopCondition
+	maxRetries       int
+	err              error
+	end              *EndEvent
 }
 
 // StreamText mirrors streamText.
@@ -347,8 +350,8 @@ func (r *StreamTextResult) closeStream() {
 		return
 	}
 	r.closed = true
+	defer r.out.close()
 	r.flush()
-	r.out.close()
 }
 
 func (r *StreamTextResult) outputTransform(p StreamPart) {
@@ -449,8 +452,16 @@ func (r *StreamTextResult) process(p StreamPart) {
 		}
 		resp.Messages = msgs
 		resp.hasMsgs = true
+		stepModel := r.stepModel
+		if stepModel == nil {
+			stepModel = r.model
+		}
+		var sm StepModel
+		if stepModel != nil {
+			sm = StepModel{Provider: stepModel.Provider(), ModelID: stepModel.ModelID()}
+		}
 		step := &StepResult{CallID: r.callID, StepNumber: len(r.steps),
-			Model:   StepModel{Provider: r.model.Provider(), ModelID: r.model.ModelID()},
+			Model:   sm,
 			Content: r.content, FinishReason: p.FinishReason, RawFinishReason: p.RawFinishReason,
 			Performance: p.Performance, Warnings: r.recordedWarnings, Request: req, Response: resp,
 			ProviderMetadata: p.ProviderMetadata}
@@ -520,7 +531,29 @@ func (r *StreamTextResult) flush() {
 
 func (r *StreamTextResult) run() {
 	defer close(r.done)
-	defer r.closeStream()
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("[ai.StreamText] recovered panic: %v\n%s", rec, debug.Stack())
+			panicErr := fmt.Errorf("streamText panic: %v", rec)
+			if !r.closed {
+				func() {
+					defer func() { _ = recover() }()
+					r.emit(StreamPart{Type: "error", Error: panicErr})
+				}()
+				func() {
+					defer func() { _ = recover() }()
+					r.closeStream()
+				}()
+				if !r.closed {
+					r.closed = true
+					r.out.close()
+				}
+			}
+			if r.err == nil || len(r.steps) == 0 {
+				r.err = panicErr
+			}
+		}
+	}()
 	r.process(StreamPart{Type: "start"})
 	sp, err := StandardizePrompt(r.opts.PromptOptions)
 	if err == nil {
@@ -532,6 +565,7 @@ func (r *StreamTextResult) run() {
 	if err != nil {
 		r.emit(StreamPart{Type: "error", Error: err})
 	}
+	r.closeStream()
 }
 
 func (r *StreamTextResult) callSettings() provider.CallOptions {
@@ -569,6 +603,7 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 	if ps.Model != nil {
 		stepModel = ps.Model
 	}
+	r.stepModel = stepModel
 	activeTools := r.opts.ActiveTools
 	if ps.ActiveTools != nil {
 		activeTools = ps.ActiveTools
@@ -618,6 +653,11 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 	}
 	r.requestMsgs = stepRequest.Messages
 
+	stepModelID := ""
+	if stepModel != nil {
+		stepModelID = stepModel.ModelID()
+	}
+
 	var (
 		stepToolCalls     []StreamPart
 		stepToolOutputs   []StreamPart
@@ -632,7 +672,7 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 		firstChunk        = true
 		perf              Performance
 		toolExecMs        = map[string]float64{}
-		stepResp          = ResponseMetadata{ID: r.genID(), Timestamp: r.now(), ModelID: r.model.ModelID()}
+		stepResp          = ResponseMetadata{ID: r.genID(), Timestamp: r.now(), ModelID: stepModelID}
 	)
 
 	stepTransform := func(c StreamPart) {
@@ -903,6 +943,9 @@ func (r *StreamTextResult) streamLanguageModelCall(model provider.LanguageModel,
 	res, err := model.DoStream(r.ctx, co)
 	if err != nil {
 		return nil, err
+	}
+	if res == nil {
+		return nil, fmt.Errorf("streamText: nil stream result")
 	}
 	return &modelCall{request: res.Request, response: res.Response,
 		stream: languageModelStreamParts(r.ctx, res.Stream, tools, r.opts.RepairToolCall, sp.Instructions, sp.Messages, r.now, callStart)}, nil

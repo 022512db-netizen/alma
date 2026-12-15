@@ -189,7 +189,8 @@ copy(path.dirname(webDist), path.join(resources, 'web'));
 // runs as its child. Pure Go (SQLite through WebAssembly): CGO_ENABLED=0.
 const goServer = path.join(stage, 'go', 'alma-server');
 fs.mkdirSync(path.dirname(goServer), { recursive: true });
-execFileSync('go', ['build', '-trimpath', '-ldflags=-s -w', '-o', goServer, './cmd/alma-server'], {
+const goLdflags = version && !/[\s'"]/.test(version) ? `-s -w -X main.buildVersion=${version}` : '-s -w';
+execFileSync('go', ['build', '-trimpath', `-ldflags=${goLdflags}`, '-o', goServer, './cmd/alma-server'], {
     cwd: path.join(root, 'server-go'),
     env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch === 'x64' ? 'amd64' : 'arm64' },
     stdio: 'inherit',

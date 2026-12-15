@@ -57,6 +57,12 @@ func fakeServer() {
 		if v := os.Getenv("SIDECAR_FAKE_VERSION"); v != "" {
 			payload["version"] = v
 		}
+		if gv := os.Getenv("SIDECAR_FAKE_GO_VERSION"); gv != "" {
+			payload["goVersion"] = gv
+		}
+		if os.Getenv("SIDECAR_FAKE_VERSION_MISMATCH") == "1" {
+			payload["versionMismatch"] = true
+		}
 		if ep := os.Getenv("SIDECAR_FAKE_EXEC"); ep != "" {
 			payload["execPath"] = ep
 		}
@@ -113,7 +119,8 @@ func TestResolveBundle(t *testing.T) {
 	os.MkdirAll(filepath.Dir(goServer), 0o755)
 	os.WriteFile(goServer, nil, 0o755)
 	l = resolveBundle(dir)
-	if l == nil || !l.Bundled || l.Name != goServer || len(l.Args) != 0 ||
+	if l == nil || !l.Bundled || !l.GoServer || l.BundleDir != dir || l.Name != goServer || len(l.Args) != 0 ||
+		l.NodeFallback == nil || l.NodeFallback.Name != node || l.NodeFallback.GoServer ||
 		!slices.Contains(l.Env, "ALMA_NODE_BIN="+node) || !slices.Contains(l.Env, "ALMA_NODE_SERVER="+filepath.Join(dir, "lib", "server.mjs")) ||
 		!slices.Contains(l.Env, "ALMA_APP_PATH="+dir) {
 		t.Fatalf("Go launch %+v", l)

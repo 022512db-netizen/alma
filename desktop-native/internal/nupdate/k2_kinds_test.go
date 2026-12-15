@@ -376,3 +376,42 @@ func TestK2NSISInstall(t *testing.T) {
 		return len(entries) == 1
 	})
 }
+
+func TestK2NSISHelperScript(t *testing.T) {
+	for _, want := range []string{
+		"Wait-Process -Id $procId",
+		"Get-CimInstance Win32_Process -ErrorAction Stop",
+		"Get-Process -ErrorAction Stop",
+		"Stop-Process -Id $id -Force",
+		"taskkill.exe",
+		`"/S /D=$target"`,
+		`$msg = if ($startErr) { $startErr } else { "installer exit code " + $code }`,
+		`Set-Content (Join-Path $work 'failed') $msg`,
+	} {
+		if !strings.Contains(k2NSISHelper, want) {
+			t.Errorf("k2NSISHelper missing %q", want)
+		}
+	}
+	// Draining remaining processes in $target must happen after the on-quit-only
+	// gate and before launching the NSIS installer.
+	idxGate := strings.Index(k2NSISHelper, "on-quit-only")
+	idxDrain := strings.Index(k2NSISHelper, "Get-TargetPids")
+	idxStart := strings.Index(k2NSISHelper, `Start-Process -FilePath $installer`)
+	if !(idxGate >= 0 && idxGate < idxDrain && idxDrain < idxStart) {
+		t.Fatalf("unexpected k2NSISHelper ordering: gate=%d drain=%d start=%d", idxGate, idxDrain, idxStart)
+	}
+	for _, bad := range []string{" && ", " || ", " ?? "} {
+		if strings.Contains(k2NSISHelper, bad) {
+			t.Errorf("k2NSISHelper contains non-PS5.1 token %q", bad)
+		}
+	}
+	if pwsh, err := exec.LookPath("pwsh"); err == nil {
+		path := filepath.Join(t.TempDir(), "install.ps1")
+		if err := os.WriteFile(path, []byte(k2NSISHelper), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(pwsh, "-NoProfile", "-Command", "$null = [scriptblock]::Create((Get-Content -Raw '"+path+"'))").CombinedOutput(); err != nil {
+			t.Fatalf("pwsh cannot parse k2NSISHelper: %v\n%s", err, out)
+		}
+	}
+}

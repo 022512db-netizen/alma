@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -764,10 +765,20 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	}
 	go func() {
 		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[turns] go turn %s thread %s: recovered panic in turn goroutine: %v\n%s", p.TurnID, p.ThreadID, rec, debug.Stack())
+			}
 			// G25: a Node-less turn's retry, while the failed attempt is
 			// still the runner's (a stop during the backoff finds it).
 			if t.localRetry != nil {
-				r.continueLocal(t)
+				func() {
+					defer func() {
+						if rec := recover(); rec != nil {
+							log.Printf("[turns] go turn %s thread %s: recovered panic in localRetry: %v\n%s", p.TurnID, p.ThreadID, rec, debug.Stack())
+						}
+					}()
+					r.continueLocal(t)
+				}()
 			}
 			r.mu.Lock()
 			delete(r.turns, p.TurnID)
@@ -779,7 +790,14 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 			// Lifecycle slice D1: the retry the finish handed Go, after the
 			// turn ended (its registry entry is Node's for the backoff).
 			if t.retryNext != nil {
-				r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr, t.wroteStep.Load())
+				func() {
+					defer func() {
+						if rec := recover(); rec != nil {
+							log.Printf("[turns] go turn %s thread %s: recovered panic in runRetry: %v\n%s", p.TurnID, p.ThreadID, rec, debug.Stack())
+						}
+					}()
+					r.runRetry(&p, t.retryState, t.retryNext, r.retryPush(&p), t.giveUpErr, t.wroteStep.Load())
+				}()
 			}
 		}()
 		t.run()
@@ -1257,7 +1275,7 @@ func (t *turn) run() {
 	})
 	defer stopMax()
 
-	outcome, terr := t.stream()
+	outcome, terr := t.streamSafe()
 	t.mu.Lock()
 	t.streamDone = true
 	t.mu.Unlock()
@@ -1380,6 +1398,20 @@ func (t *turn) run() {
 	}
 }
 
+// streamSafe runs t.stream and converts any unexpected panic into a TurnError
+// so t.run still finishes cleanly (clearing is_generating and broadcasting
+// generation_error) instead of crashing the whole alma-server process.
+func (t *turn) streamSafe() (outcome *nodebridge.TurnOutcome, terr *nodebridge.TurnError) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("[turns] go turn %s thread %s: recovered panic in stream: %v\n%s", t.p.TurnID, t.p.ThreadID, rec, debug.Stack())
+			outcome = nil
+			terr = &nodebridge.TurnError{Message: fmt.Sprintf("turn panic: %v", rec), Name: "Error"}
+		}
+	}()
+	return t.stream()
+}
+
 // stream is streamTurn's loop: it returns the outcome or the attempt's error.
 func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	p := t.p
@@ -1428,6 +1460,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	}
 	if err != nil {
 		return nil, &nodebridge.TurnError{Message: err.Error(), Name: "Error"}
+	}
+	if model == nil {
+		return nil, &nodebridge.TurnError{Message: "turn model is nil", Name: "Error"}
 	}
 	if p.AIModelInGo && acpHost == nil {
 		// go-bridge(turnaimodel): what prepare derived from the model it left to Go.

@@ -137,6 +137,9 @@ func GenerateText(ctx context.Context, opts GenerateTextOptions) (*GenerateTextR
 		if ps.Model != nil {
 			stepModel = ps.Model
 		}
+		if stepModel == nil {
+			return nil, fmt.Errorf("generateText: nil language model")
+		}
 		stepInstr := instructionsNext
 		if ps.Instructions != nil {
 			stepInstr = ps.Instructions
@@ -180,6 +183,9 @@ func GenerateText(ctx context.Context, opts GenerateTextOptions) (*GenerateTextR
 			func() (*provider.GenerateResult, error) { return stepModel.DoGenerate(ctx, co) })
 		if err != nil {
 			return nil, err
+		}
+		if res == nil {
+			return nil, fmt.Errorf("generateText: nil generate result")
 		}
 		responseTimeMs := float64(now().Sub(stepStart).Microseconds()) / 1000
 		resp := ResponseMetadata{ID: genID(), Timestamp: time.Now(), ModelID: stepModel.ModelID()}

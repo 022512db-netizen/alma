@@ -64,4 +64,39 @@ func TestGetDaemonAndVersion(t *testing.T) {
 			t.Fatalf("execPath = %v, want %q", body["execPath"], s.ExecPath)
 		}
 	})
+
+	t.Run("exposes goVersion and versionMismatch when stamped binary differs from bundle version", func(t *testing.T) {
+		s := &Service{
+			Ready:        func() bool { return true },
+			Version:      "0.4.2755",
+			BuildVersion: "0.4.2705",
+		}
+		w := httptest.NewRecorder()
+		if err := s.Get(w, httptest.NewRequest(http.MethodGet, "/api/health", nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("json: %v", err)
+		}
+		if body["version"] != "0.4.2755" || body["goVersion"] != "0.4.2705" || body["versionMismatch"] != true {
+			t.Fatalf("got %+v", body)
+		}
+
+		s.BuildVersion = "0.4.2755"
+		w2 := httptest.NewRecorder()
+		if err := s.Get(w2, httptest.NewRequest(http.MethodGet, "/api/health", nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		var body2 map[string]any
+		if err := json.Unmarshal(w2.Body.Bytes(), &body2); err != nil {
+			t.Fatalf("json: %v", err)
+		}
+		if body2["goVersion"] != "0.4.2755" {
+			t.Fatalf("goVersion = %v, want 0.4.2755", body2["goVersion"])
+		}
+		if _, exists := body2["versionMismatch"]; exists {
+			t.Fatalf("expected versionMismatch omitted when versions match, got %v", body2["versionMismatch"])
+		}
+	})
 }

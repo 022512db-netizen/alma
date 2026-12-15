@@ -503,6 +503,10 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		run.emit(jsjson.Obj("type", "fallback", "reason", err.Error()))
 		return
 	}
+	if model == nil {
+		run.emit(jsjson.Obj("type", "fallback", "reason", "subagent model is nil"))
+		return
+	}
 	// Every other tool runs in Node, inside executeAgent's contexts.
 	defs := make([]nodebridge.TurnTool, len(in.Tools))
 	for i, d := range in.Tools {

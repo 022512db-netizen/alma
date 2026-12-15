@@ -32,6 +32,11 @@ func TestParseArgsDaemon(t *testing.T) {
 	if o3.err || o3.daemon {
 		t.Fatalf("parseArgs(ALMA_DAEMON=0) = %+v", o3)
 	}
+
+	o4 := parseArgs([]string{"--build-version"})
+	if o4.err || o4.command != "build-version" {
+		t.Fatalf("parseArgs(--build-version) = %+v", o4)
+	}
 }
 
 func TestPrepareDaemonEnvLoadsKeyWithoutMutatingProcessEnv(t *testing.T) {

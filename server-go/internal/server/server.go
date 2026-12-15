@@ -188,12 +188,13 @@ import (
 
 // Config is what the server needs to run.
 type Config struct {
-	PublicPort int    // the port this server listens on
-	Routes     string // ALMA_GO_ROUTES (router.ParseGroups)
-	DataDir    string // where chat_threads.db lives
-	Daemon     bool   // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
-	ExecPath   string // resolved executable path, for daemon upgrade detection
-	Child      nodechild.Config
+	PublicPort   int    // the port this server listens on
+	Routes       string // ALMA_GO_ROUTES (router.ParseGroups)
+	DataDir      string // where chat_threads.db lives
+	Daemon       bool   // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
+	ExecPath     string // resolved executable path, for daemon upgrade detection
+	BuildVersion string // Go binary version stamped via -ldflags -X main.buildVersion
+	Child        nodechild.Config
 }
 
 // Server is the running Go server.
@@ -292,29 +293,29 @@ type Server struct {
 	legion        *legion.Service      // G160: legion on Go (with leads)
 
 	// G162: boards on Go (with herdr).
-	boards *board.Service
-	cuDriver   *computeruse.Driver  // G147: herdr open-url's windows, from the screen helper
-	pipStack   *pip.Service         // G164: the PiP stack (nil: Node's)
-	pipCU      *recorder.CUDaemon   // G164: the PiP pump's daemon client
-	screenLiveSt screenLiveState    // G201e2: the Go screen's lanes and daemon
-	remoteFS   *remotehosts.Daemons // Go's own remote daemons, for a Go turn's file tools in a remote workspace
-	goTurns    bool                 // Go streams chat turns (turnsChildEnv)
-	turns      *turns.Runner        // main chat turn runner (live stream snapshot overlay)
-	subagents  *turns.Runner        // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
-	compactor  *turns.Runner        // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
-	stopGate   *turns.Runner        // lifecycle C: Node's stop gate (turns.StopGatePath); nil while Node holds the finalize window
-	taskSweep  sync.Mutex           // G29: held while Go settles tasks.json before Node may start
-	taskMirror *tasks.Mirror        // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
-	analysis   *toolanalysis.Bridge // the turns' auto tool selection (toolanalysis.NodeBridgePath)
-	titles             *threadshttp.Service       // go-bridge(title): threadshttp.TitleSchedulePath
-	afterTurn          *afterturn.Service         // G5c: a Go turn's after-turn pipelines
-	toolGroupSummaries *toolgroupsummary.Service  // persisted human-readable step summaries (Alma + Herdr)
-	slugs              *threadshttp.Service       // turn begin S1: threadshttp.SlugPath
-	snapshots  bool                 // turn begin S2: threadshttp.SnapshotPath
-	worktrees  *threadshttp.Service // turn begin S3: threadshttp.WorktreePath
-	goals      *threadshttp.Service // go-bridge(goal): threadshttp.GoalNodePath
-	imageGen   *threadshttp.Service // go-bridge(imagegen): threadshttp.ImageGenPath
-	memories   *memories.Service    // the turns' memory retrieval too (memories.RetrievalPath)
+	boards             *board.Service
+	cuDriver           *computeruse.Driver       // G147: herdr open-url's windows, from the screen helper
+	pipStack           *pip.Service              // G164: the PiP stack (nil: Node's)
+	pipCU              *recorder.CUDaemon        // G164: the PiP pump's daemon client
+	screenLiveSt       screenLiveState           // G201e2: the Go screen's lanes and daemon
+	remoteFS           *remotehosts.Daemons      // Go's own remote daemons, for a Go turn's file tools in a remote workspace
+	goTurns            bool                      // Go streams chat turns (turnsChildEnv)
+	turns              *turns.Runner             // main chat turn runner (live stream snapshot overlay)
+	subagents          *turns.Runner             // runs built-in subagent loops (turns.SubagentRunPath); nil while Node does
+	compactor          *turns.Runner             // the manual compact route's compactContext (turns.CompactManualPath); nil while Node does
+	stopGate           *turns.Runner             // lifecycle C: Node's stop gate (turns.StopGatePath); nil while Node holds the finalize window
+	taskSweep          sync.Mutex                // G29: held while Go settles tasks.json before Node may start
+	taskMirror         *tasks.Mirror             // taskManager's records, pushed by Node (tasks.MirrorPath); read once Ready
+	analysis           *toolanalysis.Bridge      // the turns' auto tool selection (toolanalysis.NodeBridgePath)
+	titles             *threadshttp.Service      // go-bridge(title): threadshttp.TitleSchedulePath
+	afterTurn          *afterturn.Service        // G5c: a Go turn's after-turn pipelines
+	toolGroupSummaries *toolgroupsummary.Service // persisted human-readable step summaries (Alma + Herdr)
+	slugs              *threadshttp.Service      // turn begin S1: threadshttp.SlugPath
+	snapshots          bool                      // turn begin S2: threadshttp.SnapshotPath
+	worktrees          *threadshttp.Service      // turn begin S3: threadshttp.WorktreePath
+	goals              *threadshttp.Service      // go-bridge(goal): threadshttp.GoalNodePath
+	imageGen           *threadshttp.Service      // go-bridge(imagegen): threadshttp.ImageGenPath
+	memories           *memories.Service         // the turns' memory retrieval too (memories.RetrievalPath)
 
 	NativePower *nativepower.Service // G23: the power feed kept while Node was idle
 
@@ -606,10 +607,15 @@ func New(cfg Config) *Server {
 		Ready: health.Ready(s.Child.Ready, func() bool {
 			return s.early.Load() || (s.DB() != nil && s.nodeReadyOnce.Load())
 		}),
-		DataDir:  s.cfg.DataDir,
-		Daemon:   s.cfg.Daemon,
-		Version:  s.serverVersion(),
-		ExecPath: s.cfg.ExecPath,
+		DataDir:      s.cfg.DataDir,
+		Daemon:       s.cfg.Daemon,
+		Version:      s.serverVersion(),
+		BuildVersion: strings.TrimSpace(s.cfg.BuildVersion),
+		ExecPath:     s.cfg.ExecPath,
+	}
+	if s.Health.BuildVersion != "" && s.Health.Version != "" && s.Health.BuildVersion != s.Health.Version {
+		log.Printf("[alma-server] ERROR: Go server binary buildVersion=%q does not match bundle version=%q (exec=%q); partial or stale install detected",
+			s.Health.BuildVersion, s.Health.Version, s.cfg.ExecPath)
 	}
 	s.SettingsW = &wshub.Channel{
 		Name:      "settings",
@@ -1334,8 +1340,8 @@ func New(cfg Config) *Server {
 	s.Archive.Register(r)
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
-	speechtext.Register(r)                                                                                                                                 // B56
-	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r)     // G191
+	speechtext.Register(r)                                                                                                                             // B56
+	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
 	(&promptopt.Service{
 		DB:  s.DB,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},

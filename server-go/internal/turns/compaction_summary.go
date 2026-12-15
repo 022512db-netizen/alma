@@ -2,6 +2,7 @@ package turns
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math"
 	"os"
@@ -46,6 +47,9 @@ func (t *turn) compactionSummarizer(sink SSEDebugSink) compactSummarizer {
 		if err != nil {
 			return "", err
 		}
+		if m == nil {
+			return "", errors.New("compaction summary model is nil")
+		}
 		threadID := p.ThreadID
 		ctx = withSummaryOutputCap(ctx, p.MaxOutputTokens)
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", p.ProviderID+":"+p.ModelID, &threadID), req)
@@ -68,6 +72,9 @@ func (t *turn) nodeLessSummarizer() compactSummarizer {
 		m, err := r.summaryModelFor(threadID, sm)
 		if err != nil {
 			return "", err
+		}
+		if m == nil {
+			return "", errors.New("compaction summary model is nil")
 		}
 		tid := threadID
 		return generateSummaryText(ctx, r.UsageTracking(m, "tool", sm.ProviderID+":"+sm.ModelID, &tid), req)

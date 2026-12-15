@@ -20,12 +20,14 @@ import (
 // distinguish foreign users' servers, app-owned servers, and managed
 // background daemons (plus version/binary identity for auto-updates).
 type HealthInfo struct {
-	Status   string `json:"status"`
-	UID      *int   `json:"uid,omitempty"`
-	Daemon   bool   `json:"daemon,omitempty"`
-	Version  string `json:"version,omitempty"`
-	DataDir  string `json:"dataDir,omitempty"`
-	ExecPath string `json:"execPath,omitempty"`
+	Status          string `json:"status"`
+	UID             *int   `json:"uid,omitempty"`
+	Daemon          bool   `json:"daemon,omitempty"`
+	Version         string `json:"version,omitempty"`
+	GoVersion       string `json:"goVersion,omitempty"`
+	VersionMismatch bool   `json:"versionMismatch,omitempty"`
+	DataDir         string `json:"dataDir,omitempty"`
+	ExecPath        string `json:"execPath,omitempty"`
 }
 
 func (h HealthInfo) isForeignUser() bool {
@@ -119,7 +121,7 @@ func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (att
 		// terminating it. If the desktop app was updated to a newer bundle,
 		// upgrade the service definition and restart the daemon cleanly first.
 		if finalH, ok := fa6MaybeUpgradeDaemon(ctx, base, port, h, opts); ok {
-			log.Printf("backend: attaching to background daemon on port %d (version %q)", port, finalH.Version)
+			log.Printf("backend: attaching to background daemon on port %d (version %q, goVersion %q)", port, finalH.Version, finalH.GoVersion)
 			return true, true
 		}
 		return false, false
@@ -131,6 +133,9 @@ func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (att
 	}
 	pid := fa6ListenerPid(port)
 	if pid <= 0 || pid == os.Getpid() {
+		if healthy {
+			logAttachedVersionMismatch(port, h, opts)
+		}
 		return healthy, false
 	}
 	cmd := fa6Command(pid)
@@ -156,8 +161,21 @@ func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (att
 	}
 	if !healthy {
 		log.Printf("backend: port %d is held by pid %d, which does not answer (%s)", port, pid, cmd)
+	} else {
+		logAttachedVersionMismatch(port, h, opts)
 	}
 	return healthy, false
+}
+
+func logAttachedVersionMismatch(port int, h HealthInfo, opts Options) {
+	want := strings.TrimSpace(opts.AppVersion)
+	mismatch := h.VersionMismatch ||
+		(want != "" && h.GoVersion != "" && h.GoVersion != want) ||
+		(want != "" && h.Version != "" && h.Version != want)
+	if mismatch {
+		log.Printf("backend: ERROR: attaching to server on port %d with version mismatch (app=%q, version=%q, goVersion=%q, versionMismatch=%v)",
+			port, want, h.Version, h.GoVersion, h.VersionMismatch)
+	}
 }
 
 func fa6SamePath(a, b string) bool {
@@ -178,7 +196,13 @@ func fa6DaemonNeedsUpgrade(h HealthInfo, info daemon.Info, spec daemon.Spec, opt
 	if wantVer == "" {
 		wantVer = strings.TrimSpace(spec.Env["ALMA_VERSION"])
 	}
+	if h.VersionMismatch {
+		return true
+	}
 	if wantVer != "" && h.Version != "" && h.Version != wantVer {
+		return true
+	}
+	if wantVer != "" && h.GoVersion != "" && h.GoVersion != wantVer {
 		return true
 	}
 	if spec.Program != "" && h.ExecPath != "" && !fa6SamePath(h.ExecPath, spec.Program) {
@@ -215,8 +239,8 @@ func fa6MaybeUpgradeDaemon(ctx context.Context, base string, port int, h HealthI
 	if wantVer == "" {
 		wantVer = strings.TrimSpace(spec.Env["ALMA_VERSION"])
 	}
-	log.Printf("backend: background daemon on port %d is stale (running version=%q exec=%q, bundle version=%q exec=%q); updating service and restarting",
-		port, h.Version, h.ExecPath, wantVer, spec.Program)
+	log.Printf("backend: background daemon on port %d is stale (running version=%q goVersion=%q mismatch=%v exec=%q, bundle version=%q exec=%q); updating service and restarting",
+		port, h.Version, h.GoVersion, h.VersionMismatch, h.ExecPath, wantVer, spec.Program)
 	if err := fa6Daemon.install(spec); err != nil {
 		log.Printf("backend: background daemon upgrade failed: %v", err)
 		return ProbeHealth(ctx, base)

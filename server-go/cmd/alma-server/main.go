@@ -44,6 +44,11 @@ import (
 
 const defaultPort = 23001
 
+// buildVersion is stamped at release build time via
+// -ldflags "-X main.buildVersion=<version>" (almapack gs1_goserver.go and
+// scripts/build-server-package.ts). Empty in local/dev builds.
+var buildVersion = ""
+
 var commands = map[string]bool{"serve": true, "pair": true, "unpair": true, "status": true, "chat": true, "update": true, "help": true, "version": true}
 
 type options struct {
@@ -96,6 +101,9 @@ func parseArgs(argv []string) options {
 			return o
 		case "-v", "--version":
 			o.command = "version"
+			return o
+		case "--build-version":
+			o.command = "build-version"
 			return o
 		case "-p", "--port":
 			v, _ := value()
@@ -313,6 +321,14 @@ func resolvedExecPath() string {
 func main() {
 	argv := os.Args[1:]
 	o := parseArgs(argv)
+	if !o.err && o.command == "build-version" {
+		if v := strings.TrimSpace(buildVersion); v != "" {
+			fmt.Println(v)
+		} else {
+			fmt.Println("dev")
+		}
+		return
+	}
 	if o.err || o.command != "serve" {
 		execNode(argv)
 	}
@@ -350,11 +366,12 @@ func main() {
 	fixed, _ := strconv.Atoi(os.Getenv("ALMA_NODE_PORT"))
 
 	srv := server.New(server.Config{
-		PublicPort: port,
-		Routes:     os.Getenv("ALMA_GO_ROUTES"),
-		DataDir:    dataDir,
-		Daemon:     o.daemon,
-		ExecPath:   resolvedExecPath(),
+		PublicPort:   port,
+		Routes:       os.Getenv("ALMA_GO_ROUTES"),
+		DataDir:      dataDir,
+		Daemon:       o.daemon,
+		ExecPath:     resolvedExecPath(),
+		BuildVersion: strings.TrimSpace(buildVersion),
 		Child: nodechild.Config{
 			Node:   nodeBin(),
 			Script: nodeScript(),
@@ -378,7 +395,11 @@ func main() {
 			owned = append(owned, "WS "+r.Path)
 		}
 	}
-	log.Printf("[alma-server] Go server on http://127.0.0.1:%d; Go routes: %d (%s); the rest goes to Node", port, len(owned), strings.Join(owned, ", "))
+	if bv := strings.TrimSpace(buildVersion); bv != "" {
+		log.Printf("[alma-server] Go server on http://127.0.0.1:%d (build %s); Go routes: %d (%s); the rest goes to Node", port, bv, len(owned), strings.Join(owned, ", "))
+	} else {
+		log.Printf("[alma-server] Go server on http://127.0.0.1:%d; Go routes: %d (%s); the rest goes to Node", port, len(owned), strings.Join(owned, ", "))
+	}
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()

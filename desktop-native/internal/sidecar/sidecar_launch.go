@@ -41,6 +41,13 @@ type Launch struct {
 	Env []string
 	// Bundled is true for the server packaged inside the app.
 	Bundled bool
+	// BundleDir is the alma-server bundle root when Bundled is true.
+	BundleDir string
+	// GoServer is true when Name is the bundled go/alma-server binary.
+	GoServer bool
+	// NodeFallback launches the bundle's runtime/node + lib/server.mjs directly
+	// if the bundled Go server binary is detected to be stale/mismatched.
+	NodeFallback *Launch
 	// Source says where Launch came from, for logs and --self-test.
 	Source string
 }
@@ -127,17 +134,18 @@ func resolveBundle(dir string) *Launch {
 			// caltool/CalTool.app (calendarDateSources.ts) and dev fallbacks.
 			"ALMA_APP_PATH=" + dir,
 		}
+		nodeLaunch := &Launch{Name: node, Args: []string{server}, Env: env, Bundled: true, BundleDir: dir, Source: "bundle: " + dir}
 		// The Go server (server-go's alma-server) answers in front of Node
 		// and runs it as its child; ALMA_GO_SERVER=0 starts Node alone.
 		if goServer := GoServerPath(dir); goServer != "" && os.Getenv("ALMA_GO_SERVER") != "0" {
-			env = append(env, "ALMA_NODE_BIN="+node, "ALMA_NODE_SERVER="+server)
-			return &Launch{Name: goServer, Env: env, Bundled: true, Source: "bundle (Go): " + dir}
+			goEnv := append(append([]string(nil), env...), "ALMA_NODE_BIN="+node, "ALMA_NODE_SERVER="+server)
+			return &Launch{Name: goServer, Env: goEnv, Bundled: true, BundleDir: dir, GoServer: true, NodeFallback: nodeLaunch, Source: "bundle (Go): " + dir}
 		}
-		return &Launch{Name: node, Args: []string{server}, Env: env, Bundled: true, Source: "bundle: " + dir}
+		return nodeLaunch
 	}
 	for _, name := range []string{"alma-server", "alma-server.cmd"} {
 		if p := filepath.Join(dir, "bin", name); isFile(p) {
-			return &Launch{Name: p, Bundled: true, Source: "bundle: " + p}
+			return &Launch{Name: p, Bundled: true, BundleDir: dir, Source: "bundle: " + p}
 		}
 	}
 	return nil
@@ -152,6 +160,29 @@ func GoServerPath(dir string) string {
 	}
 	if isFile(p) {
 		return p
+	}
+	return ""
+}
+
+// ServerScriptVersion reads lib/server.mjs's "// alma-version: X.Y.Z" header
+// from a bundle directory, or "" if absent.
+func ServerScriptVersion(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	f, err := os.Open(filepath.Join(dir, "lib", "server.mjs"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	buf := make([]byte, 1024)
+	n, _ := io.ReadFull(f, buf)
+	for _, line := range strings.SplitN(string(buf[:n]), "\n", 8) {
+		if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "// alma-version: "); ok {
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
 	}
 	return ""
 }
@@ -175,17 +206,5 @@ func BundleVersion(dir string) string {
 			return first
 		}
 	}
-	if f, err := os.Open(filepath.Join(dir, "lib", "server.mjs")); err == nil {
-		defer f.Close()
-		buf := make([]byte, 1024)
-		n, _ := io.ReadFull(f, buf)
-		for _, line := range strings.SplitN(string(buf[:n]), "\n", 8) {
-			if v, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), "// alma-version: "); ok {
-				if v = strings.TrimSpace(v); v != "" {
-					return v
-				}
-			}
-		}
-	}
-	return ""
+	return ServerScriptVersion(dir)
 }

@@ -8,7 +8,8 @@ import (
 
 // serverVersion resolves the Alma server version for /api/health:
 // ALMA_VERSION first, then server.mjs's "// alma-version: X" header, then
-// almapack's VERSION file ("alma-server X") beside the bundle.
+// almapack's VERSION file ("alma-server X") beside the bundle, and finally
+// the binary's stamped BuildVersion.
 func (s *Server) serverVersion() string {
 	if v := strings.TrimSpace(s.nodeGetenv("ALMA_VERSION")); v != "" {
 		return v
@@ -17,6 +18,9 @@ func (s *Server) serverVersion() string {
 		return v
 	}
 	if v := versionFileVersion(s.nodeGetenv("ALMA_APP_PATH"), s.nodeScript); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(s.cfg.BuildVersion); v != "" {
 		return v
 	}
 	return ""

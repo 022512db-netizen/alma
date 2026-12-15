@@ -67,18 +67,27 @@ func (s *Server) fa6ExitErr() error {
 
 // fa6Stop ends the process; s.mu is held.
 func (s *Server) fa6Stop() {
+	cmd := s.cmd
 	done := s.fa6.done
-	if s.fa6.job != 0 {
-		fa6TerminateJob(s.fa6.job)
-	} else if err := s.cmd.Process.Signal(os.Interrupt); err != nil {
-		_ = s.cmd.Process.Kill()
+	job := s.fa6.job
+	s.cmd = nil
+	s.fa6.job = 0
+	s.fa6.done = nil
+	if job != 0 {
+		fa6TerminateJob(job)
+	} else if cmd != nil && cmd.Process != nil {
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			_ = cmd.Process.Kill()
+		}
 	}
 	if done != nil {
 		s.mu.Unlock() // the wait goroutine records the exit under s.mu
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
-			_ = s.cmd.Process.Kill()
+			if cmd != nil && cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
@@ -86,8 +95,7 @@ func (s *Server) fa6Stop() {
 		}
 		s.mu.Lock()
 	}
-	fa6CloseJob(s.fa6.job)
-	s.fa6.job = 0
+	fa6CloseJob(job)
 	fa6RemovePid(s.Port)
 }
 

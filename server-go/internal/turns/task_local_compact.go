@@ -10,6 +10,7 @@ package turns
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"math"
 	"strconv"
@@ -298,6 +299,9 @@ func (b localTaskSide) subagentSummarizer(in *SubagentRequest) subagentSummarize
 		m, err := r.subagentModel(in)
 		if err != nil {
 			return "", err
+		}
+		if m == nil {
+			return "", errors.New("subagent compaction summary model is nil")
 		}
 		if r.UsageTracking != nil {
 			threadID := in.ThreadID
