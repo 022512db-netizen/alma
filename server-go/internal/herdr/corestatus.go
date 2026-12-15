@@ -112,7 +112,7 @@ func (s *CoreStatus) NoticeTitles(terminals []*jsonx.Object) {
 		}
 		a := addressOf(t)
 		here[a] = true
-		if before, had := s.titles[a]; had && TitleProgramChanged(before, title) && IsShellTerminal(t) {
+		if before, had := s.titles[a]; had && TitleProgramChanged(before, title) && IsShellTerminal(t) && liveLocal(t) {
 			changed = true
 		}
 		s.titles[a] = title
@@ -178,7 +178,7 @@ func (s *CoreStatus) DropLeftStatus(terminals []*jsonx.Object) {
 		if !IsShellTerminal(t) || !jsonx.Truthy(fgPid) || (jsonx.Truthy(t.Val("pid")) && fgPid != t.Val("pid")) {
 			continue
 		}
-		if s.Deps.Windows {
+		if s.Deps.Windows && liveLocal(t) {
 			ask = true
 			if s.Deps.Claude.shellKeepsAgent(t) {
 				continue

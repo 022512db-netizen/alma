@@ -147,7 +147,7 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 		})
 	}
 	var askDirs func()
-	if opts.ClaudeConfigDirs == nil {
+	if opts.ClaudeConfigDirs == nil && !opts.Windows {
 		askDirs = func() {
 			s.async(func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -257,30 +257,46 @@ func (s *CoreSource) readScreen(address string, answer func(address, text string
 // `t as a tab only there.
 const windowsPS = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { \"{0}`t{1}`t{2}`t{3}\" -f $_.ProcessId, $_.ParentProcessId, $(if ($_.CreationDate) { [DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds() } else { 0 }), $_.CommandLine }"
 
-// ListProcesses is listProcesses: the processes running, from ps (from
-// PowerShell on Windows).
+// ListProcesses is listProcesses: the processes running, from native Win32
+// APIs on Windows (proclist_windows.go) and ps elsewhere.
 func ListProcesses(windows bool, now float64) (*Processes, error) {
-	timeout := 3 * time.Second
 	if windows {
-		timeout = 10 * time.Second
+		return listWindowsProcesses(nil)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	var cmd *exec.Cmd
-	if windows {
-		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", windowsPS)
-	} else {
-		cmd = exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=")
-	}
+	cmd := exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=")
 	procAttr(cmd, false)
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {
 		return nil, err
 	}
-	if windows {
-		return ParseWindowsProcesses(string(out)), nil
-	}
 	return ParsePs(string(out), now), nil
+}
+
+// localTerminalRoots returns the live local terminal root PIDs (both shell
+// and foreground PIDs) so periodic Windows process snapshots only open handles
+// for Herdr terminals and their descendants.
+func (s *CoreSource) localTerminalRoots() map[int]bool {
+	s.mu.Lock()
+	local := s.localTerminals
+	s.mu.Unlock()
+	if len(local) == 0 {
+		return nil
+	}
+	roots := make(map[int]bool, len(local)*2)
+	for _, t := range local {
+		if p := fgPid(t); p > 0 {
+			roots[p] = true
+		}
+		if f, ok := numAt(t, "pid"); ok && int(f) > 0 {
+			roots[int(f)] = true
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	return roots
 }
 
 // hcExec runs a shell line on another machine through hc's machine.exec.

@@ -405,22 +405,15 @@ func (s *CoreSessions) askStart(pid float64) {
 }
 
 // AskPiStart asks how long process pid has run: `ps -o etime=`, or
-// PowerShell's milliseconds on Windows. failed is the command's failing.
+// native Win32 GetProcessTimes milliseconds on Windows. failed is the call failing.
 func AskPiStart(windows bool, pid float64) (out string, failed bool) {
+	if windows {
+		return askWindowsPiStart(pid)
+	}
 	p := jsonx.FormatNumber(pid)
-	timeout := 2 * time.Second
-	if windows {
-		timeout = 10 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	var cmd *exec.Cmd
-	if windows {
-		script := "[int64]((Get-Date) - (Get-Process -Id " + p + " -ErrorAction Stop).StartTime).TotalMilliseconds"
-		cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	} else {
-		cmd = exec.CommandContext(ctx, "ps", "-o", "etime=", "-p", p)
-	}
+	cmd := exec.CommandContext(ctx, "ps", "-o", "etime=", "-p", p)
 	procAttr(cmd, false)
 	b, err := cmd.Output()
 	return string(b), err != nil

@@ -1214,6 +1214,89 @@ describe('HerdrCoreSource', () => {
             await new Promise(r => setTimeout(r, 200));
             expect(await agentOf()).toBe('claude');
         });
+
+        it('skips process polling on Windows when no live local terminals exist and backs off unchanged bare idle shells (Discord: minori)', async () => {
+            let now = 1_000_000_000_000;
+            const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+            let procAsks = 0;
+            const procs = new Map<number, ProcessInfo>([[500, { ppid: 1, start: now - 10_000, command: 'pwsh.exe', argv: ['pwsh.exe'] }]]);
+            try {
+                source = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+                    home: dir,
+                    appSocket: path.join(dir, 'app.sock'),
+                    claudeConfigDirs: () => [],
+                    processes: async () => {
+                        procAsks++;
+                        return new Map(procs);
+                    },
+                    platform: 'win32',
+                });
+
+                // Remote/WSL and exited terminals never trigger local Windows process enumeration.
+                core.terminals.set(
+                    'wsl-ubuntu/t1',
+                    term('wsl-ubuntu/t1', {
+                        labels: { 'herdr.space': 'sp1' },
+                        pid: 10,
+                        title: 'bash',
+                        foreground: { pid: 10, name: 'bash', argv: ['bash'], cwd: '/home/u' },
+                        status: { app: 'claude', state: 'done' },
+                    })
+                );
+                core.terminals.set(
+                    't0',
+                    term('t0', {
+                        state: 'exited',
+                        pid: 20,
+                        title: 'pwsh',
+                        foreground: { pid: 20, name: 'pwsh.exe', argv: ['pwsh.exe'], cwd: 'C:\\w' },
+                        status: { app: 'codex', state: 'done' },
+                    })
+                );
+                await source.snapshot();
+                expect(procAsks).toBe(0);
+
+                // Changing a remote terminal's title does not poll local Windows processes.
+                core.terminals.get('wsl-ubuntu/t1')!.title = 'vim';
+                now += 6_000;
+                await source.snapshot();
+                expect(procAsks).toBe(0);
+
+                // A bare idle local Windows shell polls once, then backs off to 30s (no 6s polling).
+                core.terminals.clear();
+                core.terminals.set(
+                    't1',
+                    term('t1', {
+                        pid: 500,
+                        title: 'pwsh',
+                        foreground: { pid: 500, name: 'pwsh.exe', argv: ['pwsh.exe'], cwd: 'C:\\w' },
+                    })
+                );
+                now = 1_000_000_010_000;
+                await source.snapshot();
+                expect(procAsks).toBe(1);
+                // Flush the async process list resolution so processes.size > 0.
+                await new Promise(r => setImmediate(r));
+
+                for (let dt = 2_000; dt <= 28_000; dt += 2_000) {
+                    now = 1_000_000_010_000 + dt;
+                    await source.snapshot();
+                    expect(procAsks).toBe(1);
+                }
+
+                now = 1_000_000_040_000;
+                await source.snapshot();
+                expect(procAsks).toBe(2);
+
+                // A title change wakes immediately (750ms force throttle).
+                now = 1_000_000_042_000;
+                core.terminals.get('t1')!.title = 'Claude Code';
+                await source.snapshot();
+                expect(procAsks).toBe(3);
+            } finally {
+                nowSpy.mockRestore();
+            }
+        });
     });
 
     it('reads Windows command lines and process lists', () => {

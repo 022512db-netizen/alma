@@ -463,6 +463,7 @@ export class HerdrCoreSource {
     private processesAsked = 0;
     private processesLoading: Promise<void> | null = null;
     private processesInFlight = false;
+    private lastIdleShells = '';
     /** The config folders of the Claude processes running, from the last look. */
     private processClaudeDirs: string[] = [];
     private processDirsAsked = 0;
@@ -1067,7 +1068,23 @@ export class HerdrCoreSource {
         const claudes = liveTerminals.filter(t => this.agentOf(t) === 'claude');
         const missing = claudes.filter(t => !this.claudeSession(t.foreground?.pid ?? t.pid ?? 0));
         for (const address of this.lastFound.keys()) if (!missing.some(t => t.address === address)) this.lastFound.delete(address);
-        if (missing.length || unknown) this.refreshProcesses();
+        if (missing.length || unknown) {
+            let idle = false;
+            if (this.shellHidesChildren && missing.length === 0 && this.processes.size > 0) {
+                const key = this.bareIdleShellKey(liveTerminals);
+                if (key !== null) {
+                    idle = key === this.lastIdleShells;
+                    this.lastIdleShells = key;
+                } else {
+                    this.lastIdleShells = '';
+                }
+            } else {
+                this.lastIdleShells = '';
+            }
+            this.refreshProcesses(false, idle);
+        } else {
+            this.lastIdleShells = '';
+        }
         if (missing.length === 0) return;
         const direct = new Set(claudes.map(t => this.claudeSession(t.foreground?.pid ?? t.pid ?? 0)?.id).filter(Boolean));
         const liveFiles = this.liveClaudes();
@@ -1265,15 +1282,33 @@ export class HerdrCoreSource {
     }
 
     /**
+     * Stable fingerprint when every live local terminal is an idle bare
+     * Windows shell (no status and no agent detected under it in the last
+     * process snapshot).
+     */
+    private bareIdleShellKey(liveTerminals: CoreTerminal[]): string | null {
+        if (liveTerminals.length === 0) return null;
+        const parts: string[] = [];
+        for (const t of liveTerminals) {
+            if (!isShell(t) || coreAgentOf(t) || this.agentUnderShell(t)) return null;
+            if (t.status?.state || t.status?.app) return null;
+            parts.push(`${t.address}:${t.foreground?.pid ?? t.pid ?? 0}`);
+        }
+        parts.sort();
+        return parts.join('|');
+    }
+
+    /**
      * Who started whom, when, and with what (`ps`), and the Claude config
      * folders in use, asked for in the background and used from the next
      * snapshot on: only while some terminal's agent or Claude session is
      * unknown, at most every few seconds.
      */
-    private refreshProcesses(force = false): Promise<void> {
+    private refreshProcesses(force = false, idle = false): Promise<void> {
         const now = Date.now();
-        // Windows' process list takes a PowerShell, so it is asked for less often.
-        const every = force ? 750 : this.shellHidesChildren ? 5_000 : 3_000;
+        // Windows' process list takes a PowerShell, so it is asked for less often;
+        // unchanged bare idle shells back off further until a title or shell changes.
+        const every = force ? 750 : idle ? 30_000 : this.shellHidesChildren ? 5_000 : 3_000;
         if (this.processesAsked > now - every) return this.processesLoading ?? Promise.resolve();
         // One list at a time: on Windows a list takes a PowerShell a second
         // or more, longer than a title's forced ask waits (750ms), so they
@@ -1295,7 +1330,7 @@ export class HerdrCoreSource {
             .finally(() => {
                 this.processesInFlight = false;
             });
-        if (!this.options.claudeConfigDirs && this.processDirsAsked < now - 30_000) {
+        if (!this.options.claudeConfigDirs && !this.shellHidesChildren && this.processDirsAsked < now - 30_000) {
             this.processDirsAsked = now;
             claudeProcessConfigDirsAsync().then(dirs => (this.processClaudeDirs = dirs));
         }
@@ -1738,7 +1773,8 @@ export class HerdrCoreSource {
         for (const t of terminals) {
             const title = t.title ?? '';
             const before = this.titles.get(t.address);
-            if (before !== undefined && titleProgramChanged(before, title) && isShell(t)) changed = true;
+            const isLiveLocal = (t.state === 'live' || t.state === undefined) && !machineOf(t.address);
+            if (before !== undefined && titleProgramChanged(before, title) && isShell(t) && isLiveLocal) changed = true;
             this.titles.set(t.address, title);
         }
         for (const a of this.titles.keys()) if (!terminals.some(t => t.address === a)) this.titles.delete(a);
@@ -1757,7 +1793,7 @@ export class HerdrCoreSource {
         for (const t of terminals) {
             if (!t.status?.state && !t.status?.app) continue;
             if (!isShell(t) || !t.foreground?.pid || (t.pid && t.foreground.pid !== t.pid)) continue;
-            if (this.shellHidesChildren) {
+            if (this.shellHidesChildren && (t.state === 'live' || t.state === undefined) && !machineOf(t.address)) {
                 ask = true;
                 if (!this.processes.size || this.agentUnderShell(t)) continue;
             }

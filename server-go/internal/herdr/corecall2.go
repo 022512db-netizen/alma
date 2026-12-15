@@ -69,23 +69,10 @@ func (s *CoreSource) sleep(ms int) {
 // askProcesses is the process list asked for (refreshProcesses' list()),
 // in the background, or by awaitProcesses' caller.
 func (s *CoreSource) askProcesses() {
-	list := s.opts.Processes
-	if list == nil {
-		list = func() (*Processes, error) { return ListProcesses(s.opts.Windows, s.now()) }
-	}
-	done := make(chan struct{})
-	run := func() {
-		defer close(done)
-		if p, err := list(); err == nil {
-			s.Claude.SetProcesses(p)
-		}
-	}
 	l := &s.procs
 	l.mu.Lock()
-	// One list at a time: on Windows a list takes a PowerShell a second or
-	// more, longer than a title's forced ask waits (750ms), so they piled
-	// up while an agent's spinner turned (X: @soidasoidakenvx). One under
-	// way stands for this ask; awaitProcesses waits for it.
+	// One list at a time: an ask already under way stands for this one, and
+	// awaitProcesses waits for it.
 	if l.loading != nil {
 		select {
 		case <-l.loading:
@@ -94,8 +81,30 @@ func (s *CoreSource) askProcesses() {
 			return
 		}
 	}
+	inline := l.inline
+	list := s.opts.Processes
+	if list == nil {
+		if s.opts.Windows {
+			list = func() (*Processes, error) {
+				var roots map[int]bool
+				if !inline {
+					roots = s.localTerminalRoots()
+				}
+				return listWindowsProcesses(roots)
+			}
+		} else {
+			list = func() (*Processes, error) { return ListProcesses(false, s.now()) }
+		}
+	}
+	done := make(chan struct{})
+	run := func() {
+		defer close(done)
+		if p, err := list(); err == nil {
+			s.Claude.SetProcesses(p)
+		}
+	}
 	l.loading = done
-	if l.inline {
+	if inline {
 		l.pending = run
 		l.mu.Unlock()
 		return

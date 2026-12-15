@@ -150,6 +150,7 @@ type CoreClaude struct {
 	processesAsked  float64
 	processDirs     []string
 	processDirsAsks float64
+	lastIdleShells  string
 }
 
 // NewCoreClaude is a CoreClaude reading through deps.
@@ -234,10 +235,16 @@ func (c *CoreClaude) RefreshProcesses(force bool) {
 }
 
 func (c *CoreClaude) refreshProcesses(force bool) {
+	c.refreshProcessesWithIdle(force, false)
+}
+
+func (c *CoreClaude) refreshProcessesWithIdle(force, idle bool) {
 	now := c.now()
 	every := 3_000.0
 	if force {
 		every = 750
+	} else if idle {
+		every = 30_000
 	} else if c.Deps.Windows {
 		every = 5_000
 	}
@@ -248,12 +255,33 @@ func (c *CoreClaude) refreshProcesses(force bool) {
 	if c.Deps.AskProcesses != nil {
 		c.Deps.AskProcesses()
 	}
-	if c.Deps.ConfigDirs == nil && c.processDirsAsks < now-30_000 {
+	if c.Deps.ConfigDirs == nil && !c.Deps.Windows && c.processDirsAsks < now-30_000 {
 		c.processDirsAsks = now
 		if c.Deps.AskProcessDirs != nil {
 			c.Deps.AskProcessDirs()
 		}
 	}
+}
+
+// bareIdleShellKey returns a stable fingerprint when every live local terminal
+// is an idle bare Windows shell (no reported status and no agent detected under
+// it in the last process list).
+func (c *CoreClaude) bareIdleShellKey(liveTerminals []*jsonx.Object) (string, bool) {
+	if len(liveTerminals) == 0 {
+		return "", false
+	}
+	parts := make([]string, 0, len(liveTerminals))
+	for _, t := range liveTerminals {
+		if !IsShellTerminal(t) || CoreAgentOf(t) != "" || c.agentUnderShell(t) != nil {
+			return "", false
+		}
+		if st := objOf(t.Val("status")); st != nil && (jsonx.Truthy(st.Val("state")) || jsonx.Truthy(st.Val("app"))) {
+			return "", false
+		}
+		parts = append(parts, addressOf(t)+":"+strconv.Itoa(pidOrFg(t)))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "|"), true
 }
 
 // claudeDirs is claudeDirs: CLAUDE_CONFIG_DIR, ~/.claude and the others.
@@ -768,7 +796,20 @@ func (c *CoreClaude) findClaudeSessions(terminals []*jsonx.Object) {
 		}
 	}
 	if len(missing) > 0 || unknown {
-		c.refreshProcesses(false)
+		idle := false
+		if c.Deps.Windows && len(missing) == 0 && len(c.procs.By) > 0 {
+			if key, ok := c.bareIdleShellKey(liveTerminals); ok {
+				idle = key == c.lastIdleShells
+				c.lastIdleShells = key
+			} else {
+				c.lastIdleShells = ""
+			}
+		} else {
+			c.lastIdleShells = ""
+		}
+		c.refreshProcessesWithIdle(false, idle)
+	} else {
+		c.lastIdleShells = ""
 	}
 	if len(missing) == 0 {
 		return
