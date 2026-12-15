@@ -137,7 +137,8 @@ type App struct {
 
 	cvs cvSplitState // split panes (chatview_split.go)
 
-	sp spState // speech input (speech.go)
+	sp spState      // speech input (speech.go)
+	po promptOptState // prompt optimization (prompt_optimize.go)
 
 	models        []api.Model
 	modelsGen     int // bumped on every models load (cmpLoadModels refetches capabilities)

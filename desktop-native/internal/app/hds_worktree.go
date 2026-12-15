@@ -816,6 +816,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 					a.hdsLazyPermChip(c, p, cr, l)
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
+				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, false, func() {
 					a.hdsLazySubmit(cr, sel)
 				})

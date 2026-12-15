@@ -20,3 +20,8 @@
 "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do.";
 "Translate" = "Translate";
 "Hide translation" = "Hide translation";
+"Optimize prompt" = "Optimize prompt";
+"Optimizing prompt… Tap to cancel" = "Optimizing prompt… Tap to cancel";
+"Undo optimization" = "Undo optimization";
+"Couldn't optimize prompt" = "Couldn't optimize prompt";
+"Failed to optimize prompt" = "Failed to optimize prompt";

@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+    PROMPT_OPTIMIZE_MAX_CHARS,
+    promptOptimizeInput,
+    promptOptimizeInstructions,
+    promptOptimizeOutput,
+    resolvePromptOptimizeModel,
+} from './prompt-optimize';
+
+describe('promptOptimizeInput', () => {
+    it('trims valid prompts and parses optional fields', () => {
+        expect(
+            promptOptimizeInput({
+                prompt: '  帮我优化一下 @[composer.go](alma://file/composer.go) 的布局  ',
+                model: ' openai:gpt-5 ',
+                threadId: ' th-1 ',
+                mode: 'herdr',
+            })
+        ).toEqual({
+            prompt: '帮我优化一下 @[composer.go](alma://file/composer.go) 的布局',
+            model: 'openai:gpt-5',
+            threadId: 'th-1',
+            mode: 'herdr',
+        });
+    });
+
+    it('defaults unknown mode to chat and omits blank optionals', () => {
+        expect(promptOptimizeInput({ prompt: 'fix bug', model: '  ', threadId: '', mode: 'other' })).toEqual({
+            prompt: 'fix bug',
+            model: undefined,
+            threadId: undefined,
+            mode: 'chat',
+        });
+    });
+
+    it('rejects empty, missing, non-string, or non-object payloads', () => {
+        expect(promptOptimizeInput({ prompt: '   \n\t ' })).toBeNull();
+        expect(promptOptimizeInput({})).toBeNull();
+        expect(promptOptimizeInput(null)).toBeNull();
+        expect(promptOptimizeInput([])).toBeNull();
+        expect(promptOptimizeInput({ prompt: 42 })).toBeNull();
+    });
+
+    it('caps overlong prompts at PROMPT_OPTIMIZE_MAX_CHARS', () => {
+        const res = promptOptimizeInput({ prompt: 'x'.repeat(PROMPT_OPTIMIZE_MAX_CHARS + 100) });
+        expect(res?.prompt.length).toBe(PROMPT_OPTIMIZE_MAX_CHARS);
+    });
+});
+
+describe('promptOptimizeInstructions', () => {
+    it('enforces same-language output and verbatim Alma inline tokens', () => {
+        const chat = promptOptimizeInstructions('chat');
+        expect(chat).toContain('EXACT SAME LANGUAGE');
+        expect(chat).toContain('@[label](alma://...)');
+        expect(chat).toContain('/command');
+        expect(chat).toContain('$skill');
+
+        const herdr = promptOptimizeInstructions('herdr');
+        expect(herdr).toContain('coding agent');
+    });
+});
+
+describe('promptOptimizeOutput', () => {
+    it('strips a single outer markdown fence when original had none', () => {
+        expect(promptOptimizeOutput('```markdown\nRewrite this cleanly.\n```', 'rewrite this')).toBe('Rewrite this cleanly.');
+        expect(promptOptimizeOutput('```\n优化后的提示词\n```', '优化提示词')).toBe('优化后的提示词');
+    });
+
+    it('preserves prompts containing code blocks and fences from the original', () => {
+        const multiBlock = 'Fix both blocks:\n```ts\nconst a = 1;\n```\nand\n```ts\nconst b = 2;\n```';
+        expect(promptOptimizeOutput(multiBlock, 'fix both')).toBe(multiBlock);
+
+        const wrappedMulti = '```ts\nconst a = 1;\n```\n\n```ts\nconst b = 2;\n```';
+        expect(promptOptimizeOutput(wrappedMulti, 'fix both')).toBe(wrappedMulti);
+
+        const origFenced = '```\nkeep my fence\n```';
+        expect(promptOptimizeOutput(origFenced, origFenced)).toBe(origFenced);
+    });
+
+    it('strips wrapping quotes only when added by the model', () => {
+        expect(promptOptimizeOutput('"Please explain X concisely."', 'explain X')).toBe('Please explain X concisely.');
+        expect(promptOptimizeOutput('「请简明解释 X。」', '解释 X')).toBe('请简明解释 X。');
+        expect(promptOptimizeOutput('"Quoted" stays quoted', '"quoted" stays')).toBe('"Quoted" stays quoted');
+        expect(promptOptimizeOutput('"A" and "B"', 'A and B')).toBe('"A" and "B"');
+    });
+
+    it('falls back to original on blank output', () => {
+        expect(promptOptimizeOutput('   \n  ', 'keep me')).toBe('keep me');
+    });
+});
+
+describe('resolvePromptOptimizeModel', () => {
+    const parseModel = (raw: string) => {
+        const i = raw.indexOf(':');
+        return i > 0 ? { providerId: raw.slice(0, i), modelId: raw.slice(i + 1) } : null;
+    };
+
+    it('prefers the effective tool model when available', async () => {
+        const getFallbackModel = vi.fn();
+        const res = await resolvePromptOptimizeModel({
+            requestedModel: 'anthropic:claude-sonnet-4-5',
+            threadId: 'th-1',
+            getToolModel: async () => 'openai:gpt-4o-mini',
+            getFallbackModel,
+            loadModel: async (p, m) => `${p}/${m}`,
+            parseModel,
+        });
+        expect(res).toEqual({ model: 'openai/gpt-4o-mini', modelString: 'openai:gpt-4o-mini' });
+        expect(getFallbackModel).not.toHaveBeenCalled();
+    });
+
+    it('falls back to requestedModel when tool model is unavailable', async () => {
+        const res = await resolvePromptOptimizeModel({
+            requestedModel: 'deepseek:deepseek-chat',
+            threadId: 'th-1',
+            getToolModel: async () => null,
+            getFallbackModel: async () => 'openai:gpt-5',
+            loadModel: async (p, m) => `${p}/${m}`,
+            parseModel,
+        });
+        expect(res).toEqual({ model: 'deepseek/deepseek-chat', modelString: 'deepseek:deepseek-chat' });
+    });
+
+    it('falls back to automated turn model when tool and requested models fail to load', async () => {
+        const res = await resolvePromptOptimizeModel({
+            requestedModel: 'disabled:m1',
+            threadId: 'th-9',
+            getToolModel: async () => 'disabled:tool',
+            getFallbackModel: async (tid, pref) => {
+                expect(tid).toBe('th-9');
+                expect(pref).toBe('disabled:m1');
+                return 'google:gemini-2.5-flash';
+            },
+            loadModel: async (p, m) => (p === 'google' ? `${p}/${m}` : null),
+            parseModel,
+        });
+        expect(res).toEqual({ model: 'google/gemini-2.5-flash', modelString: 'google:gemini-2.5-flash' });
+    });
+
+    it('returns null when no usable model exists', async () => {
+        const res = await resolvePromptOptimizeModel({
+            getToolModel: async () => null,
+            getFallbackModel: async () => undefined,
+            loadModel: async () => null,
+            parseModel,
+        });
+        expect(res).toBeNull();
+    });
+});

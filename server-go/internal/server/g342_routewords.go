@@ -53,18 +53,18 @@ const routeWordList = "" +
 	"merge message messages migrate migration-status missions mkdir mobile " +
 	"mobile-relay model model-status models move mutes native-host " +
 	"native-power navigate notifications notify oauth oauth-callback " +
-	"onboard ongoing open open-access open-url outlinks output overview " +
-	"past path people perform_secondary_action permissions personal phones " +
-	"pin ping pinned-references pins pip plan plan-mode plugin-sign-in " +
-	"plugin-themes plugins plugins-path points policy polish pop pr prefill " +
-	"present presentations press press_key preview prewarm profile profiles " +
-	"progress project-card project-config project-suggestions promote " +
-	"prompt-app-executions prompt-apps prompts propose providers proxy prs " +
-	"ptc pull push push-devices push-snapshot put qrcode quota raft raise " +
-	"reaction reactions read read-dom rearview rebase rebuild " +
-	"rebuild-progress recap recent recipes reclaim reconnect " +
-	"reference-voice refresh refresh-quotas refs regenerate " +
-	"regenerate-title reindex related relay reload remote-hosts " +
+	"onboard ongoing open open-access open-url optimize outlinks output " +
+	"overview past path people perform_secondary_action permission-mode " +
+	"permissions personal phones pin ping pinned-references pins pip plan " +
+	"plan-mode plugin-sign-in plugin-themes plugins plugins-path points " +
+	"policy polish pop pr prefill present presentations press press_key " +
+	"preview prewarm profile profiles progress project-card project-config " +
+	"project-suggestions promote prompt prompt-app-executions prompt-apps " +
+	"prompts propose providers proxy prs ptc pull push push-devices " +
+	"push-snapshot put qrcode quota raft raise reaction reactions read " +
+	"read-dom rearview rebase rebuild rebuild-progress recap recent recipes " +
+	"reclaim reconnect reference-voice refresh refresh-quotas refs " +
+	"regenerate regenerate-title reindex related relay reload remote-hosts " +
 	"remote-launch remotes remove rename reopen reorder report reset " +
 	"resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
 	"resource-templates resources respond responses restart-agent restore " +

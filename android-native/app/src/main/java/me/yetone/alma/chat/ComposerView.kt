@@ -229,6 +229,10 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     var desktop by remember { mutableStateOf<me.yetone.alma.artifacts.ScreenLiveModel?>(null) }
     var showCamera by remember { mutableStateOf(false) }
     var attachError by remember { mutableStateOf<String?>(null) }
+    val promptOptimizer = remember(model.threadId) { PromptOptimizer() }
+    DisposableEffect(promptOptimizer) {
+        onDispose { promptOptimizer.cancel(clearUndo = false) }
+    }
     var dropTargeted by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -356,6 +360,12 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
         text.isNotEmpty()
+    val showOptimize = hold == null && !tapDictating && !handsFree &&
+        (text.isNotBlank() || promptOptimizer.isOptimizing)
+    val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
+    val trailingAccessoryDp = (if (micInField) 30.dp else 0.dp) +
+        (if (showOptimize) 30.dp else 0.dp) +
+        (if (showOptimizeUndo) 30.dp else 0.dp)
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
             delay(3000)
@@ -643,6 +653,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         // composing text; clearing the field alone let it commit them back
         // once the message had gone.
         justSent = SentEcho(text.trim(), android.os.SystemClock.uptimeMillis())
+        promptOptimizer.cancel(clearUndo = true)
         text = ""
         tokens = emptyList()
         attachments = emptyList()
@@ -684,6 +695,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         val files = attachments.map { FileAttachment(it.mediaType, it.dataURL, it.filename) }
         justSent = SentEcho(text.trim(), android.os.SystemClock.uptimeMillis())
         ComposerHistory.alma.add(model.threadId, text.trim())
+        promptOptimizer.cancel(clearUndo = true)
         text = ""
         tokens = emptyList()
         attachments = emptyList()
@@ -1125,6 +1137,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
         lastSeenText = text
         if (previous == null || previous == text) return@LaunchedEffect
         textChanged(text)
+        promptOptimizer.syncDraft(text)
         // Text being edited is the old message, not the draft.
         if (model.editing == null && draftKey != null) ComposerDrafts.save(model.pairingId, draftKey, ComposerReferences.materialize(text, tokens))
     }
@@ -1358,7 +1371,7 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                 CompositionLocalProvider(LocalTextToolbar provides holdToolbar) {
                 BasicTextField(
                     state = fieldState,
-                    modifier = Modifier.fillMaxWidth().padding(end = if (micInField) 30.dp else 0.dp)
+                    modifier = Modifier.fillMaxWidth().padding(end = trailingAccessoryDp)
                         .alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
                         .contentReceiver(imageReceiver)
                         .onGloballyPositioned { wordsOrigin.rect = it.windowRect() }
@@ -1414,15 +1427,72 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
                         ),
                     )
                 }
-                // Words in the field: a mic at its end dictates into them,
-                // never sends, for words still being weighed (Discord: Been).
-                if (micInField) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(30.dp, 22.dp)
-                            .pressable { Haptics.impact(Haptics.Impact.Light); startTapDictation() }
-                            .semantics { contentDescription = "Dictate" },
-                        contentAlignment = Alignment.Center,
-                    ) { Sym("mic", sysFont(16), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                // Words in the field: quiet monochrome prompt optimize + undo
+                // right beside the mic at the field's end.
+                if (micInField || showOptimize || showOptimizeUndo) {
+                    Row(
+                        Modifier.align(Alignment.BottomEnd),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showOptimizeUndo) {
+                            Box(
+                                Modifier.size(30.dp, 24.dp)
+                                    .pressable {
+                                        Haptics.selection()
+                                        promptOptimizer.popUndo()?.let { (orig, origTokens) ->
+                                            tokens = origTokens
+                                            text = orig
+                                        }
+                                    }
+                                    .semantics { contentDescription = L10n.tr("Undo optimization") },
+                                contentAlignment = Alignment.Center,
+                            ) { Sym("arrow.uturn.backward", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                        }
+                        if (showOptimize) {
+                            val running = promptOptimizer.isOptimizing
+                            Box(
+                                Modifier.size(30.dp, 24.dp)
+                                    .pressable {
+                                        Haptics.impact(Haptics.Impact.Light)
+                                        val api = app.api
+                                        val tid = model.thread?.id
+                                        val mod = modelId
+                                        promptOptimizer.toggleOptimize(
+                                            scope = scope,
+                                            draft = text,
+                                            tokens = tokens,
+                                            run = { prompt ->
+                                                if (api == null) throw IllegalStateException(L10n.tr("Failed to optimize prompt"))
+                                                api.optimizePrompt(prompt, model = mod, threadId = tid, mode = "chat")
+                                            },
+                                            currentText = { text },
+                                            apply = { optimized, nextTokens ->
+                                                tokens = nextTokens
+                                                text = optimized
+                                            },
+                                        )
+                                    }
+                                    .semantics {
+                                        contentDescription = L10n.tr(if (running) "Optimizing prompt… Tap to cancel" else "Optimize prompt")
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (running) {
+                                    me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Personal.ink.copy(alpha = 0.7f))
+                                } else {
+                                    Sym("sparkles", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f))
+                                }
+                            }
+                        }
+                        if (micInField) {
+                            Box(
+                                Modifier.size(30.dp, 24.dp)
+                                    .pressable { Haptics.impact(Haptics.Impact.Light); startTapDictation() }
+                                    .semantics { contentDescription = L10n.tr("Dictate") },
+                                contentAlignment = Alignment.Center,
+                            ) { Sym("mic", sysFont(16), Theme.Personal.ink.copy(alpha = 0.55f)) }
+                        }
+                    }
                 }
             }
 
@@ -1597,6 +1667,15 @@ fun ComposerView(model: ThreadModel, more: List<MenuItem> = emptyList()) {
             message = msg,
             buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
             onDismiss = { attachError = null },
+        )
+    }
+
+    promptOptimizer.errorMessage?.let { msg ->
+        IosAlert(
+            title = "Couldn't optimize prompt",
+            message = msg,
+            buttons = listOf(AlertButton("OK", AlertButton.Role.Cancel)),
+            onDismiss = { promptOptimizer.errorMessage = null },
         )
     }
 }

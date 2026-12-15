@@ -37,6 +37,7 @@ struct ComposerView: View {
     /// instead of the chats list's switch or the settings menu (Discord: EC).
     @State private var desktop: ScreenLiveModel?
     @State private var attachError: String?
+    @State private var promptOptimizer = PromptOptimizer()
     @State private var dropTargeted = false
     /// What the + menu offers to paste. Read when the pasteboard changes or
     /// the app comes back, not while building the menu: SwiftUI builds the
@@ -279,6 +280,22 @@ struct ComposerView: View {
     /// The mic at the end of a field with words in it.
     private static let micWidth: CGFloat = 30
 
+    /// Quiet monochrome prompt optimize button, shown right beside the mic once
+    /// there is text (or while optimizing so a second tap cancels cleanly).
+    private var optimizeShown: Bool {
+        hold == nil && !tapDictating && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || promptOptimizer.isOptimizing)
+    }
+
+    private var optimizeUndoShown: Bool {
+        hold == nil && !tapDictating && promptOptimizer.canUndo
+    }
+
+    private var trailingAccessoryWidth: CGFloat {
+        (micShown ? Self.micWidth : 0)
+            + (optimizeShown ? Self.micWidth : 0)
+            + (optimizeUndoShown ? Self.micWidth : 0)
+    }
+
     /// The mic at the field's end once there is text (Discord: Been): a tap
     /// dictates into the field, a hold talks and leaves the words unsent.
     private var fieldMic: some View {
@@ -286,7 +303,6 @@ struct ComposerView: View {
             .font(.system(size: 16, weight: .regular))
             .foregroundStyle(Theme.Personal.ink.opacity(0.55))
             .frame(width: Self.micWidth, height: 36)
-            .padding(.trailing, pieces ? 6 : 0)
             .opacity(hold == nil ? 1 : 0)
             .overlay {
                 HoldToTalkZone(onTap: startTapDictation,
@@ -300,6 +316,77 @@ struct ComposerView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { startTapDictation() }
             .accessibilityIdentifier("composerMic")
+    }
+
+    private var fieldOptimizeUndoButton: some View {
+        Button {
+            Haptics.selection()
+            if let restored = promptOptimizer.popUndo() {
+                tokens = restored.tokens
+                setText(restored.text)
+            }
+        } label: {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Theme.Personal.ink.opacity(0.55))
+                .frame(width: Self.micWidth, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Undo optimization"))
+        .accessibilityIdentifier("composerOptimizeUndo")
+    }
+
+    private var fieldOptimizeButton: some View {
+        let running = promptOptimizer.isOptimizing
+        return Button {
+            Haptics.impact(.light)
+            let api = app.api
+            let modelStr = modelID
+            let tid = model.thread?.id
+            promptOptimizer.toggleOptimize(
+                draft: text,
+                tokens: tokens,
+                run: { prompt in
+                    guard let api else { throw APIError(status: 0, message: String(localized: "Failed to optimize prompt")) }
+                    return try await api.optimizePrompt(prompt, model: modelStr, threadId: tid, mode: "chat")
+                },
+                currentText: { text },
+                apply: { optimized, nextTokens in
+                    tokens = nextTokens
+                    setText(optimized)
+                }
+            )
+        } label: {
+            Group {
+                if running {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(Theme.Personal.ink.opacity(0.7))
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(Theme.Personal.ink.opacity(0.55))
+                }
+            }
+            .frame(width: Self.micWidth, height: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(running ? String(localized: "Optimizing prompt… Tap to cancel") : String(localized: "Optimize prompt"))
+        .accessibilityIdentifier("composerOptimizePrompt")
+    }
+
+    @ViewBuilder
+    private var fieldTrailingAccessories: some View {
+        if micShown || optimizeShown || optimizeUndoShown {
+            HStack(spacing: 0) {
+                if optimizeUndoShown { fieldOptimizeUndoButton }
+                if optimizeShown { fieldOptimizeButton }
+                if micShown { fieldMic }
+            }
+            .padding(.trailing, pieces ? 6 : 0)
+        }
     }
     private var sendSize: CGFloat { pieces ? Self.pieceSize : tools ? ComposerTools.sendSize : 36 }
     private var plusSize: CGFloat { tools && !pieces ? ComposerTools.size : sendSize }
@@ -403,7 +490,7 @@ struct ComposerView: View {
                 )
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
                     .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                    .padding(.trailing, (pieces ? 10 : 0) + (micShown ? Self.micWidth : 0))
+                    .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
                     .overlay(alignment: .topLeading) {
@@ -435,7 +522,7 @@ struct ComposerView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: pieces ? Self.pieceSize : nil)
-        .overlay(alignment: .bottomTrailing) { if micShown { fieldMic } }
+        .overlay(alignment: .bottomTrailing) { fieldTrailingAccessories }
         .overlay {
             if holdZone {
                 HoldToTalkZone(onTap: { requestFocus() },
@@ -646,6 +733,7 @@ struct ComposerView: View {
                 }
             }
             textChanged(new)
+            promptOptimizer.syncDraft(new)
             // Text being edited is the old message, not the draft.
             if model.editing == nil, let draftKey { ComposerDrafts.save(draftKey, ComposerReferences.materialize(new, tokens: tokens), mac: model.mac) }
         }
@@ -687,6 +775,10 @@ struct ComposerView: View {
         .alert("Couldn't attach", isPresented: Binding(get: { attachError != nil }, set: { if !$0 { attachError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(attachError ?? "") }
+        .alert(String(localized: "Couldn't optimize prompt"), isPresented: Binding(get: { promptOptimizer.errorMessage != nil }, set: { if !$0 { promptOptimizer.errorMessage = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(promptOptimizer.errorMessage ?? "") }
+        .onDisappear { promptOptimizer.cancel(clearUndo: false) }
     }
 
     private var composerStateObservers: some View {
@@ -1105,6 +1197,7 @@ struct ComposerView: View {
             model.flight.start(text: t, from: wordsOrigin.rect)
         }
         let sentText = text
+        promptOptimizer.cancel(clearUndo: true)
         text = ""
         TextComposition.clearLeftover(sentText) { [text = $text] in text.wrappedValue.isEmpty }
         // Typing undo recorded against the sent text must not outlive it

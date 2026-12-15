@@ -4308,6 +4308,7 @@ private struct AgentComposer: View {
     /// possibly delivered. Never in red, and the field stays empty.
     @State private var notice: String?
     @State private var dictation = Dictation()
+    @State private var promptOptimizer = PromptOptimizer()
     /// The mic is being held: letting go puts the words in the field.
     @State private var micHeld = false
     @State private var restored = false
@@ -4561,10 +4562,12 @@ private struct AgentComposer: View {
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
-                        .padding(.horizontal, 14)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 14 + agentOptimizeTrailingWidth)
                         .padding(.vertical, 11)
                         // One line is as tall as the round buttons beside it.
                         .frame(minHeight: ComposerRowLayout.control)
+                        .overlay(alignment: .bottomTrailing) { agentOptimizeAccessories }
                         // The padding around the text takes a tap too, as the
                         // chat's composer does: only the text view did, and
                         // the capsule's lowest 11pt, on BottomLine beside a
@@ -4748,6 +4751,7 @@ private struct AgentComposer: View {
                 case .disarm: justSent = nil
                 }
             }
+            promptOptimizer.syncDraft(now)
             // An edit's words aren't the draft; the draft waits in the stash.
             if editing.wrappedValue == nil { AgentComposerDrafts.saveText(pane.id, now, mac: mac) }
             if slashClosed, AgentCommand.slashQuery(now) == nil,
@@ -4755,6 +4759,7 @@ private struct AgentComposer: View {
         }
         .onDisappear {
             dictation.cancel()
+            promptOptimizer.cancel(clearUndo: false)
             if let stashed, editing.wrappedValue != nil {
                 AgentComposerDrafts.save(pane.id, text: stashed.text, attachments: stashed.attachments, mac: mac)
             } else {
@@ -5010,7 +5015,89 @@ private struct AgentComposer: View {
         return context == nil && said == message && HerdrMedia.imagePaths(in: message).isEmpty
     }
 
+    private var showOptimize: Bool {
+        !offline && dictation.state == .idle && !sending
+            && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || promptOptimizer.isOptimizing)
+    }
+
+    private var showOptimizeUndo: Bool {
+        dictation.state == .idle && !sending && promptOptimizer.canUndo
+    }
+
+    private var agentOptimizeTrailingWidth: CGFloat {
+        (showOptimize ? 30 : 0) + (showOptimizeUndo ? 30 : 0)
+    }
+
+    @ViewBuilder
+    private var agentOptimizeAccessories: some View {
+        if showOptimize || showOptimizeUndo {
+            HStack(spacing: 0) {
+                if showOptimizeUndo {
+                    Button {
+                        Haptics.selection()
+                        if let restored = promptOptimizer.popUndo() {
+                            TextComposition.endComposition()
+                            text = restored.text
+                            TextComposition.dropUndo()
+                        }
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .frame(width: 30, height: ComposerRowLayout.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Undo optimization"))
+                    .accessibilityIdentifier("agentComposerOptimizeUndo")
+                }
+                if showOptimize {
+                    let running = promptOptimizer.isOptimizing
+                    Button {
+                        Haptics.impact(.light)
+                        error = nil
+                        let api = AlmaAPI(backend: agents.backend)
+                        promptOptimizer.toggleOptimize(
+                            draft: text,
+                            run: { prompt in
+                                try await api.optimizePrompt(prompt, mode: "herdr")
+                            },
+                            currentText: { text },
+                            apply: { optimized, _ in
+                                TextComposition.endComposition()
+                                text = optimized
+                                TextComposition.dropUndo()
+                            },
+                            onError: { msg in
+                                error = msg
+                            }
+                        )
+                    } label: {
+                        Group {
+                            if running {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(Theme.Text.secondary)
+                            } else {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 15, weight: .regular))
+                                    .foregroundStyle(Theme.Text.secondary)
+                            }
+                        }
+                        .frame(width: 30, height: ComposerRowLayout.control)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(running ? String(localized: "Optimizing prompt… Tap to cancel") : String(localized: "Optimize prompt"))
+                    .accessibilityIdentifier("agentComposerOptimizePrompt")
+                }
+            }
+            .padding(.trailing, 6)
+        }
+    }
+
     private func submit() {
+        promptOptimizer.cancel(clearUndo: true)
         if let edit = editing.wrappedValue {
             sendEdit(edit)
             return

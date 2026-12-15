@@ -459,6 +459,15 @@ import {
 import { getEffectiveToolModel, getMemoryToolModel, getSkillToolModel } from './tool-model';
 import { DICTATION_POLISH_INSTRUCTIONS, dictationPolishInput, dictationPolishOutput } from './dictationPolish';
 import {
+    PROMPT_OPTIMIZE_NO_MODEL,
+    PROMPT_OPTIMIZE_TIMEOUT_MESSAGE,
+    PROMPT_OPTIMIZE_TIMEOUT_MS,
+    promptOptimizeInput,
+    promptOptimizeInstructions,
+    promptOptimizeOutput,
+    resolvePromptOptimizeModel,
+} from './prompt-optimize';
+import {
     contextLimitKey,
     effectiveContextWindow,
     isContextWindowError,
@@ -9673,6 +9682,7 @@ export class APIServer {
             res.json(await testSpeechInput(body.provider, config, {}, sample));
         });
         this.app.post('/api/dictation/polish', this.polishDictation.bind(this));
+        this.app.post('/api/prompt/optimize', this.optimizePrompt.bind(this));
 
         // Bun sandbox routes
         this.app.get('/api/bun/status', this.getBunStatus.bind(this));
@@ -40321,6 +40331,70 @@ ${memoryList}`;
         } catch (error: any) {
             console.error('Error polishing dictation:', error);
             res.status(500).json({ error: error?.message || 'Failed to polish' });
+        }
+    }
+
+    /**
+     * Native composer prompt optimization (POST /api/prompt/optimize): rewrites
+     * the user's draft prompt using the tool model (falling back to the request's
+     * model / thread model / default or first available chat model) with minimal
+     * thinking effort (respecting settings.toolModel.thinking).
+     */
+    private async optimizePrompt(req: express.Request, res: express.Response) {
+        const input = promptOptimizeInput(req.body);
+        if (!input) return res.status(400).json({ error: 'prompt is required' });
+
+        const controller = new AbortController();
+        let timedOut = false;
+        let clientClosed = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort(new DOMException(PROMPT_OPTIMIZE_TIMEOUT_MESSAGE, 'TimeoutError'));
+        }, PROMPT_OPTIMIZE_TIMEOUT_MS);
+        const onClose = () => {
+            if (!res.writableEnded) {
+                clientClosed = true;
+                controller.abort(new DOMException('Request cancelled', 'AbortError'));
+            }
+        };
+        res.on('close', onClose);
+
+        try {
+            const resolved = await resolvePromptOptimizeModel({
+                requestedModel: input.model,
+                threadId: input.threadId,
+                getToolModel: async () => (await getEffectiveToolModel()).model,
+                getFallbackModel: (threadId, preferred) => this.resolveAutomatedTurnModel(threadId, 'PromptOptimize', preferred),
+                loadModel: (providerId, modelId) =>
+                    getAIModelByProviderId(providerId, modelId, {
+                        minimalReasoning: true,
+                        usage: { purpose: 'tool', threadId: input.threadId },
+                    }),
+                parseModel: parseModelString,
+            });
+            if (!resolved) {
+                if (!res.writableEnded) res.status(400).json({ error: PROMPT_OPTIMIZE_NO_MODEL });
+                return;
+            }
+            const result = await generateText({
+                model: resolved.model,
+                instructions: promptOptimizeInstructions(input.mode),
+                messages: [{ role: 'user', content: input.prompt }],
+                abortSignal: controller.signal,
+            });
+            if (res.writableEnded || clientClosed) return;
+            res.json({
+                prompt: promptOptimizeOutput(result.text, input.prompt),
+                model: resolved.modelString,
+            });
+        } catch (error: any) {
+            if (res.writableEnded || clientClosed) return;
+            const msg = timedOut ? PROMPT_OPTIMIZE_TIMEOUT_MESSAGE : error?.message || 'Failed to optimize prompt';
+            console.error('Error optimizing prompt:', error);
+            res.status(500).json({ error: msg });
+        } finally {
+            clearTimeout(timer);
+            res.off('close', onClose);
         }
     }
 

@@ -292,6 +292,7 @@ func (a *App) hdcSend(ps *hdcPaneSt, d *hdcDraft, message string, onSent func(st
 		return
 	}
 	d.sending, d.err = true, ""
+	a.poCancel("herdr:"+ps.key, true)
 	interrupt := d.interrupt
 	d.interrupt = false
 	text, atts := d.text, d.atts
@@ -748,6 +749,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				hdcModeChip(c, p, st.Settings) // other Claude sub-modes (plan, acceptEdits)
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
+				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
 					a.hdcSubmit(ps, d, onSent)

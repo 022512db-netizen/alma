@@ -191,6 +191,11 @@
 "Details" = "详情";
 "Device" = "设备";
 "Dictate" = "听写";
+"Optimize prompt" = "优化提示词";
+"Optimizing prompt… Tap to cancel" = "正在优化提示词… 点击取消";
+"Undo optimization" = "撤销优化";
+"Couldn't optimize prompt" = "无法优化提示词";
+"Failed to optimize prompt" = "优化提示词失败";
 "Dismiss" = "关闭";
 "Dispatched" = "派发的工作";
 "Display" = "显示器";

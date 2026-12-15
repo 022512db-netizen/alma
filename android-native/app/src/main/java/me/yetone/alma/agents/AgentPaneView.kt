@@ -3100,6 +3100,10 @@ private fun AgentComposer(
     val wordsOrigin = remember { SendFlightOrigin() }
     val reduceMotion = LocalReduceMotion.current
     var error by remember { mutableStateOf<String?>(null) }
+    val promptOptimizer = remember(pane.id) { me.yetone.alma.chat.PromptOptimizer() }
+    DisposableEffect(promptOptimizer) {
+        onDispose { promptOptimizer.cancel(clearUndo = false) }
+    }
     /** A quiet word after a send whose link dropped under it: delivered, or
      *  possibly delivered. Never in red, and the field stays empty. */
     var notice by remember { mutableStateOf<String?>(null) }
@@ -3140,7 +3144,10 @@ private fun AgentComposer(
      *  edit is sent or given up. */
     var stash by remember { mutableStateOf<ComposerStash?>(null) }
     // Text being edited is the old message, not the draft.
-    LaunchedEffect(text) { if (stash == null) AgentComposerDrafts.saveText(agents.pairingId, pane.id, text) }
+    LaunchedEffect(text) {
+        promptOptimizer.syncDraft(text)
+        if (stash == null) AgentComposerDrafts.saveText(agents.pairingId, pane.id, text)
+    }
     LaunchedEffect(fileReference?.token) {
         val r = fileReference ?: return@LaunchedEffect
         onFileReference()
@@ -3463,6 +3470,7 @@ private fun AgentComposer(
     LaunchedEffect(sessionPick) { sessionPick?.load(this) }
 
     fun submit() {
+        promptOptimizer.cancel(clearUndo = true)
         // Alma's own /rewind opens its sheet; it never reaches the agent.
         if (onRewind != null && attachments.isEmpty() && HerdrRewind.isCommand(text)) {
             text = ""
@@ -3721,33 +3729,88 @@ private fun AgentComposer(
                     sendLabel = "Use these words",
                 )
             } else {
-            AgentComposerField(
-                text = text,
-                onTextChange = { text = it },
-                placeholder = if (editing != null) "Edit message" else placeholder,
-                modifier = Modifier.weight(1f)
-                    .composerGlass(RoundedCornerShape(Theme.Radius.composer))
-                    .historySwipe { up ->
-                        if (attachments.isNotEmpty()) return@historySwipe
-                        val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
-                            ?: return@historySwipe
-                        Haptics.selection()
-                        text = s
+            val showOptimize = !offline && dictationIdle && !sending &&
+                (text.isNotBlank() || promptOptimizer.isOptimizing)
+            val showOptimizeUndo = dictationIdle && !sending && promptOptimizer.canUndo
+            val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
+            Box(
+                Modifier.weight(1f)
+                    .composerGlass(RoundedCornerShape(Theme.Radius.composer)),
+            ) {
+                AgentComposerField(
+                    text = text,
+                    onTextChange = { text = it },
+                    placeholder = if (editing != null) "Edit message" else placeholder,
+                    modifier = Modifier.fillMaxWidth()
+                        .historySwipe { up ->
+                            if (attachments.isNotEmpty()) return@historySwipe
+                            val s = ComposerHistory.agents.step("${agents.pairingId.orEmpty()}/${pane.id}", older = up, text = text)
+                                ?: return@historySwipe
+                            Haptics.selection()
+                            text = s
+                        }
+                        .padding(start = 14.dp, end = 14.dp + trailingOptDp, top = 10.dp, bottom = 10.dp)
+                        // Inside the padding: the words' own box.
+                        .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
+                    focusRequest = focusRequest + draftFocus,
+                    onReturn = { if (canSend) submit() },
+                    onEscape = {
+                        if (listShown) {
+                            slashClosed = true
+                            true
+                        } else false
+                    },
+                    onFocusLost = { if (listShown) slashClosed = true },
+                ) { images ->
+                    for (image in images.take(6)) scope.launch { attach(image) }
+                }
+                if (showOptimize || showOptimizeUndo) {
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showOptimizeUndo) {
+                            Box(
+                                Modifier.size(30.dp, 40.dp)
+                                    .pressable {
+                                        Haptics.selection()
+                                        promptOptimizer.popUndo()?.let { (orig, _) -> text = orig }
+                                    }
+                                    .semantics { contentDescription = L10n.tr("Undo optimization") },
+                                contentAlignment = Alignment.Center,
+                            ) { Sym("arrow.uturn.backward", sysFont(15), Theme.Text.secondary) }
+                        }
+                        if (showOptimize) {
+                            val running = promptOptimizer.isOptimizing
+                            Box(
+                                Modifier.size(30.dp, 40.dp)
+                                    .pressable {
+                                        Haptics.impact(Haptics.Impact.Light)
+                                        error = null
+                                        val api = me.yetone.alma.networking.AlmaApi(agents.backend)
+                                        promptOptimizer.toggleOptimize(
+                                            scope = scope,
+                                            draft = text,
+                                            run = { prompt -> api.optimizePrompt(prompt, mode = "herdr") },
+                                            currentText = { text },
+                                            apply = { optimized, _ -> text = optimized },
+                                            onError = { msg -> error = msg },
+                                        )
+                                    }
+                                    .semantics {
+                                        contentDescription = L10n.tr(if (running) "Optimizing prompt… Tap to cancel" else "Optimize prompt")
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (running) {
+                                    me.yetone.alma.design.Spinner(me.yetone.alma.design.SpinnerSize.mini, Theme.Text.secondary)
+                                } else {
+                                    Sym("sparkles", sysFont(15), Theme.Text.secondary)
+                                }
+                            }
+                        }
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    // Inside the padding: the words' own box.
-                    .onGloballyPositioned { wordsOrigin.rect = it.windowRect() },
-                focusRequest = focusRequest + draftFocus,
-                onReturn = { if (canSend) submit() },
-                onEscape = {
-                    if (listShown) {
-                        slashClosed = true
-                        true
-                    } else false
-                },
-                onFocusLost = { if (listShown) slashClosed = true },
-            ) { images ->
-                for (image in images.take(6)) scope.launch { attach(image) }
+                }
             }
             }
             AnimatedVisibility(

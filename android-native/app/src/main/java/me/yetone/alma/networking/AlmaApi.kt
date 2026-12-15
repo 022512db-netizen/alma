@@ -411,6 +411,27 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun polishDictation(text: String): String =
         check(backend.post("/api/dictation/polish", JsonValue.of("text" to text))).json?.get("text")?.string.orEmpty()
 
+    data class PromptOptimizeResult(val prompt: String, val model: String? = null)
+
+    /** Rewrites a composer draft prompt via POST /api/prompt/optimize. */
+    suspend fun optimizePrompt(
+        prompt: String,
+        model: String? = null,
+        threadId: String? = null,
+        mode: String = "chat",
+    ): PromptOptimizeResult {
+        val fields = LinkedHashMap<String, JsonValue>()
+        fields["prompt"] = JsonValue.Str(prompt)
+        fields["mode"] = JsonValue.Str(mode)
+        if (!model.isNullOrEmpty()) fields["model"] = JsonValue.Str(model)
+        if (!threadId.isNullOrEmpty()) fields["threadId"] = JsonValue.Str(threadId)
+        val json = check(backend.post("/api/prompt/optimize", JsonValue.Obj(fields))).json
+        return PromptOptimizeResult(
+            prompt = json?.get("prompt")?.string.orEmpty(),
+            model = json?.get("model")?.string,
+        )
+    }
+
     suspend fun compactThread(id: String, model: String?): CompactResult {
         val body = if (model != null) JsonValue.of("model" to model) else JsonValue.Obj(emptyMap())
         return CompactResult.from(check(backend.post("/api/threads/$id/compact", body)).json)

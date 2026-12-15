@@ -129,6 +129,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if !a.cmpSubmit(key, s) {
 			return false
 		}
+		a.poCancel("chat:"+key, true)
 		cmpHistory.Add(key, hist)
 		return true
 	}
@@ -357,7 +358,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
 				}
 			}
-			a.spAction(c, p, key, busy) // SpeechInputAction (speech.go)
+			a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
+			a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
 			// QuickChat stops like the main window (its one steer-only button
 			// drew the stop square but was dead with an empty composer —
 			// Discord: foam); typed text still steers (cmpFollowUpSteers).

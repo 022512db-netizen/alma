@@ -117,6 +117,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/poppy"
 	"github.com/yetone/alma/server-go/internal/presentations"
 	"github.com/yetone/alma/server-go/internal/promptapps"
+	"github.com/yetone/alma/server-go/internal/promptopt"
 	"github.com/yetone/alma/server-go/internal/prompts"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/proxy"
@@ -1315,6 +1316,23 @@ func New(cfg Config) *Server {
 	s.UsageMig.Register(r)
 	speechtext.Register(r)                                                                                                                                 // B56
 	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r)     // G191
+	(&promptopt.Service{
+		DB:  s.DB,
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+		FallbackModel: func(ctx context.Context, threadID, preferred string) (string, string) {
+			db := s.DB()
+			if db == nil {
+				return "", "no database"
+			}
+			var threadModel any
+			if threadID != "" {
+				if th, ok := readThreadSendRow(ctx, db, threadID); ok && th != nil {
+					threadModel = th.model
+				}
+			}
+			return s.automatedTurnModel(ctx, db, threadID, "PromptOptimize", preferred, threadModel)
+		},
+	}).Register(r)
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
 	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech

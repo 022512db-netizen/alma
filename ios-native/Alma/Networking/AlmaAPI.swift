@@ -441,6 +441,31 @@ final class AlmaAPI: Sendable {
         return r.json?["text"]?.string ?? ""
     }
 
+    struct PromptOptimizeResult: Equatable, Sendable {
+        let prompt: String
+        let model: String?
+    }
+
+    /// Rewrites a composer draft prompt via POST /api/prompt/optimize.
+    func optimizePrompt(
+        _ prompt: String,
+        model: String? = nil,
+        threadId: String? = nil,
+        mode: String = "chat"
+    ) async throws -> PromptOptimizeResult {
+        var body: [String: JSONValue] = [
+            "prompt": .string(prompt),
+            "mode": .string(mode),
+        ]
+        if let model, !model.isEmpty { body["model"] = .string(model) }
+        if let threadId, !threadId.isEmpty { body["threadId"] = .string(threadId) }
+        let r = try check(await backend.post("/api/prompt/optimize", json: .object(body)))
+        return PromptOptimizeResult(
+            prompt: r.json?["prompt"]?.string ?? "",
+            model: r.json?["model"]?.string
+        )
+    }
+
     /// `?a=1&b=2` from pairs, skipping nils; strict percent-encoding so a
     /// query containing `&`, `=` or `+` survives.
     static func query(_ pairs: [(String, String?)]) -> String {

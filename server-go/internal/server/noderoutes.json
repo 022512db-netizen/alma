@@ -572,6 +572,7 @@
 {"method":"POST","path":"/api/prompt-apps/:id/execute"},
 {"method":"GET","path":"/api/prompt-apps/:id/executions"},
 {"method":"PUT","path":"/api/prompt-apps/reorder"},
+{"method":"POST","path":"/api/prompt/optimize"},
 {"method":"GET","path":"/api/prompts"},
 {"method":"POST","path":"/api/prompts"},
 {"method":"DELETE","path":"/api/prompts/:id"},
