@@ -87,15 +87,16 @@ func (a *App) cvScrollButtonInner(c *ui.Context, p *theme.Palette, ts *threadSta
 	})
 	if b.Clicked() {
 		ts.unseenBelow = 0
-		ts.list.FollowEnd = true
-		ts.list.ScrollToEnd()
+		ls := a.chatListState(ts)
+		ls.FollowEnd = true
+		ls.ScrollToEnd()
 	}
 }
 
 // cvScrollButton places the button: left-1/2 -translate-x-1/2, bottom
 // inputHeight + 26 (the list pane ends at the composer).
 func (a *App) cvScrollButton(c *ui.Context, p *theme.Palette, ts *threadState) {
-	if ts.data == nil || len(ts.data.Messages) == 0 || ts.list.AtEnd() {
+	if ts.data == nil || len(ts.data.Messages) == 0 || a.chatListState(ts).AtEnd() {
 		return
 	}
 	ui.Row(c.Key("cv-scroll-row")).Absolute().Left(0).Right(0).Bottom(cvBtnBottom).Justify(ui.Center).PassThrough().Children(func() {

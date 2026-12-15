@@ -38,6 +38,7 @@ var artAllTabs = []artTab{
 	{artTabAgents, "outputs.subagents", "Subagents", hdciUsers}, // dock_agents.go
 	{artTabBoard, "board.title", "Boards", bdIKanban},           // bd_dock.go
 	{artTabLegion, "legion.tab", "Legion", lgIFlag},             // lg_battle.go
+	{artTabSideChat, "chat.sideChat.label", "Side chat", piMessagesSquare}, // ux34_side_chat.go
 	{artTabMentions, "mentions.tab", "Mentions", artIAtSign},
 }
 
@@ -56,6 +57,8 @@ func (s *artState) tabs() []artTab {
 		case t.id == artTabBoard && !s.hd && !s.boardVisible && s.tab != artTabBoard:
 			continue
 		case t.id == artTabLegion && !s.legionVisible && s.tab != artTabLegion:
+			continue
+		case t.id == artTabSideChat && (s.hd || s.sideChatHidden) && s.tab != artTabSideChat:
 			continue
 		}
 		out = append(out, t)
@@ -188,6 +191,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	}
 	a.artBoardFrame()  // bd_dock.go
 	a.lgDockFrame()    // lg_battle.go
+	a.ux34DockFrame()  // ux34_side_chat.go
 	a.artHdReap()      // hd_art.go
 	a.c1ArtFrame(c)    // c1_art_session.go
 	now := c.Now()
@@ -275,6 +279,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 				}
 				if s.tab == artTabLegion { // needs no workspace
 					a.lgDockTab(c, p)
+					return
+				}
+				if s.tab == artTabSideChat { // needs no workspace (ux34_side_chat.go)
+					a.ux34DockTab(c, p, s)
 					return
 				}
 				if !a.artReady() {

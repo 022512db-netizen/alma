@@ -201,6 +201,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 		return
 	}
 	artBadgeSeen(s)
+	a.ux34DockFrame() // ux34_side_chat.go
 	tabs := s.tabs()
 	fit := len(tabs)
 	if room >= 0 {

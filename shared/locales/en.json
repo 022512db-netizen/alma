@@ -336,7 +336,13 @@
             "noNesting": "Side chats cannot start side chats.",
             "askSelection": "Ask in side chat",
             "needsMessage": "Side chats start after the first message.",
-            "commandDescription": "Ask a side question with this thread's context, apart from it"
+            "commandDescription": "Ask a side question with this thread's context, apart from it",
+            "emptySubtitle": "Ask follow-up questions here without interrupting the main chat",
+            "inputPlaceholder": "Ask a side question…",
+            "newChat": "New side chat",
+            "selectedSnippets": "{{count}} selected snippet",
+            "selectedSnippetsPlural": "{{count}} selected snippets",
+            "clearSnippets": "Clear selected snippets"
         },
         "stash": {
             "title": "Stash",

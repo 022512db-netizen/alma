@@ -517,6 +517,12 @@ func (a *App) pickModel() string { return a.pickModelFor(a.current) }
 // one down: kept, the chip read "Select model..." and every send went out
 // with a model that cannot answer.
 func (a *App) pickModelFor(threadID string) string {
+	if parentID, ok := ux34DraftParent(threadID); ok {
+		if m := a.ux34DraftModel(threadID); a.modelUsable(m) {
+			return m
+		}
+		return a.pickModelFor(parentID)
+	}
 	if threadID != "" {
 		if ts := a.states[threadID]; ts != nil && ts.data != nil && a.modelUsable(ts.data.Model) {
 			return ts.data.Model
@@ -795,6 +801,10 @@ func (a *App) setFavorite(id string, fav bool) {
 func (a *App) setThreadModel(id, model string) {
 	if id == "" {
 		a.draftModel = model
+		return
+	}
+	if ux34IsDraftKey(id) {
+		a.ux34SetDraftModel(id, model)
 		return
 	}
 	if ts := a.states[id]; ts != nil && ts.data != nil {

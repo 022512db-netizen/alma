@@ -168,7 +168,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 		a.ux35RunLast() // ux35_actions.go
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "sideChat") {
-		a.ux34Open(a.current, "") // ux34_side_chat.go
+		a.ux34Toggle(a.current) // ux34_side_chat.go
 	}
 	if !a.pal.open && a.current != "" && a.palKey(c, "regenerateTitle") {
 		a.ux23RegenTitle(a.current) // ux23_title.go

@@ -122,23 +122,31 @@ func TestUx34SplitPanesShowTheirMessages(t *testing.T) {
 	}
 }
 
-// Ask in side chat on a selection opens the side chat (here: the open
-// one) with the selection quoted in its composer, caret under the quote.
+// Ask in side chat on a selection opens the right-dock Side chat tab and
+// attaches the selection as a structured quote chip above its composer rather
+// than pasting raw Markdown "> " lines into the draft textarea.
 func TestUx34AskSelectionQuotesInSideComposer(t *testing.T) {
-	a, _, frames := ux34SplitSeed(t)
+	a, tt, frames := ux34SplitSeed(t)
+	a.ux34SetActiveSide("t1", "side")
 	frames(3)
-	a.client = api.NewClient("http://127.0.0.1:1")
 	a.ux34AskSelection("t1", "  every secret\nover the API  ")
-	frames(3)
-	want := "> every secret\n> over the API\n\n"
-	if got := a.draft["side"]; got != want {
-		t.Fatalf("side composer draft %q, want %q", got, want)
+	frames(8)
+	s := a.artS()
+	if !s.open || s.tab != artTabSideChat {
+		t.Fatalf("dock state: open=%v tab=%q, want open on %q", s.open, s.tab, artTabSideChat)
+	}
+	if got := a.draft["side"]; got != "" {
+		t.Fatalf("side composer draft should stay empty when quoting via chip, got %q", got)
 	}
 	if a.draft["t1"] != "" {
 		t.Fatalf("the main thread's composer took the quote: %q", a.draft["t1"])
 	}
-	if _, ok := ux34Quote["side"]; ok {
-		t.Fatal("the quote is still waiting")
+	rt := a.n3aS().pending["side"]
+	if rt == nil || len(rt.allCites()) != 1 || rt.allCites()[0].Text != "every secret\nover the API" {
+		t.Fatalf("pending side cite = %+v", rt)
+	}
+	if !tt.HasText("1 selected snippet") {
+		t.Fatalf("expected quote chip label in side chat dock: %q", tt.Texts())
 	}
 	if got := ux34QuoteText("a \nb"); got != "> a\n> b\n\n" {
 		t.Fatalf("quote %q", got)

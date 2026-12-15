@@ -478,6 +478,9 @@ func (a *App) cmpTools(key string) cmpSel {
 	if s := a.cmp.tools[key]; s != nil {
 		return *s
 	}
+	if parentID, ok := ux34DraftParent(key); ok {
+		return a.cmpTools(parentID)
+	}
 	if d := a.cmpThreadData(key); d != nil {
 		if s := cmpParseSel(d.Tools); s != nil {
 			return *s
@@ -489,6 +492,9 @@ func (a *App) cmpTools(key string) cmpSel {
 func (a *App) cmpSkills(key string) cmpSel {
 	if s := a.cmp.skills[key]; s != nil {
 		return *s
+	}
+	if parentID, ok := ux34DraftParent(key); ok {
+		return a.cmpSkills(parentID)
 	}
 	if d := a.cmpThreadData(key); d != nil {
 		if s := cmpParseSel(d.SkillIDs); s != nil {
@@ -580,7 +586,7 @@ func (a *App) cmpSetMCP(key string, ids []string) {
 // cmpPatchThread persists a selection on a thread (home keeps it until
 // the thread exists, see cmpAdopt).
 func (a *App) cmpPatchThread(key string, patch map[string]any) {
-	if key == "" || key == szPaToolsKey || a.client == nil {
+	if key == "" || key == szPaToolsKey || ux34IsDraftKey(key) || a.client == nil {
 		return
 	}
 	cl := a.client
@@ -659,6 +665,9 @@ func cmpClampEffort(e string, allowed []string) string {
 func (a *App) cmpEffort(key string, m *api.CmpModel) string {
 	e, ok := a.cmp.effort[key]
 	if !ok {
+		if parentID, ok := ux34DraftParent(key); ok {
+			return a.cmpEffort(parentID, m)
+		}
 		if key == "" {
 			e = a.cmp.lastEffort
 			if f := a.newChatEffort(); f != "" { // settings_newchat.go
@@ -686,6 +695,9 @@ func (a *App) cmpSetEffort(key, e string) {
 func (a *App) cmpFastSet(key string) *bool {
 	if v := a.cmp.fast[key]; v != nil {
 		return v
+	}
+	if parentID, ok := ux34DraftParent(key); ok {
+		return a.cmpFastSet(parentID)
 	}
 	if key == "" {
 		return a.cmp.lastFast
@@ -853,6 +865,9 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 	if a.cmp.submitting || a.pickModel() == "" {
 		return false
 	}
+	if pid, ok := ux34DraftParent(key); ok && ux34Busy[pid] {
+		return false
+	}
 	if strings.TrimSpace(text) != "" || a.x1QuoteFor(key) { // a file quote sends alone (tk_quote.go); not from home (x1_quote.go)
 		return true
 	}
@@ -862,6 +877,9 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 // cmpSubmit is handleSubmit for both composers: /compact, the queue while
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
+	if parentID, ok := ux34DraftParent(key); ok {
+		return a.ux34SubmitBlank(parentID, key, text) // ux34_side_chat.go
+	}
 	if a.attFailedBlocks(key) { // ux_attretry.go
 		return false
 	}

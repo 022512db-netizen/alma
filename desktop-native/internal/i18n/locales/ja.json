@@ -336,7 +336,13 @@
             "noNesting": "サイドチャットから別のサイドチャットは開けません。",
             "askSelection": "サイドチャットで聞く",
             "needsMessage": "最初のメッセージの後にサイドチャットを開けます。",
-            "commandDescription": "このスレッドの文脈のまま、別に質問します"
+            "commandDescription": "このスレッドの文脈のまま、別に質問します",
+            "emptySubtitle": "メインの会話を妨げずに、ここで続けて質問できます",
+            "inputPlaceholder": "サイドチャットで質問…",
+            "newChat": "新しいサイドチャット",
+            "selectedSnippets": "{{count}} 件の選択テキスト",
+            "selectedSnippetsPlural": "{{count}} 件の選択テキスト",
+            "clearSnippets": "選択テキストをクリア"
         },
         "stash": {
             "title": "一時保存",

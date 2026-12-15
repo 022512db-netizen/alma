@@ -207,6 +207,9 @@ func (a *App) artRailButtonIn(c *ui.Context, p *theme.Palette, s *artState, t ar
 		}
 	})
 	if b.Clicked() {
+		if t.id == artTabSideChat {
+			s.keepTab = true
+		}
 		a.artSetTab(t.id)
 		a.artUnfoldOnFiles(s, t.id)
 		a.artSetOpen(true)
@@ -307,6 +310,7 @@ var artTabBinding = map[string]string{
 	artTabDiff:     "toggleDiff",
 	artTabPreview:  "togglePreview",
 	artTabFiles:    "filePicker",
+	artTabSideChat: "sideChat",
 }
 
 // artBadgeSeen marks the open tab's count as seen.

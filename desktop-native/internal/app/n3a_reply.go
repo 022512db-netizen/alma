@@ -362,6 +362,10 @@ func (a *App) n3aReplyBar(c *ui.Context, p *theme.Palette, key string) {
 		return
 	}
 	if len(rt.allCites()) > 0 {
+		if a.ux34DockBuilding() || ux34IsDraftKey(key) || ux34Of(key) != nil {
+			a.ux34CiteBar(c, p, key, rt) // ux34_side_chat.go
+			return
+		}
 		a.ctComposerBar(c, p, key, rt) // ct_cite.go
 		return
 	}

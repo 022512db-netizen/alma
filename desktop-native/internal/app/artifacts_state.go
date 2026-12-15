@@ -140,6 +140,9 @@ type artState struct {
 	// legionVisible: the chat is in an operation in progress
 	// (lg_battle.go lgDockFrame).
 	legionVisible bool
+	// sideChatHidden: hide Side chat tab in Herdr, Quick Chat, or inside a side chat.
+	sideChatHidden bool
+	side           ux34DockState // ux34_side_chat.go
 	boardKey     string
 	tabList      []artTab // tabs()' slice, kept
 

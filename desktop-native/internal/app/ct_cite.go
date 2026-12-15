@@ -295,10 +295,16 @@ func ctCardBg(p *theme.Palette, hovered bool) ui.Color {
 // context, two lines at most. A click jumps to the source when it is
 // listed; the element is returned for its caller's margins.
 func (a *App) ctCard(c *ui.Context, p *theme.Palette, ts *threadState, key string, ct *msgCite, fg ui.Color) ui.Element {
-	listed := ts != nil && ts.data != nil && indexOf(ts.data.Messages, ct.MessageID) >= 0
+	target := ts
+	listed := target != nil && target.data != nil && indexOf(target.data.Messages, ct.MessageID) >= 0
+	if !listed && ct.ThreadID != "" && (target == nil || ct.ThreadID != target.id) {
+		if src := a.states[ct.ThreadID]; src != nil && src.data != nil && indexOf(src.data.Messages, ct.MessageID) >= 0 {
+			target, listed = src, true
+		}
+	}
 	card := ctCardView(c, p, key, ct, fg, listed, i18n.T("chat.reply.unavailable", "The original message is no longer in this conversation"))
 	if listed && card.Clicked() {
-		a.ctJump(c, ts, ct)
+		a.ctJump(c, target, ct)
 	}
 	return card
 }

@@ -102,17 +102,18 @@ func (a *App) czJumpList(c *ui.Context, ts *threadState) {
 	if ts.data != nil {
 		n = len(ts.data.Messages)
 	}
+	ls := a.chatListState(ts)
 	if g.row < 0 || g.row >= n || time.Now().After(g.deadline) {
 		if g.row >= 0 && g.row < n {
-			ts.list.ScrollTo(g.row, ui.Start)
+			ls.ScrollTo(g.row, ui.Start)
 		}
 		a.czGlideEnd()
 		return
 	}
 	// What is left from the list's place, as far as the content lets it
 	// go: a row near the end stops where the end comes up.
-	off, content, view := ts.list.Metrics()
-	left := max(-off, min(ts.list.RowOffset(g.row), max(0, content-view)-off))
+	off, content, view := ls.Metrics()
+	left := max(-off, min(ls.RowOffset(g.row), max(0, content-view)-off))
 	now := c.Now()
 	if !g.started {
 		g.started, g.start = true, now
@@ -124,12 +125,12 @@ func (a *App) czJumpList(c *ui.Context, ts *threadState) {
 	t := float32(now.Sub(g.start)) / float32(max(g.dur, time.Millisecond))
 	if t >= 1 || math.Abs(left) < .5 {
 		// There: anchor the list at the row, as ScrollTo leaves it.
-		ts.list.ScrollTo(g.row, ui.Start)
+		ls.ScrollTo(g.row, ui.Start)
 		a.czGlideEnd()
 		return
 	}
 	want := g.total * float64(czEase(t))
-	ts.list.ScrollBy(want - g.moved)
+	ls.ScrollBy(want - g.moved)
 	g.moved = want
 	c.AnimationFrame()
 }

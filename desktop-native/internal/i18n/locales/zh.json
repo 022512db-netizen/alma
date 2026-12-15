@@ -336,7 +336,13 @@
             "noNesting": "旁聊里不能再开旁聊。",
             "askSelection": "在旁聊中提问",
             "needsMessage": "发出第一条消息后才能开旁聊。",
-            "commandDescription": "带着当前对话的上下文另问一句，不打扰主对话"
+            "commandDescription": "带着当前对话的上下文另问一句，不打扰主对话",
+            "emptySubtitle": "这里继续提问，不会打断主聊天",
+            "inputPlaceholder": "在旁聊中提问…",
+            "newChat": "新建旁聊",
+            "selectedSnippets": "{{count}} 个已选文本片段",
+            "selectedSnippetsPlural": "{{count}} 个已选文本片段",
+            "clearSnippets": "清除已选片段"
         },
         "stash": {
             "title": "暂存",

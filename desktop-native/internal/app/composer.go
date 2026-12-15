@@ -32,29 +32,37 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	key := a.current
 	a.cmpEnter(key)
 	text := a.n1NewChatDraftLoad(key, a.draft[key])
+	sideDock := a.ux34DockBuilding()
 	streaming := key != "" && a.generating[key]
 	submitting := a.cmp.submitting
+	if pid, ok := ux34DraftParent(key); ok && ux34Busy[pid] {
+		submitting = true
+	}
 	busy := streaming || submitting
 	cur := a.pickModel()
 	m := a.cmpModel(cur)
 	noModel := cur == "" || (a.qwQuickChat() && len(a.models) == 0) // QuickChat.tsx: disabled={!selectedModel || models.length === 0}
 
-	if !home {
+	if !home && !ux34IsDraftKey(key) {
 		a.cmpQueuePanel(c, p, key)
 	}
 	if !a.qwQuickChat() {
 		a.cmpStashBar(c, p, key, &text) // composer_stash.go: Cmd+S puts a message aside
 	}
-	a.ux13Redirect(c, key, &text, noModel) // ux13_typefocus.go: typing in the messages goes here
+	if !sideDock {
+		a.ux13Redirect(c, key, &text, noModel) // ux13_typefocus.go: typing in the messages goes here
+	}
 	// F6 (ux19_focus.go)
 	if a.f6.cmpReq {
 		a.f6.cmpReq = false
 		a.ux13Focus(key, text)
 	}
 
-	a.cvGoalLoop(c, p, home) // chatview_indicators.go
-	if !home {
-		a.tkQuoteCard(c, p) // QuoteDisplay (tk_quote.go): Chat.tsx mounts it, Main.tsx (home) does not (x1)
+	if !sideDock {
+		a.cvGoalLoop(c, p, home) // chatview_indicators.go
+		if !home {
+			a.tkQuoteCard(c, p) // QuoteDisplay (tk_quote.go): Chat.tsx mounts it, Main.tsx (home) does not (x1)
+		}
 	}
 	a.tkRemoteDialog(c, p) // RemoteFolderPicker (tk_remote.go)
 	form := ui.Column(c).Border(1, p.Border)
@@ -66,10 +74,12 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	}
 	formR := n1ConcentricRadius(c, fb, 18.875)
 	form.Radius(formR)
-	a.asNoteForm(form) // the Appshot fly's drop target (as_service.go)
-	// Where the PiP panel rests above (bz_pip.go).
-	a.bzNoteComposer(form.Bounds())
-	dragOver := form.FileDragOver() || (!home && a.cmp.paneDrop)
+	if !sideDock {
+		a.asNoteForm(form) // the Appshot fly's drop target (as_service.go)
+		// Where the PiP panel rests above (bz_pip.go).
+		a.bzNoteComposer(form.Bounds())
+	}
+	dragOver := form.FileDragOver() || (!home && !sideDock && a.cmp.paneDrop)
 	if files := form.DroppedFiles(); len(files) > 0 && !noModel {
 		k := key
 		go func() {
@@ -111,6 +121,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	// lead_ui.go: a lead chat asks for the goal
 	placeholder = a.leadPlaceholder(placeholder, key, home)
 	placeholder = a.ux64Placeholder(placeholder, key) // ux64_enter_continue.go
+	if sideDock {
+		placeholder = i18n.T("chat.sideChat.inputPlaceholder", "Ask a side question…")
+	}
 	submit := func(s string) bool {
 		if a.ux64EnterContinue(key, s) {
 			return true
@@ -269,7 +282,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			ta.Focus() // insertReferenceTokens' focus (cmpRefInsertExternal)
 			a.cmp.refFocus = nil
 		}
-		a.f6.inCmp = ta.Focused() // ux19_focus.go
+		if !sideDock {
+			a.f6.inCmp = ta.Focused() // ux19_focus.go
+		}
 		if !home && key == a.current {
 			a.ux30Track(key, text, ta.Focused()) // ux30_redirect.go: the typing guard
 		}
@@ -327,7 +342,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					more = a.cmpMore(c, p, key, home, tools, busy)
 					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
 				}
-				if tools && !qc {
+				if tools && !qc && !sideDock {
 					a.cmpWorkspace(c, p, key, busy)
 				}
 				if tools && qc {
@@ -344,7 +359,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpImageAspect(c, p, key, m, busy)
 				}
 				a.cmpModelChip(c, p, key, cur, showLabel)
-				if !home && !qc {
+				if !home && !qc && !sideDock {
 					a.contextGauge(c, p)
 					a.qwPlStatusBar(c, p) // PluginStatusBarInline (qw_pl_statusbar.go)
 				}

@@ -148,13 +148,22 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		a.chatLoading(c, p, ts)
 		return
 	}
-	if ts.list.AtEnd() && ts.unseenBelow > 0 {
+	if a.chatListState(ts).AtEnd() && ts.unseenBelow > 0 {
 		ts.unseenBelow = 0
 	}
 	a.uxCheckStreamLiveness(ts, time.Now())
 	a.tdJumpTick(c, ts)                           // td_today.go: a Today row's message
 	a.cvTlJumpTick(c, ts)                         // chatview_list.go: a rail click further back
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
+	if a.ux34DockBuilding() {
+		if side := ux34Of(ts.id); side != nil && side.Base > 0 {
+			if side.Base >= len(msgs) {
+				msgs = nil
+			} else {
+				msgs = msgs[side.Base:]
+			}
+		}
+	}
 	generating := a.generating[ts.id]
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
 	// lead_ui.go: Led by, Continued from / in
@@ -169,8 +178,10 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		a.cvScrollButton(c, p, ts)
 		a.ltSpinner(c, p, ts)     // lt_window.go
 		a.findBar(c, p, ts, msgs) // ux12_find.go
-		a.cvTimelineView(c, p, ts, pane)
-		if !a.cvTeamPaneBuilding() { // chatview_team_pane.go: the Team private pane never splits
+		if !a.ux34DockBuilding() {
+			a.cvTimelineView(c, p, ts, pane)
+		}
+		if !a.cvTeamPaneBuilding() && !a.ux34DockBuilding() { // chatview_team_pane.go / ux34_side_chat.go: embedded panes never split
 			a.cvSplitDropTarget(c, p, ts, pane) // chatview_split.go
 		}
 		a.cvDebugPanel(c, p, ts) // chatview_debug.go
@@ -219,10 +230,13 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	var list ui.Element
 	// n1: 93e4024b a pending steer is not the live tail
 	tail := n1LiveTailIndex(msgs, generating)
-	a.ltLoadEarlier(c, ts, msgs) // lt_window.go: the top reached pages back
+	if !a.ux34DockBuilding() {
+		a.ltLoadEarlier(c, ts, msgs) // lt_window.go: the top reached pages back
+	}
 	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
-	atEnd := ts.list.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
-	list = ui.List(c, &ts.list, len(msgs), func(i int) {
+	ls := a.chatListState(ts)
+	atEnd := ls.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
+	list = ui.List(c, ls, len(msgs), func(i int) {
 		defer a.msgCullAtEnd(atEnd)()
 		if ryJoined(msgs, i) { // ry_retrychain.go: drawn inside the reply it resumed
 			ui.Column(c)
@@ -233,7 +247,12 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		}
 		end := ryChainEnd(msgs, i)
 		last := i <= tail && tail <= end
-		row := ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
+		var row ui.Element
+		if a.ux34DockBuilding() {
+			row = ui.Column(c).Padding(0, 10, 6.5, 10)
+		} else {
+			row = ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
+		}
 		a.sbHoldRow(row, split)                                     // sidebar_layer.go: no re-wrap while the sidebar moves
 		hovered := row.Hovered()
 		a.mpRowSmoke(c, row, msgs[i].ID) // mp_messages.go
@@ -254,6 +273,9 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	// sits outside the scroller: rows scroll under the title strip's edge
 	// clipped at the spacer, not into it. Quick Chat keeps its padding.
 	lt, lr, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
+	if a.ux34DockBuilding() {
+		lr, ll = 4, 4
+	}
 	if !a.qwQuickChat() {
 		list.FillWidth().Grow(1).Margin(lt, 0, 0, 0)
 		lt = 0

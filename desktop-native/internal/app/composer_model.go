@@ -249,7 +249,7 @@ func (a *App) cmpModelItems(cur string) []cmpModelItem {
 // cmpPickModel is onModelChange: the thread's model, or the draft's.
 func (a *App) cmpPickModel(key, model string) {
 	a.setThreadModel(key, model)
-	if key != "" && !a.qwQuickChat() {
+	if key != "" && !ux34IsDraftKey(key) && !a.qwQuickChat() {
 		a.rememberNewChatModel(model)
 	}
 	a.qwQcRecordUsage(model) // Quick Chat's recordModelUsage (qw_qc_compact.go)
