@@ -1532,8 +1532,9 @@ func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 
 // hdcStepsGroup is StepsGroup: a run of thinking and tool calls folded to one
 // quiet line — showing the persisted tool-model summary when settled, or a
-// clean deterministic fallback while loading / offline.
-func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem, settled bool) {
+// clean deterministic fallback while loading / offline. span is how long the
+// run took (hdcStepsSpans), drawn after the line once it is done; 0 for none.
+func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, items []herdr.ChatItem, settled bool, span time.Duration) {
 	var tools []*herdr.ToolCall
 	thoughtCount := 0
 	thoughtSecs := 0
@@ -1611,6 +1612,10 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 				}
 			}
 			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
+			// How long the run took, beside its line and never cut by it.
+			if span > 0 && running == nil && liveThought == nil {
+				ui.Text(c.Key("span"), fmtElapsed(int64(span/time.Second))).FontSize(13).LineHeight(1.4).FontFeatures("tnum").TextColor(fg.Alpha(.6)).SingleLine().Shrink(0).Margin(0, 0, 0, 3.25)
+			}
 			if failed && running == nil && liveThought == nil {
 				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
 			}

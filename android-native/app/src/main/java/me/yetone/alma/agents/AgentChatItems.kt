@@ -90,8 +90,25 @@ class AgentChatGroup(
     /** Timestamp of the item immediately before this group, so a leading
      *  thinking item inside an expanded steps group can show "Thought for Ns". */
     val prevTime: java.time.Instant? = null,
+    /** When the agent's next words came after this run, the run's end. */
+    val nextTime: java.time.Instant? = null,
 ) {
     val id: String get() = items[0].id
+
+    /** How long a run of steps took: from the item before it (the person's
+     *  message, or the agent's words before the calls) to the agent's next
+     *  words — or, with none after it, to the run's last call. Unknown, or
+     *  longer than a working day (a call left open overnight): null. The
+     *  desktop's hdcStepsSpan, iOS AgentChatGroup.span. */
+    val span: java.time.Duration?
+        get() {
+            val start = prevTime ?: return null
+            val end = nextTime ?: items.last().time ?: return null
+            val ms = java.time.Duration.between(start, end).toMillis()
+            val s = (ms + 500) / 1000
+            if (s < 1 || s > 12 * 3600) return null
+            return java.time.Duration.ofSeconds(s)
+        }
     /** A group is a steps run when it contains at least one non-question tool
      *  call. Pure-thinking runs stay standalone thinking rows. */
     val isSteps: Boolean get() = items.any { it.isStep }
@@ -100,8 +117,8 @@ class AgentChatGroup(
     // is the same group, so its row is skipped instead of composed again —
     // every row on screen was, for each word streamed (X: @Orz_C).
     override fun equals(other: Any?): Boolean =
-        this === other || other is AgentChatGroup && run == other.run && prevTime == other.prevTime && items == other.items
-    override fun hashCode(): Int = (items.hashCode() * 31 + run) * 31 + (prevTime?.hashCode() ?: 0)
+        this === other || other is AgentChatGroup && run == other.run && prevTime == other.prevTime && nextTime == other.nextTime && items == other.items
+    override fun hashCode(): Int = ((items.hashCode() * 31 + run) * 31 + (prevTime?.hashCode() ?: 0)) * 31 + (nextTime?.hashCode() ?: 0)
 
     companion object {
         /** Merge contiguous thinking and tool items between messages into one
@@ -110,21 +127,30 @@ class AgentChatGroup(
         fun grouping(items: Iterable<HerdrChatItem>): List<AgentChatGroup> {
             val out = ArrayList<MutableList<HerdrChatItem>>()
             val prevTimes = ArrayList<java.time.Instant?>()
+            val nextTimes = ArrayList<java.time.Instant?>()
             var prevTime: java.time.Instant? = null
+            // The run waiting for the item after it, which may end it.
+            var openRun: Int? = null
             for (item in items) {
                 val last = out.lastOrNull()
                 if (item.isStepOrThinking && last != null && last[0].isStepOrThinking) {
                     last.add(item)
                 } else {
+                    if (item.kind != HerdrChatItem.Kind.Recap && openRun != null) {
+                        if (item.kind == HerdrChatItem.Kind.Assistant) nextTimes[openRun] = item.time
+                        openRun = null
+                    }
                     out.add(mutableListOf(item))
                     prevTimes.add(prevTime)
+                    nextTimes.add(null)
+                    if (item.isStepOrThinking) openRun = out.lastIndex
                 }
                 if (item.kind != HerdrChatItem.Kind.Recap) {
                     prevTime = item.time
                 }
             }
             val runs = CommandRuns.of(out.flatten())
-            return out.mapIndexed { idx, group -> AgentChatGroup(group, runs[group[0].id] ?: 1, prevTimes[idx]) }
+            return out.mapIndexed { idx, group -> AgentChatGroup(group, runs[group[0].id] ?: 1, prevTimes[idx], nextTimes[idx]) }
         }
 
         /** The items a turn is read from: the transcript, then each message
@@ -189,11 +215,11 @@ fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false, liveThought
     // What its calls sent with `alma send` shows under the group, folded or not.
     val sent = remember(group.items) { group.items.flatMap { HerdrSent.sends(it.tool) }.distinctBy { it.path } }
     if (sent.isEmpty()) {
-        AgentStepsGroup(group.items, group.prevTime, held, liveThought)
+        AgentStepsGroup(group.items, group.prevTime, group.span, held, liveThought)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgentStepsGroup(group.items, group.prevTime, held, liveThought)
+        AgentStepsGroup(group.items, group.prevTime, group.span, held, liveThought)
         AgentSentFiles(sent)
     }
 }
@@ -212,6 +238,7 @@ private fun Chevron(open: Boolean, tint: Color) {
 private fun AgentStepsGroup(
     items: List<HerdrChatItem>,
     prevTime: java.time.Instant? = null,
+    span: java.time.Duration? = null,
     held: Boolean = false,
     liveThought: Boolean = false,
 ) {
@@ -252,6 +279,10 @@ private fun AgentStepsGroup(
                 maxLines = 1,
                 overflow = if (!aiSummary.isNullOrEmpty()) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
             )
+            // How long the run took, beside its line and never cut by it.
+            if (!live && span != null) {
+                T(AgentTurnEnd.duration(span), IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.tertiary, maxLines = 1)
+            }
             if (running == null && tools.any { it.isError }) Sym("exclamationmark.circle", IosFont.caption, Theme.Text.secondary)
             Chevron(open, Theme.Text.secondary)
         }

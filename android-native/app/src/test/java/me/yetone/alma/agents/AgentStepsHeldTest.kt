@@ -133,4 +133,28 @@ class AgentStepsHeldTest {
         assertEquals("Thinking", StepsSummary.thoughtLabel(k1, t0.time, live = true))
         assertEquals("Thought", StepsSummary.thoughtLabel(k0, null, live = false))
     }
+
+    /** A run of steps takes from the item before it to the agent's next
+     *  words (a recap between them aside), or to its last call when the
+     *  turn ends on one. */
+    @Test
+    fun aStepsRunKnowsHowLongItTook() {
+        val t0 = java.time.Instant.parse("2026-12-16T05:00:00Z")
+        fun at(id: String, kind: HerdrChatItem.Kind, s: Long) = item(id, kind).copy(time = t0.plusSeconds(s))
+        val turn = listOf(
+            at("u0", HerdrChatItem.Kind.User, 0),
+            at("k0", HerdrChatItem.Kind.Thinking, 4),
+            at("t0", HerdrChatItem.Kind.Tool, 5),
+            at("t1", HerdrChatItem.Kind.Tool, 30),
+            at("a0", HerdrChatItem.Kind.Assistant, 72),
+            at("t2", HerdrChatItem.Kind.Tool, 80),
+            at("r0", HerdrChatItem.Kind.Recap, 500),
+            at("a1", HerdrChatItem.Kind.Assistant, 95),
+            at("t3", HerdrChatItem.Kind.Tool, 100),
+            at("u1", HerdrChatItem.Kind.User, 4000),
+        )
+        val spans = AgentChatGroup.grouping(turn).filter { it.isSteps }.associate { it.id to it.span?.seconds }
+        assertEquals(mapOf("k0" to 72L, "t2" to 23L, "t3" to 5L), spans)
+        assertEquals("1m 12s", AgentTurnEnd.duration(java.time.Duration.ofSeconds(72)))
+    }
 }

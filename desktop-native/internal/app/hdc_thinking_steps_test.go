@@ -75,7 +75,7 @@ func TestHdcStepsRailLeftAlignment(t *testing.T) {
 		p := theme.For(true)
 		c.SetTheme(p.UI())
 		ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
-			a.hdcStepsGroup(c, p, ps, steps, true)
+			a.hdcStepsGroup(c, p, ps, steps, true, 0)
 		})
 	}
 	tt := ui.NewTester(view, 540, 320)
@@ -123,7 +123,7 @@ func TestHdcStepsRailLeftAlignment(t *testing.T) {
 		p := theme.For(true)
 		c.SetTheme(p.UI())
 		ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
-			a.hdcStepsGroup(c, p, psLive, liveItems[1:], false)
+			a.hdcStepsGroup(c, p, psLive, liveItems[1:], false, 0)
 		})
 	}
 	ttLive := ui.NewTester(liveView, 540, 180)
@@ -179,7 +179,7 @@ func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
 			p := theme.For(true)
 			c.SetTheme(p.UI())
 			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
-				a.hdcStepsGroup(c, p, ps, steps, true)
+				a.hdcStepsGroup(c, p, ps, steps, true, 0)
 			})
 		}
 		tt := ui.NewTester(view, 560, 520)
@@ -289,7 +289,7 @@ func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
 			p := theme.For(true)
 			c.SetTheme(p.UI())
 			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
-				a.hdcStepsGroup(c, p, ps, steps, true)
+				a.hdcStepsGroup(c, p, ps, steps, true, 0)
 			})
 		}
 		tt := ui.NewTester(view, 560, 360)
@@ -359,7 +359,7 @@ func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
 			p := theme.For(true)
 			c.SetTheme(p.UI())
 			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
-				a.hdcStepsGroup(c, p, ps, steps, false)
+				a.hdcStepsGroup(c, p, ps, steps, false, 0)
 			})
 		}
 		tt := ui.NewTester(view, 560, 360)

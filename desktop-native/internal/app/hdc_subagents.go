@@ -588,11 +588,16 @@ func (a *App) hdcSubagentDialog(c *ui.Context, p *theme.Palette, s *hdcState, ps
 					}
 					// Its steps fold into lines as in the chat itself.
 					subGroups := hdcStepGroups(items)
+					subSpans := hdcStepsSpans(items, 0, len(items))
 					for gi, g := range subGroups {
 						ui.Column(c.Key("sg-" + g[0].ID)).FillWidth().Children(func() {
 							if hdcIsStepsGroup(g) {
 								settled := !running || gi < len(subGroups)-1
-								a.hdcStepsGroup(c.Key("steps"), p, ps, g, settled)
+								var span time.Duration
+								if settled {
+									span = subSpans[g[0].ID]
+								}
+								a.hdcStepsGroup(c.Key("steps"), p, ps, g, settled, span)
 							} else {
 								a.hdcItemView(c.Key("item"), p, ps, &g[0], nil) // no terminal for a subagent
 							}

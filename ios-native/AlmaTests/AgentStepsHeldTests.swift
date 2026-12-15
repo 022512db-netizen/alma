@@ -110,4 +110,21 @@ final class AgentStepsHeldTests: XCTestCase {
         let splitGroups = AgentChatGroup.grouping([k0, t0], precedingTime: u0.time)
         XCTAssertEqual(splitGroups.first?.prevTime, u0.time)
     }
+
+    /// A run of steps takes from the item before it to the agent's next
+    /// words (a recap between them aside), or to its last call when the
+    /// turn ends on one.
+    func testAStepsRunKnowsHowLongItTook() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        func at(_ id: String, _ kind: HerdrChatItem.Kind, _ s: Double) -> HerdrChatItem {
+            var it = item(id, kind)
+            it.time = t0.addingTimeInterval(s)
+            return it
+        }
+        let turn = [at("u0", .user, 0), at("k0", .thinking, 4), at("t0", .tool, 5), at("t1", .tool, 30), at("a0", .assistant, 72),
+                    at("t2", .tool, 80), at("r0", .recap, 500), at("a1", .assistant, 95), at("t3", .tool, 100), at("u1", .user, 4000)]
+        let spans = Dictionary(uniqueKeysWithValues: AgentChatGroup.grouping(turn).filter(\.isSteps).map { ($0.id, $0.span) })
+        XCTAssertEqual(spans, ["k0": 72, "t2": 23, "t3": 5])
+        XCTAssertEqual(AgentTurnFooter.duration(72), "1m 12s")
+    }
 }

@@ -1090,7 +1090,13 @@ private struct AgentChatView: View {
             // Recaps join only what is drawn (AgentRecap.swift): the turn,
             // its footers and the rail above read the items alone.
             let placed = AgentRecaps.placed(recaps, among: items)
-            let olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed))
+            var olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed))
+            // A run at the end of the older part ends at the agent's words
+            // that open the live part.
+            if let i = olderGroups.indices.last, olderGroups[i].items.first?.isStepOrThinking == true,
+               let next = items[split...].first(where: { $0.kind != .recap }), next.kind == .assistant {
+                olderGroups[i].nextTime = next.time
+            }
             let liveGroups = AgentChatGroup.grouping(
                 AgentRecaps.merged(items[split...], placed: placed),
                 precedingTime: split > 0 ? items[split - 1].time : nil

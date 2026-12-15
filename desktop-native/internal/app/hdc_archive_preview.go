@@ -399,6 +399,7 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 	items := pv.items
 	ps.citeItems = items
 	groups := hdcStepGroups(items)
+	spans := hdcStepsSpans(items, 0, len(items))
 
 	sc := &ps.scroll
 	ps.atBottom = sc.MaxY-sc.Y <= hdcBottomSlack
@@ -518,7 +519,7 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 							hov := row.Hovered()
 							row.Children(func() {
 								if hdcIsStepsGroup(g) {
-									a.hdcStepsGroup(c.Key("steps"), p, ps, g, false)
+									a.hdcStepsGroup(c.Key("steps"), p, ps, g, false, spans[g[0].ID])
 								} else {
 									a.hdcItemView(c.Key("item"), p, ps, &g[0], nil)
 								}

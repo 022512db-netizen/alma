@@ -29,10 +29,24 @@ struct AgentChatGroup: Identifiable {
     /// Timestamp of the item immediately before this group, so a leading
     /// thinking item inside an expanded steps group can show "Thought for Ns".
     var prevTime: Date? = nil
+    /// When the agent's next words came after this run, the run's end.
+    var nextTime: Date? = nil
     var id: String { items[0].id }
     /// A group is a steps run when it contains at least one non-question tool
     /// call. Pure-thinking runs stay standalone thinking items.
     var isSteps: Bool { items.contains(where: \.isStep) }
+
+    /// How long a run of steps took: from the item before it (the person's
+    /// message, or the agent's words before the calls) to the agent's next
+    /// words — or, with none after it, to the run's last call. Unknown, or
+    /// longer than a working day (a call left open overnight): nil. The
+    /// desktop's hdcStepsSpan.
+    var span: TimeInterval? {
+        guard let start = prevTime, let end = nextTime ?? items.last?.time else { return nil }
+        let d = end.timeIntervalSince(start).rounded()
+        guard d >= 1, d <= 12 * 3600 else { return nil }
+        return d
+    }
 
     /// Merge contiguous thinking and tool items between messages into one
     /// collapsed work unit so long multi-step turns fold into a single
@@ -40,11 +54,18 @@ struct AgentChatGroup: Identifiable {
     static func grouping(_ items: some Sequence<HerdrChatItem>, precedingTime: Date? = nil) -> [AgentChatGroup] {
         var out: [AgentChatGroup] = []
         var prevTime = precedingTime
+        // The run waiting for the item after it, which may end it.
+        var openRun: Int?
         for item in items {
             if item.isStepOrThinking, let last = out.last, last.items.first?.isStepOrThinking == true {
                 out[out.count - 1].items.append(item)
             } else {
+                if item.kind != .recap, let i = openRun {
+                    if item.kind == .assistant { out[i].nextTime = item.time }
+                    openRun = nil
+                }
                 out.append(AgentChatGroup(items: [item], prevTime: prevTime))
+                if item.isStepOrThinking { openRun = out.count - 1 }
             }
             if item.kind != .recap {
                 prevTime = item.time
@@ -104,7 +125,7 @@ struct AgentChatGroupView: View {
 
     var body: some View {
         if group.isSteps {
-            AgentStepsGroup(items: group.items, prevTime: group.prevTime, held: held, liveThought: liveThought)
+            AgentStepsGroup(items: group.items, prevTime: group.prevTime, span: group.span, held: held, liveThought: liveThought)
         } else if group.items.count == 1 {
             AgentChatItemView(item: group.items[0])
         } else {
@@ -246,6 +267,7 @@ enum AgentStepsSummary {
 private struct AgentStepsGroup: View {
     let items: [HerdrChatItem]
     var prevTime: Date? = nil
+    var span: TimeInterval? = nil
     var held = false
     var liveThought = false
     @State private var open = false
@@ -292,6 +314,14 @@ private struct AgentStepsGroup: View {
                             .truncationMode(aiSummary != nil ? .tail : .middle)
                             // No shimmer: the spinner says a step runs, and the
                             // working bar below is the page's one shimmer.
+                        // How long the run took, beside its line and never cut by it.
+                        if !live, let span {
+                            Text(AgentTurnFooter.duration(span))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.Text.tertiary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                         if running == nil, tools.contains(where: \.isError) {
                             Image(systemName: "exclamationmark.circle").font(.caption)
                         }
