@@ -1122,8 +1122,7 @@ func (a *App) cvCrewPill(c *ui.Context, p *theme.Palette) {
 		// align edge (bottom-end → "100% 0"), not the trigger's centre;
 		// Electron's open-50/100 frames put the panel 0.74 px further right.
 		s.pres.radix(panel, open, 0, -slide, 1, 0)
-		panel.Width(w).Radius(28).Background(p.Popover).Border(1, p.Border).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(w).Radius(28).Background(p.Popover).Border(1, p.Border).Clip(), p)
 		panel.Children(func() {
 			ui.Column(c).Padding(13, 16.25).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
 				ui.Text(c, label).FontSize(textBody).LineHeight(1.5).FontWeight(600).TextColor(p.Foreground)

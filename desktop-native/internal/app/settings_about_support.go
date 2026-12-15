@@ -396,9 +396,8 @@ func (a *App) supClipPopover(c *ui.Context, p *theme.Palette, st *supState, anch
 	}
 	open := st.clipOpen
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
-		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, sgStep4, 0).
-			Width(169).Padding(sgStep4).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, sgStep4, 0).
+			Width(169).Padding(sgStep4).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		st.clipPres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Text(c, T("support.exportsTitle", "Share evidence (preview first)")).FontSize(11).LineHeight(1.4).

@@ -77,7 +77,7 @@ func (a *App) cmpCard(c *ui.Context, p *theme.Palette, anchor ui.Element, h *cmp
 		default:
 			panel.Margin(off, 0, 0, 0)
 		}
-		menuPanel(panel, p, w).Padding(0).Shadow(0, 4, 6, -1, ui.RGBA(0, 0, 0, 0.1))
+		menuPanel(panel, p, w).Padding(0)
 		_, wh := c.Size()
 		ab := anchor.Bounds()
 		if hh := panel.Bounds().H; hh > 0 {

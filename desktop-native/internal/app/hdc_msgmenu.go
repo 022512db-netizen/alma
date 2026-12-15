@@ -226,9 +226,8 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 			measured = false
 		}
 		top, left, offset, up := place(mm.h)
-		panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
-			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
+			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
 		if !measured {
 			panel.Jump(hdcMsgMenuKey{}, 0)
 		}
@@ -243,7 +242,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 			oy = 1
 		}
 		panel.Padding(3.25, 0).TransformOrigin(.5, oy).Opacity(op).Scale(sc, sc).Translate(0, y)
-		if blur > 0 {
+		if blur > 0.05 {
 			panel.Blur(blur)
 		}
 		panel.BackdropBlur(24)

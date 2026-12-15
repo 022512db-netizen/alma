@@ -215,8 +215,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 	unread := a.ux42Unread()
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(0, 0, 4, 0)
-		panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(234).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		st.pres.radix(panel, open, 0, slide, 0, 1)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
@@ -406,8 +405,7 @@ func (a *App) ux42SpaceMenu(c *ui.Context, p *theme.Palette, row ui.Element, pro
 	in := a.ux72SpaceOf(project)
 	ui.PopoverBase(c, row, &shown, func(panel ui.Element) {
 		panel.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(6)
-		panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(176).Padding(3.25).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			if project != sbUncat && sbMenuItem(c, p, "ux73-rename", luPencil, p.MutedForeground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground, nil).Clicked() && st.menu == project {
 				st.editing, st.edit, st.editFocused, st.armed = "proj:"+project, a.ux42Name(project), false, ""

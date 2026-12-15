@@ -833,8 +833,7 @@ func (a *App) artMoreTabs(c *ui.Context, p *theme.Palette, s *artState, folded [
 		// align="end" sideOffset=6, Radix's popover animation.
 		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
 		s.tabMenuPres.radix(panel, open, 0, -slide, 1, 0)
-		panel.MinWidth(117).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.MinWidth(117).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			for _, t := range folded {
 				active := s.tab == t.id

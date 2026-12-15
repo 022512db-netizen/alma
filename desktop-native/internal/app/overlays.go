@@ -109,8 +109,7 @@ func menuPanel(panel ui.Element, p *theme.Palette, w float32) ui.Element {
 	// holds to its rounded inside (.pop's overflow: hidden), so a row
 	// that runs edge to edge never paints over the corners; its own
 	// shadow, blur and edge are drawn outside the clip.
-	return w3Menu(panel.Width(w).Padding(menuPanelPad).Gap(1).Radius(mgPopRadius).Clip().Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(menuPanelBorder, p.Border).
-		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))) // w3_retro.go
+	return w3Menu(popShadow(panel.Width(w).Padding(menuPanelPad).Gap(1).Radius(mgPopRadius).Clip().Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(menuPanelBorder, p.Border), p)) // w3_retro.go
 }
 
 // menuItem is Magpie's .pop li: 30 high, 7 round, 8 in, a 16 icon 9 from

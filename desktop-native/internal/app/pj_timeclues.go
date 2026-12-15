@@ -767,8 +767,7 @@ func (a *App) pjRangePopover(c *ui.Context, p *theme.Palette, trig ui.Element, t
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.AttachTo(trig, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4.875, 0, 0, 0)
 		st.customPres.radix(panel, open, 0, -slide, 0, 0)
-		panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			m, _ := time.Parse("2006-01", st.month)
 			ui.Row(c).AlignItems(ui.Center).Gap(3.25).Padding(0, 0, 0, 3.25).Children(func() {

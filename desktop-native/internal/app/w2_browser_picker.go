@@ -60,9 +60,8 @@ func (a *App) w2BrowserPicker(c *ui.Context, p *theme.Palette, s *artState) {
 	keyed := ps.keyed
 	ps.keyed = false
 	ui.Column(c.Key("w2-pick")).Grow(1).FillWidth().Padding(9.75).Gap(6.5).MinHeight(0).Children(func() {
-		card := ui.Column(c.Key("w2-pick-card")).FillWidth().MaxWidth(208).Shrink(1).MinHeight(0).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		card := popShadow(ui.Column(c.Key("w2-pick-card")).FillWidth().MaxWidth(208).Shrink(1).MinHeight(0).Radius(radiusMd).Clip().
+			Background(p.Popover).Border(1, p.Border), p)
 		card.Children(func() {
 			ui.Row(c.Key("search")).FillWidth().AlignItems(ui.Center).Padding(0, 9.75).Shrink(0).
 				BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

@@ -349,8 +349,7 @@ func (a *App) srcCitePopover(c *ui.Context, p *theme.Palette) {
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, srcCiteMargin) // the trigger is past ml-1
 		cp.pres.radix(panel, open, 0, slide, 0, 1)
-		panel.Width(260).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(260).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			body := ui.ButtonBase(c).FillWidth().Padding(9.75).Radius(radiusMd).Label(it.Title).Cursor(ui.CursorPointer)
 			if body.Hovered() {

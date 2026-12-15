@@ -901,8 +901,7 @@ func (a *App) gwcPicker(c *ui.Context, p *theme.Palette, trig ui.Element, pk *gw
 		} else {
 			panel.AttachTo(trig, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 4, 0)
 		}
-		panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(9.75).Column().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Padding(9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(9.75).Column(), p)
 		if h := panel.Bounds().H; h > 0 {
 			pk.ph = h
 		}

@@ -112,9 +112,8 @@ func (a *App) msgMemoryPopover(c *ui.Context, p *theme.Palette, m *api.Message, 
 	used, created, deleted := msgMemories(m, "usedMemories"), msgMemories(m, "createdMemories"), msgMemories(m, "deletedMemories")
 	hovered := false
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("msg-memory-pop-"+m.ID)).Absolute().Left(left).Top(mid-h/2).Width(w).MaxHeight(msgMemMaxH).
-			Radius(radiusXl).Border(1, p.Border.Alpha(.8)).Background(p.Popover).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		panel := popShadow(ui.Column(c.Key("msg-memory-pop-"+m.ID)).Absolute().Left(left).Top(mid-h/2).Width(w).MaxHeight(msgMemMaxH).
+			Radius(radiusXl).Border(1, p.Border.Alpha(.8)).Background(p.Popover).Clip(), p)
 		if b := panel.LayoutBounds(); b.H > 0 {
 			st.memH = b.H
 		} else {

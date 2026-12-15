@@ -537,8 +537,7 @@ func (a *App) artGStashPush(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(4, 0, 0, 0)
 		st.stashPres.radix(panel, open, 0, -slide, 1, 0)
-		panel.Width(208).Padding(6.5).Gap(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(208).Padding(6.5).Gap(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			in := artGInput(c.Key("art-git-stashmsg"), p, &st.stashMsg, i18n.T("artifactsUi.stashMessagePlaceholder", "Stash message (optional)"), 22.75).
 				FillWidth().OnSubmit(push)

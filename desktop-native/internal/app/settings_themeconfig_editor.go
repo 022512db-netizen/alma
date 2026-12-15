@@ -867,9 +867,8 @@ func tcSelect(c *ui.Context, p *theme.Palette, st *selectState, value, placehold
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		maxH := max(120, wh-(ab.Y+ab.H+7.25)-13)
-		panel.MinWidth(max(ab.W, 104)).MaxHeight(maxH).Padding(sgStep4).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.MinWidth(max(ab.W, 104)).MaxHeight(maxH).Padding(sgStep4).Radius(radiusMd).Clip().
+			Background(p.Popover).Border(1, p.Border), p)
 		if h := panel.Bounds().H; h > 0 {
 			st.h = h
 		}
@@ -1046,8 +1045,7 @@ func (e *tcEditor) colorPicker(c *ui.Context, p *theme.Palette, key, value strin
 		panel.Margin(sgStep4, 0, 0, 0)
 		_, wh := c.Size()
 		ab := trig.Bounds()
-		panel.Padding(sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(sgStep10).Column().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Padding(sgStep10).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Gap(sgStep10).Column(), p)
 		if h := panel.Bounds().H; h > 0 {
 			pk.ph = h
 		}

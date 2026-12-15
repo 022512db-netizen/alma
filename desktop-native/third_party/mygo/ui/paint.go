@@ -191,11 +191,13 @@ func (p *Painter) visible(r Rect, margin float32) bool {
 }
 
 // shadowMargin returns how far beyond its box the element's shadows reach.
+// Renderers expand an outer shadow's box by 3*sigma+1 = 1.5*blur+1 (sigma = blur/2).
 func (e *node) shadowMargin() float32 {
 	margin := float32(0)
 	for _, sh := range e.shadows {
 		if !sh.inset {
-			margin = max(margin, abs32(sh.x)+abs32(sh.y)+sh.blur+sh.spread)
+			reach := max(abs32(sh.x), abs32(sh.y)) + 1.5*max(sh.blur, 0) + sh.spread + 1
+			margin = max(margin, reach)
 		}
 	}
 	return margin
@@ -273,12 +275,12 @@ func (p *Painter) element(e *node) {
 		p.paintInline(e)
 		return
 	}
-	if p.paintEffect(e) || p.paintGroup(e) {
+	if p.paintEffect(e) || (!(e.effecting && e.effect == nil) && p.paintGroup(e)) {
 		return
 	}
 	saved := p.opacity
-	if !e.grouping {
-		// In its group's layer, e is opaque: the layer fades.
+	if !e.grouping && !(e.effecting && e.effect == nil) {
+		// In its group's or non-shader effect's layer, e is opaque: the layer fades.
 		p.opacity *= e.ownAlpha()
 	}
 	if p.opacity <= 0.001 {
@@ -310,7 +312,7 @@ func (p *Painter) element(e *node) {
 	// What the element paints of its box, where Chromium pixel snaps it.
 	deco := p.boxSnap(box)
 	if own {
-		if e.backdrop > 0 {
+		if e.backdrop > 0 && !(e.effecting && e.effect == nil) {
 			p.backdropBlur(deco, e.radius, e.backdrop)
 		}
 		for _, sh := range e.shadows {

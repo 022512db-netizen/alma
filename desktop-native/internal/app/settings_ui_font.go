@@ -135,9 +135,8 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 	keyed := cb.keyed
 	cb.keyed = false
 	ui.PopoverBase(c, trig, &vis, func(panel ui.Element) {
-		panel.Margin(sgStep4, 0, 0, 0).Width(pw).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Margin(sgStep4, 0, 0, 0).Width(pw).Radius(radiusMd).Clip().
+			Background(p.Popover).Border(1, p.Border), p)
 		cb.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
 			ui.Row(c.Key("search")).AlignItems(ui.Center).Padding(0, sgStep10).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

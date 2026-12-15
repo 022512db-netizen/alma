@@ -67,7 +67,22 @@ func layerSide(n int) int {
 // outside p's clip.
 func (p *Painter) paintEffect(e *node) bool {
 	if e.effect == nil && e.blur <= 0 && e.cache == nil || e.effecting {
+		if !e.effecting && e.st.effectLayer != nil {
+			e.st.effectLayer = nil
+		}
 		return false
+	}
+	a := float32(1)
+	if e.effect == nil {
+		// Group-fade Blur and Cache layers on the compositing op so a faded
+		// element renders at full opacity into one canvas (no duplicate group
+		// layer and no op-by-op bleed-through when BackdropBlur is also set).
+		p.rt.releaseGroup(e)
+		a = e.ownAlpha()
+		if p.opacity*a <= 0.001 {
+			e.st.effectLayer = nil
+			return true
+		}
 	}
 	// A blur reaches 3 sigma: as far as it shows.
 	m := Point{3 * e.blur, 3 * e.blur}
@@ -77,9 +92,14 @@ func (p *Painter) paintEffect(e *node) bool {
 	m.X, m.Y = max(m.X, 0), max(m.Y, 0)
 	box := Rect{e.x, e.y, e.w, e.h}
 	from := Rect{box.X - m.X, box.Y - m.Y, box.W + 2*m.X, box.H + 2*m.Y}
-	if e.cache != nil && e.effect == nil {
-		// What the element paints, blurred as far as the blur shows.
-		from = e.cache.area(e)
+	if e.effect == nil {
+		// What the element paints (shadows and unclipped children included),
+		// blurred as far as the blur shows so shadows are not clipped to box.
+		if e.cache != nil {
+			from = e.cache.area(e)
+		} else {
+			from = keptLayer{}.area(e)
+		}
 		from = Rect{from.X - m.X, from.Y - m.Y, from.W + 2*m.X, from.H + 2*m.Y}
 	}
 	if box.W <= 0 || box.H <= 0 || !p.visible(from, 4) {
@@ -136,6 +156,14 @@ func (p *Painter) paintEffect(e *node) bool {
 		e.effect.PaintEffect(p, box, cv.region(w, h), Point{box.X*s - x0, box.Y*s - y0})
 		return true
 	}
+	if e.backdrop > 0 && p.visible(box, 4) {
+		// Inside the offscreen canvas there is no window backdrop behind e;
+		// blur the real backdrop on the parent painter at e's opacity instead.
+		saved := p.opacity
+		p.opacity *= a
+		p.backdropBlur(p.boxSnap(box), e.radius, e.backdrop)
+		p.opacity = saved
+	}
 	// The canvas, blurred unless kept alone, in its pixels, where it was
 	// drawn from.
 	area := Rect{X: x0 / s, Y: y0 / s, W: float32(w) / s, H: float32(h) / s}
@@ -143,7 +171,7 @@ func (p *Painter) paintEffect(e *node) bool {
 	if p.transform.Set {
 		rect = scene.Rect{X: x0, Y: y0, W: float32(w), H: float32(h)}
 	}
-	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: cv.img, Src: scene.Rect{W: float32(w), H: float32(h)}, Opacity: p.opacity, Blur: e.blur * s})
+	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: cv.img, Src: scene.Rect{W: float32(w), H: float32(h)}, Opacity: p.opacity * a, Blur: e.blur * s})
 	return true
 }
 

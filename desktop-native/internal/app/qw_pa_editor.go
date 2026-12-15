@@ -534,9 +534,8 @@ func qwPaPopover(c *ui.Context, p *theme.Palette, trig ui.Element, open *bool, p
 	}
 	isOpen := *open
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.Margin(5, 0, 0, 0).Width(w).Padding(13).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			TextColor(p.PopoverForeground).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Margin(5, 0, 0, 0).Width(w).Padding(13).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
+			TextColor(p.PopoverForeground), p)
 		pres.radix(panel, isOpen, 0, -slide, 0.5, 0)
 		fn(panel)
 	})

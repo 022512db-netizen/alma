@@ -130,8 +130,7 @@ func (a *App) cvGauge(c *ui.Context, p *theme.Palette, b ui.Element, u *api.Cont
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0)
 		a.cv.gaugePres.radix(panel, open, 0, slide, 0, 1)
-		panel.Width(cvGaugeW).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(cvGaugeW).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() {
 			ui.Column(c).Padding(9.75, 11.375, 4.875, 11.375).Children(func() {
 				ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Children(func() {

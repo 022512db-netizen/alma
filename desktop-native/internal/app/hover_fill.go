@@ -34,22 +34,18 @@ func rowHover(p *theme.Palette) ui.Color {
 	return p.Foreground.Alpha(0.06)
 }
 
-// popShade and popShadeNear are Magpie's --shadow for what floats over the
-// window (a menu, a popover) in dark: a wide soft fall and a close one. The
-// light look is flat (ui.FlatShadows drops a FloatShadow's blur): a menu
-// there is parted by its 1px border alone.
-func popShade(p *theme.Palette) ui.Color {
+// popShadow gives a floating menu, dropdown, or popover a restrained, tucked
+// elevation shadow instead of a wide 44pt halo: negative spread keeps the drop
+// tucked cleanly beneath the panel without darkening surrounding text or
+// toolbars, paired with a crisp contact edge. In light mode ui.FlatShadows
+// drops the blur so the 1px border edges it.
+func popShadow(el ui.Element, p *theme.Palette) ui.Element {
 	if p.Dark {
-		return ui.RGBA(0, 0, 0, 0.55)
+		return el.FloatShadow(0, 4, 12, -3, ui.RGBA(0, 0, 0, 0.28)).
+			FloatShadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.16))
 	}
-	return ui.RGBA(20, 22, 30, 0.16)
-}
-
-func popShadeNear(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.RGBA(0, 0, 0, 0.3)
-	}
-	return ui.RGBA(20, 22, 30, 0.06)
+	return el.FloatShadow(0, 4, 12, -3, ui.RGBA(20, 22, 30, 0.12)).
+		FloatShadow(0, 1, 3, 0, ui.RGBA(20, 22, 30, 0.06))
 }
 
 // tipShadow gives a tooltip or compact floating pill a tight contact lift

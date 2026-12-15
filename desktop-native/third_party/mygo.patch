@@ -39623,9 +39623,51 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/editor/theme.go third_par
  	Tokens [tokenKinds]TokenStyle
  }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/mygo/ui/effect.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/effect.go	2026-11-05 04:53:50
-@@ -110,6 +110,7 @@
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/effect.go	2026-12-15 20:58:26
+@@ -67,8 +67,23 @@
+ // outside p's clip.
+ func (p *Painter) paintEffect(e *node) bool {
+ 	if e.effect == nil && e.blur <= 0 && e.cache == nil || e.effecting {
++		if !e.effecting && e.st.effectLayer != nil {
++			e.st.effectLayer = nil
++		}
+ 		return false
+ 	}
++	a := float32(1)
++	if e.effect == nil {
++		// Group-fade Blur and Cache layers on the compositing op so a faded
++		// element renders at full opacity into one canvas (no duplicate group
++		// layer and no op-by-op bleed-through when BackdropBlur is also set).
++		p.rt.releaseGroup(e)
++		a = e.ownAlpha()
++		if p.opacity*a <= 0.001 {
++			e.st.effectLayer = nil
++			return true
++		}
++	}
+ 	// A blur reaches 3 sigma: as far as it shows.
+ 	m := Point{3 * e.blur, 3 * e.blur}
+ 	if e.effect != nil {
+@@ -77,9 +92,14 @@
+ 	m.X, m.Y = max(m.X, 0), max(m.Y, 0)
+ 	box := Rect{e.x, e.y, e.w, e.h}
+ 	from := Rect{box.X - m.X, box.Y - m.Y, box.W + 2*m.X, box.H + 2*m.Y}
+-	if e.cache != nil && e.effect == nil {
+-		// What the element paints, blurred as far as the blur shows.
+-		from = e.cache.area(e)
++	if e.effect == nil {
++		// What the element paints (shadows and unclipped children included),
++		// blurred as far as the blur shows so shadows are not clipped to box.
++		if e.cache != nil {
++			from = e.cache.area(e)
++		} else {
++			from = keptLayer{}.area(e)
++		}
+ 		from = Rect{from.X - m.X, from.Y - m.Y, from.W + 2*m.X, from.H + 2*m.Y}
+ 	}
+ 	if box.W <= 0 || box.H <= 0 || !p.visible(from, 4) {
+@@ -110,6 +130,7 @@
  	world := e.world
  	render := func(cp *Painter) {
  		e.effecting = true
@@ -39633,6 +39675,177 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect.go third_party/myg
  		// The subtree in e's own space, moved to the bitmap's corner:
  		// positions shift, and the transforms of those transformed lose
  		// e's own, as a layer of e's content.
+@@ -135,6 +156,14 @@
+ 		e.effect.PaintEffect(p, box, cv.region(w, h), Point{box.X*s - x0, box.Y*s - y0})
+ 		return true
+ 	}
++	if e.backdrop > 0 && p.visible(box, 4) {
++		// Inside the offscreen canvas there is no window backdrop behind e;
++		// blur the real backdrop on the parent painter at e's opacity instead.
++		saved := p.opacity
++		p.opacity *= a
++		p.backdropBlur(p.boxSnap(box), e.radius, e.backdrop)
++		p.opacity = saved
++	}
+ 	// The canvas, blurred unless kept alone, in its pixels, where it was
+ 	// drawn from.
+ 	area := Rect{X: x0 / s, Y: y0 / s, W: float32(w) / s, H: float32(h) / s}
+@@ -142,7 +171,7 @@
+ 	if p.transform.Set {
+ 		rect = scene.Rect{X: x0, Y: y0, W: float32(w), H: float32(h)}
+ 	}
+-	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: cv.img, Src: scene.Rect{W: float32(w), H: float32(h)}, Opacity: p.opacity, Blur: e.blur * s})
++	p.add(scene.Op{Kind: scene.OpImage, Rect: rect, Image: cv.img, Src: scene.Rect{W: float32(w), H: float32(h)}, Opacity: p.opacity * a, Blur: e.blur * s})
+ 	return true
+ }
+ 
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/effect_blur_shadow_test.go third_party/mygo/ui/effect_blur_shadow_test.go
+--- /dev/null	2026-12-15 21:04:47
++++ third_party/mygo/ui/effect_blur_shadow_test.go	2026-12-15 21:04:37
+@@ -0,0 +1,143 @@
++package ui
++
++import (
++	"testing"
++
++	"github.com/egoist/mygo/internal/scene"
++)
++
++// TestBlurEffectPreservesShadowAndBackdrop verifies that an element combining
++// Blur, Shadow/FloatShadow, Opacity, and BackdropBlur (such as message menu
++// reveal animations):
++//  1. Expands the offscreen blur layer to include its shadows (no hard black
++//     rectangular shadow clip around rounded corners when Blur > 0 is small),
++//  2. Paints BackdropBlur on the parent scene at the element's opacity instead
++//     of inside the empty offscreen canvas,
++//  3. Group-fades on the compositing OpImage without allocating a duplicate
++//     groupLayer, and releases effectLayer once Blur returns to 0.
++func TestBlurEffectPreservesShadowAndBackdrop(t *testing.T) {
++	defer func(v bool) { FlatShadows = v }(FlatShadows)
++	FlatShadows = false
++
++	prevBackdrop := backdropBlurPainter
++	defer func() { backdropBlurPainter = prevBackdrop }()
++	var backdropCalls int
++	var backdropOp float32
++	backdropBlurPainter = func(p *Painter, box Rect, radii [4]float32, sigma float32) {
++		backdropCalls++
++		backdropOp = p.opacity
++		p.add(scene.Op{Kind: scene.OpEffect, Rect: p.snap(box), Radii: p.radii(radii), Opacity: p.opacity})
++	}
++
++	var blur float32 = 0.25
++	var op float32 = 0.85
++	bg := RGB(40, 40, 46)
++	card := RGB(60, 60, 68)
++
++	tt := NewTester(func(c *Context) {
++		Box(c).Size(320, 260).Background(bg).Children(func() {
++			p := Column(c.Key("menu")).Absolute().Left(60).Top(50).Size(200, 120).
++				Radius(12).Clip().Background(card.Alpha(0.95)).
++				FloatShadow(0, 6, 16, -2, RGBA(0, 0, 0, 0.45)).
++				Opacity(op).BackdropBlur(24)
++			if blur > 0 {
++				p.Blur(blur)
++			}
++			p.Children(func() {
++				Box(c).Size(100, 20).Background(RGB(200, 200, 210))
++			})
++		})
++	}, 320, 260)
++	backdropCalls = 0
++	tt.Frame()
++
++	// 1. BackdropBlur ran once on the parent scene at the element's opacity,
++	// before the compositing OpImage, and never inside the offscreen canvas.
++	if backdropCalls != 1 {
++		t.Fatalf("backdropBlur calls = %d, want 1", backdropCalls)
++	}
++	if abs32(backdropOp-op) > 0.01 {
++		t.Fatalf("backdropBlur opacity = %v, want %v", backdropOp, op)
++	}
++
++	// 2. Effect canvas covers shadow reach beyond box (box is 200x120; at blur=0.25,
++	// 3*blur is only 0.75px, so unexpanded box+3*blur would be ~202x122 and clip
++	// the shadow tightly to box).
++	effectIdx, imgIdx := -1, -1
++	var imgOp *scene.Op
++	for i := range tt.h.last.Ops {
++		switch tt.h.last.Ops[i].Kind {
++		case scene.OpEffect:
++			effectIdx = i
++		case scene.OpImage:
++			imgIdx = i
++			imgOp = &tt.h.last.Ops[i]
++		}
++	}
++	if imgOp == nil {
++		t.Fatal("expected OpImage for blurred element")
++	}
++	if effectIdx < 0 || effectIdx >= imgIdx {
++		t.Fatalf("expected parent OpEffect before OpImage, got effectIdx=%d imgIdx=%d", effectIdx, imgIdx)
++	}
++	if imgOp.Image != nil && imgOp.Image.Scene != nil {
++		for _, op := range imgOp.Image.Scene.Ops {
++			if op.Kind == scene.OpEffect {
++				t.Fatal("unexpected BackdropBlur OpEffect inside offscreen effect canvas")
++			}
++		}
++	}
++	if imgOp.Rect.W < 240 || imgOp.Rect.H < 160 {
++		t.Fatalf("blurred OpImage rect = %+v, too tight around 200x120 box (shadows clipped)", imgOp.Rect)
++	}
++	if abs32(imgOp.Opacity-op) > 0.01 {
++		t.Fatalf("blurred OpImage opacity = %v, want %v", imgOp.Opacity, op)
++	}
++
++	// No duplicate groupLayer should be allocated while paintEffect owns the layer.
++	for _, st := range tt.rt.states {
++		if st.groupLayer != nil {
++			t.Fatal("unexpected groupLayer allocated alongside effectLayer")
++		}
++	}
++
++	// 3. Shadow pixels must extend cleanly past the bottom edge (y=170) without
++	// being clipped off right at box.Y+box.H+3*blur (~171).
++	imgBlur := tt.Image()
++	belowDrop := int(bg.R) - int(imgBlur.RGBAAt(160, 178).R)
++	if belowDrop < 2 {
++		t.Fatalf("shadow clipped below blurred menu: RGB drop at y=178 is %d, want >= 2", belowDrop)
++	}
++
++	// 4. Transitioning to blur=0 should release effectLayer and match the shadow
++	// seamlessly (no sudden jump from a clipped rectangle to a full shadow).
++	blur = 0
++	op = 1
++	tt.Frame()
++	for _, st := range tt.rt.states {
++		if st.effectLayer != nil {
++			t.Fatal("effectLayer not released after Blur returned to 0")
++		}
++	}
++	imgRest := tt.Image()
++	restDrop := int(bg.R) - int(imgRest.RGBAAt(160, 178).R)
++	if restDrop < 2 {
++		t.Fatalf("steady-state shadow drop at y=178 is %d, want >= 2", restDrop)
++	}
++	// At op=0.85, blur=0.25 the shadow at y=178 must already be close to rest (within ~30%).
++	if float32(belowDrop) < float32(restDrop)*0.6 {
++		t.Fatalf("shadow popped on blur->0 transition: blurred drop=%d vs rest drop=%d", belowDrop, restDrop)
++	}
++}
++
++// TestShadowMarginCoversThreeSigma verifies shadowMargin accounts for the
++// renderer's 3*sigma+1 = 1.5*blur+1 outer shadow support.
++func TestShadowMarginCoversThreeSigma(t *testing.T) {
++	n := &node{
++		shadows: []shadow{{x: 0, y: 16, blur: 44, spread: 0, color: RGBA(0, 0, 0, 0.5)}},
++	}
++	// 16 + 1.5*44 + 0 + 1 = 83
++	if got := n.shadowMargin(); got < 83 {
++		t.Fatalf("shadowMargin = %v, want >= 83", got)
++	}
++}
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/element.go	2026-11-21 18:03:25
 +++ third_party/mygo/ui/element.go	2026-12-01 00:24:08
 @@ -3,6 +3,7 @@
@@ -43049,7 +43262,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/menu.go third_party/mygo/
  	)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo/ui/paint.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go	2026-12-07 22:18:48
-+++ third_party/mygo/ui/paint.go	2026-12-07 22:11:34
++++ third_party/mygo/ui/paint.go	2026-12-15 20:58:26
 @@ -41,6 +41,11 @@
  	// window's scene, and asked that it asked to be painted again (see
  	// paintPart).
@@ -43072,7 +43285,22 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	s.Scale, s.Zoom = scale, rt.zoomFactor()
  	s.MaskAtlas, s.ColorAtlas = rt.text.MaskAtlas, rt.text.ColorAtlas
  	s.Text = rt.text.TextParams()
-@@ -241,7 +249,16 @@
+@@ -183,11 +191,13 @@
+ }
+ 
+ // shadowMargin returns how far beyond its box the element's shadows reach.
++// Renderers expand an outer shadow's box by 3*sigma+1 = 1.5*blur+1 (sigma = blur/2).
+ func (e *node) shadowMargin() float32 {
+ 	margin := float32(0)
+ 	for _, sh := range e.shadows {
+ 		if !sh.inset {
+-			margin = max(margin, abs32(sh.x)+abs32(sh.y)+sh.blur+sh.spread)
++			reach := max(abs32(sh.x), abs32(sh.y)) + 1.5*max(sh.blur, 0) + sh.spread + 1
++			margin = max(margin, reach)
+ 		}
+ 	}
+ 	return margin
+@@ -241,7 +251,16 @@
  	if e.themed != nil {
  		p.theme = e.themed
  	}
@@ -43090,19 +43318,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  
  	if e.styleFn != nil {
  		e.styleFn(e)
-@@ -256,19 +273,14 @@
+@@ -256,19 +275,14 @@
  		p.paintInline(e)
  		return
  	}
 -	if p.paintEffect(e) {
-+	if p.paintEffect(e) || p.paintGroup(e) {
++	if p.paintEffect(e) || (!(e.effecting && e.effect == nil) && p.paintGroup(e)) {
  		return
  	}
  	saved := p.opacity
 -	if e.flags&flagDisabled != 0 {
 -		p.opacity *= 0.5
-+	if !e.grouping {
-+		// In its group's layer, e is opaque: the layer fades.
++	if !e.grouping && !(e.effecting && e.effect == nil) {
++		// In its group's or non-shader effect's layer, e is opaque: the layer fades.
 +		p.opacity *= e.ownAlpha()
  	}
 -	if e.opacitySet {
@@ -43114,14 +43342,14 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if p.opacity <= 0.001 {
  		p.opacity = saved
  		return
-@@ -295,20 +307,26 @@
+@@ -295,20 +309,26 @@
  	if !own && e.kind == kindText && e.first != nil {
  		own = p.inlineVisible(e)
  	}
 +	// What the element paints of its box, where Chromium pixel snaps it.
 +	deco := p.boxSnap(box)
  	if own {
-+		if e.backdrop > 0 {
++		if e.backdrop > 0 && !(e.effecting && e.effect == nil) {
 +			p.backdropBlur(deco, e.radius, e.backdrop)
 +		}
  		for _, sh := range e.shadows {
@@ -43147,7 +43375,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  			}
  		}
  		if e.paintFn != nil {
-@@ -320,7 +338,7 @@
+@@ -320,7 +340,7 @@
  			ox, oy := e.x+e.contentX(), e.y+e.contentY()
  			var sp spanPaint
  			p.inline = e
@@ -43156,7 +43384,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  				p.textLayout(e.tl, ox, oy, ts.color, ts, spans)
  				if e.objectFn != nil {
  					paintObjects(p, e.tl, ox, oy, e.objectFn)
-@@ -337,7 +355,7 @@
+@@ -337,7 +357,7 @@
  				c = c.gray()
  			}
  			if !e.contentSet || !p.contentIcon(e, e.contentBox(), c) {
@@ -43165,7 +43393,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  			}
  		case kindInput:
  			e.paintInput(p)
-@@ -346,9 +364,15 @@
+@@ -346,9 +366,15 @@
  	savedClip := p.clip
  	if clips {
  		inner, rad := e.clipRect()
@@ -43182,7 +43410,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if e.ghosts {
  			// Elements leaving go under their siblings.
  			for c := e.first; c != nil; c = c.next {
-@@ -362,6 +386,7 @@
+@@ -362,6 +388,7 @@
  				p.element(c)
  			}
  		}
@@ -43190,7 +43418,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if e.flags&flagDividers != 0 && !e.grid {
  			p.dividers(e)
  		}
-@@ -379,7 +404,7 @@
+@@ -379,7 +406,7 @@
  		p.scrollbars(e)
  	}
  	if own && borderOver {
@@ -43199,7 +43427,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if own && e.paintAfterFn != nil {
  		p.draw(e, box, true)
-@@ -414,6 +439,10 @@
+@@ -414,6 +441,10 @@
  	return false
  }
  
@@ -43210,10 +43438,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // clipRect returns the box an element clips its children to, inside its
  // border, and its radii: as far as the clip reaches along an axis it does
  // not clip.
-@@ -425,6 +454,14 @@
+@@ -424,6 +455,14 @@
+ 	if all {
  		for i, side := range [4][2]int{{0, 3}, {0, 1}, {2, 1}, {2, 3}} {
  			rad[i] = max(e.radius[i]-max(e.border[side[0]], e.border[side[1]]), 0)
- 		}
++		}
 +		// A scroller that only scrolls down and has square corners lets a
 +		// focus ring through its sides (alma patch): a field flush with its
 +		// edge had the left of its 3px ring cut off, everywhere a page
@@ -43221,11 +43450,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		if e.flags&(flagScrollX|flagScrollY|flagClipX) == flagScrollY && rad == [4]float32{} {
 +			r.X -= scrollRingBleed
 +			r.W += 2 * scrollRingBleed
-+		}
+ 		}
  		return r, rad
  	}
- 	const far = 1e6
-@@ -497,7 +534,7 @@
+@@ -497,7 +536,7 @@
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Color: e.bg.scene(), Opacity: p.opacity}
  	var bc Color // the border's, if op draws it
  	if border {
@@ -43234,7 +43462,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		bc = e.borderC
  	}
  	c, c2 := e.bg, Color{}
-@@ -545,7 +582,7 @@
+@@ -545,7 +584,7 @@
  // border paints e's border alone.
  func (p *Painter) border(e *node, box Rect) {
  	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: p.radii(e.radius), Continuous: continuousCorners, Opacity: p.opacity,
@@ -43243,7 +43471,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g := e.grads; g != nil && g.border != borderColor {
  		// The gradient paints it, times opaque white.
  		op.BorderPaint, op.BorderColor, op.Wide = true, scene.Color{R: 255, G: 255, B: 255, A: 255}, 0
-@@ -773,6 +810,7 @@
+@@ -773,6 +812,7 @@
  // background, underline or strikethrough of ts, and the colors, backgrounds
  // and lines of the spans of sp, if any.
  func (p *Painter) textLayout(l *text.Layout, x, y float32, color Color, ts textStyle, sp *spanPaint) {
@@ -43251,17 +43479,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	p.textBackgrounds(l, x, y, ts, sp)
  	// Content transitions also paint the old layout; only the current text
  	// carries its selection, in the same position, clip and opacity as its glyphs.
-@@ -850,6 +888,9 @@
- func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts textStyle, sp *spanPaint) {
+@@ -851,6 +891,9 @@
  	if l == nil {
  		return
-+	}
+ 	}
 +	if v := p.rt.vector; v != nil {
 +		defer v.text(p, l, x, y, ts, color, sp)() // vector.go
- 	}
++	}
  	sys := p.rt.text
  	s := p.scale
-@@ -870,7 +911,9 @@
+ 	deco := decoration{underline: ts.underline, wavy: ts.wavy, dotted: ts.dotted, strike: ts.strike, color: ts.decoColor, thick: ts.decoThick}
+@@ -870,7 +913,9 @@
  		if clips && (y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y) {
  			continue
  		}
@@ -43272,7 +43500,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		for _, g := range line.Glyphs {
  			pen := (x + g.X) * s
  			if g.Object || clips && (pen > (p.clip.X+p.clip.W)*s || pen+(g.Advance+g.Size)*s < p.clip.X*s) {
-@@ -888,26 +931,32 @@
+@@ -888,26 +933,32 @@
  				continue
  			}
  			glyphColor = glyphColor.Alpha(p.opacity)
@@ -43309,7 +43537,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		}
  	}
  	if end := int32(len(p.s.Glyphs)); end > start {
-@@ -1054,14 +1103,14 @@
+@@ -1054,14 +1105,14 @@
  
  func (p *Painter) image(e *node) {
  	if s := e.svg; s != nil {
@@ -43326,7 +43554,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // fitIn returns where a picture w×h DIPs goes in box as fit says, and
-@@ -1097,7 +1146,15 @@
+@@ -1097,7 +1148,15 @@
  	}
  	// Far smaller than its pixels, a level of it, as smooth.
  	shrink := min(frac.W*iw/(dst.W*p.scale), frac.H*ih/(dst.H*p.scale))
@@ -43343,7 +43571,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	// The bitmap in the pixels of the level shown: all of it, but for the
  	// part of a canvas an effect gets (Canvas.region).
  	sw, sh := iw*float32(shown.W)/float32(img.img.W), ih*float32(shown.H)/float32(img.img.H)
-@@ -1106,6 +1163,16 @@
+@@ -1106,6 +1165,16 @@
  		Pixelated: img.pixelated && shrink <= 1})
  }
  
@@ -43360,7 +43588,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // scrollbars draws the thumbs of a scroll container whose content
  // overflows it.
  func (p *Painter) scrollbars(e *node) {
-@@ -1120,13 +1187,19 @@
+@@ -1120,13 +1189,19 @@
  		}
  	}
  	dragging := rt.scrollDrag.st == st
@@ -43383,7 +43611,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	w, h := e.contentW, e.contentH
  	x, y := st.scrollX, st.scrollY
  	if dragging {
-@@ -1137,7 +1210,35 @@
+@@ -1137,7 +1212,35 @@
  		x = rescale(x, e.contentW-float64(e.w), w-float64(e.w))
  		y = rescale(y, e.contentH-float64(e.h), h-float64(e.h))
  	}
@@ -43420,7 +43648,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	if g.vertical {
  		p.scrollThumbFill(g.v, false, dragging && !rt.scrollDrag.horizontal, color)
  	}
-@@ -1146,6 +1247,51 @@
+@@ -1146,6 +1249,51 @@
  	}
  }
  
@@ -43472,7 +43700,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  // rescale returns offset off of content scrolling as far as now as far
  // through content scrolling as far as then.
  func rescale(off, now, then float64) float64 {
-@@ -1160,6 +1306,10 @@
+@@ -1160,6 +1308,10 @@
  	vertical, horizontal bool
  	// v and h are the thumbs, vTrack and hTrack the tracks they move on.
  	v, h, vTrack, hTrack Rect
@@ -43483,7 +43711,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // scrollBars returns the scroll bars of a container box scrolled by
-@@ -1170,10 +1320,19 @@
+@@ -1170,10 +1322,19 @@
  // left, as in Flutter, browsers and GTK, the corner at the bottom left,
  // and x, which counts from the right, puts the horizontal thumb at the
  // right at 0.
@@ -43504,7 +43732,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	corner := float32(0)
  	if g.vertical && g.horizontal {
  		corner = width + 3
-@@ -1184,7 +1343,8 @@
+@@ -1184,9 +1345,15 @@
  		g.vTrack = Rect{box.X + box.W - right - width - 6, box.Y + top, width + 6, track}
  		t := scrollThumb(box.Y+top, track, box.H, h, y)
  		g.v = Rect{box.X + box.W - right - width - 3, t.Y, width, t.H}
@@ -43513,8 +43741,15 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		if rtl || start {
  			g.vTrack.X = box.X + left
  			g.v.X = box.X + left + 3
++			if start {
++				// A start bar hugs its edge, 1 from it, inside the
++				// strip a list leaves there (sbBarGutter; alma patch).
++				g.v.X = box.X + left + 1
++			}
  		}
-@@ -1194,6 +1354,7 @@
+ 	}
+ 	if g.horizontal {
+@@ -1194,6 +1361,7 @@
  		g.hTrack = Rect{box.X + left, box.Y + box.H - bottom - width - 6, track, width + 6}
  		t := scrollThumb(box.X+left, track, box.W, w, x)
  		g.h = Rect{t.Y, box.Y + box.H - bottom - width - 3, t.H, width}
@@ -43522,7 +43757,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  		if rtl {
  			g.hTrack.X += corner
  			// As far from the right of the track as the thumb would be
-@@ -1202,6 +1363,48 @@
+@@ -1202,6 +1370,48 @@
  		}
  	}
  	return g
@@ -43571,12 +43806,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  }
  
  // scrollThumb returns the thumb's position (Y) and length (H) along a
-@@ -1251,6 +1454,19 @@
- // its edge.
- func (p *Painter) Stroke(r Rect, c Color, radius, width float32) {
+@@ -1253,6 +1463,19 @@
  	p.fill(r, [4]float32{radius, radius, radius, radius}, Color{}, width, c)
-+}
-+
+ }
+ 
 +// StrokeConicGradient paints the outline of a rounded rectangle, width
 +// DIPs wide inside its edge, with a conic gradient around it, as a border
 +// of BorderConicGradient: in a Draw or DrawOver callback that turns
@@ -43588,10 +43821,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
 +		Border: p.borders([4]float32{width, width, width, width}), BorderPaint: true, BorderColor: scene.Color{R: 255, G: 255, B: 255, A: 255}}
 +	p.conic(&op, g)
 +	p.add(op)
- }
- 
++}
++
  // StrokeDashed paints the outline of a rounded rectangle in dashes, as a
-@@ -1290,7 +1506,7 @@
+ // dashed border.
+ func (p *Painter) StrokeDashed(r Rect, c Color, radius, width float32) {
+@@ -1290,7 +1513,7 @@
  	pad := p.snap(box)
  	padRadii := scene.FitRadii(pad, p.radii(rad))
  	if scene.HasBorder(bw) {
@@ -43600,7 +43835,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/paint.go third_party/mygo
  	}
  	if pad.Empty() {
  		return
-@@ -1410,6 +1626,15 @@
+@@ -1410,6 +1633,15 @@
  	p.fill(o, radius, Color{}, w, p.Theme().Focus)
  }
  

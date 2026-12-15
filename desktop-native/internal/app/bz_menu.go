@@ -74,7 +74,7 @@ func (m *bzMenu) draw(c *ui.Context, p *theme.Palette, key string) {
 			panel = ui.Column(c.Key(key)).MinWidth(143).Padding(3.25).Radius(radiusMd).
 				Background(p.Popover).Border(1, p.Border)
 		}
-		panel.FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Role(ui.RoleMenu)
+		popShadow(panel, p).Role(ui.RoleMenu)
 		x, y := m.place(panel.LayoutBounds(), area, ww, wh)
 		panel.Absolute().Left(x).Top(y)
 		if pb := panel.LayoutBounds(); pb.W <= 0 {

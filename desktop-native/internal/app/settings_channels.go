@@ -1042,8 +1042,7 @@ func (a *App) chModelPopover(c *ui.Context, p *theme.Palette, pk *chModelPick, t
 	}
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
-		panel.Width(300).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(300).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -1358,9 +1357,8 @@ func chSelect(c *ui.Context, p *theme.Palette, b *chBindState, value string, opt
 	open := b.selOpen
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap+sgTextY, 0, 0, 0)
-		panel.MinWidth(trig.Bounds().W).MaxHeight(300).Padding(sgTextY).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.MinWidth(trig.Bounds().W).MaxHeight(300).Padding(sgTextY).Radius(radiusMd).Clip().
+			Background(p.Popover).Border(1, p.Border), p)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -1447,8 +1445,7 @@ func (a *App) chChannelCombo(c *ui.Context, p *theme.Palette, b *chBindState, av
 	q := strings.ToLower(strings.TrimSpace(b.chanSearch))
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuGap, 0, 0, 0)
-		panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(trig.Bounds().W).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		b.chanPres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, sgListItemPad).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

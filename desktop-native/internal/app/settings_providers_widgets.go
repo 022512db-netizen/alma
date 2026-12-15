@@ -515,8 +515,7 @@ func (a *App) provPickList(c *ui.Context, p *theme.Palette, pop *provPop, trig u
 			tb := trig.Bounds()
 			panel.Margin(sgMenuGap, 0, 0, tb.W-width)
 		}
-		panel.Width(width).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(width).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		ox := float32(0)
 		if alignEnd {
 			ox = 1
@@ -893,8 +892,7 @@ func (a *App) provIconPicker(c *ui.Context, p *theme.Palette, st *provState, id,
 	picked, ok := "", false
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		w := max(trig.Bounds().W, 243.75)
-		panel.Margin(sgMenuGap, 0, 0, 0).Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Margin(sgMenuGap, 0, 0, 0).Width(w).Radius(radiusMd).Clip().Background(p.Popover).Border(1, p.Border), p)
 		pop.pres.radix(panel, open, 0, -slide, 0, 0)
 		panel.Children(func() {
 			ui.Row(c).Padding(0, sgListItemPad).Gap(sgIconX).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {

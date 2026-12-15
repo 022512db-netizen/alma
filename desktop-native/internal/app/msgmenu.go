@@ -236,9 +236,8 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			measured = false
 		}
 		top, left, offset, up := place(a.msgMenuH)
-		panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
-			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Absolute().Left(left).Top(top).MinWidth(msgMenuMinW).
+			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
 		// messageMenuReveal, 320ms, its curve per keyframe interval.
 		if !measured {
 			panel.Jump(msgMenuKey{}, 0)
@@ -259,7 +258,7 @@ func (a *App) messageMenu(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			oy = 1
 		}
 		panel.TransformOrigin(.5, oy).Opacity(op).Scale(sc, sc).Translate(0, y)
-		if blur > 0 {
+		if blur > 0.05 {
 			panel.Blur(blur)
 		}
 		panel.BackdropBlur(24) // supports-[backdrop-filter]:backdrop-blur-xl

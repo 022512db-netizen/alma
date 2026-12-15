@@ -107,8 +107,7 @@ func (a *App) pjCrystalDock(c *ui.Context, p *theme.Palette) {
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0)
 		st.pres.radix(panel, open, 0, slide, 0, 1)
-		panel.Width(208).Padding(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(208).Padding(6.5).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		panel.Children(func() { a.pjDockBody(c, p) })
 	})
 	if open && !shown {

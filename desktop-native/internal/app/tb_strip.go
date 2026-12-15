@@ -267,8 +267,7 @@ func (a *App) tbMore(c *ui.Context, p *theme.Palette, s *artState, folded []artT
 	ui.PopoverBase(c, b, &shown, func(panel ui.Element) {
 		panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
 		s.stripMenuPres.radix(panel, open, 0, -slide, 1, 0)
-		panel.MinWidth(160).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.MinWidth(160).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
 		item := func(key string, label string, body func(fg ui.Color)) bool {
 			row := ui.ButtonBase(c.Key(key)).FillWidth().Padding(4.875, 6.5).Gap(6.5).
 				Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).Label(label)

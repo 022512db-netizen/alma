@@ -395,9 +395,8 @@ func (a *App) findBar(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 // moves to the next (1) or previous (-1) match.
 func (a *App) findBarView(c *ui.Context, p *theme.Palette, right float32, placeholder string, step func(int)) {
 	f := &a.find
-	bar := ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(right).Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
-		AlignItems(ui.Center).Radius(radiusXl).Background(p.Popover).Border(1, p.Border).
-		FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+	bar := popShadow(ui.Row(c.Key("find-bar")).Absolute().Top(6.5).Right(right).Width(300).Padding(3.25, 3.25, 3.25, 9.75).Gap(1.625).
+		AlignItems(ui.Center).Radius(radiusXl).Background(p.Popover).Border(1, p.Border), p)
 	// Cmd+F is pressed many times a day: the bar shows at once.
 	bar.Children(func() {
 		ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)

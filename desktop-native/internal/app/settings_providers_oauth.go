@@ -467,8 +467,8 @@ func (a *App) provQuotaLine(c *ui.Context, p *theme.Palette, st *provState, acc 
 	if st.hoverQ != key {
 		return
 	}
-	ui.Column(c.Key("qdetails")).Width(260).Margin(sgIconX, 0, 0, 0).Padding(sgStackY).Gap(sgIconX).Radius(radiusMd).Border(1, p.Border).
-		Background(p.Popover).FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).Children(func() {
+	popShadow(ui.Column(c.Key("qdetails")).Width(260).Margin(sgIconX, 0, 0, 0).Padding(sgStackY).Gap(sgIconX).Radius(radiusMd).Border(1, p.Border).
+		Background(p.Popover), p).Children(func() {
 		ui.Text(c, provT("settings.providersUi.quotaDetails")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 		ui.Column(c).Gap(sgTextY).Children(func() {
 			for _, m := range acc.Quota.Models {

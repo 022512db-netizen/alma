@@ -137,16 +137,15 @@ func (a *App) n3aMenuDraw(c *ui.Context, p *theme.Palette, ts *threadState, row 
 		offset, oy = -msgMenuOffset, 1
 	}
 	ui.Overlay(c, func() {
-		panel := ui.Column(c.Key("n3a-reply-menu")).Absolute().Left(left).Top(top).MinWidth(n3aMenuW).Padding(3.25).
-			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		panel := popShadow(ui.Column(c.Key("n3a-reply-menu")).Absolute().Left(left).Top(top).MinWidth(n3aMenuW).Padding(3.25).
+			Radius(radiusXl).Border(1, p.Border).Background(p.Popover.Alpha(.95)).Clip(), p)
 		if entering {
 			panel.Jump(n3aMenuKey{}, 0)
 		}
 		u := panel.AnimateWith(n3aMenuKey{}, 1, msgMenuPop, func(t float32) float32 { return t })
 		op, y, sc, blur := messageMenuReveal(u, offset)
 		panel.TransformOrigin(.5, oy).Opacity(op).Scale(sc, sc).Translate(0, y)
-		if blur > 0 {
+		if blur > 0.05 {
 			panel.Blur(blur)
 		}
 		panel.BackdropBlur(24)

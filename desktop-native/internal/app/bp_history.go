@@ -256,8 +256,7 @@ func (a *App) bpHistoryList(c *ui.Context, p *theme.Palette, box ui.Element) str
 	// &h.open: an outside press or Esc closes it between frames.
 	panel := ui.PopoverBase(c, box, &h.open, func(panel ui.Element) {
 		panel.AttachTo(box, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(4, 0, 0, 0)
-		panel.Width(width).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Clip().
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.Width(width).Padding(3.25).Radius(radiusMd).Background(p.Popover).Border(1, p.Border).Clip(), p)
 		panel.Children(func() {
 			for i, v := range h.rows {
 				row := ui.ButtonBase(c.Key("bp-hist-"+v.URL)).FillWidth().Height(26).Padding(0, 6.5).Gap(6.5).

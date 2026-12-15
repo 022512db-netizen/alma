@@ -559,9 +559,8 @@ func (a *App) hkEventSelect(c *ui.Context, p *theme.Palette, st *hkState, avail 
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
 		panel.Margin(sgMenuOffset, 0, 0, 0)
 		tw := trig.Bounds().W
-		panel.MinWidth(max(tw+2, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
-			Background(p.Popover).Border(1, p.Border).
-			FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p))
+		popShadow(panel.MinWidth(max(tw+2, 104)).MaxHeight(300).Padding(sgStep4).Radius(radiusMd).Clip().
+			Background(p.Popover).Border(1, p.Border), p)
 		_, wh := c.Size()
 		ab := trig.Bounds()
 		if h := panel.Bounds().H; h > 0 {

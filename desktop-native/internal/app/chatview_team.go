@@ -2277,8 +2277,8 @@ func (a *App) cvTeamComposerKey(st *cvTeamState, k ui.TextKey) bool {
 
 func (a *App) cvTeamMentionList(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	h := 2 + 6.5 + float32(len(st.cands))*22.75
-	ui.Column(c.Key("tm-mentions")).Absolute().Left(9.75).Top(-(h+6.5)).MinWidth(130).Padding(3.25).Radius(8.125).
-		Border(1, p.Border).Background(p.Popover).FloatShadow(0, 16, 44, 0, popShade(p)).FloatShadow(0, 2, 8, 0, popShadeNear(p)).
+	popShadow(ui.Column(c.Key("tm-mentions")).Absolute().Left(9.75).Top(-(h+6.5)).MinWidth(130).Padding(3.25).Radius(8.125).
+		Border(1, p.Border).Background(p.Popover), p).
 		Label(i18n.T("team.composer.mentionCandidates", "")).Children(func() {
 		for i, cand := range st.cands {
 			b := ui.ButtonBase(c.Key("m-"+cand)).Label(cand).Padding(3.25, 6.5).Gap(6.5).Radius(radiusMd).AlignItems(ui.Center)
