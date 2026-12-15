@@ -1023,6 +1023,7 @@ private struct AgentChatView: View {
             let ends: [String: AgentTurnEnd]
             let turnUsers: [String: String]
             let held: Set<String>
+            let liveThoughtID: String?
             let marks: [TurnRailMark]
             let firstLoadedUserId: String?
             let runs: CommandRuns
@@ -1074,13 +1075,17 @@ private struct AgentChatView: View {
             var turnUsers = AgentTurnEnd.turnUsers(turn)
             if let old = cached?.turnUsers, old == turnUsers { turnUsers = old }
             let held = AgentChatGroup.held(turn, working: working)
+            let liveThoughtID: String? = working && turn.last?.kind == .thinking ? turn.last?.id : nil
             let marks = AgentRail.marks(items, sending: sending, all: turns)
             let firstLoadedUserId = items.first(where: { $0.kind == .user })?.id ?? sending.first?.id
             // Recaps join only what is drawn (AgentRecap.swift): the turn,
             // its footers and the rail above read the items alone.
             let placed = AgentRecaps.placed(recaps, among: items)
             let olderGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[..<split], placed: placed))
-            let liveGroups = AgentChatGroup.grouping(AgentRecaps.merged(items[split...], placed: placed))
+            let liveGroups = AgentChatGroup.grouping(
+                AgentRecaps.merged(items[split...], placed: placed),
+                precedingTime: split > 0 ? items[split - 1].time : nil
+            )
             // Unchanged, the ones handed down before: rows read them from
             // the environment, and a new value drew them all again.
             var runs = CommandRuns(items)
@@ -1094,6 +1099,7 @@ private struct AgentChatView: View {
                 ends: ends,
                 turnUsers: turnUsers,
                 held: held,
+                liveThoughtID: liveThoughtID,
                 marks: marks,
                 firstLoadedUserId: firstLoadedUserId,
                 runs: runs,
@@ -2089,6 +2095,7 @@ private struct AgentChatView: View {
         )
         let ends = derived.ends
         let held = derived.held
+        let liveThoughtID = derived.liveThoughtID
         let marks = derived.marks
         let firstLoadedUserId = derived.firstLoadedUserId
         let firstOlderID = derived.olderGroups.first?.id
@@ -2147,6 +2154,7 @@ private struct AgentChatView: View {
                         entry(
                             group,
                             held: held,
+                            liveThoughtID: liveThoughtID,
                             end: ends[group.id],
                             marks: marks,
                             firstLoadedUserId: firstLoadedUserId,
@@ -2159,6 +2167,7 @@ private struct AgentChatView: View {
                         entry(
                             group,
                             held: held,
+                            liveThoughtID: liveThoughtID,
                             end: ends[group.id],
                             marks: marks,
                             firstLoadedUserId: firstLoadedUserId,
@@ -2572,9 +2581,9 @@ private struct AgentChatView: View {
     /// how many views it makes, so an element of one to three had it walk
     /// the whole history on every pass, and a long chat dropped frames all
     /// the way up.
-    private func entry(_ group: AgentChatGroup, held: Set<String>, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false, generation: Int) -> some View {
+    private func entry(_ group: AgentChatGroup, held: Set<String>, liveThoughtID: String?, end: AgentTurnEnd?, marks: [TurnRailMark], firstLoadedUserId: String?, holdPlace: Bool = false, generation: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            row(group, held: held)
+            row(group, held: held, liveThoughtID: liveThoughtID)
                 .turnRailProbe(group.items[0].kind == .user ? group.id : nil, in: "agentChat") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
             if let end { AgentTurnFooter(end: end) }
             restartLine(after: group)
@@ -2591,8 +2600,12 @@ private struct AgentChatView: View {
         .id(group.id)
     }
 
-    private func row(_ group: AgentChatGroup, held: Set<String>) -> some View {
-        AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id))
+    private func row(_ group: AgentChatGroup, held: Set<String>, liveThoughtID: String?) -> some View {
+        AgentChatGroupView(
+            group: group,
+            held: group.isSteps && held.contains(group.id),
+            liveThought: group.isSteps && liveThoughtID != nil && group.items.last?.id == liveThoughtID
+        )
             .sendRippleRow()
             .environment(\.citeMark, markedRow == group.id ? citeMark : nil)
             .environment(\.agentFindMark, findMark(group.id))

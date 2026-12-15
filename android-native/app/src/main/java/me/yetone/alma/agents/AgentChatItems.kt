@@ -84,7 +84,13 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
  *  command came round (iOS keeps CommandRuns in the environment; the pane
  *  groups every item it has loaded in one pass, so it is counted here). */
 @androidx.compose.runtime.Immutable
-class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
+class AgentChatGroup(
+    val items: List<HerdrChatItem>,
+    val run: Int = 1,
+    /** Timestamp of the item immediately before this group, so a leading
+     *  thinking item inside an expanded steps group can show "Thought for Ns". */
+    val prevTime: java.time.Instant? = null,
+) {
     val id: String get() = items[0].id
     /** A group is a steps run when it contains at least one non-question tool
      *  call. Pure-thinking runs stay standalone thinking rows. */
@@ -94,8 +100,8 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
     // is the same group, so its row is skipped instead of composed again —
     // every row on screen was, for each word streamed (X: @Orz_C).
     override fun equals(other: Any?): Boolean =
-        this === other || other is AgentChatGroup && run == other.run && items == other.items
-    override fun hashCode(): Int = items.hashCode() * 31 + run
+        this === other || other is AgentChatGroup && run == other.run && prevTime == other.prevTime && items == other.items
+    override fun hashCode(): Int = (items.hashCode() * 31 + run) * 31 + (prevTime?.hashCode() ?: 0)
 
     companion object {
         /** Merge contiguous thinking and tool items between messages into one
@@ -103,13 +109,22 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
          *  human-readable summary instead of stacked "Thought · 1 other step" rows. */
         fun grouping(items: Iterable<HerdrChatItem>): List<AgentChatGroup> {
             val out = ArrayList<MutableList<HerdrChatItem>>()
+            val prevTimes = ArrayList<java.time.Instant?>()
+            var prevTime: java.time.Instant? = null
             for (item in items) {
                 val last = out.lastOrNull()
-                if (item.isStepOrThinking && last != null && last[0].isStepOrThinking) last.add(item)
-                else out.add(mutableListOf(item))
+                if (item.isStepOrThinking && last != null && last[0].isStepOrThinking) {
+                    last.add(item)
+                } else {
+                    out.add(mutableListOf(item))
+                    prevTimes.add(prevTime)
+                }
+                if (item.kind != HerdrChatItem.Kind.Recap) {
+                    prevTime = item.time
+                }
             }
             val runs = CommandRuns.of(out.flatten())
-            return out.map { AgentChatGroup(it, runs[it[0].id] ?: 1) }
+            return out.mapIndexed { idx, group -> AgentChatGroup(group, runs[group[0].id] ?: 1, prevTimes[idx]) }
         }
 
         /** The items a turn is read from: the transcript, then each message
@@ -160,7 +175,7 @@ class AgentChatGroup(val items: List<HerdrChatItem>, val run: Int = 1) {
 }
 
 @Composable
-fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false) {
+fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false, liveThought: Boolean = false) {
     if (!group.isSteps) {
         if (group.items.size == 1) {
             AgentChatItemView(group.items[0], group.run)
@@ -174,11 +189,11 @@ fun AgentChatGroupView(group: AgentChatGroup, held: Boolean = false) {
     // What its calls sent with `alma send` shows under the group, folded or not.
     val sent = remember(group.items) { group.items.flatMap { HerdrSent.sends(it.tool) }.distinctBy { it.path } }
     if (sent.isEmpty()) {
-        AgentStepsGroup(group.items, held)
+        AgentStepsGroup(group.items, group.prevTime, held, liveThought)
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AgentStepsGroup(group.items, held)
+        AgentStepsGroup(group.items, group.prevTime, held, liveThought)
         AgentSentFiles(sent)
     }
 }
@@ -194,8 +209,14 @@ private fun Chevron(open: Boolean, tint: Color) {
  *  persisted tool-model summary when settled, or a crisp deterministic
  *  fallback while loading / offline. The desktop's StepsGroup. */
 @Composable
-private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
+private fun AgentStepsGroup(
+    items: List<HerdrChatItem>,
+    prevTime: java.time.Instant? = null,
+    held: Boolean = false,
+    liveThought: Boolean = false,
+) {
     var open by remember { mutableStateOf(false) }
+    var collapsedThoughts by remember { mutableStateOf(emptySet<String>()) }
     val tools = items.mapNotNull { it.tool }
     if (tools.isEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -242,10 +263,20 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
                     .padding(start = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items.forEach {
+                items.forEachIndexed { index, it ->
                     key(it.id) {
                         if (it.kind == HerdrChatItem.Kind.Thinking) {
-                            InlineStepThinkingView(it.text ?: "")
+                            val itemPrevTime = if (index > 0) items[index - 1].time else prevTime
+                            val isLiveThought = liveThought && index == items.lastIndex
+                            val thinkOpen = it.id !in collapsedThoughts
+                            InlineStepThinkingView(
+                                text = it.text ?: "",
+                                label = StepsSummary.thoughtLabel(it, itemPrevTime, isLiveThought),
+                                open = thinkOpen,
+                                onToggle = {
+                                    collapsedThoughts = if (thinkOpen) collapsedThoughts + it.id else collapsedThoughts - it.id
+                                },
+                            )
                         } else {
                             AgentChatItemView(it)
                         }
@@ -273,11 +304,29 @@ private fun AgentStepsGroup(items: List<HerdrChatItem>, held: Boolean = false) {
 }
 
 @Composable
-private fun InlineStepThinkingView(text: String) {
+private fun InlineStepThinkingView(
+    text: String,
+    label: String,
+    open: Boolean,
+    onToggle: () -> Unit,
+) {
     val trimmed = text.trim()
     if (trimmed.isNotEmpty()) {
-        SelectionContainer {
-            T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val headerTint = Theme.Text.secondary.copy(alpha = 0.85f)
+            Row(
+                Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onToggle),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                T(label, IosFont.caption, headerTint)
+                Chevron(open, headerTint)
+            }
+            AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
+                SelectionContainer {
+                    T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+                }
+            }
         }
     }
 }
@@ -371,6 +420,24 @@ internal object StepsSummary {
             if (k == Kind.Other) otherLabel(others) ?: phrase(k, n) else phrase(k, n)
         }.joinToString(", ")
         return line.take(1).uppercase() + line.drop(1)
+    }
+
+    /** Duration in whole seconds for a thinking item relative to the previous
+     *  item, matching desktop `hdcThinkLive` (positive deltas under 1 hour). */
+    fun thoughtSeconds(item: HerdrChatItem, previousTime: java.time.Instant?): Int? {
+        val prev = previousTime ?: return null
+        val cur = item.time ?: return null
+        val ms = java.time.Duration.between(prev, cur).toMillis()
+        if (ms <= 0L || ms >= 3_600_000L) return null
+        return maxOf(1, Math.round(ms / 1000.0).toInt())
+    }
+
+    /** Header label for an inline thinking segment inside an expanded steps group. */
+    fun thoughtLabel(item: HerdrChatItem, previousTime: java.time.Instant?, live: Boolean): String {
+        if (live) return "Thinking"
+        val secs = thoughtSeconds(item, previousTime)
+        if (secs != null) return "Thought for ${me.yetone.alma.chat.ReasoningText.format(secs.toDouble())}"
+        return "Thought"
     }
 }
 

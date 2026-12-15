@@ -1453,6 +1453,7 @@ private fun AgentTranscript(
     val ends = remember(turn, working) { AgentTurnEnd.ends(turn, working) }
     val turnUsers = remember(turn) { AgentTurnEnd.turnUsers(turn) }
     val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
+    val liveThoughtID = remember(turn, working) { if (working && turn.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) turn.lastOrNull()?.id else null }
     val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
 
     /** Pins the end, then again without animation while rows that just
@@ -1809,7 +1810,11 @@ private fun AgentTranscript(
                     CompositionLocalProvider(LocalTextMarker provides marker) {
                         val hit = flashedRow != null && group.items.any { it.id == flashedRow }
                         Box(Modifier.impactFrame(if (hit) impactToken else null, cornerRadius = 16.dp)) {
-                            AgentChatGroupView(group, held = group.isSteps && group.id in held)
+                            AgentChatGroupView(
+                                group,
+                                held = group.isSteps && group.id in held,
+                                liveThought = group.isSteps && liveThoughtID != null && group.items.lastOrNull()?.id == liveThoughtID,
+                            )
                         }
                     }
                     ends[group.id]?.let { AgentTurnFooter(it) }

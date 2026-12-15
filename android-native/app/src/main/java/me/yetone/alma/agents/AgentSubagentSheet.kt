@@ -164,6 +164,7 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                     // (Discord: tangcuyu).
                     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
                     val held = remember(model.items, running) { AgentChatGroup.held(model.items, running) }
+                    val liveThoughtID = remember(model.items, running) { if (running && model.items.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) model.items.lastOrNull()?.id else null }
                     val subagentScope = rememberCoroutineScope()
                     LaunchedEffect(groups.size, running, paneID, tool.id) {
                         val backend = app?.backend ?: return@LaunchedEffect
@@ -196,7 +197,13 @@ fun AgentSubagentSheet(paneID: String, tool: HerdrToolCall, onDismiss: () -> Uni
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             item("header") { SubagentHeader(tool, model, running) }
-                            items(groups, key = { it.id }) { AgentChatGroupView(it, held = it.isSteps && it.id in held) }
+                            items(groups, key = { it.id }) {
+                                AgentChatGroupView(
+                                    it,
+                                    held = it.isSteps && it.id in held,
+                                    liveThought = it.isSteps && liveThoughtID != null && it.items.lastOrNull()?.id == liveThoughtID,
+                                )
+                            }
                             if (running) {
                                 item("progress") {
                                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { Spinner() }

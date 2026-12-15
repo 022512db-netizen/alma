@@ -26,6 +26,9 @@ struct AgentChatItemView: View {
 /// thinking between two messages.
 struct AgentChatGroup: Identifiable {
     var items: [HerdrChatItem]
+    /// Timestamp of the item immediately before this group, so a leading
+    /// thinking item inside an expanded steps group can show "Thought for Ns".
+    var prevTime: Date? = nil
     var id: String { items[0].id }
     /// A group is a steps run when it contains at least one non-question tool
     /// call. Pure-thinking runs stay standalone thinking items.
@@ -34,13 +37,17 @@ struct AgentChatGroup: Identifiable {
     /// Merge contiguous thinking and tool items between messages into one
     /// collapsed work unit so long multi-step turns fold into a single
     /// human-readable summary instead of stacked "Thought · 1 other step" rows.
-    static func grouping(_ items: some Sequence<HerdrChatItem>) -> [AgentChatGroup] {
+    static func grouping(_ items: some Sequence<HerdrChatItem>, precedingTime: Date? = nil) -> [AgentChatGroup] {
         var out: [AgentChatGroup] = []
+        var prevTime = precedingTime
         for item in items {
             if item.isStepOrThinking, let last = out.last, last.items.first?.isStepOrThinking == true {
                 out[out.count - 1].items.append(item)
             } else {
-                out.append(AgentChatGroup(items: [item]))
+                out.append(AgentChatGroup(items: [item], prevTime: prevTime))
+            }
+            if item.kind != .recap {
+                prevTime = item.time
             }
         }
         return out
@@ -93,10 +100,11 @@ struct AgentChatGroup: Identifiable {
 struct AgentChatGroupView: View {
     let group: AgentChatGroup
     var held = false
+    var liveThought = false
 
     var body: some View {
         if group.isSteps {
-            AgentStepsGroup(items: group.items, held: held)
+            AgentStepsGroup(items: group.items, prevTime: group.prevTime, held: held, liveThought: liveThought)
         } else if group.items.count == 1 {
             AgentChatItemView(item: group.items[0])
         } else {
@@ -212,6 +220,24 @@ enum AgentStepsSummary {
         guard !line.isEmpty else { return "" }
         return line.prefix(1).uppercased() + line.dropFirst()
     }
+
+    /// Duration in whole seconds for a thinking item relative to the previous
+    /// item, matching desktop `hdcThinkLive` (positive deltas under 1 hour).
+    static func thoughtSeconds(item: HerdrChatItem, previousTime: Date?) -> Int? {
+        guard let prev = previousTime, let cur = item.time else { return nil }
+        let delta = cur.timeIntervalSince(prev)
+        guard delta > 0, delta < 3600 else { return nil }
+        return max(1, Int(delta.rounded()))
+    }
+
+    /// Header label for an inline thinking segment inside an expanded steps group.
+    static func thoughtLabel(item: HerdrChatItem, previousTime: Date?, live: Bool) -> String {
+        if live { return String(localized: "Thinking") }
+        if let secs = thoughtSeconds(item: item, previousTime: previousTime) {
+            return String(localized: "Thought for \(ReasoningRow.format(Double(secs)))")
+        }
+        return String(localized: "Thought")
+    }
 }
 
 /// A run of thinking and tool calls, folded to one quiet line — showing the
@@ -219,8 +245,11 @@ enum AgentStepsSummary {
 /// fallback while loading / offline. The desktop's StepsGroup.
 private struct AgentStepsGroup: View {
     let items: [HerdrChatItem]
+    var prevTime: Date? = nil
     var held = false
+    var liveThought = false
     @State private var open = false
+    @State private var collapsedThoughts: Set<String> = []
 
     private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
 
@@ -278,9 +307,25 @@ private struct AgentStepsGroup: View {
 
                 if open {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(items) { item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             if item.kind == .thinking {
-                                InlineStepThinkingView(text: item.text ?? "")
+                                let itemPrevTime = index > 0 ? items[index - 1].time : prevTime
+                                let isLiveThought = liveThought && index == items.count - 1
+                                let thinkOpen = !collapsedThoughts.contains(item.id)
+                                InlineStepThinkingView(
+                                    text: item.text ?? "",
+                                    label: AgentStepsSummary.thoughtLabel(item: item, previousTime: itemPrevTime, live: isLiveThought),
+                                    open: thinkOpen,
+                                    onToggle: {
+                                        withAnimation(Motion.snappy) {
+                                            if thinkOpen {
+                                                collapsedThoughts.insert(item.id)
+                                            } else {
+                                                collapsedThoughts.remove(item.id)
+                                            }
+                                        }
+                                    }
+                                )
                             } else {
                                 AgentChatItemView(item: item)
                             }
@@ -318,16 +363,36 @@ private struct AgentStepsGroup: View {
 
 private struct InlineStepThinkingView: View {
     let text: String
+    let label: String
+    let open: Bool
+    let onToggle: () -> Void
 
     var body: some View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            Text(trimmed)
-                .font(.footnote)
-                .italic()
-                .foregroundStyle(Theme.Text.secondary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Button(action: onToggle) {
+                    HStack(spacing: 5) {
+                        Text(label)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.Text.secondary.opacity(0.85))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if open {
+                    Text(trimmed)
+                        .font(.footnote)
+                        .italic()
+                        .foregroundStyle(Theme.Text.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

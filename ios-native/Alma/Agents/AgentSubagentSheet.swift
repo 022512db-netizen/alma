@@ -147,6 +147,7 @@ struct AgentSubagentSheet: View {
         case .ready:
             let groups = AgentChatGroup.grouping(model.items)
             let held = AgentChatGroup.held(model.items, working: running)
+            let liveThoughtID: String? = running && model.items.last?.kind == .thinking ? model.items.last?.id : nil
             let subagentSig = "\(paneID)|\(tool.id)|\(groups.count)|\(running)"
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -156,7 +157,11 @@ struct AgentSubagentSheet: View {
                     // subagent was a wall of cards to scroll through
                     // (Discord: tangcuyu).
                     ForEach(groups) { group in
-                        AgentChatGroupView(group: group, held: group.isSteps && held.contains(group.id)).id(group.id)
+                        AgentChatGroupView(
+                            group: group,
+                            held: group.isSteps && held.contains(group.id),
+                            liveThought: group.isSteps && liveThoughtID != nil && group.items.last?.id == liveThoughtID
+                        ).id(group.id)
                     }
                     if running {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)

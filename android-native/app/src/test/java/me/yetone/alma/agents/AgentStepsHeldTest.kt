@@ -97,4 +97,40 @@ class AgentStepsHeldTest {
         assertEquals(emptySet<String>(), AgentChatGroup.held(items, working = true))
         assertEquals(emptySet<String>(), AgentChatGroup.held(emptyList(), working = true))
     }
+
+    /** Every thinking item inside a steps group carries timing context (both
+     *  leading index 0 via group.prevTime and middle thoughts via the preceding
+     *  step) to render its per-thought toggle header. */
+    @Test
+    fun stepGroupThinkingLabelsAndPrevTime() {
+        val base = java.time.Instant.ofEpochSecond(1_700_000_000L)
+        fun timed(id: String, kind: HerdrChatItem.Kind, secs: Long) = HerdrChatItem(
+            id = id,
+            kind = kind,
+            text = "t",
+            images = emptyList(),
+            tool = if (kind == HerdrChatItem.Kind.Tool) tool(id, true) else null,
+            queued = false,
+            time = base.plusSeconds(secs),
+        )
+
+        val u0 = timed("u0", HerdrChatItem.Kind.User, 0)
+        val k0 = timed("k0", HerdrChatItem.Kind.Thinking, 5)
+        val t0 = timed("t0", HerdrChatItem.Kind.Tool, 7)
+        val k1 = timed("k1", HerdrChatItem.Kind.Thinking, 11)
+        val t1 = timed("t1", HerdrChatItem.Kind.Tool, 12)
+
+        val groups = AgentChatGroup.grouping(listOf(u0, k0, t0, k1, t1))
+        assertEquals(2, groups.size)
+        val steps = groups[1]
+        assertEquals(true, steps.isSteps)
+        assertEquals(u0.time, steps.prevTime)
+        assertEquals(5, StepsSummary.thoughtSeconds(k0, steps.prevTime))
+        assertEquals(4, StepsSummary.thoughtSeconds(k1, t0.time))
+        assertEquals(null, StepsSummary.thoughtSeconds(k0, null))
+        assertEquals("Thought for 5s", StepsSummary.thoughtLabel(k0, steps.prevTime, live = false))
+        assertEquals("Thought for 4s", StepsSummary.thoughtLabel(k1, t0.time, live = false))
+        assertEquals("Thinking", StepsSummary.thoughtLabel(k1, t0.time, live = true))
+        assertEquals("Thought", StepsSummary.thoughtLabel(k0, null, live = false))
+    }
 }

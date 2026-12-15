@@ -774,10 +774,7 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 			fg = p.Foreground
 		}
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-		label := i18n.T("herdr.chat.thinking", "Thinking")
-		if !live {
-			label = hdcThoughtFor(secs)
-		}
+		label := hdcThoughtTitle(live, secs)
 		b.Children(func() {
 			ui.Text(c, label).FontSize(12.5).TextColor(fg)
 			hdcChevron(c, "chev", open, 9.75, fg)
@@ -804,10 +801,43 @@ func hdcThoughtFor(secs int) string {
 	return i18n.T("herdr.chat.thought", "Thought")
 }
 
-// hdcThoughtLabel is hdcThoughtFor for a thinking item in the chat.
-func hdcThoughtLabel(ps *hdcPaneSt, it *herdr.ChatItem) string {
-	_, secs := hdcThinkLive(ps, it)
+// hdcThoughtTitle is a thinking item's header label: "Thinking" while live,
+// otherwise "Thought for Ns" (or "Thought" when how long isn't known).
+func hdcThoughtTitle(live bool, secs int) string {
+	if live {
+		return i18n.T("herdr.chat.thinking", "Thinking")
+	}
 	return hdcThoughtFor(secs)
+}
+
+// hdcStepThinking is one thinking segment inside an expanded steps rail: open
+// by default when the outer steps run opens, with a clickable "Thought for Ns"
+// header so the reader can fold an individual long thought while keeping
+// surrounding tool calls and their outputs open.
+func (a *App) hdcStepThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
+	thinkID := "think:" + it.ID
+	thinkOpen := hdcOpenAs(ps, thinkID, func() bool { return true })
+	live, secs := hdcThinkLive(ps, it)
+	ui.Column(c.Key(it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
+		fg := p.MutedForeground.Alpha(.8)
+		if b.Hovered() {
+			fg = p.Foreground
+		}
+		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+		b.Children(func() {
+			ui.Text(c, hdcThoughtTitle(live, secs)).FontSize(12).LineHeight(1.4).TextColor(fg)
+			hdcChevron(c, "chev", thinkOpen, 9, fg)
+		})
+		if b.Clicked() {
+			hdcToggle(ps, thinkID)
+		}
+		hdcReveal(c, "body", thinkOpen, func() {
+			ui.Column(c).FillWidth().Padding(3.25, 0, 0, 0).Children(func() {
+				hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
+			})
+		})
+	})
 }
 
 // hdcThoughtBody is a thinking's text; md renders it, nil leaves it plain.
@@ -1606,13 +1636,7 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
 					for i := range items {
 						if items[i].Kind == herdr.KindThinking {
-							it := &items[i]
-							ui.Column(c.Key(it.ID)).FillWidth().Gap(3.25).Padding(0, hdcToolPadX).Children(func() {
-								if thoughtCount > 1 || i > 0 {
-									ui.Text(c, hdcThoughtLabel(ps, it)).FontSize(12).TextColor(p.MutedForeground.Alpha(.8))
-								}
-								hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
-							})
+							a.hdcStepThinking(c, p, ps, &items[i])
 							continue
 						}
 						ui.Column(c.Key(items[i].ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, &items[i], nil) })

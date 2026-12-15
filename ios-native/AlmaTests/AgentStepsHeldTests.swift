@@ -70,4 +70,44 @@ final class AgentStepsHeldTests: XCTestCase {
         XCTAssertEqual(AgentChatGroup.held([item("u", .user), item("a", .assistant)], working: true), [])
         XCTAssertEqual(AgentChatGroup.held([], working: true), [])
     }
+
+    /// Every thinking item inside a steps group carries enough timing context
+    /// (both leading index 0 via group.prevTime and middle thoughts via the
+    /// preceding step) to render its per-thought toggle header.
+    func testStepGroupThinkingLabelsAndPrevTime() {
+        let iso = ISO8601DateFormatter()
+        func timed(_ id: String, _ kind: HerdrChatItem.Kind, _ secs: TimeInterval) -> HerdrChatItem {
+            var j: [String: JSONValue] = [
+                "id": .string(id),
+                "kind": .string(kind.rawValue),
+                "text": .string("t"),
+                "time": .string(iso.string(from: Date(timeIntervalSince1970: 1_700_000_000 + secs))),
+            ]
+            if kind == .tool {
+                j["tool"] = .object(["id": .string("k" + id), "name": .string("Bash"), "done": .bool(true), "input": .object([:])])
+            }
+            return HerdrChatItem(.object(j))!
+        }
+
+        let u0 = timed("u0", .user, 0)
+        let k0 = timed("k0", .thinking, 5)
+        let t0 = timed("t0", .tool, 7)
+        let k1 = timed("k1", .thinking, 11)
+        let t1 = timed("t1", .tool, 12)
+
+        let groups = AgentChatGroup.grouping([u0, k0, t0, k1, t1])
+        XCTAssertEqual(groups.count, 2)
+        let steps = groups[1]
+        XCTAssertTrue(steps.isSteps)
+        XCTAssertEqual(steps.prevTime, u0.time)
+        XCTAssertEqual(AgentStepsSummary.thoughtSeconds(item: k0, previousTime: steps.prevTime), 5)
+        XCTAssertEqual(AgentStepsSummary.thoughtSeconds(item: k1, previousTime: t0.time), 4)
+        XCTAssertNil(AgentStepsSummary.thoughtSeconds(item: k0, previousTime: nil))
+        XCTAssertEqual(AgentStepsSummary.thoughtLabel(item: k1, previousTime: t0.time, live: true), String(localized: "Thinking"))
+        XCTAssertEqual(AgentStepsSummary.thoughtLabel(item: k0, previousTime: nil, live: false), String(localized: "Thought"))
+
+        // Split transcript preserves prevTime when precedingTime is forwarded.
+        let splitGroups = AgentChatGroup.grouping([k0, t0], precedingTime: u0.time)
+        XCTAssertEqual(splitGroups.first?.prevTime, u0.time)
+    }
 }

@@ -139,3 +139,262 @@ func TestHdcStepsRailLeftAlignment(t *testing.T) {
 	}
 	rfSave(t, ttLive, "herdr-steps-rail-live-dark")
 }
+
+// Expanding a Herdr steps group keeps the outer group toggle working while
+// allowing each Thought segment inside (both middle thoughts and a single
+// leading thought at index 0) to collapse and re-expand independently without
+// collapsing sibling thoughts or surrounding Bash commands and their outputs
+// (Discord: xy).
+func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+
+	t.Run("multiple_thoughts_interleaved_with_bash", func(t *testing.T) {
+		items := []herdr.ChatItem{
+			{ID: "u1", Kind: herdr.KindUser, Text: "Compare the outputs", Time: t0},
+			{ID: "k1", Kind: herdr.KindThinking, Text: "First thought before checking git status.", Time: t0.Add(7 * time.Second)},
+			{ID: "t1", Kind: herdr.KindTool, Time: t0.Add(9 * time.Second), Tool: &herdr.ToolCall{
+				ID: "c1", Name: "Bash", Summary: "git status", Done: true,
+				Input:  map[string]any{"command": "git status"},
+				Result: "bash-output-before",
+			}},
+			{ID: "k2", Kind: herdr.KindThinking, Text: "Middle long thought to collapse while comparing commands.", Time: t0.Add(13 * time.Second)},
+			{ID: "t2", Kind: herdr.KindTool, Time: t0.Add(15 * time.Second), Tool: &herdr.ToolCall{
+				ID: "c2", Name: "Bash", Summary: "git diff --stat", Done: true,
+				Input:  map[string]any{"command": "git diff --stat"},
+				Result: "bash-output-after",
+			}},
+		}
+		steps := items[1:]
+		a := &App{}
+		ps := &hdcPaneSt{
+			open:      map[string]bool{"tool:c1": true, "tool:c2": true},
+			sel:       &hdcSel{Pane: herdr.ChatPane{AgentStatus: "done"}},
+			citeItems: items,
+		}
+		view := func(c *ui.Context) {
+			p := theme.For(true)
+			c.SetTheme(p.UI())
+			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
+				a.hdcStepsGroup(c, p, ps, steps, true)
+			})
+		}
+		tt := ui.NewTester(view, 560, 520)
+		tt.SetScale(2)
+		tt.SetDark(true)
+		rfFrames(tt, 30)
+
+		// Initially folded to one outer summary line (7s + 4s = 11s, 2 commands).
+		outerLabel := "Thought for 11s · Ran 2 commands"
+		if !tt.HasText(outerLabel) {
+			t.Fatalf("missing outer group header %q; texts: %v", outerLabel, tt.Texts())
+		}
+		if tt.HasText("First thought before checking git status.") || tt.HasText("bash-output-before") {
+			t.Fatalf("steps group should start collapsed; texts: %v", tt.Texts())
+		}
+
+		// Expand the outer group: both thoughts and both expanded Bash outputs show.
+		if err := tt.Click(outerLabel); err != nil {
+			t.Fatalf("click outer group: %v; texts: %v", err, tt.Texts())
+		}
+		rfFrames(tt, 90)
+		for _, want := range []string{
+			"Thought for 7s",
+			"First thought before checking git status.",
+			"bash-output-before",
+			"Thought for 4s",
+			"Middle long thought to collapse while comparing commands.",
+			"bash-output-after",
+		} {
+			if !tt.HasText(want) {
+				t.Fatalf("expanded group missing %q; texts: %v", want, tt.Texts())
+			}
+		}
+
+		// Click the middle "Thought for 4s" header: only k2 collapses while
+		// k1 and both Bash tool rows + outputs stay open.
+		if err := tt.Click("Thought for 4s"); err != nil {
+			t.Fatalf("click middle thought header: %v; texts: %v", err, tt.Texts())
+		}
+		rfFrames(tt, 90)
+		if tt.HasText("Middle long thought to collapse while comparing commands.") {
+			t.Fatalf("middle thought body stayed visible after collapsing; texts: %v", tt.Texts())
+		}
+		for _, still := range []string{
+			"Thought for 4s",
+			"Thought for 7s",
+			"First thought before checking git status.",
+			"bash-output-before",
+			"bash-output-after",
+		} {
+			if !tt.HasText(still) {
+				t.Fatalf("collapsing middle thought hid %q; texts: %v", still, tt.Texts())
+			}
+		}
+		if !ps.open["steps:k1"] || !ps.open["think:k1"] || ps.open["think:k2"] {
+			t.Fatalf("unexpected open state after collapsing k2: %v", ps.open)
+		}
+		rfSave(t, tt, "herdr-steps-middle-thought-collapsed-dark")
+
+		// Outer group collapse/re-expand preserves the per-thought collapsed state.
+		if err := tt.Click(outerLabel); err != nil {
+			t.Fatalf("collapse outer group: %v", err)
+		}
+		rfFrames(tt, 90)
+		if tt.HasText("First thought before checking git status.") || tt.HasText("bash-output-before") {
+			t.Fatalf("outer group did not collapse; texts: %v", tt.Texts())
+		}
+		if err := tt.Click(outerLabel); err != nil {
+			t.Fatalf("re-expand outer group: %v", err)
+		}
+		rfFrames(tt, 90)
+		if tt.HasText("Middle long thought to collapse while comparing commands.") {
+			t.Fatalf("collapsed middle thought unexpectedly reopened with outer group; texts: %v", tt.Texts())
+		}
+		if !tt.HasText("First thought before checking git status.") || !tt.HasText("bash-output-before") || !tt.HasText("bash-output-after") {
+			t.Fatalf("re-expanded outer group missing sibling content; texts: %v", tt.Texts())
+		}
+
+		// Click "Thought for 4s" again: middle thought body expands back.
+		if err := tt.Click("Thought for 4s"); err != nil {
+			t.Fatalf("re-expand middle thought: %v", err)
+		}
+		rfFrames(tt, 90)
+		if !tt.HasText("Middle long thought to collapse while comparing commands.") {
+			t.Fatalf("middle thought body did not re-expand; texts: %v", tt.Texts())
+		}
+	})
+
+	t.Run("single_leading_thought_at_index_zero", func(t *testing.T) {
+		items := []herdr.ChatItem{
+			{ID: "u1", Kind: herdr.KindUser, Text: "Run checks", Time: t0},
+			{ID: "k0", Kind: herdr.KindThinking, Text: "Long leading reasoning block before the command.", Time: t0.Add(5 * time.Second)},
+			{ID: "t0", Kind: herdr.KindTool, Time: t0.Add(7 * time.Second), Tool: &herdr.ToolCall{
+				ID: "c0", Name: "Bash", Summary: "go test ./...", Done: true,
+				Input:  map[string]any{"command": "go test ./..."},
+				Result: "single-thought-bash-output",
+			}},
+		}
+		steps := items[1:]
+		a := &App{}
+		ps := &hdcPaneSt{
+			open:      map[string]bool{"steps:k0": true, "tool:c0": true},
+			sel:       &hdcSel{Pane: herdr.ChatPane{AgentStatus: "done"}},
+			citeItems: items,
+		}
+		view := func(c *ui.Context) {
+			p := theme.For(true)
+			c.SetTheme(p.UI())
+			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
+				a.hdcStepsGroup(c, p, ps, steps, true)
+			})
+		}
+		tt := ui.NewTester(view, 560, 360)
+		tt.SetScale(2)
+		tt.SetDark(true)
+		rfFrames(tt, 30)
+
+		// Even with thoughtCount == 1 and i == 0, the leading thought has a
+		// clickable "Thought for 5s" header aligned with the tool icon.
+		lbl, ok := tt.Find("Thought for 5s")
+		if !ok {
+			t.Fatalf("single leading thought missing Thought for 5s header; texts: %v", tt.Texts())
+		}
+		toolName, ok := tt.Find("Bash")
+		if !ok {
+			t.Fatalf("missing Bash tool row; texts: %v", tt.Texts())
+		}
+		toolIconX := toolName.X - (11.375 + 6.5)
+		if math.Abs(float64(lbl.X-toolIconX)) > 0.5 {
+			t.Fatalf("leading thought header X=%.2f != tool icon X=%.2f", lbl.X, toolIconX)
+		}
+		if !tt.HasText("Long leading reasoning block before the command.") || !tt.HasText("single-thought-bash-output") {
+			t.Fatalf("missing leading thought body or tool output; texts: %v", tt.Texts())
+		}
+
+		// Click the leading thought's own header (by bounds, distinct from the
+		// outer "Thought for 5s · Ran 1 command" header) to collapse only k0.
+		tt.ClickAt(lbl.X+lbl.W/2, lbl.Y+lbl.H/2)
+		rfFrames(tt, 90)
+		if tt.HasText("Long leading reasoning block before the command.") {
+			t.Fatalf("single leading thought did not collapse; texts: %v", tt.Texts())
+		}
+		if !tt.HasText("single-thought-bash-output") || !ps.open["steps:k0"] || ps.open["think:k0"] {
+			t.Fatalf("collapsing leading thought affected outer group or Bash output; open=%v texts=%v", ps.open, tt.Texts())
+		}
+
+		// Click it again to re-expand k0.
+		lbl, ok = tt.Find("Thought for 5s")
+		if !ok {
+			t.Fatalf("collapsed leading thought lost its header; texts: %v", tt.Texts())
+		}
+		tt.ClickAt(lbl.X+lbl.W/2, lbl.Y+lbl.H/2)
+		rfFrames(tt, 90)
+		if !tt.HasText("Long leading reasoning block before the command.") {
+			t.Fatalf("single leading thought did not re-expand; texts: %v", tt.Texts())
+		}
+	})
+
+	t.Run("live_thinking_inside_expanded_group", func(t *testing.T) {
+		items := []herdr.ChatItem{
+			{ID: "u1", Kind: herdr.KindUser, Text: "Investigate", Time: t0},
+			{ID: "t1", Kind: herdr.KindTool, Time: t0.Add(2 * time.Second), Tool: &herdr.ToolCall{
+				ID: "c1", Name: "Bash", Summary: "ls -la", Done: true,
+				Input:  map[string]any{"command": "ls -la"},
+				Result: "live-group-tool-output",
+			}},
+			{ID: "k-live", Kind: herdr.KindThinking, Text: "Streaming reasoning while inspecting command output.", Time: t0.Add(6 * time.Second)},
+		}
+		steps := items[1:]
+		a := &App{}
+		ps := &hdcPaneSt{
+			open:      map[string]bool{"steps:t1": true, "tool:c1": true},
+			sel:       &hdcSel{Pane: herdr.ChatPane{AgentStatus: "working"}},
+			citeItems: items,
+		}
+		view := func(c *ui.Context) {
+			p := theme.For(true)
+			c.SetTheme(p.UI())
+			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
+				a.hdcStepsGroup(c, p, ps, steps, false)
+			})
+		}
+		tt := ui.NewTester(view, 560, 360)
+		tt.SetScale(2)
+		tt.SetDark(true)
+		rfFrames(tt, 30)
+
+		// Both the outer live header and the inner live thinking header say
+		// "Thinking"; click the inner (lower Y) one to fold only the thought.
+		rects := tt.FindAll("Thinking")
+		if len(rects) < 2 {
+			t.Fatalf("expected outer and inner Thinking headers, got %d; texts: %v", len(rects), tt.Texts())
+		}
+		inner := rects[len(rects)-1]
+		if !tt.HasText("Streaming reasoning while inspecting command output.") || !tt.HasText("live-group-tool-output") {
+			t.Fatalf("missing live thought or tool output; texts: %v", tt.Texts())
+		}
+		tt.ClickAt(inner.X+inner.W/2, inner.Y+inner.H/2)
+		rfFrames(tt, 90)
+		if tt.HasText("Streaming reasoning while inspecting command output.") {
+			t.Fatalf("live thinking inside expanded group did not collapse; texts: %v", tt.Texts())
+		}
+		if !tt.HasText("live-group-tool-output") || !ps.open["steps:t1"] || ps.open["think:k-live"] {
+			t.Fatalf("collapsing live thinking affected outer group or tool output; open=%v texts=%v", ps.open, tt.Texts())
+		}
+
+		rects = tt.FindAll("Thinking")
+		if len(rects) < 2 {
+			t.Fatalf("collapsed live thinking lost its header; texts: %v", tt.Texts())
+		}
+		inner = rects[len(rects)-1]
+		tt.ClickAt(inner.X+inner.W/2, inner.Y+inner.H/2)
+		rfFrames(tt, 90)
+		if !tt.HasText("Streaming reasoning while inspecting command output.") {
+			t.Fatalf("live thinking inside expanded group did not re-expand; texts: %v", tt.Texts())
+		}
+	})
+}
