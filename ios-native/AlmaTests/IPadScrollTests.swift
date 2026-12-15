@@ -163,7 +163,10 @@ final class IPadScrollTests: XCTestCase {
         spin(1.0)
 
         let scrolls = Self.scrollViews(in: window)
-        let chat = try XCTUnwrap(scrolls.filter { !($0 is UICollectionView) && !($0 is UITextView) }.max(by: { $0.contentSize.height < $1.contentSize.height }))
+        let chat = try XCTUnwrap(
+            scrolls.first(where: { $0 is ChatListCollectionView })
+                ?? scrolls.filter { !($0 is UICollectionView) && !($0 is UITextView) }.max(by: { $0.contentSize.height < $1.contentSize.height })
+        )
         XCTAssertTrue(chat.isScrollEnabled)
         XCTAssertTrue(chat.panGestureRecognizer.isEnabled)
         XCTAssertEqual(chat.panGestureRecognizer.allowedScrollTypesMask, .all)

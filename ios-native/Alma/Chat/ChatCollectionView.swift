@@ -1,0 +1,1328 @@
+// Native UIKit UICollectionView message list backing ChatView.
+//
+// Replaces SwiftUI's ScrollView + LazyVStack (which split messages across a
+// lazy head and eager tail and still dropped visible rows into blank
+// estimation voids on sends, keyboard resizes, and uneven row heights).
+// Every message lives as an individual self-sizing UIHostingConfiguration cell
+// in a single flat diffable section keyed by RowKeys (`sendKey`), so rows
+// never cross container boundaries and UIKit always materializes cells
+// intersecting the visible bounds.
+
+import SwiftUI
+import UIKit
+
+enum ChatListSection: Hashable, Sendable {
+    case main
+}
+
+enum ChatListItem: Hashable, Sendable {
+    case loadEarlier
+    case message(String) // KeyedMessage.id (`sendKey`)
+    case personalPatTail
+    case thinking
+    case error
+    case stoppedSteers
+}
+
+/// Environment values from ChatView's SwiftUI hierarchy forwarded into each
+/// `UIHostingConfiguration` cell root.
+struct ChatCellEnvironment {
+    let app: AppModel
+    let model: ThreadModel
+    let lightbox: Lightbox
+    let personalChat: Bool
+    let openOnComputer: ((URL) -> Void)?
+    let herdrComputer: String?
+    let citeJumper: CiteJumper?
+    let holdSettledActivity: Bool
+}
+
+/// Equatable snapshot of everything a message cell needs; constructed lazily
+/// only for visible cells so streaming ticks are O(1) even on 4,000-row chats.
+struct ChatRowPayload: Equatable {
+    let sendKey: String
+    let message: ChatMessage
+    let isLast: Bool
+    let generating: Bool
+    let stamped: Bool
+    let pats: [Date]
+    let turnFold: [TurnFold.Segment]
+    let recoveryRepeat: Bool
+    let compaction: ChatMessage?
+    let compactionInlined: Bool
+    let steerState: SteeringDeliveryState?
+    let flashed: Bool
+    let impactToken: Int
+    let citeMark: CiteMark?
+    let sendRipple: SendRipple
+    let personalChat: Bool
+    let holdSettledActivity: Bool
+}
+
+struct ChatFooterPayload: Equatable {
+    let loadingEarlier: Bool
+    let personalPatTailCount: Int
+    let retryStatus: RetryStatus?
+    let lastError: String?
+    let unsent: Bool
+    let stoppedSteerCount: Int
+    let personalChat: Bool
+}
+
+/// Ephemeral per-row visual highlights (quote jump flash, impact frame, cite mark, send wave).
+struct ChatListHighlights: Equatable {
+    let flashedRow: String?
+    let impactRow: String?
+    let impactToken: Int
+    let markedRow: String?
+    let citeMark: CiteMark?
+    let sendRipple: SendRipple
+}
+
+/// Imperative bridge from ChatView events (send, jump, landOnAnswer, toEnd)
+/// into the live `ChatCollectionViewController`. Kept out of SwiftUI `@State`
+/// invalidation so scroll mutations never re-render the chat tree.
+@MainActor
+final class ChatCollectionController {
+    weak var vc: ChatCollectionViewController?
+
+    var scrollView: UIScrollView? { vc?.collectionView }
+    var userInteracted: Bool { vc?.userInteracted ?? false }
+
+    func scrollToBottom(animated: Bool) {
+        vc?.scrollToBottom(animated: animated, userInitiated: true)
+    }
+
+    func onSend(holdsExchange: Bool) {
+        vc?.handleSend(holdsExchange: holdsExchange)
+    }
+
+    func onTurnEnd() {
+        vc?.handleTurnEnd()
+    }
+
+    func onThreadSwitched() {
+        vc?.handleThreadSwitched()
+    }
+
+    func jump(to messageId: String, sendKey: String, top: Bool, animated: Bool) {
+        vc?.jump(to: messageId, sendKey: sendKey, top: top, animated: animated)
+    }
+
+    func landOnAnswer(messageId: String, sendKey: String) {
+        vc?.landOnAnswer(messageId: messageId, sendKey: sendKey)
+    }
+
+    func logLayout(_ why: String) {
+        vc?.logLayout(why)
+    }
+}
+
+/// Dedicated `UICollectionView` subclass so tests and layout observers can
+/// identify the chat transcript scroller and run synchronous bottom-pinning
+/// / out-of-bounds clamping inside the same layout pass.
+final class ChatListCollectionView: UICollectionView {
+    var onLayoutPass: (() -> Void)?
+    var onWidthWillChange: ((CGFloat, CGFloat) -> Void)?
+    private var lastLaidOutWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        let w = bounds.width
+        if w > 0, lastLaidOutWidth > 0, abs(w - lastLaidOutWidth) > 0.5 {
+            let old = lastLaidOutWidth
+            lastLaidOutWidth = w
+            onWidthWillChange?(old, w)
+        } else if w > 0, lastLaidOutWidth == 0 {
+            lastLaidOutWidth = w
+        }
+        super.layoutSubviews()
+        onLayoutPass?()
+    }
+}
+
+struct ChatCollectionView: UIViewControllerRepresentable {
+    let controller: ChatCollectionController
+    let env: ChatCellEnvironment
+    let messages: [ChatMessage]
+    let isGenerating: Bool
+    let streamTick: Int
+    let earlierCount: Int
+    let loadingEarlier: Bool
+    let patDates: [Date]
+    let retryStatus: RetryStatus?
+    let lastError: String?
+    let unsent: Bool
+    let stoppedSteerCount: Int
+    let highlights: ChatListHighlights
+    let swiftUISafeArea: EdgeInsets
+    let sideInsets: ChatView.SideInsets
+    let statusExtraBottomInset: CGFloat
+    let railHeld: Bool
+    let railGrip: TurnRailGrip
+    let touchRipples: TouchRipples
+    let stillWater: Bool
+    let onLoadEarlier: () -> Void
+    let onFollowChanged: (Bool) -> Void
+    let onAtBottomChanged: (Bool) -> Void
+    let onDraggingChanged: (Bool) -> Void
+    let onViewportChanged: (CGFloat) -> Void
+    let onPaneWidthChanged: (CGFloat) -> Void
+    let onRailReport: (String, CGFloat) -> Void
+
+    func makeUIViewController(context: Context) -> ChatCollectionViewController {
+        let vc = ChatCollectionViewController()
+        controller.vc = vc
+        vc.apply(from: self)
+        return vc
+    }
+
+    func updateUIViewController(_ vc: ChatCollectionViewController, context: Context) {
+        controller.vc = vc
+        vc.apply(from: self)
+    }
+
+    static func dismantleUIViewController(_ vc: ChatCollectionViewController, coordinator: ()) {
+        vc.teardown()
+    }
+}
+
+@MainActor
+final class ChatCollectionViewController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate {
+    private static let bottomSlack: CGFloat = 48
+    private static let atVeryEndSlack: CGFloat = 4
+
+    private(set) var collectionView: ChatListCollectionView!
+    private var dataSource: UICollectionViewDiffableDataSource<ChatListSection, ChatListItem>!
+
+    // Current snapshot & cached derived metadata (avoids O(n) walks on stream ticks)
+    private var env: ChatCellEnvironment?
+    private var threadId: String = ""
+    private var messages: [ChatMessage] = []
+    private var rows: [KeyedMessage] = []
+    private var items: [ChatListItem] = []
+    private var appliedItems: [ChatListItem] = []
+    private var sendKeyToIndex: [String: Int] = [:]
+    private var messageIdToSendKey: [String: String] = [:]
+    private var isGenerating = false
+    private var highlights = ChatListHighlights(flashedRow: nil, impactRow: nil, impactToken: 0, markedRow: nil, citeMark: nil, sendRipple: SendRipple())
+    private var footer = ChatFooterPayload(loadingEarlier: false, personalPatTailCount: 0, retryStatus: nil, lastError: nil, unsent: false, stoppedSteerCount: 0, personalChat: false)
+
+    // Cached per-conversation walks
+    private var walkSignature: (threadId: String, count: Int, firstId: String?, lastId: String?, generating: Bool, personalChat: Bool, patDates: [Date])?
+    private var stamps: Set<String> = []
+    private var pats: PersonalPats.Placed = .none
+    private var folds: [String: [TurnFold.Segment]] = [:]
+    private var recoveryRepeats: Set<String> = []
+    private var compactions = CompactionInline.Placement()
+    private var steerStates: [String: SteeringDeliveryState] = [:]
+
+    // Callbacks & external collaborators
+    private var onLoadEarlier: (() -> Void)?
+    private var onFollowChanged: ((Bool) -> Void)?
+    private var onAtBottomChanged: ((Bool) -> Void)?
+    private var onDraggingChanged: ((Bool) -> Void)?
+    private var onViewportChanged: ((CGFloat) -> Void)?
+    private var onPaneWidthChanged: ((CGFloat) -> Void)?
+    private var onRailReport: ((String, CGFloat) -> Void)?
+    private weak var railGrip: TurnRailGrip?
+    private weak var touchRipples: TouchRipples?
+    private var stillWater = true
+    private var railHeld = false
+
+    // Scroll & pin state (kept local to avoid SwiftUI re-render loops)
+    private(set) var follow = true
+    private var atBottom = true
+    private var isUserDragging = false
+    private(set) var userInteracted = false
+    private var interactionGen = 0
+    private var hasInitiallyPositioned = false
+    private var isProgrammaticScroll = false
+    private var isAdjustingLayout = false
+    private var lastObservedOffsetY: CGFloat = 0
+    private var lastContentHeight: CGFloat = 0
+    private var lastBoundsHeight: CGFloat = 0
+    private var lastAdjustedTop: CGFloat = 0
+    private var lastAdjustedBottom: CGFloat = 0
+    private var readingArea: CGFloat = 0
+    private var reportedViewport: CGFloat = 0
+    private var reportedPaneWidth: CGFloat = 0
+
+    // Safe area & insets
+    private var swiftUISafeArea = EdgeInsets()
+    private var sideInsets = ChatView.SideInsets()
+    private var statusExtraBottomInset: CGFloat = 0
+
+    // Sent-exchange hold (non-personal chats)
+    private var holdTail = false
+    private var holdSpent = false
+    private var pinToBubble = false
+    private var holdExtraInset: CGFloat = 0
+    private var heldUserSendKey: String?
+    private var pendingHoldAfterSend = false
+
+    // Width-change place retention (Duo fold / iPad sidebar)
+    private var resizeAnchor = ResizeAnchor()
+    private var widthRound = 0
+    private var lastReportedUserIds: Set<String> = []
+
+    // Gestures
+    private var tapToHideKeyboard: UITapGestureRecognizer?
+    private var panAttachedToTouchRipples = false
+
+    // Cell payload cache to skip redundant UIHostingConfiguration rebuilds
+    private var cellPayloads: [ObjectIdentifier: ChatRowPayload] = [:]
+    private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
+
+    override func loadView() {
+        let root = UIView()
+        root.backgroundColor = UIColor(Theme.Personal.page)
+        view = root
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let layout = makeLayout()
+        let cv = ChatListCollectionView(frame: view.bounds, collectionViewLayout: layout)
+        cv.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        cv.backgroundColor = .clear
+        cv.alwaysBounceVertical = true
+        cv.alwaysBounceHorizontal = false
+        cv.showsHorizontalScrollIndicator = false
+        cv.keyboardDismissMode = .interactive
+        cv.contentInsetAdjustmentBehavior = .scrollableAxes
+        cv.selfSizingInvalidation = .enabledIncludingConstraints
+        cv.panGestureRecognizer.allowedScrollTypesMask = .all
+        cv.delegate = self
+        if #available(iOS 26.0, *) {
+            cv.topEdgeEffect.style = .soft
+            cv.topEdgeEffect.isHidden = false
+            cv.bottomEdgeEffect.style = .soft
+            cv.bottomEdgeEffect.isHidden = true
+        }
+        cv.onLayoutPass = { [weak self] in self?.handleLayoutPass() }
+        cv.onWidthWillChange = { [weak self] oldW, newW in self?.handleWidthChange(from: oldW, to: newW) }
+        view.addSubview(cv)
+        collectionView = cv
+
+        // Tap anywhere in the conversation puts the keyboard away (only while visible).
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleBackgroundTap))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        cv.addGestureRecognizer(tap)
+        tapToHideKeyboard = tap
+
+        setupDataSource()
+        railGrip?.attach(collectionView)
+        syncTouchRipplesAttachment(stillWaterChanged: false)
+        applyAdditionalSafeAreaInsets()
+        syncBottomContentInset(animated: false)
+        if !items.isEmpty {
+            var snap = NSDiffableDataSourceSnapshot<ChatListSection, ChatListItem>()
+            snap.appendSections([.main])
+            snap.appendItems(items, toSection: .main)
+            dataSource.apply(snap, animatingDifferences: false)
+            appliedItems = items
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        applyAdditionalSafeAreaInsets()
+        updateAnswerProbeScrollTop()
+        reportMetricsIfChanged()
+    }
+
+    func teardown() {
+        if panAttachedToTouchRipples {
+            collectionView?.panGestureRecognizer.removeTarget(self, action: #selector(handlePanForTouchRipples(_:)))
+            panAttachedToTouchRipples = false
+        }
+        if let tap = tapToHideKeyboard {
+            collectionView?.removeGestureRecognizer(tap)
+            tapToHideKeyboard = nil
+        }
+    }
+
+    private func makeLayout() -> UICollectionViewCompositionalLayout {
+        let config = UICollectionViewCompositionalLayoutConfiguration()
+        config.scrollDirection = .vertical
+        return UICollectionViewCompositionalLayout(sectionProvider: { [weak self] _, env in
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(88))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(88))
+            let group = NSCollectionLayoutGroup.vertical(layoutSize: groupSize, subitems: [item])
+            let section = NSCollectionLayoutSection(group: group)
+            section.interGroupSpacing = Theme.Spacing.messageGap
+            section.contentInsetsReference = .none
+            let side = self?.sideInsets ?? ChatView.SideInsets()
+            let totalWidth = env.container.contentSize.width
+            let usable = max(0, totalWidth - side.leading - side.trailing)
+            let centerPad = max(0, (usable - Theme.Spacing.readable) / 2)
+            section.contentInsets = NSDirectionalEdgeInsets(
+                top: 8,
+                leading: side.leading + centerPad,
+                bottom: 8,
+                trailing: side.trailing + centerPad
+            )
+            return section
+        }, configuration: config)
+    }
+
+    private func setupDataSource() {
+        let messageReg = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, sendKey in
+            self?.configureMessageCell(cell, sendKey: sendKey)
+        }
+        let chromeReg = UICollectionView.CellRegistration<UICollectionViewCell, ChatListItem> { [weak self] cell, _, item in
+            self?.configureChromeCell(cell, item: item)
+        }
+        dataSource = UICollectionViewDiffableDataSource<ChatListSection, ChatListItem>(collectionView: collectionView) { cv, indexPath, item in
+            switch item {
+            case .message(let sendKey):
+                return cv.dequeueConfiguredReusableCell(using: messageReg, for: indexPath, item: sendKey)
+            default:
+                return cv.dequeueConfiguredReusableCell(using: chromeReg, for: indexPath, item: item)
+            }
+        }
+    }
+
+    // MARK: - Derived Metadata & Row Keys
+
+    private func refreshDerivedMetadata(
+        threadId: String,
+        messages: [ChatMessage],
+        generating: Bool,
+        personalChat: Bool,
+        patDates: [Date]
+    ) {
+        let sig = (
+            threadId: threadId,
+            count: messages.count,
+            firstId: messages.first?.id,
+            lastId: messages.last?.id,
+            generating: generating,
+            personalChat: personalChat,
+            patDates: patDates
+        )
+
+        let structureChanged: Bool
+        if let prev = walkSignature {
+            structureChanged = prev.threadId != sig.threadId
+                || prev.count != sig.count
+                || prev.firstId != sig.firstId
+                || prev.lastId != sig.lastId
+                || prev.generating != sig.generating
+                || prev.personalChat != sig.personalChat
+                || prev.patDates != sig.patDates
+        } else {
+            structureChanged = true
+        }
+
+        if structureChanged {
+            walkSignature = sig
+            rows = RowKeys.keyed(messages)
+            sendKeyToIndex.removeAll(keepingCapacity: true)
+            messageIdToSendKey.removeAll(keepingCapacity: true)
+            for (i, r) in rows.enumerated() {
+                sendKeyToIndex[r.id] = i
+                messageIdToSendKey[r.message.id] = r.id
+            }
+            stamps = personalChat ? PersonalStamp.stamped(messages) : []
+            pats = personalChat ? PersonalPats.placed(messages, pats: patDates) : .none
+            folds = personalChat ? [:] : TurnFold.turns(messages, generating: generating)
+            recoveryRepeats = RecoveryMessage.repeats(messages)
+            compactions = CompactionInline.place(messages)
+            steerStates = SteeringDeliveryState.states(in: messages, generating: generating)
+        } else if !messages.isEmpty {
+            // Streaming delta or in-place update: keep sendKeys, update only changed messages.
+            let lastIdx = messages.count - 1
+            if rows.count == messages.count {
+                // Keep all rows synchronized cheaply (only visible rows read their message,
+                // and in-place edits/reactions/streaming update messages[i]).
+                for i in rows.indices where rows[i].message != messages[i] {
+                    rows[i] = KeyedMessage(id: rows[i].id, message: messages[i])
+                }
+            }
+            if !personalChat, generating, messages[lastIdx].role == .assistant {
+                // Incremental TurnFold update for the active streaming turn only: O(turn) instead of O(n).
+                if let userIdx = messages.lastIndex(where: { $0.role == .user }) {
+                    let tailSlice = Array(messages[userIdx...])
+                    let updated = TurnFold.turns(tailSlice, generating: generating)
+                    let userId = messages[userIdx].id
+                    folds[userId] = updated[userId]
+                }
+            }
+        }
+    }
+
+    private func buildItems(
+        earlierCount: Int,
+        personalChat: Bool,
+        generating: Bool,
+        retryStatus: RetryStatus?,
+        lastError: String?,
+        stoppedSteerCount: Int
+    ) -> [ChatListItem] {
+        var out: [ChatListItem] = []
+        out.reserveCapacity(rows.count + 5)
+        if earlierCount > 0 {
+            out.append(.loadEarlier)
+        }
+        for r in rows {
+            out.append(.message(r.id))
+        }
+        if pats.tail.count > 0 {
+            out.append(.personalPatTail)
+        }
+        if !personalChat, generating,
+           retryStatus != nil || messages.last?.role != .assistant || messages.last?.isPostedWhole == true {
+            out.append(.thinking)
+        }
+        if lastError != nil {
+            out.append(.error)
+        }
+        if stoppedSteerCount > 0 && !generating {
+            out.append(.stoppedSteers)
+        }
+        return out
+    }
+
+    private func payload(for sendKey: String) -> ChatRowPayload? {
+        guard let i = sendKeyToIndex[sendKey], i < rows.count else { return nil }
+        let m = rows[i].message
+        let lastId = messages.last?.id
+        return ChatRowPayload(
+            sendKey: sendKey,
+            message: m,
+            isLast: m.id == lastId,
+            generating: isGenerating,
+            stamped: stamps.contains(m.id),
+            pats: pats.lines(above: m.id),
+            turnFold: folds[m.id] ?? [],
+            recoveryRepeat: recoveryRepeats.contains(m.id),
+            compaction: compactions.byReply[m.id],
+            compactionInlined: compactions.inlined.contains(m.id),
+            steerState: steerStates[m.id],
+            flashed: highlights.flashedRow == m.id,
+            impactToken: highlights.impactRow == m.id ? highlights.impactToken : 0,
+            citeMark: highlights.markedRow == m.id ? highlights.citeMark : nil,
+            sendRipple: highlights.sendRipple,
+            personalChat: env?.personalChat ?? false,
+            holdSettledActivity: env?.holdSettledActivity ?? false
+        )
+    }
+
+    // MARK: - SwiftUI Update Bridge
+
+    func apply(from view: ChatCollectionView) {
+        let prevItems = self.items
+        let prevRows = self.rows
+        let prevSide = self.sideInsets
+        let prevSafeArea = self.swiftUISafeArea
+        let prevStatusExtra = self.statusExtraBottomInset
+        let prevStillWater = self.stillWater
+        let prevThreadId = self.threadId
+
+        self.env = view.env
+        self.threadId = view.env.model.threadId
+        self.messages = view.messages
+        self.isGenerating = view.isGenerating
+        self.highlights = view.highlights
+        self.swiftUISafeArea = view.swiftUISafeArea
+        self.sideInsets = view.sideInsets
+        self.statusExtraBottomInset = view.statusExtraBottomInset
+        self.railHeld = view.railHeld
+        self.railGrip = view.railGrip
+        self.touchRipples = view.touchRipples
+        self.stillWater = view.stillWater
+        self.onLoadEarlier = view.onLoadEarlier
+        self.onFollowChanged = view.onFollowChanged
+        self.onAtBottomChanged = view.onAtBottomChanged
+        self.onDraggingChanged = view.onDraggingChanged
+        self.onViewportChanged = view.onViewportChanged
+        self.onPaneWidthChanged = view.onPaneWidthChanged
+        self.onRailReport = view.onRailReport
+
+        if prevThreadId != self.threadId, !prevThreadId.isEmpty {
+            handleThreadSwitched()
+        }
+
+        refreshDerivedMetadata(
+            threadId: self.threadId,
+            messages: view.messages,
+            generating: view.isGenerating,
+            personalChat: view.env.personalChat,
+            patDates: view.patDates
+        )
+
+        self.footer = ChatFooterPayload(
+            loadingEarlier: view.loadingEarlier,
+            personalPatTailCount: pats.tail.count,
+            retryStatus: view.retryStatus,
+            lastError: view.lastError,
+            unsent: view.unsent,
+            stoppedSteerCount: view.stoppedSteerCount,
+            personalChat: view.env.personalChat
+        )
+
+        let nextItems = buildItems(
+            earlierCount: view.earlierCount,
+            personalChat: view.env.personalChat,
+            generating: view.isGenerating,
+            retryStatus: view.retryStatus,
+            lastError: view.lastError,
+            stoppedSteerCount: view.stoppedSteerCount
+        )
+
+        guard isViewLoaded else {
+            self.items = nextItems
+            return
+        }
+
+        // Attach external UIScrollView collaborators
+        view.railGrip.attach(collectionView)
+        syncTouchRipplesAttachment(stillWaterChanged: prevStillWater != view.stillWater)
+
+        if prevSafeArea != view.swiftUISafeArea {
+            applyAdditionalSafeAreaInsets()
+        }
+        if prevSide != view.sideInsets {
+            collectionView.collectionViewLayout.invalidateLayout()
+        }
+        if prevStatusExtra != view.statusExtraBottomInset {
+            syncBottomContentInset(animated: false)
+        }
+
+        // Detect prepended history (same old first message now shifted down)
+        let prependAnchor = detectPrependAnchor(oldRows: prevRows, newRows: self.rows)
+        let itemsChanged = appliedItems != nextItems
+        self.items = nextItems
+
+        // If a send just triggered holdTail, bind it to the latest user message's sendKey
+        if pendingHoldAfterSend, let lastUser = self.rows.last(where: { $0.message.role == .user }) {
+            heldUserSendKey = lastUser.id
+            pendingHoldAfterSend = false
+        }
+
+        if itemsChanged {
+            var snap = NSDiffableDataSourceSnapshot<ChatListSection, ChatListItem>()
+            snap.appendSections([.main])
+            snap.appendItems(nextItems, toSection: .main)
+            dataSource.apply(snap, animatingDifferences: false)
+            appliedItems = nextItems
+
+            if let anchor = prependAnchor {
+                restorePrependAnchor(anchor)
+            }
+        }
+
+        // Reconfigure only currently visible cells whose payload actually changed
+        reconfigureChangedVisibleCells()
+
+        // First non-empty load positions at the bottom once the view has non-zero bounds.
+        if !hasInitiallyPositioned, !self.rows.isEmpty, collectionView.bounds.height > 0 {
+            hasInitiallyPositioned = true
+            if follow && !isUserDragging && !userInteracted {
+                collectionView.layoutIfNeeded()
+                scrollToBottom(animated: false, userInitiated: false)
+            }
+        } else if itemsChanged, prependAnchor == nil, follow, !isUserDragging, hasInitiallyPositioned {
+            collectionView.layoutIfNeeded()
+            updateHoldInsetIfNeeded()
+            pinToActiveTarget(animated: false)
+        }
+
+        reportVisibleRailRows()
+    }
+
+    private func syncTouchRipplesAttachment(stillWaterChanged: Bool) {
+        let shouldAttach = !stillWater && touchRipples != nil
+        if shouldAttach && !panAttachedToTouchRipples {
+            collectionView.panGestureRecognizer.addTarget(self, action: #selector(handlePanForTouchRipples(_:)))
+            panAttachedToTouchRipples = true
+        } else if !shouldAttach && panAttachedToTouchRipples {
+            collectionView.panGestureRecognizer.removeTarget(self, action: #selector(handlePanForTouchRipples(_:)))
+            panAttachedToTouchRipples = false
+        }
+        if stillWaterChanged {
+            cellPayloads.removeAll(keepingCapacity: true)
+        }
+    }
+
+    @objc private func handlePanForTouchRipples(_ g: UIPanGestureRecognizer) {
+        guard !stillWater, let ripples = touchRipples else { return }
+        if g.state == .began, let w = view.window {
+            ripples.cover(w.bounds.size)
+        }
+        ripples.track(g)
+    }
+
+    @objc private func handleBackgroundTap() {
+        hideKeyboard()
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === tapToHideKeyboard else { return true }
+        guard KeyboardPresence.shared.visible else { return false }
+        var v = touch.view
+        while let cur = v, cur !== collectionView {
+            if cur is UIControl { return false }
+            v = cur.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === tapToHideKeyboard
+    }
+
+    // MARK: - Cell Configuration
+
+    private func configureMessageCell(_ cell: UICollectionViewCell, sendKey: String) {
+        guard let env, let payload = payload(for: sendKey) else { return }
+        let key = ObjectIdentifier(cell)
+        if cellPayloads[key] == payload { return }
+        cellPayloads[key] = payload
+        cell.backgroundConfiguration = .clear()
+
+        let ripples = stillWater ? nil : touchRipples
+        cell.contentConfiguration = UIHostingConfiguration {
+            MessageRow(
+                message: payload.message,
+                isLast: payload.isLast,
+                generating: payload.generating,
+                stamped: payload.stamped,
+                pats: payload.pats,
+                turnFold: payload.turnFold,
+                recoveryRepeat: payload.recoveryRepeat,
+                compaction: payload.compaction,
+                compactionInlined: payload.compactionInlined,
+                steerState: payload.steerState
+            )
+            .equatable()
+            .environment(\.sendRipple, payload.sendRipple)
+            .environment(\.sendRippleLeaves, true)
+            .environment(\.touchRipples, ripples)
+            .environment(\.citeMark, payload.citeMark)
+            .environment(\.personalChat, env.personalChat)
+            .environment(\.openOnComputer, env.openOnComputer)
+            .environment(\.herdrComputer, env.herdrComputer)
+            .environment(\.citeJumper, env.citeJumper)
+            .environment(\.holdSettledActivity, env.holdSettledActivity)
+            .environment(env.app)
+            .environment(env.model)
+            .environment(env.model.workspace)
+            .environment(env.model.flight)
+            .environment(env.lightbox)
+            .background { ReplyFlash(on: payload.flashed, impactToken: payload.impactToken) }
+            .hoverEffectDisabled()
+        }
+        .margins(.all, 0)
+    }
+
+    private func configureChromeCell(_ cell: UICollectionViewCell, item: ChatListItem) {
+        guard let env else { return }
+        let key = ObjectIdentifier(cell)
+        if cellFooterPayloads[key] == footer, cell.contentConfiguration != nil { return }
+        cellFooterPayloads[key] = footer
+        cell.backgroundConfiguration = .clear()
+
+        let onLoadEarlier = self.onLoadEarlier
+        let footer = self.footer
+        cell.contentConfiguration = UIHostingConfiguration {
+            Group {
+                switch item {
+                case .loadEarlier:
+                    Button {
+                        onLoadEarlier?()
+                    } label: {
+                        if footer.loadingEarlier {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Load earlier messages").font(.footnote)
+                        }
+                    }
+                    .disabled(footer.loadingEarlier)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                case .personalPatTail:
+                    VStack(spacing: Theme.Spacing.messageGap) {
+                        PersonalPatLines(count: footer.personalPatTailCount)
+                    }
+                case .thinking:
+                    ThinkingIndicator(retry: footer.retryStatus)
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .error:
+                    if let err = footer.lastError {
+                        ErrorRow(
+                            text: err,
+                            edit: footer.unsent ? { env.model.editUnsent() } : nil,
+                            delete: footer.unsent ? { env.model.discardUnsent() } : nil
+                        ) {
+                            Task { await env.model.retryLast() }
+                        }
+                    }
+                case .stoppedSteers:
+                    StoppedSteersRow(
+                        count: footer.stoppedSteerCount,
+                        send: { Task { await env.model.regenerateFromEnd() } },
+                        dismiss: { env.model.dismissStoppedSteerNotice() }
+                    )
+                case .message:
+                    EmptyView()
+                }
+            }
+            .environment(\.personalChat, env.personalChat)
+            .environment(env.app)
+            .environment(env.model)
+            .hoverEffectDisabled()
+        }
+        .margins(.all, 0)
+    }
+
+    private func reconfigureChangedVisibleCells() {
+        for indexPath in collectionView.indexPathsForVisibleItems {
+            guard let item = dataSource.itemIdentifier(for: indexPath),
+                  let cell = collectionView.cellForItem(at: indexPath) else { continue }
+            switch item {
+            case .message(let sendKey):
+                configureMessageCell(cell, sendKey: sendKey)
+            default:
+                configureChromeCell(cell, item: item)
+            }
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        let key = ObjectIdentifier(cell)
+        cellPayloads[key] = nil
+        cellFooterPayloads[key] = nil
+    }
+
+    // MARK: - Safe Area & Insets
+
+    private func applyAdditionalSafeAreaInsets() {
+        let current = view.safeAreaInsets
+        let existing = additionalSafeAreaInsets
+        let systemTop = max(0, current.top - existing.top)
+        let systemBottom = max(0, current.bottom - existing.bottom)
+
+        let targetTop = max(0, swiftUISafeArea.top - systemTop)
+        let targetBottom = max(0, swiftUISafeArea.bottom - systemBottom)
+
+        if abs(targetTop - existing.top) > 0.5 || abs(targetBottom - existing.bottom) > 0.5 {
+            additionalSafeAreaInsets = UIEdgeInsets(top: targetTop, left: 0, bottom: targetBottom, right: 0)
+        }
+    }
+
+    private func syncBottomContentInset(animated: Bool) {
+        guard isViewLoaded else { return }
+        let targetBottom = statusExtraBottomInset + holdExtraInset
+        guard abs(collectionView.contentInset.bottom - targetBottom) > 0.5 else { return }
+        let apply = {
+            self.collectionView.contentInset.bottom = targetBottom
+            self.collectionView.verticalScrollIndicatorInsets.bottom = self.statusExtraBottomInset
+        }
+        if animated {
+            UIView.animate(withDuration: 0.36, delay: 0, usingSpringWithDamping: 1.0, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: apply)
+        } else {
+            apply()
+        }
+    }
+
+    // MARK: - Scroll Geometry & Layout Pass
+
+    private var minOffsetY: CGFloat {
+        -collectionView.adjustedContentInset.top
+    }
+
+    private var maxOffsetY: CGFloat {
+        max(minOffsetY, collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height)
+    }
+
+    private var visibleReadingHeight: CGFloat {
+        let baseBottom = collectionView.adjustedContentInset.bottom - holdExtraInset
+        return max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - baseBottom)
+    }
+
+    private func handleLayoutPass() {
+        guard !isAdjustingLayout else { return }
+        isAdjustingLayout = true
+        defer { isAdjustingLayout = false }
+
+        let contentH = collectionView.contentSize.height
+        let boundsH = collectionView.bounds.height
+        let topInset = collectionView.adjustedContentInset.top
+        let bottomInset = collectionView.adjustedContentInset.bottom
+        let geometryChanged = abs(contentH - lastContentHeight) > 0.5
+            || abs(boundsH - lastBoundsHeight) > 0.5
+            || abs(topInset - lastAdjustedTop) > 0.5
+            || abs(bottomInset - lastAdjustedBottom) > 0.5
+
+        lastContentHeight = contentH
+        lastBoundsHeight = boundsH
+        lastAdjustedTop = topInset
+        lastAdjustedBottom = bottomInset
+
+        let v = visibleReadingHeight
+        if topInset > 0, v > readingArea, !KeyboardPresence.shared.visible, DevFlags.keyboardInset == 0 {
+            readingArea = v
+        }
+
+        updateAnswerProbeScrollTop()
+
+        if !hasInitiallyPositioned, !rows.isEmpty, boundsH > 0 {
+            hasInitiallyPositioned = true
+            if follow && !isUserDragging && !userInteracted {
+                let lastIP = IndexPath(item: items.count - 1, section: 0)
+                let far = maxOffsetY - collectionView.contentOffset.y > boundsH * 1.5
+                if far {
+                    isProgrammaticScroll = true
+                    collectionView.scrollToItem(at: lastIP, at: .bottom, animated: false)
+                    isProgrammaticScroll = false
+                }
+                setOffsetSafely(maxOffsetY, animated: false)
+            }
+            reportMetricsIfChanged()
+            reportVisibleRailRows()
+            return
+        }
+
+        if geometryChanged {
+            if holdTail {
+                updateHoldInsetIfNeeded()
+            }
+            if follow && !isUserDragging && !collectionView.isDragging && !collectionView.isDecelerating && hasInitiallyPositioned {
+                pinToActiveTarget(animated: false)
+            } else if !isUserDragging && !collectionView.isDragging && !collectionView.isDecelerating {
+                let minY = minOffsetY
+                let maxY = maxOffsetY
+                if collectionView.contentOffset.y > maxY + 1 {
+                    setOffsetSafely(maxY, animated: false)
+                } else if collectionView.contentOffset.y < minY - 1 {
+                    setOffsetSafely(minY, animated: false)
+                }
+            }
+            reportMetricsIfChanged()
+            reportVisibleRailRows()
+        }
+    }
+
+    private func updateHoldInsetIfNeeded() {
+        guard holdTail else {
+            if holdExtraInset != 0 {
+                holdExtraInset = 0
+                syncBottomContentInset(animated: false)
+            }
+            return
+        }
+        guard let sendKey = heldUserSendKey ?? rows.last(where: { $0.message.role == .user })?.id,
+              let userIndex = sendKeyToIndex[sendKey] else {
+            return
+        }
+        if rows.count - userIndex > ChatView.maxTailRows {
+            if holdExtraInset != 0 {
+                holdExtraInset = 0
+                syncBottomContentInset(animated: false)
+            }
+            return
+        }
+        guard let ip = dataSource.indexPath(for: .message(sendKey)),
+              let attrs = collectionView.layoutAttributesForItem(at: ip) else {
+            return
+        }
+        let exchangeHeight = max(0, collectionView.contentSize.height - attrs.frame.minY)
+        let area = min(visibleReadingHeight + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
+        let desired = max(0, area - exchangeHeight - 16)
+        if abs(desired - holdExtraInset) > 0.5 {
+            holdExtraInset = desired
+            syncBottomContentInset(animated: false)
+        }
+    }
+
+    private func pinToActiveTarget(animated: Bool) {
+        guard !items.isEmpty else { return }
+        if holdTail, pinToBubble, holdExtraInset > 0,
+           let sendKey = heldUserSendKey ?? rows.last(where: { $0.message.role == .user })?.id,
+           let ip = dataSource.indexPath(for: .message(sendKey)),
+           let attrs = collectionView.layoutAttributesForItem(at: ip) {
+            let targetY = min(maxOffsetY, max(minOffsetY, attrs.frame.minY - collectionView.adjustedContentInset.top - 8))
+            setOffsetSafely(targetY, animated: animated)
+            return
+        }
+        setOffsetSafely(maxOffsetY, animated: animated)
+    }
+
+    private func setOffsetSafely(_ y: CGFloat, animated: Bool) {
+        let clamped = min(maxOffsetY, max(minOffsetY, y))
+        guard abs(collectionView.contentOffset.y - clamped) > 0.5 else { return }
+        isProgrammaticScroll = true
+        collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: clamped), animated: animated)
+        lastObservedOffsetY = clamped
+        if !animated {
+            isProgrammaticScroll = false
+        }
+    }
+
+    // MARK: - Prepend Anchor Retention
+
+    private struct PrependAnchor {
+        let sendKey: String
+        let visualTopDelta: CGFloat
+    }
+
+    private func detectPrependAnchor(oldRows: [KeyedMessage], newRows: [KeyedMessage]) -> PrependAnchor? {
+        guard isViewLoaded, !oldRows.isEmpty, newRows.count > oldRows.count,
+              let oldFirst = oldRows.first?.id,
+              newRows.first?.id != oldFirst,
+              newRows.contains(where: { $0.id == oldFirst }) else { return nil }
+
+        let visibleMessages: [(String, CGFloat)] = collectionView.indexPathsForVisibleItems.compactMap { ip in
+            guard case .message(let key) = dataSource.itemIdentifier(for: ip),
+                  let attrs = collectionView.layoutAttributesForItem(at: ip) else { return nil }
+            return (key, attrs.frame.minY)
+        }
+        guard let top = visibleMessages.min(by: { $0.1 < $1.1 }) else { return nil }
+        return PrependAnchor(sendKey: top.0, visualTopDelta: top.1 - collectionView.contentOffset.y)
+    }
+
+    private func restorePrependAnchor(_ anchor: PrependAnchor) {
+        collectionView.layoutIfNeeded()
+        guard let ip = dataSource.indexPath(for: .message(anchor.sendKey)),
+              let attrs = collectionView.layoutAttributesForItem(at: ip) else { return }
+        setOffsetSafely(attrs.frame.minY - anchor.visualTopDelta, animated: false)
+    }
+
+    // MARK: - Width Change Place Retention (Duo fold / iPad sidebar)
+
+    private func handleWidthChange(from oldWidth: CGFloat, to newWidth: CGFloat) {
+        let now = Date()
+        let startInteraction = interactionGen
+        widthRound += 1
+        let round = widthRound
+        let order = Dictionary(rows.enumerated().map { ($1.message.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let target = resizeAnchor.beginWidthChange(following: follow, now: now) { order[$0] }
+        Log.view.info("width change \(threadId.suffix(8)) \(Int(oldWidth))→\(Int(newWidth)) target=\(String(describing: target)) follow=\(follow)")
+
+        collectionView.collectionViewLayout.invalidateLayout()
+
+        Task { @MainActor [weak self] in
+            @MainActor func settle() {
+                guard let self, round == self.widthRound, !self.isUserDragging, self.interactionGen == startInteraction else { return }
+                self.collectionView.layoutIfNeeded()
+                switch target {
+                case .row(let msgId):
+                    if let key = self.messageIdToSendKey[msgId],
+                       let ip = self.dataSource.indexPath(for: .message(key)) {
+                        self.isProgrammaticScroll = true
+                        self.collectionView.scrollToItem(at: ip, at: .top, animated: false)
+                        self.lastObservedOffsetY = self.collectionView.contentOffset.y
+                        self.isProgrammaticScroll = false
+                    }
+                case .end:
+                    guard self.follow else { return }
+                    self.pinToActiveTarget(animated: false)
+                case .none:
+                    break
+                }
+            }
+            settle()
+            for delay in [30, 90, 180, 300] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                settle()
+            }
+        }
+    }
+
+    // MARK: - Imperative Commands (from ChatCollectionController)
+
+    func scrollToBottom(animated: Bool, userInitiated: Bool) {
+        guard isViewLoaded, !items.isEmpty else { return }
+        if userInitiated {
+            pinToBubble = false
+            userInteracted = false
+            setFollow(true)
+        }
+        let lastIP = IndexPath(item: items.count - 1, section: 0)
+        let far = maxOffsetY - collectionView.contentOffset.y > collectionView.bounds.height * 1.5
+        if far && !animated {
+            isProgrammaticScroll = true
+            collectionView.scrollToItem(at: lastIP, at: .bottom, animated: false)
+            collectionView.layoutIfNeeded()
+            isProgrammaticScroll = false
+        }
+        setOffsetSafely(maxOffsetY, animated: animated)
+        if !animated {
+            let gen = interactionGen
+            Task { @MainActor [weak self] in
+                guard let self, self.follow, !self.isUserDragging, self.interactionGen == gen else { return }
+                self.collectionView.layoutIfNeeded()
+                self.setOffsetSafely(self.maxOffsetY, animated: false)
+            }
+        }
+    }
+
+    func handleSend(holdsExchange: Bool) {
+        holdTail = holdsExchange
+        holdSpent = false
+        pinToBubble = holdsExchange
+        pendingHoldAfterSend = holdsExchange
+        heldUserSendKey = rows.last(where: { $0.message.role == .user })?.id
+        userInteracted = false
+        setFollow(true)
+        guard isViewLoaded, !items.isEmpty else { return }
+        collectionView.layoutIfNeeded()
+        updateHoldInsetIfNeeded()
+        pinToActiveTarget(animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    func handleTurnEnd() {
+        holdSpent = holdTail
+        guard follow else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for delay in [0, 200] {
+                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                guard self.follow, !self.isUserDragging else { return }
+                self.collectionView.layoutIfNeeded()
+                self.pinToActiveTarget(animated: false)
+            }
+            self.releaseHoldIfReady(animated: !UIAccessibility.isReduceMotionEnabled)
+        }
+    }
+
+    private func releaseHoldIfReady(animated: Bool) {
+        guard holdSpent, holdTail, follow, !isUserDragging, !isGenerating else { return }
+        holdSpent = false
+        pinToBubble = false
+        holdTail = false
+        heldUserSendKey = nil
+        holdExtraInset = 0
+        syncBottomContentInset(animated: animated)
+        setOffsetSafely(maxOffsetY, animated: animated)
+    }
+
+    func handleThreadSwitched() {
+        hasInitiallyPositioned = false
+        userInteracted = false
+        interactionGen &+= 1
+        holdTail = false
+        holdSpent = false
+        pinToBubble = false
+        heldUserSendKey = nil
+        pendingHoldAfterSend = false
+        holdExtraInset = 0
+        walkSignature = nil
+        lastReportedUserIds.removeAll()
+        cellPayloads.removeAll()
+        cellFooterPayloads.removeAll()
+        setFollow(true)
+        setAtBottom(true)
+        syncBottomContentInset(animated: false)
+    }
+
+    func jump(to messageId: String, sendKey: String, top: Bool, animated: Bool) {
+        guard isViewLoaded, let ip = dataSource.indexPath(for: .message(sendKey)) else { return }
+        pinToBubble = false
+        userInteracted = true
+        interactionGen &+= 1
+        let startGen = interactionGen
+        setFollow(false)
+
+        let pos: UICollectionView.ScrollPosition = top ? .top : .centeredVertically
+        isProgrammaticScroll = true
+        collectionView.scrollToItem(at: ip, at: pos, animated: animated)
+        if !animated {
+            lastObservedOffsetY = collectionView.contentOffset.y
+            isProgrammaticScroll = false
+        }
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(animated ? 320 : 60))
+            guard let self, !self.isUserDragging, self.interactionGen == startGen,
+                  let freshIP = self.dataSource.indexPath(for: .message(sendKey)) else { return }
+            self.isProgrammaticScroll = true
+            self.collectionView.scrollToItem(at: freshIP, at: pos, animated: false)
+            self.lastObservedOffsetY = self.collectionView.contentOffset.y
+            self.isProgrammaticScroll = false
+            self.reportVisibleRailRows()
+        }
+    }
+
+    func landOnAnswer(messageId: String, sendKey: String) {
+        guard isViewLoaded, !isUserDragging,
+              let ip = dataSource.indexPath(for: .message(sendKey)) else { return }
+        let startGen = interactionGen
+        Log.view.info("landing on answer \(threadId.suffix(8)) message=\(messageId.suffix(8))")
+        pinToBubble = false
+        setFollow(false)
+
+        isProgrammaticScroll = true
+        collectionView.scrollToItem(at: ip, at: .top, animated: false)
+        collectionView.layoutIfNeeded()
+        lastObservedOffsetY = collectionView.contentOffset.y
+        isProgrammaticScroll = false
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let self, !self.isUserDragging, self.interactionGen == startGen else { return }
+            self.updateAnswerProbeScrollTop()
+            if let answerY = AnswerProbe.globalMinY[messageId], let topY = AnswerProbe.scrollTop {
+                let delta = answerY - (topY + 8)
+                if abs(delta) > 4 {
+                    self.setOffsetSafely(self.collectionView.contentOffset.y + delta, animated: false)
+                }
+            }
+            self.setFollow(false)
+            self.logLayout("landed")
+        }
+    }
+
+    func logLayout(_ why: String) {
+        guard isViewLoaded, let model = env?.model else { return }
+        let vis = collectionView.indexPathsForVisibleItems.count
+        Log.view.info("\(why) \(model.threadId.suffix(8)) messages=\(model.messages.count) loaded=\(model.loaded) generating=\(model.isGenerating) viewport=\(Int(visibleReadingHeight)) insets=\(Int(collectionView.adjustedContentInset.top))/\(Int(collectionView.adjustedContentInset.bottom)) offset=\(Int(collectionView.contentOffset.y)) contentH=\(Int(collectionView.contentSize.height)) visibleCells=\(vis) hold=\(Int(holdExtraInset)) holdTail=\(holdTail) follow=\(follow) atBottom=\(atBottom)")
+    }
+
+    // MARK: - UIScrollViewDelegate
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        isProgrammaticScroll = false
+        isUserDragging = true
+        userInteracted = true
+        interactionGen &+= 1
+        pinToBubble = false
+        setDragging(true)
+        if follow {
+            setFollow(false)
+        }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let y = scrollView.contentOffset.y
+        let dist = maxOffsetY - y
+        let near = dist <= Self.bottomSlack
+        setAtBottom(near)
+
+        if !isProgrammaticScroll && !isAdjustingLayout {
+            let movedUp = y < lastObservedOffsetY - 1
+            if movedUp && dist > Self.atVeryEndSlack {
+                pinToBubble = false
+                userInteracted = true
+                interactionGen &+= 1
+                if follow {
+                    setFollow(false)
+                }
+            }
+        }
+        lastObservedOffsetY = y
+        updateAnswerProbeScrollTop()
+        reportVisibleRailRows()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            finishUserScroll(scrollView)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        finishUserScroll(scrollView)
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        isProgrammaticScroll = false
+        lastObservedOffsetY = scrollView.contentOffset.y
+        if follow && !isUserDragging {
+            let dist = maxOffsetY - scrollView.contentOffset.y
+            if abs(dist) > 1 && !(holdTail && pinToBubble && holdExtraInset > 0) {
+                setOffsetSafely(maxOffsetY, animated: false)
+            }
+        }
+        reportVisibleRailRows()
+    }
+
+    private func finishUserScroll(_ scrollView: UIScrollView) {
+        isUserDragging = false
+        setDragging(false)
+        if railHeld { return }
+        let dist = maxOffsetY - scrollView.contentOffset.y
+        if dist <= Self.atVeryEndSlack && !follow && resizeAnchor.mayEngageFollow(Date()) {
+            setFollow(true)
+            if holdSpent {
+                releaseHoldIfReady(animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+        }
+    }
+
+    // MARK: - SwiftUI State Sync Helpers (async to never re-enter layout pass)
+
+    private func setFollow(_ value: Bool) {
+        guard follow != value else { return }
+        follow = value
+        let cb = onFollowChanged
+        DispatchQueue.main.async { cb?(value) }
+    }
+
+    private func setAtBottom(_ value: Bool) {
+        guard atBottom != value else { return }
+        atBottom = value
+        let cb = onAtBottomChanged
+        DispatchQueue.main.async { cb?(value) }
+    }
+
+    private func setDragging(_ value: Bool) {
+        let cb = onDraggingChanged
+        DispatchQueue.main.async { cb?(value) }
+    }
+
+    private func reportMetricsIfChanged() {
+        let v = visibleReadingHeight
+        if abs(v - reportedViewport) > 0.5 {
+            reportedViewport = v
+            let cb = onViewportChanged
+            DispatchQueue.main.async { cb?(v) }
+        }
+        let pw = max(0, view.bounds.width - sideInsets.leading - sideInsets.trailing)
+        if abs(pw - reportedPaneWidth) > 0.5 {
+            reportedPaneWidth = pw
+            let cb = onPaneWidthChanged
+            DispatchQueue.main.async { cb?(pw) }
+        }
+    }
+
+    private func updateAnswerProbeScrollTop() {
+        guard let window = view.window else { return }
+        let frameInWindow = collectionView.convert(collectionView.bounds, to: window)
+        AnswerProbe.scrollTop = frameInWindow.minY + collectionView.adjustedContentInset.top
+    }
+
+    private func reportVisibleRailRows() {
+        guard isViewLoaded else { return }
+        let readingTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        var visibleMessageIds: [String] = []
+        var visibleUserIds = Set<String>()
+
+        for ip in collectionView.indexPathsForVisibleItems {
+            guard case .message(let sendKey) = dataSource.itemIdentifier(for: ip),
+                  let idx = sendKeyToIndex[sendKey], idx < rows.count,
+                  let attrs = collectionView.layoutAttributesForItem(at: ip) else { continue }
+            let msg = rows[idx].message
+            visibleMessageIds.append(msg.id)
+            if msg.role == .user {
+                visibleUserIds.insert(msg.id)
+                let minY = (attrs.frame.minY - readingTop).rounded()
+                onRailReport?(msg.id, minY)
+            }
+        }
+
+        let gone = lastReportedUserIds.subtracting(visibleUserIds)
+        for id in gone {
+            onRailReport?(id, .nan)
+        }
+        lastReportedUserIds = visibleUserIds
+        resizeAnchor.headRows(visibleMessageIds, now: Date())
+    }
+}

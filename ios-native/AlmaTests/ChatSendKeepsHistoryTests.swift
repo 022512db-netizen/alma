@@ -66,40 +66,6 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         return model
     }
 
-    func testHistoryStartStaysPutAcrossASend() {
-        // Loaded: the last user message is 8 rows before the end.
-        let floor = ChatView.historyStart(split: 500, floor: nil)
-        XCTAssertEqual(floor, 500 - ChatView.historyPage)
-        // The send moves the tail to the new bubble; the stack keeps its rows.
-        XCTAssertEqual(ChatView.historyStart(split: 509, floor: floor), floor)
-        XCTAssertEqual(ChatView.historyStart(split: 520, floor: floor), floor)
-        // A shorter list (an edit truncated it) never starts past its tail.
-        XCTAssertEqual(ChatView.historyStart(split: 100, floor: floor), 100)
-        XCTAssertEqual(ChatView.historyStart(split: 0, floor: floor), 0)
-    }
-
-    func testPersonalTailStartStaysPutAcrossASend() {
-        func rows(_ roles: String) -> [ChatMessage] {
-            roles.enumerated().compactMap { i, r in
-                ChatMessage(.object(["id": .string("m\(i)"), "message": .object(["role": .string(r == "u" ? "user" : "assistant"), "parts": .array([])])]))
-            }
-        }
-        let loaded = rows(String(repeating: "ua", count: 40) + "uaaa")
-        let mark = ChatView.tailStart(loaded)
-        XCTAssertEqual(mark, 80)
-        // The send and its reply join the tail; its start stays.
-        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaau"), mark: mark), mark)
-        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaauaua"), mark: mark), mark)
-        // Without a mark it moves to the new bubble.
-        XCTAssertEqual(ChatView.heldTailStart(rows(String(repeating: "ua", count: 40) + "uaaau"), mark: nil), 84)
-        // Outgrown: the tail's own start.
-        let long = rows(String(repeating: "ua", count: 40) + "uaaa" + String(repeating: "ua", count: 20))
-        XCTAssertEqual(ChatView.heldTailStart(long, mark: mark), ChatView.tailStart(long))
-        // Cut short by an edit: never past the list.
-        let short = rows(String(repeating: "ua", count: 30))
-        XCTAssertEqual(ChatView.heldTailStart(short, mark: mark), ChatView.tailStart(short))
-    }
-
     /// A send never takes a row away, and one that fails keeps them all
     /// (its own bubble stays for Retry).
     func testFailedSendKeepsEveryRow() async throws {
@@ -130,6 +96,32 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         try await showsRowsAfterSend(tallEvery: 6, run: 3)
     }
 
+    /// Agent chats hold the sent exchange at the top, then release the hold
+    /// cleanly once the turn finishes — without ever blanking the list.
+    func testAgentChatShowsRowsAcrossSendAndTurnEnd() async throws {
+        let app = AppModel()
+        let model = try await loadedModel(app, tallEvery: 6, run: 3)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            ChatView(model: model)
+        }.environment(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(800))
+
+        let cv = try XCTUnwrap(Self.findCollectionView(in: window))
+        XCTAssertGreaterThan(cv.visibleCells.count, 0)
+        XCTAssertGreaterThan(ink(window), 0.02)
+
+        await model.send(text: "check status", files: [])
+        for wait in [50, 300, 600] {
+            try await Task.sleep(for: .milliseconds(wait))
+            XCTAssertGreaterThan(cv.visibleCells.count, 0, "no visible cells \(wait)ms after agent send")
+            XCTAssertGreaterThan(ink(window), 0.02, "blank page \(wait)ms after agent send")
+        }
+    }
+
     private func showsRowsAfterSend(tallEvery: Int?, run: Int) async throws {
         let app = AppModel()
         let model = try await loadedModel(app, tallEvery: tallEvery, run: run)
@@ -141,18 +133,29 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await Task.sleep(for: .seconds(2))
+        let cv = try XCTUnwrap(Self.findCollectionView(in: window))
         let before = ink(window)
-        print("SENDKEEPS before ink=\(before)")
+        print("SENDKEEPS before ink=\(before) cells=\(cv.visibleCells.count)")
+        XCTAssertGreaterThan(cv.visibleCells.count, 0)
         XCTAssertGreaterThan(before, 0.02, "the loaded page shows rows")
 
         await model.send(text: "你好", files: [])
-        // The page may take a moment to come back, never longer than this.
-        for wait in [1200, 300, 1500] {
+        // Must never blank at any point — neither immediately nor after settling.
+        for wait in [50, 300, 1200] {
             try await Task.sleep(for: .milliseconds(wait))
             let now = ink(window)
-            print("SENDKEEPS +\(wait)ms ink=\(now) messages=\(model.messages.count)")
+            print("SENDKEEPS +\(wait)ms ink=\(now) cells=\(cv.visibleCells.count) messages=\(model.messages.count)")
+            XCTAssertGreaterThan(cv.visibleCells.count, 0, "no visible cells \(wait)ms after the send")
             XCTAssertGreaterThan(now, 0.02, "blank page \(wait)ms after the send")
         }
+    }
+
+    private static func findCollectionView(in root: UIView) -> ChatListCollectionView? {
+        if let cv = root as? ChatListCollectionView { return cv }
+        for sub in root.subviews {
+            if let found = findCollectionView(in: sub) { return found }
+        }
+        return nil
     }
 
     /// Share of the reading area (between the top tenth and 70% down) that

@@ -1,0 +1,102 @@
+package me.yetone.alma.chat
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+class ChatFlatListTest {
+    @Test fun bottomIndexAccountsForOptionalFooter() {
+        assertEquals(0, ChatListMath.bottomIndex(0, hasFooter = false))
+        assertEquals(1, ChatListMath.bottomIndex(0, hasFooter = true))
+        assertEquals(42, ChatListMath.bottomIndex(42, hasFooter = false))
+        assertEquals(43, ChatListMath.bottomIndex(42, hasFooter = true))
+    }
+
+    @Test fun pinIndexTargetsLastUserOnlyWhileHeldAndShort() {
+        // Held exchange with remaining hold space pins to lastUserIdx.
+        assertEquals(
+            8,
+            ChatListMath.pinIndex(
+                messageCount = 10,
+                hasFooter = true,
+                lastUserIdx = 8,
+                holdTail = true,
+                pinToBubble = true,
+                holdHeight = 200f,
+            ),
+        )
+        // Once the exchange fills the screen (holdHeight == 0), pin switches to bottom.
+        assertEquals(
+            11,
+            ChatListMath.pinIndex(
+                messageCount = 10,
+                hasFooter = true,
+                lastUserIdx = 8,
+                holdTail = true,
+                pinToBubble = true,
+                holdHeight = 0f,
+            ),
+        )
+        // User scrolled away or personal chat (holdTail = false) always targets bottom.
+        assertEquals(
+            10,
+            ChatListMath.pinIndex(
+                messageCount = 10,
+                hasFooter = false,
+                lastUserIdx = 8,
+                holdTail = false,
+                pinToBubble = false,
+                holdHeight = 200f,
+            ),
+        )
+    }
+
+    @Test fun holdHeightShrinksAsExchangeGrowsAndClearsWhenOverflowing() {
+        assertEquals(
+            450f,
+            ChatListMath.holdHeight(
+                holdTail = true,
+                lastUserIdx = 2,
+                viewport = 800f,
+                readingArea = 800f,
+                imeVisible = false,
+                exchangeHeight = 300f,
+                chromeAllowance = 50f,
+            ),
+            0.01f,
+        )
+        assertEquals(
+            0f,
+            ChatListMath.holdHeight(
+                holdTail = true,
+                lastUserIdx = 2,
+                viewport = 800f,
+                readingArea = 800f,
+                imeVisible = false,
+                exchangeHeight = Float.POSITIVE_INFINITY,
+                chromeAllowance = 50f,
+            ),
+            0.01f,
+        )
+        assertEquals(
+            0f,
+            ChatListMath.holdHeight(
+                holdTail = false,
+                lastUserIdx = 2,
+                viewport = 800f,
+                readingArea = 800f,
+                imeVisible = false,
+                exchangeHeight = 100f,
+                chromeAllowance = 50f,
+            ),
+            0.01f,
+        )
+    }
+
+    @Test fun chatViewUsesFlatLazyColumnWithoutHeadTailSplitOrRebuildLoop() {
+        val src = File("src/main/java/me/yetone/alma/chat/ChatView.kt").readText()
+        assertFalse("ChatView must not split messages into an eager TAIL_KEY container", src.contains("TAIL_KEY"))
+        assertFalse("ChatView must not recreate LazyColumn via rescueGeneration", src.contains("rescueGeneration"))
+        assertTrue(src.contains("items(messages.size, key = { rowKeys[it] })"))
+    }
+}

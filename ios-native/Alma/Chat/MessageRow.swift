@@ -2565,15 +2565,20 @@ struct AnswerMarker: View {
     var body: some View {
         Color.clear.frame(height: 1)
             .id(ChatView.answerAnchor(messageId))
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("chatScroll")).minY } action: { y in
-                AnswerProbe.minY[messageId] = y
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+                AnswerProbe.globalMinY[messageId] = y
+                if let top = AnswerProbe.scrollTop {
+                    AnswerProbe.minY[messageId] = y - top
+                }
             }
     }
 }
 
-/// The answer markers' last laid-out tops in the chat's reading area. A
-/// marker the lazy stack has not realized keeps its old value (or none).
+/// The answer markers' last laid-out tops in global and reading-area coordinates.
 @MainActor
 enum AnswerProbe {
     static var minY: [String: CGFloat] = [:]
+    static var globalMinY: [String: CGFloat] = [:]
+    /// Top of the active chat's reading area in window coordinates.
+    static var scrollTop: CGFloat?
 }

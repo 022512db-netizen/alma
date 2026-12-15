@@ -19,10 +19,11 @@ struct ChatView: View {
     /// "appeared" for a screen's worth of scrolling, and every stream tick
     /// dragged the reader back down (Been: can't scroll up while Alma types).
     @State private var follow = true
-    /// The jump-to-end button rides on the composer's band, out of reach of
-    /// the scroll view's proxy: it asks for the jump through this.
-    @State private var toEndTick = 0
     @State private var dragging = false
+    /// Imperative bridge into the UIKit `UICollectionView` backing this chat.
+    @State private var listController = ChatCollectionController()
+    /// Combined SwiftUI safe area (nav bar, topBand, bottomBand, keyboard, Duo rail).
+    @State private var swiftUISafeArea = EdgeInsets()
     /// A finger on the message rail (TurnRail).
     @State private var railHeld = false
     @State private var railGrip = TurnRailGrip()
@@ -31,20 +32,6 @@ struct ChatView: View {
     @State private var railTracker = TurnRailTracker()
     @State private var railCurrent: Int?
     @State private var railRevealTask: Task<Void, Never>?
-    /// The first row the lazy stack holds, fixed once the list has loaded;
-    /// older ones wait behind "Load earlier messages". Nil until then: the
-    /// newest `historyPage` rows before the tail.
-    /// Its index counts from the first row of the first load: rows a page
-    /// of earlier messages puts above (`ThreadModel.prependedCount`) move
-    /// it down with the row it names.
-    @State private var floorMark: (thread: String, index: Int)?
-    private var historyFloor: Int? { floorMark?.thread == model.threadId ? floorMark.map { $0.index + model.prependedCount } : nil }
-    private func setFloor(_ index: Int) { floorMark = (model.threadId, index - model.prependedCount) }
-    /// Where the personal chat's tail starts, fixed once the page has its
-    /// rows (see `heldTailStart`).
-    @State private var tailMark: (thread: String, index: Int)?
-    private var heldTail: Int? { personalChat && tailMark?.thread == model.threadId ? tailMark.map { $0.index + model.prependedCount } : nil }
-    private func setTail(_ index: Int) { tailMark = (model.threadId, index - model.prependedCount) }
     /// The row a reply's quote jumped to, lit up for a moment.
     @State private var flashedRow: String?
     /// Impact-frame landing token per jumped-to row (quote, turn rail, search).
@@ -57,9 +44,6 @@ struct ChatView: View {
     @State private var markedRow: String?
     @State private var citeMark: CiteMark?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Last seen top edge of the conversation; a reference so per-frame
-    /// bookkeeping does not re-render the view.
-    @State private var scrollMemo = ScrollMemo()
     /// Keeps the model registered for the page's whole life, not just while
     /// it is visible (see `AppModel.holdThreadModel`).
     @State private var lease = ThreadModelLease()
@@ -87,56 +71,20 @@ struct ChatView: View {
     /// The floating browser thumbnail was closed for this turn.
     @State private var browserPIPDismissed = false
     @State private var lightbox = Lightbox()
-    /// After a send, the newest exchange is held at the top of the
-    /// reading area (ChatGPT-style) instead of sitting at the bottom: the
-    /// tail gets bottom padding worth the rest of the viewport, which
-    /// shrinks as the reply grows and is gone once the reply fills the
-    /// screen. Off until the reader sends in this view, so an old thread
-    /// opens without a gap.
-    @State private var holdTail = false
-    /// The reply the hold was kept for has finished: the room under a short
-    /// one is let go as soon as the reader is at the end, so a finished
-    /// conversation never ends in a screen of blank under its last line
-    /// (Discord: Been, "對話的最後…必然帶一大截空白屏").
-    @State private var holdSpent = false
-    /// Whether a follow lands on the sent bubble rather than the end. Only
-    /// until the reader moves the page themselves: if the hold leaves room
-    /// under the bubble (a keyboard inset the reading area does not count),
-    /// a reader who scrolls down into it must stay where they scrolled, not
-    /// be yanked back to the bubble by the next stream tick (Been: "每每滑到
-    /// 最下就会被往回滑动").
-    @State private var pinToBubble = false
     @State private var viewport: CGFloat = 0
-    /// The reading area without the keyboard: the tallest one measured.
-    /// The hold is capped by this, not by the current viewport, so the
-    /// keyboard coming up does not shrink the page under a held exchange —
-    /// the content shrank before the keyboard's inset grew, the scroll view
-    /// clamped its offset, and the older conversation rolled back in over
-    /// the exchange (Been: "点击输入框，背后的对话内容会向上回滚"). With the
-    /// keyboard up the hold runs on under it, never into the visible area.
-    @State private var readingArea: CGFloat = 0
     /// Width of the chat pane, fed to the principal toolbar item: the
     /// navigation bar proposes an unbounded width to `.principal`, so a
     /// long title otherwise runs under the back / folder buttons.
     @State private var paneWidth: CGFloat = 0
     /// The page's own side insets (an iPhone Duo's rail, a phone held
-    /// sideways). The scroll view spans them and the rows are padded by
-    /// them here, rather than trusting the scroll view's own safe-area
-    /// inset: on the Duo's rail that inset was left from a narrower
-    /// moment, and the rows ran under the rail while the composer kept clear
-    /// (yetone 2026-11-07: "这里都重叠了").
+    /// sideways).
     @State private var sideInsets = SideInsets()
     struct SideInsets: Equatable { var leading: CGFloat = 0; var trailing: CGFloat = 0 }
-    @State private var tailHeight: CGFloat = 0
-    @State private var rescueProxy: ScrollViewProxy?
     /// The wave the last send set off, from the composer's top (SendRipple).
     @State private var ripple = SendRipple()
     /// The wake a finger leaves as it slides over the conversation.
     @State private var touchRipples = TouchRipples()
     @State private var composerFrame: CGRect = .zero
-    /// Bumped to give the scroll view a fresh identity when a nudge could
-    /// not bring a row on screen (see `rescueBlankRows`). Capped.
-    @State private var rescueGeneration = 0
     /// DEBUG stand-in for the software keyboard (DevFlags.fakeKeyboard).
     @State private var devKeyboard: CGFloat = 0
     /// A docked keyboard holds up the foot of the window (KeyboardDocked),
@@ -144,11 +92,16 @@ struct ChatView: View {
     @State private var keyboardDocked = false
     /// Whether this visit already asked `ReadMarks` about an unread reply.
     @State private var landingChecked = false
+    @StillWater private var stillWater
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.personalChat) private var personalChat
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
     @Environment(\.chatHeaderInPage) private var chatHeaderInPage
+    @Environment(\.openOnComputer) private var openOnComputer
+    @Environment(\.herdrComputer) private var herdrComputer
+    @Environment(\.citeJumper) private var citeJumper
+    @Environment(\.holdSettledActivity) private var holdSettledActivity
     /// Over Alma's home on a phone the chat's header is the page's own, as
     /// the list's is (ThreadsView.headerInPage): in the bar, iOS 26 moves
     /// the items in a layer of their own, and on a back swipe the back
@@ -458,225 +411,16 @@ struct ChatView: View {
         return browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP
     }
 
-    /// The tail is the last user message and everything after it — but never
-    /// more than `maxTailRows` rows. The tail is one row of the lazy stack, so
-    /// all of it lays out at once, on the main thread, before the first frame.
-    /// A long agent run (a goal working through dozens of turns) after one
-    /// message, or a thread with no user message at all (where the tail used
-    /// to be the whole thread), made that a layout of thousands of parts that
-    /// outlasted the launch watchdog: a white screen, then the app was killed,
-    /// on every launch that reopened the thread.
-    private var tailStart: Int { Self.heldTailStart(model.messages, mark: heldTail) }
+    /// Maximum messages in a single held exchange before releasing bottom hold.
     static let maxTailRows = 12
-    static func tailStart(_ messages: [ChatMessage]) -> Int {
-        let floor = max(0, messages.count - maxTailRows)
-        guard let user = messages.lastIndex(where: { $0.role == .user }) else { return floor }
-        return max(user, floor)
-    }
-    /// The personal chat's tail keeps its start across sends: new rows join
-    /// it, none leave it. A start that moved to each new bubble took the
-    /// rows after the old one out of the plain stack and into the lazy one
-    /// in one frame; the lazy stack estimated them at the average of the
-    /// rows it had laid out (a few short replies under taller routine
-    /// reports: 29005 → 36292pt on the real thread) and drew no row where
-    /// the page sat. A blank page until the reader scrolled or the reply
-    /// came (yetone 2026-11-06, after f3c7c87c: "我提交消息还是会所有的消息
-    /// 都消失，往上滑动一下它才出现"). Other chats hold the new exchange at the
-    /// top, which keeps rows drawn there. A mark the list no longer fits (an
-    /// edit cut it short, a long run outgrew `maxHeldTailRows`) gives way.
-    static let maxHeldTailRows = 36
-    static func heldTailStart(_ messages: [ChatMessage], mark: Int?) -> Int {
-        let own = tailStart(messages)
-        guard let mark, mark <= own, messages.count - mark <= maxHeldTailRows else { return own }
-        return mark
-    }
-    /// A lazy stack still realizes rows to estimate the length of the whole
-    /// list before its first frame (pinned to the bottom, it has to place
-    /// the end): a conversation of thousands of messages spent the launch
-    /// watchdog's 20s in `LazyStack.measureEstimates` and the app was killed
-    /// at launch (Phil, 1.68 202611041053, iPhone 16 Pro / iOS 27.0.1).
-    /// The stack holds the newest `historyRows`; the reader loads more
-    /// a page at a time.
-    static let historyPage = 60
     /// Whether a send holds the new exchange at the top of the reading
     /// area. Not in the personal conversation: it reads like a messenger,
-    /// where the newest message sits on the composer. There the hold was
-    /// sized by the reading area left above the keyboard, so putting the
-    /// keyboard away after a send grew it by the keyboard's height and left
-    /// that much blank under the newest message, which only a fresh page
-    /// (switching away and back) took away.
+    /// where the newest message sits on the composer.
     static func holdsSentExchange(personal: Bool) -> Bool { !personal }
-    /// Where the lazy stack starts. Fixed, not counted back from the tail:
-    /// a send moves the tail to the new bubble, and a start that slid with
-    /// it dropped rows off the top of the stack and moved the old tail into
-    /// it, all in one frame. The stack re-estimated its length by thousands
-    /// of points, the pin to the bottom landed where it had realized no row,
-    /// and the whole conversation went blank until the reply arrived
-    /// (yetone 2026-11-06, personal chat: "每次提交完消息就会全不见了").
-    static func historyStart(split: Int, floor: Int?) -> Int {
-        guard let floor else { return max(0, split - historyPage) }
-        return max(0, min(floor, split))
-    }
-
-    /// Where the stack starts again once the reader is back at the end of a
-    /// conversation that has outgrown its start; nil: it stays. The start is
-    /// fixed while the page is up, so a personal chat left open for days held
-    /// every row since it opened, and each streamed token laid out a lazy
-    /// stack of thousands of agent turns (X: @123xtv03k). Moved only when
-    /// nothing on screen moves with it: the rows it drops are pages above
-    /// the reading area, and the tail stays where it is.
-    static func rewoundFloor(split: Int, floor: Int?) -> Int? {
-        guard let floor, split - floor > rewindAfter else { return nil }
-        return max(0, split - historyPage)
-    }
-    static let rewindAfter = 3 * historyPage
-
-    /// The reader rests at the end: take the stack back to a page before the
-    /// tail (see `rewoundFloor`).
-    private func rewindHistory(_ proxy: ScrollViewProxy?) {
-        guard follow, atBottom, !dragging, !model.isGenerating,
-              let start = Self.rewoundFloor(split: tailStart, floor: historyFloor) else { return }
-        Log.chat.info("history window \(model.threadId.suffix(8)): \(historyFloor ?? -1)→\(start) of \(model.messages.count)")
-        setFloor(start)
-        guard let proxy else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            if follow, !dragging { pin(proxy) }
-            try? await Task.sleep(for: .milliseconds(400))
-            rescueBlankRows(proxy)
-        }
-    }
-
-    /// The tail no longer starts at the last user message: the exchange is
-    /// already far taller than the reading area, so there is nothing to hold.
-    private var tailCapped: Bool {
-        let start = tailStart
-        return start < model.messages.count && model.messages[start].role != .user
-    }
-    /// The measured counterpart of the hold below (for the pin and the log
-    /// only — it never sizes anything): how much of the reading area the
-    /// newest exchange leaves empty under itself.
-    private var holdHeight: CGFloat {
-        guard holdTail, viewport > 0, !tailCapped else { return 0 }
-        // Top padding, the gap to the sentinel, the sentinel, bottom padding.
-        return max(0, viewport - tailHeight - 8 - Theme.Spacing.messageGap - 1 - 8)
-    }
-
-    /// The pin, on the next main-actor turn and once per turn however
-    /// many changes ask for it. Every follow that reacts to a model change
-    /// goes through here, never straight from its `onChange`: those run
-    /// inside SwiftUI's update, and a send changes the rows, the composer
-    /// in its `safeAreaBar` (field cleared, Send turned Stop, the turn's
-    /// capsules) and the content margin in that same update. With the
-    /// field still first responder, a scrollTo there made iOS 27.0 lay
-    /// the bar and its keyboard inset out again from inside the pass, and
-    /// it never came back: the message went out, its bubble never drew and
-    /// nothing answered (Discord: Ian). With the keyboard down nothing in
-    /// the bar was first responder, which is why that send was fine.
-    private func pinSoon(_ proxy: ScrollViewProxy, animated: Bool) {
-        if animated || Date() < scrollMemo.glideUntil { scrollMemo.pinAnimated = true }
-        guard !scrollMemo.pinQueued else { return }
-        scrollMemo.pinQueued = true
-        Task { @MainActor in
-            let animated = scrollMemo.pinAnimated
-            scrollMemo.pinQueued = false
-            scrollMemo.pinAnimated = false
-            guard follow, !dragging else { return }
-            withAnimation(animated ? Motion.settle : nil) { pin(proxy) }
-        }
-    }
-
-    /// A pin that leaves a send's glide gliding (see `ScrollMemo.glideUntil`).
-    private func repin(_ proxy: ScrollViewProxy) {
-        guard follow, !dragging else { return }
-        withAnimation(Date() < scrollMemo.glideUntil ? Motion.settle : nil) { pin(proxy) }
-    }
 
     /// The list's row key of message `id`: what a scroll to it targets
     /// (rows are keyed by send, RowKeys).
     private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.messages) }
-    /// The lazy stack's child holding the newest exchange.
-    static let tailKey = "chat.tailExchange"
-
-    /// Where a follow lands. While the newest exchange is held at the top
-    /// and still fits under the hold, the pin is the last user message's
-    /// own top edge — never the bottom sentinel. A bottom pin under a hold
-    /// that is even slightly too tall (a viewport measured with an inset
-    /// the phone does not have, a tail measured before it laid out) scrolls
-    /// the whole exchange out of view above the reading area, and a blank
-    /// page after a send is the one thing this layout must never produce.
-    /// Once the reply outgrows the hold the two pins coincide, and the end
-    /// is the one that keeps following.
-    /// A reader who has moved the page since the send has picked a place;
-    /// from then on a follow keeps the end they scrolled to.
-    /// Lets the hold go once its reply has finished and the reader is at
-    /// the end: the page closes up under the last line, which comes to
-    /// rest on the composer. On the next main-actor turn, never from
-    /// inside the update that asked (see `pinSoon`).
-    private func releaseHoldSoon(_ proxy: ScrollViewProxy) {
-        Task { @MainActor in
-            guard holdSpent, holdTail, follow, !dragging, !model.isGenerating else { return }
-            holdSpent = false
-            pinToBubble = false
-            withAnimation(Motion.settle) {
-                holdTail = false
-                proxy.scrollTo("bottom", anchor: .bottom)
-            }
-        }
-    }
-
-    private func pin(_ proxy: ScrollViewProxy) {
-        if holdTail, pinToBubble, holdHeight > 0, let id = model.messages.last(where: { $0.role == .user })?.id {
-            proxy.scrollTo(rowKey(id), anchor: .top)
-        } else {
-            proxy.scrollTo("bottom", anchor: .bottom)
-        }
-    }
-
-    /// The page changed width (an iPhone Duo folding or unfolding, the
-    /// list beside it shown or hidden). Every row re-wraps, and a long
-    /// lazy conversation re-estimates the rows it has not laid out: left
-    /// alone its offset jumped to the top and the follow then flew the
-    /// page down through the whole conversation to the end. A reader at
-    /// the end stays at the end; one reading further up keeps the row
-    /// that was at the top. The move is the resize's, not the reader's
-    /// pull, so it never drops the follow — nor turns it on: the target is
-    /// decided once, from the place the reader had at rest before the fold
-    /// (see `ResizeAnchor`), and a frame that passes near the end while
-    /// the rows re-measure no longer hands the page to the follow.
-    private func keepPlace(_ proxy: ScrollViewProxy) {
-        let now = Date()
-        let startInteraction = scrollMemo.interactionGen
-        scrollMemo.resizedUntil = now.addingTimeInterval(ResizeAnchor.settle)
-        scrollMemo.widthRound += 1
-        let round = scrollMemo.widthRound
-        let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let target = scrollMemo.anchor.beginWidthChange(following: follow, now: now) { order[$0] }
-        Log.view.info("width change \(model.threadId.suffix(8)) target=\(String(describing: target)) follow=\(follow)")
-        func settle() {
-            guard round == scrollMemo.widthRound, !dragging, scrollMemo.interactionGen == startInteraction else { return }
-            switch target {
-            case .row(let id): proxy.scrollTo(rowKey(id), anchor: .top)
-            case .end:
-                guard follow else { return }
-                pin(proxy)
-            case .none: break
-            }
-        }
-        var t = Transaction()
-        t.disablesAnimations = true
-        // Not synchronously: this runs from a geometry callback, inside the
-        // layout pass, and a scrollTo there hangs iOS 27.0 (see the
-        // viewport re-pin). The first settle is the next main-actor turn.
-        Task { @MainActor in
-            withTransaction(t) { settle() }
-            // Again as the rows re-measure at the new width.
-            for delay in [30, 90, 180, 300, 400] {
-                try? await Task.sleep(for: .milliseconds(delay))
-                withTransaction(t) { settle() }
-            }
-        }
-    }
 
     /// The marker `AssistantRow` puts where a reply's answer begins (the
     /// first text after its last thinking or tool row).
@@ -689,178 +433,10 @@ struct ChatView: View {
         "\(app.landOnAnswerThreadId == model.threadId)-\(model.loaded)-\(model.messages.isEmpty)-\(model.freshAt?.timeIntervalSince1970 ?? 0)"
     }
 
-    /// A tapped notification, or a reply this phone has not shown yet: the
-    /// reader came for the reply, so the page opens at the start of its
-    /// answer, with the thinking and tool rows above it, not at the end of
-    /// a long answer (Been). A reply still being written keeps the end, and
-    /// so does one that is all tool rows (it has no answer marker).
-    private func landOnAnswer(_ proxy: ScrollViewProxy) {
-        guard !model.isGenerating,
-              !dragging,
-              let last = model.messages.last, last.role == .assistant else { return }
-        let startInteraction = scrollMemo.interactionGen
-        Log.view.info("landing on answer \(model.threadId.suffix(8)) message=\(last.id.suffix(8))")
-        pinToBubble = false
-        follow = false
-        proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top)
-        // Again once the rows above have re-measured.
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !dragging, scrollMemo.interactionGen == startInteraction else { return }
-            proxy.scrollTo(Self.answerAnchor(last.id), anchor: .top)
-            // The page sat at its end when the first scroll was asked for,
-            // and the geometry pass that saw it there handed the pin back.
-            follow = false
-            try? await Task.sleep(for: .milliseconds(300))
-            logLayout("landed")
-            guard !dragging, scrollMemo.interactionGen == startInteraction, model.messages.last?.id == last.id else { return }
-            // The answer's start must be on screen now. On a phone the page
-            // came to rest where the lazy stack had realized no row: all
-            // blank but the composer, until the reader unfolded the tool
-            // rows above (Been, a reply after 19 tool calls). No page rests
-            // like that: back to the end, where the page always lays out.
-            let y = AnswerProbe.minY[last.id]
-            guard !Self.answerOnScreen(y, viewport: viewport) else { return }
-            Log.view.error("landing left the answer off screen \(model.threadId.suffix(8)) y=\(y.map { Int($0) } ?? -1) viewport=\(Int(viewport)); back to the end")
-            follow = true
-            proxy.scrollTo("bottom", anchor: .bottom)
-            try? await Task.sleep(for: .milliseconds(400))
-            rescueBlankRows(proxy)
-        }
-    }
-
     /// Whether an answer marker last laid out inside the reading area.
     static func answerOnScreen(_ y: CGFloat?, viewport: CGFloat) -> Bool {
         guard let y, viewport > 0 else { return viewport <= 0 }
         return y > -40 && y < viewport
-    }
-
-    /// One line of layout truth for the connection log, so a "no
-    /// messages" report from a phone carries the numbers that decide
-    /// whether anything was on screen.
-    private func logLayout(_ why: String) {
-        Log.view.info("\(why) \(model.threadId.suffix(8)) messages=\(model.messages.count) loaded=\(model.loaded) generating=\(model.isGenerating) viewport=\(Int(viewport)) insets=\(Int(scrollMemo.insetTop))/\(Int(scrollMemo.insetBottom)) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) tail=\(Int(tailHeight)) hold=\(Int(holdHeight)) holdTail=\(holdTail) follow=\(follow) atBottom=\(atBottom)")
-    }
-
-    /// The page moved or resized with no finger on it, no scroll running,
-    /// nothing streaming and no keyboard resize under way: exactly what a
-    /// reader sees as "I touched it and the text flew" (Been, iOS 27, a
-    /// last reply full of quotes). The simulator never does it, so the
-    /// phone's connection log has to carry the numbers.
-    private func noteUnrequested(_ what: @autoclosure () -> String) {
-        guard model.loaded, !model.isGenerating, !dragging, !scrollMemo.scrolling,
-              Date() >= scrollMemo.resizedUntil, Date() >= scrollMemo.quietSince,
-              scrollMemo.jumpLogs < 30 else { return }
-        scrollMemo.jumpLogs += 1
-        let what = what()
-        Log.view.error("unrequested move \(what) \(model.threadId.suffix(8)) viewport=\(Int(viewport)) tail=\(Int(tailHeight)) follow=\(follow) atBottom=\(atBottom) holdTail=\(holdTail)")
-    }
-
-    /// Messages in the model but no row on screen is the one state this
-    /// page must never rest in. Should the conversation ever sit above the
-    /// reading area again (a pin that overshot, a layout pass that did not
-    /// run), say so in the log and scroll to the end marker, which lives
-    /// outside the lazy stack and so always resolves; failing that, rebuild.
-    private func rescueBlankRows(_ proxy: ScrollViewProxy?) {
-        guard !model.messages.isEmpty, !dragging, !scrollMemo.scrolling,
-              scrollMemo.onScreen, scenePhase == .active,
-              rowsOffScreen else { return }
-        Log.view.error("rows not on screen \(model.threadId.suffix(8)) messages=\(model.messages.count) shown=\(scrollMemo.shown.count) targets=\(scrollMemo.visibleTargets.count) follow=\(follow) content=\(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) viewport=\(Int(viewport)); nudging")
-        rescueProxy = proxy ?? rescueProxy
-        // Never yank a scrolled-up reader back to the bottom (Discord: jujuxia).
-        // While following, nudge to the end marker; while reading history, nudge
-        // the scroll view 1pt in place so the lazy stack realizes rows where the
-        // reader actually is.
-        if follow {
-            rescueProxy?.scrollTo("bottom", anchor: .bottom)
-        } else {
-            scrollMemo.nudgeScrollView()
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
-            // A bottom pin can be a no-op when UIKit believes the offset is
-            // already at the end; a 1pt offset bounce wakes an unrealized lazy stack.
-            if !model.messages.isEmpty, rowsOffScreen {
-                scrollMemo.nudgeScrollView()
-            }
-            try? await Task.sleep(for: .milliseconds(200))
-            logLayout("after nudge")
-            // The nudge did not bring a row on screen. A lazy stack whose
-            // rows all sit outside the visible region realizes none of
-            // them and never re-measures, so no scroll can reach them
-            // (1.28, iOS 27: threads opening blank after the newest
-            // exchange moved into the lazy stack). Only a fresh scroll
-            // view lays the page out again.
-            // At most one rebuild every 5s, and stop after 3 fruitless rebuilds.
-            guard !model.messages.isEmpty, !dragging, !scrollMemo.scrolling,
-                  scrollMemo.onScreen, scenePhase == .active,
-                  rowsOffScreen, scrollMemo.fruitlessRebuilds < 3 else { return }
-            guard Date().timeIntervalSince(scrollMemo.rebuiltAt) > 5 else {
-                // Too soon after the last rebuild: look again once it may.
-                checkBlankSoon("rebuild retry", after: 3000)
-                return
-            }
-            let restoreId: String? = follow ? nil : {
-                let order = Dictionary(model.messages.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-                return scrollMemo.anchor.lastTopRow { order[$0] }
-            }()
-            scrollMemo.rebuiltAt = Date()
-            scrollMemo.fruitlessRebuilds += 1
-            let nextGen = rescueGeneration &+ 1
-            scrollMemo.resetShown(generation: nextGen)
-            rescueGeneration = nextGen
-            Log.view.error("rows still off screen \(model.threadId.suffix(8)); rebuilding the page (\(rescueGeneration)) restore=\(restoreId?.suffix(8) ?? "end")")
-            if let restoreId {
-                try? await Task.sleep(for: .milliseconds(80))
-                guard !follow, !dragging else { return }
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) { rescueProxy?.scrollTo(rowKey(restoreId), anchor: .top) }
-            }
-            try? await Task.sleep(for: .milliseconds(500))
-            logLayout("after rebuild")
-            rescueBlankRows(nil)
-        }
-    }
-
-    /// The page may have gone blank while the reader sat on it: the last row
-    /// left the screen, a scroll came to rest, the keyboard resized the
-    /// page, or the app came back. Looked at once things have settled;
-    /// never under a finger or a running scroll, which realize rows of
-    /// their own.
-    private func checkBlankSoon(_ why: String, after ms: Int = 350) {
-        scrollMemo.blankCheck?.cancel()
-        scrollMemo.blankCheck = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(ms))
-            // Only the page in sight: one with a page pushed over it lost
-            // its rows to `onDisappear`, not to a layout gone wrong, and a
-            // rescue there would take the reader's place away for Back.
-            guard !Task.isCancelled, !dragging, !scrollMemo.scrolling,
-                  scrollMemo.onScreen, scenePhase == .active,
-                  !model.messages.isEmpty, rowsOffScreen else { return }
-            Log.view.error("page went blank (\(why)) \(model.threadId.suffix(8))")
-            rescueBlankRows(nil)
-        }
-    }
-
-    /// A row's report that it is on screen or no longer: the last one
-    /// leaving asks whether the page is blank. Keyed by `r.id` (`sendKey`)
-    /// and tagged by scroll-view generation so optimistic→server swaps and
-    /// stale teardown callbacks never corrupt `shown`.
-    private func rowShown(_ key: String, _ on: Bool, generation: Int) {
-        if scrollMemo.row(key, shown: on, generation: generation), !scrollMemo.anyRowShown {
-            checkBlankSoon("no row shown")
-        }
-    }
-
-    /// The conversation's frame says no row can be visible: it is too short
-    /// to hold one, ends above the reading area, or starts below it. Or,
-    /// on iOS 18+, neither `onRowShown` nor `onVisibleRows` reports a row on screen.
-    private var rowsOffScreen: Bool {
-        let height = scrollMemo.maxY - scrollMemo.minY
-        if height < 40 || scrollMemo.maxY < 0 || (viewport > 0 && scrollMemo.minY > viewport) { return true }
-        if #available(iOS 18, *), viewport > 0, !scrollMemo.anyRowShown { return true }
-        return false
     }
 
     /// Where `bottomBand` puts the composer: in a `safeAreaBar` on iOS
@@ -928,11 +504,9 @@ struct ChatView: View {
                     let labelText = model.isGenerating ? "Follow live reply" : showCount ? "Jump to \(unseenBelow) new" : "Scroll to bottom"
                     Button {
                         Haptics.selection()
-                        pinToBubble = false
                         unseenBelow = 0
-                        scrollMemo.userInteracted = false
                         withAnimation(Motion.snappy) { follow = true }
-                        toEndTick &+= 1
+                        listController.scrollToBottom(animated: !reduceMotion)
                     } label: {
                         toEndButtonLabel(showCount: showCount)
                     }
@@ -1006,30 +580,6 @@ struct ChatView: View {
 
     @ViewBuilder
     private var chatScrollLayer: some View {
-        // Found once per render: both halves below need it, and each lookup
-        // walks the whole conversation.
-        let split = tailStart
-        let capped = split < model.messages.count && model.messages[split].role != .user
-        let historyStart = Self.historyStart(split: split, floor: historyFloor)
-        // Also once per render, never per row (each is a walk or a lookup
-        // over the whole conversation).
-        let walked = Self.walked(model.messages, from: historyStart)
-        // The messages that open with a time stamp, handed to every row: as
-        // a property read inside each row it was rebuilt per row.
-        let stamps = personalChat ? PersonalStamp.stamped(walked) : []
-        let pats = patsPlaced(walked)
-        let lastId = model.messages.last?.id
-        // Rows are keyed by send, not by id (postmortem/364): the server's
-        // row taking the sent bubble's place is the same row.
-        let rows = RowKeys.keyed(model.messages)
-        let scrollGen = rescueGeneration
-        // The personal conversation shows no tool calls or thinking, so it
-        // has no fold-all button: one there folded what couldn't be seen and
-        // read as broken (Discord: tangcuyu).
-        let folds = personalChat ? [:] : TurnFold.turns(walked, generating: model.isGenerating)
-        let recoveryRepeats = RecoveryMessage.repeats(walked)
-        let compactions = CompactionInline.place(walked)
-        let steerStates = SteeringDeliveryState.states(in: model.messages, generating: model.isGenerating)
         // A long thread is held a page at a time: the rail marks every
         // message sent on its path (ThreadModel.fetchTurns), not only those.
         let loadedMarks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
@@ -1038,556 +588,185 @@ struct ChatView: View {
             loadedMarks,
             all: model.earlierCount > 0 ? model.allTurns : nil)
         let marksKey = TurnRailMarksKey(marks)
+        let cellEnv = ChatCellEnvironment(
+            app: app,
+            model: model,
+            lightbox: lightbox,
+            personalChat: personalChat,
+            openOnComputer: openOnComputer,
+            herdrComputer: herdrComputer,
+            citeJumper: citeJumper,
+            holdSettledActivity: holdSettledActivity
+        )
+        let highlights = ChatListHighlights(
+            flashedRow: flashedRow,
+            impactRow: impactRow,
+            impactToken: impactToken,
+            markedRow: markedRow,
+            citeMark: citeMark,
+            sendRipple: ripple
+        )
         ZStack(alignment: .bottom) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // PM-269 (iOS 27 blank threads): nothing in here may size
-                    // itself from a measurement of this scroll view. The old
-                    // floor (`minHeight: viewport - 16`) and hold
-                    // (`padding(.bottom, viewport - tail - …)`) both fed a
-                    // @State measured by onGeometryChange back into layout;
-                    // on iOS 27 that second pass never ran, the floor stayed
-                    // at the first (pre-bars, ~150pt taller) measurement,
-                    // the bottom anchor pushed the whole short conversation
-                    // above the top edge, and a lazy stack that is off screen
-                    // realizes no row at all — a blank page that only a
-                    // fresh view could cure. Both are container-relative
-                    // frames now (the scroll view's own length, resolved in
-                    // the same layout pass). With nothing sized from a
-                    // measurement, the bottom anchor keeps the end, and so
-                    // the newest exchange, in the reading area.
-                    ZStack(alignment: .top) {
-                        // A conversation shorter than the reading area starts
-                        // at the top like any page, instead of being pushed
-                        // down against the composer by the bottom anchor.
-                        Color.clear.containerRelativeFrame(.vertical) { length, _ in max(0, length - 16) }
-                        // One lazy stack places every row, the newest exchange
-                        // included. The exchange used to be a plain stack
-                        // after the lazy one, placed at the height the lazy
-                        // stack reported; on iOS 27 that height lags where
-                        // its rows actually draw (the keyboard resizing the
-                        // page, rows re-measuring), and the newest reply was
-                        // drawn over the one before it (Been, 1.26: "再次出现
-                        // 重叠"). Rows of one stack cannot overlap each other.
-                        // The end marker alone stays outside the lazy stack
-                        // (1.28 had it inside, and some threads opened blank
-                        // on iOS 27): a pin to it resolves even when the stack
-                        // has realized no row, and a 1pt clear marker cannot
-                        // overlap anything.
-                        VStack(alignment: .leading, spacing: 0) {
-                            LazyVStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                if historyStart > 0 || model.earlierCount > 0 {
-                                    Button {
-                                        guard historyStart < model.messages.count else { return }
-                                        let first = model.messages[historyStart].id
-                                        if historyStart > 0 {
-                                            setFloor(max(0, historyStart - Self.historyPage))
-                                            // Keep the reader on the row that was on top.
-                                            DispatchQueue.main.async { proxy.scrollTo(rowKey(first), anchor: .top) }
-                                            return
-                                        }
-                                        // Every held row is showing: the Mac has the
-                                        // earlier ones (a long thread opens with its
-                                        // last page).
-                                        Task {
-                                            let added = await model.loadEarlier()
-                                            guard added > 0 else { return }
-                                            setFloor(max(0, added - Self.historyPage))
-                                            DispatchQueue.main.async { proxy.scrollTo(rowKey(first), anchor: .top) }
-                                        }
-                                    } label: {
-                                        if model.loadingEarlier {
-                                            ProgressView().controlSize(.small)
-                                        } else {
-                                            Text("Load earlier messages").font(.footnote)
-                                        }
-                                    }
-                                    .disabled(model.loadingEarlier)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 6)
-                                }
-                                ForEach(rows[historyStart..<split]) { r in
-                                    let m = r.message
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id), steerState: steerStates[m.id])
-                                        .equatable()
-                                        .sendRippleRow()
-                                        .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
-                                        .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
-                                        .id(r.id)
-                                        .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                                        .onRowShown { rowShown(r.id, $0, generation: scrollGen) }
-                                        .onDisappear { rowShown(r.id, false, generation: scrollGen) }
-                                }
-                                ZStack(alignment: .top) {
-                                    // The hold: while the newest exchange is
-                                    // pinned to the top, it is at least the
-                                    // reading area tall (top padding, the gap to
-                                    // the sentinel, the sentinel, bottom padding).
-                                    // Never taller than the measured reading area
-                                    // without the keyboard (`readingArea`): a
-                                    // container length that still counts an inset
-                                    // leaves blank room under the reply. The
-                                    // measurement only caps — if it lags, the
-                                    // container length alone sizes it.
-                                    Color.clear.containerRelativeFrame(.vertical) { length, _ in
-                                        let area = min(length + DevFlags.holdExtra, readingArea > 0 ? readingArea : .infinity)
-                                        return holdTail && !capped ? max(0, area - 8 - Theme.Spacing.messageGap - 1 - 8) : 0
-                                    }
-                                    VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
-                                        ForEach(rows.suffix(from: min(split, rows.count))) { r in
-                                            let m = r.message
-                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id), steerState: steerStates[m.id])
-                                                .equatable()
-                                                .sendRippleRow()
-                                                .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
-                                                .background { ReplyFlash(on: flashedRow == m.id, impactToken: impactRow == m.id ? impactToken : 0) }
-                                                .id(r.id)
-                                                .turnRailProbe(m.role == .user ? m.id : nil, in: "chatScroll") { railReport($0, $1, marks, firstLoadedUserId: firstLoadedUserId) }
-                                                // Not targets of the lazy stack (they share
-                                                // one child of it), so each says when it is
-                                                // on screen: a width change keeps a reader
-                                                // in the newest exchange where they were.
-                                                .onRowVisibility { scrollMemo.anchor.tailRow(m.id, visible: $0, now: Date()) }
-                                                .onDisappear { scrollMemo.anchor.tailRow(m.id, visible: false, now: Date()) }
-                                                .onRowShown { rowShown(r.id, $0, generation: scrollGen) }
-                                                .onDisappear { rowShown(r.id, false, generation: scrollGen) }
-                                        }
-                                        // A pat with no message after it yet.
-                                        PersonalPatLines(count: pats.tail.count)
-                                        // The personal chat murmurs by her badge instead.
-                                        if !personalChat, model.isGenerating, model.retryStatus != nil || model.messages.last?.role != .assistant || model.messages.last?.isPostedWhole == true {
-                                            ThinkingIndicator(retry: model.retryStatus).padding(.horizontal, Theme.Spacing.gutter)
-                                        }
-                                        if let err = model.lastError {
-                                            // A message that never left: change it or drop it, not only resend.
-                                            let unsent = model.unsentId != nil
-                                            ErrorRow(text: err,
-                                                     edit: unsent ? { model.editUnsent() } : nil,
-                                                     delete: unsent ? { model.discardUnsent() } : nil) { Task { await model.retryLast() } }
-                                        }
-                                        if model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating {
-                                            StoppedSteersRow(
-                                                count: model.stoppedUnprocessedSteerCount,
-                                                send: { Task { await model.regenerateFromEnd() } },
-                                                dismiss: { model.dismissStoppedSteerNotice() }
-                                            )
-                                        }
-                                    }
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                                        // The newest exchange changing height at
-                                        // rest, with nothing streaming, is the
-                                        // layout disagreeing with itself; say so.
-                                        if abs(h - tailHeight) > 4, tailHeight > 0 { noteUnrequested("tail \(Int(tailHeight))→\(Int(h))") }
-                                        tailHeight = h
-                                    }
-                                }
-                                // A jump's way into the newest exchange: its rows'
-                                // ids only resolve once this child is laid out.
-                                .id(Self.tailKey)
-                            }
-                            .scrollTargetLayout()
-                        Color.clear.frame(height: 1).id("bottom")
-                            .background { TouchRippleProbe() }
-                            .background {
-                                ScrollViewFinder {
-                                    railGrip.attach($0)
-                                    scrollMemo.scrollView = $0
-                                }
-                            }
-                        }
-                        // Where the conversation sits in the reading area —
-                        // exact, on every scroll and every growth.
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("chatScroll")) } action: { frame in
-                            let near = frame.maxY - viewport <= Self.bottomSlack
-                            // The top edge moving DOWN while the end is out of
-                            // reach can only be the reader pulling toward older
-                            // content: growth extends the bottom, a pin to the
-                            // bottom moves the top up, and a shrink that keeps
-                            // the bottom anchored keeps `near`. This catches a
-                            // scroll the drag gesture below did not see.
-                            // Not while the reading area is being resized (the
-                            // keyboard): the page moves then without the reader,
-                            // and taking that for a pull dropped the pin.
-                            let farAboveEnd = viewport > 0 && frame.maxY - viewport > Self.bottomSlack * 3
-                            let pulledUp = frame.minY > scrollMemo.minY + 1 && (Date() >= scrollMemo.resizedUntil || farAboveEnd)
-                            // A flick that lands on the end overshoots and bounces
-                            // back: the top edge rises while ticks grow the tail
-                            // past the slack before the pin catches up. Only while
-                            // streaming and still close to the end is that settling;
-                            // pulling well above the end or while idle always drops follow.
-                            let settling = model.isGenerating && (scrollMemo.near || scrollMemo.overscrolled) && !farAboveEnd
-                            if abs(frame.maxY - scrollMemo.maxY) > 24 || abs(frame.height - (scrollMemo.maxY - scrollMemo.minY)) > 24 {
-                                noteUnrequested("content \(Int(scrollMemo.minY))…\(Int(scrollMemo.maxY)) → \(Int(frame.minY))…\(Int(frame.maxY))")
-                            }
-                            scrollMemo.minY = frame.minY
-                            scrollMemo.maxY = frame.maxY
-                            scrollMemo.near = near
-                            scrollMemo.overscrolled = frame.maxY < viewport - 0.5
-                            let atVeryEnd = viewport > 0 && frame.maxY - viewport <= 4
-                            if near != atBottom { withAnimation(Motion.snappy) { atBottom = near } }
-                            if !near, pulledUp, !settling, follow {
-                                if pinToBubble { pinToBubble = false }
-                                scrollMemo.noteUserInteraction()
-                                withAnimation(Motion.snappy) { follow = false }
-                            }
-                            // Only resume follow automatically when at rest at the very end
-                            // (never while decelerating or merely inside bottomSlack; Discord: jujuxia).
-                            if atVeryEnd, !dragging, !scrollMemo.scrolling, !follow, scrollMemo.anchor.mayEngageFollow(Date()) {
-                                withAnimation(Motion.snappy) { follow = true }
-                            }
-                        }
-                    }
-                    .padding(.top, 8)
-                    .padding(.bottom, 8)
-                    .readableColumn()
-                    .padding(.leading, sideInsets.leading)
-                    .padding(.trailing, sideInsets.trailing)
+            ChatCollectionView(
+                controller: listController,
+                env: cellEnv,
+                messages: model.messages,
+                isGenerating: model.isGenerating,
+                streamTick: model.streamTick,
+                earlierCount: model.earlierCount,
+                loadingEarlier: model.loadingEarlier,
+                patDates: personalChat ? PersonalPats.shared.dates(model.threadId) : [],
+                retryStatus: model.retryStatus,
+                lastError: model.lastError,
+                unsent: model.unsentId != nil,
+                stoppedSteerCount: model.stoppedUnprocessedSteerCount,
+                highlights: highlights,
+                swiftUISafeArea: swiftUISafeArea,
+                sideInsets: sideInsets,
+                statusExtraBottomInset: model.isGenerating && !personalChat ? 44 : 0,
+                railHeld: railHeld,
+                railGrip: railGrip,
+                touchRipples: touchRipples,
+                stillWater: stillWater,
+                onLoadEarlier: {
+                    Task { _ = await model.loadEarlier() }
+                },
+                onFollowChanged: { now in
+                    if follow != now { withAnimation(Motion.snappy) { follow = now } }
+                },
+                onAtBottomChanged: { now in
+                    if atBottom != now { withAnimation(Motion.snappy) { atBottom = now } }
+                },
+                onDraggingChanged: { now in
+                    if dragging != now { dragging = now }
+                },
+                onViewportChanged: { v in
+                    if abs(viewport - v) > 0.5 { viewport = v }
+                },
+                onPaneWidthChanged: { w in
+                    if abs(paneWidth - w) > 0.5 { paneWidth = w }
+                },
+                onRailReport: { id, top in
+                    railReport(id, top, marks, firstLoadedUserId: firstLoadedUserId)
                 }
-                .ignoresSafeArea(.container, edges: .horizontal)
-                .onGeometryChange(for: SideInsets.self) { SideInsets(leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing) } action: { sideInsets = $0 }
-                // No fade under the composer: rows run under its glass the
-                // way they do in Messages, instead of a blurred band that
-                // took the last lines of the conversation.
-                .chatScrollEdges(bottom: false)
-                .trackpadScrollable()
-                .background(Theme.Personal.page.ignoresSafeArea())
-                .overlay {
-                    // Empty states sit in the middle of the reading area, not
-                    // at the top of an empty scroll view.
-                    Group {
-                    if model.messages.isEmpty {
-                        if !model.loaded {
-                            if let err = model.loadError {
-                                ContentUnavailableView {
-                                    Label("Couldn't load", systemImage: "exclamationmark.triangle")
-                                } description: {
-                                    Text(err)
-                                } actions: {
-                                    Button("Try Again") { app.resume(); model.load() }
-                                        .buttonStyle(.bordered)
-                                }
-                            } else {
-                                LoadingHint(status: app.status)
+            )
+            .ignoresSafeArea(.all)
+            // Measure SwiftUI's combined safe area (topBand, bottomBand, navBar, keyboard, Duo rail)
+            // without blocking touches.
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+                    swiftUISafeArea = insets
+                    let nextSide = SideInsets(leading: insets.leading, trailing: insets.trailing)
+                    if sideInsets != nextSide { sideInsets = nextSide }
+                }
+                .ignoresSafeArea(.all)
+        }
+        .background(Theme.Personal.page.ignoresSafeArea())
+        .overlay {
+            // Empty states sit in the middle of the reading area, not
+            // at the top of an empty scroll view.
+            Group {
+                if model.messages.isEmpty {
+                    if !model.loaded {
+                        if let err = model.loadError {
+                            ContentUnavailableView {
+                                Label("Couldn't load", systemImage: "exclamationmark.triangle")
+                            } description: {
+                                Text(err)
+                            } actions: {
+                                Button("Try Again") { app.resume(); model.load() }
+                                    .buttonStyle(.bordered)
                             }
                         } else {
-                            EmptyThreadHint()
+                            LoadingHint(status: app.status)
                         }
-                    }
-                    }
-                    // No sideInsets padding here: an overlay's content still
-                    // sees the page's safe area even though the scroll view
-                    // ignores it, so padding by the rail again put the empty
-                    // state a rail-width/2 left of the reading area's centre.
-                }
-                .turnRail(marks, current: railCurrent, grip: railGrip, hold: { railHeld = $0 }) { id in
-                    railRevealTask?.cancel()
-                    railRevealTask = nil
-                    if model.isListed(id) {
-                        model.jump(to: id, top: true)
                     } else {
-                        // Not held yet: earlier pages are read until it is.
-                        railRevealTask = Task { await model.reveal(id, pages: 100, top: true) }
-                    }
-                }
-                .task(id: personalChat || model.earlierCount == 0 ? "" : (model.messages.last(where: { $0.role == .user })?.id ?? "-")) {
-                    if !personalChat { await model.fetchTurns() }
-                }
-                .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom, viewport: viewport) {
-                    syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId)
-                } onLeave: {
-                    railRevealTask?.cancel()
-                    railRevealTask = nil
-                })
-                // A sent message's wave runs up through the rows from the composer.
-                .sendRippleHost(ripple)
-                // A finger sliding over it leaves a wake through the rows.
-                .touchRippleHost(touchRipples)
-                .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
-                .coordinateSpace(.named("chatScroll"))
-                .scrollDismissesKeyboard(.interactively)
-                // The end of the conversation clears the turn's capsules
-                // that float over it while a reply runs.
-                .contentMargins(.bottom, model.isGenerating && !personalChat ? 44 : 0, for: .scrollContent)
-                // A tap anywhere in the conversation puts the keyboard away.
-                .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })
-                // Runs alongside the scroll view's own pan: a pull toward
-                // older content releases the stream's grip at once; lifting
-                // the finger at the bottom hands it back.
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 6)
-                        .onChanged { value in
-                            // A finger on the message rail is picking a
-                            // message, not scrolling: its jump owns follow.
-                            if railHeld { return }
-                            // Every touch-move lands here; a write of the
-                            // same value still re-renders the whole chat.
-                            if !dragging {
-                                dragging = true
-                                scrollMemo.noteUserInteraction()
-                            }
-                            if pinToBubble { pinToBubble = false }
-                            if value.translation.height > 0, value.translation.height > abs(value.translation.width), follow {
-                                withAnimation(Motion.snappy) { follow = false }
-                            }
-                        }
-                        .onEnded { _ in
-                            // On iOS 18+, `onScrollDrag` owns the full
-                            // `.interacting -> .decelerating -> .idle` lifecycle.
-                            // Ending here on finger-lift while decelerating upward
-                            // flipped `follow` back on while still near bottom (Discord: jujuxia).
-                            // If the scroll view never started moving (e.g. a sideways
-                            // drag on iPad), clear `dragging` so pins aren't left blocked.
-                            if #available(iOS 18, *) {
-                                if !scrollMemo.scrolling { dragging = false }
-                                return
-                            }
-                            dragging = false
-                            if railHeld { return }
-                            if scrollMemo.atRestEnd(viewport: viewport), !follow { withAnimation(Motion.snappy) { follow = true } }
-                        }
-                )
-                .chatScrollAnchor(following: follow)
-                // A fresh identity re-runs the whole layout from the bottom
-                // anchor; only `rescueBlankRows` ever changes it.
-                .id(rescueGeneration)
-                .onScrollMovement { moving in
-                    scrollMemo.scrolling = moving
-                    if !moving, !scrollMemo.anyRowShown { checkBlankSoon("scroll at rest") }
-                }
-                .onVisibleRows { ids in
-                    scrollMemo.setVisibleTargets(ids, generation: scrollGen)
-                    scrollMemo.anchor.headRows(ids, now: Date())
-                }
-                // The scroll view's own pan often never reaches the drag
-                // gesture above, and then every streamed token pinned the
-                // end back under a reader trying to scroll up. The scroll
-                // phase always sees the finger: taking hold stops following,
-                // and coming to rest at the very end resumes it.
-                .onScrollDrag { held in
-                    if held {
-                        if !dragging { dragging = true }
-                        scrollMemo.noteUserInteraction()
-                        if pinToBubble { pinToBubble = false }
-                        if follow { follow = false }
-                    } else {
-                        dragging = false
-                        if railHeld { return }
-                        if scrollMemo.atRestEnd(viewport: viewport), !follow { withAnimation(Motion.snappy) { follow = true } }
-                    }
-                }
-                // The scroll view's own height is already the safe region
-                // (the composer and keyboard insets are outside it); its
-                // width spans the side insets, which come off.
-                .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.top, $0.safeAreaInsets.bottom, $0.size.width - $0.safeAreaInsets.leading - $0.safeAreaInsets.trailing] } action: { v in
-                    scrollMemo.insetTop = v[1]
-                    scrollMemo.insetBottom = v[2]
-                    if v[3] != paneWidth {
-                        let resized = paneWidth > 0
-                        paneWidth = v[3]
-                        if resized { keepPlace(proxy) }
-                    }
-                    if v[0] != viewport {
-                        // Covers the keyboard's animation and the lazy rows
-                        // re-estimating their heights after it.
-                        if viewport > 0 { scrollMemo.resizedUntil = Date().addingTimeInterval(1.5) }
-                        viewport = v[0]
-                        // Only once the bars are in (the first pass measures
-                        // without them), and never while the keyboard is up.
-                        if v[1] > 0, v[0] > readingArea { readingArea = v[0] }
-                        logLayout("viewport")
-                        // A reader at the end stays at the end when the
-                        // keyboard comes or goes. Left alone, the lazy stack
-                        // re-resolved its offset against estimated row
-                        // heights and the page jumped to the first message
-                        // (Tom: "滑到最底部…点一下屏幕或者在聊天框里面输入文字，
-                        // 聊天界面从底部会向上滚动"). Again once the rows have
-                        // re-measured.
-                        // Never scroll from inside this callback: it runs in
-                        // the layout pass, and on iOS 27.0 a scrollTo there
-                        // re-enters that pass for good. The home opening on
-                        // Alma's conversation hung at launch (watchdog
-                        // 0x8BADF00D) the moment the header's height settled.
-                        // The next main-actor turn is after the commit.
-                        // A send's scroll still gliding (the keyboard goes
-                        // down right after a send) is carried on, never cut:
-                        // a plain pin here snapped its last stretch.
-                        if follow, !dragging {
-                            let startInteraction = scrollMemo.interactionGen
-                            Task { @MainActor in
-                                guard scrollMemo.interactionGen == startInteraction else { return }
-                                repin(proxy)
-                                try? await Task.sleep(for: .milliseconds(350))
-                                guard scrollMemo.interactionGen == startInteraction else { return }
-                                repin(proxy)
-                            }
-                        }
-                        // The lazy stack re-resolving against estimated
-                        // heights can leave the page above or below every
-                        // row; look once the keyboard's resize has played.
-                        checkBlankSoon("viewport", after: 700)
-                    }
-                }
-                .onChange(of: model.streamTick) { _, _ in
-                    // Never under a finger: a pin mid-drag fights the reader.
-                    if follow, !dragging { pinSoon(proxy, animated: false) }
-                }
-                .onAppear {
-                    rescueProxy = proxy
-                    #if DEBUG
-                    ScrollStress.startIfAsked()
-                    #endif
-                }
-                .task(id: landingKey) {
-                    guard model.loaded, !model.messages.isEmpty else { return }
-                    // The rows on screen now: from here the start stays put.
-                    if heldTail == nil { setTail(Self.tailStart(model.messages)) }
-                    if historyFloor == nil { setFloor(Self.historyStart(split: Self.tailStart(model.messages), floor: nil)) }
-                    let fromNotification = app.landOnAnswerThreadId == model.threadId
-                    // A page already open when the notification was tapped
-                    // holds what it had before (the reply cut off at the
-                    // lock, or not there at all). Landing on that turned
-                    // follow off, so the reply the fetch then brought grew
-                    // below the screen: the reader saw no new message. Wait
-                    // for a fetch asked for since the tap.
-                    if fromNotification, !model.isFresh(since: app.landOnAnswerAskedAt) { return }
-                    // An unread reply decides once per visit, on the first
-                    // loaded list; a notification tap always does.
-                    guard fromNotification || !landingChecked else { return }
-                    landingChecked = true
-                    guard fromNotification || ReadMarks.hasUnreadReply(model) else { return }
-                    // After the rows have laid out from the bottom anchor.
-                    try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled else { return }
-                    if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
-                    // Do not hijack a reader who already scrolled up before load settled (Discord: jujuxia).
-                    if !fromNotification, (scrollMemo.userInteracted || dragging || !follow) { return }
-                    landOnAnswer(proxy)
-                }
-                .onChange(of: model.messages.count) { old, new in
-                    // A mark the list outgrew moves once, to the tail's own
-                    // start, and holds again from there.
-                    if let mark = heldTail, Self.heldTailStart(model.messages, mark: mark) != mark {
-                        setTail(Self.tailStart(model.messages))
-                    }
-                    // A new row mid-turn (the reply after a tool call) must
-                    // not yank a reader who has scrolled up to re-read.
-                    Task { @MainActor in
-                        // After the row has laid out, so the numbers are real.
-                        try? await Task.sleep(for: .milliseconds(120))
-                        logLayout("messages \(old)→\(new)")
-                        checkBlankSoon("messages changed", after: 400)
-                    }
-                    guard follow else { return }
-                    pinSoon(proxy, animated: true)
-                }
-                .onChange(of: model.jumpRequest) { _, request in
-                    guard let request, let index = model.messages.firstIndex(where: { $0.id == request.messageId }) else { return }
-                    // Older than the rows the lazy stack holds: hold enough
-                    // to include it, then go there once it is laid out.
-                    let split = tailStart
-                    if index < Self.historyStart(split: split, floor: historyFloor) { setFloor(index) }
-                    // The reader asked to be up there: no follow pulls them back.
-                    pinToBubble = false
-                    follow = false
-                    // A mark still showing from the jump before goes now.
-                    markedRow = nil
-                    citeMark = nil
-                    // In the newest exchange: its rows share one child of the
-                    // lazy stack and can't be found while it is off screen, so
-                    // the first scroll goes to that child (Discord: Been: the
-                    // rail's last tick, the last message sent, never jumped).
-                    let inTail = index >= split
-                    Task { @MainActor in
-                        // Reduce Motion: there at once, no glide past the rows between.
-                        let glide: Animation? = reduceMotion ? nil : Motion.settle
-                        let anchor: UnitPoint = request.top ? .top : .center
-                        withAnimation(glide) {
-                            if inTail { proxy.scrollTo(Self.tailKey, anchor: .top) } else { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) }
-                        }
-                        // Again once the rows passed on the way have measured.
-                        try? await Task.sleep(for: .milliseconds(350))
-                        guard model.jumpRequest == request else { return }
-                        if !dragging { withAnimation(glide) { proxy.scrollTo(rowKey(request.messageId), anchor: anchor) } }
-                        // Impact frame: crisp 2-frame quiet monochrome hairline
-                        // lock-in on landing (for both Turn Rail & quote jumps).
-                        impactRow = request.messageId
-                        impactToken &+= 1
-                        if request.top { return }
-                        // A cite marks its passage in the source (as the
-                        // desktop does); a reply, or a passage that can't be
-                        // found there, lights the whole row.
-                        if let cite = request.cite, Self.marksPassage(cite, in: model.messages.first(where: { $0.id == request.messageId })) {
-                            markedRow = request.messageId
-                            await CiteMark.play(cite, current: { model.jumpRequest == request }) { mark in
-                                citeMark = mark
-                                if mark == nil { markedRow = nil }
-                            }
-                            return
-                        }
-                        flashedRow = request.messageId
-                        try? await Task.sleep(for: .milliseconds(1060))
-                        if flashedRow == request.messageId { flashedRow = nil }
-                    }
-                }
-                .onChange(of: model.sendTick) { _, _ in
-                    ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
-                    holdTail = Self.holdsSentExchange(personal: personalChat)
-                    holdSpent = false
-                    pinToBubble = holdTail
-                    scrollMemo.userInteracted = false
-                    follow = true
-                    scrollMemo.glideUntil = Date().addingTimeInterval(1.2)
-                    pinSoon(proxy, animated: true)
-                }
-                .onChange(of: holdHeight) { _, _ in
-                    // The hold is sized after the new message lays out;
-                    // keep the pin so the message lands at the top.
-                    // Never from here at once: holdHeight is read off the
-                    // viewport and the tail, both measured in the layout
-                    // pass, and a scrollTo there re-enters it for good on
-                    // iOS 27.0 (see the viewport re-pin). Sending now puts
-                    // the keyboard away, so the viewport changes on every
-                    // frame of its animation right after a send: the app
-                    // froze on Send with the caret still blinking (Discord:
-                    // Ian). Once per main-actor turn, after the commit.
-                    guard holdTail, follow else { return }
-                    pinSoon(proxy, animated: false)
-                }
-                .onChange(of: model.turnEndTick) { _, _ in
-                    // The finished reply is laid out differently from the
-                    // streamed one (highlighting, pagers, the server's final
-                    // snapshot). If the reader was at the bottom, keep them
-                    // there once that final layout has landed.
-                    holdSpent = holdTail
-                    guard follow else { return }
-                    Task { @MainActor in
-                        for delay in [0, 250] {
-                            try? await Task.sleep(for: .milliseconds(delay))
-                            withAnimation(Motion.settle) { pin(proxy) }
-                        }
-                        releaseHoldSoon(proxy)
-                        // Once the finished reply has settled at the end.
-                        try? await Task.sleep(for: .milliseconds(600))
-                        rewindHistory(proxy)
-                    }
-                }
-                .onChange(of: follow) { _, now in
-                    // A reader who scrolled away during the reply and comes
-                    // back to the end finds it closed up, not a screen of
-                    // blank under the last line.
-                    if now, holdSpent { releaseHoldSoon(proxy) }
-                }
-                .onChange(of: toEndTick) { _, _ in
-                    withAnimation(Motion.settle) { proxy.scrollTo("bottom", anchor: .bottom) }
-                    // Again once the rows passed on the way have
-                    // measured: a long way down through the lazy
-                    // stack lands short of the end otherwise.
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(400))
-                        if follow, !dragging { proxy.scrollTo("bottom", anchor: .bottom) }
+                        EmptyThreadHint()
                     }
                 }
             }
+        }
+        .turnRail(marks, current: railCurrent, grip: railGrip, hold: { railHeld = $0 }) { id in
+            railRevealTask?.cancel()
+            railRevealTask = nil
+            if model.isListed(id) {
+                model.jump(to: id, top: true)
+            } else {
+                // Not held yet: earlier pages are read until it is.
+                railRevealTask = Task { await model.reveal(id, pages: 100, top: true) }
+            }
+        }
+        .task(id: personalChat || model.earlierCount == 0 ? "" : (model.messages.last(where: { $0.role == .user })?.id ?? "-")) {
+            if !personalChat { await model.fetchTurns() }
+        }
+        .modifier(TurnRailSync(marksKey: marksKey, atBottom: atBottom, viewport: viewport) {
+            syncRailCurrent(marks, firstLoadedUserId: firstLoadedUserId)
+        } onLeave: {
+            railRevealTask?.cancel()
+            railRevealTask = nil
+        })
+        // A sent message's wave runs up through the rows from the composer.
+        .sendRippleHost(ripple)
+        // A finger sliding over it leaves a wake through the rows.
+        .touchRippleHost(touchRipples)
+        .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
+        .onAppear {
+            #if DEBUG
+            ScrollStress.startIfAsked()
+            #endif
+        }
+        .task(id: landingKey) {
+            guard model.loaded, !model.messages.isEmpty else { return }
+            let fromNotification = app.landOnAnswerThreadId == model.threadId
+            if fromNotification, !model.isFresh(since: app.landOnAnswerAskedAt) { return }
+            guard fromNotification || !landingChecked else { return }
+            landingChecked = true
+            guard fromNotification || ReadMarks.hasUnreadReply(model) else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
+            if !fromNotification, (listController.userInteracted || dragging || !follow) { return }
+            if !model.isGenerating, let last = model.messages.last, last.role == .assistant {
+                listController.landOnAnswer(messageId: last.id, sendKey: rowKey(last.id))
+            }
+        }
+        .onChange(of: model.jumpRequest) { _, request in
+            guard let request, model.messages.contains(where: { $0.id == request.messageId }) else { return }
+            markedRow = nil
+            citeMark = nil
+            listController.jump(
+                to: request.messageId,
+                sendKey: rowKey(request.messageId),
+                top: request.top,
+                animated: !reduceMotion
+            )
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(reduceMotion ? 60 : 320))
+                guard model.jumpRequest == request else { return }
+                impactRow = request.messageId
+                impactToken &+= 1
+                if request.top { return }
+                if let cite = request.cite, Self.marksPassage(cite, in: model.messages.first(where: { $0.id == request.messageId })) {
+                    markedRow = request.messageId
+                    await CiteMark.play(cite, current: { model.jumpRequest == request }) { mark in
+                        citeMark = mark
+                        if mark == nil { markedRow = nil }
+                    }
+                    return
+                }
+                flashedRow = request.messageId
+                try? await Task.sleep(for: .milliseconds(1060))
+                if flashedRow == request.messageId { flashedRow = nil }
+            }
+        }
+        .onChange(of: model.sendTick) { _, _ in
+            ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
+            listController.onSend(holdsExchange: Self.holdsSentExchange(personal: personalChat))
+        }
+        .onChange(of: model.turnEndTick) { _, _ in
+            listController.onTurnEnd()
         }
     }
 
@@ -1704,9 +883,6 @@ struct ChatView: View {
         .safeAreaPadding(.bottom, composerBottomGap < 0 ? max(0, Self.windowBottomInset + composerBottomGap) : 0)
         .ignoresSafeArea(.container, edges: composerBottomGap < 0 ? .bottom : [])
         .modifier(KeyboardDocked(docked: $keyboardDocked))
-        .onChange(of: keyboardDocked) { _, _ in
-            checkBlankSoon("keyboard", after: 600)
-        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .almaDevComposerFocus)) { note in
             guard DevFlags.fakeKeyboard > 0 else { return }
@@ -1833,19 +1009,12 @@ struct ChatView: View {
         }
         .onAppear {
             Log.chat.info("chat view appear \(model.threadId) messages=\(model.messages.count) loaded=\(model.loaded)")
-            scrollMemo.onScreen = true
             lease.bind(model, app: app)
             app.attach(model)
             app.visibleThread = model
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
-                logLayout("settled")
-                scrollMemo.quietSince = Date().addingTimeInterval(1.0)
-                checkBlankSoon("opened", after: 400)
-                // And once the fresh fetch has had time to land: it may
-                // bring the same rows (no count change to look again on).
-                try? await Task.sleep(for: .milliseconds(2200))
-                if !scrollMemo.anyRowShown { checkBlankSoon("after fetch", after: 100) }
+                listController.logLayout("settled")
             }
         }
         .onChange(of: app.connectionGeneration) { _, _ in
@@ -1858,12 +1027,6 @@ struct ChatView: View {
             // Leaving the app on this page counts as having seen its reply.
             if phase == .background {
                 ReadMarks.markSeen(model)
-                // Out of sight: the page comes back laid out from the end.
-                rewindHistory(nil)
-            } else if phase == .active {
-                // The history window folded back while away, with no proxy
-                // to pin or look with: look now.
-                checkBlankSoon("back in the app", after: 500)
             }
         }
         // A reply the Mac posts whole after the turn (or with none running).
@@ -1872,9 +1035,6 @@ struct ChatView: View {
         }
         .onDisappear {
             Log.chat.info("chat view disappear \(model.threadId) messages=\(model.messages.count)")
-            scrollMemo.onScreen = false
-            scrollMemo.blankCheck?.cancel()
-            scrollMemo.blankCheck = nil
             // Leaving the conversation ends her reading (and the wait for one).
             VoiceOut.shared.leave(thread: model.threadId)
             ReadMarks.markSeen(model)
@@ -1888,28 +1048,17 @@ struct ChatView: View {
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             lease.bind(model, app: app)
             app.attach(model)
-            scrollMemo.userInteracted = false
-            scrollMemo.fruitlessRebuilds = 0
             // The page kept, another chat in it (the New Replies dot beside
             // Back opens its one chat in place): that chat is the one being
             // read now. Left as the one before, its reply stayed under New
             // Replies after it was read (Discord: Been).
             app.visibleThread = model
-            // Reset per-conversation scroll and visibility bookkeeping so the
-            // previous thread's row ids never mask a blank layout on the new one.
-            let nextGen = rescueGeneration &+ 1
-            scrollMemo.resetShown(generation: nextGen)
-            scrollMemo.minY = 0
-            scrollMemo.maxY = 0
-            rescueGeneration = nextGen
+            railTracker.reset()
+            listController.onThreadSwitched()
             follow = true
             atBottom = true
-            holdTail = false
-            pinToBubble = false
-            holdSpent = false
             landingChecked = false
             unseenBelow = 0
-            checkBlankSoon("switched thread", after: 600)
         }
         .task {
             #if DEBUG
@@ -2267,9 +1416,9 @@ final class ScrollMemo {
     var interactionGen = 0
     /// Consecutive blank-page rebuilds without any row appearing.
     var fruitlessRebuilds = 0
-    /// The last time a blank page was rebuilt (`rescueBlankRows`).
+    /// The last time a blank page was rebuilt.
     var rebuiltAt = Date.distantPast
-    /// A pending look for a blank page (`checkBlankSoon`).
+    /// A pending look for a blank page.
     var blankCheck: Task<Void, Never>?
     var anyRowShown: Bool { !shown.isEmpty || !visibleTargets.isEmpty }
     func noteUserInteraction() {

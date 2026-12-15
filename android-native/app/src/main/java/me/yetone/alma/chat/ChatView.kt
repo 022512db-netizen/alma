@@ -93,8 +93,39 @@ import kotlin.math.min
 /** How close to the end still counts as "at the bottom" (points). */
 private val bottomSlack = 48.dp
 
-private const val TAIL_KEY = "tail"
+private const val FOOTER_KEY = "footer"
 private const val BOTTOM_KEY = "bottom"
+
+internal object ChatListMath {
+    fun bottomIndex(messageCount: Int, hasFooter: Boolean): Int =
+        messageCount + if (hasFooter) 1 else 0
+
+    fun pinIndex(
+        messageCount: Int,
+        hasFooter: Boolean,
+        lastUserIdx: Int,
+        holdTail: Boolean,
+        pinToBubble: Boolean,
+        holdHeight: Float,
+    ): Int {
+        val toBubble = holdTail && pinToBubble && holdHeight > 0f && lastUserIdx >= 0
+        return if (toBubble) lastUserIdx else bottomIndex(messageCount, hasFooter)
+    }
+
+    fun holdHeight(
+        holdTail: Boolean,
+        lastUserIdx: Int,
+        viewport: Float,
+        readingArea: Float,
+        imeVisible: Boolean,
+        exchangeHeight: Float,
+        chromeAllowance: Float,
+    ): Float {
+        if (!holdTail || lastUserIdx < 0 || viewport <= 0f || exchangeHeight.isInfinite()) return 0f
+        val area = if (readingArea > 0f) min(viewport.takeIf { !imeVisible && it > 0f } ?: readingArea, readingArea) else viewport
+        return max(0f, area - exchangeHeight - chromeAllowance)
+    }
+}
 
 /**
  * `ChatView.answerAnchor(_:)`: the marker `AssistantRow` puts where a
@@ -143,12 +174,8 @@ class ScrollMemo {
     var interactionGen = 0
     var jumpLogs = 0
     var quietSince: Instant = Instant.MAX
-    /** Root-space top of the newest exchange, for the answer marker's offset in it. */
-    var tailTop = 0f
-    /** Each tail message's top inside the newest exchange (the fallback landing spot). */
-    val tailOffsets = HashMap<String, Int>()
-    /** Last time a blank page was rebuilt (`rescueBlankRows`). */
-    var rebuiltAt: Instant = Instant.EPOCH
+    /** Root-space top of the last message row, for the answer marker's offset inside it. */
+    var lastRowTop: Float? = null
 }
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
@@ -321,10 +348,6 @@ fun ChatView(
     // page under a held exchange.
     var readingArea by remember { mutableFloatStateOf(0f) }
     var paneWidth by remember { mutableFloatStateOf(0f) }
-    var tailHeight by remember { mutableFloatStateOf(0f) }
-    // Bumped to give the list a fresh identity when a nudge could not
-    // bring a row on screen (see `rescueBlankRows`). Capped.
-    var rescueGeneration by remember { mutableIntStateOf(0) }
     // Whether this visit already asked `ReadMarks` about an unread reply.
     var landingChecked by remember { mutableStateOf(false) }
     // Seeded with the last composer measured (keyboard down): a fresh page
@@ -384,38 +407,50 @@ fun ChatView(
     val showsBrowserPIP = DevFlags.browserPIP || (browserPIPArmed && !browserPIPDismissed && !showWorkspace && !showsScreenPIP)
     LaunchedEffect(Unit) { if (DevFlags.screenFull) showScreenFull = true; if (DevFlags.subagents.isNotEmpty()) showSubagents = true }
 
-    // The tail is the last user message and everything after it — capped at
-    // MAX_TAIL_ROWS (port of iOS PM-323) so a long multi-turn agent run or
-    // automated thread never places hundreds of messages in an eager Column.
-    val tailFloor = max(0, messages.size - 12)
-    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }
-    val tailStart = if (lastUserIdx < 0) tailFloor else max(lastUserIdx, tailFloor)
-    val tailCapped = tailStart < messages.size && messages[tailStart].role != MessageRole.User
-    val head = messages.subList(0, min(tailStart, messages.size))
-    val tail = messages.subList(min(tailStart, messages.size), messages.size)
-    val tailIndex = head.size
-    val bottomIndex = head.size + 1
-    // Rows are keyed by send, not by id (postmortem/364): the server's row
-    // taking the sent bubble's place is the same row, not a new one.
+    // Every message lives in one flat LazyColumn section keyed by RowKeys
+    // (postmortem/364) — never split across a lazy head and an eager tail
+    // Column — so sends and turns never migrate rows across containers.
     val rowKeys = remember(messages) { RowKeys.of(messages) }
+    val lastUserIdx = messages.indexOfLast { it.role == MessageRole.User }
+    val hasPatTail = !pats?.tail.isNullOrEmpty()
+    val hasLiveStep = personalChat && personalTailStep(messages, model.isGenerating) != null
+    val hasThinking = !personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })
+    val hasError = model.lastError != null
+    val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
+    val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers
+    val bottomIndex = ChatListMath.bottomIndex(messages.size, hasFooter)
 
     val gapPx = with(density) { Theme.Spacing.messageGap.toPx() }
     val eightPx = with(density) { 8.dp.toPx() }
     val onePx = with(density) { 1.dp.toPx() }
     val slackPx = with(density) { bottomSlack.toPx() }
-    // The hold: while the newest exchange is pinned to the top, it is at
-    // least the reading area tall (top padding, the gap to the sentinel,
-    // the sentinel, bottom padding), never taller than the reading area
-    // measured without the keyboard.
-    val holdMin = run {
-        val area = if (readingArea > 0) min(viewport.takeIf { !imeVisible && it > 0 } ?: readingArea, readingArea) else viewport
-        if (holdTail && !tailCapped) max(0f, area - eightPx - gapPx - onePx - eightPx) else 0f
+
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex)
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    // Measure the newest exchange directly from visible LazyColumn items only
+    // while `holdTail` is active (short-circuits without reading layoutInfo
+    // at rest so normal scrolling never invalidates ChatView).
+    val exchangeHeight by remember(listState, lastUserIdx, holdTail) {
+        derivedStateOf {
+            if (!holdTail || lastUserIdx < 0) 0f
+            else {
+                val visible = listState.layoutInfo.visibleItemsInfo.filter { it.index >= lastUserIdx && it.key != BOTTOM_KEY }
+                if (visible.isEmpty()) 0f
+                else if (visible.first().index > lastUserIdx) Float.POSITIVE_INFINITY
+                else ((visible.last().offset + visible.last().size) - visible.first().offset).toFloat()
+            }
+        }
     }
     // How much of the reading area the newest exchange leaves empty under itself.
-    val holdHeight = if (!holdTail || tailCapped || viewport <= 0) 0f else max(0f, viewport - tailHeight - eightPx - gapPx - onePx - eightPx)
-
-    val listState = key(rescueGeneration) { rememberLazyListState(initialFirstVisibleItemIndex = bottomIndex) }
-    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    val holdHeight = ChatListMath.holdHeight(
+        holdTail = holdTail,
+        lastUserIdx = lastUserIdx,
+        viewport = viewport,
+        readingArea = readingArea,
+        imeVisible = imeVisible,
+        exchangeHeight = exchangeHeight,
+        chromeAllowance = eightPx + gapPx + onePx + eightPx,
+    )
     // A long thread holds its latest page: near the top of the list, the
     // page before it. Rows come in above with keys, so the list stays put.
     LaunchedEffect(listState, model) {
@@ -429,27 +464,22 @@ fun ChatView(
         Log.view.info(
             "$why ${short(model.threadId)} messages=${model.messages.size} loaded=${model.loaded} generating=${model.isGenerating} " +
                 "viewport=${viewport.toInt()} insets=${memo.insetTop.toInt()}/${memo.insetBottom.toInt()} content=${memo.minY.toInt()}…${memo.maxY.toInt()} " +
-                "tail=${tailHeight.toInt()} hold=${holdHeight.toInt()} holdTail=$holdTail follow=$follow atBottom=$atBottom",
+                "hold=${holdHeight.toInt()} holdTail=$holdTail follow=$follow atBottom=$atBottom",
         )
-    }
-
-    // The page moved or resized with no finger on it, no scroll running,
-    // nothing streaming and no keyboard resize under way.
-    fun noteUnrequested(what: String) {
-        val now = Instant.now()
-        if (!model.loaded || model.isGenerating || dragging || memo.scrolling || now < memo.resizedUntil || now < memo.quietSince || memo.jumpLogs >= 30) return
-        memo.jumpLogs += 1
-        Log.view.error("unrequested move $what ${short(model.threadId)} viewport=${viewport.toInt()} tail=${tailHeight.toInt()} follow=$follow atBottom=$atBottom holdTail=$holdTail")
     }
 
     // Where a follow lands. While the newest exchange is held at the top and
     // still fits under the hold, the pin is the last user message's own top
     // edge; otherwise the end. A reader who has moved the page since the
     // send has picked a place; from then on a follow keeps the end.
-    fun pinIndex(): Int {
-        val toBubble = holdTail && pinToBubble && holdHeight > 0 && model.messages.any { it.role == MessageRole.User }
-        return if (toBubble) tailIndex else bottomIndex
-    }
+    fun pinIndex(): Int = ChatListMath.pinIndex(
+        messageCount = messages.size,
+        hasFooter = hasFooter,
+        lastUserIdx = lastUserIdx,
+        holdTail = holdTail,
+        pinToBubble = pinToBubble,
+        holdHeight = holdHeight,
+    )
     fun pin(animated: Boolean = false) {
         scope.launch {
             val index = pinIndex()
@@ -475,11 +505,9 @@ fun ChatView(
     val jumpTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + (if (header != null) headerHeight else 54.dp) + 24.dp).roundToPx() }
     LaunchedEffect(model.jumpRequest) {
         val req = model.jumpRequest ?: return@LaunchedEffect
-        val headAt = head.indexOfFirst { it.id == req.messageId }
-        val topPx = jumpTopPx
-        if (headAt >= 0) listState.animateScrollToItem(headAt, -topPx)
-        else if (tail.any { it.id == req.messageId }) listState.animateScrollToItem(tailIndex, (memo.tailOffsets[req.messageId] ?: 0) - topPx)
-        else return@LaunchedEffect
+        val targetIndex = messages.indexOfFirst { it.id == req.messageId }
+        if (targetIndex < 0) return@LaunchedEffect
+        listState.animateScrollToItem(targetIndex, -jumpTopPx)
         follow = false
         impact = req
         if (req.flash) flash = req
@@ -488,8 +516,8 @@ fun ChatView(
     // The conversation's rows say none can be visible.
     fun rowsOffScreen(): Boolean = listState.layoutInfo.visibleItemsInfo.none { it.key != BOTTOM_KEY }
 
-    // Messages in the model but no row on screen is the one state this
-    // page must never rest in: nudge to the end marker, failing that, rebuild.
+    // Non-destructive safety nudge if a flat list ever settles off the bottom
+    // with no visible message rows (never tears down and recreates the list).
     fun rescueBlankRows() {
         if (!follow || dragging || memo.scrolling || model.messages.isEmpty() || !rowsOffScreen()) return
         Log.view.error("rows not on screen ${short(model.threadId)} messages=${model.messages.size} content=${memo.minY.toInt()}…${memo.maxY.toInt()} viewport=${viewport.toInt()}; nudging")
@@ -497,14 +525,6 @@ fun ChatView(
             listState.scrollToItem(bottomIndex)
             delay(300)
             logLayout("after nudge")
-            if (model.messages.isEmpty() || !rowsOffScreen()) return@launch
-            if (java.time.Duration.between(memo.rebuiltAt, Instant.now()).toMillis() < 5_000L) return@launch
-            memo.rebuiltAt = Instant.now()
-            rescueGeneration += 1
-            Log.view.error("rows still off screen ${short(model.threadId)}; rebuilding the page ($rescueGeneration)")
-            delay(500)
-            logLayout("after rebuild")
-            rescueBlankRows()
         }
     }
 
@@ -513,7 +533,8 @@ fun ChatView(
     // rows above it. A reply still being written keeps the end.
     fun landOnAnswer() {
         if (model.isGenerating) return
-        val last = model.messages.lastOrNull() ?: return
+        val lastIdx = model.messages.lastIndex
+        val last = model.messages.getOrNull(lastIdx) ?: return
         if (last.role != MessageRole.Assistant || dragging) return
         val startInteraction = memo.interactionGen
         Log.view.info("landing on answer ${short(model.threadId)} message=${short(last.id)}")
@@ -521,15 +542,16 @@ fun ChatView(
         follow = false
         fun offset(): Int {
             val anchor = answerAnchors.tops[last.id]
-            if (anchor != null) return max(0, (anchor - memo.tailTop).toInt())
-            return memo.tailOffsets[last.id] ?: 0
+            val rowTop = memo.lastRowTop
+            if (anchor != null && rowTop != null) return max(0, (anchor - rowTop).toInt())
+            return 0
         }
         scope.launch {
-            listState.scrollToItem(tailIndex, offset())
+            listState.scrollToItem(lastIdx, offset())
             // Again once the rows above have re-measured.
             delay(250)
             if (dragging || memo.interactionGen != startInteraction) return@launch
-            listState.scrollToItem(tailIndex, offset())
+            listState.scrollToItem(lastIdx, offset())
             follow = false
             delay(300)
             logLayout("landed")
@@ -862,109 +884,85 @@ fun ChatView(
                 { (with(density) { composerHeight.toDp() } - (if (restOnSafeArea) 8.dp else 0.dp)).coerceAtLeast(0.dp) }
             }
             val statusReserve by animateDpAsState(if (model.isGenerating && !personalChat) 44.dp else 0.dp, Motion.snappy(), label = "turn-status-room")
-            key(rescueGeneration) {
-                LazyColumn(
-                    Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple)
-                        // A finger sliding over it leaves a wake through the rows.
-                        .touchRipple()
-                        .onSizeChanged { listHeight = it.height.toFloat() }
-                        .pinsOnInset(listState, { composerHeight }) { if (follow && !dragging) pinIndex() else null }
-                        .interactiveKeyboardDismiss()
-                        // A mouse wheel or trackpad scroll upward lets go of auto-follow
-                        // immediately without waiting to leave the bottom slack zone.
-                        .pointerInput(listState) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Scroll && event.changes.any { it.scrollDelta.y < 0f }) {
-                                        memo.userInteracted = true
-                                        memo.interactionGen += 1
-                                        pinToBubble = false
-                                        if (follow) follow = false
-                                    }
-                                }
-                            }
-                        }
-                        // A tap anywhere in the conversation puts the keyboard away.
-                        .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
-                    state = listState,
-                    contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
-                    verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
-                ) {
-                    items(head.size, key = { rowKeys[it] }) { i ->
-                        val m = head[i]
-                        Box(
-                            Modifier
-                                .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
-                                .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
-                        ) {
-                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
-                        }
-                    }
-                    item(TAIL_KEY) {
-                        // The newest exchange, held at least the reading
-                        // area tall after a send.
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(min = with(density) { holdMin.toDp() })
-                                .onGloballyPositioned { memo.tailTop = it.positionInRoot().y },
-                        ) {
-                            Column(
-                                // Room under the newest row for the turn's status
-                                // capsules while it runs, as iOS's content margin;
-                                // outside the size watch, which is about the rows.
-                                Modifier.fillMaxWidth().padding(bottom = statusReserve).onSizeChanged { s ->
-                                    val h = s.height.toFloat()
-                                    // The newest exchange changing height at rest,
-                                    // with nothing streaming, is the layout
-                                    // disagreeing with itself; say so.
-                                    if (abs(h - tailHeight) > 4 && tailHeight > 0) noteUnrequested("tail ${tailHeight.toInt()}→${h.toInt()}")
-                                    tailHeight = h
-                                },
-                                verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
-                            ) {
-                                val lastId = messages.lastOrNull()?.id
-                                tail.forEachIndexed { i, m ->
-                                    key(rowKeys[tailIndex + i]) {
-                                        Box(
-                                            Modifier.onGloballyPositioned { c ->
-                                                memo.tailOffsets[m.id] = (c.positionInRoot().y - memo.tailTop).toInt()
-                                            }
-                                                .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
-                                                .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
-                                        ) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
-                                        }
-                                    }
-                                }
-                                // A pat with no message after it yet.
-                                pats?.tail?.forEach { _ -> me.yetone.alma.personal.PersonalPatLine() }
-                                // Alma's conversation: the step her turn is on, under
-                                // whatever came last.
-                                if (personalChat) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
-                                // The personal chat murmurs by her badge instead.
-                                if (!personalChat && model.isGenerating && (model.retryStatus != null || messages.lastOrNull().let { it == null || it.role != MessageRole.Assistant || it.isPostedWhole })) {
-                                    ThinkingIndicator(retry = model.retryStatus, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
-                                }
-                                model.lastError?.let { err ->
-                                    // A message that never left: change it or drop it, not only resend.
-                                    val unsent = model.unsentId != null
-                                    ErrorRow(
-                                        err,
-                                        edit = if (unsent) ({ model.editUnsent() }) else null,
-                                        delete = if (unsent) ({ model.discardUnsent() }) else null,
-                                    ) { app.scope.launch { model.retryLast() } }
-                                }
-                                if (model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating) {
-                                    StoppedSteersRow(
-                                        count = model.stoppedUnprocessedSteerCount,
-                                        send = { app.scope.launch { model.regenerateFromEnd() } },
-                                        dismiss = { model.dismissStoppedSteerNotice() },
-                                    )
+            LazyColumn(
+                Modifier.fillMaxSize().then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple)
+                    // A finger sliding over it leaves a wake through the rows.
+                    .touchRipple()
+                    .onSizeChanged { listHeight = it.height.toFloat() }
+                    .pinsOnInset(listState, { composerHeight }) { if (follow && !dragging) pinIndex() else null }
+                    .interactiveKeyboardDismiss()
+                    // A mouse wheel or trackpad scroll upward lets go of auto-follow
+                    // immediately without waiting to leave the bottom slack zone.
+                    .pointerInput(listState) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Scroll && event.changes.any { it.scrollDelta.y < 0f }) {
+                                    memo.userInteracted = true
+                                    memo.interactionGen += 1
+                                    pinToBubble = false
+                                    if (follow) follow = false
                                 }
                             }
                         }
                     }
-                    item(BOTTOM_KEY) { Spacer(Modifier.fillMaxWidth().height(1.dp)) }
+                    // A tap anywhere in the conversation puts the keyboard away.
+                    .pointerInput(imeVisible) { detectTapGestures { hideKeyboard() } },
+                state = listState,
+                contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
+                verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
+            ) {
+                val lastIdx = messages.lastIndex
+                items(messages.size, key = { rowKeys[it] }) { i ->
+                    val m = messages[i]
+                    val isLast = i == lastIdx
+                    Box(
+                        Modifier
+                            .then(if (isLast) Modifier.onGloballyPositioned { memo.lastRowTop = it.positionInRoot().y } else Modifier)
+                            .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
+                            .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
+                    ) {
+                        MessageRow(m, isLast, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
+                    }
+                }
+                if (hasFooter) {
+                    item(FOOTER_KEY) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
+                        ) {
+                            // A pat with no message after it yet.
+                            pats?.tail?.forEach { _ -> me.yetone.alma.personal.PersonalPatLine() }
+                            // Alma's conversation: the step her turn is on, under
+                            // whatever came last.
+                            if (hasLiveStep) PersonalLiveStepRow(messages, model.isGenerating, Modifier.padding(horizontal = Theme.Spacing.gutter))
+                            // The personal chat murmurs by her badge instead.
+                            if (hasThinking) {
+                                ThinkingIndicator(retry = model.retryStatus, modifier = Modifier.padding(horizontal = Theme.Spacing.gutter))
+                            }
+                            model.lastError?.let { err ->
+                                // A message that never left: change it or drop it, not only resend.
+                                val unsent = model.unsentId != null
+                                ErrorRow(
+                                    err,
+                                    edit = if (unsent) ({ model.editUnsent() }) else null,
+                                    delete = if (unsent) ({ model.discardUnsent() }) else null,
+                                ) { app.scope.launch { model.retryLast() } }
+                            }
+                            if (hasStoppedSteers) {
+                                StoppedSteersRow(
+                                    count = model.stoppedUnprocessedSteerCount,
+                                    send = { app.scope.launch { model.regenerateFromEnd() } },
+                                    dismiss = { model.dismissStoppedSteerNotice() },
+                                )
+                            }
+                        }
+                    }
+                }
+                item(BOTTOM_KEY) {
+                    val holdDp = with(density) { holdHeight.toDp() }
+                    val tailSpace = (if (holdDp > statusReserve) holdDp else statusReserve).coerceAtLeast(1.dp)
+                    Spacer(Modifier.fillMaxWidth().height(tailSpace))
                 }
             }
             // A page of earlier messages on its way.
@@ -1030,8 +1028,7 @@ fun ChatView(
             Scoped {
                 val railCurrent = rememberTurnRailCurrent(
                     listState, railMarks,
-                    rowOf = { id -> head.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: if (tail.any { it.id == id }) tailIndex else null },
-                    within = { id -> if (head.any { it.id == id }) 0 else memo.tailOffsets[id] ?: 0 },
+                    rowOf = { id -> messages.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
                 )
                 TurnRail(railMarks, railCurrent, Modifier.padding(top = topPad).bottomInset(bottomPad)) { id ->
                     if (model.isListed(id)) model.jump(id, flash = false)
