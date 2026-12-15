@@ -186,7 +186,7 @@ func TestRuntimeRestoreNodeSource(t *testing.T) {
 		"const where = chat.cwd || chat.folder || undefined;",
 		"const ws = homeWorkspace(this.hub.currentSnapshot(), chat.workspace_id, where);",
 		"call: (m, p, t) => this.callDirect(m, p, t),",
-		"{ text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true }",
+		"{ text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true, newWorkspace: true }",
 		"if (!result.tab_id) throw new HerdrRpcError('open_failed', 'the new tab never showed up');",
 		"agent_session: { agent: chat.agent, kind: chat.session.startsWith('/') ? 'path' : 'id', value: chat.session },",
 		"terminal_title: chat.title || null,",

@@ -218,7 +218,7 @@ export function syncPaneMarkers(dir: string, want: Map<string, string>): void {
 export function leadModeNote(on: boolean): string {
     return on
         ? 'Lead mode is on for this conversation. You lead: plan, split the goal into threads and start them with ' +
-              '`alma lead spawn [--agent claude|codex|alma] [--cwd DIR] "<title>" "<everything it needs>"`, follow up with ' +
+              '`alma lead spawn [--agent claude|codex|alma] [--workspace WS] [--cwd DIR] "<title>" "<everything it needs>"`, follow up with ' +
               '`alma lead send`, `alma lead wait` and `alma lead read`, and report to me. Do not edit files or run programs ' +
               'yourself: your shell runs `alma` and text filters only, and other tools that do the work are refused. ' +
               'The alma-lead skill has the details. Reply in one line that you are ready.'

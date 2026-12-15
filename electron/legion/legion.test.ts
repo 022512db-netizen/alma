@@ -374,7 +374,7 @@ describe('LegionService: the battle', () => {
         await expect(svc.spawn({ op: d.op.id, callsign: 'charlie', text: 'go' })).rejects.toThrow(/briefing is not confirmed/);
         const sc = await svc.spawn({ op: d.op.id, callsign: 'bravo', text: 'Map the code' });
         expect(sc).toMatchObject({ n: 1, callsign: 'bravo', title: 'Bravo: Map the code' });
-        expect(spawned[0]).toMatchObject({ lead: 'alma:T1', agent: 'claude', cwd: proj });
+        expect(spawned[0]).toMatchObject({ lead: 'alma:T1', agent: 'claude', cwd: proj, newWorkspace: true });
         svc.scouted({ op: d.op.id, files: 120, dirs: ['server'] });
         expect(svc.op({ op: d.op.id }).op.board!.regions.find(r => r.dir === 'server')!.scouted).toBe(true);
 

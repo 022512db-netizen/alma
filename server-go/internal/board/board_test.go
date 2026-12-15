@@ -440,6 +440,9 @@ func TestG162StartCard(t *testing.T) {
 	eq(t, str(s, "workspace"), "alma")
 	eq(t, str(s, "agent"), "codex")
 	eq(t, str(s, "title"), "Fix login")
+	if s.Val("new_workspace") != true {
+		t.Fatalf("expected board start without pane to set new_workspace=true, got %s", string(jsonx.Marshal(s)))
+	}
 	eq(t, userPart(str(s, "text")), "Fix login\n\nMake it 30s.")
 	if !strings.Contains(str(s, "text"), "card "+str(card, "id")+` "Fix login" on the board "Alma" (`+b+"); when this chat started, the card stood in In progress") {
 		t.Fatal(str(s, "text"))
@@ -489,7 +492,7 @@ func TestG162Models(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := r.herdr.last()
-	if last.Has("args") || strings.Contains(str(last, "text"), "model opus") || str(last, "pane") != "w1:p9" || last.Has("workspace") {
+	if last.Has("args") || strings.Contains(str(last, "text"), "model opus") || str(last, "pane") != "w1:p9" || last.Has("workspace") || last.Has("new_workspace") {
 		t.Fatal(last)
 	}
 }

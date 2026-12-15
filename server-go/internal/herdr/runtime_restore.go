@@ -104,7 +104,7 @@ func (r *Runtime) openAsleep(chat *jsonx.Object) error {
 		if where == "" {
 			where, _ = chat.Val("folder").(string)
 		}
-		req := taskRequest{cwd: where, asleep: true}
+		req := taskRequest{cwd: where, asleep: true, newWorkspace: true}
 		snap, _ := parseSnap(r.snapshot())
 		if snap == nil {
 			snap = &herdrSnap{}

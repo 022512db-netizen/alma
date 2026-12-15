@@ -816,7 +816,7 @@ func TestBattle(t *testing.T) {
 	if sc := must(t, v, err); at(sc, "n") != 1.0 || at(sc, "callsign") != "bravo" || at(sc, "title") != "Bravo: Map the code" {
 		t.Fatal(sc)
 	}
-	if b := r.spawned[0]; b.Val("lead") != "alma:T1" || b.Val("agent") != "claude" || b.Val("cwd") != r.proj {
+	if b := r.spawned[0]; b.Val("lead") != "alma:T1" || b.Val("agent") != "claude" || b.Val("cwd") != r.proj || b.Val("newWorkspace") != true {
 		t.Fatal(string(jsonx.Marshal(b)))
 	}
 	if _, err := r.svc.Scouted(obj("op", opID, "files", 120.0, "dirs", arr("server"))); err != nil {

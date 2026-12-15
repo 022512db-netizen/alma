@@ -3326,7 +3326,7 @@ export class HerdrService {
                     hostDir: wslFolderHere,
                 },
                 // A tab herdr only numbered ("9") gets a new number, not the old one.
-                { text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true }
+                { text: '', workspace: ws?.workspace_id ?? (chat.workspace || undefined), cwd: where, title: chat.tab && !/^\d+$/.test(chat.tab.trim()) ? chat.tab : undefined, noAgent: true, newWorkspace: true }
             );
             if (!result.tab_id) throw new HerdrRpcError('open_failed', 'the new tab never showed up');
             this.sleep.add({
@@ -4912,6 +4912,9 @@ async function startHerdrTask(
             agent: (agent as TaskAgent | undefined) ?? defaultAgentOf(options),
             title: str(b.title),
             ...(Array.isArray(b.args) && b.args.every(a => typeof a === 'string') ? { args: b.args as string[] } : {}),
+            ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
+            ...(str(b.caller_workspace) ?? str(b.callerWorkspace) ? { callerWorkspace: str(b.caller_workspace) ?? str(b.callerWorkspace) } : {}),
+            ...(str(b.caller_pane) ?? str(b.callerPane) ? { callerPane: str(b.caller_pane) ?? str(b.callerPane) } : {}),
         }
     );
     const thread = str(b.thread_id);
@@ -4941,7 +4944,21 @@ export interface BoardHerdrHost {
     join(listener: (message: HerdrHubMessage) => void): () => void;
     /** Starts a task (see startHerdrTask); throws HerdrRpcError. */
     start(
-        body: { text: string; pane?: string; workspace?: string; cwd?: string; agent?: string; title?: string; thread_id?: string; args?: string[] },
+        body: {
+            text: string;
+            pane?: string;
+            workspace?: string;
+            cwd?: string;
+            agent?: string;
+            title?: string;
+            thread_id?: string;
+            args?: string[];
+            new_workspace?: boolean;
+            newWorkspace?: boolean;
+            caller_workspace?: string;
+            caller_pane?: string;
+            no_group?: boolean;
+        },
         followTask?: string
     ): Promise<TaskResult>;
     /** One herdr socket call (the swarm closes and renames its members' tabs). */
@@ -5254,6 +5271,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                     agent: chat.agent as TaskAgent,
                     title: chat.tab || undefined,
                     args: resumeArgs(chat.agent, chat.args, chat.session),
+                    newWorkspace: true,
                 }
             );
             if (isPastId(chat.id)) svc.notePastReopened(chat);
@@ -5562,8 +5580,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (!r.result.reused && r.result.tab_id) {
                 const reqGroup = cleanThreadGroup(b.group);
                 let targetGroup = reqGroup;
-                if (!targetGroup && typeof b.caller_pane === 'string' && b.caller_pane.trim()) {
-                    const cp = svc.hub.currentSnapshot()?.panes.find(x => x.pane_id === b.caller_pane.trim());
+                const callerPane = typeof b.caller_pane === 'string' ? b.caller_pane.trim() : '';
+                if (!targetGroup && b.no_group !== true && callerPane) {
+                    const snap = svc.hub.currentSnapshot() as { panes?: { pane_id?: string; tab_id?: string }[] } | null;
+                    const cp = snap?.panes?.find(x => x.pane_id === callerPane);
                     if (cp?.tab_id) targetGroup = svc.groups.get(cp.tab_id);
                 }
                 if (targetGroup) {

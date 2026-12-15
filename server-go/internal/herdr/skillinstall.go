@@ -441,14 +441,14 @@ const LeadSkill = "---\n" +
 	"| Command | What it is for |\n" +
 	"|---|---|\n" +
 	"| `alma lead start [--goal \"…\"]` | This conversation leads. |\n" +
-	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|agy] [--computer NAME] [--cwd DIR] [--model M] [--effort E] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
+	"| `alma lead spawn [--agent alma\\|claude\\|codex\\|pi\\|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] \"<title>\" --file -` | Start a thread; the brief comes on stdin. Prints `#n` and its ref. |\n" +
 	"| `alma lead wait [#n …] [--any] [--timeout 9m]` | Block until the threads stop; prints their last replies. |\n" +
 	"| `alma lead send #n \"<text>\"` | A follow-up or a correction. |\n" +
 	"| `alma lead read #n [--limit 40]` | The thread's conversation, when its last reply is not enough. |\n" +
 	"| `alma lead status` | Every thread and its state. |\n" +
 	"| `alma lead archive #n` | Hide a thread that is finished with. |\n" +
 	"| `alma lead attach <ref>` | An existing conversation (`alma:<id>`, `herdr:<pane>`) joins this lead. |\n" +
-	"| `alma lead handoff --to claude [--computer NAME] [--cwd DIR] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
+	"| `alma lead handoff --to claude [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] \"<what to do next>\"` | Continue this conversation in another agent: it starts with a summary of this one. |\n" +
 	"| `alma herdr computers` | The user's other computers, for `--computer`. |\n" +
 	"\n" +
 	"## How to lead\n" +
@@ -466,10 +466,15 @@ const LeadSkill = "---\n" +
 	"   EOF\n" +
 	"   ```\n" +
 	"\n" +
-	"   Coding work goes to a coding agent in the project's folder (`--cwd`,\n" +
-	"   default: this conversation's project folder). Work on another machine\n" +
-	"   (its GPU, its OS, its checkout) goes there with `--computer`. Research,\n" +
-	"   writing and Alma's own tools go to an Alma chat (`--agent alma`).\n" +
+	"   Coding work goes to a coding agent in an existing project workspace\n" +
+	"   (`--workspace <name|id>`, optionally with `--cwd` for a subfolder or git\n" +
+	"   worktree; default `--cwd` is this conversation's project folder, and git\n" +
+	"   worktrees of an open workspace auto-fold into the main repo workspace).\n" +
+	"   Implicit creation of a new herdr workspace from `--cwd` is disabled by\n" +
+	"   default; pass `--new-workspace` only when intentionally opening a\n" +
+	"   brand-new project workspace. Work on another machine (its GPU, its OS,\n" +
+	"   its checkout) goes there with `--computer`. Research, writing and Alma's\n" +
+	"   own tools go to an Alma chat (`--agent alma`).\n" +
 	"3. **Run independent pieces at once**, then wait for them. In an Alma chat\n" +
 	"   give Bash `timeout: 600000` for `alma lead wait`; or end your turn —\n" +
 	"   threads that stop are reported to you in a `<lead-report>` message.\n" +

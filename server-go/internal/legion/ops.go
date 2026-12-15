@@ -199,7 +199,7 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		if s.host.StartHerdr == nil {
 			return nil, lerr(503, "herdr is not available on this computer")
 		}
-		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd}
+		hs := HerdrStart{Text: brief, Agent: cmd.Agent, Title: title, Cwd: x.Cwd, NewWorkspace: true}
 		if cmd.Model != "" {
 			hs.Args = []string{"--model", cmd.Model}
 		}
@@ -1095,6 +1095,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	if m.Agent != "alma" && x != nil {
 		sb.Set("cwd", x.Cwd)
+		sb.Set("newWorkspace", true)
 	}
 	if x != nil && x.ProjectID != nil && m.Agent == "alma" {
 		sb.Set("projectId", *x.ProjectID)

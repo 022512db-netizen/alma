@@ -125,16 +125,15 @@ func (h *legionHost) computers(ctx context.Context) ([]legion.HostComputer, erro
 	return out, nil
 }
 
-func (h *legionHost) startHerdr(ctx context.Context, b legion.HerdrStart) (string, error) {
-	hh, ok := h.lh.Herdr().(leadHerdr)
-	if !ok || !hh.EnsureOnline(ctx) {
-		return "", errors.New("herdr is not running")
-	}
+func legionHerdrStartBody(b legion.HerdrStart) *jsonx.Object {
 	body := jsonx.NewObject()
 	body.Set("text", b.Text)
 	body.Set("agent", b.Agent)
 	body.Set("title", b.Title)
 	body.Set("cwd", b.Cwd)
+	if b.NewWorkspace {
+		body.Set("new_workspace", true)
+	}
 	if b.Args != nil {
 		a := make([]any, len(b.Args))
 		for i, x := range b.Args {
@@ -142,7 +141,15 @@ func (h *legionHost) startHerdr(ctx context.Context, b legion.HerdrStart) (strin
 		}
 		body.Set("args", a)
 	}
-	return hh.Start(ctx, body)
+	return body
+}
+
+func (h *legionHost) startHerdr(ctx context.Context, b legion.HerdrStart) (string, error) {
+	hh, ok := h.lh.Herdr().(leadHerdr)
+	if !ok || !hh.EnsureOnline(ctx) {
+		return "", errors.New("herdr is not running")
+	}
+	return hh.Start(ctx, legionHerdrStartBody(b))
 }
 
 // startLead is leadApi.startLead: {ref, goal, self} from a conversation

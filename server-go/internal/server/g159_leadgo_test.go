@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -270,5 +271,41 @@ func TestG159LeadParentMetadataAndBackfill(t *testing.T) {
 	}
 	if updatedAt != "2026-01-01T00:00:00.000Z" {
 		t.Fatalf("backfill mutated updated_at to %q", updatedAt)
+	}
+}
+
+func TestG159LeadHerdrPanesPreservesWorkspaceID(t *testing.T) {
+	home, data := t.TempDir(), t.TempDir()
+	snap, err := jsonx.Parse([]byte(`{"workspaces":[{"workspace_id":"hc:w1","folder":"/code/alma"}],"panes":[{"pane_id":"hc:p1","workspace_id":"hc:w1","agent":"claude","agent_status":"idle","turn_title":"Lead"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &g136Old{snap: snap.(*jsonx.Object)}
+	rt := herdr.NewRuntime(herdr.RuntimeOptions{
+		DataDir:         data,
+		Old:             old,
+		NoCore:          true,
+		Hub:             herdr.HerdrHubOptions{Present: func(p string) bool { return p == "/x/herdr.sock" }},
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            func(...string) string { return "" },
+		ClaudeProcesses: func(context.Context) []string { return nil },
+		ClaudeDirs:      func() []string { return nil },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o herdr.SessionNamersOptions) herdr.SessionNamersOptions { return o },
+	})
+	rt.Start()
+	defer rt.Stop()
+	deadline := time.Now().Add(3 * time.Second)
+	for rt.Hub.CurrentSnapshot() == nil && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	h := leadHerdr{rt: rt}
+	panes := h.Panes()
+	if len(panes) != 1 {
+		t.Fatalf("expected 1 pane, got %+v", panes)
+	}
+	if panes[0].ID != "hc:p1" || panes[0].WorkspaceID != "hc:w1" || panes[0].Cwd != "/code/alma" {
+		t.Fatalf("unexpected pane: %+v", panes[0])
 	}
 }

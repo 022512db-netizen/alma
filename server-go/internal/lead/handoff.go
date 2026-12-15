@@ -274,6 +274,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 			cwd = d.cwd
 		}
 		workspace := trimmed(to.Val("workspace"))
+		newWorkspace := to.Val("newWorkspace") == true || to.Val("new_workspace") == true || b.Val("newWorkspace") == true || b.Val("new_workspace") == true
 		if computer != nil && cwd == "" && workspace == "" {
 			return nil, errf(400, "a folder on %s is needed (cwd)", computer.Label)
 		}
@@ -286,6 +287,12 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		}
 		if workspace != "" {
 			hb.Set("workspace", workspace)
+		}
+		if sameComputer && d.workspaceID != "" {
+			hb.Set("caller_workspace", d.workspaceID)
+		}
+		if newWorkspace {
+			hb.Set("new_workspace", true)
 		}
 		if model != "" {
 			hb.Set("args", []any{"--model", model})

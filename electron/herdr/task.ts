@@ -8,6 +8,9 @@
  * it prints names the pane, so the conversation can show a card that opens
  * that chat.
  */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { HerdrRpcError } from './client';
 import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
@@ -115,6 +118,12 @@ export interface TaskRequest {
     title?: string;
     /** The agent's own command-line arguments for a new chat (a swarm worker's --model). */
     args?: string[];
+    /** Explicitly allow creating a new Herdr workspace when no existing open workspace matches (default false). */
+    newWorkspace?: boolean;
+    /** Calling Herdr pane's workspace id/label, used to fold temp/worktree dirs into the caller's workspace. */
+    callerWorkspace?: string;
+    /** Calling Herdr pane id, used to resolve caller's workspace from snapshot when callerWorkspace is omitted. */
+    callerPane?: string;
     /** Open the tab with only a shell: a chat brought back asleep starts its agent when woken (index.ts openAsleep). */
     noAgent?: boolean;
 }
@@ -122,6 +131,128 @@ export interface TaskRequest {
 const snap = (deps: TaskDeps): Snapshot => (deps.snapshot() as Snapshot | null) ?? {};
 
 const trimSlash = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
+
+function normalizeSlash(p: string): string {
+    if (!p) return '';
+    return trimSlash(path.posix.normalize(p.replace(/\\/g, '/')));
+}
+
+function isWithinDir(p: string, base: string): boolean {
+    let np = normalizeSlash(p);
+    let nb = normalizeSlash(base);
+    if (!np || !nb) return false;
+    if (process.platform === 'win32') {
+        np = np.toLowerCase();
+        nb = nb.toLowerCase();
+    }
+    if (np === nb) return true;
+    if (nb === '/') return np.startsWith('/');
+    return np.startsWith(`${nb}/`);
+}
+
+function canonicalDir(p: string): string | null {
+    if (!p || !path.isAbsolute(p)) return null;
+    try {
+        return trimSlash(fs.realpathSync(p));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Walks upward from `cwd` looking for a linked git worktree's `.git` file.
+ * When `cwd` is inside a linked worktree, `isWorktree` is true and `mainRoot`
+ * is the main repository checkout path (null if bare or unmapped). Stops
+ * walking if it hits a `.git` directory.
+ */
+export function worktreeMainRoot(cwd: string): { mainRoot: string | null; isWorktree: boolean } {
+    if (!cwd) return { mainRoot: null, isWorktree: false };
+    let d = trimSlash(cwd);
+    for (let i = 0; i < 64; i++) {
+        const dot = path.join(d, '.git');
+        let st: fs.Stats | null = null;
+        try {
+            st = fs.statSync(dot);
+        } catch {
+            st = null;
+        }
+        if (st) {
+            if (st.isDirectory()) return { mainRoot: null, isWorktree: false };
+            if (st.isFile()) {
+                try {
+                    const m = /^gitdir:[ \t]*(.+?)[ \t\r]*$/m.exec(fs.readFileSync(dot, 'utf8'));
+                    if (!m) return { mainRoot: null, isWorktree: false };
+                    const base = !path.isAbsolute(m[1]) ? (canonicalDir(d) ?? d) : d;
+                    const gitDir = path.resolve(base, m[1]);
+                    let commonGitDir: string | null = null;
+                    try {
+                        const t = fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim();
+                        if (t) commonGitDir = path.resolve(gitDir, t);
+                    } catch {
+                        // Fall back to worktrees/<name> path shape below.
+                    }
+                    if (!commonGitDir) {
+                        const parent = path.dirname(gitDir);
+                        const grand = path.dirname(parent);
+                        if (path.basename(parent) === 'worktrees' && path.basename(grand) === '.git') {
+                            commonGitDir = grand;
+                        }
+                    }
+                    if (!commonGitDir || commonGitDir === gitDir) return { mainRoot: null, isWorktree: false };
+                    if (path.basename(commonGitDir) === '.git') {
+                        return { mainRoot: trimSlash(path.dirname(commonGitDir)), isWorktree: true };
+                    }
+                    return { mainRoot: null, isWorktree: true };
+                } catch {
+                    return { mainRoot: null, isWorktree: false };
+                }
+            }
+            return { mainRoot: null, isWorktree: false };
+        }
+        const up = path.dirname(d);
+        if (up === d) break;
+        d = up;
+    }
+    return { mainRoot: null, isWorktree: false };
+}
+
+/** Whether `cwd` is a git worktree or lives inside a temporary or Alma worktree directory. */
+export function isTempOrWorktreeDir(cwd: string, isWorktree = false): boolean {
+    if (isWorktree) return true;
+    if (!cwd) return false;
+    const raw = trimSlash(cwd);
+    const candidates = [raw];
+    const real = canonicalDir(raw);
+    if (real && real !== raw) candidates.push(real);
+
+    const bases: string[] = [];
+    const addBase = (b: string | null | undefined) => {
+        if (!b) return;
+        const t = trimSlash(b);
+        if (!t) return;
+        bases.push(t);
+        const r = canonicalDir(t);
+        if (r && r !== t) bases.push(r);
+    };
+    addBase(os.tmpdir());
+    for (const fixed of ['/tmp', '/private/tmp', '/var/folders', '/private/var/folders']) addBase(fixed);
+    const home = process.env.HOME || process.env.USERPROFILE || '';
+    if (home && home !== '~') {
+        const h = trimSlash(home);
+        addBase(`${h}/alma/worktrees`);
+        addBase(`${h}/.alma/worktrees`);
+    }
+    const envDir = process.env.ALMA_WORKTREES_DIR?.trim();
+    if (envDir) {
+        addBase(home && home !== '~' ? envDir.replace(/^~(?=\/|$)/, home) : envDir);
+    }
+    for (const c of candidates) {
+        for (const b of bases) {
+            if (isWithinDir(c, b)) return true;
+        }
+    }
+    return false;
+}
 
 /** Where a workspace's code is: its configured folder or repo, else the folder most of its panes are in. */
 function folderOf(ws: SnapWorkspace, panes: SnapPane[]): string | null {
@@ -178,16 +309,35 @@ export function findWorkspace(all: WorkspaceSummary[], query: string): Workspace
     if (!q) return undefined;
     const lower = q.toLowerCase();
     const home = process.env.HOME ?? '~';
+    const homeTrim = trimSlash(home);
     const dir = trimSlash(q.replace(/^~(?=\/|$)/, home));
-    const broad = (f: string) => f === '/' || f === trimSlash(home);
+    const broad = (f: string) => f === '/' || f === homeTrim;
     const holding = all
         .filter(w => w.folder && !broad(w.folder) && dir.startsWith(`${w.folder}/`))
         .reduce<WorkspaceSummary | undefined>((best, w) => (!best || w.folder!.length > best.folder!.length ? w : best), undefined);
+    const canonicalMatch = (): WorkspaceSummary | undefined => {
+        const realDir = canonicalDir(dir);
+        if (!realDir) return undefined;
+        const realHome = canonicalDir(home);
+        const broadReal = (f: string) => f === '/' || f === homeTrim || (realHome !== null && f === realHome);
+        let bestHolding: { w: WorkspaceSummary; len: number } | undefined;
+        for (const w of all) {
+            if (!w.folder) continue;
+            const wf = canonicalDir(w.folder);
+            if (!wf) continue;
+            if (wf === realDir) return w;
+            if (!broadReal(wf) && realDir.startsWith(`${wf}/`) && (!bestHolding || wf.length > bestHolding.len)) {
+                bestHolding = { w, len: wf.length };
+            }
+        }
+        return bestHolding?.w;
+    };
     return (
         all.find(w => w.workspace_id === q) ??
         all.find(w => w.label.toLowerCase() === lower) ??
         all.find(w => w.folder === dir) ??
         holding ??
+        canonicalMatch() ??
         (() => {
             const partial = all.filter(w => w.label.toLowerCase().includes(lower));
             return partial.length === 1 ? partial[0] : undefined;
@@ -476,7 +626,13 @@ export function coreFirst(all: WorkspaceSummary[]): WorkspaceSummary[] {
 export function homeWorkspace(snapshot: unknown, workspaceId: string | undefined, folder: string | undefined): WorkspaceSummary | undefined {
     const all = coreFirst(listWorkspaces(snapshot));
     const own = workspaceId ? all.find(w => w.workspace_id === workspaceId) : undefined;
-    return (own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own) ?? (folder ? findWorkspace(all, folder) : undefined);
+    const found = own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own;
+    if (found) return found;
+    if (!folder) return undefined;
+    const direct = findWorkspace(all, folder);
+    if (direct) return direct;
+    const { mainRoot } = worktreeMainRoot(folder);
+    return mainRoot ? findWorkspace(all, mainRoot) : undefined;
 }
 
 export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskResult> {
@@ -484,7 +640,8 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     // A new chat may open with no task: the user asked only to open a workspace or chat.
     if (!text && req.pane) throw new HerdrRpcError('bad_request', 'the task is empty');
     const agent: TaskAgent = req.agent ?? 'claude';
-    const all = coreFirst(listWorkspaces(snap(deps)));
+    const currentSnap = snap(deps);
+    const all = coreFirst(listWorkspaces(currentSnap));
 
     // Continue a chat.
     if (req.pane) {
@@ -519,11 +676,50 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     // A pane in WSL on Windows names its folder the Linux way (Discord: -。-).
     const here = (p: string) => deps.hostDir?.(p) ?? p;
     if (req.cwd && deps.isDir && !deps.isDir(here(req.cwd))) throw new HerdrRpcError('not_found', `there is no folder ${trimSlash(req.cwd)} here`);
-    const ws = req.workspace ? findWorkspace(all, req.workspace) : req.cwd ? findWorkspace(all, req.cwd) : undefined;
-    if (req.workspace && !ws && !req.cwd) {
-        throw new HerdrRpcError('not_found', `no herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\`, or pass --cwd to open one`);
+    let ws: WorkspaceSummary | undefined;
+    if (req.workspace) {
+        ws = findWorkspace(all, req.workspace);
+        if (!ws) {
+            if (!req.cwd) {
+                throw new HerdrRpcError(
+                    'not_found',
+                    `no herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\`, or pass --cwd <folder> --new-workspace to create one`
+                );
+            }
+            if (!req.newWorkspace) {
+                throw new HerdrRpcError(
+                    'not_found',
+                    `no open herdr workspace matches "${req.workspace}"; run \`alma herdr workspaces\` to see open workspaces, or pass --new-workspace to create a new workspace`
+                );
+            }
+        }
+    } else if (req.cwd) {
+        // Step A: direct match (including symlink-canonical fallback in findWorkspace).
+        ws = findWorkspace(all, req.cwd);
+        // Step B: git worktree -> main repository checkout workspace.
+        let isWorktree = false;
+        if (!ws) {
+            const wt = worktreeMainRoot(req.cwd);
+            isWorktree = wt.isWorktree;
+            if (wt.mainRoot) ws = findWorkspace(all, wt.mainRoot);
+        }
+        // Step C: temp or worktree dir -> caller's workspace (if open).
+        if (!ws && isTempOrWorktreeDir(req.cwd, isWorktree)) {
+            const callerWs =
+                req.callerWorkspace ||
+                (req.callerPane ? (currentSnap.panes ?? []).find(p => p.pane_id === req.callerPane)?.workspace_id : undefined);
+            if (callerWs) ws = findWorkspace(all, callerWs);
+        }
+        // Step D: refuse implicit workspace creation unless explicitly requested.
+        if (!ws && !req.newWorkspace) {
+            throw new HerdrRpcError(
+                'not_found',
+                `no open herdr workspace matches "${trimSlash(req.cwd)}"; run \`alma herdr workspaces\` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace`
+            );
+        }
+    } else {
+        throw new HerdrRpcError('bad_request', 'say where: --pane, --workspace or --cwd');
     }
-    if (!ws && !req.cwd) throw new HerdrRpcError('bad_request', 'say where: --pane, --workspace or --cwd');
 
     let pane: string | undefined;
     let workspaceId: string;

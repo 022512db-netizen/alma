@@ -68,6 +68,7 @@ func (s *Service) remotePanes(ctx context.Context, computerID string) map[string
 					if wo == nil {
 						continue
 					}
+					wsID := str(wo.Val("workspace_id"))
 					wsFolder := str(wo.Val("folder"))
 					cs, _ := wo.Val("chats").([]any)
 					for _, c := range cs {
@@ -80,10 +81,11 @@ func (s *Service) remotePanes(ctx context.Context, computerID string) map[string
 							cwd = wsFolder
 						}
 						chats[str(co.Val("pane_id"))] = remoteChat{
-							agent:  str(co.Val("agent")),
-							status: str(co.Val("status")),
-							title:  str(co.Val("title")),
-							cwd:    cwd,
+							workspaceID: wsID,
+							agent:       str(co.Val("agent")),
+							status:      str(co.Val("status")),
+							title:       str(co.Val("title")),
+							cwd:         cwd,
 						}
 					}
 				}

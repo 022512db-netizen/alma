@@ -12,7 +12,10 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	stdpath "path"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -349,11 +352,176 @@ func hereDir(p string) string {
 	return p
 }
 
-var tildeRe = regexp.MustCompile(`^~(/|$)`)
+var (
+	tildeRe      = regexp.MustCompile(`^~(/|$)`)
+	gitdirLineRe = regexp.MustCompile(`(?m)^gitdir:[ \t]*(.+?)[ \t\r]*$`)
+)
+
+func resolveFSPath(base, p string) string {
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(base, p)
+	}
+	return filepath.Clean(p)
+}
+
+func canonicalDir(p string) string {
+	if p == "" || !filepath.IsAbs(p) {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return ""
+	}
+	return trimSlash(real)
+}
+
+// worktreeMainRoot walks upward from cwd looking for a linked git worktree's
+// .git file. When cwd is inside a linked worktree, isWorktree is true and
+// mainRoot is the main repository checkout path ("" if bare or unmapped).
+// Stops walking if it hits a .git directory.
+func worktreeMainRoot(cwd string) (mainRoot string, isWorktree bool) {
+	if cwd == "" {
+		return "", false
+	}
+	d := trimSlash(cwd)
+	for i := 0; i < 64; i++ {
+		dot := filepath.Join(d, ".git")
+		st, err := os.Stat(dot)
+		if err == nil {
+			if st.IsDir() {
+				return "", false
+			}
+			if st.Mode().IsRegular() {
+				raw, err := os.ReadFile(dot)
+				if err != nil {
+					return "", false
+				}
+				m := gitdirLineRe.FindStringSubmatch(string(raw))
+				if m == nil {
+					return "", false
+				}
+				base := d
+				if !filepath.IsAbs(m[1]) {
+					if real := canonicalDir(d); real != "" {
+						base = real
+					}
+				}
+				gitDir := resolveFSPath(base, m[1])
+				commonGitDir := ""
+				if c, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+					if t := jsTrim(string(c)); t != "" {
+						commonGitDir = resolveFSPath(gitDir, t)
+					}
+				}
+				if commonGitDir == "" {
+					parent := filepath.Dir(gitDir)
+					grand := filepath.Dir(parent)
+					if filepath.Base(parent) == "worktrees" && filepath.Base(grand) == ".git" {
+						commonGitDir = grand
+					}
+				}
+				if commonGitDir == "" || commonGitDir == gitDir {
+					return "", false
+				}
+				if filepath.Base(commonGitDir) == ".git" {
+					return trimSlash(filepath.Dir(commonGitDir)), true
+				}
+				return "", true
+			}
+			return "", false
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			break
+		}
+		d = up
+	}
+	return "", false
+}
+
+func normalizeSlash(p string) string {
+	if p == "" {
+		return ""
+	}
+	return trimSlash(stdpath.Clean(strings.ReplaceAll(p, `\`, "/")))
+}
+
+func isWithinDir(p, base string) bool {
+	p = normalizeSlash(p)
+	base = normalizeSlash(base)
+	if p == "" || base == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		p = strings.ToLower(p)
+		base = strings.ToLower(base)
+	}
+	if p == base {
+		return true
+	}
+	if base == "/" {
+		return strings.HasPrefix(p, "/")
+	}
+	return strings.HasPrefix(p, base+"/")
+}
+
+// isTempOrWorktreeDir reports whether cwd is a git worktree or lives inside a
+// temporary or Alma worktree directory (checked raw and symlink-resolved).
+func isTempOrWorktreeDir(cwd string, isWorktree bool) bool {
+	if isWorktree {
+		return true
+	}
+	if cwd == "" {
+		return false
+	}
+	raw := trimSlash(cwd)
+	candidates := []string{raw}
+	if real := canonicalDir(raw); real != "" && real != raw {
+		candidates = append(candidates, real)
+	}
+	var bases []string
+	addBase := func(b string) {
+		b = trimSlash(b)
+		if b == "" {
+			return
+		}
+		bases = append(bases, b)
+		if real := canonicalDir(b); real != "" && real != b {
+			bases = append(bases, real)
+		}
+	}
+	addBase(os.TempDir())
+	for _, fixed := range []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders"} {
+		addBase(fixed)
+	}
+	home, _ := lookupHome()
+	if home == "" {
+		home = os.Getenv("USERPROFILE")
+	}
+	if home != "" && home != "~" {
+		h := trimSlash(home)
+		addBase(h + "/alma/worktrees")
+		addBase(h + "/.alma/worktrees")
+	}
+	if envDir := jsTrim(os.Getenv("ALMA_WORKTREES_DIR")); envDir != "" {
+		if tildeRe.MatchString(envDir) && home != "" && home != "~" {
+			envDir = home + envDir[1:]
+		}
+		addBase(envDir)
+	}
+	for _, c := range candidates {
+		for _, b := range bases {
+			if isWithinDir(c, b) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // findWorkspace is a workspace by id, then label, then the folder its code
-// is in (or the deepest one holding it, never home or /), then the only
-// label containing the query.
+// is in (or the deepest one holding it, never home or /, with symlink-canonical
+// fallback when paths exist on disk), then the only label containing the query.
 // ok is false when the port can't tell what JavaScript would find.
 func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, bool) {
 	q := jsTrim(query)
@@ -399,10 +567,11 @@ func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, boo
 	}
 	// The deepest folder holding it; home and / hold everything, so they
 	// only match themselves.
+	homeTrim := trimSlash(home)
 	holding := -1
 	for i := range all {
 		f := all[i].folder
-		if f == "" || f == "/" || f == trimSlash(home) || !strings.HasPrefix(dir, f+"/") {
+		if f == "" || f == "/" || f == homeTrim || !strings.HasPrefix(dir, f+"/") {
 			continue
 		}
 		if holding < 0 || len(f) > len(all[holding].folder) {
@@ -411,6 +580,35 @@ func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, boo
 	}
 	if holding >= 0 {
 		return &all[holding], true
+	}
+	// Symlink-canonical fallback (e.g. /var vs /private/var, /tmp vs /private/tmp)
+	// when the query and workspace folders exist on disk.
+	if realDir := canonicalDir(dir); realDir != "" {
+		realHome := canonicalDir(home)
+		canonicalHolding := -1
+		canonicalHoldingLen := -1
+		for i := range all {
+			if all[i].folder == "" {
+				continue
+			}
+			wf := canonicalDir(all[i].folder)
+			if wf == "" {
+				continue
+			}
+			if wf == realDir {
+				return &all[i], true
+			}
+			if wf == "/" || wf == homeTrim || (realHome != "" && wf == realHome) || !strings.HasPrefix(realDir, wf+"/") {
+				continue
+			}
+			if canonicalHolding < 0 || len(wf) > canonicalHoldingLen {
+				canonicalHolding = i
+				canonicalHoldingLen = len(wf)
+			}
+		}
+		if canonicalHolding >= 0 {
+			return &all[canonicalHolding], true
+		}
 	}
 	var partial []int
 	for i := range all {
@@ -453,6 +651,14 @@ type taskRequest struct {
 	title                       string
 	// args are the agent's command-line arguments (nil: none).
 	args []string
+	// newWorkspace allows creating a new Herdr workspace when no existing
+	// open workspace matches; default false (Plan B no-implicit-create guard).
+	newWorkspace bool
+	// callerWorkspace / callerPane identify the calling Herdr pane's workspace
+	// so temp/worktree directories can fold into it rather than fail or create
+	// a stray workspace.
+	callerWorkspace string
+	callerPane      string
 	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
@@ -884,19 +1090,60 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	}
 
 	var ws *workspaceSummary
-	switch {
-	case req.workspace != "":
+	if req.workspace != "" {
 		ws, ok = findWorkspace(all, req.workspace)
-	case req.cwd != "":
+		if !ok {
+			return nil, errHubDefer
+		}
+		if ws == nil {
+			if req.cwd == "" {
+				return nil, rpcErr("not_found", "no herdr workspace matches \""+req.workspace+"\"; run `alma herdr workspaces`, or pass --cwd <folder> --new-workspace to create one")
+			}
+			if !req.newWorkspace {
+				return nil, rpcErr("not_found", "no open herdr workspace matches \""+req.workspace+"\"; run `alma herdr workspaces` to see open workspaces, or pass --new-workspace to create a new workspace")
+			}
+		}
+	} else if req.cwd != "" {
+		// Step A: direct match (including symlink-canonical fallback in findWorkspace).
 		ws, ok = findWorkspace(all, req.cwd)
-	}
-	if !ok {
-		return nil, errHubDefer
-	}
-	if req.workspace != "" && ws == nil && req.cwd == "" {
-		return nil, rpcErr("not_found", "no herdr workspace matches \""+req.workspace+"\"; run `alma herdr workspaces`, or pass --cwd to open one")
-	}
-	if ws == nil && req.cwd == "" {
+		if !ok {
+			return nil, errHubDefer
+		}
+		// Step B: git worktree -> main repository checkout workspace.
+		var isWorktree bool
+		if ws == nil {
+			var mainRoot string
+			mainRoot, isWorktree = worktreeMainRoot(req.cwd)
+			if mainRoot != "" {
+				ws, ok = findWorkspace(all, mainRoot)
+				if !ok {
+					return nil, errHubDefer
+				}
+			}
+		}
+		// Step C: temp or worktree dir -> caller's workspace (if open).
+		if ws == nil && isTempOrWorktreeDir(req.cwd, isWorktree) {
+			callerWs := req.callerWorkspace
+			if callerWs == "" && req.callerPane != "" {
+				for j := range snap.panes {
+					if snap.panes[j].id == req.callerPane {
+						callerWs = snap.panes[j].workspace
+						break
+					}
+				}
+			}
+			if callerWs != "" {
+				ws, ok = findWorkspace(all, callerWs)
+				if !ok {
+					return nil, errHubDefer
+				}
+			}
+		}
+		// Step D: refuse implicit workspace creation unless explicitly requested.
+		if ws == nil && !req.newWorkspace {
+			return nil, rpcErr("not_found", "no open herdr workspace matches \""+trimSlash(req.cwd)+"\"; run `alma herdr workspaces` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace")
+		}
+	} else {
 		return nil, rpcErr("bad_request", "say where: --pane, --workspace or --cwd")
 	}
 
@@ -1294,7 +1541,17 @@ func homeWorkspace(s *herdrSnap, workspaceID, folder string) (*workspaceSummary,
 		}
 	}
 	if found == nil && folder != "" {
-		return findWorkspace(all, folder)
+		var ok bool
+		if found, ok = findWorkspace(all, folder); !ok {
+			return nil, false
+		}
+		if found == nil {
+			if mainRoot, _ := worktreeMainRoot(folder); mainRoot != "" {
+				if found, ok = findWorkspace(all, mainRoot); !ok {
+					return nil, false
+				}
+			}
+		}
 	}
 	return found, true
 }

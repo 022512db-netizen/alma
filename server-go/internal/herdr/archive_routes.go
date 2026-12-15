@@ -358,11 +358,12 @@ func (s *Service) archiveReopen(w http.ResponseWriter, r *http.Request, body []b
 	title, _ := chat.Val("tab").(string)
 	session, _ := chat.Val("session").(string)
 	result, err := h.sendTask(taskRequest{
-		workspace: workspace,
-		cwd:       where,
-		agent:     agent,
-		title:     title,
-		args:      resumeArgs(agent, flags, session),
+		workspace:    workspace,
+		cwd:          where,
+		agent:        agent,
+		title:        title,
+		args:         resumeArgs(agent, flags, session),
+		newWorkspace: true,
 	})
 	if err != nil {
 		return runtimeFailed(w, r, err)

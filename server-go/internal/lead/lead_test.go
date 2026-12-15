@@ -295,14 +295,14 @@ func (f *fake) Remote(_ context.Context, _, method, p string, body any) (int, an
 func (f *fake) InstalledAgents(context.Context) ([]string, error) {
 	return []string{"claude", "codex"}, nil
 }
-func (f *fake) DefaultAgent(context.Context) string               { return "claude" }
+func (f *fake) DefaultAgent(context.Context) string { return "claude" }
 func (f *fake) Summarize(ctx context.Context, transcript string) (string, error) {
 	if f.summarizeFn != nil {
 		return f.summarizeFn(ctx, transcript)
 	}
 	return "SUMMARY", nil
 }
-func (f *fake) Changed([]string)                                  {}
+func (f *fake) Changed([]string) {}
 
 func (f *fake) setPane(i int, status string) {
 	f.mu.Lock()
@@ -1072,5 +1072,58 @@ func TestHandoffStopsOnCanceledContext(t *testing.T) {
 	}
 	if len(r.f.starts()) != 0 {
 		t.Fatalf("canceled handoff must not start a target agent, got %d start(s)", len(r.f.starts()))
+	}
+}
+
+func TestSpawnAndHandoffForwardCallerWorkspaceAndNewWorkspace(t *testing.T) {
+	r := newRig(t)
+	r.f.panes = append(r.f.panes, Pane{
+		ID:          "hc:p10",
+		WorkspaceID: "hc:w2",
+		Agent:       "claude",
+		AgentStatus: "idle",
+		TurnTitle:   "Lead Chat",
+		Cwd:         "/Users/me/code/alma",
+	})
+
+	// 1. Same-computer spawn from a herdr pane forwards caller_workspace, and omits new_workspace by default.
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"herdr:hc:p10","agent":"codex","cwd":"/tmp/wt-1","title":"WT 1","brief":"work"}`)))
+	s0 := r.f.starts()[0]
+	if s0.Val("caller_workspace") != "hc:w2" {
+		t.Fatalf("expected caller_workspace hc:w2, got %s", jsonx.MarshalString(s0))
+	}
+	if s0.Has("new_workspace") {
+		t.Fatalf("expected no new_workspace by default, got %s", jsonx.MarshalString(s0))
+	}
+
+	// 2. Explicit newWorkspace:true forwards new_workspace:true.
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"herdr:hc:p10","agent":"codex","cwd":"/Users/me/new-proj","newWorkspace":true,"title":"New","brief":"work"}`)))
+	s1 := r.f.starts()[1]
+	if s1.Val("new_workspace") != true || s1.Val("caller_workspace") != "hc:w2" {
+		t.Fatalf("expected new_workspace:true and caller_workspace:hc:w2, got %s", jsonx.MarshalString(s1))
+	}
+
+	// 3. Cross-computer spawn does NOT forward local caller_workspace.
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"herdr:hc:p10","agent":"codex","computer":"mac1","cwd":"/Users/me/code/alma","new_workspace":true,"title":"Remote","brief":"work"}`)))
+	r0 := r.f.sentRemote[0]
+	if r0.Has("caller_workspace") {
+		t.Fatalf("must not forward local caller_workspace across computers: %s", jsonx.MarshalString(r0))
+	}
+	if r0.Val("new_workspace") != true {
+		t.Fatalf("expected new_workspace:true on remote spawn: %s", jsonx.MarshalString(r0))
+	}
+
+	// 4. Same-computer handoff forwards caller_workspace, workspace, and new_workspace when set.
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:hc:p10","to":{"agent":"codex","workspace":"alma","cwd":"/tmp/wt-2","newWorkspace":true},"note":"continue"}`)))
+	s2 := r.f.starts()[2]
+	if s2.Val("caller_workspace") != "hc:w2" || s2.Val("workspace") != "alma" || s2.Val("new_workspace") != true {
+		t.Fatalf("unexpected handoff body: %s", jsonx.MarshalString(s2))
+	}
+
+	// 5. Cross-computer handoff does NOT forward local caller_workspace.
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"herdr:hc:p10","to":{"agent":"codex","computer":"mac1","cwd":"/Users/me/code/alma"},"note":"continue"}`)))
+	r1 := r.f.sentRemote[1]
+	if r1.Has("caller_workspace") {
+		t.Fatalf("must not forward local caller_workspace on cross-computer handoff: %s", jsonx.MarshalString(r1))
 	}
 }

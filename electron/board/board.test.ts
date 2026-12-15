@@ -136,7 +136,7 @@ describe('BoardService', () => {
         const card = (await svc.addCard(b.id, { title: 'Fix login', body: 'Make it 30s.' })).card;
         const { card: moved, error } = await svc.updateCard(card.id, { column: 'doing' });
         expect(error).toBeUndefined();
-        expect(herdr.started[0]).toMatchObject({ workspace: 'alma', agent: 'codex', title: 'Fix login' });
+        expect(herdr.started[0]).toMatchObject({ workspace: 'alma', agent: 'codex', title: 'Fix login', new_workspace: true });
         expect(userPart(herdr.started[0].text)).toBe('Fix login\n\nMake it 30s.');
         expect(herdr.started[0].text).toContain(`card ${card.id} "Fix login" on the board "Alma" (${b.id}); when this chat started, the card stood in In progress`);
         // The personal agent following it is told the task, not the chat's board context.
@@ -178,6 +178,7 @@ describe('BoardService', () => {
         herdr.panes.push({ pane_id: 'w1:p9', agent: 'claude', agent_status: 'idle' });
         await svc.runCard(card.id, { pane: 'w1:p9' });
         expect(herdr.started[0].args).toBeUndefined();
+        expect(herdr.started[0].new_workspace).toBeUndefined();
         expect(herdr.started[0].text).not.toContain('model opus');
     });
 

@@ -1232,6 +1232,7 @@ export class BoardService {
                     pane: opts.pane,
                     workspace: opts.pane ? undefined : workspace,
                     cwd: opts.pane ? undefined : cwd,
+                    ...(opts.pane ? {} : { new_workspace: true }),
                     agent,
                     ...(model ? { args: ['--model', model] } : {}),
                     title: clip(card.title, 60),

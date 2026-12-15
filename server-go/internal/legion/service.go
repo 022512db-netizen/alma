@@ -48,6 +48,7 @@ type Project struct {
 type HerdrStart struct {
 	Text, Agent, Title, Cwd string
 	Args                    []string
+	NewWorkspace            bool
 }
 
 // LeadChild is one of a lead's threads, as LeadService.status tells.

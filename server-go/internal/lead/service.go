@@ -76,7 +76,7 @@ type AlmaStatus struct {
 
 // Pane is a herdr chat in the snapshot; "" fields are null.
 type Pane struct {
-	ID, Agent, AgentStatus, TurnTitle, Cwd string
+	ID, WorkspaceID, Agent, AgentStatus, TurnTitle, Cwd string
 }
 
 // ComputerState is another computer as computers.ts lists it.
@@ -279,7 +279,7 @@ func (o *orderedStrings) del(k string) {
 }
 
 type remoteChat struct {
-	agent, status, title, cwd string
+	workspaceID, agent, status, title, cwd string
 }
 
 type remoteCache struct {
@@ -625,7 +625,7 @@ func (s *Service) snapPanes() map[string]*Pane {
 }
 
 type desc struct {
-	title, agent, cwd, projectID string
+	title, agent, cwd, workspaceID, projectID string
 }
 
 // describe is a conversation's title, agent and folder, as well as can be
@@ -654,7 +654,7 @@ func (s *Service) describe(ctx context.Context, p *Ref) desc {
 				if title == "" {
 					title = AgentLabel(agent)
 				}
-				return desc{title: title, agent: agent, cwd: chat.cwd}
+				return desc{title: title, agent: agent, cwd: chat.cwd, workspaceID: chat.workspaceID}
 			}
 		}
 		return desc{title: "Chat", agent: "claude"}
@@ -670,6 +670,7 @@ func (s *Service) describe(ctx context.Context, p *Ref) desc {
 			d.title = pane.TurnTitle
 		}
 		d.cwd = pane.Cwd
+		d.workspaceID = pane.WorkspaceID
 	}
 	return d
 }
@@ -1398,6 +1399,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if where == "" && workspace == "" && (sameComputer || fromCompID == "") {
 		where = leadDesc.cwd
 	}
+	newWorkspace := b.Val("newWorkspace") == true || b.Val("new_workspace") == true
 	body := jsonx.NewObject()
 	body.Set("text", text)
 	body.Set("agent", agent)
@@ -1407,6 +1409,12 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	}
 	if workspace != "" {
 		body.Set("workspace", workspace)
+	}
+	if sameComputer && leadDesc.workspaceID != "" {
+		body.Set("caller_workspace", leadDesc.workspaceID)
+	}
+	if newWorkspace {
+		body.Set("new_workspace", true)
 	}
 	if model != "" {
 		body.Set("args", []any{"--model", model})

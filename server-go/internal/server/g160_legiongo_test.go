@@ -264,3 +264,29 @@ func TestG160LegionNodeSource(t *testing.T) {
 		t.Fatal("Node builds a LegionService under ALMA_GO_LEGION=1")
 	}
 }
+
+func TestG160LegionHerdrStartBody(t *testing.T) {
+	withNew := legionHerdrStartBody(legion.HerdrStart{
+		Text:         "go",
+		Agent:        "claude",
+		Title:        "Commander",
+		Cwd:          "/code/app",
+		Args:         []string{"--model", "opus"},
+		NewWorkspace: true,
+	})
+	if withNew.Val("new_workspace") != true {
+		t.Fatalf("expected new_workspace=true, got %v", withNew.Val("new_workspace"))
+	}
+	if withNew.Val("cwd") != "/code/app" || withNew.Val("agent") != "claude" {
+		t.Fatalf("unexpected body: %s", jsonx.MarshalString(withNew))
+	}
+	withoutNew := legionHerdrStartBody(legion.HerdrStart{
+		Text:  "go",
+		Agent: "claude",
+		Title: "Commander",
+		Cwd:   "/code/app",
+	})
+	if withoutNew.Has("new_workspace") {
+		t.Fatalf("expected new_workspace omitted when false, got %v", withoutNew.Val("new_workspace"))
+	}
+}

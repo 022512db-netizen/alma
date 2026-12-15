@@ -106,7 +106,7 @@ export interface LegionHost {
     createThread(title: string, opts: { projectId?: string; model?: string }): string;
     sendAlma(threadId: string, text: string, opts?: { model?: string }): Promise<{ status: number; body: unknown }>;
     /** Opens a herdr chat here with `text`; its pane id. */
-    startHerdr?(body: { text: string; agent: string; title: string; cwd: string; args?: string[] }): Promise<string>;
+    startHerdr?(body: { text: string; agent: string; title: string; cwd: string; args?: string[]; new_workspace?: boolean }): Promise<string>;
     /** Lead mode on for a conversation (LeadService.startLead). */
     startLead(b: { ref: string; goal: string; title?: string; self?: boolean }): { ref: string; title: string };
     changed?(): void;
@@ -691,7 +691,7 @@ export class LegionService {
             this.host.startLead({ ref: lead, goal: task, title });
         } else {
             if (!this.host.startHerdr) throw new LegionError(503, 'herdr is not available on this computer');
-            const pane = await this.host.startHerdr({ text: brief, agent: cmd.agent, title, cwd: s.cwd, ...(cmd.model ? { args: ['--model', cmd.model] } : {}) });
+            const pane = await this.host.startHerdr({ text: brief, agent: cmd.agent, title, cwd: s.cwd, new_workspace: true, ...(cmd.model ? { args: ['--model', cmd.model] } : {}) });
             lead = `herdr:${pane}`;
             this.host.startLead({ ref: lead, goal: task, title });
         }
@@ -1150,7 +1150,7 @@ export class LegionService {
             agent: m.agent,
             ...(m.model ? { model: m.model } : {}),
             ...(m.base && m.agent !== 'alma' ? { computer: m.base } : {}),
-            ...(m.agent !== 'alma' && s ? { cwd: s.cwd } : {}),
+            ...(m.agent !== 'alma' && s ? { cwd: s.cwd, newWorkspace: true } : {}),
             ...(s?.projectId && m.agent === 'alma' ? { projectId: s.projectId } : {}),
         });
         m.ref = child.ref;

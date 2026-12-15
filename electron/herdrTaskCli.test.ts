@@ -158,3 +158,107 @@ describe('alma herdr card prints the card line of a busy chat', () => {
         expect(err.stderr).toContain('(busy)');
     });
 });
+
+describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
+    let server: Server;
+    let base: string;
+    const seen: { method: string; url: string; body: Record<string, unknown> }[] = [];
+    beforeAll(async () => {
+        server = createServer(async (req, res) => {
+            const chunks: Buffer[] = [];
+            for await (const c of req) chunks.push(c as Buffer);
+            const raw = Buffer.concat(chunks).toString('utf8');
+            const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+            seen.push({ method: req.method ?? '', url: req.url ?? '', body });
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url === '/api/lead/spawn') {
+                return res.end(JSON.stringify({ n: 1, title: body.title, agent: body.agent ?? 'codex', ref: 'herdr:w2:p9' }));
+            }
+            if (req.url === '/api/lead/handoff') {
+                return res.end(JSON.stringify({ target: { title: 'Handoff', agent: 'codex', ref: 'herdr:w2:p10' } }));
+            }
+            res.end(
+                JSON.stringify({
+                    result: { pane_id: 'w2:p22', agent: 'claude', workspace: 'alma', reused: false, cwd: body.cwd ?? '/tmp/alma' },
+                    line: 'Herdr chat started: w2:p22 [claude] in "alma"',
+                    followed: false,
+                })
+            );
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    });
+    afterAll(async () => {
+        await new Promise<void>(resolve => server.close(() => resolve()));
+    });
+
+    it('sends new_workspace:true and preserves caller_pane + no_group:true on alma herdr new', async () => {
+        seen.length = 0;
+        await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/brand-new', '--new-workspace', 'start'], {
+            env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: '' },
+        });
+        expect(seen[0]).toMatchObject({
+            method: 'POST',
+            url: '/api/herdr/task',
+            body: { cwd: '/tmp/brand-new', new_workspace: true, text: 'start' },
+        });
+
+        seen.length = 0;
+        await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/wt', '--no-group', 'work'], {
+            env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'w2:p1' },
+        });
+        expect(seen[0]).toMatchObject({
+            method: 'POST',
+            url: '/api/herdr/task',
+            body: { cwd: '/tmp/wt', caller_pane: 'w2:p1', no_group: true, text: 'work' },
+        });
+        expect(seen[0].body).not.toHaveProperty('new_workspace');
+    });
+
+    it('sends workspace and newWorkspace:true on alma lead spawn and alma lead handoff', async () => {
+        seen.length = 0;
+        await run(
+            process.execPath,
+            [path.resolve('bin/alma'), 'lead', 'spawn', '--agent', 'codex', '--workspace', 'alma', '--cwd', '/tmp/wt', '--new-workspace', 'Fix bug', 'Do the fix'],
+            {
+                env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'w2:p1' },
+            }
+        );
+        expect(seen[0]).toMatchObject({
+            method: 'POST',
+            url: '/api/lead/spawn',
+            body: {
+                lead: 'herdr:w2:p1',
+                agent: 'codex',
+                workspace: 'alma',
+                cwd: path.resolve('/tmp/wt'),
+                newWorkspace: true,
+                title: 'Fix bug',
+                brief: 'Do the fix',
+            },
+        });
+
+        seen.length = 0;
+        await run(
+            process.execPath,
+            [path.resolve('bin/alma'), 'lead', 'handoff', '--to', 'codex', '--workspace', 'alma', '--cwd', '/tmp/wt', '--new-workspace', 'Take over'],
+            {
+                env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'w2:p1' },
+            }
+        );
+        expect(seen[0]).toMatchObject({
+            method: 'POST',
+            url: '/api/lead/handoff',
+            body: {
+                from: 'herdr:w2:p1',
+                to: {
+                    agent: 'codex',
+                    workspace: 'alma',
+                    cwd: path.resolve('/tmp/wt'),
+                    newWorkspace: true,
+                },
+                note: 'Take over',
+            },
+        });
+    });
+});

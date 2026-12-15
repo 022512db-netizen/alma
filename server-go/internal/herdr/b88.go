@@ -606,14 +606,17 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 		s.markSpawned(result.pane)
 	}
 	// Put a newly opened tab in the requested group, or inherit the caller
-	// pane's group so a captain spawning workers groups them automatically.
+	// pane's group so a captain spawning workers groups them automatically
+	// (unless the caller opted out with no_group).
 	if !result.reused && result.tabID != nil && *result.tabID != "" && s.GroupsChanged != nil {
 		if g, ok := parseThreadGroupObj(b.Val("group")); ok {
 			s.setTabGroup(*result.tabID, &g)
-		} else if caller := trimmedStr(b.Val("caller_pane")); caller != "" {
-			if callerTab := s.tabIDForPane(caller); callerTab != "" {
-				if cg, ok := s.tabGroupOf(callerTab); ok {
-					s.setTabGroup(*result.tabID, &cg)
+		} else if b.Val("no_group") != true {
+			if caller := trimmedStr(b.Val("caller_pane")); caller != "" {
+				if callerTab := s.tabIDForPane(caller); callerTab != "" {
+					if cg, ok := s.tabGroupOf(callerTab); ok {
+						s.setTabGroup(*result.tabID, &cg)
+					}
 				}
 			}
 		}
@@ -659,14 +662,26 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	if agent == "" {
 		agent = s.defaultAgent(h.ctx)
 	}
+	callerWorkspace := trimmedStr(b.Val("caller_workspace"))
+	if callerWorkspace == "" {
+		callerWorkspace = trimmedStr(b.Val("callerWorkspace"))
+	}
+	callerPane := trimmedStr(b.Val("caller_pane"))
+	if callerPane == "" {
+		callerPane = trimmedStr(b.Val("callerPane"))
+	}
+	newWorkspace := b.Val("new_workspace") == true || b.Val("newWorkspace") == true
 	result, err = h.sendTask(taskRequest{
-		text:      text,
-		pane:      trimmedStr(b.Val("pane")),
-		workspace: trimmedStr(b.Val("workspace")),
-		cwd:       trimmedStr(b.Val("cwd")),
-		agent:     agent,
-		title:     trimmedStr(b.Val("title")),
-		args:      taskArgs(b.Val("args")),
+		text:            text,
+		pane:            trimmedStr(b.Val("pane")),
+		workspace:       trimmedStr(b.Val("workspace")),
+		cwd:             trimmedStr(b.Val("cwd")),
+		agent:           agent,
+		title:           trimmedStr(b.Val("title")),
+		args:            taskArgs(b.Val("args")),
+		newWorkspace:    newWorkspace,
+		callerWorkspace: callerWorkspace,
+		callerPane:      callerPane,
 	})
 	if err != nil {
 		return nil, nil, err

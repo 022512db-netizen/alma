@@ -31,7 +31,7 @@ alma herdr workspaces          # id, "label", folder, how many chats it has and 
 alma herdr chats <workspace>   # its chats: pane id, agent, status, tab — what each was last doing
 ```
 
-Match the project the user named (or the one the conversation is about) to a workspace by its label or folder. If none fits, ask which project they mean. If they named a folder that has no workspace yet, open one there with `--cwd` (step 2).
+Match the project the user named (or the one the conversation is about) to a workspace by its label or folder. If none fits, ask which project they mean. Only if they named a folder that intentionally needs a brand-new workspace, open one there with `--cwd <folder> --new-workspace` (step 2).
 
 ## 2. Continue a chat or open a new one
 
@@ -45,10 +45,12 @@ Otherwise open a new chat. That is the usual case for a new task:
 
 ```bash
 alma herdr new --workspace alma --title "Fix login timeout" "The login form on the desktop app times out after 5s on slow networks. Find where the timeout is set, make it 30s, and add a test. Commit when the tests pass."
-alma herdr new --cwd ~/code/blog --title "RSS feed" "Add an RSS feed at /feed.xml …"   # no workspace for this folder yet: opens one
+alma herdr new --workspace alma --cwd ~/alma/worktrees/alma/fix-login --title "Fix login" "…"   # open a tab in an existing workspace at a worktree
+alma herdr new --cwd ~/code/blog --new-workspace --title "RSS feed" "Add an RSS feed at /feed.xml …"   # intentionally open a brand-new workspace
 ```
 
-- When the user only asks to open a workspace or a chat for a project, with no task yet, leave the task out: `alma herdr new --cwd ~/code/LightHub --title LightHub` opens it with the agent waiting for the user. Find the folder first if they named only the project (`alma herdr workspaces`, then `ls ~`, `ls ~/code`…, or ask).
+- When opening a tab in an existing project (including a git worktree), pass `--workspace <name|id>` (and optionally `--cwd <worktree-dir>`). Git worktrees of an open workspace also auto-fold into the main repo workspace. Implicit creation of a new herdr workspace from `--cwd` is disabled by default; pass `--new-workspace` only when intentionally opening a brand-new project workspace.
+- When the user only asks to open a workspace or a chat for a project, with no task yet, leave the task out: `alma herdr new --cwd ~/code/LightHub --new-workspace --title LightHub` opens a new workspace with the agent waiting for the user (omit `--new-workspace` when the workspace is already open). Find the folder first if they named only the project (`alma herdr workspaces`, then `ls ~`, `ls ~/code`…, or ask).
 - Leave `--agent` out: a new chat opens the coding agent the user picked in Alma's settings; when none is picked, Claude Code, or the agent this computer has (Codex, pi or agy) when it has no Claude Code. Don't add `--agent claude` on your own: the user may not have it. Add `--agent <kind>` only when the user asked for a specific agent for this task: claude, codex, pi, omp, amp, opencode, devin, agy or grok (the ones herdr's New Tab menu offers).
 - Leave `--model` out too: the agent starts on its own default. Add `--model <name>` (passed to the agent as its `--model`, e.g. `opus`, `gpt-5.5`) only when the user named a model for this chat. A chat that is already open keeps its model; `send` takes no `--model`.
 - Write the task so it stands on its own. The agent there does not see this conversation. Say what to change, where if you know, the constraints the user gave, and what "done" looks like (tests pass, committed, a PR opened…). Keep the user's own words where they are precise.
@@ -91,7 +93,7 @@ herdr also runs on the user's other computers that Alma knows (the ones in the a
 alma herdr computers                                  # id, "name", connected or not
 alma herdr workspaces --computer "Home PC"            # its workspaces and folders, not this computer's
 alma herdr new --computer "Home PC" --workspace game --title "Bake lightmaps" "…"
-alma herdr new --computer "Home PC" --cwd '~/code/game' "…"
+alma herdr new --computer "Home PC" --cwd '~/code/game' --new-workspace "…"
 ```
 
 - Add `--computer <name>` to every command for that chat (`chats`, `new`, `send`, `card`, `answer`, `close`); `~` in `--cwd` is that computer's home; a name, a unique part of one, or the id. Without it you are on this computer, where pane ids mean other chats.
@@ -120,7 +122,7 @@ A new chat in a folder its agent hasn't opened before stops on a "Do you trust t
 alma herdr close --pane w2:p31
 ```
 
-Closes the chat's tab. When `alma herdr new` opened the workspace itself (`--cwd` had none) and no other chat is left in it, the workspace closes too; a workspace the user already had stays open. Close only chats you opened for a task that is over, or that the user asked to close.
+Closes the chat's tab. When `alma herdr new --new-workspace` opened the workspace itself and no other chat is left in it, the workspace closes too; a workspace the user already had stays open. Close only chats you opened for a task that is over, or that the user asked to close.
 
 You don't need to close chats to free memory. A chat `alma herdr new` opened with a task quits its agent by itself about 10 minutes after it last moved, once nobody follows it (you never did, or you ran `alma herdr follow --pane <pane> --stop`): the tab stays with its conversation, and the next `send` starts the agent again on the same session. So when a followed task is over, stop following it; don't leave a finished chat followed.
 

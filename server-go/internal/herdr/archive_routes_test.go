@@ -217,6 +217,7 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 		"const where = chat.cwd || chat.folder || undefined;\n            const ws = homeWorkspace(svc.hub.currentSnapshot(), chat.workspace_id, where);",
 		"workspace: ws?.workspace_id ?? (chat.workspace || undefined),",
 		"args: resumeArgs(chat.agent, chat.args, chat.session),",
+		"newWorkspace: true,",
 		"if (isPastId(chat.id)) svc.notePastReopened(chat);\n            else svc.archive.remove(chat.id);\n            svc.archiveChanged();\n            svc.used(result.pane_id);",
 		"res.json({ ok: true, id: chat.id, pane_id: result.pane_id, tab_id: result.tab_id, workspace_id: result.workspace_id, workspace: result.workspace });",
 		"res.json({ panes: svc.sleep.list().filter(p => p.asleep) });",
@@ -229,8 +230,8 @@ func TestArchiveRoutesMirrorNode(t *testing.T) {
 	}
 	task := readNodeSource(t, "task.ts")
 	for _, line := range []string{
-		"return (own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own) ?? (folder ? findWorkspace(all, folder) : undefined);",
-		"const all = coreFirst(listWorkspaces(snap(deps)));",
+		"const found = own && !isCoreId(own.workspace_id) ? findWorkspace(all, own.label) : own;",
+		"const all = coreFirst(listWorkspaces(currentSnap));",
 		"...(args?.length ? { args } : {})",
 		"/^[\\w./:=@-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\\\''`)}'`",
 	} {

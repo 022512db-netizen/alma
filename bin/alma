@@ -1039,7 +1039,7 @@ Usage:
   alma herdr computers                 The user's other computers whose herdr can take work (add --computer <name> to any herdr command)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -7337,17 +7337,18 @@ Without --squad: the squad for this folder, or the only one.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR | --workspace WS | --project ID]
+  spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort low|medium|high|xhigh|max] "<title>" ("<brief>" | --file <path|->)
-                                                  start a thread; prints its ref. An Alma chat thinks at
-                                                  the lead chat's reasoning effort unless --effort says otherwise
+                                                  start a thread; prints its ref. Pass --new-workspace only to
+                                                  create a new herdr workspace when no open one matches --cwd.
+                                                  An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise
   send <thread> ("<text>" | --file <path|->)      a follow-up to a thread
   wait [<thread>…] [--any] [--timeout 9m]         until threads stop (default: all that are running)
   status [--json]                                 every thread and its state
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR] ["<note>"]
+  handoff [--to alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -7430,6 +7431,7 @@ Without --squad: the squad for this folder, or the only one.`;
             const computer = flag('--computer');
             const cwd = flag('--cwd');
             const workspace = flag('--workspace');
+            const newWorkspace = has('--new-workspace');
             const projectId = flag('--project');
             const model = flag('--model');
             const effort = flag('--effort');
@@ -7437,10 +7439,10 @@ Without --squad: the squad for this folder, or the only one.`;
             const title = rest.shift();
             const brief = file ?? rest.join(' ');
             if (!title || !brief.trim()) {
-                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--cwd DIR] [--model M] [--effort E] "<title>" ("<brief>" | --file <path|->)');
+                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" ("<brief>" | --file <path|->)');
                 process.exit(1);
             }
-            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, projectId, model, effort, title, brief });
+            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), agent, computer, cwd: cwd ? _path.resolve(cwd) : undefined, workspace, ...(newWorkspace ? { newWorkspace: true } : {}), projectId, model, effort, title, brief });
             console.log(`Started #${c.n} ${c.title} — ${label(c)} (${c.ref})`);
             return;
         }
@@ -7521,9 +7523,11 @@ Without --squad: the squad for this folder, or the only one.`;
             const agent = flag('--to') || 'alma';
             const computer = flag('--computer');
             const cwd = flag('--cwd');
+            const workspace = flag('--workspace');
+            const newWorkspace = has('--new-workspace');
             const model = flag('--model');
             const note = bodyText() ?? rest.join(' ');
-            const o = await call('POST', '/api/lead/handoff', { from, to: { agent, computer, cwd: cwd ? _path.resolve(cwd) : cwd, model }, note });
+            const o = await call('POST', '/api/lead/handoff', { from, to: { agent, computer, cwd: cwd ? _path.resolve(cwd) : cwd, workspace, ...(newWorkspace ? { newWorkspace: true } : {}), model }, note });
             console.log(`Handed off to ${label(o.target)}: ${o.target.title} (${o.target.ref})`);
             return;
         }
@@ -8221,7 +8225,7 @@ Without --squad: the squad for this folder, or the only one.`;
                     /* older server without /groups */
                 }
             }
-            if (!workspaces.length) console.log('No herdr workspaces. Open one with: alma herdr new --cwd <folder> "<task>"');
+            if (!workspaces.length) console.log('No herdr workspaces. Open one with: alma herdr new --cwd <folder> --new-workspace "<task>"');
             for (const w of workspaces) {
                 if (only && w.workspace_id !== only && w.label.toLowerCase() !== only.toLowerCase()) continue;
                 const agents = w.chats.filter(c => c.agent);
@@ -8405,10 +8409,13 @@ Without --squad: the squad for this folder, or the only one.`;
             const noGroupIdx = rest.indexOf('--no-group');
             const noGroup = noGroupIdx >= 0;
             if (noGroup) rest.splice(noGroupIdx, 1);
+            const newWsIdx = rest.indexOf('--new-workspace');
+            const newWorkspace = newWsIdx >= 0;
+            if (newWorkspace) rest.splice(newWsIdx, 1);
             const groupArg = flag('--group');
             const groupIdArg = flag('--group-id');
             const group = groupArg ? await resolveHerdrGroup(hp, groupArg, groupIdArg) : undefined;
-            const callerPane = !computer && !noGroup ? herdrChatPane() : undefined;
+            const callerPane = !computer ? herdrChatPane() : undefined;
             const body = {
                 workspace: flag('--workspace') ?? flag('-w'),
                 cwd: (c => (c && computer ? short(c) : c))(flag('--cwd')), // the shell's ~ is this computer's
@@ -8423,6 +8430,8 @@ Without --squad: the squad for this folder, or the only one.`;
                 message_id: process.env.ALMA_MESSAGE_ID || undefined,
                 ...(group ? { group } : {}),
                 ...(sub === 'new' && callerPane ? { caller_pane: callerPane } : {}),
+                ...(sub === 'new' && noGroup ? { no_group: true } : {}),
+                ...(sub === 'new' && newWorkspace ? { new_workspace: true } : {}),
             };
             body.text = rest.join(' ').trim();
             if (sub === 'send' && !body.pane) {
@@ -8430,7 +8439,7 @@ Without --squad: the squad for this folder, or the only one.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--model M] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && body.args) {

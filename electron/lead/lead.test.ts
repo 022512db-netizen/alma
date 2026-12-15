@@ -69,7 +69,7 @@ describe('lead core', () => {
     });
 });
 
-type Pane = { pane_id: string; agent: string | null; agent_status: string; turn_title?: string; cwd?: string };
+type Pane = { pane_id: string; workspace_id?: string; agent: string | null; agent_status: string; turn_title?: string; cwd?: string };
 
 function fakeHost() {
     const threads = new Map<
@@ -637,6 +637,54 @@ describe('lead mode hook', () => {
             const kidId = spawned.ref.replace(/^alma:/, '');
             expect(svc.almaChildren('leadNoProj').sort()).toEqual(['existingKid', kidId].sort());
             expect(svc.allAlmaPairs()).toContainEqual(['leadNoProj', kidId]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('preserves workspace_id and forwards caller_workspace and new_workspace on spawn and handoff', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-planb-'));
+        try {
+            const f = fakeHost();
+            f.panes.push({
+                pane_id: 'hc:p10',
+                workspace_id: 'hc:w2',
+                agent: 'claude',
+                agent_status: 'idle',
+                turn_title: 'Lead Chat',
+                cwd: '/Users/me/code/alma',
+            });
+            const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host });
+
+            // 1. Same-computer spawn from a herdr pane forwards caller_workspace and omits new_workspace by default.
+            await svc.spawn({ lead: 'herdr:hc:p10', agent: 'codex', cwd: '/tmp/wt-1', title: 'WT 1', brief: 'work' });
+            expect(f.herdrStarts[0]).toMatchObject({ caller_workspace: 'hc:w2', cwd: '/tmp/wt-1' });
+            expect(f.herdrStarts[0]).not.toHaveProperty('new_workspace');
+
+            // 2. Explicit newWorkspace:true forwards new_workspace:true.
+            await svc.spawn({ lead: 'herdr:hc:p10', agent: 'codex', cwd: '/Users/me/new-proj', newWorkspace: true, title: 'New', brief: 'work' });
+            expect(f.herdrStarts[1]).toMatchObject({ caller_workspace: 'hc:w2', new_workspace: true });
+
+            // 3. Cross-computer spawn does NOT forward local caller_workspace.
+            await svc.spawn({ lead: 'herdr:hc:p10', agent: 'codex', computer: 'mac1', cwd: '/Users/me/code/alma', new_workspace: true, title: 'Remote', brief: 'work' });
+            expect(f.sentRemote[0]).not.toHaveProperty('caller_workspace');
+            expect(f.sentRemote[0]).toMatchObject({ new_workspace: true });
+
+            // 4. Same-computer handoff forwards caller_workspace, workspace, and new_workspace when set.
+            await svc.handoff({
+                from: 'herdr:hc:p10',
+                to: { agent: 'codex', workspace: 'alma', cwd: '/tmp/wt-2', newWorkspace: true },
+                note: 'continue',
+            });
+            expect(f.herdrStarts[2]).toMatchObject({ caller_workspace: 'hc:w2', workspace: 'alma', cwd: '/tmp/wt-2', new_workspace: true });
+
+            // 5. Cross-computer handoff does NOT forward local caller_workspace.
+            await svc.handoff({
+                from: 'herdr:hc:p10',
+                to: { agent: 'codex', computer: 'mac1', cwd: '/Users/me/code/alma' },
+                note: 'continue',
+            });
+            expect(f.sentRemote[1]).not.toHaveProperty('caller_workspace');
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

@@ -1,6 +1,22 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { describe, expect, it } from 'vitest';
 import { HerdrRpcError } from './client';
-import { coreFirst, findWorkspace, homeWorkspace, listWorkspaces, sendTask, taskLine, trustYes, skipPermissionsOn, withSkipPermissions, type TaskDeps } from './task';
+import {
+    coreFirst,
+    findWorkspace,
+    homeWorkspace,
+    isTempOrWorktreeDir,
+    listWorkspaces,
+    sendTask,
+    taskLine,
+    trustYes,
+    skipPermissionsOn,
+    withSkipPermissions,
+    worktreeMainRoot,
+    type TaskDeps,
+} from './task';
 
 function snapshot() {
     return {
@@ -178,9 +194,15 @@ describe('sendTask', () => {
         expect(taskLine(r)).toBe('Herdr chat started: w2:p9 [claude] in "alma"');
     });
 
-    it('opens a workspace for a folder that has none', async () => {
+    it('opens a workspace for a folder that has none only when newWorkspace is explicitly set', async () => {
         const { deps, calls } = fakeDeps();
-        const r = await sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' });
+        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' })).rejects.toMatchObject({
+            code: 'not_found',
+            message:
+                'no open herdr workspace matches "/Users/me/code/blog"; run `alma herdr workspaces` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace',
+        });
+        expect(calls).toEqual([]);
+        const r = await sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex', newWorkspace: true });
         expect(calls[0]).toEqual({ method: 'workspace.create', params: { label: 'blog', cwd: '/Users/me/code/blog', focus: false } });
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace_id: 'w7', workspace: 'blog', agent: 'codex', reused: false });
     });
@@ -202,10 +224,10 @@ describe('sendTask', () => {
         const { deps, calls } = fakeDeps();
         deps.isDir = p => p === unc;
         deps.hostDir = p => (p.replace(/\/+$/, '') === '/home/u/app' ? unc : null);
-        const r = await sendTask(deps, { text: 'go on', cwd: '/home/u/app/', agent: 'pi' });
+        const r = await sendTask(deps, { text: 'go on', cwd: '/home/u/app/', agent: 'pi', newWorkspace: true });
         expect(calls[0]).toEqual({ method: 'workspace.create', params: { label: 'app', cwd: unc, focus: false } });
         expect(r).toMatchObject({ workspace: 'app', agent: 'pi', reused: false });
-        await expect(sendTask(deps, { text: 'go', cwd: '/home/u/gone', agent: 'pi' })).rejects.toMatchObject({ code: 'not_found' });
+        await expect(sendTask(deps, { text: 'go', cwd: '/home/u/gone', agent: 'pi', newWorkspace: true })).rejects.toMatchObject({ code: 'not_found' });
     });
 
     it('asks a Codex whose output has not settled again instead of failing (Discord: lzyleo.)', async () => {
@@ -233,7 +255,7 @@ describe('sendTask', () => {
 
     it('opens a workspace with its agent waiting when there is no task', async () => {
         const { deps, calls } = fakeDeps();
-        const r = await sendTask(deps, { text: '', cwd: '/Users/me/code/LightHub', title: 'LightHub' });
+        const r = await sendTask(deps, { text: '', cwd: '/Users/me/code/LightHub', title: 'LightHub', newWorkspace: true });
         expect(calls.map(c => c.method)).toEqual(['workspace.create', 'agent.start', 'tab.rename']);
         expect(r).toMatchObject({ pane_id: 'w7:p1', workspace: 'LightHub', agent: 'claude', reused: false });
     });
@@ -345,7 +367,7 @@ describe('sendTask', () => {
     it('reports a new agent stuck on its trust screen as blocked, and types nothing into it', async () => {
         const screen = ['Is this a project you created or one you trust?', '❯ 1. Yes, I trust this folder', '  2. No, exit'].join('\n');
         const { deps, calls } = fakeDeps({ notReadyTimes: 1_000, screen });
-        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog' })).rejects.toMatchObject({
+        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog', newWorkspace: true })).rejects.toMatchObject({
             code: 'agent_blocked',
             message: expect.stringContaining('w7:p1'),
         });
@@ -370,7 +392,7 @@ describe('sendTask', () => {
         expect(trustYes(screen)).toBe(2);
         expect(trustYes('Do you trust this folder?\n❯ 1. Yes, I trust this folder\n  2. No, exit')).toBe(1);
         const { deps } = fakeDeps({ notReadyTimes: 1_000, screen });
-        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog' })).rejects.toMatchObject({
+        await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog', newWorkspace: true })).rejects.toMatchObject({
             code: 'agent_blocked',
             message: expect.stringContaining('--option 2'),
         });
@@ -379,7 +401,7 @@ describe('sendTask', () => {
     it('remembers a workspace it opened, and never one the user had', async () => {
         const opened: string[] = [];
         const a = fakeDeps();
-        await sendTask({ ...a.deps, opened: id => opened.push(id) }, { text: 'add rss', cwd: '/Users/me/code/blog' });
+        await sendTask({ ...a.deps, opened: id => opened.push(id) }, { text: 'add rss', cwd: '/Users/me/code/blog', newWorkspace: true });
         const b = fakeDeps();
         await sendTask({ ...b.deps, opened: id => opened.push(id) }, { text: 'x', cwd: '/Users/me/code/alma' });
         expect(opened).toEqual(['w7']);
@@ -491,5 +513,138 @@ describe('skipPermissionsOn', () => {
         expect(skipPermissionsOn({ general: { herdrSkipPermissions: 'yes' } })).toBe(false);
         expect(skipPermissionsOn({ general: {} })).toBe(false);
         expect(skipPermissionsOn(null)).toBe(false);
+    });
+});
+
+describe('Plan B: strict no-implicit-create & worktree/temp folding', () => {
+    function makeFakeWorktree(mainRepo: string, wtDir: string, relative = false) {
+        const wtGitDir = path.join(mainRepo, '.git', 'worktrees', path.basename(wtDir));
+        fs.mkdirSync(wtGitDir, { recursive: true });
+        fs.writeFileSync(path.join(wtGitDir, 'commondir'), '../..\n');
+        fs.mkdirSync(wtDir, { recursive: true });
+        const target = relative ? path.relative(wtDir, wtGitDir) : wtGitDir;
+        fs.writeFileSync(path.join(wtDir, '.git'), `gitdir: ${target}\n`);
+    }
+
+    it('auto-folds git worktree --cwd (root, subdir, and relative gitdir) into main repo workspace with zero workspace.create', async () => {
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), 'planb-wt-'));
+        try {
+            const mainRepo = path.join(base, 'alma');
+            const wtRoot = path.join(base, 'wt-fix');
+            const wtSub = path.join(wtRoot, 'electron', 'herdr');
+            const wtRel = path.join(base, 'wt-rel');
+            makeFakeWorktree(mainRepo, wtRoot, false);
+            fs.mkdirSync(wtSub, { recursive: true });
+            makeFakeWorktree(mainRepo, wtRel, true);
+
+            expect(worktreeMainRoot(wtRoot)).toEqual({ mainRoot: mainRepo, isWorktree: true });
+            expect(worktreeMainRoot(wtSub)).toEqual({ mainRoot: mainRepo, isWorktree: true });
+            expect(worktreeMainRoot(wtRel).isWorktree).toBe(true);
+
+            const { deps, calls } = fakeDeps();
+            const snap = deps.snapshot() as Record<string, unknown[]>;
+            snap.workspaces = [{ workspace_id: 'w2', label: 'alma', folder: mainRepo }];
+            snap.panes = [{ pane_id: 'w2:p1', workspace_id: 'w2', tab_id: 'w2:t1', cwd: mainRepo, agent: 'claude', agent_status: 'idle' }];
+
+            for (const dir of [wtRoot, wtSub, wtRel]) {
+                const r = await sendTask(deps, { text: 'fix it', cwd: dir });
+                expect(r.workspace_id).toBe('w2');
+                expect(r.cwd).toBe(dir);
+            }
+            expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
+            const tabCreates = calls.filter(c => c.method === 'tab.create');
+            expect(tabCreates).toHaveLength(3);
+            expect(tabCreates.map(c => c.params)).toEqual([
+                { workspace_id: 'w2', focus: false, cwd: wtRoot },
+                { workspace_id: 'w2', focus: false, cwd: wtSub },
+                { workspace_id: 'w2', focus: false, cwd: wtRel },
+            ]);
+
+            // homeWorkspace also folds an archived worktree chat into the open main repo workspace.
+            expect(homeWorkspace(snap, 'gone-ws', wtRoot)?.workspace_id).toBe('w2');
+        } finally {
+            fs.rmSync(base, { recursive: true, force: true });
+        }
+    });
+
+    it('matches symlinked paths against existing workspaces without creating a new workspace', async () => {
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), 'planb-sym-'));
+        try {
+            const realRepo = path.join(base, 'real-alma');
+            const realSub = path.join(realRepo, 'pkg');
+            fs.mkdirSync(realSub, { recursive: true });
+            const linkRepo = path.join(base, 'link-alma');
+            fs.symlinkSync(realRepo, linkRepo);
+
+            const { deps, calls } = fakeDeps();
+            const snap = deps.snapshot() as Record<string, unknown[]>;
+            snap.workspaces = [{ workspace_id: 'w2', label: 'alma', folder: realRepo }];
+            snap.panes = [{ pane_id: 'w2:p1', workspace_id: 'w2', tab_id: 'w2:t1', cwd: realRepo, agent: 'claude', agent_status: 'idle' }];
+
+            await sendTask(deps, { text: 'go', cwd: linkRepo });
+            await sendTask(deps, { text: 'go', cwd: path.join(linkRepo, 'pkg') });
+            expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
+            expect(calls.filter(c => c.method === 'tab.create').map(c => c.params.workspace_id)).toEqual(['w2', 'w2']);
+        } finally {
+            fs.rmSync(base, { recursive: true, force: true });
+        }
+    });
+
+    it('folds temp dir or unopened worktree into callerWorkspace or callerPane workspace, never unrelated dirs', async () => {
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), 'planb-temp-'));
+        try {
+            const scratch = path.join(base, 'scratch');
+            fs.mkdirSync(scratch, { recursive: true });
+            const unopenedMain = path.join(base, 'unopened-main');
+            const unopenedWt = path.join(base, 'unopened-wt');
+            makeFakeWorktree(unopenedMain, unopenedWt, false);
+
+            expect(isTempOrWorktreeDir(scratch, false)).toBe(true);
+            expect(isTempOrWorktreeDir('/tmp/../Users/me/other', false)).toBe(false);
+
+            const { deps, calls } = fakeDeps();
+            const r1 = await sendTask(deps, { text: 'go', cwd: scratch, callerWorkspace: 'w2' });
+            expect(r1.workspace_id).toBe('w2');
+            expect(r1.cwd).toBe(scratch);
+
+            const r2 = await sendTask(deps, { text: 'go', cwd: scratch, callerPane: 'w2:p1' });
+            expect(r2.workspace_id).toBe('w2');
+            expect(r2.cwd).toBe(scratch);
+
+            const r3 = await sendTask(deps, { text: 'go', cwd: unopenedWt, callerWorkspace: 'w2' });
+            expect(r3.workspace_id).toBe('w2');
+            expect(r3.cwd).toBe(unopenedWt);
+
+            expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
+            expect(calls.filter(c => c.method === 'tab.create')).toHaveLength(3);
+
+            // Unmatched non-temp cwd refuses even when callerWorkspace and callerPane are provided.
+            await expect(
+                sendTask(deps, { text: 'go', cwd: '/Users/me/code/other-project', callerWorkspace: 'w2', callerPane: 'w2:p1' })
+            ).rejects.toMatchObject({
+                code: 'not_found',
+                message:
+                    'no open herdr workspace matches "/Users/me/code/other-project"; run `alma herdr workspaces` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace',
+            });
+            expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
+        } finally {
+            fs.rmSync(base, { recursive: true, force: true });
+        }
+    });
+
+    it('refuses unmatched --workspace + --cwd without newWorkspace, and opens tab for existing --workspace + --cwd', async () => {
+        const { deps, calls } = fakeDeps();
+        await expect(sendTask(deps, { text: 'go', workspace: 'ghost', cwd: '/Users/me/code/ghost' })).rejects.toMatchObject({
+            code: 'not_found',
+            message: 'no open herdr workspace matches "ghost"; run `alma herdr workspaces` to see open workspaces, or pass --new-workspace to create a new workspace',
+        });
+        expect(calls).toEqual([]);
+
+        // Existing workspace + worktree cwd opens tab in existing workspace at worktree cwd.
+        const r = await sendTask(deps, { text: 'go', workspace: 'alma', cwd: '/Users/me/alma/worktrees/alma/wt1' });
+        expect(r.workspace_id).toBe('w2');
+        expect(r.cwd).toBe('/Users/me/alma/worktrees/alma/wt1');
+        expect(calls[0]).toEqual({ method: 'tab.create', params: { workspace_id: 'w2', focus: false, cwd: '/Users/me/alma/worktrees/alma/wt1' } });
+        expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
     });
 });

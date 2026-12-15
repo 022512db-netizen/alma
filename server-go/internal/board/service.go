@@ -1268,6 +1268,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 		if cwd != "" {
 			body.Set("cwd", cwd)
 		}
+		body.Set("new_workspace", true)
 	}
 	if agent != "" {
 		body.Set("agent", agent)

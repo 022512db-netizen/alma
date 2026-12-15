@@ -35,7 +35,12 @@ func TestTaskTildeCwdOpensItsOwnWorkspace(t *testing.T) {
 	}
 	reg, s := hubReg(f)
 	s.DataDir = t.TempDir()
-	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"~/Developer/alma","text":"go"}`, 200)
+	// Without new_workspace: refuses to implicitly create a new workspace.
+	refused := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"~/Developer/alma","text":"go"}`, 200)
+	if created != "" || refused.Val("error") == nil {
+		t.Fatalf("expected not_found refusal without new_workspace, created=%s got=%s", created, js(refused))
+	}
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"~/Developer/alma","text":"go","new_workspace":true}`, 200)
 	if created != `{"label":"alma","cwd":"/u/Developer/alma","focus":false}` {
 		t.Fatalf("workspace.create %s (%s)", created, js(got))
 	}
@@ -120,7 +125,11 @@ func TestTaskCwdInWsl(t *testing.T) {
 	}
 	reg, s := hubReg(f)
 	s.DataDir = t.TempDir()
-	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/home/u/app/","agent":"pi","text":"go"}`, 200)
+	refused := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/home/u/app/","agent":"pi","text":"go"}`, 200)
+	if created != "" || refused.Val("error") == nil {
+		t.Fatalf("expected refusal without new_workspace, created=%s got=%s", created, js(refused))
+	}
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/home/u/app/","agent":"pi","text":"go","new_workspace":true}`, 200)
 	u, _ := json.Marshal(unc)
 	if want := `{"label":"app","cwd":` + string(u) + `,"focus":false}`; created != want {
 		t.Fatalf("workspace.create %s (%s)", created, js(got))

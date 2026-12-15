@@ -264,7 +264,7 @@ export function leadBashRefusal(command: string, depth = 0): string | null {
 export function leadBashDenial(why: string): string {
     return (
         `Refused: ${why}. This conversation is a lead: it plans, starts threads and follows them, and does not do the work itself. ` +
-        'Start a thread for it: `alma lead spawn [--agent claude|codex|alma] [--cwd DIR] "<title>" "<everything it needs>"`, ' +
+        'Start a thread for it: `alma lead spawn [--agent claude|codex|alma] [--workspace WS] [--cwd DIR] "<title>" "<everything it needs>"`, ' +
         'or read a thread with `alma lead read #n`.'
     );
 }
@@ -403,7 +403,7 @@ Threads:
 ${roster}
 
 How:
-- \`alma lead spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--cwd DIR] [--model M] [--effort E] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, agy) works in a folder (\`--cwd\`, default this chat's project folder); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools).
+- \`alma lead spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, agy) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools).
 - \`alma lead wait [#n …] [--any] [--timeout 9m]\`: block until threads stop; prints each one's last reply. Run it with Bash's \`timeout\` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.
 - \`alma lead send #n "<text>"\`: a follow-up or correction to a thread.
 - \`alma lead read #n [--limit 40]\`: a thread's conversation, when its last reply is not enough.
