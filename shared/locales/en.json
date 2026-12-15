@@ -1060,6 +1060,8 @@
             "npmPackage": "NPM Package Name",
             "npmPackageHint": "Enter the NPM package name to install",
             "openFolder": "Open Folder",
+            "createWithAI": "Create with AI",
+            "createWithAIPrompt": "Use the plugin-creator skill to guide me step by step through creating a custom Alma plugin.",
             "permissions": "Permissions",
             "permissionsHint": "Click to grant or revoke permissions",
             "refresh": "Refresh",

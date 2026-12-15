@@ -1064,6 +1064,8 @@
             "npmPackage": "Имя пакета в NPM",
             "npmPackageHint": "Введите имя пакета NPM для установки",
             "openFolder": "Открыть папку",
+            "createWithAI": "Создать с ИИ",
+            "createWithAIPrompt": "Используй навык plugin-creator, чтобы шаг за шагом помочь мне создать собственный плагин Alma.",
             "permissions": "Права",
             "permissionsHint": "Нажмите, чтобы выдать или отозвать права",
             "refresh": "Обновить",

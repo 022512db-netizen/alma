@@ -137,7 +137,7 @@ Sections, top to bottom, with what each holds:
 - **MCP Servers** — add, edit and turn on Model Context Protocol servers.
 - **Skills** — bundled and installed skills; turn each on or off, install
   more.
-- **Plugins** — installed plugins.
+- **Plugins** — installed plugins, marketplace, and **Create with AI** (or use the bundled `plugin-creator` skill in chat to build custom plugins from natural language).
 - **Hooks** — shell commands that run at lifecycle events.
 - **Scheduled Tasks** — prompts Alma runs on a schedule.
 - **Speech** — voice input engine and models.

@@ -166,6 +166,20 @@ func (a *App) plReloadList(st *plState, then func()) {
 	}()
 }
 
+// plCreateWithAI opens a fresh chat pre-filled with a prompt that invokes the
+// bundled plugin-creator skill, then closes Settings and brings the main
+// window forward so the user can describe the plugin they want to build.
+func (a *App) plCreateWithAI() {
+	prompt := g4T("settings.plugins.createWithAIPrompt",
+		"Use the plugin-creator skill to guide me step by step through creating a custom Alma plugin.")
+	if a.draft == nil {
+		a.draft = map[string]string{}
+	}
+	a.menusNewChatLink(prompt)
+	a.closeSettings()
+	a.rcRoot().menusShowWindow()
+}
+
 func (a *App) plToggle(st *plState, id string, on bool) {
 	if st.toggling[id] {
 		return

@@ -1165,6 +1165,8 @@
             "npmPackage": "NPM パッケージ名",
             "npmPackageHint": "インストールする NPM パッケージ名を入力",
             "openFolder": "フォルダーを開く",
+            "createWithAI": "AI で作成",
+            "createWithAIPrompt": "plugin-creator スキルを使って、カスタム Alma プラグインの作成を順を追って案内してください。",
             "permissions": "権限",
             "permissionsHint": "クリックして権限を付与または取り消す",
             "refresh": "更新",

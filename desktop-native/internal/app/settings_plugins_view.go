@@ -84,6 +84,10 @@ func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 					label: T("settings.plugins.install", "Install")}).Clicked() {
 					a.plOpenInstall(st)
 				}
+				if g4Btn(c.Key("pl-create-ai"), p, g4B{v: g4Outline, sm: true, icon: siSKSparkles, iconSize: 14, gap: 8.125,
+					label: T("settings.plugins.createWithAI", "Create with AI")}).Clicked() {
+					a.plCreateWithAI()
+				}
 				if g4Btn(c.Key("pl-refresh"), p, g4B{v: g4Outline, sm: true, icon: siPLRefreshCw, iconSize: 14, gap: 8.125, spin: st.refreshing,
 					label: T("settings.plugins.refresh", "Refresh"), disabled: st.refreshing}).Clicked() {
 					a.plRefresh(st)
@@ -208,10 +212,16 @@ func (a *App) plInstalledTab(c *ui.Context, p *theme.Palette, st *plState) {
 			sgEmptyIcon(c, p, siPLPuzzle, 48)
 			g4Text(c, T("settings.plugins.noPluginsHint", "No plugins installed yet"), 13, dnLH(13), 0, p.MutedForeground).Margin(0, 0, sgEmptyTextY, 0)
 			g4Xs(c, T("settings.plugins.browseMarketplace", "Browse the marketplace to find plugins"), p.MutedForeground).Margin(0, 0, sgEmptyIconY, 0)
-			if g4Btn(c.Key("pl-browse"), p, g4B{v: g4Outline, icon: siPLStore, iconSize: 14, px: 8.45, gap: 9.75,
-				label: T("settings.plugins.browseMarketplaceBtn", "Browse Marketplace")}).Clicked() {
-				st.tab = "marketplace"
-			}
+			ui.Row(c).Wrap().Gap(sgInlineX).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				if g4Btn(c.Key("pl-empty-create-ai"), p, g4B{v: g4Primary, icon: siSKSparkles, iconSize: 14, px: 8.45, gap: 9.75,
+					label: T("settings.plugins.createWithAI", "Create with AI")}).Clicked() {
+					a.plCreateWithAI()
+				}
+				if g4Btn(c.Key("pl-browse"), p, g4B{v: g4Outline, icon: siPLStore, iconSize: 14, px: 8.45, gap: 9.75,
+					label: T("settings.plugins.browseMarketplaceBtn", "Browse Marketplace")}).Clicked() {
+					st.tab = "marketplace"
+				}
+			})
 		})
 		return
 	}

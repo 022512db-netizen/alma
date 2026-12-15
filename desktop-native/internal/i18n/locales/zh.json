@@ -1059,6 +1059,8 @@
             "npmPackage": "NPM 包名",
             "npmPackageHint": "输入要安装的 NPM 包名",
             "openFolder": "打开文件夹",
+            "createWithAI": "AI 创建插件",
+            "createWithAIPrompt": "请使用 plugin-creator 技能，一步步引导我创建一个自定义 Alma 插件。",
             "permissions": "权限",
             "permissionsHint": "点击授予或撤销权限",
             "refresh": "刷新",
