@@ -17,6 +17,7 @@ func TestWorkspaceFolders(t *testing.T) {
 			{"workspace_id": "w2", "label": "", "worktree": {"repo_root": "/code/lib"}},
 			{"workspace_id": "w3", "label": "Panes", "worktree": null},
 			{"workspace_id": "w4", "label": "Empty"},
+			{"workspace_id": "hc:sp1", "label": "project", "folder": "/code/project/"},
 			{"label": "no id"},
 			7
 		],
@@ -25,6 +26,7 @@ func TestWorkspaceFolders(t *testing.T) {
 			{"workspace_id": "w3", "cwd": "/tmp/b/"},
 			{"workspace_id": "w3", "cwd": "/tmp/b"},
 			{"workspace_id": "w4", "cwd": null},
+			{"workspace_id": "hc:sp1", "cwd": "/code/project/output"},
 			"odd"
 		]
 	}`))
@@ -37,6 +39,7 @@ func TestWorkspaceFolders(t *testing.T) {
 		{ID: "w2", Label: "w2", Folder: "/code/lib"},
 		{ID: "w3", Label: "Panes", Folder: "/tmp/b"},
 		{ID: "w4", Label: "Empty", Folder: ""},
+		{ID: "hc:sp1", Label: "project", Folder: "/code/project"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)

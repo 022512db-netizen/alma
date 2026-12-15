@@ -1269,13 +1269,32 @@ export class HerdrService {
         return this.toBackend(method, params, timeoutMs);
     }
 
-    /** A workspace's folder: its first pane's, and the machine that pane is on (null: this one). */
+    /** A workspace's folder: its configured folder (or worktree root), else its first pane's, and the machine it is on (null: this one). */
     workspaceFolder(workspaceId: string, panes?: readonly Record<string, unknown>[]): { cwd: string; machine: string | null } | null {
-        const list = panes ?? ((this.hub.currentSnapshot() as { panes?: Record<string, unknown>[] } | null)?.panes ?? []);
+        const snap = (this.hub.rawSnapshot() ?? this.hub.currentSnapshot()) as {
+            workspaces?: Record<string, unknown>[];
+            panes?: Record<string, unknown>[];
+        } | null;
+        const list = panes ?? snap?.panes ?? [];
+        const ws = snap?.workspaces?.find(x => x.workspace_id === workspaceId);
+        const wt = ws?.worktree as { checkout_path?: unknown; repo_root?: unknown } | null | undefined;
+        const configured =
+            (typeof ws?.folder === 'string' && ws.folder) ||
+            (typeof wt?.checkout_path === 'string' && wt.checkout_path) ||
+            (typeof wt?.repo_root === 'string' && wt.repo_root) ||
+            null;
+        const wsMachine = typeof ws?.machine === 'string' && ws.machine ? ws.machine : null;
+        if (configured) {
+            if (wsMachine) return { cwd: configured, machine: wsMachine };
+            if (wslGuestFolder(configured)) return { cwd: configured, machine: null };
+            const p = list.find(x => x.workspace_id === workspaceId && typeof x.pane_id === 'string');
+            const address = typeof p?.pane_id === 'string' ? this.remoteAddress(p.pane_id) : null;
+            return { cwd: configured, machine: address ? machineOf(address) : null };
+        }
         const p = list.find(x => x.workspace_id === workspaceId && typeof x.cwd === 'string' && x.cwd);
         if (!p) return null;
         const address = typeof p.pane_id === 'string' ? this.remoteAddress(p.pane_id) : null;
-        return { cwd: p.cwd as string, machine: address ? machineOf(address) : null };
+        return { cwd: p.cwd as string, machine: wsMachine ?? (address ? machineOf(address) : null) };
     }
 
     /**
@@ -2733,15 +2752,38 @@ export class HerdrService {
         return (snap?.panes ?? []).filter(p => p.cwd && !this.remoteAddress(p.pane_id)).map(p => ({ pane: p.pane_id, cwd: p.cwd as string }));
     }
 
-    /** localPaneCwds with each pane's workspace: the folders a workspace's logo is looked for in. */
+    /** The folders each workspace's logo is looked for in: its configured folder, else its panes'. */
     paneSpaces(): PaneSpace[] {
-        const snap = this.hub.currentSnapshot() as { panes?: (PaneSession & { workspace_id?: string })[] } | null;
-        return (snap?.panes ?? [])
-            .filter(p => p.cwd && p.workspace_id)
-            .map(p => {
-                const address = this.remoteAddress(p.pane_id);
-                return { workspace: p.workspace_id as string, cwd: p.cwd as string, machine: address ? machineOf(address) : null };
-            });
+        const snap = this.hub.currentSnapshot() as {
+            workspaces?: { workspace_id?: string; folder?: string | null; machine?: string | null; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
+            panes?: (PaneSession & { workspace_id?: string })[];
+        } | null;
+        const panes = snap?.panes ?? [];
+        const configured = new Set<string>();
+        const out: PaneSpace[] = [];
+        for (const ws of snap?.workspaces ?? []) {
+            if (!ws?.workspace_id) continue;
+            const folder =
+                (typeof ws.folder === 'string' && ws.folder) ||
+                ws.worktree?.checkout_path ||
+                ws.worktree?.repo_root ||
+                '';
+            if (!folder) continue;
+            configured.add(ws.workspace_id);
+            let machine: string | null = typeof ws.machine === 'string' && ws.machine ? ws.machine : null;
+            if (!machine && !wslGuestFolder(folder)) {
+                const p = panes.find(x => x.workspace_id === ws.workspace_id && typeof x.pane_id === 'string');
+                const address = p?.pane_id ? this.remoteAddress(p.pane_id) : null;
+                machine = address ? machineOf(address) : null;
+            }
+            out.push({ workspace: ws.workspace_id, cwd: folder, machine });
+        }
+        for (const p of panes) {
+            if (!p.cwd || !p.workspace_id || configured.has(p.workspace_id)) continue;
+            const address = this.remoteAddress(p.pane_id);
+            out.push({ workspace: p.workspace_id, cwd: p.cwd, machine: address ? machineOf(address) : null });
+        }
+        return out;
     }
 
     /** cwdOf for a pane on this machine only. */

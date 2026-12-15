@@ -282,6 +282,9 @@ func (a *App) leadRefCwd(ref string) string {
 		return pn.Cwd
 	}
 	if pn.WorkspaceID != "" {
+		if ws := snap.SpaceOf(pn.WorkspaceID); ws != nil && ws.Folder != "" {
+			return ws.Folder
+		}
 		for _, p := range snap.Panes {
 			if p.WorkspaceID == pn.WorkspaceID && p.Cwd != "" {
 				return p.Cwd

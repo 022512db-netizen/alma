@@ -769,6 +769,10 @@ func (h leadHerdr) Panes() []lead.Pane {
 			if id == "" {
 				continue
 			}
+			if f, _ := o.Val("folder").(string); f != "" {
+				wsFolder[id] = f
+				continue
+			}
 			if wt, ok := jsonx.AsObject(o.Val("worktree")); ok {
 				if p, _ := wt.Val("checkout_path").(string); p != "" {
 					wsFolder[id] = p

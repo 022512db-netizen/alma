@@ -1440,18 +1440,21 @@ final class AgentsModel {
     @ObservationIgnored private var iconURLs: [String: String] = [:]
 
     /// Every five minutes while connected (a logo rarely changes), and at
-    /// once when a pane opens in a folder not asked about yet.
+    /// once when a workspace or pane opens in a folder not asked about yet.
     private func pollIcons() async {
         var folders: Set<String> = []
+        let iconFolders: () -> Set<String> = {
+            Set(self.snapshot.workspaces.compactMap(\.folder) + self.snapshot.panes.compactMap(\.cwd))
+        }
         while !Task.isCancelled {
             if available == true, connected, herdrOnline {
-                folders = Set(snapshot.panes.compactMap(\.cwd))
+                folders = iconFolders()
                 if await !loadIcons() { return }
             }
             for _ in 0..<150 {
                 try? await Task.sleep(for: .seconds(2))
                 if Task.isCancelled { return }
-                if connected, !Set(snapshot.panes.compactMap(\.cwd)).isSubset(of: folders) { break }
+                if connected, !iconFolders().isSubset(of: folders) { break }
             }
         }
     }
@@ -1961,7 +1964,9 @@ final class AgentsModel {
               !snap.panes.contains(where: { $0.workspaceID == wid && $0.tabID != tab.id })
         else { return nil }
         var params: [String: JSONValue] = ["workspace_id": .string(wid), "focus": false]
-        if let cwd = snap.panes.first(where: { $0.tabID == tab.id && !($0.cwd ?? "").isEmpty })?.cwd {
+        let cwd = snap.workspace(wid)?.folder.flatMap { $0.isEmpty ? nil : $0 }
+            ?? snap.panes.first(where: { $0.tabID == tab.id && !($0.cwd ?? "").isEmpty })?.cwd
+        if let cwd {
             params["cwd"] = .string(cwd)
         }
         return params

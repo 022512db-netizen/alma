@@ -36,10 +36,11 @@ type CallRouter struct {
 	// Core is Herdr Core (this.core); nil when it isn't used.
 	Core RouteCore
 	// Backends is hub.backends(); Snapshot hub.currentSnapshot();
-	// Redecorate hub.redecorate().
-	Backends   func() (herdr, core bool)
-	Snapshot   func() *jsonx.Object
-	Redecorate func()
+	// RawSnapshot hub.rawSnapshot(); Redecorate hub.redecorate().
+	Backends    func() (herdr, core bool)
+	Snapshot    func() *jsonx.Object
+	RawSnapshot func() *jsonx.Object
+	Redecorate  func()
 
 	Dirs      *WorkspaceDirs
 	Worktrees *WorktreeSettings
@@ -321,17 +322,26 @@ func (r *CallRouter) elsewhere(paneID string) string {
 	return address
 }
 
-func (r *CallRouter) snapshotPanes() []any {
-	if r.Snapshot == nil {
-		return nil
+func (r *CallRouter) rawOrCurrentSnapshot() *jsonx.Object {
+	if r.RawSnapshot != nil {
+		if snap := r.RawSnapshot(); snap != nil {
+			return snap
+		}
 	}
-	l, _ := routeField(r.Snapshot(), "panes").([]any)
+	if r.Snapshot != nil {
+		return r.Snapshot()
+	}
+	return nil
+}
+
+func (r *CallRouter) snapshotPanes() []any {
+	l, _ := routeField(r.rawOrCurrentSnapshot(), "panes").([]any)
 	return l
 }
 
-// WorkspaceFolder is workspaceFolder: a workspace's folder (its first
-// pane's) and the machine that pane is on ("": this one); panes nil reads
-// the snapshot's.
+// WorkspaceFolder is workspaceFolder: a workspace's configured folder (or
+// worktree root), else its first pane's, and the machine it is on ("":
+// this one); panes nil reads the snapshot's.
 func (r *CallRouter) WorkspaceFolder(workspaceID string, panes []any) (cwd, machine string, ok bool) {
 	if panes == nil {
 		panes = r.snapshotPanes()
@@ -340,6 +350,53 @@ func (r *CallRouter) WorkspaceFolder(workspaceID string, panes []any) (cwd, mach
 }
 
 func (r *CallRouter) workspaceFolderIn(workspaceID string, panes []any) (cwd, machine string, ok bool) {
+	var ws *jsonx.Object
+	if snap := r.rawOrCurrentSnapshot(); snap != nil {
+		if wss, isList := routeField(snap, "workspaces").([]any); isList {
+			for _, x := range wss {
+				if o := objOf(x); o != nil && o.Val("workspace_id") == workspaceID {
+					ws = o
+					break
+				}
+			}
+		}
+	}
+	var configured, wsMachine string
+	if ws != nil {
+		configured, _ = strAt(ws, "folder")
+		if configured == "" {
+			if wt := objOf(ws.Val("worktree")); wt != nil {
+				configured, _ = strAt(wt, "checkout_path")
+				if configured == "" {
+					configured, _ = strAt(wt, "repo_root")
+				}
+			}
+		}
+		wsMachine, _ = strAt(ws, "machine")
+	}
+	if configured != "" {
+		if wsMachine != "" {
+			return configured, wsMachine, true
+		}
+		if _, _, isWsl := wslGuestFolder(configured); isWsl {
+			return configured, "", true
+		}
+		for _, x := range panes {
+			o := objOf(x)
+			if o == nil || o.Val("workspace_id") != workspaceID {
+				continue
+			}
+			id, isID := strAt(o, "pane_id")
+			if !isID {
+				continue
+			}
+			if address := r.remoteAddress(id); address != "" {
+				return configured, MachineOf(address), true
+			}
+			break
+		}
+		return configured, "", true
+	}
 	for _, x := range panes {
 		o := objOf(x)
 		if o == nil || o.Val("workspace_id") != workspaceID {
@@ -348,6 +405,9 @@ func (r *CallRouter) workspaceFolderIn(workspaceID string, panes []any) (cwd, ma
 		c, isStr := o.Val("cwd").(string)
 		if !isStr || c == "" {
 			continue
+		}
+		if wsMachine != "" {
+			return c, wsMachine, true
 		}
 		if id, isID := strAt(o, "pane_id"); isID {
 			if address := r.remoteAddress(id); address != "" {

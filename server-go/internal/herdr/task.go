@@ -24,7 +24,7 @@ import (
 )
 
 type snapWorkspace struct {
-	id, label, checkout, repoRoot string
+	id, label, folder, checkout, repoRoot string
 }
 
 type snapTab struct {
@@ -106,10 +106,11 @@ func parseSnap(v any) (*herdrSnap, bool) {
 	}
 	for _, w := range wss {
 		var x snapWorkspace
-		var ok, okL bool
+		var ok, okL, okF bool
 		x.id, ok = reqStr(w, "workspace_id")
 		x.label, okL = optStr(w, "label")
-		if !ok || !okL {
+		x.folder, okF = optStr(w, "folder")
+		if !ok || !okL || !okF || slashesOnly(x.folder) {
 			return nil, false
 		}
 		switch wt := w.Val("worktree").(type) {
@@ -238,9 +239,12 @@ func (w workspaceSummary) json(followed map[string]bool) *jsonx.Object {
 	return o
 }
 
-// folderOf is where a workspace's code is: its repo, else the folder most
-// of its panes are in (the first such folder on a tie).
+// folderOf is where a workspace's code is: its configured folder or repo,
+// else the folder most of its panes are in (the first such folder on a tie).
 func folderOf(ws snapWorkspace, panes []snapPane) string {
+	if ws.folder != "" {
+		return trimSlash(ws.folder)
+	}
 	if root := ws.checkout; root != "" {
 		return trimSlash(root)
 	}
@@ -1357,6 +1361,7 @@ func WorkspaceFolders(snap any) []WorkspaceFolder {
 		}
 		ws := snapWorkspace{id: id}
 		ws.label, _ = w.Val("label").(string)
+		ws.folder, _ = w.Val("folder").(string)
 		if wt, isObj := jsonx.AsObject(w.Val("worktree")); isObj {
 			ws.checkout, _ = wt.Val("checkout_path").(string)
 			ws.repoRoot, _ = wt.Val("repo_root").(string)

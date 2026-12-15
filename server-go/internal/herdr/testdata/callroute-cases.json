@@ -1982,6 +1982,61 @@
      ]
     }
    ]
+  },
+  {
+   "name": "workspace folder stays anchored when pane cwd drifts",
+   "repo": true,
+   "backends": {
+    "herdr": false,
+    "core": true
+   },
+   "core": {
+    "answers": {
+     "tab.create": {
+      "tab": {
+       "workspace_id": "hc:sp1"
+      },
+      "root_pane": {
+       "pane_id": "hc:t2"
+      }
+     }
+    }
+   },
+   "snapshot": {
+    "workspaces": [
+     {
+      "workspace_id": "hc:sp1",
+      "label": "app",
+      "folder": "@DIR@/app"
+     }
+    ],
+    "panes": [
+     {
+      "pane_id": "hc:t1",
+      "workspace_id": "hc:sp1",
+      "cwd": "@DIR@/home"
+     }
+    ]
+   },
+   "kept": [
+    "hc:sp1"
+   ],
+   "steps": [
+    {
+     "extras": [
+      "hc:sp1"
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1",
+       "worktree": true
+      }
+     ]
+    }
+   ]
   }
  ]
 }

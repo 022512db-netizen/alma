@@ -1288,17 +1288,19 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private var iconURLs: Map<String, String> = emptyMap()
 
     /** Every five minutes while connected (a logo rarely changes), and at
-     *  once when a pane opens in a folder not asked about yet. */
+     *  once when a workspace or pane opens in a folder not asked about yet. */
     private suspend fun pollIcons() {
         var folders: Set<String> = emptySet()
+        fun iconFolders(): Set<String> =
+            (snapshot.workspaces.mapNotNull { it.folder } + snapshot.panes.mapNotNull { it.cwd }).toSet()
         while (coroutineContext.isActive) {
             if (available == true && connected && herdrOnline) {
-                folders = snapshot.panes.mapNotNull { it.cwd }.toSet()
+                folders = iconFolders()
                 if (!loadIcons()) return
             }
             for (i in 0 until 150) {
                 delay(2_000)
-                if (connected && !folders.containsAll(snapshot.panes.mapNotNull { it.cwd })) break
+                if (connected && !folders.containsAll(iconFolders())) break
             }
         }
     }
@@ -2764,6 +2766,8 @@ internal fun keepWorkspaceParams(snap: HerdrSnapshot, tab: HerdrTab): Map<String
     if (snap.tabs.any { it.workspaceID == wid && it.id != tab.id }) return null
     if (snap.panes.any { it.workspaceID == wid && it.tabID != tab.id }) return null
     val params = mutableMapOf<String, Any?>("workspace_id" to wid, "focus" to false)
-    snap.panes.firstOrNull { it.tabID == tab.id && !it.cwd.isNullOrEmpty() }?.cwd?.let { params["cwd"] = it }
+    val cwd = snap.workspace(wid)?.folder?.takeIf { it.isNotEmpty() }
+        ?: snap.panes.firstOrNull { it.tabID == tab.id && !it.cwd.isNullOrEmpty() }?.cwd
+    cwd?.let { params["cwd"] = it }
     return params
 }

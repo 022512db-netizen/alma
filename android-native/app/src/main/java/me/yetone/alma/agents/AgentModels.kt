@@ -59,6 +59,9 @@ data class HerdrWorkspace(
     val worktree: WorktreeSetting = WorktreeSetting(),
     /** The other machine (`hc machine`) this workspace runs on; null for this computer's. */
     val machine: String? = null,
+    /** The workspace's configured root directory from herdr (`space.folder` /
+     *  worktree root); null from older servers or spaces without one. */
+    val folder: String? = null,
 ) {
     /** New chats here open in a worktree. */
     val worktreeOn: Boolean get() = gitRepo && worktree.on
@@ -69,16 +72,23 @@ data class HerdrWorkspace(
     /** The workspace's display name with its remote `hc` machine when set. */
     val title: String get() = if (machine.isNullOrEmpty()) label else "$label · $machine"
 
+    val shortFolder: String? get() = HerdrPane.shortenCwd(folder)
+
     companion object {
         fun from(j: JsonValue): HerdrWorkspace? {
             val id = j["workspace_id"]?.string ?: return null
             val dirs = j["extra_dirs"]?.array.orEmpty().mapNotNull { it.string?.takeIf { d -> d.isNotEmpty() } }
             val wt = j["worktree_setting"]
+            val wto = j["worktree"]
+            val folder = j["folder"]?.string?.takeIf { it.isNotEmpty() }
+                ?: wto?.get("checkout_path")?.string?.takeIf { it.isNotEmpty() }
+                ?: wto?.get("repo_root")?.string?.takeIf { it.isNotEmpty() }
             return HerdrWorkspace(
                 id, j["label"]?.string ?: id, j["tab_count"]?.int ?: 0, extraDirs = dirs,
                 gitRepo = j["git_repo"]?.bool == true,
                 worktree = WorktreeSetting.from(wt),
                 machine = j["machine"]?.string?.takeIf { it.isNotEmpty() },
+                folder = folder,
             )
         }
     }
@@ -290,8 +300,11 @@ data class HerdrPane(
         }
 
     val shortCwd: String?
-        get() {
-            val cwd = cwd ?: return null
+        get() = shortenCwd(cwd)
+
+    companion object {
+        fun shortenCwd(raw: String?): String? {
+            val cwd = raw?.takeIf { it.isNotEmpty() } ?: return null
             val home = "/Users/"
             if (cwd.startsWith(home)) {
                 val slash = cwd.indexOf('/', home.length)
@@ -300,7 +313,6 @@ data class HerdrPane(
             return cwd
         }
 
-    companion object {
         fun from(j: JsonValue): HerdrPane? {
             val id = j["pane_id"]?.string ?: return null
             val ws = j["workspace_id"]?.string ?: return null
@@ -383,6 +395,16 @@ data class HerdrSnapshot(
     fun pane(id: String): HerdrPane? = paneById[id]
     fun tab(id: String): HerdrTab? = tabById[id]
     fun workspace(id: String): HerdrWorkspace? = workspaceById[id]
+
+    /** The workspace's configured root directory, falling back to its first
+     *  tab's first pane cwd only when the server didn't report one
+     *  (Discord: humorce). */
+    fun workspaceFolder(ws: HerdrWorkspace): String? {
+        ws.folder?.takeIf { it.isNotEmpty() }?.let { return it }
+        workspace(ws.id)?.folder?.takeIf { it.isNotEmpty() }?.let { return it }
+        tabs(ws).firstOrNull()?.let { panes(it).firstOrNull()?.cwd }?.takeIf { it.isNotEmpty() }?.let { return it }
+        return panes.firstOrNull { it.workspaceID in ws.ids && !it.cwd.isNullOrEmpty() }?.cwd
+    }
 
     /** What to call a pane: the tab's name when someone named it, else the
      *  pane's (renamed in herdr, X: @Orz_C), else the terminal title's topic,
@@ -563,6 +585,7 @@ data class HerdrSnapshot(
                 out[k] = cur.copy(
                     tabCount = cur.tabCount + w.tabCount,
                     also = if (w.id != l.id) cur.also + w.id else cur.also,
+                    folder = cur.folder?.takeIf { it.isNotEmpty() } ?: w.folder?.takeIf { it.isNotEmpty() },
                 )
                 if (w.id != l.id) into[w.id] = l.id
             }

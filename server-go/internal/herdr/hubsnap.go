@@ -615,7 +615,11 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					cwd = t.Val("cwd")
 				}
 				if firstCwd == nil {
-					firstCwd = cwd
+					if jsonx.Truthy(t.Val("cwd")) {
+						firstCwd = t.Val("cwd")
+					} else {
+						firstCwd = cwd
+					}
 				}
 				title := ""
 				if tv := t.Val("title"); tv != nil {
@@ -722,11 +726,15 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		if wsPanes == 0 {
 			continue
 		}
+		// Anchor a workspace's folder and unnamed label to the space's own
+		// configured folder rather than a live foreground child's transient
+		// cwd (Discord: humorce); fall back to firstCwd only when absent.
+		folder, _ := space.Val("folder").(string)
 		label := space.Val("name")
 		if !jsonx.Truthy(label) {
-			dir := firstCwd
-			if dir == nil {
-				dir = space.Val("folder")
+			var dir any = folder
+			if folder == "" {
+				dir = firstCwd
 			}
 			label = placeName(dir, home)
 		}
@@ -736,7 +744,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 				tabCount++
 			}
 		}
-		w := jsonx.NewRecord(7)
+		w := jsonx.NewRecord(9)
 		w.Set("workspace_id", wsID)
 		w.Set("number", float64(len(snap.Workspaces)+1))
 		w.Set("label", label)
@@ -744,6 +752,9 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		w.Set("pane_count", float64(wsPanes))
 		w.Set("tab_count", float64(tabCount))
 		w.Set("agent_status", mostUrgent(wsStatuses))
+		if folder != "" {
+			w.Set("folder", folder)
+		}
 		// The other machine (`hc machine`) the workspace is on, all of it,
 		// for the lists to tell it from this computer's; absent for this
 		// computer's.

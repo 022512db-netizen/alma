@@ -411,6 +411,26 @@ describe('sendTask', () => {
         await sendTask(deps, { text: '', cwd: '/Users/me/code/alma' });
         expect(calls.filter(c => c.method === 'tab.create').map(c => c.params.workspace_id)).toEqual(['hc:spA', 'hc:spA']);
     });
+
+    it('uses workspace configured folder rather than a drifted child pane cwd (Discord: humorce)', async () => {
+        const { deps, calls } = fakeDeps();
+        const snap = deps.snapshot() as Record<string, unknown[]>;
+        snap.workspaces.push({ workspace_id: 'hc:spProj', label: 'project', folder: '/Users/me/project' });
+        snap.panes.push({
+            pane_id: 'hc:pProj',
+            workspace_id: 'hc:spProj',
+            tab_id: 'hc:tProj',
+            cwd: '/Users/me/project/output',
+            agent: null,
+        });
+        expect(listWorkspaces(snap).find(w => w.workspace_id === 'hc:spProj')?.folder).toBe('/Users/me/project');
+        await sendTask(deps, { text: '', workspace: 'project' });
+        expect(calls.find(c => c.method === 'tab.create')?.params).toEqual({
+            workspace_id: 'hc:spProj',
+            focus: false,
+            cwd: '/Users/me/project',
+        });
+    });
 });
 
 describe('coreFirst / homeWorkspace', () => {

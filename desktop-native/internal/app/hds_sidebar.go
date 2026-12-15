@@ -901,8 +901,8 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 	})
 }
 
-// hdsNewTab starts an agent in a new tab of ws, in the folder of its first
-// tab, and opens it.
+// hdsNewTab starts an agent in a new tab of ws, in ws's configured folder
+// (falling back to its first tab's pane cwd if absent), and opens it.
 func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 	a.hdsNewTabWithGroup(sel, ws, agent, nil)
 }
@@ -915,17 +915,12 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 	s.newTabMenu = false
 	s.starting = true
 	snap := sel.State.Snapshot
-	cwd := ""
-	if tabs := snap.TabsOf(ws.ID); len(tabs) > 0 {
-		if panes := snap.PanesOf(tabs[0].ID); len(panes) > 0 {
-			cwd = panes[0].Cwd
-		}
-	}
-	// The workspace as the store has it now: its worktree switch may have
-	// just moved.
+	// The workspace as the store has it now: its worktree switch or folder
+	// may have just moved.
 	if w := snap.FindWorkspace(ws.ID); w != nil {
 		ws = *w
 	}
+	cwd := snap.WorkspaceFolder(ws)
 	var groupCopy *herdr.ThreadGroup
 	if group != nil {
 		g := *group

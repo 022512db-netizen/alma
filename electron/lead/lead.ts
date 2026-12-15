@@ -304,13 +304,13 @@ export class LeadService {
         const h = this.host.herdr();
         if (!h || !h.online()) return null;
         const snap = h.snapshot() as {
-            workspaces?: { workspace_id: string; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
+            workspaces?: { workspace_id: string; folder?: string | null; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
             panes?: { pane_id: string; workspace_id?: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }[];
         } | null;
         if (!snap?.panes) return null;
         const wsFolder = new Map<string, string>();
         for (const ws of snap.workspaces ?? []) {
-            const root = ws.worktree?.checkout_path || ws.worktree?.repo_root;
+            const root = ws.folder || ws.worktree?.checkout_path || ws.worktree?.repo_root;
             if (ws.workspace_id && root) wsFolder.set(ws.workspace_id, root);
         }
         for (const p of snap.panes) {

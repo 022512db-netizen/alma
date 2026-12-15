@@ -414,12 +414,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
     }
 
     /** Starts the agent (none: a plain terminal) in a new tab, in the
-     *  folder of the workspace's first tab, then opens it as soon as the
-     *  Mac reports the pane. */
+     *  workspace's configured folder (falling back to its first tab's pane
+     *  cwd if absent), then opens it as soon as the Mac reports the pane. */
     fun start(agent: AgentKind?, ws: HerdrWorkspace) {
         val model = agents ?: return
         if (starting != null) return
-        val cwd = snapshot.tabs(ws).firstOrNull()?.let { snapshot.panes(it).firstOrNull()?.cwd }
+        val cwd = snapshot.workspaceFolder(ws)
         Haptics.impact(Haptics.Impact.Light)
         // Chat-capable agents open a ready chat page immediately and defer
         // making the tab (and its worktree, when the workspace makes one per
@@ -2491,13 +2491,18 @@ private fun StartingRow() {
     }
 }
 
-/** Folders the Mac's panes are in, most used first: where a new
+/** Workspace folders currently open (falling back to pane cwd when a
+ *  workspace reports no configured folder), most used first: where a new
  *  workspace most likely belongs. */
 internal fun folders(snapshot: HerdrSnapshot): List<String> {
     val counts = HashMap<String, Int>()
     for (pane in snapshot.panes) {
-        val cwd = pane.cwd
-        if (!cwd.isNullOrEmpty()) counts[cwd] = (counts[cwd] ?: 0) + 1
+        val dir = snapshot.workspace(pane.workspaceID)?.folder?.takeIf { it.isNotEmpty() } ?: pane.cwd
+        if (!dir.isNullOrEmpty()) counts[dir] = (counts[dir] ?: 0) + 1
+    }
+    for (ws in snapshot.workspaces) {
+        val f = ws.folder
+        if (!f.isNullOrEmpty() && f !in counts) counts[f] = 1
     }
     return counts.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
 }

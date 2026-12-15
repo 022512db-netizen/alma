@@ -2045,15 +2045,15 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// Starts the agent (nil: a plain terminal) in a new tab, in the folder
-    /// of the workspace's first tab, then opens it as soon as the Mac
-    /// reports the pane. A chat agent's page opens at once, ready to type,
-    /// with its model and level to pick; the tab is made (in a worktree of
-    /// its own where the workspace says so) when the first message goes
-    /// (WorktreeCreatingView).
+    /// Starts the agent (nil: a plain terminal) in a new tab, in the
+    /// workspace's configured folder (falling back to its first tab's pane
+    /// cwd if absent), then opens it as soon as the Mac reports the pane. A
+    /// chat agent's page opens at once, ready to type, with its model and
+    /// level to pick; the tab is made (in a worktree of its own where the
+    /// workspace says so) when the first message goes (WorktreeCreatingView).
     private func start(_ agent: AgentKind?, in ws: HerdrWorkspace, snapshot: HerdrSnapshot) {
         guard let agents = fleet, starting == nil else { return }
-        let cwd = snapshot.tabs(in: ws).first.flatMap { snapshot.panes(in: $0).first?.cwd }
+        let cwd = snapshot.workspaceFolder(for: ws)
         Haptics.impact(.light)
         if ws.worktreeOn || agent?.hasChat == true {
             let failed = $startError
@@ -2139,11 +2139,18 @@ struct AgentsHomeView: View {
         return up.first ?? agents.primary ?? agents.members.first
     }
 
-    /// Folders the Mac's panes are in, most used first: where a new
+    /// Workspace folders currently open (falling back to pane cwd when a
+    /// workspace reports no configured folder), most used first: where a new
     /// workspace most likely belongs.
     private func folders(_ snapshot: HerdrSnapshot) -> [String] {
         var counts: [String: Int] = [:]
-        for pane in snapshot.panes { if let cwd = pane.cwd, !cwd.isEmpty { counts[cwd, default: 0] += 1 } }
+        for pane in snapshot.panes {
+            let dir = snapshot.workspace(pane.workspaceID)?.folder ?? pane.cwd
+            if let dir, !dir.isEmpty { counts[dir, default: 0] += 1 }
+        }
+        for ws in snapshot.workspaces {
+            if let f = ws.folder, !f.isEmpty, counts[f] == nil { counts[f] = 1 }
+        }
         return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
     }
 

@@ -42,6 +42,7 @@ export interface TaskDeps {
 interface SnapWorkspace {
     workspace_id: string;
     label?: string;
+    folder?: string | null;
     agent_status?: string;
     worktree?: { repo_root?: string; checkout_path?: string } | null;
 }
@@ -122,9 +123,9 @@ const snap = (deps: TaskDeps): Snapshot => (deps.snapshot() as Snapshot | null) 
 
 const trimSlash = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 
-/** Where a workspace's code is: its repo, else the folder most of its panes are in. */
+/** Where a workspace's code is: its configured folder or repo, else the folder most of its panes are in. */
 function folderOf(ws: SnapWorkspace, panes: SnapPane[]): string | null {
-    const root = ws.worktree?.checkout_path || ws.worktree?.repo_root;
+    const root = ws.folder || ws.worktree?.checkout_path || ws.worktree?.repo_root;
     if (root) return trimSlash(root);
     const counts = new Map<string, number>();
     for (const p of panes) if (p.workspace_id === ws.workspace_id && p.cwd) counts.set(trimSlash(p.cwd), (counts.get(trimSlash(p.cwd)) ?? 0) + 1);

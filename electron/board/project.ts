@@ -97,10 +97,10 @@ export interface WorkspaceFolder {
     folder: string | null;
 }
 
-/** herdr's workspaces and the folder each one's code is in (as herdr/task.ts folderOf: its repo, else the folder most of its panes are in). */
+/** herdr's workspaces and the folder each one's code is in (as herdr/task.ts folderOf: its configured folder or repo, else the folder most of its panes are in). */
 export function workspaceFolders(snapshot: unknown): WorkspaceFolder[] {
     const s = (snapshot ?? {}) as {
-        workspaces?: { workspace_id?: string; label?: string; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
+        workspaces?: { workspace_id?: string; label?: string; folder?: string | null; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
         panes?: { workspace_id?: string; cwd?: string | null }[];
     };
     const trim = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') || '/' : p);
@@ -108,7 +108,7 @@ export function workspaceFolders(snapshot: unknown): WorkspaceFolder[] {
     return (Array.isArray(s.workspaces) ? s.workspaces : [])
         .filter(w => w && typeof w.workspace_id === 'string')
         .map(w => {
-            const root = w.worktree?.checkout_path || w.worktree?.repo_root;
+            const root = w.folder || w.worktree?.checkout_path || w.worktree?.repo_root;
             let folder: string | null = root ? trim(root) : null;
             if (!folder) {
                 const counts = new Map<string, number>();

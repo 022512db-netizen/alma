@@ -2060,7 +2060,7 @@ export class HerdrCoreSource {
      * so it is \\wsl.localhost\<distro>\… then.
      */
     private async hostFolder(t: CoreTerminal): Promise<string | null> {
-        const cwd = t.foreground?.cwd || t.cwd || null;
+        const cwd = t.cwd || t.foreground?.cwd || null;
         const machine = machineOf(t.address);
         if (!cwd || !machine) return cwd;
         const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
@@ -2125,7 +2125,7 @@ export class HerdrCoreSource {
         if (!t || !name) return null;
         const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
         if (/^wsl\.exe -d /.test(listed?.machines?.find(m => m.name === name)?.target ?? '')) return null;
-        return { name, cwd: t.foreground?.cwd || t.cwd || null };
+        return { name, cwd: t.cwd || t.foreground?.cwd || null };
     }
 
     /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would; on `machine` when given. */
@@ -2452,8 +2452,9 @@ export class HerdrCoreSource {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));
                 const asked = typeof params.cwd === 'string' && params.cwd ? params.cwd : null;
                 const far = await this.sshMachine(space.id);
+                const spaceDir = typeof space.folder === 'string' && /^[/~]/.test(space.folder) ? space.folder : null;
                 const address = far
-                    ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : far.cwd) || '~', far.name)
+                    ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name)
                     : await this.openShell(space.id, asked ?? (space.folder || this.home));
                 return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
             }

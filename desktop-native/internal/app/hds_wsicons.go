@@ -14,6 +14,7 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,9 +39,29 @@ type hdsIconHost struct {
 // hdsIconEvery: a logo rarely changes; a new folder is asked about at once.
 const hdsIconEvery = 5 * time.Minute
 
+// hdsIconFolders is the host's workspace and pane folders, as one string to compare.
+func hdsIconFolders(snap herdr.Snapshot) string {
+	seen := map[string]bool{}
+	var l []string
+	for _, ws := range snap.Workspaces {
+		if ws.Folder != "" && !seen[ws.Folder] {
+			seen[ws.Folder] = true
+			l = append(l, ws.Folder)
+		}
+	}
+	for _, p := range snap.Panes {
+		if p.Cwd != "" && !seen[p.Cwd] {
+			seen[p.Cwd] = true
+			l = append(l, p.Cwd)
+		}
+	}
+	sort.Strings(l)
+	return strings.Join(l, "\x00")
+}
+
 // hdsPollWsIcons asks the selected computer every few minutes, and at once
-// when a pane opens in a folder not asked about yet, while the cards show.
-// Called each frame.
+// when a workspace or pane opens in a folder not asked about yet, while the
+// cards show. Called each frame.
 func (a *App) hdsPollWsIcons(sel hdsSel) {
 	if a.hds.wsStyle != hdsWsCards || sel.Host == nil || sel.Store == nil || !sel.State.Connected || !sel.State.HerdrOnline {
 		return
@@ -54,7 +75,7 @@ func (a *App) hdsPollWsIcons(sel hdsSel) {
 		h = &hdsIconHost{}
 		s.wsIcons[sel.Host.ID] = h
 	}
-	folders := hdsPRFolders(sel.State.Snapshot) // hds_prs.go
+	folders := hdsIconFolders(sel.State.Snapshot)
 	if h.busy || h.off || (time.Since(h.at) < hdsIconEvery && !hdsPRNewFolder(h.folders, folders)) {
 		return
 	}

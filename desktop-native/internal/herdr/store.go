@@ -1758,10 +1758,16 @@ func KeepWorkspaceParams(snap Snapshot, t Tab) map[string]any {
 		}
 	}
 	params := map[string]any{"workspace_id": wid, "focus": false}
-	for _, p := range snap.PanesOf(t.ID) {
-		if p.Cwd != "" {
-			params["cwd"] = p.Cwd
-			break
+	if ws := snap.FindWorkspace(wid); ws != nil && ws.Folder != "" {
+		params["cwd"] = ws.Folder
+	} else if ws := snap.SpaceOf(wid); ws != nil && ws.Folder != "" {
+		params["cwd"] = ws.Folder
+	} else {
+		for _, p := range snap.PanesOf(t.ID) {
+			if p.Cwd != "" {
+				params["cwd"] = p.Cwd
+				break
+			}
 		}
 	}
 	return params

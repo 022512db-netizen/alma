@@ -56,6 +56,15 @@ func TestWorkspaceIconsRoute(t *testing.T) {
 	if _, ok := icons.FilesOn("").(projecticon.Local); !ok || icons.FilesOn("box") != nil {
 		t.Fatal("filesOn")
 	}
+	// Configured workspace folder wins over a pane's transient child cwd (Discord: humorce).
+	snapAnchored := jobj(t, `{"workspaces":[{"workspace_id":"hc:sp1","label":"project","folder":"/code/project"}],
+		"tabs":[{"tab_id":"hc:tb1","workspace_id":"hc:sp1"}],
+		"panes":[{"pane_id":"hc:t1","tab_id":"hc:tb1","workspace_id":"hc:sp1","cwd":"/code/project/output"}]}`)
+	rAnchored, _ := routeRuntime(t, t.TempDir(), home, snapAnchored, func(int) {})
+	gotSpaces := rAnchored.PaneSpaces()
+	if len(gotSpaces) != 1 || gotSpaces[0] != (projecticon.PaneSpace{Workspace: "hc:sp1", Cwd: "/code/project"}) {
+		t.Fatalf("configured workspace folder: %+v", gotSpaces)
+	}
 	src := readNodeSource(t, "index.ts")
 	for _, line := range []string{
 		"app.get('/api/herdr/workspace-icons', async (_req: Request, res: Response) => {",

@@ -39,6 +39,9 @@ enum AgentStatus: String, Sendable, Comparable {
 struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     var id: String
     var label: String
+    /// The workspace's configured root directory from herdr (`space.folder` /
+    /// worktree root); nil from older servers or spaces without one.
+    var folder: String? = nil
     var tabCount: Int
     /// The other workspaces of this name folded into this one
     /// (`HerdrSnapshot.fold`); their tabs and panes read as this one's.
@@ -65,10 +68,18 @@ struct HerdrWorkspace: Identifiable, Hashable, Sendable {
         return "\(label) · \(machine)"
     }
 
+    var shortFolder: String? {
+        folder.flatMap(HerdrPane.shortenCwd)
+    }
+
     init?(_ j: JSONValue) {
         guard let id = j["workspace_id"]?.string else { return nil }
         self.id = id
         label = j["label"]?.string ?? id
+        let wt = j["worktree"]
+        folder = j["folder"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            ?? wt?["checkout_path"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+            ?? wt?["repo_root"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         tabCount = j["tab_count"]?.int ?? 0
         extraDirs = (j["extra_dirs"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
         gitRepo = j["git_repo"]?.bool ?? false
@@ -426,13 +437,17 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         return cwd.map { ($0 as NSString).lastPathComponent } ?? id
     }
 
-    var shortCwd: String? {
-        guard let cwd else { return nil }
+    static func shortenCwd(_ cwd: String) -> String? {
+        guard !cwd.isEmpty else { return nil }
         let home = "/Users/"
         if cwd.hasPrefix(home), let slash = cwd.dropFirst(home.count).firstIndex(of: "/") {
             return "~" + cwd[slash...]
         }
         return cwd
+    }
+
+    var shortCwd: String? {
+        cwd.flatMap(Self.shortenCwd)
     }
 }
 
@@ -553,6 +568,9 @@ struct HerdrSnapshot: Equatable, Sendable {
                 out.append(first)
             }
             out[k].tabCount += w.tabCount
+            if out[k].folder == nil, let f = w.folder, !f.isEmpty {
+                out[k].folder = f
+            }
             if w.id != l.id {
                 out[k].also.append(w.id)
                 into[w.id] = l.id
@@ -564,6 +582,16 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// In herdr's order, which is the order on screen. `number` can lag
     /// behind a tab that was moved, so it isn't used for sorting.
     func tabs(in workspace: HerdrWorkspace) -> [HerdrTab] { (at.tabsOf[workspace.id] ?? []).map { tabs[$0] } }
+
+    /// The workspace's configured root directory, falling back to its first
+    /// tab's first pane cwd only when the server didn't report one
+    /// (Discord: humorce).
+    func workspaceFolder(for ws: HerdrWorkspace) -> String? {
+        if let f = ws.folder, !f.isEmpty { return f }
+        if let current = workspace(ws.id), let f = current.folder, !f.isEmpty { return f }
+        if let cwd = tabs(in: ws).first.flatMap({ panes(in: $0).first?.cwd }), !cwd.isEmpty { return cwd }
+        return panes.first(where: { ws.ids.contains($0.workspaceID) && !($0.cwd ?? "").isEmpty })?.cwd
+    }
     func panes(in tab: HerdrTab) -> [HerdrPane] { panes(inTab: tab.id) }
     func panes(inTab id: String) -> [HerdrPane] { (at.panesOf[id] ?? []).map { panes[$0] } }
     /// The lead pane a tab shows: a root agent pane in the tab (not a child

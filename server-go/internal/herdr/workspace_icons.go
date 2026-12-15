@@ -45,20 +45,67 @@ func (s *Service) projectIcons() *projecticon.Icons {
 	return s.icons.icons
 }
 
-// PaneSpaces is paneSpaces(): every pane with a folder and a workspace,
-// and the machine it is on ("" for this one).
+// PaneSpaces is paneSpaces(): each workspace's configured folder when set,
+// else its panes' folders, and the machine each is on ("" for this one).
 func (r *Runtime) PaneSpaces() []projecticon.PaneSpace {
+	snap := r.snapshot()
+	panes := asAnyList(ccGet(snap, "panes"))
+	configured := map[string]bool{}
 	var out []projecticon.PaneSpace
-	for _, v := range asAnyList(ccGet(r.snapshot(), "panes")) {
+	for _, v := range asAnyList(ccGet(snap, "workspaces")) {
+		w := objOf(v)
+		if w == nil || !jsonx.Truthy(w.Val("workspace_id")) {
+			continue
+		}
+		id := jsonx.ToString(w.Val("workspace_id"))
+		folder, _ := strAt(w, "folder")
+		if folder == "" {
+			if wt := objOf(w.Val("worktree")); wt != nil {
+				folder, _ = strAt(wt, "checkout_path")
+				if folder == "" {
+					folder, _ = strAt(wt, "repo_root")
+				}
+			}
+		}
+		if folder == "" {
+			continue
+		}
+		configured[id] = true
+		machine, _ := strAt(w, "machine")
+		if machine == "" {
+			if _, _, isWsl := wslGuestFolder(folder); !isWsl {
+				for _, pv := range panes {
+					p := objOf(pv)
+					if p == nil || p.Val("workspace_id") != id {
+						continue
+					}
+					pid, isID := strAt(p, "pane_id")
+					if !isID {
+						continue
+					}
+					if address := r.Router.remoteAddress(pid); address != "" {
+						machine = MachineOf(address)
+					}
+					break
+				}
+			}
+		}
+		out = append(out, projecticon.PaneSpace{Workspace: id, Cwd: folder, Machine: machine})
+	}
+	for _, v := range panes {
 		p := objOf(v)
 		if p == nil || !jsonx.Truthy(p.Val("cwd")) || !jsonx.Truthy(p.Val("workspace_id")) {
+			continue
+		}
+		id := jsonx.ToString(p.Val("workspace_id"))
+		if configured[id] {
 			continue
 		}
 		machine := ""
 		if address := r.Router.remoteAddress(jsonx.ToString(p.Val("pane_id"))); address != "" {
 			machine = MachineOf(address)
 		}
-		out = append(out, projecticon.PaneSpace{Workspace: jsonx.ToString(p.Val("workspace_id")), Cwd: jsonx.ToString(p.Val("cwd")), Machine: machine})
+		out = append(out, projecticon.PaneSpace{Workspace: id, Cwd: jsonx.ToString(p.Val("cwd")), Machine: machine})
 	}
 	return out
 }

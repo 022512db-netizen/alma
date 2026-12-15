@@ -333,7 +333,7 @@ export function coreSnapshot(
                 const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
-                firstCwd ??= cwd;
+                firstCwd ??= t.cwd || t.foreground?.cwd || null;
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
                 const paneId = coreId(address);
                 const parent = parentIn(t, live, allByAddr);
@@ -385,14 +385,19 @@ export function coreSnapshot(
             });
         });
         if (!wsPanes) continue;
+        // Anchor a workspace's folder and unnamed label to the space's own
+        // configured folder rather than a live foreground child's transient
+        // cwd (Discord: humorce); fall back to firstCwd only when absent.
+        const folder = typeof space.folder === 'string' && space.folder ? space.folder : null;
         workspaces.push({
             workspace_id: wsId,
             number: workspaces.length + 1,
-            label: space.name || placeName(firstCwd ?? space.folder, home),
+            label: space.name || placeName(folder || firstCwd, home),
             focused: false,
             pane_count: wsPanes,
             tab_count: tabs.filter(t => (t as { workspace_id: string }).workspace_id === wsId).length,
             agent_status: mostUrgent(wsStatuses),
+            ...(folder ? { folder } : {}),
             // The other machine (`hc machine`) the workspace is on, all of
             // it, for the lists to tell it from this computer's
             // (Discord: yuan2514); absent for this computer's.

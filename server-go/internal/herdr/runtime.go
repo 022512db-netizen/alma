@@ -314,6 +314,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		oldCall = c.Call
 	}
 	r.Router = NewCallRouter(o.DataDir, oldCall, route, r.Hub.Backends, r.Hub.CurrentSnapshot, r.Hub.Redecorate)
+	r.Router.RawSnapshot = r.Hub.RawSnapshot
 	r.Router.Notify = r.Hub.Notify
 
 	r.Use = &PaneUse{Now: r.o.Now}

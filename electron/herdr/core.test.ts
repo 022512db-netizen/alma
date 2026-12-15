@@ -292,6 +292,61 @@ describe('coreSnapshot', () => {
         expect(snap.panes[3]).toMatchObject({ parent_pane_id: 'hc:t5' });
     });
 
+    it('anchors workspace folder and unnamed label to space.folder when a child process changes cwd (Discord: humorce)', () => {
+        const snap = coreSnapshot(
+            [
+                term('t1', {
+                    cwd: '/Users/me/project',
+                    foreground: { pid: 50, name: 'node', argv: ['node', './output/serve.js'], cwd: '/Users/me/project/output' },
+                }),
+                term('t2', {
+                    cwd: null,
+                    foreground: { pid: 51, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/fallback' },
+                }),
+            ],
+            {
+                spaces: [
+                    { id: 'sp1', folder: '/Users/me/project', name: '', tabs: [{ id: 'tb1', name: '', root: { content: { terminal: 't1' } } }] },
+                    { id: 'sp2', folder: null, name: '', tabs: [{ id: 'tb2', name: '', root: { content: { terminal: 't2' } } }] },
+                ],
+            },
+            () => null,
+            '/Users/me'
+        );
+        expect(snap.workspaces).toEqual([
+            expect.objectContaining({ workspace_id: 'hc:sp1', label: 'project', folder: '/Users/me/project' }),
+            expect.objectContaining({ workspace_id: 'hc:sp2', label: 'fallback' }),
+        ]);
+        expect(snap.workspaces[1]).not.toHaveProperty('folder');
+        expect(snap.panes[0]).toMatchObject({ pane_id: 'hc:t1', cwd: '/Users/me/project/output' });
+
+        // Explicitly editing space.folder updates both folder and unnamed label even while the pane's child cwd stays drifted.
+        const edited = coreSnapshot(
+            [
+                term('t1', {
+                    cwd: '/Users/me/project',
+                    foreground: { pid: 50, name: 'node', argv: ['node', './output/serve.js'], cwd: '/Users/me/project/output' },
+                }),
+                term('t2', {
+                    cwd: '/Users/me/base',
+                    foreground: { pid: 51, name: 'node', argv: ['node', './sub/run.js'], cwd: '/Users/me/base/sub' },
+                }),
+            ],
+            {
+                spaces: [
+                    { id: 'sp1', folder: '/Users/me/project-v2', name: '', tabs: [{ id: 'tb1', name: '', root: { content: { terminal: 't1' } } }] },
+                    { id: 'sp2', folder: null, name: '', tabs: [{ id: 'tb2', name: '', root: { content: { terminal: 't2' } } }] },
+                ],
+            },
+            () => null,
+            '/Users/me'
+        );
+        expect(edited.workspaces).toEqual([
+            expect.objectContaining({ workspace_id: 'hc:sp1', label: 'project-v2', folder: '/Users/me/project-v2' }),
+            expect.objectContaining({ workspace_id: 'hc:sp2', label: 'base' }),
+        ]);
+    });
+
     it('puts the old herdr first and stands alone without it', () => {
         const core = { workspaces: [{ workspace_id: 'hc:sp1' }], tabs: [], panes: [], layouts: [] };
         expect(mergeSnapshots({ version: 1, workspaces: [{ workspace_id: 'w1' }] }, core).workspaces).toEqual([

@@ -2320,5 +2320,85 @@
   "sessions": {},
   "home": "/Users/me",
   "seen": []
+ },
+ {
+  "name": "coreSnapshot workspace folder anchored over foreground cwd",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "state": "live",
+    "cwd": "/Users/me/project",
+    "foreground": {
+     "pid": 99,
+     "name": "node",
+     "argv": [
+      "node",
+      "./output/serve.js"
+     ],
+     "cwd": "/Users/me/project/output"
+    },
+    "labels": {
+     "herdr.space": "sp1",
+     "herdr.tab": "tb1"
+    }
+   },
+   {
+    "address": "t2",
+    "state": "live",
+    "cwd": null,
+    "foreground": {
+     "pid": 100,
+     "name": "zsh",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/Users/me/fallback"
+    },
+    "labels": {
+     "herdr.space": "sp2",
+     "herdr.tab": "tb2"
+    }
+   }
+  ],
+  "layout": {
+   "spaces": [
+    {
+     "id": "sp1",
+     "folder": "/Users/me/project",
+     "name": "",
+     "tabs": [
+      {
+       "id": "tb1",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t1"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "sp2",
+     "folder": null,
+     "name": "",
+     "tabs": [
+      {
+       "id": "tb2",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t2"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
  }
 ]

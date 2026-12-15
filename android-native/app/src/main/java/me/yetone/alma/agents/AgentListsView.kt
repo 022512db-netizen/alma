@@ -129,7 +129,7 @@ private fun RowScope.SpaceRow(snapshot: HerdrSnapshot, workspace: HerdrWorkspace
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             T(workspace.label, IosFont.body, Theme.Text.primary, maxLines = 1)
             T(
-                spaceSummary(snapshot.tabs(workspace).size, agents.size, panes.firstOrNull()?.shortCwd, fleet?.machine(workspace, snapshot) ?: workspace.machine),
+                spaceSummary(snapshot.tabs(workspace).size, agents.size, workspace.shortFolder ?: panes.firstOrNull()?.shortCwd, fleet?.machine(workspace, snapshot) ?: workspace.machine),
                 IosFont.footnote, Sys.secondaryLabel, maxLines = 1,
             )
         }

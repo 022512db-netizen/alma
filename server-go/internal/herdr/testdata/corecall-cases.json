@@ -1155,6 +1155,133 @@
      ]
     }
    ]
+  },
+  {
+   "name": "tab.create keeps workspace folder when child process changes cwd",
+   "platform": "win32",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "sp1",
+       "folder": "/Users/me/project",
+       "name": "",
+       "tabs": [
+        {
+         "id": "tb1",
+         "name": null,
+         "root": {
+          "content": {
+           "terminal": "t1"
+          }
+         }
+        }
+       ]
+      },
+      {
+       "id": "sp2",
+       "folder": "/Users/me/project-v2",
+       "name": "project",
+       "tabs": []
+      }
+     ]
+    },
+    "version": 1
+   },
+   "terminals": [
+    {
+     "address": "t1",
+     "state": "live",
+     "cwd": "/Users/me/project",
+     "foreground": {
+      "pid": 42,
+      "argv": [
+       "node",
+       "./output/serve.js"
+      ],
+      "cwd": "/Users/me/project/output"
+     },
+     "labels": {
+      "herdr.space": "sp1"
+     }
+    },
+    {
+     "address": "box/t3",
+     "state": "live",
+     "cwd": "/srv/project",
+     "foreground": {
+      "pid": 43,
+      "argv": [
+       "node",
+       "./output/serve.js"
+      ],
+      "cwd": "/srv/project/output"
+     },
+     "labels": {
+      "herdr.space": "sps"
+     }
+    },
+    {
+     "address": "wsl-ubuntu/t4",
+     "state": "live",
+     "cwd": "/home/u/project",
+     "foreground": {
+      "pid": 44,
+      "argv": [
+       "node",
+       "./output/serve.js"
+      ],
+      "cwd": "/home/u/project/output"
+     },
+     "labels": {
+      "herdr.space": "spw"
+     }
+    }
+   ],
+   "machines": [
+    {
+     "name": "wsl-ubuntu",
+     "target": "wsl.exe -d Ubuntu -e sh -c"
+    },
+    {
+     "name": "box",
+     "target": "ssh box"
+    }
+   ],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp1"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sp2"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:sps"
+      }
+     ]
+    },
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spw"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

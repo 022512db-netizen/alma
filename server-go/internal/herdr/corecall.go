@@ -256,10 +256,20 @@ func targetOf(m *jsonx.Object) string {
 
 var wslTarget = regexp.MustCompile(`^wsl\.exe -d ([\w.-]+) -e sh -c$`)
 
+// baseCwdOf is t.cwd || t.foreground?.cwd || "": the terminal's own folder
+// before a foreground child's transient cwd (Discord: humorce).
+func baseCwdOf(t *jsonx.Object) string {
+	if s, _ := strAt(t, "cwd"); s != "" {
+		return s
+	}
+	s, _ := strAt(objOf(t.Val("foreground")), "cwd")
+	return s
+}
+
 // hostFolder is hostFolder: a terminal's folder as a new shell here takes
 // it; a WSL distro's /home/u is \\wsl.localhost\<distro>\home\u.
 func (s *CoreSource) hostFolder(t *jsonx.Object) string {
-	cwd := cwdOf(t)
+	cwd := baseCwdOf(t)
 	machine := MachineOf(addressOf(t))
 	if cwd == "" || machine == "" {
 		return cwd
@@ -378,7 +388,7 @@ func (s *CoreSource) sshMachine(spaceID string) (name, cwd string, ok bool) {
 	if strings.HasPrefix(targetOf(m), "wsl.exe -d ") {
 		return "", "", false
 	}
-	return name, cwdOf(t), true
+	return name, baseCwdOf(t), true
 }
 
 var wslGuestRe = regexp.MustCompile(`(?i)^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$`)
@@ -643,6 +653,9 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		var address string
 		if far, farCwd, isFar := s.sshMachine(spaceID); isFar {
 			cwd := farCwd
+			if sf, _ := strAt(space, "folder"); sf != "" && (strings.HasPrefix(sf, "/") || strings.HasPrefix(sf, "~")) {
+				cwd = sf
+			}
 			if asked != "" && (strings.HasPrefix(asked, "/") || strings.HasPrefix(asked, "~")) {
 				cwd = asked
 			}

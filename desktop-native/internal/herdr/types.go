@@ -57,6 +57,9 @@ func StatusNeedsYou(s AgentStatus) bool { return s == StatusBlocked || s == Stat
 type Workspace struct {
 	ID       string
 	Label    string
+	// Folder: the workspace's configured root directory from herdr
+	// (space.folder / worktree root); "" from older servers or spaces without one.
+	Folder   string
 	TabCount int
 	// Also: the other workspaces of this name folded into this one
 	// (foldSpaces), whose tabs show under it.
@@ -264,7 +267,16 @@ func ParseSnapshot(v any) Snapshot {
 		on, _ := wt["on"].(bool)
 		base, _ := wt["base"].(string)
 		machine, _ := w["machine"].(string)
-		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}, Machine: machine})
+		folder := jstr(w, "folder")
+		if folder == "" {
+			if wto := jobj(w["worktree"]); wto != nil {
+				folder = jstr(wto, "checkout_path")
+				if folder == "" {
+					folder = jstr(wto, "repo_root")
+				}
+			}
+		}
+		s.Workspaces = append(s.Workspaces, Workspace{ID: id, Label: label, Folder: folder, TabCount: n, ExtraDirs: dirs, GitRepo: git, Worktree: WorktreeSetting{On: on, Base: base}, Machine: machine})
 	}
 	s.Workspaces = foldSpaces(s.Workspaces)
 	for _, t := range jlist(j["tabs"]) {
@@ -543,6 +555,9 @@ func foldSpaces(in []Workspace) []Workspace {
 			out[k].Also, out[k].TabCount = nil, 0
 		}
 		out[k].TabCount += w.TabCount
+		if out[k].Folder == "" && w.Folder != "" {
+			out[k].Folder = w.Folder
+		}
 		if w.ID != out[k].ID {
 			out[k].Also = append(out[k].Also, w.ID)
 		}
@@ -568,6 +583,29 @@ func (s Snapshot) SpaceTabs(ws Workspace) []Tab {
 		out = append(out, s.TabsOf(id)...)
 	}
 	return out
+}
+
+// WorkspaceFolder is ws's configured root directory, falling back to its
+// first tab's first pane cwd only when the server didn't report one
+// (Discord: humorce).
+func (s Snapshot) WorkspaceFolder(ws Workspace) string {
+	if ws.Folder != "" {
+		return ws.Folder
+	}
+	if w := s.FindWorkspace(ws.ID); w != nil && w.Folder != "" {
+		return w.Folder
+	}
+	if tabs := s.SpaceTabs(ws); len(tabs) > 0 {
+		if panes := s.PanesOf(tabs[0].ID); len(panes) > 0 && panes[0].Cwd != "" {
+			return panes[0].Cwd
+		}
+	}
+	for _, p := range s.Panes {
+		if ws.Has(p.WorkspaceID) && p.Cwd != "" {
+			return p.Cwd
+		}
+	}
+	return ""
 }
 
 // TabsOf is the workspace's tabs in herdr's order.

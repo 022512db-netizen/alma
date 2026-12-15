@@ -310,7 +310,7 @@ func TestCoreCallMirrorsNode(t *testing.T) {
 		".call('machine.add', { name: `wsl-${distro.toLowerCase().replace(/[^\\w-]+/g, '-')}`, via }, 60_000)",
 		".call('terminal.kill', { terminal: a }, 15_000)",
 		"if (err instanceof HerdrRpcError && err.code === 'not_found' && (/terminal/i.test(err.message) || /^(pane|agent)\\./.test(method)))",
-		"? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : far.cwd) || '~', far.name)",
+		"? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name)",
 		"spaces.push({ id, folder: cwd, name: typeof params.label === 'string' ? params.label : '', tabs: [] });",
 		"if (s?.tabs && from >= 0) s.tabs = moveTo(s.tabs, from, Number(params.insert_index) || 0);",
 		"const to = Math.max(0, Math.min(out.length, offset > from ? offset - 1 : offset));",

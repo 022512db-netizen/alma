@@ -73,7 +73,7 @@ private struct SpaceRow: View {
                 Text(workspace.label)
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
-                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: panes.first?.shortCwd, computer: fleet?.machine(of: workspace, in: snapshot) ?? workspace.machine))
+                Text(summary(tabs: snapshot.tabs(in: workspace).count, agents: agents.count, folder: workspace.shortFolder ?? panes.first?.shortCwd, computer: fleet?.machine(of: workspace, in: snapshot) ?? workspace.machine))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)

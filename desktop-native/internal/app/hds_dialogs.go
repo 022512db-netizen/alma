@@ -271,12 +271,22 @@ func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
 	}()
 }
 
-// hdsRecentFolders is the folders panes are open in, the busiest first.
+// hdsRecentFolders is the workspace folders currently open (falling back
+// to pane cwd when a workspace reports no configured folder), busiest first.
 func hdsRecentFolders(snap herdr.Snapshot) []string {
 	counts := map[string]int{}
 	for _, pn := range snap.Panes {
-		if pn.Cwd != "" {
-			counts[pn.Cwd]++
+		dir := pn.Cwd
+		if ws := snap.SpaceOf(pn.WorkspaceID); ws != nil && ws.Folder != "" {
+			dir = ws.Folder
+		}
+		if dir != "" {
+			counts[dir]++
+		}
+	}
+	for _, ws := range snap.Workspaces {
+		if ws.Folder != "" && counts[ws.Folder] == 0 {
+			counts[ws.Folder] = 1
 		}
 	}
 	out := make([]string, 0, len(counts))
@@ -349,7 +359,9 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 				cwd := folder
 				if p := snap.FindPane(pane); p != nil {
 					ws = snap.FindWorkspace(p.WorkspaceID)
-					if p.Cwd != "" {
+					if ws != nil && ws.Folder != "" {
+						cwd = ws.Folder
+					} else if p.Cwd != "" {
 						cwd = p.Cwd
 					}
 				}
