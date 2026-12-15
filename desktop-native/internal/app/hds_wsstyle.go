@@ -15,25 +15,41 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// The workspace filter above the herdr list comes in three looks, chosen
+// The workspace filter above the herdr list comes in four looks, chosen
 // from the sidebar's More menu and kept in alma.herdr.workspaceStyle (iOS
-// and Android keep agents.workspaceStyle): the wrapped chips, a two-column
-// grid of cards, or a deck showing one card at a time. All three are
-// quiet: flat fills from the palette, no gradients; colour
-// only in the waiting dot.
+// and Android keep agents.workspaceStyle): wrapped chips (folding cleanly
+// into a searchable overflow picker once many workspaces are open), a
+// two-column grid of cards, a deck showing one card at a time, or a
+// compact single-row searchable dropdown. All four are quiet: flat fills
+// from the palette, no gradients; colour only in the waiting dot.
 const (
-	hdsWsChips = "chips"
-	hdsWsCards = "cards"
-	hdsWsDeck  = "deck"
+	hdsWsChips    = "chips"
+	hdsWsCards    = "cards"
+	hdsWsDeck     = "deck"
+	hdsWsDropdown = "dropdown"
 
 	hdsWsStylePref = "alma.herdr.workspaceStyle"
 	// hdsWsCardsFolded is how many cards show before "N more".
 	hdsWsCardsFolded = 6
+	// hdsWsChipsFolded is how many chips (including All) stay visible once
+	// more than hdsWsChipsFolded+1 entries exist (avoiding a "+1" overflow
+	// chip), folding the rest into the searchable "+N" picker (Discord: arche).
+	hdsWsChipsFolded = 9
+	// hdsWsFilterMin is the workspace count at which workspace dropdowns show
+	// a quick-filter search box.
+	hdsWsFilterMin = 6
+	// hdsWsDeckMaxPips caps the Deck pip strip so dozens of workspaces never
+	// overflow the sidebar horizontally.
+	hdsWsDeckMaxPips = 15
 )
 
 var hdsWsCurve = ui.CubicBezier(.23, 1, .32, 1)
 
-func hdsWsStyleOK(s string) bool { return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck }
+type hdsWsChevronKey struct{}
+
+func hdsWsStyleOK(s string) bool {
+	return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck || s == hdsWsDropdown
+}
 
 // hdsWsStat is what a card says of its space.
 type hdsWsStat struct {
@@ -44,6 +60,12 @@ type hdsWsStat struct {
 // hdsWsStats counts each space's tabs and working agents and finds the
 // ones waiting on you; "" is every space together.
 func hdsWsStats(snap herdr.Snapshot) map[string]hdsWsStat {
+	return hdsWsStatsAt(snap, 0)
+}
+
+// hdsWsStatsAt is hdsWsStats with snoozed panes excluded from waiting when
+// nowMs > 0.
+func hdsWsStatsAt(snap herdr.Snapshot, nowMs int64) map[string]hdsWsStat {
 	out := map[string]hdsWsStat{}
 	all := hdsWsStat{}
 	for _, ws := range snap.Workspaces {
@@ -63,11 +85,15 @@ func hdsWsStats(snap herdr.Snapshot) map[string]hdsWsStat {
 		st := out[w.ID]
 		switch pn.AgentStatus {
 		case herdr.StatusWorking:
-			st.working++
-			all.working++
+			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
+				st.working++
+				all.working++
+			}
 		case herdr.StatusBlocked:
-			st.waiting = true
-			all.waiting = true
+			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
+				st.waiting = true
+				all.waiting = true
+			}
 		}
 		out[w.ID] = st
 	}
@@ -100,6 +126,8 @@ func (a *App) hdsWorkspaces(c *ui.Context, p *theme.Palette, sel hdsSel, selecte
 		a.hdsWsCards(c, p, sel, selected)
 	case hdsWsDeck:
 		a.hdsWsDeck(c, p, sel, selected)
+	case hdsWsDropdown:
+		a.hdsWsDropdownView(c, p, sel, selected)
 	default:
 		a.hdsWorkspaceBar(c, p, sel, selected)
 	}
@@ -107,10 +135,14 @@ func (a *App) hdsWorkspaces(c *ui.Context, p *theme.Palette, sel hdsSel, selecte
 
 func (a *App) hdsSetWsStyle(v string) {
 	a.hds.wsStyle = v
+	a.hds.wsDropMenu = false
+	a.hds.wsDropQ = ""
+	a.hds.wsDropHi = -1
+	a.hds.wsDropFocus = false
 	artPrefSet(hdsWsStylePref, v)
 }
 
-// hdsWsStyleItems are the More menu's three looks, the chosen one ticked.
+// hdsWsStyleItems are the More menu's workspace filter looks, the chosen one ticked.
 func (a *App) hdsWsStyleItems(c *ui.Context, p *theme.Palette) {
 	s := &a.hds
 	hdsSection(c, p, i18n.T("herdr.sidebar.wsStyle", "Workspace style"), 3.25)
@@ -122,12 +154,92 @@ func (a *App) hdsWsStyleItems(c *ui.Context, p *theme.Palette) {
 		{hdsWsChips, i18n.T("herdr.sidebar.wsStyleChips", "Chips")},
 		{hdsWsCards, i18n.T("herdr.sidebar.wsStyleCards", "Cards")},
 		{hdsWsDeck, i18n.T("herdr.sidebar.wsStyleDeck", "Deck")},
+		{hdsWsDropdown, i18n.T("herdr.sidebar.wsStyleDropdown", "Dropdown")},
 	} {
 		if hdsPopTick(c, p, "wsstyle-"+o.v, o.label, cur == o.v).Clicked() && s.moreMenu {
 			s.moreMenu = false
 			a.hdsSetWsStyle(o.v)
 		}
 	}
+}
+
+// hdsFoldedSpaces splits spaces (All first, then workspaces) into at most
+// limit visible entries and the remaining hidden entries. If selected is not
+// among the first limit entries, it replaces the last visible slot while the
+// displaced entry joins hidden.
+func hdsFoldedSpaces(spaces []*herdr.Workspace, selected string, limit int) (shown, hidden []*herdr.Workspace) {
+	if limit <= 0 || len(spaces) <= limit {
+		return spaces, nil
+	}
+	shown = append([]*herdr.Workspace(nil), spaces[:limit]...)
+	hidden = make([]*herdr.Workspace, 0, len(spaces)-limit)
+	inShown := false
+	for _, w := range shown {
+		if hdsWsID(w) == selected {
+			inShown = true
+			break
+		}
+	}
+	swappedIdx := -1
+	if !inShown {
+		for i := limit; i < len(spaces); i++ {
+			if hdsWsID(spaces[i]) == selected {
+				hidden = append(hidden, shown[limit-1])
+				shown[limit-1] = spaces[i]
+				swappedIdx = i
+				break
+			}
+		}
+	}
+	for i := limit; i < len(spaces); i++ {
+		if i != swappedIdx {
+			hidden = append(hidden, spaces[i])
+		}
+	}
+	return shown, hidden
+}
+
+// hdsFilterSpaces narrows spaces to those matching query against label,
+// machine name, or folder path (All matches its label or "all").
+func hdsFilterSpaces(spaces []*herdr.Workspace, snap herdr.Snapshot, host *herdr.Host, allLabel, query string) []*herdr.Workspace {
+	if strings.TrimSpace(query) == "" {
+		return spaces
+	}
+	out := make([]*herdr.Workspace, 0, len(spaces))
+	for _, ws := range spaces {
+		if ws == nil {
+			if hdsSearchMatch(query, allLabel, "all") {
+				out = append(out, nil)
+			}
+			continue
+		}
+		if hdsSearchMatch(query, ws.Label, hdsWsMachine(snap, host, ws), ws.Folder) {
+			out = append(out, ws)
+		}
+	}
+	return out
+}
+
+// hdsDeckPipRange returns the half-open slice of deck pips to render around at
+// so long workspace lists stay inside the sidebar width.
+func hdsDeckPipRange(n, at, maxPips int) (start, end int) {
+	if n <= 0 {
+		return 0, 0
+	}
+	if maxPips <= 0 || n <= maxPips {
+		return 0, n
+	}
+	at = min(max(at, 0), n-1)
+	start = at - maxPips/2
+	if start < 0 {
+		start = 0
+	}
+	end = start + maxPips
+	if end > n {
+		end = n
+		start = max(0, end-maxPips)
+	}
+	return start, end
 }
 
 // The spaces' order, as iOS's Sort Spaces (agents.sortSpaces): as on the
@@ -477,21 +589,9 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 	shown := spaces
 	more := 0
 	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
-		shown = append([]*herdr.Workspace{}, spaces[:hdsWsCardsFolded]...)
-		in := false
-		for _, w := range shown {
-			if hdsWsID(w) == selected {
-				in = true
-			}
-		}
-		if !in {
-			for _, w := range spaces {
-				if hdsWsID(w) == selected {
-					shown[hdsWsCardsFolded-1] = w
-				}
-			}
-		}
-		more = len(spaces) - hdsWsCardsFolded
+		var hidden []*herdr.Workspace
+		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsCardsFolded)
+		more = len(hidden)
 	}
 	canMove := hdsWsCanMove(sel, s.spaceSort, pinnedWs)
 	if !canMove {
@@ -845,8 +945,10 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			a.hdsWsMenu(sel, b, ws)
 		})
 		// The pips: one per space, the open one long, the waiting ones warm.
+		pipStart, pipEnd := hdsDeckPipRange(len(spaces), at, hdsWsDeckMaxPips)
 		ui.Row(c.Key("pips")).AlignSelf(ui.Center).Gap(2).AlignItems(ui.Center).Children(func() {
-			for i, w := range spaces {
+			for i := pipStart; i < pipEnd; i++ {
+				w := spaces[i]
 				wid := hdsWsID(w)
 				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(snap, sel.Host, w))
 				col := p.Foreground.Alpha(0.16)
@@ -873,6 +975,310 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			}
 		})
 	})
+}
+
+// ---- Dropdown ----
+
+// hdsWsDropdownView is the compact single-row workspace selector: one quiet
+// trigger button opening a searchable workspace popover, ideal when dozens of
+// projects are open (Discord: arche).
+func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	nowMs := c.Now().UnixMilli()
+	stats := hdsWsStatsAt(snap, nowMs)
+	var cur *herdr.Workspace
+	if selected != "" {
+		cur = snap.FindWorkspace(selected)
+	}
+	allLabel := i18n.T("herdr.sidebar.wsAll", "All workspaces")
+	label, title, machine := allLabel, allLabel, ""
+	if cur != nil {
+		label = cur.Label
+		machine = hdsWsMachine(snap, sel.Host, cur)
+		title = hdsWsTitle(snap, sel.Host, cur)
+	}
+	id := hdsWsID(cur)
+	st := stats[id]
+	muted := cur != nil && sel.State.Muted != nil && sel.State.Muted[id]
+	pinned := cur != nil && sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *cur)
+	retro := w3On()
+
+	col := ui.Column(c.Key("hds-chips")).Shrink(0).Padding(2, 0)
+	a.hdsWsRecordBottom(col)
+	col.Children(func() {
+		b := ui.ButtonBase(c.Key("hds-ws-dropdown")).FillWidth().Height(30).MinWidth(0).
+			Radius(w3Num(mgRowRadius, 8)).Padding(0, 8, 0, 9).Gap(6).AlignItems(ui.Center).Label(title)
+		hov := b.Hovered() || s.wsDropMenu
+		if retro {
+			if hov {
+				b.Background(p.Foreground.Alpha(0.1)).Border(1, p.Border)
+			} else {
+				b.Background(p.Foreground.Alpha(0.06)).Border(1, p.Border.Alpha(0.7))
+			}
+		} else {
+			if hov {
+				b.Background(sbHoverFill(p)).Border(1, p.Border)
+			} else {
+				b.Background(p.Foreground.Alpha(0.035)).Border(1, lineSoft(p))
+			}
+		}
+		b.Transition(colorFade(hoverDuration))
+		sc := float32(1)
+		if b.Pressed() {
+			sc = .985
+		}
+		if sc = fadeValue(b, scaleKey{}, sc, 140*time.Millisecond); sc != 1 {
+			b.TransformOrigin(.5, .5).Scale(sc, sc)
+		}
+		b.Children(func() {
+			switch {
+			case cur == nil:
+				ui.Icon(c, hdsILayers).Size(12.5, 12.5).Shrink(0).TextColor(p.MutedForeground)
+			case st.waiting:
+				hdsWsWaitDot(c)
+			case st.working > 0:
+				hdsWsSpin(c, p, 11)
+			case pinned:
+				hdsWsPin(c, p)
+			default:
+				ui.Icon(c, cmpFolderOpen).Size(12.5, 12.5).Shrink(0).TextColor(p.MutedForeground)
+			}
+			ui.Text(c, label).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(p.Foreground).
+				TextAlign(ui.Start).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…")
+			if machine != "" {
+				ui.Text(c, machine).FontSize(10.5).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0).NoWrap()
+			}
+			ui.Box(c).Grow(1)
+			if muted {
+				hdsWsBell(c, p)
+			}
+			if cur == nil {
+				ui.Text(c, strconv.Itoa(len(snap.Workspaces))).FontSize(11).LineHeight(1.2).FontFeatures("tnum").
+					TextColor(p.MutedForeground).Shrink(0).NoWrap()
+			} else if st.tabs > 0 {
+				ui.Text(c, strconv.Itoa(st.tabs)).FontSize(11).LineHeight(1.2).FontFeatures("tnum").
+					TextColor(p.MutedForeground).Shrink(0).NoWrap()
+			}
+			rot := float32(0)
+			if s.wsDropMenu {
+				rot = 180
+			}
+			ic := ui.Icon(c, hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45)))
+			if rot = ic.AnimateWith(hdsWsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
+				ic.Rotate(rot)
+			}
+		})
+		if b.Clicked() {
+			s.wsDropMenu = !s.wsDropMenu
+			if s.wsDropMenu {
+				s.wsDropQ, s.wsDropHi, s.wsDropFocus = "", -1, true
+			}
+		}
+		if cur != nil {
+			a.hdsWsMenu(sel, b, cur)
+		}
+		popW := max(b.Bounds().W, 210)
+		hdsPopover(c, p, b, &s.wsDropMenu, &s.wsDropPres, popW, false, func() {
+			a.hdsSpaceMenuBody(c, p, sel, id, "wsdrop", &s.wsDropMenu, &s.wsDropQ, &s.wsDropHi, &s.wsDropFocus, false)
+		})
+		if !s.wsDropMenu && (s.wsDropQ != "" || s.wsDropHi != -1) {
+			s.wsDropQ, s.wsDropHi, s.wsDropFocus = "", -1, false
+		}
+	})
+}
+
+// hdsSpaceMenuBody renders the shared scrollable workspace picker popover
+// body for the Dropdown workspace style, the Chips "+N" overflow picker, and
+// the scrolled header switcher. When the host has at least hdsWsFilterMin
+// workspaces, it includes a keyboard-navigable quick-filter search bar.
+func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid, keyPrefix string, open *bool, q *string, hi *int, focus *bool, offerDropdown bool) {
+	s := &a.hds
+	snap := sel.State.Snapshot
+	nowMs := c.Now().UnixMilli()
+	stats := hdsWsStatsAt(snap, nowMs)
+	all := i18n.T("herdr.sidebar.all", "All")
+	spaces := a.hdsWsSpacesOf(sel) // All first, then pinned + sorted workspaces
+	showSearch := len(snap.Workspaces) >= hdsWsFilterMin
+	if !showSearch {
+		*q, *hi = "", -1
+	}
+	filtered := hdsFilterSpaces(spaces, snap, sel.Host, all, *q)
+	if len(filtered) == 0 {
+		*hi = -1
+	} else if *hi >= len(filtered) {
+		*hi = len(filtered) - 1
+	}
+	pick := func(id string) {
+		*open = false
+		*q, *hi, *focus = "", -1, false
+		a.hdsPickProject(sel, id)
+		s.navScroll.Y = 0
+	}
+	if showSearch {
+		ui.Row(c.Key(keyPrefix+"-filter")).Shrink(0).FillWidth().Height(26).Padding(0, 6.5).Gap(6).Radius(radiusSm).
+			AlignItems(ui.Center).Background(p.Foreground.Alpha(0.04)).Margin(0, 0, 3, 0).Children(func() {
+			ui.Icon(c, luSearch).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+			ph := i18n.T("herdr.sidebar.filterWorkspaces", "Filter workspaces…")
+			prev := *q
+			in := ui.TextInputBase(c.Key(keyPrefix+"-q"), q).PlainSelection().
+				Placeholder(ph).PlaceholderColor(p.MutedForeground).Label(ph).
+				TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
+				Grow(1).MinWidth(0).Height(24).Padding(0).Background(ui.Transparent).BorderWidth(0)
+			if *focus {
+				in.Focus()
+				*focus = false
+			}
+			if *q != prev {
+				if strings.TrimSpace(*q) != "" {
+					*hi = 0
+				} else {
+					*hi = -1
+				}
+				// Recompute filtered immediately for key handling this frame.
+				filtered = hdsFilterSpaces(spaces, snap, sel.Host, all, *q)
+				if len(filtered) == 0 {
+					*hi = -1
+				} else if *hi >= len(filtered) {
+					*hi = len(filtered) - 1
+				}
+			}
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if k.Mods != 0 {
+					return false
+				}
+				switch k.Key {
+				case ui.KeyEscape:
+					if *q != "" {
+						*q, *hi = "", -1
+					} else {
+						*open = false
+					}
+				case ui.KeyDown:
+					if len(filtered) > 0 {
+						if *hi < 0 {
+							*hi = 0
+						} else {
+							*hi = (*hi + 1) % len(filtered)
+						}
+					}
+				case ui.KeyUp:
+					if len(filtered) > 0 {
+						if *hi < 0 {
+							*hi = len(filtered) - 1
+						} else {
+							*hi = (*hi - 1 + len(filtered)) % len(filtered)
+						}
+					}
+				case ui.KeyEnter:
+					if *open {
+						idx := *hi
+						if idx < 0 && strings.TrimSpace(*q) != "" && len(filtered) > 0 {
+							idx = 0
+						}
+						if idx >= 0 && idx < len(filtered) {
+							pick(hdsWsID(filtered[idx]))
+						} else {
+							*open = false
+						}
+					}
+				default:
+					return false
+				}
+				return true
+			})
+			if *q != "" {
+				x := ui.ButtonBase(c.Key(keyPrefix+"-clear")).Size(18, 18).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
+					Label(i18n.T("common.clear", "Clear"))
+				if x.Hovered() {
+					x.Background(p.Foreground.Alpha(0.06))
+				}
+				x.Children(func() {
+					ui.Icon(c, hdsIX).Size(11, 11).TextColor(p.Foreground.Alpha(0.5))
+				})
+				if x.Clicked() {
+					*q, *hi, *focus = "", -1, true
+				}
+			}
+		})
+	}
+	_, winH := c.Size()
+	ui.Scroll(c.Key(keyPrefix + "-menu")).FillWidth().MaxHeight(min(winH*0.55, 420)).Role(ui.RoleMenu).Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
+			if len(filtered) == 0 {
+				ui.Text(c, i18n.T("herdr.sidebar.noMatchingWorkspaces", "No matching workspaces")).
+					FillWidth().Padding(10, 6.5).FontSize(textSm).LineHeight(lhSm).
+					TextColor(p.MutedForeground).TextAlign(ui.Center)
+				return
+			}
+			for idx, ws := range filtered {
+				id, name, machine := "", all, ""
+				if ws != nil {
+					id, name = ws.ID, ws.Label
+					machine = hdsWsMachine(snap, sel.Host, ws)
+				}
+				title := name
+				if machine != "" {
+					title = name + " · " + machine
+				}
+				on := id == pid
+				st := stats[id]
+				it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
+					AlignItems(ui.Center).Label(title).Role(ui.RoleMenuItemRadio).Checked(on)
+				hov := it.Hovered()
+				if hov && showSearch && *hi != idx {
+					*hi = idx
+				}
+				if hov || (showSearch && idx == *hi) {
+					it.Background(p.Muted)
+				}
+				it.Children(func() {
+					dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
+					if on {
+						dot.Background(p.Foreground)
+					}
+					ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).
+						TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					if machine != "" {
+						ui.Text(c, machine).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+					}
+					if ws != nil {
+						if sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws) {
+							ui.Icon(c, sbIPinFill).Size(10.5, 10.5).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
+						}
+						if st.waiting {
+							hdsStatusDot(c, p, herdr.StatusBlocked, keyPrefix+"-dot-"+ws.ID)
+						} else if st.working > 0 {
+							hdsWsSpin(c, p, 10)
+						}
+						if sel.State.Muted != nil && sel.State.Muted[ws.ID] {
+							ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.4))
+						}
+					}
+					if showSearch && st.tabs > 0 {
+						ui.Text(c, strconv.Itoa(st.tabs)).Shrink(0).FontSize(11).LineHeight(1.2).FontFeatures("tnum").
+							TextColor(p.MutedForeground).NoWrap()
+					}
+				})
+				if it.Clicked() && *open {
+					pick(id)
+				}
+				if ws != nil && it.RightClicked() && *open {
+					*open = false
+					*q, *hi, *focus = "", -1, false
+					a.hdsWsMenu(sel, it, ws)
+				}
+			}
+		})
+	})
+	if offerDropdown {
+		hdsPopSep(c, p)
+		if hdsPopItem(c, p, keyPrefix+"-use-dropdown", hdsIChevronDown, i18n.T("herdr.sidebar.useDropdownStyle", "Switch to dropdown"), p.MutedForeground, false).Clicked() && *open {
+			*open = false
+			*q, *hi, *focus = "", -1, false
+			a.hdsSetWsStyle(hdsWsDropdown)
+		}
+	}
 }
 
 func hdsWsPipLabel(snap herdr.Snapshot, host *herdr.Host, ws *herdr.Workspace) string {

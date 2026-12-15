@@ -393,63 +393,20 @@ func (a *App) hdsSpaceSwitcher(c *ui.Context, p *theme.Palette, sel hdsSel, proj
 			})
 			if b.Clicked() {
 				s.spaceMenu = !s.spaceMenu
+				if s.spaceMenu {
+					s.spaceQ, s.spaceHi, s.spaceFocus = "", -1, true
+				}
 			}
-			hdsPopover(c, p, b, &s.spaceMenu, &s.spacePres, 182, false, func() {
-				_, winH := c.Size()
-				ui.Scroll(c.Key("hds-space-menu")).FillWidth().MaxHeight(winH * 0.6).Role(ui.RoleMenu).Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						spaces := a.hdsWsSpacesOf(sel) // All first, then pinned workspaces
-						for _, ws := range spaces {
-							id, name, machine := "", all, ""
-							if ws != nil {
-								id, name = ws.ID, ws.Label
-								machine = hdsWsMachine(snap, sel.Host, ws)
-							}
-							title := name
-							if machine != "" {
-								title = name + " · " + machine
-							}
-							on := id == pid
-							it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
-								AlignItems(ui.Center).Label(title).Role(ui.RoleMenuItemRadio).Checked(on)
-							if it.Hovered() {
-								it.Background(p.Muted)
-							}
-							it.Children(func() {
-								dot := ui.Box(c).Size(4.875, 4.875).Shrink(0).Radius(4)
-								if on {
-									dot.Background(p.Foreground)
-								}
-								ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).
-									TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-								if machine != "" {
-									ui.Text(c, machine).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-								}
-								if ws == nil {
-									return
-								}
-								if sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws) {
-									ui.Icon(c, sbIPinFill).Size(10.5, 10.5).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
-								}
-								for _, pn := range snap.Panes {
-									if ws.Has(pn.WorkspaceID) && pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked {
-										hdsStatusDot(c, p, herdr.StatusBlocked, "space-dot-"+ws.ID)
-										break
-									}
-								}
-								if sel.State.Muted != nil && sel.State.Muted[ws.ID] {
-									ui.Icon(c, hdsIBellOff).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(0.4))
-								}
-							})
-							if it.Clicked() && s.spaceMenu {
-								s.spaceMenu = false
-								a.hdsPickProject(sel, id)
-								s.navScroll.Y = 0
-							}
-						}
-					})
-				})
+			popW := float32(182)
+			if len(snap.Workspaces) >= hdsWsFilterMin {
+				popW = 216
+			}
+			hdsPopover(c, p, b, &s.spaceMenu, &s.spacePres, popW, false, func() {
+				a.hdsSpaceMenuBody(c, p, sel, pid, "hds-space", &s.spaceMenu, &s.spaceQ, &s.spaceHi, &s.spaceFocus, false)
 			})
+			if !s.spaceMenu && (s.spaceQ != "" || s.spaceHi != -1) {
+				s.spaceQ, s.spaceHi, s.spaceFocus = "", -1, false
+			}
 		})
 }
 
@@ -1352,8 +1309,11 @@ func hdsWorkspaceBarHead(c *ui.Context, p *theme.Palette) {
 }
 
 // hdsWorkspaceBar is WorkspaceBar: All and each space as chips, wrapped;
-// the one chosen wears a pill that glides between them.
+// the one chosen wears a pill that glides between them. Once a host holds more
+// than hdsWsChipsFolded entries, extra spaces fold into a quiet "+N ⌄"
+// overflow chip that opens the searchable workspace dropdown (Discord: arche).
 func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
+	s := &a.hds
 	snap := sel.State.Snapshot
 	nowMs := c.Now().UnixMilli()
 	waiting := map[string]bool{}
@@ -1364,16 +1324,77 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 			}
 		}
 	}
+	spaces := a.hdsWsSpacesOf(sel)
+	shown, hidden := spaces, []*herdr.Workspace(nil)
+	if len(spaces) > hdsWsChipsFolded+1 {
+		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsChipsFolded)
+	}
+	hiddenWaiting := false
+	for _, ws := range hidden {
+		if ws != nil && waiting[ws.ID] {
+			hiddenWaiting = true
+			break
+		}
+	}
 	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(w3Num(2, 6)).Padding(2, 0)
 	if r := bar.LayoutBounds(); r.H > 0 { // last frame's; laid out once, it is where the header looks
-		a.hds.barBottom, a.hds.barIn = r.Y+r.H, true
+		s.barBottom, s.barIn = r.Y+r.H, true
 	}
 	bar.Children(func() {
-		a.hdsChip(c, p, sel, nil, selected == "", false, false, false)
-		for _, ws := range a.hdsSortedSpaces(sel) {
-			ws := ws
+		for _, ws := range shown {
+			if ws == nil {
+				a.hdsChip(c, p, sel, nil, selected == "", false, false, false)
+				continue
+			}
+			ws := *ws
 			pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, ws)
 			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID], pinned)
+		}
+		if len(hidden) > 0 {
+			retro := w3On()
+			radius := w3Num(mgRowRadius, 999)
+			tip := i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(len(hidden)))
+			b := ui.ButtonBase(c.Key("chip-more")).Height(26).MinWidth(0).Shrink(0).Radius(radius).
+				Padding(0, w3Num(8, 10)).Gap(4).AlignItems(ui.Center).Label(tip)
+			szTitleTip(c, p, b, tip)
+			hov := b.Hovered() || s.wsDropMenu
+			fg := p.Foreground.Alpha(0.65)
+			switch {
+			case !retro:
+				fg = p.MutedForeground
+				if hov {
+					fg = p.Foreground
+					b.Background(sbHoverFill(p))
+				}
+			case hov:
+				b.Background(p.Foreground.Alpha(0.1))
+				fg = p.Foreground
+			default:
+				b.Background(p.Foreground.Alpha(0.06))
+			}
+			b.Transition(colorFade(150 * time.Millisecond))
+			fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
+			b.Children(func() {
+				if hiddenWaiting {
+					hdsWsWaitDot(c)
+				}
+				ui.Text(c, "+"+strconv.Itoa(len(hidden))).FontSize(12).FontWeight(500).LineHeight(1.4).
+					FontFeatures("tnum").TextColor(fg).NoWrap()
+				ui.Icon(c, hdsIChevronDown).Size(10.5, 10.5).Shrink(0).TextColor(fg.Alpha(0.8))
+			})
+			if b.Clicked() {
+				s.wsDropMenu = !s.wsDropMenu
+				if s.wsDropMenu {
+					s.wsDropQ, s.wsDropHi, s.wsDropFocus = "", -1, true
+				}
+			}
+			popW := max(bar.Bounds().W, 216)
+			hdsPopover(c, p, bar, &s.wsDropMenu, &s.wsDropPres, popW, false, func() {
+				a.hdsSpaceMenuBody(c, p, sel, selected, "wsmore", &s.wsDropMenu, &s.wsDropQ, &s.wsDropHi, &s.wsDropFocus, true)
+			})
+			if !s.wsDropMenu && (s.wsDropQ != "" || s.wsDropHi != -1) {
+				s.wsDropQ, s.wsDropHi, s.wsDropFocus = "", -1, false
+			}
 		}
 	})
 }

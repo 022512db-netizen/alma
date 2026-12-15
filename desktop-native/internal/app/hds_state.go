@@ -160,6 +160,11 @@ type hdsState struct {
 	// cards or deck; wsCardsOpen shows every card; deckDX is a swipe so far.
 	wsStyle     string
 	wsCardsOpen bool
+	wsDropMenu  bool
+	wsDropPres  presence
+	wsDropQ     string
+	wsDropHi    int
+	wsDropFocus bool
 	// lastIn is the pane last open in each project (host, space), for
 	// hdsPickProject.
 	lastIn map[string]string
@@ -198,6 +203,10 @@ type hdsState struct {
 	barGone   bool
 	spaceMenu bool
 	spacePres presence
+	// Search state for the header space switcher.
+	spaceQ     string
+	spaceHi    int
+	spaceFocus bool
 	// folding is the Needs you section's height springing this frame: the
 	// groups below follow it without their own spring (hdsGroupMotion).
 	folding  bool
