@@ -23,7 +23,7 @@ import { fromCoreId, isCoreId } from './core-snapshot';
 import { machineOf } from './core-machine';
 import { HerdrCoreIds, meshOf } from './core-ids';
 import { agyTurn, claudeTurn, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
-import { SUBMIT_SETTLE_MS, ensureSubmitted } from './submit';
+import { SUBMIT_SETTLE_MS, ensureSubmitted, hasSlashArg, piComposerHolds } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
 import { coreEnv, HerdrCoreSetup, type HerdrSetupState } from './core-setup';
@@ -1359,6 +1359,19 @@ export class HerdrService {
     private async promptWent(result: unknown, text: string, timeoutMs: number): Promise<unknown> {
         const agent = (result as { agent?: { pane_id?: unknown; agent?: unknown; display_agent?: unknown } } | null)?.agent;
         const pane = typeof agent?.pane_id === 'string' ? agent.pane_id : '';
+        const isPi = (a: unknown) => a === 'pi' || a === 'omp';
+        if (pane && (isPi(agent?.agent) || isPi(agent?.display_agent)) && hasSlashArg(text)) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                await new Promise(r => setTimeout(r, 250));
+                const r = (await this.client
+                    .call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, timeoutMs)
+                    .catch(() => null)) as { read?: { text?: string } } | null;
+                const screen = r?.read?.text;
+                if (typeof screen !== 'string' || !piComposerHolds(screen, text)) break;
+                await this.client.call('pane.send_keys', { pane_id: pane, keys: ['enter'] }, timeoutMs).catch(() => undefined);
+            }
+            return result;
+        }
         // Codex too: a long paste it folds into `[Pasted Content N chars]`
         // can swallow that Enter, and the message sat in its box until Send
         // was pressed in its terminal (Discord: arche).

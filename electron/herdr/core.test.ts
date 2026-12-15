@@ -2132,6 +2132,24 @@ describe('HerdrCoreSource', () => {
         expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/thinking high' }, 1_000)).toEqual({ typed: true });
         core.onTyped = null;
         expect(core.typed).toEqual(['\x1b', '\x1b[200~/thinking high\x1b[201~', '\r']);
+
+        // Stuck slash command already in pi's input box is cleared first and Enter retried until submitted.
+        core.typed = [];
+        const stuck = ['────────', '/thinking high', '────────', '~/work/app'].join('\n');
+        const clean = ['────────', '', '────────', '~/work/app'].join('\n');
+        core.readText = stuck;
+        let enters = 0;
+        core.onTyped = data => {
+            if (data === '\x1b\x15\x0b') core.readText = clean;
+            if (data === '\x1b[200~/thinking high\x1b[201~') core.readText = stuck;
+            if (data === '\r') {
+                enters++;
+                if (enters >= 2) core.readText = clean;
+            }
+        };
+        expect(await source.call('agent.prompt', { target: 'hc:t1', text: '/thinking high' }, 1_000)).toEqual({ typed: true });
+        core.onTyped = null;
+        expect(core.typed).toEqual(['\x1b\x15\x0b', '\x1b[200~/thinking high\x1b[201~', '\r', '\r']);
     });
 
     it('presses Enter again when images alone sat in the composer and the agent never started', async () => {

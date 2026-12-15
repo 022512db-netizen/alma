@@ -152,4 +152,36 @@ class HerdrNeedsYouTest {
         assertEquals("30s", HerdrSnoozeFormat.countdown(now.plusSeconds(30), now))
         assertEquals("1d 3h", HerdrSnoozeFormat.countdown(now.plusSeconds(27 * 3600), now))
     }
+
+    @Test
+    fun unifiedRunningModelSwitchAndPiProxyEfforts() {
+        val catalog = AgentLaunchCatalog(
+            models = listOf(
+                AgentModelOption(
+                    id = "magpie/workbuddy-ai/deepseek-v4.1-flash",
+                    label = "workbuddy-ai/deepseek-v4.1-flash",
+                    group = "magpie",
+                    efforts = listOf("off", "low", "high", "max"),
+                ),
+            ),
+            efforts = AgentUnifiedModels.PI_EFFORTS,
+        )
+        assertEquals(
+            "magpie/workbuddy-ai/deepseek-v4.1-flash",
+            AgentUnifiedModels.matchInCatalog("workbuddy-ai/deepseek-v4.1-flash", catalog),
+        )
+        val running = AgentUnifiedModels(catalog, HerdrAgentSettings(model = "workbuddy-ai/deepseek-v4.1-flash", effort = "high"), AgentUnifiedModels.PI_EFFORTS)
+        assertEquals("magpie/workbuddy-ai/deepseek-v4.1-flash", running.checkedModel)
+        assertEquals(listOf("off", "low", "high", "max"), running.efforts)
+
+        assertEquals("/model magpie/workbuddy-ai/deepseek-v4.1-flash", AgentSessionPick.modelCommand("pi", "magpie/workbuddy-ai/deepseek-v4.1-flash", false))
+        assertEquals("/thinking high", AgentSessionPick.effortCommand("pi", "high", null))
+        assertEquals("/switch magpie/workbuddy-ai/deepseek-v4.1-flash", AgentSessionPick.modelCommand("omp", "magpie/workbuddy-ai/deepseek-v4.1-flash", false))
+        assertEquals("/effort xhigh", AgentSessionPick.effortCommand("omp", "xhigh", null))
+        assertEquals("/model gpt-6.2-sol --reasoning=high", AgentSessionPick.effortCommand("codex", "high", "gpt-6.2-sol"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("pi"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("omp"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("codex"))
+        assertTrue(AgentSessionPick.supportsMidChatSwitch("grok"))
+    }
 }

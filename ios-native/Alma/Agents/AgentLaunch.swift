@@ -569,6 +569,124 @@ struct AgentPickerState: Equatable {
 
     /// The levels agy's `/effort` takes, lowest first.
     static let agyEfforts = ["low", "medium", "high", "xhigh", "max"]
+    /// The levels pi's `/thinking` and omp's `/effort` take.
+    static let piEfforts = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    /// The levels Codex's `/model --reasoning=` takes.
+    static let codexEfforts = ["low", "medium", "high", "xhigh"]
+    /// The levels Grok Build's `/effort` takes.
+    static let grokEfforts = ["low", "medium", "high", "xhigh"]
+
+    /// Whether `agent` supports direct mid-chat model/effort switching via slash commands.
+    static func supportsMidChatSwitch(_ agent: String?) -> Bool {
+        switchKind(agent) != nil
+    }
+
+    static func switchKind(_ agent: String?) -> AgentKind? {
+        switch agent?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "claude": return .claude
+        case "codex": return .codex
+        case "agy": return .agy
+        case "pi": return .pi
+        case "omp": return .omp
+        case "grok": return .grok
+        default: return nil
+        }
+    }
+
+    static func defaultEfforts(for agent: String) -> [String] {
+        switch agent.lowercased() {
+        case "pi", "omp": return piEfforts
+        case "codex": return codexEfforts
+        case "grok": return grokEfforts
+        case "agy": return agyEfforts
+        default: return AgentLaunch.claude.efforts
+        }
+    }
+
+    /// The mid-chat slash command to switch models for `agent`.
+    static func modelCommand(agent: String, id: String?, custom: Bool) -> String? {
+        let a = agent.lowercased()
+        if a == "claude" {
+            let arg = id ?? "default"
+            if custom, !AgentLaunch.validModel(arg) { return nil }
+            return "/model \(arg)"
+        }
+        guard let id, !id.isEmpty, (!custom || AgentLaunch.validModel(id)) else { return nil }
+        if a == "omp" { return "/switch \(id)" }
+        return "/model \(id)"
+    }
+
+    /// The mid-chat slash command to switch thinking effort for `agent`.
+    static func effortCommand(agent: String, level: String?, currentModel: String?) -> String? {
+        let a = agent.lowercased()
+        if a == "claude" { return "/effort \(level ?? "auto")" }
+        guard let level, !level.isEmpty else { return nil }
+        switch a {
+        case "pi":
+            return "/thinking \(level)"
+        case "codex":
+            if let m = currentModel?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty {
+                return "/model \(m) --reasoning=\(level)"
+            }
+            return "/model --reasoning=\(level)"
+        default:
+            return "/effort \(level)"
+        }
+    }
+
+    /// Matches a running model ID against `l`: exact match, else unique
+    /// `"/<model>"` suffix match (handling proxy IDs like
+    /// `"magpie/workbuddy-ai/deepseek-v4.1-flash"` whose transcript records
+    /// `"workbuddy-ai/deepseek-v4.1-flash"`).
+    static func matchInCatalog(_ model: String, in l: AgentLaunch) -> String? {
+        let m = model.trimmingCharacters(in: .whitespaces)
+        guard !m.isEmpty else { return nil }
+        if let hit = l.listed(m) { return hit.id }
+        let suffix = "/" + m.lowercased()
+        var found: String?
+        var multi = false
+        for item in l.models where item.id.lowercased().hasSuffix(suffix) {
+            if found != nil { multi = true; break }
+            found = item.id
+        }
+        if let found, !multi { return found }
+        if multi, let cur = l.current?.model, cur.lowercased().hasSuffix(suffix), let hit = l.listed(cur) {
+            return hit.id
+        }
+        return nil
+    }
+
+    /// Unified running-chat picker state for pi, omp, codex, and grok
+    /// (mirroring desktop hdc_picker.go).
+    static func unifiedRunning(_ s: HerdrAgentSettings, agent: String, launch: AgentLaunch?) -> AgentPickerState {
+        let l = launch ?? AgentLaunch(models: [], efforts: defaultEfforts(for: agent))
+        let inUse = s.current ?? l.current?.model
+        let checked = inUse.flatMap { matchInCatalog($0, in: l) }
+        let levelInUse = s.currentEffort ?? l.current?.effort
+        let efforts: [String]
+        if let checked, let m = l.model(checked), let own = m.efforts {
+            efforts = own
+        } else if !l.efforts.isEmpty {
+            efforts = l.efforts
+        } else {
+            efforts = defaultEfforts(for: agent)
+        }
+        return AgentPickerState(
+            launch: l,
+            model: checked,
+            unlisted: checked == nil ? inUse : nil,
+            effort: levelInUse.flatMap { efforts.contains($0) ? $0 : nil },
+            efforts: efforts,
+            modelName: checked.map(l.name(of:)) ?? inUse ?? String(localized: "Default"),
+            effortName: levelInUse.map(AgentLaunch.effortName) ?? String(localized: "Default"),
+            modelSet: s.model != nil,
+            effortSet: s.effort != nil,
+            defaultModel: nil,
+            defaultEffort: nil,
+            offersDefault: false,
+            stale: !s.known,
+            customNote: nil)
+    }
 
     /// agy's list with each model once, and the entry `model` (a name,
     /// "Gemini 4 Neon", or an id, "gemini-4-neon") is.

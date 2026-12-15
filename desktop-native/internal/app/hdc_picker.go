@@ -28,7 +28,14 @@ type hdcPicker struct {
 	askFor            string
 	askAt             time.Time
 	continueAfterPick bool
+	pendingModel      string
+	pendingEffort     string
+	pendingAt         time.Time
 }
+
+// hdcSwitchContinueSettle is the brief pause between sending /model and
+// sending "Continue" when triggered from the usage-limit Switch model button.
+var hdcSwitchContinueSettle = 600 * time.Millisecond
 // hdcFetchModels asks the computer what the agent takes (GET
 // /api/herdr/models, its catalog and what its config starts it on).
 func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
@@ -181,7 +188,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	a.hdcFetchModels(ps, d, agent, cwd)
 	opts := d.picker.opts
 	// The transcript's model and effort (before a reply, what the session
-	// was started with), else what the agent's config starts it on.
+	// was started with), else what the agent's config starts it on. Apply
+	// optimistic pendingModel/pendingEffort for up to 10s so the chips reflect
+	// a switch immediately before the next transcript poll.
 	cur := st.CurrentModel()
 	if cur == "" {
 		cur = opts.CurrentModel
@@ -189,6 +198,25 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	effort := st.CurrentEffort()
 	if effort == "" {
 		effort = opts.StartEffort(cur, "")
+	}
+	if !d.picker.pendingAt.IsZero() && time.Since(d.picker.pendingAt) < 10*time.Second {
+		if d.picker.pendingModel != "" {
+			if cur != "" && (strings.EqualFold(cur, d.picker.pendingModel) || strings.HasSuffix(strings.ToLower(d.picker.pendingModel), "/"+strings.ToLower(cur))) {
+				d.picker.pendingModel = ""
+			} else {
+				cur = d.picker.pendingModel
+			}
+		}
+		if d.picker.pendingEffort != "" {
+			if effort != "" && strings.EqualFold(effort, d.picker.pendingEffort) {
+				d.picker.pendingEffort = ""
+			} else {
+				effort = d.picker.pendingEffort
+			}
+		}
+	} else {
+		d.picker.pendingModel = ""
+		d.picker.pendingEffort = ""
 	}
 	title := i18n.T("herdr.info.modelSection", "Model")
 	if cur != "" {
@@ -198,13 +226,17 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		agent: herdr.AgentKind(agent), model: cur, effort: effort, busy: onModel == nil,
 		modelTitle: title, fallback: i18n.T("herdr.info.modelSection", "Model"),
 	}
-	send := func(cmd string) {
+	pickEffort := func(lv string) {
+		cmd := spec.EffortCommand(lv)
 		a.hdcPrompt(ps, cmd, false, func(err error) {
 			if err != nil {
 				a.showError(err.Error())
 				return
 			}
+			d.picker.pendingEffort = lv
+			d.picker.pendingAt = time.Now()
 			onSent(cmd)
+			a.showToast(i18n.T("herdr.info.effortSwitched", "Thinking: {{level}}", "level", hdsEffortName(lv)))
 		})
 	}
 	pickModel := func(id string) {
@@ -222,9 +254,17 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 				a.showError(err.Error())
 				return
 			}
+			d.picker.pendingModel = id
+			d.picker.pendingEffort = ""
+			d.picker.pendingAt = time.Now()
 			onSent(cmd)
 			if hadLimit && limitKey != "" {
 				ps.dismissedHealth = limitKey
+			}
+			if shouldContinue {
+				a.showToast(i18n.T("herdr.health.switchedAndContinuing", "Switched to {{model}} — continuing…", "model", modelLabel))
+				a.hdcContinueAfterModelSwitch(ps, agent, paneID, b)
+				return
 			}
 			a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", modelLabel))
 			if hadSched && b != nil {
@@ -233,9 +273,6 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 					defer cancel()
 					_ = b.CancelScheduledResume(ctx, paneID)
 				}()
-			}
-			if shouldContinue {
-				a.hdcContinueAfterModelSwitch(ps, agent, paneID, b)
 			}
 		})
 	}
@@ -250,13 +287,13 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 			v.levels = spec.DefaultEfforts // a model agy doesn't list (yet)
 		}
 		v.setModel = pickModel
-		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
+		v.setEffort = pickEffort
 	case "claude":
 		v.opts = hdcClaudeModels(opts, st)
 		v.checked = hdcCheckedModel(v.opts, st, cur, true)
 		v.levels = spec.DefaultEfforts // what /effort takes
 		v.setModel = pickModel
-		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
+		v.setEffort = pickEffort
 	case "codex":
 		v.opts = opts
 		v.checked = hdcCheckedModel(opts, st, cur, false)
@@ -280,7 +317,7 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		v.checked = hdcCheckedModel(opts, st, cur, false)
 		v.levels = opts.Levels(v.checked, spec.DefaultEfforts)
 		v.setModel = pickModel
-		v.setEffort = func(lv string) { send(spec.EffortCommand(lv)) }
+		v.setEffort = pickEffort
 		if spec.MoreInAgent && onModel != nil {
 			v.actions = append(v.actions, hdsPickerAction{
 				key:   "more",
@@ -301,13 +338,15 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 }
 
 // hdcContinueAfterModelSwitch waits briefly for an agent to apply its /model
-// command and then sends "Continue" to resume the interrupted task (Discord: Taichi94).
+// command and then calls ResumeNow (cancelling auto-snooze, clearing cached
+// health, and sending "Continue") to resume the interrupted task (Discord: Taichi94).
 func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b *herdr.ChatBackend) {
 	continueText := hdcContinuePrompt()
+	settle := hdcSwitchContinueSettle
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
 		defer cancel()
-		if !hdcSleep(ctx, 600*time.Millisecond) {
+		if settle > 0 && !hdcSleep(ctx, settle) {
 			return
 		}
 		// pi may refresh model catalogs asynchronously when resolving an uncached model.
@@ -321,6 +360,18 @@ func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b
 					return
 				}
 			}
+		}
+		if b != nil {
+			err := b.ResumeNow(ctx, paneID, continueText, true)
+			a.update(func() {
+				if err != nil {
+					a.showError(err.Error())
+				} else if ps.sel != nil && ps.sel.Pane.ID == paneID {
+					ps.sent++
+					ps.following, ps.wheelLeft = true, false
+				}
+			})
+			return
 		}
 		a.update(func() {
 			if ps.sel == nil || ps.sel.Pane.ID != paneID {
@@ -366,7 +417,7 @@ func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(mode
 					if hadLimit && limitKey != "" && model != "" {
 						ps.dismissedHealth = limitKey
 					}
-					if hadSched && model != "" && b != nil {
+					if hadSched && !shouldContinue && model != "" && b != nil {
 						go func() {
 							cctx, ccancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 							defer ccancel()
@@ -391,16 +442,24 @@ func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(mode
 								if effort != "" {
 									name += " · " + hdsEffortName(effort)
 								}
-								a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
-							}
-							if shouldContinue && ps.sel != nil && ps.sel.Pane.ID == paneID {
-								a.hdcPrompt(ps, hdcContinuePrompt(), false, func(err error) {
-									if err != nil {
-										a.showError(err.Error())
-									}
-								})
+								if shouldContinue {
+									a.showToast(i18n.T("herdr.health.switchedAndContinuing", "Switched to {{model}} — continuing…", "model", name))
+								} else {
+									a.showToast(i18n.T("herdr.info.model", "Model: {{model}}", "model", name))
+								}
 							}
 						})
+						if shouldContinue && b != nil {
+							err := b.ResumeNow(ctx, paneID, hdcContinuePrompt(), true)
+							a.update(func() {
+								if err != nil {
+									a.showError(err.Error())
+								} else if ps.sel != nil && ps.sel.Pane.ID == paneID {
+									ps.sent++
+									ps.following, ps.wheelLeft = true, false
+								}
+							})
+						}
 					}()
 				})
 			})

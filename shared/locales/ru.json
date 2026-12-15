@@ -6776,7 +6776,9 @@
             "disconnectedTitle": "{{name}} отключён",
             "resume": "Возобновить {{name}}",
             "resumeAndSend": "Возобновить и отправить",
-            "snoozedResumesIn": "Отложен · продолжит через {{in}} ({{time}})"
+            "snoozedResumesIn": "Отложен · продолжит через {{in}} ({{time}})",
+            "modelSwitched": "Модель переключена на {{model}}",
+            "switchedAndContinuing": "Переключено на {{model}} · Продолжаем…"
         },
         "page": {
             "pick": "Агенты на {{name}}",
@@ -6913,7 +6915,8 @@
             "effortSection": "Усилие мышления",
             "customModel": "Своя модель…",
             "moreModels": "Больше в Codex…",
-            "moreModelsAgent": "Больше в {{name}}…"
+            "moreModelsAgent": "Больше в {{name}}…",
+            "effortSwitched": "Уровень размышления: {{level}}"
         },
         "chat": {
             "loadEarlier": "Загрузить более ранние сообщения",

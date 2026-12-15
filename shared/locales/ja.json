@@ -6675,7 +6675,9 @@
             "disconnectedTitle": "{{name}} が切断されました",
             "resume": "{{name}} を再開",
             "resumeAndSend": "再開して送信",
-            "snoozedResumesIn": "スヌーズ中 · {{in}} 後に再開（{{time}}）"
+            "snoozedResumesIn": "スヌーズ中 · {{in}} 後に再開（{{time}}）",
+            "modelSwitched": "モデルを {{model}} に切り替えました",
+            "switchedAndContinuing": "{{model}} に切り替えました · 続行中…"
         },
         "page": {
             "pick": "{{name}} のエージェント",
@@ -6813,7 +6815,8 @@
             "effortSection": "思考の強さ",
             "customModel": "カスタムモデル…",
             "moreModels": "Codex でさらに選ぶ…",
-            "moreModelsAgent": "{{name}} でさらに選ぶ…"
+            "moreModelsAgent": "{{name}} でさらに選ぶ…",
+            "effortSwitched": "思考レベルを {{level}} に設定しました"
         },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",

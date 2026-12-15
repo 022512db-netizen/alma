@@ -167,6 +167,8 @@ describe('pane-health (Discord: Taichi94)', () => {
         expect(parsed.resetText).toContain('Dec 19');
 
         expect(parseResetTime('{"resets_in_seconds":3600}', now).resetAt).toBe(now + 3_600_000);
+        expect(parseResetTime('{"resets_at":"2026-12-19T12:01:21Z"}', now).resetAt).toBe(Date.parse('2026-12-19T12:01:21Z'));
+        expect(parseResetTime('{"retry_after_seconds":900}', now).resetAt).toBe(now + 900_000);
 
         const piLines = [
             JSON.stringify({ type: 'message', message: { role: 'user', content: 'work' } }),

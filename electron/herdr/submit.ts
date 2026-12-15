@@ -1,5 +1,5 @@
 import { HerdrRpcError } from './client';
-import { claudeComposer, codexComposer } from './core-status';
+import { claudeComposer, codexComposer, piComposer } from './core-status';
 
 /**
  * A message from the chat is pasted into the agent and Enter pressed a
@@ -65,6 +65,31 @@ export interface SubmitIo {
  */
 /** The pause between a typed slash command and its Enter, so the Enter isn't read as part of a paste. */
 export const TYPED_SLASH_GAP_MS = 200;
+
+/**
+ * Whether pi's input box still holds `text` (for example a slash command with
+ * arguments whose Enter was swallowed by autocomplete).
+ */
+export function piComposerHolds(screen: string, text: string): boolean {
+    const box = piComposer(screen);
+    if (!box) return false;
+    const held = compact(box);
+    const sent = compact(text);
+    if (!held || !sent) return false;
+    return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));
+}
+
+/**
+ * Whether `text` is a one-line slash command carrying a non-empty argument
+ * (e.g. `/model foo`, `/thinking high`), as opposed to a bare `/model` that
+ * opens an interactive selector.
+ */
+export function hasSlashArg(text: string): boolean {
+    if (!typedSlashCommand(text)) return false;
+    const t = text.trim();
+    const m = /^\/[\w:-]+/.exec(t);
+    return !!m && t.slice(m[0].length).trim().length > 0;
+}
 
 export function typedSlashCommand(text: string): boolean {
     return text.length <= 500 && !/[\r\n]/.test(text) && /^\/[\w:-]+(?:\s|$)/.test(text.trimStart());

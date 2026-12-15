@@ -6724,7 +6724,9 @@
             "disconnectedTitle": "{{name}} 已断开，需恢复",
             "resume": "恢复 {{name}}",
             "resumeAndSend": "恢复并发送",
-            "snoozedResumesIn": "已暂缓 · {{in}} 后自动继续（{{time}}）"
+            "snoozedResumesIn": "已暂缓 · {{in}} 后自动继续（{{time}}）",
+            "modelSwitched": "已切换模型为 {{model}}",
+            "switchedAndContinuing": "已切换为 {{model}}，正在继续任务…"
         },
         "page": {
             "pick": "{{name}} 上的 Agent",
@@ -6862,7 +6864,8 @@
             "effortSection": "思考强度",
             "customModel": "自定义模型…",
             "moreModels": "在 Codex 里选更多…",
-            "moreModelsAgent": "在 {{name}} 里选更多…"
+            "moreModelsAgent": "在 {{name}} 里选更多…",
+            "effortSwitched": "思考强度已切换为 {{level}}"
         },
         "chat": {
             "loadEarlier": "加载更早的消息",

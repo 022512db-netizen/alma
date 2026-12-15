@@ -188,6 +188,8 @@ func (a *App) hdcUsageLimitBar(c *ui.Context, p *theme.Palette, s *hdcState, ps 
 				if hdcOutlineBtn(c.Key("switch-model"), p, hdciSparkles, i18n.T("herdr.health.switchModel", "Switch model")).Clicked() {
 					d.picker.continueAfterPick = true
 					d.picker.mpop.open = true
+					d.picker.epop.open = false
+					d.picker.search, d.picker.hi, d.picker.focused, d.picker.scroll = "", -1, false, true
 				}
 			}
 		})
@@ -210,7 +212,7 @@ func (a *App) hdcSnoozedBar(c *ui.Context, p *theme.Palette, _ *hdcState, ps *hd
 	until := time.UnixMilli(sched.SendAt)
 	c.After(snoozeNextTick(until, now))
 	isManual := sched.Reason == "manual" && sched.Text == ""
-	copyText := hdsSnoozeSubtitle(sched, now) + " (" + until.Local().Format("3:04 PM") + ")"
+	copyText := hdsSnoozeSubtitle(sched, now) + " (" + hdcFormatLocalTarget(sched.SendAt, now) + ")"
 
 	ui.Row(c.Key("hdc-snoozed")).FillWidth().Gap(8.125).Radius(16.25).Border(1, p.Border).
 		Background(p.Background.Alpha(.95)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .08)).Padding(8.125, 11.375).AlignItems(ui.Center).Children(func() {

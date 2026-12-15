@@ -319,10 +319,12 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         guard commandShowsOnScreen(message) else { return false }
         let m = message.drop { $0.isWhitespace }
         if agent == "pi" || agent == "omp", m.firstMatch(of: /^\/skill:\S/) != nil { return false }
-        if agent == "pi", m.firstMatch(of: /^\/model(\s|$)/) != nil { return false }
+        if agent == "pi", m.firstMatch(of: /^\/(?:model|thinking)(\s|$)/) != nil { return false }
         // omp's /switch is pi's /model there: its sheet of models is read as
         // a question too (X: @Orz_C). omp's own /model is a full-screen hub.
-        if agent == "omp", m.firstMatch(of: /^\/switch(\s|$)/) != nil { return false }
+        if agent == "omp", m.firstMatch(of: /^\/(?:switch|effort)(\s|$)/) != nil { return false }
+        if agent == "grok", m.firstMatch(of: /^\/(?:model|effort)(\s|$)/) != nil { return false }
+        if agent == "agy", m.firstMatch(of: /^\/(?:model|effort)\s+\S/) != nil { return false }
         return true
     }
 

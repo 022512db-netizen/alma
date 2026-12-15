@@ -615,6 +615,38 @@ func CodexComposer(screen string) (string, bool) {
 	return "", false
 }
 
+// PiComposer is core-status.ts piComposer: what waits in pi/omp's input box,
+// between the last two horizontal rules at the bottom of its screen (without
+// Claude's ❯ prefix); ok false when the screen shows no such box or a selector.
+func PiComposer(screen string) (string, bool) {
+	if PickerOpen(screen) || WaitsOnPerson(screen) {
+		return "", false
+	}
+	split := crlf.Split(screen, -1)
+	rows := make([]string, len(split))
+	for i, l := range split {
+		rows[i] = trimEndJS(l)
+	}
+	for end := len(rows) - 1; end > 0; end-- {
+		if !ruleRow.MatchString(rows[end]) {
+			continue
+		}
+		start := end - 1
+		for start >= 0 && !ruleRow.MatchString(rows[start]) {
+			start--
+		}
+		if start < 0 || end-start > 16 {
+			return "", false
+		}
+		parts := make([]string, 0, end-start-1)
+		for _, l := range rows[start+1 : end] {
+			parts = append(parts, jsonx.TrimJS(l))
+		}
+		return jsonx.TrimJS(strings.Join(parts, "\n")), true
+	}
+	return "", false
+}
+
 // ComposerHoldsPaste is core-status.ts composerHoldsPaste: Claude's
 // composer holds a paste it turned into [Image #1] or [Pasted text #1].
 func ComposerHoldsPaste(screen string) bool {

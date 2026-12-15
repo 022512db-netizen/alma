@@ -505,10 +505,18 @@ func TestUsageLimitJSONResetAndModelSwitchClears(t *testing.T) {
 		t.Errorf("expected multi-day reset label with date, got %q", ul.ResetText)
 	}
 
-	// resets_in_seconds fallback when resets_at is absent.
+	// resets_in_seconds and ISO resets_at string fallbacks.
 	_, inAt := ParseResetTime(`{"resets_in_seconds":3600}`, now)
 	if want := now.Add(time.Hour).UnixMilli(); inAt != want {
 		t.Errorf("resets_in_seconds ResetAt = %d, want %d", inAt, want)
+	}
+	isoTxt, isoAt := ParseResetTime(`{"resets_at":"2026-12-19T12:01:21Z"}`, now)
+	if want := time.Date(2026, 12, 19, 12, 1, 21, 0, time.UTC).UnixMilli(); isoAt != want {
+		t.Errorf("ISO resets_at = %d, want %d (label=%q)", isoAt, want, isoTxt)
+	}
+	_, retrySec := ParseResetTime(`{"retry_after_seconds":900}`, now)
+	if want := now.Add(900 * time.Second).UnixMilli(); retrySec != want {
+		t.Errorf("retry_after_seconds = %d, want %d", retrySec, want)
 	}
 
 	// pi transcript usage limit clears after a model_change entry.

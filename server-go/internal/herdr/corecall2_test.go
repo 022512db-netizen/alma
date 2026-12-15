@@ -423,4 +423,29 @@ func TestPiSlashBracketedPasteAndPickerClose(t *testing.T) {
 	if strings.Join(typed, "|") != strings.Join(want, "|") {
 		t.Fatalf("typed = %q, want %q", typed, want)
 	}
+
+	// Stuck slash command already in pi's input box is cleared first (\x1b\x15\x0b),
+	// and Enter is retried if the box still holds the pasted command.
+	stuckScreen := "────────\n/thinking high\n────────\n~/work/app"
+	hc2 := &ccall2HC{
+		terminals: []any{obj("address", "t1", "cols", 100.0, "rows", 30.0, "foreground", obj("name", "pi", "argv", []any{"pi"}))},
+		screens:   obj("t1", []any{stuckScreen, stuckScreen, stuckScreen, cleanScreen}),
+		gets:      map[string]int{},
+	}
+	src2 := NewCoreSource(hc2, CoreSourceOptions{Home: t.TempDir(), Sleep: func(int) {}})
+	if _, err := src2.Call("agent.prompt", obj("target", "hc:t1", "text", "/thinking high"), time.Second); err != nil {
+		t.Fatalf("stuck slash recovery failed: %v", err)
+	}
+	var typed2 []string
+	for _, c := range hc2.calls {
+		arr, _ := c.([]any)
+		if len(arr) >= 3 && arr[0] == "type" {
+			s, _ := arr[2].(string)
+			typed2 = append(typed2, s)
+		}
+	}
+	want2 := []string{"\x1b\x15\x0b", "\x1b[200~/thinking high\x1b[201~", "\r", "\r"}
+	if strings.Join(typed2, "|") != strings.Join(want2, "|") {
+		t.Fatalf("stuck typed = %q, want %q", typed2, want2)
+	}
 }

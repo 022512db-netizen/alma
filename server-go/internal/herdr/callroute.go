@@ -243,6 +243,28 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 func (r *CallRouter) promptWent(result any, text string, timeout time.Duration) (any, error) {
 	agent := objOf(routeField(result, "agent"))
 	pane, _ := strAt(agent, "pane_id")
+	isPi := func(a any) bool { return a == "pi" || a == "omp" }
+	if pane != "" && (isPi(agent.Val("agent")) || isPi(agent.Val("display_agent"))) && HasSlashArg(text) {
+		sleep := r.Sleep
+		if sleep == nil {
+			sleep = func(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			sleep(250)
+			res, err := r.Old("pane.read", obj("pane_id", pane, "source", "visible", "format", "text"), timeout)
+			if err != nil {
+				break
+			}
+			screen, ok := routeField(res, "read", "text").(string)
+			if !ok || !PiComposerHolds(screen, text) {
+				break
+			}
+			if _, err := r.Old("pane.send_keys", obj("pane_id", pane, "keys", []any{"enter"}), timeout); err != nil {
+				break
+			}
+		}
+		return result, nil
+	}
 	// Codex too: a long paste it folds into [Pasted Content N chars] can
 	// swallow that Enter, and the message sat in its box until Send was
 	// pressed in its terminal (Discord: arche).

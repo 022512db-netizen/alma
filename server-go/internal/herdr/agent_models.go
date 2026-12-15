@@ -273,6 +273,23 @@ func readPiEffortFile(file string, nestedProviders bool) map[string][]string {
 			tmap, hasMap := mObj["thinkingLevelMap"].(map[string]any)
 			out[strings.ToLower(prov+"/"+id)] = piSupportedThinkingLevels(reasoning, tmap, hasMap)
 		}
+		if overrides, _ := pObj["modelOverrides"].(map[string]any); overrides != nil {
+			for id, ovRaw := range overrides {
+				ov, _ := ovRaw.(map[string]any)
+				if id == "" || ov == nil {
+					continue
+				}
+				tmap, hasMap := ov["thinkingLevelMap"].(map[string]any)
+				reasoning, hasReasoning := ov["reasoning"].(bool)
+				if !hasReasoning && !hasMap {
+					continue
+				}
+				if !hasReasoning {
+					reasoning = true
+				}
+				out[strings.ToLower(prov+"/"+id)] = piSupportedThinkingLevels(reasoning, tmap, hasMap)
+			}
+		}
 	}
 	piEffortCacheMu.Lock()
 	if len(piEffortCache) > 32 {

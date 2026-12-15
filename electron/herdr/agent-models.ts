@@ -201,16 +201,31 @@ function readPiEffortFile(file: string, nestedProviders: boolean): Map<string, s
     const efforts = new Map<string, string[]>();
     for (const [prov, raw] of Object.entries(providers as Record<string, unknown>)) {
         const list = (raw as { models?: unknown } | null)?.models;
-        if (!Array.isArray(list)) continue;
-        for (const item of list) {
-            if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-            const m = item as { id?: unknown; reasoning?: unknown; thinkingLevelMap?: unknown };
-            if (typeof m.id !== 'string' || !m.id || typeof m.reasoning !== 'boolean') continue;
-            const tmap =
-                m.thinkingLevelMap && typeof m.thinkingLevelMap === 'object' && !Array.isArray(m.thinkingLevelMap)
-                    ? (m.thinkingLevelMap as Record<string, unknown>)
-                    : null;
-            efforts.set(`${prov}/${m.id}`.toLowerCase(), piSupportedThinkingLevels(m.reasoning, tmap));
+        if (Array.isArray(list)) {
+            for (const item of list) {
+                if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+                const m = item as { id?: unknown; reasoning?: unknown; thinkingLevelMap?: unknown };
+                if (typeof m.id !== 'string' || !m.id || typeof m.reasoning !== 'boolean') continue;
+                const tmap =
+                    m.thinkingLevelMap && typeof m.thinkingLevelMap === 'object' && !Array.isArray(m.thinkingLevelMap)
+                        ? (m.thinkingLevelMap as Record<string, unknown>)
+                        : null;
+                efforts.set(`${prov}/${m.id}`.toLowerCase(), piSupportedThinkingLevels(m.reasoning, tmap));
+            }
+        }
+        const overrides = (raw as { modelOverrides?: unknown } | null)?.modelOverrides;
+        if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) {
+            for (const [id, ovRaw] of Object.entries(overrides as Record<string, unknown>)) {
+                if (!id || !ovRaw || typeof ovRaw !== 'object' || Array.isArray(ovRaw)) continue;
+                const ov = ovRaw as { reasoning?: unknown; thinkingLevelMap?: unknown };
+                const tmap =
+                    ov.thinkingLevelMap && typeof ov.thinkingLevelMap === 'object' && !Array.isArray(ov.thinkingLevelMap)
+                        ? (ov.thinkingLevelMap as Record<string, unknown>)
+                        : null;
+                const hasReasoning = typeof ov.reasoning === 'boolean';
+                if (!hasReasoning && !tmap) continue;
+                efforts.set(`${prov}/${id}`.toLowerCase(), piSupportedThinkingLevels(hasReasoning ? (ov.reasoning as boolean) : true, tmap));
+            }
         }
     }
     if (piEffortFileCache.size > 32) piEffortFileCache.clear();

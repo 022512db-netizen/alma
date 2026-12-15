@@ -1389,7 +1389,7 @@ private struct AgentChatView: View {
                         }
                         .transition(.floatUp)
                     } else if pane.usageLimit != nil || pane.isSnoozed() {
-                        AgentSnoozeRecoveryBar(pane: pane, agents: agents)
+                        AgentSnoozeRecoveryBar(pane: pane, agents: agents, chat: model)
                             .transition(.floatUp)
                     } else if asking && answered == nil && askRead {
                         AgentPromptBanner(agents: agents, pane: pane, pending: pendingCalls, firstScreen: askScreen, notSent: notSent) { prompt in
@@ -2953,7 +2953,51 @@ extension HorizontalAlignment {
 private struct AgentSnoozeRecoveryBar: View {
     let pane: HerdrPane
     let agents: AgentsModel
+    let chat: AgentChatModel?
     @State private var busy = false
+    @State private var pickingModel = false
+    @State private var launch: AgentLaunch?
+
+    private var canSwitchModel: Bool {
+        AgentPickerState.supportsMidChatSwitch(pane.agent)
+    }
+
+    private func formatTarget(_ target: Date, now: Date) -> String {
+        if Calendar.current.isDate(target, inSameDayAs: now) {
+            return target.formatted(date: .omitted, time: .shortened)
+        }
+        return target.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private var switchPickerState: AgentPickerState {
+        let s = chat?.settings ?? HerdrAgentSettings()
+        switch pane.agent {
+        case "claude": return .running(s, launch: launch)
+        case "agy": return .agyRunning(s, launch: launch)
+        default: return .unifiedRunning(s, agent: pane.agent ?? "", launch: launch)
+        }
+    }
+
+    private func switchModelAndContinue(_ id: String?, custom: Bool) {
+        guard let agent = pane.agent,
+              let cmd = AgentPickerState.modelCommand(agent: agent, id: id, custom: custom) else { return }
+        guard !busy else { return }
+        busy = true
+        Haptics.selection()
+        Task {
+            defer { busy = false }
+            do {
+                _ = try await agents.prompt(pane, cmd)
+                if let id, !custom {
+                    chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:]))
+                }
+                try? await Task.sleep(for: .milliseconds(600))
+                try await agents.resumeNow(pane, text: String(localized: "Continue"), sendPrompt: true)
+            } catch {
+                // Keep card visible if switch failed.
+            }
+        }
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { ctx in
@@ -2986,72 +3030,92 @@ private struct AgentSnoozeRecoveryBar: View {
                     }
                     Spacer(minLength: 0)
                 }
-                HStack(spacing: 8) {
-                    if let sr {
-                        Button {
-                            guard !busy else { return }
-                            busy = true
-                            Haptics.selection()
-                            Task {
-                                defer { busy = false }
-                                try? await agents.resumeNow(pane, text: sr.text.isEmpty ? nil : sr.text, sendPrompt: !isManual)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if let sr {
+                            Button {
+                                guard !busy else { return }
+                                busy = true
+                                Haptics.selection()
+                                Task {
+                                    defer { busy = false }
+                                    try? await agents.resumeNow(pane, text: sr.text.isEmpty ? nil : sr.text, sendPrompt: !isManual)
+                                }
+                            } label: {
+                                Label(isManual ? String(localized: "Wake Now") : String(localized: "Resume Now"), systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.medium))
                             }
-                        } label: {
-                            Label(isManual ? String(localized: "Wake Now") : String(localized: "Resume Now"), systemImage: "arrow.clockwise")
-                                .font(.caption.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(busy)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
 
-                        Button {
-                            guard !busy else { return }
-                            busy = true
-                            Haptics.selection()
-                            Task {
-                                defer { busy = false }
-                                try? await agents.cancelScheduledResume(pane)
+                            Button {
+                                guard !busy else { return }
+                                busy = true
+                                Haptics.selection()
+                                Task {
+                                    defer { busy = false }
+                                    try? await agents.cancelScheduledResume(pane)
+                                }
+                            } label: {
+                                Label(String(localized: "Cancel Snooze"), systemImage: "xmark")
+                                    .font(.caption.weight(.medium))
                             }
-                        } label: {
-                            Label(String(localized: "Cancel Snooze"), systemImage: "xmark")
-                                .font(.caption.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(busy)
-                    } else if let ul {
-                        let target = ul.resetAt.flatMap { $0 > now ? $0.addingTimeInterval(30) : nil } ?? now.addingTimeInterval(15 * 60)
-                        Button {
-                            guard !busy else { return }
-                            busy = true
-                            Haptics.selection()
-                            Task {
-                                defer { busy = false }
-                                try? await agents.scheduleResume(pane, sendAt: target, text: String(localized: "Continue"), reason: "usage_limit")
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
+                        } else if let ul {
+                            let target = ul.resetAt.flatMap { $0 > now ? $0.addingTimeInterval(30) : nil } ?? now.addingTimeInterval(15 * 60)
+                            Button {
+                                guard !busy else { return }
+                                busy = true
+                                Haptics.selection()
+                                Task {
+                                    defer { busy = false }
+                                    try? await agents.scheduleResume(pane, sendAt: target, text: String(localized: "Continue"), reason: "usage_limit")
+                                }
+                            } label: {
+                                Label(String(localized: "Resume at \(formatTarget(target, now: now))"), systemImage: "clock")
+                                    .font(.caption.weight(.medium))
                             }
-                        } label: {
-                            Label(String(localized: "Resume at \(target.formatted(date: .omitted, time: .shortened))"), systemImage: "clock")
-                                .font(.caption.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(busy)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
 
-                        Button {
-                            guard !busy else { return }
-                            busy = true
-                            Haptics.selection()
-                            Task {
-                                defer { busy = false }
-                                try? await agents.resumeNow(pane, text: String(localized: "Continue"), sendPrompt: true)
+                            Button {
+                                guard !busy else { return }
+                                busy = true
+                                Haptics.selection()
+                                Task {
+                                    defer { busy = false }
+                                    try? await agents.resumeNow(pane, text: String(localized: "Continue"), sendPrompt: true)
+                                }
+                            } label: {
+                                Label(String(localized: "Resume Now"), systemImage: "arrow.clockwise")
+                                    .font(.caption.weight(.medium))
                             }
-                        } label: {
-                            Label(String(localized: "Resume Now"), systemImage: "arrow.clockwise")
-                                .font(.caption.weight(.medium))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(busy)
+                        if ul != nil && canSwitchModel {
+                            Button {
+                                guard !busy else { return }
+                                Haptics.selection()
+                                pickingModel = true
+                                if launch == nil, let kind = AgentPickerState.switchKind(pane.agent) {
+                                    Task {
+                                        if let got = await agents.launchOptions(kind, cwd: pane.cwd) { launch = got }
+                                    }
+                                }
+                            } label: {
+                                Label(String(localized: "Switch Model"), systemImage: "sparkles")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(busy)
+                        }
                     }
                 }
             }
@@ -3059,6 +3123,14 @@ private struct AgentSnoozeRecoveryBar: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Text.secondary.opacity(0.18), lineWidth: 0.5))
             .padding(.horizontal, Theme.Spacing.gutter)
+            .sheet(isPresented: $pickingModel) {
+                AgentModelSheet(state: switchPickerState, onModel: switchModelAndContinue)
+            }
+            .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
+                if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) {
+                    launch = got
+                }
+            }
         }
     }
 }
@@ -4336,14 +4408,14 @@ private struct AgentComposer: View {
         }
     }
 
-    /// Claude Code's and agy's model and level, in the brain menu a new
-    /// chat has (AgentPickerMenu); another agent keeps its own /model
-    /// (quickMenu).
+    /// Mid-chat model and thinking picker for every agent with direct
+    /// in-session switch commands (Claude Code, Codex, agy, pi, omp, grok).
     private var modelPicker: AgentPickerState? {
-        guard let chat else { return nil }
-        switch pane.agent {
+        guard let chat, let agent = pane.agent else { return nil }
+        switch agent {
         case "claude": return .running(chat.settings, launch: claudeLaunch)
         case "agy": return .agyRunning(chat.settings, launch: claudeLaunch)
+        case "codex", "pi", "omp", "grok": return .unifiedRunning(chat.settings, agent: agent, launch: claudeLaunch)
         default: return nil
         }
     }
@@ -4459,7 +4531,7 @@ private struct AgentComposer: View {
                         }
                     }
                     .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
-                        if let got = await agents.launchOptions(pane.agent == "agy" ? .agy : .claude, cwd: pane.cwd) { claudeLaunch = got }
+                        if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) { claudeLaunch = got }
                     }
                 } else if !quickCommands.isEmpty || pane.canSetPermission {
                     quickMenu
@@ -4715,19 +4787,23 @@ private struct AgentComposer: View {
         .onDisappear { onChipLane(nil) }
     }
 
-    /// `/model`, taken to be in use until the transcript says. A typed id
-    /// isn't: Claude Code checks it with the provider before it switches.
+    /// Switch model mid-chat using the agent's own slash command (`/model` or omp's `/switch`).
     private func switchModel(_ id: String?, custom: Bool) {
-        let id = id ?? "default"
-        pick("/model \(id)")
-        if !custom, id != "default" { chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:])) }
+        let agent = pane.agent ?? "claude"
+        guard let cmd = AgentPickerState.modelCommand(agent: agent, id: id, custom: custom) else { return }
+        pick(cmd)
+        if !custom, let id, id != "default" {
+            chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:]))
+        }
     }
 
-    /// `/effort`; its default is Claude Code's `auto`.
+    /// Switch thinking effort mid-chat (`pi`: `/thinking`, `codex`: `/model --reasoning=`, others: `/effort`).
     private func switchEffort(_ level: String?) {
-        let level = level ?? "auto"
-        pick("/effort \(level)")
-        chat?.assume(effort: level)
+        let agent = pane.agent ?? "claude"
+        let cur = chat?.settings.current ?? claudeLaunch?.current?.model
+        guard let cmd = AgentPickerState.effortCommand(agent: agent, level: level, currentModel: cur) else { return }
+        pick(cmd)
+        chat?.assume(effort: level ?? "auto")
     }
 
     private var shipButton: some View {
@@ -5058,7 +5134,7 @@ private struct AgentComposer: View {
         Haptics.selection()
         error = nil
         notice = nil
-        let shown = chat?.send(command)
+        let shown = pane.commandShowsOnScreen(command) ? nil : chat?.send(command)
         onSent(command)
         Task {
             let outcome: HerdrSendOutcome

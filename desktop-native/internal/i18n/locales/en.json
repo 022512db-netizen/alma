@@ -6738,7 +6738,9 @@
             "disconnectedTitle": "{{name}} disconnected",
             "resume": "Resume {{name}}",
             "resumeAndSend": "Resume & Send",
-            "snoozedResumesIn": "Snoozed · resumes in {{in}} ({{time}})"
+            "snoozedResumesIn": "Snoozed · resumes in {{in}} ({{time}})",
+            "modelSwitched": "Switched model to {{model}}",
+            "switchedAndContinuing": "Switched to {{model}} · Continuing…"
         },
         "page": {
             "pick": "Agents on {{name}}",
@@ -6876,7 +6878,8 @@
             "effortSection": "Thinking effort",
             "customModel": "Custom model…",
             "moreModels": "More in Codex…",
-            "moreModelsAgent": "More in {{name}}…"
+            "moreModelsAgent": "More in {{name}}…",
+            "effortSwitched": "Thinking effort set to {{level}}"
         },
         "chat": {
             "loadEarlier": "Load earlier messages",

@@ -122,6 +122,37 @@ func isSlashCommand(text string) bool {
 	return jsonx.IsJSSpace(r)
 }
 
+// PiComposerHolds reports whether pi's input box still holds text (for example
+// a slash command with arguments whose Enter was swallowed by autocomplete).
+func PiComposerHolds(screen, text string) bool {
+	box, ok := PiComposer(screen)
+	if !ok || box == "" {
+		return false
+	}
+	held := submitCompact(box)
+	sent := submitCompact(text)
+	if len(held) == 0 || len(sent) == 0 {
+		return false
+	}
+	head := sent
+	if len(head) > 40 {
+		head = head[:40]
+	}
+	return u16Contains(held, head) || (len(held) >= min(len(sent), 12) && u16Contains(sent, held))
+}
+
+// HasSlashArg reports whether text is a one-line slash command carrying a
+// non-empty argument (e.g. `/model foo`, `/thinking high`), as opposed to a
+// bare `/model` that opens an interactive selector.
+func HasSlashArg(text string) bool {
+	if !TypedSlashCommand(text) {
+		return false
+	}
+	t := strings.TrimFunc(text, jsonx.IsJSSpace)
+	head := slashCommandHead.FindString(t)
+	return head != "" && strings.TrimFunc(t[len(head):], jsonx.IsJSSpace) != ""
+}
+
 // TypedSlashCommand is typedSlashCommand: a one-line slash command, typed
 // into the agent rather than pasted. Claude Code takes a bracketed paste as
 // pasted text and wraps it in <pasted_content>, so a pasted `/skill …`

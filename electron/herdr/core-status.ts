@@ -418,6 +418,28 @@ export function codexComposer(screen: string): string | null {
 }
 
 /**
+ * What waits in pi/omp's input box, between the last two horizontal rules at
+ * the bottom of its screen (without Claude's `❯` prefix); null when the screen
+ * shows no such box or a selector/approval prompt.
+ */
+export function piComposer(screen: string): string | null {
+    if (pickerOpen(screen) || waitsOnPerson(screen)) return null;
+    const rows = screen.split(/\r?\n/).map(l => l.trimEnd());
+    for (let end = rows.length - 1; end > 0; end--) {
+        if (!RULE.test(rows[end])) continue;
+        let start = end - 1;
+        while (start >= 0 && !RULE.test(rows[start])) start--;
+        if (start < 0 || end - start > 16) return null;
+        return rows
+            .slice(start + 1, end)
+            .map(l => l.trim())
+            .join('\n')
+            .trim();
+    }
+    return null;
+}
+
+/**
  * Claude turns a paste of nothing but image paths into `[Image #1]` (and a
  * long one into `[Pasted text #1 …]`) while it reads them, which can take
  * longer than herdr waits before Enter: that Enter is lost, and the paste

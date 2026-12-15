@@ -41,8 +41,8 @@ import {
     type PiAgent,
 } from './pi-session';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
-import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, typedSlashCommand } from './submit';
+import { TURN_READERS, piComposer, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
+import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, hasSlashArg, piComposerHolds, typedSlashCommand } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 import {
     parsePermissionMode,
@@ -2282,7 +2282,7 @@ export class HerdrCoreSource {
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
-                    if (r && waitsOnPerson(r.text ?? ''))
+                    if (r && waitsOnPerson(r.text ?? '') && !pickerOpen(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                 }
                 // A picker of omp's left open (the model chip sends a bare
@@ -2307,11 +2307,34 @@ export class HerdrCoreSource {
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
-                    if (r && waitsOnPerson(r.text ?? ''))
+                    const screen = r?.text ?? '';
+                    if (r && waitsOnPerson(screen))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                     const size = { cols: term.cols ?? 80, rows: term.rows ?? 24 };
-                    const payload = this.agentOf(term) === 'pi' ? `\x1b[200~${text}\x1b[201~` : text;
-                    await this.client.type(address, payload, size);
+                    if (isPiAgent(this.agentOf(term))) {
+                        const box = r ? piComposer(screen) : null;
+                        if (box && box.startsWith('/')) {
+                            await this.client.type(address, '\x1b\x15\x0b', size);
+                            await sleep(80);
+                        }
+                        await this.client.type(address, `\x1b[200~${text}\x1b[201~`, size);
+                        await sleep(TYPED_SLASH_GAP_MS);
+                        await this.client.type(address, '\r', size);
+                        this.typedAt.set(address, Date.now());
+                        if (hasSlashArg(text)) {
+                            for (let attempt = 0; attempt < 2; attempt++) {
+                                await sleep(250);
+                                const after = (await this.client
+                                    .call('terminal.read', { terminal: address, lines: 0 }, timeoutMs)
+                                    .catch(() => null)) as { text?: string } | null;
+                                if (!after || !piComposerHolds(after.text ?? '', text)) break;
+                                await this.client.type(address, '\r', size);
+                                this.typedAt.set(address, Date.now());
+                            }
+                        }
+                        return { typed: true };
+                    }
+                    await this.client.type(address, text, size);
                     await sleep(TYPED_SLASH_GAP_MS);
                     await this.client.type(address, '\r', size);
                     this.typedAt.set(address, Date.now());

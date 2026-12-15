@@ -122,4 +122,36 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(30), now: now), "30s")
         XCTAssertEqual(HerdrSnoozeFormat.countdown(until: now.addingTimeInterval(27 * 3600), now: now), "1d 3h")
     }
+
+    func testUnifiedRunningModelSwitchAndPiProxyEfforts() {
+        let launch = AgentLaunch(
+            models: [
+                AgentLaunchModel(
+                    id: "magpie/workbuddy-ai/deepseek-v4.1-flash",
+                    label: "workbuddy-ai/deepseek-v4.1-flash",
+                    group: "magpie",
+                    efforts: ["off", "low", "high", "max"]
+                ),
+            ],
+            efforts: AgentPickerState.piEfforts
+        )
+        XCTAssertEqual(
+            AgentPickerState.matchInCatalog("workbuddy-ai/deepseek-v4.1-flash", in: launch),
+            "magpie/workbuddy-ai/deepseek-v4.1-flash"
+        )
+        let settings = HerdrAgentSettings(model: "workbuddy-ai/deepseek-v4.1-flash", effort: "high")
+        let state = AgentPickerState.unifiedRunning(settings, agent: "pi", launch: launch)
+        XCTAssertEqual(state.model, "magpie/workbuddy-ai/deepseek-v4.1-flash")
+        XCTAssertEqual(state.efforts, ["off", "low", "high", "max"])
+
+        XCTAssertEqual(AgentPickerState.modelCommand(agent: "pi", id: "magpie/workbuddy-ai/deepseek-v4.1-flash", custom: false), "/model magpie/workbuddy-ai/deepseek-v4.1-flash")
+        XCTAssertEqual(AgentPickerState.effortCommand(agent: "pi", level: "high", currentModel: nil), "/thinking high")
+        XCTAssertEqual(AgentPickerState.modelCommand(agent: "omp", id: "magpie/workbuddy-ai/deepseek-v4.1-flash", custom: false), "/switch magpie/workbuddy-ai/deepseek-v4.1-flash")
+        XCTAssertEqual(AgentPickerState.effortCommand(agent: "omp", level: "xhigh", currentModel: nil), "/effort xhigh")
+        XCTAssertEqual(AgentPickerState.effortCommand(agent: "codex", level: "high", currentModel: "gpt-6.2-sol"), "/model gpt-6.2-sol --reasoning=high")
+        XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("pi"))
+        XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("omp"))
+        XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codex"))
+        XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("grok"))
+    }
 }

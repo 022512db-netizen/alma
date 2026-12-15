@@ -1212,7 +1212,7 @@ private fun AgentChatView(
                 }
             }
             AnimatedVisibility(showsSnoozeRecovery, enter = floatUpEnter(), exit = floatUpExit()) {
-                AgentSnoozeRecoveryBar(pane, agents)
+                AgentSnoozeRecoveryBar(pane, agents, model)
             }
             AnimatedVisibility(showsBanner, enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentPromptBanner(
@@ -2125,9 +2125,10 @@ private val WORKING_BAR_ALMA_X = (14 + 12).dp
 
 /** A restart under way, in three steps, or why it didn't work. */
 @Composable
-private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel) {
+private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: AgentChatModel? = null) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var pickingModel by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(java.time.Instant.now()) }
     LaunchedEffect(pane.id, pane.scheduledResume?.sendAt) {
         while (true) {
@@ -2140,6 +2141,28 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel) {
     val sr = pane.scheduledResume?.takeIf { it.sendAt.isAfter(now) }
     val ul = pane.usageLimit
     val isManual = sr?.isManualWakeOnly == true
+    val switchKind = AgentSessionPick.kindFor(pane.agent)
+    val switchPick = if (ul != null && switchKind != null && chat != null) {
+        val agentName = pane.agent ?: switchKind.raw
+        remember(pane.id, chat, agentName) {
+            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { cmd ->
+                if (busy) return@AgentSessionPick
+                busy = true
+                scope.launch {
+                    try {
+                        agents.prompt(pane, cmd)
+                        kotlinx.coroutines.delay(600)
+                        runCatching { agents.resumeNow(pane, L10n.tr("Continue"), sendPrompt = true) }
+                    } catch (_: Throwable) {
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        }
+    } else null
+    LaunchedEffect(switchPick) { switchPick?.load(this) }
+
     Column(
         Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
             .floatingChrome(RoundedCornerShape(24.dp))
@@ -2159,7 +2182,7 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel) {
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (sr != null) {
                 RestartChip(if (isManual) "Wake Now" else "Resume Now", "arrow.clockwise") {
                     if (busy) return@RestartChip
@@ -2212,7 +2235,18 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel) {
                     }
                 }
             }
+            if (switchPick != null) {
+                RestartChip("Switch Model", "sparkles") {
+                    if (busy) return@RestartChip
+                    Haptics.selection()
+                    switchPick.load(scope)
+                    pickingModel = true
+                }
+            }
         }
+    }
+    if (pickingModel && switchPick != null) {
+        AgentModelSheet(switchPick, onDismiss = { pickingModel = false })
     }
 }
 
@@ -3394,7 +3428,7 @@ private fun AgentComposer(
         Haptics.selection()
         error = null
         notice = null
-        val shown = chat?.send(command)
+        val shown = if (pane.commandShowsOnScreen(command)) null else chat?.send(command)
         onSent(command)
         sendScope.launch {
             val outcome = try {
@@ -3415,16 +3449,17 @@ private fun AgentComposer(
         }
     }
 
-    // A running Claude or agy chat's model and level: the new chat's brain menu,
-    // where a pick sends `/model` or `/effort` (AgentSessionPick).
+    // A running chat's model and level for every agent with direct mid-chat
+    // switch commands (Claude Code, Codex, agy, pi, omp, grok).
     val latestPick = rememberUpdatedState<(String) -> Unit> { pick(it) }
-    val sessionPick = chat?.takeIf { pane.agent == "claude" || pane.agent == "agy" }?.let { c ->
-        val agy = pane.agent == "agy"
-        remember(pane.id, c, agy) {
-            AgentSessionPick({ agents.launchCatalog(if (agy) AgentKind.Agy else AgentKind.Claude, pane.cwd) }, c, agy) { latestPick.value(it) }
+    val switchKind = AgentSessionPick.kindFor(pane.agent)
+    val sessionPick = if (chat != null && switchKind != null) {
+        val agentName = pane.agent ?: switchKind.raw
+        remember(pane.id, chat, agentName) {
+            AgentSessionPick({ agents.launchCatalog(switchKind, pane.cwd) }, chat, agy = agentName == "agy", agent = agentName) { latestPick.value(it) }
                 .also { it.devOpen = me.yetone.alma.support.DevFlags.env("ALMA_DEV_HERDR_PICK") }
         }
-    }
+    } else null
     LaunchedEffect(sessionPick) { sessionPick?.load(this) }
 
     fun submit() {

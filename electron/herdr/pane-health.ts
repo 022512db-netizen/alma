@@ -37,13 +37,14 @@ const BILLING_QUOTA = /(?:insufficient[_\s]quota|out of credits|credit balance i
 const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i;
 const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i;
 const JSON_RESETS_AT = /"resets_?at"\s*:\s*(\d{9,13})\b/i;
-const JSON_RESETS_IN_SEC = /"resets_in_seconds"\s*:\s*(\d+(?:\.\d+)?)\b/i;
+const JSON_RESETS_AT_ISO = /"resets_?at"\s*:\s*"([^"]+)"/i;
+const JSON_RESETS_IN_SEC = /"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b/i;
 const RESET_IN =
     /\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?/i;
 const RESET_AT =
     /\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?/i;
 const FIXED_ZONE = /^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$/i;
-const MODEL_SWITCH_ROW = /^(?:(?:default\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)/i;
+const MODEL_SWITCH_ROW = /^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)/i;
 const WIN_SHELL_PROMPT = /^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$/;
 const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
 const CODEX_RESUME_CMD = /\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))/i;
@@ -190,6 +191,13 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
             if (ms > nowMs - 2 * 60_000) {
                 return { resetText: formatResetTarget(ms, nowMs), resetAt: ms };
             }
+        }
+    }
+    const jsonIso = JSON_RESETS_AT_ISO.exec(text);
+    if (jsonIso) {
+        const ms = Date.parse(jsonIso[1].trim());
+        if (Number.isFinite(ms) && ms > nowMs - 2 * 60_000) {
+            return { resetText: formatResetTarget(ms, nowMs), resetAt: ms };
         }
     }
     const jsonIn = JSON_RESETS_IN_SEC.exec(text);

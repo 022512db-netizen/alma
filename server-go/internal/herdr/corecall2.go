@@ -390,7 +390,7 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	// this folder?") would take the message as the answer: Enter picks the
 	// highlighted choice, "No, exit" quits.
 	if s.Status.Asking(address) {
-		if text, ok := s.readText(address, timeout); ok && WaitsOnPerson(text) {
+		if text, ok := s.readText(address, timeout); ok && WaitsOnPerson(text) && !PickerOpen(text) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
 		}
 	}
@@ -417,14 +417,44 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	// returns "applied" without submitting, Discord: Taichi94). pi's handlePaste
 	// explicitly cancels autocomplete and inserts single-line text atomically.
 	if termErr == nil && TypedSlashCommand(text) {
-		if screen, ok := s.readText(address, timeout); ok && WaitsOnPerson(screen) {
+		screen, screenOK := s.readText(address, timeout)
+		if screenOK && WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
 		}
-		payload := text
-		if s.Claude.AgentOf(term) == "pi" {
-			payload = "\x1b[200~" + text + "\x1b[201~"
+		piAgent := herdrtranscript.IsPiAgent(s.Claude.AgentOf(term))
+		if piAgent {
+			if screenOK {
+				if box, ok := PiComposer(screen); ok && strings.HasPrefix(box, "/") {
+					if err := s.typeInto(address, "\x1b\x15\x0b", term); err != nil {
+						return nil, err
+					}
+					s.sleep(80)
+				}
+			}
+			if err := s.typeInto(address, "\x1b[200~"+text+"\x1b[201~", term); err != nil {
+				return nil, err
+			}
+			s.sleep(TypedSlashGapMS)
+			if err := s.typeInto(address, "\r", term); err != nil {
+				return nil, err
+			}
+			s.typed(address)
+			if HasSlashArg(text) {
+				for attempt := 0; attempt < 2; attempt++ {
+					s.sleep(250)
+					after, ok := s.readText(address, timeout)
+					if !ok || !PiComposerHolds(after, text) {
+						break
+					}
+					if err := s.typeInto(address, "\r", term); err != nil {
+						return nil, err
+					}
+					s.typed(address)
+				}
+			}
+			return obj("typed", true), nil
 		}
-		if err := s.typeInto(address, payload, term); err != nil {
+		if err := s.typeInto(address, text, term); err != nil {
 			return nil, err
 		}
 		s.sleep(TypedSlashGapMS)

@@ -104,12 +104,13 @@ var (
 	reRetryAfterHTTP  = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)`)
 	reRetryAfterDur   = regexp.MustCompile(`(?i)\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b`)
 	reJSONResetsAt    = regexp.MustCompile(`(?i)"resets_?at"\s*:\s*(\d{9,13})\b`)
-	reJSONResetsInSec = regexp.MustCompile(`(?i)"resets_in_seconds"\s*:\s*(\d+(?:\.\d+)?)\b`)
+	reJSONResetsAtISO = regexp.MustCompile(`(?i)"resets_?at"\s*:\s*"([^"]+)"`)
+	reJSONResetsInSec = regexp.MustCompile(`(?i)"(?:resets_in_seconds|retry_after_seconds)"\s*:\s*(\d+(?:\.\d+)?)\b`)
 	reResetIn         = regexp.MustCompile(`(?i)\b(?:try again|resets?)\s+in\s+(?:(\d+)\s*(?:hours?|hrs?|h)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:minutes?|mins?|m)(?:\s*(?:,|and)\s*|\s+)?)?(?:(\d+)\s*(?:seconds?|secs?|s))?`)
 	reResetAt         = regexp.MustCompile(`(?i)\b(?:try again\s+(?:at|before|after)|resets?(?:\s+at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?(?:,\s*\d{4})?,?\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?:\s*(?:\(([^)]+)\)|((?:UTC|GMT)(?:[+-]\d{1,2}(?::?\d{2})?)?|Z)\b))?`)
 	reFixedZone       = regexp.MustCompile(`(?i)^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$`)
 	reOrdSuffix       = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
-	reModelSwitchRow  = regexp.MustCompile(`(?i)^(?:(?:default\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
+	reModelSwitchRow  = regexp.MustCompile(`(?i)^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
 	// PowerShell and Windows prompts (e.g. "PS C:\Users\foo>", "C:\Users\foo>").
 	reWinShellPrompt = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
 
@@ -197,6 +198,14 @@ func ParseResetTime(text string, now time.Time) (string, int64) {
 			target := time.UnixMilli(ms).In(now.Location())
 			if target.After(now.Add(-2 * time.Minute)) {
 				return formatResetTarget(target, now), ms
+			}
+		}
+	}
+	if m := reJSONResetsAtISO.FindStringSubmatch(text); m != nil {
+		if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(m[1])); err == nil {
+			target := t.In(now.Location())
+			if target.After(now.Add(-2 * time.Minute)) {
+				return formatResetTarget(target, now), target.UnixMilli()
 			}
 		}
 	}

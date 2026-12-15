@@ -629,21 +629,87 @@ class AgentAgyModels(server: AgentLaunchCatalog?, settings: HerdrAgentSettings) 
     }
 }
 
-/** A running Claude chat's picker: the same list and menu as a new chat,
- *  where a pick sends Claude Code's `/model` or `/effort` and the chat
- *  assumes it until the transcript says so itself. */
+/** Unified running-chat model/effort list for pi, omp, codex, and grok
+ *  (matching Desktop hdc_picker.go and iOS AgentPickerState.unifiedRunning). */
+class AgentUnifiedModels(
+    server: AgentLaunchCatalog?,
+    settings: HerdrAgentSettings,
+    private val defaultEfforts: List<String>,
+) : AgentRunningModels {
+    private val inUse: String? = settings.model?.trim()?.takeIf { it.isNotEmpty() }
+        ?: settings.start
+        ?: settings.defaultModel
+        ?: server?.current?.model
+    private val level: String? = settings.effort?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        ?: settings.startEffort
+        ?: server?.current?.effort
+
+    override val catalog: AgentLaunchCatalog = server ?: AgentLaunchCatalog(emptyList(), defaultEfforts)
+    override val checkedModel: String? = inUse?.let { matchInCatalog(it, catalog) ?: it }
+    private val listed: AgentModelOption? get() = catalog.model(checkedModel)
+    override val efforts: List<String> get() = listed?.efforts ?: catalog.efforts.ifEmpty { defaultEfforts }
+    override val modelLabel: String? get() = listed?.title ?: inUse
+    override val effortLevel: String? get() = level
+    override val defaultEffort: String? get() = listed?.defaultEffort
+    override val checkedEffort: String? get() = level?.takeIf { it in efforts }
+
+    companion object {
+        val PI_EFFORTS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
+        val CODEX_EFFORTS = listOf("low", "medium", "high", "xhigh")
+        val GROK_EFFORTS = listOf("low", "medium", "high", "xhigh")
+
+        /** Matches a running model ID against [l]: exact match, else unique
+         *  `"/<model>"` suffix match (handling proxy IDs like
+         *  `"magpie/workbuddy-ai/deepseek-v4.1-flash"` whose transcript records
+         *  `"workbuddy-ai/deepseek-v4.1-flash"`). */
+        fun matchInCatalog(model: String, l: AgentLaunchCatalog): String? {
+            val m = model.trim()
+            if (m.isEmpty()) return null
+            l.listed(m)?.let { return it.id }
+            val suffix = "/" + m.lowercase()
+            var found: String? = null
+            var multi = false
+            for (item in l.models) {
+                if (item.id.lowercase().endsWith(suffix)) {
+                    if (found != null) { multi = true; break }
+                    found = item.id
+                }
+            }
+            if (found != null && !multi) return found
+            if (multi) {
+                val cur = l.current?.model
+                if (cur != null && cur.lowercase().endsWith(suffix)) {
+                    l.listed(cur)?.let { return it.id }
+                }
+            }
+            return null
+        }
+    }
+}
+
+/** A running chat's picker: the same list and menu as a new chat,
+ *  where a pick sends the agent's own mid-chat model/effort slash command
+ *  (`/model`, omp's `/switch`, pi's `/thinking`, codex's `/model --reasoning=`,
+ *  or `/effort`) and the chat assumes it until the transcript says so itself. */
 class AgentSessionPick(
     private val fetch: suspend () -> AgentLaunchCatalog?,
     private val chat: AgentChatModel,
-    /** agy's list (AgentAgyModels), else Claude's. */
+    /** agy's list (AgentAgyModels), else [agent]'s list. */
     private val agy: Boolean = false,
+    private val agent: String = if (agy) "agy" else "claude",
     private val send: (String) -> Unit,
 ) : AgentModelPicking {
     private var server by mutableStateOf<AgentLaunchCatalog?>(null)
     private var loading = false
 
+    private val resolvedAgent: String = (if (agy) "agy" else agent).trim().lowercase()
+
     private val now: AgentRunningModels
-        get() = if (agy) AgentAgyModels(server, chat.settings) else AgentSessionModels(server, chat.settings)
+        get() = when (resolvedAgent) {
+            "agy" -> AgentAgyModels(server, chat.settings)
+            "claude" -> AgentSessionModels(server, chat.settings)
+            else -> AgentUnifiedModels(server, chat.settings, defaultEfforts(resolvedAgent))
+        }
 
     override val catalog: AgentLaunchCatalog get() = now.catalog
     override val canPickModel: Boolean get() = true
@@ -656,7 +722,7 @@ class AgentSessionPick(
     override val defaultModelName: String? get() = now.catalog.currentModelName
     override val defaultEffort: String? get() = now.defaultEffort
     override val outdated: Boolean get() = !chat.settings.known
-    override val customNote: String? get() = if (agy) null else "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching."
+    override val customNote: String? get() = if (resolvedAgent == "claude") "A model ID your provider takes, such as glm-4.6. Claude Code checks it before switching." else null
 
     /** Asks the computer once (again after a failure). */
     fun load(scope: CoroutineScope) {
@@ -675,15 +741,17 @@ class AgentSessionPick(
     }
 
     override fun chooseModel(id: String?, custom: Boolean) {
-        val command = AgentSessionModels.modelCommand(id, custom) ?: return
+        val command = modelCommand(resolvedAgent, id, custom) ?: return
         send(command)
         // A typed id Claude Code checks with the provider before it
         // switches: nothing is assumed.
-        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: if (agy) AgentAgyModels.base(it) else it } ?: "default")
+        if (!custom) chat.assume(model = id?.let { chat.settings.aliases[it] ?: if (resolvedAgent == "agy") AgentAgyModels.base(it) else it } ?: "default")
     }
 
     override fun chooseEffort(level: String?) {
-        send(AgentSessionModels.effortCommand(level))
+        val cur = now.checkedModel ?: chat.settings.model
+        val command = effortCommand(resolvedAgent, level, cur) ?: return
+        send(command)
         chat.assume(effort = level ?: "auto")
     }
 
@@ -693,6 +761,50 @@ class AgentSessionPick(
     /** Test and screenshot rigs: the list as if the computer had answered. */
     internal fun devSet(c: AgentLaunchCatalog?) {
         server = c
+    }
+
+    companion object {
+        fun kindFor(agent: String?): AgentKind? = when (agent?.trim()?.lowercase()) {
+            "claude" -> AgentKind.Claude
+            "codex" -> AgentKind.Codex
+            "agy" -> AgentKind.Agy
+            "pi" -> AgentKind.Pi
+            "omp" -> AgentKind.Omp
+            "grok" -> AgentKind.Grok
+            else -> null
+        }
+
+        fun supportsMidChatSwitch(agent: String?): Boolean = kindFor(agent) != null
+
+        fun defaultEfforts(agent: String): List<String> = when (agent.lowercase()) {
+            "pi", "omp" -> AgentUnifiedModels.PI_EFFORTS
+            "codex" -> AgentUnifiedModels.CODEX_EFFORTS
+            "grok" -> AgentUnifiedModels.GROK_EFFORTS
+            "agy" -> AgentAgyModels.LEVELS
+            else -> AgentLaunchCatalog.claudeFallback.efforts
+        }
+
+        fun modelCommand(agent: String, id: String?, custom: Boolean): String? {
+            val a = agent.lowercase()
+            if (a == "claude") return AgentSessionModels.modelCommand(id, custom)
+            if (id == null) return null
+            val m = if (custom) HerdrAgentSettings.customModel(id) else id.takeIf { AgentLaunchCatalog.validModelId(it) }
+            return m?.let { if (a == "omp") "/switch $it" else "/model $it" }
+        }
+
+        fun effortCommand(agent: String, level: String?, currentModel: String?): String? {
+            val a = agent.lowercase()
+            if (a == "claude") return AgentSessionModels.effortCommand(level)
+            val lv = level?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return when (a) {
+                "pi" -> "/thinking $lv"
+                "codex" -> {
+                    val m = currentModel?.trim()?.takeIf { it.isNotEmpty() }
+                    if (m != null) "/model $m --reasoning=$lv" else "/model --reasoning=$lv"
+                }
+                else -> "/effort $lv"
+            }
+        }
     }
 }
 
