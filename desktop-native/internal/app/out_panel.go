@@ -30,7 +30,7 @@ import (
 
 const outPanelW = 300
 
-var outIPanel = lucide(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>`)
+var outIPanel = cviPackage // matches the top bar's Outputs cube icon (Discord: 南京最清纯)
 
 // outFile is one file the conversation wrote or edited.
 type outFile struct {

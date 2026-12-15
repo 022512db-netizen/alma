@@ -107,6 +107,11 @@ func (a *App) ltLoadEarlier(c *ui.Context, ts *threadState, msgs []api.Message) 
 	if ts.lt.earlier <= 0 || ts.lt.loading || len(msgs) == 0 || a.client == nil {
 		return
 	}
+	// Side chats carry the parent thread's history silently before side.Base:
+	// never auto-load earlier pages that belong only to the parent history.
+	if side := ux34Of(ts.id); side != nil && side.Base > 0 && ts.lt.earlier <= side.Base {
+		return
+	}
 	if first, last := ts.list.Visible(); last < first || first > 3 {
 		return
 	}

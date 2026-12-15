@@ -823,8 +823,17 @@ func (a *App) setMessages(ts *threadState, next *api.ThreadWithMessages, reason 
 	a.mpNoteWrite(ts.data, next) // mp_messages.go: a send earns its entry motion
 	ts.data = next
 	if ts.list.Key == nil {
-		ts.list.Key = ts.rowKey
+		ts.list.Key = func(i int) any {
+			return ts.rowKey(ux34SkipCount(ts, ts.msgCount()) + i)
+		}
 	}
+}
+
+func (ts *threadState) msgCount() int {
+	if ts == nil || ts.data == nil {
+		return 0
+	}
+	return len(ts.data.Messages)
 }
 
 // rowKey is the message list's key for row i: the message's send
@@ -992,6 +1001,7 @@ func (a *App) removeThread(id string) {
 	}
 	delete(a.states, id)
 	delete(a.generating, id)
+	a.ux34OnRemoveThread(id)
 	if a.current == id {
 		a.current = ""
 	}

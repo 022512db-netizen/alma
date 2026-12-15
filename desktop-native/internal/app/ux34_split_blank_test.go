@@ -91,13 +91,11 @@ func TestUx34SplitPanesShowTheirMessages(t *testing.T) {
 	}
 	img := tt.Image()
 	shared := tt.FindAll("It pages through every secret over the API.")
-	if len(shared) != 2 {
-		t.Fatalf("the copied answer shows %d times, want 2 (both panes): %q", len(shared), tt.Texts())
+	if len(shared) != 1 {
+		t.Fatalf("the copied answer shows %d times, want 1 (main pane only, hidden in side chat): %q", len(shared), tt.Texts())
 	}
-	for i, r := range shared {
-		if !ux34Ink(img, r, 1400) {
-			t.Errorf("pane %d draws the copied answer blank at %+v", i, r)
-		}
+	if !ux34Ink(img, shared[0], 1400) {
+		t.Errorf("main pane draws the copied answer blank at %+v", shared[0])
 	}
 	r, ok := tt.Find("Yes, keep it in a local file for an hour.")
 	if !ok {

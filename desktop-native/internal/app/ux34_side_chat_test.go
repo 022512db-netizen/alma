@@ -366,3 +366,73 @@ func TestUx34DockSubmitBlankBranchesLazilyWithCites(t *testing.T) {
 		t.Fatalf("sent side-chat message cites = %+v, want text=hello messageId=a1", cites)
 	}
 }
+
+func TestUx34OpenSideFromSidebarStaysInDockWithoutParentHistory(t *testing.T) {
+	ux34Sides = map[string]*ux34Side{"side": {Parent: "t1", Base: 2}}
+	defer func() { ux34Sides = nil }()
+	a, _ := liveApp()
+	a.post = func(func()) {}
+	now := time.Now().UTC().Format(time.RFC3339)
+	other := api.Thread{ID: "t2", Title: "Other", UpdatedAt: now}
+	side := api.Thread{ID: "side", Title: "Side chat · Hello", UpdatedAt: now}
+	a.threads = append(a.threads, other, side)
+	a.handleEvent(ev("message_added", mustMsg("u1", "user", "Main question?", 0)))
+	a.handleEvent(ev("message_added", mustMsg("a1", "assistant", "Main answer from parent.", 1)))
+	msgs := []api.Message{
+		mustMsg("s-u1", "user", "Main question?", 0),
+		mustMsg("s-a1", "assistant", "Main answer from parent.", 1),
+		mustMsg("s-u2", "user", "Side follow-up?", 2),
+		mustMsg("s-a2", "assistant", "Side answer only.", 3),
+	}
+	for i := range msgs {
+		msgs[i].ThreadID = "side"
+	}
+	a.state("side").data = &api.ThreadWithMessages{Thread: side, Messages: msgs}
+
+	// Start on another thread and click the side chat row from the sidebar.
+	a.navigate("t2")
+	tt := ui.NewTester(a.View, 1400, 820)
+	frames := func(n int) {
+		for range n {
+			tt.Advance(20 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	frames(3)
+
+	a.ux21OpenRow("side")
+	frames(12)
+	if a.current != "t1" {
+		t.Fatalf("a.current = %q, want parent t1 (side chat must not hijack main pane)", a.current)
+	}
+	s := a.artS()
+	if !s.open || s.tab != artTabSideChat {
+		t.Fatalf("dock open=%v tab=%q, want open on %q", s.open, s.tab, artTabSideChat)
+	}
+	if got := a.ux34ActiveSide("t1"); got != "side" {
+		t.Fatalf("ux34ActiveSide(t1) = %q, want side", got)
+	}
+	if hits := tt.FindAll("Main answer from parent."); len(hits) != 1 {
+		t.Fatalf("parent history rendered %d times, want 1 (main pane only)", len(hits))
+	}
+	if !tt.HasText("Side answer only.") {
+		t.Fatalf("side chat answer missing in dock: %q", tt.Texts())
+	}
+
+	// Windowed tail fetch: earlier > 0 adjusts skip count cleanly.
+	ts := a.state("side")
+	ts.lt.earlier = 1
+	if got := ux34SkipCount(ts, 4); got != 1 {
+		t.Fatalf("ux34SkipCount(earlier=1, Base=2) = %d, want 1", got)
+	}
+	ts.lt.earlier = 3
+	if got := ux34SkipCount(ts, 4); got != 0 {
+		t.Fatalf("ux34SkipCount(earlier=3, Base=2) = %d, want 0", got)
+	}
+	ts.lt.earlier = 0
+
+	// Outputs icon consistency: dock/overflow menu matches top-bar cube icon.
+	if outIPanel != cviPackage {
+		t.Fatal("outIPanel should match top bar cviPackage cube icon")
+	}
+}

@@ -22,6 +22,9 @@ func (a *App) navigate(id string) {
 		a.rc.parent.navigate(id)
 		return
 	}
+	if ux34NavHook != nil && ux34NavHook(a, id) {
+		return
+	}
 	if id == a.cvRoute() {
 		return
 	}

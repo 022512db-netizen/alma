@@ -88,13 +88,15 @@ var (
 	piSidePlus          = lucide(`<path d="M5 12h14"></path><path d="M12 5v14"></path>`)
 )
 
+var ux34NavHook func(*App, string) bool
+
 func init() {
+	ux34NavHook = (*App).ux34OpenSide
 	palHooks["action:side-chat"] = func(a *App) { a.ux34Open(a.current, "") }
 	paletteActions = append(paletteActions,
 		paletteActionItem{id: "action:side-chat", labelKey: "settings.keybindings.sideChat.label", label: "Side Chat",
 			keywords: []string{"side", "chat", "aside", "question", "branch", "fork", "btw"}, icon: piMessagesSquare, needsThread: true})
 }
-
 func ux34Load() map[string]*ux34Side {
 	if ux34Sides == nil {
 		ux34Sides = map[string]*ux34Side{}
@@ -179,13 +181,8 @@ func (a *App) ux34DockList(ts *threadState) *ui.ListState {
 		s.side.lists[ts.id] = ls
 	}
 	if ls.Key == nil {
-		id := ts.id
 		ls.Key = func(i int) any {
-			base := 0
-			if side := ux34Of(id); side != nil && side.Base > 0 {
-				base = side.Base
-			}
-			return ts.rowKey(base + i)
+			return ts.rowKey(ux34SkipCount(ts, ts.msgCount()) + i)
 		}
 	}
 	return ls
@@ -271,6 +268,68 @@ func (a *App) ux34NewBlank(parentID string) {
 	a.n3aS().focus[k] = true
 	if a.win != nil {
 		a.win.Invalidate()
+	}
+}
+
+// ux34SkipCount is how many leading messages in ts.data.Messages belong to
+// the parent thread's copied history and must stay hidden from the side chat UI.
+func ux34SkipCount(ts *threadState, total int) int {
+	if ts == nil {
+		return 0
+	}
+	side := ux34Of(ts.id)
+	if side == nil || side.Base <= 0 {
+		return 0
+	}
+	skip := side.Base - ts.lt.earlier
+	if skip <= 0 {
+		return 0
+	}
+	if skip > total {
+		return total
+	}
+	return skip
+}
+
+// ux34OpenSide opens a saved side chat in the right-dock Side chat tab
+// beside its parent thread rather than replacing the main conversation pane
+// (Discord: 南京最清纯). Returns false if sideID is not a known side chat or
+// its parent thread no longer exists.
+func (a *App) ux34OpenSide(sideID string) bool {
+	side := ux34Of(sideID)
+	if side == nil || side.Parent == "" || side.Parent == sideID {
+		return false
+	}
+	if a.threadByID(side.Parent) == nil {
+		return false
+	}
+	s := a.artSFor(false)
+	s.keepTab = true
+	if a.current != side.Parent || a.cv.page != "" {
+		a.navigate(side.Parent)
+	}
+	a.artThreadSwitch()
+	a.ux34SetActiveSide(side.Parent, sideID)
+	a.ux34DockFrame()
+	s.keepTab = true
+	a.artOpen(artTabSideChat)
+	a.rsRead(sideID)
+	ux36Held = ""
+	a.ux34Ask(sideID, "")
+	return true
+}
+
+// ux34OnRemoveThread clears dock side-chat bindings when a side chat is removed.
+func (a *App) ux34OnRemoveThread(id string) {
+	if id == "" {
+		return
+	}
+	if side := ux34Of(id); side != nil {
+		if a.ux34ActiveSide(side.Parent) == id {
+			a.ux34SetActiveSide(side.Parent, "")
+		}
+		delete(ux34Load(), id)
+		ux34Save()
 	}
 }
 
@@ -654,11 +713,15 @@ func ux34Transcript(msgs []api.Message) (text, question, lastID string) {
 
 // ux34Added is what sideID added after the copied history.
 func (a *App) ux34Added(sideID string) []api.Message {
-	s, ts := ux34Of(sideID), a.states[sideID]
-	if s == nil || ts == nil || ts.data == nil || len(ts.data.Messages) <= s.Base {
+	ts := a.states[sideID]
+	if ux34Of(sideID) == nil || ts == nil || ts.data == nil {
 		return nil
 	}
-	return ts.data.Messages[s.Base:]
+	skip := ux34SkipCount(ts, len(ts.data.Messages))
+	if skip >= len(ts.data.Messages) {
+		return nil
+	}
+	return ts.data.Messages[skip:]
 }
 
 // ux34BringBack puts the side chat into its main thread's composer as a
@@ -843,7 +906,11 @@ func (a *App) ux34DockSubHeader(c *ui.Context, p *theme.Palette, parentID, sideI
 	ui.Row(c.Key("ux34-dock-subhdr")).FillWidth().Height(32).Shrink(0).AlignItems(ui.Center).
 		Padding(0, 8, 0, 12).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
 		ui.Icon(c, piMessagesSquare).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-		ui.Text(c, i18n.T("chat.sideChat.label", "Side chat")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
+		title := i18n.T("chat.sideChat.label", "Side chat")
+		if t := a.threadByID(sideID); t != nil && strings.TrimSpace(t.Title) != "" {
+			title = strings.TrimSpace(t.Title)
+		}
+		ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
 			TextColor(p.MutedForeground).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 		a.ux34Header(c, p, sideID)
 		newLabel := i18n.T("chat.sideChat.newChat", "New side chat")

@@ -156,14 +156,8 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.tdJumpTick(c, ts)                           // td_today.go: a Today row's message
 	a.cvTlJumpTick(c, ts)                         // chatview_list.go: a rail click further back
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages) // y2_retry.go: retryingMessageId
-	if a.ux34DockBuilding() {
-		if side := ux34Of(ts.id); side != nil && side.Base > 0 {
-			if side.Base >= len(msgs) {
-				msgs = nil
-			} else {
-				msgs = msgs[side.Base:]
-			}
-		}
+	if skip := ux34SkipCount(ts, len(msgs)); skip > 0 {
+		msgs = msgs[skip:]
 	}
 	generating := a.generating[ts.id]
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
