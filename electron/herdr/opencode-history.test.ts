@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { OpencodeTabStarts, isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionFor, opencodeSessionIn, opencodeTool, opencodeWinDir } from './opencode-history';
+import { OpencodeTabStarts, isOpencodeCopy, opencodeHistoryCopy, opencodeLines, opencodeSessionFor, opencodeSessionIn, opencodeSessionsIn, opencodeTitleMatches, opencodeTool, opencodeWinDir } from './opencode-history';
 import { HerdrTranscript } from './transcript';
 
 const dirs: string[] = [];
@@ -253,5 +253,70 @@ describe('opencode history', () => {
         expect(opencodeTool('todowrite', { todos: [{ content: 'a', status: 'pending' }] })).toEqual({ name: 'TodoWrite', input: { todos: [{ content: 'a', status: 'pending' }] } });
         expect(opencodeTool('mystery', { a: 1 })).toEqual({ name: 'mystery', input: { a: 1 } });
         expect(isOpencodeCopy(path.join(os.tmpdir(), 'alma-opencode-history', 'ses_x.jsonl'))).toBe(true);
+    });
+
+    it('reads OpenCode 2.4+ assistant parts from session_part and skips streaming tool calls (Discord: talefu)', () => {
+        const dir = tmp();
+        const db = path.join(dir, 'opencode.db');
+        const c = new Database(db);
+        c.exec(`
+            CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, title text, time_updated integer NOT NULL, time_archived integer);
+            CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);
+            CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, call_id text, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL, PRIMARY KEY (message_id, ordinal));
+        `);
+        c.prepare('INSERT INTO session_v2 VALUES (?, NULL, ?, ?, 100, NULL)').run(SES, '/work/probe', 'Fix Inertia flash data in Admin Order');
+        c.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, 0, 0, ?)').run('msg_u', SES, 'user', 1, JSON.stringify(user));
+        c.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, 0, 0, ?)').run(
+            'msg_a',
+            SES,
+            'assistant',
+            2,
+            JSON.stringify({ time: { created: 1796401614962, completed: 1796401629403 }, model: { id: 'deepseek-v4.1-flash' }, content: [] })
+        );
+        const insPart = c.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, 0, 0, ?)');
+        insPart.run('msg_a', SES, 0, 'reasoning', null, JSON.stringify({ type: 'reasoning', text: 'Check Admin/Order first.', time: { created: 1796401620000 } }));
+        insPart.run('msg_a', SES, 1, 'tool', 'call_stream', JSON.stringify({ type: 'tool', id: 'call_stream', name: 'bash', state: { status: 'streaming', input: '{"com' } }));
+        insPart.run(
+            'msg_a',
+            SES,
+            2,
+            'tool',
+            'call_bash',
+            JSON.stringify({
+                type: 'tool',
+                id: 'call_bash',
+                name: 'bash',
+                state: { status: 'completed', input: { command: 'npm run check' }, content: [{ type: 'text', text: 'pass' }], metadata: { exit: 0 } },
+                time: { created: 1796401621000, completed: 1796401622000 },
+            })
+        );
+        insPart.run('msg_a', SES, 3, 'text', null, JSON.stringify({ text: 'Inertia v3 flash data is stored in props.' }));
+        c.close();
+
+        const file = opencodeHistoryCopy(SES, db, path.join(dir, 'copies'))!;
+        expect(file).toBeTruthy();
+        const got = items(file);
+        expect(got.map(i => [i.kind, i.text ?? i.tool?.name])).toEqual([
+            ['user', user.text],
+            ['thinking', 'Check Admin/Order first.'],
+            ['tool', 'Bash'],
+            ['assistant', 'Inertia v3 flash data is stored in props.'],
+        ]);
+        expect(got[2].tool).toMatchObject({ summary: 'npm run check', result: 'pass', done: true });
+
+        expect(opencodeTitleMatches('OC | Fix Inertia flash data in Admin Order', 'Fix Inertia flash data in Admin Order')).toBe(true);
+        expect(opencodeTitleMatches('OC | Fix Inertia flash data…', 'Fix Inertia flash data in Admin Order')).toBe(true);
+        expect(opencodeTitleMatches('OC | Different title', 'Fix Inertia flash data in Admin Order')).toBe(false);
+        expect(opencodeTitleMatches('OpenCode', 'OpenCode')).toBe(false);
+
+        // Symlinked folder matches session stored under realpath.
+        const realProj = path.join(dir, 'real-proj');
+        const linkProj = path.join(dir, 'link-proj');
+        fs.mkdirSync(realProj);
+        fs.symlinkSync(realProj, linkProj);
+        const w = new Database(db);
+        w.prepare('INSERT INTO session_v2 VALUES (?, NULL, ?, ?, 200, NULL)').run('ses_sym', fs.realpathSync(realProj), 'Symlink session');
+        w.close();
+        expect(opencodeSessionsIn(db, linkProj).map(s => s.id)).toEqual(['ses_sym']);
     });
 });

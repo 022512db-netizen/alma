@@ -40,6 +40,7 @@ type PaneExtras struct {
 	// and grokSessionFor ("" for none).
 	OpencodeSince     func(paneID string, agent any) float64
 	OpencodeSession   func(cwd string, since float64) string
+	OpencodeResolve   func(paneID, cwd, title string, since float64) string
 	GrokSince         func(paneID string, agent any) float64
 	GrokSession       func(cwd string, since float64) string
 	RemoteGrokSession func(paneID, cwd string, since float64) string
@@ -134,8 +135,12 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		ocSince = x.OpencodeSince(id, agent)
 	}
 	oc := ""
-	if agentStr == "opencode" && !remote() && !jsonx.Truthy(value()) && x.OpencodeSession != nil {
-		if f := folder(); x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "opencode", f) {
+	if agentStr == "opencode" && !remote() && !jsonx.Truthy(value()) {
+		f := folder()
+		if x.OpencodeResolve != nil {
+			title, _ := pane.Val("terminal_title_stripped").(string)
+			oc = x.OpencodeResolve(id, f, title, ocSince)
+		} else if x.OpencodeSession != nil && (x.SharedFolderAgent == nil || !x.SharedFolderAgent(id, "opencode", f)) {
 			oc = x.OpencodeSession(f, ocSince)
 		}
 	}

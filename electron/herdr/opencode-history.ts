@@ -64,6 +64,15 @@ function hasTable(conn: Database.Database, name: string): boolean {
     return !!conn.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 }
 
+function hasColumn(conn: Database.Database, table: string, col: string): boolean {
+    try {
+        const rows = conn.prepare(`PRAGMA table_info(${table})`).all() as { name?: string }[];
+        return rows.some(r => r.name === col);
+    } catch {
+        return false;
+    }
+}
+
 function iso(ms: unknown): string | undefined {
     return typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined;
 }
@@ -170,7 +179,7 @@ class Emitter {
     /** One tool call: its use as soon as its input is whole, its result once it finished. */
     tool(key: string, time: string | undefined, model: string | undefined, id: string, name: string, state: Record<string, unknown>, doneAt?: string): void {
         const status = str(state.status);
-        if (!id || status === 'pending' || !status) return;
+        if (!id || status === 'pending' || status === 'streaming' || !status) return;
         const t = opencodeTool(name, obj(state.input));
         this.assistant(`${key}:use`, time, model, { type: 'tool_use', id, name: t.name, input: t.input });
         // A command that exited non-zero is a failed call, as Claude Code's Bash reads.
@@ -190,9 +199,30 @@ function fileNames(files: unknown): string[] {
     return files.map(f => obj(f)).map(f => str(f.filename) || str(f.name) || str(f.path) || str(f.url)).filter(Boolean);
 }
 
-/** OpenCode 2's rows of a session: `session_message`. */
+/** OpenCode 2's rows of a session: `session_message` and (OpenCode 2.4+ part_rows) `session_part`. */
 function v2Lines(conn: Database.Database, id: string, emit: Emitter): void {
     const rows = conn.prepare('SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq').all(id) as Row[];
+    const partsByMsg = new Map<string, Record<string, unknown>[]>();
+    if (hasTable(conn, 'session_part')) {
+        const partRows = conn
+            .prepare('SELECT message_id, type, call_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal')
+            .all(id) as { message_id: string; type?: string | null; call_id?: string | null; data: string }[];
+        for (const pr of partRows) {
+            let parsed: Record<string, unknown>;
+            try {
+                parsed = obj(JSON.parse(pr.data));
+            } catch {
+                continue;
+            }
+            if (!str(parsed.type) && typeof pr.type === 'string' && pr.type) parsed = { ...parsed, type: pr.type };
+            if (parsed.type === 'tool' && !str(parsed.id) && typeof pr.call_id === 'string' && pr.call_id) {
+                parsed = { ...parsed, id: pr.call_id };
+            }
+            const list = partsByMsg.get(pr.message_id) ?? [];
+            list.push(parsed);
+            partsByMsg.set(pr.message_id, list);
+        }
+    }
     for (const r of rows) {
         let d: Record<string, unknown>;
         try {
@@ -209,7 +239,9 @@ function v2Lines(conn: Database.Database, id: string, emit: Emitter): void {
         }
         if (r.type !== 'assistant') continue;
         const model = str(obj(d.model).id) || undefined;
-        const content = Array.isArray(d.content) ? d.content.map(c => obj(c)) : [];
+        const inline = Array.isArray(d.content) ? d.content.map(c => obj(c)) : [];
+        const partList = partsByMsg.get(r.id);
+        const content = partList ? [...partList, ...inline] : inline;
         const ended = typeof time.completed === 'number' || !!d.error;
         content.forEach((c, i) => {
             const key = `${r.id}:${i}`;
@@ -314,6 +346,87 @@ export function opencodeLines(db: string, id: string): OpencodeLine[] | null {
     }
 }
 
+export interface OpencodeSessionCandidate {
+    id: string;
+    title: string;
+    timeUpdated: number;
+}
+
+/** Whether an OpenCode terminal title (`OC | <title>`, truncated at 40 chars with `…`) matches a session title. */
+export function opencodeTitleMatches(paneTitle: string | null | undefined, sessionTitle: string | null | undefined): boolean {
+    if (!paneTitle || !sessionTitle) return false;
+    const trimmed = paneTitle.trim();
+    if (!trimmed.startsWith('OC | ')) return false;
+    const want = trimmed.slice(5).trim();
+    const have = sessionTitle.trim();
+    if (!want || !have) return false;
+    if (want.endsWith('…')) {
+        const prefix = want.slice(0, -1);
+        return prefix.length > 0 && have.startsWith(prefix);
+    }
+    if (want.endsWith('...')) {
+        const prefix = want.slice(0, -3);
+        return prefix.length > 0 && have.startsWith(prefix);
+    }
+    return have === want;
+}
+
+function resolvePosixDirs(cwd: string): string[] {
+    const dir = path.resolve(cwd);
+    try {
+        const real = fs.realpathSync(dir);
+        if (real && real !== dir) return [dir, real];
+    } catch {
+        /* directory may not exist (e.g. unit tests) */
+    }
+    return [dir];
+}
+
+/** All top-level non-archived OpenCode sessions in `cwd` updated at or after `since` (ms), newest first. */
+export function opencodeSessionsIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform, since = 0): OpencodeSessionCandidate[] {
+    if (!cwd) return [];
+    const conn = open(db);
+    if (!conn) return [];
+    try {
+        const win = platform === 'win32';
+        const dirs = win ? [opencodeWinDir(cwd)] : resolvePosixDirs(cwd);
+        const where = win
+            ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?"
+            : dirs.length > 1
+              ? 'directory IN (?, ?)'
+              : 'directory = ?';
+        const byId = new Map<string, OpencodeSessionCandidate>();
+        const query = (table: string) => {
+            if (!hasTable(conn, table)) return;
+            const titleExpr = hasColumn(conn, table, 'title') ? 'title' : "'' AS title";
+            const rows = conn
+                .prepare(
+                    `SELECT id, ${titleExpr}, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC`
+                )
+                .all(...dirs, since) as { id?: unknown; title?: unknown; t?: unknown }[];
+            for (const row of rows) {
+                const id = str(row.id);
+                const t = typeof row.t === 'number' && Number.isFinite(row.t) ? row.t : 0;
+                if (!id) continue;
+                const title = str(row.title);
+                const prev = byId.get(id);
+                if (!prev || t > prev.timeUpdated) {
+                    byId.set(id, { id, title: title || prev?.title || '', timeUpdated: t });
+                } else if (!prev.title && title) {
+                    prev.title = title;
+                }
+            }
+        };
+        query('session_v2');
+        query('session');
+        return [...byId.values()].sort((a, b) => b.timeUpdated - a.timeUpdated);
+    } catch {
+        return [];
+    } finally {
+        conn.close();
+    }
+}
+
 /**
  * The session OpenCode most recently worked on in `cwd`: for a pane whose
  * OpenCode doesn't report its session to herdr (no herdr plugin). Sessions
@@ -323,32 +436,7 @@ export function opencodeLines(db: string, id: string): OpencodeLine[] | null {
  * its first message, not the last one's (Discord: treeMan).
  */
 export function opencodeSessionIn(db: string, cwd: string, platform: NodeJS.Platform = process.platform, since = 0): string | null {
-    if (!cwd) return null;
-    const conn = open(db);
-    if (!conn) return null;
-    try {
-        // On Windows a folder is one however it is written: herdr may give
-        // it as `\\?\C:\…`, `c:\…` or `C:/…`, where OpenCode kept
-        // `C:\…`, and an exact match found no session, so the pane stayed
-        // a terminal (Discord: treeMan).
-        const win = platform === 'win32';
-        const dir = win ? opencodeWinDir(cwd) : path.resolve(cwd);
-        const where = win ? "rtrim(lower(replace(directory, '/', '\\')), '\\') = ?" : 'directory = ?';
-        const latest = (table: string) =>
-            hasTable(conn, table)
-                ? (conn
-                      .prepare(`SELECT id, time_updated AS t FROM ${table} WHERE ${where} AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC LIMIT 1`)
-                      .get(dir, since) as { id: string; t: number } | undefined)
-                : undefined;
-        const v2 = latest('session_v2');
-        const v1 = latest('session');
-        const best = v2 && v1 ? (v1.t > v2.t ? v1 : v2) : (v2 ?? v1);
-        return best?.id ?? null;
-    } catch {
-        return null;
-    } finally {
-        conn.close();
-    }
+    return opencodeSessionsIn(db, cwd, platform, since)[0]?.id ?? null;
 }
 
 /** Where the copies are written. */
@@ -503,6 +591,7 @@ export function opencodeWinDir(cwd: string): string {
 }
 
 const inDir = new Map<string, { stamp: string; id: string | null }>();
+const listInDir = new Map<string, { stamp: string; list: OpencodeSessionCandidate[] }>();
 
 /** `opencodeSessionIn`, read again only when the database has changed. */
 export function opencodeSessionFor(cwd: string, since = 0, db = opencodeDb()): string | null {
@@ -516,6 +605,20 @@ export function opencodeSessionFor(cwd: string, since = 0, db = opencodeDb()): s
     inDir.set(key, { stamp, id });
     if (inDir.size > 64) inDir.delete(inDir.keys().next().value as string);
     return id;
+}
+
+/** `opencodeSessionsIn`, read again only when the database has changed. */
+export function opencodeSessionsFor(cwd: string, since = 0, db = opencodeDb()): OpencodeSessionCandidate[] {
+    if (!cwd) return [];
+    const stamp = dbStamp(db);
+    if (stamp === null) return [];
+    const key = `${db}\0${cwd}\0${since}`;
+    const known = listInDir.get(key);
+    if (known?.stamp === stamp) return known.list;
+    const list = opencodeSessionsIn(db, cwd, process.platform, since);
+    listInDir.set(key, { stamp, list });
+    if (listInDir.size > 64) listInDir.delete(listInDir.keys().next().value as string);
+    return list;
 }
 
 /**

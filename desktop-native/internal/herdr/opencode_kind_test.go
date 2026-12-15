@@ -25,4 +25,10 @@ func TestOpenCodeInNewTabMenu(t *testing.T) {
 	if got := PaneAgentName(Pane{Agent: "opencode"}); got != "OpenCode" {
 		t.Errorf("PaneAgentName = %q", got)
 	}
+	if got := (ChatPane{Agent: "opencode"}).AgentName(); got != "OpenCode" {
+		t.Errorf("ChatPane.AgentName(opencode) = %q", got)
+	}
+	if got := (ChatPane{Agent: "grok"}).AgentName(); got != "Grok" {
+		t.Errorf("ChatPane.AgentName(grok) = %q", got)
+	}
 }

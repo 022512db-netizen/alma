@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/store"
 )
 
 // TestOpencodeHistoryGolden runs testdata/opencodehistory-cases.json,
@@ -149,4 +150,48 @@ func ocRun(t *testing.T, dir string, c any) []any {
 		}
 	}
 	return out
+}
+
+func TestOpencodeV2SessionPartAndTitleMatching(t *testing.T) {
+	dir := t.TempDir()
+	db := filepath.Join(dir, "opencode.db")
+	sqlDB, err := store.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqlDB.Exec(`
+		CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, title text, time_updated integer NOT NULL, time_archived integer);
+		CREATE TABLE session_message (id text PRIMARY KEY, session_id text NOT NULL, type text NOT NULL, seq integer NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);
+		CREATE TABLE session_part (message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL, type text NOT NULL, call_id text, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL, PRIMARY KEY (message_id, ordinal));
+		INSERT INTO session_v2 VALUES ('ses_v24', NULL, '/work/probe', 'Fix Inertia flash data in Admin Order', 100, NULL);
+		INSERT INTO session_message VALUES ('msg_u', 'ses_v24', 'user', 1, 0, 0, '{"time":{"created":1796401614945},"text":"check flash","files":[]}');
+		INSERT INTO session_message VALUES ('msg_a', 'ses_v24', 'assistant', 2, 0, 0, '{"time":{"created":1796401614962,"completed":1796401629403},"model":{"id":"deepseek-v4.1-flash"},"content":[]}');
+		INSERT INTO session_part VALUES ('msg_a', 'ses_v24', 0, 'reasoning', NULL, 0, 0, '{"type":"reasoning","text":"Check Order.","time":{"created":1796401620000}}');
+		INSERT INTO session_part VALUES ('msg_a', 'ses_v24', 1, 'tool', 'call_stream', 0, 0, '{"type":"tool","id":"call_stream","name":"bash","state":{"status":"streaming","input":"{\"cmd"}}');
+		INSERT INTO session_part VALUES ('msg_a', 'ses_v24', 2, 'tool', 'call_bash', 0, 0, '{"type":"tool","id":"call_bash","name":"bash","state":{"status":"completed","input":{"command":"npm run check"},"content":[{"type":"text","text":"pass"}],"metadata":{"exit":0}},"time":{"created":1796401621000,"completed":1796401622000}}');
+		INSERT INTO session_part VALUES ('msg_a', 'ses_v24', 3, 'text', NULL, 0, 0, '{"text":"Done."}');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.Close()
+
+	lines, ok := OpencodeLines(db, "ses_v24")
+	if !ok {
+		t.Fatal("OpencodeLines returned ok=false")
+	}
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 lines (user, thinking, tool_use, tool_result, text), got %d: %v", len(lines), lines)
+	}
+	if lines[0].Key != "msg_u" || lines[1].Key != "msg_a:0" || lines[2].Key != "msg_a:2:use" || lines[3].Key != "msg_a:2:result" || lines[4].Key != "msg_a:3" {
+		t.Fatalf("unexpected line keys: %v %v %v %v %v", lines[0].Key, lines[1].Key, lines[2].Key, lines[3].Key, lines[4].Key)
+	}
+	if !OpencodeTitleMatches("OC | Fix Inertia flash data in Admin Order", "Fix Inertia flash data in Admin Order") {
+		t.Fatal("expected exact OC title match")
+	}
+	if !OpencodeTitleMatches("OC | Fix Inertia flash data…", "Fix Inertia flash data in Admin Order") {
+		t.Fatal("expected truncated OC title match")
+	}
+	if OpencodeTitleMatches("OpenCode", "OpenCode") {
+		t.Fatal("plain OpenCode title should not match")
+	}
 }

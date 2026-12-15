@@ -8,6 +8,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/store"
 )
 
 func TestHubSnapshotTreeParentPostPassAndAncestorWalk(t *testing.T) {
@@ -190,6 +191,104 @@ func TestPaneExtrasGuardsSharedFolderOpencodeAndGrok(t *testing.T) {
 	}
 	if got := ex.Extras("hc:solo", obj("pane_id", "hc:solo", "agent", "opencode", "cwd", "/work/other")); got == nil || routeField(got, "agent_session", "value") != "ses_latest" {
 		t.Fatalf("solo opencode should receive fallback session: %v", got)
+	}
+}
+
+func TestPaneSourcesOpencodeMultiPaneClaimAndTitleDisambiguation(t *testing.T) {
+	home := t.TempDir()
+	xdg := filepath.Join(home, "xdg")
+	dbDir := filepath.Join(xdg, "opencode")
+	if err := os.MkdirAll(dbDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dbDir, "opencode.db")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		CREATE TABLE session_v2 (id text PRIMARY KEY, parent_id text, directory text NOT NULL, title text, time_updated integer NOT NULL, time_archived integer);
+		INSERT INTO session_v2 VALUES ('ses_first', NULL, '/work/proj', 'Fix auth', 1000500, NULL);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	now := 1_000_000.0
+	rawSnap := obj("panes", []any{
+		obj("pane_id", "hc:p1", "agent", "opencode", "cwd", "/work/proj"),
+	})
+	src := NewPaneSources(PaneSourcesOptions{
+		Home:        home,
+		Sleep:       NewHerdrSleep("", nil),
+		Getenv:      func(k string) string { if k == "XDG_DATA_HOME" { return xdg }; return "" },
+		RawSnapshot: func() *jsonx.Object { return rawSnap },
+		Now:         func() float64 { return now },
+	})
+	// Step 1: Solo pane claims ses_first.
+	if got := src.Extras("hc:p1", obj("pane_id", "hc:p1", "agent", "opencode", "cwd", "/work/proj")); got == nil || routeField(got, "agent_session", "value") != "ses_first" {
+		t.Fatalf("solo pane p1 should claim ses_first, got %v", got)
+	}
+	// Step 2: Second OpenCode pane opens later in the SAME folder; p1 must KEEP ses_first, p2 stays unset.
+	now = 1_050_000
+	p1Raw := obj("pane_id", "hc:p1", "agent", "opencode", "cwd", "/work/proj")
+	p2Raw := obj("pane_id", "hc:p2", "agent", "opencode", "cwd", "/work/proj")
+	rawSnap = obj("panes", []any{p1Raw, p2Raw})
+	if got := src.Extras("hc:p1", p1Raw); got == nil || routeField(got, "agent_session", "value") != "ses_first" {
+		t.Fatalf("existing pane p1 lost ses_first when p2 opened: %v", got)
+	}
+	if got := src.Extras("hc:p2", p2Raw); got != nil && routeField(got, "agent_session", "value") != nil {
+		t.Fatalf("fresh pane p2 should not steal ses_first: %v", got)
+	}
+	// Step 3: p2 sends a message creating ses_second; p2 uniquely claims ses_second while p1 keeps ses_first.
+	db, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_v2 VALUES ('ses_second', NULL, '/work/proj', 'Add tests', 1051000, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	now = 1_052_000
+	if got := src.Extras("hc:p1", p1Raw); got == nil || routeField(got, "agent_session", "value") != "ses_first" {
+		t.Fatalf("p1 should still keep ses_first, got %v", got)
+	}
+	if got := src.Extras("hc:p2", p2Raw); got == nil || routeField(got, "agent_session", "value") != "ses_second" {
+		t.Fatalf("p2 should claim ses_second, got %v", got)
+	}
+	// Step 4: Fresh restart with two simultaneous unsettled panes + OC | titles disambiguates both.
+	p1Titled := obj("pane_id", "hc:r1", "agent", "opencode", "cwd", "/work/proj", "terminal_title_stripped", "OC | Fix auth")
+	p2Titled := obj("pane_id", "hc:r2", "agent", "opencode", "cwd", "/work/proj", "terminal_title_stripped", "OC | Add tests")
+	rawSnap2 := obj("panes", []any{p1Titled, p2Titled})
+	src2 := NewPaneSources(PaneSourcesOptions{
+		Home:        home,
+		Sleep:       NewHerdrSleep("", nil),
+		Getenv:      func(k string) string { if k == "XDG_DATA_HOME" { return xdg }; return "" },
+		RawSnapshot: func() *jsonx.Object { return rawSnap2 },
+		Now:         func() float64 { return 1_060_000 },
+	})
+	if got := src2.Extras("hc:r1", p1Titled); got == nil || routeField(got, "agent_session", "value") != "ses_first" {
+		t.Fatalf("titled r1 should match ses_first, got %v", got)
+	}
+	if got := src2.Extras("hc:r2", p2Titled); got == nil || routeField(got, "agent_session", "value") != "ses_second" {
+		t.Fatalf("titled r2 should match ses_second, got %v", got)
+	}
+	// Step 5: Two simultaneous unsettled panes WITHOUT titles still refuse to guess an ambiguous session.
+	u1 := obj("pane_id", "hc:u1", "agent", "opencode", "cwd", "/work/proj")
+	u2 := obj("pane_id", "hc:u2", "agent", "opencode", "cwd", "/work/proj")
+	rawSnap3 := obj("panes", []any{u1, u2})
+	src3 := NewPaneSources(PaneSourcesOptions{
+		Home:        home,
+		Sleep:       NewHerdrSleep("", nil),
+		Getenv:      func(k string) string { if k == "XDG_DATA_HOME" { return xdg }; return "" },
+		RawSnapshot: func() *jsonx.Object { return rawSnap3 },
+		Now:         func() float64 { return 1_060_000 },
+	})
+	if got := src3.Extras("hc:u1", u1); got != nil && routeField(got, "agent_session", "value") != nil {
+		t.Fatalf("ambiguous untitled u1 should not guess a session, got %v", got)
+	}
+	if got := src3.Extras("hc:u2", u2); got != nil && routeField(got, "agent_session", "value") != nil {
+		t.Fatalf("ambiguous untitled u2 should not guess a session, got %v", got)
 	}
 }
 

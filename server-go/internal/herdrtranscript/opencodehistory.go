@@ -30,6 +30,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,6 +99,19 @@ func (c *ocConn) hasTable(name string) (bool, error) {
 	defer rows.Close()
 	found := rows.Next()
 	return found, rows.Err()
+}
+
+func (c *ocConn) hasColumn(table, col string) bool {
+	rows, err := c.all("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return false
+	}
+	for _, r := range rows {
+		if len(r) > 1 && ocString(r[1]) == col {
+			return true
+		}
+	}
+	return false
 }
 
 // all is Statement.all(): every row, each column as better-sqlite3 gives
@@ -333,7 +347,7 @@ func (e *ocEmit) error(key string, at any, text string) {
 // once it finished.
 func (e *ocEmit) tool(key string, at, model any, id, name string, state *jsonx.Object, doneAt any) {
 	status := grokStr(get(state, "status"))
-	if id == "" || status == "pending" || status == "" {
+	if id == "" || status == "pending" || status == "streaming" || status == "" {
 		return
 	}
 	tname, input := OpencodeTool(name, grokObj(get(state, "input")))
@@ -380,11 +394,40 @@ func ocEnded(t, d *jsonx.Object) bool {
 	return done || jsonx.Truthy(get(d, "error"))
 }
 
-// ocV2 is v2Lines: OpenCode 2's rows of a session, session_message.
+// ocV2 is v2Lines: OpenCode 2's rows of a session, session_message and
+// (OpenCode 2.4+ part_rows) session_part.
 func ocV2(c *ocConn, id string, e *ocEmit) error {
 	rows, err := c.all("SELECT id, type, data FROM session_message WHERE session_id = ? ORDER BY seq", id)
 	if err != nil {
 		return err
+	}
+	partsByMsg := map[string][]*jsonx.Object{}
+	if hasParts, err := c.hasTable("session_part"); err == nil && hasParts {
+		partRows, err := c.all("SELECT message_id, type, call_id, data FROM session_part WHERE session_id = ? ORDER BY message_id, ordinal", id)
+		if err != nil {
+			return err
+		}
+		for _, pr := range partRows {
+			parsed, ok := ocParse(pr[3])
+			if !ok {
+				continue
+			}
+			mid := ocString(pr[0])
+			po := grokObj(parsed)
+			if grokStr(get(po, "type")) == "" {
+				if pt := ocString(pr[1]); pt != "" {
+					po = po.Clone()
+					po.Set("type", pt)
+				}
+			}
+			if is(po, "type", "tool") && grokStr(get(po, "id")) == "" {
+				if cid := ocString(pr[2]); cid != "" {
+					po = po.Clone()
+					po.Set("id", cid)
+				}
+			}
+			partsByMsg[mid] = append(partsByMsg[mid], po)
+		}
 	}
 	for _, r := range rows {
 		parsed, ok := ocParse(r[2])
@@ -415,6 +458,9 @@ func ocV2(c *ocConn, id string, e *ocEmit) error {
 		}
 		model := orUndef(grokStr(get(grokObj(get(d, "model")), "id")))
 		var content []*jsonx.Object
+		if pr := partsByMsg[rid]; len(pr) > 0 {
+			content = append(content, pr...)
+		}
 		if list, ok := get(d, "content").([]any); ok {
 			for _, x := range list {
 				content = append(content, grokObj(x))
@@ -652,62 +698,139 @@ func ocNum(v any) float64 {
 	return math.NaN()
 }
 
+// OpencodeSessionCandidate is one top-level non-archived session in a folder.
+type OpencodeSessionCandidate struct {
+	ID          string
+	Title       string
+	TimeUpdated float64
+}
+
+// OpencodeTitleMatches reports whether an OpenCode terminal title
+// ("OC | <title>", truncated at 40 chars with "…") matches a session title.
+func OpencodeTitleMatches(paneTitle, sessionTitle string) bool {
+	trimmed := strings.TrimSpace(paneTitle)
+	if !strings.HasPrefix(trimmed, "OC | ") {
+		return false
+	}
+	want := strings.TrimSpace(trimmed[5:])
+	have := strings.TrimSpace(sessionTitle)
+	if want == "" || have == "" {
+		return false
+	}
+	if strings.HasSuffix(want, "…") {
+		prefix := strings.TrimSuffix(want, "…")
+		return prefix != "" && strings.HasPrefix(have, prefix)
+	}
+	if strings.HasSuffix(want, "...") {
+		prefix := strings.TrimSuffix(want, "...")
+		return prefix != "" && strings.HasPrefix(have, prefix)
+	}
+	return have == want
+}
+
+func ocPosixDirs(cwd string) []string {
+	dir := posixResolve(cwd)
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != "" && real != dir {
+		return []string{dir, real}
+	}
+	return []string{dir}
+}
+
+// OpencodeSessionsIn returns all top-level non-archived OpenCode sessions in
+// cwd updated at or after since (ms), newest first.
+func OpencodeSessionsIn(db, cwd string, win bool, since float64) []OpencodeSessionCandidate {
+	if cwd == "" {
+		return nil
+	}
+	c := ocOpen(db)
+	if c == nil {
+		return nil
+	}
+	defer c.close()
+	var args []any
+	where := "directory = ?"
+	if win {
+		args = append(args, OpencodeWinDir(cwd))
+		where = `rtrim(lower(replace(directory, '/', '\')), '\') = ?`
+	} else {
+		dirs := ocPosixDirs(cwd)
+		for _, d := range dirs {
+			args = append(args, d)
+		}
+		if len(dirs) > 1 {
+			where = "directory IN (?, ?)"
+		}
+	}
+	args = append(args, since)
+	byID := map[string]OpencodeSessionCandidate{}
+	order := []string{}
+	query := func(table string) error {
+		has, err := c.hasTable(table)
+		if err != nil || !has {
+			return err
+		}
+		titleExpr := "'' AS title"
+		if c.hasColumn(table, "title") {
+			titleExpr = "title"
+		}
+		rows, err := c.all("SELECT id, "+titleExpr+", time_updated AS t FROM "+table+" WHERE "+where+" AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC", args...)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			id := ocString(r[0])
+			if id == "" {
+				continue
+			}
+			title := ocString(r[1])
+			t := ocNum(r[2])
+			if math.IsNaN(t) || math.IsInf(t, 0) {
+				t = 0
+			}
+			prev, exists := byID[id]
+			if !exists {
+				order = append(order, id)
+				byID[id] = OpencodeSessionCandidate{ID: id, Title: title, TimeUpdated: t}
+			} else if t > prev.TimeUpdated {
+				if title == "" {
+					title = prev.Title
+				}
+				byID[id] = OpencodeSessionCandidate{ID: id, Title: title, TimeUpdated: t}
+			} else if prev.Title == "" && title != "" {
+				prev.Title = title
+				byID[id] = prev
+			}
+		}
+		return nil
+	}
+	if err := query("session_v2"); err != nil {
+		return nil
+	}
+	if err := query("session"); err != nil {
+		return nil
+	}
+	out := make([]OpencodeSessionCandidate, 0, len(order))
+	for _, id := range order {
+		out = append(out, byID[id])
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].TimeUpdated > out[j].TimeUpdated
+	})
+	return out
+}
+
 // OpencodeSessionIn is opencodeSessionIn: the session OpenCode most
 // recently worked on in cwd, for a pane whose OpenCode doesn't report its
 // session to herdr. Subagents' and archived sessions are left out, and so
 // are those last worked on before since (ms). win compares folders as on
 // Windows (however herdr writes them).
 func OpencodeSessionIn(db, cwd string, win bool, since float64) (string, bool) {
-	if cwd == "" {
+	list := OpencodeSessionsIn(db, cwd, win, since)
+	if len(list) == 0 {
 		return "", false
 	}
-	c := ocOpen(db)
-	if c == nil {
-		return "", false
-	}
-	defer c.close()
-	dir, where := posixResolve(cwd), "directory = ?"
-	if win {
-		dir, where = OpencodeWinDir(cwd), `rtrim(lower(replace(directory, '/', '\')), '\') = ?`
-	}
-	type best struct {
-		id any
-		t  float64
-	}
-	latest := func(table string) (*best, error) {
-		has, err := c.hasTable(table)
-		if err != nil || !has {
-			return nil, err
-		}
-		rows, err := c.all("SELECT id, time_updated AS t FROM "+table+" WHERE "+where+" AND parent_id IS NULL AND time_archived IS NULL AND time_updated >= ? ORDER BY time_updated DESC LIMIT 1", dir, since)
-		if err != nil || len(rows) == 0 {
-			return nil, err
-		}
-		return &best{id: rows[0][0], t: ocNum(rows[0][1])}, nil
-	}
-	v2, err := latest("session_v2")
-	if err != nil {
-		return "", false
-	}
-	v1, err := latest("session")
-	if err != nil {
-		return "", false
-	}
-	b := v2
-	switch {
-	case v2 != nil && v1 != nil:
-		if v1.t > v2.t {
-			b = v1
-		}
-	case v2 == nil:
-		b = v1
-	}
-	if b == nil || b.id == nil {
-		return "", false
-	}
-	return ocString(b.id), true
+	return list[0].ID, true
 }
-
 // OpencodeCopiesDir is where the copies are written.
 func OpencodeCopiesDir() string { return filepath.Join(nodeTmpdir(), "alma-opencode-history") }
 
@@ -719,7 +842,8 @@ var (
 	ocStamps   jsMapCache[string]       // the database's state each copy was last brought up to, by file
 	ocWatchers jsMapCache[*ocConn]      // a connection held open on each database
 	ocSeen     jsMapCache[*copyWritten] // what each copy has, by file
-	ocInDir    jsMapCache[ocFound]      // OpencodeSessionFor's lookups
+	ocInDir     jsMapCache[ocFound]     // OpencodeSessionFor's lookups
+	ocListInDir jsMapCache[ocFoundList] // OpencodeSessionsFor's lookups
 )
 
 type ocFound struct {
@@ -728,6 +852,10 @@ type ocFound struct {
 	ok    bool
 }
 
+type ocFoundList struct {
+	stamp string
+	list  []OpencodeSessionCandidate
+}
 // ocDataVersion is dataVersion: SQLite's own count of the writes other
 // connections made, as one held connection sees it (PRAGMA data_version).
 // The files' times and sizes alone may not move with a write: the WAL
@@ -831,6 +959,27 @@ func OpencodeSessionFor(cwd string, since float64, db string) (string, bool) {
 	return id, found
 }
 
+// OpencodeSessionsFor is opencodeSessionsFor: OpencodeSessionsIn on this OS,
+// read again only when the database has changed.
+func OpencodeSessionsFor(cwd string, since float64, db string) []OpencodeSessionCandidate {
+	if cwd == "" {
+		return nil
+	}
+	ocMu.Lock()
+	defer ocMu.Unlock()
+	stamp, ok := ocDBStamp(db)
+	if !ok {
+		return nil
+	}
+	key := db + "\x00" + cwd + "\x00" + jsonx.FormatNumber(since)
+	if known, ok := ocListInDir.get(key); ok && known.stamp == stamp {
+		return known.list
+	}
+	list := OpencodeSessionsIn(db, cwd, runtime.GOOS == "windows", since)
+	ocListInDir.set(key, ocFoundList{stamp: stamp, list: list})
+	ocListInDir.trim()
+	return list
+}
 // OpencodeTabStarts is OpencodeTabStarts: when each pane's agent (OpenCode,
 // or Grok Build) was first seen, the fence OpencodeSessionFor reads a
 // pane's session after. A pane already running it when Alma started (seen

@@ -33,7 +33,7 @@ import { CodexSessionFinder, codexHomes, type CodexSessionMiss } from './codex-s
 import { claudePastSessions, codexPastSessions, isPastId, pastChats } from './past-sessions';
 import { isPiAgent, ompSessionAsPi, ompTitle, PiSessionFinder, piReportSeq, piSessionReport, piSessionTitle, heldPiSession, parseLsofFiles } from './pi-session';
 import { agyHistoryCopy, isAgyHistoryCopy } from './agy-history';
-import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionFor } from './opencode-history';
+import { OpencodeTabStarts, opencodeHistoryCopy, opencodeSessionsFor, opencodeTitleMatches } from './opencode-history';
 import { grokHistoryCopy, grokSessionFor, grokSessionTitle } from './grok-history';
 import { AgySessions, agyConversations, agyDataDirs, agyIndexEntry, agySessionTitle, findAgyTranscript } from './agy-session';
 import { listFolders, makeFolder, paneFilePath, withTypedFolder, wslFolderHere, wslGuestFolder } from './files';
@@ -502,6 +502,7 @@ interface PaneSession {
     foreground_cwd?: string | null;
     agent?: string | null;
     agent_session?: { agent?: string; kind?: string; value?: string } | null;
+    terminal_title_stripped?: string | null;
 }
 
 /** The files these processes hold open, by pid: lsof, or /proc on Linux. */
@@ -745,8 +746,8 @@ export class HerdrService {
     private followedTimer: NodeJS.Timeout | null = null;
     /** When each pane's OpenCode started: its session is one worked on since (opencode-history.ts). */
     private readonly opencodeStarts = new OpencodeTabStarts();
+    private readonly opencodeClaims = new Map<string, { cwdKey: string; sessionId: string }>();
     private readonly grokStarts = new OpencodeTabStarts(Date.now(), 15_000, 2_000, 'grok');
-
     constructor(private readonly options: HerdrOptions) {
         // ALMA_HERDR_SESSION points at a named herdr session (tests use one
         // so they never touch the user's real agents).
@@ -858,20 +859,18 @@ export class HerdrService {
             // the truth; a guess from the pane's folder only fills a gap.
             const found = pane.agent === 'agy' ? this.agy.get(id) : undefined;
             const agy = found && (found.sure || !(pane as unknown as PaneSession).agent_session?.value) ? found.id : undefined;
-            // OpenCode without herdr's plugin reports no session: the one it
-            // last worked on in the pane's folder since the pane's OpenCode
-            // started, not the folder's session from before it. Guarded when
-            // several local OpenCode panes share the same folder.
+            // OpenCode without herdr's plugin reports no session: match by
+            // terminal title (`OC | …`), existing claim, or an unambiguous
+            // unclaimed session in the pane's folder since it started.
             const ocSince = this.opencodeStarts.since(id, pane.agent);
             const ocCwd = ((pane as { foreground_cwd?: string | null }).foreground_cwd || (pane as { cwd?: string | null }).cwd) ?? '';
+            const ocTitle = typeof (pane as { terminal_title_stripped?: unknown }).terminal_title_stripped === 'string'
+                ? (pane as { terminal_title_stripped: string }).terminal_title_stripped
+                : '';
             const oc =
-                pane.agent === 'opencode' &&
-                !this.remoteAddress(id) &&
-                !(pane as unknown as PaneSession).agent_session?.value &&
-                !this.hasSharedFolderAgent(id, 'opencode', ocCwd)
-                    ? opencodeSessionFor(ocCwd, ocSince)
+                pane.agent === 'opencode' && !this.remoteAddress(id) && !(pane as unknown as PaneSession).agent_session?.value
+                    ? this.resolveOpencodeSession(id, ocCwd, ocTitle, ocSince)
                     : null;
-            // Grok Build reports its session through herdr's grok hook; one
             // without the hook is found by its folder, as OpenCode's is.
             const grokSince = this.grokStarts.since(id, pane.agent);
             let grok: string | null = null;
@@ -1026,6 +1025,94 @@ export class HerdrService {
         );
     }
 
+    /**
+     * Matches an OpenCode pane to its session without cross-talk when several
+     * local OpenCode panes share a folder:
+     * 1. Unique `OC | <title>` match against unclaimed sessions.
+     * 2. Solo pane in the folder claims the newest unclaimed session >= since.
+     * 3. A pane with an existing claim keeps it even after another OpenCode tab opens.
+     * 4. An unsettled pane in a shared folder claims the newest unclaimed session >= since
+     *    when no other unsettled peer in the same folder could also match it.
+     */
+    private resolveOpencodeSession(paneId: string, cwd: string, title: string, since: number): string | null {
+        if (!cwd) return null;
+        const wantKey = samePath(cwd);
+        const snap = (this.hub.rawSnapshot() ?? this.hub.currentSnapshot()) as { panes?: PaneSession[] } | null;
+        const peers: { id: string; title: string; rawSess: string }[] = [];
+        const liveSameAgent = new Map<string, string>();
+        const authTaken = new Set<string>();
+        if (snap?.panes) {
+            for (const p of snap.panes) {
+                if (!p.pane_id || this.remoteAddress(p.pane_id)) continue;
+                const rawSess = p.agent_session?.value ?? '';
+                if (p.pane_id !== paneId && rawSess) authTaken.add(rawSess);
+                if (p.agent !== 'opencode') continue;
+                const f = p.foreground_cwd || p.cwd || '';
+                const fk = samePath(f);
+                liveSameAgent.set(p.pane_id, fk);
+                if (p.pane_id !== paneId && f && fk === wantKey) {
+                    peers.push({ id: p.pane_id, title: p.terminal_title_stripped ?? '', rawSess });
+                }
+            }
+            for (const [pid, cl] of this.opencodeClaims) {
+                const fk = liveSameAgent.get(pid);
+                if (fk === undefined || fk !== cl.cwdKey) this.opencodeClaims.delete(pid);
+            }
+        }
+        const taken = new Set<string>(authTaken);
+        for (const [pid, cl] of this.opencodeClaims) {
+            if (pid !== paneId && cl.sessionId) taken.add(cl.sessionId);
+        }
+        const rawPrev = this.opencodeClaims.get(paneId);
+        const prev = rawPrev && rawPrev.cwdKey === wantKey ? rawPrev : undefined;
+        const cands = opencodeSessionsFor(cwd, 0);
+        const candExists = (id: string) => cands.some(c => c.id === id);
+
+        if (title) {
+            const titleHits = cands.filter(c => (!taken.has(c.id) || c.id === prev?.sessionId) && opencodeTitleMatches(title, c.title));
+            if (titleHits.length === 1) {
+                this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: titleHits[0].id });
+                return titleHits[0].id;
+            }
+            if (titleHits.length > 1) {
+                if (prev && titleHits.some(c => c.id === prev.sessionId)) return prev.sessionId;
+                const recent = titleHits.filter(c => c.timeUpdated >= since);
+                if (recent.length === 1) {
+                    this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: recent[0].id });
+                    return recent[0].id;
+                }
+            }
+        }
+
+        if (peers.length === 0) {
+            const best = cands.find(c => !taken.has(c.id) && c.timeUpdated >= since);
+            if (best) {
+                this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
+                return best.id;
+            }
+            if (prev && !authTaken.has(prev.sessionId) && (cands.length === 0 || candExists(prev.sessionId))) {
+                return prev.sessionId;
+            }
+            return null;
+        }
+
+        if (prev && !authTaken.has(prev.sessionId) && (cands.length === 0 || candExists(prev.sessionId))) {
+            return prev.sessionId;
+        }
+
+        const best = cands.find(c => !taken.has(c.id) && c.timeUpdated >= since);
+        if (!best) return null;
+        const now = Date.now();
+        for (const peer of peers) {
+            if (peer.rawSess) continue;
+            const cl = this.opencodeClaims.get(peer.id);
+            if (cl && cl.cwdKey === wantKey && cl.sessionId) continue;
+            if (peer.title.trim().startsWith('OC | ') && !opencodeTitleMatches(peer.title, best.title)) continue;
+            if (best.timeUpdated >= this.opencodeStarts.since(peer.id, 'opencode', now)) return null;
+        }
+        this.opencodeClaims.set(paneId, { cwdKey: wantKey, sessionId: best.id });
+        return best.id;
+    }
     /** Settings → General → Use Herdr, on unless it says no (or can't be read). */
     herdrWanted(): boolean {
         try {
