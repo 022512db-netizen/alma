@@ -344,7 +344,7 @@ type hdOgPaneSt struct {
 type hdOgDotKey struct{}
 
 // hdcOngoingChip is the chip beside the branch, with its card.
-func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt) {
+func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt) ui.Element {
 	o, ok := a.hdOgFor(sel.HostID, sel.Pane.ID)
 	st := &ps.og
 	if !ok {
@@ -353,7 +353,7 @@ func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *h
 			// Nothing to hang from; the composer's button carries it.
 			st.editFrom = "composer"
 		}
-		return
+		return ui.Element{}
 	}
 	now := time.Now()
 	b := ui.ButtonBase(c.Key("hdc-ongoing")).Height(22.75).Shrink(0).AlignItems(ui.Center).Gap(4.875).Padding(0, 7.5).Radius(radiusMd).
@@ -409,6 +409,7 @@ func (a *App) hdcOngoingChip(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *h
 	if st.editFrom == "chip" {
 		a.hdcOngoingEditor(c, p, b, sel, ps, false)
 	}
+	return b
 }
 
 // hdcOngoingSend sends text to the pane's agent and asks again for what

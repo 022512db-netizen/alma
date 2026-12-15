@@ -550,7 +550,7 @@ func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pa
 		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).PaddingEnd(a.hdcHeadEnd(p.Dark)).DragWindow()
 	}
 	head.Children(func() {
-		ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
+		ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1).ClipX().AlignItems(ui.Center).Gap(6.5).Children(func() {
 			if pane.WorkspaceLabel != "" {
 				ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
 				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)

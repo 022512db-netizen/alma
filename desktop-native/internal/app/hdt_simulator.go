@@ -753,18 +753,18 @@ func hdtPickRow(c *ui.Context, p *theme.Palette, label string, trail func()) ui.
 
 // hdtSimulatorButton is the pane header's button: pick a simulator on the
 // pane's computer to dock, or bring this Mac's Simulator.app forward.
-func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane) {
+func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane) ui.Element {
 	s := a.hdt()
 	if !pane.Remote {
 		if runtime.GOOS != "darwin" {
-			return
+			return ui.Element{}
 		}
 		b := hdtGhost(c, hdtIconSmartphone, 26, 13, radiusMd, p.MutedForeground, p.Foreground, p.Muted, i18n.T("herdr.simulator.openLocal", "Open Simulator"), false).
 			Margin(0, -4.875, 0, 0)
 		if b.Clicked() {
 			go func() { _ = exec.Command("open", "-a", "Simulator").Run() }()
 		}
-		return
+		return b
 	}
 	open := s.dock != nil && s.dock.Host == pane.HostID
 	fg := p.MutedForeground
@@ -783,6 +783,7 @@ func (a *App) hdtSimulatorButton(c *ui.Context, p *theme.Palette, pane *hdtPane)
 	a.hdtSimPicker(c, p, pane.Backend, trig, &s.pickOpen, &s.pickPres, &s.picker, current, true, func(d herdr.SimulatorDevice) {
 		a.hdtSetDock(&hdtDockPref{Host: pane.HostID, UDID: d.UDID, Name: d.Name})
 	})
+	return trig
 }
 
 func (a *App) hdtSetDock(d *hdtDockPref) {

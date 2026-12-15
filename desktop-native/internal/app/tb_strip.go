@@ -36,19 +36,19 @@ type tbStripOpKey struct{}
 var tbStripRects []ui.Rect
 
 // hdcStripTools draws the dock's tools at the end of a herdr chat's
-// header, as a conversation's title strip has them: room is what the
-// header's spacer, the tools themselves and the title past cvCrumbMinW
-// had last frame. The floating rail steps aside for them (artRail), and
-// the pane keeps no gutter for it (hd_term.go).
-func (a *App) hdcStripTools(c *ui.Context, p *theme.Palette, spacer, title ui.Element) {
+// header, as a conversation's title strip has them: room is derived
+// strictly from the header's width and non-tool siblings (hdc_pane.go),
+// so the visible tool count never feeds back into its own budget. The
+// floating rail steps aside for them (artRail), and the pane keeps no
+// gutter for it (hd_term.go).
+func (a *App) hdcStripTools(c *ui.Context, p *theme.Palette, room float32, needMeasure bool) {
 	s := a.artS()
 	if !s.hd || a.artOwner() == "" {
 		return
 	}
 	s.stripAt = c.Now()
-	room := float32(-1)
-	if sw := spacer.Bounds().W; sw > 0 || s.stripW > 0 {
-		room = sw + s.stripW + max(0, title.Bounds().W-cvCrumbMinW)
+	if needMeasure && !s.open {
+		c.Invalidate()
 	}
 	a.tbTools(c, p, room)
 }
@@ -197,7 +197,7 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	if s.open {
 		tbStripRects = nil
 		s.stripMenuOpen = false
-		s.stripW = 0
+		s.stripFit = 0
 		return
 	}
 	artBadgeSeen(s)
@@ -208,6 +208,10 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 		// the divider, then each button; "…" is always there
 		n := int((room - 13 - tbToolW) / (tbToolW + tbToolGap))
 		fit = max(0, min(fit, n))
+	}
+	if s.stripFit != fit+1 {
+		s.stripFit = fit + 1
+		c.Invalidate()
 	}
 	shown, folded := tabs[:fit], tabs[fit:]
 	now := c.Now()
@@ -225,27 +229,27 @@ func (a *App) tbTools(c *ui.Context, p *theme.Palette, room float32) {
 	var rects []ui.Rect
 	grp.Children(func() {
 		if len(shown) > 0 {
-			ui.Box(c).Size(1, 13).Margin(0, 6, 0, 0).Background(p.Border.Alpha(.7)).Shrink(0)
-		}
-		icons := ui.Row(c.Key("tb-tools-icons")).AlignItems(ui.Center).Gap(tbToolGap)
-		op := float32(1)
-		if !s.railPinned && !s.railPeek {
-			op = 0
-		}
-		if op = icons.AnimateWith(tbStripOpKey{}, op, 150*time.Millisecond, twEaseOut); op < 1 {
-			icons.Opacity(op)
-		}
-		icons.Children(func() {
-			for _, t := range shown {
-				b := a.artRailButtonIn(c, p, s, t, true)
-				rects = append(rects, b.Bounds())
+			div := ui.Box(c).Size(1, 13).Margin(0, 6, 0, 0).Background(p.Border.Alpha(.7)).Shrink(0)
+			icons := ui.Row(c.Key("tb-tools-icons")).AlignItems(ui.Center).Gap(tbToolGap)
+			op := float32(1)
+			if !s.railPinned && !s.railPeek {
+				op = 0
 			}
-		})
+			if op = icons.AnimateWith(tbStripOpKey{}, op, 150*time.Millisecond, twEaseOut); op < 1 {
+				icons.Opacity(op)
+				div.Opacity(op)
+			}
+			icons.Children(func() {
+				for _, t := range shown {
+					b := a.artRailButtonIn(c, p, s, t, true)
+					rects = append(rects, b.Bounds())
+				}
+			})
+		}
 		m := a.tbMore(c, p, s, folded)
 		rects = append(rects, m.Bounds())
 	})
 	tbStripRects = rects
-	s.stripW = grp.Bounds().W
 }
 
 // tbMore is the strip's "…": the tools that did not fit, and whether the

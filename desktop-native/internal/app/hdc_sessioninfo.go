@@ -176,16 +176,19 @@ func hdcContextMeter(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 	})
 }
 
+const hdcBranchMinW = 39
+
 // hdcBranch is the session's branch beside the title, the folder in its
 // tooltip; with no branch, the folder stays in the title's tooltip only.
-func hdcBranch(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, home string) {
+func hdcBranch(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, home string) bool {
 	if st == nil || st.Cwd == "" || st.GitBranch == "" {
-		return
+		return false
 	}
 	title := i18n.T("herdr.info.branch", "Git branch: {{branch}}", "branch", st.GitBranch) + "\n" + herdr.AbbreviateHome(st.Cwd, home)
-	item := z6Title(c, p, ui.Row(c.Key("hdc-branch")).AlignItems(ui.Center).Gap(3.25).MinWidth(39).Shrink(2), title)
+	item := z6Title(c, p, ui.Row(c.Key("hdc-branch")).AlignItems(ui.Center).Gap(3.25).MinWidth(hdcBranchMinW).Shrink(2), title)
 	item.Children(func() {
 		ui.Icon(c, hdciGitBranch).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, st.GitBranch).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 	})
+	return true
 }

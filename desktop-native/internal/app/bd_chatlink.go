@@ -159,12 +159,13 @@ func (a *App) bdOpenBoardOf(host, id string) {
 
 // hdcBoardCrumb is the chat title's way back to its card's board: the
 // board's name, before the title.
-func (a *App) hdcBoardCrumb(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt) bool {
+func (a *App) hdcBoardCrumb(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt) ui.Element {
 	bd := ps.board.board
 	if bd == nil || bd.Name == "" {
-		return false
+		return ui.Element{}
 	}
-	ui.Row(c.Key("hdc-board-crumb")).Shrink(0).AlignItems(ui.Center).Gap(1.625).Margin(0, -3.25, 0, 0).Children(func() {
+	row := ui.Row(c.Key("hdc-board-crumb")).Shrink(0).AlignItems(ui.Center).Gap(1.625).Margin(0, -3.25, 0, 0)
+	row.Children(func() {
 		b := ui.ButtonBase(c.Key("hdc-board")).Shrink(0).Margin(0, 0, 0, -4.875).Padding(3.25, 4.875).Radius(radiusMd).
 			Gap(4.875).AlignItems(ui.Center).Label(i18n.T("board.openBoard", "Open board {{name}}", "name", bd.Name))
 		fg := p.MutedForeground
@@ -183,7 +184,7 @@ func (a *App) hdcBoardCrumb(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hd
 		}
 		ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 	})
-	return true
+	return row
 }
 
 // hdcBoardContext is a card message's folded context: a quiet board mark

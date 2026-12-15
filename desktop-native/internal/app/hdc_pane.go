@@ -22,7 +22,16 @@ type (
 	hdcModeFadeK  struct{}
 	hdcSegStKey   struct{}
 	hdcHoverBgKey struct{}
+	hdcHeadStKey  struct{}
 )
+
+const hdcHeadGap = 9.75
+
+type hdcHeadSt struct {
+	winW    float32
+	mainNow float32
+	simDock bool
+}
 
 const hdcViewModePref = "alma.herdr.viewMode"
 
@@ -261,18 +270,44 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 	pane := sel.Pane
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
 	a.hdcBoardEffect(ps) // bd_chatlink.go
-	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).PaddingStart(22).PaddingEnd(18)
+	padStart, padEnd := float32(22), float32(18)
+	head := ui.Row(c.Key("hdc-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(hdcHeadGap)
 	if a.cv.barStart > 0 && sbNavInCluster() {
 		// Up in the window's top strip, past back and forward, on the line
 		// of the dock's tabs (art-tabbar: 39 high from the window's top),
 		// rather than on a row of its own under the strip: the
 		// conversation gets that height back. Its middle is the strip's
 		// line (chromeMid), level with the traffic lights and the cluster.
-		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).PaddingStart(max(a.cv.barStart, 22)).PaddingEnd(a.hdcHeadEnd(p.Dark)).DragWindow()
+		padStart = max(a.cv.barStart, 22)
+		padEnd = a.hdcHeadEnd(p.Dark)
+		head.Margin(-topBarH+chromeMid-39/2, 0, 0, 0).DragWindow()
 	}
+	head.PaddingStart(padStart).PaddingEnd(padEnd)
 	head.Children(func() {
-		onBoard := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
-		var titleEl ui.Element
+		// Compute the dock tools' available room strictly from head's width and
+		// non-shrinking siblings (plus fixed minimums for title and branch),
+		// never from tb-tools' own prior width or spacer/title bounds — feeding
+		// tb-tools' 2-frame-lagged width back into itself oscillated between
+		// folded and overflowing every frame in narrow windows.
+		siblings := 0
+		fixedW := float32(0)
+		unmeasured := false
+		addFixed := func(el ui.Element, marginX float32) {
+			if el == (ui.Element{}) {
+				return
+			}
+			siblings++
+			if b := el.LayoutBounds(); b.H <= 0 {
+				unmeasured = true
+			} else {
+				fixedW += b.W + marginX
+			}
+		}
+
+		boardEl := a.hdcBoardCrumb(c, p, sel, ps) // a card's chat: its board, in the workspace's place
+		onBoard := boardEl != (ui.Element{})
+		addFixed(boardEl, -3.25)
+
 		title := func() {
 			ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(6.5).Children(func() {
 				if pane.WorkspaceLabel != "" && !onBoard {
@@ -288,7 +323,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 		}
 		if pane.CanRestart() {
 			// Restarting lives here too, for an agent that is idle but stuck.
-			b := ui.ButtonBase(c.Key("hdc-title")).MinWidth(0).Shrink(1).Margin(0, 0, 0, -6.5).Padding(3.25, 6.5).Radius(radiusMd).
+			b := ui.ButtonBase(c.Key("hdc-title")).MinWidth(0).Shrink(1).ClipX().Margin(0, 0, 0, -6.5).Padding(3.25, 6.5).Radius(radiusMd).
 				AlignItems(ui.Center).Label(pane.ConversationTitle())
 			szTitleTip(c, p, b, hdcSubtitle(pane)) // z6: title=, the system tooltip
 			if b.Hovered() || ps.menuOpen {
@@ -300,14 +335,20 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 				ps.menuOpen = !ps.menuOpen
 			}
 			a.hdcRestartMenu(c, p, b, sel, ps, restart)
-			titleEl = b
+			fixedW += cvCrumbMinW - 6.5
 		} else {
-			titleEl = z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1), hdcSubtitle(pane)) // z6: title=, the system tooltip
-			titleEl.Children(title)
+			z6Title(c, p, ui.Row(c.Key("hdc-title")).MinWidth(0).Shrink(1).ClipX(), hdcSubtitle(pane)).Children(title) // z6: title=, the system tooltip
+			fixedW += cvCrumbMinW
 		}
-		hdcBranch(c, p, info, home)     // hdc_sessioninfo.go: the branch, by the title
-		a.hdcOngoingChip(c, p, sel, ps) // hd_ongoing.go: the goal and loop
-		spacer := ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
+		siblings++
+
+		if hdcBranch(c, p, info, home) { // hdc_sessioninfo.go: the branch, by the title
+			siblings++
+			fixedW += hdcBranchMinW
+		}
+		addFixed(a.hdcOngoingChip(c, p, sel, ps), 0) // hd_ongoing.go: the goal and loop
+		ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
+		siblings++
 		if len(sel.Siblings) > 1 {
 			on := 0
 			labels := make([]string, len(sel.Siblings))
@@ -318,7 +359,9 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 					on = i
 				}
 			}
-			if i := hdcSegments(c, p, "hdc-siblings", "", labels, tips, on, true); i >= 0 && i != on {
+			i, segEl := hdcSegmentsOpts(c, p, "hdc-siblings", "", labels, tips, nil, on, true)
+			addFixed(segEl, 0)
+			if i >= 0 && i != on {
 				a.navigate(herdr.PaneRoute(sel.HostID, sel.Siblings[i].ID)) // n3b: a Link, which asks for no focus
 			}
 		}
@@ -338,20 +381,48 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			}
 			tips := []string{i18n.T("herdr.pane.chatTip", "Chat view"), termTip}
 			disabled := []bool{false, !hasLiveTerm}
-			if i := hdcSegmentsOpts(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, tips, disabled, on, false); i >= 0 {
+			i, modeEl := hdcSegmentsOpts(c, p, "hdc-mode", i18n.T("herdr.pane.view", "View"), labels, tips, disabled, on, false)
+			addFixed(modeEl, 0)
+			if i >= 0 {
 				a.hdcSetPaneMode(sel, ps, []string{"chat", "screen"}[i], true)
 			}
 		}
-		a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel))
+		addFixed(a.hdtSimulatorButton(c.Key("hdc-sim"), p, a.hdtPaneOf(sel)), -4.875)
 		if sel.Remote {
 			tip := i18n.T("herdr.remoteScreen.open", "See and control {{name}}'s screen", "name", sel.HostName)
 			b := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}.build(c.Key("hdc-remote"), p, hdciMonitor, tip)
 			b.Margin(0, -4.875, 0, 0)
+			addFixed(b, -4.875)
 			if b.Clicked() {
 				a.hdtOpenRemoteScreen(sel)
 			}
 		}
-		a.hdcStripTools(c, p, spacer, titleEl) // tb_strip.go: the dock's tools, as a conversation's strip has them
+
+		winW, _ := c.Size()
+		simDock := a.hdt().dock != nil && a.hdt().dock.Host == sel.HostID
+		hst := ui.Local(head, hdcHeadStKey{}, func() hdcHeadSt {
+			return hdcHeadSt{winW: winW, mainNow: a.pc.mainNow, simDock: simDock}
+		})
+		geomChanged := hst.winW != winW || hst.mainNow != a.pc.mainNow || hst.simDock != simDock
+		if geomChanged {
+			hst.winW, hst.mainNow, hst.simDock = winW, a.pc.mainNow, simDock
+		}
+		headB := head.LayoutBounds()
+		room := float32(0)
+		if headB.H > 0 && !unmeasured {
+			headW := headB.W
+			if geomChanged {
+				if a.pc.mainNow > 0 {
+					if !simDock || headW > a.pc.mainNow {
+						headW = a.pc.mainNow
+					}
+				} else if winW > 0 && headW > winW {
+					headW = winW
+				}
+			}
+			room = max(0, headW-padStart-padEnd-fixedW-float32(siblings)*hdcHeadGap)
+		}
+		a.hdcStripTools(c, p, room, headB.H <= 0 || unmeasured || geomChanged) // tb_strip.go: the dock's tools, as a conversation's strip has them
 	})
 }
 
@@ -375,10 +446,11 @@ type hdcSegSt struct {
 // SPRING); it returns the segment clicked, or -1. A radio name makes it
 // origin's role="radiogroup" aria-label={radio} of role="radio" buttons.
 func hdcSegments(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, on int, tabular bool) int {
-	return hdcSegmentsOpts(c, p, key, radio, labels, tips, nil, on, tabular)
+	i, _ := hdcSegmentsOpts(c, p, key, radio, labels, tips, nil, on, tabular)
+	return i
 }
 
-func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, disabled []bool, on int, tabular bool) int {
+func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels, tips []string, disabled []bool, on int, tabular bool) (int, ui.Element) {
 	clicked := -1
 	row := ui.Row(c.Key(key)).Shrink(0).AlignItems(ui.Center).Radius(7).Background(p.Foreground.Alpha(.045)).Padding(1.625)
 	if radio != "" { // fa4
@@ -449,7 +521,7 @@ func hdcSegmentsOpts(c *ui.Context, p *theme.Palette, key, radio string, labels,
 			c.Invalidate() // laid out by the next frame
 		}
 	})
-	return clicked
+	return clicked, row
 }
 
 // hdcRestartMenu is the title's popover: Restart, and Restart & Continue.
