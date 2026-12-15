@@ -15,8 +15,8 @@
  */
 import { inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { cleanThreadGroup, type HerdrThreadGroup } from './groups';
-import { firstPaneId } from './task';
-
+import { applyPermissionMode, parsePermissionMode, type HerdrPermissionMode } from './permission-mode';
+import { firstPaneId, withSkipPermissions } from './task';
 export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
 
 export interface LaunchCallError {
@@ -39,8 +39,9 @@ export interface LaunchDeps {
     boxWaitMs?: number;
     /** Optional callback to assign the newly created tab to a thread group. */
     setTabGroup?(tabId: string, group: HerdrThreadGroup): void;
+    /** Settings → General's global skipPermissions default. */
+    skipPermissions?(): boolean;
 }
-
 export interface LaunchRequest {
     id: string;
     workspace: string;
@@ -49,10 +50,10 @@ export interface LaunchRequest {
     agent?: string;
     agentName?: string;
     args: string[];
+    permissionMode?: HerdrPermissionMode;
     prompt: string;
     group?: HerdrThreadGroup;
 }
-
 export type LaunchAnswer =
     | { state: 'running' }
     | { state: 'failed'; error: LaunchCallError }
@@ -75,6 +76,11 @@ export function launchRequest(body: unknown): LaunchRequest | string {
     if (!id || [...id].length > 64 || !workspace) return 'expected {id, workspace_id, prompt}';
     const agent = str(b.agent);
     if (agent && !LAUNCH_AGENTS.includes(agent)) return 'agent is claude, codex, pi, omp, amp, opencode, devin, agy or grok';
+    let permissionMode: HerdrPermissionMode | undefined;
+    if (b.permission_mode !== undefined && b.permission_mode !== null) {
+        permissionMode = parsePermissionMode(b.permission_mode);
+        if (!permissionMode) return 'permission_mode must be ask or bypass';
+    }
     const group = cleanThreadGroup(b.group) ?? undefined;
     return {
         id,
@@ -84,6 +90,7 @@ export function launchRequest(body: unknown): LaunchRequest | string {
         agent: agent || undefined,
         agentName: str(b.agent_name) || agent || undefined,
         args: Array.isArray(b.args) ? b.args.filter((a): a is string => typeof a === 'string') : [],
+        ...(permissionMode ? { permissionMode } : {}),
         prompt: typeof b.prompt === 'string' ? b.prompt : '',
         ...(group ? { group } : {}),
     };
@@ -135,7 +142,10 @@ export class HerdrLaunches {
         let typed = false;
         if (req.agent) {
             say('agent', req.agentName ?? req.agent);
-            const started = await this.start(pane, req.agent, req.args);
+            let args = req.args;
+            if (req.permissionMode) args = applyPermissionMode(req.agent, args, req.permissionMode);
+            else if (this.deps.skipPermissions?.()) args = withSkipPermissions(req.agent, args) ?? [];
+            const started = await this.start(pane, req.agent, args);
             if (started.failed) promptError = started.failed;
             else if (started.name) target = started.name;
         }

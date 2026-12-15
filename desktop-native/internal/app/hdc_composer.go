@@ -744,7 +744,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
 					hdcComposerInfo(c, p, st.Settings, onModel)
 				}
-				hdcModeChip(c, p, st.Settings) // the permission mode
+				a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel))
+				hdcModeChip(c, p, st.Settings) // other Claude sub-modes (plan, acceptEdits)
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", func() {

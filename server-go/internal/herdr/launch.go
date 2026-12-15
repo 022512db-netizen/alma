@@ -67,9 +67,9 @@ type launchReq struct {
 	id, workspace, cwd, agent, agentName, prompt string
 	worktree                                     bool
 	args                                         []string
+	permissionMode                               string
 	group                                        *ThreadGroup
 }
-
 // launchCall is one call as POST /api/herdr/rpc makes it: its result, or
 // herdr's error (code, message), or the bridge's.
 func (s *Service) launchCall(method string, params *jsonx.Object) (any, *RPCError) {
@@ -129,6 +129,14 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 		worktree:  b.Val("worktree") == true,
 		args:      taskArgs(b.Val("args")),
 	}
+	if rawPerm, has := b.Get("permission_mode"); has && rawPerm != nil {
+		rawStr, _ := rawPerm.(string)
+		req.permissionMode = ParsePermissionMode(rawStr)
+		if req.permissionMode == "" {
+			rpcError(w, r, 400, "bad_request", "permission_mode must be ask or bypass")
+			return nil
+		}
+	}
 	if g, ok := parseThreadGroupObj(b.Val("group")); ok {
 		req.group = &g
 	}
@@ -144,7 +152,6 @@ func (s *Service) launchRoute(w http.ResponseWriter, r *http.Request, body []byt
 	if req.agentName == "" {
 		req.agentName = req.agent
 	}
-
 	s.launches.mu.Lock()
 	if s.launches.runs == nil {
 		s.launches.runs = map[string]*launchRun{}
@@ -238,7 +245,13 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 	target := pane
 	if req.agent != "" {
 		say("agent", req.agentName)
-		name, err := s.launchStart(pane, req.agent, req.args)
+		args := req.args
+		if req.permissionMode != "" {
+			args = ApplyPermissionMode(req.agent, args, req.permissionMode)
+		} else if s.skipPermissions(context.Background()) {
+			args = withSkipPermissions(req.agent, args)
+		}
+		name, err := s.launchStart(pane, req.agent, args)
 		if err != "" {
 			promptError = err
 		} else if name != "" {

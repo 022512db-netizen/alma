@@ -6950,6 +6950,19 @@
             "retry": "Retry",
             "line": "Restarted · {{time}}"
         },
+        "permission": {
+            "title": "Permission mode",
+            "ask": "Ask every time",
+            "askShort": "Ask",
+            "askDetail": "Confirm before risky actions",
+            "askTip": "Ask every time · Click to switch",
+            "bypass": "Full access",
+            "bypassShort": "Full access",
+            "bypassDetail": "Skip all permission prompts",
+            "bypassTip": "Full access (skip prompts) · Click to switch",
+            "restartNote": "Switching restarts {{name}} and keeps this session.",
+            "sleepNote": "Applies when this chat wakes."
+        },
         "prompt": {
             "waiting": "Waiting for you",
             "typeSomething": "Type something",

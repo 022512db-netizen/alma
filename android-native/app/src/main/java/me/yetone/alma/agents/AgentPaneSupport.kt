@@ -70,6 +70,18 @@ fun HerdrPane.commandOpensScreen(message: String): Boolean {
  *  has no resume the computer can run). */
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode" && agent != "grok"
 
+/** Whether this pane's agent supports per-pane permission levels (Claude Code or Codex). */
+val HerdrPane.supportsPermissionMode: Boolean
+    get() = (agent ?: if (sleeping) sessionAgent else null).let { it == "claude" || it == "codex" }
+
+/** Whether the user can change this pane's permission level right now. */
+val HerdrPane.canSetPermission: Boolean
+    get() = supportsPermissionMode && (agent != null || sleeping)
+
+/** Effective permission level ("ask" or "bypass") for a supported pane. */
+val HerdrPane.effectivePermissionMode: String?
+    get() = if (!supportsPermissionMode) null else if (permissionMode == "bypass") "bypass" else "ask"
+
 /** The agent's name in a sentence ("Restart Claude"). omp's session
  *  comes as pi's, but it's still omp. */
 val HerdrPane.agentName: String

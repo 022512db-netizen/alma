@@ -44,7 +44,13 @@ import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } 
 import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
 import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, typedSlashCommand } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
-
+import {
+    parsePermissionMode,
+    permissionModeFromArgs,
+    permissionModeFromArgv,
+    supportsPermissionMode,
+    type HerdrPermissionMode,
+} from './permission-mode';
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
 interface ClaudeFileSession {
     id: string;
@@ -485,7 +491,9 @@ export class HerdrCoreSource {
     private lastTerminals = new Map<string, number>();
     /** This machine's terminals in the last snapshot. */
     private localTerminals: CoreTerminal[] = [];
-
+    /** Live claude/codex permission_mode inferred from terminal argv. */
+    private panePerms = new Map<string, HerdrPermissionMode>();
+    private startedPerms = new Map<string, { mode: HerdrPermissionMode; at: number }>();
     /** Whether the core says it can do `name`; asked again each minute, as hc may be updated meanwhile. */
     private async hasFeature(name: string, timeoutMs: number): Promise<boolean> {
         if (!this.features || Date.now() - this.features.at > 60_000) {
@@ -523,8 +531,8 @@ export class HerdrCoreSource {
         const terminals = list?.terminals ?? [];
         this.lastTerminals = new Map(terminals.map(t => [t.address, t.foreground?.pid ?? t.pid ?? 0]));
         this.localTerminals = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address));
+        this.notePermissionModes(terminals);
         await this.lookAtMachines(terminals);
-        await this.noteWslMachines(terminals);
         this.noticeTitles(terminals);
         this.dropLeftStatus(terminals);
         this.findSessions(terminals);
@@ -545,7 +553,49 @@ export class HerdrCoreSource {
         };
     }
 
-    /** hc's machines that are WSL distros (`wsl.exe -d …`), by name. */
+    /** Records the permission mode of a freshly started claude/codex agent before terminal.list catches up. */
+    setStartedPermissionMode(address: string, mode: string | undefined): void {
+        const parsed = parsePermissionMode(mode);
+        if (!address || !parsed) return;
+        this.startedPerms.set(address, { mode: parsed, at: Date.now() });
+    }
+
+    /** Observed permission_mode ('ask' | 'bypass') for a core pane id or terminal address. */
+    permissionMode(paneId: string): HerdrPermissionMode | undefined {
+        const addr = fromCoreId(paneId);
+        if (!addr) return undefined;
+        const observed = this.panePerms.get(addr);
+        if (observed) return observed;
+        const started = this.startedPerms.get(addr);
+        if (started && Date.now() - started.at < 30_000) return started.mode;
+        return undefined;
+    }
+
+    private notePermissionModes(terminals: CoreTerminal[]): void {
+        const perms = new Map<string, HerdrPermissionMode>();
+        const now = Date.now();
+        for (const t of terminals) {
+            if (!(t.state === 'live' || t.state === undefined)) continue;
+            const agent = this.agentOf(t);
+            if (!supportsPermissionMode(agent)) continue;
+            let argv: string[] | undefined;
+            if (this.shellHidesChildren && isShell(t)) {
+                const under = this.agentUnderShell(t);
+                if (under?.argv?.length) argv = under.argv;
+            }
+            if (!argv?.length && t.foreground?.argv?.length) argv = t.foreground.argv;
+            if (!argv?.length && t.argv?.length) argv = t.argv;
+            if (argv?.length) {
+                const mode = permissionModeFromArgv(agent, argv);
+                if (mode) perms.set(t.address, mode);
+            }
+        }
+        this.panePerms = perms;
+        for (const [addr, sp] of this.startedPerms) {
+            if (perms.has(addr) || now - sp.at >= 30_000) this.startedPerms.delete(addr);
+        }
+    }
+
     private wslNames = new Set<string>();
 
     /** Whether hc's machine `name` is a WSL distro: this computer's own. */
@@ -2432,8 +2482,8 @@ export class HerdrCoreSource {
         // What the screen said before: a "command not found" already there is an older one.
         const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        if (supportsPermissionMode(kind)) this.setStartedPermissionMode(pane, permissionModeFromArgs(kind, args));
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
-
         const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
         let seenAt = 0;
         for (let round = 1; Date.now() < deadline; round++) {

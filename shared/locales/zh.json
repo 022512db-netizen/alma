@@ -6935,6 +6935,19 @@
             "retry": "重试",
             "line": "已重启 · {{time}}"
         },
+        "permission": {
+            "title": "权限模式",
+            "ask": "每次确认",
+            "askShort": "每次确认",
+            "askDetail": "执行高风险操作前询问",
+            "askTip": "每次确认 · 点击切换",
+            "bypass": "完全授权",
+            "bypassShort": "完全授权",
+            "bypassDetail": "跳过所有权限询问",
+            "bypassTip": "完全授权（跳过权限询问）· 点击切换",
+            "restartNote": "切换将重启 {{name}} 并保留当前会话。",
+            "sleepNote": "将在下次唤醒时生效。"
+        },
         "prompt": {
             "waiting": "等你回应",
             "typeSomething": "输入内容",

@@ -512,7 +512,7 @@ extension AgentPaneView {
     @ViewBuilder
     private func principal(_ agents: AgentsModel, _ pane: HerdrPane, room: CGFloat? = nil) -> some View {
         let card = app.boards.panes[pane.id]
-        if pane.canRestart || card != nil {
+        if pane.canRestart || pane.canSetPermission || card != nil {
             // Restarting is here too, for an agent that is idle
             // but stuck (an MCP server gone, a stale config). A card's
             // chat leads back to its board.
@@ -565,6 +565,30 @@ extension AgentPaneView {
             }
             sections.append(UIMenu(options: .displayInline, children: [restart, again]))
         }
+        if pane.canSetPermission {
+            let busy = agents.restarts[pane.id]?.running == true
+            let cur = pane.effectivePermissionMode ?? "ask"
+            let ask = UIAction(title: String(localized: "Ask every time"),
+                               subtitle: String(localized: "Confirm each tool call"),
+                               image: UIImage(systemName: "checkmark.shield"),
+                               attributes: busy ? .disabled : [],
+                               state: cur == "ask" ? .on : .off) { _ in
+                Haptics.impact(.medium)
+                agents.setPermissionMode(pane, mode: "ask")
+            }
+            let bypass = UIAction(title: String(localized: "Full access"),
+                                  subtitle: String(localized: "Skip all permission prompts"),
+                                  image: UIImage(systemName: "shield.slash"),
+                                  attributes: busy ? .disabled : [],
+                                  state: cur == "bypass" ? .on : .off) { _ in
+                Haptics.impact(.medium)
+                agents.setPermissionMode(pane, mode: "bypass")
+            }
+            let menu = UIMenu(title: String(localized: "Permission mode"),
+                              image: UIImage(systemName: cur == "bypass" ? "shield.slash" : "checkmark.shield"),
+                              children: [ask, bypass])
+            sections.append(UIMenu(options: .displayInline, children: [menu]))
+        }
         return UIMenu(children: sections)
     }
 
@@ -590,6 +614,7 @@ extension AgentPaneView {
                     TitleToken(ws, systemImage: "folder.fill")
                 }
                 AgentGlyph(agent: pane.agent)
+                if let mode = pane.effectivePermissionMode { PermissionMark(mode: mode) }
             }
         }
     }
@@ -4307,6 +4332,7 @@ private struct AgentComposer: View {
                 .accessibilityLabel("Attach")
                 if let picker = modelPicker {
                     AgentPickerMenu(state: picker, onModel: switchModel, onEffort: switchEffort) {
+                        permissionSection
                         Section {
                             Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
                         }
@@ -4314,7 +4340,7 @@ private struct AgentComposer: View {
                     .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
                         if let got = await agents.launchOptions(pane.agent == "agy" ? .agy : .claude, cwd: pane.cwd) { claudeLaunch = got }
                     }
-                } else if !quickCommands.isEmpty {
+                } else if !quickCommands.isEmpty || pane.canSetPermission {
                     quickMenu
                 }
                 if dictation.state != .idle {
@@ -4864,6 +4890,26 @@ private struct AgentComposer: View {
 
     /// Switch model (the agent's own picker, which shows as its question)
     /// and Compact context, a tap away.
+    @ViewBuilder
+    private var permissionSection: some View {
+        if pane.canSetPermission {
+            let cur = pane.effectivePermissionMode ?? "ask"
+            let busy = agents.restarts[pane.id]?.running == true
+            Section("Permission mode") {
+                Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
+                    Haptics.impact(.medium)
+                    agents.setPermissionMode(pane, mode: "ask")
+                }))
+                .disabled(busy)
+                Toggle("Full access", isOn: Binding(get: { cur == "bypass" }, set: { _ in
+                    Haptics.impact(.medium)
+                    agents.setPermissionMode(pane, mode: "bypass")
+                }))
+                .disabled(busy)
+            }
+        }
+    }
+
     private var quickMenu: some View {
         Menu {
             if quickCommands.contains("model") {
@@ -4872,6 +4918,7 @@ private struct AgentComposer: View {
             if quickCommands.contains("compact") {
                 Button("Compact context", systemImage: "rectangle.compress.vertical") { pick("/compact") }
             }
+            permissionSection
         } label: {
             Image(systemName: "brain")
                 .font(.body.weight(.medium))

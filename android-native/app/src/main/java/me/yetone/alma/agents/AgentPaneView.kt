@@ -317,8 +317,17 @@ fun AgentPaneView(paneID: String) {
                         val titleItems = buildList {
                             // A card's chat leads back to its board.
                             if (cardBoard != null) addAll(boardMenuItems(cardBoard) { openBoard(nav, it) })
-                            if (cardBoard != null && pane.canRestart) add(MenuItem.Divider)
-                            if (pane.canRestart) addAll(restartMenuItems(agents, pane))
+                            if (pane.canRestart) {
+                                if (isNotEmpty()) add(MenuItem.Divider)
+                                addAll(restartMenuItems(agents, pane))
+                            }
+                            if (pane.canSetPermission) {
+                                if (isNotEmpty()) add(MenuItem.Divider)
+                                add(permissionSubmenuItem(pane, agents.restarts[pane.id]?.running == true) { mode ->
+                                    Haptics.impact(Haptics.Impact.Medium)
+                                    agents.setPermissionMode(pane, mode)
+                                })
+                            }
                         }
                         TitleCapsule(
                             agents.snapshot.name(pane), 200.dp,
@@ -333,6 +342,7 @@ fun AgentPaneView(paneID: String) {
                                 if (pane.agent != null) TitleToken(pane.agentStatus.label, firm = true) { AgentStatusDot(pane.agentStatus) }
                                 agents.snapshot.workspace(pane.workspaceID)?.title?.let { TitleToken(it, "folder.fill") }
                                 AgentGlyph(pane.agent, size = 10.dp)
+                                pane.effectivePermissionMode?.let { PermissionMark(it) }
                             }
                         }
                         IosMenu(
@@ -3525,15 +3535,22 @@ private fun AgentComposer(
                 }
             }
             val quick = AgentCommand.builtIn(pane.agent).map { it.name }.filter { it == "model" || it == "compact" }
+            val permItems = if (pane.canSetPermission) {
+                permissionSectionItems(pane, agents.restarts[pane.id]?.running == true) { mode ->
+                    Haptics.impact(Haptics.Impact.Medium)
+                    agents.setPermissionMode(pane, mode)
+                }
+            } else emptyList()
             if (sessionPick != null) {
                 // Claude's model and level: the brain a new chat has, there
                 // from the start (Claude's own aliases until the computer
                 // lists its models), with compacting a tap away.
                 AgentPickerMenu(
                     sessionPick,
-                    extra = listOf(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") }),
+                    extra = permItems + (if (permItems.isNotEmpty()) listOf(MenuItem.Divider) else emptyList()) +
+                        MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") },
                 )
-            } else if (quick.isNotEmpty()) {
+            } else if (quick.isNotEmpty() || permItems.isNotEmpty()) {
                 // Another agent's own /model (its picker shows as its
                 // question) and /compact, a tap away (Discord: -。-).
                 Box {
@@ -3549,6 +3566,10 @@ private fun AgentComposer(
                         buildList {
                             if ("model" in quick) add(MenuItem("Switch model…", "cpu") { pick("/model") })
                             if ("compact" in quick) add(MenuItem("Compact context", "rectangle.compress.vertical") { pick("/compact") })
+                            if (permItems.isNotEmpty()) {
+                                if (isNotEmpty()) add(MenuItem.Divider)
+                                addAll(permItems)
+                            }
                         },
                         alignment = Alignment.BottomStart,
                     )

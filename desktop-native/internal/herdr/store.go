@@ -912,6 +912,70 @@ func (s *Store) RestartAgent(p Pane, thenPrompt string) {
 	}()
 }
 
+// SetPermissionMode switches a Claude Code or Codex pane between "ask" and
+// "bypass" via POST /api/herdr/permission-mode. Sleeping panes update in place;
+// live panes restart on the same session with updated flags.
+func (s *Store) SetPermissionMode(p Pane, mode string) {
+	if mode != PermissionModeAsk && mode != PermissionModeBypass {
+		return
+	}
+	st := s.State()
+	if !PaneCanSetPermission(p) || st.Restarts[p.ID].Running() {
+		return
+	}
+	id, name := p.ID, PaneAgentName(p)
+	body := map[string]string{"pane_id": id, "mode": mode}
+	if p.Disconnected != nil {
+		if p.Disconnected.Agent != "" {
+			body["agent"] = p.Disconnected.Agent
+		}
+		if p.Disconnected.SessionID != "" {
+			body["session_id"] = p.Disconnected.SessionID
+		}
+	}
+	if p.Sleeping {
+		go func() {
+			_, _ = s.Backend.Post(context.Background(), "/api/herdr/permission-mode", body)
+			s.Kick()
+		}()
+		return
+	}
+	s.update(func(st *State) {
+		m := make(map[string]Restart, len(st.Restarts)+1)
+		for k, v := range st.Restarts {
+			m[k] = v
+		}
+		m[id] = Restart{Phase: RestartQuitting, AgentName: name, Started: time.Now()}
+		st.Restarts = m
+	})
+	go func() {
+		r, err := s.Backend.Post(context.Background(), "/api/herdr/permission-mode", body)
+		if err != nil {
+			s.patchRestart(id, func(r *Restart) { r.Lost = true }, false)
+			s.followRestarts()
+			time.Sleep(90 * time.Second)
+			if s.State().Restarts[id].Running() {
+				s.failRestart(id, "Lost touch with the computer while switching "+name+"'s permission mode. Check the screen.")
+			}
+			return
+		}
+		e := jobj(jobj(r.JSON)["error"])
+		switch {
+		case r.Status == 404:
+			s.failRestart(id, "Update Alma on that computer to switch "+name+"'s permission mode from here.")
+		case e != nil:
+			code, _ := e["code"].(string)
+			msg, _ := e["message"].(string)
+			s.failRestart(id, RestartErrorMessage(code, msg, name))
+		case !r.OK:
+			s.failRestart(id, fmt.Sprintf("The computer answered with HTTP %d.", r.Status))
+		default:
+			s.finishRestart(id)
+			s.Kick()
+		}
+	}()
+}
+
 // DismissRestart forgets a finished restart.
 func (s *Store) DismissRestart(paneID string) {
 	if r, ok := s.State().Restarts[paneID]; ok && !r.Running() {
@@ -1021,6 +1085,12 @@ func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, 
 // launch is the arguments a new chat's model and thinking pickers add
 // (AgentLaunch.Args).
 func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	return s.NewAgentTabPromptWithPermSteps(ctx, ws, cwd, agent, worktree, prompt, "", onStep, launch...)
+}
+
+// NewAgentTabPromptWithPermSteps is NewAgentTabPromptSteps with an explicit
+// per-pane permission mode override ("ask", "bypass", or "" for the global default).
+func (s *Store) NewAgentTabPromptWithPermSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt, permMode string, onStep func(WorktreeStep), launch ...string) (string, error) {
 	if !worktree && onStep != nil {
 		onStep(WorktreeStep{Step: "open"})
 	}
@@ -1028,13 +1098,19 @@ func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd st
 	if err != nil || paneID == "" {
 		return "", err
 	}
-	return s.StartPromptSteps(ctx, paneID, agent, prompt, onStep, launch...)
+	return s.StartPromptWithPermSteps(ctx, paneID, agent, prompt, permMode, onStep, launch...)
 }
 
 // StartPromptSteps is NewAgentTabPromptSteps in a shell pane already open
 // (a new workspace's first): it starts agent there with launch's arguments
 // and delivers prompt, and answers paneID either way.
 func (s *Store) StartPromptSteps(ctx context.Context, paneID string, agent AgentKind, prompt string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	return s.StartPromptWithPermSteps(ctx, paneID, agent, prompt, "", onStep, launch...)
+}
+
+// StartPromptWithPermSteps is StartPromptSteps with an explicit per-pane
+// permission mode override ("ask", "bypass", or "" for the global default).
+func (s *Store) StartPromptWithPermSteps(ctx context.Context, paneID string, agent AgentKind, prompt, permMode string, onStep func(WorktreeStep), launch ...string) (string, error) {
 	emit := func(step, detail string) {
 		if onStep != nil {
 			onStep(WorktreeStep{Step: step, Detail: detail})
@@ -1043,7 +1119,7 @@ func (s *Store) StartPromptSteps(ctx context.Context, paneID string, agent Agent
 	target := paneID
 	if agent != "" {
 		emit("agent", ChatPane{Agent: string(agent)}.AgentName())
-		name, err := s.startAgentWait(ctx, agent, paneID, false, launch...)
+		name, err := s.startAgentWaitWithPerm(ctx, agent, paneID, false, permMode, launch...)
 		if err != nil {
 			return paneID, err
 		}
@@ -1105,9 +1181,18 @@ func randHex8() string {
 // a herdr without agent.start (or, when fallbackOnTimeout is true, a shell
 // that never settles) gets the command typed.
 func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool, launch ...string) (string, error) {
+	return s.startAgentWaitWithPerm(ctx, agent, paneID, fallbackOnTimeout, "", launch...)
+}
+
+func (s *Store) startAgentWaitWithPerm(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool, permMode string, launch ...string) (string, error) {
 	name := string(agent) + "-" + randHex8()
 	params := map[string]any{"name": name, "kind": string(agent), "pane_id": paneID}
-	args := append(StartArgs(agent), launch...)
+	var args []string
+	if permMode == PermissionModeAsk || permMode == PermissionModeBypass {
+		args = ApplyPermissionMode(string(agent), launch, permMode)
+	} else {
+		args = append(StartArgs(agent), launch...)
+	}
 	if len(args) > 0 {
 		params["args"] = args
 	}
@@ -1247,6 +1332,14 @@ var skipPermissions atomic.Bool
 // prompt waiting for an approval nobody was there to give.
 func SetSkipPermissions(on bool) { skipPermissions.Store(on) }
 
+// DefaultPermissionMode returns "bypass" when general.herdrSkipPermissions is on, else "ask".
+func DefaultPermissionMode() string {
+	if skipPermissions.Load() {
+		return PermissionModeBypass
+	}
+	return PermissionModeAsk
+}
+
 // StartArgs are the extra arguments a new agent of kind starts with.
 func StartArgs(kind AgentKind) []string {
 	if !skipPermissions.Load() {
@@ -1259,6 +1352,95 @@ func StartArgs(kind AgentKind) []string {
 		return []string{"--dangerously-bypass-approvals-and-sandbox"}
 	}
 	return nil
+}
+
+// ApplyPermissionMode rewrites launch flags for Claude Code or Codex to match
+// mode ("ask" or "bypass"), preserving unrelated flags such as --model.
+func ApplyPermissionMode(agent string, flags []string, mode string) []string {
+	if !SupportsPermissionMode(agent) || (mode != PermissionModeAsk && mode != PermissionModeBypass) {
+		return append([]string(nil), flags...)
+	}
+	out := make([]string, 0, len(flags)+1)
+	switch agent {
+	case "claude":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-skip-permissions" {
+				continue
+			}
+			if a == "--permission-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-skip-permissions"}, out...)
+		}
+		return out
+	case "codex":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
+				continue
+			}
+			if mode == PermissionModeBypass {
+				if a == "--full-auto" {
+					continue
+				}
+				if (a == "-a" || a == "--ask-for-approval" || a == "-s" || a == "--sandbox") && i+1 < len(flags) {
+					i++
+					continue
+				}
+				if strings.HasPrefix(a, "-a=") || strings.HasPrefix(a, "--ask-for-approval=") ||
+					strings.HasPrefix(a, "-s=") || strings.HasPrefix(a, "--sandbox=") {
+					continue
+				}
+			} else {
+				if (a == "-a" || a == "--ask-for-approval") && i+1 < len(flags) {
+					if strings.EqualFold(flags[i+1], "never") {
+						i++
+						continue
+					}
+					out = append(out, a, flags[i+1])
+					i++
+					continue
+				}
+				if strings.HasPrefix(a, "-a=") && strings.EqualFold(strings.TrimPrefix(a, "-a="), "never") {
+					continue
+				}
+				if strings.HasPrefix(a, "--ask-for-approval=") && strings.EqualFold(strings.TrimPrefix(a, "--ask-for-approval="), "never") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-bypass-approvals-and-sandbox"}, out...)
+		}
+		return out
+	}
+	return append([]string(nil), flags...)
 }
 
 // ShellWords is words as a POSIX shell reads them back (core-source.ts

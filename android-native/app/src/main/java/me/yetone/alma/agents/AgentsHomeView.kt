@@ -437,7 +437,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 loadMentions = agent?.takeIf { AgentCommand.mentionSigil(it.raw) != null }?.let { kind -> { model.mentions(ws, kind, cwd) } },
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), onStep)
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), launch?.permissionMode, onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }
@@ -1068,6 +1068,12 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 close = { closing = tab },
                 mute = muteItem(agents, tab, scope),
                 pin = pinItem(agents, tab),
+                permissionItem = snapshot.leadPane(tab)?.takeIf { it.canSetPermission }?.let { lead ->
+                    permissionSubmenuItem(lead, agents?.isRestarting(lead.id) == true) { mode ->
+                        Haptics.impact(Haptics.Impact.Light)
+                        agents?.setPermissionMode(lead, mode)
+                    }
+                },
                 // On a computer whose Alma archives, for an agent whose session opens again.
                 archive = if (agents?.canArchive(tab.id) != true) null else HerdrArchive.archivablePane(snapshot, tab)?.let { p -> { archive(p) } },
                 // As desktop's sidebar menu: for the tab's agent, not a plain terminal.
@@ -1155,7 +1161,10 @@ fun AgentsHomeView(workspaceID: String? = null) {
                                 ) {
                                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         AgentGlyph(item.agent, Theme.Text.secondary, 12.dp)
-                                        T(paneTitle, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f))
+                                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            T(paneTitle, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                                            item.effectivePermissionMode?.let { PermissionMark(it) }
+                                        }
                                         StatusAccessory(st)
                                     }
                                 }
@@ -1495,6 +1504,7 @@ internal fun TabListRow(
     close: () -> Unit,
     mute: MenuItem?,
     pin: MenuItem?,
+    permissionItem: MenuItem? = null,
     /** Archives the chat; null where it can't be. */
     archive: (() -> Unit)? = null,
     /** Hands the chat off to another agent; null where it can't. */
@@ -1549,6 +1559,7 @@ internal fun TabListRow(
                 pin,
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
+                permissionItem,
             ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
                 listOfNotNull(
                     handOff?.let { MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", action = it) },
@@ -1664,6 +1675,7 @@ internal fun RowScope.TabRow(
                     AnimatedVisibility(lead?.sleeping == true, enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f), exit = fadeOut(Motion.snappy())) {
                         SleepLeaf()
                     }
+                    lead?.effectivePermissionMode?.let { PermissionMark(it) }
                     // A goal's ◎, a held one's amber ⏸, a loop's ↻ and its next run.
                     val marked = goalLoop?.takeIf { it.marksRow() }
                     AnimatedVisibility(marked != null, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
@@ -2344,6 +2356,7 @@ fun AgentTabView(tabID: String) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                                             if (pane.sleeping) SleepLeaf()
+                                            pane.effectivePermissionMode?.let { PermissionMark(it) }
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)

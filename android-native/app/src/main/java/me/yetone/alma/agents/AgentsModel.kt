@@ -330,6 +330,65 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
+    /** Switches a pane's permission level ("ask" or "bypass"). Sleeping panes
+     *  update in place; live panes restart via POST /api/herdr/permission-mode
+     *  and reuse [restarts] for live status. */
+    fun setPermissionMode(pane: HerdrPane, mode: String) {
+        if (!pane.canSetPermission || (mode != "ask" && mode != "bypass")) return
+        if (pane.effectivePermissionMode == mode) return
+        val id = pane.id
+        val name = pane.agentName
+        if (pane.sleeping) {
+            val prev = snapshot.pane(id)?.permissionMode
+            snapshot = snapshot.copy(panes = snapshot.panes.map { if (it.id == id) it.copy(permissionMode = mode) else it })
+            scope.launch {
+                try {
+                    val r = backend.post("/api/herdr/permission-mode", JsonValue.of("pane_id" to id, "mode" to mode))
+                    if (r.isOK && r.json?.get("error") == null) {
+                        me.yetone.alma.support.Haptics.notify(me.yetone.alma.support.Haptics.Notify.Success)
+                        kick()
+                    } else {
+                        snapshot = snapshot.copy(panes = snapshot.panes.map { if (it.id == id) it.copy(permissionMode = prev) else it })
+                        me.yetone.alma.support.Haptics.notify(me.yetone.alma.support.Haptics.Notify.Error)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    snapshot = snapshot.copy(panes = snapshot.panes.map { if (it.id == id) it.copy(permissionMode = prev) else it })
+                    me.yetone.alma.support.Haptics.notify(me.yetone.alma.support.Haptics.Notify.Error)
+                }
+            }
+            return
+        }
+        if (restarts[id]?.running == true) return
+        restarts = restarts + (id to AgentRestart(agentName = name, thenPrompt = null))
+        scope.launch {
+            try {
+                val r = backend.post("/api/herdr/permission-mode", JsonValue.of("pane_id" to id, "mode" to mode))
+                val e = r.json?.get("error")
+                when {
+                    r.status == 404 -> failRestart(id, "Update Alma on your computer to change permissions from here.")
+                    e != null -> failRestart(id, AgentRestart.message(e["code"]?.string, e["message"]?.string, name))
+                    !r.isOK -> failRestart(id, "The computer answered with HTTP ${r.status}.")
+                    else -> {
+                        snapshot = snapshot.copy(panes = snapshot.panes.map { if (it.id == id) it.copy(permissionMode = mode) else it })
+                        finishRestart(id)
+                        kick()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                updateRestart(id) { it.copy(lost = true) }
+                followRestarts()
+                delay(90_000)
+                if (restarts[id]?.running == true) {
+                    failRestart(id, "Lost touch with the computer while changing permissions for $name. Check the screen.")
+                }
+            }
+        }
+    }
+
     fun dismissRestart(paneID: String) {
         if (restarts[paneID]?.running != false) return
         restarts = restarts - paneID
@@ -820,11 +879,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         /** Flags the agent starts with (the model and thinking level picked
          *  on the new chat's page, AgentLaunch.kt). */
         args: List<String> = emptyList(),
+        permissionMode: String? = null,
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, onStep)?.let { launched ->
+        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, permissionMode, onStep)?.let { launched ->
             val paneID = launched.paneID ?: return null
             val promptError = launched.promptError
             if (promptError != null) {
@@ -845,7 +905,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         if (agent != null) {
             onStep?.invoke(WorktreeStep("agent", agent.shortName))
             try {
-                startAndWait(agent, paneID, fallbackOnTimeout = false, args = args)?.let { target = it }
+                val startArgs = AgentLaunchCatalog.applyPermissionMode(permissionMode, args, agent)
+                startAndWait(agent, paneID, fallbackOnTimeout = false, args = startArgs)?.let { target = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -894,6 +955,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         worktree: Boolean,
         prompt: String,
         args: List<String>,
+        permissionMode: String? = null,
         onStep: ((WorktreeStep) -> Unit)?,
     ): Launched? {
         val id = "launch-" + java.util.UUID.randomUUID().toString()
@@ -904,6 +966,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             fields += "agent_name" to agent.shortName
         }
         if (args.isNotEmpty()) fields += "args" to args
+        if (!permissionMode.isNullOrEmpty()) fields += "permission_mode" to permissionMode
         val body = JsonValue.of(*fields.toTypedArray())
         if (onStep != null) worktreeSteps[id] = onStep
         try {

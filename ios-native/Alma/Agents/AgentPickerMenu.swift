@@ -121,7 +121,21 @@ struct AgentLaunchMenu: View {
         }, onEffort: { level in
             Haptics.selection()
             picker.choose(effort: level)
-        })
+        }) {
+            if picker.supportsPermissionMode {
+                Section("Permission mode") {
+                    let cur = picker.effectivePermissionMode
+                    Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
+                        Haptics.selection()
+                        picker.choose(permissionMode: "ask")
+                    }))
+                    Toggle("Full access", isOn: Binding(get: { cur == "bypass" }, set: { _ in
+                        Haptics.selection()
+                        picker.choose(permissionMode: "bypass")
+                    }))
+                }
+            }
+        }
     }
 }
 

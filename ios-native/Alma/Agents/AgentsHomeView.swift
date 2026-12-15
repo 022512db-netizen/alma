@@ -1351,11 +1351,32 @@ struct AgentsHomeView: View {
                 pinButton(tab)
                 Button("Rename", systemImage: "pencil") { renaming = tab }
                 muteButton(tab)
+                if let lead = snapshot.leadPane(in: tab), lead.canSetPermission {
+                    permissionMenu(for: lead)
+                }
                 if let pr, let model = found?.agents { PRMenuItems(target: pr, agents: model, merging: $merging) }
                 handOffButton(tab, snapshot: snapshot)
                 archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             }
+    }
+
+    @ViewBuilder
+    private func permissionMenu(for pane: HerdrPane) -> some View {
+        let cur = pane.effectivePermissionMode ?? "ask"
+        let busy = fleet?.isRestarting(pane.id) == true
+        Menu("Permission mode", systemImage: cur == "bypass" ? "shield.slash" : "checkmark.shield") {
+            Toggle("Ask every time", isOn: Binding(get: { cur == "ask" }, set: { _ in
+                Haptics.impact(.light)
+                fleet?.setPermissionMode(pane, mode: "ask")
+            }))
+            .disabled(busy)
+            Toggle("Full access", isOn: Binding(get: { cur == "bypass" }, set: { _ in
+                Haptics.impact(.light)
+                fleet?.setPermissionMode(pane, mode: "bypass")
+            }))
+            .disabled(busy)
+        }
     }
 
     /// A row for each agent in the tab after its lead (an agent that
@@ -1381,12 +1402,19 @@ struct AgentsHomeView: View {
             let route = AgentRoute.pane(pane.id)
             let role = KidTreeRole.child(index: idx, count: kids.shown.count, hasFoldRow: kids.folded > 0)
             let isLast = role == .last
-            pick(route) {
+            let row = pick(route) {
                 AgentPaneRow(pane: pane, status: fleet?.shownStatus(pane) ?? pane.agentStatus)
                     .padding(.horizontal, rowInset)
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX } action: { x in
                         if abs(listContentX - x) > 0.5 { listContentX = x }
                     }
+            }
+            Group {
+                if pane.canSetPermission {
+                    row.contextMenu { permissionMenu(for: pane) }
+                } else {
+                    row
+                }
             }
             .opacity(dimmed && route != open ? 0.55 : 1)
             .alignmentGuide(.listRowSeparatorLeading) { d in isLast ? d[.leading] : d[.leading] + AgentPaneRow.indent }
@@ -1937,7 +1965,7 @@ struct AgentsHomeView: View {
             make: { worktree, prompt, onStep in
                 if let prompt {
                     let args = picker?.args ?? []
-                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, onStep: onStep)
+                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: picker?.permissionMode, onStep: onStep)
                 }
                 guard let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep) else { return nil }
                 return (pane, nil)
@@ -2271,6 +2299,7 @@ private struct TabRow: View {
                             .accessibilityLabel("Muted")
                     }
                     if lead?.sleeping == true { SleepLeaf().transition(.scale(scale: 0.9).combined(with: .opacity)) }
+                    if let mode = lead?.effectivePermissionMode { PermissionMark(mode: mode).transition(.scale(scale: 0.9).combined(with: .opacity)) }
                     if let goal = ongoing?.rowGoal { GoalRowGlyph(goal: goal).transition(.opacity) }
                     if panes.contains(where: { AgentComposerDrafts.hasDraft(forScopedPane: $0.id) }) {
                         Image(systemName: "pencil")
@@ -2296,6 +2325,7 @@ private struct TabRow: View {
                 .animation(Motion.snappy, value: landed?.state)
                 .animation(Motion.snappy, value: ongoing)
                 .animation(Motion.snappy, value: lead?.sleeping)
+                .animation(Motion.snappy, value: lead?.permissionMode)
                 HStack(spacing: 4) {
                     AgentGlyph(agent: lead?.agent)
                     if let computer {
@@ -2467,6 +2497,7 @@ private struct AgentPaneRow: View {
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                     if pane.sleeping { SleepLeaf() }
+                    if let mode = pane.effectivePermissionMode { PermissionMark(mode: mode) }
                 }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)

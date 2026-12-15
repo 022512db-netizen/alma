@@ -194,6 +194,52 @@ func (s *HerdrSleep) MarkAsleep(paneID string) {
 	s.save()
 }
 
+// PermissionMode returns the permission tier ("ask" or "bypass") stored for a
+// sleeping claude/codex pane, or "" if the pane isn't sleeping or isn't one.
+func (s *HerdrSleep) PermissionMode(paneID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh(false)
+	p := s.panes.get(paneID)
+	if p == nil || p.Val("asleep") != true {
+		return ""
+	}
+	agent, _ := p.Val("agent").(string)
+	if !SupportsPermissionMode(agent) {
+		return ""
+	}
+	return PermissionModeFromArgs(agent, strsOf(p.Val("args")))
+}
+
+// SetPermissionMode rewrites a sleeping pane's stored CLI args for mode
+// ("ask" or "bypass") so it wakes with the requested permission tier.
+// Returns (true, nil) if the sleeping pane was updated, (false, nil) if the
+// pane is not currently asleep, or an error for an unsupported sleeping agent.
+func (s *HerdrSleep) SetPermissionMode(paneID, mode string) (bool, error) {
+	mode = ParsePermissionMode(mode)
+	if mode == "" {
+		return false, rpcErr("bad_request", "mode must be ask or bypass")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh(true)
+	p := s.panes.get(paneID)
+	if p == nil || p.Val("asleep") != true {
+		return false, nil
+	}
+	agent, _ := p.Val("agent").(string)
+	if !SupportsPermissionMode(agent) {
+		if agent == "" {
+			agent = "this agent"
+		}
+		return false, rpcErr("unsupported_agent", agent+" does not support per-pane permission modes")
+	}
+	next := ApplyPermissionMode(agent, strsOf(p.Val("args")), mode)
+	p.Set("args", strs(next))
+	s.save()
+	return true, nil
+}
+
 func (s *HerdrSleep) Remove(paneID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

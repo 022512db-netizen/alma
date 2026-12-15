@@ -6885,6 +6885,19 @@
             "retry": "再試行",
             "line": "再起動 · {{time}}"
         },
+        "permission": {
+            "title": "権限モード",
+            "ask": "毎回確認",
+            "askShort": "確認",
+            "askDetail": "操作前に毎回確認する",
+            "askTip": "毎回確認 · クリックで切替",
+            "bypass": "完全許可",
+            "bypassShort": "完全許可",
+            "bypassDetail": "すべての権限確認をスキップ",
+            "bypassTip": "完全許可（確認スキップ）· クリックで切替",
+            "restartNote": "切替時に {{name}} を再起動し、現在のセッションを維持します。",
+            "sleepNote": "次回の再開時に適用されます。"
+        },
         "prompt": {
             "waiting": "あなたの応答待ち",
             "typeSomething": "入力する",

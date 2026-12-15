@@ -435,4 +435,44 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(ModelPickerView.levels(astraModel), ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"])
         XCTAssertFalse(ModelPickerView.levels(plainModel).contains("persistent"))
     }
+
+    func testPerPanePermissionModeDecodingAndOverride() {
+        let bypassPane = HerdrPane(json("""
+        {"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","permission_mode":"bypass"}
+        """))!
+        XCTAssertEqual(bypassPane.permissionMode, "bypass")
+        XCTAssertTrue(bypassPane.supportsPermissionMode)
+        XCTAssertTrue(bypassPane.canSetPermission)
+        XCTAssertEqual(bypassPane.effectivePermissionMode, "bypass")
+
+        let sleepingCodex = HerdrPane(json("""
+        {"pane_id":"p2","workspace_id":"w1","tab_id":"t2","sleeping":true,"agent_session":{"agent":"codex","kind":"id","value":"s1"},"permission_mode":"ask"}
+        """))!
+        XCTAssertEqual(sleepingCodex.permissionMode, "ask")
+        XCTAssertTrue(sleepingCodex.supportsPermissionMode)
+        XCTAssertTrue(sleepingCodex.canSetPermission)
+        XCTAssertEqual(sleepingCodex.effectivePermissionMode, "ask")
+
+        let piPane = HerdrPane(json("""
+        {"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi"}
+        """))!
+        XCTAssertFalse(piPane.supportsPermissionMode)
+        XCTAssertFalse(piPane.canSetPermission)
+        XCTAssertNil(piPane.effectivePermissionMode)
+
+        let launch = AgentLaunch(json("""
+        {"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"bypass"}
+        """))
+        XCTAssertEqual(launch.defaultPermissionMode, "bypass")
+        let picker = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: launch)
+        XCTAssertTrue(picker.supportsPermissionMode)
+        XCTAssertNil(picker.permissionMode)
+        XCTAssertEqual(picker.effectivePermissionMode, "bypass")
+        // Explicit "ask" overrides host default "bypass".
+        picker.choose(permissionMode: "ask")
+        XCTAssertEqual(picker.permissionMode, "ask")
+        XCTAssertEqual(picker.effectivePermissionMode, "ask")
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["--model", "opus"], agent: .claude), ["--model", "opus", "--dangerously-skip-permissions"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: ["--model", "opus"], agent: .claude), ["--model", "opus"])
+    }
 }

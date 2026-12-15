@@ -109,6 +109,9 @@ data class AgentLaunchCatalog(
     /** True when fast=1 returned `current` immediately while a cold CLI
      *  model listing (e.g. `agy models`) is still running in the background. */
     val loading: Boolean = false,
+    /** Global default permission mode reported by the host ("ask" or "bypass")
+     *  for Claude Code and Codex; null for other agents or older hosts. */
+    val defaultPermissionMode: String? = null,
 ) {
     fun model(id: String?): AgentModelOption? = id?.let { m -> models.firstOrNull { it.id == m } }
 
@@ -256,6 +259,7 @@ data class AgentLaunchCatalog(
                 template("effort", "{effort}"),
                 AgentLaunchCurrent.from(j["current"]),
                 loading = j["loading"]?.bool == true,
+                defaultPermissionMode = j["defaultPermissionMode"]?.string?.takeIf { it == "ask" || it == "bypass" },
             )
         }
 
@@ -278,6 +282,17 @@ data class AgentLaunchCatalog(
          *  loads; CLI args still validate with [validModelId]). */
         fun validDisplayModel(id: String): Boolean =
             id.isNotEmpty() && !id.startsWith("-") && id.length <= 200 && id.none { it == '\n' || it == '\r' || it.isISOControl() }
+
+        /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
+        fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
+            if (mode != "bypass") return args
+            val flag = when (agent) {
+                AgentKind.Claude -> "--dangerously-skip-permissions"
+                AgentKind.Codex -> "--dangerously-bypass-approvals-and-sandbox"
+                else -> return args
+            }
+            return if (flag in args) args else args + flag
+        }
     }
 }
 
@@ -344,6 +359,9 @@ class AgentLaunchChoice(
         private set
     var pick by mutableStateOf(AgentLaunchPick())
         private set
+    /** Explicit per-chat permission override ("ask" or "bypass"); null defers to the host default. */
+    var permissionMode by mutableStateOf<String?>(null)
+        private set
     /** The user picked something here: an answer that arrives late doesn't
      *  overwrite it with the remembered one. */
     private var touched = false
@@ -351,6 +369,9 @@ class AgentLaunchChoice(
 
     override val canPickModel: Boolean get() = catalog?.canPickModel == true
     override val canPickEffort: Boolean get() = catalog?.canPickEffort(pick.model) == true
+    val supportsPermissionMode: Boolean get() = agent == AgentKind.Claude || agent == AgentKind.Codex
+    val effectivePermissionMode: String get() = permissionMode ?: catalog?.defaultPermissionMode ?: "ask"
+    override val available: Boolean get() = canPickModel || canPickEffort || (supportsPermissionMode && catalog?.defaultPermissionMode != null)
     override val efforts: List<String> get() = catalog?.efforts(pick.model).orEmpty()
     val model: AgentModelOption? get() = catalog?.model(pick.model)
 
@@ -429,6 +450,10 @@ class AgentLaunchChoice(
         val e = level?.takeIf { it in c.efforts(pick.model) }
         pick = pick.copy(effort = e?.takeUnless { it == c.currentEffort(pick.model) })
         AgentLaunchPrefs.save(agent, pick)
+    }
+
+    fun choosePermissionMode(mode: String) {
+        if (supportsPermissionMode && (mode == "ask" || mode == "bypass")) permissionMode = mode
     }
 
     override var devOpen: String? = null

@@ -810,6 +810,14 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 		cwd = ""
 	}
 	fast := q["fast"] == "1" || q["fast"] == "true"
-	httpx.JSON(w, r, http.StatusOK, s.agentLaunchJS(agent, cwd, fast))
+	out := s.agentLaunchJS(agent, cwd, fast)
+	if s.DB != nil && SupportsPermissionMode(agent) {
+		if s.skipPermissions(r.Context()) {
+			out.Set("defaultPermissionMode", PermissionModeBypass)
+		} else {
+			out.Set("defaultPermissionMode", PermissionModeAsk)
+		}
+	}
+	httpx.JSON(w, r, http.StatusOK, out)
 	return nil
 }

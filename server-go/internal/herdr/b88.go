@@ -409,6 +409,7 @@ func (s *Service) registerB88(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/follow", Group, true, s.follow)
 	r.Handle(http.MethodPost, "/api/herdr/answer", Group, true, s.answer)
 	r.Handle(http.MethodPost, "/api/herdr/restart-agent", Group, true, s.restartAgentRoute)
+	r.Handle(http.MethodPost, "/api/herdr/permission-mode", Group, true, s.permissionModeRoute)
 	r.Handle(http.MethodPost, "/api/herdr/close", Group, true, s.closeChat)
 	r.Handle(http.MethodPost, "/api/herdr/schedule-resume", Group, true, s.scheduleResumeRoute)
 	r.Handle(http.MethodDelete, "/api/herdr/schedule-resume", Group, true, s.cancelScheduleResumeRoute)
@@ -1005,6 +1006,15 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 	}
 	fallbackAgent, _ := b.Val("agent").(string)
 	fallbackSession, _ := b.Val("session_id").(string)
+	permMode := ""
+	if rawPerm, has := b.Get("permission_mode"); has && rawPerm != nil {
+		rawStr, _ := rawPerm.(string)
+		permMode = ParsePermissionMode(rawStr)
+		if permMode == "" {
+			rpcError(w, r, 400, "bad_request", "permission_mode must be ask or bypass")
+			return nil
+		}
+	}
 	if pane == "" {
 		rpcError(w, r, 400, "bad_request", "expected {pane_id, then_prompt?}")
 		return nil
@@ -1030,7 +1040,10 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 					s.Runtime.Sleep.Wake(pane, -1)
 				}
 			}
-			run.session, run.err = h.restartAgentWithFallback(pane, then, fallbackAgent, fallbackSession)
+			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
+			if run.err == nil && permMode != "" && s.Runtime != nil {
+				s.Runtime.SetPanePermHint(pane, permMode)
+			}
 			s.restartMu.Lock()
 			delete(s.restarting, pane)
 			s.restartMu.Unlock()
@@ -1051,6 +1064,89 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 	}
 	res := jsonx.NewObject()
 	res.Set("session_id", run.session)
+	o := jsonx.NewObject()
+	o.Set("result", res)
+	httpx.JSON(w, r, 200, o)
+	return nil
+}
+
+// permissionModeRoute is POST /api/herdr/permission-mode: switches a Claude
+// Code or Codex pane between "ask" (confirm each action) and "bypass" (skip
+// all permission prompts). Sleeping panes update their stored launch args
+// immediately; live panes restart on the same session with updated flags.
+func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	pane, _ := b.Val("pane_id").(string)
+	rawMode, _ := b.Val("mode").(string)
+	mode := ParsePermissionMode(rawMode)
+	fallbackAgent, _ := b.Val("agent").(string)
+	fallbackSession, _ := b.Val("session_id").(string)
+	if pane == "" || mode == "" {
+		rpcError(w, r, 400, "bad_request", "expected {pane_id, mode: \"ask\" | \"bypass\"}")
+		return nil
+	}
+	if s.Runtime != nil && s.Runtime.Sleep != nil {
+		updated, err := s.Runtime.Sleep.SetPermissionMode(pane, mode)
+		if err != nil {
+			return hubFailed(w, r, err)
+		}
+		if updated {
+			s.Runtime.SetPanePermHint(pane, mode)
+			if s.Runtime.Hub != nil {
+				s.Runtime.Hub.Redecorate()
+				s.Runtime.Hub.Kick()
+			}
+			res := jsonx.NewObject()
+			res.Set("permission_mode", mode)
+			res.Set("sleeping", true)
+			o := jsonx.NewObject()
+			o.Set("result", res)
+			httpx.JSON(w, r, 200, o)
+			return nil
+		}
+	}
+	s.restartMu.Lock()
+	if s.restarting == nil {
+		s.restarting = map[string]*restartRun{}
+	}
+	run := s.restarting[pane]
+	if run == nil {
+		run = &restartRun{done: make(chan struct{})}
+		s.restarting[pane] = run
+		h := s.session(r)
+		go func() {
+			h.markRestarting(pane, true)
+			if s.Runtime != nil && s.Runtime.Sources != nil {
+				s.Runtime.Sources.Readers.ClearPaneHealth(pane)
+			}
+			run.session, run.err = h.restartAgentWithOptions(pane, "", fallbackAgent, fallbackSession, mode)
+			if run.err == nil && s.Runtime != nil {
+				s.Runtime.SetPanePermHint(pane, mode)
+			}
+			s.restartMu.Lock()
+			delete(s.restarting, pane)
+			s.restartMu.Unlock()
+			h.markRestarting(pane, false)
+			if !errors.Is(run.err, errHubDefer) {
+				h.kick()
+			}
+			close(run.done)
+		}()
+	}
+	s.restartMu.Unlock()
+	<-run.done
+	if run.err != nil {
+		if !errors.Is(run.err, errHubDefer) {
+			log.Printf("[herdr] permission-mode %s (%s) failed: %v", pane, mode, run.err)
+		}
+		return hubFailed(w, r, run.err)
+	}
+	res := jsonx.NewObject()
+	res.Set("session_id", run.session)
+	res.Set("permission_mode", mode)
 	o := jsonx.NewObject()
 	o.Set("result", res)
 	httpx.JSON(w, r, 200, o)

@@ -383,6 +383,14 @@ struct AgentFleet {
 
     func archiveChat(_ pane: HerdrPane) async throws { try await member(for: pane.id)?.model.archiveChat(pane.local) }
 
+    func setPermissionMode(_ pane: HerdrPane, mode: String) {
+        member(for: pane.id)?.model.setPermissionMode(pane.local, mode: mode)
+    }
+
+    func isRestarting(_ paneID: String) -> Bool {
+        member(for: paneID)?.model.restarts[HerdrScope.local(paneID)]?.running == true
+    }
+
     /// Starts an agent in a new tab of the workspace, on its computer;
     /// the new pane's id as the list knows it.
     func newAgentTab(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> String? {
@@ -392,9 +400,9 @@ struct AgentFleet {
 
     /// Starts an agent in a new tab of the workspace (optionally in a worktree),
     /// waits for it to launch, and delivers its first prompt.
-    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         guard let m = member(for: ws.id) else { return nil }
-        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
+        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
         return (HerdrScope.scoped(out.paneID, m.scope), out.promptError)
     }
 

@@ -180,6 +180,9 @@ type hdsCreating struct {
 	pinBottom    bool
 	draft        *hdcDraft
 	ps           *hdcPaneSt
+	permMode    string
+	permTouched bool
+	permPop     cmpHover
 	// launch: the model and thinking level the first send starts the agent
 	// on (hds_launch.go); pane: a shell already open to start it in (a new
 	// workspace's first) instead of a new tab.
@@ -277,9 +280,9 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 		if lazy {
 			ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 			if pane != "" {
-				id, err = cr.store.StartPromptSteps(ctx, pane, cr.agent, prompt, onStep, launch...)
+				id, err = cr.store.StartPromptWithPermSteps(ctx, pane, cr.agent, prompt, cr.permMode, onStep, launch...)
 			} else {
-				id, err = cr.store.NewAgentTabPromptSteps(ctx, cr.ws, cr.cwd, cr.agent, worktree, prompt, onStep, launch...)
+				id, err = cr.store.NewAgentTabPromptWithPermSteps(ctx, cr.ws, cr.cwd, cr.agent, worktree, prompt, cr.permMode, onStep, launch...)
 			}
 			cancel()
 		} else {
@@ -808,7 +811,9 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 					}()
 				}
 				if cr.pending == "" {
-					a.hdsLaunchPickers(c, p, a.hdsLaunchOf(cr, ps.sel.Backend), cr.busy)
+					l := a.hdsLaunchOf(cr, ps.sel.Backend)
+					a.hdsLaunchPickers(c, p, l, cr.busy)
+					a.hdsLazyPermChip(c, p, cr, l)
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcSendButton(c, p, d, false, func() {

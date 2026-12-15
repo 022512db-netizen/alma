@@ -95,9 +95,17 @@ type CoreSource struct {
 	features       *coreFeatures
 	// wslMachines: hc's machine for each WSL distro, by distro.
 	wslMachines map[string]*wslMachineEntry
+	// panePerms: live claude/codex permission_mode inferred from terminal argv.
+	panePerms    map[string]string
+	startedPerms map[string]startedPerm
 
 	typing coreTyping
 	procs  procLoad
+}
+
+type startedPerm struct {
+	mode string
+	at   float64
 }
 
 type coreFeatures struct {
@@ -108,7 +116,14 @@ type coreFeatures struct {
 
 // NewCoreSource is new HerdrCoreSource(client, options).
 func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
-	s := &CoreSource{client: client, opts: opts, machines: map[string]*RemoteMachine{}, lastTerminals: map[string]float64{}}
+	s := &CoreSource{
+		client:        client,
+		opts:          opts,
+		machines:      map[string]*RemoteMachine{},
+		lastTerminals: map[string]float64{},
+		panePerms:     map[string]string{},
+		startedPerms:  map[string]startedPerm{},
+	}
 	s.typing.typedAt, s.typing.started, s.typing.shellScreens = map[string]float64{}, map[string]string{}, map[string]shellScreen{}
 	s.home = opts.Home
 	if s.home == "" {
@@ -505,6 +520,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	s.mu.Lock()
 	s.lastTerminals, s.localTerminals = last, local
 	s.mu.Unlock()
+	s.notePermissionModes(terminals)
 	s.lookAtMachines(terminals)
 	wsl := s.noteWslMachines(terminals)
 	s.Status.NoticeTitles(terminals)
@@ -538,6 +554,79 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 		return nil
 	}, s.home, seen, s.Claude.AgentOf, wsl)
 	return snap.Object(), nil
+}
+
+// SetStartedPermissionMode records the permission mode of a freshly started
+// claude/codex agent so snapshots reflect it immediately before terminal.list
+// catches up with foreground.argv.
+func (s *CoreSource) SetStartedPermissionMode(address, mode string) {
+	mode = ParsePermissionMode(mode)
+	if address == "" || mode == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.startedPerms == nil {
+		s.startedPerms = map[string]startedPerm{}
+	}
+	s.startedPerms[address] = startedPerm{mode: mode, at: s.now()}
+	s.mu.Unlock()
+}
+
+// PermissionMode returns the observed permission_mode ("ask" or "bypass") for
+// a core pane id (e.g. "hc:t1") or raw terminal address, or "" if unknown.
+func (s *CoreSource) PermissionMode(paneID string) string {
+	addr := fromCoreID(paneID)
+	if addr == "" {
+		return ""
+	}
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.panePerms[addr]; m != "" {
+		return m
+	}
+	if sp, ok := s.startedPerms[addr]; ok && now-sp.at < 30_000 {
+		return sp.mode
+	}
+	return ""
+}
+
+func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
+	perms := map[string]string{}
+	now := s.now()
+	for _, t := range terminals {
+		if !isLiveTerminal(t) {
+			continue
+		}
+		agent := s.Claude.AgentOf(t)
+		if !SupportsPermissionMode(agent) {
+			continue
+		}
+		var argv []string
+		if s.opts.Windows && IsShellTerminal(t) {
+			if _, a, ok := s.Claude.AgentUnderShell(t); ok && len(a) > 0 {
+				argv = a
+			}
+		}
+		if len(argv) == 0 {
+			argv = strsOf(val(objOf(t.Val("foreground")), "argv"))
+		}
+		if len(argv) == 0 {
+			argv = strsOf(t.Val("argv"))
+		}
+		addr := addressOf(t)
+		if len(argv) > 0 {
+			perms[addr] = PermissionModeFromArgv(agent, argv)
+		}
+	}
+	s.mu.Lock()
+	s.panePerms = perms
+	for addr, sp := range s.startedPerms {
+		if _, observed := perms[addr]; observed || now-sp.at >= 30_000 {
+			delete(s.startedPerms, addr)
+		}
+	}
+	s.mu.Unlock()
 }
 
 // noteWslMachines is noteWslMachines: which of the terminals' machines are

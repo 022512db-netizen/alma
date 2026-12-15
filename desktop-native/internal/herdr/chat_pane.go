@@ -29,6 +29,8 @@ type ChatPane struct {
 	UsageLimit      *PaneUsageLimit
 	Disconnected    *PaneDisconnected
 	ScheduledResume *PaneScheduledResume
+	Sleeping        bool
+	PermissionMode  string // "ask" | "bypass" | ""
 	// From the snapshot: the tab's label and number, the workspace's label.
 	TabLabel       string
 	TabNumber      int
@@ -54,6 +56,25 @@ func (p ChatPane) CanRestart() bool {
 		return a == "claude" || a == "codex" || a == "pi" || a == "omp"
 	}
 	return p.HasChat() && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
+}
+
+// CanSetPermission reports whether the chat supports switching ask/bypass mode.
+func (p ChatPane) CanSetPermission() bool {
+	if SupportsPermissionMode(p.Agent) {
+		return true
+	}
+	return p.Disconnected != nil && SupportsPermissionMode(p.Disconnected.Agent)
+}
+
+// EffectivePermissionMode returns "ask" or "bypass" for Claude Code / Codex panes.
+func (p ChatPane) EffectivePermissionMode() string {
+	if !p.CanSetPermission() {
+		return ""
+	}
+	if p.PermissionMode == PermissionModeBypass {
+		return PermissionModeBypass
+	}
+	return PermissionModeAsk
 }
 
 func chatCapitalize(s string) string {
@@ -214,6 +235,8 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		UsageLimit:      p.UsageLimit,
 		Disconnected:    p.Disconnected,
 		ScheduledResume: p.ScheduledResume,
+		Sleeping:        p.Sleeping,
+		PermissionMode:  p.PermissionMode,
 	}
 	if t := snap.FindTab(p.TabID); t != nil {
 		cp.HasTab = true

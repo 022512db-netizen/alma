@@ -349,6 +349,13 @@ class AgentFleet(val members: List<Member>) {
 
     suspend fun archiveChat(pane: HerdrPane) { member(pane.id)?.model?.archiveChat(pane.local) }
 
+    fun setPermissionMode(pane: HerdrPane, mode: String) {
+        member(pane.id)?.model?.setPermissionMode(pane.local, mode)
+    }
+
+    fun isRestarting(paneID: String): Boolean =
+        member(paneID)?.model?.restarts?.get(HerdrScope.local(paneID))?.running == true
+
     /** Starts an agent in a new tab of the workspace, on its computer; the
      *  new pane's id as the list knows it. */
     suspend fun newAgentTab(
@@ -371,10 +378,11 @@ class AgentFleet(val members: List<Member>) {
         worktree: Boolean,
         prompt: String,
         args: List<String> = emptyList(),
+        permissionMode: String? = null,
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         val m = member(ws.id) ?: return null
-        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, args, onStep) ?: return null
+        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, args, permissionMode, onStep) ?: return null
         return CreatedTab(HerdrScope.scoped(out.paneID, m.scope), out.promptError)
     }
 

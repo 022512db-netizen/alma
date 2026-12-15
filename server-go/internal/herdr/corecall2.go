@@ -548,6 +548,9 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	if err := s.typeInto(pane, strings.Join(words, " ")+"\r", t); err != nil {
 		return nil, err
 	}
+	if SupportsPermissionMode(kind) {
+		s.SetStartedPermissionMode(pane, PermissionModeFromArgs(kind, args))
+	}
 	if name, ok := strAt(p, "name"); ok && name != "" {
 		s.typing.mu.Lock()
 		s.typing.started[name] = pane

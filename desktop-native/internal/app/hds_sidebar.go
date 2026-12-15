@@ -1866,6 +1866,13 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
 			})
 		}
+		if herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
+			line(ui.Row(c.Key("perm-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				if a.hdsPermRowMark(c, p, sel, cv, lit) {
+					actClicked = true
+				}
+			})
+		}
 		acc := "time"
 		switch {
 		case jump > 0:
@@ -1875,7 +1882,9 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 		}
 		if a.hdsRowActsShown(sel, cv, hov, inSplit, acc) {
 			line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW)).Children(func() {
-				actClicked = a.hdsRowActions(c, p, sel, cv) // hds_rowactions.go
+				if a.hdsRowActions(c, p, sel, cv) { // hds_rowactions.go
+					actClicked = true
+				}
 			})
 			return
 		}
@@ -1954,6 +1963,10 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 			}
 			if cv.Pane.ID != "" && cv.Pane.Agent != "" && a.client != nil {
 				m.handoff, m.handoffHost, m.handoffRemote = cv.Pane.ID, sel.Host.ID, sel.Host.Remote
+			}
+			if cv.Pane.ID != "" && herdr.PaneCanSetPermission(cv.Pane) {
+				pn := cv.Pane
+				m.permPane = &pn
 			}
 		}
 		a.hdsOpenCtx(m)
@@ -2101,6 +2114,19 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					s.ctxSubOpen = "group"
 				}
 			}
+			if m.permPane != nil && sel.Store != nil {
+				curMode := herdr.PanePermissionMode(*m.permPane)
+				pb := sbMenuItem(c, p, "perm-mode", hdsPermIcon(curMode), hdsPermInk(p, curMode, false), i18n.T("herdr.permission.title", "Permission mode"), p.Foreground, func() {
+					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+				})
+				if s.ctxSubOpen == "perm" {
+					pb.Background(p.Muted)
+					subAt = pb.Bounds()
+				}
+				if (pb.Clicked() || pb.Hovered()) && open {
+					s.ctxSubOpen = "perm"
+				}
+			}
 			if m.pane != "" && sel.Host != nil {
 				if sbMenuItem(c, p, "unread", luMailDot, p.Foreground, ux36Label(m.unread, 1), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
@@ -2195,6 +2221,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if open && s.ctxSubOpen == "group" && m.tab != nil && subAt.W > 0 {
 			subPanel = a.hdsGroupSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "group", subPanel, subAt, x+w-4, subAt.Y)
+		} else if open && s.ctxSubOpen == "perm" && m.permPane != nil && subAt.W > 0 {
+			subPanel = a.hdsPermSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
+			m1SubPlace(c, "hds-ctx", "perm", subPanel, subAt, x+w-4, subAt.Y)
 		} else {
 			m1SubGone("hds-ctx")
 		}

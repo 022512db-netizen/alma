@@ -5,7 +5,7 @@
  * leave the agent quit and never reopened.
  */
 import { HerdrRpcError } from './client';
-
+import { applyPermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
 export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
 
 /** agy opens a conversation again with `--resume <id>`, so its chats sleep and archive too (#901). */
@@ -276,7 +276,7 @@ export async function restartAgent(
     deps: RestartDeps,
     paneId: string,
     thenPrompt?: string,
-    fallback?: { agent?: string; sessionId?: string }
+    fallback?: { agent?: string; sessionId?: string; permissionMode?: HerdrPermissionMode }
 ): Promise<RestartResult> {
     const log = deps.log ?? (() => {});
     const pane = ((await deps.call('pane.get', { pane_id: paneId })) as { pane?: PaneInfo })?.pane;
@@ -284,19 +284,23 @@ export async function restartAgent(
     // omp's session file goes out as pi's (ompSessionAsPi); omp opens it.
     const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? fallback?.agent ?? undefined);
     const session = sessionIn(deps, pane, agent) || fallback?.sessionId || null;
+    const permissionMode = fallback?.permissionMode;
     if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
-    if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
+    if (permissionMode && !supportsPermissionMode(agent)) {
+        throw new HerdrRpcError('unsupported_agent', `${agent} does not support per-pane permission modes`);
+    }
+    if (!session && (!permissionMode || !pane.agent)) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
     const proc = pane.agent ? await processInfo(deps, paneId) : await processInfo(deps, paneId).catch(() => undefined);
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
-    const flags = keptFlags(agent, leader?.argv ?? []);
+    let flags = keptFlags(agent, leader?.argv ?? []);
+    if (permissionMode) flags = applyPermissionMode(agent, flags, permissionMode);
     const cwd = leader?.cwd;
-    log(`restart ${paneId}: ${agent} ${session} pid=${leader?.pid ?? '?'} flags=${JSON.stringify(flags)}`);
+    log(`restart ${paneId}: ${agent} ${session ?? '(fresh)'} pid=${leader?.pid ?? '?'} flags=${JSON.stringify(flags)}`);
 
     if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
 
-    const start = await startSession(deps, paneId, { agent, session, flags, cwd: cwd ?? null });
-    log(`restart ${paneId}: ${agent} is back`);
+    const start = await startSession(deps, paneId, { agent, session: session ?? '', flags, cwd: cwd ?? null });
 
     // A started agent answers to its name, and only once herdr has seen it ready.
     if (thenPrompt) {
@@ -386,11 +390,12 @@ export async function startSession(deps: RestartDeps, paneId: string, launch: Pa
         await deps.call('pane.send_keys', { pane_id: paneId, keys: ['enter'] });
     }
 
+    const startArgs = launch.session ? resumeArgs(launch.agent, launch.flags, launch.session) : launch.flags;
     const start = {
         name: `${launch.agent}-${Math.random().toString(16).slice(2, 10)}`,
         kind: launch.agent,
         pane_id: paneId,
-        args: resumeArgs(launch.agent, launch.flags, launch.session),
+        ...(startArgs.length ? { args: startArgs } : {}),
         timeout_ms: START_TIMEOUT_MS,
     };
     for (let attempt = 1; ; attempt++) {

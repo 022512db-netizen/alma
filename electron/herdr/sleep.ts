@@ -20,7 +20,8 @@ import os from 'os';
 import path from 'path';
 
 import { resumableAgentOf, type ArchivePane } from './archive';
-
+import { HerdrRpcError } from './client';
+import { applyPermissionMode, parsePermissionMode, permissionModeFromArgs, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
 export interface SleepingPane {
     pane_id: string;
     tab_id: string;
@@ -115,6 +116,29 @@ export class HerdrSleep {
         if (!p) return;
         p.asleep = true;
         this.save();
+    }
+
+    /** Stored permission_mode for a sleeping claude/codex pane, or undefined. */
+    permissionMode(paneId: string): HerdrPermissionMode | undefined {
+        this.refresh();
+        const p = this.panes.get(paneId);
+        if (!p || !p.asleep || !supportsPermissionMode(p.agent)) return undefined;
+        return permissionModeFromArgs(p.agent, p.args);
+    }
+
+    /** Rewrites a sleeping pane's stored CLI args for mode so it wakes with that permission tier. */
+    setPermissionMode(paneId: string, rawMode: string): boolean {
+        const mode = parsePermissionMode(rawMode);
+        if (!mode) throw new HerdrRpcError('bad_request', 'mode must be ask or bypass');
+        this.refresh(true);
+        const p = this.panes.get(paneId);
+        if (!p || !p.asleep) return false;
+        if (!supportsPermissionMode(p.agent)) {
+            throw new HerdrRpcError('unsupported_agent', `${p.agent || 'this agent'} does not support per-pane permission modes`);
+        }
+        p.args = applyPermissionMode(p.agent, p.args ?? [], mode);
+        this.save();
+        return true;
     }
 
     remove(paneId: string): boolean {

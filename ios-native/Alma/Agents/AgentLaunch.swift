@@ -59,6 +59,9 @@ struct AgentLaunch: Equatable, Sendable {
     /// True when fast=1 returned `current` immediately while a cold CLI
     /// model listing (e.g. `agy models`) is still running in the background.
     var loading = false
+    /// Global default permission mode reported by the host ("ask" or "bypass")
+    /// for Claude Code and Codex; nil for other agents or older hosts.
+    var defaultPermissionMode: String? = nil
 
     /// The model (an id or alias as the config has it: "opus",
     /// "claude-opus-5-5") and the level (lowercase); either may be unknown.
@@ -82,13 +85,14 @@ struct AgentLaunch: Equatable, Sendable {
         }
     }
 
-    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = [], current: Current? = nil, loading: Bool = false) {
+    init(models: [AgentLaunchModel] = [], efforts: [String] = [], modelArgs: [String] = [], effortArgs: [String] = [], current: Current? = nil, loading: Bool = false, defaultPermissionMode: String? = nil) {
         self.models = models
         self.efforts = efforts
         self.modelArgs = modelArgs.contains { $0.contains("{model}") } ? modelArgs : []
         self.effortArgs = effortArgs.contains { $0.contains("{effort}") } ? effortArgs : []
         self.current = current
         self.loading = loading
+        self.defaultPermissionMode = defaultPermissionMode
     }
 
     /// The route's answer; an old host's `{models:[…]}` reads as no launch.
@@ -97,8 +101,22 @@ struct AgentLaunch: Equatable, Sendable {
         let models = (j?["models"]?.array ?? []).compactMap(AgentLaunchModel.init).filter { seen.insert($0.id).inserted }
         let strings = { (v: JSONValue?) in (v?.array ?? []).compactMap(\.string).filter { !$0.isEmpty } }
         let launch = j?["launch"]
+        let perm = j?["defaultPermissionMode"]?.string.flatMap { $0 == "ask" || $0 == "bypass" ? $0 : nil }
         self.init(models: models, efforts: strings(j?["efforts"]), modelArgs: strings(launch?["model"]), effortArgs: strings(launch?["effort"]),
-                  current: Current(j?["current"]), loading: j?["loading"]?.bool == true)
+                  current: Current(j?["current"]), loading: j?["loading"]?.bool == true, defaultPermissionMode: perm)
+    }
+
+    /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
+    static func applyPermissionMode(_ mode: String?, to args: [String], agent: AgentKind) -> [String] {
+        guard mode == "bypass" else { return args }
+        switch agent {
+        case .claude:
+            return args.contains("--dangerously-skip-permissions") ? args : args + ["--dangerously-skip-permissions"]
+        case .codex:
+            return args.contains("--dangerously-bypass-approvals-and-sandbox") ? args : args + ["--dangerously-bypass-approvals-and-sandbox"]
+        default:
+            return args
+        }
     }
 
     /// Claude Code's own aliases and levels, for a running chat on a Mac
@@ -304,6 +322,8 @@ final class AgentLaunchPicker {
     let agent: AgentKind
     private(set) var launch: AgentLaunch?
     private(set) var pick = AgentLaunchPick()
+    /// Explicit per-chat permission override ("ask" or "bypass"); nil defers to the host default.
+    private(set) var permissionMode: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let load: (() async -> AgentLaunch?)?
     @ObservationIgnored private let loadFull: (() async -> AgentLaunch?)?
@@ -349,7 +369,9 @@ final class AgentLaunchPicker {
         pick = saved.applied(to: norm)
     }
 
-    var shown: Bool { launch?.canPick == true }
+    var supportsPermissionMode: Bool { agent == .claude || agent == .codex }
+    var effectivePermissionMode: String { permissionMode ?? launch?.defaultPermissionMode ?? "ask" }
+    var shown: Bool { launch?.canPick == true || (supportsPermissionMode && launch?.defaultPermissionMode != nil) }
     var showsModel: Bool { launch?.canPickModel == true }
     /// The levels the picked model takes; empty hides the level picker.
     var efforts: [String] { launch?.efforts(for: pick.model) ?? [] }
@@ -417,6 +439,11 @@ final class AgentLaunchPicker {
         next.effort = effort.flatMap { efforts.contains($0) ? $0 : nil }
         if next.effort == defaultEffort(for: pick.model) { next.effort = nil }
         set(next)
+    }
+
+    func choose(permissionMode mode: String) {
+        guard supportsPermissionMode, mode == "ask" || mode == "bypass" else { return }
+        permissionMode = mode
     }
 
     private func set(_ next: AgentLaunchPick) {

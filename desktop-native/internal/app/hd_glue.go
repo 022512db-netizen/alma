@@ -281,6 +281,12 @@ func (a *App) hdcRestartAgent(sel *hdcSel, thenPrompt string) {
 	}
 }
 
+func (a *App) hdcSetPermissionMode(sel *hdcSel, mode string) {
+	if sel.Store != nil {
+		sel.Store.SetPermissionMode(sel.Raw, mode)
+	}
+}
+
 func (a *App) hdcDismissRestart(sel *hdcSel) {
 	if sel.Store != nil {
 		sel.Store.DismissRestart(sel.Pane.ID)

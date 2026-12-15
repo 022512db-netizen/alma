@@ -199,6 +199,7 @@ private fun RowScope.AgentRow(snapshot: HerdrSnapshot, pane: HerdrPane, fleet: A
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 T(snapshot.name(pane), IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                 if (pane.sleeping) SleepLeaf()
+                pane.effectivePermissionMode?.let { PermissionMark(it) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(pane.agent, Sys.secondaryLabel)
@@ -223,6 +224,47 @@ internal fun SleepLeaf() {
         androidx.compose.material.icons.Icons.Filled.Eco, L10n.tr("Asleep"),
         Modifier.size(with(androidx.compose.ui.platform.LocalDensity.current) { IosFont.caption2.fontSize.toDp() }),
         tint = sleepLeafColor.value,
+    )
+}
+
+/** Quiet per-pane permission badge beside a chat's title: desaturated warm
+ *  amber shield-slash for full access (`bypass`), muted checkmark-shield for
+ *  confirm-each-time (`ask`). */
+private val bypassPermColor = Dyn(Color(0xFFA66A20), Color(0xFFC88A3B))
+
+@Composable
+internal fun PermissionMark(mode: String) {
+    val isBypass = mode == "bypass"
+    Sym(
+        if (isBypass) "shield.slash" else "checkmark.shield",
+        IosFont.caption2,
+        if (isBypass) bypassPermColor.value else Theme.Text.tertiary,
+        contentDescription = L10n.tr(if (isBypass) "Full access" else "Ask every time"),
+    )
+}
+
+internal fun permissionSubmenuItem(pane: HerdrPane, busy: Boolean, onSelect: (String) -> Unit): MenuItem {
+    val cur = pane.effectivePermissionMode ?: "ask"
+    return MenuItem(
+        title = "Permission mode",
+        symbol = if (cur == "bypass") "shield.slash" else "checkmark.shield",
+        children = listOf(
+            MenuItem("Ask every time", "checkmark.shield", checked = cur == "ask", enabled = !busy, subtitle = "Confirm each tool call") {
+                onSelect("ask")
+            },
+            MenuItem("Full access", "shield.slash", checked = cur == "bypass", enabled = !busy, subtitle = "Skip all permission prompts") {
+                onSelect("bypass")
+            },
+        ),
+    )
+}
+
+internal fun permissionSectionItems(pane: HerdrPane, busy: Boolean, onSelect: (String) -> Unit): List<MenuItem> {
+    val cur = pane.effectivePermissionMode ?: "ask"
+    return listOf(
+        MenuItem.Header("Permission mode"),
+        MenuItem("Ask every time", checked = cur == "ask", enabled = !busy) { onSelect("ask") },
+        MenuItem("Full access", checked = cur == "bypass", enabled = !busy) { onSelect("bypass") },
     )
 }
 

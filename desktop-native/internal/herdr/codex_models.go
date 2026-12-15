@@ -86,6 +86,9 @@ type AgentLaunch struct {
 	Efforts                     []string
 	ModelArgs, EffortArgs       []string
 	CurrentModel, CurrentEffort string
+	// DefaultPermissionMode is the host's default permission mode ("ask" | "bypass")
+	// for Claude Code and Codex new chats; "" from older servers or other agents.
+	DefaultPermissionMode string
 	// Loading is true when a fast=1 request returned `current` immediately while
 	// a cold CLI model listing (e.g. `agy models`) is still running in the background.
 	Loading bool
@@ -255,6 +258,11 @@ func ParseAgentLaunch(v any) AgentLaunch {
 	}
 	if s, ok := chatJstr(cur["effort"]); ok {
 		l.CurrentEffort = strings.ToLower(strings.TrimSpace(s))
+	}
+	if s, ok := chatJstr(m["defaultPermissionMode"]); ok {
+		if pm := strings.ToLower(strings.TrimSpace(s)); pm == PermissionModeAsk || pm == PermissionModeBypass {
+			l.DefaultPermissionMode = pm
+		}
 	}
 	if !slices.ContainsFunc(l.ModelArgs, func(a string) bool { return strings.Contains(a, "{model}") }) {
 		l.ModelArgs = nil

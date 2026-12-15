@@ -145,6 +145,9 @@ data class HerdrPane(
     /** The pane of the agent that started this one (`parent_pane_id`:
      *  Herdr Core's `hc run --bg` helpers); null for one a person opened. */
     val parentPaneID: String? = null,
+    /** Per-pane permission level: "ask" (confirm each time) or "bypass" (full access).
+     *  Null for unsupported agents or an older host. */
+    val permissionMode: String? = null,
 ) {
     /** The terminal as one key across computers (its core and its address
      *  there), and whether it lives on the computer listing it; null where
@@ -253,6 +256,7 @@ data class HerdrPane(
                 terminalID = j["terminal_id"]?.string,
                 machineID = j["machine_id"]?.string,
                 parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
+                permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "bypass" },
             )
         }
     }

@@ -243,7 +243,7 @@ func TestAgentModels(t *testing.T) {
 		}
 	}
 	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const fast = req.query.fast === '1' || req.query.fast === 'true';") ||
-		!strings.Contains(idx, "res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd, fast, cacheFile }));") {
+		!strings.Contains(idx, "const result = await agentLaunch(agent, { cwd, fast, cacheFile });") {
 		t.Error("index.ts /api/herdr/models changed")
 	}
 }

@@ -910,7 +910,23 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     t.pendingPrompt == null && launch.available,
                     enter = fadeIn(tween(150)),
                     exit = fadeOut(tween(100)),
-                ) { AgentPickerMenu(launch) }
+                ) {
+                    val permExtra = if (launch.supportsPermissionMode) {
+                        val cur = launch.effectivePermissionMode
+                        listOf(
+                            MenuItem.Header("Permission mode"),
+                            MenuItem("Ask every time", checked = cur == "ask") {
+                                Haptics.selection()
+                                launch.choosePermissionMode("ask")
+                            },
+                            MenuItem("Full access", checked = cur == "bypass") {
+                                Haptics.selection()
+                                launch.choosePermissionMode("bypass")
+                            },
+                        )
+                    } else emptyList()
+                    AgentPickerMenu(launch, extra = permExtra)
+                }
             }
             AgentComposerField(
                 text = t.draft,

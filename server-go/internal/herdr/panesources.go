@@ -56,6 +56,8 @@ type PaneSourcesOptions struct {
 	EnableHealth bool
 	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
 	ScheduledResume func(paneID string) *ScheduledResume
+	// PermissionMode reports a pane's permission tier ("ask" | "bypass"), "" for none.
+	PermissionMode func(paneID string, p *jsonx.Object) string
 	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
 	RemoteGrokSession func(paneID, cwd string, since float64) string
 }
@@ -182,6 +184,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		RemoteAddress:   s.RemoteAddress,
 		PaneHealth:      s.Readers.PaneHealth,
 		ScheduledResume: o.ScheduledResume,
+		PermissionMode:  o.PermissionMode,
 	}
 	return s
 }

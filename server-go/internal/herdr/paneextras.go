@@ -56,6 +56,8 @@ type PaneExtras struct {
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
 	// ScheduledResume reports a pending auto-resume send for a usage-limited pane.
 	ScheduledResume func(paneID string) *ScheduledResume
+	// PermissionMode reports the pane's per-session permission tier ("ask" | "bypass").
+	PermissionMode func(paneID string, p *jsonx.Object) string
 }
 
 func isCoreID(id string) bool { return strings.HasPrefix(id, CorePrefix) }
@@ -220,7 +222,11 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.ScheduledResume != nil {
 		schedResume = x.ScheduledResume(id)
 	}
-	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil {
+	permMode := ""
+	if x.PermissionMode != nil {
+		permMode = ParsePermissionMode(x.PermissionMode(id, p))
+	}
+	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && permMode == "" {
 		return nil
 	}
 	out := jsonx.NewObject()
@@ -284,6 +290,9 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if schedResume != nil {
 		out.Set("scheduled_resume", schedResume.JSON())
+	}
+	if permMode != "" {
+		out.Set("permission_mode", permMode)
 	}
 	return out
 }

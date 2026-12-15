@@ -786,6 +786,71 @@ final class AgentsModel {
         }
     }
 
+    /// Switches a pane's permission level ("ask" or "bypass"). Sleeping panes
+    /// update in place; live panes restart in the background via POST
+    /// /api/herdr/permission-mode and reuse `restarts[pane.id]` for status.
+    func setPermissionMode(_ pane: HerdrPane, mode: String) {
+        guard pane.canSetPermission, mode == "ask" || mode == "bypass" else { return }
+        guard pane.effectivePermissionMode != mode else { return }
+        let id = pane.id
+        let name = pane.agentName
+        if pane.sleeping {
+            let prev = snapshot.panes.first(where: { $0.id == id })?.permissionMode
+            if let i = snapshot.panes.firstIndex(where: { $0.id == id }) {
+                snapshot.panes[i].permissionMode = mode
+            }
+            Task {
+                let body: [String: JSONValue] = ["pane_id": .string(id), "mode": .string(mode)]
+                do {
+                    let r = try await backend.post("/api/herdr/permission-mode", json: .object(body))
+                    if r.isOK, r.json?["error"] == nil {
+                        Haptics.notify(.success)
+                        kick()
+                    } else {
+                        if let i = snapshot.panes.firstIndex(where: { $0.id == id }) {
+                            snapshot.panes[i].permissionMode = prev
+                        }
+                        Haptics.notify(.error)
+                    }
+                } catch {
+                    if let i = snapshot.panes.firstIndex(where: { $0.id == id }) {
+                        snapshot.panes[i].permissionMode = prev
+                    }
+                    Haptics.notify(.error)
+                }
+            }
+            return
+        }
+        guard restarts[id]?.running != true else { return }
+        restarts[id] = AgentRestart(agentName: name, thenPrompt: nil)
+        Task {
+            let body: [String: JSONValue] = ["pane_id": .string(id), "mode": .string(mode)]
+            do {
+                let r = try await backend.post("/api/herdr/permission-mode", json: .object(body))
+                if r.status == 404 {
+                    failRestart(id, String(localized: "Update Alma on your computer to change permissions from here."))
+                } else if let e = r.json?["error"] {
+                    failRestart(id, AgentRestart.message(code: e["code"]?.string, detail: e["message"]?.string, name: name))
+                } else if !r.isOK {
+                    failRestart(id, String(localized: "The computer answered with HTTP \(r.status)."))
+                } else {
+                    if let i = snapshot.panes.firstIndex(where: { $0.id == id }) {
+                        snapshot.panes[i].permissionMode = mode
+                    }
+                    finishRestart(id)
+                    kick()
+                }
+            } catch {
+                restarts[id]?.lost = true
+                followRestarts()
+                try? await Task.sleep(for: .seconds(90))
+                if restarts[id]?.running == true {
+                    failRestart(id, String(localized: "Lost touch with the computer while changing permissions for \(name). Check the screen."))
+                }
+            }
+        }
+    }
+
     func dismissRestart(_ paneID: String) {
         guard restarts[paneID]?.running == false else { return }
         restarts[paneID] = nil
@@ -888,10 +953,10 @@ final class AgentsModel {
     /// open that tab instead of creating a second worktree.
     /// `args` follow the agent's command (AgentLaunch.args: the model and
     /// level picked on the new chat's page).
-    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, onStep: onStep) {
+        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, onStep: onStep) {
             guard let paneID = launched.paneID else { return nil }
             if let promptError = launched.promptError {
                 startFailures[paneID] = promptError
@@ -913,7 +978,8 @@ final class AgentsModel {
         if let agent {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
-                if let name = try await startAndWait(agent, in: paneID, args: args, fallbackOnTimeout: false) {
+                let startArgs = AgentLaunch.applyPermissionMode(permissionMode, to: args, agent: agent)
+                if let name = try await startAndWait(agent, in: paneID, args: startArgs, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -960,7 +1026,7 @@ final class AgentsModel {
     /// to its Home Screen, or lost its link, picks up where it left off and
     /// never makes a second tab. nil: an older Alma without it (the phone
     /// runs the steps itself). A nil `paneID`: no tab was made.
-    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
+    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
         let id = "launch-" + UUID().uuidString.lowercased()
         var body: [String: JSONValue] = ["id": .string(id), "workspace_id": .string(workspace.id), "worktree": .bool(worktree), "prompt": .string(prompt)]
         if let cwd { body["cwd"] = .string(cwd) }
@@ -969,6 +1035,7 @@ final class AgentsModel {
             body["agent_name"] = .string(agent.shortName)
         }
         if !args.isEmpty { body["args"] = .array(args.map(JSONValue.string)) }
+        if let permissionMode, !permissionMode.isEmpty { body["permission_mode"] = .string(permissionMode) }
         if let onStep { worktreeSteps[id] = onStep }
         defer { worktreeSteps[id] = nil }
         var answered = false

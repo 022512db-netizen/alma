@@ -200,6 +200,9 @@ type Runtime struct {
 	// restarting is the panes held while their agent restarts or moves.
 	holdMu     sync.Mutex
 	restarting map[string]bool
+	// permHints holds recently applied per-pane permission modes for panes
+	// without herdr-core (old herdr) or before the next snapshot arrives.
+	permHints map[string]string
 	// rewinding is the rewinds under way, by pane (this.rewinding).
 	rewinding map[string]*rewindRun
 
@@ -365,6 +368,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		After:           r.o.After,
 		EnableHealth:    o.EnableHealth || (o.Old == nil && o.Core == nil),
 		ScheduledResume: r.Resume.Get,
+		PermissionMode:  r.panePermissionMode,
 		RemoteGrokSession: func(paneID, cwd string, since float64) string {
 			if r.CoreSource == nil {
 				return ""
@@ -717,4 +721,48 @@ func (r *Runtime) agyLook() func() herdrtranscript.AgyLook {
 	return func() herdrtranscript.AgyLook {
 		return herdrtranscript.AgyConversations(herdrtranscript.AgyScan{}, src.AgyPanes)
 	}
+}
+
+// SetPanePermHint records a recently applied permission_mode for paneID so
+// non-core panes and immediate snapshots reflect the switch right away.
+func (r *Runtime) SetPanePermHint(paneID, mode string) {
+	mode = ParsePermissionMode(mode)
+	if paneID == "" || mode == "" {
+		return
+	}
+	r.holdMu.Lock()
+	if r.permHints == nil {
+		r.permHints = map[string]string{}
+	}
+	r.permHints[paneID] = mode
+	r.holdMu.Unlock()
+	if r.CoreSource != nil && isCoreID(paneID) {
+		r.CoreSource.SetStartedPermissionMode(fromCoreID(paneID), mode)
+	}
+}
+
+// panePermissionMode computes a pane's per-session permission tier ("ask" or
+// "bypass") for Claude Code and Codex panes, returning "" for other agents.
+func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
+	if r.Sleep != nil {
+		if m := r.Sleep.PermissionMode(paneID); m != "" {
+			return m
+		}
+	}
+	agent, _ := p.Val("agent").(string)
+	if !SupportsPermissionMode(agent) {
+		return ""
+	}
+	if r.CoreSource != nil && isCoreID(paneID) {
+		if m := r.CoreSource.PermissionMode(paneID); m != "" {
+			return m
+		}
+	}
+	r.holdMu.Lock()
+	hint := r.permHints[paneID]
+	r.holdMu.Unlock()
+	if hint != "" {
+		return hint
+	}
+	return PermissionModeAsk
 }

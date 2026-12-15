@@ -58,6 +58,7 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
+import { parsePermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
 import {
     parseScreenDisconnected,
     parseScreenUsageLimit,
@@ -907,7 +908,8 @@ export class HerdrService {
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
             const health = this.paneHealthOf(id, pane);
             const schedResume = this.scheduledResumeOf(id);
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume)
+            const permMode = this.panePermissionMode(id, pane);
+            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !permMode)
                 return undefined;
             return {
                 ...(zz.overlay ?? {}),
@@ -943,6 +945,7 @@ export class HerdrService {
                         }
                       : {}),
                 ...(schedResume ? { scheduled_resume: schedResume } : {}),
+                ...(permMode ? { permission_mode: permMode } : {}),
             };
         });
         this.hub.join(message => {
@@ -1910,6 +1913,28 @@ export class HerdrService {
         return seen?.asks ?? false;
     }
 
+    private panePermHints = new Map<string, HerdrPermissionMode>();
+
+    setPanePermHint(paneId: string, mode: HerdrPermissionMode): void {
+        if (!paneId) return;
+        this.panePermHints.set(paneId, mode);
+        if (this.core && isCoreId(paneId)) {
+            this.core.setStartedPermissionMode(fromCoreId(paneId), mode);
+        }
+    }
+
+    panePermissionMode(paneId: string, pane: { agent?: string | null }): HerdrPermissionMode | undefined {
+        const asleep = this.sleep.permissionMode(paneId);
+        if (asleep) return asleep;
+        const agent = pane.agent;
+        if (!supportsPermissionMode(agent)) return undefined;
+        if (this.core && isCoreId(paneId)) {
+            const observed = this.core.permissionMode(paneId);
+            if (observed) return observed;
+        }
+        return this.panePermHints.get(paneId) ?? 'ask';
+    }
+
     clearPaneHealth(paneId: string): void {
         this.paneHealthCache.delete(paneId);
     }
@@ -1918,7 +1943,6 @@ export class HerdrService {
         const e = this.scheduledResumes.get(paneId);
         return e ? { send_at: e.send_at, text: e.text } : null;
     }
-
     scheduleResume(paneId: string, sendAt: number, text = 'Continue'): { send_at: number; text: string } {
         const prev = this.scheduledResumes.get(paneId);
         if (prev) clearTimeout(prev.timer);
@@ -4795,6 +4819,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             const next = svc.groups.set(tabId, group);
             svc.hub.notify({ type: 'groups', groups: next });
         },
+        skipPermissions: () => options.skipPermissions?.() ?? false,
     });
     app.post('/api/herdr/launch', async (req: Request, res: Response) => {
         const launch = launchRequest(req.body);
@@ -5011,6 +5036,11 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const thenPrompt = typeof req.body?.then_prompt === 'string' && req.body.then_prompt.trim() ? req.body.then_prompt : undefined;
         const fallbackAgent = typeof req.body?.agent === 'string' && req.body.agent.trim() ? req.body.agent.trim() : undefined;
         const fallbackSession = typeof req.body?.session_id === 'string' && req.body.session_id.trim() ? req.body.session_id.trim() : undefined;
+        let permissionMode: HerdrPermissionMode | undefined;
+        if (req.body?.permission_mode !== undefined && req.body?.permission_mode !== null) {
+            permissionMode = parsePermissionMode(req.body.permission_mode);
+            if (!permissionMode) return res.status(400).json({ error: { code: 'bad_request', message: 'permission_mode must be ask or bypass' } });
+        }
         if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, then_prompt?}' } });
         let run = restarting.get(pane);
         if (!run) {
@@ -5026,8 +5056,13 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 },
                 pane,
                 thenPrompt,
-                fallbackAgent || fallbackSession ? { agent: fallbackAgent, sessionId: fallbackSession } : undefined
-            ).finally(() => {
+                fallbackAgent || fallbackSession || permissionMode
+                    ? { agent: fallbackAgent, sessionId: fallbackSession, permissionMode }
+                    : undefined
+            ).then(result => {
+                if (permissionMode) svc.setPanePermHint(pane, permissionMode);
+                return result;
+            }).finally(() => {
                 restarting.delete(pane);
                 svc.restarting.delete(pane);
                 svc.hub.kick();
@@ -5044,6 +5079,57 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         }
     });
 
+    app.post('/api/herdr/permission-mode', async (req: Request, res: Response) => {
+        const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
+        const mode = parsePermissionMode(req.body?.mode);
+        const fallbackAgent = typeof req.body?.agent === 'string' && req.body.agent.trim() ? req.body.agent.trim() : undefined;
+        const fallbackSession = typeof req.body?.session_id === 'string' && req.body.session_id.trim() ? req.body.session_id.trim() : undefined;
+        if (!pane || !mode) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, mode: "ask" | "bypass"}' } });
+        try {
+            if (svc.sleep.setPermissionMode(pane, mode)) {
+                svc.setPanePermHint(pane, mode);
+                svc.hub.redecorate();
+                svc.hub.kick();
+                return res.json({ result: { permission_mode: mode, sleeping: true } });
+            }
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            return res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+        let run = restarting.get(pane);
+        if (!run) {
+            svc.clearPaneHealth(pane);
+            run = restartAgent(
+                {
+                    call: (m, p, t) => svc.call(m, p, t),
+                    kill: (pid, signal) => process.kill(pid, signal),
+                    sleep: ms => new Promise(r => setTimeout(r, ms)),
+                    log: m => console.log(`[herdr] ${m}`),
+                    sessionOf: id => svc.agySessionOf(id),
+                },
+                pane,
+                undefined,
+                { agent: fallbackAgent, sessionId: fallbackSession, permissionMode: mode }
+            ).then(result => {
+                svc.setPanePermHint(pane, mode);
+                return result;
+            }).finally(() => {
+                restarting.delete(pane);
+                svc.restarting.delete(pane);
+                svc.hub.kick();
+            });
+            svc.restarting.add(pane);
+            restarting.set(pane, run);
+        }
+        try {
+            const r = await run;
+            res.json({ result: { session_id: r.session_id, permission_mode: mode } });
+        } catch (err) {
+            const e = err instanceof HerdrRpcError ? err : new HerdrRpcError('herdr_unavailable', String(err));
+            console.warn(`[herdr] permission-mode ${pane} (${mode}) failed: ${e.code} ${e.message}`);
+            res.status(e.code === 'herdr_unavailable' ? 502 : 200).json({ error: { code: e.code, message: e.message } });
+        }
+    });
     app.post('/api/herdr/schedule-resume', (req: Request, res: Response) => {
         const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
         const sendAt = typeof req.body?.send_at === 'number' ? req.body.send_at : 0;
@@ -5309,7 +5395,13 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const cwd = path.isAbsolute(asked) ? asked : null;
         const fast = req.query.fast === '1' || req.query.fast === 'true';
         const cacheFile = options.dataDir ? path.join(options.dataDir, 'agent-models-cache.json') : undefined;
-        res.json(await agentLaunch(String(req.query.agent ?? '') || defaultAgentOf(options), { cwd, fast, cacheFile }));
+        const agent = String(req.query.agent ?? '') || defaultAgentOf(options);
+        const result = await agentLaunch(agent, { cwd, fast, cacheFile });
+        if (options.skipPermissions && supportsPermissionMode(agent)) {
+            res.json({ ...result, defaultPermissionMode: options.skipPermissions() ? 'bypass' : 'ask' });
+            return;
+        }
+        res.json(result);
     });
 
     // The agent's own slash commands and skills on this computer, for the

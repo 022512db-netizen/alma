@@ -61,6 +61,8 @@ type hdsCtxMenu struct {
 	handoff       string
 	handoffHost   string
 	handoffRemote bool
+	// permPane is the row's claude/codex pane when its permission mode can be switched.
+	permPane *herdr.Pane
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -133,6 +135,8 @@ type hdsState struct {
 	nc                             hdncState
 	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)
 	hostPres, morePres, newTabPres presence
+	permPopID string
+	permPop   cmpHover
 	hostAt, moreAt, newTabAt       ui.Rect
 	projects                       map[string]string // per host; "" = all
 	unreadOnly                     bool

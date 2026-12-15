@@ -155,6 +155,7 @@ private struct AgentRow: View {
                         .foregroundStyle(Theme.Text.primary)
                         .lineLimit(1)
                     if pane.sleeping { SleepLeaf() }
+                    if let mode = pane.effectivePermissionMode { PermissionMark(mode: mode) }
                 }
                 HStack(spacing: 4) {
                     AgentGlyph(agent: pane.agent)
@@ -183,6 +184,25 @@ struct SleepLeaf: View {
             .font(.caption2)
             .foregroundStyle(scheme == .dark ? Color(red: 0x87 / 255, green: 0xAE / 255, blue: 0x8D / 255) : Color(red: 0x5F / 255, green: 0x9A / 255, blue: 0x6C / 255))
             .accessibilityLabel("Asleep")
+    }
+}
+
+/// Quiet per-pane permission badge beside a chat's title: desaturated warm
+/// amber shield-slash for full access (`bypass`), muted checkmark-shield for
+/// confirm-each-time (`ask`).
+struct PermissionMark: View {
+    let mode: String
+    @Environment(\.colorScheme) private var scheme
+
+    private var isBypass: Bool { mode == "bypass" }
+
+    var body: some View {
+        Image(systemName: isBypass ? "shield.slash" : "checkmark.shield")
+            .font(.caption2)
+            .foregroundStyle(isBypass
+                ? (scheme == .dark ? Color(red: 0xC8 / 255, green: 0x8A / 255, blue: 0x3B / 255) : Color(red: 0xA6 / 255, green: 0x6A / 255, blue: 0x20 / 255))
+                : Theme.Text.tertiary)
+            .accessibilityLabel(isBypass ? String(localized: "Full access") : String(localized: "Ask every time"))
     }
 }
 

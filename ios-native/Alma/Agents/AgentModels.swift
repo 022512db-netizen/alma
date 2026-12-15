@@ -159,6 +159,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// The pane of the agent that started this one (parent_pane_id: Herdr
     /// Core's `hc run --bg` helpers); nil for one a person opened.
     var parentPaneID: String?
+    /// Per-pane permission mode: "ask" (confirm each time) or "bypass" (full access).
+    /// Nil for unsupported agents or an older host.
+    var permissionMode: String? = nil
 
     init?(_ j: JSONValue) {
         guard let id = j["pane_id"]?.string, let ws = j["workspace_id"]?.string, let tab = j["tab_id"]?.string else { return nil }
@@ -182,6 +185,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         terminalID = j["terminal_id"]?.string
         machineID = j["machine_id"]?.string
         parentPaneID = j["parent_pane_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "bypass" ? $0 : nil }
     }
 
     /// The terminal as one key across computers (its core and its address
@@ -256,6 +260,23 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// Whether the Mac can quit the agent and open its session again (agy
     /// has no resume the Mac can run).
     var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" && agent != "grok" }
+
+    /// Whether this pane's agent supports per-pane permission levels (Claude Code or Codex).
+    var supportsPermissionMode: Bool {
+        let kind = agent ?? (sleeping ? sessionAgent : nil)
+        return kind == "claude" || kind == "codex"
+    }
+
+    /// Whether the user can switch this pane's permission level right now.
+    var canSetPermission: Bool {
+        supportsPermissionMode && (agent != nil || sleeping)
+    }
+
+    /// Effective permission level ("ask" or "bypass") for a supported pane.
+    var effectivePermissionMode: String? {
+        guard supportsPermissionMode else { return nil }
+        return permissionMode == "bypass" ? "bypass" : "ask"
+    }
 
     /// The agent's name in a sentence ("Restart Claude"). omp's session
     /// comes as pi's, but it's still omp.

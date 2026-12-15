@@ -346,6 +346,10 @@ func (h *hubSession) restartAgent(paneID, thenPrompt string) (string, error) {
 }
 
 func (h *hubSession) restartAgentWithFallback(paneID, thenPrompt, fallbackAgent, fallbackSession string) (string, error) {
+	return h.restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, fallbackSession, "")
+}
+
+func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, fallbackSession, permissionMode string) (string, error) {
 	pane, err := h.paneGet(paneID, true)
 	if err != nil {
 		return "", err
@@ -378,16 +382,19 @@ func (h *hubSession) restartAgentWithFallback(paneID, thenPrompt, fallbackAgent,
 		return "", rpcErr("unsupported_agent", name+" can't be restarted from here")
 	}
 	agent := *agentPtr
+	if permissionMode != "" && !SupportsPermissionMode(agent) {
+		return "", rpcErr("unsupported_agent", agent+" does not support per-pane permission modes")
+	}
 	session := ""
 	if pane.session != nil && *pane.session != "" {
 		session = *pane.session
 	} else if fallbackSession != "" {
 		session = fallbackSession
 	}
-	if session == "" {
+	hasLiveAgent := pane.agent != nil && *pane.agent != ""
+	if session == "" && (permissionMode == "" || !hasLiveAgent) {
 		return "", rpcErr("no_agent_session", "the agent has no session to open again")
 	}
-	hasLiveAgent := pane.agent != nil && *pane.agent != ""
 	proc, err := h.processInfo(paneID, hasLiveAgent)
 	if err != nil && hasLiveAgent {
 		return "", err
@@ -410,8 +417,10 @@ func (h *hubSession) restartAgentWithFallback(paneID, thenPrompt, fallbackAgent,
 		argv, cwd, pid = leader.argv, leader.cwd, jsonx.FormatNumber(leader.pid)
 	}
 	flags := keptFlags(agent, argv)
+	if permissionMode != "" {
+		flags = ApplyPermissionMode(agent, flags, permissionMode)
+	}
 	log.Printf("[herdr] restart %s: %s %s pid=%s flags=%s", paneID, agent, session, pid, jsonx.MarshalString(strs(flags)))
-
 	if group != nil && *group != 0 && !eqNum(group, shell) {
 		if err := h.quit(paneID, *group, shell); err != nil {
 			return "", err
@@ -443,7 +452,11 @@ func (h *hubSession) restartAgentWithFallback(paneID, thenPrompt, fallbackAgent,
 	start.Set("name", name)
 	start.Set("kind", agent)
 	start.Set("pane_id", paneID)
-	start.Set("args", strs(resumeArgs(agent, flags, session)))
+	if session != "" {
+		start.Set("args", strs(resumeArgs(agent, flags, session)))
+	} else if len(flags) > 0 {
+		start.Set("args", strs(flags))
+	}
 	start.Set("timeout_ms", float64(startTimeoutMS))
 	for attempt := 1; ; attempt++ {
 		_, _, err := h.call("agent.start", start, startTimeoutMS+10_000)

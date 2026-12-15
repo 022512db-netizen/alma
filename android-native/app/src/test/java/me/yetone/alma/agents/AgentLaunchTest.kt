@@ -523,4 +523,38 @@ class AgentLaunchTest {
         assertEquals(listOf("low", "medium", "high", "xhigh", "max", "ultra", "persistent"), modelLevels(astra))
         assertFalse("persistent" in modelLevels(plain))
     }
+
+    @Test fun perPanePermissionModeDecodingAndOverride() {
+        val bypassPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","permission_mode":"bypass"}""")!!)!!
+        assertEquals("bypass", bypassPane.permissionMode)
+        assertTrue(bypassPane.supportsPermissionMode)
+        assertTrue(bypassPane.canSetPermission)
+        assertEquals("bypass", bypassPane.effectivePermissionMode)
+
+        val sleepingCodex = HerdrPane.from(JsonValue.parse("""{"pane_id":"p2","workspace_id":"w1","tab_id":"t2","sleeping":true,"agent_session":{"agent":"codex","kind":"id","value":"s1"},"permission_mode":"ask"}""")!!)!!
+        assertEquals("ask", sleepingCodex.permissionMode)
+        assertTrue(sleepingCodex.supportsPermissionMode)
+        assertTrue(sleepingCodex.canSetPermission)
+        assertEquals("ask", sleepingCodex.effectivePermissionMode)
+
+        val piPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi"}""")!!)!!
+        assertFalse(piPane.supportsPermissionMode)
+        assertFalse(piPane.canSetPermission)
+        assertNull(piPane.effectivePermissionMode)
+
+        val c = catalog("""{"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"bypass"}""")
+        assertEquals("bypass", c.defaultPermissionMode)
+        val choice = AgentLaunchChoice(AgentKind.Claude) { c }
+        choice.devSet(c)
+        assertTrue(choice.supportsPermissionMode)
+        assertNull(choice.permissionMode)
+        assertEquals("bypass", choice.effectivePermissionMode)
+        // Explicit "ask" overrides host default "bypass".
+        choice.choosePermissionMode("ask")
+        assertEquals("ask", choice.permissionMode)
+        assertEquals("ask", choice.effectivePermissionMode)
+        // Fallback args helper adds bypass flag only for "bypass".
+        assertEquals(listOf("--model", "opus", "--dangerously-skip-permissions"), AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--model", "opus"), AgentKind.Claude))
+        assertEquals(listOf("--model", "opus"), AgentLaunchCatalog.applyPermissionMode("ask", listOf("--model", "opus"), AgentKind.Claude))
+    }
 }
