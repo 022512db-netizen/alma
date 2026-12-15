@@ -5034,7 +5034,10 @@ export class APIServer {
         // A steer moves a foreground Task the turn is waiting on to the
         // background, so the turn reaches the steer now and not when the
         // subagent ends (foregroundTaskPromotion.ts).
-        this.pendingSteeringMessages.onQueued(threadId => promoteForegroundTasks(threadId));
+        this.pendingSteeringMessages.onQueued(threadId => {
+            promoteForegroundTasks(threadId);
+            acpSessionManager.cancelForSteer(threadId);
+        });
         setPendingSteerProbe(threadId => (this.pendingSteeringMessages.get(threadId)?.length ?? 0) > 0);
         // Bridge sleep cycle progress to memory WS clients so the Settings UI
         // can render live status. Reuses the existing memorySyncClients pool.
@@ -20208,6 +20211,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             appendToActivePath: true,
         };
         turn.capturedStreamError = null;
+        this.markSteeringRowsState(threadId, steers.map(s => s.id), 'delivered');
         console.log(`[Steering] folded ${steers.length} steering message(s) into Go turn on thread ${threadId}; continuing turn`);
         return { steers: steerModelMessages, uiMessageId, messageStorageId: attempt.messageStorageId, insertOptions };
     }
@@ -20250,6 +20254,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             const model = databaseService.getThreadById(threadId)?.model;
             console.log(`[Steering] thread ${threadId}: the turn ended while the steer was written; starting follow-up turn`);
             if (model) {
+                this.markSteeringRowsState(threadId, [msg.id], 'delivered');
                 setImmediate(() => {
                     this.generateChatResponse(threadId, model, null, { source: 'steering-followup' }).catch(err => {
                         console.error('[Steering] follow-up generation failed:', err);
@@ -24760,7 +24765,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             return;
         }
         const model = databaseService.getThreadById(threadId)?.model;
-        if (model) await this.generateChatResponse(threadId, model, null, { source: 'steering-followup' });
+        if (model) {
+            this.markSteeringRowsState(threadId, [savedId], 'delivered');
+            await this.generateChatResponse(threadId, model, null, { source: 'steering-followup' });
+        }
     }
 
     private async dispatchBusyRun(agent: NonNullable<ReturnType<typeof getPersonalAgent>>, threadId: string, savedId: string, text: string) {
@@ -24872,7 +24880,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             ws,
             threadId,
             persistedMessage,
-            { ...messageOriginMetadata(userMessageMetadata), steering: true },
+            { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
             (savedMessage, byGo) => {
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
                 const queued = this.pendingSteeringMessages.get(threadId) ?? [];
@@ -24886,6 +24894,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const model = databaseService.getThreadById(threadId)?.model;
                     console.log(`[Steering] thread ${threadId}: the turn ended while the steer was written; starting follow-up turn`);
                     if (model) {
+                        this.markSteeringRowsState(threadId, [messageId], 'delivered');
                         setImmediate(() => {
                             this.generateChatResponse(threadId, model, null, { source: 'steering-followup' }).catch(err => {
                                 console.error('[Steering] follow-up generation failed:', err);
@@ -24922,7 +24931,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             appendToActivePath: true,
             // `steering` tells the renderer the reply above is still streaming,
             // so this row must not become the list's live tail (liveTail.ts).
-            metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true },
+            metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
         });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
 
@@ -25591,6 +25600,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // generation is there to stop (a claim alone is not one: the send's
         // prepare has not registered its turn yet, so this is the reset path).
         const go = this.genMirrorRead('stop', threadId);
+        const droppedSteerIds = !opts?.superseded ? (this.pendingSteeringMessages.get(threadId) ?? []).map(m => m.id) : [];
         if ((go ? go.running : true) && this.closeGenerationContext(threadId)) {
             // Set thread as not generating — unless a new turn is taking over
             // right away (edit/retry), which sets it back to true itself.
@@ -25599,10 +25609,16 @@ Write it in the same language as the user's message (or the agent's reply if the
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                 // Chat bridges track turns until generation_completed/error, neither
                 // of which a user stop sends; this tells them the turn is over.
-                this.broadcastThreadSync('generation_stopped', { threadId });
+                this.broadcastThreadSync(
+                    'generation_stopped',
+                    droppedSteerIds.length > 0 ? { threadId, unprocessedSteerCount: droppedSteerIds.length } : { threadId }
+                );
             }
 
             this.settleStoppedRows(threadId);
+            if (droppedSteerIds.length > 0) {
+                this.markSteeringRowsState(threadId, droppedSteerIds, 'dropped');
+            }
 
             console.log(`Generation stopped for thread: ${threadId}`);
         } else {
@@ -25682,6 +25698,33 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(updated)));
         } catch (err) {
             console.warn('[Steering] failed to settle the steered bubble:', err);
+        }
+    }
+
+    /**
+     * Update metadata.steeringState ('delivered' | 'dropped') on the thread's
+     * steering rows and broadcast message_updated so clients can distinguish
+     * queued vs delivered vs stopped-before-delivery steering messages.
+     */
+    private markSteeringRowsState(threadId: string, ids: string[], state: 'delivered' | 'dropped'): void {
+        if (!threadId || ids.length === 0) return;
+        const prefix = `${threadId}--`;
+        const seen = new Set<string>();
+        for (const rawId of ids) {
+            if (!rawId) continue;
+            const rowId = rawId.startsWith(prefix) ? rawId : `${prefix}${rawId}`;
+            if (seen.has(rowId)) continue;
+            seen.add(rowId);
+            try {
+                const existing = databaseService.getMessageById(rowId);
+                if (!existing || existing.metadata?.steeringState === state) continue;
+                const updated = databaseService.updateMessageMetadata(rowId, { steeringState: state });
+                if (updated) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(updated)));
+                }
+            } catch (err) {
+                console.warn(`[Steering] failed to mark ${rowId} as ${state}:`, err);
+            }
         }
     }
 
@@ -33201,16 +33244,22 @@ ${memoryList}`;
 
             // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
             if (streamLoopIterationCount === 0 && !turn.abortController.signal.aborted) {
-                // If we captured a real API error, propagate it instead of the generic LLM_EMPTY_STREAM
-                if (turn.capturedStreamError) {
-                    const realError = turn.capturedStreamError instanceof Error ? turn.capturedStreamError : new Error(String(turn.capturedStreamError));
-                    console.error(`[STREAM_ERROR] LLM returned empty stream with captured error for thread: ${threadId}, model: ${model}:`, realError.message);
-                    throw realError;
+                const queuedSteersAfterEmpty = this.pendingSteeringMessages.get(threadId);
+                if (isAcpProvider && queuedSteersAfterEmpty && queuedSteersAfterEmpty.length > 0) {
+                    // Soft session/cancel for a mid-turn steer ended the ACP prompt before any
+                    // snapshot arrived; clear the cancel error so the steering fold runs below.
+                    turn.capturedStreamError = null;
+                } else {
+                    // If we captured a real API error, propagate it instead of the generic LLM_EMPTY_STREAM
+                    if (turn.capturedStreamError) {
+                        const realError = turn.capturedStreamError instanceof Error ? turn.capturedStreamError : new Error(String(turn.capturedStreamError));
+                        console.error(`[STREAM_ERROR] LLM returned empty stream with captured error for thread: ${threadId}, model: ${model}:`, realError.message);
+                        throw realError;
+                    }
+                    console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
+                    throw new Error('LLM_EMPTY_STREAM');
                 }
-                console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
-                throw new Error('LLM_EMPTY_STREAM');
             }
-
             // Skip post-generation processing if aborted
             if (turn.abortController.signal.aborted) {
                 console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
@@ -33267,8 +33316,10 @@ ${memoryList}`;
             const pendingSteers = this.pendingSteeringMessages.get(threadId);
             if (pendingSteers && pendingSteers.length > 0 && !turn.abortController.signal.aborted) {
                 try {
-                    const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
-                    if (responseMessages?.messages) {
+                    const responseMsgs = isAcpProvider
+                        ? []
+                        : (await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS))?.messages;
+                    if (responseMsgs) {
                         const steers = this.pendingSteeringMessages.get(threadId) ?? [];
                         this.pendingSteeringMessages.delete(threadId);
                         const steerModelMessages = await this.steeringModelMessages(threadId, steers, prepared);
@@ -33301,9 +33352,9 @@ ${memoryList}`;
                             depth: steerActivePath.length,
                             appendToActivePath: true,
                         };
-
-                        currentModelMessages = steeredPrompt(currentModelMessages, responseMessages.messages, steerModelMessages, isAcpProvider);
+                        currentModelMessages = steeredPrompt(currentModelMessages, responseMsgs, steerModelMessages, isAcpProvider);
                         turn.capturedStreamError = null;
+                        this.markSteeringRowsState(threadId, steers.map(s => s.id), 'delivered');
                         console.log(`[Steering] folded ${steers.length} steering message(s) into thread ${threadId}; continuing turn`);
                         continue;
                     }
@@ -34349,6 +34400,7 @@ ${memoryList}`;
         if (followUp) {
             const late = this.pendingSteeringMessages.get(threadId) ?? [];
             this.pendingSteeringMessages.delete(threadId);
+            this.markSteeringRowsState(threadId, late.map(s => s.id), 'delivered');
             console.log(`[Steering] ${late.length} steering message(s) left at turn end; starting follow-up turn for thread ${threadId}`);
         }
         if (go.safetyNet && !takenOver) {
@@ -34378,6 +34430,7 @@ ${memoryList}`;
             if (go?.steerQueue) this.steerMirrorCompare('turn end', threadId, go.steerQueue);
             if (lateSteers && lateSteers.length > 0) {
                 this.pendingSteeringMessages.delete(threadId);
+                this.markSteeringRowsState(threadId, lateSteers.map(s => s.id), 'delivered');
                 console.log(`[Steering] ${lateSteers.length} steering message(s) left at turn end; starting follow-up turn for thread ${threadId}`);
                 // A model switched mid-turn: the steers run on it (Discord: jym).
                 const followUpModel = databaseService.getThreadById(threadId)?.model || model;

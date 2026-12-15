@@ -107,6 +107,8 @@ class ThreadModel private constructor(
     var loaded by mutableStateOf(false); private set
     var loadError by mutableStateOf<String?>(null); private set
     var lastError by mutableStateOf<String?>(null); private set
+    /** Count of steering messages still queued when the last turn was stopped. */
+    var stoppedUnprocessedSteerCount by mutableIntStateOf(0); private set
     /** Active upstream retry status (HTTP 499/5xx/429/network backoff); null outside retries. */
     var retryStatus by mutableStateOf<RetryStatus?>(null); private set
     var streamTick by mutableIntStateOf(0); private set
@@ -807,6 +809,7 @@ class ThreadModel private constructor(
             // its id once a draft is created.
             SendOutbox.put(pairingId, threadId, optimisticId, text, voice = voice)
         } else flight.land()
+        stoppedUnprocessedSteerCount = 0
         setGeneratingLive(true)
         lastError = null
         pendingSend = null
@@ -1038,6 +1041,7 @@ class ThreadModel private constructor(
 
     suspend fun retry(assistantMessageId: String) {
         val socket = liveSocket ?: return
+        stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = null
         runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, retryOfMessageId = assistantMessageId)) }
@@ -1108,6 +1112,7 @@ class ThreadModel private constructor(
     }
 
     suspend fun retryLast() {
+        stoppedUnprocessedSteerCount = 0
         lastError = null
         val p = pendingSend
         if (p != null) {
@@ -1135,9 +1140,14 @@ class ThreadModel private constructor(
     /** A new reply to the user message the thread ends on. */
     suspend fun regenerateFromEnd() {
         val socket = liveSocket ?: return
+        stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = null
         runCatching { socket.generate(ThreadSocket.GenerateRequest(threadId, thread?.model ?: app.selectedModel, null, regenerate = true)) }
+    }
+
+    fun dismissStoppedSteerNotice() {
+        stoppedUnprocessedSteerCount = 0
     }
 
     // Versions
@@ -1395,6 +1405,7 @@ class ThreadModel private constructor(
                 val reason = e.data["reason"]?.string
                 setGeneratingLive(on)
                 if (on) {
+                    stoppedUnprocessedSteerCount = 0
                     retryStatus = null
                     noteStreamActivity()
                 }
@@ -1529,6 +1540,8 @@ class ThreadModel private constructor(
             }
             "generation_stopped" -> {
                 retryStatus = null
+                val dropped = e.data["unprocessedSteerCount"]?.int ?: 0
+                if (dropped > 0) stoppedUnprocessedSteerCount = dropped
             }
             "generation_completed" -> {
                 retryStatus = null

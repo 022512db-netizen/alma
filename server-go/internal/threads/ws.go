@@ -107,6 +107,9 @@ type Service struct {
 	ReadTimeClues ReadTimeCluesFunc
 	// SteerSave writes a steer's row for a live Go turn (G4b, steeradd.go).
 	SteerSave SteerSaveFunc
+	// MarkSteeringState marks steering rows as "delivered" or "dropped" and
+	// broadcasts message_updated.
+	MarkSteeringState func(ctx context.Context, threadID string, ids []string, state string) []string
 	// BusyFork forks a send to the personal agent's busy main
 	// conversation (G249, busyfork.go); nil: Node's.
 	BusyFork BusyForkFunc

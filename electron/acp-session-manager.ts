@@ -20,7 +20,7 @@ import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAc
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
-import { guardAcpModel, noteAcpSessionUpdate } from './acp-turn-guard';
+import { guardAcpModel, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -1617,6 +1617,25 @@ class ACPSessionManager {
     getSession(threadId: string, providerId: string): ACPSession | undefined {
         const sessionKey = this.getSessionKey(threadId, providerId);
         return this.sessions.get(sessionKey);
+    }
+
+    /**
+     * Send a soft ACP `session/cancel` to any active session for `threadId`
+     * so a mid-turn steering message is folded promptly instead of waiting for
+     * a long agent prompt to finish.
+     */
+    cancelForSteer(threadId: string): boolean {
+        let cancelled = false;
+        for (const session of this.sessions.values()) {
+            const owner = session.config.requestThreadId || session.threadId;
+            if (owner !== threadId && session.threadId !== threadId && session.almaThreadId !== threadId) continue;
+            try {
+                if (softCancelAcpPrompt(session.provider.languageModel())) cancelled = true;
+            } catch {
+                // Provider disconnected or not initialized yet.
+            }
+        }
+        return cancelled;
     }
 
     /**

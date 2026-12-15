@@ -33,9 +33,10 @@ type TurnHooks struct {
 }
 
 type inflightPrompt struct {
-	sessionID string
-	cancel    func(sessionID string)
-	settled   bool
+	sessionID      string
+	cancel         func(sessionID string)
+	settled        bool
+	steerCancelled bool
 	// replied is closed at the agent's reply; nil when the turn waits for
 	// the agent.
 	replied chan struct{}
@@ -153,6 +154,27 @@ func (g *TurnGuard) Cancel() bool {
 			}
 		})
 	}
+	return true
+}
+// SoftCancel sends session/cancel once for the prompt in flight without
+// firing OnCancel or arming OnCancelIgnored. Used when a mid-turn steering
+// message arrives so cooperative ACP agents interrupt their long run and fold
+// the steer promptly, while agents that ignore cancel finish normally instead
+// of being disposed.
+func (g *TurnGuard) SoftCancel() bool {
+	g.mu.Lock()
+	in := g.inflight
+	hooks := g.hooks
+	if in == nil || in.settled || in.steerCancelled || in.sessionID == "" || in.cancel == nil {
+		g.mu.Unlock()
+		return false
+	}
+	in.steerCancelled = true
+	g.mu.Unlock()
+	if hooks.Log != nil {
+		hooks.Log("[ACP] Steer → session/cancel " + in.sessionID)
+	}
+	safe(func() { in.cancel(in.sessionID) })
 	return true
 }
 

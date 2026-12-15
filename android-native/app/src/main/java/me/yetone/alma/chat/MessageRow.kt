@@ -192,7 +192,7 @@ private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureS
  * to it, which its fold-all button folds or opens (TurnFold).
  */
 @Composable
-fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, pats: List<java.time.Instant> = emptyList(), turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false) {
+fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamped: Boolean = false, pats: List<java.time.Instant> = emptyList(), turnFold: List<TurnFold.Segment> = emptyList(), recoveryRepeat: Boolean = false, compaction: ChatMessage? = null, compactionInlined: Boolean = false, steerState: SteeringDeliveryState? = null) {
     if (message.isSilentReply(streaming = isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat) {
         // A reply of just "（无输出）" says nothing (a background run's
         // notice, or a turn the model answered with only that; held back
@@ -213,16 +213,16 @@ fun MessageRow(message: ChatMessage, isLast: Boolean, generating: Boolean, stamp
             repeat(early) { me.yetone.alma.personal.PersonalPatLine() }
             if (stamped) PersonalStampView(message.createdAt)
             repeat(pats.size - early) { me.yetone.alma.personal.PersonalPatLine() }
-            MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined)
+            MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined, steerState)
         }
     } else {
-        MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined)
+        MessageBody(message, isLast, generating, turnFold, compaction, compactionInlined, steerState)
     }
 }
 
 @Composable
 /** [compaction]: one in the middle of this reply, drawn where it happened; [compactionInlined]: this indicator's reply draws it (CompactionInline). */
-private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean, turnFold: List<TurnFold.Segment>, compaction: ChatMessage?, compactionInlined: Boolean) {
+private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boolean, turnFold: List<TurnFold.Segment>, compaction: ChatMessage?, compactionInlined: Boolean, steerState: SteeringDeliveryState?) {
     if (message.metadata.isCompactionSummary) {
         // Model-facing context; the indicator row is the reader's view of it.
         return
@@ -233,7 +233,7 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
         if (!compactionInlined) CompactionRow(message)
     } else {
         when (message.role) {
-            MessageRole.User -> UserRow(message, generating, turnFold)
+            MessageRole.User -> UserRow(message, generating, turnFold, steerState)
             // A message the Mac posts whole (a side reply sent while she is
             // busy, a result) is never the one being written, even when it
             // lands last in a turn that is still going.
@@ -383,10 +383,72 @@ private fun CompactionSummarySheet(summary: String, detail: String, onDismiss: (
     }
 }
 
+
+enum class SteeringDeliveryState {
+    Queued,
+    Delivered,
+    Dropped;
+
+    companion object {
+        fun resolve(message: ChatMessage, hasAssistantAfter: Boolean, generating: Boolean): SteeringDeliveryState? {
+            if (message.role != MessageRole.User || message.isOptimistic) return null
+            if (message.metadata.raw["steering"]?.bool != true) return null
+            if (message.metadata.raw["personalBusy"]?.bool == true || message.metadata.raw["personalDispatch"] != null) return null
+            return when (message.metadata.raw["steeringState"]?.string) {
+                "delivered" -> Delivered
+                "dropped" -> if (hasAssistantAfter || generating) Delivered else Dropped
+                "queued" -> when {
+                    hasAssistantAfter -> Delivered
+                    generating -> Queued
+                    else -> Dropped
+                }
+                else -> if (generating && !hasAssistantAfter) Queued else null
+            }
+        }
+
+        fun states(messages: List<ChatMessage>, generating: Boolean): Map<String, SteeringDeliveryState> {
+            val out = LinkedHashMap<String, SteeringDeliveryState>()
+            var hasAssistantAfter = false
+            for (i in messages.lastIndex downTo 0) {
+                val m = messages[i]
+                if (m.role == MessageRole.Assistant) {
+                    hasAssistantAfter = true
+                    continue
+                }
+                resolve(m, hasAssistantAfter, generating)?.let { out[m.id] = it }
+            }
+            return out
+        }
+    }
+}
+
+@Composable
+private fun SteerDeliveryBadge(state: SteeringDeliveryState) {
+    Row(
+        Modifier.padding(end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (state) {
+            SteeringDeliveryState.Queued -> {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Theme.Text.tertiary))
+                T("Received · waiting for model", IosFont.caption2, Theme.Text.secondary)
+            }
+            SteeringDeliveryState.Delivered -> {
+                Sym("checkmark", 9.dp, Theme.Text.tertiary)
+                T("Sent to model", IosFont.caption2, Theme.Text.tertiary)
+            }
+            SteeringDeliveryState.Dropped -> {
+                Sym("exclamationmark.circle", 10.dp, Theme.Personal.ochre)
+                T("Stopped · not sent to model", IosFont.caption2, Theme.Personal.ochre)
+            }
+        }
+    }
+}
 // MARK: - User
 
 @Composable
-private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<TurnFold.Segment>) {
+private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<TurnFold.Segment>, steerState: SteeringDeliveryState?) {
     val thread = LocalThread.current
     var selecting by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -528,6 +590,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                     )
                 }
             }
+            steerState?.let { SteerDeliveryBadge(it) }
             ReactionChips(message)
             if ((message.metadata.versionCount ?: 1) > 1) {
                 VersionPager(message, locked = generating)

@@ -380,6 +380,7 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
 	defer cancel()
+	pendingSteers := s.ctl.Gen.Steers(threadID)
 	res, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop"})
 	if err != nil || !res.Stopped {
 		release()
@@ -405,12 +406,19 @@ func (s *Service) serveStop(st *clientState, threadID, turnID string) bool {
 	if err := s.Broadcast(ctx, "thread_generating", map[string]any{"id": threadID, "isGenerating": false}, nil); err != nil {
 		log.Printf("[genctl] thread %s: thread_generating: %v", threadID, err)
 	}
-	if err := s.Broadcast(ctx, "generation_stopped", map[string]any{"threadId": threadID}, nil); err != nil {
+	stoppedData := map[string]any{"threadId": threadID}
+	if len(pendingSteers) > 0 {
+		stoppedData["unprocessedSteerCount"] = len(pendingSteers)
+	}
+	if err := s.Broadcast(ctx, "generation_stopped", stoppedData, nil); err != nil {
 		log.Printf("[genctl] thread %s: generation_stopped: %v", threadID, err)
 	}
 	// The settle's message_updated broadcasts come after these.
 	if err := s.Fence(ctx); err != nil {
 		log.Printf("[genctl] thread %s: fence: %v", threadID, err)
+	}
+	if len(pendingSteers) > 0 && s.MarkSteeringState != nil {
+		s.MarkSteeringState(ctx, threadID, pendingSteers, "dropped")
 	}
 	if _, err := s.closeTurn(ctx, threadID, nodebridge.TurnToolContextCloseRequest{TurnID: turnID, Reason: "stop", Settle: true}); err != nil {
 		log.Printf("[genctl] thread %s: settle of go turn %s: %v", threadID, turnID, err)

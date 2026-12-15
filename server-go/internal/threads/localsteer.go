@@ -104,6 +104,11 @@ func (s *Service) queueLocalSteer(threadID, turnID, rowID string, msg *jsonx.Obj
 	}
 	s.ctl.Gen.SteerDelete(threadID)
 	log.Printf("[Steering] thread %s: the turn ended while the steer was written; starting follow-up turn", threadID)
+	if s.MarkSteeringState != nil && id != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), controlTimeout)
+		s.MarkSteeringState(ctx, threadID, []string{id}, "delivered")
+		cancel()
+	}
 	go s.localFollowUp(threadID)
 }
 

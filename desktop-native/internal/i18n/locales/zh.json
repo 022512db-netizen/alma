@@ -418,6 +418,15 @@
         "stopGeneration": "停止生成",
         "steer": "插话",
         "steerGeneration": "立即发送 — 引导当前回答",
+        "steeringStatus": {
+            "queued": "已收到 · 等待送入模型",
+            "delivered": "已送入模型",
+            "dropped": "已停止 · 未送入模型",
+            "stoppedTitle": "已停止生成",
+            "stoppedUnprocessed_one": "有 {{count}} 条引导消息尚未送入模型",
+            "stoppedUnprocessed_other": "有 {{count}} 条引导消息尚未送入模型",
+            "sendNow": "立即发送给模型"
+        },
         "compose": "撰写",
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",

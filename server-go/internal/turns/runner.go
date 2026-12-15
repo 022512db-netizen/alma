@@ -297,6 +297,9 @@ type Runner struct {
 	// SteerTake removes the steers a Node-less turn's fold took from the
 	// registry's queue (steerfold.go; nil: such a fold is left undone).
 	SteerTake func(threadID string, ids []string)
+	// MarkSteeringState updates metadata.steeringState ("delivered" or
+	// "dropped") on the thread's steering rows and broadcasts message_updated.
+	MarkSteeringState func(ctx context.Context, threadID string, ids []string, state string) []string
 	// ACPContinueRow writes a Node-less ACP turn's 'continue' user message
 	// (threadshttp.ACPContinueRow, G279); false: nothing was written.
 	ACPContinueRow func(ctx context.Context, threadID string) bool
@@ -1667,6 +1670,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			Headers:         baseHeaders,
 			ProviderOptions: providerOptions,
 			StopWhen:        stopWhen,
+			DeferToolCalls:  t.deferToolCallsForSteer(acpHost != nil),
 			PrepareStep: func(o ai.PrepareStepOptions) (*ai.PrepareStepResult, error) {
 				wd.resetStep()
 				var res *ai.PrepareStepResult
@@ -1802,10 +1806,52 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			},
 		})
 
+		var acpSteerCancelled atomic.Bool
+		var stopACPSteerWatch func()
+		if acpHost != nil {
+			if sc, ok := acpHost.(acpSteerCanceller); ok {
+				if steered := t.steerPending(); steered != nil {
+					watchDone := make(chan struct{})
+					var watchWG sync.WaitGroup
+					watchWG.Add(1)
+					go func() {
+						defer watchWG.Done()
+						tick := time.NewTicker(acpSteerPoll)
+						defer tick.Stop()
+						for {
+							select {
+							case <-watchDone:
+								return
+							case <-iterCtx.Done():
+								return
+							case <-tick.C:
+								if t.isAborted() {
+									return
+								}
+								if steered() && sc.CancelForSteer(p.ThreadID) {
+									acpSteerCancelled.Store(true)
+									log.Printf("[turns] turn %s: pending steer triggered ACP soft session/cancel for thread %s", p.TurnID, p.ThreadID)
+									return
+								}
+							}
+						}
+					}()
+					stopACPSteerWatch = func() {
+						close(watchDone)
+						watchWG.Wait()
+					}
+				}
+			}
+		}
+		stopACPWatch := func() {
+			if stopACPSteerWatch != nil {
+				stopACPSteerWatch()
+				stopACPSteerWatch = nil
+			}
+		}
+
 		iterations := 0
 		var lastRaw []ai.UIMessagePart
-		// No coalesceLatest: Node's loop body is synchronous, so its parked
-		// consumer takes every snapshot before the pump reads on, and Go's
 		// ReadUIMessageStream is pull-based (no unbounded queue to bound).
 		var snapshots iter.Seq2[ai.UIMessage, error]
 		if acpHost != nil {
@@ -1855,6 +1901,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			resp, err := t.row(nodebridge.RowFirst, body, ended)
 			t.firstRowDone()
 			if err != nil {
+				stopACPWatch()
 				iterCancel()
 				t.stopTimer()
 				wd.stop()
@@ -1977,6 +2024,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				firstEnded = firstEnded || ended
 				continue
 			}
+			if acpHost != nil && acpSteerCancelled.Load() && len(eff) == 0 {
+				continue
+			}
 			ended = ended || firstEnded
 			firstWaiting, firstEnded = nil, false
 			stop, terr := writeFirst(store, eff, ended)
@@ -1987,6 +2037,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				break
 			}
 		}
+		stopACPWatch()
 		// The stream ended on a waiting first row (no chunk came after its
 		// text-start): Node had written it at the text-start.
 		if firstWaiting != nil && tr == nil && !t.isAborted() && !wd.hasFired() {
@@ -2012,6 +2063,24 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		aborted := t.isAborted()
 		if !aborted {
+			if acpSteerCancelled.Load() && latest != nil && settleSteerInterruptedParts(latest.Parts) {
+				if tr != nil && t.inActivePath() {
+					if deltas := tr.deltas(t.storageID, p.ThreadID, latest.Parts); len(deltas) > 0 {
+						t.r.setLiveMsg(p.ThreadID, t.storageID, tr.epoch, int64(tr.seq), latest.Parts)
+						types := make([]string, len(latest.Parts))
+						for i := range latest.Parts {
+							types[i] = latest.Parts[i].Type
+						}
+						bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
+						if err := t.r.Threads.Broadcast(bctx, "message_delta",
+							jsjson.Obj("messageId", t.storageID, "threadId", p.ThreadID, "deltas", deltas), types); err != nil {
+							log.Printf("[turns] turn %s: steer settle delta broadcast: %v", p.TurnID, err)
+						}
+						bcancel()
+					}
+				}
+				t.writeStream(latest, false)
+			}
 			t.flushPending()
 		} else {
 			t.waitStopGate()
@@ -2026,15 +2095,21 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		t.reindex("settle", t.storageID)
 		if iterations == 0 && !aborted {
-			iterCancel()
-			t.mu.Lock()
-			captured := t.captured
-			t.mu.Unlock()
-			if captured != nil {
+			if acpSteerCancelled.Load() && t.steeringPending() {
+				// Soft session/cancel for a mid-turn steer ended the ACP prompt
+				// before any snapshot arrived; clear any cancel error and fold.
 				t.setCaptured(nil, false)
-				return nil, toTurnError(captured)
+			} else {
+				iterCancel()
+				t.mu.Lock()
+				captured := t.captured
+				t.mu.Unlock()
+				if captured != nil {
+					t.setCaptured(nil, false)
+					return nil, toTurnError(captured)
+				}
+				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 			}
-			return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 		}
 		if aborted {
 			iterCancel()
@@ -2128,6 +2203,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				t.steerFolded = true
 				limits.restart()
 				log.Printf("[turns] turn %s: folded %d steering message(s); continuing", p.TurnID, len(steers))
+				t.markSteeringDelivered(take.Queue)
 				iterCancel()
 				continue
 			}
@@ -2263,10 +2339,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			continue
 		}
 		iterCancel()
+		if acpSteerCancelled.Load() && steerSwitch {
+			t.setCaptured(nil, false)
+		}
 
 		if latest != nil {
 			executed := hasExecutedToolWork(latest.Parts)
-			if !hasVisible && !executed {
+			if !hasVisible && !executed && !(acpSteerCancelled.Load() && steerSwitch) {
 				if te := t.takeCapturedError(); te != nil {
 					return nil, te
 				}
@@ -2275,7 +2354,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			if hasVisible && !executed && isToolSelectionPayloadText(assistantResponseText(latest.Parts)) {
 				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
 			}
-		} else if !hasVisible {
+		} else if !hasVisible && !(acpSteerCancelled.Load() && steerSwitch) {
 			if te := t.takeCapturedError(); te != nil {
 				return nil, te
 			}

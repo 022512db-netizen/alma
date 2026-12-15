@@ -418,6 +418,15 @@
         "stopGeneration": "生成を停止",
         "steer": "介入",
         "steerGeneration": "今すぐ送信 — 現在の応答に割り込みます",
+        "steeringStatus": {
+            "queued": "受信済み · モデル送信待ち",
+            "delivered": "モデルに送信済み",
+            "dropped": "停止済み · モデル未送信",
+            "stoppedTitle": "生成を停止しました",
+            "stoppedUnprocessed_one": "{{count}} 件の介入メッセージがまだモデルに届いていません",
+            "stoppedUnprocessed_other": "{{count}} 件の介入メッセージがまだモデルに届いていません",
+            "sendNow": "モデルに送信"
+        },
         "compose": "作成",
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",

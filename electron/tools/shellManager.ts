@@ -11,6 +11,7 @@ import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
 import { secretsService } from '../services/secretsService';
 import { bindRunningCli, runningCliWrappers } from './runningCli';
+import { registerForegroundPromoter } from './foregroundTaskPromotion';
 
 let runningCliDirectory: string | null | undefined;
 export function getRunningCliDirectory(): string | null {
@@ -555,6 +556,7 @@ export type RunResult = {
 
 export type PromotedResult = {
     promoted: true;
+    promotedBySteer?: boolean;
     snapshot: BackgroundShellSnapshot;
 };
 
@@ -566,6 +568,8 @@ export interface RunCommandOptions {
     autoPromoteMs?: number;
     /** Thread that launched the command — propagated to the shell if it auto-promotes to background. */
     originThreadId?: string;
+    /** Top-level thread id for immediate background promotion when a mid-turn steering message arrives. */
+    steerThreadId?: string;
     /**
      * Abort = the caller is gone (generation stopped, or the run_script sandbox
      * that requested this command hit its timeout and was killed). Kills the
@@ -802,17 +806,18 @@ export async function runForegroundCommand(
     return new Promise<RunResult | PromotedResult>((resolve, reject) => {
         let settled = false;
         let exitGraceTimeout: NodeJS.Timeout | undefined;
-
+        let unregisterSteer: (() => void) | undefined;
         const cleanup = () => {
+            unregisterSteer?.();
+            unregisterSteer = undefined;
             activeForegroundProcesses.delete(child);
             clearInterval(stallCheck);
             abortSignal?.removeEventListener('abort', onAbort);
-            if (timeoutHandle) clearTimeout(timeoutHandle);
-            if (forceKillTimeout) clearTimeout(forceKillTimeout);
-            if (exitGraceTimeout) clearTimeout(exitGraceTimeout);
-            if (autoPromoteTimeout) clearTimeout(autoPromoteTimeout);
+            clearTimeout(timeoutHandle);
+            clearTimeout(forceKillTimeout);
+            clearTimeout(exitGraceTimeout);
+            clearTimeout(autoPromoteTimeout);
         };
-
         const doResolve = (code: number | null) => {
             if (settled) return;
             settled = true;
@@ -850,36 +855,48 @@ export async function runForegroundCommand(
             );
         };
 
+        const promoteToBackground = (bySteer: boolean): boolean => {
+            if (settled) return false;
+            // A kill is already in flight — let the exit path resolve; promoting
+            // a process we just signalled would resurrect it as "running".
+            if (aborted || timedOut || stalled) return false;
+            settled = true;
+            streamingStopped = true;
+
+            // Clean up foreground resources but do NOT kill the process
+            cleanup();
+
+            const accStdout = stdoutChunks.join('');
+            const accStderr = stderrChunks.join('');
+            const elapsed = performance.now() - start;
+            const remainingTimeout = options?.dropTimeoutOnPromote
+                ? undefined
+                : timeoutMs
+                  ? Math.max(0, timeoutMs - elapsed)
+                  : undefined;
+
+            console.log(
+                `[shellManager] ${bySteer ? 'Steer-promoting' : 'Auto-promoting'} command to background after ${Math.round(elapsed)}ms: ${command.substring(0, 100)}`
+            );
+
+            const snapshot = registerAsBackground(child, command, startWallTime, accStdout, accStderr, remainingTimeout, options?.originThreadId);
+            resolve({ promoted: true, promotedBySteer: bySteer, snapshot });
+            return true;
+        };
+
         // Auto-promotion: if the command runs longer than autoPromoteMs,
         // move it to a background shell instead of blocking the AI.
         const autoPromoteTimeout = options?.autoPromoteMs
             ? setTimeout(() => {
-                  if (settled) return;
-                  // A kill is already in flight — let the exit path resolve; promoting
-                  // a process we just signalled would resurrect it as "running".
-                  if (aborted || timedOut || stalled) return;
-                  settled = true;
-                  streamingStopped = true;
-
-                  // Clean up foreground resources but do NOT kill the process
-                  activeForegroundProcesses.delete(child);
-                  clearInterval(stallCheck);
-                  abortSignal?.removeEventListener('abort', onAbort);
-                  if (timeoutHandle) clearTimeout(timeoutHandle);
-                  if (forceKillTimeout) clearTimeout(forceKillTimeout);
-
-                  const accStdout = stdoutChunks.join('');
-                  const accStderr = stderrChunks.join('');
-                  const elapsed = performance.now() - start;
-                  const remainingTimeout = options.dropTimeoutOnPromote ? undefined : timeoutMs ? Math.max(0, timeoutMs - elapsed) : undefined;
-
-                  console.log(`[shellManager] Auto-promoting command to background after ${Math.round(elapsed)}ms: ${command.substring(0, 100)}`);
-
-                  const snapshot = registerAsBackground(child, command, startWallTime, accStdout, accStderr, remainingTimeout, options.originThreadId);
-                  resolve({ promoted: true, snapshot });
+                  promoteToBackground(false);
               }, options.autoPromoteMs)
             : undefined;
 
+        if (options?.steerThreadId) {
+            unregisterSteer = registerForegroundPromoter(options.steerThreadId, `Bash:${randomUUID()}`, reason =>
+                reason === 'steer' ? promoteToBackground(true) : false
+            );
+        }
         child.stdout?.on('data', chunk => {
             lastOutputTime = Date.now();
             const text = redactChunk(chunk);

@@ -15,6 +15,7 @@ import { cleanToolResult, redactToolResult } from './toolResultCleaner';
 import { adoptGoSecretRefs, restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
 import { getPersonalAgent } from '../personal/personalAgent';
+import { hasPendingSteer, STEER_SKIPPED_TOOL_OUTPUT } from './foregroundTaskPromotion';
 
 export interface ToolExecutionContext {
     threadId: string;
@@ -331,13 +332,29 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
 
         // Return a promise that handles the hooks
         const executeWithHooks = async (): Promise<unknown> => {
+            // If the user already sent a mid-turn steering message for this
+            // top-level thread, skip launching a new tool call (e.g. `alma lead wait`)
+            // so the step ends right away and the steer folds into the model.
+            const isSubagent = capturedContext.sessionId?.startsWith('subagent:') === true;
+            const abortSignal = (toolOptions as { abortSignal?: AbortSignal } | undefined)?.abortSignal;
+            if (
+                !capturedContext.rawToolResults &&
+                !isSubagent &&
+                toolName !== 'AttemptCompletion' &&
+                !abortSignal?.aborted &&
+                hasPendingSteer(capturedContext.threadId)
+            ) {
+                console.log(`[Steering] thread ${capturedContext.threadId}: skipping pending ${toolName} launch due to queued steering message`);
+                finishDiagnostic('blocked');
+                return STEER_SKIPPED_TOOL_OUTPUT;
+            }
+
             // Trigger tool.willExecute hook
             const { cancelled, output: willExecuteOutput } = await triggerWithCancel('tool.willExecute', {
                 tool: toolName,
                 args: toolInput as Record<string, unknown>,
                 context: capturedContext,
             });
-
             // Check if hook wants to cancel execution
             if (cancelled) {
                 throw new Error(`Tool execution cancelled by plugin hook: ${toolName}`);

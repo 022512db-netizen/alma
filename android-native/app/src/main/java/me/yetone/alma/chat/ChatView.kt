@@ -357,6 +357,7 @@ fun ChatView(
     val folds = remember(messages, model.isGenerating, personalChat) { if (personalChat) emptyMap() else TurnFold.turns(messages, model.isGenerating) }
     val recoveryRepeats = remember(messages) { RecoveryMessage.repeats(messages) }
     val compactions = remember(messages) { CompactionInline.place(messages) }
+    val steerStates = remember(messages, model.isGenerating) { SteeringDeliveryState.states(messages, model.isGenerating) }
     val stamps = remember(messages, personalChat) { if (personalChat) PersonalStamp.stamped(messages.filterNot { it.isSilentReply || it.isHiddenRepeat }) else emptySet() }
     val patDates = if (personalChat) me.yetone.alma.personal.PersonalPats.dates(model.threadId) else emptyList()
     val pats = remember(messages, patDates) { if (personalChat) me.yetone.alma.personal.PersonalPats.placed(messages, patDates) else null }
@@ -897,7 +898,7 @@ fun ChatView(
                                 .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
                                 .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
                         ) {
-                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
+                            MessageRow(m, false, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
                         }
                     }
                     item(TAIL_KEY) {
@@ -931,7 +932,7 @@ fun ChatView(
                                                 .replyFlash(flash?.takeIf { it.messageId == m.id }?.token)
                                                 .impactFrame(impact?.takeIf { it.messageId == m.id }?.token),
                                         ) {
-                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined)
+                                            MessageRow(m, m.id == lastId, model.isGenerating, stamped = m.id in stamps, pats = pats?.above?.get(m.id).orEmpty(), turnFold = folds[m.id].orEmpty(), recoveryRepeat = m.id in recoveryRepeats, compaction = compactions.byReply[m.id], compactionInlined = m.id in compactions.inlined, steerState = steerStates[m.id])
                                         }
                                     }
                                 }
@@ -952,6 +953,13 @@ fun ChatView(
                                         edit = if (unsent) ({ model.editUnsent() }) else null,
                                         delete = if (unsent) ({ model.discardUnsent() }) else null,
                                     ) { app.scope.launch { model.retryLast() } }
+                                }
+                                if (model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating) {
+                                    StoppedSteersRow(
+                                        count = model.stoppedUnprocessedSteerCount,
+                                        send = { app.scope.launch { model.regenerateFromEnd() } },
+                                        dismiss = { model.dismissStoppedSteerNotice() },
+                                    )
                                 }
                             }
                         }
@@ -1371,6 +1379,43 @@ fun ThinkingIndicator(modifier: Modifier = Modifier, retry: RetryStatus? = null)
             ThinkingOrb(16.dp)
             T("Thinking…", IosFont.subheadline.medium, Sys.secondaryLabel, Modifier.shimmer(true))
         }
+    }
+}
+
+@Composable
+fun StoppedSteersRow(count: Int, send: () -> Unit, dismiss: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = Theme.Spacing.gutter).fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp)).background(Theme.Surface.code).padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("exclamationmark.circle", tint = Theme.Personal.ochre)
+        val label = if (count == 1) {
+            "1 steering message had not reached the model"
+        } else {
+            "$count steering messages had not reached the model"
+        }
+        T(label, IosFont.subheadline, Sys.secondaryLabel, Modifier.weight(1f))
+        T(
+            "Send to model",
+            IosFont.subheadline.semibold,
+            Theme.accent,
+            Modifier.pressable {
+                Haptics.impact()
+                send()
+            },
+        )
+        Sym(
+            "xmark",
+            size = 13.dp,
+            tint = Theme.Text.secondary,
+            contentDescription = "Dismiss",
+            modifier = Modifier.pressable {
+                Haptics.selection()
+                dismiss()
+            },
+        )
     }
 }
 

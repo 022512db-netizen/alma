@@ -266,3 +266,42 @@ func TestTurnGuardReplyKeepsAgentResponse(t *testing.T) {
 		t.Fatalf("got %#v, want the agent's response", r)
 	}
 }
+
+func TestGuardSoftCancel(t *testing.T) {
+	var hardCancel, ignored atomic.Int32
+	g := NewTurnGuard(TurnHooks{
+		OnCancel:        func() { hardCancel.Add(1) },
+		OnCancelIgnored: func() { ignored.Add(1) },
+	}, 30*time.Millisecond)
+	if g.SoftCancel() {
+		t.Fatal("SoftCancel returned true with nothing in flight")
+	}
+
+	// Agent ignores cancel: SoftCancel sends session/cancel once, never fires
+	// OnCancel or OnCancelIgnored past grace, and deduplicates repeat calls.
+	b := newFakeAgent(false)
+	done := make(chan struct{})
+	go func() {
+		_, _ = g.Prompt(context.Background(), "s-soft", b.cancel, b.prompt)
+		close(done)
+	}()
+	eventually(t, g.HasInflight)
+	if !g.SoftCancel() {
+		t.Fatal("SoftCancel returned false while prompt was in flight")
+	}
+	if g.SoftCancel() {
+		t.Fatal("second SoftCancel for the same inflight prompt should be false")
+	}
+	time.Sleep(80 * time.Millisecond)
+	if hardCancel.Load() != 0 || ignored.Load() != 0 {
+		t.Fatalf("SoftCancel fired hardCancel=%d ignored=%d", hardCancel.Load(), ignored.Load())
+	}
+	b.mu.Lock()
+	cancels := append([]string{}, b.cancels...)
+	b.mu.Unlock()
+	if len(cancels) != 1 || cancels[0] != "s-soft" {
+		t.Fatalf("cancels = %v, want [s-soft]", cancels)
+	}
+	close(b.end)
+	<-done
+}

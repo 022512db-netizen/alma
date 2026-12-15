@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
@@ -39,6 +40,16 @@ type ACPHost interface {
 	// SetTimerReset binds the thread's inactivity-timer reset (nil unbinds).
 	SetTimerReset(threadID string, reset func())
 }
+// acpSteerCanceller is an optional capability on ACPHost (*acphost.Host) to
+// send a soft session/cancel for an in-flight ACP prompt when a mid-turn
+// steering message arrives.
+type acpSteerCanceller interface {
+	CancelForSteer(threadID string) bool
+}
+
+// acpSteerPoll is how often an ACP turn polls for a queued steering message
+// while its prompt is in flight.
+var acpSteerPoll = 250 * time.Millisecond
 
 // ACPBridge is the Node side of an ACP turn's continuation
 // (*nodebridge.Client).

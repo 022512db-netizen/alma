@@ -419,6 +419,15 @@
         "stopGeneration": "Остановить генерацию",
         "steer": "Направить",
         "steerGeneration": "Отправить сейчас — вмешаться в текущий ответ",
+        "steeringStatus": {
+            "queued": "Получено · ожидание модели",
+            "delivered": "Передано модели",
+            "dropped": "Остановлено · не передано модели",
+            "stoppedTitle": "Генерация остановлена",
+            "stoppedUnprocessed_one": "1 направляющее сообщение не дошло до модели",
+            "stoppedUnprocessed_other": "{{count}} направляющих сообщений не дошли до модели",
+            "sendNow": "Отправить модели"
+        },
         "compose": "Написать",
         "aiAvatarLabel": "A",
         "aiThinking": "Думает…",

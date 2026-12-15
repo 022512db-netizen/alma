@@ -682,6 +682,7 @@ func (t *turn) localEndState(req nodebridge.TurnEndStateRequest) *nodebridge.Tur
 		if t.r.SteerDrop != nil {
 			t.r.SteerDrop(t.p.ThreadID)
 		}
+		t.markSteeringDelivered(s.Steers)
 		out.FollowUpModel = modelString(t.p)
 	}
 	return out

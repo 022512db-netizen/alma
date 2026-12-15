@@ -2095,3 +2095,11 @@
 "Terminal Copy" = "终端复制";
 "Terminal Paste" = "终端粘贴";
 "Task View" = "任务视图";
+
+/* Steering delivery state & stopped unprocessed steers (Chat/MessageRow.swift, Chat/ChatView.swift) */
+"Received · waiting for model" = "已收到 · 等待送入模型";
+"Sent to model" = "已送入模型";
+"Stopped · not sent to model" = "已停止 · 未送入模型";
+"1 steering message had not reached the model" = "1 条中途补充消息尚未送入模型";
+"%lld steering messages had not reached the model" = "%lld 条中途补充消息尚未送入模型";
+"Send to model" = "发送给模型";

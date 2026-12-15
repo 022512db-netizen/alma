@@ -372,14 +372,11 @@ export const bashTool = tagNativeTool(
                     // deadline the caller chose and gets honoured in the foreground.
                     autoPromoteMs: explicitTimeout === undefined ? AUTO_PROMOTE_MS : undefined,
                     originThreadId: resumeThreadId,
+                    steerThreadId: resumeThreadId,
                     abortSignal,
-                    // Only the unbounded case can promote now, and the 120s it carries
-                    // is an implicit foreground deadline: a command that outlived it is
-                    // long-running by definition, so the deadline does not follow it
-                    // into the background.
-                    dropTimeoutOnPromote: true,
-                    // An explicit timeout already bounds the command; the 90s
-                    // no-output guard would undercut it and mislabel quiet work
+                    // Drop the implicit 120s foreground deadline when promoting an
+                    // unbounded command; an explicit timeout keeps its remaining budget.
+                    dropTimeoutOnPromote: explicitTimeout === undefined,
                     // (a solver, a sleep, a quiet build) as an interactive hang.
                     disableStallGuard: explicitTimeout !== undefined,
                 });
@@ -399,6 +396,15 @@ export const bashTool = tagNativeTool(
                 // (the process then exits later and fires a redundant "background task finished"
                 // system-note). The status/notice below make the not-done state unmissable.
                 if ('promoted' in result) {
+                    const notice = result.promotedBySteer
+                        ? `The user sent a new message while this command was running, so it was moved to the background to let you read and respond to the user now. ` +
+                          `It is STILL RUNNING (bash_id="${result.snapshot.id}") and has NOT finished — do NOT tell the user it completed. ` +
+                          `Read the user's new message first; if you need to stop this command call KillShell(shell_id="${result.snapshot.id}"), or call BashOutput(bash_id="${result.snapshot.id}") later to check its output.`
+                        : `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
+                          `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
+                          `Wait using BashOutput with bash_id="${result.snapshot.id}" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; ` +
+                          `only report completion once BashOutput shows the process has actually exited. ` +
+                          `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`;
                     return {
                         bash_id: result.snapshot.id,
                         command: result.snapshot.command,
@@ -407,12 +413,7 @@ export const bashTool = tagNativeTool(
                         startedAt: result.snapshot.startedAt,
                         status: 'running',
                         completed: false,
-                        notice:
-                            `This command was not given a \`timeout\`, exceeded ${Math.round(AUTO_PROMOTE_MS / 1000)}s, and was automatically moved to the background. ` +
-                            `It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. ` +
-                            `Wait using BashOutput with bash_id="${result.snapshot.id}" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; ` +
-                            `only report completion once BashOutput shows the process has actually exited. ` +
-                            `To block until it is done instead of polling, run a waiting command WITH an explicit \`timeout\` — an explicit timeout is honoured in the foreground and is not promoted.`,
+                        notice,
                     };
                 }
 

@@ -19,10 +19,10 @@ package threadshttp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
-
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
@@ -128,6 +128,7 @@ func steerMetadata(raw json.RawMessage) (*jsonx.Object, string) {
 	meta.Set("source", "app")
 	meta.Set("sentAtTimeZone", zone)
 	meta.Set("steering", true)
+	meta.Set("steeringState", "queued")
 	return meta, ""
 }
 
@@ -183,3 +184,57 @@ func steerParticipation(parts []any, meta *jsonx.Object) bool {
 // NormalizeReplyTo is normalizeReplyTo for a send's entry: nil when the
 // replyTo is dropped; why != "" when the excerpt is Node's.
 func NormalizeReplyTo(v any) (*jsonx.Object, string) { return normalizeReplyTo(v) }
+
+var errSteerStateUnchanged = errors.New("steering state unchanged")
+
+// MarkSteeringState sets metadata.steeringState ("delivered" or "dropped") on
+// the specified steering message IDs in threadID and broadcasts message_updated
+// for each updated row. Accepts raw UI IDs ("user-steer-...") or full storage
+// row IDs ("<threadID>--user-steer-..."). Returns the updated row IDs.
+func (s *Service) MarkSteeringState(
+	ctx context.Context,
+	threadID string,
+	ids []string,
+	state string,
+	push func(ctx context.Context, typ string, data any) error,
+) []string {
+	if threadID == "" || len(ids) == 0 || (state != "delivered" && state != "dropped") {
+		return nil
+	}
+	db, err := s.db()
+	if err != nil {
+		return nil
+	}
+	seen := make(map[string]bool, len(ids))
+	var updated []string
+	prefix := threadID + "--"
+	for _, rawID := range ids {
+		if rawID == "" {
+			continue
+		}
+		rowID := rawID
+		if !strings.HasPrefix(rowID, prefix) {
+			rowID = prefix + rawID
+		}
+		if seen[rowID] {
+			continue
+		}
+		seen[rowID] = true
+		out, _, missing, err := writeMessageMetadata(ctx, db, rowID, func(current any) (*jsonx.Object, error) {
+			if curObj, ok := jsonx.AsObject(current); ok && curObj.Val("steeringState") == state {
+				return nil, errSteerStateUnchanged
+			}
+			patch := jsonx.NewObject()
+			patch.Set("steeringState", state)
+			return patch, nil
+		}, false)
+		if err != nil || missing {
+			continue
+		}
+		updated = append(updated, rowID)
+		if push != nil && out != nil {
+			_ = push(ctx, "message_updated", out)
+		}
+	}
+	return updated
+}

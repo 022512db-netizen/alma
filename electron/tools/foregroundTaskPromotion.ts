@@ -35,11 +35,19 @@ type Promoter = (reason: PromotionReason) => boolean;
 const byThread = new Map<string, Map<string, Promoter>>();
 let steerPending: ((threadId: string) => boolean) | null = null;
 
+/** The synthetic tool result when a pending mid-turn steer skips launching a new tool call (steerfold.go steerSkippedToolOutput). */
+export const STEER_SKIPPED_TOOL_OUTPUT =
+    "Tool execution was skipped because the user sent a new steering message. Read the user's message first before deciding whether to run this tool.";
+
 /** Set by the APIServer: whether a steer is already queued for the thread. */
 export function setPendingSteerProbe(probe: ((threadId: string) => boolean) | null): void {
     steerPending = probe;
 }
 
+/** True when a mid-turn steering message is currently queued for `threadId`. */
+export function hasPendingSteer(threadId: string | undefined): boolean {
+    return Boolean(threadId && steerPending?.(threadId));
+}
 /** Promotes every foreground Task the thread's turn is waiting on; the ids promoted. */
 export function promoteForegroundTasks(threadId: string, reason: PromotionReason = 'steer'): string[] {
     const runs = byThread.get(threadId);
@@ -63,6 +71,35 @@ export function promoteForegroundTasks(threadId: string, reason: PromotionReason
         console.log(`[Task] ${cause} moved ${promoted.length} foreground task(s) to the background on thread ${threadId}: ${promoted.join(', ')}`);
     }
     return promoted;
+}
+
+/**
+ * Register a foreground wait (e.g. a running foreground Bash command) so a
+ * mid-turn steer promotes it to the background immediately. Returns an
+ * unregister callback.
+ */
+export function registerForegroundPromoter(
+    threadId: string | undefined,
+    id: string,
+    onPromote: (reason: PromotionReason) => boolean
+): () => void {
+    if (!threadId) return () => {};
+    let runs = byThread.get(threadId);
+    if (!runs) {
+        runs = new Map();
+        byThread.set(threadId, runs);
+    }
+    runs.set(id, onPromote);
+    if (steerPending?.(threadId)) {
+        queueMicrotask(() => promoteForegroundTasks(threadId, 'steer'));
+    }
+    return () => {
+        const current = byThread.get(threadId);
+        if (current?.get(id) === onPromote) {
+            current.delete(id);
+            if (current.size === 0) byThread.delete(threadId);
+        }
+    };
 }
 
 export type PromotableOutcome<T> = { promoted: false; value: T } | { promoted: true; timedOut?: true };

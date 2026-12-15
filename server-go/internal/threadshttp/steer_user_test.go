@@ -1,7 +1,9 @@
 package threadshttp
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -12,17 +14,17 @@ import (
 // reproduce falls back.
 func TestSteerMetadata(t *testing.T) {
 	for _, c := range []struct{ in, want, why string }{
-		{"", `{"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{"null", `{"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"sentAtTimeZone":"Asia/Shanghai","x":1}`, `{"sentAtTimeZone":"Asia/Shanghai","x":1,"source":"app","steering":true}`, ""},
-		{`{"source":"ios","sentAtTimeZone":""}`, `{"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"sentAtTimeZone":7}`, `{"sentAtTimeZone":"unknown","source":"app","steering":true}`, ""},
+		{"", `{"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{"null", `{"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"sentAtTimeZone":"Asia/Shanghai","x":1}`, `{"sentAtTimeZone":"Asia/Shanghai","x":1,"source":"app","steering":true,"steeringState":"queued"}`, ""},
+		{`{"source":"ios","sentAtTimeZone":""}`, `{"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"sentAtTimeZone":7}`, `{"sentAtTimeZone":"unknown","source":"app","steering":true,"steeringState":"queued"}`, ""},
 		{`{"replyTo":{"messageId":" m1 ","threadId":"t","role":"user","excerpt":"hi there","extra":1},"a":2}`,
-			`{"a":2,"replyTo":{"messageId":"m1","threadId":"t","role":"user","excerpt":"hi there"},"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"replyTo":{"messageId":"optimistic-1"},"a":2}`, `{"a":2,"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"replyTo":null}`, `{"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"replyTo":{"messageId":"m","role":"bot"}}`, `{"replyTo":{"messageId":"m","threadId":"","role":"assistant","excerpt":""},"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
-		{`{"replyTo":{"messageId":"m","excerpt":"# heading"}}`, `{"replyTo":{"messageId":"m","threadId":"","role":"assistant","excerpt":"heading"},"source":"app","sentAtTimeZone":"unknown","steering":true}`, ""},
+			`{"a":2,"replyTo":{"messageId":"m1","threadId":"t","role":"user","excerpt":"hi there"},"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"replyTo":{"messageId":"optimistic-1"},"a":2}`, `{"a":2,"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"replyTo":null}`, `{"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"replyTo":{"messageId":"m","role":"bot"}}`, `{"replyTo":{"messageId":"m","threadId":"","role":"assistant","excerpt":""},"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
+		{`{"replyTo":{"messageId":"m","excerpt":"# heading"}}`, `{"replyTo":{"messageId":"m","threadId":"","role":"assistant","excerpt":"heading"},"source":"app","sentAtTimeZone":"unknown","steering":true,"steeringState":"queued"}`, ""},
 		{`{"replyTo":{"messageId":"m","excerpt":"\ufffd"}}`, "", "replyTo excerpt"},
 		{`{"sentAtTimeZone":"US/Pacific"}`, "", "time zone"},
 		{`[1]`, "", "metadata"},
@@ -66,5 +68,38 @@ func TestSteerParticipation(t *testing.T) {
 		if got := steerParticipation(parts(c.parts), meta(c.meta)); got != c.want {
 			t.Errorf("%s %s: %v, want %v", c.parts, c.meta, got, c.want)
 		}
+	}
+}
+
+func TestMarkSteeringState(t *testing.T) {
+	db, _, svc := setupB26(t)
+	thread(t, db, "t1", "T1", `{"activePath":["t1--user-steer-1","t1--user-steer-2"]}`)
+	message(t, db, "t1--user-steer-1", "t1", "", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	message(t, db, "t1--user-steer-2", "t1", "", "2026-01-01T00:00:02.000Z", "2026-01-01T00:00:02.000Z")
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"steering":true}' WHERE id IN ('t1--user-steer-1','t1--user-steer-2')`)
+
+	var events []string
+	push := func(_ context.Context, typ string, data any) error {
+		events = append(events, typ+":"+string(jsonx.Marshal(data)))
+		return nil
+	}
+
+	updated := svc.MarkSteeringState(context.Background(), "t1", []string{"user-steer-1", "t1--user-steer-2"}, "delivered", push)
+	if len(updated) != 2 || len(events) != 2 {
+		t.Fatalf("updated=%v events=%d", updated, len(events))
+	}
+	if !strings.Contains(events[0], `"steeringState":"delivered"`) {
+		t.Fatalf("event 0 missing steeringState: %s", events[0])
+	}
+	// Idempotent: re-marking the same state does not re-broadcast.
+	if dup := svc.MarkSteeringState(context.Background(), "t1", []string{"user-steer-1"}, "delivered", push); len(dup) != 0 || len(events) != 2 {
+		t.Fatalf("duplicate mark produced updated=%v events=%d", dup, len(events))
+	}
+	// Updating to dropped overwrites steeringState and broadcasts.
+	if dropped := svc.MarkSteeringState(context.Background(), "t1", []string{"user-steer-2"}, "dropped", push); len(dropped) != 1 || len(events) != 3 {
+		t.Fatalf("dropped mark produced updated=%v events=%d", dropped, len(events))
+	}
+	if !strings.Contains(events[2], `"steeringState":"dropped"`) {
+		t.Fatalf("event 2 missing dropped state: %s", events[2])
 	}
 }

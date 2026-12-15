@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -48,4 +49,53 @@ func n1SteerSend(ts *threadState, typ string, opt *api.Message) {
 	opt.Metadata.Extra["steering"] = json.RawMessage("true")
 	ts.list.FollowEnd = true
 	ts.list.ScrollToEnd()
+}
+
+// n1SteerDeliveryState returns the UI delivery state for a steering user row:
+// "queued" (received by Alma, waiting to enter the model), "delivered" (folded
+// into the model or answered by a later turn), "dropped" (the turn was stopped
+// before this steer reached the model and no later reply has followed it yet),
+// or "" (not a steering row, or a legacy completed steer without state).
+func n1SteerDeliveryState(msgs []api.Message, i int, generating bool) string {
+	if i < 0 || i >= len(msgs) || !n1IsSteeringRow(&msgs[i]) {
+		return ""
+	}
+	if strings.HasPrefix(msgs[i].ID, "optimistic-") || msgMetaBool(&msgs[i], "personalBusy") {
+		return ""
+	}
+	var personalDispatch string
+	if msgMeta(&msgs[i], "personalDispatch", &personalDispatch) && personalDispatch != "" {
+		return ""
+	}
+	hasAssistantAfter := false
+	for j := i + 1; j < len(msgs); j++ {
+		if msgs[j].Role() == "assistant" {
+			hasAssistantAfter = true
+			break
+		}
+	}
+	var state string
+	msgMeta(&msgs[i], "steeringState", &state)
+	switch state {
+	case "delivered":
+		return "delivered"
+	case "dropped":
+		if hasAssistantAfter || generating {
+			return "delivered"
+		}
+		return "dropped"
+	case "queued":
+		if hasAssistantAfter {
+			return "delivered"
+		}
+		if generating {
+			return "queued"
+		}
+		return "dropped"
+	default:
+		if generating && !hasAssistantAfter {
+			return "queued"
+		}
+		return ""
+	}
 }

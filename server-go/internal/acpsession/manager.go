@@ -823,6 +823,26 @@ func (m *Manager) Get(threadID, providerID string) *Session {
 	defer m.mu.Unlock()
 	return m.sessions[SessionKey(threadID, providerID)]
 }
+// CancelForSteer sends a soft session/cancel to any active session for
+// threadID that has a prompt in flight, without disposing the agent if it
+// ignores cancellation.
+func (m *Manager) CancelForSteer(threadID string) bool {
+	m.mu.Lock()
+	var matches []*Session
+	for _, s := range m.sessions {
+		if s.Guard != nil && (s.ThreadID == threadID || s.AlmaThreadID == threadID || s.Config.RequestThreadID == threadID) {
+			matches = append(matches, s)
+		}
+	}
+	m.mu.Unlock()
+	cancelled := false
+	for _, s := range matches {
+		if s.Guard.SoftCancel() {
+			cancelled = true
+		}
+	}
+	return cancelled
+}
 
 // Has is hasSession.
 func (m *Manager) Has(threadID, providerID string) bool { return m.Get(threadID, providerID) != nil }

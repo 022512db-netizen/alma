@@ -4,8 +4,8 @@
  * stopped codex turn kept running for ~30 minutes. The guard sends
  * session/cancel on abort and reports an agent that ignores it.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate } from './acp-turn-guard';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
 
 function deferred<T = unknown>() {
     let resolve!: (v: T) => void;
@@ -216,6 +216,31 @@ describe('guardAcpModel', () => {
         expect(cancelAcpPrompt(model)).toBe(false);
         expect(cancelAcpPrompt(null)).toBe(false);
         expect(guardAcpModel({}, {})).toBe(false);
+    });
+});
+
+describe('softCancelAcpPrompt', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('sends session/cancel once without firing onCancel or arming onCancelIgnored', async () => {
+        const { model, prompts, cancel } = fakeModel();
+        const onCancel = vi.fn();
+        const onCancelIgnored = vi.fn();
+        guardAcpModel(model, { onCancel, onCancelIgnored }, { cancelGraceMs: 500 });
+
+        expect(softCancelAcpPrompt(model)).toBe(false);
+        await model.doStream({});
+        expect(softCancelAcpPrompt(model)).toBe(true);
+        // Duplicate soft-cancel on the same inflight prompt is a no-op.
+        expect(softCancelAcpPrompt(model)).toBe(false);
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledWith({ sessionId: 's1' });
+
+        vi.advanceTimersByTime(1000);
+        expect(onCancel).not.toHaveBeenCalled();
+        expect(onCancelIgnored).not.toHaveBeenCalled();
+        prompts[0].resolve({ stopReason: 'cancelled' });
     });
 });
 

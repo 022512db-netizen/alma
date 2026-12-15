@@ -1026,6 +1026,7 @@ struct ChatView: View {
         let folds = personalChat ? [:] : TurnFold.turns(walked, generating: model.isGenerating)
         let recoveryRepeats = RecoveryMessage.repeats(walked)
         let compactions = CompactionInline.place(walked)
+        let steerStates = SteeringDeliveryState.states(in: model.messages, generating: model.isGenerating)
         // A long thread is held a page at a time: the rail marks every
         // message sent on its path (ThreadModel.fetchTurns), not only those.
         let loadedMarks = personalChat ? [] : model.messages.filter { $0.role == .user && !$0.id.isEmpty }.map { TurnRailMark(id: $0.id, text: $0.plainText) }
@@ -1104,7 +1105,7 @@ struct ChatView: View {
                                 }
                                 ForEach(rows[historyStart..<split]) { r in
                                     let m = r.message
-                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
+                                    MessageRow(message: m, isLast: false, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id), steerState: steerStates[m.id])
                                         .equatable()
                                         .sendRippleRow()
                                         .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
@@ -1132,7 +1133,7 @@ struct ChatView: View {
                                     VStack(alignment: .leading, spacing: Theme.Spacing.messageGap) {
                                         ForEach(rows.suffix(from: min(split, rows.count))) { r in
                                             let m = r.message
-                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id))
+                                            MessageRow(message: m, isLast: m.id == lastId, generating: model.isGenerating, stamped: stamps.contains(m.id), pats: pats.lines(above: m.id), turnFold: folds[m.id] ?? [], recoveryRepeat: recoveryRepeats.contains(m.id), compaction: compactions.byReply[m.id], compactionInlined: compactions.inlined.contains(m.id), steerState: steerStates[m.id])
                                                 .equatable()
                                                 .sendRippleRow()
                                                 .environment(\.citeMark, markedRow == m.id ? citeMark : nil)
@@ -1160,6 +1161,13 @@ struct ChatView: View {
                                             ErrorRow(text: err,
                                                      edit: unsent ? { model.editUnsent() } : nil,
                                                      delete: unsent ? { model.discardUnsent() } : nil) { Task { await model.retryLast() } }
+                                        }
+                                        if model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating {
+                                            StoppedSteersRow(
+                                                count: model.stoppedUnprocessedSteerCount,
+                                                send: { Task { await model.regenerateFromEnd() } },
+                                                dismiss: { model.dismissStoppedSteerNotice() }
+                                            )
                                         }
                                     }
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
@@ -2076,6 +2084,51 @@ struct ThinkingIndicator: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Thinking")
         }
+    }
+}
+
+struct StoppedSteersRow: View {
+    let count: Int
+    let send: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "exclamationmark.circle")
+                .foregroundStyle(Theme.Personal.ochre)
+            Group {
+                if count == 1 {
+                    Text("1 steering message had not reached the model")
+                } else {
+                    Text("\(count) steering messages had not reached the model")
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Button {
+                Haptics.impact(.light)
+                send()
+            } label: {
+                Text("Send to model")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(.plain)
+            Button {
+                Haptics.selection()
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Text.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(12)
+        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.gutter)
     }
 }
 

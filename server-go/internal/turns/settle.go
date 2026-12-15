@@ -142,6 +142,7 @@ func (t *turn) settled(s *nodebridge.TurnSettle, resp *nodebridge.TurnEndStateRe
 		log.Printf("[Steering] thread %s: follow-up turn not sent from Go", threadID)
 		return
 	}
+	t.markSteeringDelivered(s.Steers)
 	log.Printf("[Steering] thread %s: follow-up turn started from Go (claim %s)", threadID, claim)
 }
 

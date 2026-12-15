@@ -419,6 +419,15 @@
         "stopGeneration": "Stop Generation",
         "steer": "Steer",
         "steerGeneration": "Send now — steers the current response",
+        "steeringStatus": {
+            "queued": "Received · waiting for model",
+            "delivered": "Sent to model",
+            "dropped": "Stopped · not sent to model",
+            "stoppedTitle": "Generation stopped",
+            "stoppedUnprocessed_one": "1 steering message had not reached the model",
+            "stoppedUnprocessed_other": "{{count}} steering messages had not reached the model",
+            "sendNow": "Send to model"
+        },
         "compose": "Compose",
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",

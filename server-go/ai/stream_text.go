@@ -93,6 +93,12 @@ type StreamTextOptions struct {
 	PrepareStep    PrepareStepFunc
 	RepairToolCall RepairToolCallFunc
 	Download       DownloadFunc
+	// DeferToolCalls, when set and returning skip=true for a tool call at
+	// model-call-end, skips executing that client tool call and emits a
+	// synthetic tool-result with output so tool-call/tool-result pairs stay
+	// balanced and StopWhen can end the step right away (e.g. pending mid-turn
+	// steering).
+	DeferToolCalls func(toolName string) (skip bool, output any)
 
 	IncludeRawChunks bool
 	Include          Include
@@ -789,6 +795,30 @@ func (r *StreamTextResult) streamStep(currentStep int, usage Usage) error {
 			toExecute = nil
 			if len(calls) == 0 || r.closed {
 				return
+			}
+			var runCalls []StreamPart
+			if r.opts.DeferToolCalls != nil {
+				for _, tc := range calls {
+					if skip, output := r.opts.DeferToolCalls(tc.ToolName); skip {
+						stepTransform(StreamPart{
+							Type:             "tool-result",
+							ToolCallID:       tc.ToolCallID,
+							ToolName:         tc.ToolName,
+							Input:            tc.Input,
+							Output:           output,
+							Dynamic:          tc.Dynamic,
+							Title:            tc.Title,
+							ProviderMetadata: tc.ProviderMetadata,
+							ToolMetadata:     tc.ToolMetadata,
+						})
+					} else {
+						runCalls = append(runCalls, tc)
+					}
+				}
+				if len(runCalls) == 0 {
+					return
+				}
+				calls = runCalls
 			}
 			results := make(chan []StreamPart, len(calls))
 			for _, tc := range calls {

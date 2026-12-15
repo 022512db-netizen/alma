@@ -82,6 +82,8 @@ final class ThreadModel {
     private(set) var loaded = false
     private(set) var loadError: String?
     private(set) var lastError: String?
+    /// Count of steering messages still queued when the last turn was stopped.
+    private(set) var stoppedUnprocessedSteerCount = 0
     /// Active upstream retry status (HTTP 499/5xx/429/network backoff); nil outside retries.
     private(set) var retryStatus: RetryStatus?
     /// Bumped once per applied delta batch; views observing it re-render cheaply.
@@ -820,6 +822,7 @@ final class ThreadModel {
         } else {
             flight.land()
         }
+        stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = nil
         pendingSend = nil
@@ -1105,11 +1108,11 @@ final class ThreadModel {
 
     func retry(assistantMessageId: String) async {
         guard let socket = self.socket else { return }
+        stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = nil
         try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId))
     }
-
     /// A new chat from this one up to `messageId`, opened over this one so
     /// Back returns here, as desktop's Branch does (Discord: Taichi94).
     /// A Branch on its way: a second tap waits for it instead of making a
@@ -1176,6 +1179,7 @@ final class ThreadModel {
     }
 
     func retryLast() async {
+        stoppedUnprocessedSteerCount = 0
         lastError = nil
         if let p = pendingSend {
             pendingSend = nil
@@ -1202,9 +1206,14 @@ final class ThreadModel {
     /// A new reply to the user message the thread ends on.
     func regenerateFromEnd() async {
         guard let socket = self.socket else { return }
+        stoppedUnprocessedSteerCount = 0
         isGenerating = true
         lastError = nil
         try? await socket.generate(.init(threadId: threadId, model: thread?.model ?? app.selectedModel, text: nil, regenerate: true))
+    }
+
+    func dismissStoppedSteerNotice() {
+        stoppedUnprocessedSteerCount = 0
     }
 
     // MARK: Versions
@@ -1504,6 +1513,7 @@ final class ThreadModel {
             let reason = e.data["reason"]?.string
             isGenerating = on
             if on {
+                stoppedUnprocessedSteerCount = 0
                 retryStatus = nil
                 noteStreamActivity()
             }
@@ -1653,6 +1663,8 @@ final class ThreadModel {
             if !queued.isEmpty { holdQueue = true }
         case "generation_stopped":
             retryStatus = nil
+            let dropped = e.data["unprocessedSteerCount"]?.int ?? 0
+            if dropped > 0 { stoppedUnprocessedSteerCount = dropped }
         case "generation_completed":
             retryStatus = nil
             if let id = e.data["assistantMessageId"]?.string { finalizeStreaming(id) }

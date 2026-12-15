@@ -275,6 +275,10 @@ export interface ChatMessageMetadata {
     // above it is still streaming until the server folds it in, so the list
     // must not treat this row as the live tail (src/lib/liveTail.ts).
     steering?: boolean;
+    // Delivery lifecycle of a steering message: 'delivered' once folded into
+    // the model / follow-up turn, 'dropped' if the turn was stopped before it
+    // reached the model. A JSON key: no migration.
+    steeringState?: 'queued' | 'delivered' | 'dropped';
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];

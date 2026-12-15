@@ -1047,24 +1047,31 @@ func bashNotifyWorker() {
 // ---------------------------------------------------------------------------
 // Foreground.
 
+// bashSteerPoll is how often a foreground Bash command checks for a queued
+// steering message (mirrors taskSteerPoll).
+var bashSteerPoll = 250 * time.Millisecond
+
+const bashOutputSteered = "The user sent a new message while you were waiting for this shell, so the wait ended early. The command is still running in the background. Read the user's new message and respond to it now; call BashOutput again later if you still need its output, or KillShell to stop it."
+
 type bashFgOpts struct {
 	timeout   time.Duration
-	explicit  bool // an explicit timeout: no stall guard, no promotion
+	explicit  bool // an explicit timeout: no stall guard, no time-based auto-promotion
 	command   string
 	threadID  string
 	notify    BashBridge
 	onStream  func(stream int, text string)
 	onPromote func() // the streamer stops before the shell is registered
+	steered   func() bool
 }
 
 type bashFgResult struct {
-	stdout, stderr string
-	exitCode       int
-	durationMs     float64
-	timedOut       bool
-	promoted       *bashShell
+	stdout, stderr  string
+	exitCode        int
+	durationMs      float64
+	timedOut        bool
+	promoted        *bashShell
+	promotedBySteer bool
 }
-
 // runBashForeground is runForegroundCommand.
 func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFgResult, error) {
 	var out, errs strings.Builder
@@ -1088,9 +1095,10 @@ func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFg
 
 	var timedOut, stalled, aborted bool
 	var forceKill, exitGrace <-chan time.Time
+	deadline := time.Now().Add(o.timeout)
 	timeoutT := time.NewTimer(o.timeout)
 	defer timeoutT.Stop()
-	var stallC, promoteC <-chan time.Time
+	var stallC, promoteC, steerC <-chan time.Time
 	if !o.explicit {
 		tick := time.NewTicker(bashStallCheck)
 		defer tick.Stop()
@@ -1099,11 +1107,38 @@ func runBashForeground(ctx context.Context, sp bashSpawn, o bashFgOpts) (*bashFg
 		defer pt.Stop()
 		promoteC = pt.C
 	}
+	if o.steered != nil {
+		st := time.NewTicker(bashSteerPoll)
+		defer st.Stop()
+		steerC = st.C
+	}
 	done := ctx.Done()
 	exited := p.exited
 	startKill := func() {
 		p.kill(syscall.SIGTERM)
 		forceKill = time.After(bashForceKill)
+	}
+	promoteToBg := func(desc string, bySteer bool) (*bashFgResult, bool) {
+		if aborted || timedOut || stalled {
+			return nil, false
+		}
+		p.mu.Lock()
+		if p.closedFlag {
+			p.mu.Unlock()
+			return nil, false
+		}
+		streaming = false
+		var bgTimeout time.Duration
+		if bySteer && o.explicit {
+			if rem := time.Until(deadline); rem > 0 {
+				bgTimeout = rem
+			}
+		}
+		s := newBashShell(p, o.command, desc, o.threadID, o.notify, out.String(), errs.String(), bgTimeout)
+		p.onData = s.append
+		p.onClose = s.finalize
+		p.mu.Unlock()
+		return &bashFgResult{promoted: s, promotedBySteer: bySteer}, true
 	}
 loop:
 	for {
@@ -1135,21 +1170,18 @@ loop:
 			p.kill(syscall.SIGKILL)
 		case <-promoteC:
 			promoteC = nil
-			if aborted || timedOut || stalled {
-				continue
-			}
-			p.mu.Lock()
-			if p.closedFlag {
-				p.mu.Unlock()
-				continue
-			}
-			streaming = false
 			desc := "[auto-promoted to background after " + jsjson.FormatNumber(jsRound(time.Since(p.start).Seconds())) + "s]"
-			s := newBashShell(p, o.command, desc, o.threadID, o.notify, out.String(), errs.String(), 0)
-			p.onData = s.append
-			p.onClose = s.finalize
-			p.mu.Unlock()
-			return &bashFgResult{promoted: s}, nil
+			if res, ok := promoteToBg(desc, false); ok {
+				return res, nil
+			}
+		case <-steerC:
+			if !o.steered() {
+				continue
+			}
+			desc := "[moved to background on user steer after " + jsjson.FormatNumber(jsRound(time.Since(p.start).Seconds())) + "s]"
+			if res, ok := promoteToBg(desc, true); ok {
+				return res, nil
+			}
 		}
 	}
 	p.mu.Lock()
@@ -1423,9 +1455,15 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		defer cancel()
 		_, _ = b.TurnBash(c, nodebridge.TurnBashRequest{Op: "stream", TurnID: t.p.TurnID, ToolCallID: toolCallID, Stdout: stdout, Stderr: stderr})
 	})
+	var fgSteered func() bool
+	if t.bashCtx == nil && !(t.nodeLess() && t.r.BgShells == nil) {
+		if sp := t.steerPending(); sp != nil {
+			fgSteered = func() bool { return !t.isAborted() && sp() }
+		}
+	}
 	res, err := runBashForeground(ctx, spawn(effective, extra), bashFgOpts{
 		timeout: time.Duration(timeout) * time.Millisecond, explicit: explicit > 0, command: effective, threadID: threadID, notify: b,
-		onStream: streamer.push,
+		onStream: streamer.push, steered: fgSteered,
 	})
 	streamer.close()
 	if err != nil {
@@ -1433,13 +1471,17 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	}
 	defer t.bashEnd(ctx, b, toolCallID)
 	if s := res.promoted; s != nil {
+		if res.promotedBySteer {
+			return bashBackgroundResult(s, "The user sent a new message while this command was running, so it was moved to the background to let you read and respond to the user now. "+
+				`It is STILL RUNNING (bash_id="`+s.id+`") and has NOT finished — do NOT tell the user it completed. `+
+				`Read the user's new message first; if you need to stop this command call KillShell(shell_id="`+s.id+`"), or call BashOutput(bash_id="`+s.id+`") later to check its output.`), nil
+		}
 		return bashBackgroundResult(s, "This command was not given a `timeout`, exceeded "+strconv.Itoa(bashAutoPromoteMs/1000)+"s, and was automatically moved to the background. "+
 			"It is STILL RUNNING and has NOT finished — do NOT tell the user it completed. "+
 			`Wait using BashOutput with bash_id="`+s.id+`" (default bounded blocking read, not rapid polling or TaskOutput) to read its output and confirm it has exited; `+
 			"only report completion once BashOutput shows the process has actually exited. "+
 			"To block until it is done instead of polling, run a waiting command WITH an explicit `timeout` — an explicit timeout is honoured in the foreground and is not promoted."), nil
 	}
-	// No PR detection in a remote workspace: gh would run locally against a local cwd.
 	if remote == nil && res.exitCode == 0 && prURLRe.MatchString(res.stdout+"\n"+res.stderr) {
 		req := nodebridge.TurnBashRequest{Op: "pr", Stdout: res.stdout, Stderr: res.stderr, Cwd: root, ThreadID: envThread}
 		if h := t.r.BashPR; h != nil {
@@ -1494,20 +1536,30 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 	if ctx.Err() != nil {
 		return nil, &nativeToolError{Msg: "This operation was aborted"}
 	}
+	steeredCut := false
 	if wait > 0 {
 		s.mu.Lock()
 		finished := s.finished
 		s.mu.Unlock()
 		if !finished {
-			timer := time.NewTimer(time.Duration(wait) * time.Millisecond)
-			select {
-			case <-s.done:
-			case <-timer.C:
-			case <-ctx.Done():
-				timer.Stop()
+			var waitSteered func() bool
+			if t.bashCtx == nil {
+				if sp := t.steerPending(); sp != nil {
+					waitSteered = func() bool { return !t.isAborted() && sp() }
+				}
+			}
+			steeredCut = waitUnlessSteered(ctx, waitSteered, func(c context.Context) {
+				timer := time.NewTimer(time.Duration(wait) * time.Millisecond)
+				defer timer.Stop()
+				select {
+				case <-s.done:
+				case <-timer.C:
+				case <-c.Done():
+				}
+			})
+			if ctx.Err() != nil {
 				return nil, &nativeToolError{Msg: "This operation was aborted"}
 			}
-			timer.Stop()
 		}
 	}
 	snap := s.snapshot()
@@ -1571,9 +1623,12 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 		o.Set("finishedAt", nil)
 	}
 	o.Set("timedOut", snap.timedOut)
+	if steeredCut && snap.running {
+		o.Set("steered", true)
+		o.Set("notice", bashOutputSteered)
+	}
 	return o, nil
 }
-
 // nativeKillShell is killShell.ts execute (shellManager.ts killShell).
 func nativeKillShell(in *jsjson.Object) (any, error) {
 	id := in.GetString("shell_id")

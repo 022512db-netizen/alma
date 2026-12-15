@@ -108,11 +108,18 @@ func (a *App) handleEvent(ev api.Event) {
 			a.w8OnCompleted(ev) // w8_shell.go: UnreadThreadsContext
 			// gb1_analytics.go: the analytics event
 			a.gb1GenCompleted(ev)
+		} else {
+			var d struct {
+				UnprocessedSteerCount int `json:"unprocessedSteerCount"`
+			}
+			_ = json.Unmarshal(ev.Data, &d)
+			if d.UnprocessedSteerCount > 0 && id == a.current {
+				a.n1NotifyStoppedUnprocessedSteers(id, d.UnprocessedSteerCount)
+			}
 		}
 		if ts := a.states[id]; ts != nil {
 			a.finalizeThreadAccs(ts, false)
 		}
-
 	case "generation_error", "error":
 		var d struct {
 			ThreadID string `json:"threadId"`

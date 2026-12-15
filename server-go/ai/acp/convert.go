@@ -34,16 +34,21 @@ func extractBase64Data(data string) string {
 
 // ConvertMessagesToACP is convertAiSdkMessagesToAcp: the prompt as ACP
 // content blocks. A session that already holds the history (not fresh) gets
-// only the last user message. ACP blocks have no role, so text is prefixed
-// with it ("System: ", "Assistant: ", "Result: "), on the first block of a
-// message only.
+// only the trailing user turn (one user message, or all consecutive trailing
+// user messages when multiple steers were folded together). ACP blocks have
+// no role, so text is prefixed with it ("System: ", "Assistant: ", "Result: "),
+// on the first block of a message only.
 func ConvertMessagesToACP(prompt provider.Prompt, isFreshSession bool) []any {
 	messages := []provider.Message(prompt)
 	if !isFreshSession {
 		var last []provider.Message
 		for i := len(prompt) - 1; i >= 0; i-- {
 			if prompt[i].Role == provider.RoleUser {
-				last = []provider.Message{prompt[i]}
+				start := i
+				for start > 0 && prompt[start-1].Role == provider.RoleUser {
+					start--
+				}
+				last = append([]provider.Message{}, prompt[start:i+1]...)
 				break
 			}
 		}

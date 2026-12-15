@@ -5,6 +5,11 @@ import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead, readGo
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
 import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
+import { runPromotable } from './foregroundTaskPromotion';
+import { toolHooksContext } from './toolHooks';
+
+export const BASH_OUTPUT_STEERED_MESSAGE =
+    "The user sent a new message while you were waiting for this shell, so the wait ended early. The command is still running in the background. Read the user's new message and respond to it now; call BashOutput again later if you still need its output, or KillShell to stop it.";
 
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
@@ -34,6 +39,8 @@ const bashOutputSchema = z.object({
     startedAt: z.string(),
     finishedAt: z.string().nullable(),
     timedOut: z.boolean(),
+    steered: z.boolean().optional(),
+    notice: z.string().optional(),
 });
 
 const applyFilter = (text: string, filter?: string): string => {
@@ -68,13 +75,31 @@ export const bashOutputTool = tagNativeTool(
             'Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.',
         inputSchema: zodSchema(bashOutputInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
-        execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, { abortSignal }) => {
+        execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, options) => {
+            const abortSignal = options?.abortSignal;
             const wait = block ? timeout : 0;
+            let steered = false;
             // A shell a Go turn started lives in the Go server: a Node turn (the
             // background resume above all) reads it there rather than telling the
             // model its finished task does not exist — which made it run the
             // whole command again (X: @JonahFu). Go records the read watermark.
-            const snapshot = (await waitForShellSnapshot(bash_id, wait, abortSignal)) ?? (await readGoShell(bash_id, wait, abortSignal));
+            const readNow = (w: number) => waitForShellSnapshot(bash_id, w, abortSignal).then(s => s ?? readGoShell(bash_id, w, abortSignal));
+            let snapshot;
+            if (wait > 0) {
+                const hooks = toolHooksContext.getContext();
+                const nested = hooks?.sessionId?.startsWith('subagent:') === true;
+                const threadId = nested ? undefined : hooks?.threadId;
+                const callId = (options as { toolCallId?: string } | undefined)?.toolCallId ?? '';
+                const outcome = await runPromotable(threadId, `BashOutput:${bash_id}:${callId}`, readNow(wait), () => true);
+                if (outcome.promoted) {
+                    steered = true;
+                    snapshot = await readNow(0);
+                } else {
+                    snapshot = outcome.value;
+                }
+            } else {
+                snapshot = await readNow(0);
+            }
             if (!snapshot) {
                 // Give a helpful hint for long-running commands that were auto-backgrounded
                 const shells = listBackgroundShells();
@@ -112,6 +137,7 @@ export const bashOutputTool = tagNativeTool(
                 startedAt: snapshot.startedAt,
                 finishedAt: snapshot.finishedAt ?? null,
                 timedOut: snapshot.timedOut,
+                ...(steered && snapshot.running ? { steered: true, notice: BASH_OUTPUT_STEERED_MESSAGE } : {}),
             };
         },
     }),

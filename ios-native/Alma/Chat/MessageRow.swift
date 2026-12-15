@@ -21,6 +21,8 @@ struct MessageRow: View, Equatable {
     /// or, on the indicator, that its reply draws it (CompactionInline).
     var compaction: ChatMessage?
     var compactionInlined = false
+    /// Delivery state of a steering user message (queued / delivered / dropped).
+    var steerState: SteeringDeliveryState? = nil
 
     var body: some View {
         if message.isSilentReply(streaming: isLast && generating && !message.isPostedWhole) || message.isHiddenRepeat {
@@ -60,10 +62,8 @@ struct MessageRow: View, Equatable {
             if compactionInlined { EmptyView() } else { CompactionRow(message: message) }
         } else {
             switch message.role {
-            case .user: UserRow(message: message, generating: generating, turnFold: turnFold)
+            case .user: UserRow(message: message, generating: generating, turnFold: turnFold, steerState: steerState)
             // A message the Mac posts whole (a side reply sent while she is
-            // busy, a result) is never the one being written, even when it
-            // lands last in a turn that is still going.
             case .assistant: AssistantRow(message: message, streaming: isLast && generating && !message.isPostedWhole, generating: generating, compaction: compaction)
             case .system: EmptyView()
             }
@@ -301,10 +301,83 @@ private struct CompactionSummarySheet: View {
     }
 }
 
+enum SteeringDeliveryState: Equatable {
+    case queued
+    case delivered
+    case dropped
+
+    static func resolve(message: ChatMessage, hasAssistantAfter: Bool, generating: Bool) -> SteeringDeliveryState? {
+        guard message.role == .user, !message.isOptimistic,
+              message.metadata.raw["steering"]?.bool == true,
+              message.metadata.raw["personalBusy"]?.bool != true,
+              message.metadata.raw["personalDispatch"] == nil else { return nil }
+        switch message.metadata.raw["steeringState"]?.string {
+        case "delivered":
+            return .delivered
+        case "dropped":
+            return (hasAssistantAfter || generating) ? .delivered : .dropped
+        case "queued":
+            if hasAssistantAfter { return .delivered }
+            return generating ? .queued : .dropped
+        default:
+            return (generating && !hasAssistantAfter) ? .queued : nil
+        }
+    }
+
+    static func states(in messages: [ChatMessage], generating: Bool) -> [String: SteeringDeliveryState] {
+        var out: [String: SteeringDeliveryState] = [:]
+        var hasAssistantAfter = false
+        for m in messages.reversed() {
+            if m.role == .assistant {
+                hasAssistantAfter = true
+                continue
+            }
+            if let s = resolve(message: m, hasAssistantAfter: hasAssistantAfter, generating: generating) {
+                out[m.id] = s
+            }
+        }
+        return out
+    }
+}
+
+private struct SteerDeliveryBadge: View {
+    let state: SteeringDeliveryState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            switch state {
+            case .queued:
+                Circle()
+                    .fill(Theme.Text.tertiary)
+                    .frame(width: 5, height: 5)
+                Text("Received · waiting for model")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Text.secondary)
+            case .delivered:
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.Text.tertiary)
+                Text("Sent to model")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Text.tertiary)
+            case .dropped:
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.Personal.ochre)
+                Text("Stopped · not sent to model")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.Personal.ochre)
+            }
+        }
+        .padding(.trailing, 4)
+    }
+}
+
 private struct UserRow: View {
     let message: ChatMessage
     let generating: Bool
     let turnFold: [TurnFold.Segment]
+    let steerState: SteeringDeliveryState?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.personalChat) private var personal
     @State private var selecting = false
@@ -386,6 +459,9 @@ private struct UserRow: View {
                         // Hidden while the composer's words fly into it.
                         .sendFlightTarget(message.sendKey)
                         .sendRippleLeaf(selectable: true)
+                }
+                if let steerState {
+                    SteerDeliveryBadge(state: steerState)
                 }
                 ReactionChips(message: message, alignment: .trailing)
                 if (message.metadata.versionCount ?? 1) > 1 {

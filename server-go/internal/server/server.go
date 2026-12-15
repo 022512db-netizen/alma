@@ -1091,11 +1091,19 @@ func New(cfg Config) *Server {
 			return out
 		}
 		s.Threads.SteerSave = ths.SaveSteerUser                         // G4b: a steer's row
+		markSteer := func(ctx context.Context, threadID string, ids []string, state string) []string {
+			push := func(ctx context.Context, typ string, data any) error {
+				return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+			}
+			return ths.MarkSteeringState(ctx, threadID, ids, state, push)
+		}
+		s.Threads.MarkSteeringState = markSteer
 		s.Threads.BusyFork = s.personalBusyFork(ths, s.personalAgentOf) // G249: g249_personalbusy.go
 		if tr, ok := s.Threads.Turns.(*turns.Runner); ok && tr != nil {
 			tr.TurnRows = ths // G7 (d) step 2: the assistant row's first/stopped ops
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
 			tr.BroadcastRow = ths.TurnAssistantForBroadcast
+			tr.MarkSteeringState = markSteer
 			// G7 (d) step 4 part 2: a Node-less turn's side-channel tool
 			// results (Go's ACP host; Node's when Node owns the agents).
 			tr.SideChannel = func(id string) (any, bool, bool) {

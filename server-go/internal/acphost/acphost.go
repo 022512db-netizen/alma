@@ -355,6 +355,15 @@ func (h *Host) TakeDenial(threadID string) bool {
 
 // ClearDenial forgets the thread's denied state (the turn ended).
 func (h *Host) ClearDenial(threadID string) { h.TakeDenial(threadID) }
+// CancelForSteer sends a soft ACP session/cancel for the thread's in-flight
+// prompt so a mid-turn steering message can be folded without waiting for a
+// long agent run to finish.
+func (h *Host) CancelForSteer(threadID string) bool {
+	if h == nil || h.mgr == nil {
+		return false
+	}
+	return h.mgr.CancelForSteer(threadID)
+}
 
 // SetTimerReset is generationTimerResetRefs: a permission denial resets the
 // turn's inactivity timer (nil unbinds).

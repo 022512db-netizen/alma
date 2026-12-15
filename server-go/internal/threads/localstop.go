@@ -52,6 +52,7 @@ func (s *Service) serveStopLocal(st *clientState, threadID, turnID string, relea
 	// closeGenerationContext: pendingSteeringMessages.delete and
 	// activeGenerations.delete (the registry's entry; an attached Node's
 	// mirror hears of it through publishGen).
+	pendingSteers := s.ctl.Gen.Steers(threadID)
 	s.ctl.Gen.SteerDelete(threadID)
 	if _, ok := s.ctl.Gen.EndGoTurn(threadID, turnID); !ok {
 		log.Printf("[genctl] thread %s: registry no longer names Node-less turn %s at its stop", threadID, turnID)
@@ -65,8 +66,15 @@ func (s *Service) serveStopLocal(st *clientState, threadID, turnID string, relea
 	if err := s.Broadcast(ctx, "thread_generating", map[string]any{"id": threadID, "isGenerating": false}, nil); err != nil {
 		log.Printf("[genctl] thread %s: thread_generating: %v", threadID, err)
 	}
-	if err := s.Broadcast(ctx, "generation_stopped", map[string]any{"threadId": threadID}, nil); err != nil {
+	stoppedData := map[string]any{"threadId": threadID}
+	if len(pendingSteers) > 0 {
+		stoppedData["unprocessedSteerCount"] = len(pendingSteers)
+	}
+	if err := s.Broadcast(ctx, "generation_stopped", stoppedData, nil); err != nil {
 		log.Printf("[genctl] thread %s: generation_stopped: %v", threadID, err)
+	}
+	if len(pendingSteers) > 0 && s.MarkSteeringState != nil {
+		s.MarkSteeringState(ctx, threadID, pendingSteers, "dropped")
 	}
 	if st != nil && !s.local() {
 		// An attached Node handles the frames the client sent after the

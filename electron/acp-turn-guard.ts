@@ -61,6 +61,7 @@ interface InflightPrompt {
     connection: AcpConnectionLike;
     sessionId: string | null | undefined;
     settled: boolean;
+    steerCancelled?: boolean;
     detachAbort?: () => void;
     /** Where this prompt's usage goes (null: no doStream asked for it). */
     usageSlot: UsageSlot | null;
@@ -151,6 +152,27 @@ export function cancelAcpPrompt(model: unknown): boolean {
             }
         }, graceMs);
         timer.unref?.();
+    }
+    return true;
+}
+
+/**
+ * Soft ACP `session/cancel` triggered by a mid-turn steering message: sends
+ * `session/cancel` once without firing `onCancel` or arming `onCancelIgnored`,
+ * so cooperative agents yield promptly while agents that ignore cancel finish
+ * normally without being killed.
+ */
+export function softCancelAcpPrompt(model: unknown): boolean {
+    const s = stateOf(model);
+    const inflight = s?.inflight;
+    if (!s || !inflight || inflight.settled || inflight.steerCancelled) return false;
+    if (!inflight.sessionId || typeof inflight.connection.cancel !== 'function') return false;
+    inflight.steerCancelled = true;
+    s.hooks.log?.(`[ACP] Steer → session/cancel ${inflight.sessionId}`);
+    try {
+        void Promise.resolve(inflight.connection.cancel({ sessionId: inflight.sessionId })).catch(() => {});
+    } catch {
+        // Ignore transport errors; prompt resolves or finishes normally.
     }
     return true;
 }

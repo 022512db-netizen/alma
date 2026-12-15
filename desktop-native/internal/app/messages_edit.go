@@ -90,9 +90,60 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 				}
 				a.messageMenu(c, p, ts, m, more)
 			})
+			a.n1SteerStatusBadge(c, p, n1SteerDeliveryState(msgs, i, a.generating[ts.id]))
 			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
 		})
 	})
+}
+
+// n1SteerStatusBadge renders the restrained delivery indicator for a steering
+// message (queued / delivered / dropped) without requiring hover.
+func (a *App) n1SteerStatusBadge(c *ui.Context, p *theme.Palette, state string) {
+	if state == "" {
+		return
+	}
+	switch state {
+	case "queued":
+		ui.Row(c).Height(iconBtn).Padding(0, 3.25).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(5, 5).Radius(999).Background(p.MutedForeground.Alpha(.55))
+			ui.MarkBlock(ui.Text(c, i18n.T("chat.steeringStatus.queued", "Received · waiting for model")).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.82)).Unselectable(), true)
+		})
+	case "delivered":
+		ui.Row(c).Height(iconBtn).Padding(0, 3.25).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, luCheck).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(.62))
+			ui.MarkBlock(ui.Text(c, i18n.T("chat.steeringStatus.delivered", "Sent to model")).FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.68)).Unselectable(), true)
+		})
+	case "dropped":
+		col := ui.Hex("#b88a5a")
+		if p.Dark {
+			col = ui.Hex("#cba887")
+		}
+		ui.Row(c).Height(iconBtn).Padding(0, 3.25).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, luCircleAlert).Size(9.5, 9.5).TextColor(col.Alpha(.9))
+			ui.MarkBlock(ui.Text(c, i18n.T("chat.steeringStatus.dropped", "Stopped · not sent to model")).FontSize(11).LineHeight(1.4).TextColor(col).Unselectable(), true)
+		})
+	}
+}
+
+// n1NotifyStoppedUnprocessedSteers alerts the user when Stop cut a turn that
+// still had steering messages waiting in the queue, with a one-click action to
+// send them to the model right away.
+func (a *App) n1NotifyStoppedUnprocessedSteers(threadID string, count int) {
+	if count <= 0 || threadID == "" {
+		return
+	}
+	title := i18n.T("chat.steeringStatus.stoppedTitle", "Generation stopped")
+	desc := msgPlural("chat.steeringStatus.stoppedUnprocessed",
+		"1 steering message had not reached the model",
+		"{{count}} steering messages had not reached the model",
+		count)
+	it := a.c2PushKeyedToast("steer-stopped:"+threadID, toastPlain, title, desc)
+	it.left = 8 * time.Second
+	it.c2Close = true
+	it.action = i18n.T("chat.steeringStatus.sendNow", "Send to model")
+	it.onAction = func() {
+		a.w4Regenerate(threadID, "")
+	}
 }
 
 // msgRegenerateEnd answers the thread's last user message again
