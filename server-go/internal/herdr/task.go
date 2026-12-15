@@ -703,32 +703,41 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 	}
 }
 
-// withSkipPermissions is args with the flag Settings → General's "Start
-// Claude Code and Codex without permission prompts"
-// (general.herdrSkipPermissions) adds. Desktop's own new tabs had it, but an
-// agent the server starts (a legion or swarm member, a lead's worker,
-// `alma herdr new`) went without and stopped at its first approval
-// (Discord: 毛丁). Args that already say how to ask are left as they are:
-// codex refuses its bypass flag beside --full-auto, -a or -s.
+// withSkipPermissions is args with the bypass flag Settings → General's "Start
+// coding agents without permission prompts" (general.herdrSkipPermissions)
+// adds. Args that already set an explicit permission/approval/sandbox flag are
+// left as they are (e.g. codex refuses its bypass flag beside --full-auto, -a
+// or -s).
 func withSkipPermissions(agent string, args []string) []string {
-	var flag string
-	var asks []string
+	var flags []string
 	switch agent {
 	case "claude":
-		flag, asks = "--dangerously-skip-permissions", []string{"--dangerously-skip-permissions", "--permission-mode"}
+		flags = []string{"--dangerously-skip-permissions"}
 	case "codex":
-		flag, asks = "--dangerously-bypass-approvals-and-sandbox", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "-a", "--ask-for-approval", "-s", "--sandbox"}
+		flags = []string{"--dangerously-bypass-approvals-and-sandbox"}
+	case "agy":
+		flags = []string{"--dangerously-skip-permissions"}
+	case "omp":
+		flags = []string{"--auto-approve"}
+	case "pi":
+		flags = []string{"--approve"}
+	case "opencode":
+		flags = []string{"--auto"}
+	case "grok":
+		flags = []string{"--always-approve"}
+	case "devin":
+		flags = []string{"--permission-mode", "dangerous"}
+	case "amp":
+		flags = []string{"--dangerously-allow-all"}
+	case "gemini":
+		flags = []string{"--yolo"}
 	default:
 		return args
 	}
-	for _, a := range args {
-		for _, k := range asks {
-			if a == k || strings.HasPrefix(a, k+"=") {
-				return args
-			}
-		}
+	if HasExplicitPermissionFlag(agent, args) {
+		return args
 	}
-	return append([]string{flag}, args...)
+	return append(flags, args...)
 }
 
 // startAgent opens an agent in a fresh pane with args; the name herdr knows

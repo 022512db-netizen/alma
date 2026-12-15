@@ -74,9 +74,13 @@ fun HerdrPane.commandOpensScreen(message: String): Boolean {
  *  has no resume the computer can run). */
 val HerdrPane.canRestart: Boolean get() = hasChat && agent != null && agent != "agy" && agent != "opencode" && agent != "grok"
 
-/** Whether this pane's agent supports per-pane permission levels (Claude Code or Codex). */
+private val PERMISSION_MODE_AGENTS = setOf(
+    "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
+)
+
+/** Whether this pane's agent supports per-pane permission levels. */
 val HerdrPane.supportsPermissionMode: Boolean
-    get() = (agent ?: if (sleeping) sessionAgent else null).let { it == "claude" || it == "codex" }
+    get() = (agent ?: if (sleeping) sessionAgent else null) in PERMISSION_MODE_AGENTS
 
 /** Whether the user can change this pane's permission level right now. */
 val HerdrPane.canSetPermission: Boolean
@@ -99,6 +103,7 @@ val HerdrPane.agentName: String
         "grok" -> "Grok"
         "devin" -> "Devin"
         "agy" -> "Antigravity"
+        "gemini" -> "Gemini"
         null -> "the agent"
         else -> capitalized(a)
     }

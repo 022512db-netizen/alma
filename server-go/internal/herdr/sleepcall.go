@@ -210,7 +210,8 @@ func (c *SleepCalls) wake(paneID string) error {
 		agent := jsonx.ToString(e.Val("agent"))
 		c.logf("[herdr] waking %s: %s %s", paneID, agent, session)
 		cwd, _ := e.Val("cwd").(string)
-		launch := PaneLaunch{Agent: agent, Session: session, Flags: stringsIn(e.Val("args")), Cwd: cwd}
+		pm, _ := e.Val("permission_mode").(string)
+		launch := PaneLaunch{Agent: agent, Session: session, Flags: stringsIn(e.Val("args")), Cwd: cwd, PermissionMode: ParsePermissionMode(pm)}
 		if _, err := StartSession(c.callDirect, c.pause, c.randHex, paneID, launch); err != nil {
 			return err
 		}
@@ -295,6 +296,7 @@ type PaneLaunch struct {
 	Agent, Session string
 	Flags          []string
 	Cwd            string // "" for none
+	PermissionMode string // "" for none
 }
 
 func stringsIn(v any) []string {
@@ -342,6 +344,9 @@ func StartSession(call func(method string, params any, timeout time.Duration) (a
 	}
 	name := launch.Agent + "-" + randHex()
 	start := obj("name", name, "kind", launch.Agent, "pane_id", paneID, "args", strs(resumeArgs(launch.Agent, launch.Flags, launch.Session)), "timeout_ms", float64(startTimeoutMS))
+	if launch.PermissionMode != "" {
+		start.Set("permission_mode", launch.PermissionMode)
+	}
 	for attempt := 1; ; attempt++ {
 		_, err := call("agent.start", start, (startTimeoutMS+10_000)*time.Millisecond)
 		if err == nil {

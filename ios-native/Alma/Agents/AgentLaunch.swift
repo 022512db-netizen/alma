@@ -60,7 +60,7 @@ struct AgentLaunch: Equatable, Sendable {
     /// model listing (e.g. `agy models`) is still running in the background.
     var loading = false
     /// Global default permission mode reported by the host ("ask" or "bypass")
-    /// for Claude Code and Codex; nil for other agents or older hosts.
+    /// for supported agents; nil for older hosts.
     var defaultPermissionMode: String? = nil
 
     /// The model (an id or alias as the config has it: "opus",
@@ -108,14 +108,37 @@ struct AgentLaunch: Equatable, Sendable {
 
     /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
     static func applyPermissionMode(_ mode: String?, to args: [String], agent: AgentKind) -> [String] {
-        guard mode == "bypass" else { return args }
+        guard mode == "ask" || mode == "bypass" else { return args }
+        if mode == "ask" {
+            switch agent {
+            case .omp:
+                let hasMode = args.contains { $0 == "--approval-mode" || $0.hasPrefix("--approval-mode=") }
+                return hasMode ? args : ["--approval-mode", "always-ask"] + args
+            case .devin:
+                let hasMode = args.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
+                return hasMode ? args : ["--permission-mode", "auto"] + args
+            default:
+                return args
+            }
+        }
         switch agent {
-        case .claude:
+        case .claude, .agy:
             return args.contains("--dangerously-skip-permissions") ? args : args + ["--dangerously-skip-permissions"]
         case .codex:
             return args.contains("--dangerously-bypass-approvals-and-sandbox") ? args : args + ["--dangerously-bypass-approvals-and-sandbox"]
-        default:
-            return args
+        case .omp:
+            return args.contains("--auto-approve") ? args : args + ["--auto-approve"]
+        case .pi:
+            return args.contains("--approve") ? args : args + ["--approve"]
+        case .opencode:
+            return args.contains("--auto") ? args : args + ["--auto"]
+        case .grok:
+            return args.contains("--always-approve") ? args : args + ["--always-approve"]
+        case .devin:
+            let hasMode = args.contains { $0 == "--permission-mode" || $0.hasPrefix("--permission-mode=") }
+            return hasMode ? args : args + ["--permission-mode", "dangerous"]
+        case .amp:
+            return args.contains("--dangerously-allow-all") ? args : args + ["--dangerously-allow-all"]
         }
     }
 
@@ -369,7 +392,7 @@ final class AgentLaunchPicker {
         pick = saved.applied(to: norm)
     }
 
-    var supportsPermissionMode: Bool { agent == .claude || agent == .codex }
+    var supportsPermissionMode: Bool { true }
     var effectivePermissionMode: String { permissionMode ?? launch?.defaultPermissionMode ?? "ask" }
     var shown: Bool { launch?.canPick == true || (supportsPermissionMode && launch?.defaultPermissionMode != nil) }
     var showsModel: Bool { launch?.canPickModel == true }

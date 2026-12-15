@@ -13,6 +13,7 @@ import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
 import { isCoreId, fromCoreId } from './core-snapshot';
 import { noteCodexPrompt } from './codex-session';
+import { hasExplicitPermissionFlag } from './permission-mode';
 
 // Every kind a herdr tab can start (installed-agents.ts HERDR_AGENT_KINDS), so
 // `alma herdr new --agent omp` opens what the New Tab menu does (Discord: morosoph).
@@ -368,25 +369,47 @@ async function prompt(deps: TaskDeps, target: string, pane: string, text: string
 }
 
 /**
- * args with the flag Settings → General's "Start Claude Code and Codex
- * without permission prompts" (general.herdrSkipPermissions) adds. Desktop's
- * own new tabs had it, but an agent the server starts (a legion or swarm
- * member, a lead's worker, `alma herdr new`) went without and stopped at its
- * first approval (Discord: 毛丁). Args that already say how to ask are left
- * as they are: codex refuses its bypass flag beside --full-auto, -a or -s.
+ * args with the bypass flag Settings → General's "Start coding agents without
+ * permission prompts" (general.herdrSkipPermissions) adds. Args that already
+ * set an explicit permission/approval/sandbox flag are left as they are (e.g.
+ * codex refuses its bypass flag beside --full-auto, -a or -s).
  */
 export function withSkipPermissions(agent: string, args: string[] | undefined): string[] | undefined {
-    const [flag, asks]: [string | null, string[]] =
-        agent === 'claude'
-            ? ['--dangerously-skip-permissions', ['--dangerously-skip-permissions', '--permission-mode']]
-            : agent === 'codex'
-              ? [
-                    '--dangerously-bypass-approvals-and-sandbox',
-                    ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '--full-auto', '-a', '--ask-for-approval', '-s', '--sandbox'],
-                ]
-              : [null, []];
-    if (!flag || args?.some(a => asks.some(k => a === k || a.startsWith(`${k}=`)))) return args;
-    return [flag, ...(args ?? [])];
+    let flags: string[] | null = null;
+    switch (agent) {
+        case 'claude':
+            flags = ['--dangerously-skip-permissions'];
+            break;
+        case 'codex':
+            flags = ['--dangerously-bypass-approvals-and-sandbox'];
+            break;
+        case 'agy':
+            flags = ['--dangerously-skip-permissions'];
+            break;
+        case 'omp':
+            flags = ['--auto-approve'];
+            break;
+        case 'pi':
+            flags = ['--approve'];
+            break;
+        case 'opencode':
+            flags = ['--auto'];
+            break;
+        case 'grok':
+            flags = ['--always-approve'];
+            break;
+        case 'devin':
+            flags = ['--permission-mode', 'dangerous'];
+            break;
+        case 'amp':
+            flags = ['--dangerously-allow-all'];
+            break;
+        case 'gemini':
+            flags = ['--yolo'];
+            break;
+    }
+    if (!flags || hasExplicitPermissionFlag(agent, args)) return args;
+    return [...flags, ...(args ?? [])];
 }
 
 /** Settings → General's general.herdrSkipPermissions: on only when set to true. */

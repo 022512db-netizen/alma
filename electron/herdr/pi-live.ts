@@ -70,9 +70,12 @@ import path from "node:path";
 
 const DIR = path.join(os.homedir(), ".cache", "alma", "pi-live");
 const SESS_DIR = path.join(os.homedir(), ".cache", "alma", "pi-sessions");
+const PERM_DIR = path.join(os.homedir(), ".cache", "alma", "pi-permissions");
 const EVERY_MS = 120;
 const PIPE_RE = /^[\\\\/]{2}[.?][\\\\/]pipe[\\\\/]/i;
 const ID_RE = /^[A-Za-z0-9._-]+$/;
+const PERM_SAFE_RE = /[^A-Za-z0-9._-]/g;
+const READONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 
 export default function (pi) {
   // A herdr pane: HERDR_ENV in herdr's command line, HC_TERMINAL_ID in
@@ -83,7 +86,10 @@ export default function (pi) {
   if (process.env.HERDR_ENV !== "1" && !hcTerminal) return;
   const terminalId = hcTerminal || herdrPane;
   const pidFile = path.join(SESS_DIR, process.pid + ".json");
+  const permKey = terminalId ? terminalId.replace(PERM_SAFE_RE, "_") : "";
+  const permFile = permKey ? path.join(PERM_DIR, permKey + ".json") : "";
   let tui = false;
+  let sessionBypass = false;
   let file = "";
   let pending = null;
   let timer;
@@ -120,24 +126,18 @@ export default function (pi) {
     const id = idOf(ctx);
     return id ? path.join(DIR, id + ".json") : "";
   };
-  const labelTerminal = (id) => {
-    if (!hcTerminal || !hcSocket || !id) return;
-    const endpoint = process.platform === "win32" && !PIPE_RE.test(hcSocket) ? "\\\\\\\\.\\\\pipe\\\\" + hcSocket : hcSocket;
+  const hcEndpoint = () => (process.platform === "win32" && !PIPE_RE.test(hcSocket) ? "\\\\\\\\.\\\\pipe\\\\" + hcSocket : hcSocket);
+  const sendTerminalLabels = (labels) => {
+    if (!hcTerminal || !hcSocket) return;
     const payload = JSON.stringify({
       id: "alma-pi:" + process.pid + ":" + ++seq,
       jsonrpc: "2.0",
       method: "terminal.label",
-      params: {
-        terminal: hcTerminal,
-        labels: {
-          "alma.session": "pi:id:" + id,
-          "alma.session.by": "pi-ext:" + process.pid,
-        },
-      },
+      params: { terminal: hcTerminal, labels },
     }) + "\\n";
     try {
       let done = false;
-      const sock = net.createConnection(endpoint);
+      const sock = net.createConnection(hcEndpoint());
       let to;
       const finish = () => {
         if (done) return;
@@ -159,6 +159,102 @@ export default function (pi) {
       to = setTimeout(finish, 1500);
       to.unref?.();
     } catch {}
+  };
+  const labelTerminal = (id) => {
+    if (!id) return;
+    sendTerminalLabels({
+      "alma.session": "pi:id:" + id,
+      "alma.session.by": "pi-ext:" + process.pid,
+    });
+  };
+  const readLocalPerm = () => {
+    if (!permFile) return "";
+    try {
+      const j = JSON.parse(fs.readFileSync(permFile, "utf8"));
+      return j && (j.mode === "ask" || j.mode === "bypass") ? j.mode : "";
+    } catch {
+      return "";
+    }
+  };
+  const writeLocalPerm = (mode) => {
+    if (!permFile || (mode !== "ask" && mode !== "bypass")) return;
+    try {
+      fs.mkdirSync(PERM_DIR, { recursive: true });
+      const tmp = permFile + "." + process.pid + "." + ++seq + ".tmp";
+      fs.writeFileSync(tmp, JSON.stringify({ v: 1, mode, at: Date.now() }), { mode: 0o600 });
+      fs.renameSync(tmp, permFile);
+    } catch {}
+  };
+  const readRemoteLabelPerm = () => {
+    if (!hcTerminal || !hcSocket) return Promise.resolve("");
+    return new Promise((resolve) => {
+      let settled = false;
+      let buf = "";
+      let to;
+      let sock;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        if (to) clearTimeout(to);
+        try {
+          sock?.destroy();
+        } catch {}
+        resolve(val);
+      };
+      try {
+        sock = net.createConnection(hcEndpoint());
+        sock.unref?.();
+        sock.on("error", () => finish(""));
+        sock.on("end", () => finish(""));
+        sock.on("data", (chunk) => {
+          buf += chunk.toString("utf8");
+          const nl = buf.indexOf("\\n");
+          if (nl < 0) return;
+          try {
+            const msg = JSON.parse(buf.slice(0, nl));
+            const m = msg?.result?.labels?.["alma.permission_mode"];
+            finish(m === "ask" || m === "bypass" ? m : "");
+          } catch {
+            finish("");
+          }
+        });
+        sock.on("connect", () => {
+          try {
+            sock.write(
+              JSON.stringify({
+                id: "alma-pi:" + process.pid + ":" + ++seq,
+                jsonrpc: "2.0",
+                method: "terminal.get",
+                params: { terminal: hcTerminal },
+              }) + "\\n"
+            );
+          } catch {
+            finish("");
+          }
+        });
+        to = setTimeout(() => finish(""), 400);
+        to.unref?.();
+      } catch {
+        finish("");
+      }
+    });
+  };
+  const effectivePermMode = async () => {
+    if (sessionBypass) return "bypass";
+    const local = readLocalPerm();
+    if (local) return local;
+    const label = await readRemoteLabelPerm();
+    return label || "bypass";
+  };
+  const formatToolPrompt = (event) => {
+    const name = typeof event?.toolName === "string" ? event.toolName : "tool";
+    const input = event && typeof event.input === "object" && event.input ? event.input : {};
+    let detail = "";
+    if (typeof input.command === "string" && input.command.trim()) detail = input.command.trim();
+    else if (typeof input.path === "string" && input.path.trim()) detail = input.path.trim();
+    else if (typeof input.file_path === "string" && input.file_path.trim()) detail = input.file_path.trim();
+    if (detail.length > 240) detail = detail.slice(0, 237) + "...";
+    return detail ? "Allow " + name + "?\\n\\n  " + detail : "Allow " + name + "?";
   };
   const syncSession = (ctx, force) => {
     if (!tui) return;
@@ -226,10 +322,27 @@ export default function (pi) {
   pi.on("session_start", (_event, ctx) => {
     // The pane's own pi only: print, JSON and RPC runs have no chat.
     tui = ctx?.mode === "tui";
+    sessionBypass = false;
     clear();
     file = tui ? fileOf(ctx) : "";
     if (tui) syncSession(ctx, true);
     else clearSession();
+  });
+  pi.on("tool_call", async (event, ctx) => {
+    if (!tui || !ctx?.hasUI || typeof ctx?.ui?.select !== "function") return undefined;
+    const name = typeof event?.toolName === "string" ? event.toolName : "";
+    if (!name || READONLY_TOOLS.has(name)) return undefined;
+    const mode = await effectivePermMode();
+    if (mode !== "ask") return undefined;
+    const choice = await ctx.ui.select(formatToolPrompt(event), ["Allow", "Allow all for this session", "Deny"]);
+    if (choice === "Allow") return undefined;
+    if (choice === "Allow all for this session") {
+      sessionBypass = true;
+      writeLocalPerm("bypass");
+      sendTerminalLabels({ "alma.permission_mode": "bypass" });
+      return undefined;
+    }
+    return { block: true, reason: "Denied by user" };
   });
   pi.on("agent_start", (_event, ctx) => {
     if (tui) syncSession(ctx, false);

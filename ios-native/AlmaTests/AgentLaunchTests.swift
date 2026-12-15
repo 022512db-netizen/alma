@@ -454,17 +454,33 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(sleepingCodex.effectivePermissionMode, "ask")
 
         let piPane = HerdrPane(json("""
-        {"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi"}
+        {"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi","permission_mode":"ask"}
         """))!
-        XCTAssertFalse(piPane.supportsPermissionMode)
-        XCTAssertFalse(piPane.canSetPermission)
-        XCTAssertNil(piPane.effectivePermissionMode)
+        XCTAssertTrue(piPane.supportsPermissionMode)
+        XCTAssertTrue(piPane.canSetPermission)
+        XCTAssertEqual(piPane.effectivePermissionMode, "ask")
+
+        for agent in ["agy", "omp", "opencode", "grok", "devin", "amp", "gemini"] {
+            let p = HerdrPane(json("""
+            {"pane_id":"p-\(agent)","workspace_id":"w1","tab_id":"t3","agent":"\(agent)","permission_mode":"bypass"}
+            """))!
+            XCTAssertTrue(p.supportsPermissionMode, "\(agent) should support permission mode")
+            XCTAssertTrue(p.canSetPermission, "\(agent) should allow setting permission")
+            XCTAssertEqual(p.effectivePermissionMode, "bypass")
+        }
+
+        let shellPane = HerdrPane(json("""
+        {"pane_id":"p4","workspace_id":"w1","tab_id":"t4"}
+        """))!
+        XCTAssertFalse(shellPane.supportsPermissionMode)
+        XCTAssertFalse(shellPane.canSetPermission)
+        XCTAssertNil(shellPane.effectivePermissionMode)
 
         let launch = AgentLaunch(json("""
         {"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"bypass"}
         """))
         XCTAssertEqual(launch.defaultPermissionMode, "bypass")
-        let picker = AgentLaunchPicker(agent: .claude, defaults: defaults(), launch: launch)
+        let picker = AgentLaunchPicker(agent: .pi, defaults: defaults(), launch: launch)
         XCTAssertTrue(picker.supportsPermissionMode)
         XCTAssertNil(picker.permissionMode)
         XCTAssertEqual(picker.effectivePermissionMode, "bypass")
@@ -474,5 +490,14 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(picker.effectivePermissionMode, "ask")
         XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["--model", "opus"], agent: .claude), ["--model", "opus", "--dangerously-skip-permissions"])
         XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: ["--model", "opus"], agent: .claude), ["--model", "opus"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["--model", "m1"], agent: .agy), ["--model", "m1", "--dangerously-skip-permissions"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["--model", "opus"], agent: .pi), ["--model", "opus", "--approve"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["--model", "opus"], agent: .omp), ["--model", "opus", "--auto-approve"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: ["--model", "opus"], agent: .omp), ["--approval-mode", "always-ask", "--model", "opus"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .opencode), ["--auto"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .grok), ["--always-approve"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .devin), ["--permission-mode", "dangerous"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: [], agent: .devin), ["--permission-mode", "auto"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: [], agent: .amp), ["--dangerously-allow-all"])
     }
 }

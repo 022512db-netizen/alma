@@ -332,10 +332,15 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// has no resume the Mac can run).
     var canRestart: Bool { hasChat && agent != nil && agent != "agy" && agent != "opencode" && agent != "grok" }
 
-    /// Whether this pane's agent supports per-pane permission levels (Claude Code or Codex).
+    /// Agents with an interactive per-pane permission tier (ask vs bypass).
+    static let permissionModeAgents: Set<String> = [
+        "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp",
+    ]
+
+    /// Whether this pane's agent supports per-pane permission levels.
     var supportsPermissionMode: Bool {
-        let kind = agent ?? (sleeping ? sessionAgent : nil)
-        return kind == "claude" || kind == "codex"
+        guard let kind = agent ?? (sleeping ? sessionAgent : nil) else { return false }
+        return Self.permissionModeAgents.contains(kind)
     }
 
     /// Whether the user can switch this pane's permission level right now.
@@ -362,6 +367,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         case "opencode": "OpenCode"
         case "grok": "Grok"
         case "devin": "Devin"
+        case "gemini": "Gemini"
         case let other?: other.capitalized
         case nil: String(localized: "the agent")
         }

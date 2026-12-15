@@ -576,6 +576,19 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	} else {
 		s.Sessions.Launched(pane, "", 0)
 	}
+	reqPerm := ParsePermissionMode(paramStr(p, "permission_mode"))
+	if kind == "pi" {
+		piPerm := reqPerm
+		if piPerm == "" && HasExplicitPermissionFlag(kind, args) {
+			piPerm = PermissionModeFromArgs(kind, args)
+		}
+		if piPerm != "" {
+			if MachineOf(pane) == "" {
+				WritePiPermissionMode(s.opts.Home, pane, piPerm)
+			}
+			_, _ = s.client.Call("terminal.label", obj("terminal", pane, "labels", obj(PiPermissionLabel, piPerm)), time.Second)
+		}
+	}
 	// What the screen said before: a "command not found" already there is an older one.
 	before, _ := s.screenText(pane)
 	missingBefore := len(CommandNotFound(before, kind))
@@ -587,7 +600,13 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	if SupportsPermissionMode(kind) {
-		s.SetStartedPermissionMode(pane, PermissionModeFromArgs(kind, args))
+		startedMode := reqPerm
+		if startedMode == "" && (kind != "pi" || HasExplicitPermissionFlag(kind, args)) {
+			startedMode = PermissionModeFromArgs(kind, args)
+		}
+		if startedMode != "" {
+			s.SetStartedPermissionMode(pane, startedMode)
+		}
 	}
 	if name, ok := strAt(p, "name"); ok && name != "" {
 		s.typing.mu.Lock()

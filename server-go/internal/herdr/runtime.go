@@ -757,6 +757,40 @@ func (r *Runtime) agyLook() func() herdrtranscript.AgyLook {
 	}
 }
 
+// AgySessionOf returns the live conversation id AgySessions observed for paneID.
+func (r *Runtime) AgySessionOf(paneID string) string {
+	if r == nil || r.Sources == nil || r.Sources.Agy == nil || paneID == "" {
+		return ""
+	}
+	if f, ok := r.Sources.Agy.Get(paneID); ok {
+		return f.ID
+	}
+	return ""
+}
+
+// SessionInSnapshot returns the decorated agent_session.value recorded for
+// paneID in the latest hub snapshot (covers agy, opencode, grok, etc.).
+func (r *Runtime) SessionInSnapshot(paneID string) string {
+	if r == nil || r.Hub == nil || paneID == "" {
+		return ""
+	}
+	snap := r.Hub.CurrentSnapshot()
+	if snap == nil {
+		return ""
+	}
+	for _, v := range asAnyList(snap.Val("panes")) {
+		p := objOf(v)
+		if p == nil || p.Val("pane_id") != paneID {
+			continue
+		}
+		if s, ok := routeField(p, "agent_session", "value").(string); ok {
+			return s
+		}
+		return ""
+	}
+	return ""
+}
+
 // SetPanePermHint records a recently applied permission_mode for paneID so
 // non-core panes and immediate snapshots reflect the switch right away.
 func (r *Runtime) SetPanePermHint(paneID, mode string) {
@@ -776,7 +810,7 @@ func (r *Runtime) SetPanePermHint(paneID, mode string) {
 }
 
 // panePermissionMode computes a pane's per-session permission tier ("ask" or
-// "bypass") for Claude Code and Codex panes, returning "" for other agents.
+// "bypass") for supported coding agent panes, returning "" for other agents.
 func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if r.Sleep != nil {
 		if m := r.Sleep.PermissionMode(paneID); m != "" {
@@ -798,5 +832,10 @@ func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if hint != "" {
 		return hint
 	}
-	return PermissionModeAsk
+	if agent == "pi" {
+		if m := ReadPiPermissionMode(r.o.Home, paneID); m != "" {
+			return m
+		}
+	}
+	return DefaultPermissionModeForAgent(agent)
 }

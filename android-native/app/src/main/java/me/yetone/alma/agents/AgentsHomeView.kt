@@ -455,7 +455,8 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 loadMentions = agent?.takeIf { AgentCommand.mentionSigil(it.raw) != null }?.let { kind -> { model.mentions(ws, kind, cwd) } },
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), launch?.permissionMode, onStep)
+                    val perm = launch?.permissionMode ?: launch?.catalog?.defaultPermissionMode
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }

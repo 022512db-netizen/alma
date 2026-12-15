@@ -221,6 +221,106 @@ describe('pi live extension', () => {
         expect(fs.existsSync(oldAlive)).toBe(true);
         expect(fs.existsSync(freshDead)).toBe(true);
     });
+
+    it('gates mutating tool_call events when pane permission mode is ask and honors Allow / Deny / Allow all', async () => {
+        const h = home();
+        const sockPath = path.join(h, 'hc-perm.sock');
+        const rpcCalls: { method?: string; params?: Record<string, unknown> }[] = [];
+        let remoteLabel: string | undefined = 'ask';
+        const srv = net.createServer(conn => {
+            let buf = '';
+            conn.on('data', chunk => {
+                buf += chunk.toString('utf8');
+                const nl = buf.indexOf('\n');
+                if (nl >= 0) {
+                    const req = JSON.parse(buf.slice(0, nl)) as { id: string; method?: string; params?: Record<string, unknown> };
+                    rpcCalls.push(req);
+                    if (req.method === 'terminal.get') {
+                        conn.end(
+                            JSON.stringify({
+                                jsonrpc: '2.0',
+                                id: req.id,
+                                result: { labels: remoteLabel ? { 'alma.permission_mode': remoteLabel } : {} },
+                            }) + '\n'
+                        );
+                    } else {
+                        conn.end(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ok: true } }) + '\n');
+                    }
+                }
+            });
+        });
+        await new Promise<void>(resolve => srv.listen(sockPath, resolve));
+        const saved = {
+            HOME: process.env.HOME,
+            HERDR_ENV: process.env.HERDR_ENV,
+            HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
+            HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
+        };
+        process.env.HOME = h;
+        delete process.env.HERDR_ENV;
+        process.env.HC_TERMINAL_ID = 'tperm1';
+        process.env.HC_TERMINAL_SOCKET = sockPath;
+        try {
+            const file = path.join(h, 'alma-live-perm.mjs');
+            fs.writeFileSync(file, PI_LIVE_EXTENSION);
+            const mod = await import(/* @vite-ignore */ `${pathToFileURL(file).href}?t=${Date.now()}`);
+            const on = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown> | unknown>();
+            mod.default({ on: (name: string, fn: (event: unknown, ctx: unknown) => Promise<unknown> | unknown) => on.set(name, fn) });
+            const answers: (string | undefined)[] = ['Deny', 'Allow', 'Allow all for this session'];
+            const prompts: string[] = [];
+            const ctx = {
+                mode: 'tui',
+                hasUI: true,
+                ui: {
+                    select: async (title: string) => {
+                        prompts.push(title);
+                        return answers.shift();
+                    },
+                },
+                sessionManager: { getSessionId: () => 'sess-perm' },
+            };
+            on.get('session_start')?.({}, ctx);
+            const toolCall = on.get('tool_call')!;
+
+            // Read-only tools never prompt even in ask mode.
+            expect(await toolCall({ toolName: 'read', input: { path: 'a.txt' } }, ctx)).toBeUndefined();
+            expect(prompts).toHaveLength(0);
+
+            // Mutating tool reads remote terminal.get label "ask" and blocks on Deny.
+            expect(await toolCall({ toolName: 'bash', input: { command: 'rm -rf /tmp/x' } }, ctx)).toEqual({
+                block: true,
+                reason: 'Denied by user',
+            });
+            expect(prompts[0]).toContain('Allow bash?');
+            expect(prompts[0]).toContain('rm -rf /tmp/x');
+
+            // Allow approves one call.
+            expect(await toolCall({ toolName: 'write', input: { path: 'out.txt' } }, ctx)).toBeUndefined();
+            expect(prompts[1]).toContain('Allow write?');
+
+            // Allow all switches this session to bypass, writes local file, and labels terminal.
+            expect(await toolCall({ toolName: 'edit', input: { path: 'b.ts' } }, ctx)).toBeUndefined();
+            remoteLabel = 'bypass';
+            expect(await toolCall({ toolName: 'bash', input: { command: 'echo ok' } }, ctx)).toBeUndefined();
+            expect(prompts).toHaveLength(3);
+
+            const permFile = path.join(h, '.cache', 'alma', 'pi-permissions', 'tperm1.json');
+            expect(JSON.parse(fs.readFileSync(permFile, 'utf8')).mode).toBe('bypass');
+            await new Promise(r => setTimeout(r, 80));
+            expect(rpcCalls).toContainEqual(
+                expect.objectContaining({
+                    method: 'terminal.label',
+                    params: { terminal: 'tperm1', labels: { 'alma.permission_mode': 'bypass' } },
+                })
+            );
+        } finally {
+            await new Promise<void>(resolve => srv.close(() => resolve()));
+            for (const [k, v] of Object.entries(saved)) {
+                if (v === undefined) delete process.env[k];
+                else process.env[k] = v;
+            }
+        }
+    });
 });
 
 describe('PiLiveFollow', () => {

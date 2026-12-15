@@ -15,70 +15,159 @@ import (
 )
 
 func TestPermissionModeDetectionAndApply(t *testing.T) {
-	if got := PermissionModeFromArgv("claude", []string{"/Users/u/.local/share/claude/versions/2.1.316", "--model", "opus"}); got != PermissionModeAsk {
-		t.Fatalf("claude default: got %q, want ask", got)
+	for _, agent := range []string{"claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp"} {
+		if !SupportsPermissionMode(agent) {
+			t.Fatalf("expected %q to support permission mode", agent)
+		}
 	}
-	if got := PermissionModeFromArgv("claude", []string{"claude", "--dangerously-skip-permissions", "--resume", "s1"}); got != PermissionModeBypass {
-		t.Fatalf("claude skip: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("claude", []string{"claude", "--permission-mode", "bypassPermissions"}); got != PermissionModeBypass {
-		t.Fatalf("claude permission-mode bypass: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("claude", []string{"claude", "--permission-mode=dontAsk"}); got != PermissionModeBypass {
-		t.Fatalf("claude permission-mode=dontAsk: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("claude", []string{"claude", "--permission-mode", "plan"}); got != PermissionModeAsk {
-		t.Fatalf("claude plan: got %q, want ask", got)
-	}
-	if got := PermissionModeFromArgv("codex", []string{"codex", "-m", "gpt-5"}); got != PermissionModeAsk {
-		t.Fatalf("codex default: got %q, want ask", got)
-	}
-	if got := PermissionModeFromArgv("codex", []string{"codex", "--dangerously-bypass-approvals-and-sandbox"}); got != PermissionModeBypass {
-		t.Fatalf("codex bypass: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("codex", []string{"codex", "--yolo"}); got != PermissionModeBypass {
-		t.Fatalf("codex yolo: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("codex", []string{"codex", "-a", "never"}); got != PermissionModeBypass {
-		t.Fatalf("codex -a never: got %q, want bypass", got)
-	}
-	if got := PermissionModeFromArgv("pi", []string{"pi", "--model", "opus"}); got != "" {
-		t.Fatalf("pi unsupported: got %q, want empty", got)
+	if SupportsPermissionMode("bash") || SupportsPermissionMode("") {
+		t.Fatal("shell/empty should not support permission mode")
 	}
 
-	// ApplyPermissionMode transitions preserving unrelated flags.
-	if got := ApplyPermissionMode("claude", []string{"--model", "opus"}, PermissionModeBypass); !slices.Equal(got, []string{"--dangerously-skip-permissions", "--model", "opus"}) {
-		t.Fatalf("claude -> bypass: %v", got)
+	cases := []struct {
+		agent string
+		argv  []string
+		want  string
+	}{
+		{"claude", []string{"/Users/u/.local/share/claude/versions/2.1.316", "--model", "opus"}, PermissionModeAsk},
+		{"claude", []string{"claude", "--dangerously-skip-permissions", "--resume", "s1"}, PermissionModeBypass},
+		{"claude", []string{"claude", "--permission-mode", "bypassPermissions"}, PermissionModeBypass},
+		{"claude", []string{"claude", "--permission-mode=dontAsk"}, PermissionModeBypass},
+		{"claude", []string{"claude", "--permission-mode", "plan"}, PermissionModeAsk},
+		{"codex", []string{"codex", "-m", "gpt-5"}, PermissionModeAsk},
+		{"codex", []string{"codex", "--dangerously-bypass-approvals-and-sandbox"}, PermissionModeBypass},
+		{"codex", []string{"codex", "--yolo"}, PermissionModeBypass},
+		{"codex", []string{"codex", "-a", "never"}, PermissionModeBypass},
+		{"agy", []string{"agy", "--model", "gemini-4-neon"}, PermissionModeAsk},
+		{"agy", []string{"agy", "--dangerously-skip-permissions", "--resume", "c1"}, PermissionModeBypass},
+		{"agy", []string{"agy", "--mode", "auto"}, PermissionModeBypass},
+		{"agy", []string{"agy", "--mode=plan"}, PermissionModeAsk},
+		{"omp", []string{"omp", "--model", "opus"}, PermissionModeBypass},
+		{"omp", []string{"omp", "--auto-approve"}, PermissionModeBypass},
+		{"omp", []string{"omp", "--yolo"}, PermissionModeBypass},
+		{"omp", []string{"omp", "--approval-mode", "yolo"}, PermissionModeBypass},
+		{"omp", []string{"omp", "--approval-mode", "always-ask"}, PermissionModeAsk},
+		{"omp", []string{"omp", "--approval-mode=write"}, PermissionModeAsk},
+		{"pi", []string{"pi", "--model", "opus"}, PermissionModeAsk},
+		{"pi", []string{"pi", "--approve", "--model", "opus"}, PermissionModeBypass},
+		{"pi", []string{"pi", "-a"}, PermissionModeBypass},
+		{"pi", []string{"pi", "--no-approve"}, PermissionModeAsk},
+		{"opencode", []string{"opencode", "--standalone"}, PermissionModeAsk},
+		{"opencode", []string{"opencode", "--auto", "--session", "s1"}, PermissionModeBypass},
+		{"grok", []string{"grok", "-m", "grok-4.7"}, PermissionModeAsk},
+		{"grok", []string{"grok", "--always-approve"}, PermissionModeBypass},
+		{"grok", []string{"grok", "--permission-mode", "bypassPermissions"}, PermissionModeBypass},
+		{"grok", []string{"grok", "--permission-mode=plan"}, PermissionModeAsk},
+		{"devin", []string{"devin", "--model", "opus"}, PermissionModeAsk},
+		{"devin", []string{"devin", "--permission-mode", "dangerous"}, PermissionModeBypass},
+		{"devin", []string{"devin", "--permission-mode=auto"}, PermissionModeAsk},
+		{"amp", []string{"amp", "-m", "high"}, PermissionModeAsk},
+		{"amp", []string{"amp", "--dangerously-allow-all"}, PermissionModeBypass},
+		{"gemini", []string{"gemini", "-m", "gemini-3-pro"}, PermissionModeAsk},
+		{"gemini", []string{"gemini", "--yolo"}, PermissionModeBypass},
+		{"gemini", []string{"gemini", "-y"}, PermissionModeBypass},
+		{"gemini", []string{"gemini", "--approval-mode=yolo"}, PermissionModeBypass},
+		{"gemini", []string{"gemini", "--approval-mode", "default"}, PermissionModeAsk},
+		{"bash", []string{"bash"}, ""},
 	}
-	if got := ApplyPermissionMode("claude", []string{"--dangerously-skip-permissions", "--model", "opus", "--permission-mode", "bypassPermissions"}, PermissionModeAsk); !slices.Equal(got, []string{"--model", "opus"}) {
-		t.Fatalf("claude -> ask: %v", got)
+	for _, tc := range cases {
+		if got := PermissionModeFromArgv(tc.agent, tc.argv); got != tc.want {
+			t.Errorf("PermissionModeFromArgv(%q, %v) = %q, want %q", tc.agent, tc.argv, got, tc.want)
+		}
 	}
-	if got := ApplyPermissionMode("codex", []string{"-m", "gpt-5", "--full-auto", "-a", "on-request", "-s", "workspace-write"}, PermissionModeBypass); !slices.Equal(got, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}) {
-		t.Fatalf("codex -> bypass: %v", got)
+
+	applyCases := []struct {
+		agent      string
+		in         []string
+		mode       string
+		want       []string
+	}{
+		{"claude", []string{"--model", "opus"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "opus"}},
+		{"claude", []string{"--dangerously-skip-permissions", "--model", "opus", "--permission-mode", "bypassPermissions"}, PermissionModeAsk, []string{"--model", "opus"}},
+		{"codex", []string{"-m", "gpt-5", "--full-auto", "-a", "on-request", "-s", "workspace-write"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}},
+		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-m", "gpt-5"}, PermissionModeAsk, []string{"-m", "gpt-5"}},
+		{"agy", []string{"--model", "m1", "--mode", "plan"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "m1"}},
+		{"agy", []string{"--dangerously-skip-permissions", "--mode", "auto", "--model", "m1"}, PermissionModeAsk, []string{"--model", "m1"}},
+		{"agy", []string{"--dangerously-skip-permissions", "--mode", "plan", "--model", "m1"}, PermissionModeAsk, []string{"--mode", "plan", "--model", "m1"}},
+		{"omp", []string{"--model", "opus", "--approval-mode", "always-ask"}, PermissionModeBypass, []string{"--auto-approve", "--model", "opus"}},
+		{"omp", []string{"--auto-approve", "--yolo", "--model", "opus"}, PermissionModeAsk, []string{"--approval-mode", "always-ask", "--model", "opus"}},
+		{"omp", []string{"--approval-mode", "write", "--model", "opus"}, PermissionModeAsk, []string{"--approval-mode", "write", "--model", "opus"}},
+		{"pi", []string{"--model", "opus"}, PermissionModeBypass, []string{"--approve", "--model", "opus"}},
+		{"pi", []string{"--approve", "--model", "opus"}, PermissionModeAsk, []string{"--model", "opus"}},
+		{"opencode", []string{"--standalone"}, PermissionModeBypass, []string{"--auto", "--standalone"}},
+		{"opencode", []string{"--auto", "--standalone"}, PermissionModeAsk, []string{"--standalone"}},
+		{"grok", []string{"-m", "grok-4.7", "--permission-mode", "default"}, PermissionModeBypass, []string{"--always-approve", "-m", "grok-4.7"}},
+		{"grok", []string{"--always-approve", "--permission-mode=bypassPermissions", "-m", "grok-4.7"}, PermissionModeAsk, []string{"-m", "grok-4.7"}},
+		{"devin", []string{"--model", "opus", "--permission-mode", "auto"}, PermissionModeBypass, []string{"--permission-mode", "dangerous", "--model", "opus"}},
+		{"devin", []string{"--permission-mode", "dangerous", "--model", "opus"}, PermissionModeAsk, []string{"--permission-mode", "auto", "--model", "opus"}},
+		{"devin", []string{"--permission-mode", "smart", "--model", "opus"}, PermissionModeAsk, []string{"--permission-mode", "smart", "--model", "opus"}},
+		{"amp", []string{"-m", "high"}, PermissionModeBypass, []string{"--dangerously-allow-all", "-m", "high"}},
+		{"amp", []string{"--dangerously-allow-all", "-m", "high"}, PermissionModeAsk, []string{"-m", "high"}},
+		{"gemini", []string{"-m", "g3", "--approval-mode", "default"}, PermissionModeBypass, []string{"--yolo", "-m", "g3"}},
+		{"gemini", []string{"-y", "--yolo", "--approval-mode=yolo", "-m", "g3"}, PermissionModeAsk, []string{"-m", "g3"}},
 	}
-	if got := ApplyPermissionMode("codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-m", "gpt-5"}, PermissionModeAsk); !slices.Equal(got, []string{"-m", "gpt-5"}) {
-		t.Fatalf("codex -> ask: %v", got)
+	for _, tc := range applyCases {
+		if got := ApplyPermissionMode(tc.agent, tc.in, tc.mode); !slices.Equal(got, tc.want) {
+			t.Errorf("ApplyPermissionMode(%q, %v, %q) = %v, want %v", tc.agent, tc.in, tc.mode, got, tc.want)
+		}
+	}
+
+	// Pi local permission state file round-trip.
+	home := t.TempDir()
+	WritePiPermissionMode(home, "hc:t12", PermissionModeAsk)
+	if got := ReadPiPermissionMode(home, "hc:t12"); got != PermissionModeAsk {
+		t.Fatalf("ReadPiPermissionMode ask: got %q", got)
+	}
+	if got := ReadPiPermissionMode(home, "t12"); got != PermissionModeAsk {
+		t.Fatalf("ReadPiPermissionMode raw addr: got %q", got)
+	}
+	WritePiPermissionMode(home, "hc:t12", PermissionModeBypass)
+	if got := ReadPiPermissionMode(home, "hc:t12"); got != PermissionModeBypass {
+		t.Fatalf("ReadPiPermissionMode bypass: got %q", got)
+	}
+	// Remote addresses ("box/t1") do not write local files.
+	WritePiPermissionMode(home, "hc:box/t1", PermissionModeAsk)
+	if got := ReadPiPermissionMode(home, "hc:box/t1"); got != "" {
+		t.Fatalf("remote pi perm should be empty, got %q", got)
 	}
 }
 
 func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 	dir := t.TempDir()
 	sl := NewHerdrSleep(filepath.Join(dir, "sleeping.json"), nil)
-	p := obj(
-		"pane_id", "hc:t1",
-		"tab_id", "hc:tab1",
-		"workspace_id", "hc:ws1",
-		"agent", "claude",
-		"agent_session", obj("agent", "claude", "kind", "id", "value", "sess-1"),
-		"args", strs([]string{"--model", "opus"}),
-		"cwd", "/tmp",
-		"terminal_title", "Fix",
-		"slept_at", float64(1000),
-		"asleep", true,
-	)
-	sl.Add(p)
+	for _, tc := range []struct {
+		pane, agent string
+		args        []string
+	}{
+		{"hc:t1", "claude", []string{"--model", "opus"}},
+		{"hc:t2", "agy", []string{"--model", "m1"}},
+		{"hc:t3", "pi", []string{"--model", "opus"}},
+		{"hc:t4", "omp", []string{"--model", "opus"}},
+	} {
+		sl.Add(obj(
+			"pane_id", tc.pane,
+			"tab_id", "hc:tab-"+tc.pane,
+			"workspace_id", "hc:ws1",
+			"agent", tc.agent,
+			"agent_session", obj("agent", tc.agent, "kind", "id", "value", "sess-"+tc.agent),
+			"args", strs(tc.args),
+			"cwd", "/tmp",
+			"terminal_title", "Fix",
+			"slept_at", float64(1000),
+			"asleep", true,
+		))
+	}
 	if got := sl.PermissionMode("hc:t1"); got != PermissionModeAsk {
-		t.Fatalf("sleeping initial mode: got %q, want ask", got)
+		t.Fatalf("claude sleeping initial mode: got %q, want ask", got)
+	}
+	if got := sl.PermissionMode("hc:t2"); got != PermissionModeAsk {
+		t.Fatalf("agy sleeping initial mode: got %q, want ask", got)
+	}
+	if got := sl.PermissionMode("hc:t3"); got != PermissionModeBypass {
+		t.Fatalf("pi unflagged sleeping initial mode: got %q, want bypass", got)
+	}
+	if got := sl.PermissionMode("hc:t4"); got != PermissionModeBypass {
+		t.Fatalf("omp unflagged sleeping initial mode: got %q, want bypass", got)
 	}
 
 	s := &Service{
@@ -103,7 +192,24 @@ func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 		t.Fatalf("sleeping updated mode: got %q, want bypass", got)
 	}
 
-	// Switch back to ask.
+	// Switch sleeping pi and omp to ask.
+	if ok, err := sl.SetPermissionMode("hc:t3", PermissionModeAsk); err != nil || !ok {
+		t.Fatalf("pi sleeping -> ask: ok=%v err=%v", ok, err)
+	}
+	if got := sl.PermissionMode("hc:t3"); got != PermissionModeAsk {
+		t.Fatalf("pi sleeping mode after ask: got %q, want ask", got)
+	}
+	if ok, err := sl.SetPermissionMode("hc:t4", PermissionModeAsk); err != nil || !ok {
+		t.Fatalf("omp sleeping -> ask: ok=%v err=%v", ok, err)
+	}
+	if got := sl.PermissionMode("hc:t4"); got != PermissionModeAsk {
+		t.Fatalf("omp sleeping mode after ask: got %q, want ask", got)
+	}
+	if got := strsOf(sl.Get("hc:t4").Val("args")); !slices.Equal(got, []string{"--approval-mode", "always-ask", "--model", "opus"}) {
+		t.Fatalf("omp sleeping args after ask: %v", got)
+	}
+
+	// Switch claude back to ask.
 	updated, err := sl.SetPermissionMode("hc:t1", PermissionModeAsk)
 	if err != nil || !updated {
 		t.Fatalf("set back to ask: updated=%v err=%v", updated, err)
@@ -117,48 +223,143 @@ func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 }
 
 func TestPermissionModeRouteLiveRestartAndFreshPane(t *testing.T) {
-	f := newHub()
-	gets, procs := 0, 0
-	f.calls["pane.get"] = func(*jsonx.Object) (any, *jsonx.Object) {
-		gets++
-		switch gets {
-		case 1:
-			return map[string]any{"pane": map[string]any{"pane_id": "hc:t2", "agent": "codex", "foreground_cwd": "/tmp"}}, nil
-		case 2:
-			return map[string]any{"pane": map[string]any{"pane_id": "hc:t2", "agent": nil, "foreground_cwd": "/tmp"}}, nil
-		}
-		return map[string]any{"pane": map[string]any{"pane_id": "hc:t2", "agent": "codex", "foreground_cwd": "/tmp"}}, nil
-	}
-	f.calls["pane.process_info"] = func(*jsonx.Object) (any, *jsonx.Object) {
-		procs++
-		if procs == 1 {
-			return map[string]any{"process_info": map[string]any{
-				"shell_pid":                   10.0,
-				"foreground_process_group_id": 20.0,
-				"foreground_processes": []any{
-					map[string]any{"pid": 20.0, "argv": []any{"codex", "-m", "gpt-5"}, "cwd": "/tmp"},
-				},
-			}}, nil
-		}
-		return map[string]any{"process_info": map[string]any{
-			"shell_pid":                   10.0,
-			"foreground_process_group_id": 10.0,
-			"foreground_processes":        []any{},
-		}}, nil
-	}
-	f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
-	f.calls["pane.send_text"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
-	var startedArgs []string
-	f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) {
-		startedArgs = strsOf(p.Val("args"))
-		return map[string]any{}, nil
-	}
-	reg, _ := hubReg(f)
-	got := routetest.Obj(t, reg, "POST", "/api/herdr/permission-mode", `{"pane_id":"hc:t2","mode":"bypass"}`, 200)
-	if mode, _ := val(objOf(got.Val("result")), "permission_mode").(string); mode != "bypass" {
-		t.Fatalf("unexpected response: %s", js(got))
-	}
-	if !slices.Equal(startedArgs, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"}) {
-		t.Fatalf("unexpected start args: %v", startedArgs)
+	for _, tc := range []struct {
+		name     string
+		agent    string
+		session  string
+		argv     []any
+		mode     string
+		wantArgs []string
+	}{
+		{
+			name:     "codex fresh pane -> bypass",
+			agent:    "codex",
+			argv:     []any{"codex", "-m", "gpt-5"},
+			mode:     "bypass",
+			wantArgs: []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"},
+		},
+		{
+			name:     "agy with session -> bypass",
+			agent:    "agy",
+			session:  "agy-conv-1",
+			argv:     []any{"agy", "--model", "gemini-4-neon"},
+			mode:     "bypass",
+			wantArgs: []string{"--dangerously-skip-permissions", "--model", "gemini-4-neon", "--resume", "agy-conv-1"},
+		},
+		{
+			name:     "pi with session -> ask",
+			agent:    "pi",
+			session:  "pi-sess-1",
+			argv:     []any{"pi", "--approve", "--model", "opus"},
+			mode:     "ask",
+			wantArgs: []string{"--model", "opus", "--session", "pi-sess-1"},
+		},
+		{
+			name:     "omp with session -> ask",
+			agent:    "omp",
+			session:  "omp-sess-1",
+			argv:     []any{"omp", "--auto-approve", "--model", "opus"},
+			mode:     "ask",
+			wantArgs: []string{"--approval-mode", "always-ask", "--model", "opus", "--resume", "omp-sess-1"},
+		},
+		{
+			name:     "opencode with fallback session -> bypass",
+			agent:    "opencode",
+			session:  "oc-sess-1",
+			argv:     []any{"opencode", "--standalone"},
+			mode:     "bypass",
+			wantArgs: []string{"--auto", "--standalone", "--session", "oc-sess-1"},
+		},
+		{
+			name:     "grok with session -> bypass",
+			agent:    "grok",
+			session:  "grok-sess-1",
+			argv:     []any{"grok", "-m", "grok-4.7"},
+			mode:     "bypass",
+			wantArgs: []string{"--always-approve", "-m", "grok-4.7", "--resume", "grok-sess-1"},
+		},
+		{
+			name:     "devin fresh -> bypass",
+			agent:    "devin",
+			argv:     []any{"devin", "--model", "opus"},
+			mode:     "bypass",
+			wantArgs: []string{"--permission-mode", "dangerous", "--model", "opus"},
+		},
+		{
+			name:     "amp fresh -> bypass",
+			agent:    "amp",
+			argv:     []any{"amp", "-m", "high"},
+			mode:     "bypass",
+			wantArgs: []string{"--dangerously-allow-all", "-m", "high"},
+		},
+		{
+			name:     "gemini with session -> bypass",
+			agent:    "gemini",
+			session:  "gem-1",
+			argv:     []any{"gemini", "-m", "gemini-3-pro"},
+			mode:     "bypass",
+			wantArgs: []string{"--yolo", "-m", "gemini-3-pro", "--resume", "gem-1"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHub()
+			gets, procs := 0, 0
+			f.calls["pane.get"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				gets++
+				pane := map[string]any{"pane_id": "hc:t2", "agent": tc.agent, "foreground_cwd": "/tmp"}
+				if tc.session != "" && tc.agent != "opencode" {
+					pane["agent_session"] = map[string]any{"agent": tc.agent, "kind": "id", "value": tc.session}
+				}
+				switch gets {
+				case 1:
+					return map[string]any{"pane": pane}, nil
+				case 2:
+					return map[string]any{"pane": map[string]any{"pane_id": "hc:t2", "agent": nil, "foreground_cwd": "/tmp"}}, nil
+				}
+				return map[string]any{"pane": pane}, nil
+			}
+			f.calls["pane.process_info"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				procs++
+				if procs == 1 {
+					return map[string]any{"process_info": map[string]any{
+						"shell_pid":                   10.0,
+						"foreground_process_group_id": 20.0,
+						"foreground_processes": []any{
+							map[string]any{"pid": 20.0, "argv": tc.argv, "cwd": "/tmp"},
+						},
+					}}, nil
+				}
+				return map[string]any{"process_info": map[string]any{
+					"shell_pid":                   10.0,
+					"foreground_process_group_id": 10.0,
+					"foreground_processes":        []any{},
+				}}, nil
+			}
+			f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
+			f.calls["pane.send_text"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
+			var startedArgs []string
+			var startedPerm string
+			f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				startedArgs = strsOf(p.Val("args"))
+				startedPerm, _ = p.Val("permission_mode").(string)
+				return map[string]any{}, nil
+			}
+			reg, _ := hubReg(f)
+			body := `{"pane_id":"hc:t2","mode":"` + tc.mode + `"`
+			if tc.agent == "opencode" && tc.session != "" {
+				body += `,"session_id":"` + tc.session + `"`
+			}
+			body += `}`
+			got := routetest.Obj(t, reg, "POST", "/api/herdr/permission-mode", body, 200)
+			if mode, _ := val(objOf(got.Val("result")), "permission_mode").(string); mode != tc.mode {
+				t.Fatalf("unexpected response: %s", js(got))
+			}
+			if !slices.Equal(startedArgs, tc.wantArgs) {
+				t.Fatalf("started args = %v, want %v", startedArgs, tc.wantArgs)
+			}
+			if startedPerm != tc.mode {
+				t.Fatalf("started permission_mode = %q, want %q", startedPerm, tc.mode)
+			}
+		})
 	}
 }

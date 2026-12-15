@@ -15,7 +15,7 @@
  */
 import { inputBoxShows } from '../../shared/lib/herdr/prompt';
 import { cleanThreadGroup, type HerdrThreadGroup } from './groups';
-import { applyPermissionMode, parsePermissionMode, type HerdrPermissionMode } from './permission-mode';
+import { applyPermissionMode, parsePermissionMode, supportsPermissionMode, writePiPermissionMode, type HerdrPermissionMode } from './permission-mode';
 import { firstPaneId, withSkipPermissions } from './task';
 export const LAUNCH_AGENTS = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
 
@@ -145,7 +145,8 @@ export class HerdrLaunches {
             let args = req.args;
             if (req.permissionMode) args = applyPermissionMode(req.agent, args, req.permissionMode);
             else if (this.deps.skipPermissions?.()) args = withSkipPermissions(req.agent, args) ?? [];
-            const started = await this.start(pane, req.agent, args);
+            if (req.agent === 'pi' && req.permissionMode) writePiPermissionMode(pane, req.permissionMode);
+            const started = await this.start(pane, req.agent, args, req.permissionMode);
             if (started.failed) promptError = started.failed;
             else if (started.name) target = started.name;
         }
@@ -160,10 +161,11 @@ export class HerdrLaunches {
     }
 
     /** The phone's startAndWait(fallbackOnTimeout: false). */
-    private async start(pane: string, agent: string, args: string[]): Promise<{ name?: string; failed?: string }> {
+    private async start(pane: string, agent: string, args: string[], permMode?: HerdrPermissionMode): Promise<{ name?: string; failed?: string }> {
         const name = `${agent}-${this.deps.randHex()}`;
         const params: Record<string, unknown> = { name, kind: agent, pane_id: pane };
         if (args.length) params.args = args;
+        if (permMode && supportsPermissionMode(agent)) params.permission_mode = permMode;
         let last: LaunchCallError | undefined;
         for (let attempt = 0; attempt < 60; attempt++) {
             const out = await this.deps.call('agent.start', params);

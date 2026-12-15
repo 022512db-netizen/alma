@@ -21,7 +21,16 @@ import path from 'path';
 
 import { resumableAgentOf, type ArchivePane } from './archive';
 import { HerdrRpcError } from './client';
-import { applyPermissionMode, parsePermissionMode, permissionModeFromArgs, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
+import {
+    applyPermissionMode,
+    defaultPermissionModeForAgent,
+    hasExplicitPermissionFlag,
+    parsePermissionMode,
+    permissionModeFromArgs,
+    supportsPermissionMode,
+    writePiPermissionMode,
+    type HerdrPermissionMode,
+} from './permission-mode';
 export interface SleepingPane {
     pane_id: string;
     tab_id: string;
@@ -38,6 +47,8 @@ export interface SleepingPane {
     slept_at: number;
     /** Set once the agent has quit: until then the pane's own agent is the truth. */
     asleep: boolean;
+    /** Optional per-pane permission tier set explicitly while asleep (used by pi wake). */
+    permission_mode?: HerdrPermissionMode;
 }
 
 /** What a sleeping pane adds to the snapshot in place of its gone agent. */
@@ -118,11 +129,16 @@ export class HerdrSleep {
         this.save();
     }
 
-    /** Stored permission_mode for a sleeping claude/codex pane, or undefined. */
+    /** Stored permission_mode for a sleeping supported pane, or undefined. */
     permissionMode(paneId: string): HerdrPermissionMode | undefined {
         this.refresh();
         const p = this.panes.get(paneId);
         if (!p || !p.asleep || !supportsPermissionMode(p.agent)) return undefined;
+        const stored = parsePermissionMode(p.permission_mode);
+        if (stored) return stored;
+        if (p.agent === 'pi' && !hasExplicitPermissionFlag(p.agent, p.args)) {
+            return defaultPermissionModeForAgent(p.agent);
+        }
         return permissionModeFromArgs(p.agent, p.args);
     }
 
@@ -137,6 +153,8 @@ export class HerdrSleep {
             throw new HerdrRpcError('unsupported_agent', `${p.agent || 'this agent'} does not support per-pane permission modes`);
         }
         p.args = applyPermissionMode(p.agent, p.args ?? [], mode);
+        p.permission_mode = mode;
+        if (p.agent === 'pi') writePiPermissionMode(paneId, mode);
         this.save();
         return true;
     }
@@ -306,6 +324,7 @@ export class HerdrSleep {
             terminal_title: typeof o.terminal_title === 'string' ? o.terminal_title : null,
             slept_at: typeof o.slept_at === 'number' ? o.slept_at : 0,
             asleep: true,
+            ...(parsePermissionMode(o.permission_mode) ? { permission_mode: parsePermissionMode(o.permission_mode) } : {}),
         };
     }
 }

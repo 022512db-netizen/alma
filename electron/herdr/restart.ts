@@ -5,7 +5,7 @@
  * leave the agent quit and never reopened.
  */
 import { HerdrRpcError } from './client';
-import { applyPermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
+import { applyPermissionMode, supportsPermissionMode, writePiPermissionMode, type HerdrPermissionMode, type PermissionModeAgent } from './permission-mode';
 export type ResumableAgent = 'claude' | 'codex' | 'pi' | 'omp' | 'agy';
 
 /** agy opens a conversation again with `--resume <id>`, so its chats sleep and archive too (#901). */
@@ -84,7 +84,7 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
             '-e',
         ],
         variadic: ['--models'],
-        bool: ['--no-tools', '--no-extensions', '--offline', '--verbose'],
+        bool: ['--no-tools', '--no-extensions', '--offline', '--verbose', '--approve', '-a', '--no-approve', '-na'],
         dropBool: ['-c', '--continue', '--no-session'],
         dropValue: ['--session', '--session-id', '--fork'],
     },
@@ -145,6 +145,7 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
             '--no-title',
             '--no-ui',
             '--auto-approve',
+            '--yolo',
         ],
         // --goal starts a fresh session and refuses an explicit resume.
         dropBool: ['-c', '--continue', '--no-session', '-p', '--print', '--from-claude', '--from-codex'],
@@ -172,16 +173,115 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
     },
 };
 
+/** Flag tables for non-archive-resumable agents that still support live permission-mode restarts. */
+const EXTRA_FLAGS: Partial<Record<PermissionModeAgent, FlagTable>> = {
+    opencode: {
+        value: ['--server', '--log-level'],
+        variadic: [],
+        bool: ['--auto', '--standalone', '--print-logs'],
+        dropBool: ['-c', '--continue'],
+        dropValue: ['-s', '--session', '-p', '--prompt'],
+    },
+    grok: {
+        value: [
+            '-m',
+            '--model',
+            '--reasoning-effort',
+            '--effort',
+            '--permission-mode',
+            '--sandbox',
+            '--agent',
+            '--agents',
+            '--cwd',
+            '--leader-socket',
+            '--max-turns',
+            '--output-format',
+            '--system-prompt',
+            '--system-prompt-file',
+            '--system-prompt-override',
+            '--rules',
+            '--debug-file',
+            '--json-schema',
+        ],
+        variadic: ['--add-dir', '--allow', '--allowedTools', '--allowed-tools', '--deny', '--disallowedTools', '--disallowed-tools', '--tools'],
+        bool: [
+            '--always-approve',
+            '--debug',
+            '--disable-web-search',
+            '--fullscreen',
+            '--minimal',
+            '--no-alt-screen',
+            '--no-memory',
+            '--no-plan',
+            '--no-subagents',
+            '--oauth',
+            '--verbatim',
+            '--restore-code',
+        ],
+        dropBool: ['-c', '--continue', '--fork-session'],
+        dropValue: ['-s', '--session-id', '-p', '--single', '--prompt-file', '--prompt-json'],
+    },
+    devin: {
+        value: ['--model', '--permission-mode', '--config', '--process-model', '--verbosity', '--respect-workspace-trust'],
+        variadic: [],
+        bool: ['--sandbox', '--cloud'],
+        dropBool: ['-c', '--continue'],
+        dropValue: ['-p', '--print', '--prompt-file', '--export'],
+    },
+    amp: {
+        value: [
+            '--visibility',
+            '--settings-file',
+            '--log-level',
+            '--log-file',
+            '--mcp-config',
+            '-m',
+            '--mode',
+            '--features',
+            '--executor',
+            '--runner-dir',
+            '--project',
+            '--orb-size',
+            '-l',
+            '--label',
+        ],
+        variadic: [],
+        bool: [
+            '--dangerously-allow-all',
+            '--notifications',
+            '--no-notifications',
+            '--color',
+            '--no-color',
+            '--ide',
+            '--no-ide',
+            '--fast',
+            '--remote-control-terminal',
+            '--no-remote-control-terminal',
+        ],
+        dropBool: ['--last', '--pick'],
+        dropValue: ['-x', '--execute', '--title'],
+        dropSub: ['threads', 'thread', 't', 'last', 'l'],
+    },
+    gemini: {
+        value: ['-m', '--model', '--approval-mode', '-o', '--output-format'],
+        variadic: ['--policy', '--admin-policy', '--allowed-mcp-server-names', '--allowed-tools', '-e', '--extensions', '--include-directories'],
+        bool: ['-y', '--yolo', '-s', '--sandbox', '--skip-trust', '-d', '--debug', '--screen-reader', '--raw-output', '--accept-raw-output-risk'],
+        dropBool: [],
+        dropValue: ['-p', '--prompt', '-i', '--prompt-interactive', '--session-file', '--session-id'],
+    },
+};
+
 /** The names an agent's program goes by (agy's: agy, antigravity, antigravity-cli). */
-const PROGRAM_NAMES: Partial<Record<ResumableAgent, string[]>> = { agy: ['agy', 'antigravity', 'antigravity-cli'] };
+const PROGRAM_NAMES: Partial<Record<PermissionModeAgent, string[]>> = { agy: ['agy', 'antigravity', 'antigravity-cli'] };
 
 /**
  * The flags to start the agent with again, from the command line it was
  * started with: everything but the session it opened and a first prompt,
  * which the session already holds and must not be sent twice.
  */
-export function keptFlags(agent: ResumableAgent, argv: string[]): string[] {
-    const t = FLAGS[agent];
+export function keptFlags(agent: PermissionModeAgent, argv: string[]): string[] {
+    const t = (FLAGS as Partial<Record<PermissionModeAgent, FlagTable>>)[agent] ?? EXTRA_FLAGS[agent];
+    if (!t) return [];
     // `node /path/to/pi …` as well as `claude …`: start after the agent itself.
     const names = PROGRAM_NAMES[agent] ?? [agent];
     const self = argv.findIndex(a => names.includes(a.split('/').pop() ?? ''));
@@ -221,9 +321,10 @@ export function keptFlags(agent: ResumableAgent, argv: string[]): string[] {
 }
 
 /** The arguments that open `session` again (an id, or pi's session file). */
-export function resumeArgs(agent: ResumableAgent, flags: string[], session: string): string[] {
+export function resumeArgs(agent: PermissionModeAgent, flags: string[], session: string): string[] {
     if (agent === 'codex') return [...flags, 'resume', session];
-    if (agent === 'pi') return [...flags, '--session', session];
+    if (agent === 'pi' || agent === 'opencode') return [...flags, '--session', session];
+    if (agent === 'amp') return [...flags, 'threads', 'continue', session];
     // omp's --resume takes the session file as well as an id.
     if (agent === 'omp') return [...flags, '--resume', session];
     return [...flags, '--resume', session];
@@ -285,22 +386,28 @@ export async function restartAgent(
     const agent = pane.agent === 'omp' ? 'omp' : (pane.agent_session?.agent ?? pane.agent ?? fallback?.agent ?? undefined);
     const session = sessionIn(deps, pane, agent) || fallback?.sessionId || null;
     const permissionMode = fallback?.permissionMode;
-    if (!isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
-    if (permissionMode && !supportsPermissionMode(agent)) {
-        throw new HerdrRpcError('unsupported_agent', `${agent} does not support per-pane permission modes`);
+    if (permissionMode) {
+        if (!supportsPermissionMode(agent)) {
+            throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} does not support per-pane permission modes`);
+        }
+    } else if (!isResumable(agent)) {
+        throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be restarted from here`);
     }
     if (!session && (!permissionMode || !pane.agent)) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
     const proc = pane.agent ? await processInfo(deps, paneId) : await processInfo(deps, paneId).catch(() => undefined);
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     let flags = keptFlags(agent, leader?.argv ?? []);
-    if (permissionMode) flags = applyPermissionMode(agent, flags, permissionMode);
+    if (permissionMode) {
+        flags = applyPermissionMode(agent, flags, permissionMode);
+        if (agent === 'pi') writePiPermissionMode(paneId, permissionMode);
+    }
     const cwd = leader?.cwd;
     log(`restart ${paneId}: ${agent} ${session ?? '(fresh)'} pid=${leader?.pid ?? '?'} flags=${JSON.stringify(flags)}`);
 
     if (group && group !== proc?.shell_pid) await quit(deps, paneId, group, proc?.shell_pid);
 
-    const start = await startSession(deps, paneId, { agent, session: session ?? '', flags, cwd: cwd ?? null });
+    const start = await startSession(deps, paneId, { agent, session: session ?? '', flags, cwd: cwd ?? null, ...(permissionMode ? { permissionMode } : {}) });
 
     // A started agent answers to its name, and only once herdr has seen it ready.
     if (thenPrompt) {
@@ -338,10 +445,11 @@ export async function launchOf(call: RestartDeps['call'], paneId: string, agent:
 
 /** What it takes to open an agent's session again in the same pane. */
 export interface PaneLaunch {
-    agent: ResumableAgent;
+    agent: PermissionModeAgent;
     session: string;
     flags: string[];
     cwd: string | null;
+    permissionMode?: HerdrPermissionMode;
 }
 
 /**
@@ -396,6 +504,7 @@ export async function startSession(deps: RestartDeps, paneId: string, launch: Pa
         kind: launch.agent,
         pane_id: paneId,
         ...(startArgs.length ? { args: startArgs } : {}),
+        ...(launch.permissionMode ? { permission_mode: launch.permissionMode } : {}),
         timeout_ms: START_TIMEOUT_MS,
     };
     for (let attempt = 1; ; attempt++) {

@@ -285,13 +285,40 @@ data class AgentLaunchCatalog(
 
         /** Applies an explicit permission mode to raw CLI args (fallback for older hosts). */
         fun applyPermissionMode(mode: String?, args: List<String>, agent: AgentKind): List<String> {
-            if (mode != "bypass") return args
-            val flag = when (agent) {
-                AgentKind.Claude -> "--dangerously-skip-permissions"
-                AgentKind.Codex -> "--dangerously-bypass-approvals-and-sandbox"
-                else -> return args
+            if (mode != "ask" && mode != "bypass") return args
+            if (mode == "ask") {
+                return when (agent) {
+                    AgentKind.Omp -> {
+                        val hasMode = args.any { it == "--approval-mode" || it.startsWith("--approval-mode=") }
+                        if (hasMode) args else listOf("--approval-mode", "always-ask") + args
+                    }
+                    AgentKind.Devin -> {
+                        val hasMode = args.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
+                        if (hasMode) args else listOf("--permission-mode", "auto") + args
+                    }
+                    else -> args
+                }
             }
-            return if (flag in args) args else args + flag
+            return when (agent) {
+                AgentKind.Claude, AgentKind.Agy ->
+                    if ("--dangerously-skip-permissions" in args) args else args + "--dangerously-skip-permissions"
+                AgentKind.Codex ->
+                    if ("--dangerously-bypass-approvals-and-sandbox" in args) args else args + "--dangerously-bypass-approvals-and-sandbox"
+                AgentKind.Omp ->
+                    if ("--auto-approve" in args) args else args + "--auto-approve"
+                AgentKind.Pi ->
+                    if ("--approve" in args) args else args + "--approve"
+                AgentKind.OpenCode ->
+                    if ("--auto" in args) args else args + "--auto"
+                AgentKind.Grok ->
+                    if ("--always-approve" in args) args else args + "--always-approve"
+                AgentKind.Devin -> {
+                    val hasMode = args.any { it == "--permission-mode" || it.startsWith("--permission-mode=") }
+                    if (hasMode) args else args + listOf("--permission-mode", "dangerous")
+                }
+                AgentKind.Amp ->
+                    if ("--dangerously-allow-all" in args) args else args + "--dangerously-allow-all"
+            }
         }
     }
 }
@@ -369,7 +396,7 @@ class AgentLaunchChoice(
 
     override val canPickModel: Boolean get() = catalog?.canPickModel == true
     override val canPickEffort: Boolean get() = catalog?.canPickEffort(pick.model) == true
-    val supportsPermissionMode: Boolean get() = agent == AgentKind.Claude || agent == AgentKind.Codex
+    val supportsPermissionMode: Boolean get() = true
     val effectivePermissionMode: String get() = permissionMode ?: catalog?.defaultPermissionMode ?: "ask"
     override val available: Boolean get() = canPickModel || canPickEffort || (supportsPermissionMode && catalog?.defaultPermissionMode != null)
     override val efforts: List<String> get() = catalog?.efforts(pick.model).orEmpty()

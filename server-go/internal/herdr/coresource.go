@@ -602,6 +602,13 @@ func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
 		if !SupportsPermissionMode(agent) {
 			continue
 		}
+		addr := addressOf(t)
+		if labelPerm, ok := labelOf(t, PiPermissionLabel); ok {
+			if m := ParsePermissionMode(labelPerm); m != "" {
+				perms[addr] = m
+				continue
+			}
+		}
 		var argv []string
 		if s.opts.Windows && IsShellTerminal(t) {
 			if _, a, ok := s.Claude.AgentUnderShell(t); ok && len(a) > 0 {
@@ -614,7 +621,22 @@ func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
 		if len(argv) == 0 {
 			argv = strsOf(t.Val("argv"))
 		}
-		addr := addressOf(t)
+		if agent == "pi" {
+			if MachineOf(addr) == "" {
+				if m := ReadPiPermissionMode(s.opts.Home, addr); m != "" {
+					perms[addr] = m
+					continue
+				}
+			}
+			args := argv
+			if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+				args = args[1:]
+			}
+			if HasExplicitPermissionFlag("pi", args) {
+				perms[addr] = PermissionModeFromArgs("pi", args)
+			}
+			continue
+		}
 		if len(argv) > 0 {
 			perms[addr] = PermissionModeFromArgv(agent, argv)
 		}

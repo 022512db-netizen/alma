@@ -1,7 +1,7 @@
 package app
 
-// Per-pane permission tier ("ask" vs "bypass") UI for Herdr Claude Code and
-// Codex panes:
+// Per-pane permission tier ("ask" vs "bypass") UI for Herdr coding agent
+// panes:
 //   - Sidebar row badge + click popover (hdsPermRowMark)
 //   - Sidebar right-click submenu (hdsPermSubmenu)
 //   - Running chat composer chip + popover (hdcPermChip)

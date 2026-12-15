@@ -2098,7 +2098,8 @@ struct AgentsHomeView: View {
             make: { worktree, prompt, onStep in
                 if let prompt {
                     let args = picker?.args ?? []
-                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: picker?.permissionMode, onStep: onStep)
+                    let perm = picker?.permissionMode ?? picker?.launch?.defaultPermissionMode
+                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: perm, onStep: onStep)
                 }
                 guard let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep) else { return nil }
                 return (pane, nil)

@@ -367,7 +367,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         restarts = restarts + (id to AgentRestart(agentName = name, thenPrompt = null))
         scope.launch {
             try {
-                val r = backend.post("/api/herdr/permission-mode", JsonValue.of("pane_id" to id, "mode" to mode))
+                val fields = mutableListOf<Pair<String, Any?>>("pane_id" to id, "mode" to mode)
+                if (!pane.sessionID.isNullOrEmpty()) fields += "session_id" to pane.sessionID
+                val r = backend.post("/api/herdr/permission-mode", JsonValue.of(*fields.toTypedArray()))
                 val e = r.json?.get("error")
                 when {
                     r.status == 404 -> failRestart(id, "Update Alma on your computer to change permissions from here.")
@@ -941,7 +943,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             onStep?.invoke(WorktreeStep("agent", agent.shortName))
             try {
                 val startArgs = AgentLaunchCatalog.applyPermissionMode(permissionMode, args, agent)
-                startAndWait(agent, paneID, fallbackOnTimeout = false, args = startArgs)?.let { target = it }
+                startAndWait(agent, paneID, fallbackOnTimeout = false, args = startArgs, permissionMode = permissionMode)?.let { target = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1073,11 +1075,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  available shell"), which in a big repo takes seconds, so it's asked
      *  again until the prompt is up; the page opens meanwhile. A herdr or
      *  Mac without it, or a shell that never settles, gets the command typed. */
-    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList()): String? {
+    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList(), permissionMode: String? = null): String? {
         val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
         var lastError: AgentError? = null
         val params = mutableMapOf<String, Any?>("name" to name, "kind" to agent.raw, "pane_id" to paneID)
         if (args.isNotEmpty()) params["args"] = args
+        if (permissionMode == "ask" || permissionMode == "bypass") params["permission_mode"] = permissionMode
         for (attempt in 0 until 60) {
             try {
                 rpc("agent.start", params)

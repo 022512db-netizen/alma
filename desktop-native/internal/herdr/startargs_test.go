@@ -11,13 +11,24 @@ func TestStartArgsFollowSkipPermissions(t *testing.T) {
 		t.Fatalf("off: %v", a)
 	}
 	SetSkipPermissions(true)
-	if a := StartArgs("claude"); !slices.Equal(a, []string{"--dangerously-skip-permissions"}) {
-		t.Fatalf("claude: %v", a)
-	}
-	if a := StartArgs("codex"); !slices.Equal(a, []string{"--dangerously-bypass-approvals-and-sandbox"}) {
-		t.Fatalf("codex: %v", a)
-	}
-	if a := StartArgs("pi"); a != nil {
-		t.Fatalf("pi: %v", a)
+	for _, tc := range []struct {
+		kind AgentKind
+		want []string
+	}{
+		{"claude", []string{"--dangerously-skip-permissions"}},
+		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox"}},
+		{"agy", []string{"--dangerously-skip-permissions"}},
+		{"omp", []string{"--auto-approve"}},
+		{"pi", []string{"--approve"}},
+		{"opencode", []string{"--auto"}},
+		{"grok", []string{"--always-approve"}},
+		{"devin", []string{"--permission-mode", "dangerous"}},
+		{"amp", []string{"--dangerously-allow-all"}},
+		{"gemini", []string{"--yolo"}},
+		{"unknown", nil},
+	} {
+		if got := StartArgs(tc.kind); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.kind, got, tc.want)
+		}
 	}
 }

@@ -118,7 +118,7 @@ func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) {
 	if st == nil {
 		return
 	}
-	if st.PermissionMode != "" && st.PermissionMode != "default" && st.PermissionMode != "bypassPermissions" && st.PermissionMode != "dontAsk" {
+	if st.PermissionMode != "" && st.PermissionMode != "default" && st.PermissionMode != "bypassPermissions" && st.PermissionMode != "dontAsk" && st.PermissionMode != "yolo" && st.PermissionMode != "dangerous" {
 		label := st.PermissionMode
 		if en, ok := hdcModes[label]; ok {
 			label = i18n.T("herdr.info.mode."+label, en)

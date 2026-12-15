@@ -828,7 +828,8 @@ final class AgentsModel {
         guard restarts[id]?.running != true else { return }
         restarts[id] = AgentRestart(agentName: name, thenPrompt: nil)
         Task {
-            let body: [String: JSONValue] = ["pane_id": .string(id), "mode": .string(mode)]
+            var body: [String: JSONValue] = ["pane_id": .string(id), "mode": .string(mode)]
+            if let sid = pane.sessionID, !sid.isEmpty { body["session_id"] = .string(sid) }
             do {
                 let r = try await backend.post("/api/herdr/permission-mode", json: .object(body))
                 if r.status == 404 {
@@ -1018,7 +1019,7 @@ final class AgentsModel {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
                 let startArgs = AgentLaunch.applyPermissionMode(permissionMode, to: args, agent: agent)
-                if let name = try await startAndWait(agent, in: paneID, args: startArgs, fallbackOnTimeout: false) {
+                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -1200,10 +1201,13 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
-    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], fallbackOnTimeout: Bool) async throws -> String? {
+    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
         let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
         var params: [String: JSONValue] = ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)]
         if !args.isEmpty { params["args"] = .array(args.map(JSONValue.string)) }
+        if let permissionMode, permissionMode == "ask" || permissionMode == "bypass" {
+            params["permission_mode"] = .string(permissionMode)
+        }
         var lastError: AgentError?
         for attempt in 0..<60 {
             do {

@@ -45,10 +45,14 @@ import { TURN_READERS, piComposer, pickerOpen, tailLines, waitsOnPerson, type Tu
 import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, hasSlashArg, piComposerHolds, typedSlashCommand } from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 import {
+    PI_PERMISSION_LABEL,
+    hasExplicitPermissionFlag,
     parsePermissionMode,
     permissionModeFromArgs,
     permissionModeFromArgv,
+    readPiPermissionMode,
     supportsPermissionMode,
+    writePiPermissionMode,
     type HerdrPermissionMode,
 } from './permission-mode';
 /** What `<config>/sessions/<pid>.json` says, and the config folder it is in. */
@@ -533,6 +537,7 @@ export class HerdrCoreSource {
         this.localTerminals = terminals.filter(t => (t.state === 'live' || t.state === undefined) && !machineOf(t.address));
         this.notePermissionModes(terminals);
         await this.lookAtMachines(terminals);
+        await this.noteWslMachines(terminals);
         this.noticeTitles(terminals);
         this.dropLeftStatus(terminals);
         this.findSessions(terminals);
@@ -578,6 +583,11 @@ export class HerdrCoreSource {
             if (!(t.state === 'live' || t.state === undefined)) continue;
             const agent = this.agentOf(t);
             if (!supportsPermissionMode(agent)) continue;
+            const labelPerm = parsePermissionMode(t.labels?.[PI_PERMISSION_LABEL]);
+            if (labelPerm) {
+                perms.set(t.address, labelPerm);
+                continue;
+            }
             let argv: string[] | undefined;
             if (this.shellHidesChildren && isShell(t)) {
                 const under = this.agentUnderShell(t);
@@ -585,6 +595,21 @@ export class HerdrCoreSource {
             }
             if (!argv?.length && t.foreground?.argv?.length) argv = t.foreground.argv;
             if (!argv?.length && t.argv?.length) argv = t.argv;
+            if (agent === 'pi') {
+                if (!machineOf(t.address)) {
+                    const localPerm = readPiPermissionMode(t.address, this.home);
+                    if (localPerm) {
+                        perms.set(t.address, localPerm);
+                        continue;
+                    }
+                }
+                const args = argv?.length && !argv[0].startsWith('-') ? argv.slice(1) : (argv ?? []);
+                if (hasExplicitPermissionFlag('pi', args)) {
+                    const mode = permissionModeFromArgs('pi', args);
+                    if (mode) perms.set(t.address, mode);
+                }
+                continue;
+            }
             if (argv?.length) {
                 const mode = permissionModeFromArgv(agent, argv);
                 if (mode) perms.set(t.address, mode);
@@ -2506,10 +2531,21 @@ export class HerdrCoreSource {
                 this.client.call('terminal.label', { terminal: pane, labels: { [SESSION_LABEL]: labelValue } }, 2_000).catch(() => {});
             }
         } else this.piLaunched.delete(pane);
+        const reqPerm = parsePermissionMode(params.permission_mode);
+        if (kind === 'pi') {
+            const piPerm = reqPerm ?? (hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
+            if (piPerm) {
+                if (!machineOf(pane)) writePiPermissionMode(pane, piPerm, this.home);
+                await this.client.call('terminal.label', { terminal: pane, labels: { [PI_PERMISSION_LABEL]: piPerm } }, 1_000).catch(() => {});
+            }
+        }
         // What the screen said before: a "command not found" already there is an older one.
         const missingBefore = commandNotFound((await this.screenText(pane)) ?? '', kind).length;
         await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
-        if (supportsPermissionMode(kind)) this.setStartedPermissionMode(pane, permissionModeFromArgs(kind, args));
+        if (supportsPermissionMode(kind)) {
+            const startedMode = reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);
+            if (startedMode) this.setStartedPermissionMode(pane, startedMode);
+        }
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
         const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
         let seenAt = 0;

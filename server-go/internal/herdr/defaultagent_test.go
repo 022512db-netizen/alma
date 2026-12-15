@@ -183,7 +183,19 @@ func TestSkipPermissions(t *testing.T) {
 		{"codex", []string{"--full-auto"}, []string{"--full-auto"}},
 		{"codex", []string{"--sandbox=read-only"}, []string{"--sandbox=read-only"}},
 		{"codex", []string{"-a", "never"}, []string{"-a", "never"}},
-		{"pi", []string{"--model", "x"}, []string{"--model", "x"}},
+		{"agy", []string{"--model", "m1"}, []string{"--dangerously-skip-permissions", "--model", "m1"}},
+		{"agy", []string{"--mode", "plan"}, []string{"--mode", "plan"}},
+		{"omp", []string{"--model", "x"}, []string{"--auto-approve", "--model", "x"}},
+		{"omp", []string{"--approval-mode", "always-ask"}, []string{"--approval-mode", "always-ask"}},
+		{"pi", []string{"--model", "x"}, []string{"--approve", "--model", "x"}},
+		{"pi", []string{"--no-approve"}, []string{"--no-approve"}},
+		{"opencode", []string{"--standalone"}, []string{"--auto", "--standalone"}},
+		{"grok", []string{"-m", "grok-4.7"}, []string{"--always-approve", "-m", "grok-4.7"}},
+		{"devin", []string{"--model", "opus"}, []string{"--permission-mode", "dangerous", "--model", "opus"}},
+		{"devin", []string{"--permission-mode", "auto"}, []string{"--permission-mode", "auto"}},
+		{"amp", []string{"-m", "high"}, []string{"--dangerously-allow-all", "-m", "high"}},
+		{"gemini", []string{"-m", "g3"}, []string{"--yolo", "-m", "g3"}},
+		{"unknown", []string{"--model", "x"}, []string{"--model", "x"}},
 	} {
 		if got := withSkipPermissions(c.agent, c.args); !slices.Equal(got, c.want) {
 			t.Errorf("%s %v: %v, want %v", c.agent, c.args, got, c.want)

@@ -1522,7 +1522,7 @@
         "general": {
             "title": "一般",
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
-            "herdrSkipPermissions": "Claude Code と Codex を権限確認なしで起動",
+            "herdrSkipPermissions": "コーディングエージェントを権限確認なしで起動",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
             "codingAgents": "コーディングエージェント",

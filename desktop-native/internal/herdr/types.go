@@ -147,7 +147,7 @@ type Pane struct {
 	// ScheduledResume is set when an auto-resume "Continue" send is armed on the server.
 	ScheduledResume *PaneScheduledResume
 	// PermissionMode is the per-pane permission tier ("ask" or "bypass") for
-	// Claude Code and Codex panes; "" for other agents or older servers.
+	// supported coding agent panes; "" for other panes or older servers.
 	PermissionMode string
 }
 
@@ -382,7 +382,7 @@ func PaneCanRestart(p Pane) bool {
 	return PaneHasChat(p) && p.Agent != "" && p.Agent != "agy" && p.Agent != "opencode" && p.Agent != "grok"
 }
 
-// Per-pane permission tiers for Claude Code and Codex.
+// Per-pane permission tiers for interactive coding agents.
 const (
 	PermissionModeAsk    = "ask"
 	PermissionModeBypass = "bypass"
@@ -390,7 +390,12 @@ const (
 
 // SupportsPermissionMode reports whether agent has an ask/bypass permission tier.
 func SupportsPermissionMode(agent string) bool {
-	return agent == "claude" || agent == "codex"
+	switch agent {
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp":
+		return true
+	default:
+		return false
+	}
 }
 
 // PaneCanSetPermission reports whether p's permission tier can be inspected and switched.
@@ -404,8 +409,8 @@ func PaneCanSetPermission(p Pane) bool {
 	return false
 }
 
-// PanePermissionMode returns "ask" or "bypass" for a Claude Code / Codex pane,
-// or "" for other agents.
+// PanePermissionMode returns "ask" or "bypass" for a supported agent pane,
+// or "" for other panes.
 func PanePermissionMode(p Pane) string {
 	if !PaneCanSetPermission(p) {
 		return ""

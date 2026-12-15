@@ -437,19 +437,31 @@ describe('coreFirst / homeWorkspace', () => {
 });
 
 describe('withSkipPermissions (Discord: 毛丁)', () => {
-    it('adds the bypass flag for Claude Code and Codex', () => {
+    it('adds the bypass flag for supported coding agents', () => {
         expect(withSkipPermissions('claude', undefined)).toEqual(['--dangerously-skip-permissions']);
         expect(withSkipPermissions('claude', ['--model', 'opus'])).toEqual(['--dangerously-skip-permissions', '--model', 'opus']);
         expect(withSkipPermissions('codex', ['--no-daemon'])).toEqual(['--dangerously-bypass-approvals-and-sandbox', '--no-daemon']);
+        expect(withSkipPermissions('agy', ['--model', 'm1'])).toEqual(['--dangerously-skip-permissions', '--model', 'm1']);
+        expect(withSkipPermissions('omp', ['--model', 'x'])).toEqual(['--auto-approve', '--model', 'x']);
+        expect(withSkipPermissions('pi', ['--model', 'x'])).toEqual(['--approve', '--model', 'x']);
+        expect(withSkipPermissions('opencode', ['--standalone'])).toEqual(['--auto', '--standalone']);
+        expect(withSkipPermissions('grok', ['-m', 'grok-4.7'])).toEqual(['--always-approve', '-m', 'grok-4.7']);
+        expect(withSkipPermissions('devin', ['--model', 'opus'])).toEqual(['--permission-mode', 'dangerous', '--model', 'opus']);
+        expect(withSkipPermissions('amp', ['-m', 'high'])).toEqual(['--dangerously-allow-all', '-m', 'high']);
+        expect(withSkipPermissions('gemini', ['-m', 'g3'])).toEqual(['--yolo', '-m', 'g3']);
     });
 
-    it('leaves args that already say how to ask, and other agents', () => {
+    it('leaves args that already say how to ask, and unknown agents', () => {
         expect(withSkipPermissions('claude', ['--permission-mode', 'plan'])).toEqual(['--permission-mode', 'plan']);
         expect(withSkipPermissions('codex', ['--yolo'])).toEqual(['--yolo']);
         expect(withSkipPermissions('codex', ['--full-auto'])).toEqual(['--full-auto']);
         expect(withSkipPermissions('codex', ['--sandbox=read-only'])).toEqual(['--sandbox=read-only']);
         expect(withSkipPermissions('codex', ['-a', 'never'])).toEqual(['-a', 'never']);
-        expect(withSkipPermissions('pi', ['--model', 'x'])).toEqual(['--model', 'x']);
+        expect(withSkipPermissions('agy', ['--mode', 'plan'])).toEqual(['--mode', 'plan']);
+        expect(withSkipPermissions('omp', ['--approval-mode', 'always-ask'])).toEqual(['--approval-mode', 'always-ask']);
+        expect(withSkipPermissions('pi', ['--no-approve'])).toEqual(['--no-approve']);
+        expect(withSkipPermissions('devin', ['--permission-mode', 'auto'])).toEqual(['--permission-mode', 'auto']);
+        expect(withSkipPermissions('unknown', ['--model', 'x'])).toEqual(['--model', 'x']);
     });
 });
 

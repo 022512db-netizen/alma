@@ -1,18 +1,50 @@
 package herdr
 
-import "strings"
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
 
-// Per-pane permission tier for interactive coding agents that prompt for
-// approval (Claude Code and Codex).
+	"github.com/yetone/alma/server-go/internal/jsonx"
+)
+
+// Per-pane permission tier for interactive coding agents.
 const (
 	PermissionModeAsk    = "ask"
 	PermissionModeBypass = "bypass"
+
+	// PiPermissionLabel is the herdr-core terminal label recording a pi pane's
+	// per-session permission tier ("ask" or "bypass"), readable by alma-live.ts
+	// over HC_TERMINAL_SOCKET even across remote machines and despite pi
+	// rewriting process.title.
+	PiPermissionLabel = "alma.permission_mode"
 )
 
 // SupportsPermissionMode reports whether agent has an interactive ask/bypass
-// permission tier controlled by CLI launch flags.
+// permission tier controllable per pane.
 func SupportsPermissionMode(agent string) bool {
-	return agent == "claude" || agent == "codex"
+	switch agent {
+	case "claude", "codex", "agy", "pi", "omp", "opencode", "gemini", "grok", "devin", "amp":
+		return true
+	default:
+		return false
+	}
+}
+
+// DefaultPermissionModeForAgent reports the agent's native permission behavior
+// when started with no permission flags outside Alma's control: pi executes
+// tools unconditionally and omp's schema default for tools.approvalMode is
+// "yolo", while all other supported agents prompt by default.
+func DefaultPermissionModeForAgent(agent string) string {
+	if !SupportsPermissionMode(agent) {
+		return ""
+	}
+	if agent == "pi" || agent == "omp" {
+		return PermissionModeBypass
+	}
+	return PermissionModeAsk
 }
 
 // ParsePermissionMode normalizes a requested permission mode to "ask" or
@@ -26,6 +58,47 @@ func ParsePermissionMode(raw string) string {
 	default:
 		return ""
 	}
+}
+
+// HasExplicitPermissionFlag reports whether args already contain an explicit
+// permission/approval/sandbox CLI flag for agent.
+func HasExplicitPermissionFlag(agent string, args []string) bool {
+	var flags []string
+	switch agent {
+	case "claude":
+		flags = []string{"--dangerously-skip-permissions", "--permission-mode"}
+	case "codex":
+		flags = []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto", "-a", "--ask-for-approval", "-s", "--sandbox"}
+	case "agy":
+		flags = []string{"--dangerously-skip-permissions", "--mode"}
+	case "omp":
+		flags = []string{"--auto-approve", "--yolo", "--approval-mode"}
+	case "pi":
+		flags = []string{"--approve", "-a", "--no-approve", "-na"}
+	case "opencode":
+		flags = []string{"--auto"}
+	case "grok":
+		flags = []string{"--always-approve", "--permission-mode"}
+	case "devin":
+		flags = []string{"--permission-mode"}
+	case "amp":
+		flags = []string{"--dangerously-allow-all"}
+	case "gemini":
+		flags = []string{"-y", "--yolo", "--approval-mode"}
+	default:
+		return false
+	}
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		for _, k := range flags {
+			if a == k || strings.HasPrefix(a, k+"=") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // PermissionModeFromArgs infers "ask" or "bypass" from an agent's CLI flag
@@ -86,6 +159,159 @@ func PermissionModeFromArgs(agent string, args []string) string {
 			}
 		}
 		return PermissionModeAsk
+	case "agy":
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--dangerously-skip-permissions" {
+				return PermissionModeBypass
+			}
+			if a == "--mode" && i+1 < len(args) {
+				if isAgyBypassMode(args[i+1]) {
+					return PermissionModeBypass
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				if isAgyBypassMode(strings.TrimPrefix(a, "--mode=")) {
+					return PermissionModeBypass
+				}
+			}
+		}
+		return PermissionModeAsk
+	case "omp":
+		// omp's schema default for tools.approvalMode is "yolo" unless an
+		// explicit non-yolo --approval-mode is passed.
+		mode := PermissionModeBypass
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--auto-approve" || a == "--yolo" {
+				return PermissionModeBypass
+			}
+			if a == "--approval-mode" && i+1 < len(args) {
+				if strings.EqualFold(args[i+1], "yolo") {
+					mode = PermissionModeBypass
+				} else {
+					mode = PermissionModeAsk
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				if strings.EqualFold(strings.TrimPrefix(a, "--approval-mode="), "yolo") {
+					mode = PermissionModeBypass
+				} else {
+					mode = PermissionModeAsk
+				}
+			}
+		}
+		return mode
+	case "pi":
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--approve" || a == "-a" {
+				return PermissionModeBypass
+			}
+			if a == "--no-approve" || a == "-na" {
+				return PermissionModeAsk
+			}
+		}
+		return PermissionModeAsk
+	case "opencode":
+		for _, a := range args {
+			if a == "--" {
+				break
+			}
+			if a == "--auto" {
+				return PermissionModeBypass
+			}
+		}
+		return PermissionModeAsk
+	case "grok":
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--always-approve" {
+				return PermissionModeBypass
+			}
+			if a == "--permission-mode" && i+1 < len(args) {
+				if isGrokBypassMode(args[i+1]) {
+					return PermissionModeBypass
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				if isGrokBypassMode(strings.TrimPrefix(a, "--permission-mode=")) {
+					return PermissionModeBypass
+				}
+			}
+		}
+		return PermissionModeAsk
+	case "devin":
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "--permission-mode" && i+1 < len(args) {
+				if strings.EqualFold(args[i+1], "dangerous") {
+					return PermissionModeBypass
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				if strings.EqualFold(strings.TrimPrefix(a, "--permission-mode="), "dangerous") {
+					return PermissionModeBypass
+				}
+			}
+		}
+		return PermissionModeAsk
+	case "amp":
+		for _, a := range args {
+			if a == "--" {
+				break
+			}
+			if a == "--dangerously-allow-all" {
+				return PermissionModeBypass
+			}
+		}
+		return PermissionModeAsk
+	case "gemini":
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "--" {
+				break
+			}
+			if a == "-y" || a == "--yolo" {
+				return PermissionModeBypass
+			}
+			if a == "--approval-mode" && i+1 < len(args) {
+				if strings.EqualFold(args[i+1], "yolo") {
+					return PermissionModeBypass
+				}
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				if strings.EqualFold(strings.TrimPrefix(a, "--approval-mode="), "yolo") {
+					return PermissionModeBypass
+				}
+			}
+		}
+		return PermissionModeAsk
 	}
 	return ""
 }
@@ -106,6 +332,14 @@ func isClaudeBypassMode(v string) bool {
 	return strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk")
 }
 
+func isAgyBypassMode(v string) bool {
+	return strings.EqualFold(v, "auto")
+}
+
+func isGrokBypassMode(v string) bool {
+	return strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") || strings.EqualFold(v, "auto")
+}
+
 // ApplyPermissionMode rewrites agent CLI flags to enforce mode ("ask" or
 // "bypass") while preserving unrelated flags (model, effort, add-dir, etc.).
 func ApplyPermissionMode(agent string, flags []string, mode string) []string {
@@ -113,7 +347,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 	if !SupportsPermissionMode(agent) || mode == "" {
 		return flags
 	}
-	out := make([]string, 0, len(flags)+1)
+	out := make([]string, 0, len(flags)+2)
 	switch agent {
 	case "claude":
 		for i := 0; i < len(flags); i++ {
@@ -192,6 +426,296 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			out = append([]string{"--dangerously-bypass-approvals-and-sandbox"}, out...)
 		}
 		return out
+	case "agy":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-skip-permissions" {
+				continue
+			}
+			if a == "--mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || isAgyBypassMode(v) {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				v := strings.TrimPrefix(a, "--mode=")
+				if mode == PermissionModeBypass || isAgyBypassMode(v) {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-skip-permissions"}, out...)
+		}
+		return out
+	case "omp":
+		hasAskMode := false
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--auto-approve" || a == "--yolo" {
+				continue
+			}
+			if a == "--approval-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					i++
+					continue
+				}
+				hasAskMode = true
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				v := strings.TrimPrefix(a, "--approval-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					continue
+				}
+				hasAskMode = true
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--auto-approve"}, out...)
+		} else if !hasAskMode {
+			// omp defaults tools.approvalMode to "yolo"; pass --approval-mode always-ask
+			// explicitly so ask mode actually prompts for tool approval.
+			out = append([]string{"--approval-mode", "always-ask"}, out...)
+		}
+		return out
+	case "pi":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--approve" || a == "-a" || a == "--no-approve" || a == "-na" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--approve"}, out...)
+		}
+		return out
+	case "opencode":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--auto" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--auto"}, out...)
+		}
+		return out
+	case "grok":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--always-approve" {
+				continue
+			}
+			if a == "--permission-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || isGrokBypassMode(v) {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				if mode == PermissionModeBypass || isGrokBypassMode(v) {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--always-approve"}, out...)
+		}
+		return out
+	case "devin":
+		hasAskMode := false
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--permission-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "dangerous") {
+					i++
+					continue
+				}
+				hasAskMode = true
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "dangerous") {
+					continue
+				}
+				hasAskMode = true
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--permission-mode", "dangerous"}, out...)
+		} else if !hasAskMode {
+			// Pass --permission-mode auto explicitly so user config
+			// permission_mode = "dangerous" cannot override ask mode.
+			out = append([]string{"--permission-mode", "auto"}, out...)
+		}
+		return out
+	case "amp":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-allow-all" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-allow-all"}, out...)
+		}
+		return out
+	case "gemini":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "-y" || a == "--yolo" {
+				continue
+			}
+			if a == "--approval-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				v := strings.TrimPrefix(a, "--approval-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--yolo"}, out...)
+		}
+		return out
 	}
 	return flags
+}
+
+var piPermUnsafeRe = regexp.MustCompile(`[^A-Za-z0-9._-]`)
+
+// PiPermissionsDir returns ~/.cache/alma/pi-permissions.
+func PiPermissionsDir(home string) string {
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".cache", "alma", "pi-permissions")
+}
+
+func piPermissionKey(paneOrTerminalID string) string {
+	id := strings.TrimSpace(paneOrTerminalID)
+	if strings.HasPrefix(id, CorePrefix) {
+		id = strings.TrimPrefix(id, CorePrefix)
+	}
+	if id == "" || strings.Contains(id, "/") {
+		// Remote herdr-core addresses ("box/t1") use terminal.label over hc.
+		return ""
+	}
+	return piPermUnsafeRe.ReplaceAllString(id, "_")
+}
+
+// WritePiPermissionMode persists a local pi pane's permission tier in
+// ~/.cache/alma/pi-permissions/<id>.json so alma-live.ts enforces it without
+// passing non-standard CLI flags to pi.
+func WritePiPermissionMode(home, paneOrTerminalID, mode string) {
+	mode = ParsePermissionMode(mode)
+	key := piPermissionKey(paneOrTerminalID)
+	dir := PiPermissionsDir(home)
+	if mode == "" || key == "" || dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	file := filepath.Join(dir, key+".json")
+	tmp := file + ".tmp"
+	payload := obj("v", float64(1), "mode", mode, "at", float64(time.Now().UnixMilli()))
+	if err := os.WriteFile(tmp, []byte(jsonx.MarshalString(payload)), 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, file)
+}
+
+// ReadPiPermissionMode reads the persisted per-pane permission tier for a local
+// pi pane from ~/.cache/alma/pi-permissions/<id>.json, returning "" if absent.
+func ReadPiPermissionMode(home, paneOrTerminalID string) string {
+	key := piPermissionKey(paneOrTerminalID)
+	dir := PiPermissionsDir(home)
+	if key == "" || dir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, key+".json"))
+	if err != nil {
+		return ""
+	}
+	v, err := jsonx.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return ""
+	}
+	s, _ := o.Val("mode").(string)
+	return ParsePermissionMode(s)
 }

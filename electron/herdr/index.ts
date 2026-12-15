@@ -58,7 +58,7 @@ import { HerdrCustomIcons } from './custom-icons';
 import { HerdrProjectIcons, localFiles, machineFiles, type PaneSpace } from './project-icon';
 import { MACHINE_READ_MAX, machineListScript, machineReadScript, parseMachineList } from './machine-files';
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
-import { parsePermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
+import { defaultPermissionModeForAgent, parsePermissionMode, readPiPermissionMode, supportsPermissionMode, type HerdrPermissionMode } from './permission-mode';
 import {
     isBillingQuotaWithoutReset,
     parseScreenDisconnected,
@@ -2068,7 +2068,21 @@ export class HerdrService {
             const observed = this.core.permissionMode(paneId);
             if (observed) return observed;
         }
-        return this.panePermHints.get(paneId) ?? 'ask';
+        const hint = this.panePermHints.get(paneId);
+        if (hint) return hint;
+        if (agent === 'pi') {
+            const local = readPiPermissionMode(paneId);
+            if (local) return local;
+        }
+        return defaultPermissionModeForAgent(agent);
+    }
+
+    /** Decorated session id from the latest hub snapshot (covers opencode, grok, agy, etc.). */
+    sessionInSnapshot(paneId: string): string | undefined {
+        const panes = (this.hub.currentSnapshot() as { panes?: { pane_id: string; agent_session?: { value?: string } | null }[] } | null)?.panes;
+        const found = panes?.find(p => p.pane_id === paneId);
+        const val = found?.agent_session?.value;
+        return typeof val === 'string' && val ? val : undefined;
     }
 
     clearPaneHealth(paneId: string): void {
@@ -3561,7 +3575,13 @@ export class HerdrService {
                 const now = ((await this.callDirect('pane.get', { pane_id: paneId })) as { pane?: { agent?: string | null } })?.pane;
                 if (!now?.agent) {
                     console.log(`[herdr] waking ${paneId}: ${e.agent} ${e.agent_session.value}`);
-                    await startSession(deps, paneId, { agent: e.agent as ResumableAgent, session: e.agent_session.value, flags: e.args, cwd: e.cwd });
+                    await startSession(deps, paneId, {
+                        agent: e.agent as ResumableAgent,
+                        session: e.agent_session.value,
+                        flags: e.args,
+                        cwd: e.cwd,
+                        ...(e.permission_mode ? { permissionMode: e.permission_mode } : {}),
+                    });
                     // agent.start returns once the agent is up; wait, briefly, for the
                     // snapshot to say it is waiting for input.
                     for (let waited = 0; waited < 15_000; waited += 500) {
@@ -5437,7 +5457,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const pane = typeof req.body?.pane_id === 'string' ? req.body.pane_id : '';
         const mode = parsePermissionMode(req.body?.mode);
         const fallbackAgent = typeof req.body?.agent === 'string' && req.body.agent.trim() ? req.body.agent.trim() : undefined;
-        const fallbackSession = typeof req.body?.session_id === 'string' && req.body.session_id.trim() ? req.body.session_id.trim() : undefined;
+        const fallbackSession =
+            (typeof req.body?.session_id === 'string' && req.body.session_id.trim() ? req.body.session_id.trim() : undefined) ?? svc.sessionInSnapshot(pane);
         if (!pane || !mode) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane_id, mode: "ask" | "bypass"}' } });
         try {
             if (svc.sleep.setPermissionMode(pane, mode)) {

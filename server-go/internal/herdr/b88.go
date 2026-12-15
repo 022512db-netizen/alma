@@ -1072,9 +1072,9 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 	return nil
 }
 
-// permissionModeRoute is POST /api/herdr/permission-mode: switches a Claude
-// Code or Codex pane between "ask" (confirm each action) and "bypass" (skip
-// all permission prompts). Sleeping panes update their stored launch args
+// permissionModeRoute is POST /api/herdr/permission-mode: switches a supported
+// coding agent pane between "ask" (confirm actions) and "bypass" (skip all
+// permission prompts). Sleeping panes update their stored launch args
 // immediately; live panes restart on the same session with updated flags.
 func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
@@ -1086,6 +1086,9 @@ func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, bo
 	mode := ParsePermissionMode(rawMode)
 	fallbackAgent, _ := b.Val("agent").(string)
 	fallbackSession, _ := b.Val("session_id").(string)
+	if fallbackSession == "" && s.Runtime != nil {
+		fallbackSession = s.Runtime.SessionInSnapshot(pane)
+	}
 	if pane == "" || mode == "" {
 		rpcError(w, r, 400, "bad_request", "expected {pane_id, mode: \"ask\" | \"bypass\"}")
 		return nil

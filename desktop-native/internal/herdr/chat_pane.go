@@ -71,7 +71,7 @@ func (p ChatPane) CanSetPermission() bool {
 	return p.Disconnected != nil && SupportsPermissionMode(p.Disconnected.Agent)
 }
 
-// EffectivePermissionMode returns "ask" or "bypass" for Claude Code / Codex panes.
+// EffectivePermissionMode returns "ask" or "bypass" for supported agent panes.
 func (p ChatPane) EffectivePermissionMode() string {
 	if !p.CanSetPermission() {
 		return ""
@@ -113,6 +113,12 @@ func (p ChatPane) AgentName() string {
 		return "OpenCode"
 	case "grok":
 		return "Grok"
+	case "devin":
+		return "Devin"
+	case "amp":
+		return "Amp"
+	case "gemini":
+		return "Gemini"
 	case "":
 		return "the agent"
 	}

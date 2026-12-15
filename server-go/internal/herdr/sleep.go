@@ -208,6 +208,16 @@ func (s *HerdrSleep) PermissionMode(paneID string) string {
 	if !SupportsPermissionMode(agent) {
 		return ""
 	}
+	if stored, ok := p.Val("permission_mode").(string); ok {
+		if m := ParsePermissionMode(stored); m != "" {
+			return m
+		}
+	}
+	if agent == "pi" {
+		if args := strsOf(p.Val("args")); !HasExplicitPermissionFlag(agent, args) {
+			return DefaultPermissionModeForAgent(agent)
+		}
+	}
 	return PermissionModeFromArgs(agent, strsOf(p.Val("args")))
 }
 
@@ -236,6 +246,10 @@ func (s *HerdrSleep) SetPermissionMode(paneID, mode string) (bool, error) {
 	}
 	next := ApplyPermissionMode(agent, strsOf(p.Val("args")), mode)
 	p.Set("args", strs(next))
+	p.Set("permission_mode", mode)
+	if agent == "pi" {
+		WritePiPermissionMode("", paneID, mode)
+	}
 	s.save()
 	return true, nil
 }
@@ -516,6 +530,9 @@ func cleanSleeping(v any) *jsonx.Object {
 		p.Set("slept_at", 0.0)
 	}
 	p.Set("asleep", true)
+	if pm := ParsePermissionMode(jsStr(o.Val("permission_mode"))); pm != "" {
+		p.Set("permission_mode", pm)
+	}
 	return p
 }
 

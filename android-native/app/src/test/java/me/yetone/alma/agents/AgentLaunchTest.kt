@@ -537,14 +537,26 @@ class AgentLaunchTest {
         assertTrue(sleepingCodex.canSetPermission)
         assertEquals("ask", sleepingCodex.effectivePermissionMode)
 
-        val piPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi"}""")!!)!!
-        assertFalse(piPane.supportsPermissionMode)
-        assertFalse(piPane.canSetPermission)
-        assertNull(piPane.effectivePermissionMode)
+        val piPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p3","workspace_id":"w1","tab_id":"t3","agent":"pi","permission_mode":"ask"}""")!!)!!
+        assertTrue(piPane.supportsPermissionMode)
+        assertTrue(piPane.canSetPermission)
+        assertEquals("ask", piPane.effectivePermissionMode)
+
+        for (agent in listOf("agy", "omp", "opencode", "grok", "devin", "amp", "gemini")) {
+            val p = HerdrPane.from(JsonValue.parse("""{"pane_id":"p-$agent","workspace_id":"w1","tab_id":"t3","agent":"$agent","permission_mode":"bypass"}""")!!)!!
+            assertTrue("$agent should support permission mode", p.supportsPermissionMode)
+            assertTrue("$agent should allow setting permission", p.canSetPermission)
+            assertEquals("bypass", p.effectivePermissionMode)
+        }
+
+        val shellPane = HerdrPane.from(JsonValue.parse("""{"pane_id":"p4","workspace_id":"w1","tab_id":"t4"}""")!!)!!
+        assertFalse(shellPane.supportsPermissionMode)
+        assertFalse(shellPane.canSetPermission)
+        assertNull(shellPane.effectivePermissionMode)
 
         val c = catalog("""{"models":[{"id":"opus","label":"Opus"}],"efforts":["high"],"launch":{"model":["--model","{model}"]},"defaultPermissionMode":"bypass"}""")
         assertEquals("bypass", c.defaultPermissionMode)
-        val choice = AgentLaunchChoice(AgentKind.Claude) { c }
+        val choice = AgentLaunchChoice(AgentKind.Pi) { c }
         choice.devSet(c)
         assertTrue(choice.supportsPermissionMode)
         assertNull(choice.permissionMode)
@@ -553,8 +565,17 @@ class AgentLaunchTest {
         choice.choosePermissionMode("ask")
         assertEquals("ask", choice.permissionMode)
         assertEquals("ask", choice.effectivePermissionMode)
-        // Fallback args helper adds bypass flag only for "bypass".
+        // Fallback args helper handles all agents for both bypass and ask.
         assertEquals(listOf("--model", "opus", "--dangerously-skip-permissions"), AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--model", "opus"), AgentKind.Claude))
         assertEquals(listOf("--model", "opus"), AgentLaunchCatalog.applyPermissionMode("ask", listOf("--model", "opus"), AgentKind.Claude))
+        assertEquals(listOf("--model", "m1", "--dangerously-skip-permissions"), AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--model", "m1"), AgentKind.Agy))
+        assertEquals(listOf("--model", "opus", "--approve"), AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--model", "opus"), AgentKind.Pi))
+        assertEquals(listOf("--model", "opus", "--auto-approve"), AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--model", "opus"), AgentKind.Omp))
+        assertEquals(listOf("--approval-mode", "always-ask", "--model", "opus"), AgentLaunchCatalog.applyPermissionMode("ask", listOf("--model", "opus"), AgentKind.Omp))
+        assertEquals(listOf("--auto"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.OpenCode))
+        assertEquals(listOf("--always-approve"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.Grok))
+        assertEquals(listOf("--permission-mode", "dangerous"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.Devin))
+        assertEquals(listOf("--permission-mode", "auto"), AgentLaunchCatalog.applyPermissionMode("ask", emptyList(), AgentKind.Devin))
+        assertEquals(listOf("--dangerously-allow-all"), AgentLaunchCatalog.applyPermissionMode("bypass", emptyList(), AgentKind.Amp))
     }
 }

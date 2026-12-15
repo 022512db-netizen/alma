@@ -251,7 +251,10 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 		} else if s.skipPermissions(context.Background()) {
 			args = withSkipPermissions(req.agent, args)
 		}
-		name, err := s.launchStart(pane, req.agent, args)
+		if req.agent == "pi" && req.permissionMode != "" {
+			WritePiPermissionMode("", pane, req.permissionMode)
+		}
+		name, err := s.launchStart(pane, req.agent, args, req.permissionMode)
 		if err != "" {
 			promptError = err
 		} else if name != "" {
@@ -272,11 +275,14 @@ func (s *Service) launchSteps(req launchReq) (pane, promptError string, typed bo
 // refuses agent.start while the new shell still reads its rc, so it is
 // asked again until the prompt is up. A herdr without agent.start gets the
 // command typed, and the message stays with the phone.
-func (s *Service) launchStart(pane, agent string, args []string) (name, failed string) {
+func (s *Service) launchStart(pane, agent string, args []string, permMode string) (name, failed string) {
 	name = agent + "-" + s.randHex()
 	p := obj("name", name, "kind", agent, "pane_id", pane)
 	if len(args) > 0 {
 		p.Set("args", strs(args))
+	}
+	if permMode != "" && SupportsPermissionMode(agent) {
+		p.Set("permission_mode", permMode)
 	}
 	var last *RPCError
 	for attempt := 0; attempt < 60; attempt++ {

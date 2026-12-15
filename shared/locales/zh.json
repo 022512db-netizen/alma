@@ -1420,7 +1420,7 @@
         "general": {
             "title": "通用",
             "keepAwake": "智能体工作时保持电脑唤醒",
-            "herdrSkipPermissions": "新开 Claude Code 和 Codex 时跳过权限确认",
+            "herdrSkipPermissions": "新开编程智能体时跳过权限确认",
             "installAgentSkills": "给编程 Agent 安装 Alma 的技能",
             "herdrRecaps": "回到智能体对话时生成回顾",
             "codingAgents": "编程智能体",

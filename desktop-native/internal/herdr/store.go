@@ -916,7 +916,7 @@ func (s *Store) RestartAgent(p Pane, thenPrompt string) {
 	}()
 }
 
-// SetPermissionMode switches a Claude Code or Codex pane between "ask" and
+// SetPermissionMode switches a supported agent pane between "ask" and
 // "bypass" via POST /api/herdr/permission-mode. Sleeping panes update in place;
 // live panes restart on the same session with updated flags.
 func (s *Store) SetPermissionMode(p Pane, mode string) {
@@ -929,6 +929,9 @@ func (s *Store) SetPermissionMode(p Pane, mode string) {
 	}
 	id, name := p.ID, PaneAgentName(p)
 	body := map[string]string{"pane_id": id, "mode": mode}
+	if p.SessionID != "" {
+		body["session_id"] = p.SessionID
+	}
 	if p.Disconnected != nil {
 		if p.Disconnected.Agent != "" {
 			body["agent"] = p.Disconnected.Agent
@@ -1194,6 +1197,9 @@ func (s *Store) startAgentWaitWithPerm(ctx context.Context, agent AgentKind, pan
 	var args []string
 	if permMode == PermissionModeAsk || permMode == PermissionModeBypass {
 		args = ApplyPermissionMode(string(agent), launch, permMode)
+		if SupportsPermissionMode(string(agent)) {
+			params["permission_mode"] = permMode
+		}
 	} else {
 		args = append(StartArgs(agent), launch...)
 	}
@@ -1354,17 +1360,33 @@ func StartArgs(kind AgentKind) []string {
 		return []string{"--dangerously-skip-permissions"}
 	case "codex":
 		return []string{"--dangerously-bypass-approvals-and-sandbox"}
+	case "agy":
+		return []string{"--dangerously-skip-permissions"}
+	case "omp":
+		return []string{"--auto-approve"}
+	case "pi":
+		return []string{"--approve"}
+	case "opencode":
+		return []string{"--auto"}
+	case "grok":
+		return []string{"--always-approve"}
+	case "devin":
+		return []string{"--permission-mode", "dangerous"}
+	case "amp":
+		return []string{"--dangerously-allow-all"}
+	case "gemini":
+		return []string{"--yolo"}
 	}
 	return nil
 }
 
-// ApplyPermissionMode rewrites launch flags for Claude Code or Codex to match
+// ApplyPermissionMode rewrites launch flags for supported agents to match
 // mode ("ask" or "bypass"), preserving unrelated flags such as --model.
 func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 	if !SupportsPermissionMode(agent) || (mode != PermissionModeAsk && mode != PermissionModeBypass) {
 		return append([]string(nil), flags...)
 	}
-	out := make([]string, 0, len(flags)+1)
+	out := make([]string, 0, len(flags)+2)
 	switch agent {
 	case "claude":
 		for i := 0; i < len(flags); i++ {
@@ -1441,6 +1463,221 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 		}
 		if mode == PermissionModeBypass {
 			out = append([]string{"--dangerously-bypass-approvals-and-sandbox"}, out...)
+		}
+		return out
+	case "agy":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-skip-permissions" {
+				continue
+			}
+			if a == "--mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "auto") {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--mode=") {
+				v := strings.TrimPrefix(a, "--mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "auto") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-skip-permissions"}, out...)
+		}
+		return out
+	case "omp":
+		hasAskMode := false
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--auto-approve" || a == "--yolo" {
+				continue
+			}
+			if a == "--approval-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					i++
+					continue
+				}
+				hasAskMode = true
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				v := strings.TrimPrefix(a, "--approval-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					continue
+				}
+				hasAskMode = true
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--auto-approve"}, out...)
+		} else if !hasAskMode {
+			out = append([]string{"--approval-mode", "always-ask"}, out...)
+		}
+		return out
+	case "pi":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--approve" || a == "-a" || a == "--no-approve" || a == "-na" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--approve"}, out...)
+		}
+		return out
+	case "opencode":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--auto" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--auto"}, out...)
+		}
+		return out
+	case "grok":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--always-approve" {
+				continue
+			}
+			if a == "--permission-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") || strings.EqualFold(v, "auto") {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "bypassPermissions") || strings.EqualFold(v, "dontAsk") || strings.EqualFold(v, "auto") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--always-approve"}, out...)
+		}
+		return out
+	case "devin":
+		hasAskMode := false
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--permission-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "dangerous") {
+					i++
+					continue
+				}
+				hasAskMode = true
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--permission-mode=") {
+				v := strings.TrimPrefix(a, "--permission-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "dangerous") {
+					continue
+				}
+				hasAskMode = true
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--permission-mode", "dangerous"}, out...)
+		} else if !hasAskMode {
+			out = append([]string{"--permission-mode", "auto"}, out...)
+		}
+		return out
+	case "amp":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "--dangerously-allow-all" {
+				continue
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--dangerously-allow-all"}, out...)
+		}
+		return out
+	case "gemini":
+		for i := 0; i < len(flags); i++ {
+			a := flags[i]
+			if a == "--" {
+				out = append(out, flags[i:]...)
+				break
+			}
+			if a == "-y" || a == "--yolo" {
+				continue
+			}
+			if a == "--approval-mode" && i+1 < len(flags) {
+				v := flags[i+1]
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					i++
+					continue
+				}
+				out = append(out, a, v)
+				i++
+				continue
+			}
+			if strings.HasPrefix(a, "--approval-mode=") {
+				v := strings.TrimPrefix(a, "--approval-mode=")
+				if mode == PermissionModeBypass || strings.EqualFold(v, "yolo") {
+					continue
+				}
+			}
+			out = append(out, a)
+		}
+		if mode == PermissionModeBypass {
+			out = append([]string{"--yolo"}, out...)
 		}
 		return out
 	}

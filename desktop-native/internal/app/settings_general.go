@@ -92,7 +92,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			if s.on("general.herdrEnabled") {
 				a.hdsAgentsSetting(c, p) // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
-					T("settings.general.herdrSkipPermissions", "Start Claude Code and Codex without permission prompts"), "", false)
+					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
 				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
 				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
 					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)

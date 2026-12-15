@@ -35,7 +35,7 @@ var restartFlags = map[string]flagTable{
 	"pi": {
 		value:     []string{"--provider", "--model", "--api-key", "--system-prompt", "--append-system-prompt", "--thinking", "--session-dir", "--mode", "-n", "--name", "--tools", "--extension", "-e"},
 		variadic:  []string{"--models"},
-		boolean:   []string{"--no-tools", "--no-extensions", "--offline", "--verbose"},
+		boolean:   []string{"--no-tools", "--no-extensions", "--offline", "--verbose", "--approve", "-a", "--no-approve", "-na"},
 		dropBool:  []string{"-c", "--continue", "--no-session"},
 		dropValue: []string{"--session", "--session-id", "--fork"},
 	},
@@ -50,7 +50,7 @@ var restartFlags = map[string]flagTable{
 		boolean: []string{
 			"--prewalk", "--no-prewalk", "--plan-yolo", "--allow-home", "--no-tools", "--no-judge", "--no-spotlight", "--offline", "--no-lsp",
 			"--no-pty", "--hide-thinking", "--advisor", "--external-thinking", "--no-extensions", "--no-skills", "--no-rules",
-			"--no-context-files", "--no-title", "--no-ui", "--auto-approve",
+			"--no-context-files", "--no-title", "--no-ui", "--auto-approve", "--yolo",
 		},
 		// --goal starts a fresh session and refuses an explicit resume.
 		dropBool:  []string{"-c", "--continue", "--no-session", "-p", "--print", "--from-claude", "--from-codex"},
@@ -66,6 +66,45 @@ var restartFlags = map[string]flagTable{
 	},
 }
 
+// extraRestartFlags holds flag tables for agents that support per-pane
+// permission switching (and live flag-preserving restart) without changing
+// isResumable's archive/sleep/rewind scope.
+var extraRestartFlags = map[string]flagTable{
+	"opencode": {
+		value:     []string{"--server", "--log-level"},
+		boolean:   []string{"--auto", "--standalone", "--print-logs"},
+		dropBool:  []string{"-c", "--continue"},
+		dropValue: []string{"-s", "--session", "-p", "--prompt"},
+	},
+	"grok": {
+		value:     []string{"-m", "--model", "--reasoning-effort", "--effort", "--permission-mode", "--sandbox", "--agent", "--agents", "--cwd", "--leader-socket", "--max-turns", "--output-format", "--system-prompt", "--system-prompt-file", "--system-prompt-override", "--rules", "--debug-file", "--json-schema"},
+		variadic:  []string{"--add-dir", "--allow", "--allowedTools", "--allowed-tools", "--deny", "--disallowedTools", "--disallowed-tools", "--tools"},
+		boolean:   []string{"--always-approve", "--debug", "--disable-web-search", "--fullscreen", "--minimal", "--no-alt-screen", "--no-memory", "--no-plan", "--no-subagents", "--oauth", "--verbatim", "--restore-code"},
+		dropBool:  []string{"-c", "--continue", "--fork-session"},
+		dropValue: []string{"-s", "--session-id", "-p", "--single", "--prompt-file", "--prompt-json"},
+	},
+	"devin": {
+		value:     []string{"--model", "--permission-mode", "--config", "--process-model", "--verbosity", "--respect-workspace-trust"},
+		boolean:   []string{"--sandbox", "--cloud"},
+		dropBool:  []string{"-c", "--continue"},
+		dropValue: []string{"-p", "--print", "--prompt-file", "--export"},
+	},
+	"amp": {
+		value:     []string{"--visibility", "--settings-file", "--log-level", "--log-file", "--mcp-config", "-m", "--mode", "--features", "--executor", "--runner-dir", "--project", "--orb-size", "-l", "--label"},
+		boolean:   []string{"--dangerously-allow-all", "--notifications", "--no-notifications", "--color", "--no-color", "--ide", "--no-ide", "--fast", "--remote-control-terminal", "--no-remote-control-terminal"},
+		dropBool:  []string{"--last", "--pick"},
+		dropValue: []string{"-x", "--execute", "--title"},
+		dropSub:   []string{"threads", "thread", "t", "last", "l"},
+	},
+	"gemini": {
+		value:     []string{"-m", "--model", "--approval-mode", "-o", "--output-format"},
+		variadic:  []string{"--policy", "--admin-policy", "--allowed-mcp-server-names", "--allowed-tools", "-e", "--extensions", "--include-directories"},
+		boolean:   []string{"-y", "--yolo", "-s", "--sandbox", "--skip-trust", "-d", "--debug", "--screen-reader", "--raw-output", "--accept-raw-output-risk"},
+		dropBool:  []string{},
+		dropValue: []string{"-p", "--prompt", "-i", "--prompt-interactive", "--session-file", "--session-id"},
+	},
+}
+
 // programNames are the names an agent's program goes by.
 var programNames = map[string][]string{"agy": {"agy", "antigravity", "antigravity-cli"}}
 
@@ -74,7 +113,10 @@ func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 // keptFlags is the command line's flags but the session it opened and a
 // first prompt.
 func keptFlags(agent string, argv []string) []string {
-	t := restartFlags[agent]
+	t, ok := restartFlags[agent]
+	if !ok {
+		t = extraRestartFlags[agent]
+	}
 	self := -1
 	names, ok := programNames[agent]
 	if !ok {
@@ -148,8 +190,10 @@ func resumeArgs(agent string, flags []string, session string) []string {
 	switch agent {
 	case "codex":
 		return append(out, "resume", session)
-	case "pi":
+	case "pi", "opencode":
 		return append(out, "--session", session)
+	case "amp":
+		return append(out, "threads", "continue", session)
 	}
 	return append(out, "--resume", session)
 }
@@ -371,10 +415,18 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 		fa := fallbackAgent
 		agentPtr = &fa
 	}
-	// agy's live conversation is read from its lock by the Node server
-	// (agy-session.ts); herdr's own report of it can be stale, so this port
-	// doesn't restart agy.
-	if agentPtr == nil || !isResumable(*agentPtr) || *agentPtr == "agy" {
+	if permissionMode != "" {
+		if agentPtr == nil || !SupportsPermissionMode(*agentPtr) {
+			name := "this agent"
+			if agentPtr != nil {
+				name = *agentPtr
+			}
+			return "", rpcErr("unsupported_agent", name+" does not support per-pane permission modes")
+		}
+	} else if agentPtr == nil || !isResumable(*agentPtr) || *agentPtr == "agy" {
+		// agy's live conversation is read from its lock by AgySessions; normal
+		// restart keeps the existing non-agy guard while permission switching
+		// supports every agent in SupportsPermissionMode.
 		name := "this agent"
 		if agentPtr != nil {
 			name = *agentPtr
@@ -382,13 +434,14 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 		return "", rpcErr("unsupported_agent", name+" can't be restarted from here")
 	}
 	agent := *agentPtr
-	if permissionMode != "" && !SupportsPermissionMode(agent) {
-		return "", rpcErr("unsupported_agent", agent+" does not support per-pane permission modes")
-	}
 	session := ""
-	if pane.session != nil && *pane.session != "" {
+	if agent == "agy" && h.s.Runtime != nil {
+		session = h.s.Runtime.AgySessionOf(paneID)
+	}
+	if session == "" && pane.session != nil && *pane.session != "" {
 		session = *pane.session
-	} else if fallbackSession != "" {
+	}
+	if session == "" && fallbackSession != "" {
 		session = fallbackSession
 	}
 	hasLiveAgent := pane.agent != nil && *pane.agent != ""
@@ -419,6 +472,9 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	flags := keptFlags(agent, argv)
 	if permissionMode != "" {
 		flags = ApplyPermissionMode(agent, flags, permissionMode)
+		if agent == "pi" {
+			WritePiPermissionMode("", paneID, permissionMode)
+		}
 	}
 	log.Printf("[herdr] restart %s: %s %s pid=%s flags=%s", paneID, agent, session, pid, jsonx.MarshalString(strs(flags)))
 	if group != nil && *group != 0 && !eqNum(group, shell) {
@@ -456,6 +512,9 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 		start.Set("args", strs(resumeArgs(agent, flags, session)))
 	} else if len(flags) > 0 {
 		start.Set("args", strs(flags))
+	}
+	if permissionMode != "" {
+		start.Set("permission_mode", permissionMode)
 	}
 	start.Set("timeout_ms", float64(startTimeoutMS))
 	for attempt := 1; ; attempt++ {
