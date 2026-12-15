@@ -413,13 +413,14 @@ func artSize(n int64) string {
 // artMdOptions is the preview's prose theme (13px at 1.4, github code).
 func (a *App) artMdOptions(p *theme.Palette, s *artState) *markdown.Options {
 	st := &s.files
-	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && a.w1MdFresh(s) {
+	codeFont := a.uiCodeFont()
+	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont && a.w1MdFresh(s) {
 		return &st.md
 	}
 	st.mdSet, st.mdDark, st.mdBg = true, p.Dark, p.Background
 	th := markdown.DefaultTheme(p.UI())
 	th.FontSize = textBody
-	th.CodeFont = theme.FontMono
+	th.CodeFont = codeFont
 	th.LineHeight = 1.4
 	th.CodeLineHeight = 16.25 / textSm
 	th.Text, th.Muted, th.Link, th.Strong = p.Foreground, p.MutedForeground, p.Primary, p.Foreground
@@ -511,10 +512,11 @@ func (a *App) artMdCodeBlock(c *ui.Context, b *markdown.CodeBlockView, s *artSta
 		p = paletteDark
 	}
 	code := b.Code()
+	codeFont := a.uiCodeFont()
 	lines := artTokenize(artFenceLang(b.Language), strings.TrimSuffix(code, "\n")) // no empty numbered line after the last
 	ui.Column(c).FillWidth().Margin(13, 0).Border(1, p.Border).Radius(radiusXl).Clip().Children(func() {
 		ui.Row(c).Height(40).Padding(0, 9.75).AlignItems(ui.Center).Background(p.Muted.Alpha(0.8)).Children(func() {
-			ui.Text(c, b.Language).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+			ui.Text(c, b.Language).Font(codeFont).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				MarginStart(3.25).Unselectable()
 			ui.Spacer(c)
 			o := artFIBtn{size: 20.5, radius: radiusSm, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
@@ -542,9 +544,9 @@ func (a *App) artMdCodeBlock(c *ui.Context, b *markdown.CodeBlockView, s *artSta
 					}
 					lc := c.Key(i)
 					ui.Row(lc).AlignItems(ui.Start).Children(func() {
-						ui.Text(lc, strconv.Itoa(i+1)).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).
+						ui.Text(lc, strconv.Itoa(i+1)).Font(codeFont).FontSize(textSm).LineHeight(lhSm).
 							TextColor(p.MutedForeground.Alpha(0.5)).TextAlign(ui.End).Width(26).MarginEnd(13).Shrink(0).Unselectable()
-						ui.RichText(lc, spans...).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).NoWrap().Selectable()
+						ui.RichText(lc, spans...).Font(codeFont).FontSize(textSm).LineHeight(lhSm).NoWrap().Selectable()
 					})
 				}
 			})

@@ -45,7 +45,7 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 	}{{&s.prose, textBody, p.Foreground}, {&s.think, textSm, p.MutedForeground}} {
 		o.o.Code = code
 		size, fg := o.size, o.fg
-		o.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, size, fg, p.MutedForeground, theme.FontMono) }
+		o.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, size, fg, p.MutedForeground, a.uiCodeFont()) }
 		o.o.InlineMath = msgInlineMath(fg)
 		o.o.InlineEmoji = msgInlineEmoji // pol_twemoji.go: as MessageContent's twemoji.parse
 		o.o.LinkIcon, o.o.LinkLabel = icon, msgLinkLabel

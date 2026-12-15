@@ -47,6 +47,10 @@ const (
 // TerminalFonts are the families the app bundles for Settings → Terminal.
 var TerminalFonts = []string{FontTerminal}
 
+// CodeFonts are the extra monospaced families the app bundles for Settings → Appearance → Code Font
+// (FontMono is already the default row).
+var CodeFonts = []string{FontTerminal}
+
 var fontsOnce sync.Once
 
 // RegisterFonts makes the app's fonts available to Font(family).

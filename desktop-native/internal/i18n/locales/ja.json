@@ -1823,6 +1823,8 @@
             "fontFamily": "フォント",
             "fontFamilyDesc": "アプリケーションインターフェースのフォントを選択します。システムデフォルトのままにすると、OSのフォントが使用されます。",
             "systemDefault": "システムデフォルト",
+            "codeFontFamily": "コードフォント",
+            "codeFontDefault": "デフォルト（Ioskeley Mono）",
             "fontSize": "フォントサイズ",
             "small": "小",
             "medium": "中",

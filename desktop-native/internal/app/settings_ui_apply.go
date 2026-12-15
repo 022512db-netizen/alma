@@ -1,7 +1,11 @@
 package app
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // The User Interface settings the main window follows, as the renderer
@@ -13,6 +17,19 @@ import (
 func (a *App) uiSSetting(key string) any {
 	m, _ := a.settingsTree["ui"].(map[string]any)
 	return m[key]
+}
+
+// uiCodeFont returns the monospace font family for inline code and code blocks:
+// ui.codeFontFamily when set, else the bundled theme.FontMono (Discord: aLezy).
+func (a *App) uiCodeFont() string {
+	if a != nil {
+		if font, _ := a.uiSSetting("codeFontFamily").(string); font != "" {
+			if name := strings.TrimSpace(uiSFontName(font)); name != "" {
+				return name
+			}
+		}
+	}
+	return theme.FontMono
 }
 
 // uiSThemeCache keeps one copy of each base theme with the font set, so

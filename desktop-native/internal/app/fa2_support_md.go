@@ -28,11 +28,14 @@ import (
 const fa2Zero = 0.0001
 
 // fa2SupMarkdown sets st.md's theme and code blocks for p.
-func fa2SupMarkdown(p *theme.Palette, md *markdown.Options) {
+func fa2SupMarkdown(p *theme.Palette, md *markdown.Options, codeFont string) {
+	if codeFont == "" {
+		codeFont = theme.FontMono
+	}
 	fg := p.Foreground.Alpha(0.9)
 	th := &markdown.Theme{
 		FontSize:       textSm,
-		CodeFont:       theme.FontMono,
+		CodeFont:       codeFont,
 		LineHeight:     1.625,
 		CodeLineHeight: 1.625,
 		Text:           fg,
@@ -65,7 +68,7 @@ func fa2SupMarkdown(p *theme.Palette, md *markdown.Options) {
 		code := strings.TrimSuffix(b.Code(), "\n")
 		ui.Column(c).AlignSelf(ui.Stretch).Background(pre).Radius(8).Clip().Children(func() {
 			ui.ScrollHorizontal(c).AlignSelf(ui.Stretch).Children(func() {
-				ui.Text(c, code).Font(theme.FontMono).FontSize(textSm*0.85).LineHeight(1.625).TextColor(fg).
+				ui.Text(c, code).Font(codeFont).FontSize(textSm*0.85).LineHeight(1.625).TextColor(fg).
 					NoWrap().Selectable().Shrink(0).Padding(0.6*textSm, 0.8*textSm)
 			})
 		})

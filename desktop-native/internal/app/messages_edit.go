@@ -294,7 +294,7 @@ func (a *App) msgSuggestionChip(c *ui.Context, p *theme.Palette, text string) {
 			pad := ui.Span{Text: "\uFFFC", ObjectWidth: 3.25, ObjectHeight: 1}
 			switch {
 			case r.code:
-				sp.Font, sp.Size, sp.Weight, sp.Background, sp.Radius = theme.FontMono, textXs, 400, p.Muted, 3.25
+				sp.Font, sp.Size, sp.Weight, sp.Background, sp.Radius = a.uiCodeFont(), textXs, 400, p.Muted, 3.25
 				spans = append(spans, pad, sp, pad)
 				continue
 			case r.strong:

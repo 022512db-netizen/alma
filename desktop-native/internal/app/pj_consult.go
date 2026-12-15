@@ -150,12 +150,13 @@ func (a *App) pjConsultDraft() {
 
 func (a *App) pjConsultTheme(p *theme.Palette) *markdown.Options {
 	cs := &a.pj().card.consult
-	if !cs.mdThemed || cs.mdDark != p.Dark || cs.x2gen != a.x2ThemeGen(p) {
+	codeFont := a.uiCodeFont()
+	if !cs.mdThemed || cs.mdDark != p.Dark || cs.x2gen != a.x2ThemeGen(p) || cs.md.Theme == nil || cs.md.Theme.CodeFont != codeFont {
 		cs.mdThemed, cs.mdDark = true, p.Dark
 		cs.x2gen = a.x2ThemeGen(p)
 		fg := p.Foreground.Alpha(0.9)
 		cs.md.Theme = &markdown.Theme{
-			FontSize: 10.5625, CodeFont: theme.FontMono, LineHeight: 1.625, Text: fg, Muted: p.MutedForeground,
+			FontSize: 10.5625, CodeFont: codeFont, LineHeight: 1.625, Text: fg, Muted: p.MutedForeground,
 			Link: p.Primary, Strong: fg, StrongWeight: 600, BlockSpacing: 0.75, ItemSpacing: 0.25,
 		}
 		fb1StreamdownMd(cs.md.Theme, p) // fb1_markdown.go

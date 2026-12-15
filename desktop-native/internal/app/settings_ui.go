@@ -28,6 +28,7 @@ func init() {
 	for k, v := range map[string]any{
 		"ui.fontSize":               float64(uiSFontSizeDefault),
 		"ui.fontFamily":             "",
+		"ui.codeFontFamily":         "",
 		"ui.density":                "compact",
 		"ui.sidebarWidth":           float64(uiSSidebarWDefault),
 		"ui.artifactPanelWidth":     float64(uiSArtifactWDefault),
@@ -64,7 +65,7 @@ type uiSPage struct {
 	fonts        []string
 	widths       map[string]float32 // each font's name measured in itself
 
-	global, term uiSCombo
+	global, code, term uiSCombo
 	sidebarW     float64
 	strongPick   tcEditor // Bold Text Color's picker (msg_strong_color.go)
 
@@ -161,15 +162,29 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 					}
 				}}))
 			fam := s.str("ui.fontFamily")
+			sysDef := T("settings.ui.systemDefault", "System Default")
 			shown := fam
 			if shown == "" {
-				shown = T("settings.ui.systemDefault", "System Default")
+				shown = sysDef
 			}
 			a2Mark(c, p, "settings-ui-font", sRowOf(c.Key("font"), p, sRowSpec{
 				title: T("settings.ui.fontFamily", "Font Family"), reset: s.resetFor("ui.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
-						a.uiSFontCombo(c.Key("global-font"), p, st, &st.global, shown, fam, fam, true, nil, func(v string) { s.set("ui.fontFamily", v) })
+						a.uiSFontCombo(c.Key("global-font"), p, st, &st.global, shown, fam, fam, sysDef, "", nil, func(v string) { s.set("ui.fontFamily", v) })
+					})
+				}}))
+			codeFam := s.str("ui.codeFontFamily")
+			codeDef := T("settings.ui.codeFontDefault", "Default (Ioskeley Mono)")
+			codeShown, codePreview := codeFam, codeFam
+			if codeShown == "" {
+				codeShown, codePreview = codeDef, theme.FontMono
+			}
+			a2Mark(c, p, "settings-ui-code-font", sRowOf(c.Key("code-font"), p, sRowSpec{
+				title: T("settings.ui.codeFontFamily", "Code Font"), reset: s.resetFor("ui.codeFontFamily"),
+				control: func() {
+					ui.Column(c).Width(200).Children(func() {
+						a.uiSFontCombo(c.Key("code-font"), p, st, &st.code, codeShown, codePreview, codeFam, codeDef, theme.FontMono, theme.CodeFonts, func(v string) { s.set("ui.codeFontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-font-size", sRowOf(c.Key("font-size"), p, sRowSpec{
@@ -264,7 +279,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				title: T("settings.ui.terminalFontFamily", "Font Family"), reset: s.resetFor("terminal.fontFamily"),
 				control: func() {
 					ui.Column(c).Width(200).Children(func() {
-						a.uiSFontCombo(c.Key("term-font"), p, st, &st.term, shown, fam, fam, false, theme.TerminalFonts, func(v string) { s.set("terminal.fontFamily", v) })
+						a.uiSFontCombo(c.Key("term-font"), p, st, &st.term, shown, fam, fam, "", "", theme.TerminalFonts, func(v string) { s.set("terminal.fontFamily", v) })
 					})
 				}}))
 			a2Mark(c, p, "settings-ui-terminal-font-size", sRowOf(c.Key("term-size"), p, sRowSpec{

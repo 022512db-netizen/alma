@@ -1521,7 +1521,7 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	}
 	cvTeamScrollRemember(st)
 	a.applyMarkdownTheme(p)
-	if !st.mdReady || st.mdDark != p.Dark || st.x2gen != a.x2ThemeGen(p) {
+	if !st.mdReady || st.mdDark != p.Dark || st.x2gen != a.x2ThemeGen(p) || st.mdTheme.CodeFont != a.md.Theme.CodeFont {
 		st.x2gen = a.x2ThemeGen(p)
 		st.mdTheme = *a.md.Theme
 		st.mdTheme.FontSize = textSm

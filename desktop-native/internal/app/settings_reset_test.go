@@ -206,6 +206,7 @@ type searchCase struct{ query, tab, anchor, goos string }
 var movedSearchCases = []searchCase{
 	{"theme", "ui", "settings-ui-theme", ""},
 	{"font family", "ui", "settings-ui-font", ""},
+	{"code font", "ui", "settings-ui-code-font", ""},
 	{"font size", "ui", "settings-ui-font-size", ""},
 	{"density", "ui", "settings-ui-density", ""},
 	{"chat width", "ui", "settings-ui-chat-width", ""},

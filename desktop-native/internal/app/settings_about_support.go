@@ -589,12 +589,13 @@ func supEvent(st *supState, ev api.SupportEvent) {
 // supMarkdownTheme is .support-md text-sm leading-relaxed
 // text-foreground/90: plain prose, no app chrome.
 func (a *App) supMarkdownTheme(p *theme.Palette, st *supState) {
-	if st.mdThemed && st.mdDark == p.Dark && st.x2gen == a.x2ThemeGen(p) {
+	codeFont := a.uiCodeFont()
+	if st.mdThemed && st.mdDark == p.Dark && st.x2gen == a.x2ThemeGen(p) && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont {
 		return
 	}
 	st.mdThemed, st.mdDark = true, p.Dark
 	st.x2gen = a.x2ThemeGen(p)
-	fa2SupMarkdown(p, &st.md) // fa2_support_md.go
+	fa2SupMarkdown(p, &st.md, codeFont) // fa2_support_md.go
 }
 
 // supCJKStrong is remarkCjkStrong done before parsing: a `**x**` CommonMark

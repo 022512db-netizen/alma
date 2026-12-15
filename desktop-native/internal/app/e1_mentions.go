@@ -104,7 +104,7 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 	t := a.e1MentionLoad(r.ID)
 	st := a.e1MentionS()
 	a.applyMarkdownTheme(p)
-	if !st.mdOK || st.dark != p.Dark || st.x2gn != a.x2ThemeGen(p) {
+	if !st.mdOK || st.dark != p.Dark || st.x2gn != a.x2ThemeGen(p) || st.th.CodeFont != a.md.Theme.CodeFont {
 		st.x2gn = a.x2ThemeGen(p)
 		st.th = *a.md.Theme
 		st.th.FontSize = textSm

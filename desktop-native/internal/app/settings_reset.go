@@ -63,7 +63,7 @@ var settingsResetPaths = map[string][]string{
 		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.autoResumeUsageLimit",
 	},
 	"ui": {
-		"general.theme", "ui.fontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort",
+		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort",
 		"ui.toolCardDefaultExpand", "ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",

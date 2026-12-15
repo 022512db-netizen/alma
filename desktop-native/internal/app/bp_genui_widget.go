@@ -542,8 +542,44 @@ func (a *App) bpgTheme(p *theme.Palette) bpgThemeSnap {
 	for _, kv := range vars {
 		fmt.Fprintf(&b, "  %s: %s;\n", kv[0], bpgCSSColor(kv[1].(ui.Color)))
 	}
+	if cf, _ := a.uiSSetting("codeFontFamily").(string); strings.TrimSpace(cf) != "" {
+		fmt.Fprintf(&b, "  --font-mono: %s, \"SF Mono\", \"Fira Code\", \"Fira Mono\", monospace;\n", bpgCSSFont(cf))
+	}
 	b.WriteString("}\n")
 	return bpgThemeSnap{dark: p.Dark, vars: b.String(), retro: name}
+}
+
+// bpgCSSFont formats a font-family setting value safely for CSS --font-mono.
+func bpgCSSFont(raw string) string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(uiSFontName(part))
+		if name == "" {
+			continue
+		}
+		// Strip CSS control characters so a malformed setting can't break out of the rule.
+		name = strings.Map(func(r rune) rune {
+			if r == ';' || r == '{' || r == '}' || r == '\\' || r == '\n' || r == '\r' || r == '"' || r == '\'' {
+				return -1
+			}
+			return r
+		}, name)
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		switch strings.ToLower(name) {
+		case "monospace", "ui-monospace", "sans-serif", "serif", "system-ui":
+			out = append(out, name)
+		default:
+			out = append(out, `"`+name+`"`)
+		}
+	}
+	if len(out) == 0 {
+		return `"Ioskeley Mono"`
+	}
+	return strings.Join(out, ", ")
 }
 
 func bpgCSSColor(c ui.Color) string {

@@ -620,8 +620,10 @@ func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *ap
 // 13px at 1.6, Ioskeley Mono code, shiki one-light / one-dark-pro.
 func (a *App) applyMarkdownTheme(p *theme.Palette) {
 	a.mdPal = p
-	if a.w2MdSchemeStale(p) {
+	codeFont := a.uiCodeFont()
+	if a.w2MdSchemeStale(p) || (a.md.Theme != nil && a.md.Theme.CodeFont != codeFont) {
 		a.md.Theme = nil
+		a.msgUI.mdReady = false
 	}
 	if a.mdDark == p.Dark && a.md.Theme != nil {
 		return
@@ -674,7 +676,7 @@ func (a *App) applyMarkdownTheme(p *theme.Palette) {
 	a.w2MdSchemeTokens(p, ct)
 	a.md.Theme = &markdown.Theme{
 		FontSize:       textBody,
-		CodeFont:       theme.FontMono,
+		CodeFont:       codeFont,
 		LineHeight:     1.6,
 		CodeLineHeight: 1.5,
 		Text:           p.Foreground,
@@ -723,7 +725,7 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 				if ic := langIcon(b.Language); ic != nil {
 					ui.Image(c, ic).Size(12, 12)
 				}
-				ui.Text(c, b.Language).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+				ui.Text(c, b.Language).Font(a.uiCodeFont()).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			}
 			ui.Spacer(c)
 			key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)

@@ -1080,8 +1080,9 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 	box.Children(func() {
 		ui.ScrollHorizontal(c.Key("x")).FillWidth().Children(func() {
 			ui.Column(c.Key("lines")).Padding(13).Children(func() {
+				codeFont := a.uiCodeFont()
 				for i, l := range lines {
-					ui.RichText(c.Key(i), l...).Font(theme.FontMono).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
+					ui.RichText(c.Key(i), l...).Font(codeFont).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
 						MinHeight(hdcCodeSize * 1.5).Selectable()
 				}
 			})

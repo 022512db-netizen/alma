@@ -130,13 +130,14 @@ func (a *App) outFullText(abs string) (text string, done, ok bool) {
 // outMdOptions is the markdown look of the Files tab's preview, without
 // what needs the dock's workspace (its links and pictures).
 func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
-	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background {
+	codeFont := a.uiCodeFont()
+	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont {
 		return &st.md
 	}
 	st.mdSet, st.mdDark, st.mdBg = true, p.Dark, p.Background
 	th := markdown.DefaultTheme(p.UI())
 	th.FontSize = textBody
-	th.CodeFont = theme.FontMono
+	th.CodeFont = codeFont
 	th.LineHeight = 1.4
 	th.CodeLineHeight = 16.25 / textSm
 	th.Text, th.Muted, th.Link, th.Strong = p.Foreground, p.MutedForeground, p.Primary, p.Foreground

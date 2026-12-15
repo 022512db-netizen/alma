@@ -113,6 +113,7 @@ export interface AppSettings {
     // UI settings
     ui: {
         fontFamily?: string; // Global font family for the application
+        codeFontFamily?: string; // Monospace font family for inline code and code blocks
         fontSize: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;

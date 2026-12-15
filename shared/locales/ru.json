@@ -1866,6 +1866,8 @@
             "fontFamily": "Шрифт",
             "fontFamilyDesc": "Выберите шрифт для интерфейса приложения. Значение «Системный» использует шрифт вашей ОС.",
             "systemDefault": "Системный",
+            "codeFontFamily": "Шрифт кода",
+            "codeFontDefault": "По умолчанию (Ioskeley Mono)",
             "fontSize": "Размер шрифта",
             "small": "Мелкий",
             "medium": "Средний",

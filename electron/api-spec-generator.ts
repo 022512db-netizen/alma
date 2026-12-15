@@ -363,6 +363,8 @@ interface AppSettings {
   };
 
   ui: {
+    fontFamily?: string;
+    codeFontFamily?: string;
     fontSize: number;
     density: 'compact' | 'comfortable' | 'spacious';
     sidebarWidth: number;

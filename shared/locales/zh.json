@@ -1861,6 +1861,8 @@
             "fontFamily": "字体",
             "fontFamilyDesc": "选择应用界面的字体。保留系统默认将使用操作系统字体。",
             "systemDefault": "系统默认",
+            "codeFontFamily": "代码字体",
+            "codeFontDefault": "默认（Ioskeley Mono）",
             "fontSize": "字体大小",
             "small": "小",
             "medium": "中",

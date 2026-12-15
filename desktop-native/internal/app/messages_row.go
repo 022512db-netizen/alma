@@ -42,10 +42,10 @@ type msgUIState struct {
 
 	editThread, editID string // the user message the composer is editing
 
-	mdDollar  bool   // chat.singleDollarTextMath, as the Options were built
-	mdClassic bool   // ui.replyStyle classic, as the Options were built
-	mdStrong  string // ui.strongColor, as the Options were built (msg_strong_color.go)
-
+	mdDollar   bool   // chat.singleDollarTextMath, as the Options were built
+	mdClassic  bool   // ui.replyStyle classic, as the Options were built
+	mdStrong   string // ui.strongColor, as the Options were built (msg_strong_color.go)
+	mdCodeFont string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
 	mdDark  bool
 	mdReady bool
 	think   markdown.Options // the thinking body: text-sm, muted
@@ -82,10 +82,11 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	}()
 	classic := a.msgClassicProse()
 	strong, _ := a.polSetting("ui", "strongColor").(string)
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong {
+	codeFont := a.uiCodeFont()
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong && s.mdCodeFont == codeFont {
 		return s
 	}
-	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong = true, p.Dark, dollar, classic, strong
+	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong, s.mdCodeFont = true, p.Dark, dollar, classic, strong, codeFont
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
 		th := *a.md.Theme

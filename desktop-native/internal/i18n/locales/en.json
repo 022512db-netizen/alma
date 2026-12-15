@@ -1862,6 +1862,8 @@
             "fontFamily": "Font Family",
             "fontFamilyDesc": "Select a font for the application interface. Leave as system default to use your OS font.",
             "systemDefault": "System Default",
+            "codeFontFamily": "Code Font",
+            "codeFontDefault": "Default (Ioskeley Mono)",
             "fontSize": "Font Size",
             "small": "Small",
             "medium": "Medium",

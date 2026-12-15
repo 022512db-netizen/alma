@@ -386,7 +386,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	s := a.msgMarkdown(p)
 	u := &a.mzS().user
 	lh := czDenLH()
-	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.lh == lh && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
+	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.lh == lh && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.o.Theme.CodeFont == a.md.Theme.CodeFont && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
 		return &u.o
 	}
 	u.ready, u.dark, u.dol, u.lh = true, p.Dark, s.mdDollar, lh
@@ -436,7 +436,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	th.ListPadding, th.ListItemPadding, th.NestedListIndent, th.NestedListSpacing = none, none, none, none
 	th.QuoteBar, th.QuoteText, th.QuoteBarWidth, th.QuoteItalic = ui.Transparent, fg, none, false
 	o.Theme = &th
-	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, p.MutedForeground, theme.FontMono) }
+	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, p.MutedForeground, a.uiCodeFont()) }
 	o.InlineMath = msgInlineMath(fg)
 	o.InlineEmoji = msgInlineEmoji // pol_twemoji.go
 	o.LinkIcon, o.LinkLabel = nil, nil

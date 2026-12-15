@@ -35,9 +35,10 @@ type uiSTrigBgKey struct{}
 // uiSFontCombo is the Button variant="outline" role="combobox" trigger,
 // w-full justify-between font-normal (its text in font, truncated, and
 // ChevronsUpDown opacity-50), disabled while the fonts load, with its
-// popover. sysDefault adds the "System Default" ("") row first; bundled
-// are the app's own families, listed ahead of the system's.
-func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current string, sysDefault bool, bundled []string, pick func(string)) {
+// popover. defaultLabel, when non-empty, adds the default ("") row first
+// (rendered in defaultFont); bundled are the app's own families, listed
+// ahead of the system's.
+func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiSCombo, shown, font, current, defaultLabel, defaultFont string, bundled []string, pick func(string)) {
 	T := i18n.T
 	disabled := st.fontsLoading
 	// Magpie's .proto.pick, as sSelect draws it: no edge, the --pill
@@ -75,8 +76,8 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 	// The rows: every font while the search is empty, else those cmdk's
 	// score keeps, best first.
 	var all []uiSComboItem
-	if sysDefault {
-		all = append(all, uiSComboItem{"", T("settings.ui.systemDefault", "System Default"), ""})
+	if defaultLabel != "" {
+		all = append(all, uiSComboItem{"", defaultLabel, defaultFont})
 	}
 	for _, f := range uiSFontList(bundled, st.fonts) {
 		all = append(all, uiSComboItem{f, f, f})
@@ -90,7 +91,11 @@ func (a *App) uiSFontCombo(c *ui.Context, p *theme.Palette, st *uiSPage, cb *uiS
 		}
 		var ss []scored
 		for _, it := range all {
-			if s := uiSCommandScore(it.value, q); s > 0 {
+			target := it.value
+			if target == "" {
+				target = it.label
+			}
+			if s := uiSCommandScore(target, q); s > 0 {
 				ss = append(ss, scored{it, s})
 			}
 		}
