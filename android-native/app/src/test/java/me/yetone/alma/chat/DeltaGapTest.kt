@@ -84,4 +84,27 @@ class DeltaGapTest {
         assertTrue(acc.apply(listOf(delta(21, " more"))))
         assertEquals("Let me x x more", acc.message.parts[0].text)
     }
+
+    /** Discord (tangcuyu): tool_output_set and reconcile must preserve ACP async flags. */
+    @Test fun toolOutputSetAndReconcilePreserveACPFlags() {
+        val initial = ChatMessage.from(
+            JsonValue.parse("""{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"Explore"}}]}}"""),
+        )!!
+        val acc = DeltaAccumulator(initial)
+        val launchDelta = MessageDelta.from(
+            JsonValue.parse("""{"type":"tool_output_set","seq":1,"partIndex":0,"state":"output-available","output":"Async agent launched.","asyncAgentLaunched":true,"parentToolCallId":"root-1"}""")!!,
+        )!!
+        assertTrue(acc.apply(listOf(launchDelta)))
+        assertEquals(true, acc.message.parts[0].raw["asyncAgentLaunched"]?.bool)
+        assertEquals("root-1", acc.message.parts[0].raw["parentToolCallId"]?.string)
+        assertTrue(SubagentCall(acc.message.parts[0]).isAsyncLaunch)
+
+        // A lagging snapshot without the flags must not strip them.
+        val lagging = ChatMessage.from(
+            JsonValue.parse("""{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"tool-Task","toolCallId":"c1","state":"output-available","input":{"description":"Explore"},"output":"Async agent launched."}]}}"""),
+        )!!
+        acc.reconcile(lagging, authoritative = true)
+        assertEquals(true, acc.message.parts[0].raw["asyncAgentLaunched"]?.bool)
+        assertEquals("root-1", acc.message.parts[0].raw["parentToolCallId"]?.string)
+    }
 }

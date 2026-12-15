@@ -47,12 +47,12 @@ import kotlinx.coroutines.delay
 internal fun turnStartedAt(messages: List<ChatMessage>): Instant? =
     messages.lastOrNull { it.role == MessageRole.User }?.createdAt
 
-/** The subagents the running turn has out: its Task/Agent calls still waiting on their answer. */
+/** The subagents the running turn has out: its Task/Agent calls still waiting on their answer or running asynchronously. */
 internal fun runningSubagentCount(messages: List<ChatMessage>, generating: Boolean): Int {
     if (!generating) return 0
     val last = messages.lastOrNull() ?: return 0
     if (last.role != MessageRole.Assistant) return 0
-    return last.parts.count { SubagentCall.isSubagent(it) && (it.state == null || it.state == "input-streaming" || it.state == "input-available") }
+    return last.parts.count { SubagentCall.isSubagent(it) && SubagentCall(it).isActiveInTurn }
 }
 
 @Composable

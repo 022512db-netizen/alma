@@ -383,6 +383,21 @@ func textLen(m *Message) int {
 	return n
 }
 
+func partExtraRaw(p *Part, key string) (json.RawMessage, bool) {
+	if p == nil || len(p.Raw) == 0 || p.Raw[0] != '{' {
+		return nil, false
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(p.Raw, &m) != nil {
+		return nil, false
+	}
+	v, ok := m[key]
+	if !ok || len(v) == 0 || string(v) == "null" || string(v) == `""` || string(v) == "false" {
+		return nil, false
+	}
+	return v, true
+}
+
 func mergeMetadataAndTools(acc, snap *Message) {
 	if b, err := json.Marshal(snap.Metadata); err == nil {
 		up := map[string]json.RawMessage{}
@@ -413,6 +428,13 @@ func mergeMetadataAndTools(acc, snap *Message) {
 					up["errorText"], _ = json.Marshal(sp.ErrorText)
 				} else {
 					up["errorText"] = nil
+				}
+			}
+			for _, key := range []string{"parentToolCallId", "asyncAgentLaunched"} {
+				if v, ok := partExtraRaw(&sp, key); ok {
+					if _, has := partExtraRaw(ap, key); !has {
+						up[key] = v
+					}
 				}
 			}
 			var si map[string]any
@@ -450,8 +472,8 @@ func preserveLiveToolParts(acc, snap *Message) {
 		if old.Stream != nil && p.Stream == nil {
 			p.Stream = old.Stream
 		}
+		up := map[string]json.RawMessage{}
 		if stateRegresses(old.State, p.State) && !isResumedTaskTransition(old, p) {
-			up := map[string]json.RawMessage{}
 			up["state"], _ = json.Marshal(old.State)
 			if len(old.Output) > 0 {
 				up["output"] = old.Output
@@ -459,6 +481,15 @@ func preserveLiveToolParts(acc, snap *Message) {
 			if old.ErrorText != "" {
 				up["errorText"], _ = json.Marshal(old.ErrorText)
 			}
+		}
+		for _, key := range []string{"parentToolCallId", "asyncAgentLaunched"} {
+			if v, ok := partExtraRaw(old, key); ok {
+				if _, has := partExtraRaw(p, key); !has {
+					up[key] = v
+				}
+			}
+		}
+		if len(up) > 0 {
 			_ = p.Merge(up)
 		}
 	}
@@ -623,7 +654,11 @@ func taskOutputMeta(raw json.RawMessage) (taskID, status, updatedAt string) {
 }
 
 func isNonTerminalTaskStatus(status string) bool {
-	return status == "running" || status == "resumed" || status == "created"
+	switch status {
+	case "running", "resumed", "created", "async_launched", "queued", "pending", "in_progress":
+		return true
+	}
+	return false
 }
 
 func taskTimestampNotOlder(oldAt, nextAt string) bool {

@@ -199,3 +199,47 @@ func TestMergeSnapshotAllowsResumedTaskTransition(t *testing.T) {
 		t.Fatalf("older taskId snapshot regressed finished task: %q", gotC.State)
 	}
 }
+
+func TestMergeSnapshotPreservesAndBackfillsACPFlags(t *testing.T) {
+	mkPart := func(raw string) Part {
+		var p Part
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	hasRaw := func(p Part, key string) bool {
+		_, ok := partExtraRaw(&p, key)
+		return ok
+	}
+
+	// preserveLiveToolParts: live part already has asyncAgentLaunched + parentToolCallId;
+	// a snapshot replacing the message without those fields must keep them.
+	a := NewAccumulator(asst("m",
+		Part{Type: "text", Text: "a"},
+		mkPart(`{"type":"tool-Task","toolCallId":"c1","state":"output-available","asyncAgentLaunched":true,"parentToolCallId":"p0"}`),
+	))
+	a.MergeSnapshot(asst("m",
+		Part{Type: "text", Text: "a longer"},
+		mkPart(`{"type":"tool-Task","toolCallId":"c1","state":"output-available"}`),
+	))
+	got := a.Msg.Message.Parts[1]
+	if !hasRaw(got, "asyncAgentLaunched") || !hasRaw(got, "parentToolCallId") {
+		t.Fatalf("preserveLiveToolParts dropped ACP flags: raw=%s", got.Raw)
+	}
+
+	// mergeMetadataAndTools (ahead path): snapshot backfills asyncAgentLaunched + parentToolCallId.
+	b := NewAccumulator(asst("m",
+		Part{Type: "text", Text: "hello"},
+		mkPart(`{"type":"tool-Task","toolCallId":"c1","state":"output-available"}`),
+	))
+	b.Apply([]Delta{{Type: "text_append", Seq: 1, PartIndex: 0, Text: " world"}})
+	b.MergeSnapshot(asst("m",
+		Part{Type: "text", Text: "hello"},
+		mkPart(`{"type":"tool-Task","toolCallId":"c1","state":"output-available","asyncAgentLaunched":true,"parentToolCallId":"p0"}`),
+	))
+	gotB := b.Msg.Message.Parts[1]
+	if !hasRaw(gotB, "asyncAgentLaunched") || !hasRaw(gotB, "parentToolCallId") {
+		t.Fatalf("mergeMetadataAndTools failed to backfill ACP flags: raw=%s", gotB.Raw)
+	}
+}

@@ -29,6 +29,7 @@ type ToolExecutionResult struct {
 	ThreadID, ProviderID string
 	ApprovalDecision     *ApprovalDecision
 	ParentToolCallID     string
+	AsyncAgentLaunched   bool
 }
 
 // ApprovalRequest is requestToolApproval's request.
@@ -195,6 +196,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	toolCallID := str(dig(update, "toolCallId"))
 	parent := str(dig(update, "_meta", "claudeCode", "parentToolUseId"))
 	isAsync, _ := dig(update, "_meta", "claudeCode", "toolResponse", "isAsync").(bool)
+	if !isAsync && str(dig(update, "_meta", "claudeCode", "toolResponse", "status")) == "async_launched" {
+		isAsync = true
+	}
 	m.mu.Lock()
 	t := m.track()
 	if parent != "" && toolCallID != "" {
@@ -216,6 +220,7 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		t.async[toolCallID] = true
 	}
 	parentOf := t.parents[toolCallID]
+	asyncOf := t.async[toolCallID]
 	m.mu.Unlock()
 	if w, ok := ReportedWindowFromSessionUpdate(update, IsClaudeCodeAcp(s.Config.Command, s.Config.Args)); ok && h.RecordReportedWindow != nil {
 		if mid := s.CurrentModelID(); mid != "" {
@@ -252,13 +257,15 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 			output = update["content"]
 		}
 		output = m.redactOutput(output) // G340
+		// ACP tool_call_update is an incremental patch: an omitted status means
+		// still in_progress (matching ai/acp/stream.go), never completed.
 		status := str(update["status"])
 		if status == "" {
-			status = "completed"
+			status = "in_progress"
 		}
 		if h.OnToolResult != nil {
 			h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
-				Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf})
+				Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf, AsyncAgentLaunched: asyncOf})
 		}
 	}
 	if out := WithReadableToolError(plain); changed || !sameMap(out, plain) {

@@ -566,6 +566,9 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 	if r.ParentToolCallID != "" && !truthy(part, "parentToolCallId") {
 		part.Set("parentToolCallId", r.ParentToolCallID)
 	}
+	if r.AsyncAgentLaunched {
+		part.Set("asyncAgentLaunched", true)
+	}
 	decision := func() {
 		if r.ApprovalDecision != nil {
 			part.Set("approvalDecision", decisionObj(r.ApprovalDecision))

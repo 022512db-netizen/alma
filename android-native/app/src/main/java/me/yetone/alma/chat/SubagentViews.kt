@@ -10,6 +10,7 @@ package me.yetone.alma.chat
 
 import me.yetone.alma.design.iosBottomSafeArea
 import me.yetone.alma.design.iosBottomInset
+import me.yetone.alma.support.JsonValue
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
@@ -120,6 +121,48 @@ val SubagentCall.stopped: Boolean
 val SubagentCall.canResume: Boolean
     get() = interrupted || stopped
 
+private fun hasAsyncLaunchText(s: String?): Boolean =
+    s?.trim()?.startsWith("Async agent launched") == true
+
+private fun blocksHaveAsyncLaunch(blocks: List<JsonValue>?): Boolean =
+    blocks?.any { hasAsyncLaunchText(it["text"]?.string ?: it["content"]?.get("text")?.string) } == true
+
+/** Returned at once and still non-terminal in its own output. */
+val SubagentCall.isBackground: Boolean
+    get() = snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true
+
+/** ACP async background launch (Claude Code Task/Agent): returns immediately
+ *  with output-available while the subagent keeps running in the background. */
+val SubagentCall.isAsyncLaunch: Boolean
+    get() {
+        if (part.raw["asyncAgentLaunched"]?.bool == true) return true
+        val s = snapshotStatus
+        if (s != null) {
+            if (s in SubagentTaskStatus.TERMINAL) return false
+            if (s == "async_launched") return true
+        }
+        if (part.output["isAsync"]?.bool == true) return true
+        if (hasAsyncLaunchText(part.output.string)) return true
+        if (blocksHaveAsyncLaunch(part.output.array)) return true
+        for (key in arrayOf("message", "result", "output", "content")) {
+            if (hasAsyncLaunchText(part.output[key]?.string)) return true
+        }
+        return blocksHaveAsyncLaunch(part.output["content"]?.array)
+    }
+
+/** Whether this call is still active while its parent turn is generating. */
+val SubagentCall.isActiveInTurn: Boolean
+    get() = (part.state == null || part.state == "input-streaming" || part.state == "input-available") || isBackground || isAsyncLaunch
+
+/** Initial running status before live transcript/task polling settles,
+ *  avoiding a first-frame Done -> Running flash on background subagents
+ *  (Discord: tangcuyu). */
+fun SubagentCall.initialRunning(generating: Boolean): Boolean {
+    if (isBackground && taskId != null) return true
+    if ((isBackground || isAsyncLaunch) && generating) return true
+    return !finished && generating
+}
+
 /** What a subagent list row shows. */
 enum class SubagentRowState { Running, Interrupted, Failed, Done, Stopped }
 
@@ -132,7 +175,7 @@ enum class SubagentRowState { Running, Interrupted, Failed, Done, Stopped }
  * tangcuyu).
  */
 fun subagentRowState(call: SubagentCall, generating: Boolean, task: SubagentTaskStatus?, gone: Boolean): SubagentRowState {
-    val background = call.snapshotStatus?.let { it in SubagentTaskStatus.RUNNING } == true
+    val background = call.isBackground
     if (background && task != null) return when {
         task.isRunning -> SubagentRowState.Running
         task.status == "failed" || task.status == "error" -> SubagentRowState.Failed
@@ -140,7 +183,8 @@ fun subagentRowState(call: SubagentCall, generating: Boolean, task: SubagentTask
         else -> SubagentRowState.Done
     }
     if (!call.finished && generating) return SubagentRowState.Running
-    if (background) return if (gone) SubagentRowState.Stopped else SubagentRowState.Running
+    if (background && call.taskId != null) return if (gone) SubagentRowState.Stopped else SubagentRowState.Running
+    if ((background || call.isAsyncLaunch) && generating) return SubagentRowState.Running
     return when {
         call.interrupted -> SubagentRowState.Interrupted
         call.part.state == "output-error" -> SubagentRowState.Failed
@@ -172,9 +216,7 @@ class SubagentModel(val threadId: String, val toolCallId: String) {
     fun running(call: SubagentCall, generating: Boolean): Boolean {
         task?.let { return it.isRunning }
         if (live) return true
-        val s = call.snapshotStatus
-        if (s != null && s in SubagentTaskStatus.RUNNING) return true
-        return !call.finished && generating
+        return call.initialRunning(generating)
     }
 
     /**
@@ -256,7 +298,7 @@ fun SubagentDetailView(part: Part, threadId: String) {
     // The call as the thread has it now (the sheet opened on a copy).
     val call = SubagentCall(part.toolCallId?.let { thread?.part(it) } ?: part)
     val generating = thread?.isGenerating ?: false
-    val running = model?.running(call, generating) ?: (!call.finished && generating)
+    val running = model?.running(call, generating) ?: call.initialRunning(generating)
     val currentState: State<Pair<SubagentCall, Boolean>> = rememberUpdatedState(call to generating)
 
     // The page opens on its tail — the newest step and its answer — and

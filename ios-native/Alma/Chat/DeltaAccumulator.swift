@@ -220,6 +220,7 @@ struct DeltaAccumulator: Sendable {
             if let input = d.json["input"], input.object != nil {
                 message.parts[idx].input = message.parts[idx].input.merging(input)
             }
+            Self.mergeACPFlags(into: &message.parts[idx], from: d.json)
             return true
         case "tool_output_streaming":
             guard let stream = d.json["stream"] else { return false }
@@ -280,6 +281,7 @@ struct DeltaAccumulator: Sendable {
                     message.parts[idx].errorText = sp.errorText
                 }
                 message.parts[idx].input = message.parts[idx].input.merging(sp.input)
+                Self.mergeACPFlags(into: &message.parts[idx], from: sp.raw)
             }
         }
         if appendTrailing && snapshot.parts.count > message.parts.count {
@@ -301,9 +303,25 @@ struct DeltaAccumulator: Sendable {
                     next.parts[i].output = old.output
                     next.parts[i].errorText = old.errorText
                 }
+                Self.mergeACPFlags(into: &next.parts[i], from: old.raw)
             }
         }
         return next
+    }
+
+    private static func mergeACPFlags(into part: inout Part, from source: JSONValue) {
+        var patch: [String: JSONValue] = [:]
+        if part.raw["parentToolCallId"]?.string?.isEmpty != false,
+           let parent = source["parentToolCallId"]?.string, !parent.isEmpty {
+            patch["parentToolCallId"] = .string(parent)
+        }
+        if part.raw["asyncAgentLaunched"]?.bool != true,
+           source["asyncAgentLaunched"]?.bool == true {
+            patch["asyncAgentLaunched"] = .bool(true)
+        }
+        if !patch.isEmpty {
+            part.raw = part.raw.merging(.object(patch))
+        }
     }
 
     /// message_updated / message_sync / fetched snapshot reconciliation.

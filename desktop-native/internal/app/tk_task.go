@@ -6,6 +6,7 @@ package app
 // poll that resolves a card whose snapshot was taken mid-run.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -28,10 +29,154 @@ const (
 	// tkStoppedText: a run stopped before it finished, its record and
 	// transcript kept, so it resumes as well (Discord: iuengei).
 	tkStoppedText = "Generation stopped"
+	// tkAsyncLaunchGrace keeps a freshly started async subagent in Running while
+	// its initial transcript poll / sidechain creation settles (Discord: tangcuyu).
+	tkAsyncLaunchGrace = 2 * time.Minute
 )
 
 // NON_TERMINAL_TASK_STATUSES
-func tkNonTerminal(s string) bool { return s == "created" || s == "resumed" || s == "running" }
+func tkNonTerminal(s string) bool {
+	switch s {
+	case "created", "resumed", "running", "async_launched", "queued", "pending", "in_progress":
+		return true
+	}
+	return false
+}
+
+func tkTerminalTaskStatus(s string) bool {
+	switch s {
+	case "completed", "failed", "error", "cancelled", "canceled", "killed", "stopped", "interrupted", "not_found":
+		return true
+	}
+	return false
+}
+
+func tkHasAsyncLaunchText(s string) bool {
+	return strings.HasPrefix(strings.TrimSpace(s), "Async agent launched")
+}
+
+// tkIsAsyncLaunchOutput reports whether a Task/Agent tool output payload itself
+// indicates an async background launch (JSON string, ACP content blocks,
+// {"isAsync":true}, or {"status":"async_launched"}). Explicit terminal status
+// values always return false.
+func tkIsAsyncLaunchOutput(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return false
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return tkHasAsyncLaunchText(str)
+	}
+	blocksLaunch := func(arr []any) bool {
+		for _, it := range arr {
+			m, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			if t, ok := m["text"].(string); ok && tkHasAsyncLaunchText(t) {
+				return true
+			}
+			if c, ok := m["content"].(map[string]any); ok {
+				if t, ok := c["text"].(string); ok && tkHasAsyncLaunchText(t) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var arr []any
+	if json.Unmarshal(raw, &arr) == nil {
+		return blocksLaunch(arr)
+	}
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	if st, _ := m["status"].(string); st != "" {
+		if tkTerminalTaskStatus(st) {
+			return false
+		}
+		if st == "async_launched" {
+			return true
+		}
+	}
+	if isAsync, _ := m["isAsync"].(bool); isAsync {
+		return true
+	}
+	for _, k := range []string{"message", "result", "output"} {
+		if s, ok := m[k].(string); ok && tkHasAsyncLaunchText(s) {
+			return true
+		}
+	}
+	if arr, ok := m["content"].([]any); ok {
+		return blocksLaunch(arr)
+	}
+	if s, ok := m["content"].(string); ok && tkHasAsyncLaunchText(s) {
+		return true
+	}
+	return false
+}
+
+// tkPartAsyncLaunched reports whether pt represents an ACP async background
+// subagent launch via either the wire flag or its output payload.
+func tkPartAsyncLaunched(pt *api.Part) bool {
+	if pt == nil {
+		return false
+	}
+	var flag bool
+	if msgRawField(pt, "asyncAgentLaunched", &flag) && flag {
+		return true
+	}
+	return tkIsAsyncLaunchOutput(pt.Output)
+}
+
+func (a *App) tkNoteAsyncLive(callID string) {
+	if callID == "" {
+		return
+	}
+	if a.tk.asyncLive == nil {
+		a.tk.asyncLive = map[string]time.Time{}
+	}
+	a.tk.asyncLive[callID] = time.Now()
+}
+
+func (a *App) tkAsyncPendingFresh(m *api.Message, callID string, now time.Time) bool {
+	if callID != "" && a.tk.asyncLive != nil {
+		if seen, ok := a.tk.asyncLive[callID]; ok {
+			d := now.Sub(seen)
+			if d >= -time.Minute && d < tkAsyncLaunchGrace {
+				return true
+			}
+		}
+	}
+	if m == nil {
+		return false
+	}
+	for _, s := range []string{m.UpdatedAt, m.CreatedAt, m.Timestamp} {
+		if s == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			d := now.Sub(t)
+			return d >= -5*time.Minute && d < tkAsyncLaunchGrace
+		}
+	}
+	return false
+}
+
+// tkSubRunRunning reports whether a polled ACP background subagent run is still
+// active — either confirmed unfinished (even before its first output part
+// arrives) or awaiting its initial poll while freshly launched.
+func (a *App) tkSubRunRunning(m *api.Message, callID string, sr *tkSubRun, now time.Time) bool {
+	if sr == nil {
+		return false
+	}
+	if sr.run != nil {
+		return !sr.run.Finished
+	}
+	return sr.polling && !sr.stopped && a.tkAsyncPendingFresh(m, callID, now)
+}
 
 var tkNotFoundRe = regexp.MustCompile(`(?i)not found`)
 
@@ -49,6 +194,7 @@ type tkTaskStatus struct {
 }
 
 func tkTaskStatusInfo(raw json.RawMessage) *tkTaskStatus {
+	raw = bytes.TrimSpace(raw)
 	var m map[string]any
 	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &m) != nil {
 		return nil
@@ -108,8 +254,10 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	if id, _ := in["agent_id"].(string); strings.TrimSpace(id) != "" {
 		agent = agFormatName(id)
 	}
-	var asyncLaunched bool
-	msgRawField(pt, "asyncAgentLaunched", &asyncLaunched)
+	asyncLaunched := tkPartAsyncLaunched(pt)
+	if asyncLaunched && messageStreaming {
+		a.tkNoteAsyncLive(pt.ToolCallID)
+	}
 	asyncRunning := asyncLaunched && messageStreaming
 
 	// The transcript: subagent runs, else the ACP children in this message.
@@ -144,14 +292,18 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 		kids := msgAcpChildren(m, pt.ToolCallID)
 		// A background subagent goes on after the turn's stream ends: once
 		// it has, its transcript has what the stream left out (Discord:
-		// Kotori0629).
+		// Kotori0629). Keep it Running while the initial poll settles or
+		// before the first output block arrives (Discord: tangcuyu).
 		if !isOutput && len(runs) == 0 && asyncLaunched && !messageStreaming {
-			if sr := a.tkSubRunPoll(pt.ToolCallID, msgCreatedMs(m)); sr.run != nil && len(sr.run.Parts) > 0 {
+			sr := a.tkSubRunPoll(pt.ToolCallID, msgCreatedMs(m))
+			if sr.run != nil && len(sr.run.Parts) > 0 {
 				live := !sr.run.Finished
 				runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
 					Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(sr.run.Parts, live)}}, live})
 				isStreaming = isStreaming || live
 				kids = nil
+			} else if a.tkSubRunRunning(m, pt.ToolCallID, sr, time.Now()) {
+				asyncRunning = true
 			}
 		}
 		if !isOutput && len(runs) == 0 && len(kids) > 0 {
@@ -192,7 +344,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 		}
 	}
 	liveTerminal := live != nil && live.task != nil && !tkNonTerminal(live.task.Status)
-	liveRunning := pollID != "" && !liveTerminal
+	liveRunning := (pollID != "" && !liveTerminal) || (nonTerminal && info.taskID == "" && messageStreaming)
 	displayResult, displayError := result, taskErr
 	if nonTerminal {
 		switch {

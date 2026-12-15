@@ -209,6 +209,7 @@ func (s *acpStream) adoptSideChannel(t *streamTool) {
 	if !ok {
 		return
 	}
+	s.applyParent(t)
 	st := SettleUnfinishedToolPart(t.state, t.output, &side)
 	t.state = st.State
 	if st.State == "output-error" {

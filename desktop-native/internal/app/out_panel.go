@@ -939,6 +939,7 @@ func artOutSig(sig uint64, id string, assistant bool, parts []api.Part) uint64 {
 	for j := range parts {
 		if pt := &parts[j]; pt.IsTool() {
 			sig = outSig(sig, pt.State, len(pt.Input))
+			sig = outSig(sig, "o", len(pt.Output))
 		} else if pt.Type == "text" && assistant {
 			sig = outSig(sig, "t", len(pt.Text))
 		}
@@ -1044,15 +1045,100 @@ func (a *App) artJumpToTask(threadID, messageID string) {
 	a.srcJumpTo(threadID, messageID)
 }
 
+// artSubagentState resolves a Task/Agent part's live running and failed status
+// for the Subagents dock tab and Outputs picker, matching tkTaskBlock so
+// background and async subagents do not immediately appear Completed on launch
+// (Discord: tangcuyu).
+func (a *App) artSubagentState(m *api.Message, pt *api.Part) (running, failed bool) {
+	if artToolActive(pt.State) {
+		return true, false
+	}
+	out := msgTaskResult(pt.Output)
+	if m != nil && m.ThreadID != "" {
+		a.msgSubEnsure(m.ThreadID)
+	}
+	if pt.ToolCallID != "" || out.taskID != "" {
+		for _, r := range a.msgTaskRuns(pt.ToolCallID, out.taskID) {
+			if r.streaming {
+				return true, false
+			}
+		}
+	}
+	messageStreaming := m != nil && a.msgIsLive(m)
+	if info := tkTaskStatusInfo(pt.Output); info != nil && tkNonTerminal(info.status) {
+		if info.taskID != "" {
+			live := a.tkLivePoll(info.taskID)
+			if live != nil && live.task != nil {
+				if tkNonTerminal(live.task.Status) {
+					return true, false
+				}
+				return false, live.task.Status == "failed" || live.task.Status == "error"
+			}
+			if live == nil || !live.stopped {
+				return true, false
+			}
+		} else if messageStreaming {
+			return true, false
+		}
+	}
+	if tkPartAsyncLaunched(pt) {
+		if messageStreaming {
+			a.tkNoteAsyncLive(pt.ToolCallID)
+			return true, false
+		}
+		if pt.ToolCallID != "" {
+			sr := a.tkSubRunPoll(pt.ToolCallID, msgCreatedMs(m))
+			if a.tkSubRunRunning(m, pt.ToolCallID, sr, time.Now()) {
+				return true, false
+			}
+		}
+	}
+	if messageStreaming && m != nil && pt.ToolCallID != "" && len(msgAcpChildren(m, pt.ToolCallID)) > 0 {
+		return true, false
+	}
+	if pt.State == "output-error" || pt.State == "output-denied" {
+		return false, true
+	}
+	if _, ok := tkOutputError(pt.Output); ok {
+		return false, true
+	}
+	return false, false
+}
+
 // artOutputs reads an Alma chat's files and subagents from its tool parts,
 // worked out again only when they change.
 func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]outFile, []outTask) {
 	wsPath := a.artThreadWsPath(s, threadID)
 	st := s.outputs.threadCache(threadID)
 	sig := outSig(0, threadID+"\x00"+wsPath, len(msgs))
+	type taskStatus struct{ running, failed bool }
+	var statuses map[string]taskStatus
 	for i := range msgs {
 		m := &msgs[i]
 		sig = artOutSig(sig, m.ID, m.Role() == "assistant", m.Message.Parts)
+		for j := range m.Message.Parts {
+			pt := &m.Message.Parts[j]
+			if !pt.IsTool() || !artIsSubagentCall(msgToolName(pt), pt) {
+				continue
+			}
+			callKey := pt.ToolCallID
+			if callKey == "" {
+				callKey = m.ID + "#" + strconv.Itoa(j)
+			}
+			running, failed := a.artSubagentState(m, pt)
+			if statuses == nil {
+				statuses = map[string]taskStatus{}
+			}
+			statuses[m.ID+"\x00"+callKey] = taskStatus{running: running, failed: failed}
+			code := 0
+			if running {
+				code |= 1
+			}
+			if failed {
+				code |= 2
+			}
+			sig = outSig(sig, "sub:"+callKey, code)
+		}
 	}
 	if st.built && st.sig == sig {
 		return st.files, st.tasks
@@ -1074,8 +1160,9 @@ func (a *App) artOutputs(s *artState, threadID string, msgs []api.Message) ([]ou
 				kind, _ = hdcStr(in["agent_id"])
 			}
 			callID, output := pt.ToolCallID, pt.Output
-			tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: artToolActive(pt.State),
-				failed: pt.State == "output-error", at: at, open: func() { a.artJumpToTask(threadID, msgID) },
+			ts := statuses[msgID+"\x00"+key]
+			tasks = append(tasks, outTask{id: key, title: title, kind: kind, running: ts.running,
+				failed: ts.failed, at: at, open: func() { a.artJumpToTask(threadID, msgID) },
 				output: func(m *outSubMemo) outTaskOut { return a.artSubOutputs(threadID, msgID, callID, output, wsPath, at, m) }})
 		})
 	}
@@ -1112,6 +1199,11 @@ func (a *App) artSubOutputs(threadID, msgID, callID string, output json.RawMessa
 	if callID != "" {
 		for _, r := range a.msgTaskRuns(callID, res.taskID) {
 			runs = append(runs, run{r.key, msgSubParts(r.acc.Msg.Message.Parts, r.streaming)})
+		}
+		if len(runs) == 0 && a.tk.subRuns != nil {
+			if sr := a.tk.subRuns[callID]; sr != nil && sr.run != nil && len(sr.run.Parts) > 0 {
+				runs = append(runs, run{"acp:" + callID, msgSubParts(sr.run.Parts, !sr.run.Finished)})
+			}
 		}
 		if ts := a.states[threadID]; len(runs) == 0 && ts != nil && ts.data != nil {
 			for i := range ts.data.Messages {

@@ -383,6 +383,40 @@ describe('background subagents', () => {
         expect(settleBackgroundSubagents(transcript.path, items).map(i => i.tool!.id)).toEqual(['toolu_bg']);
         expect(bg.tool!.done).toBe(true);
     });
+
+    it('does not prematurely settle a freshly launched background subagent before its meta/jsonl files appear', () => {
+        const now = Date.parse('2026-12-15T01:00:10.000Z');
+        const fresh = new Date(now - 2_000).toISOString();
+        const old = new Date(now - 60_000).toISOString();
+        const { transcript } = writeTranscript(
+            `{"type":"assistant","uuid":"a1","timestamp":"${fresh}","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_new","name":"Agent","input":{"description":"Fresh","prompt":"p","run_in_background":true}}]}}`,
+            `{"type":"user","uuid":"u1","timestamp":"${fresh}","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_new","content":"Async agent launched"}]},"toolUseResult":{"status":"async_launched"}}`,
+            `{"type":"assistant","uuid":"a2","timestamp":"${old}","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_old","name":"Agent","input":{"description":"Old","prompt":"p","run_in_background":true}}]}}`,
+            `{"type":"user","uuid":"u2","timestamp":"${old}","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_old","content":"Async agent launched"}]},"toolUseResult":{"isAsync":true}}`
+        );
+        const items = transcript.readBefore(-1, 10).items;
+        const freshItem = items.find(i => i.tool?.id === 'toolu_new')!;
+        const oldItem = items.find(i => i.tool?.id === 'toolu_old')!;
+        expect(freshItem.tool).toMatchObject({ background: true, done: false });
+        expect(oldItem.tool).toMatchObject({ background: true, done: false });
+
+        // Within launch grace and before meta/jsonl exist, fresh stays running while old settles.
+        expect(settleBackgroundSubagents(transcript.path, items, now).map(i => i.tool!.id)).toEqual(['toolu_old']);
+        expect(freshItem.tool!.done).toBe(false);
+        expect(oldItem.tool!.done).toBe(true);
+
+        // Meta created without jsonl yet: still stays running within grace.
+        const sub = path.join(transcript.path.replace(/\.jsonl$/, ''), 'subagents');
+        fs.mkdirSync(sub, { recursive: true });
+        fs.writeFileSync(path.join(sub, 'agent-new.meta.json'), '{"toolUseId":"toolu_new"}');
+        expect(settleBackgroundSubagents(transcript.path, items, now)).toEqual([]);
+        expect(freshItem.tool!.done).toBe(false);
+
+        // Once meta explicitly says finished: true, settles immediately.
+        fs.writeFileSync(path.join(sub, 'agent-new.meta.json'), '{"toolUseId":"toolu_new","finished":true}');
+        expect(settleBackgroundSubagents(transcript.path, items, now).map(i => i.tool!.id)).toEqual(['toolu_new']);
+        expect(freshItem.tool!.done).toBe(true);
+    });
 });
 
 describe('agentSettings', () => {

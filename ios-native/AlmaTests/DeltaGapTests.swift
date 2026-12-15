@@ -81,4 +81,22 @@ final class DeltaGapTests: XCTestCase {
         XCTAssertTrue(acc.apply([delta(21, " more")]))
         XCTAssertEqual(acc.message.parts[0].text, "Let me x x more")
     }
+
+    /// Discord (tangcuyu): tool_output_set and snapshot reconciliation must keep
+    /// asyncAgentLaunched and parentToolCallId so ACP background subagents stay running.
+    func testToolOutputSetAndReconcilePreserveACPFlags() {
+        let initial = ChatMessage(.parse(#"{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"tool-Task","toolCallId":"c1","state":"input-available","input":{"description":"Explore"}}]}}"#)!)!
+        var acc = DeltaAccumulator(message: initial)
+        let launchDelta = MessageDelta(.parse(#"{"type":"tool_output_set","seq":1,"partIndex":0,"state":"output-available","output":"Async agent launched.","asyncAgentLaunched":true,"parentToolCallId":"root-1"}"#)!)!
+        XCTAssertTrue(acc.apply([launchDelta]))
+        XCTAssertEqual(acc.message.parts[0].raw["asyncAgentLaunched"]?.bool, true)
+        XCTAssertEqual(acc.message.parts[0].raw["parentToolCallId"]?.string, "root-1")
+        XCTAssertTrue(SubagentCall(part: acc.message.parts[0]).isAsyncLaunch)
+
+        // A lagging snapshot without the flags must not strip them.
+        let lagging = ChatMessage(.parse(#"{"id":"m1","threadId":"t1","message":{"role":"assistant","parts":[{"type":"tool-Task","toolCallId":"c1","state":"output-available","input":{"description":"Explore"},"output":"Async agent launched."}]}}"#)!)!
+        acc.reconcile(snapshot: lagging, authoritative: true)
+        XCTAssertEqual(acc.message.parts[0].raw["asyncAgentLaunched"]?.bool, true)
+        XCTAssertEqual(acc.message.parts[0].raw["parentToolCallId"]?.string, "root-1")
+    }
 }

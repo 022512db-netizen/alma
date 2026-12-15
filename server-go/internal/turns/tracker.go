@@ -33,8 +33,10 @@ type partSnap struct {
 	outputID  uint64
 	// output keeps the snapshot's output alive while its outputID stands:
 	// the ID holds string addresses, which must not be reused meanwhile.
-	output     any
-	toolCallID string
+	output             any
+	toolCallID         string
+	parentToolCallID   string
+	asyncAgentLaunched bool
 }
 
 const maxNonStringInputBroadcast = 64 * 1024
@@ -229,9 +231,20 @@ func captureInputLens(input any) map[string]int {
 	return lens
 }
 
+func partACPFlags(p *ai.UIMessagePart) (parentToolCallID string, asyncAgentLaunched bool) {
+	if p == nil || p.Extra == nil {
+		return "", false
+	}
+	parentToolCallID = p.Extra.GetString("parentToolCallId")
+	asyncAgentLaunched, _ = mustGet(p.Extra, "asyncAgentLaunched").(bool)
+	return parentToolCallID, asyncAgentLaunched
+}
+
 func (t *tracker) snap(p *ai.UIMessagePart) partSnap {
+	parent, asyncLaunched := partACPFlags(p)
 	return partSnap{typ: p.Type, text: p.Text, textLen: utf16Len(p.Text), state: p.State, inputLens: captureInputLens(p.Input),
-		outputID: t.outputID(p.Output), output: p.Output, toolCallID: p.ToolCallID}
+		outputID: t.outputID(p.Output), output: p.Output, toolCallID: p.ToolCallID,
+		parentToolCallID: parent, asyncAgentLaunched: asyncLaunched}
 }
 
 // init sets the baseline (the stored row's parts after the first insert):
@@ -373,6 +386,7 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 				o.Set("updates", jsjson.Obj("input", input))
 				emit(o)
 			}
+			parentID, asyncLaunched := partACPFlags(c)
 			if outID := t.outputID(c.Output); p.state != c.State || p.outputID != outID {
 				o := base("tool_output_set")
 				o.Set("partIndex", i)
@@ -386,6 +400,25 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 				if fi := terminalNonStringInput(c.Input); fi != nil {
 					o.Set("input", fi)
 				}
+				if parentID != "" {
+					o.Set("parentToolCallId", parentID)
+				}
+				if asyncLaunched {
+					o.Set("asyncAgentLaunched", true)
+				}
+				emit(o)
+			} else if (parentID != "" && parentID != p.parentToolCallID) || (asyncLaunched && !p.asyncAgentLaunched) {
+				updates := jsjson.NewObject()
+				if parentID != "" && parentID != p.parentToolCallID {
+					updates.Set("parentToolCallId", parentID)
+				}
+				if asyncLaunched && !p.asyncAgentLaunched {
+					updates.Set("asyncAgentLaunched", true)
+				}
+				o := base("part_update")
+				o.Set("partIndex", i)
+				o.Set("toolCallId", c.ToolCallID)
+				o.Set("updates", updates)
 				emit(o)
 			}
 			continue
@@ -421,6 +454,7 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 				continue
 			}
 			if outID := t.outputID(c.Output); pt.state != c.State || pt.outputID != outID {
+				parentID, asyncLaunched := partACPFlags(c)
 				o := base("tool_output_set")
 				o.Set("partIndex", i)
 				setUIValue(o, "output", c.Output)
@@ -429,6 +463,15 @@ func (t *tracker) deltas(messageID, threadID string, parts []ai.UIMessagePart) [
 				}
 				if c.ErrorText != nil {
 					o.Set("errorText", *c.ErrorText)
+				}
+				if fi := terminalNonStringInput(c.Input); fi != nil {
+					o.Set("input", fi)
+				}
+				if parentID != "" {
+					o.Set("parentToolCallId", parentID)
+				}
+				if asyncLaunched {
+					o.Set("asyncAgentLaunched", true)
 				}
 				emit(o)
 			}
@@ -443,11 +486,13 @@ func (t *tracker) update(parts []ai.UIMessagePart) {
 	for i := 0; i < min(len(t.parts), n); i++ {
 		s := &t.parts[i]
 		c := &parts[i]
+		parent, asyncLaunched := partACPFlags(c)
 		s.textLen, _ = s.grownText(c.Text)
 		s.typ, s.text, s.state, s.toolCallID = c.Type, c.Text, c.State, c.ToolCallID
 		s.outputID = t.outputID(c.Output)
 		s.output = c.Output
 		s.inputLens = captureInputLens(c.Input)
+		s.parentToolCallID, s.asyncAgentLaunched = parent, asyncLaunched
 	}
 	for i := len(t.parts); i < n; i++ {
 		t.parts = append(t.parts, t.snap(&parts[i]))

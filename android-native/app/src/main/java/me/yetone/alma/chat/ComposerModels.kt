@@ -140,7 +140,8 @@ data class SubagentTaskStatus(val status: String, val result: String?, val error
     val isRunning: Boolean get() = status in RUNNING
 
     companion object {
-        val RUNNING = setOf("created", "resumed", "running")
+        val RUNNING = setOf("created", "resumed", "running", "async_launched", "queued", "pending", "in_progress")
+        val TERMINAL = setOf("completed", "failed", "error", "cancelled", "canceled", "killed", "stopped", "interrupted", "not_found")
         fun from(j: JsonValue?): SubagentTaskStatus? {
             val status = j?.get("status")?.string ?: return null
             return SubagentTaskStatus(status, j["result"]?.get("result")?.string, j["result"]?.get("error")?.string)

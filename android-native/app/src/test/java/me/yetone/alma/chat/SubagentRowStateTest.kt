@@ -55,4 +55,45 @@ class SubagentRowStateTest {
         val normalError = call("output-error", JsonValue.Null, "network timeout")
         assertEquals(false, normalError.canResume)
     }
+
+    @Test fun asyncLaunchAndInitialRunningAvoidPrematureDone() {
+        val asyncFlag = SubagentCall(
+            Part(
+                kind = PartKind.Tool,
+                toolName = "Task",
+                toolCallId = "c2",
+                state = "output-available",
+                output = JsonValue.Str("launched"),
+                raw = JsonValue.of("asyncAgentLaunched" to true),
+            )
+        )
+        assertEquals(true, asyncFlag.isAsyncLaunch)
+        assertEquals(SubagentRowState.Running, subagentRowState(asyncFlag, true, null, false))
+        assertEquals(SubagentRowState.Done, subagentRowState(asyncFlag, false, null, false))
+        assertEquals(true, asyncFlag.initialRunning(true))
+        assertEquals(false, asyncFlag.initialRunning(false))
+
+        val asyncBlocks = call(
+            "output-available",
+            JsonValue.Arr(listOf(JsonValue.of("type" to "text", "text" to "Async agent launched successfully.")))
+        )
+        assertEquals(true, asyncBlocks.isAsyncLaunch)
+        assertEquals(SubagentRowState.Running, subagentRowState(asyncBlocks, true, null, false))
+
+        val asyncStatus = call("output-available", JsonValue.of("status" to "async_launched", "agentId" to "a1"))
+        assertEquals(true, asyncStatus.isBackground)
+        assertEquals(true, asyncStatus.isAsyncLaunch)
+        assertEquals(SubagentRowState.Running, subagentRowState(asyncStatus, true, null, false))
+        assertEquals(SubagentRowState.Done, subagentRowState(asyncStatus, false, null, false))
+        assertEquals(emptyList<String>(), subagentTasksToPoll(listOf(asyncStatus), emptyMap(), emptySet()))
+
+        // Native background task with taskId is immediately running before model poll settles.
+        assertEquals(true, background.initialRunning(false))
+        assertEquals(true, background.isActiveInTurn)
+
+        // Completed output containing "Async agent launched" text is NOT treated as async launch.
+        val done = call("output-available", JsonValue.of("status" to "completed", "result" to "Async agent launched successfully."))
+        assertEquals(false, done.isAsyncLaunch)
+        assertEquals(SubagentRowState.Done, subagentRowState(done, true, null, false))
+    }
 }

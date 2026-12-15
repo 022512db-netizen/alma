@@ -483,7 +483,7 @@ export class HerdrTranscript {
                 isVisibleInTranscriptOnly?: boolean;
                 message?: { content?: unknown };
                 attachment?: QueuedCommand;
-                toolUseResult?: { isAsync?: boolean };
+                toolUseResult?: { isAsync?: boolean; status?: string };
             };
             try {
                 e = JSON.parse(line.toString('utf8'));
@@ -568,7 +568,10 @@ export class HerdrTranscript {
                     }
                     if (!item?.tool) return;
                     // A background subagent: this result only says it started.
-                    if ((item.tool.name === 'Agent' || item.tool.name === 'Task') && e.toolUseResult?.isAsync === true) {
+                    if (
+                        (item.tool.name === 'Agent' || item.tool.name === 'Task') &&
+                        (e.toolUseResult?.isAsync === true || e.toolUseResult?.status === 'async_launched')
+                    ) {
                         item.tool.background = true;
                         item.tool.done = false;
                         return;
@@ -3086,12 +3089,23 @@ function readFileHead(file: string, max: number): string {
 /** How long a background subagent's file may sit unchanged before it counts as gone (a killed session never marks it finished). */
 const SUBAGENT_STALE_MS = 30 * 60 * 1000;
 
+/** How long a newly launched background subagent waits for Claude Code to create its .meta.json / .jsonl before missing files settle it (Discord: tangcuyu). */
+const SUBAGENT_LAUNCH_GRACE_MS = 30 * 1000;
+
+function subagentWithinLaunchGrace(itemTime: string | undefined, now: number): boolean {
+    if (!itemTime) return false;
+    const launched = Date.parse(itemTime);
+    if (!Number.isFinite(launched)) return false;
+    const delta = now - launched;
+    return delta >= -5 * 60 * 1000 && delta < SUBAGENT_LAUNCH_GRACE_MS;
+}
+
 /**
  * Marks done the background subagents among `items` that have finished, by
  * the meta files Claude Code writes beside `sessionFile`. Returns the items
  * it changed.
  */
-export function settleBackgroundSubagents(sessionFile: string, items: Iterable<HerdrChatItem>): HerdrChatItem[] {
+export function settleBackgroundSubagents(sessionFile: string, items: Iterable<HerdrChatItem>, now = Date.now()): HerdrChatItem[] {
     const pending = [...items].filter(item => item.tool?.background && !item.tool.done);
     if (pending.length === 0) return [];
     const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
@@ -3112,15 +3126,18 @@ export function settleBackgroundSubagents(sessionFile: string, items: Iterable<H
         /* no subagents folder: nothing to tell them apart by */
     }
     const settled: HerdrChatItem[] = [];
-    const now = Date.now();
     for (const item of pending) {
         const meta = metas.get(item.tool!.id);
-        let done = !meta || meta.finished;
-        if (!done && meta) {
+        let done: boolean;
+        if (!meta) {
+            done = !subagentWithinLaunchGrace(item.time, now);
+        } else if (meta.finished) {
+            done = true;
+        } else {
             try {
                 done = now - fs.statSync(meta.file).mtimeMs > SUBAGENT_STALE_MS;
             } catch {
-                done = true;
+                done = !subagentWithinLaunchGrace(item.time, now);
             }
         }
         if (done) {

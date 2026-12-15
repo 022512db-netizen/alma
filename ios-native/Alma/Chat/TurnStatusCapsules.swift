@@ -22,7 +22,7 @@ struct TurnStatusCapsules: View {
 
     private var runningSubagents: Int {
         guard model.isGenerating, let last = model.messages.last, last.role == .assistant else { return 0 }
-        return last.parts.filter { SubagentCall.isSubagent($0) && ($0.state == nil || $0.state == "input-streaming" || $0.state == "input-available") }.count
+        return last.parts.filter { SubagentCall.isSubagent($0) && SubagentCall(part: $0).isActiveInTurn }.count
     }
 
     var body: some View {

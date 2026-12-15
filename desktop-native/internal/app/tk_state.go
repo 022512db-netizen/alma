@@ -21,11 +21,12 @@ type tkState struct {
 	tokPal, refPal    *theme.Palette // the palette the token ranges were styled with
 
 	// Task cards (tk_task.go)
-	live     map[string]*tkLive   // by task id
-	subRuns  map[string]*tkSubRun // a background ACP subagent's transcript, by Task call id
-	resuming map[string]bool      // by task id
-	taskH    map[string]*float32  // a card body's measured height, by card key
-	tsSnap   map[string]bool      // cards closing instantly from a pinned header (ts_task.go)
+	live      map[string]*tkLive    // by task id
+	subRuns   map[string]*tkSubRun  // a background ACP subagent's transcript, by Task call id
+	asyncLive map[string]time.Time  // Task call ids recently seen streaming while asyncAgentLaunched
+	resuming  map[string]bool       // by task id
+	taskH     map[string]*float32   // a card body's measured height, by card key
+	tsSnap    map[string]bool       // cards closing instantly from a pinned header (ts_task.go)
 
 	// slash commands (tk_slash.go)
 	acp      map[string]*tkACPList // by thread id + "\x00" + provider id

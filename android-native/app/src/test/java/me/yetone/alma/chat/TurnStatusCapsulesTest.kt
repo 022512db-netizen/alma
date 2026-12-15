@@ -32,6 +32,16 @@ class TurnStatusCapsulesTest {
         assertEquals(3, runningSubagentCount(listOf(asked, reply), generating = true))
     }
 
+    @Test fun countsBackgroundAndAsyncLaunchedAgentsWhileGenerating() {
+        val reply = msg(
+            "a1", MessageRole.Assistant,
+            Part(index = 0, kind = PartKind.Tool, toolName = "Task", toolCallId = "c0", state = "output-available", output = JsonValue.of("status" to "running", "taskId" to "t1")),
+            Part(index = 1, kind = PartKind.Tool, toolName = "Task", toolCallId = "c1", state = "output-available", output = JsonValue.Str("Async agent launched successfully."), raw = JsonValue.of("asyncAgentLaunched" to true)),
+            Part(index = 2, kind = PartKind.Tool, toolName = "Task", toolCallId = "c2", state = "output-available", output = JsonValue.of("status" to "completed", "result" to "done")),
+        )
+        assertEquals(2, runningSubagentCount(listOf(asked, reply), generating = true))
+    }
+
     @Test fun noneOnceTheTurnHasEnded() {
         val reply = msg("a1", MessageRole.Assistant, tool(0, "Task", "input-available"))
         assertEquals(0, runningSubagentCount(listOf(asked, reply), generating = false))

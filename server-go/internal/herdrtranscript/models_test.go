@@ -154,3 +154,35 @@ func TestSettleUsesNow(t *testing.T) {
 		t.Fatalf("stale not settled: %v", got)
 	}
 }
+
+func TestSettleLaunchGracePreventsPrematureDone(t *testing.T) {
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	session := filepath.Join(root, "s.jsonl")
+	now := time.Date(2026, 12, 15, 1, 0, 10, 0, time.UTC)
+	freshTime := now.Add(-2 * time.Second).Format(time.RFC3339Nano)
+	oldTime := now.Add(-60 * time.Second).Format(time.RFC3339Nano)
+
+	// Freshly launched background subagent without .meta.json yet must stay running.
+	freshNoMeta := &Item{ID: "a1", Kind: "tool", Time: freshTime, Tool: newTool("id", "t_fresh", "background", true, "done", false)}
+	if got, _ := SettleBackgroundSubagents(session, []*Item{freshNoMeta}, now); len(got) != 0 || freshNoMeta.Tool.Done() {
+		t.Fatalf("fresh no-meta subagent settled prematurely: %v", got)
+	}
+
+	// Same when .meta.json exists (not finished) but .jsonl has not been created yet.
+	writeFile(t, filepath.Join(root, "s", "subagents", "agent-b.meta.json"), `{"toolUseId":"t_fresh"}`)
+	if got, _ := SettleBackgroundSubagents(session, []*Item{freshNoMeta}, now); len(got) != 0 || freshNoMeta.Tool.Done() {
+		t.Fatalf("fresh no-jsonl subagent settled prematurely: %v", got)
+	}
+
+	// Once .meta.json explicitly marks finished=true, settle immediately even within grace.
+	writeFile(t, filepath.Join(root, "s", "subagents", "agent-b.meta.json"), `{"toolUseId":"t_fresh","finished":true}`)
+	if got, _ := SettleBackgroundSubagents(session, []*Item{freshNoMeta}, now); len(got) != 1 || !freshNoMeta.Tool.Done() {
+		t.Fatalf("explicitly finished subagent did not settle: %v", got)
+	}
+
+	// Past grace without meta still settles so orphaned/old runs don't spin forever.
+	oldNoMeta := &Item{ID: "a2", Kind: "tool", Time: oldTime, Tool: newTool("id", "t_old", "background", true, "done", false)}
+	if got, _ := SettleBackgroundSubagents(session, []*Item{oldNoMeta}, now); len(got) != 1 || !oldNoMeta.Tool.Done() {
+		t.Fatalf("old no-meta subagent did not settle: %v", got)
+	}
+}

@@ -120,10 +120,13 @@ func (t *Transcript) parseClaude(buf []byte, tools map[string]*Item, base int64)
 				if item == nil || item.Tool == nil {
 					continue
 				}
-				if n := item.Tool.name(); (n == "Agent" || n == "Task") && get(get(e, "toolUseResult"), "isAsync") == true {
-					item.Tool.set("background", true)
-					item.Tool.set("done", false)
-					continue
+				if n := item.Tool.name(); n == "Agent" || n == "Task" {
+					tr := get(e, "toolUseResult")
+					if get(tr, "isAsync") == true || get(tr, "status") == "async_launched" {
+						item.Tool.set("background", true)
+						item.Tool.set("done", false)
+						continue
+					}
 				}
 				text, images := t.resultContent(get(b, "content"))
 				setResult(item.Tool, text, images, orFalsy(get(b, "is_error")))

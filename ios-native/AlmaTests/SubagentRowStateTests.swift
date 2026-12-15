@@ -57,4 +57,33 @@ final class SubagentRowStateTests: XCTestCase {
         let normalError = call("output-error", "null", error: "network timeout")
         XCTAssertFalse(normalError.canResume)
     }
+
+    func testAsyncLaunchAndInitialRunningAvoidPrematureDone() {
+        let asyncFlag = SubagentCall(part: Part(json(#"{"type":"tool-Task","toolCallId":"c2","state":"output-available","asyncAgentLaunched":true,"input":{"description":"d"},"output":"launched"}"#)))
+        XCTAssertTrue(asyncFlag.isAsyncLaunch)
+        XCTAssertEqual(asyncFlag.rowState(generating: true, task: nil, gone: false), .running)
+        XCTAssertEqual(asyncFlag.rowState(generating: false, task: nil, gone: false), .done)
+        XCTAssertTrue(asyncFlag.initialRunning(generating: true))
+        XCTAssertFalse(asyncFlag.initialRunning(generating: false))
+
+        let asyncText = call("output-available", #"[{"type":"text","text":"Async agent launched successfully."}]"#)
+        XCTAssertTrue(asyncText.isAsyncLaunch)
+        XCTAssertEqual(asyncText.rowState(generating: true, task: nil, gone: false), .running)
+
+        let asyncStatus = call("output-available", #"{"status":"async_launched","agentId":"a1"}"#)
+        XCTAssertTrue(asyncStatus.isBackground)
+        XCTAssertTrue(asyncStatus.isAsyncLaunch)
+        XCTAssertEqual(asyncStatus.rowState(generating: true, task: nil, gone: false), .running)
+        XCTAssertEqual(asyncStatus.rowState(generating: false, task: nil, gone: false), .done)
+        XCTAssertEqual(subagentTasksToPoll([asyncStatus], tasks: [:], gone: []), [])
+
+        // Native background task with taskId is immediately running before model poll settles.
+        XCTAssertTrue(background.initialRunning(generating: false))
+        XCTAssertTrue(background.isActiveInTurn)
+
+        // Completed output containing "Async agent launched" text is NOT treated as async launch.
+        let done = call("output-available", #"{"status":"completed","result":"Async agent launched successfully."}"#)
+        XCTAssertFalse(done.isAsyncLaunch)
+        XCTAssertEqual(done.rowState(generating: true, task: nil, gone: false), .done)
+    }
 }

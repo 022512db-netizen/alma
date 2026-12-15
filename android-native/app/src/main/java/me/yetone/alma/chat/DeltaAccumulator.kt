@@ -156,6 +156,7 @@ class DeltaAccumulator(message: ChatMessage) {
                 d.json["errorText"]?.string?.let { p = p.copy(errorText = it) }
                 val input = d.json["input"]
                 if (input?.obj != null) p = p.copy(input = p.input.merging(input))
+                p = mergeACPFlags(p, d.json)
                 parts[idx] = p
                 return true
             }
@@ -219,7 +220,7 @@ class DeltaAccumulator(message: ChatMessage) {
             if (p.state != sp.state && !regresses(p.state, sp.state)) {
                 p = p.copy(state = sp.state, output = sp.output, errorText = sp.errorText)
             }
-            parts[idx] = p.copy(input = p.input.merging(sp.input))
+            parts[idx] = mergeACPFlags(p.copy(input = p.input.merging(sp.input)), sp.raw)
         }
         if (appendTrailing && snapshot.parts.size > parts.size) {
             for (sp in snapshot.parts.drop(parts.size)) parts.add(sp.copy(index = parts.size))
@@ -232,13 +233,25 @@ class DeltaAccumulator(message: ChatMessage) {
             val old = parts.firstOrNull { it.toolCallId != null && it.toolCallId == np.toolCallId }
             when {
                 old == null -> np
-                regresses(old.state, np.state) -> np.copy(state = old.state, output = old.output, errorText = old.errorText, streamingOutput = old.streamingOutput)
-                else -> np.copy(streamingOutput = old.streamingOutput)
+                regresses(old.state, np.state) -> mergeACPFlags(np.copy(state = old.state, output = old.output, errorText = old.errorText, streamingOutput = old.streamingOutput), old.raw)
+                else -> mergeACPFlags(np.copy(streamingOutput = old.streamingOutput), old.raw)
             }
         }
         parts.clear()
         parts.addAll(next)
         message = snapshot.copy(parts = parts.toList())
+    }
+
+    private fun mergeACPFlags(part: Part, source: JsonValue): Part {
+        val patch = LinkedHashMap<String, JsonValue>()
+        val parent = source["parentToolCallId"]?.string
+        if (part.raw["parentToolCallId"]?.string.isNullOrEmpty() && !parent.isNullOrEmpty()) {
+            patch["parentToolCallId"] = JsonValue.Str(parent)
+        }
+        if (part.raw["asyncAgentLaunched"]?.bool != true && source["asyncAgentLaunched"]?.bool == true) {
+            patch["asyncAgentLaunched"] = JsonValue.Bool(true)
+        }
+        return if (patch.isEmpty()) part else part.copy(raw = part.raw.merging(JsonValue.Obj(patch)))
     }
 
     /** message_updated / message_sync / fetched snapshot reconciliation. */

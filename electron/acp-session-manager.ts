@@ -64,6 +64,8 @@ export interface ACPToolExecutionResult {
     // forwarded parent_tool_use_id). Lets the update path nest a subagent tool call
     // even when its completion arrives after the stream ended (background/async agents).
     parentToolCallId?: string;
+    // True when this Task/Agent tool call launched a background async subagent.
+    asyncAgentLaunched?: boolean;
 }
 
 export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) => void;
@@ -585,7 +587,7 @@ class ACPSessionManager {
                         const rawUpdate = params?.update as
                             | {
                                   toolCallId?: string;
-                                  _meta?: { claudeCode?: { parentToolUseId?: string; toolResponse?: { isAsync?: boolean } } };
+                                  _meta?: { claudeCode?: { parentToolUseId?: string; toolResponse?: { isAsync?: boolean; status?: string } } };
                               }
                             | undefined;
                         const toolCallId = typeof rawUpdate?.toolCallId === 'string' && rawUpdate.toolCallId ? rawUpdate.toolCallId : undefined;
@@ -603,8 +605,9 @@ class ACPSessionManager {
                             }
                         }
                         // Async agent launch marker: the Task's tool result reports
-                        // isAsync=true when the agent was detached to the background.
-                        if (rawUpdate?._meta?.claudeCode?.toolResponse?.isAsync === true && toolCallId) {
+                        // isAsync=true (or status='async_launched') when detached to the background.
+                        const toolResp = rawUpdate?._meta?.claudeCode?.toolResponse;
+                        if ((toolResp?.isAsync === true || toolResp?.status === 'async_launched') && toolCallId) {
                             if (this.acpAsyncLaunches.size > 5000) {
                                 this.acpAsyncLaunches.clear();
                             }
@@ -734,7 +737,9 @@ class ACPSessionManager {
                             const toolCallId = update.toolCallId;
                             const toolName = update.title || update.toolCallId;
                             const output = this.redactOutput(update.rawOutput ?? update.content ?? null);
-                            const status = update.status || 'completed';
+                            // ACP tool_call_update is an incremental patch: omitted status means
+                            // still in_progress, never completed.
+                            const status = update.status || 'in_progress';
                             const isError = status === 'failed';
 
                             console.log(`[ACP] Tool call update for ${sessionKey}:`, toolCallId, status);
@@ -751,6 +756,7 @@ class ACPSessionManager {
                                     providerId,
                                     // Nesting: parent Task id for a subagent tool call (captured above).
                                     parentToolCallId: this.acpToolParents.get(toolCallId),
+                                    ...(this.acpAsyncLaunches.has(toolCallId) ? { asyncAgentLaunched: true } : {}),
                                 });
                             }
                         }

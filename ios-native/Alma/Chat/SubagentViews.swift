@@ -19,7 +19,8 @@ struct SubagentTaskStatus: Sendable, Equatable {
     }
 
     var isRunning: Bool { Self.running.contains(status) }
-    static let running: Set<String> = ["created", "resumed", "running"]
+    static let running: Set<String> = ["created", "resumed", "running", "async_launched", "queued", "pending", "in_progress"]
+    static let terminal: Set<String> = ["completed", "failed", "error", "cancelled", "canceled", "killed", "stopped", "interrupted", "not_found"]
 }
 
 /// What a Task / Agent tool call says about the subagent it started.
@@ -75,9 +76,48 @@ struct SubagentCall {
 enum SubagentRowState: Equatable { case running, interrupted, failed, done, stopped }
 
 extension SubagentCall {
+    private static func hasAsyncLaunchText(_ s: String?) -> Bool {
+        s?.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("Async agent launched") == true
+    }
+
+    private static func blocksHaveAsyncLaunch(_ blocks: [JSONValue]?) -> Bool {
+        blocks?.contains { hasAsyncLaunchText($0["text"]?.string ?? $0["content"]?["text"]?.string) } == true
+    }
+
     /// Returned at once and still "running" in its own output: a background
     /// agent, whose real state only the Mac's task registry knows.
     var isBackground: Bool { snapshotStatus.map(SubagentTaskStatus.running.contains) == true }
+
+    /// ACP async background launch (Claude Code Task/Agent): returns immediately
+    /// with output-available while the subagent keeps running in the background.
+    var isAsyncLaunch: Bool {
+        if part.raw["asyncAgentLaunched"]?.bool == true { return true }
+        if let s = snapshotStatus {
+            if SubagentTaskStatus.terminal.contains(s) { return false }
+            if s == "async_launched" { return true }
+        }
+        if part.output["isAsync"]?.bool == true { return true }
+        if Self.hasAsyncLaunchText(part.output.string) { return true }
+        if Self.blocksHaveAsyncLaunch(part.output.array) { return true }
+        for key in ["message", "result", "output", "content"] {
+            if Self.hasAsyncLaunchText(part.output[key]?.string) { return true }
+        }
+        return Self.blocksHaveAsyncLaunch(part.output["content"]?.array)
+    }
+
+    /// Whether this call is still active while its parent turn is generating.
+    var isActiveInTurn: Bool {
+        (part.state == nil || part.state == "input-streaming" || part.state == "input-available") || isBackground || isAsyncLaunch
+    }
+
+    /// Initial running status before live transcript/task polling settles,
+    /// avoiding a first-frame Done → Running flash on background subagents
+    /// (Discord: tangcuyu).
+    func initialRunning(generating: Bool) -> Bool {
+        if isBackground && taskId != nil { return true }
+        if (isBackground || isAsyncLaunch) && generating { return true }
+        return !finished && generating
+    }
 
     /// The list row's state. The call of a background agent keeps saying
     /// "running" after the agent is done, so its row goes by the registry's
@@ -94,7 +134,8 @@ extension SubagentCall {
             }
         }
         if !finished && generating { return .running }
-        if isBackground { return gone ? .stopped : .running }
+        if isBackground && taskId != nil { return gone ? .stopped : .running }
+        if (isBackground || isAsyncLaunch) && generating { return .running }
         if interrupted { return .interrupted }
         if part.state == "output-error" { return .failed }
         return finished ? .done : .stopped
@@ -132,8 +173,7 @@ final class SubagentModel {
     func running(_ call: SubagentCall, generating: Bool) -> Bool {
         if let task { return task.isRunning }
         if live { return true }
-        if let s = call.snapshotStatus, SubagentTaskStatus.running.contains(s) { return true }
-        return !call.finished && generating
+        return call.initialRunning(generating: generating)
     }
 
     /// Keep the transcript current while the agent runs; one read once it
@@ -207,7 +247,7 @@ struct SubagentDetailView: View {
 
     var body: some View {
         let call = current
-        let running = model?.running(call, generating: generating) ?? (!call.finished && generating)
+        let running = model?.running(call, generating: generating) ?? call.initialRunning(generating: generating)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {

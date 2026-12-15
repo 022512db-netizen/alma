@@ -2626,10 +2626,20 @@ async function* processACPFullStream(
     // A result the agent reported only through tool_call_update (see
     // toolPartSettlement.ts). Taken into the stream's own state, because every
     // yield rewrites the stored row from that state.
-    const adoptSideChannelResult = (tool: { toolCallId: string; originalPartId?: string; state: string; output?: any; error?: string }) => {
+    const adoptSideChannelResult = (tool: {
+        toolCallId: string;
+        originalPartId?: string;
+        partIndex: number;
+        state: string;
+        output?: any;
+        error?: string;
+        parentToolCallId?: string;
+        asyncAgentLaunched?: boolean;
+    }) => {
         if (tool.state !== 'input-streaming' && tool.state !== 'input-available') return;
         const side = getSideChannelToolResult(tool.toolCallId) ?? (tool.originalPartId ? getSideChannelToolResult(tool.originalPartId) : undefined);
         if (!side) return;
+        applyAcpParent(tool as ReturnType<typeof findToolById>);
         const settled = settleUnfinishedToolPart({ state: tool.state, output: tool.output } as Record<string, unknown>, side);
         tool.state = settled.state as typeof tool.state;
         if (settled.state === 'output-error') tool.error = settled.errorText as string;
@@ -3178,6 +3188,8 @@ interface PartSnapshot {
     inputLens: Record<string, number>; // key → string length (NOT the string values)
     outputId: number; // identity-based tracking — NOT the output object
     toolCallId?: string;
+    parentToolCallId?: string;
+    asyncAgentLaunched?: boolean;
 }
 
 /** Internal tracking state (replacing StreamingState to avoid lastPartsJson) */
@@ -3480,6 +3492,27 @@ class StreamingDeltaTracker {
                         ...(c.parentToolCallId ? { parentToolCallId: c.parentToolCallId } : {}),
                         ...(c.asyncAgentLaunched ? { asyncAgentLaunched: true } : {}),
                     } as ToolOutputSetDelta);
+                } else if (
+                    (c.parentToolCallId && c.parentToolCallId !== p.parentToolCallId) ||
+                    (c.asyncAgentLaunched && !p.asyncAgentLaunched)
+                ) {
+                    const updates: Record<string, unknown> = {};
+                    if (c.parentToolCallId && c.parentToolCallId !== p.parentToolCallId) {
+                        updates.parentToolCallId = c.parentToolCallId;
+                    }
+                    if (c.asyncAgentLaunched && !p.asyncAgentLaunched) {
+                        updates.asyncAgentLaunched = true;
+                    }
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'part_update',
+                        messageId: deltaMessageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        toolCallId: c.toolCallId,
+                        updates,
+                    } as PartUpdateDelta);
                 }
                 continue;
             }
@@ -3526,6 +3559,12 @@ class StreamingDeltaTracker {
                         output: c.output,
                         state: c.state,
                         errorText: c.errorText,
+                        ...(() => {
+                            const finalInput = terminalNonStringInput(c.input);
+                            return finalInput ? { input: finalInput } : {};
+                        })(),
+                        ...(c.parentToolCallId ? { parentToolCallId: c.parentToolCallId } : {}),
+                        ...(c.asyncAgentLaunched ? { asyncAgentLaunched: true } : {}),
                     } as ToolOutputSetDelta);
                 }
             }
@@ -3568,6 +3607,8 @@ class StreamingDeltaTracker {
             inputLens: this.captureInputLens(p.input),
             outputId: this.getOutputId(p.output),
             toolCallId: p.toolCallId,
+            parentToolCallId: p.parentToolCallId,
+            asyncAgentLaunched: p.asyncAgentLaunched === true,
         }));
     }
 
@@ -3588,6 +3629,8 @@ class StreamingDeltaTracker {
             snap.textLen = (c.text ?? '').length;
             snap.state = c.state;
             snap.toolCallId = c.toolCallId;
+            snap.parentToolCallId = c.parentToolCallId;
+            snap.asyncAgentLaunched = c.asyncAgentLaunched === true;
             snap.outputId = this.getOutputId(c.output);
             // Update input lengths — reuse object if possible
             this.updateInputLens(snap.inputLens, c.input);
@@ -3604,6 +3647,8 @@ class StreamingDeltaTracker {
                     inputLens: this.captureInputLens(c.input),
                     outputId: this.getOutputId(c.output),
                     toolCallId: c.toolCallId,
+                    parentToolCallId: c.parentToolCallId,
+                    asyncAgentLaunched: c.asyncAgentLaunched === true,
                 });
             }
         }
@@ -5402,6 +5447,9 @@ export class APIServer {
                 // subagents report their parent only on the completion, after the stream ended).
                 if (result.parentToolCallId && !toolPart.parentToolCallId) {
                     toolPart.parentToolCallId = result.parentToolCallId;
+                }
+                if (result.asyncAgentLaunched) {
+                    toolPart.asyncAgentLaunched = true;
                 }
                 if (status === 'completed' || status === 'failed') {
                     toolPart.output = output;
@@ -18252,6 +18300,12 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     part.state = delta.state;
                     if (delta.errorText) {
                         part.errorText = delta.errorText;
+                    }
+                    if (delta.parentToolCallId && !part.parentToolCallId) {
+                        part.parentToolCallId = delta.parentToolCallId;
+                    }
+                    if (delta.asyncAgentLaunched) {
+                        part.asyncAgentLaunched = true;
                     }
                 }
                 break;

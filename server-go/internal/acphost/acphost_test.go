@@ -444,6 +444,30 @@ func TestLateToolResultReplacesNoResultError(t *testing.T) {
 	}
 }
 
+func TestApplyToolResultPropagatesAsyncAndIgnoresInProgress(t *testing.T) {
+	raw := `{"parts":[{"type":"tool-Task","toolCallId":"task-1","state":"input-available"}]}`
+	// An in_progress update must NOT mark the Task completed or touch the stored part.
+	if m, st, ok := applyToolResult(raw, acpsession.ToolExecutionResult{ToolCallID: "task-1", Status: "in_progress"}); !ok || m != nil || st != "" {
+		t.Fatalf("in_progress should be ignored: m=%v st=%q ok=%v", m, st, ok)
+	}
+	// A completed async launch must stamp asyncAgentLaunched so clients keep it running.
+	m, st, ok := applyToolResult(raw, acpsession.ToolExecutionResult{
+		ToolCallID:         "task-1",
+		Status:             "completed",
+		Output:             "Async agent launched successfully.",
+		AsyncAgentLaunched: true,
+	})
+	if !ok || st != "output-available" || !strings.Contains(jsjson.MarshalString(m), `"asyncAgentLaunched":true`) {
+		t.Fatalf("expected asyncAgentLaunched=true, got st=%q ok=%v msg=%s", st, ok, jsjson.MarshalString(m))
+	}
+	// onToolResult must not poison SideChannel on in_progress updates.
+	h, _ := newHost(t, &fakeAgent{}, nil)
+	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "task-ip", Status: "in_progress", Output: nil})
+	if _, _, ok := h.SideChannelResult("task-ip"); ok {
+		t.Fatal("in_progress update poisoned SideChannel")
+	}
+}
+
 // agy-acp must not return early before syncing effort and reporting effort
 // levels (Discord: tangcuyu).
 func TestModelSyncsAndReportsEffortForAgyAcp(t *testing.T) {

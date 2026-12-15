@@ -94,3 +94,63 @@ func TestTrackerOutputIdentityStableAcrossClones(t *testing.T) {
 		t.Fatalf("no output: identity %d, want 0", id)
 	}
 }
+
+// Regression (Discord: tangcuyu): tracker.deltas must carry asyncAgentLaunched
+// and parentToolCallId on tool_output_set (and part_update when backfilled
+// without a state change) so ACP background subagents do not briefly flash
+// Completed on launch.
+func TestTrackerEmitsAsyncAgentLaunchedAndParentToolCallID(t *testing.T) {
+	tr := &tracker{epoch: "ep-1"}
+	tr.init(nil)
+
+	parts := []ai.UIMessagePart{
+		{Type: "tool-Task", ToolCallID: "task-1", State: "input-available", Input: jsjson.Obj("description", "Explore")},
+		{Type: "tool-Read", ToolCallID: "child-1", State: "input-available", Input: jsjson.Obj("file_path", "a.go")},
+	}
+	_ = tr.deltas("m1", "t1", parts)
+
+	// Transition task-1 to output-available with asyncAgentLaunched=true.
+	parts[0].State = "output-available"
+	parts[0].Output = "Async agent launched successfully."
+	parts[0].Extra = jsjson.Obj("toolName", "Task", "asyncAgentLaunched", true)
+	// Backfill parentToolCallId on child-1 while still input-available (no state/output change).
+	parts[1].Extra = jsjson.Obj("toolName", "Read", "parentToolCallId", "task-1")
+
+	ds := tr.deltas("m1", "t1", parts)
+	if len(ds) != 2 {
+		t.Fatalf("deltas = %d (%s), want 2", len(ds), string(ds[0]))
+	}
+	if !strings.Contains(string(ds[0]), `"type":"tool_output_set"`) || !strings.Contains(string(ds[0]), `"asyncAgentLaunched":true`) {
+		t.Fatalf("tool_output_set missing asyncAgentLaunched: %s", ds[0])
+	}
+	if !strings.Contains(string(ds[1]), `"type":"part_update"`) || !strings.Contains(string(ds[1]), `"parentToolCallId":"task-1"`) {
+		t.Fatalf("part_update missing backfilled parentToolCallId: %s", ds[1])
+	}
+
+	// Verify hasToolMismatch fallback also propagates asyncAgentLaunched & parentToolCallId.
+	tr2 := &tracker{epoch: "ep-2"}
+	tr2.init(nil)
+	_ = tr2.deltas("m2", "t2", []ai.UIMessagePart{
+		{Type: "tool-Read", ToolCallID: "read-1", State: "input-available", Input: jsjson.Obj("file_path", "a.go")},
+		{Type: "tool-Task", ToolCallID: "task-shift", State: "input-available", Input: jsjson.Obj("description", "Shift")},
+	})
+	shifted := []ai.UIMessagePart{
+		{Type: "tool-Task", ToolCallID: "task-shift", State: "output-available", Output: "launched",
+			Extra: jsjson.Obj("toolName", "Task", "asyncAgentLaunched", true, "parentToolCallId", "root-1")},
+		{Type: "tool-Read", ToolCallID: "read-1", State: "input-available", Input: jsjson.Obj("file_path", "a.go")},
+	}
+	ds2 := tr2.deltas("m2", "t2", shifted)
+	found := false
+	for _, raw := range ds2 {
+		s := string(raw)
+		if strings.Contains(s, `"type":"tool_output_set"`) {
+			found = true
+			if !strings.Contains(s, `"asyncAgentLaunched":true`) || !strings.Contains(s, `"parentToolCallId":"root-1"`) {
+				t.Fatalf("shifted tool_output_set missing ACP flags: %s", s)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected shifted tool_output_set delta, got %v", ds2)
+	}
+}

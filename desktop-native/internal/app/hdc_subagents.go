@@ -213,6 +213,7 @@ func (a *App) hdcSubagentActivityEffect(ps *hdcPaneSt, subagents []herdr.ChatIte
 			return
 		}
 		skip := map[string]bool{}
+		misses := map[string]int{}
 		for ctx.Err() == nil {
 			for _, id := range ids {
 				if skip[id] {
@@ -223,10 +224,18 @@ func (a *App) hdcSubagentActivityEffect(ps *hdcPaneSt, subagents []herdr.ChatIte
 					return
 				}
 				switch r.Phase {
-				case "missing", "outdated":
+				case "outdated":
 					skip[id] = true
 					continue
+				case "missing":
+					// A newly launched subagent's meta/jsonl may not exist on the
+					// first poll; retry a few times before giving up.
+					if misses[id]++; misses[id] >= 5 {
+						skip[id] = true
+					}
+					continue
 				case "ready":
+					delete(misses, id)
 				default:
 					continue
 				}

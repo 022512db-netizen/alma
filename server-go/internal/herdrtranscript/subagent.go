@@ -69,6 +69,23 @@ func FindClaudeSubagent(sessionFile, toolUseID string) (sub *Subagent, err error
 // before it counts as gone (a killed session never marks it finished).
 const SubagentStale = 30 * time.Minute
 
+// SubagentLaunchGrace is how long a newly launched background subagent waits
+// for Claude Code to create its .meta.json and .jsonl before missing files
+// count as finished (Discord: tangcuyu).
+const SubagentLaunchGrace = 30 * time.Second
+
+func subagentWithinLaunchGrace(itemTime string, now time.Time) bool {
+	if itemTime == "" {
+		return false
+	}
+	launched, err := time.Parse(time.RFC3339Nano, itemTime)
+	if err != nil {
+		return false
+	}
+	delta := now.Sub(launched)
+	return delta >= -5*time.Minute && delta < SubagentLaunchGrace
+}
+
 // SettleBackgroundSubagents is settleBackgroundSubagents: marks done the
 // background subagents among items that have finished, by the meta files
 // beside sessionFile, and returns the items it changed.
@@ -107,10 +124,19 @@ func SettleBackgroundSubagents(sessionFile string, items []*Item, now time.Time)
 	}
 	for _, it := range pending {
 		m, has := metas[it.Tool.ID()]
-		done := !has || m.finished
-		if !done {
+		var done bool
+		switch {
+		case !has:
+			done = !subagentWithinLaunchGrace(it.Time, now)
+		case m.finished:
+			done = true
+		default:
 			st, err := os.Stat(m.file)
-			done = err != nil || now.Sub(st.ModTime()) > SubagentStale
+			if err != nil {
+				done = !subagentWithinLaunchGrace(it.Time, now)
+			} else {
+				done = now.Sub(st.ModTime()) > SubagentStale
+			}
 		}
 		if done {
 			it.Tool.set("done", true)

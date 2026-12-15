@@ -83,15 +83,26 @@ func TestObserveParentageAndResults(t *testing.T) {
 	if len(r.results) != 2 {
 		t.Fatalf("results %+v", r.results)
 	}
-	if x := r.results[0]; x.ToolName != "task-2" || x.Status != "completed" || x.IsError || x.Output != nil {
+	// ACP tool_call_update without status is an incremental in_progress update,
+	// never a premature completion (Discord: tangcuyu).
+	if x := r.results[0]; x.ToolName != "task-2" || x.Status != "in_progress" || x.IsError || x.Output != nil || !x.AsyncAgentLaunched {
 		t.Fatalf("defaulted result %+v", x)
 	}
 	x := r.results[1]
-	if x.ToolName != "Read" || !x.IsError || x.ParentToolCallID != "task-1" || x.ThreadID != "req-th" || x.ProviderID != "prov" {
+	if x.ToolName != "Read" || !x.IsError || x.ParentToolCallID != "task-1" || x.ThreadID != "req-th" || x.ProviderID != "prov" || x.AsyncAgentLaunched {
 		t.Fatalf("result %+v", x)
 	}
 	if b, _ := json.Marshal(x.Output); string(b) != `{"error":"nope"}` {
 		t.Fatalf("output %s", b)
+	}
+
+	// toolResponse.status == "async_launched" also marks async launch.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"task-3","status":"completed","_meta":{"claudeCode":{"toolResponse":{"status":"async_launched"}}}}}`))
+	if !r.m.IsAsyncLaunch("task-3") {
+		t.Fatal("status=async_launched not tracked")
+	}
+	if got := r.results[2]; got.Status != "completed" || !got.AsyncAgentLaunched {
+		t.Fatalf("async_launched result %+v", got)
 	}
 }
 
