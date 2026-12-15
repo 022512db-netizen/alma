@@ -3,7 +3,18 @@ import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
 import { HerdrTranscript, type HerdrChatItem } from './transcript';
-import { askTitle, cleanTitle, grounded, latestTurn, PaneTurnTitles, readLatestTurn, TurnTitles } from './turn-title';
+import {
+    askTitle,
+    cleanTitle,
+    grounded,
+    isFollowUpAsk,
+    isGenericTurnTitle,
+    latestTurn,
+    PaneTurnTitles,
+    readLatestTurn,
+    stripUploadPaths,
+    TurnTitles,
+} from './turn-title';
 
 const user = (id: string, text: string): HerdrChatItem => ({ id, kind: 'user', text });
 const said = (id: string, text: string): HerdrChatItem => ({ id, kind: 'assistant', text });
@@ -44,6 +55,65 @@ describe('latestTurn', () => {
 
     it('is null without a user message', () => {
         expect(latestTurn([said('a1', 'hello')])).toBeNull();
+    });
+
+    it('walks back past short follow-up nudges like 请继续 to the previous real ask', () => {
+        const turn = latestTurn([
+            user(
+                'u1',
+                '"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png" 这个自动命名规则特别垃圾，我说了句请继续它就命名成请继续'
+            ),
+            said('a1', '我先查一下 turn-title.ts'),
+            user('u2', '请继续'),
+            user('u3', '继续'),
+            user('u4', '继续啊继续'),
+            said('a2', '已修复并补充测试'),
+        ]);
+        expect(turn).toEqual({
+            id: 'u1',
+            asked: '这个自动命名规则特别垃圾，我说了句请继续它就命名成请继续',
+            text: 'User: 这个自动命名规则特别垃圾，我说了句请继续它就命名成请继续\n\nAgent: 已修复并补充测试',
+        });
+    });
+
+    it('keeps a substantive ask that starts with 继续', () => {
+        const turn = latestTurn([user('u1', '修一下登录页'), said('a1', '修好了'), user('u2', '继续修复 ACP 思考强度选择器'), said('a2', '正在排查')]);
+        expect(turn).toEqual({
+            id: 'u2',
+            asked: '继续修复 ACP 思考强度选择器',
+            text: 'User: 继续修复 ACP 思考强度选择器\n\nAgent: 正在排查',
+        });
+    });
+
+    it('falls back to the agent reply when every user message is a media upload or follow-up', () => {
+        const uploadOnly = '"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-130947-66ff6ad0.png"';
+        expect(latestTurn([user('u1', uploadOnly), user('u2', '继续')])).toBeNull();
+        expect(latestTurn([user('u1', uploadOnly), user('u2', '继续'), said('a1', '已修复 macOS .app bundle 预览问题')])).toEqual({
+            id: 'u1',
+            asked: '',
+            text: 'Agent: 已修复 macOS .app bundle 预览问题',
+        });
+    });
+
+    it('handles Alma lead-mode notes mixed with follow-ups identically to readLatestTurn', () => {
+        const itemsNoReply: HerdrChatItem[] = [
+            user('u1', '修一下通知标题'),
+            said('a1', '已修好'),
+            user('n1', 'Lead mode is off for this conversation: you can do the work yourself again.'),
+            said('a2', 'OK, lead mode is off.'),
+            user('u2', '继续'),
+        ];
+        const itemsWithReply: HerdrChatItem[] = [...itemsNoReply, said('a3', '继续验证通知标题')];
+        expect(latestTurn(itemsNoReply)).toEqual({
+            id: 'u1',
+            asked: '修一下通知标题',
+            text: 'User: 修一下通知标题\n\nAgent: 已修好',
+        });
+        expect(latestTurn(itemsWithReply)).toEqual({
+            id: 'u1',
+            asked: '修一下通知标题',
+            text: 'User: 修一下通知标题\n\nAgent: 继续验证通知标题',
+        });
     });
 });
 
@@ -141,6 +211,101 @@ describe('readLatestTurn', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('falls back to readHead when tail pages hold only tool calls and 请继续 nudges', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-turn-title-head-'));
+        try {
+            const file = path.join(dir, 'session.jsonl');
+            const pad = 'x'.repeat(12 * 1024);
+            const lines = [
+                JSON.stringify({ type: 'session', version: 3, id: 's1' }),
+                JSON.stringify({
+                    type: 'message',
+                    id: 'u1',
+                    message: { role: 'user', content: [{ type: 'text', text: '/loop 盯一下推特上关于 alma 的反馈并修复上线' }] },
+                }),
+            ];
+            for (let i = 0; i < 40; i++) {
+                lines.push(
+                    JSON.stringify({
+                        type: 'message',
+                        id: `a${i}`,
+                        message: { role: 'assistant', content: [{ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: { command: 'echo poll' } }] },
+                    }),
+                    JSON.stringify({
+                        type: 'message',
+                        id: `r${i}`,
+                        message: { role: 'toolResult', toolCallId: `c${i}`, toolName: 'bash', content: [{ type: 'text', text: pad }] },
+                    })
+                );
+            }
+            lines.push(
+                JSON.stringify({ type: 'message', id: 'u2', message: { role: 'user', content: [{ type: 'text', text: '请继续' }] } }),
+                JSON.stringify({ type: 'message', id: 'af', message: { role: 'assistant', content: [{ type: 'text', text: '本轮推特反馈已核查完毕' }] } })
+            );
+            fs.writeFileSync(file, `${lines.join('\n')}\n`);
+            const transcript = new HerdrTranscript(file, null, false, 'pi');
+            // Tight page budget forces readHead fallback to the original user request.
+            expect(readLatestTurn(transcript, 10, 10, 1)).toEqual({
+                id: 'u1',
+                asked: '/loop 盯一下推特上关于 alma 的反馈并修复上线',
+                text: 'User: /loop 盯一下推特上关于 alma 的反馈并修复上线\n\nAgent: 本轮推特反馈已核查完毕',
+            });
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('follow-up & upload helpers', () => {
+    it('strips uploaded media paths while leaving non-upload text intact', () => {
+        expect(stripUploadPaths('"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png" 修复自动命名')).toBe(
+            '修复自动命名'
+        );
+        expect(stripUploadPaths('"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png"')).toBe('');
+        expect(stripUploadPaths('"/Users/me/Library/Application Support/alma/herdr/uploads/20261214/report.md" 看一下')).toBe(
+            '"/Users/me/Library/Application Support/alma/herdr/uploads/20261214/report.md" 看一下'
+        );
+        expect(
+            stripUploadPaths(
+                '/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/pi-clipboard-8b62607a-6188-42fe-ad32-e52c0e62fb13.png这两个可以删掉，感觉有点烦。'
+            )
+        ).toBe('这两个可以删掉，感觉有点烦。');
+    });
+
+    it('classifies short follow-ups vs real asks accurately', () => {
+        for (const s of ['请继续', '继续', '继续啊继续', '好的', 'ok', 'Continue where you left off', '还是不行', '怎么停了', '发版了吗？', '/compact']) {
+            expect(isFollowUpAsk(s), s).toBe(true);
+        }
+        for (const s of [
+            '修复自动命名规则',
+            '继续修复 ACP 思考强度选择器',
+            'Fix login redirect',
+            '两个路线可以一起做吗？',
+            '/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/pi-clipboard-8b62607a-6188-42fe-ad32-e52c0e62fb13.png这两个可以删掉，感觉有点烦。',
+            '/etc/hosts配置错了',
+        ]) {
+            expect(isFollowUpAsk(s), s).toBe(false);
+        }
+    });
+
+    it('flags generic meta titles and preserves concrete titles', () => {
+        for (const t of [
+            '请继续',
+            '用户要求继续',
+            '继续当前任务',
+            'Continue where you left off',
+            'PNG upload path',
+            'Uploaded image file path',
+            '进度卡住与是否完成',
+            '询问是否已发版',
+        ]) {
+            expect(isGenericTurnTitle(t), t).toBe(true);
+        }
+        for (const t of ['修复 Chat 自动命名', '继续修复 Chat 自动命名', 'Fix login redirect', 'macOS 隐私屏合入并发版']) {
+            expect(isGenericTurnTitle(t), t).toBe(false);
+        }
+    });
 });
 
 describe('askTitle', () => {
@@ -148,6 +313,11 @@ describe('askTitle', () => {
         expect(askTitle('修一下 **通知** 标题\n细节如下')).toBe('修一下 通知 标题');
         expect(askTitle('/compact\nthen fix the login bug')).toBe('then fix the login bug');
         expect(askTitle('/compact')).toBeNull();
+        expect(askTitle('请继续')).toBeNull();
+        expect(askTitle('"/Users/me/Library/Application Support/alma/herdr/uploads/a.png"')).toBeNull();
+        expect(askTitle('"/Users/me/Library/Application Support/alma/herdr/uploads/a.png" 自动命名规则太垃圾')).toBe('自动命名规则太垃圾');
+        expect(askTitle('/var/folders/xz/T/pi-clipboard-abc.png这两个可以删掉')).toBe('这两个可以删掉');
+        expect(askTitle('/etc/hosts配置错了')).toBe('/etc/hosts配置错了');
         expect(askTitle('a'.repeat(50))).toBe(`${'a'.repeat(40)}…`);
     });
 });
@@ -160,6 +330,10 @@ describe('cleanTitle', () => {
         expect(cleanTitle('x'.repeat(200))).toBeNull();
         expect(cleanTitle('行乐<br>')).toBe('行乐');
         expect(cleanTitle('<br>')).toBeNull();
+        expect(cleanTitle('用户要求继续')).toBeNull();
+        expect(cleanTitle('请继续')).toBeNull();
+        expect(cleanTitle('Continue where you left off')).toBeNull();
+        expect(cleanTitle('PNG upload path')).toBeNull();
     });
     it('unwraps only a quote pair around the whole title', () => {
         expect(cleanTitle('“修复通知标题”')).toBe('修复通知标题');
@@ -289,6 +463,29 @@ describe('TurnTitles queue and file', () => {
         const second = new TurnTitles(summarize, 1_000, file);
         expect(await second.titleOf('s', { id: 'u1', text: 'User: notification titles' })).toBe('Notification titles');
         expect(summarize).not.toHaveBeenCalled();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('drops stale generic continuation titles when loading from disk', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'turn-titles-'));
+        const file = path.join(dir, 'turn-titles.json');
+        fs.writeFileSync(
+            file,
+            JSON.stringify([
+                ['s\u0000u1', '用户要求继续'],
+                ['s\u0000u2', '请继续'],
+                ['s\u0000u3', 'PNG upload path'],
+                ['s\u0000u4', '修复 Chat 自动命名'],
+            ])
+        );
+        const summarize = vi.fn(async () => '修复登录页光标');
+        const titles = new TurnTitles(summarize, 1_000, file);
+        // Real title stays cached.
+        expect(await titles.titleOf('s', { id: 'u4', text: 'User: 自动命名' })).toBe('修复 Chat 自动命名');
+        expect(summarize).not.toHaveBeenCalled();
+        // Generic cached titles are evicted and regenerated.
+        expect(await titles.titleOf('s', { id: 'u1', text: 'User: 修复登录页光标' })).toBe('修复登录页光标');
+        expect(summarize).toHaveBeenCalledTimes(1);
         fs.rmSync(dir, { recursive: true, force: true });
     });
 

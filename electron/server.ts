@@ -173,6 +173,7 @@ import {
 import { agentSkillsOn, autoResumeUsageLimitOn, herdrEnabledOn, recapsOn as herdrRecapsOn } from './herdr/send-skill';
 import { skipPermissionsOn } from './herdr/task';
 import { RECAP_SYSTEM as HERDR_RECAP_SYSTEM } from './herdr/recap';
+import { isGenericTurnTitle } from './herdr/turn-title';
 import { cronDueSoon, selfUpdater, startSelfUpdater } from './headless/self-update';
 import { BoardService } from './board/board';
 import { BOARD_UPLOAD_PATH, registerBoardRoutes } from './board/routes';
@@ -9566,10 +9567,11 @@ export class APIServer {
                 const result = await generateText({
                     model: aiModel,
                     abortSignal: AbortSignal.timeout(20_000),
-                    system: `You name one turn of a conversation between a user and a coding agent, for a phone notification.
-Reply with a short title (3-8 words, or about 6-15 characters in Chinese/Japanese) saying what this turn was about — the user's latest ask, not the whole project.
-Use words from the turn itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
-Write it in the same language as the user's message. No quotes, no trailing punctuation, no explanation: only the title.`,
+                    system: `You name a coding-agent conversation or its current task, for a sidebar row and phone notification.
+Reply with a short, specific title (3-8 words, or about 6-15 characters in Chinese/Japanese) describing what the agent is actually working on or fixing.
+Never output meta or generic filler titles like "继续", "请继续", "用户要求继续", "继续当前任务", "Continue", "Continue task", or "Status check" — if the user message is a short follow-up, infer the concrete topic from the earlier context or the agent's reply.
+Use concrete terms from the text itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
+Write it in the same language as the user's message (or the agent's reply if the user text has no words). No quotes, no trailing punctuation, no explanation: only the title.`,
                     prompt: turn,
                 });
                 return result.text?.trim() || null;
@@ -26449,8 +26451,8 @@ Do NOT include any explanation, just output the title directly.${
                     if (!follow) this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
                     return current.title;
                 }
-                if (follow && title.trim() === expected.trim()) {
-                    // Still fits: only note how far the check got.
+                if (follow && (title.trim() === expected.trim() || isGenericTurnTitle(title))) {
+                    // Still fits (or the model echoed a generic continuation filler): only note how far the check got.
                     databaseService.updateThread(threadId, { metadata: autoMeta(expected) }, { skipUpdatedAt: true });
                     return null;
                 }

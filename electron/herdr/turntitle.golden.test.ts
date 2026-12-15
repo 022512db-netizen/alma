@@ -12,7 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 import type { HerdrChatItem } from './transcript';
-import { askTitle, cleanTitle, grounded, isAlmaNote, latestTurn, readLatestTurn } from './turn-title';
+import { askTitle, cleanTitle, grounded, isAlmaNote, isFollowUpAsk, isGenericTurnTitle, latestTurn, readLatestTurn, stripUploadPaths } from './turn-title';
 
 const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdr', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'turntitle-golden.jsonl');
@@ -23,12 +23,22 @@ function runCase(c: Json): unknown {
     switch (c.fn) {
         case 'note':
             return isAlmaNote(c.text);
+        case 'strip':
+            return stripUploadPaths(c.text);
+        case 'followup':
+            return isFollowUpAsk(c.text);
+        case 'generic':
+            return isGenericTurnTitle(c.title);
         case 'latest':
             return latestTurn(c.items as HerdrChatItem[]);
         case 'read': {
             const items = c.items as HerdrChatItem[];
             const reads: number[][] = [];
-            const reader = {
+            const headReads: number[] = [];
+            const reader: {
+                readBefore(end: number, want: number): { items: HerdrChatItem[]; start: number; end: number };
+                readHead?: (want: number) => HerdrChatItem[];
+            } = {
                 readBefore(end: number, want: number) {
                     reads.push([end, want]);
                     if (c.stall && end >= 0) return { items: [], start: end, end };
@@ -37,8 +47,14 @@ function runCase(c: Json): unknown {
                     return { items: items.slice(s, e), start: s, end: e };
                 },
             };
+            if (c.head) {
+                reader.readHead = (want: number) => {
+                    headReads.push(want);
+                    return items.slice(0, want);
+                };
+            }
             const turn = c.first === undefined ? readLatestTurn(reader) : readLatestTurn(reader, c.first, c.step, c.max);
-            return { turn, reads };
+            return c.head ? { turn, reads, headReads } : { turn, reads };
         }
         case 'ask':
             return askTitle(c.asked);

@@ -185,6 +185,55 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 	}
 }
 
+const readHeadMaxBytes int64 = 4 * mb
+
+// ReadHead is readHead: opening items from the start of the file (at least
+// want, within 4 MB), for finding the original user ask of a long session
+// whose tail holds only tool output or short follow-up nudges.
+func (t *Transcript) ReadHead(want int) (items []*Item, err error) {
+	defer guard(&err)
+	return t.readHead(want, readHeadMaxBytes)
+}
+
+func (t *Transcript) readHead(want int, maxBytes int64) ([]*Item, error) {
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	sz, err := size(f)
+	if err != nil {
+		return nil, err
+	}
+	chunk := min(maxBytes, firstChunk(want))
+	for {
+		end := min(sz, chunk)
+		buf, err := readAt(f, 0, end)
+		if err != nil {
+			return nil, err
+		}
+		if end < sz {
+			if i := bytes.LastIndexByte(buf, '\n'); i < 0 {
+				buf = nil
+			} else {
+				buf = buf[:i+1]
+			}
+		}
+		items := t.parseAt(buf, nil, 0)
+		if t.format() == Agy {
+			head, err := t.agyHead()
+			if err != nil {
+				return nil, err
+			}
+			items = append(head, items...)
+		}
+		if len(items) >= want || end >= sz || chunk >= maxBytes {
+			return items, nil
+		}
+		chunk = min(maxBytes, chunk*4)
+	}
+}
+
 // ReadFrom is readFrom: the items in complete lines after offset, and the
 // offset to continue from; tools carries the calls seen earlier.
 func (t *Transcript) ReadFrom(offset int64, tools map[string]*Item) (items []*Item, next int64, err error) {

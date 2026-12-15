@@ -150,6 +150,34 @@ export class HerdrTranscript {
     }
 
     /**
+     * Opening items from the start of the file (at least `want`, within
+     * `maxBytes`), for finding the original user ask of a long session whose
+     * tail holds only tool output or short follow-up nudges.
+     */
+    readHead(want: number, maxBytes = 4 * MB): HerdrChatItem[] {
+        const fd = fs.openSync(this.path, 'r');
+        try {
+            const size = fs.fstatSync(fd).size;
+            let chunk = Math.min(maxBytes, Math.max(64 * 1024, want * 8 * 1024));
+            for (;;) {
+                const end = Math.min(size, chunk);
+                let buf = readAt(fd, 0, end);
+                if (end < size) {
+                    // Drop the partial last line; it continues past `end`.
+                    const i = buf.lastIndexOf(NEWLINE);
+                    buf = i < 0 ? Buffer.alloc(0) : buf.subarray(0, i + 1);
+                }
+                const items = this.parse(buf, null, 0);
+                if (this.format === 'agy') items.unshift(...this.agyHead());
+                if (items.length >= want || end >= size || chunk >= maxBytes) return items;
+                chunk = Math.min(maxBytes, chunk * 4);
+            }
+        } finally {
+            fs.closeSync(fd);
+        }
+    }
+
+    /**
      * The last lines of `buf` (read from `start`) that hold at least `want`
      * items, as a page; null when only the whole of it does. The chunk is
      * sized for Claude Code's lines, several KB an item, and agy's run under

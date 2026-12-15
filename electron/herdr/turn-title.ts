@@ -59,31 +59,190 @@ function withoutAlmaNotes(items: HerdrChatItem[]): HerdrChatItem[] {
     return out;
 }
 
-/** The latest turn in `items`: its user message and the agent's last words after it. */
-export function latestTurn(all: HerdrChatItem[]): LatestTurn | null {
+const UPLOAD_MEDIA_EXT = '(?:png|jpe?g|gif|webp|heic|heif|bmp|mp4|mov|webm|mp3|wav|m4a|ogg)';
+const UPLOAD_SEG = '(?:uploads[/\\\\]|pi-clipboard-)';
+const UPLOAD_HINT = /(?:uploads[/\\]|pi-clipboard-|\[image(?:\s*#\d+)?\])/i;
+const UPLOAD_PATH_DQ = new RegExp(`"(?:/|[a-zA-Z]:\\\\)[^"\\n]*${UPLOAD_SEG}[^"\\n]*\\.${UPLOAD_MEDIA_EXT}"`, 'gi');
+const UPLOAD_PATH_SQ = new RegExp(`'(?:/|[a-zA-Z]:\\\\)[^'\\n]*${UPLOAD_SEG}[^'\\n]*\\.${UPLOAD_MEDIA_EXT}'`, 'gi');
+const UPLOAD_PATH_TOK = new RegExp(`^(?:/|[a-zA-Z]:\\\\)[^\\s"'<>]*${UPLOAD_SEG}[^\\s"'<>]*\\.${UPLOAD_MEDIA_EXT}$`, 'i');
+const UPLOAD_PATH_LEAD = new RegExp(`^(?:/|[a-zA-Z]:\\\\)[\\x21-\\x7e]*${UPLOAD_SEG}[\\x21-\\x7e]*\\.${UPLOAD_MEDIA_EXT}`, 'i');
+const IMAGE_PLACEHOLDER = /\[image(?:\s*#\d+)?\]/gi;
+const BARE_COMMAND_LINE = /^\s*\/[a-zA-Z0-9:_-]*\s*$/;
+
+/** Removes Alma media upload paths and `[Image #N]` placeholders, leaving the user's words. */
+export function stripUploadPaths(text: string): string {
+    if (!UPLOAD_HINT.test(text)) return text;
+    const cleaned = text
+        .replace(UPLOAD_PATH_DQ, ' ')
+        .replace(UPLOAD_PATH_SQ, ' ')
+        .replace(IMAGE_PLACEHOLDER, ' ')
+        .replace(/[^\s"'<>]+/g, tok => {
+            if (UPLOAD_PATH_TOK.test(tok)) return '';
+            const m = UPLOAD_PATH_LEAD.exec(tok);
+            if (m && tok.length > m[0].length && tok.charCodeAt(m[0].length) >= 0x80) return tok.slice(m[0].length);
+            return tok;
+        });
+    if (cleaned === text) return text;
+    return cleaned
+        .split('\n')
+        .map(l => l.replace(/[ \t]+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+}
+
+const CLAUSE_SPLIT = /[\n,，。！!？?；;、]+/;
+const EDGE_TRIM = /^[\s"'“”‘’「」*_`>.,!?;:~·—…\-()[\]【】]+|[\s"'“”‘’「」*_`>.,!?;:~·—…\-()[\]【】]+$/g;
+const FOLLOW_UP_MAX_RUNES = 80;
+const CLAUSE_MAX_RUNES = 45;
+
+const FOLLOW_UP_EN =
+    /^(?:(?:please|pls|plz|now|just|then|and|so) ){0,3}(?:continue(?: (?:on|this|it|working|going|the (?:task|work|job)|with (?:this|it|the (?:task|work|job))|from (?:here|there)|where (?:you|we) left off|and (?:finish|ship|push|release|deploy|merge|commit)))?|cont|go on|keep (?:going|working|at it)|carry on|proceed(?: with (?:this|it|the (?:task|work|plan)))?|resume(?: (?:this|it|the (?:task|work)))?|pick up where (?:you|we) left off|go ahead(?: and (?:continue|proceed|resume|do (?:it|that|this)|finish(?: it)?|ship(?: it)?|push(?: it)?|release(?: it)?|deploy(?: it)?|merge(?: it)?|commit))?|go for it|go go|gogo|go|do (?:it|that|this)|let'?s (?:do it|go)|start|begin|next(?: step)?|finish(?: (?:it|up|this|it up))?|wrap (?:it )?up|ok|okay|k|kk|yes|yep|yeah|yup|ya|sure|alright|all right|sounds good|looks good|lgtm|approved?|confirmed?|agreed?|got it|roger|ack|fine|great|cool|nice|awesome|perfect|option [1-9a-d]|choice [1-9a-d]|first one|second one|both|all of them|retry|try again|run again|re-?run|again|one more time|redo|check (?:it|this|again|status|progress)|still not working|not working|doesn'?t work|didn'?t work|still broken|still failing|why did you stop|why stopped|status|progress|any updates?|updates?|are you done|is it done|done yet|how(?:'s| is) it going|what(?:'s| is) the (?:status|progress)|still (?:working|going)|are you (?:there|stuck)|stuck|ping|ship(?: it)?|commit(?: and (?:push|release|deploy|ship))?|push(?: it| and (?:release|deploy|ship))?|release(?: it| now)?|deploy(?: it)?|publish(?: it)?|merge(?: it| and (?:push|release|deploy|ship))?|shipped|released|pushed|deployed)(?: (?:please|pls|plz|now|already|thanks|thank you|thx|ty)){0,2}$/;
+
+const ZH_PRE =
+    '(?:ok ?|okay ?|好的|好吧|行|嗯嗯?|请|你|您|那就|那|然后|并且|而且|且|直接|赶紧|快点|快|速|马上|立刻|立即|及时|现在就|现在|还是|就|再|先|去|来|帮我|帮忙|麻烦|一定要|务必|都要|都|要|全部|全都|全端|全平台|彻底|一口气|一起|可以|已经|已|是否|并)';
+const ZH_VERB =
+    '(?:继续|接着|往下|推进|执行|处理|完成|做完|修复|优化|解决|落地|落实|进行|运行|开始|开工|开干|动手|接手|重试|重跑|再试|再来|重新来|重新试|重新执行|重新运行|试试|看看|检查|确认|验证|提交|推送|发个版|发版|发布|上线|合并|批准|做|来|修|改|跑|搞|干|弄|推|看|查|试)';
+const ZH_SUF =
+    '(?:一下|一哈|一次|一遍|一轮|下去|下来|起来|(?:到 ?)?main|(?:到)?远端|(?:到)?线上|当前(?:的)?(?:任务|工作|步骤|操作|问题|需求|修改|改动|修复)|上一步(?:操作)?|下一步|这个(?:任务|需求|问题|bug)?|完|好|掉|吧|啊|呀|嘛|呢|哦|哈|呗|啦|了|的|么|吗|没|着|到|上|并|它)';
+const FOLLOW_UP_ZH_ACTION = new RegExp(`^(?:${ZH_PRE}{0,3}${ZH_VERB}${ZH_SUF}{0,3}){1,3}$`);
+const FOLLOW_UP_ZH_ACK =
+    /^(?:好的|好啊|好呀|好吧|好|行啊|行吧|行了|行|嗯嗯|嗯|哦哦|哦|可以的|可以|没问题|没毛病|收到|了解|明白|知道了|同意|批准|确认|是的|对的|对|没错|妥了|妥|都行|随便|冲吧|冲|上吧|来吧|走吧|发吧|做吧|做|修吧|干吧|搞吧|去吧|开始吧|开始|开干吧|开干|动手吧|动手|你去做吧|就这么做|就这么办|(?:就)?(?:按|用|选)(?:方案 ?[1-9一二三四a-d]|方案|这个|上面)(?:来|做|吧)?|照(?:这个)?(?:做|来)(?:吧)?|方案 ?[1-9一二三四a-d](?:来|做|吧)?|选 ?[1-9一二三四a-d]|选第 ?[1-9一二三四] ?个?|第 ?[1-9一二三四] ?个|(?:两个|全部|全都|全)?都(?:做|要)(?:吧)?|一起(?:做|来)(?:吧)?|还是不行啊|还是不行|还是报错|不行啊|不行|不对啊|不对|没用|没效果|没生效|还没好吗|还没好|好了没有|做完了没有|完成了没有|修好了没有|搞定了没有|怎么又停了|怎么停了|为什么停了|为啥停了|咋停了|怎么没动静了|没动静了|加油|搞快点|快点|快|速度|(?:当前|现在|目前)?(?:开发|修复|处理|执行|任务|发版|发布)?(?:进度|进展|情况)(?:如何|怎么样|咋样|呢|了)?|(?:现在|目前)?(?:怎么样了|咋样了|怎么了|怎么回事|好了吗|好了没|好没好|做完了吗|做完了没|完成了吗|完成了没|修好了吗|修好了没|改好了吗|改好了没|搞定了吗|搞定了没|结束了吗|结束没|行了吗|可以了吗|有进展吗|有结果了吗|卡住了吗|卡住没|(?:为什么|怎么|为啥)你?卡住了(?:呀|啊|吗|呢)?|你到底做完了没|你做完了没|到底好了没|还在跑吗|还在做吗|还在吗|在吗|在不在))$/;
+const FOLLOW_UP_JA =
+    /^(?:続けてください|続けて|続行してください|続行して|続行|進めてください|進めて|はい|うん|了解です|了解|承知しました|承知|わかりました|分かりました|確認しました|確認|お願いします|お願い|やってください|やって|やり直して|もう一度|リトライ|次へ|進んで|どうなった|終わりましたか|終わった|リリースして|デプロイして|プッシュして)$/;
+
+const GENERIC_TITLE_ZH =
+    /^(?:(?:用户|对方)?(?:要求|请求|让|催促|催|希望|示意|指示|说|回复|询问|确认|查看|提醒)|(?:提交|请求|批准|催促))?(?:请)?(?:继续|接着|恢复|重试|执行|推进|完成|处理|确认|同意|批准|发版|发布|上线|提交|推送|赶紧发版|是否已?发版|是否彻底全端发版|全端是否已?发版|是否完成|全部提交并发版|可以开干|修复发版进度|发版情况|发版请求|进度卡住(?:与|和)?是否完成|上传图片路径|图片上传路径|截图路径|当前(?:开发|任务|工作)?(?:进度|进展)|(?:执行|继续)?(?:当前|上一步|上一个|之前的?|原有)?(?:的)?(?:任务|工作|操作|步骤|流程|处理|执行|推进|进行|对话|会话|请求)){1,2}(?:的)?(?:任务|工作|操作|步骤|流程|请求|情况|进度)?$/;
+const GENERIC_TITLE_EN =
+    /^(?:(?:the )?(?:user )?(?:asks?|requests?|wants?|tells?|prompts?|says?) (?:the )?(?:agent |assistant )?(?:to )?(?:continue|proceed|resume|keep going|go on|retry|try again|finish|ship|release|push|commit)(?: (?:with )?(?:the )?(?:current |previous )?(?:task|work|step|operation|process))?|(?:continue|proceed|resume|keep going|go on|retry)(?: (?:with )?(?:the )?(?:current |previous )?(?:task|work|step|operation|process|where you left off))?|(?:status|progress|release) (?:check|update|inquiry|request)|(?:(?:png|jpe?g|gif|webp|image|screenshot|file|media) )?(?:upload|file) path|uploaded (?:image|screenshot|file|media)(?: (?:file )?path)?)$/;
+const GENERIC_TITLE_JA = /^(?:ユーザー(?:が|の))?(?:続行|継続|再開|リトライ)(?:を?(?:要求|依頼|希望|指示))?$/;
+
+function splitClauses(s: string): string[] {
+    const out: string[] = [];
+    for (const part of s.split(CLAUSE_SPLIT)) {
+        const c = part.replace(/\s+/g, ' ').trim().replace(EDGE_TRIM, '').toLowerCase();
+        if (c) out.push(c);
+    }
+    return out;
+}
+
+function isFollowUpClause(c: string): boolean {
+    if ([...c].length > CLAUSE_MAX_RUNES) return false;
+    return FOLLOW_UP_EN.test(c) || FOLLOW_UP_ZH_ACK.test(c) || FOLLOW_UP_ZH_ACTION.test(c) || FOLLOW_UP_JA.test(c);
+}
+
+/**
+ * Whether a user message is only a short continuation, acknowledgement,
+ * status check, topic-less ship command, bare slash command or media-only
+ * upload — so naming the chat after it would produce "请继续" / "用户要求继续"
+ * instead of what the conversation is actually doing.
+ */
+export function isFollowUpAsk(text: string | null | undefined): boolean {
+    const stripped = stripUploadPaths(text ?? '')
+        .split('\n')
+        .filter(l => !BARE_COMMAND_LINE.test(l))
+        .join('\n')
+        .trim();
+    if (!stripped) return true;
+    if ([...stripped].length > FOLLOW_UP_MAX_RUNES) return false;
+    const clauses = splitClauses(stripped);
+    return clauses.length === 0 || clauses.every(isFollowUpClause);
+}
+
+/**
+ * Whether a candidate title is generic continuation / meta filler ("用户要求继续",
+ * "请继续", "继续当前任务", "Continue where you left off", "询问是否已发版")
+ * that names no concrete topic.
+ */
+export function isGenericTurnTitle(title: string | null | undefined): boolean {
+    const s = title?.trim() ?? '';
+    if (!s || [...s].length > FOLLOW_UP_MAX_RUNES) return false;
+    const clauses = splitClauses(s);
+    if (!clauses.length) return true;
+    return clauses.every(
+        c => isFollowUpClause(c) || ([...c].length <= CLAUSE_MAX_RUNES && (GENERIC_TITLE_ZH.test(c) || GENERIC_TITLE_EN.test(c) || GENERIC_TITLE_JA.test(c)))
+    );
+}
+
+function isSubstantiveAsk(it: HerdrChatItem): boolean {
+    return it.kind === 'user' && !!it.text?.trim() && !isAlmaNote(it.text) && !isFollowUpAsk(it.text);
+}
+
+function turnText(asked: string, reply: string): string {
+    return [`User: ${clip(asked, USER_CHARS)}`, reply ? `Agent: ${clip(reply, REPLY_CHARS)}` : ''].filter(Boolean).join('\n\n');
+}
+
+function firstSubstantiveTurn(all: HerdrChatItem[], tailReply: string): LatestTurn | null {
     const items = withoutAlmaNotes(all);
-    let u = -1;
-    for (let i = items.length - 1; i >= 0; i--) {
-        if (items[i].kind === 'user' && items[i].text?.trim()) {
-            u = i;
+    let first = -1;
+    for (let i = 0; i < items.length; i++) {
+        if (isSubstantiveAsk(items[i])) {
+            first = i;
             break;
         }
     }
-    if (u < 0) return null;
-    // Messages sent in a row (or absorbed mid-turn) are one ask.
-    let first = u;
-    while (first > 0 && items[first - 1].kind === 'user' && items[first - 1].text?.trim()) first--;
+    if (first < 0) return null;
+    let last = first;
+    while (last + 1 < items.length && isSubstantiveAsk(items[last + 1])) last++;
     const asked = items
-        .slice(first, u + 1)
-        .map(i => i.text!.trim())
+        .slice(first, last + 1)
+        .map(i => stripUploadPaths(i.text!.trim()))
+        .filter(Boolean)
         .join('\n\n');
-    const reply =
-        [...items.slice(u + 1)]
-            .reverse()
-            .find(i => i.kind === 'assistant' && i.text?.trim())
-            ?.text?.trim() ?? '';
-    const text = [`User: ${clip(asked, USER_CHARS)}`, reply ? `Agent: ${clip(reply, REPLY_CHARS)}` : ''].filter(Boolean).join('\n\n');
-    return { id: items[first].id, text, asked };
+    let reply = tailReply;
+    if (!reply) {
+        for (let i = last + 1; i < items.length; i++) {
+            const it = items[i];
+            if (it.kind === 'user' && it.text?.trim()) break;
+            if (it.kind === 'assistant' && it.text?.trim()) reply = it.text.trim();
+        }
+    }
+    return { id: items[first].id, text: turnText(asked, reply), asked };
+}
+
+/**
+ * The latest substantive turn in `items`: walks past Alma lead-mode notes and
+ * short continuation/follow-up nudges ("请继续", "继续", "ok", media-only
+ * uploads) to the most recent ask that says what the chat is doing, paired
+ * with the agent's latest reply.
+ */
+export function latestTurn(all: HerdrChatItem[]): LatestTurn | null {
+    const items = withoutAlmaNotes(all);
+    let tailReply = '';
+    let replyOwnerId = '';
+    let u = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === 'user' && it.text?.trim()) {
+            if (isFollowUpAsk(it.text)) {
+                if (tailReply) replyOwnerId = it.id;
+                continue;
+            }
+            u = i;
+            break;
+        }
+        if (!tailReply && it.kind === 'assistant' && it.text?.trim()) {
+            tailReply = it.text.trim();
+        }
+    }
+    if (u >= 0) {
+        // Messages sent in a row (or absorbed mid-turn) are one ask.
+        let first = u;
+        while (first > 0 && isSubstantiveAsk(items[first - 1])) first--;
+        const asked = items
+            .slice(first, u + 1)
+            .map(i => stripUploadPaths(i.text!.trim()))
+            .filter(Boolean)
+            .join('\n\n');
+        return { id: items[first].id, text: turnText(asked, tailReply), asked };
+    }
+    // Every user message was a follow-up or media-only upload: if the agent
+    // already replied, name the turn from the reply (never from "继续" or a
+    // screenshot path). With no reply yet, wait until there is something real.
+    if (tailReply && replyOwnerId) {
+        return { id: replyOwnerId, text: `Agent: ${clip(tailReply, REPLY_CHARS)}`, asked: '' };
+    }
+    return null;
 }
 
 const LATEST_TURN_FIRST_WANT = 60;
@@ -92,13 +251,16 @@ const LATEST_TURN_MAX_PAGES = 16;
 
 export interface TranscriptTailReader {
     readBefore(end: number, want: number): { items: HerdrChatItem[]; start: number; end: number };
+    readHead?: (want: number) => HerdrChatItem[];
 }
 
 /**
- * Finds the latest non-note turn in `transcript`. A single tail read of 60
- * items (~480 KB) covers short turns; a tool-heavy turn can write megabytes
- * of tool calls and results after the user's message, so keep stepping
- * backwards until a real user ask turns up (or the file/page budget ends).
+ * Finds the latest substantive non-note turn in `transcript`. A single tail
+ * read of 60 items (~480 KB) covers short turns; a tool-heavy turn or a chain
+ * of "继续" nudges can push the real ask further back, so keep stepping
+ * backwards until a substantive ask turns up — and if the page budget runs
+ * out before the file start, fall back to the session's original ask at the
+ * head of the transcript.
  */
 export function readLatestTurn(
     transcript: TranscriptTailReader,
@@ -108,6 +270,9 @@ export function readLatestTurn(
 ): LatestTurn | null {
     let end = -1;
     let tailReply = '';
+    let replyOwnerId = '';
+    let replyAfterFollowUp = false;
+    let reachedStart = false;
     for (let pageNo = 0; pageNo < maxPages; pageNo++) {
         const want = pageNo === 0 ? firstWant : stepWant;
         const page = transcript.readBefore(end, want);
@@ -117,8 +282,18 @@ export function readLatestTurn(
             const it = items[i];
             if (it.kind === 'user' && it.text?.trim()) {
                 if (isAlmaNote(it.text)) {
-                    // Replies after an Alma lead-mode note belong to that note.
-                    tailReply = '';
+                    // Replies directly after an Alma lead-mode note belong to that note.
+                    if (!replyAfterFollowUp) {
+                        tailReply = '';
+                        replyOwnerId = '';
+                    }
+                    continue;
+                }
+                if (isFollowUpAsk(it.text)) {
+                    if (tailReply) {
+                        replyAfterFollowUp = true;
+                        replyOwnerId = it.id;
+                    }
                     continue;
                 }
                 u = i;
@@ -130,32 +305,45 @@ export function readLatestTurn(
         }
         if (u >= 0) {
             let first = u;
-            while (first > 0 && items[first - 1].kind === 'user' && items[first - 1].text?.trim() && !isAlmaNote(items[first - 1].text)) {
+            while (first > 0 && isSubstantiveAsk(items[first - 1])) {
                 first--;
             }
-            let asks = items.slice(first, u + 1).map(i => ({ id: i.id, text: i.text!.trim() }));
+            let asks = items.slice(first, u + 1).map(i => ({ id: i.id, text: stripUploadPaths(i.text!.trim()) }));
             let curStart = page.start;
             for (let extra = pageNo + 1; first === 0 && curStart > 0 && extra < maxPages; extra++) {
                 const prev = transcript.readBefore(curStart, stepWant);
                 if (prev.start >= curStart) break;
                 const pi = prev.items;
                 let k = pi.length;
-                while (k > 0 && pi[k - 1].kind === 'user' && pi[k - 1].text?.trim() && !isAlmaNote(pi[k - 1].text)) {
+                while (k > 0 && isSubstantiveAsk(pi[k - 1])) {
                     k--;
                 }
                 if (k < pi.length) {
-                    asks = [...pi.slice(k).map(i => ({ id: i.id, text: i.text!.trim() })), ...asks];
+                    asks = [...pi.slice(k).map(i => ({ id: i.id, text: stripUploadPaths(i.text!.trim()) })), ...asks];
                 }
                 first = k;
                 curStart = prev.start;
                 if (k > 0 || pi.length === 0) break;
             }
-            const asked = asks.map(a => a.text).join('\n\n');
-            const text = [`User: ${clip(asked, USER_CHARS)}`, tailReply ? `Agent: ${clip(tailReply, REPLY_CHARS)}` : ''].filter(Boolean).join('\n\n');
-            return { id: asks[0].id, text, asked };
+            const asked = asks
+                .map(a => a.text)
+                .filter(Boolean)
+                .join('\n\n');
+            return { id: asks[0].id, text: turnText(asked, tailReply), asked };
         }
-        if (page.start === 0 || (end >= 0 && page.start >= end)) break;
+        if (page.start === 0) {
+            reachedStart = true;
+            break;
+        }
+        if (end >= 0 && page.start >= end) break;
         end = page.start;
+    }
+    if (!reachedStart && transcript.readHead) {
+        const original = firstSubstantiveTurn(transcript.readHead(firstWant), tailReply);
+        if (original) return original;
+    }
+    if (tailReply && replyOwnerId) {
+        return { id: replyOwnerId, text: `Agent: ${clip(tailReply, REPLY_CHARS)}`, asked: '' };
     }
     return null;
 }
@@ -169,10 +357,17 @@ const ASK_TITLE_CHARS = 40;
  * the conversation in it; the ask does.
  */
 export function askTitle(asked: string): string | null {
-    const line = asked
+    const cleaned = stripUploadPaths(asked);
+    if (isFollowUpAsk(cleaned)) return null;
+    const line = cleaned
         .split('\n')
-        .map(l => l.replace(/[*_`#>]+/g, ' ').replace(/\s+/g, ' ').trim())
-        .find(l => l && !/^\/\S*$/.test(l));
+        .map(l =>
+            l
+                .replace(/[*_`#>]+/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+        )
+        .find(l => l && !/^\/[a-zA-Z0-9:_-]*$/.test(l));
     if (!line) return null;
     const chars = [...line];
     return chars.length > ASK_TITLE_CHARS ? `${chars.slice(0, ASK_TITLE_CHARS).join('').trimEnd()}…` : line;
@@ -195,7 +390,7 @@ export function cleanTitle(raw: string | null | undefined): string | null {
     const u = unquoteTitle(t)
         .replace(/[.。]+$/, '')
         .trim();
-    if (!u || u.length > 80) return null;
+    if (!u || u.length > 80 || isGenericTurnTitle(u)) return null;
     return u;
 }
 
@@ -322,7 +517,7 @@ export class TurnTitles {
             const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
             if (!Array.isArray(saved)) return;
             for (const e of saved.slice(-CACHE_SIZE)) {
-                if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && e[1]) this.cache.set(e[0], e[1]);
+                if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && e[1] && !isGenericTurnTitle(e[1])) this.cache.set(e[0], e[1]);
             }
         } catch {
             /* nothing named yet */

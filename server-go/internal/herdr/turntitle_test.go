@@ -42,6 +42,19 @@ func (r *ttReader) ReadBefore(end int64, want int) (*herdrtranscript.Page, error
 	return &herdrtranscript.Page{Items: r.items[s:e], Start: s, End: e}, nil
 }
 
+type ttHeadReader struct {
+	*ttReader
+	headReads []any
+}
+
+func (r *ttHeadReader) ReadHead(want int) ([]*herdrtranscript.Item, error) {
+	r.headReads = append(r.headReads, float64(want))
+	if want >= len(r.items) {
+		return r.items, nil
+	}
+	return r.items[:want], nil
+}
+
 func ttNull(s string) any {
 	if s == "" {
 		return nil
@@ -54,19 +67,34 @@ func runTurnTitleCase(t *testing.T, c *jsonx.Object) any {
 	switch c.Val("fn") {
 	case "note":
 		return IsAlmaNote(str("text"))
+	case "strip":
+		return StripUploadPaths(str("text"))
+	case "followup":
+		return IsFollowUpAsk(str("text"))
+	case "generic":
+		return IsGenericTurnTitle(str("title"))
 	case "latest":
 		return LatestTurnOf(ttItems(c.Val("items"))).JS()
 	case "read":
 		r := &ttReader{items: ttItems(c.Val("items")), stall: jsonx.Truthy(c.Val("stall")), reads: []any{}}
+		var reader TurnTailReader = r
+		var hr *ttHeadReader
+		if jsonx.Truthy(c.Val("head")) {
+			hr = &ttHeadReader{ttReader: r, headReads: []any{}}
+			reader = hr
+		}
 		var turn *LatestTurn
 		var err error
 		if c.Has("first") {
-			turn, err = ReadLatestTurnPages(r, int(jsonx.ToNumber(c.Val("first"))), int(jsonx.ToNumber(c.Val("step"))), int(jsonx.ToNumber(c.Val("max"))))
+			turn, err = ReadLatestTurnPages(reader, int(jsonx.ToNumber(c.Val("first"))), int(jsonx.ToNumber(c.Val("step"))), int(jsonx.ToNumber(c.Val("max"))))
 		} else {
-			turn, err = ReadLatestTurn(r)
+			turn, err = ReadLatestTurn(reader)
 		}
 		if err != nil {
 			t.Fatal(err)
+		}
+		if hr != nil {
+			return obj("turn", turn.JS(), "reads", r.reads, "headReads", hr.headReads)
 		}
 		return obj("turn", turn.JS(), "reads", r.reads)
 	case "ask":
@@ -122,19 +150,24 @@ func TestTurnTitleMirrorsNode(t *testing.T) {
 		"const USER_CHARS = 1_200;",
 		"const REPLY_CHARS = 800;",
 		"return t.startsWith('<lead-report>') || /^Lead mode is (on|off) for this conversation\\b/.test(t);",
-		"const text = [`User: ${clip(asked, USER_CHARS)}`, reply ? `Agent: ${clip(reply, REPLY_CHARS)}` : ''].filter(Boolean).join('\\n\\n');",
+		"export function stripUploadPaths(text: string): string {",
+		"export function isFollowUpAsk(text: string | null | undefined): boolean {",
+		"export function isGenericTurnTitle(title: string | null | undefined): boolean {",
+		"return [`User: ${clip(asked, USER_CHARS)}`, reply ? `Agent: ${clip(reply, REPLY_CHARS)}` : ''].filter(Boolean).join('\\n\\n');",
 		"const LATEST_TURN_FIRST_WANT = 60;",
 		"const LATEST_TURN_STEP_WANT = 256;",
 		"const LATEST_TURN_MAX_PAGES = 16;",
 		"for (let extra = pageNo + 1; first === 0 && curStart > 0 && extra < maxPages; extra++) {",
-		"if (page.start === 0 || (end >= 0 && page.start >= end)) break;",
+		"if (end >= 0 && page.start >= end) break;",
+		"if (!reachedStart && transcript.readHead) {",
 		"const ASK_TITLE_CHARS = 40;",
-		".map(l => l.replace(/[*_`#>]+/g, ' ').replace(/\\s+/g, ' ').trim())",
-		".find(l => l && !/^\\/\\S*$/.test(l));",
+		".replace(/[*_`#>]+/g, ' ')",
+		".replace(/\\s+/g, ' ')",
+		".find(l => l && !/^\\/[a-zA-Z0-9:_-]*$/.test(l));",
 		".replace(/<\\/?[a-z][^>]*>/gi, ' ')",
 		".replace(/^(title|标题)\\s*[:：]\\s*/i, '')",
 		".replace(/^[*#\\s]+|[*\\s.。]+$/g, '')",
-		"if (!u || u.length > 80) return null;",
+		"if (!u || u.length > 80 || isGenericTurnTitle(u)) return null;",
 		"const cjk = title.match(/[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}]+/gu) ?? [];",
 		"const words = (title.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).map(w => w.slice(0, 4));",
 		"return s.length > n ? `${s.slice(0, n)}…` : s;",

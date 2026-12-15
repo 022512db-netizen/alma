@@ -5135,6 +5135,436 @@
    "fn": "name",
    "raw": "Nothing",
    "turn": "User: unrelated"
+  },
+  {
+   "name": "strip quoted upload with text",
+   "fn": "strip",
+   "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png\" 这个命名规则特别垃圾"
+  },
+  {
+   "name": "strip media only upload",
+   "fn": "strip",
+   "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png\""
+  },
+  {
+   "name": "strip unquoted windows upload",
+   "fn": "strip",
+   "text": "C:\\data\\herdr\\uploads\\shot.webp fix this"
+  },
+  {
+   "name": "strip keeps markdown doc upload",
+   "fn": "strip",
+   "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/20261214/report.md\" 分析一下"
+  },
+  {
+   "name": "followup zh continue",
+   "fn": "followup",
+   "text": "请继续"
+  },
+  {
+   "name": "followup zh repeated",
+   "fn": "followup",
+   "text": "继续啊继续"
+  },
+  {
+   "name": "followup zh ship",
+   "fn": "followup",
+   "text": "彻底修复并发版。"
+  },
+  {
+   "name": "followup zh stuck",
+   "fn": "followup",
+   "text": "进度如何？为什么你卡住了呀？你到底做完了没？"
+  },
+  {
+   "name": "followup en continue",
+   "fn": "followup",
+   "text": "ok, please continue where you left off"
+  },
+  {
+   "name": "followup ja continue",
+   "fn": "followup",
+   "text": "続けてください"
+  },
+  {
+   "name": "followup media plus nudge",
+   "fn": "followup",
+   "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/a.png\" 继续"
+  },
+  {
+   "name": "followup false concrete zh",
+   "fn": "followup",
+   "text": "继续修复 ACP 思考强度选择器"
+  },
+  {
+   "name": "followup false concrete en",
+   "fn": "followup",
+   "text": "Continue implementing OAuth PKCE"
+  },
+  {
+   "name": "generic zh meta",
+   "fn": "generic",
+   "title": "用户要求继续"
+  },
+  {
+   "name": "generic zh task",
+   "fn": "generic",
+   "title": "继续当前任务"
+  },
+  {
+   "name": "generic zh stuck",
+   "fn": "generic",
+   "title": "进度卡住与是否完成"
+  },
+  {
+   "name": "generic en upload",
+   "fn": "generic",
+   "title": "PNG upload path"
+  },
+  {
+   "name": "generic en continue",
+   "fn": "generic",
+   "title": "Continue where you left off"
+  },
+  {
+   "name": "generic ja",
+   "fn": "generic",
+   "title": "ユーザーが続行を要求"
+  },
+  {
+   "name": "generic false concrete",
+   "fn": "generic",
+   "title": "继续修复 Chat 自动命名"
+  },
+  {
+   "name": "latest skips followups to original ask",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/20261214-125612-e9b76d3a.png\" 修复自动命名规则"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "开始排查"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "请继续"
+    },
+    {
+     "id": "u3",
+     "kind": "user",
+     "text": "继续啊继续"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "已完成修复"
+    }
+   ]
+  },
+  {
+   "name": "latest media upload only with reply",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/a.png\""
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "已定位 macOS .app 预览问题"
+    }
+   ]
+  },
+  {
+   "name": "latest media upload only no reply",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "\"/Users/me/Library/Application Support/alma/herdr/uploads/a.png\""
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    }
+   ]
+  },
+  {
+   "name": "latest note then followup no reply",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "修一下通知标题"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "已修好"
+    },
+    {
+     "id": "n1",
+     "kind": "user",
+     "text": "Lead mode is off for this conversation: bye"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "noted"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    }
+   ]
+  },
+  {
+   "name": "latest note then followup with reply",
+   "fn": "latest",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "修一下通知标题"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "已修好"
+    },
+    {
+     "id": "n1",
+     "kind": "user",
+     "text": "Lead mode is off for this conversation: bye"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "noted"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    },
+    {
+     "id": "a3",
+     "kind": "assistant",
+     "text": "继续验证"
+    }
+   ]
+  },
+  {
+   "name": "read note then followup no reply",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "修一下通知标题"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "已修好"
+    },
+    {
+     "id": "n1",
+     "kind": "user",
+     "text": "Lead mode is off for this conversation: bye"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "noted"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    }
+   ],
+   "first": 2,
+   "step": 2,
+   "max": 6
+  },
+  {
+   "name": "read note then followup with reply",
+   "fn": "read",
+   "items": [
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "修一下通知标题"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "已修好"
+    },
+    {
+     "id": "n1",
+     "kind": "user",
+     "text": "Lead mode is off for this conversation: bye"
+    },
+    {
+     "id": "a2",
+     "kind": "assistant",
+     "text": "noted"
+    },
+    {
+     "id": "u2",
+     "kind": "user",
+     "text": "继续"
+    },
+    {
+     "id": "a3",
+     "kind": "assistant",
+     "text": "继续验证"
+    }
+   ],
+   "first": 2,
+   "step": 2,
+   "max": 6
+  },
+  {
+   "name": "read head fallback after budget",
+   "fn": "read",
+   "head": true,
+   "items": [
+    {
+     "id": "u0",
+     "kind": "user",
+     "text": "盯推特反馈并修复上线"
+    },
+    {
+     "id": "a0",
+     "kind": "assistant",
+     "text": "开始巡检"
+    },
+    {
+     "id": "t1",
+     "kind": "tool"
+    },
+    {
+     "id": "t2",
+     "kind": "tool"
+    },
+    {
+     "id": "t3",
+     "kind": "tool"
+    },
+    {
+     "id": "t4",
+     "kind": "tool"
+    },
+    {
+     "id": "u1",
+     "kind": "user",
+     "text": "请继续"
+    },
+    {
+     "id": "a1",
+     "kind": "assistant",
+     "text": "本轮已完成"
+    }
+   ],
+   "first": 2,
+   "step": 2,
+   "max": 2
+  },
+  {
+   "name": "ask strips upload path",
+   "fn": "ask",
+   "asked": "\"/Users/me/Library/Application Support/alma/herdr/uploads/shot.png\" 自动命名规则太垃圾"
+  },
+  {
+   "name": "ask drops followup",
+   "fn": "ask",
+   "asked": "请继续"
+  },
+  {
+   "name": "clean drops generic zh",
+   "fn": "clean",
+   "raw": "用户要求继续"
+  },
+  {
+   "name": "clean drops generic en",
+   "fn": "clean",
+   "raw": "PNG upload path"
+  },
+  {
+   "name": "name drops generic even if grounded",
+   "fn": "name",
+   "raw": "请继续",
+   "turn": "User: 请继续"
+  },
+  {
+   "name": "followup ok continue zh",
+   "fn": "followup",
+   "text": "ok继续"
+  },
+  {
+   "name": "followup plan choice zh",
+   "fn": "followup",
+   "text": "按方案A来"
+  },
+  {
+   "name": "followup both zh",
+   "fn": "followup",
+   "text": "两个都做吧"
+  },
+  {
+   "name": "followup go ahead continue en",
+   "fn": "followup",
+   "text": "go ahead and continue"
+  },
+  {
+   "name": "generic uploaded image file path",
+   "fn": "generic",
+   "title": "Uploaded image file path"
+  },
+  {
+   "name": "strip glued pi-clipboard path before cjk",
+   "fn": "strip",
+   "text": "/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/pi-clipboard-8b62607a-6188-42fe-ad32-e52c0e62fb13.png这两个可以删掉，感觉有点烦。"
+  },
+  {
+   "name": "followup glued pi-clipboard ask is false",
+   "fn": "followup",
+   "text": "/var/folders/xz/6c5sgg_n3sgdlpc209dpp2n80000gn/T/pi-clipboard-8b62607a-6188-42fe-ad32-e52c0e62fb13.png这两个可以删掉，感觉有点烦。"
+  },
+  {
+   "name": "followup slash path glued to cjk is false",
+   "fn": "followup",
+   "text": "/etc/hosts配置错了"
+  },
+  {
+   "name": "ask glued pi-clipboard path",
+   "fn": "ask",
+   "asked": "/var/folders/xz/T/pi-clipboard-abc.png这两个可以删掉"
+  },
+  {
+   "name": "ask non-command slash path",
+   "fn": "ask",
+   "asked": "/etc/hosts配置错了"
   }
  ]
 }

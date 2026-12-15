@@ -18,10 +18,11 @@ import (
 )
 
 // herdrTurnTitleSystem is summarizeTurn's system prompt.
-const herdrTurnTitleSystem = `You name one turn of a conversation between a user and a coding agent, for a phone notification.
-Reply with a short title (3-8 words, or about 6-15 characters in Chinese/Japanese) saying what this turn was about — the user's latest ask, not the whole project.
-Use words from the turn itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
-Write it in the same language as the user's message. No quotes, no trailing punctuation, no explanation: only the title.`
+const herdrTurnTitleSystem = `You name a coding-agent conversation or its current task, for a sidebar row and phone notification.
+Reply with a short, specific title (3-8 words, or about 6-15 characters in Chinese/Japanese) describing what the agent is actually working on or fixing.
+Never output meta or generic filler titles like "继续", "请继续", "用户要求继续", "继续当前任务", "Continue", "Continue task", or "Status check" — if the user message is a short follow-up, infer the concrete topic from the earlier context or the agent's reply.
+Use concrete terms from the text itself; never invent a topic it does not mention. Plain text, no HTML or markdown.
+Write it in the same language as the user's message (or the agent's reply if the user text has no words). No quotes, no trailing punctuation, no explanation: only the title.`
 
 const (
 	herdrTurnTitleTimeout = 20 * time.Second

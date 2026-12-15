@@ -136,3 +136,46 @@
 {"name":"name 1","out":null}
 {"name":"name 2","out":"Refactor auth"}
 {"name":"name 3","out":null}
+{"name":"strip quoted upload with text","out":"这个命名规则特别垃圾"}
+{"name":"strip media only upload","out":""}
+{"name":"strip unquoted windows upload","out":"fix this"}
+{"name":"strip keeps markdown doc upload","out":"\"/Users/me/Library/Application Support/alma/herdr/uploads/20261214/report.md\" 分析一下"}
+{"name":"followup zh continue","out":true}
+{"name":"followup zh repeated","out":true}
+{"name":"followup zh ship","out":true}
+{"name":"followup zh stuck","out":true}
+{"name":"followup en continue","out":true}
+{"name":"followup ja continue","out":true}
+{"name":"followup media plus nudge","out":true}
+{"name":"followup false concrete zh","out":false}
+{"name":"followup false concrete en","out":false}
+{"name":"generic zh meta","out":true}
+{"name":"generic zh task","out":true}
+{"name":"generic zh stuck","out":true}
+{"name":"generic en upload","out":true}
+{"name":"generic en continue","out":true}
+{"name":"generic ja","out":true}
+{"name":"generic false concrete","out":false}
+{"name":"latest skips followups to original ask","out":{"id":"u1","text":"User: 修复自动命名规则\n\nAgent: 已完成修复","asked":"修复自动命名规则"}}
+{"name":"latest media upload only with reply","out":{"id":"u1","text":"Agent: 已定位 macOS .app 预览问题","asked":""}}
+{"name":"latest media upload only no reply","out":null}
+{"name":"latest note then followup no reply","out":{"id":"u1","text":"User: 修一下通知标题\n\nAgent: 已修好","asked":"修一下通知标题"}}
+{"name":"latest note then followup with reply","out":{"id":"u1","text":"User: 修一下通知标题\n\nAgent: 继续验证","asked":"修一下通知标题"}}
+{"name":"read note then followup no reply","out":{"turn":{"id":"u1","text":"User: 修一下通知标题\n\nAgent: 已修好","asked":"修一下通知标题"},"reads":[[-1,2],[3,2],[1,2]]}}
+{"name":"read note then followup with reply","out":{"turn":{"id":"u1","text":"User: 修一下通知标题\n\nAgent: 继续验证","asked":"修一下通知标题"},"reads":[[-1,2],[4,2],[2,2]]}}
+{"name":"read head fallback after budget","out":{"turn":{"id":"u0","text":"User: 盯推特反馈并修复上线\n\nAgent: 本轮已完成","asked":"盯推特反馈并修复上线"},"reads":[[-1,2],[6,2]],"headReads":[2]}}
+{"name":"ask strips upload path","out":"自动命名规则太垃圾"}
+{"name":"ask drops followup","out":null}
+{"name":"clean drops generic zh","out":null}
+{"name":"clean drops generic en","out":null}
+{"name":"name drops generic even if grounded","out":null}
+{"name":"followup ok continue zh","out":true}
+{"name":"followup plan choice zh","out":true}
+{"name":"followup both zh","out":true}
+{"name":"followup go ahead continue en","out":true}
+{"name":"generic uploaded image file path","out":true}
+{"name":"strip glued pi-clipboard path before cjk","out":"这两个可以删掉，感觉有点烦。"}
+{"name":"followup glued pi-clipboard ask is false","out":false}
+{"name":"followup slash path glued to cjk is false","out":false}
+{"name":"ask glued pi-clipboard path","out":"这两个可以删掉"}
+{"name":"ask non-command slash path","out":"/etc/hosts配置错了"}

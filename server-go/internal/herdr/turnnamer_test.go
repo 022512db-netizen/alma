@@ -3,6 +3,7 @@ package herdr
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -278,6 +279,89 @@ func TestTurnNamerActivity(t *testing.T) {
 	}
 	if r.redecorate != 0 {
 		t.Errorf("the activity's naming redecorated tabs")
+	}
+}
+
+func TestTurnNamerKeepsTopicAcrossFollowUpNudges(t *testing.T) {
+	r := newTNRig(t, true, nil)
+	r.pane("p1", "s1", tnUser("u1", "\"/Users/me/Library/Application Support/alma/herdr/uploads/a.png\" 修复自动命名规则"), tnAgent("a1", "排查中"))
+	r.n.NameNewPanes(tnSnap("p1:pi:s1"))
+	r.runTimers()
+	if len(r.asked) != 1 || r.asked[0] != "User: 修复自动命名规则\n\nAgent: 排查中" {
+		t.Fatalf("asked %q", r.asked)
+	}
+	r.answers[0]("修复自动命名规则", nil)
+	if got := r.turns.Get("p1", "s1"); got != "修复自动命名规则" {
+		t.Fatalf("initial title %q", got)
+	}
+
+	// User replies "请继续" / "继续": TurnNamer traces back to u1 and reuses its cached title without calling the model again.
+	r.pane("p1", "s1",
+		tnUser("u1", "\"/Users/me/Library/Application Support/alma/herdr/uploads/a.png\" 修复自动命名规则"),
+		tnAgent("a1", "排查中"),
+		tnUser("u2", "请继续"),
+		tnUser("u3", "继续"),
+	)
+	r.n.NamePaneTurn("p1", 0)
+	r.runTimers()
+	if len(r.asked) != 1 {
+		t.Fatalf("follow-up should reuse cached u1 title, got %d asks: %q", len(r.asked), r.asked)
+	}
+	if got := r.turns.Get("p1", "s1"); got != "修复自动命名规则" {
+		t.Fatalf("title after follow-up %q", got)
+	}
+}
+
+func TestTurnTitlesDropsGenericOnLoad(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "turn-titles.json")
+	if err := os.WriteFile(file, []byte(`[["s\u0000u1","用户要求继续"],["s\u0000u2","PNG upload path"],["s\u0000u3","修复 Chat 自动命名"]]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	tt := NewTurnTitles(TurnTitlesOptions{
+		File: file,
+		Summarize: func(turn string, done func(string, error)) {
+			calls++
+			done("修复登录页光标", nil)
+		},
+		After: func(float64, func()) func() { return func() {} },
+		Warn:  func(string, ...any) {},
+	})
+	if got := tt.TitleOf("s", "u3", "User: Chat 自动命名", 1000); got != "修复 Chat 自动命名" || calls != 0 {
+		t.Fatalf("real title got=%q calls=%d", got, calls)
+	}
+	if got := tt.TitleOf("s", "u1", "User: 修复登录页光标", 1000); got != "修复登录页光标" || calls != 1 {
+		t.Fatalf("evicted title got=%q calls=%d", got, calls)
+	}
+}
+
+func TestReadLatestTurnFallsBackToTranscriptReadHead(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.jsonl")
+	pad := strings.Repeat("x", 12*1024)
+	lines := []string{
+		`{"type":"session","version":3,"id":"s1"}`,
+		`{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"/loop 盯一下推特上关于 alma 的反馈并修复上线"}]}}`,
+	}
+	for i := 0; i < 40; i++ {
+		lines = append(lines,
+			fmt.Sprintf(`{"type":"message","id":"a%d","message":{"role":"assistant","content":[{"type":"toolCall","id":"c%d","name":"bash","arguments":{"command":"echo poll"}}]}}`, i, i),
+			fmt.Sprintf(`{"type":"message","id":"r%d","message":{"role":"toolResult","toolCallId":"c%d","toolName":"bash","content":[{"type":"text","text":"%s"}]}}`, i, i, pad),
+		)
+	}
+	lines = append(lines,
+		`{"type":"message","id":"u2","message":{"role":"user","content":[{"type":"text","text":"请继续"}]}}`,
+		`{"type":"message","id":"af","message":{"role":"assistant","content":[{"type":"text","text":"本轮推特反馈已核查完毕"}]}}`,
+	)
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tr := &herdrtranscript.Transcript{Path: file, Format: herdrtranscript.Pi}
+	got, err := ReadLatestTurnPages(tr, 10, 10, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || got.ID != "u1" || got.Asked != "/loop 盯一下推特上关于 alma 的反馈并修复上线" || !strings.Contains(got.Text, "本轮推特反馈已核查完毕") {
+		t.Fatalf("unexpected head fallback turn: %+v", got)
 	}
 }
 

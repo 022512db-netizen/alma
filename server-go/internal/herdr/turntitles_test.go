@@ -186,7 +186,7 @@ func TestTurnTitlesMirrorsNode(t *testing.T) {
 		".then(raw => grounded(cleanTitle(raw), text))",
 		"while (this.cache.size > CACHE_SIZE) this.cache.delete(this.cache.keys().next().value!);",
 		"for (const e of saved.slice(-CACHE_SIZE)) {",
-		"if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && e[1]) this.cache.set(e[0], e[1]);",
+		"if (Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string' && e[1] && !isGenericTurnTitle(e[1])) this.cache.set(e[0], e[1]);",
 		"fs.writeFileSync(tmp, JSON.stringify([...this.cache]));",
 	} {
 		if !strings.Contains(src, want) {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -92,9 +93,146 @@ func turnText(asked, reply string) string {
 	return text
 }
 
-// LatestTurnOf is latestTurn: the latest turn in items, without Alma's own
-// notes and what the agent said back to them; nil for none.
-func LatestTurnOf(all []*herdrtranscript.Item) *LatestTurn {
+const (
+	uploadMediaExt   = `(?:png|jpe?g|gif|webp|heic|heif|bmp|mp4|mov|webm|mp3|wav|m4a|ogg)`
+	uploadSeg        = `(?:uploads[/\\]|pi-clipboard-)`
+	followUpMaxRunes = 80
+	clauseMaxRunes   = 45
+)
+
+var (
+	uploadHint       = regexp.MustCompile(`(?i)(?:uploads[/\\]|pi-clipboard-|\[image(?:[` + jsSpace + `]*#[0-9]+)?\])`)
+	uploadPathDQ     = regexp.MustCompile(`(?i)"(?:/|[a-zA-Z]:\\)[^"\n]*` + uploadSeg + `[^"\n]*\.` + uploadMediaExt + `"`)
+	uploadPathSQ     = regexp.MustCompile(`(?i)'(?:/|[a-zA-Z]:\\)[^'\n]*` + uploadSeg + `[^'\n]*\.` + uploadMediaExt + `'`)
+	uploadPathTok    = regexp.MustCompile(`(?i)^(?:/|[a-zA-Z]:\\)[^` + jsSpace + `"'<>]*` + uploadSeg + `[^` + jsSpace + `"'<>]*\.` + uploadMediaExt + `$`)
+	uploadPathLead   = regexp.MustCompile(`(?i)^(?:/|[a-zA-Z]:\\)[\x21-\x7e]*` + uploadSeg + `[\x21-\x7e]*\.` + uploadMediaExt)
+	uploadToken      = regexp.MustCompile(`[^` + jsSpace + `"'<>]+`)
+	imagePlaceholder = regexp.MustCompile(`(?i)\[image(?:[` + jsSpace + `]*#[0-9]+)?\]`)
+	bareCommandLine  = regexp.MustCompile(`^[` + jsSpace + `]*/[a-zA-Z0-9:_-]*[` + jsSpace + `]*$`)
+	horizSpaces      = regexp.MustCompile(`[ \t]+`)
+	clauseSplit      = regexp.MustCompile("[\n,，。！!？?；;、]+")
+	edgeTrim         = regexp.MustCompile(`^[` + jsSpace + `"'“”‘’「」*_` + "`" + `>.,!?;:~·—…\-()\[\]【】]+|[` + jsSpace + `"'“”‘’「」*_` + "`" + `>.,!?;:~·—…\-()\[\]【】]+$`)
+
+	followUpEn = regexp.MustCompile(`^(?:(?:please|pls|plz|now|just|then|and|so) ){0,3}(?:continue(?: (?:on|this|it|working|going|the (?:task|work|job)|with (?:this|it|the (?:task|work|job))|from (?:here|there)|where (?:you|we) left off|and (?:finish|ship|push|release|deploy|merge|commit)))?|cont|go on|keep (?:going|working|at it)|carry on|proceed(?: with (?:this|it|the (?:task|work|plan)))?|resume(?: (?:this|it|the (?:task|work)))?|pick up where (?:you|we) left off|go ahead(?: and (?:continue|proceed|resume|do (?:it|that|this)|finish(?: it)?|ship(?: it)?|push(?: it)?|release(?: it)?|deploy(?: it)?|merge(?: it)?|commit))?|go for it|go go|gogo|go|do (?:it|that|this)|let'?s (?:do it|go)|start|begin|next(?: step)?|finish(?: (?:it|up|this|it up))?|wrap (?:it )?up|ok|okay|k|kk|yes|yep|yeah|yup|ya|sure|alright|all right|sounds good|looks good|lgtm|approved?|confirmed?|agreed?|got it|roger|ack|fine|great|cool|nice|awesome|perfect|option [1-9a-d]|choice [1-9a-d]|first one|second one|both|all of them|retry|try again|run again|re-?run|again|one more time|redo|check (?:it|this|again|status|progress)|still not working|not working|doesn'?t work|didn'?t work|still broken|still failing|why did you stop|why stopped|status|progress|any updates?|updates?|are you done|is it done|done yet|how(?:'s| is) it going|what(?:'s| is) the (?:status|progress)|still (?:working|going)|are you (?:there|stuck)|stuck|ping|ship(?: it)?|commit(?: and (?:push|release|deploy|ship))?|push(?: it| and (?:release|deploy|ship))?|release(?: it| now)?|deploy(?: it)?|publish(?: it)?|merge(?: it| and (?:push|release|deploy|ship))?|shipped|released|pushed|deployed)(?: (?:please|pls|plz|now|already|thanks|thank you|thx|ty)){0,2}$`)
+
+	zhPre            = `(?:ok ?|okay ?|好的|好吧|行|嗯嗯?|请|你|您|那就|那|然后|并且|而且|且|直接|赶紧|快点|快|速|马上|立刻|立即|及时|现在就|现在|还是|就|再|先|去|来|帮我|帮忙|麻烦|一定要|务必|都要|都|要|全部|全都|全端|全平台|彻底|一口气|一起|可以|已经|已|是否|并)`
+	zhVerb           = `(?:继续|接着|往下|推进|执行|处理|完成|做完|修复|优化|解决|落地|落实|进行|运行|开始|开工|开干|动手|接手|重试|重跑|再试|再来|重新来|重新试|重新执行|重新运行|试试|看看|检查|确认|验证|提交|推送|发个版|发版|发布|上线|合并|批准|做|来|修|改|跑|搞|干|弄|推|看|查|试)`
+	zhSuf            = `(?:一下|一哈|一次|一遍|一轮|下去|下来|起来|(?:到 ?)?main|(?:到)?远端|(?:到)?线上|当前(?:的)?(?:任务|工作|步骤|操作|问题|需求|修改|改动|修复)|上一步(?:操作)?|下一步|这个(?:任务|需求|问题|bug)?|完|好|掉|吧|啊|呀|嘛|呢|哦|哈|呗|啦|了|的|么|吗|没|着|到|上|并|它)`
+	followUpZhAction = regexp.MustCompile(`^(?:` + zhPre + `{0,3}` + zhVerb + zhSuf + `{0,3}){1,3}$`)
+	followUpZhAck    = regexp.MustCompile(`^(?:好的|好啊|好呀|好吧|好|行啊|行吧|行了|行|嗯嗯|嗯|哦哦|哦|可以的|可以|没问题|没毛病|收到|了解|明白|知道了|同意|批准|确认|是的|对的|对|没错|妥了|妥|都行|随便|冲吧|冲|上吧|来吧|走吧|发吧|做吧|做|修吧|干吧|搞吧|去吧|开始吧|开始|开干吧|开干|动手吧|动手|你去做吧|就这么做|就这么办|(?:就)?(?:按|用|选)(?:方案 ?[1-9一二三四a-d]|方案|这个|上面)(?:来|做|吧)?|照(?:这个)?(?:做|来)(?:吧)?|方案 ?[1-9一二三四a-d](?:来|做|吧)?|选 ?[1-9一二三四a-d]|选第 ?[1-9一二三四] ?个?|第 ?[1-9一二三四] ?个|(?:两个|全部|全都|全)?都(?:做|要)(?:吧)?|一起(?:做|来)(?:吧)?|还是不行啊|还是不行|还是报错|不行啊|不行|不对啊|不对|没用|没效果|没生效|还没好吗|还没好|好了没有|做完了没有|完成了没有|修好了没有|搞定了没有|怎么又停了|怎么停了|为什么停了|为啥停了|咋停了|怎么没动静了|没动静了|加油|搞快点|快点|快|速度|(?:当前|现在|目前)?(?:开发|修复|处理|执行|任务|发版|发布)?(?:进度|进展|情况)(?:如何|怎么样|咋样|呢|了)?|(?:现在|目前)?(?:怎么样了|咋样了|怎么了|怎么回事|好了吗|好了没|好没好|做完了吗|做完了没|完成了吗|完成了没|修好了吗|修好了没|改好了吗|改好了没|搞定了吗|搞定了没|结束了吗|结束没|行了吗|可以了吗|有进展吗|有结果了吗|卡住了吗|卡住没|(?:为什么|怎么|为啥)你?卡住了(?:呀|啊|吗|呢)?|你到底做完了没|你做完了没|到底好了没|还在跑吗|还在做吗|还在吗|在吗|在不在))$`)
+	followUpJa       = regexp.MustCompile(`^(?:続けてください|続けて|続行してください|続行して|続行|進めてください|進めて|はい|うん|了解です|了解|承知しました|承知|わかりました|分かりました|確認しました|確認|お願いします|お願い|やってください|やって|やり直して|もう一度|リトライ|次へ|進んで|どうなった|終わりましたか|終わった|リリースして|デプロイして|プッシュして)$`)
+
+	genericTitleZh = regexp.MustCompile(`^(?:(?:用户|对方)?(?:要求|请求|让|催促|催|希望|示意|指示|说|回复|询问|确认|查看|提醒)|(?:提交|请求|批准|催促))?(?:请)?(?:继续|接着|恢复|重试|执行|推进|完成|处理|确认|同意|批准|发版|发布|上线|提交|推送|赶紧发版|是否已?发版|是否彻底全端发版|全端是否已?发版|是否完成|全部提交并发版|可以开干|修复发版进度|发版情况|发版请求|进度卡住(?:与|和)?是否完成|上传图片路径|图片上传路径|截图路径|当前(?:开发|任务|工作)?(?:进度|进展)|(?:执行|继续)?(?:当前|上一步|上一个|之前的?|原有)?(?:的)?(?:任务|工作|操作|步骤|流程|处理|执行|推进|进行|对话|会话|请求)){1,2}(?:的)?(?:任务|工作|操作|步骤|流程|请求|情况|进度)?$`)
+	genericTitleEn = regexp.MustCompile(`^(?:(?:the )?(?:user )?(?:asks?|requests?|wants?|tells?|prompts?|says?) (?:the )?(?:agent |assistant )?(?:to )?(?:continue|proceed|resume|keep going|go on|retry|try again|finish|ship|release|push|commit)(?: (?:with )?(?:the )?(?:current |previous )?(?:task|work|step|operation|process))?|(?:continue|proceed|resume|keep going|go on|retry)(?: (?:with )?(?:the )?(?:current |previous )?(?:task|work|step|operation|process|where you left off))?|(?:status|progress|release) (?:check|update|inquiry|request)|(?:(?:png|jpe?g|gif|webp|image|screenshot|file|media) )?(?:upload|file) path|uploaded (?:image|screenshot|file|media)(?: (?:file )?path)?)$`)
+	genericTitleJa = regexp.MustCompile(`^(?:ユーザー(?:が|の))?(?:続行|継続|再開|リトライ)(?:を?(?:要求|依頼|希望|指示))?$`)
+)
+
+// StripUploadPaths is stripUploadPaths: removes Alma media upload paths and
+// `[Image #N]` placeholders, leaving the user's words.
+func StripUploadPaths(text string) string {
+	if !uploadHint.MatchString(text) {
+		return text
+	}
+	cleaned := uploadPathDQ.ReplaceAllString(text, " ")
+	cleaned = uploadPathSQ.ReplaceAllString(cleaned, " ")
+	cleaned = imagePlaceholder.ReplaceAllString(cleaned, " ")
+	cleaned = uploadToken.ReplaceAllStringFunc(cleaned, func(tok string) string {
+		if uploadPathTok.MatchString(tok) {
+			return ""
+		}
+		if m := uploadPathLead.FindString(tok); m != "" && len(tok) > len(m) && tok[len(m)] >= 0x80 {
+			return tok[len(m):]
+		}
+		return tok
+	})
+	if cleaned == text {
+		return text
+	}
+	var lines []string
+	for _, l := range strings.Split(cleaned, "\n") {
+		l = jsonx.TrimJS(horizSpaces.ReplaceAllString(l, " "))
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return jsonx.TrimJS(strings.Join(lines, "\n"))
+}
+
+func splitClauses(s string) []string {
+	var out []string
+	for _, part := range clauseSplit.Split(s, -1) {
+		c := lowerJS(edgeTrim.ReplaceAllString(jsonx.TrimJS(jsSpaces.ReplaceAllString(part, " ")), ""))
+		if c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func isFollowUpClause(c string) bool {
+	if utf8.RuneCountInString(c) > clauseMaxRunes {
+		return false
+	}
+	return followUpEn.MatchString(c) || followUpZhAck.MatchString(c) || followUpZhAction.MatchString(c) || followUpJa.MatchString(c)
+}
+
+// IsFollowUpAsk is isFollowUpAsk: whether a user message is only a short
+// continuation, acknowledgement, status check, topic-less ship command, bare
+// slash command or media-only upload.
+func IsFollowUpAsk(text string) bool {
+	var kept []string
+	for _, l := range strings.Split(StripUploadPaths(text), "\n") {
+		if !bareCommandLine.MatchString(l) {
+			kept = append(kept, l)
+		}
+	}
+	stripped := jsonx.TrimJS(strings.Join(kept, "\n"))
+	if stripped == "" {
+		return true
+	}
+	if utf8.RuneCountInString(stripped) > followUpMaxRunes {
+		return false
+	}
+	clauses := splitClauses(stripped)
+	if len(clauses) == 0 {
+		return true
+	}
+	for _, c := range clauses {
+		if !isFollowUpClause(c) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsGenericTurnTitle is isGenericTurnTitle: whether a candidate title is
+// generic continuation / meta filler that names no concrete topic.
+func IsGenericTurnTitle(title string) bool {
+	s := jsonx.TrimJS(title)
+	if s == "" || utf8.RuneCountInString(s) > followUpMaxRunes {
+		return false
+	}
+	clauses := splitClauses(s)
+	if len(clauses) == 0 {
+		return true
+	}
+	for _, c := range clauses {
+		if isFollowUpClause(c) {
+			continue
+		}
+		if utf8.RuneCountInString(c) <= clauseMaxRunes && (genericTitleZh.MatchString(c) || genericTitleEn.MatchString(c) || genericTitleJa.MatchString(c)) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isSubstantiveAsk(it *herdrtranscript.Item) bool {
+	return isAsk(it) && !IsAlmaNote(it.Text) && !IsFollowUpAsk(it.Text)
+}
+
+func withoutAlmaNotes(all []*herdrtranscript.Item) []*herdrtranscript.Item {
 	var items []*herdrtranscript.Item
 	skipping := false
 	for _, it := range all {
@@ -105,34 +243,89 @@ func LatestTurnOf(all []*herdrtranscript.Item) *LatestTurn {
 			items = append(items, it)
 		}
 	}
-	u := -1
-	for i := len(items) - 1; i >= 0; i-- {
-		if isAsk(items[i]) {
-			u = i
+	return items
+}
+
+func firstSubstantiveTurn(all []*herdrtranscript.Item, tailReply string) *LatestTurn {
+	items := withoutAlmaNotes(all)
+	first := -1
+	for i, it := range items {
+		if isSubstantiveAsk(it) {
+			first = i
 			break
 		}
 	}
-	if u < 0 {
+	if first < 0 {
 		return nil
 	}
-	// Messages sent in a row (or absorbed mid-turn) are one ask.
-	first := u
-	for first > 0 && isAsk(items[first-1]) {
-		first--
+	last := first
+	for last+1 < len(items) && isSubstantiveAsk(items[last+1]) {
+		last++
 	}
-	asks := []string{}
-	for _, it := range items[first : u+1] {
-		asks = append(asks, jsonx.TrimJS(it.Text))
+	var asks []string
+	for _, it := range items[first : last+1] {
+		if t := StripUploadPaths(jsonx.TrimJS(it.Text)); t != "" {
+			asks = append(asks, t)
+		}
 	}
 	asked := strings.Join(asks, "\n\n")
-	reply := ""
-	for i := len(items) - 1; i > u; i-- {
-		if items[i].Kind == "assistant" && hasText(items[i]) {
-			reply = jsonx.TrimJS(items[i].Text)
-			break
+	reply := tailReply
+	if reply == "" {
+		for i := last + 1; i < len(items); i++ {
+			it := items[i]
+			if isAsk(it) {
+				break
+			}
+			if it.Kind == "assistant" && hasText(it) {
+				reply = jsonx.TrimJS(it.Text)
+			}
 		}
 	}
 	return &LatestTurn{ID: items[first].ID, Text: turnText(asked, reply), Asked: asked}
+}
+
+// LatestTurnOf is latestTurn: the latest substantive turn in items, walking
+// past Alma's own notes and short continuation/follow-up nudges; nil for none.
+func LatestTurnOf(all []*herdrtranscript.Item) *LatestTurn {
+	items := withoutAlmaNotes(all)
+	tailReply := ""
+	replyOwnerID := ""
+	u := -1
+	for i := len(items) - 1; i >= 0; i-- {
+		it := items[i]
+		if isAsk(it) {
+			if IsFollowUpAsk(it.Text) {
+				if tailReply != "" {
+					replyOwnerID = it.ID
+				}
+				continue
+			}
+			u = i
+			break
+		}
+		if tailReply == "" && it.Kind == "assistant" && hasText(it) {
+			tailReply = jsonx.TrimJS(it.Text)
+		}
+	}
+	if u >= 0 {
+		// Messages sent in a row (or absorbed mid-turn) are one ask.
+		first := u
+		for first > 0 && isSubstantiveAsk(items[first-1]) {
+			first--
+		}
+		var asks []string
+		for _, it := range items[first : u+1] {
+			if t := StripUploadPaths(jsonx.TrimJS(it.Text)); t != "" {
+				asks = append(asks, t)
+			}
+		}
+		asked := strings.Join(asks, "\n\n")
+		return &LatestTurn{ID: items[first].ID, Text: turnText(asked, tailReply), Asked: asked}
+	}
+	if tailReply != "" && replyOwnerID != "" {
+		return &LatestTurn{ID: replyOwnerID, Text: "Agent: " + clipUTF16(tailReply, turnReplyChars), Asked: ""}
+	}
+	return nil
 }
 
 // TurnTailReader is TranscriptTailReader (herdrtranscript.Transcript).
@@ -140,19 +333,28 @@ type TurnTailReader interface {
 	ReadBefore(end int64, want int) (*herdrtranscript.Page, error)
 }
 
+// TurnHeadReader is the optional head reader on a TurnTailReader
+// (herdrtranscript.Transcript.ReadHead).
+type TurnHeadReader interface {
+	ReadHead(want int) ([]*herdrtranscript.Item, error)
+}
+
 // ReadLatestTurn is readLatestTurn with its default page sizes.
 func ReadLatestTurn(t TurnTailReader) (*LatestTurn, error) {
 	return ReadLatestTurnPages(t, latestTurnFirstWant, latestTurnStepWant, latestTurnMaxPages)
 }
 
-// ReadLatestTurnPages is readLatestTurn: the latest turn that isn't an
-// Alma note, read backwards from the end a page at a time until a real ask
-// turns up (or the file or the page budget ends). An error is the read's
-// (Node's throw).
+// ReadLatestTurnPages is readLatestTurn: the latest substantive turn that
+// isn't an Alma note or short follow-up nudge, read backwards from the end a
+// page at a time until a real ask turns up — falling back to the transcript's
+// head when the page budget ends before the file start. An error is the
+// read's (Node's throw).
 func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*LatestTurn, error) {
 	end := int64(-1)
 	tailReply := ""
-	isPlainAsk := func(it *herdrtranscript.Item) bool { return isAsk(it) && !IsAlmaNote(it.Text) }
+	replyOwnerID := ""
+	replyAfterFollowUp := false
+	reachedStart := false
 	for pageNo := 0; pageNo < maxPages; pageNo++ {
 		want := stepWant
 		if pageNo == 0 {
@@ -168,8 +370,18 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 			it := items[i]
 			if isAsk(it) {
 				if IsAlmaNote(it.Text) {
-					// Replies after an Alma lead-mode note belong to that note.
-					tailReply = ""
+					// Replies directly after an Alma lead-mode note belong to that note.
+					if !replyAfterFollowUp {
+						tailReply = ""
+						replyOwnerID = ""
+					}
+					continue
+				}
+				if IsFollowUpAsk(it.Text) {
+					if tailReply != "" {
+						replyAfterFollowUp = true
+						replyOwnerID = it.ID
+					}
 					continue
 				}
 				u = i
@@ -181,13 +393,13 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 		}
 		if u >= 0 {
 			first := u
-			for first > 0 && isPlainAsk(items[first-1]) {
+			for first > 0 && isSubstantiveAsk(items[first-1]) {
 				first--
 			}
 			type ask struct{ id, text string }
 			var asks []ask
 			for _, it := range items[first : u+1] {
-				asks = append(asks, ask{it.ID, jsonx.TrimJS(it.Text)})
+				asks = append(asks, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
 			}
 			curStart := page.Start
 			for extra := pageNo + 1; first == 0 && curStart > 0 && extra < maxPages; extra++ {
@@ -200,13 +412,13 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 				}
 				pi := prev.Items
 				k := len(pi)
-				for k > 0 && isPlainAsk(pi[k-1]) {
+				for k > 0 && isSubstantiveAsk(pi[k-1]) {
 					k--
 				}
 				if k < len(pi) {
 					var more []ask
 					for _, it := range pi[k:] {
-						more = append(more, ask{it.ID, jsonx.TrimJS(it.Text)})
+						more = append(more, ask{it.ID, StripUploadPaths(jsonx.TrimJS(it.Text))})
 					}
 					asks = append(more, asks...)
 				}
@@ -216,24 +428,44 @@ func ReadLatestTurnPages(t TurnTailReader, firstWant, stepWant, maxPages int) (*
 					break
 				}
 			}
-			texts := make([]string, len(asks))
-			for i, a := range asks {
-				texts[i] = a.text
+			var texts []string
+			for _, a := range asks {
+				if a.text != "" {
+					texts = append(texts, a.text)
+				}
 			}
 			asked := strings.Join(texts, "\n\n")
 			return &LatestTurn{ID: asks[0].id, Text: turnText(asked, tailReply), Asked: asked}, nil
 		}
-		if page.Start == 0 || (end >= 0 && page.Start >= end) {
+		if page.Start == 0 {
+			reachedStart = true
+			break
+		}
+		if end >= 0 && page.Start >= end {
 			break
 		}
 		end = page.Start
+	}
+	if !reachedStart {
+		if hr, ok := t.(TurnHeadReader); ok {
+			head, err := hr.ReadHead(firstWant)
+			if err != nil {
+				return nil, err
+			}
+			if original := firstSubstantiveTurn(head, tailReply); original != nil {
+				return original, nil
+			}
+		}
+	}
+	if tailReply != "" && replyOwnerID != "" {
+		return &LatestTurn{ID: replyOwnerID, Text: "Agent: " + clipUTF16(tailReply, turnReplyChars), Asked: ""}, nil
 	}
 	return nil, nil
 }
 
 var (
 	askMarks     = regexp.MustCompile("[*_`#>]+")
-	bareCommand  = regexp.MustCompile(`^/[^` + jsSpace + `]*$`)
+	bareCommand  = regexp.MustCompile(`^/[a-zA-Z0-9:_-]*$`)
 	titleTag     = regexp.MustCompile(`</?[a-zA-Z][^>]*>`)
 	titlePrefix  = regexp.MustCompile(`^(?:[tT][iI][tT][lL][eE]|标题)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
 	titleEdges   = regexp.MustCompile(`^[*#` + jsSpace + `]+|[*` + jsSpace + `.。]+$`)
@@ -246,8 +478,12 @@ var (
 // tool model names it: the ask's first line that isn't a bare slash
 // command, on one line, clipped; "" for none.
 func AskTitle(asked string) string {
+	cleaned := StripUploadPaths(asked)
+	if IsFollowUpAsk(cleaned) {
+		return ""
+	}
 	line := ""
-	for _, l := range strings.Split(asked, "\n") {
+	for _, l := range strings.Split(cleaned, "\n") {
 		l = jsonx.TrimJS(jsSpaces.ReplaceAllString(askMarks.ReplaceAllString(l, " "), " "))
 		if l != "" && !bareCommand.MatchString(l) {
 			line = l
@@ -279,7 +515,7 @@ func CleanTitle(raw string) string {
 	t = jsonx.TrimJS(titleEdges.ReplaceAllString(t, ""))
 	// Quotes go only as a pair around the whole title: `"Open in" menu` keeps its term.
 	u := jsonx.TrimJS(titleStops.ReplaceAllString(titlequotes.UnquoteTitle(t), ""))
-	if u == "" || len(utf16.Encode([]rune(u))) > 80 {
+	if u == "" || len(utf16.Encode([]rune(u))) > 80 || IsGenericTurnTitle(u) {
 		return ""
 	}
 	return u
@@ -566,7 +802,7 @@ func (t *TurnTitles) load() {
 		}
 		k, ok1 := pair[0].(string)
 		title, ok2 := pair[1].(string)
-		if ok1 && ok2 && title != "" {
+		if ok1 && ok2 && title != "" && !IsGenericTurnTitle(title) {
 			t.cacheSet(k, title)
 		}
 	}
