@@ -5826,6 +5826,7 @@ export class DatabaseService {
             ['channel_mappings', 'CREATE INDEX IF NOT EXISTS idx_channel_mappings_ext_chat_active ON channel_mappings(external_chat_id, is_active)'],
             ['chat_threads', 'CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON chat_threads(workspace_id, updated_at)'],
             ['memories', 'CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories(user_id, updated_at)'],
+            ['activity_events', 'CREATE INDEX IF NOT EXISTS idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)'],
         ];
         const tableCheck = this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1");
         const checked = new Map<string, boolean>();
@@ -5850,6 +5851,7 @@ export class DatabaseService {
         for (const [table, idx] of [
             ['aux_usage_records', 'idx_aux_usage_records_timestamp'],
             ['usage_records', 'idx_usage_records_timestamp'],
+            ['activity_events', 'idx_activity_events_session_kind_ts'],
         ] as const) {
             if (!checked.get(table)) continue;
             if (statCheck && statCheck.get(idx)) continue;

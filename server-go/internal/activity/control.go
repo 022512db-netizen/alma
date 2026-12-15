@@ -332,9 +332,11 @@ func (s *Service) deleteSession(w http.ResponseWriter, r *http.Request, _ []byte
 	if err != nil {
 		return err
 	}
-	if err := deleteRow(r.Context(), db, router.Param(r, "id")); err != nil {
+	id := router.Param(r, "id")
+	if err := deleteRow(r.Context(), db, id); err != nil {
 		return err
 	}
+	invalidatePerAppCache(db, id)
 	out := jsonx.NewObject()
 	out.Set("ok", true)
 	httpx.JSON(w, r, http.StatusOK, out)

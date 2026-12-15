@@ -59,7 +59,7 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			log.Printf("[ActivityAnalyzer] memory push left to Node: %s", why)
 			return node(httpx.WithDeferWhy(ctx, activityWhy(why)), body)
 		}
-		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || embed == nil || s.Gen == nil || loneSurrogate.Match(body) {
+		if os.Getenv("ALMA_NODE_ACTIVITY_MEMORY") == "1" || (s.Embed == nil && embed == nil) || s.Gen == nil || loneSurrogate.Match(body) {
 			return toNode("kill switch, or no embedder or tool model")
 		}
 		v, err := jsonx.Parse(body)
@@ -147,21 +147,54 @@ func (s *Service) ActivityMemoryPush(embed ActivityEmbed, isNode func(error) boo
 			if content == "" {
 				continue
 			}
-			vec, err := embed(ctx, content)
-			if err != nil && isNode != nil && isNode(err) {
-				why := "the embedding model is Node's"
-				if d := httpx.DeferWhy(err); d != "" {
-					why += ": " + d // G374d: which case, a fixed phrase
+			var (
+				emb *nodebridge.MemoryEmbedding
+				vec []float32
+			)
+			useLocalFallback := true
+			if s.Embed != nil {
+				e, err := s.Embed(ctx, &content)
+				if err != nil {
+					why := "the embedding model is Node's"
+					if d := httpx.DeferWhy(err); d != "" {
+						why += ": " + d
+					}
+					return rest(i, why)
 				}
-				return rest(i, why)
+				if !e.NoProvider {
+					useLocalFallback = false
+					if e.Failed || e.Unusual {
+						log.Printf("[ActivityAnalyzer] memory embedding unavailable, skipping memory push: %s", e.Restore)
+						return nil
+					}
+					v, ok := queryVector(e.JSON)
+					if !ok || len(v) == 0 || len(v) != e.Dims {
+						return rest(i, "a non-finite embedding")
+					}
+					emb, vec = e, v
+				}
 			}
-			emb, vecOK := activityEmbedding(vec)
-			if err != nil || !vecOK {
-				if err == nil {
-					return rest(i, "a non-finite embedding") // a vector Node would write as JSON nulls
+			if useLocalFallback {
+				if embed == nil {
+					return rest(i, "no embedding model")
 				}
-				log.Printf("[ActivityAnalyzer] local embedding unavailable, skipping memory push: %v", err)
-				return nil
+				v, err := embed(ctx, content)
+				if err != nil && isNode != nil && isNode(err) {
+					why := "the embedding model is Node's"
+					if d := httpx.DeferWhy(err); d != "" {
+						why += ": " + d // G374d: which case, a fixed phrase
+					}
+					return rest(i, why)
+				}
+				e, vecOK := activityEmbedding(v)
+				if err != nil || !vecOK {
+					if err == nil {
+						return rest(i, "a non-finite embedding") // a vector Node would write as JSON nulls
+					}
+					log.Printf("[ActivityAnalyzer] local embedding unavailable, skipping memory push: %v", err)
+					return nil
+				}
+				emb, vec = e, v
 			}
 			meta := jsonx.NewObject()
 			meta.Set("source", "auto")

@@ -211,7 +211,7 @@ func recentDigest(db *sql.DB, now time.Time, lookbackMs, maxAnalyzed float64, ma
 			d = *s.endedAt - s.startedAt
 		}
 		total += math.Max(0, d)
-		per, err := perApp(db, s.id, nowMs)
+		per, err := perAppSession(db, s, nowMs)
 		if err != nil {
 			return "", err
 		}

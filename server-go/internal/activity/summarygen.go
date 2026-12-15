@@ -205,7 +205,7 @@ func aggregateDaily(db *sql.DB, y, m, d int, dateKey string, now float64) (*dail
 		if s.status == "not_worth" {
 			st.notWorth++
 		}
-		per, err := perApp(db, s.id, now)
+		per, err := perAppSession(db, s, now)
 		if err != nil {
 			return nil, err
 		}

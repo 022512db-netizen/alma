@@ -428,4 +428,43 @@ describe('Wave-5 activity store, rotator & embedder cache', () => {
             db.close();
         }
     });
+
+    it('creates covering index idx_activity_events_session_kind_ts and caches closed-session perAppDurations', () => {
+        const { db, store } = openDb('INCREMENTAL');
+        store.ensureEventPruneIndex();
+        const now = Date.now();
+        db.prepare(
+            `INSERT INTO activity_sessions (id, started_at, ended_at, duration_ms, app_names, event_count, created_at, updated_at)
+             VALUES ('s-closed', ?, ?, 600000, '["Code","Safari"]', 2, 1, 10)`
+        ).run(now - 600_000, now);
+        db.prepare(
+            `INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at)
+             VALUES ('ef1', 's-closed', ?, 'app_focus', 'Code', '{}', 1),
+                    ('ef2', 's-closed', ?, 'app_focus', 'Safari', '{}', 2)`
+        ).run(now - 500_000, now - 200_000);
+
+        const plan = db
+            .prepare(
+                `EXPLAIN QUERY PLAN SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND kind = 'app_focus' ORDER BY timestamp ASC`
+            )
+            .all('s-closed') as Array<{ detail: string }>;
+        expect(plan.some(r => r.detail.includes('COVERING INDEX idx_activity_events_session_kind_ts'))).toBe(true);
+
+        const first = store.perAppDurationsForSession('s-closed');
+        expect(first.get('Code')).toBe(400_000);
+        expect(first.get('Safari')).toBe(200_000);
+
+        // Delete events behind the cache while updated_at stays unchanged: closed-session cache serves O(1) hit.
+        db.prepare(`DELETE FROM activity_events WHERE session_id = 's-closed'`).run();
+        const cached = store.perAppDurationsForSession('s-closed');
+        expect(cached.get('Code')).toBe(400_000);
+        expect(cached.get('Safari')).toBe(200_000);
+
+        // Bumping updated_at invalidates the fingerprint and recomputes.
+        db.prepare(`UPDATE activity_sessions SET updated_at = 20 WHERE id = 's-closed'`).run();
+        const recomputed = store.perAppDurationsForSession('s-closed');
+        expect(recomputed.get('Code')).toBe(300_000);
+        expect(recomputed.get('Safari')).toBe(300_000);
+        db.close();
+    });
 });

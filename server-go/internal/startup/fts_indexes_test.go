@@ -113,6 +113,16 @@ func TestEnsureActivityOcrFtsAndDeferredRun(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_activity_ocr_frames_embedded_time'`).Scan(&idxExists); err != nil || idxExists != 1 {
 		t.Fatalf("expected idx_activity_ocr_frames_embedded_time to exist, err=%v", err)
 	}
+	if err := db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_activity_events_session_kind_ts'`).Scan(&idxExists); err != nil || idxExists != 1 {
+		t.Fatalf("expected idx_activity_events_session_kind_ts to exist, err=%v", err)
+	}
+	// Deferred ANALYZE populates sqlite_stat1 for activity_events once events exist.
+	must(`INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, created_at) VALUES ('ev1', 's1', 100, 'app_focus', 'Code', 100)`)
+	ensureDeferredQueryIndexes(ctx, db)
+	var statExists int
+	if err := db.QueryRowContext(ctx, `SELECT 1 FROM sqlite_stat1 WHERE idx = 'idx_activity_events_session_kind_ts' LIMIT 1`).Scan(&statExists); err != nil || statExists != 1 {
+		t.Fatalf("expected sqlite_stat1 entry for idx_activity_events_session_kind_ts, err=%v", err)
+	}
 
 	var matched int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM activity_ocr_fts WHERE activity_ocr_fts MATCH '"kubernetes"'`).Scan(&matched); err != nil || matched != 1 {

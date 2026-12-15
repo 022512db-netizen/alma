@@ -155,6 +155,7 @@ func ensureDeferredQueryIndexes(ctx context.Context, db *sql.DB) {
 		{"channel_mappings", "idx_channel_mappings_ext_chat_active", `CREATE INDEX IF NOT EXISTS idx_channel_mappings_ext_chat_active ON channel_mappings(external_chat_id, is_active)`},
 		{"chat_threads", "idx_threads_workspace_updated", `CREATE INDEX IF NOT EXISTS idx_threads_workspace_updated ON chat_threads(workspace_id, updated_at)`},
 		{"memories", "idx_memories_user_updated", `CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories(user_id, updated_at)`},
+		{"activity_events", "idx_activity_events_session_kind_ts", `CREATE INDEX IF NOT EXISTS idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)`},
 	}
 	checked := make(map[string]bool, len(specs))
 	for _, s := range specs {
@@ -179,6 +180,7 @@ func ensureDeferredQueryIndexes(ctx context.Context, db *sql.DB) {
 	for _, pair := range [][2]string{
 		{"aux_usage_records", "idx_aux_usage_records_timestamp"},
 		{"usage_records", "idx_usage_records_timestamp"},
+		{"activity_events", "idx_activity_events_session_kind_ts"},
 	} {
 		if ctx.Err() != nil {
 			return

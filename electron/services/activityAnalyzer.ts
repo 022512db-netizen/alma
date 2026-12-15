@@ -13,7 +13,7 @@ import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { localEmbeddingService } from '../local-embedding-service';
-import { memoryService } from '../memory-service';
+import { memoryService, type EmbeddingProvider } from '../memory-service';
 import type { ActivityStore, ActivitySessionRow, ExtractedEntities, EntityRef, EntityPerson } from './activityStore';
 
 export interface AnalyzerConfig {
@@ -494,7 +494,16 @@ export async function pushActivityMemory(
 
     // Tag with the canonical project so recall can scope by codebase/workspace.
     const projectTag = session.project?.trim();
-
+    // Use the configured memory embedding provider (e.g. 3072-dim gemini-embedding-2)
+    // so ActivityAnalyzer vectors match vec_memories dimensions instead of silently
+    // falling back to the 384-dim local all-MiniLM-L6-v2 model.
+    let embeddingProvider: EmbeddingProvider | null = null;
+    try {
+        const { getEmbeddingProvider } = await import('../tools/recall');
+        embeddingProvider = getEmbeddingProvider();
+    } catch {
+        // Fallback to local embedding when DB/settings are unavailable (e.g. unit tests).
+    }
     for (const cand of candidates) {
         // The stored memory is ONLY the clean, self-contained fact. The "why"
         // is a durability rationale used by the extractor as a precision gate —
@@ -504,9 +513,11 @@ export async function pushActivityMemory(
         if (!content) continue;
         let embedding: number[] = [];
         try {
-            embedding = await localEmbeddingService.generateEmbedding(content);
+            embedding = embeddingProvider
+                ? await memoryService.generateEmbedding(content, embeddingProvider)
+                : await localEmbeddingService.generateEmbedding(content);
         } catch (err) {
-            console.error('[ActivityAnalyzer] local embedding unavailable, skipping memory push:', err);
+            console.error('[ActivityAnalyzer] embedding unavailable, skipping memory push:', err);
             return;
         }
         try {

@@ -414,6 +414,12 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_activity_events_kind_timestamp ON activity_events(kind, timestamp)`); err != nil {
 		return err
 	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)`); err == nil {
+		var statOne int
+		if db.QueryRow(`SELECT 1 FROM sqlite_stat1 WHERE idx = 'idx_activity_events_session_kind_ts' LIMIT 1`).Scan(&statOne) != nil {
+			_, _ = db.Exec(`ANALYZE activity_events`)
+		}
+	}
 	cutoff := at - c.inputEventRetention
 	pruned, pages := 0, int64(0)
 	for pruned < c.maxEventPrunePerPass {

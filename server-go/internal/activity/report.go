@@ -1111,7 +1111,7 @@ func (s *Service) generateReport(ctx context.Context, db *sql.DB, dateKey string
 	nowMs := float64(s.now().UnixMilli())
 	for _, se := range all {
 		totalMs += durationOf(se)
-		per, err := perApp(db, se.id, nowMs)
+		per, err := perAppSession(db, se, nowMs)
 		if err != nil {
 			return nil, err
 		}

@@ -457,6 +457,12 @@ func (a *AnalyzerLoop) mergeSessionInto(db *sql.DB, fromID, toID any) bool {
 		log.Printf("[ActivityStore] mergeSessionInto failed: %v", err)
 		return false
 	}
+	if id, ok := fromID.(string); ok {
+		invalidatePerAppCache(db, id)
+	}
+	if id, ok := toID.(string); ok {
+		invalidatePerAppCache(db, id)
+	}
 	return true
 }
 

@@ -294,6 +294,7 @@ function asciiPrefixRange(s: string): [string, string] | null {
 
 export class ActivityStore {
     private embeddingRevision = 0;
+    private closedPerAppCache = new Map<string, { sig: string; durations: Map<string, number> }>();
     constructor(private readonly db: Database.Database) {}
 
     // ── Sessions ───────────────────────────────────────────────
@@ -471,6 +472,7 @@ export class ActivityStore {
             } catch {}
         }
         this.db.prepare('DELETE FROM activity_sessions WHERE id = ?').run(id);
+        this.closedPerAppCache.delete(id);
         this.embeddingRevision++;
     }
 
@@ -516,6 +518,8 @@ export class ActivityStore {
         });
         try {
             tx();
+            this.closedPerAppCache.delete(fromId);
+            this.closedPerAppCache.delete(toId);
             return true;
         } catch (err) {
             console.error('[ActivityStore] mergeSessionInto failed:', err);
@@ -589,19 +593,33 @@ export class ActivityStore {
         const out = new Map<string, number>();
         const session = this.getSession(sessionId);
         if (!session) return out;
+        const closedSig =
+            session.endedAt !== null
+                ? `${session.startedAt}:${session.endedAt}:${session.eventCount}:${session.updatedAt}:${session.appNames.join('\0')}`
+                : null;
+        if (closedSig !== null) {
+            const cached = this.closedPerAppCache.get(session.id);
+            if (cached && cached.sig === closedSig) {
+                return new Map(cached.durations);
+            }
+        }
         const endTs = session.endedAt ?? Date.now();
         const startTs = session.startedAt;
 
         const rows = this.db
             .prepare(`SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND kind = 'app_focus' ORDER BY timestamp ASC`)
-            .all(sessionId) as Array<{ timestamp: number; app_name: string | null }>;
+            .all(session.id) as Array<{ timestamp: number; app_name: string | null }>;
 
         if (rows.length === 0) {
             // No focus events — distribute across known apps evenly
             const apps = session.appNames;
-            if (apps.length === 0) return out;
+            if (apps.length === 0) {
+                if (closedSig !== null) this.storeClosedPerApp(session.id, closedSig, out);
+                return out;
+            }
             const per = Math.max(0, (endTs - startTs) / apps.length);
             for (const a of apps) out.set(a, (out.get(a) ?? 0) + per);
+            if (closedSig !== null) this.storeClosedPerApp(session.id, closedSig, out);
             return out;
         }
 
@@ -619,7 +637,13 @@ export class ActivityStore {
         if (prevApp) {
             out.set(prevApp, (out.get(prevApp) ?? 0) + Math.max(0, endTs - prevTs));
         }
+        if (closedSig !== null) this.storeClosedPerApp(session.id, closedSig, out);
         return out;
+    }
+
+    private storeClosedPerApp(sessionId: string, sig: string, durations: Map<string, number>): void {
+        if (this.closedPerAppCache.size >= 2048) this.closedPerAppCache.clear();
+        this.closedPerAppCache.set(sessionId, { sig, durations: new Map(durations) });
     }
 
     // ── Snapshots ─────────────────────────────────────────────
@@ -1165,6 +1189,18 @@ export class ActivityStore {
     /** The index pruning walks; built on first use, in an idle rotator pass, not at launch. */
     ensureEventPruneIndex(): void {
         this.db.exec('CREATE INDEX IF NOT EXISTS idx_activity_events_kind_timestamp ON activity_events(kind, timestamp)');
+        try {
+            this.db.exec(
+                'CREATE INDEX IF NOT EXISTS idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)'
+            );
+            const hasStat1 = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1' LIMIT 1").get();
+            const hasIdxStat = hasStat1
+                ? this.db.prepare("SELECT 1 FROM sqlite_stat1 WHERE idx = 'idx_activity_events_session_kind_ts' LIMIT 1").get()
+                : null;
+            if (!hasIdxStat) this.db.exec('ANALYZE activity_events');
+        } catch {
+            // Non-fatal on older/minimal schemas or read-only connections.
+        }
     }
 
     /** The database file; empty for an in-memory database. */

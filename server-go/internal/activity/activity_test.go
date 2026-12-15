@@ -402,3 +402,63 @@ func TestHelpers(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestPerAppCoveringIndexAndClosedSessionCache(t *testing.T) {
+	f := setup(t)
+	// Create both the older kind+timestamp index and the new covering index,
+	// without sqlite_stat1, to confirm SQLite still chooses the covering index.
+	f.exec(t, `CREATE INDEX idx_activity_events_session ON activity_events(session_id, timestamp)`)
+	f.exec(t, `CREATE INDEX idx_activity_events_kind_timestamp ON activity_events(kind, timestamp)`)
+	f.exec(t, `CREATE INDEX idx_activity_events_session_kind_ts ON activity_events(session_id, kind, timestamp, app_name)`)
+
+	now := f.now
+	start := ms(now.Add(-10 * time.Minute))
+	end := ms(now)
+	f.exec(t, `INSERT INTO activity_sessions (id, started_at, ended_at, duration_ms, app_names, event_count, created_at, updated_at)
+		VALUES ('s-closed', ?, ?, 600000, '["Code","Safari"]', 2, 1, 10)`, start, end)
+	f.exec(t, `INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, created_at) VALUES
+		('e1', 's-closed', ?, 'app_focus', 'Code', 1),
+		('e2', 's-closed', ?, 'app_focus', 'Safari', 2)`, ms(now.Add(-8*time.Minute)), ms(now.Add(-3*time.Minute)))
+
+	planRows, err := queryRows(f.db, `EXPLAIN QUERY PLAN SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND kind = 'app_focus' ORDER BY timestamp ASC`, "s-closed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundCovering := false
+	for _, r := range planRows {
+		if detail, _ := r.get("detail").(string); strings.Contains(detail, "COVERING INDEX idx_activity_events_session_kind_ts") {
+			foundCovering = true
+		}
+	}
+	if !foundCovering {
+		t.Fatalf("expected COVERING INDEX idx_activity_events_session_kind_ts in query plan, got %v", planRows)
+	}
+
+	got, err := perApp(f.db, "s-closed", float64(end))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.m["Code"] != 420000 || got.m["Safari"] != 180000 {
+		t.Fatalf("unexpected initial durations: %+v", got.m)
+	}
+
+	// Removing events while updated_at stays unchanged hits the closed-session cache.
+	f.exec(t, `DELETE FROM activity_events WHERE session_id = 's-closed'`)
+	cached, err := perApp(f.db, "s-closed", float64(end))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.m["Code"] != 420000 || cached.m["Safari"] != 180000 {
+		t.Fatalf("expected cached durations, got %+v", cached.m)
+	}
+
+	// Updating updated_at invalidates the fingerprint and recomputes.
+	f.exec(t, `UPDATE activity_sessions SET updated_at = 20 WHERE id = 's-closed'`)
+	recomputed, err := perApp(f.db, "s-closed", float64(end))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recomputed.m["Code"] != 300000 || recomputed.m["Safari"] != 300000 {
+		t.Fatalf("expected recomputed even durations after updated_at bump, got %+v", recomputed.m)
+	}
+}

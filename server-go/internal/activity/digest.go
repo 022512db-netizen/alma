@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -157,21 +158,87 @@ func (a *appDurations) add(k string, v float64) {
 	a.m[k] += v
 }
 
+type perAppCacheKey struct {
+	db *sql.DB
+	id string
+}
+
+type perAppCacheEntry struct {
+	startedAt   float64
+	endedAt     float64
+	eventCount  float64
+	updatedAt   float64
+	appNamesKey string
+	dur         *appDurations
+}
+
+const perAppCacheMax = 2048
+
+var perAppCache = struct {
+	mu sync.RWMutex
+	m  map[perAppCacheKey]perAppCacheEntry
+}{m: map[perAppCacheKey]perAppCacheEntry{}}
+
+func invalidatePerAppCache(db *sql.DB, id string) {
+	if db == nil || id == "" {
+		return
+	}
+	perAppCache.mu.Lock()
+	delete(perAppCache.m, perAppCacheKey{db: db, id: id})
+	perAppCache.mu.Unlock()
+}
+
 // perApp is ActivityStore.perAppDurationsForSession(id).
 func perApp(db *sql.DB, id any, now float64) (*appDurations, error) {
-	out := &appDurations{}
 	key, ok := id.(string)
 	if !ok {
 		return nil, errDefer
 	}
 	rw, err := getSession(db, key)
 	if err != nil || rw == nil {
-		return out, err
+		return &appDurations{}, err
 	}
 	s, err := toDigestSession(rw)
 	if err != nil {
 		return nil, err
 	}
+	return perAppSession(db, s, now)
+}
+
+// perAppSession computes per-app focus durations for an already-loaded session,
+// memoizing immutable closed sessions (endedAt != nil) keyed by their row
+// fingerprint so repeated /digest polls do not re-query every closed session.
+func perAppSession(db *sql.DB, s session, now float64) (*appDurations, error) {
+	key, ok := s.id.(string)
+	if !ok {
+		return nil, errDefer
+	}
+	var (
+		cacheable bool
+		cacheKey  perAppCacheKey
+		evCount   float64
+		updAt     float64
+		appsKey   string
+	)
+	if s.endedAt != nil {
+		ec, ok1 := s.obj.Val("eventCount").(float64)
+		ua, ok2 := s.obj.Val("updatedAt").(float64)
+		if ok1 && ok2 {
+			cacheable = true
+			cacheKey = perAppCacheKey{db: db, id: key}
+			evCount, updAt = ec, ua
+			appsKey = strings.Join(s.appNames, "\x00")
+			perAppCache.mu.RLock()
+			if c, ok := perAppCache.m[cacheKey]; ok &&
+				c.startedAt == s.startedAt && c.endedAt == *s.endedAt &&
+				c.eventCount == evCount && c.updatedAt == updAt && c.appNamesKey == appsKey {
+				perAppCache.mu.RUnlock()
+				return c.dur, nil
+			}
+			perAppCache.mu.RUnlock()
+		}
+	}
+	out := &appDurations{}
 	end := now
 	if s.endedAt != nil {
 		end = *s.endedAt
@@ -181,12 +248,14 @@ func perApp(db *sql.DB, id any, now float64) (*appDurations, error) {
 		return nil, err
 	}
 	if len(rows) == 0 {
-		if len(s.appNames) == 0 {
-			return out, nil
+		if len(s.appNames) > 0 {
+			per := math.Max(0, (end-s.startedAt)/float64(len(s.appNames)))
+			for _, a := range s.appNames {
+				out.add(a, per)
+			}
 		}
-		per := math.Max(0, (end-s.startedAt)/float64(len(s.appNames)))
-		for _, a := range s.appNames {
-			out.add(a, per)
+		if cacheable {
+			storePerAppCache(cacheKey, perAppCacheEntry{s.startedAt, *s.endedAt, evCount, updAt, appsKey, out})
 		}
 		return out, nil
 	}
@@ -224,7 +293,19 @@ func perApp(db *sql.DB, id any, now float64) (*appDurations, error) {
 	if prevApp != nil && *prevApp != "" {
 		out.add(*prevApp, math.Max(0, end-prevTs))
 	}
+	if cacheable {
+		storePerAppCache(cacheKey, perAppCacheEntry{s.startedAt, *s.endedAt, evCount, updAt, appsKey, out})
+	}
 	return out, nil
+}
+
+func storePerAppCache(k perAppCacheKey, e perAppCacheEntry) {
+	perAppCache.mu.Lock()
+	if len(perAppCache.m) >= perAppCacheMax {
+		clear(perAppCache.m)
+	}
+	perAppCache.m[k] = e
+	perAppCache.mu.Unlock()
 }
 
 // isoHHMM is new Date(ms).toISOString().slice(11, 16).
@@ -280,7 +361,7 @@ func renderRichDigest(db *sql.DB, now time.Time, lookbackMs, maxAnalyzed float64
 			d = *s.endedAt - s.startedAt
 		}
 		total += math.Max(0, d)
-		per, err := perApp(db, s.id, nowMs)
+		per, err := perAppSession(db, s, nowMs)
 		if err != nil {
 			return "", err
 		}

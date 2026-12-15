@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/mockllm"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -223,5 +224,62 @@ func TestG322Leaves(t *testing.T) {
 	t.Setenv("ALMA_NODE_ACTIVITY_MEMORY", "1")
 	if err := e.push(ctx, json.RawMessage(g322Push)); err != nil || len(e.toNode) != 1 || len(e.rows(t)) != 0 {
 		t.Fatalf("kill switch: %v %q", err, e.toNode)
+	}
+}
+
+// When the user configures an embedding model with a different dimension than
+// the local default (e.g. 3072-dim gemini-embedding-2 vs 384-dim MiniLM),
+// ActivityMemoryPush must use s.Embed rather than the local fallback so searchTx
+// does not fail with "Vector dimension mistmatch".
+func TestG322UsesConfiguredEmbeddingModel(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_PLUGINS_DIR", t.TempDir())
+	db := routetest.DB(t, g322Schema)
+	llm := mockllm.New()
+	t.Cleanup(llm.Close)
+	dbf := func() *sql.DB { return db }
+	if _, err := db.Exec(`INSERT INTO providers (id, name, type, api_key, base_url, created_at, updated_at) VALUES ('p1', 'P', 'custom', 'k', ?, 'c', 'u')`, llm.URL+"/v1"); err != nil {
+		t.Fatal(err)
+	}
+	// Seed an existing 8-dim memory (simulating a configured 3072-dim model).
+	if _, err := db.Exec(`DROP TABLE memory_embeddings; CREATE VIRTUAL TABLE memory_embeddings USING vec0(memory_id TEXT PRIMARY KEY, embedding FLOAT[8])`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO memories (id, content, metadata, created_at, updated_at) VALUES ('m-existing', 'Existing fact', '{"source":"manual","tags":[],"importance":0.8,"accessCount":0}', '2026-01-01', '2026-01-01')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO memory_embeddings (memory_id, embedding) VALUES ('m-existing', '[0,0,0,0,0,0,0,1]')`); err != nil {
+		t.Fatal(err)
+	}
+	localCalled := 0
+	embedCalled := 0
+	s := &Service{
+		DB:    dbf,
+		Ready: func(context.Context) (bool, error) { return true, nil },
+		Embed: func(_ context.Context, text *string) (*nodebridge.MemoryEmbedding, error) {
+			embedCalled++
+			return &nodebridge.MemoryEmbedding{JSON: "[1,0,0,0,0,0,0,0]", Dims: 8}, nil
+		},
+		Gen: &toolgen.Service{DB: dbf, Net: &providers.Streamer{DB: dbf},
+			Internal: ai.Internal{RetrySleep: func(context.Context, time.Duration) error { return nil }}},
+	}
+	localEmbed := func(_ context.Context, _ string) ([]float32, error) {
+		localCalled++
+		return []float32{1, 0, 0, 0}, nil // mismatched 4-dim local vector
+	}
+	push := s.ActivityMemoryPush(localEmbed, nil, func(context.Context, json.RawMessage) error {
+		t.Fatal("unexpected defer to Node")
+		return nil
+	})
+	body := `{"sessionId":"s1","project":"alma","model":"p1:m","candidates":[{"type":"project","content":"Configured model fact"}]}`
+	if err := push(context.Background(), json.RawMessage(body)); err != nil {
+		t.Fatal(err)
+	}
+	if embedCalled != 1 || localCalled != 0 {
+		t.Fatalf("embedCalled=%d localCalled=%d, want 1 and 0", embedCalled, localCalled)
+	}
+	var cnt int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM memories WHERE content = 'Configured model fact'`).Scan(&cnt); err != nil || cnt != 1 {
+		t.Fatalf("expected stored memory with configured embedding, cnt=%d err=%v", cnt, err)
 	}
 }
