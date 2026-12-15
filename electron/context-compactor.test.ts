@@ -1139,6 +1139,41 @@ describe('image tool results on native vs chat-completions wires', () => {
         expect(estimateModelMessagesTokens([pdfResult], true)).toBeGreaterThan(1_000_000);
     });
 
+    it('prices MCP image blocks, image_url parts, and data:image file parts at vision cost even on wire-safe mode', () => {
+        const dataUrl = `data:image/png;base64,${base64}`;
+        const msgs: ModelMessage[] = [
+            asModelMessage({
+                role: 'user',
+                content: [
+                    { type: 'image_url', image_url: { url: dataUrl } },
+                    { type: 'file', data: dataUrl },
+                ],
+            }),
+            asModelMessage({
+                role: 'tool',
+                content: [
+                    {
+                        type: 'tool-result',
+                        toolCallId: 'mcp_1',
+                        toolName: 'mcp__shot',
+                        output: {
+                            type: 'content',
+                            value: [
+                                { type: 'text', text: 'Captured' },
+                                { type: 'image', data: base64, mimeType: 'image/png' },
+                            ],
+                        },
+                    },
+                ],
+            }),
+        ];
+        for (const wireSafe of [false, true]) {
+            const tokens = estimateModelMessagesTokens(msgs, wireSafe);
+            expect(tokens).toBeGreaterThan(4_000);
+            expect(tokens).toBeLessThan(7_000);
+        }
+    });
+
     it('detects converters that send tool-result images natively', () => {
         expect(sendsNativeToolResultImages({ provider: 'openai.responses' })).toBe(true);
         expect(sendsNativeToolResultImages({ provider: 'azure.responses' })).toBe(true);

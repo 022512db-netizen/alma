@@ -52,6 +52,12 @@ export interface TurnCompactDecideInput {
     thrash: 'verify' | 'suspended' | null;
     /** True when switching between distinct tokenizer families (e.g. Gemini -> Claude). */
     crossModelFamily?: boolean;
+    /**
+     * Token delta from images excluded/restored via "Images in context" since
+     * the last assistant message's stored usage was measured (negative when
+     * images were removed). Omitted when 0.
+     */
+    excludedImageTokenDelta?: number;
 }
 
 /**
@@ -162,8 +168,11 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
             logs.push({ level: 'log', text: '[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary' });
         }
     } else if (lastAssistantUsage) {
-        // Use actual API token count with threshold check
-        const count = computeTotalContextTokens(lastAssistantUsage.inputTokens, lastAssistantUsage.outputTokens, lastAssistantUsage.cacheReadTokens);
+        // Use actual API token count with threshold check, adjusted for any
+        // images removed/restored in "Images in context" since that usage was recorded.
+        const rawCount = computeTotalContextTokens(lastAssistantUsage.inputTokens, lastAssistantUsage.outputTokens, lastAssistantUsage.cacheReadTokens);
+        const imageDelta = typeof input.excludedImageTokenDelta === 'number' && Number.isFinite(input.excludedImageTokenDelta) ? input.excludedImageTokenDelta : 0;
+        const count = Math.max(0, rawCount + imageDelta);
         // The previous assistant usage is accurate, but it does not include
         // the current user message, dynamic context, memory injection, or
         // prompt growth for this turn. Anchor on the measured usage and add

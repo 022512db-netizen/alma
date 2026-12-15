@@ -178,6 +178,44 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
     const mcp = [...turns(3, 'mt', 50), userMsg('m-u0'), mcpImages('m-a0', 4), userMsg('m-now')];
     add('mcp-images-heuristic', base({ rows: rowsOf(mcp), messages: mcp, contextWindow: 9000 }));
     add('mcp-images-usage', base({ rows: rowsOf(mcp, { 'm-a0': { usage: usage(17000, 200) } }), messages: mcp, contextWindow: 20000 }));
+    // Discord: tangcuyu — 4 base64 PNG screenshots in user attachments
+    // and tool outputs must NOT explode heuristic/appended token counts or trigger compaction.
+    const bigPng = 'iVBORw0KGgoAAAANSUhEUg'.repeat(250); // 5,500 chars (> 4,000 binary threshold)
+    const userWith4Shots: UIMessage = {
+        id: 'tc-u0',
+        role: 'user',
+        parts: [
+            { type: 'text', text: 'Check these 4 screenshots' },
+            { type: 'file', mediaType: 'image/png', url: `data:image/png;base64,${bigPng}` } as never,
+            { type: 'file', mediaType: 'image/png', url: `data:image/png;base64,${bigPng}` } as never,
+            { type: 'file', mediaType: 'image/png', url: '/api/gallery/cache/shot3.png' } as never,
+            { type: 'file', mediaType: 'image/png', data: `data:image/png;base64,${bigPng}` } as never,
+        ],
+    } as UIMessage;
+    const toolWithDataUrl: UIMessage = {
+        id: 'tc-a0',
+        role: 'assistant',
+        parts: [
+            {
+                type: 'tool-BrowserScreenshot',
+                toolCallId: 'tc-s1',
+                state: 'output-available',
+                input: {},
+                output: { success: true, url: `data:image/png;base64,${bigPng}` },
+            } as never,
+        ],
+    } as UIMessage;
+    const tangcuyuMsgs = [userWith4Shots, toolWithDataUrl, userMsg('tc-now')];
+    add('tangcuyu-4-screenshots-heuristic', base({ rows: rowsOf(tangcuyuMsgs), messages: tangcuyuMsgs, contextWindow: 272000 }));
+    add(
+        'tangcuyu-4-screenshots-excluded-delta',
+        base({
+            rows: rowsOf(tangcuyuMsgs, { 'tc-a0': { usage: usage(220000, 500) } }),
+            messages: tangcuyuMsgs,
+            contextWindow: 272000,
+            excludedImageTokenDelta: -4800,
+        })
+    );
     return out;
 }
 

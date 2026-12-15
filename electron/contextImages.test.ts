@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { contextImageExclusions, listContextImages, REMOVED_IMAGE_NOTE, sanitizeExclusions, withoutExcludedContextImages } from './contextImages';
+import {
+    contextImageDelta,
+    contextImageExclusions,
+    contextImageUsageBaseline,
+    listContextImages,
+    REMOVED_IMAGE_NOTE,
+    sanitizeExclusions,
+    withoutExcludedContextImages,
+} from './contextImages';
 
 const msgs: any[] = [
     {
@@ -69,5 +77,18 @@ describe('contextImages', () => {
         expect(contextImageExclusions(undefined).size).toBe(0);
         expect(sanitizeExclusions(['a', 'a', '', 7, 'x'.repeat(300), 'b'])).toEqual(['a', 'b']);
         expect(sanitizeExclusions('a')).toBeNull();
+    });
+
+    it('reads usage baseline and computes image inclusion deltas accurately', () => {
+        const keys = listContextImages(msgs).map(i => i.key);
+        expect(contextImageUsageBaseline({ contextImageExclusionsBaseline: { messageId: 'm2', excluded: [keys[0], 42] } })).toEqual({
+            messageId: 'm2',
+            excluded: [keys[0]],
+        });
+        expect(contextImageUsageBaseline({ contextImageExclusionsBaseline: { messageId: '', excluded: [] } })).toBeNull();
+        expect(contextImageDelta(msgs, new Set(), new Set([keys[0], keys[1], keys[2]]))).toBe(-3);
+        expect(contextImageDelta(msgs, new Set(), new Set([keys[0], keys[1]]))).toBe(-2);
+        expect(contextImageDelta(msgs, new Set([keys[0]]), new Set())).toBe(1);
+        expect(contextImageDelta(msgs, new Set([keys[0]]), new Set([keys[0]]))).toBe(0);
     });
 });

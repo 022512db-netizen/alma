@@ -754,7 +754,21 @@ func (a *App) fetchContextUsage(threadID, model string) {
 		if err != nil {
 			return
 		}
-		a.update(func() { a.ctxUsage[threadID] = u })
+		a.update(func() {
+			if a.ctxUsage == nil {
+				a.ctxUsage = map[string]*api.ContextUsage{}
+			}
+			a.ctxUsage[threadID] = u
+			if threadID == a.current && u != nil && u.ContextWindow > 0 {
+				reserve := u.OutputReserve
+				if reserve <= 0 {
+					reserve = 32_000
+				}
+				if u.TotalTokens <= u.ContextWindow-reserve {
+					a.cv.overflowPending = false
+				}
+			}
+		})
 	}()
 }
 

@@ -27,9 +27,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/compaction"
+	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -447,46 +447,12 @@ func sentAtLocal(iso, zone, hostZone string) (string, error) {
 
 // ---- the estimator (token-counter.ts) -------------------------------------
 
-var binaryKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true, "data": true}
-
-var imagePlaceholder = strings.Repeat("I", 1600*4)
-
-func base64ish(s string) bool {
-	if len(s) > 256 {
-		s = s[:256] // ASCII-only class: a non-ASCII byte fails either way
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
-}
+var imagePlaceholder = compaction.ImageTokenPlaceholder
 
 // withPlaceholders is stringifyWithBinaryPlaceholders' replacer applied to
 // a copy.
 func withPlaceholders(v any, key string) any {
-	switch x := v.(type) {
-	case string:
-		if binaryKeys[key] && utf16Len(x) > 4000 && base64ish(x) {
-			return imagePlaceholder
-		}
-		return x
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = withPlaceholders(e, "")
-		}
-		return out
-	case *jsonx.Object:
-		out := jsonx.NewObject()
-		for _, k := range x.Keys() {
-			out.Set(k, withPlaceholders(x.Val(k), k))
-		}
-		return out
-	}
-	return v
+	return compaction.WithBinaryPlaceholders(key, v)
 }
 
 // jsText is `x || ""` for a value that is concatenated: a non-string truthy
@@ -555,19 +521,24 @@ func partText(p any) (string, error) {
 		switch a := pick(o, "args", "input", "rawInput").(type) {
 		case nil:
 		case string:
-			args = a
+			args = compaction.SanitizeStringForTokenEstimate(a)
 		default:
-			args = jsonx.MarshalString(a)
+			args = compaction.StringifyWithBinaryPlaceholders(a)
 		}
 		switch r := pick(o, "result", "output", "errorText").(type) {
 		case nil:
 		case string:
-			result = r
+			result = compaction.SanitizeStringForTokenEstimate(r)
 		default:
-			result = jsonx.MarshalString(withPlaceholders(r, ""))
+			result = compaction.StringifyWithBinaryPlaceholders(r)
 		}
 		return callID + " " + name + " " + args + " " + result, nil
+	case compaction.IsImagePartType(typ):
+		return imagePlaceholder, nil
 	case typ == "file":
+		if compaction.IsImageFilePart(o) {
+			return imagePlaceholder, nil
+		}
 		data := o.Val("file")
 		if !jsonx.Truthy(data) {
 			data = o.Val("data")
@@ -584,20 +555,9 @@ func partText(p any) (string, error) {
 	return "", nil
 }
 
-func isCJK(r rune) bool {
-	return r >= 0x4e00 && r <= 0x9fff || r >= 0x3400 && r <= 0x4dbf || r >= 0x3040 && r <= 0x309f || r >= 0x30a0 && r <= 0x30ff || r >= 0xac00 && r <= 0xd7af
-}
-
 // textTokens is estimateTokensFromText.
 func textTokens(s string) int {
-	cjk, units := 0, 0
-	for _, r := range s {
-		if isCJK(r) {
-			cjk++
-		}
-		units += utf16.RuneLen(r)
-	}
-	return (cjk+1)/2 + (units-cjk+3)/4
+	return compaction.EstimateTokensFromText(s)
 }
 
 // estimate is estimateTotalContextTokens("", messages).
@@ -635,8 +595,9 @@ func usageNum(o *jsonx.Object, k string) (float64, error) {
 }
 
 // storedUsage is the scan for the last assistant row's usage: ok=false
-// when there is none to use (the estimate follows).
-func storedUsage(rows []effRow, msgs []any) (float64, bool, error) {
+// when there is none to use (the estimate follows). Also returns the
+// winning assistant row's DB id.
+func storedUsage(rows []effRow, msgs []any) (float64, string, bool, error) {
 	lastIndicator := -1
 	for i := len(rows) - 1; i >= 0; i-- {
 		if jsonx.Truthy(rows[i].meta.Val("isCompactionIndicator")) {
@@ -662,30 +623,148 @@ func storedUsage(rows []effRow, msgs []any) (float64, bool, error) {
 			// A finished turn without input tokens (an ACP agent records
 			// only timings) is the newest context: the estimate follows,
 			// not an older turn's frozen count (server.ts).
-			return 0, false, nil
+			return 0, "", false, nil
 		}
 		inN, ok := in.(float64)
 		if !ok {
-			return 0, false, deferWhy("input tokens not a number")
+			return 0, "", false, deferWhy("input tokens not a number")
 		}
 		out, err := usageNum(usage, "outputTokens")
 		if err != nil {
-			return 0, false, err
+			return 0, "", false, err
 		}
 		cached, err := usageNum(usage, "cachedInputTokens")
 		if err != nil {
-			return 0, false, err
+			return 0, "", false, err
 		}
 		id := msgs[i].(*jsonx.Object).Val("id")
+		idStr, _ := id.(string)
 		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
 			if cached > 0 && cached > inN {
-				return inN + cached + out, true, nil
+				return inN + cached + out, idStr, true, nil
 			}
-			return inN + out, true, nil
+			return inN + out, idStr, true, nil
 		}
-		return 0, false, nil
+		return 0, "", false, nil
 	}
-	return 0, false, nil
+	return 0, "", false, nil
+}
+
+// latestUsageMessageID returns the DB row id of the latest valid stored-usage
+// assistant row on rows (matching server.ts latestUsageMessageId).
+func latestUsageMessageID(rows []effRow) string {
+	lastIndicator := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if jsonx.Truthy(rows[i].meta.Val("isCompactionIndicator")) {
+			lastIndicator = i
+			break
+		}
+	}
+	var liveTurn any
+	if lastIndicator >= 0 {
+		liveTurn = rows[lastIndicator].meta.Val("liveTurnMessageId")
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		meta := rows[i].meta
+		if jsonx.Truthy(meta.Val("isCompacted")) || jsonx.Truthy(meta.Val("isCompactionIndicator")) {
+			continue
+		}
+		usage, ok := jsonx.AsObject(meta.Val("usage"))
+		if !ok || rows[i].role != "assistant" {
+			continue
+		}
+		if !jsonx.Truthy(usage.Val("inputTokens")) {
+			return ""
+		}
+		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && rows[i].id == liveTurn) {
+			return rows[i].id
+		}
+		return ""
+	}
+	return ""
+}
+
+// LatestUsageMessageIDFromPresendRows returns the DB row id of the latest
+// valid stored-usage assistant row in PresendRows output.
+func LatestUsageMessageIDFromPresendRows(rows []any) string {
+	lastIndicator := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		o, ok := jsonx.AsObject(rows[i])
+		if !ok {
+			continue
+		}
+		if meta, ok := jsonx.AsObject(o.Val("metadata")); ok && jsonx.Truthy(meta.Val("isCompactionIndicator")) {
+			lastIndicator = i
+			break
+		}
+	}
+	var liveTurn any
+	if lastIndicator >= 0 {
+		if o, ok := jsonx.AsObject(rows[lastIndicator]); ok {
+			if meta, ok := jsonx.AsObject(o.Val("metadata")); ok {
+				liveTurn = meta.Val("liveTurnMessageId")
+			}
+		}
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		o, ok := jsonx.AsObject(rows[i])
+		if !ok {
+			continue
+		}
+		meta, ok := jsonx.AsObject(o.Val("metadata"))
+		if !ok {
+			continue
+		}
+		if jsonx.Truthy(meta.Val("isCompacted")) || jsonx.Truthy(meta.Val("isCompactionIndicator")) {
+			continue
+		}
+		role, _ := o.Val("role").(string)
+		usage, ok := jsonx.AsObject(meta.Val("usage"))
+		if !ok || role != "assistant" {
+			continue
+		}
+		if !jsonx.Truthy(usage.Val("inputTokens")) {
+			return ""
+		}
+		id, _ := o.Val("id").(string)
+		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
+			return id
+		}
+		return ""
+	}
+	return ""
+}
+
+func withoutExcludedEff(msgs []*effMsg, excluded map[string]bool) []*effMsg {
+	if len(excluded) == 0 {
+		return msgs
+	}
+	out := make([]*effMsg, len(msgs))
+	for i, m := range msgs {
+		if !m.hasParts {
+			out[i] = m
+			continue
+		}
+		next := contextimages.WithoutParts(m.parts, excluded)
+		if len(next) == 0 || &next[0] == &m.parts[0] {
+			out[i] = m
+			continue
+		}
+		c := *m
+		c.parts = next
+		out[i] = &c
+	}
+	return out
+}
+
+func effAsContextImageMsgs(msgs []*effMsg) []contextimages.Message {
+	in := make([]contextimages.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.hasParts {
+			in = append(in, contextimages.Message{ID: m.id, Role: m.role, Parts: m.parts})
+		}
+	}
+	return in
 }
 
 // effRows reads readThread's messages as buildEffectiveMessages does;
@@ -851,13 +930,22 @@ func (s *Service) contextUsage(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	reserve, hasReserve = gauge.Val("outputReserve").(float64)
 	compact, hasCompact = gauge.Val("compactWindow").(float64)
-	effective, err := buildEffective(rows, hostZone)
+	rawEffective, err := buildEffective(rows, hostZone)
 	if err != nil {
 		return err
 	}
-	total, found, err := storedUsage(rows, msgs)
+	excluded := contextimages.Exclusions(t.Val("metadata"))
+	effective := withoutExcludedEff(rawEffective, excluded)
+	total, usageMsgID, found, err := storedUsage(rows, msgs)
 	if err != nil {
 		return err
+	}
+	if found && usageMsgID != "" {
+		if baseID, baseEx, ok := contextimages.UsageBaseline(t.Val("metadata")); ok && baseID == usageMsgID {
+			if delta := contextimages.Delta(effAsContextImageMsgs(rawEffective), baseEx, excluded); delta != 0 {
+				total = math.Max(0, total+float64(delta*compaction.NativeImageTokenEstimate))
+			}
+		}
 	}
 	// Node estimates only without usage, but the estimator's throws are
 	// read either way here: deferring more is safe, answering less is not.

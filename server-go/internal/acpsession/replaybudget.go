@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/compaction"
 )
 
 // acp-replay-budget.ts: a fresh ACP session gets the whole thread flattened
@@ -69,20 +70,9 @@ func ReplayBudgetTokens(contextWindow int) int {
 	return int(float64(w) * ReplayWindowShare)
 }
 
-func isCJK(r rune) bool {
-	return r >= 0x4e00 && r <= 0x9fff || r >= 0x3400 && r <= 0x4dbf || r >= 0x3040 && r <= 0x309f || r >= 0x30a0 && r <= 0x30ff || r >= 0xac00 && r <= 0xd7af
-}
-
 // EstimateTokens is token-counter's estimateTokensFromText.
 func EstimateTokens(s string) int {
-	cjk, units := 0, 0
-	for _, r := range s {
-		if isCJK(r) {
-			cjk++
-		}
-		units += utf16.RuneLen(r)
-	}
-	return (cjk+1)/2 + (units-cjk+3)/4
+	return compaction.EstimateTokensFromText(s)
 }
 
 // jsStringify is JSON.stringify for these values (no HTML escaping).

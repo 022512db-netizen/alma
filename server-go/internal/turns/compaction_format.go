@@ -964,17 +964,22 @@ func uiPartText(part any) (string, error) {
 		}
 		argsText, resText := "", ""
 		if s, ok := args.(string); ok {
-			argsText = s
+			argsText = compaction.SanitizeStringForTokenEstimate(s)
 		} else if args != nil {
-			argsText = jsonx.MarshalString(args)
+			argsText = stringifyWithBinaryPlaceholders(args)
 		}
 		if s, ok := res.(string); ok {
-			resText = s
+			resText = compaction.SanitizeStringForTokenEstimate(s)
 		} else if res != nil {
 			resText = stringifyWithBinaryPlaceholders(res)
 		}
 		return ids + " " + name + " " + argsText + " " + resText, nil
+	case compaction.IsImagePartType(typ):
+		return imageTokenPlaceholder, nil
 	case typ == "file":
+		if compaction.IsImageFilePart(p) {
+			return imageTokenPlaceholder, nil
+		}
 		v := p.Val("file")
 		if !jsonx.Truthy(v) {
 			v = p.Val("data")

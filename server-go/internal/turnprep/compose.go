@@ -1483,7 +1483,7 @@ func presendRewrites(q *Request, c *Composed) string {
 		return may + " (no decide block)"
 	}
 	d = d.Clone()
-	d.Set("messages", q.Messages)
+	d.Set("messages", contextimages.Without(q.Messages, q.ImageExclusions))
 	should, err := PresendDecide(d)
 	switch {
 	case err != nil:

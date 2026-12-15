@@ -8,7 +8,14 @@
 
 import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { streamText } from 'ai';
-import { estimateTokensFromText, estimateMessagesTokens, estimateMessageTokens, stringifyWithBinaryPlaceholders } from './token-counter';
+import {
+    estimateTokensFromText,
+    estimateMessagesTokens,
+    estimateMessageTokens,
+    NATIVE_IMAGE_TOKEN_ESTIMATE,
+    sanitizeStringForTokenEstimate,
+    stringifyWithBinaryPlaceholders,
+} from './token-counter';
 import { ALMA_RETRY_ATTEMPTS_HEADER, ALMA_TIMEOUT_HEADER } from './network-hints';
 import { hasAssistantContentParts } from './assistant-content';
 import { activeWorkBlockOf, ensureActiveWork, loadActiveWorkState, persistedActiveWorkPrompt, resumeHint, writeActiveWorkFile, type ActiveWorkTodo } from './active-work';
@@ -416,7 +423,14 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
         if (partAny.type === 'text' || partAny.type === 'reasoning') {
             total += estimateTokensFromText(partAny.text || '');
         } else if (partAny.type === 'tool-call') {
-            total += estimateTokensFromText(stringifyToolPayload(partAny.input ?? partAny.args)) + 8;
+            const callInput = partAny.input ?? partAny.args;
+            const callText =
+                callInput === undefined || callInput === null
+                    ? ''
+                    : typeof callInput === 'string'
+                      ? sanitizeStringForTokenEstimate(callInput)
+                      : stringifyWithBinaryPlaceholders(callInput);
+            total += estimateTokensFromText(callText) + 8;
         } else if (partAny.type === 'tool-result') {
             const payload = partAny.output ?? partAny.result;
             if (wireSafeBinary) {
@@ -425,7 +439,13 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
                 // stays behind (PDF, audio, unknown shapes) is billed as text.
                 const { rest, images } = splitPromotedToolResultImages(payload);
                 total += images * NATIVE_IMAGE_TOKEN_ESTIMATE;
-                total += estimateTokensFromText(stringifyWithBinaryPlaceholders(rest ?? ''));
+                total += estimateTokensFromText(
+                    rest === undefined || rest === null
+                        ? stringifyWithBinaryPlaceholders('')
+                        : typeof rest === 'string'
+                          ? sanitizeStringForTokenEstimate(rest)
+                          : stringifyWithBinaryPlaceholders(rest)
+                );
                 total += estimateInlineBinaryTokens(rest);
             } else if (isContentToolOutput(payload)) {
                 // { type: 'content', value: [...] } is sent as real content parts
@@ -433,20 +453,35 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
                 for (const item of payload.value) {
                     if (item?.type === 'text') {
                         total += estimateTokensFromText(item.text || '');
-                    } else if (String(item?.type ?? '').includes('image') || String(item?.mediaType ?? '').startsWith('image/')) {
+                    } else if (
+                        String(item?.type ?? '').includes('image') ||
+                        String(item?.mediaType ?? '').startsWith('image/') ||
+                        String(item?.mimeType ?? '').startsWith('image/') ||
+                        (typeof item?.data === 'string' && /^data:image\//i.test(item.data)) ||
+                        (typeof item?.url === 'string' && /^data:image\//i.test(item.url))
+                    ) {
                         total += NATIVE_IMAGE_TOKEN_ESTIMATE;
                     } else {
                         total += estimateTokensFromText(stringifyWithBinaryPlaceholders(item ?? ''));
                     }
                 }
             } else {
-                const text = typeof payload === 'string' ? payload : stringifyWithBinaryPlaceholders(payload ?? '');
+                const text = typeof payload === 'string' ? sanitizeStringForTokenEstimate(payload) : stringifyWithBinaryPlaceholders(payload ?? '');
                 total += estimateTokensFromText(text);
             }
             total += 8;
-        } else if (partAny.type === 'image' || partAny.type === 'file') {
+        } else if (partAny.type === 'image' || partAny.type === 'image_url' || partAny.type === 'input_image' || partAny.type === 'file') {
             const data = typeof partAny.image === 'string' ? partAny.image : typeof partAny.data === 'string' ? partAny.data : '';
-            const isImage = partAny.type === 'image' || String(partAny.mediaType ?? '').startsWith('image/');
+            const url = typeof partAny.url === 'string' ? partAny.url : '';
+            const mt = String(partAny.mediaType ?? partAny.mimeType ?? '');
+            const isImage =
+                partAny.type === 'image' ||
+                partAny.type === 'image_url' ||
+                partAny.type === 'input_image' ||
+                mt === 'image' ||
+                mt.startsWith('image/') ||
+                /^data:image\//i.test(data) ||
+                /^data:image\//i.test(url);
             if (wireSafeBinary && !isImage) {
                 total += data.length || 100;
             } else if (isImage) {
@@ -458,18 +493,11 @@ export function estimateModelMessageTokens(message: ModelMessage, wireSafeBinary
                 total += Math.ceil(data.length / 4) || 100;
             }
         } else {
-            total += estimateTokensFromText(stringifyToolPayload(partAny));
+            total += estimateTokensFromText(typeof partAny === 'string' ? sanitizeStringForTokenEstimate(partAny) : stringifyWithBinaryPlaceholders(partAny));
         }
     }
     return total;
 }
-
-/**
- * Upper-bound token cost of one natively sent image. Anthropic caps an image at
- * ~1.6k tokens (1568px long edge), OpenAI high-detail tops out around 1.1k and
- * Gemini charges a few hundred per tile.
- */
-const NATIVE_IMAGE_TOKEN_ESTIMATE = 1_600;
 
 /**
  * Tool-result images that `promoteToolResultImages*` (multimodal-input.ts) moves
@@ -480,10 +508,13 @@ function isPromotedToolResultImage(item: unknown): boolean {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const i = item as any;
     if (!i || typeof i !== 'object') return false;
-    if (i.type === 'image-data') return true;
+    if (i.type === 'image' || i.type === 'image-data' || i.type === 'image-url' || i.type === 'image_url' || i.type === 'input_image') return true;
     if (i.type !== 'file' && i.type !== 'file-data' && i.type !== 'media') return false;
-    const mediaType = String(i.mediaType ?? '');
-    return mediaType === 'image' || mediaType.startsWith('image/');
+    const mediaType = String(i.mediaType ?? i.mimeType ?? '');
+    if (mediaType === 'image' || mediaType.startsWith('image/')) return true;
+    if (typeof i.url === 'string' && /^data:image\//i.test(i.url)) return true;
+    if (typeof i.data === 'string' && /^data:image\//i.test(i.data)) return true;
+    return false;
 }
 
 function splitPromotedToolResultImages(payload: unknown): { rest: unknown; images: number } {

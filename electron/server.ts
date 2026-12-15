@@ -138,7 +138,15 @@ import { stepCompactionAnchor } from './stepCompactionAnchor';
 import { goCompactPersist, useGoCompactPersist } from './compact-persist';
 import { buildTurnActivity, useGoTurnActivity } from './turn-activity';
 import { externalizeToolImageBase64, rehydrateCachedToolImages, slimMessageImagesForRenderer } from './rendererMessagePayload';
-import { type ContextImage, contextImageExclusions, listContextImages, sanitizeExclusions, withoutExcludedContextImages } from './contextImages';
+import {
+    type ContextImage,
+    contextImageDelta,
+    contextImageExclusions,
+    contextImageUsageBaseline,
+    listContextImages,
+    sanitizeExclusions,
+    withoutExcludedContextImages,
+} from './contextImages';
 import { MobileRelayClient, generateConnectCode } from './mobile-relay-client';
 import { LanDirectServer } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
@@ -911,6 +919,7 @@ import {
     computeTotalContextTokens,
     estimateMessagesTokens,
     estimateTokensFromText,
+    NATIVE_IMAGE_TOKEN_ESTIMATE,
     type TokenUsage,
     OUTPUT_TOKEN_MAX,
 } from './token-counter';
@@ -18784,6 +18793,32 @@ Write it in the same language as the user's message. No quotes, no trailing punc
         }
     }
 
+    /** The active-path row id of the latest valid stored-usage assistant turn. */
+    private latestUsageMessageId(messages: ReturnType<typeof databaseService.getActivePathMessages>): string | undefined {
+        let lastCompactionIndex = -1;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i].metadata?.isCompactionIndicator) {
+                lastCompactionIndex = i;
+                break;
+            }
+        }
+        const liveTurnMessageId = lastCompactionIndex >= 0 ? messages[lastCompactionIndex].metadata?.liveTurnMessageId : undefined;
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const msg = messages[i];
+            if (msg.metadata?.isCompacted) continue;
+            if (msg.metadata?.isCompactionIndicator) continue;
+            const usage = msg.metadata?.usage;
+            if (msg.message.role === 'assistant' && usage && !usage.inputTokens) break;
+            if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
+                    return msg.id;
+                }
+                break;
+            }
+        }
+        return undefined;
+    }
+
     /**
      * PUT {excluded: [keys]} sets the thread's whole exclusion set;
      * {keepRecent: N} keeps the newest N images and takes the rest out.
@@ -18803,7 +18838,19 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                 next = sanitizeExclusions(body.excluded);
                 if (!next) return res.status(400).json({ error: 'excluded must be a list of image keys' });
             }
-            databaseService.updateThread(threadId, { metadata: { contextImageExclusions: next } } as any, { skipUpdatedAt: true });
+            const thread = databaseService.getThreadById(threadId);
+            const metadataPatch: Record<string, unknown> = { contextImageExclusions: next };
+            const usageMsgId = this.latestUsageMessageId(databaseService.getActivePathMessages(threadId));
+            if (usageMsgId) {
+                const existingBaseline = contextImageUsageBaseline(thread?.metadata);
+                if (!existingBaseline || existingBaseline.messageId !== usageMsgId) {
+                    metadataPatch.contextImageExclusionsBaseline = {
+                        messageId: usageMsgId,
+                        excluded: [...contextImageExclusions(thread?.metadata)],
+                    };
+                }
+            }
+            databaseService.updateThread(threadId, { metadata: metadataPatch } as any, { skipUpdatedAt: true });
             res.json(this.threadContextImages(threadId));
         } catch (error) {
             console.error('Error updating context images:', error);
@@ -18849,13 +18896,17 @@ Write it in the same language as the user's message. No quotes, no trailing punc
             const contextWindow = effectiveContextWindow(contextLimitKey(parsed.providerId, parsed.modelId), capabilities.contextWindow);
 
             // Filter messages to match what will actually be sent to the LLM
-            // (ONE shared rulebook: compaction-view.ts).
-            const effectiveMessages: UIMessage[] = buildEffectiveMessages(messages);
+            // (ONE shared rulebook: compaction-view.ts), excluding any images
+            // the user removed via "Images in context".
+            const excludedImages = contextImageExclusions(thread.metadata);
+            const rawEffectiveMessages: UIMessage[] = buildEffectiveMessages(messages);
+            const effectiveMessages: UIMessage[] = withoutExcludedContextImages(rawEffectiveMessages, excludedImages);
 
             // Try to get actual token usage from the last assistant message's usage metadata
             // Only use stored usage if the message was generated AFTER the latest compaction
             // (pre-compaction usage is stale and reflects the old, larger context)
             let totalTokens: number | undefined;
+            let usageMessageId: string | undefined;
 
             // Find the index of the latest compaction indicator
             let lastCompactionIndex = -1;
@@ -18885,9 +18936,20 @@ Write it in the same language as the user's message. No quotes, no trailing punc
                     // Only use this usage if it comes after the last compaction
                     // (meaning it was generated with the post-compact context)
                     if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
+                        usageMessageId = msg.id;
                         totalTokens = computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                     }
                     break;
+                }
+            }
+
+            if (totalTokens !== undefined && usageMessageId) {
+                const baseline = contextImageUsageBaseline(thread.metadata);
+                if (baseline && baseline.messageId === usageMessageId) {
+                    const delta = contextImageDelta(rawEffectiveMessages, new Set(baseline.excluded), excludedImages);
+                    if (delta !== 0) {
+                        totalTokens = Math.max(0, totalTokens + delta * NATIVE_IMAGE_TOKEN_ESTIMATE);
+                    }
                 }
             }
 
@@ -29483,29 +29545,47 @@ ${memoryList}`;
                 // reads the messages stays Node's after all.
                 const presendContextWindow = contextWindow;
                 const presendSystemPrompt = systemPrompt;
-                presendDecideInput = () => ({
-                    threadId,
-                    rows: databaseService.getActivePathMessages(threadId).map(row => ({
-                        id: row.id,
-                        uiId: row.message.id,
-                        role: row.message.role,
-                        metadata: {
-                            isCompacted: row.metadata?.isCompacted,
-                            isCompactionIndicator: row.metadata?.isCompactionIndicator,
-                            liveTurnMessageId: row.metadata?.liveTurnMessageId,
-                            usage: row.metadata?.usage,
-                        },
-                    })),
-                    systemPrompt: presendSystemPrompt,
-                    toolDefinitionTokens,
-                    fixedOverheadTokens,
-                    contextWindow: presendContextWindow,
-                    threshold: autoCompactSettings.threshold || 80,
-                    configuredKeepRecentMessages,
-                    wireRatio: this.wireRatioFor(threadId),
-                    thrash: this.compactionThrashState.get(threadId)?.phase ?? null,
-                    ...(isCrossModelFamily(databaseService.getThreadById(threadId)?.model, model) ? { crossModelFamily: true } : {}),
-                });
+                presendDecideInput = () => {
+                    const activeRows = databaseService.getActivePathMessages(threadId);
+                    const threadRow = databaseService.getThreadById(threadId);
+                    let excludedImageTokenDelta = 0;
+                    const baseline = contextImageUsageBaseline(threadRow?.metadata);
+                    if (baseline) {
+                        const usageMsgId = this.latestUsageMessageId(activeRows);
+                        if (usageMsgId && baseline.messageId === usageMsgId) {
+                            const delta = contextImageDelta(
+                                buildEffectiveMessages(activeRows),
+                                new Set(baseline.excluded),
+                                contextImageExclusions(threadRow?.metadata)
+                            );
+                            excludedImageTokenDelta = delta * NATIVE_IMAGE_TOKEN_ESTIMATE;
+                        }
+                    }
+                    return {
+                        threadId,
+                        rows: activeRows.map(row => ({
+                            id: row.id,
+                            uiId: row.message.id,
+                            role: row.message.role,
+                            metadata: {
+                                isCompacted: row.metadata?.isCompacted,
+                                isCompactionIndicator: row.metadata?.isCompactionIndicator,
+                                liveTurnMessageId: row.metadata?.liveTurnMessageId,
+                                usage: row.metadata?.usage,
+                            },
+                        })),
+                        systemPrompt: presendSystemPrompt,
+                        toolDefinitionTokens,
+                        fixedOverheadTokens,
+                        contextWindow: presendContextWindow,
+                        threshold: autoCompactSettings.threshold || 80,
+                        configuredKeepRecentMessages,
+                        wireRatio: this.wireRatioFor(threadId),
+                        thrash: this.compactionThrashState.get(threadId)?.phase ?? null,
+                        ...(isCrossModelFamily(threadRow?.model, model) ? { crossModelFamily: true } : {}),
+                        ...(excludedImageTokenDelta !== 0 ? { excludedImageTokenDelta } : {}),
+                    };
+                };
                 presendCompaction = async () => {
                     const { release: releasePresendCompact, waited: waitedForCompact } = await this.acquireThreadCompaction(threadId);
                     try {
@@ -29521,7 +29601,13 @@ ${memoryList}`;
                     // go-bridge(compactdecide): decided in Go when Go decides the same).
                     // opencode's isOverflow approach: the last assistant message's
                     // actual usage, output reserved, never re-compacting a summary.
-                    const decision = await decideTurnStartCompaction({ ...presendDecideInput!(), messages: messagesWithMemory });
+                    // Exclude images the user took out via "Images in context" so they
+                    // never trigger compaction or inflate the wire/estimate ratio.
+                    const excludedImages = contextImageExclusions(databaseService.getThreadById(threadId)?.metadata);
+                    const decision = await decideTurnStartCompaction({
+                        ...presendDecideInput!(),
+                        messages: withoutExcludedContextImages(messagesWithMemory, excludedImages),
+                    });
                     const wireRatio = decision.wireRatio;
                     if (decision.rememberWireRatio) this.rememberWireRatio(threadId, wireRatio);
                     if (decision.thrash === 'suspended') this.compactionThrashState.set(threadId, { phase: 'suspended' });
@@ -31200,9 +31286,10 @@ ${memoryList}`;
                 // measure against the window the provider actually accepts.
                 const contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), caps.contextWindow);
 
-                // Filter out compacted messages for accurate estimation
-                // (ONE shared rulebook: compaction-view.ts).
-                const effectiveMessages: UIMessage[] = buildEffectiveMessages(dbMessages);
+                // Filter out compacted messages and user-excluded images for accurate estimation
+                // (ONE shared rulebook: compaction-view.ts + contextImages.ts).
+                const threadExcluded = contextImageExclusions(databaseService.getThreadById(threadId)?.metadata);
+                const effectiveMessages: UIMessage[] = withoutExcludedContextImages(buildEffectiveMessages(dbMessages), threadExcluded);
 
                 // Prefer actual token usage from API response (input + output), fall back to estimation
                 // totalUsage is from the CURRENT generation response, so it already reflects

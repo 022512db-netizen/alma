@@ -19,7 +19,7 @@
  * Mirrored in server-go/internal/compaction/toolclear.go.
  */
 import type { ModelMessage, UIMessage } from 'ai';
-import { estimateTokensFromText } from './token-counter';
+import { estimateTokensFromText, sanitizeStringForTokenEstimate, stringifyWithBinaryPlaceholders } from './token-counter';
 
 export const TOOL_OUTPUTS_CLEARED_KEY = 'toolOutputsClearedThrough';
 
@@ -49,6 +49,7 @@ export function toolOutputProtectTokens(targetTokenLimit: number | undefined): n
 function hasMedia(output: any): boolean {
     if (!output || typeof output !== 'object' || Array.isArray(output)) return false;
     if (typeof output.image_base64 === 'string') return true;
+    if (typeof output.image_cache_file === 'string' && output.image_cache_file.length > 0) return true;
     const items = output.type === 'content' && Array.isArray(output.value) ? output.value : Array.isArray(output.content) ? output.content : null;
     if (!items) return false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -130,7 +131,7 @@ export function planToolOutputClearing(entries: Entry[], protectTokens: number):
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function uiOutputTokens(part: any): number {
     const o = part.output;
-    return estimateTokensFromText(typeof o === 'string' ? o : (JSON.stringify(o ?? '') ?? ''));
+    return estimateTokensFromText(typeof o === 'string' ? sanitizeStringForTokenEstimate(o) : (stringifyWithBinaryPlaceholders(o ?? '') ?? ''));
 }
 
 export interface ToolOutputClearing<M> {
@@ -186,7 +187,7 @@ export function clearOldModelToolOutputs(messages: ModelMessage[], protectTokens
             const p = part as any;
             if (p?.type !== 'tool-result' || typeof p.toolCallId !== 'string') continue;
             const output = p.output ?? p.result;
-            const text = typeof output === 'string' ? output : (JSON.stringify(output ?? '') ?? '');
+            const text = typeof output === 'string' ? sanitizeStringForTokenEstimate(output) : (stringifyWithBinaryPlaceholders(output ?? '') ?? '');
             entries.push({ toolCallId: p.toolCallId, tokens: estimateTokensFromText(text), chars: clearableModelToolResult(p)?.chars ?? null });
         }
     }

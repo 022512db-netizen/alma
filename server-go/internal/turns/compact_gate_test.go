@@ -61,6 +61,9 @@ func TestEstimateModelMessageTokens(t *testing.T) {
 			10 + estimateTextTokens(`{"type":"json","value":{"data":["`+big+`"]}}`) + 5000 + 8},
 		{`{"role":"user","content":[{"type":"image","image":"abc"},{"type":"file","mediaType":"application/pdf","data":"abcdefgh"},{"type":"file","data":""}]}`, false, 10 + 1600 + 2 + 100},
 		{`{"role":"user","content":[{"type":"file","mediaType":"application/pdf","data":"abcdefgh"},{"type":"file"},{"type":"file","mediaType":"image/png"}]}`, true, 10 + 8 + 100 + 1600},
+		{`{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,` + big + `"}},{"type":"file","data":"data:image/png;base64,` + big + `"}]}`, true, 10 + 1600 + 1600},
+		{`{"role":"tool","content":[{"type":"tool-result","output":{"type":"content","value":[{"type":"text","text":"abcd"},{"type":"image","data":"` + big + `","mimeType":"image/png"}]}}]}`, true,
+			10 + 1600 + estimateTextTokens(`{"type":"content","value":[{"type":"text","text":"abcd"}]}`) + 8},
 		{`{"role":"user","content":[{"type":"source","x":"abcd"},"abcd"]}`, false, 10 + estimateTextTokens(`{"type":"source","x":"abcd"}`) + 1},
 	}
 	for _, c := range cases {

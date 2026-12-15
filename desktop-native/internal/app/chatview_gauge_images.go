@@ -96,6 +96,9 @@ func (a *App) cvImgsPut(excluded []string, keep int) {
 				return
 			}
 			a.cv.imgs = res
+			if model := a.pickModel(); model != "" {
+				a.fetchContextUsage(id, model)
+			}
 		})
 	}()
 }
@@ -141,7 +144,8 @@ func (a *App) cvGaugeImages(c *ui.Context, p *theme.Palette) {
 			ui.Row(c).Wrap().Gap(cvImgGap).Children(func() {
 				// Newest first: the ones a "keep latest" keeps lead.
 				for i := len(im.Images) - 1; i >= 0; i-- {
-					a.cvGaugeImage(c, p, im.Images[i].Key, im.Images[i].URL, im.Images[i].ToolName, im.Images[i].Excluded)
+					col := (len(im.Images) - 1 - i) % 4
+					a.cvGaugeImage(c, p, im.Images[i].Key, im.Images[i].URL, im.Images[i].ToolName, im.Images[i].Excluded, col)
 				}
 			})
 		}
@@ -213,7 +217,7 @@ func (a *App) cvImgsNewestKept(n int) bool {
 
 // cvGaugeImage is one thumbnail: dimmed with an eye-off mark when it is
 // out of the context.
-func (a *App) cvGaugeImage(c *ui.Context, p *theme.Palette, key, url, tool string, excluded bool) {
+func (a *App) cvGaugeImage(c *ui.Context, p *theme.Palette, key, url, tool string, excluded bool, col int) {
 	tip := i18n.T("chat.contextUsage.imageRemove", "Click to take it out of the context")
 	if excluded {
 		tip = i18n.T("chat.contextUsage.imageRestore", "Out of the context — click to put it back")
@@ -222,7 +226,7 @@ func (a *App) cvGaugeImage(c *ui.Context, p *theme.Palette, key, url, tool strin
 		tip = tool + " · " + tip
 	}
 	b := ui.ButtonBase(c.Key("cv-img-"+key)).Size(cvImgSide, cvImgSide).Radius(radiusMd).Clip().Shrink(0).
-		Background(p.Muted).Border(1, p.Border.Alpha(0.6)).Tooltip(tip).Label(tip)
+		Background(p.Muted).Border(1, p.Border.Alpha(0.6)).Label(tip).Description(tip)
 	if b.Hovered() {
 		b.BorderColor(p.Foreground.Alpha(0.35))
 	}
@@ -246,6 +250,23 @@ func (a *App) cvGaugeImage(c *ui.Context, p *theme.Palette, key, url, tool strin
 				ui.Icon(c, cviEyeOff).Size(14.625, 14.625).TextColor(p.PopoverForeground)
 			})
 		}
+	})
+	// Place the tooltip below the thumbnail (aligned to popover edges on outer
+	// columns) so it never overlaps the "Images in context" header above it
+	// or protrudes past the popover edge (Discord: tangcuyu).
+	at, self, ox := ui.AnchorBottom, ui.AnchorTop, float32(0.5)
+	switch col {
+	case 0:
+		at, self, ox = ui.AnchorBottomStart, ui.AnchorTopStart, 0
+	case 3:
+		at, self, ox = ui.AnchorBottomEnd, ui.AnchorTopEnd, 1
+	}
+	mrTipBase(c, b, "cv-img-tip:"+key, ox, 0, 0, -slide, func(t ui.Element) {
+		tipShadow(t.AttachTo(b, at, self).Margin(6, 0, 0, 0).MaxWidth(220).
+			Padding(4.875, 9.75).Radius(radiusMd).Background(p.Popover).Border(1, p.Border), p)
+		t.Children(func() {
+			ui.Text(c, tip).FontSize(textXs).LineHeight(lhXs).TextColor(p.PopoverForeground)
+		})
 	})
 	if b.Clicked() {
 		a.cvImgsToggle(key)

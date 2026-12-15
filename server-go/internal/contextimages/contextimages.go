@@ -265,6 +265,119 @@ func Exclusions(metadata any) map[string]bool {
 	return set
 }
 
+// ExclusionsSlice returns the deduplicated list of excluded keys from a
+// thread's metadata, preserving order.
+func ExclusionsSlice(metadata any) []string {
+	var list any
+	switch m := metadata.(type) {
+	case *jsonx.Object:
+		if m != nil {
+			list = m.Val("contextImageExclusions")
+		}
+	case jsonx.Raw:
+		list, _ = jsonx.RawField(m, "contextImageExclusions")
+	}
+	out := []string{}
+	seen := map[string]bool{}
+	if arr, ok := list.([]any); ok {
+		for _, k := range arr {
+			if s, ok := k.(string); ok && !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+// UsageBaseline reads metadata.contextImageExclusionsBaseline: the assistant
+// message id whose stored usage was measured under `excluded`.
+func UsageBaseline(metadata any) (messageID string, excluded map[string]bool, ok bool) {
+	var raw any
+	switch m := metadata.(type) {
+	case *jsonx.Object:
+		if m != nil {
+			raw = m.Val("contextImageExclusionsBaseline")
+		}
+	case jsonx.Raw:
+		raw, _ = jsonx.RawField(m, "contextImageExclusionsBaseline")
+	}
+	obj, isObj := jsonx.AsObject(raw)
+	if !isObj || obj == nil {
+		return "", nil, false
+	}
+	id, isStr := obj.Val("messageId").(string)
+	if !isStr || id == "" {
+		return "", nil, false
+	}
+	set := map[string]bool{}
+	if arr, ok := obj.Val("excluded").([]any); ok {
+		for _, k := range arr {
+			if s, ok := k.(string); ok {
+				set[s] = true
+			}
+		}
+	}
+	return id, set, true
+}
+
+// Delta returns the net change in included image occurrences between
+// baselineExcluded and currentExcluded across messages (negative when images
+// were removed).
+func Delta(messages []Message, baselineExcluded, currentExcluded map[string]bool) int {
+	delta := 0
+	for _, img := range List(messages) {
+		wasIn := !baselineExcluded[img.Key]
+		nowIn := !currentExcluded[img.Key]
+		if wasIn != nowIn {
+			if nowIn {
+				delta++
+			} else {
+				delta--
+			}
+		}
+	}
+	return delta
+}
+
+// WithoutParts replaces excluded image parts in a single parts slice.
+// Returns parts unchanged when nothing is excluded.
+func WithoutParts(parts []any, excluded map[string]bool) []any {
+	if len(excluded) == 0 || len(parts) == 0 {
+		return parts
+	}
+	var next []any
+	for j, pv := range parts {
+		part, ok := jsonx.AsObject(pv)
+		if !ok {
+			continue
+		}
+		var repl *jsonx.Object
+		if url, ok := imageFileURL(part); ok && excluded[fileKey(url)] {
+			repl = jsonx.NewObject()
+			repl.Set("type", "text")
+			repl.Set("text", RemovedNote)
+		} else if out := toolImageOutput(part); out != nil && excluded[toolKey(out)] {
+			// Every image tool's toModelOutput reads a string output as
+			// plain text, so the model gets the tool's own words and the
+			// note, never a "Screenshot failed" for a missing payload.
+			repl = part.Clone()
+			repl.Set("output", removedToolImageText(out))
+		}
+		if repl == nil {
+			continue
+		}
+		if next == nil {
+			next = append([]any(nil), parts...)
+		}
+		next[j] = repl
+	}
+	if next == nil {
+		return parts
+	}
+	return next
+}
+
 // Sanitize is sanitizeExclusions: a client's list cleaned (strings, short,
 // unique, bounded); ok=false when it is not a list.
 func Sanitize(input any) ([]string, bool) {
@@ -308,33 +421,8 @@ func Without(messages []any, excluded map[string]bool) []any {
 		if !ok {
 			continue
 		}
-		var next []any
-		for j, pv := range parts {
-			part, ok := jsonx.AsObject(pv)
-			if !ok {
-				continue
-			}
-			var repl *jsonx.Object
-			if url, ok := imageFileURL(part); ok && excluded[fileKey(url)] {
-				repl = jsonx.NewObject()
-				repl.Set("type", "text")
-				repl.Set("text", RemovedNote)
-			} else if out := toolImageOutput(part); out != nil && excluded[toolKey(out)] {
-				// Every image tool's toModelOutput reads a string output as
-				// plain text, so the model gets the tool's own words and the
-				// note, never a "Screenshot failed" for a missing payload.
-				repl = part.Clone()
-				repl.Set("output", removedToolImageText(out))
-			}
-			if repl == nil {
-				continue
-			}
-			if next == nil {
-				next = append([]any(nil), parts...)
-			}
-			next[j] = repl
-		}
-		if next == nil {
+		next := WithoutParts(parts, excluded)
+		if len(next) == 0 || &next[0] == &parts[0] {
 			continue
 		}
 		if result == nil {

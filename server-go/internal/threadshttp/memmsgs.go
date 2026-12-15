@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -85,6 +86,10 @@ func EstimateTurnContextTokens(ctx context.Context, db *sql.DB, threadID, hostZo
 	built, err := buildEffective(eff, hostZone)
 	if err != nil {
 		return 0, err
+	}
+	var metaRaw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&metaRaw); err == nil && metaRaw.Valid && metaRaw.String != "" {
+		built = withoutExcludedEff(built, contextimages.Exclusions(jsonx.Raw(metaRaw.String)))
 	}
 	n, err := estimate(built)
 	if err != nil {

@@ -22,6 +22,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -30,7 +31,7 @@ import (
 const outputTokenMax = 32_000
 
 // nativeImageTokenEstimate is context-compactor's NATIVE_IMAGE_TOKEN_ESTIMATE.
-const nativeImageTokenEstimate = 1_600
+const nativeImageTokenEstimate = compaction.NativeImageTokenEstimate
 
 // localGateMargin: Go answers `none` itself only while the estimate stays
 // this far under the trigger; closer than that, Node decides.
@@ -42,14 +43,7 @@ func isCJKRune(r rune) bool {
 
 // estimateTextTokens is estimateTokensFromText.
 func estimateTextTokens(s string) int {
-	cjk, units := 0, 0
-	for _, r := range s {
-		if isCJKRune(r) {
-			cjk++
-		}
-		units += utf16.RuneLen(r)
-	}
-	return (cjk+1)/2 + (units-cjk+3)/4
+	return compaction.EstimateTokensFromText(s)
 }
 
 // jsLength is a JS string's length (UTF-16 units).
@@ -67,63 +61,25 @@ type errEstimate struct{}
 
 func (errEstimate) Error() string { return "compact gate: node" }
 
-var binaryValueKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true, "data": true}
+var inlineBinaryValueKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true, "data": true}
 
-// looksBase64 is /^[A-Za-z0-9+/=\-_]+$/.test(v.slice(0, 256)).
-func looksBase64(v string) bool {
-	n := 0
-	for i := 0; i < len(v) && n < 256; i++ {
-		c := v[i]
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=' || c == '-' || c == '_') {
-			return false
-		}
-		n++
-	}
-	return n > 0
+func isInlineBinaryString(key, v string) bool {
+	return inlineBinaryValueKeys[key] && jsLength(v) > 4_000 && compaction.LooksBase64(v)
 }
 
-func isBinaryString(key, v string) bool {
-	return binaryValueKeys[key] && jsLength(v) > 4_000 && looksBase64(v)
-}
-
-var imageTokenPlaceholder = strings.Repeat("I", 1_600*4)
-
-// withPlaceholders is the value stringifyWithBinaryPlaceholders' replacer
-// sees: binary strings under a binary key become the fixed placeholder.
-func withPlaceholders(key string, v any) any {
-	switch x := v.(type) {
-	case string:
-		if isBinaryString(key, x) {
-			return imageTokenPlaceholder
-		}
-		return x
-	case []any:
-		out := make([]any, len(x))
-		for i, e := range x {
-			out[i] = withPlaceholders("", e) // an element's key is its index
-		}
-		return out
-	case *jsonx.Object:
-		out := jsonx.NewRecord(x.Len())
-		for _, k := range x.Keys() {
-			out.Append(k, withPlaceholders(k, x.Val(k)))
-		}
-		return out
-	}
-	return v
-}
+var imageTokenPlaceholder = compaction.ImageTokenPlaceholder
 
 // stringifyWithBinaryPlaceholders is token-counter's; Go values are JSON
 // values, so JSON.stringify never yields undefined here.
 func stringifyWithBinaryPlaceholders(v any) string {
-	return jsonx.MarshalString(withPlaceholders("", v))
+	return compaction.StringifyWithBinaryPlaceholders(v)
 }
 
 // estimateInlineBinaryTokens is context-compactor's (array items inherit the key).
 func estimateInlineBinaryTokens(v any, key string) int {
 	switch x := v.(type) {
 	case string:
-		if isBinaryString(key, x) {
+		if isInlineBinaryString(key, x) {
 			return jsLength(x)
 		}
 		return 0
@@ -169,17 +125,26 @@ func isPromotedToolResultImage(item any) (bool, error) {
 		return false, nil
 	}
 	t := o.Val("type")
-	if t == "image-data" {
+	if t == "image" || t == "image-data" || t == "image-url" || t == "image_url" || t == "input_image" {
 		return true, nil
 	}
 	if t != "file" && t != "file-data" && t != "media" {
 		return false, nil
 	}
-	mt, err := jsString(o.Val("mediaType"))
+	mt, err := jsString(orUndefined(o, "mediaType", "mimeType"))
 	if err != nil {
 		return false, err
 	}
-	return mt == "image" || strings.HasPrefix(mt, "image/"), nil
+	if mt == "image" || strings.HasPrefix(mt, "image/") {
+		return true, nil
+	}
+	if u, ok := o.Val("url").(string); ok && compaction.IsImageDataURLPrefix(u) {
+		return true, nil
+	}
+	if d, ok := o.Val("data").(string); ok && compaction.IsImageDataURLPrefix(d) {
+		return true, nil
+	}
+	return false, nil
 }
 
 // jsString is String(v ?? ”) for the values it is safe to port.
@@ -236,7 +201,11 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 				if _, isArr := part.([]any); isArr {
 					return 0, errEstimate{}
 				}
-				total += estimateTextTokens(stringifyToolPayload(part))
+				if s, ok := part.(string); ok {
+					total += estimateTextTokens(compaction.SanitizeStringForTokenEstimate(s))
+				} else {
+					total += estimateTextTokens(stringifyWithBinaryPlaceholders(part))
+				}
 				continue
 			}
 			switch p.Val("type") {
@@ -247,7 +216,16 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 				}
 				total += estimateTextTokens(s)
 			case "tool-call":
-				total += estimateTextTokens(stringifyToolPayload(orUndefined(p, "input", "args"))) + 8
+				in := orUndefined(p, "input", "args")
+				inText := ""
+				switch x := in.(type) {
+				case nil:
+				case string:
+					inText = compaction.SanitizeStringForTokenEstimate(x)
+				default:
+					inText = stringifyWithBinaryPlaceholders(x)
+				}
+				total += estimateTextTokens(inText) + 8
 			case "tool-result":
 				payload := orUndefined(p, "output", "result")
 				switch {
@@ -275,6 +253,8 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 					total += images * nativeImageTokenEstimate
 					if rest == nil {
 						total += estimateTextTokens(stringifyWithBinaryPlaceholders(""))
+					} else if s, ok := rest.(string); ok {
+						total += estimateTextTokens(compaction.SanitizeStringForTokenEstimate(s))
 					} else {
 						total += estimateTextTokens(stringifyWithBinaryPlaceholders(rest))
 					}
@@ -283,7 +263,8 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 					if vals, ok := contentOutput(payload); ok {
 						for _, it := range vals {
 							io, _ := jsonx.AsObject(it)
-							var typ, mt string
+							var typ, mt, mime string
+							var dataURL, urlStr string
 							if io != nil {
 								var err error
 								if typ, err = jsString(io.Val("type")); err != nil {
@@ -292,6 +273,11 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 								if mt, err = jsString(io.Val("mediaType")); err != nil {
 									return 0, err
 								}
+								if mime, err = jsString(io.Val("mimeType")); err != nil {
+									return 0, err
+								}
+								dataURL, _ = io.Val("data").(string)
+								urlStr, _ = io.Val("url").(string)
 							}
 							switch {
 							case io != nil && io.Val("type") == "text":
@@ -300,7 +286,8 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 									return 0, err
 								}
 								total += estimateTextTokens(s)
-							case strings.Contains(typ, "image") || strings.HasPrefix(mt, "image/"):
+							case strings.Contains(typ, "image") || strings.HasPrefix(mt, "image/") || strings.HasPrefix(mime, "image/") ||
+								compaction.IsImageDataURLPrefix(dataURL) || compaction.IsImageDataURLPrefix(urlStr):
 								total += nativeImageTokenEstimate
 							default:
 								if it == nil {
@@ -310,7 +297,7 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 							}
 						}
 					} else if s, ok := payload.(string); ok {
-						total += estimateTextTokens(s)
+						total += estimateTextTokens(compaction.SanitizeStringForTokenEstimate(s))
 					} else {
 						if payload == nil {
 							payload = ""
@@ -319,18 +306,22 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 					}
 				}
 				total += 8
-			case "image", "file":
+			case "image", "image_url", "input_image", "file":
 				data := ""
 				if s, ok := p.Val("image").(string); ok {
 					data = s
 				} else if s, ok := p.Val("data").(string); ok {
 					data = s
 				}
-				mt, err := jsString(p.Val("mediaType"))
+				urlStr, _ := p.Val("url").(string)
+				mt, err := jsString(orUndefined(p, "mediaType", "mimeType"))
 				if err != nil {
 					return 0, err
 				}
-				isImage := p.Val("type") == "image" || strings.HasPrefix(mt, "image/")
+				pt := p.Val("type")
+				isImage := pt == "image" || pt == "image_url" || pt == "input_image" ||
+					mt == "image" || strings.HasPrefix(mt, "image/") ||
+					compaction.IsImageDataURLPrefix(data) || compaction.IsImageDataURLPrefix(urlStr)
 				n := jsLength(data)
 				switch {
 				case wireSafe && !isImage:
@@ -348,7 +339,7 @@ func estimateModelMessageTokens(m any, wireSafe bool) (int, error) {
 					}
 				}
 			default:
-				total += estimateTextTokens(stringifyToolPayload(p))
+				total += estimateTextTokens(stringifyWithBinaryPlaceholders(p))
 			}
 		}
 		return total, nil

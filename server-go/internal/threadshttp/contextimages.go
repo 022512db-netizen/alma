@@ -131,6 +131,23 @@ func (s *Service) contextImagesPut(w http.ResponseWriter, r *http.Request, body 
 	}
 	patch := jsonx.NewObject()
 	patch.Set("contextImageExclusions", list)
+	if msgs, ok := t.Val("messages").([]any); ok {
+		if rows, rerr := effRows(msgs); rerr == nil {
+			if usageMsgID := latestUsageMessageID(rows); usageMsgID != "" {
+				if baseID, _, hasBase := contextimages.UsageBaseline(t.Val("metadata")); !hasBase || baseID != usageMsgID {
+					prev := contextimages.ExclusionsSlice(t.Val("metadata"))
+					prevAny := make([]any, len(prev))
+					for i, k := range prev {
+						prevAny[i] = k
+					}
+					base := jsonx.NewObject()
+					base.Set("messageId", usageMsgID)
+					base.Set("excluded", prevAny)
+					patch.Set("contextImageExclusionsBaseline", base)
+				}
+			}
+		}
+	}
 	upd := jsonx.NewObject()
 	upd.Set("metadata", patch)
 	err = writeTx(r.Context(), db, func(tx *sql.Tx) error {

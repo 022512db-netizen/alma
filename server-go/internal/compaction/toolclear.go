@@ -48,6 +48,9 @@ func hasMedia(output any) bool {
 	if _, ok := o.Val("image_base64").(string); ok {
 		return true
 	}
+	if cf, ok := o.Val("image_cache_file").(string); ok && cf != "" {
+		return true
+	}
 	var items []any
 	if v, ok := o.Val("value").([]any); ok && o.Val("type") == "content" {
 		items = v
@@ -138,15 +141,17 @@ func clearableModel(part any) (string, int, bool) {
 	return id, n, n >= clearMinChars
 }
 
-// outputTokens is estimateTokensFromText of an output as text.
+// outputTokens is estimateTokensFromText of an output with binary payloads
+// replaced by fixed-cost placeholders so image base64 does not blow up the
+// keep-budget calculation.
 func outputTokens(v any, est func(string) int) int {
 	if s, ok := v.(string); ok {
-		return est(s)
+		return est(SanitizeStringForTokenEstimate(s))
 	}
 	if v == nil {
 		return est(`""`)
 	}
-	return est(jsonx.MarshalString(v))
+	return est(StringifyWithBinaryPlaceholders(v))
 }
 
 type clearEntry struct {

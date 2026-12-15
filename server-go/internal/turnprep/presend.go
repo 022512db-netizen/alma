@@ -31,9 +31,10 @@ type PresendInputs struct {
 	// (StoredWireRatio) and the summary block (PresendSummary), or why not.
 	StoredWireRatio  any
 	WireWhy          string
-	Summary          *jsonx.Object
-	SummaryWhy       string
-	CrossModelFamily bool
+	Summary                 *jsonx.Object
+	SummaryWhy              string
+	CrossModelFamily        bool
+	ExcludedImageTokenDelta int
 }
 
 // presendBorrow is one wire field Go took from Node's, and why.
@@ -119,6 +120,9 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 	}
 	if q.Presend.CrossModelFamily {
 		d.Set("crossModelFamily", true)
+	}
+	if q.Presend.ExcludedImageTokenDelta != 0 {
+		d.Set("excludedImageTokenDelta", float64(q.Presend.ExcludedImageTokenDelta))
 	}
 	w := jsonx.NewObject()
 	w.Set("decide", d)

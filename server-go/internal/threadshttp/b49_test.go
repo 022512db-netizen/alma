@@ -342,3 +342,99 @@ func TestB49ContextUsageTimingsOnly(t *testing.T) {
 		t.Fatalf("a2 with timings only: %v, want the estimate %v", got, estimate)
 	}
 }
+
+// TestB49ContextUsageImagesAndExclusions reproduces tangcuyu's report:
+// 4 large (~250KB) base64 PNG screenshots in user messages and tool outputs
+// must price at ~6.4k tokens (not 250k+/101%), real stored provider usage must
+// not be inflated, and removing/restoring images via PUT /context-images must
+// immediately update GET /context-usage on both estimate and stored-usage paths.
+func TestB49ContextUsageImagesAndExclusions(t *testing.T) {
+	db, reg, svc := setupB26(t)
+	node := &b29Node{resp: func(*jsonx.Object) *jsonx.Object {
+		o := jsonx.NewObject()
+		o.Set("contextWindow", 272000.0)
+		o.Set("fixedOverhead", 1500.0)
+		o.Set("wireRatio", 1.0)
+		o.Set("hostZone", "UTC")
+		return o
+	}}
+	svc.Node = node.call
+	settled(t, db)
+
+	// ~248KB raw PNG -> 330k base64 chars each.
+	bigBase64 := strings.Repeat("iVBORw0KGgoAAAANSUhEUg", 15_000)
+	dataURL1 := "data:image/png;base64," + bigBase64
+	dataURL2 := "data:image/png;base64,BBBB" + bigBase64[4:]
+	toolB64 := "CCCC" + bigBase64[4:]
+
+	exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 'u'`,
+		`{"id":"u","role":"user","parts":[`+
+			`{"type":"text","text":"Check these screenshots"},`+
+			`{"type":"file","mediaType":"image/png","url":"`+dataURL1+`"},`+
+			`{"type":"file","mediaType":"image/png","url":"`+dataURL2+`"}`+
+			`]}`)
+	exec(t, db, `UPDATE chat_messages SET message = ? WHERE id = 'a'`,
+		`{"id":"a","role":"assistant","parts":[`+
+			`{"type":"tool-Screenshot","toolCallId":"s1","state":"output-available","input":{},"output":{"success":true,"image_base64":"`+toolB64+`","mime_type":"image/png"}},`+
+			`{"type":"tool-Read","toolCallId":"s2","state":"output-available","input":{"file_path":"/tmp/s4.png"},"output":{"is_image":true,"image_cache_file":"inline-s4.png","mime_type":"image/png","content":"Image"}},`+
+			`{"type":"text","text":"Inspected all four screenshots."}`+
+			`]}`)
+
+	const usagePath = "/api/threads/t/context-usage?model=a:b"
+	const imgsPath = "/api/threads/t/context-images"
+	readUsage := func() (float64, float64) {
+		t.Helper()
+		o := routetest.Obj(t, reg, "GET", usagePath, "", 200)
+		return o.Val("totalTokens").(float64), o.Val("usagePercent").(float64)
+	}
+
+	// 1) Estimate path (no stored usage): 4 screenshots (~6.4k) + fixedOverhead (1.5k) ~= 8k, NOT 273k / 101%!
+	estAll, pctAll := readUsage()
+	if estAll < 7500 || estAll > 10000 || pctAll > 5 {
+		t.Fatalf("4 screenshots estimate: tokens=%v pct=%v%%, want ~8000 (<5%%)", estAll, pctAll)
+	}
+
+	// 2) Excluding 3 of 4 images via PUT /context-images immediately reduces estimate by ~4,800 tokens.
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"keepRecent":1}`, 200)
+	estOne, _ := readUsage()
+	if diff := estAll - estOne; diff < 4500 || diff > 5100 {
+		t.Fatalf("excluding 3 images on estimate path dropped %v tokens (from %v to %v), want ~4800", diff, estAll, estOne)
+	}
+	// Restore all 4 images before testing stored usage.
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"excluded":[]}`, 200)
+	if estRestored, _ := readUsage(); estRestored != estAll {
+		t.Fatalf("restoring all images: got %v, want %v", estRestored, estAll)
+	}
+
+	// 3) Stored-usage path: provider reported 184,318 tokens on a (exact truth).
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":184000,"outputTokens":318}}' WHERE id = 'a'`)
+	if got, pct := readUsage(); got != 184318 || pct != 67.8 {
+		t.Fatalf("stored usage with 4 images: tokens=%v pct=%v%%, want 184318 / 67.8%%", got, pct)
+	}
+
+	// 4) Excluding 3 of 4 images after a immediately drops gauge by 3*1600 = 4800 tokens.
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"keepRecent":1}`, 200)
+	if got, _ := readUsage(); got != 184318-3*1600 {
+		t.Fatalf("stored usage after keepRecent=1: got %v, want %d", got, 184318-3*1600)
+	}
+	// Keeping latest 3 (1 excluded) adjusts relative to the original baseline (-1600).
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"keepRecent":3}`, 200)
+	if got, _ := readUsage(); got != 184318-1600 {
+		t.Fatalf("stored usage after keepRecent=3: got %v, want %d", got, 184318-1600)
+	}
+	// Putting all back restores the exact 184,318 provider measurement.
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"excluded":[]}`, 200)
+	if got, _ := readUsage(); got != 184318 {
+		t.Fatalf("stored usage after restore all: got %v, want 184318", got)
+	}
+
+	// 5) After a new turn finishes (a2 with its own usage), the old baseline for a is ignored.
+	routetest.Obj(t, reg, "PUT", imgsPath, `{"keepRecent":1}`, 200)
+	row(t, db, "u2", "t", "a", "2026-01-01T00:00:02.000Z", `{"id":"u2","role":"user","parts":[{"type":"text","text":"next"}]}`)
+	row(t, db, "a2", "t", "u2", "2026-01-01T00:00:03.000Z", `{"id":"a2","role":"assistant","parts":[{"type":"text","text":"done"}]}`)
+	exec(t, db, `UPDATE chat_threads SET metadata = json_set(metadata, '$.activePath', json('["u","a","u2","a2"]'), '$.chronology', json('{"firstUserMessageAt":"`+t0+`","lastUserMessageAt":"2026-01-01T00:00:02.000Z","coverage":"active-path"}')) WHERE id = 't'`)
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":180000,"outputTokens":200}}' WHERE id = 'a2'`)
+	if got, _ := readUsage(); got != 180200 {
+		t.Fatalf("new turn usage must ignore stale a baseline: got %v, want 180200", got)
+	}
+}

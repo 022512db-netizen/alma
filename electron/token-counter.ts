@@ -22,16 +22,19 @@ export function countCjkChars(text: string): number {
 /**
  * Estimate token count from text using character-based heuristics.
  * This is a fast approximation - actual token counts may vary by model.
+ * Inline base64 image/binary data URLs are normalized to fixed-cost image
+ * placeholders so a pasted or serialized screenshot is never billed as chars/4.
  */
 export function estimateTokensFromText(text: string): number {
     if (!text) return 0;
+    const normalized = sanitizeInlineDataUrls(text);
 
     // Count CJK characters
-    const cjkMatches = text.match(CJK_REGEX);
+    const cjkMatches = normalized.match(CJK_REGEX);
     const cjkCharCount = cjkMatches ? cjkMatches.length : 0;
 
     // Non-CJK character count
-    const nonCjkCharCount = text.length - cjkCharCount;
+    const nonCjkCharCount = normalized.length - cjkCharCount;
 
     // Estimate tokens
     const cjkTokens = Math.ceil(cjkCharCount / CHARS_PER_TOKEN_CJK);
@@ -41,27 +44,116 @@ export function estimateTokensFromText(text: string): number {
 }
 
 // Keys whose values are binary payloads (base64), and array-content block types
-// that carry them. Kept in sync with toolResultCleaner's BINARY_STRING_KEYS.
-const BINARY_VALUE_KEYS = new Set(['image_base64', 'audio_base64', 'file_base64', 'blob', 'binary', 'data']);
+// that carry them. Kept in sync with toolResultCleaner's BINARY_STRING_KEYS and
+// server-go/internal/compaction/tokens.go.
+const BINARY_VALUE_KEYS = new Set([
+    'image_base64',
+    'audio_base64',
+    'file_base64',
+    'blob',
+    'binary',
+    'data',
+    'b64_json',
+    'thumbBase64',
+    'image',
+    'screenshot',
+]);
+
+/**
+ * Upper-bound token cost of one natively sent image. Anthropic caps an image at
+ * ~1.6k tokens (1568px long edge), OpenAI high-detail tops out around 1.1k and
+ * Gemini charges a few hundred per tile.
+ */
+export const NATIVE_IMAGE_TOKEN_ESTIMATE = 1_600;
+
 // What a provider actually charges for an image — order 1-2k tokens, NOT
 // base64-length/4. A single Read of a screenshot serialized to 5M chars and the
 // old estimate priced it at ~1.25M tokens; the provider's real count for the
 // whole thread was 288k. That phantom mass pushed the estimated usage to 400%+
 // of the window and re-triggered auto-compaction on EVERY send (user's thread:
 // "Compacting context…" flashing per message with zero completed compactions).
-const IMAGE_TOKEN_PLACEHOLDER = 'I'.repeat(1_600 * CHARS_PER_TOKEN_ENGLISH);
+const IMAGE_TOKEN_PLACEHOLDER = 'I'.repeat(NATIVE_IMAGE_TOKEN_ESTIMATE * CHARS_PER_TOKEN_ENGLISH);
+
+const DATA_URL_BASE64_REGEX = /data:([a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+)(?:;[a-zA-Z0-9.+=_-]+)*;base64,([A-Za-z0-9+/=\-_]+)/gi;
+const JSON_BINARY_FIELD_REGEX =
+    /"(image_base64|audio_base64|file_base64|blob|binary|data|b64_json|thumbBase64|image|screenshot)"[ \t\r\n]*:[ \t\r\n]*"([A-Za-z0-9+/=\-_]+)"/g;
+const JSON_IMAGE_CACHE_FIELD_REGEX = /"image_cache_file"[ \t\r\n]*:[ \t\r\n]*"([^"]+)"/g;
+
+function looksBase64(v: string): boolean {
+    return v.length > 0 && /^[A-Za-z0-9+/=\-_]+$/.test(v.slice(0, 256));
+}
 
 /**
- * JSON.stringify a tool result with binary payloads replaced by fixed-cost
- * placeholders so the token estimate matches what providers actually charge.
+ * Replace embedded data:image/...;base64,<16+ chars> (and oversized non-image
+ * base64 data URLs) with the fixed-cost image placeholder.
+ */
+export function sanitizeInlineDataUrls(text: string): string {
+    if (!text || !/;base64,/i.test(text)) return text;
+    return text.replace(DATA_URL_BASE64_REGEX, (match, mime: string, payload: string) => {
+        const isImage = mime.toLowerCase().startsWith('image/');
+        if (isImage ? payload.length >= 16 : payload.length > 4_000) {
+            return IMAGE_TOKEN_PLACEHOLDER;
+        }
+        return match;
+    });
+}
+
+/**
+ * Sanitize a raw string tool input/output (which may be serialized JSON
+ * containing base64 fields or embedded data:image URLs) before token counting.
+ */
+export function sanitizeStringForTokenEstimate(text: string): string {
+    if (!text) return text;
+    let out = sanitizeInlineDataUrls(text);
+    if (out.includes('"')) {
+        if (out.includes('"image_cache_file"')) {
+            out = out.replace(JSON_IMAGE_CACHE_FIELD_REGEX, `"image_cache_file":"${IMAGE_TOKEN_PLACEHOLDER}"`);
+        }
+        if (out.length > 32) {
+            out = out.replace(JSON_BINARY_FIELD_REGEX, (match, key: string, payload: string) => {
+                if (key === 'image_base64' ? payload.length >= 16 : payload.length > 4_000) {
+                    return `"${key}":"${IMAGE_TOKEN_PLACEHOLDER}"`;
+                }
+                return match;
+            });
+        }
+    }
+    return out;
+}
+
+/**
+ * JSON.stringify a tool result with binary payloads, externalized tool images,
+ * and embedded data:image URLs replaced by fixed-cost placeholders so the token
+ * estimate matches what providers actually charge.
  */
 export function stringifyWithBinaryPlaceholders(value: unknown): string {
     return JSON.stringify(value, (key, v) => {
-        if (typeof v === 'string' && v.length > 4_000 && BINARY_VALUE_KEYS.has(key) && /^[A-Za-z0-9+/=\-_]+$/.test(v.slice(0, 256))) {
-            return IMAGE_TOKEN_PLACEHOLDER;
+        if (typeof v === 'string') {
+            if (key === 'image_cache_file' && v.length > 0) {
+                return IMAGE_TOKEN_PLACEHOLDER;
+            }
+            if (key === 'image_base64' && v.length >= 16 && looksBase64(v)) {
+                return IMAGE_TOKEN_PLACEHOLDER;
+            }
+            if (v.length > 4_000 && BINARY_VALUE_KEYS.has(key) && looksBase64(v)) {
+                return IMAGE_TOKEN_PLACEHOLDER;
+            }
+            return sanitizeInlineDataUrls(v);
         }
         return v;
     });
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function isImageFilePartForEstimate(partAny: any): boolean {
+    const mt = typeof partAny.mediaType === 'string' ? partAny.mediaType : typeof partAny.mimeType === 'string' ? partAny.mimeType : '';
+    if (mt === 'image' || mt.startsWith('image/')) return true;
+    for (const k of ['url', 'file', 'data']) {
+        if (typeof partAny[k] === 'string' && /^data:image\//i.test(partAny[k])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -98,13 +190,30 @@ function extractTextFromPart(part: UIMessage['parts'][number]): string {
         const args = partAny.args ?? partAny.input ?? partAny.rawInput;
         const result = partAny.result ?? partAny.output ?? partAny.errorText;
 
-        const argsText = args === undefined || args === null ? '' : typeof args === 'string' ? args : JSON.stringify(args);
-        const resultText = result === undefined || result === null ? '' : typeof result === 'string' ? result : stringifyWithBinaryPlaceholders(result);
+        const argsText =
+            args === undefined || args === null
+                ? ''
+                : typeof args === 'string'
+                  ? sanitizeStringForTokenEstimate(args)
+                  : stringifyWithBinaryPlaceholders(args);
+        const resultText =
+            result === undefined || result === null
+                ? ''
+                : typeof result === 'string'
+                  ? sanitizeStringForTokenEstimate(result)
+                  : stringifyWithBinaryPlaceholders(result);
         return `${toolCallId} ${toolName} ${argsText} ${resultText}`;
     }
 
+    if (partAny.type === 'image' || partAny.type === 'image_url' || partAny.type === 'input_image') {
+        return IMAGE_TOKEN_PLACEHOLDER;
+    }
+
     if (part.type === 'file') {
-        // Files contribute to token count via their data
+        if (isImageFilePartForEstimate(partAny)) {
+            return IMAGE_TOKEN_PLACEHOLDER;
+        }
+        // Non-image files contribute to token count via their data
         const fileData = partAny.file || partAny.data || '';
         const dataLength = typeof fileData === 'string' ? fileData.length : 0;
         // Return a marker string of approximate length for estimation

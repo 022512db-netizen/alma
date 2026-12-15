@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -325,12 +326,14 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 	vision, visionWhy := s.turnVisionInputs(ctx, db, str("providerId"), str("modelId"))    // G7 (d) step 1
 	attempt, attemptWhy := s.turnAttemptInputs(ctx, db, str("providerId"), str("modelId")) // G7 step 4.2g
 	var thread *jsonx.Object
+	var effMsgs []any
 	if res != nil {
 		thread = res.Thread
+		effMsgs = res.Messages
 	}
 	// G7 (d) step 1: the provider options request.
 	provOpts, provOptsWhy := s.turnProviderOptsInputs(ctx, db, threadID, str("providerId"), str("modelId"), h, thread, provider, providerWhy, compact)
-	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, compact) // G7 step 4.2h
+	presend, presendWhy := s.turnPresendInputs(ctx, db, threadID, str("model"), thread, effMsgs, compact) // G7 step 4.2h
 	sumHas, sumTurn, sumWhy := turnSummaryInputs(ctx, db, str("model"), str("providerId"), str("modelId"), compact, s.acpSummaryWhy())
 	modelWire := s.turnModelWireInputs(ctx, db, str("model"), h, thread)                                 // G7 4.3 step 3 parts 2-3
 	offloadAt, offloadRead := imageOffloadSetting(ctx, db)                                               // G214
@@ -581,7 +584,7 @@ func (s *Server) modelCap(ctx context.Context, row *jsonx.Object, modelID, key s
 // active path's rows, the turn's model string, and the archive as Node's
 // compactionArchiveRoot() / compactionArchiveEnabled() read them (the
 // child's HOME and ALMA_COMPACTION_ARCHIVE).
-func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, model string, thread *jsonx.Object, compact *turnprep.Compact) (*turnprep.PresendInputs, string) {
+func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, model string, thread *jsonx.Object, effMsgs []any, compact *turnprep.Compact) (*turnprep.PresendInputs, string) {
 	if model == "" {
 		return nil, "no model in the history section"
 	}
@@ -602,6 +605,25 @@ func (s *Server) turnPresendInputs(ctx context.Context, db *sql.DB, threadID, mo
 		in.StoredWireRatio = turnprep.StoredWireRatio(thread)
 		prevModel, _ := thread.Val("model").(string)
 		in.CrossModelFamily = turnprep.CrossModelFamily(prevModel, model)
+		if baseID, baseEx, ok := contextimages.UsageBaseline(thread.Val("metadata")); ok {
+			if usageMsgID := threadshttp.LatestUsageMessageIDFromPresendRows(rows); usageMsgID != "" && baseID == usageMsgID {
+				ciMsgs := make([]contextimages.Message, 0, len(effMsgs))
+				for _, mv := range effMsgs {
+					o, ok := jsonx.AsObject(mv)
+					if !ok {
+						continue
+					}
+					parts, ok := o.Val("parts").([]any)
+					if !ok {
+						continue
+					}
+					role, _ := o.Val("role").(string)
+					ciMsgs = append(ciMsgs, contextimages.Message{ID: o.Val("id"), Role: role, Parts: parts})
+				}
+				delta := contextimages.Delta(ciMsgs, baseEx, contextimages.Exclusions(thread.Val("metadata")))
+				in.ExcludedImageTokenDelta = delta * compaction.NativeImageTokenEstimate
+			}
+		}
 	}
 	var ahm func(string) bool
 	if s.Caps != nil { // G370

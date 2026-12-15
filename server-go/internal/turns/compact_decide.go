@@ -242,6 +242,9 @@ func DecideTurnStartCompaction(in *jsonx.Object) (*CompactDecision, error) {
 		}
 	case haveUsage:
 		count := computeTotalContextTokens(usageIn, usageOut, usageCache)
+		if delta, ok := in.Val("excludedImageTokenDelta").(float64); ok && !math.IsNaN(delta) && !math.IsInf(delta, 0) {
+			count = math.Max(0, count+delta)
+		}
 		anchorIndex := -1
 		if usageUIID != "" {
 			for i, m := range msgs {

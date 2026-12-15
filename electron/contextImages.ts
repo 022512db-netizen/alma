@@ -124,6 +124,39 @@ export function contextImageExclusions(metadata: unknown): Set<string> {
     return new Set(Array.isArray(list) ? list.filter((k): k is string => typeof k === 'string') : []);
 }
 
+export interface ContextImageUsageBaseline {
+    messageId: string;
+    excluded: string[];
+}
+
+/**
+ * The exclusion state captured when the thread's latest stored usage was
+ * measured, so toggling images in "Images in context" adjusts the gauge
+ * immediately without losing the provider-reported baseline.
+ */
+export function contextImageUsageBaseline(metadata: unknown): ContextImageUsageBaseline | null {
+    const raw = (metadata as { contextImageExclusionsBaseline?: unknown } | null | undefined)?.contextImageExclusionsBaseline;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const obj = raw as { messageId?: unknown; excluded?: unknown };
+    if (typeof obj.messageId !== 'string' || !obj.messageId) return null;
+    const excluded = Array.isArray(obj.excluded) ? obj.excluded.filter((k): k is string => typeof k === 'string') : [];
+    return { messageId: obj.messageId, excluded };
+}
+
+/**
+ * Net change in included image occurrences between `baselineExcluded` and
+ * `currentExcluded` across `messages` (negative when images were removed).
+ */
+export function contextImageDelta(messages: UIMessage[], baselineExcluded: Set<string>, currentExcluded: Set<string>): number {
+    let delta = 0;
+    for (const image of listContextImages(messages)) {
+        const wasIn = !baselineExcluded.has(image.key);
+        const nowIn = !currentExcluded.has(image.key);
+        if (wasIn !== nowIn) delta += nowIn ? 1 : -1;
+    }
+    return delta;
+}
+
 /** A client's list, cleaned: strings, short, unique, bounded. */
 export function sanitizeExclusions(input: unknown): string[] | null {
     if (!Array.isArray(input)) return null;

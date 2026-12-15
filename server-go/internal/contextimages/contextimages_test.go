@@ -158,3 +158,36 @@ func TestG184Latest(t *testing.T) {
 		t.Fatalf("latest = %+v", got)
 	}
 }
+
+func TestUsageBaselineAndDelta(t *testing.T) {
+	meta, _ := jsonx.Parse([]byte(`{"contextImageExclusions":["k1",42,"k2","k1"],"contextImageExclusionsBaseline":{"messageId":"m2","excluded":["k1",99]}}`))
+	if got := ExclusionsSlice(meta); !reflect.DeepEqual(got, []string{"k1", "k2"}) {
+		t.Fatalf("ExclusionsSlice = %v", got)
+	}
+	id, ex, ok := UsageBaseline(meta)
+	if !ok || id != "m2" || !reflect.DeepEqual(ex, map[string]bool{"k1": true}) {
+		t.Fatalf("UsageBaseline = (%q, %v, %v)", id, ex, ok)
+	}
+	if _, _, ok := UsageBaseline(jsonx.Raw(`{"contextImageExclusionsBaseline":{"messageId":"","excluded":[]}}`)); ok {
+		t.Fatal("empty messageId must not match baseline")
+	}
+	raw, _ := jsonx.Parse([]byte(`[
+		{"id":"u","role":"user","parts":[
+			{"type":"file","mediaType":"image/png","url":"http://127.0.0.1/api/gallery/cache/a.png"},
+			{"type":"file","mediaType":"image/png","url":"http://127.0.0.1/api/gallery/cache/b.png"}
+		]},
+		{"id":"a","role":"assistant","parts":[
+			{"type":"tool-Read","toolCallId":"c1","state":"output-available","output":{"image_cache_file":"c.png","content":"Image"}}
+		]}
+	]`))
+	msgs := asMessages(raw.([]any))
+	if got := Delta(msgs, nil, map[string]bool{"a.png": true, "b.png": true, "c.png": true}); got != -3 {
+		t.Fatalf("exclude 3: got %d, want -3", got)
+	}
+	if got := Delta(msgs, map[string]bool{"a.png": true, "b.png": true}, map[string]bool{"a.png": true}); got != 1 {
+		t.Fatalf("restore 1: got %d, want 1", got)
+	}
+	if got := Delta(msgs, map[string]bool{"a.png": true}, map[string]bool{"a.png": true}); got != 0 {
+		t.Fatalf("unchanged: got %d, want 0", got)
+	}
+}
