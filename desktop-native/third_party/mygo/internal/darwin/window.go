@@ -132,9 +132,13 @@ type window struct {
 	// (windowDidExitFullScreen:). Ordered out in there, AppKit leaves the
 	// Space behind, black but for the app's menu bar (X: ytiihyslqlabpow).
 	hideAfterFullScreen bool
-	closed              bool
-	sheet               bool
-	trafficLights       *platform.Point
+	// enteringFullScreen is true between windowWillEnterFullScreen: and
+	// windowDidEnterFullScreen: / windowDidFailToEnterFullScreen:, before
+	// AppKit sets styleFullScreen on the window.
+	enteringFullScreen bool
+	closed             bool
+	sheet              bool
+	trafficLights      *platform.Point
 	// trafficFrames, when set, are the traffic lights' frames in content
 	// points from the top-left: the buttons sit there nearly transparent,
 	// over controls the window draws of its own (SetTrafficLightFrames).
@@ -1529,6 +1533,51 @@ func (w *window) Close() {
 	send(w.win, "close")
 }
 
+func (w *window) inFullScreen() bool {
+	if w.enteringFullScreen || w.IsFullScreen() {
+		return true
+	}
+	// Never mutate the title bar while AppKit hosts the buttons in
+	// NSToolbarFullScreenWindow.
+	if closeBtn := send(w.win, "standardWindowButton:", 0); closeBtn != 0 {
+		if btnWin := send(closeBtn, "window"); btnWin != 0 && btnWin != w.win {
+			return true
+		}
+	}
+	return false
+}
+
+// sizeTrafficLightsToFit restores standardWindowButton:0..2 to AppKit's
+// native size (e.g. 14x16 on macOS 15, 14x14 on macOS 26). When a window
+// enters full screen, AppKit reparents the title bar into
+// NSToolbarFullScreenWindow and resets the buttons' origins and alpha, but
+// keeps whatever size SetTrafficLightFrames gave them (9.75x9.75 on macOS
+// <26 or zoomed frames on macOS 26+), squishing and misaligning them in the
+// full-screen title bar (Discord: wjxiaoyun).
+func (w *window) sizeTrafficLightsToFit() {
+	for i := uintptr(0); i < 3; i++ {
+		if btn := send(w.win, "standardWindowButton:", i); btn != 0 {
+			send(btn, "sizeToFit")
+		}
+	}
+}
+
+// restoreFullScreenTrafficLights ensures the native traffic lights inside
+// NSToolbarFullScreenWindow keep AppKit's native size and are not left at
+// trafficFrameAlpha (0.001) after SetTrafficLightFrames.
+func (w *window) restoreFullScreenTrafficLights() {
+	if w.trafficLights == nil || !w.IsFullScreen() {
+		return
+	}
+	w.sizeTrafficLightsToFit()
+	for i := uintptr(0); i < 3; i++ {
+		btn := send(w.win, "standardWindowButton:", i)
+		if btn != 0 && math.Abs(msgFloat(btn, sel("alphaValue"))-trafficFrameAlpha) < 1e-4 {
+			msgSetFloat(btn, sel("setAlphaValue:"), 1.0)
+		}
+	}
+}
+
 // layoutTrafficLights puts the top-left corner of the close button at the
 // requested position, and the other buttons after it, in a title bar that
 // leaves as much room below them as above. AppKit lays the title bar out
@@ -1536,7 +1585,7 @@ func (w *window) Close() {
 // changes, so this runs after each of them.
 func (w *window) layoutTrafficLights() {
 	p := w.trafficLights
-	if p == nil || w.closed || w.IsFullScreen() {
+	if p == nil || w.closed || w.inFullScreen() {
 		return
 	}
 	closeBtn := send(w.win, "standardWindowButton:", 0)
@@ -1550,6 +1599,15 @@ func (w *window) layoutTrafficLights() {
 	if len(w.trafficFrames) == 3 {
 		w.placeTrafficFrames(closeBtn, container)
 		return
+	}
+	// If SetTrafficLightFrames(nil) ran during a full-screen transition
+	// that then failed, restore button opacity before placing them.
+	if math.Abs(msgFloat(closeBtn, sel("alphaValue"))-trafficFrameAlpha) < 1e-4 {
+		for i := uintptr(0); i < 3; i++ {
+			if btn := send(w.win, "standardWindowButton:", i); btn != 0 {
+				msgSetFloat(btn, sel("setAlphaValue:"), 1.0)
+			}
+		}
 	}
 	btnFrame := msgRect(closeBtn, sel("frame"))
 	height := btnFrame.Size.Height + 2*float64(p.Y)
@@ -1589,19 +1647,21 @@ func (w *window) SetTrafficLightFrames(frames []platform.Frame) {
 	}
 	had := len(w.trafficFrames) == 3
 	w.trafficFrames = next
+	if w.inFullScreen() {
+		return
+	}
 	alpha := 1.0
 	if next != nil {
 		alpha = trafficFrameAlpha
 	}
 	for i := uintptr(0); i < 3; i++ {
-		msgSetFloat(send(w.win, "standardWindowButton:", i), sel("setAlphaValue:"), alpha)
+		if btn := send(w.win, "standardWindowButton:", i); btn != 0 {
+			msgSetFloat(btn, sel("setAlphaValue:"), alpha)
+		}
 	}
 	if had && next == nil {
 		// Back to AppKit's size, then to TrafficLightPosition.
-		for i := uintptr(0); i < 3; i++ {
-			btn := send(w.win, "standardWindowButton:", i)
-			send(btn, "sizeToFit")
-		}
+		w.sizeTrafficLightsToFit()
 	}
 	w.layoutTrafficLights()
 }
@@ -2432,17 +2492,25 @@ func registerWindowClasses() {
 			// Space, and are left where they are as it comes out of it.
 			method("windowWillEnterFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
+					w.enteringFullScreen = true
+					if len(w.trafficFrames) == 3 {
+						w.sizeTrafficLightsToFit()
+					}
 					w.childrenAttached = true
 					w.attachChildren()
 				}
 			}),
 			method("windowDidFailToEnterFullScreen:", func(self id, _ objc.SEL, win id) {
 				if w := b().windowFor(self); w != nil {
+					w.enteringFullScreen = false
 					w.leftFullScreen()
+					w.layoutTrafficLights()
 				}
 			}),
 			method("windowDidEnterFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
+					w.enteringFullScreen = false
+					w.restoreFullScreenTrafficLights()
 					w.h.EnteredFullScreen()
 					if w.hiddenTitleBar() {
 						w.h.TitleBarChanged() // the traffic lights hid
@@ -2451,6 +2519,7 @@ func registerWindowClasses() {
 			}),
 			method("windowDidExitFullScreen:", func(self id, _ objc.SEL, n id) {
 				if w := b().windowFor(self); w != nil {
+					w.enteringFullScreen = false
 					w.leftFullScreen()
 					if on := w.squareLater; on != nil {
 						w.squareLater = nil
@@ -2471,6 +2540,7 @@ func registerWindowClasses() {
 			method("windowDidFailToExitFullScreen:", func(self id, _ objc.SEL, win id) {
 				if w := b().windowFor(self); w != nil {
 					w.hideAfterFullScreen = false
+					w.restoreFullScreenTrafficLights()
 				}
 			}),
 
