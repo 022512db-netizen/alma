@@ -560,7 +560,7 @@ func (b *Bot) sendReply(g *gen, text string) error {
 	laterDelete(b, b.recentMsgs, key, 30*time.Second)
 	b.mu.Unlock()
 
-	if htmlmd.UTF16Len(text) > 200 {
+	if !shouldSendAsRichMessage(text) && htmlmd.UTF16Len(text) > 200 {
 		var segs []string
 		for _, s := range paragraphBreak.Split(text, -1) {
 			if s = jsonx.TrimJS(s); s != "" {

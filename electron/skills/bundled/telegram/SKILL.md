@@ -77,6 +77,7 @@ alma msg sticker-find <emoji>               # Find stickers by emoji across all 
 | Method | Description |
 |--------|-------------|
 | `sendMessage` | Send text message. Params: `chat_id`, `text`, `parse_mode` (HTML/Markdown), `reply_parameters`, `reply_markup`, `message_thread_id`, `link_preview_options` |
+| `sendRichMessage` | Send Bot API 10.1 Rich Message (tables, headings, lists, code blocks, quotes, dividers, math, inline formatting). Params: `chat_id`, `rich_message` (`InputRichMessage`: one of `blocks`, `markdown`, or `html`), `message_thread_id`, `reply_parameters`, `reply_markup` |
 | `sendPhoto` | Send photo. `chat_id`, `photo` (file_id/URL/upload), `caption`, `has_spoiler` |
 | `sendDocument` | Send file. `chat_id`, `document`, `caption`, `thumbnail` |
 | `sendVideo` | Send video. `chat_id`, `video`, `caption`, `duration`, `width`, `height`, `has_spoiler` |
@@ -93,6 +94,7 @@ alma msg sticker-find <emoji>               # Find stickers by emoji across all 
 | `sendMediaGroup` | Send album (2-10 items). `chat_id`, `media` ([{type,media,caption}]) |
 | `sendChatAction` | Show typing/uploading status. `chat_id`, `action` (typing/upload_photo/upload_video/upload_document/record_voice/record_video/etc) |
 | `sendMessageDraft` | Stream partial message. `chat_id`, `text`, `business_connection_id` |
+| `sendRichMessageDraft` | Stream partial rich message (`InputRichMessage`, 30s ephemeral preview; finalize with `sendRichMessage`). `chat_id`, `draft_id`, `rich_message`, `message_thread_id` |
 
 ### Forwarding & Copying
 
@@ -266,6 +268,48 @@ alma msg sticker-find <emoji>               # Find stickers by emoji across all 
 ---
 
 ## Common Examples
+
+### Send a Bot API 10.1 Rich Message with a native table (`sendRichMessage`)
+
+Note: Regular replies, `alma group send`, `alma dm`, and `alma send text` automatically convert Markdown (including tables, headings, code blocks, lists, blockquotes, dividers, and inline styles) into `sendRichMessage` with automatic plain-text fallback. To call `sendRichMessage` directly via the Bot API:
+
+```bash
+# Explicit blocks (InputRichBlockTable + InputRichBlockSectionHeading)
+curl -s "https://api.telegram.org/bot${BOT_TOKEN}/sendRichMessage" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "chat_id": "'$ALMA_CHAT_ID'",
+    "rich_message": {
+      "blocks": [
+        {"type": "heading", "text": "Model Comparison", "size": 3},
+        {
+          "type": "table",
+          "is_bordered": true,
+          "is_striped": true,
+          "cells": [
+            [
+              {"text": "Model", "is_header": true, "align": "left", "valign": "top"},
+              {"text": "Latency", "is_header": true, "align": "right", "valign": "top"},
+              {"text": "Status", "is_header": true, "align": "center", "valign": "top"}
+            ],
+            [
+              {"text": {"type": "bold", "text": "Fast"}, "align": "left", "valign": "top"},
+              {"text": "120 ms", "align": "right", "valign": "top"},
+              {"text": "Ready", "align": "center", "valign": "top"}
+            ]
+          ]
+        }
+      ]
+    }
+  }'
+```
+
+Key Bot API 10.1 `InputRichMessage` details & limits:
+- `rich_message` must set exactly one of `blocks` (`InputRichBlock[]`), `markdown` (Rich Markdown string), or `html` (Rich HTML string).
+- `RichBlockTableCell` fields: `text` (`RichText`, optional — omitted means invisible), `is_header` (`true`, optional), `align` (`"left" | "center" | "right"`, required), `valign` (`"top" | "middle" | "bottom"`, required), optional `colspan`/`rowspan`.
+- `InputRichBlockTable` fields: `type: "table"`, `cells`, optional `is_bordered`, `is_striped`, `is_compact`, `caption`.
+- Other block types: `paragraph`, `heading` (`size`: 1–6), `pre` (`text`, optional `language`), `list` (`items`: `{blocks, has_checkbox?, is_checked?, value?, type?}`), `blockquote` (`blocks`, optional `credit`), `expandable_blockquote`, `divider`, `mathematical_expression` (`expression`), `details` (`summary`, `blocks`, optional `is_open`), `footer`.
+- Limits: up to **32,768 UTF-8 characters**, **500 blocks** (counting nested blocks, list items, table rows, quotes, details), **16 nesting levels**, **20 columns** per table, and **50 media attachments**.
 
 ### Post to a channel
 ```bash

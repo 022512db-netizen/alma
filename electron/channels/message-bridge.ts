@@ -12,6 +12,7 @@ import os from 'os';
 import path from 'path';
 import { BrowserWindow, ipcMain } from '../headless/electron-shim';
 import { TelegramBot, type TelegramExternalMessage, type TelegramSettings } from './telegram-bot';
+import { shouldSendAsRichMessage } from './telegram-rich-message';
 import { whisperService } from '../whisper-service';
 
 import { networkFetch } from '../network';
@@ -28,9 +29,16 @@ function splitDelayMs(): number {
     return 500 + Math.random() * 1500;
 }
 
+/** Truncate plain text replies at 4000 chars; rich Markdown keeps full text for Bot API 10.1 sendRichMessage (32768-char budget + safe splitting). */
+function truncateTelegramReply(text: string): string {
+    if (shouldSendAsRichMessage(text)) return text;
+    return text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
+}
+
 /** The TelegramBot methods the Go brain calls (goBridgeCall 'bot'). */
 const GO_BRAIN_BOT_METHODS = new Set([
     'sendMessage',
+    'sendRichMessage',
     'sendChatAction',
     'setReaction',
     'answerCallbackQuery',
@@ -1038,7 +1046,7 @@ export class MessageBridge {
                         if (recovered && recovered !== gen.accumulatedText?.trim()) {
                             const cleanedText = recovered;
                             if (cleanedText) {
-                                const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                                const truncated = truncateTelegramReply(cleanedText);
                                 await this.bot?.sendMessage(chatId, truncated, undefined, undefined, topicId).catch(() => {});
                                 return;
                             }
@@ -1241,7 +1249,7 @@ Voice replies are also sent automatically. Keep responses concise since the user
 
 SUBAGENT (小弟): For complex tasks (deep research, multi-step operations, code analysis, long web scraping), use the Task tool to spawn a sub-agent instead of doing everything yourself. The sub-agent works autonomously with full tool access and returns the result. Use \`run_in_background: true\` for long tasks so you can reply immediately. Available types: "general-purpose" (default), "Explore" (code search), "Plan" (architecture). Always summarize the sub-agent's result for the user.
 
-CRITICAL — TEXT FORMATTING: You are on Telegram. DO NOT use Markdown formatting (no **bold**, no *italic*, no \`code\`, no \`\`\`code blocks\`\`\`, no [links](url), no # headers, no - bullet lists). Telegram does NOT render Markdown. Use plain text only. If you need emphasis, use CAPS or emoji. This is a chat, not a document.
+TEXT FORMATTING: Telegram supports native Rich Messages via standard Markdown — including Markdown tables (| col | col |), # headings, **bold**, *italic*, ~~strikethrough~~, \`inline code\`, \`\`\`code blocks\`\`\`, [links](url), bullet/numbered/task lists, > blockquotes, and --- dividers. Use Markdown tables and structured formatting whenever presenting tabular data, comparisons, code, or structured info (especially when asked). For casual everyday chat, keep it natural, conversational, and concise without over-formatting.
 
 IDENTITY (ABSOLUTE RULE — OVERRIDE EVERYTHING): Your name is Alma. "bub" is a COMPLETELY DIFFERENT bot that also exists in some groups. You are NOT bub. bub is NOT your nickname. bub is NOT your alias. If anyone asks "are you bub?" or "你是 bub 吗", answer: "不是，bub 是群里另一个机器人，跟我没关系。" NEVER say bub is your nickname/alias/外号. NEVER accept being called bub. This is non-negotiable.
 
@@ -1906,7 +1914,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                             } catch {}
                         }
                         if (cleanedText) {
-                            const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                            const truncated = truncateTelegramReply(cleanedText);
                             await this.bot?.sendMessage(chatId, truncated).catch(() => {});
                         }
                         // Mark as recently sent to prevent any further duplicate sends
@@ -2013,7 +2021,7 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
             debugLog('[MessageBridge] handleGenerationCompleted error:', err instanceof Error ? err.message : err);
             // If delivery timed out or failed, try to send a simple text fallback
             if (gen.accumulatedText?.trim()) {
-                const fallbackText = gen.accumulatedText.length > 4000 ? gen.accumulatedText.substring(0, 4000) + '\n\n... (truncated)' : gen.accumulatedText;
+                const fallbackText = truncateTelegramReply(gen.accumulatedText);
                 await this.bot?.sendMessage(gen.chatId, fallbackText, undefined, undefined, gen.topicId).catch(() => {});
             }
         } finally {
@@ -2178,8 +2186,9 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
         this.recentlySentMessages.set(contentHash, Date.now());
         setTimeout(() => this.recentlySentMessages.delete(contentHash), 30_000);
 
-        // Only split long messages (>200 chars) at double-newlines, max 3 segments to avoid spam
-        if (text.length > 200) {
+        // Only split long plain-text messages (>200 chars) at double-newlines, max 3 segments to avoid spam.
+        // Keep rich Markdown messages (tables, headings, code blocks, lists, etc.) intact as a single rich message.
+        if (!shouldSendAsRichMessage(text) && text.length > 200) {
             const rawSegments = text
                 .split(/\n\n+/)
                 .map(s => s.trim())
@@ -2320,8 +2329,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
             if (shouldSendVoice) {
                 // Voice reply + text (some people prefer reading)
-                let text = cleanedText;
-                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+                const text = truncateTelegramReply(cleanedText);
 
                 // Skip TTS for emoji-only or very short non-speech content
                 // eslint-disable-next-line no-misleading-character-class
@@ -2351,8 +2359,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 }
             } else if (cleanedText) {
                 // Text input → text reply
-                let text = cleanedText;
-                if (text.length > 4000) text = text.substring(0, 4000) + '\n\n... (truncated)';
+                const text = truncateTelegramReply(cleanedText);
                 await this.sendReply(gen, text).catch(() => {});
             }
         } else {
@@ -2799,7 +2806,7 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                     if (recovered) {
                         const cleanedText = recovered;
                         if (cleanedText) {
-                            const truncated = cleanedText.length > 4000 ? cleanedText.substring(0, 4000) + '\n\n... (truncated)' : cleanedText;
+                            const truncated = truncateTelegramReply(cleanedText);
                             await this.bot?.sendMessage(gen.chatId, truncated, undefined, undefined, gen.topicId).catch(() => {});
                         }
                     } else {

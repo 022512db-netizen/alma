@@ -9862,6 +9862,22 @@ Without --squad: the squad for this folder, or the only one.`;
             console.error('  Note: The user must have /start-ed the bot first.');
             process.exit(1);
         }
+        // Try routing through Alma server first so Bot API 10.1 Rich Messages
+        // (tables, Markdown formatting, fallback) and chat logs work identically.
+        try {
+            const resp = await fetch(`${BASE_URL}/api/chat/${encodeURIComponent(userId)}/send-text`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: message, platform: 'telegram' }),
+            });
+            const viaServer = await resp.json().catch(() => null);
+            if (resp.ok && viaServer?.ok) {
+                console.log(`✅ DM sent to user ${userId}`);
+                return;
+            }
+        } catch {
+            // Fall through to direct Bot API call if Alma server is unreachable
+        }
         const settings = await api('GET', '/api/settings');
         const botToken = settings?.telegram?.botToken;
         if (!botToken) {

@@ -64,8 +64,13 @@ func source(chatID int64) string {
 	return "telegram"
 }
 
-// truncate is `t.length > 4000 ? t.substring(0, 4000) + '\n\n... (truncated)' : t`.
+// truncate is `t.length > 4000 ? t.substring(0, 4000) + '\n\n... (truncated)' : t`
+// for plain text; rich Markdown messages keep their full text so sendRichMessage
+// can use Bot API 10.1's 32768-character budget (and split cleanly if needed).
 func truncate(t string) string {
+	if shouldSendAsRichMessage(t) {
+		return t
+	}
 	if htmlmd.UTF16Len(t) > 4000 {
 		p, _ := htmlmd.UTF16Prefix(t, 4000)
 		return p + "\n\n... (truncated)"

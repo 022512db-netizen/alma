@@ -12,7 +12,8 @@ import * as path from 'path';
 import * as os from 'os';
 // go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
 import { telegramFetch as networkFetch, goTelegramEnabled, postGoTelegramBrain, startGoPoll, stopGoPoll } from './telegram-wire';
-import { withRichText } from './telegram-rich-text';
+import { richMessageText, withRichText } from './telegram-rich-text';
+import { markdownToRichMessages, shouldSendAsRichMessage, type InputRichMessage } from './telegram-rich-message';
 import { databaseService } from '../database-sqlite';
 import { getAIModelByProviderId } from '../ai-model';
 
@@ -1290,31 +1291,178 @@ export class TelegramBot {
         return codePoints.slice(0, maxChars).join('');
     }
 
+    private splitTelegramPlainText(text: string, maxChars: number = 4096): string[] {
+        const cps = Array.from(String(text));
+        if (cps.length <= maxChars) return [String(text)];
+        const out: string[] = [];
+        let offset = 0;
+        while (offset < cps.length) {
+            if (cps.length - offset <= maxChars) {
+                out.push(cps.slice(offset).join(''));
+                break;
+            }
+            let lastNL = -1;
+            for (let k = Math.floor(maxChars / 2); k < maxChars; k++) {
+                if (cps[offset + k] === '\n') lastNL = k;
+            }
+            if (lastNL > 0) {
+                out.push(cps.slice(offset, offset + lastNL).join(''));
+                offset += lastNL + 1;
+            } else {
+                out.push(cps.slice(offset, offset + maxChars).join(''));
+                offset += maxChars;
+            }
+        }
+        return out;
+    }
+
+    private recordSentText(chatId: number, text: string, messageId: number): void {
+        // Track bot replies in appropriate log
+        if (chatId < 0) {
+            // Group chat — track in group history for context-aware detection
+            this.addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, messageId);
+        } else {
+            // Private chat — only log to chat log, NOT group history
+            this.appendToChatLog(chatId, 'Alma', text.substring(0, 500), true, Date.now(), messageId).catch(() => {});
+        }
+        if (this.goLedger) {
+            this.ledgerWrite('replied', { chatId });
+        } else {
+            this.lastBotReplyTime.set(chatId, Date.now());
+            this.saveState();
+        }
+    }
+
+    /**
+     * Send a Bot API 10.1 Rich Message (`sendRichMessage`).
+     * Logs the readable plain text (`logText` or extracted via `richMessageText`)
+     * to group history / chat log so history stays human-readable.
+     */
+    async sendRichMessage(
+        chatId: number,
+        richMessage: InputRichMessage,
+        replyToMessageId?: number,
+        messageThreadId?: number,
+        replyMarkup?: Record<string, unknown>,
+        logText?: string
+    ): Promise<number | null> {
+        const body: Record<string, unknown> = { chat_id: chatId, rich_message: richMessage };
+        if (replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
+        const topicId = messageThreadId || this.activeTopicId.get(chatId);
+        if (topicId) body.message_thread_id = topicId;
+        if (replyMarkup) body.reply_markup = replyMarkup;
+
+        const result: TelegramSendResult = await this.apiCall('sendRichMessage', body);
+        if (result?.ok && result.result) {
+            const readable = logText ?? richMessageText(richMessage);
+            this.recordSentText(chatId, readable, result.result.message_id);
+            return result.result.message_id;
+        }
+        return null;
+    }
+
+    private async sendRichChunks(
+        chatId: number,
+        richMsgs: InputRichMessage[],
+        replyToMessageId?: number,
+        topicId?: number,
+        replyMarkup?: Record<string, unknown>
+    ): Promise<{ sentAny: boolean; lastMessageId: number | null }> {
+        let lastMessageId: number | null = null;
+        let sentAny = false;
+        for (let i = 0; i < richMsgs.length; i++) {
+            const rm = richMsgs[i];
+            const body: Record<string, unknown> = { chat_id: chatId, rich_message: rm };
+            if (i === 0 && replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
+            if (topicId) body.message_thread_id = topicId;
+            if (i === richMsgs.length - 1 && replyMarkup) body.reply_markup = replyMarkup;
+
+            let result: TelegramSendResult | null = null;
+            let errReason = '';
+            try {
+                result = await this.apiCall('sendRichMessage', body);
+            } catch (err) {
+                errReason = err instanceof Error ? err.message : String(err);
+            }
+
+            if (result?.ok && result.result) {
+                lastMessageId = result.result.message_id;
+                sentAny = true;
+                continue;
+            }
+
+            const reason = errReason || result?.description || 'unknown error';
+            console.warn(`[TelegramBot] sendRichMessage failed for chat ${chatId} (${reason}), falling back to sendMessage`);
+            if (!sentAny) {
+                return { sentAny: false, lastMessageId: null };
+            }
+
+            // Earlier chunks already went out; deliver this remaining chunk as plain text so nothing is lost.
+            const plain = richMessageText(rm);
+            if (!plain) continue;
+            for (const part of this.splitTelegramPlainText(plain, 4096)) {
+                const fb: Record<string, unknown> = { chat_id: chatId, text: part };
+                if (topicId) fb.message_thread_id = topicId;
+                if (i === richMsgs.length - 1 && replyMarkup) fb.reply_markup = replyMarkup;
+                try {
+                    const fbRes: TelegramSendResult = await this.apiCall('sendMessage', fb);
+                    if (fbRes?.ok && fbRes.result) lastMessageId = fbRes.result.message_id;
+                } catch {
+                    // best effort for trailing chunk
+                }
+            }
+        }
+        return { sentAny, lastMessageId };
+    }
+
     async sendMessage(chatId: number, text: string, parseMode?: string, replyToMessageId?: number, messageThreadId?: number): Promise<number | null> {
+        // Forum topic support — send to the correct topic thread
+        const topicId = messageThreadId || this.activeTopicId.get(chatId);
+
+        // Bot API 10.1: automatically convert Markdown with rich formatting (tables,
+        // headings, code blocks, lists, quotes, dividers, inline styles) into native
+        // sendRichMessage, falling back cleanly to plain sendMessage on any error.
+        let richFallback = false;
+        if (!parseMode && shouldSendAsRichMessage(text)) {
+            const richMsgs = markdownToRichMessages(text);
+            if (richMsgs.length > 0) {
+                const { sentAny, lastMessageId } = await this.sendRichChunks(chatId, richMsgs, replyToMessageId, topicId);
+                if (sentAny && lastMessageId !== null) {
+                    this.recordSentText(chatId, text, lastMessageId);
+                    return lastMessageId;
+                }
+                richFallback = true;
+            }
+        }
+
+        if (richFallback) {
+            const parts = this.splitTelegramPlainText(text, 4096);
+            if (parts.length > 1) {
+                let lastMsgId: number | null = null;
+                for (let idx = 0; idx < parts.length; idx++) {
+                    const body: Record<string, unknown> = { chat_id: chatId, text: parts[idx] };
+                    if (idx === 0 && replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
+                    if (topicId) body.message_thread_id = topicId;
+                    const res: TelegramSendResult = await this.apiCall('sendMessage', body);
+                    if (res?.ok && res.result) lastMsgId = res.result.message_id;
+                }
+                if (lastMsgId !== null) {
+                    this.recordSentText(chatId, text, lastMsgId);
+                    return lastMsgId;
+                }
+                return null;
+            }
+        }
+
         const preparedText = this.truncateTelegramText(text);
         const body: Record<string, unknown> = { chat_id: chatId, text: preparedText };
         if (parseMode) body.parse_mode = parseMode;
         if (replyToMessageId) body.reply_parameters = { message_id: replyToMessageId };
-        // Forum topic support — send to the correct topic thread
-        const topicId = messageThreadId || this.activeTopicId.get(chatId);
         if (topicId) body.message_thread_id = topicId;
 
         const result: TelegramSendResult = await this.apiCall('sendMessage', body);
         if (result.ok && result.result) {
-            // Track bot replies in appropriate log
-            if (chatId < 0) {
-                // Group chat — track in group history for context-aware detection
-                this.addToGroupHistory(chatId, 'Alma', preparedText.substring(0, 200), true, undefined, true, undefined, result.result.message_id);
-            } else {
-                // Private chat — only log to chat log, NOT group history
-                this.appendToChatLog(chatId, 'Alma', preparedText.substring(0, 500), true, Date.now(), result.result.message_id).catch(() => {});
-            }
-            if (this.goLedger) {
-                this.ledgerWrite('replied', { chatId });
-            } else {
-                this.lastBotReplyTime.set(chatId, Date.now());
-                this.saveState();
-            }
+            this.recordSentText(chatId, preparedText, result.result.message_id);
             return result.result.message_id;
         }
 
@@ -1337,14 +1485,26 @@ export class TelegramBot {
         inlineKeyboard: Array<Array<{ text: string; callback_data: string }>>,
         parseMode?: string
     ): Promise<number | null> {
+        const topicId = this.activeTopicId.get(chatId);
+        const replyMarkup = { inline_keyboard: inlineKeyboard };
+
+        if (!parseMode && shouldSendAsRichMessage(text)) {
+            const richMsgs = markdownToRichMessages(text);
+            if (richMsgs.length === 1) {
+                const { sentAny, lastMessageId } = await this.sendRichChunks(chatId, richMsgs, undefined, topicId, replyMarkup);
+                if (sentAny && lastMessageId !== null) {
+                    return lastMessageId;
+                }
+            }
+        }
+
         const preparedText = this.truncateTelegramText(text);
         const body: Record<string, unknown> = {
             chat_id: chatId,
             text: preparedText,
-            reply_markup: { inline_keyboard: inlineKeyboard },
+            reply_markup: replyMarkup,
         };
         if (parseMode) body.parse_mode = parseMode;
-        const topicId = this.activeTopicId.get(chatId);
         if (topicId) body.message_thread_id = topicId;
 
         const result: TelegramSendResult = await this.apiCall('sendMessage', body);

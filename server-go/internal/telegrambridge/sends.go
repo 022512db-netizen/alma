@@ -97,6 +97,97 @@ func (b *Bot) sendGo(method string, body *jsonx.Object) (v any, deferred bool, e
 	return v, false, err
 }
 
+// splitTelegramPlainText splits text into chunks of at most maxRunes Unicode
+// code points, preferring newline boundaries when possible.
+func splitTelegramPlainText(text string, maxRunes int) []string {
+	if maxRunes <= 0 {
+		maxRunes = 4096
+	}
+	return splitRunes(text, maxRunes)
+}
+
+func (b *Bot) recordSentText(chat float64, text string, mid any) {
+	l := b.s.ledger()
+	if l == nil {
+		return
+	}
+	if chat < 0 {
+		// addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, mid)
+		short := sub16(text, 200)
+		in := obj("from", "Alma", "text", short, "isBot", true)
+		if mid != nil {
+			in.Set("messageId", mid)
+		}
+		l.add(int64(chat), in)
+		if b.groups != nil {
+			b.groups.added(int64(chat), "Alma", short, true, nil, true, nil, float64(nowMS()), mid)
+		}
+	} else {
+		line := obj("chatId", chat, "from", "Alma", "text", sub16(text, 500), "isBot", true, "timestamp", float64(nowMS()))
+		if mid != nil {
+			line.Set("messageId", mid)
+		}
+		b.s.chatLog(line)
+	}
+	l.replied(int64(chat))
+}
+
+func (b *Bot) sendRichChunks(chat float64, richMsgs []*jsonx.Object, replyTo, tid, replyMarkup any) (lastMid any, deferred bool, sentAny bool) {
+	for i, rm := range richMsgs {
+		body := obj("chat_id", chat, "rich_message", rm)
+		if i == 0 && argTruthy(replyTo) {
+			body.Set("reply_parameters", obj("message_id", replyTo))
+		}
+		if argTruthy(tid) {
+			body.Set("message_thread_id", tid)
+		}
+		if i == len(richMsgs)-1 && replyMarkup != nil {
+			body.Set("reply_markup", replyMarkup)
+		}
+		v, def, err := b.sendGo("sendRichMessage", body)
+		if def {
+			if !sentAny {
+				return nil, true, false
+			}
+			return lastMid, false, true
+		}
+		if err == nil && jsTruthy(get(v, "ok")) && jsTruthy(get(v, "result")) {
+			lastMid = get(v, "result", "message_id")
+			sentAny = true
+			continue
+		}
+		reason := "unknown error"
+		if err != nil {
+			reason = err.Error()
+		} else if desc := str(get(v, "description")); desc != "" {
+			reason = desc
+		}
+		b.s.cfg.Logf("[TelegramBot] sendRichMessage failed for chat %v (%s), falling back to sendMessage", chat, reason)
+		if !sentAny {
+			return nil, false, false
+		}
+		// Earlier chunks already went out; deliver this remaining chunk as plain text so nothing is lost.
+		plain := richMessageText(rm)
+		if plain == "" {
+			continue
+		}
+		for _, part := range splitTelegramPlainText(plain, 4096) {
+			fb := obj("chat_id", chat, "text", part)
+			if argTruthy(tid) {
+				fb.Set("message_thread_id", tid)
+			}
+			if i == len(richMsgs)-1 && replyMarkup != nil {
+				fb.Set("reply_markup", replyMarkup)
+			}
+			fv, _, ferr := b.sendGo("sendMessage", fb)
+			if ferr == nil && jsTruthy(get(fv, "ok")) && jsTruthy(get(fv, "result")) {
+				lastMid = get(fv, "result", "message_id")
+			}
+		}
+	}
+	return lastMid, false, sentAny
+}
+
 // goBotCall answers botCall(method, args...) from Go; handled is false
 // when Node's bot is to answer it.
 func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, err error) {
@@ -125,6 +216,43 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		return b.groups.topic(int64(chat)), true
 	}
 	switch method {
+	case "sendRichMessage": // (chatId, richMessage, replyToMessageId, messageThreadId, replyMarkup, logText)
+		richMsg, isObj := jsonx.AsObject(arg(1))
+		l := b.s.ledger()
+		if !chatOK || chat == 0 || !isObj || l == nil || (chat > 0 && !chatLogInGo()) || (chat < 0 && b.groups == nil) {
+			return nil, false, nil
+		}
+		tid, ok := topic(arg(3))
+		if !ok {
+			return nil, false, nil
+		}
+		body := obj("chat_id", chat, "rich_message", richMsg)
+		if r := arg(2); argTruthy(r) {
+			body.Set("reply_parameters", obj("message_id", r))
+		}
+		if argTruthy(tid) {
+			body.Set("message_thread_id", tid)
+		}
+		if rm := arg(4); rm != nil {
+			body.Set("reply_markup", rm)
+		}
+		v, deferred, err := b.sendGo("sendRichMessage", body)
+		if deferred {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		if jsTruthy(get(v, "ok")) && jsTruthy(get(v, "result")) {
+			mid := get(v, "result", "message_id")
+			logText := str(arg(5))
+			if logText == "" {
+				logText = richMessageText(richMsg)
+			}
+			b.recordSentText(chat, logText, mid)
+			return mid, true, nil
+		}
+		return nil, true, nil
 	case "sendMessage": // (chatId, text, parseMode, replyToMessageId, messageThreadId)
 		text, isStr := arg(1).(string)
 		l := b.s.ledger()
@@ -136,13 +264,71 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 			return nil, false, nil
 		}
 		parseMode := arg(2)
+		replyTo := arg(3)
+
+		// Bot API 10.1: automatically convert Markdown with rich formatting (tables,
+		// headings, code blocks, lists, quotes, dividers, inline styles) into native
+		// sendRichMessage, falling back cleanly to plain sendMessage on any error.
+		richFallback := false
+		if !argTruthy(parseMode) && shouldSendAsRichMessage(text) {
+			richMsgs := markdownToRichMessages(text)
+			if len(richMsgs) > 0 {
+				mid, deferred, sentAny := b.sendRichChunks(chat, richMsgs, replyTo, tid, nil)
+				if deferred {
+					return nil, false, nil
+				}
+				if sentAny {
+					b.recordSentText(chat, text, mid)
+					return mid, true, nil
+				}
+				richFallback = true
+			}
+		}
+
+		if richFallback {
+			parts := splitTelegramPlainText(text, 4096)
+			if len(parts) > 1 {
+				var lastMid any
+				for idx, part := range parts {
+					body := obj("chat_id", chat, "text", part)
+					if idx == 0 && argTruthy(replyTo) {
+						body.Set("reply_parameters", obj("message_id", replyTo))
+					}
+					if argTruthy(tid) {
+						body.Set("message_thread_id", tid)
+					}
+					v, deferred, err := b.sendGo("sendMessage", body)
+					if deferred {
+						if idx == 0 {
+							return nil, false, nil
+						}
+						break
+					}
+					if err != nil {
+						if lastMid != nil {
+							break
+						}
+						return nil, true, err
+					}
+					if jsTruthy(get(v, "ok")) && jsTruthy(get(v, "result")) {
+						lastMid = get(v, "result", "message_id")
+					}
+				}
+				if lastMid != nil {
+					b.recordSentText(chat, text, lastMid)
+					return lastMid, true, nil
+				}
+				return nil, true, nil
+			}
+		}
+
 		prepared := truncateTelegramText(text)
 		body := obj("chat_id", chat, "text", prepared)
 		if argTruthy(parseMode) {
 			body.Set("parse_mode", parseMode)
 		}
-		if r := arg(3); argTruthy(r) {
-			body.Set("reply_parameters", obj("message_id", r))
+		if argTruthy(replyTo) {
+			body.Set("reply_parameters", obj("message_id", replyTo))
 		}
 		if argTruthy(tid) {
 			body.Set("message_thread_id", tid)
@@ -173,23 +359,7 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 			return nil, true, nil
 		}
 		mid := get(v, "result", "message_id")
-		if chat < 0 {
-			// addToGroupHistory(chatId, 'Alma', text.substring(0, 200), true, undefined, true, undefined, mid)
-			short := sub16(prepared, 200)
-			in := obj("from", "Alma", "text", short, "isBot", true)
-			if mid != nil {
-				in.Set("messageId", mid)
-			}
-			l.add(int64(chat), in)
-			b.groups.added(int64(chat), "Alma", short, true, nil, true, nil, float64(nowMS()), mid)
-		} else {
-			line := obj("chatId", chat, "from", "Alma", "text", sub16(prepared, 500), "isBot", true, "timestamp", float64(nowMS()))
-			if mid != nil {
-				line.Set("messageId", mid)
-			}
-			b.s.chatLog(line)
-		}
-		l.replied(int64(chat))
+		b.recordSentText(chat, prepared, mid)
 		return mid, true, nil
 	case "sendMessageWithInlineKeyboard": // (chatId, text, inlineKeyboard, parseMode)
 		text, isStr := arg(1).(string)
@@ -197,7 +367,20 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		if !chatOK || !isStr || !ok {
 			return nil, false, nil
 		}
-		body := obj("chat_id", chat, "text", truncateTelegramText(text), "reply_markup", setDef(obj(), "inline_keyboard", arg(2)))
+		replyMarkup := setDef(obj(), "inline_keyboard", arg(2))
+		if !argTruthy(arg(3)) && shouldSendAsRichMessage(text) {
+			richMsgs := markdownToRichMessages(text)
+			if len(richMsgs) == 1 {
+				mid, deferred, sentAny := b.sendRichChunks(chat, richMsgs, nil, tid, replyMarkup)
+				if deferred {
+					return nil, false, nil
+				}
+				if sentAny {
+					return mid, true, nil
+				}
+			}
+		}
+		body := obj("chat_id", chat, "text", truncateTelegramText(text), "reply_markup", replyMarkup)
 		if argTruthy(arg(3)) {
 			body.Set("parse_mode", arg(3))
 		}
