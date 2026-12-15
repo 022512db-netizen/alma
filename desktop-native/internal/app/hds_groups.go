@@ -487,17 +487,7 @@ func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsS
 			space = w.Title()
 		}
 		active := cv.RowID() == activeTab
-		row := a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, &hdsRowFold{hideMark: true})
-		if dim {
-			op := float32(.55)
-			if active || row.Hovered() {
-				op = 1
-			}
-			if op = fadeValue(row, hdsDimKey{}, op, 150*time.Millisecond); op < 1 {
-				row.Opacity(op)
-			}
-		}
-		return row
+		return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, &hdsRowFold{hideMark: true}, dim)
 	}
 	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(hdsItem())
 	if trackRowAt && len(units) > 0 {
@@ -559,7 +549,7 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 					topReach = above
 				}
 				last := i == len(list)-1
-				el := ui.Column(c.Key("row:" + id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
+				el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
 				if trackRowAt {
 					if r := el.LayoutBounds(); r.H > 0 {
 						s.rowAt[id] = r.Y

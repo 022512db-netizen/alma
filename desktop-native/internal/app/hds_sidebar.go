@@ -1775,10 +1775,10 @@ type hdsRowFold struct {
 
 // hdsRow is ConversationRow.
 func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64) ui.Element {
-	return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, nil)
+	return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, nil, false)
 }
 
-func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold) ui.Element {
+func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold, dim bool) ui.Element {
 	s := &a.hds
 	task := herdr.LatestTask(cv.Pane, cv.Title)
 	// A search found it by what it said: the words around the match stand
@@ -1862,6 +1862,24 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if a.hds.deleting[cv.Pane.ID] {
 		b.Opacity(.45).Disabled(true)
 	}
+	// Dimmed rows (Working section) fade each non-overlapping child instead of
+	// putting Opacity on the whole row button: a multi-child Opacity allocates
+	// an offscreen groupLayer per row and takes hdsWorking out of repaintParts,
+	// forcing a full-window repaint + N offscreen Metal passes every frame.
+	dimOp := float32(1)
+	if dim && !a.hds.deleting[cv.Pane.ID] {
+		target := float32(.55)
+		if active || b.Hovered() {
+			target = 1
+		}
+		dimOp = fadeValue(b, hdsDimKey{}, target, 150*time.Millisecond)
+	}
+	dimEl := func(el ui.Element) ui.Element {
+		if dimOp < 1 && el != (ui.Element{}) {
+			el.Opacity(dimOp)
+		}
+		return el
+	}
 	// ⌘1–9 (ux3_jump.go): the row's place in the list as drawn, its
 	// number shown in the status's place while ⌘ alone is held.
 	jump := 0
@@ -1877,12 +1895,12 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	actClicked := false // hds_rowactions.go: a hover button, not the row
 	b.Children(func() {
 		if active && !retroActive {
-			ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
-				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}})
+			dimEl(ui.Box(c.Key("hl")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(mgRowRadius).Background(mgNavHl(p)).PassThrough().
+				Transition(ui.ElementTransition{Animation: &hdsSpring, Match: hdsRowMatch{}}))
 		}
 		var lit *sbLit // the torch lights the row's icons with its title
 		if fold != nil && fold.onClick != nil && !fold.trailing {
-			cb := ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
+			cb := dimEl(ui.ButtonBase(c.Key("row-fold")).Size(13, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip))
 			if twoLine {
 				cb.Margin(2.5, 0, 0, 0)
 			}
@@ -1904,7 +1922,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		}
 		var m ui.Element
 		if fold == nil || !fold.hideMark {
-			m = hdsAgentMark(c, p, agent, true, !active)
+			m = dimEl(hdsAgentMark(c, p, agent, true, !active))
 			if twoLine {
 				m.Margin(4.5, 0, 0, 0)
 			}
@@ -1916,13 +1934,13 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			// spinner rows a time's width of nothing).
 			var t, bell ui.Element
 			title := func() {
-				t = a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+				t = dimEl(a.hdsTitleFont(ui.Text(c, cv.Title), cv.Title).FontSize(textSm).LineHeight(lhSm).TextAlign(ui.Start).MaxLines(1).Ellipsis("…"))
 			}
 			if muted {
 				ui.Row(c.Key("title-line")).Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					title()
 					t.Shrink(1).MinWidth(0)
-					bell = ui.Icon(c.Key("mute"), hdsIBellOff).Size(11, 11).Shrink(0).TextColor(p.Foreground.Alpha(0.3)).Label(i18n.T("herdr.sidebar.mutedMark", "Muted"))
+					bell = dimEl(ui.Icon(c.Key("mute"), hdsIBellOff).Size(11, 11).Shrink(0).TextColor(p.Foreground.Alpha(0.3)).Label(i18n.T("herdr.sidebar.mutedMark", "Muted")))
 				})
 			} else {
 				title()
@@ -1946,12 +1964,12 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				lit.lightAll(sbInk{m, hdsAgentMarkInk(p)}, sbInk{bell, p.Foreground.Alpha(0.3)})                // a lit row's mark is the grey one (muted: !active)
 			}
 			if snip.text != "" {
-				hdsSnippetText(c, p, snip)
+				dimEl(hdsSnippetText(c, p, snip))
 			} else if task != "" {
-				ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+				dimEl(ui.Text(c, task).FontSize(11.5).LineHeight(15.0 / 11.5).TextColor(p.Foreground.Alpha(0.45)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…"))
 			}
 			if inSplit {
-				hdsSplitPartnerLine(c, p, partners, partnerColumn)
+				hdsSplitPartnerLine(c, p, partners, partnerColumn, dimOp)
 			}
 		})
 		// On a two-line row the trailing marks sit on the title's line: a
@@ -1965,30 +1983,30 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		}
 		pr, _, hasPR := a.hdsPRFor(sel, cv.Tab.ID)
 		if l, ok := a.hdsLandedFor(sel, cv); ok && hdsLandedShown(l, hasPR) {
-			line(ui.Row(c.Key("landed-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+			dimEl(line(ui.Row(c.Key("landed-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				hdsLandedMark(c, p, l)
 			})
 		}
 		if hasPR {
-			line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+			dimEl(line(ui.Row(c.Key("pr-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				hdsPRBadge(c, p, pr)
 			})
 		}
 		if sel.Host != nil && cv.Pane.ID != "" {
 			if _, ok := a.hdOgFor(sel.Host.ID, cv.Pane.ID); ok {
-				line(ui.Row(c.Key("og-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+				dimEl(line(ui.Row(c.Key("og-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 					a.hdsOngoingMark(c, p, sel.Host.ID, cv.Pane.ID) // hd_ongoing.go
 				})
 			}
 		}
 		if !active && sel.Host != nil && cv.Pane.ID != "" && a.hdcSt().hasDraft(sel.Host.ID+":"+cv.Pane.ID) {
-			line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft"))).Children(func() {
+			dimEl(line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft")))).Children(func() {
 				ink := p.MutedForeground.Alpha(0.7)
 				lit.lightAll(sbInk{ui.Icon(c, icPencil).Size(12, 12).Shrink(0).TextColor(ink).Label(i18n.T("sidebar.draft", "Unsent draft")), ink})
 			})
 		}
 		if a.hdsShowPermButton() && herdr.PaneCanSetPermission(cv.Pane) && sel.Host != nil {
-			line(ui.Row(c.Key("perm-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+			dimEl(line(ui.Row(c.Key("perm-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				if a.hdsPermRowMark(c, p, sel, cv, lit) {
 					actClicked = true
 				}
@@ -1998,7 +2016,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			s.permPopID = ""
 		}
 		if fold != nil && fold.trailing {
-			line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center)).Children(func() {
+			dimEl(line(ui.Row(c.Key("parent-fold-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
 				showCount := !fold.open && fold.count > 0
 				cb := ui.ButtonBase(c.Key("parent-fold")).Height(18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(fold.tip).Tooltip(fold.tip)
 				if showCount {
@@ -2045,7 +2063,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			acc = string(status)
 		}
 		if a.hdsRowActsShown(sel, cv, hov, inSplit, acc) {
-			line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW)).Children(func() {
+			dimEl(line(ui.Row(c.Key("acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW))).Children(func() {
 				if a.hdsRowActions(c, p, sel, cv) { // hds_rowactions.go
 					actClicked = true
 				}
@@ -2054,20 +2072,25 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		}
 		box := ui.Row(c.Key("acc-" + acc)).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(a.hds.accW).Transition(hdsPop(.8))
 		line(box)
+		boxOp := dimOp
 		if inSplit {
 			// Hovered, the row's end offers Ungroup in the accessory's place.
 			op := float32(1)
 			if hov {
 				op = 0
 			}
-			if op = fadeValue(box, hdsUngroupKey{}, op, rowDuration); op < 1 {
-				box.Opacity(op)
-			}
+			boxOp *= fadeValue(box, hdsUngroupKey{}, op, rowDuration)
 			line(ui.Row(c.Key("ungroup")).Absolute().Right(4.875).Top(0)).AlignItems(ui.Center).Children(func() {
 				if a.hdsSplitUngroup(c, p, splitID, hov) {
 					s.dragged = time.Now() // the row under it does not open
 				}
 			})
+		}
+		// For StatusWorking, box holds only the single hdsWorking Draw leaf, so
+		// box.Opacity(boxOp) multiplies p.opacity directly without creating a
+		// groupLayer and keeps hdsWorking inside repaintParts.
+		if boxOp < 1 {
+			box.Opacity(boxOp)
 		}
 		box.Children(func() {
 			switch acc {

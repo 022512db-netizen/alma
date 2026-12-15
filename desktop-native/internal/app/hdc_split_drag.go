@@ -213,12 +213,12 @@ func (a *App) hdsSplitTitle(id string) string {
 }
 
 // hdsSplitPartnerLine is cvSplitPartnerLine under a herdr row.
-func hdsSplitPartnerLine(c *ui.Context, p *theme.Palette, title string, column bool) {
+func hdsSplitPartnerLine(c *ui.Context, p *theme.Palette, title string, column bool, dimOp float32) {
 	icon := cvsiColumns2
 	if column {
 		icon = cvsiRows2
 	}
-	fg := p.MutedForeground.Alpha(0.6)
+	fg := p.MutedForeground.Alpha(0.6 * dimOp)
 	ui.Row(c).Margin(0.8125, 0, 0, 0).Gap(3.25).AlignItems(ui.Center).MinWidth(0).
 		Tooltip(i18n.T("chat.splitPane.pairedWith", "Opens in a split with “{{title}}”", "title", title)).Children(func() {
 		ui.Icon(c, icon).Size(10, 10).Shrink(0).TextColor(fg)

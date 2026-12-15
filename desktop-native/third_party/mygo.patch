@@ -45087,6 +45087,238 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/pointer_menu.go third_par
 +	}
 +	return link, own
 +}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/pose.go third_party/mygo/ui/pose.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/pose.go	2026-11-02 03:31:10
++++ third_party/mygo/ui/pose.go	2026-12-16 06:00:00
+@@ -132,7 +132,8 @@
+ // pose first, and then sets the transforms to the window again from the
+ // outermost elements that moved, once for what is inside them: poses
+ // nested in moving poses would otherwise set those inside again and again.
+-func (rt *engine) repose() {
++func (rt *engine) repose() bool {
++	moved := false
+ 	for _, e := range rt.posed {
+ 		e.reposed = false
+ 		d := e.st.dragRec
+@@ -140,6 +141,7 @@
+ 			rt.showPose(e, r)
+ 			e.reposed = true
+ 			rt.inkStale = true
++			moved = true
+ 		}
+ 	}
+ 	for _, e := range rt.posed {
+@@ -147,6 +149,7 @@
+ 			e.updateWorld()
+ 		}
+ 	}
++	return moved
+ }
+ 
+ // insideReposed reports whether an element around e moved its pose in
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/repaint_untracked_test.go third_party/mygo/ui/repaint_untracked_test.go
+--- /dev/null	2026-12-16 06:00:00
++++ third_party/mygo/ui/repaint_untracked_test.go	2026-12-16 06:00:00
+@@ -0,0 +1,199 @@
++package ui
++
++import (
++	"bytes"
++	"image"
++	"testing"
++	"time"
++)
++
++func cropRectRGBA(img *image.RGBA, r Rect, scale float32) []byte {
++	x0 := max(0, int(r.X*scale))
++	y0 := max(0, int(r.Y*scale))
++	x1 := min(img.Bounds().Dx(), int((r.X+r.W)*scale))
++	y1 := min(img.Bounds().Dy(), int((r.Y+r.H)*scale))
++	var out []byte
++	for y := y0; y < y1; y++ {
++		off := y*img.Stride + x0*4
++		out = append(out, img.Pix[off:off+(x1-x0)*4]...)
++	}
++	return out
++}
++
++// TestRepaintFramePreservesUntrackedBesideTracked guards against repaintFrame
++// clearing rt.untracked before checking rt.repaintParts(). When a tracked Draw
++// callback (in rt.drawn) coexists with an untracked Draw callback inside a
++// groupLayer (Opacity < 1 on a multi-child container), repaintFrame must paint
++// whole so the groupLayer's animation keeps advancing instead of freezing on
++// its stale canvas texture.
++func TestRepaintFramePreservesUntrackedBesideTracked(t *testing.T) {
++	bg := Hex("#18181b")
++	fg := Hex("#f4f4f5")
++	builds := 0
++	trackedPaints := 0
++	untrackedPaints := 0
++
++	view := func(c *Context) {
++		builds++
++		Column(c).Fill().Background(bg).Padding(8).Gap(8).Children(func() {
++			// Tracked Draw directly in main scene -> recorded in rt.drawn.
++			Box(c.Key("tracked")).Size(20, 20).Draw(func(pt *Painter, r Rect) {
++				trackedPaints++
++				a := float32(0.2 + 0.8*float64(pt.Now().UnixMilli()%1000)/1000.0)
++				pt.Fill(r, fg.Alpha(a), 4)
++				pt.AnimationFrameRate(30)
++			})
++			// Multi-child Opacity(0.55) creates a groupLayer -> Draw runs in
++			// canvas scene (cp.s != &rt.scene), setting rt.untracked = true.
++			Row(c.Key("dim-row")).Gap(8).Opacity(0.55).Children(func() {
++				Box(c.Key("label")).Size(40, 20).Background(fg.Alpha(0.3))
++				Box(c.Key("untracked")).Size(20, 20).Label("dim-anim").Draw(func(pt *Painter, r Rect) {
++					untrackedPaints++
++					a := float32(0.2 + 0.8*float64(pt.Now().UnixMilli()%1000)/1000.0)
++					pt.Fill(r, fg.Alpha(a), 4)
++					pt.AnimationFrameRate(30)
++				})
++			})
++		})
++	}
++
++	tt := NewTester(view, 200, 120)
++	tt.SetRefreshRate(60)
++	tt.Frame()
++
++	dimRect, ok := tt.Find("dim-anim")
++	if !ok {
++		t.Fatal("missing dim-anim element")
++	}
++
++	builds0 := builds
++	tracked0 := trackedPaints
++	untracked0 := untrackedPaints
++	pix0 := cropRectRGBA(tt.Image(), dimRect, 1)
++
++	tt.Advance(500 * time.Millisecond)
++
++	if builds != builds0 {
++		t.Fatalf("view rebuilt %d times during repaint-only animation, want 0", builds-builds0)
++	}
++	if trackedPaints <= tracked0+5 {
++		t.Fatalf("tracked Draw ran %d times in 500ms, want > 5", trackedPaints-tracked0)
++	}
++	if untrackedPaints <= untracked0+5 {
++		t.Fatalf("untracked Draw inside groupLayer froze: ran %d times in 500ms, want > 5", untrackedPaints-untracked0)
++	}
++	pix1 := cropRectRGBA(tt.Image(), dimRect, 1)
++	if bytes.Equal(pix0, pix1) {
++		t.Fatal("untracked Draw pixels inside groupLayer did not update across repaint frames")
++	}
++}
++
++// TestRepaintFrameOverlayScrollbarFadesBesideTrackedDraw verifies that an
++// overlay scrollbar (untracked painter) still fades out cleanly when a tracked
++// Draw callback animates in the same window, and that repaintParts resumes once
++// the scrollbar finishes fading.
++func TestRepaintFrameOverlayScrollbarFadesBesideTrackedDraw(t *testing.T) {
++	old := ScrollbarsOnScroll
++	ScrollbarsOnScroll = true
++	defer func() { ScrollbarsOnScroll = old }()
++
++	var sc ScrollState
++	var scID uint64
++	builds := 0
++	view := func(c *Context) {
++		builds++
++		Column(c).Fill().Background(RGB(255, 255, 255)).Children(func() {
++			Box(c.Key("tracked")).Size(16, 16).Draw(func(pt *Painter, r Rect) {
++				a := float32(0.2 + 0.8*float64(pt.Now().UnixMilli()%1000)/1000.0)
++				pt.Fill(r, RGB(0, 0, 0).Alpha(a), 3)
++				pt.AnimationFrameRate(30)
++			})
++			e := Scroll(c.Key("sc")).TrackScroll(&sc).Width(200).Height(200)
++			scID = e.ID()
++			e.Children(func() {
++				for i := range 40 {
++					Box(c.Key(i)).Height(30).Background(RGB(255, 255, 255))
++				}
++			})
++		})
++	}
++
++	tt := NewTester(view, 240, 240)
++	tt.SetRefreshRate(60)
++	tt.Frame()
++	tt.Move(100, 100)
++	tt.Scroll(100, 100, 0, 24)
++	st := tt.rt.states[scID]
++	if st == nil || !st.barsShown {
++		t.Fatal("expected overlay scrollbar shown after scroll")
++	}
++
++	// Past scrollLatchGap (200ms) + 1.0s hold + 0.3s fade, scrollbar must hide.
++	tt.Advance(scrollLatchGap + 20*time.Millisecond)
++	buildsMid := builds
++	tt.Advance(1400 * time.Millisecond)
++	if builds != buildsMid {
++		t.Fatalf("scrollbar fade triggered %d view rebuilds, want 0", builds-buildsMid)
++	}
++	if st.barsShown {
++		t.Fatal("overlay scrollbar stayed stuck visible beside tracked Draw callback")
++	}
++
++	// Once scrollbar fade ends, tracked animation must resume fast repaintParts.
++	tt.Advance(100 * time.Millisecond)
++	paintsAfter := tt.rt.paints
++	partsAfter := tt.rt.partPaints
++	tt.Advance(400 * time.Millisecond)
++	if tt.rt.partPaints <= partsAfter+5 {
++		t.Fatalf("expected repaintParts to resume after scrollbar fade (partPaints +%d)", tt.rt.partPaints-partsAfter)
++	}
++	if tt.rt.paints != paintsAfter {
++		t.Fatalf("expected zero full paints after scrollbar fade settled, got +%d", tt.rt.paints-paintsAfter)
++	}
++}
++
++// TestRepaintFramePoseSettleBesideTrackedDraw verifies that an AnimatePose
++// running alongside a tracked Draw callback paints its final settled frame
++// instead of stopping short, then returns to repaintParts.
++func TestRepaintFramePoseSettleBesideTrackedDraw(t *testing.T) {
++	targetX := float32(0)
++	view := func(c *Context) {
++		Column(c).Fill().Background(RGB(255, 255, 255)).Children(func() {
++			Box(c.Key("tracked")).Size(16, 16).Draw(func(pt *Painter, r Rect) {
++				a := float32(0.2 + 0.8*float64(pt.Now().UnixMilli()%1000)/1000.0)
++				pt.Fill(r, RGB(0, 0, 0).Alpha(a), 3)
++				pt.AnimationFrameRate(30)
++			})
++			Box(c.Key("mover")).Size(20, 20).Background(RGB(220, 40, 40)).
++				AnimatePose(Pose{X: targetX}, Animation{Duration: 100 * time.Millisecond, Ease: Linear})
++		})
++	}
++
++	tt := NewTester(view, 200, 100)
++	tt.SetRefreshRate(60)
++	tt.Frame()
++
++	targetX = 80
++	tt.Frame()
++
++	// Advance past the 100ms duration so the pose settles.
++	tt.Advance(150 * time.Millisecond)
++	img := tt.Image()
++	// At X=80, box occupies [80, 100) × [16, 36); check a center pixel is red.
++	px := img.RGBAAt(90, 26)
++	if px.R < 200 || px.G > 80 {
++		t.Fatalf("settled pose did not paint at final X=80: pixel(90,26)=%+v", px)
++	}
++
++	// After settling, repaintParts must handle the tracked Draw without full paints.
++	tt.Advance(50 * time.Millisecond)
++	paints0 := tt.rt.paints
++	parts0 := tt.rt.partPaints
++	tt.Advance(400 * time.Millisecond)
++	if tt.rt.partPaints <= parts0+5 {
++		t.Fatalf("expected repaintParts after pose settled, got +%d", tt.rt.partPaints-parts0)
++	}
++	if tt.rt.paints != paints0 {
++		t.Fatalf("expected zero full paints after pose settled, got +%d", tt.rt.paints-paints0)
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/mygo/ui/richtext.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go	2026-12-07 22:18:48
 +++ third_party/mygo/ui/richtext.go	2026-12-15 21:26:24
@@ -45384,7 +45616,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/richtext.go third_party/m
  }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/mygo/ui/runtime.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/runtime.go	2026-11-09 15:46:21
++++ third_party/mygo/ui/runtime.go	2026-12-16 06:00:00
 @@ -92,6 +92,9 @@
  // the view function, lays them out, paints them and routes input to the
  // elements of the last frame. Main thread only, except where noted.
@@ -45406,7 +45638,29 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// culled counts the elements painting skipped (Painter.paintable),
  	// unless noCull, which paints them all, as TestPaintCullMatches
  	// compares.
-@@ -433,8 +440,14 @@
+@@ -210,6 +217,8 @@
+ 	regs      []shortcutReg
+ 	nextRegs  []shortcutReg
+ 	delivered []shortcutReg
++	// stray is text typed where nothing took it (StrayText).
++	stray string
+ 
+ 	// trans are the transitions of the elements given one, by ID
+ 	// (transition.go): exitsBuilt tells that the last frame built elements
+@@ -252,7 +261,11 @@
+ 
+ 	pointerX, pointerY float32
+ 	pointerIn          bool
+-	hover              []uint64
++	// keyAt is the element the last press landed on: the keys that scroll
++	// pages scroll around it while nothing that scrolls has the focus, as
++	// in a browser, wherever the pointer went since.
++	keyAt uint64
++	hover []uint64
+ 	// chain is a buffer for the elements under the pointer.
+ 	chain       []uint64
+ 	pressed     *state
+@@ -433,8 +446,17 @@
  	passTheme  Theme
  	collect    bool
  	labels     []labelNode
@@ -45418,10 +45672,13 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	tips       tooltips
  	scrollDrag scrollDrag
 +	barHold    barHold // alma patch: a classic bar's arrow or track held
++	// latch is the element that took the last scroll, which the events of
++	// the same gesture keep going to (alma patch: scroll latching).
++	latch scrollLatch
  	// wheeling are the elements of the scroll containers that the notches
  	// of a mouse wheel scroll smoothly (glideWheels).
  	wheeling []uint64
-@@ -465,6 +478,8 @@
+@@ -465,6 +487,8 @@
  	id   uint64
  	text string
  	r    Rect
@@ -45430,7 +45687,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  }
  
  type hit struct {
-@@ -564,6 +579,7 @@
+@@ -564,6 +588,7 @@
  		rt.drag.elem = nil
  	}
  	rt.dragScroll()
@@ -45438,7 +45695,44 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	rt.scrollTextSelection()
  	if rt.listDrag != nil {
  		rt.listDrag(rt)
-@@ -947,7 +963,7 @@
+@@ -889,15 +914,26 @@
+ 	start := time.Now()
+ 	rt.c.now = rt.frameTime()
+ 	rt.text.BeginFrame()
++	untracked := rt.untracked
+ 	rt.repainting, rt.repaintAt = false, time.Time{}
+ 	rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
+ 	root := rt.c.root
+-	rt.repose()
+-	if !rt.repaintParts() {
++	reposed := rt.repose()
++	if untracked || reposed || !rt.repaintParts() {
+ 		rt.paint(root, w, h, scale)
++	} else if rt.text.Full() {
++		// repaintParts only ran Draw callbacks, so glyphs and icons outside
++		// those callbacks were not marked used this frame: paint the whole
++		// window before MakeRoom so it preserves them and sizes the atlas
++		// for the full scene instead of evicting everything and looping.
++		rt.repainting, rt.repaintAt = false, time.Time{}
++		rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
++		rt.paint(root, w, h, scale)
+ 	}
+ 	for try := 0; try < 2 && rt.text.Full(); try++ {
+ 		rt.text.MakeRoom()
++		rt.repainting, rt.repaintAt = false, time.Time{}
++		rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
+ 		rt.paint(root, w, h, scale)
+ 	}
+ 	rt.stats.lap(phasePaint)
+@@ -932,6 +968,7 @@
+ 	rt.unrouted = append(rt.unrouted, rt.delivered...)
+ 	rt.delivered = rt.delivered[:0]
+ 	rt.downs = rt.downs[:0]
++	rt.stray = ""
+ 	// The next pass may not ask again, as when the view cleared what asked.
+ 	for _, e := range rt.c.reveal {
+ 		if !slices.Contains(rt.revealIDs, e.id) {
+@@ -947,7 +984,7 @@
  		if s.seen != rt.frame || s.pass != rt.pass {
  			continue
  		}
@@ -45447,7 +45741,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		s.pressPending = false
  		s.dragX, s.dragY = 0, 0
  		s.released = false
-@@ -978,6 +994,9 @@
+@@ -978,6 +1015,9 @@
  				if rt.scrollDrag.st == s {
  					rt.scrollDrag.st = nil
  				}
@@ -45457,7 +45751,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  				// Recycle the state itself, without keeping the editor,
  				// local resources or callbacks of the element that went.
  				*s = state{text: s.text.emptied()}
-@@ -1121,6 +1140,10 @@
+@@ -1121,6 +1161,10 @@
  	}
  	clear(rt.groups)
  	rt.labels = rt.labels[:0]
@@ -45468,7 +45762,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// The window, which the inspector shares with the root.
  	full := Rect{0, 0, w, h}
  	rt.commitElement(root, full, false)
-@@ -1174,10 +1197,12 @@
+@@ -1174,10 +1218,12 @@
  	}
  	s.ignoreInput = e.ignoreInput || e.parent != nil && e.parent.st.ignoreInput
  	s.cursor, s.tip = e.cursor, e.tip
@@ -45481,15 +45775,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	if s.textClient != e.textClient {
  		if s.textAdapter != nil {
  			s.textAdapter.release()
-@@ -1199,6 +1224,7 @@
+@@ -1198,7 +1244,9 @@
+ 	if e.flags&(flagScrollX|flagScrollY) != 0 {
  		s.contentW, s.contentH = e.contentW, e.contentH
  		s.barInset = e.barInset
++		s.barStart = e.barStart
  		s.barWidth = e.theme().scrollbarWidth()
 +		s.barGutter = e.barGutter() // alma patch
  	}
  	s.hideScrollbars = e.hideScrollbars
  	// What is invisible keeps its box but takes neither the pointer nor
-@@ -1211,12 +1237,16 @@
+@@ -1211,12 +1259,16 @@
  	// What ignores input shows, has its text and reads to assistive
  	// technology, but takes neither the pointer nor the focus either.
  	noInput := invisible || s.ignoreInput
@@ -45509,7 +45805,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	if e.maximizeButton && !noInput && rt.maxButton == (Rect{}) && v.W > 0 && v.H > 0 {
  		rt.maxButton = v
  	}
-@@ -1230,20 +1260,38 @@
+@@ -1230,20 +1282,38 @@
  	default:
  		rt.hits = append(rt.hits, hit{s, Rect{e.x, e.y, e.w, e.h}, e.flags})
  	}
@@ -45550,7 +45846,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  		}
  	}
  	if e.flags&flagFocusable != 0 && !e.IsDisabled() && !noInput {
-@@ -1262,6 +1310,9 @@
+@@ -1262,6 +1332,9 @@
  		r, _ := e.clipRect()
  		clip = intersect(clip, e.visualRect(r))
  	}
@@ -45560,7 +45856,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	// Children in flow first, absolute ones above them: the paint order.
  	for ch := e.first; ch != nil; ch = ch.next {
  		if ch.flags&flagAbsolute == 0 {
-@@ -1273,6 +1324,9 @@
+@@ -1273,6 +1346,9 @@
  			rt.commitElement(ch, clip, invisible)
  		}
  	}
@@ -45570,12 +45866,12 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/runtime.go third_party/my
  	e.setInk(vis)
  	if e.hidden {
  		// It paints nothing, wherever it is.
-@@ -1343,7 +1397,7 @@
+@@ -1343,7 +1419,7 @@
  	x, y := s.local(rt.pointerX, rt.pointerY)
  	x += s.x
  	y += s.y
 -	g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl)
-+	g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barGutter)
++	g := scrollBars(Rect{s.x, s.y, s.w, s.h}, s.barInset, float32(s.contentW), float32(s.contentH), float32(s.scrollX), float32(s.scrollY), s.flags, s.barWidth, s.rtl, s.barStart, s.barGutter)
  	return g.vertical && g.vTrack.Contains(x, y) || g.horizontal && g.hTrack.Contains(x, y)
  }
  

@@ -914,11 +914,12 @@ func (rt *engine) repaintFrame(w, h, scale float32) {
 	start := time.Now()
 	rt.c.now = rt.frameTime()
 	rt.text.BeginFrame()
+	untracked := rt.untracked
 	rt.repainting, rt.repaintAt = false, time.Time{}
 	rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
 	root := rt.c.root
-	rt.repose()
-	if !rt.repaintParts() {
+	reposed := rt.repose()
+	if untracked || reposed || !rt.repaintParts() {
 		rt.paint(root, w, h, scale)
 	} else if rt.text.Full() {
 		// repaintParts only ran Draw callbacks, so glyphs and icons outside
@@ -931,6 +932,8 @@ func (rt *engine) repaintFrame(w, h, scale float32) {
 	}
 	for try := 0; try < 2 && rt.text.Full(); try++ {
 		rt.text.MakeRoom()
+		rt.repainting, rt.repaintAt = false, time.Time{}
+		rt.repaintRate, rt.repaintFull, rt.untracked = 0, false, false
 		rt.paint(root, w, h, scale)
 	}
 	rt.stats.lap(phasePaint)

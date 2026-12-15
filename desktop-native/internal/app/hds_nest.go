@@ -30,11 +30,12 @@ const hdsKidIndent = 19
 // sub-sessions (which omit the redundant leading agent/chat-bubble icon)
 // directly under their Level-1 parent agent's label text, with the tree
 // hairline dropping from under Level-1's 13px agent mark (Discord: 毛丁):
-//   Level-1 hdsLegionAgentRow (inside L1's hdsKidIndent wrapper):
-//     padding(8) + chev(11|12) + gap(8|7) = 27 → agentMark(13) at [27..40] (center 33.5)
-//     agentMark(13) + gap(8|7) → agent label at 48 (modern) / 47 (retro)
-//   Level-2 leaf wrapper (PaddingStart = 40) + row Padding(0, 8):
-//     leaf title starts at 48 (strictly past Level-1's icon column [27..40]).
+//
+//	Level-1 hdsLegionAgentRow (inside L1's hdsKidIndent wrapper):
+//	  padding(8) + chev(11|12) + gap(8|7) = 27 → agentMark(13) at [27..40] (center 33.5)
+//	  agentMark(13) + gap(8|7) → agent label at 48 (modern) / 47 (retro)
+//	Level-2 leaf wrapper (PaddingStart = 40) + row Padding(0, 8):
+//	  leaf title starts at 48 (strictly past Level-1's icon column [27..40]).
 const (
 	hdsLegionLeafIndent = 40
 	hdsLegionLeafLinkX  = 27 + 13.0/2 // 33.5: center of Level-1's 13px agent mark
@@ -395,17 +396,7 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 	}
 	oneFold := func(cv herdr.Conversation, fold *hdsRowFold) ui.Element {
 		active := cv.RowID() == activeTab
-		row := a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, fold)
-		if dim {
-			op := float32(.55)
-			if active || row.Hovered() {
-				op = 1
-			}
-			if op = fadeValue(row, hdsDimKey{}, op, 150*time.Millisecond); op < 1 {
-				row.Opacity(op)
-			}
-		}
-		return row
+		return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, fold, dim)
 	}
 	one := func(cv herdr.Conversation) ui.Element { return oneFold(cv, nil) }
 
@@ -546,7 +537,6 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 	}
 	return lead
 }
-
 
 // hdsRenderLegionGroups renders Level-1 Legion member agents and their Level-2
 // sub-sessions (both Herdr panes and Alma threads) under leadEl.
