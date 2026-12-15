@@ -78,3 +78,34 @@ func TestFilesAbs(t *testing.T) {
 		t.Fatalf("binary: %v %d %q %v", err, w.Code, w.Body, w.Header())
 	}
 }
+
+func TestFilesAbsBinaryDownloadDisposition(t *testing.T) {
+	reg := router.New("")
+	RegisterAbs(reg)
+	dir := t.TempDir()
+
+	p := filepath.Join(dir, "报告 final.md")
+	if err := os.WriteFile(p, []byte("# hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	q := url.QueryEscape(p)
+
+	// Default binary preview does not force Content-Disposition: attachment.
+	w, err := routetest.Do(t, reg, "GET", "/api/files-abs-binary?path="+q, "")
+	if err != nil || w.Code != 200 {
+		t.Fatalf("preview: %v %d", err, w.Code)
+	}
+	if cd := w.Header().Get("Content-Disposition"); cd != "" {
+		t.Fatalf("preview Content-Disposition = %q, want empty", cd)
+	}
+
+	// ?download=1 sets RFC 5987 Content-Disposition preserving UTF-8 filename.
+	w, err = routetest.Do(t, reg, "GET", "/api/files-abs-binary?path="+q+"&download=1", "")
+	if err != nil || w.Code != 200 || w.Body.String() != "# hi\n" {
+		t.Fatalf("download: %v %d %q", err, w.Code, w.Body)
+	}
+	cd := w.Header().Get("Content-Disposition")
+	if !strings.HasPrefix(cd, `attachment; filename="`) || !strings.Contains(cd, `filename*=UTF-8''%E6%8A%A5%E5%91%8A%20final.md`) {
+		t.Fatalf("Content-Disposition = %q", cd)
+	}
+}

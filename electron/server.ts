@@ -39438,7 +39438,12 @@ ${memoryList}`;
         } else {
             res.setHeader('Content-Type', contentType);
             res.setHeader('Content-Length', fileSize);
-
+            if (req.query.download === '1' || req.query.download === 'true') {
+                const base = path.basename(namePath.replace(/\\/g, '/')).replace(/[\x00-\x1f\x7f]/g, '') || 'download';
+                const fallback = base.replace(/[^\x20-\x7e]|["\\]/g, '_');
+                const ascii = fallback.replace(/[._ ]/g, '') ? fallback : 'download';
+                res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(base)}`);
+            }
             const readStream = fs.createReadStream(fullPath);
             readStream.on('error', err => {
                 console.error('Error streaming file:', err);

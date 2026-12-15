@@ -209,6 +209,11 @@ func mxOpenDirLabel() string {
 // mxDirLinkMenu is the link menu of a folder link: open it (or reveal a
 // runnable bundle), copy its path.
 func mxDirLinkMenu(p string) []ui.LinkMenuItem {
+	if webFileUI {
+		return []ui.LinkMenuItem{
+			{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(p) }},
+		}
+	}
 	return []ui.LinkMenuItem{
 		{Label: mxDirActionLabel(p), Run: func() { mxOpenDirOrReveal(p) }},
 		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(p) }},

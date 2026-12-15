@@ -171,15 +171,21 @@ func (a *App) outViewer(c *ui.Context, p *theme.Palette, st *outPanelSt, ops out
 			ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).FontWeight(600).
 				TextColor(p.Foreground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 			ghost.icon = 13
-			if ghost.build(c.Key("editor"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
-				edID, _ := a.edFavorite()
-				if err := edOpenAt(edID, abs, st.viewLine, 0); err != nil {
-					a.showError(err.Error())
+			if webFileUI {
+				if ops.download != nil && ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
+					ops.download(outFile{abs: abs, path: abs})
 				}
-			}
-			if ops.reveal != nil {
-				if ghost.build(c.Key("reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
-					ops.reveal(outFile{abs: abs, path: abs})
+			} else {
+				if ghost.build(c.Key("editor"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+					edID, _ := a.edFavorite()
+					if err := edOpenAt(edID, abs, st.viewLine, 0); err != nil {
+						a.showError(err.Error())
+					}
+				}
+				if ops.reveal != nil {
+					if ghost.build(c.Key("reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
+						ops.reveal(outFile{abs: abs, path: abs})
+					}
 				}
 			}
 		})

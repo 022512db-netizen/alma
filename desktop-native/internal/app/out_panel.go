@@ -284,8 +284,9 @@ func (st *outPanelSt) threadCache(threadID string) *outCache {
 
 // outOps is what the panel can do with a file.
 type outOps struct {
-	attach func(f outFile) // nil when there is no composer to attach to
-	reveal func(f outFile) // nil when files are not on this computer
+	attach   func(f outFile) // nil when there is no composer to attach to
+	reveal   func(f outFile) // nil when files are not on this computer
+	download func(f outFile) // browser download when webFileUI is active
 }
 
 // outPanel draws the panel's contents, filling the box it is given: one
@@ -563,13 +564,16 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if f.abs != "" && outViewKind(f.abs) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
 				a.outViewOpen(st, f)
 			}
-			if f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
+			if !webFileUI && f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
 				a.outEditor(f)
 			}
 			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
 				ops.attach(f)
 			}
-			if ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
+			if webFileUI && ops.download != nil && f.abs != "" && m.Item(webDownloadLabel()).Chosen() {
+				ops.download(f)
+			}
+			if !webFileUI && ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
 				ops.reveal(f)
 			}
 		})
@@ -603,7 +607,11 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 		if ops.attach != nil && ghost.build(c.Key("attach"), p, artFIPaperclip, i18n.T("outputs.attach", "Attach")).Clicked() {
 			ops.attach(f)
 		}
-		if f.abs != "" && ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+		if webFileUI && ops.download != nil && f.abs != "" {
+			if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
+				ops.download(f)
+			}
+		} else if !webFileUI && f.abs != "" && ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
 			a.outEditor(f)
 		}
 	})
@@ -1260,8 +1268,9 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
-			attach: func(f outFile) { a.artMentionPath(s, f.rel) },
-			reveal: func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
+			attach:   func(f outFile) { a.artMentionPath(s, f.rel) },
+			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
+			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
 		})
 	})
 }
@@ -1323,7 +1332,8 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				d.text = outMention(d.text, f.rel)
 				d.caret, d.focus = len([]rune(d.text)), true
 			},
-			reveal: func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
+			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
+			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
 		})
 	})
 }

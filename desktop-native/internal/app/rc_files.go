@@ -137,6 +137,10 @@ func (a *App) sideLocalCopy(sd rcSide, p string) (string, error) {
 func (a *App) rcOpenPath(p string) error { return a.sideOpenPath(a.rcSide(), p) }
 
 func (a *App) sideOpenPath(sd rcSide, p string) error {
+	if webFileUI {
+		a.webDownloadPath(sd, p)
+		return nil
+	}
 	if !sd.remote {
 		return mygo.Shell.OpenPath(p)
 	}
@@ -156,6 +160,10 @@ func (a *App) sideOpenPath(sd rcSide, p string) error {
 func (a *App) rcReveal(p string) { a.sideReveal(a.rcSide(), p) }
 
 func (a *App) sideReveal(sd rcSide, p string) {
+	if webFileUI {
+		a.webDownloadPath(sd, p)
+		return
+	}
 	if !sd.remote {
 		mygo.Shell.ShowItemInFolder(p)
 		return

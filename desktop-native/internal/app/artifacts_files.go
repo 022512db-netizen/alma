@@ -468,7 +468,7 @@ func (a *App) artWorkspaceIsRemote(s *artState) bool {
 // download a local copy via artSide(s); SSH remote workspaces on a local
 // backend have no local path to open.
 func (a *App) artCanReveal(s *artState) bool {
-	return !a.artWorkspaceIsRemote(s) || a.artSide(s).remote
+	return !webFileUI && (!a.artWorkspaceIsRemote(s) || a.artSide(s).remote)
 }
 
 // artPathIsDir reports whether path is already known to be a directory

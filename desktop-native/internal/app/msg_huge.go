@@ -205,7 +205,29 @@ func (a *App) msgFullDialog(c *ui.Context, p *theme.Palette) {
 					f.copied = time.Now()
 				}
 			}
-			if apGhostBtn(c.Key("ext"), p, artGIExternalLink, 26, 14, i18n.T("chat.endResource.openInApp", "Open in default app"), false) {
+			if webFileUI {
+				if apGhostBtn(c.Key("ext"), p, apIDownload, 26, 14, webDownloadLabel(), false) {
+					key, text := f.key, f.text
+					go func() {
+						name := strings.Map(func(r rune) rune {
+							if r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+								return r
+							}
+							return '-'
+						}, key)
+						if name == "" {
+							name = "message"
+						}
+						path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, DefaultPath: name + ".md"})
+						if err != nil || path == "" {
+							return
+						}
+						if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+							a.update(func() { a.showError(err.Error()) })
+						}
+					}()
+				}
+			} else if apGhostBtn(c.Key("ext"), p, artGIExternalLink, 26, 14, i18n.T("chat.endResource.openInApp", "Open in default app"), false) {
 				key, text := f.key, f.text
 				go func() {
 					path, err := msgWriteFullText(key, text)

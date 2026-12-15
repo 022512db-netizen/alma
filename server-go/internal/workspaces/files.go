@@ -762,9 +762,48 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 	h.Set("Accept-Ranges", "bytes")
 	h.Set("Content-Type", ct)
 	h.Set("Content-Length", strconv.FormatInt(size, 10))
+	if dl := r.URL.Query().Get("download"); dl == "1" || dl == "true" {
+		h.Set("Content-Disposition", attachmentDisposition(filePath))
+	}
 	w.WriteHeader(http.StatusOK)
 	io.CopyN(w, f, size) //nolint:errcheck
 	return nil
+}
+
+// attachmentDisposition builds an RFC 6266 / RFC 5987 Content-Disposition
+// header for downloading filePath in a browser, preserving non-ASCII names.
+func attachmentDisposition(filePath string) string {
+	name := strings.ReplaceAll(filePath, `\`, "/")
+	name = strings.TrimRight(name, "/")
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "" || name == "." || name == ".." {
+		name = "download"
+	}
+	var ascii strings.Builder
+	for _, r := range name {
+		switch {
+		case r == '"' || r == '\\':
+			ascii.WriteByte('_')
+		case r >= 0x20 && r <= 0x7e:
+			ascii.WriteRune(r)
+		default:
+			ascii.WriteByte('_')
+		}
+	}
+	fallback := ascii.String()
+	if strings.Trim(fallback, "._ ") == "" {
+		fallback = "download"
+	}
+	encoded := strings.ReplaceAll(url.PathEscape(name), "+", "%20")
+	return `attachment; filename="` + fallback + `"; filename*=UTF-8''` + encoded
 }
 
 // ---- writes ---------------------------------------------------------------

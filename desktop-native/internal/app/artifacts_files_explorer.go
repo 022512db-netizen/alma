@@ -401,6 +401,9 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 	if m.Item(i18n.T("fileExplorer.contextMenu.rename", "Rename")).Chosen() {
 		st.renameOpen, st.renamePath, st.renameVal = true, n.Path, n.Name
 	}
+	if webFileUI && !dir && m.Item(webDownloadLabel()).Chosen() {
+		a.webDownloadArtFile(s, n.Path)
+	}
 	if a.artCanReveal(s) && m.Item(artRevealLabel()).Chosen() {
 		a.artRevealInFolder(s, n.Path)
 	}

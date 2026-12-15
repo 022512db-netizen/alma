@@ -35559,6 +35559,639 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/uigen/main.go third
  	"Element.Shortcut":        true,
  	"Element.OverlayShortcut": true,
  	"Context.Shortcut":        true,
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/dialog_accept.go third_party/mygo/internal/web/dialog_accept.go
+--- /dev/null	2026-12-15 20:13:09
++++ third_party/mygo/internal/web/dialog_accept.go	2026-12-15 19:03:24
+@@ -0,0 +1,61 @@
++package web
++
++import (
++	"strings"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// fileDialogAccept turns FileFilters into an HTML <input type="file"> accept
++// value (".png,.jpg,.pdf"). Any wildcard filter ("*" or ".*") leaves accept
++// empty so the browser offers all files.
++func fileDialogAccept(filters []platform.FileFilter) string {
++	if len(filters) == 0 {
++		return ""
++	}
++	seen := map[string]bool{}
++	var exts []string
++	for _, f := range filters {
++		for _, raw := range f.Extensions {
++			ext := strings.TrimSpace(raw)
++			if ext == "" {
++				continue
++			}
++			ext = strings.TrimPrefix(ext, "*")
++			ext = strings.TrimPrefix(ext, ".")
++			if ext == "" || ext == "*" {
++				return ""
++			}
++			norm := "." + strings.ToLower(ext)
++			if !seen[norm] {
++				seen[norm] = true
++				exts = append(exts, norm)
++			}
++		}
++	}
++	return strings.Join(exts, ",")
++}
++
++// saveDialogName picks a browser download filename from SaveDialogOptions.
++func saveDialogName(defaultPath string, filters []platform.FileFilter) string {
++	name := strings.ReplaceAll(strings.TrimSpace(defaultPath), "\\", "/")
++	name = strings.TrimRight(name, "/")
++	if i := strings.LastIndexByte(name, '/'); i >= 0 {
++		name = name[i+1:]
++	}
++	name = strings.TrimSpace(name)
++	if name == "" || name == "." || name == ".." {
++		name = "download"
++	}
++	if !strings.Contains(name, ".") {
++		for _, f := range filters {
++			for _, raw := range f.Extensions {
++				ext := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(raw), "*"), ".")
++				if ext != "" && ext != "*" {
++					return name + "." + ext
++				}
++			}
++		}
++	}
++	return name
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/dialog_accept_test.go third_party/mygo/internal/web/dialog_accept_test.go
+--- /dev/null	2026-12-15 20:13:09
++++ third_party/mygo/internal/web/dialog_accept_test.go	2026-12-15 19:03:40
+@@ -0,0 +1,50 @@
++package web
++
++import (
++	"testing"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++func TestFileDialogAccept(t *testing.T) {
++	cases := []struct {
++		name    string
++		filters []platform.FileFilter
++		want    string
++	}{
++		{"empty", nil, ""},
++		{"extensions normalized and deduped", []platform.FileFilter{
++			{Name: "Images", Extensions: []string{"PNG", ".jpg", "*.jpeg", "png"}},
++			{Name: "Docs", Extensions: []string{"pdf", " .md "}},
++		}, ".png,.jpg,.jpeg,.pdf,.md"},
++		{"wildcard clears accept", []platform.FileFilter{
++			{Name: "Images", Extensions: []string{"png"}},
++			{Name: "All", Extensions: []string{"*"}},
++		}, ""},
++		{"star dot star clears accept", []platform.FileFilter{
++			{Name: "All", Extensions: []string{"*.*"}},
++		}, ""},
++	}
++	for _, tc := range cases {
++		t.Run(tc.name, func(t *testing.T) {
++			if got := fileDialogAccept(tc.filters); got != tc.want {
++				t.Fatalf("fileDialogAccept() = %q, want %q", got, tc.want)
++			}
++		})
++	}
++}
++
++func TestSaveDialogName(t *testing.T) {
++	if got := saveDialogName("/Users/a/Downloads/report.pdf", nil); got != "report.pdf" {
++		t.Fatalf("got %q", got)
++	}
++	if got := saveDialogName(`C:\Users\a\Downloads\chart.png`, nil); got != "chart.png" {
++		t.Fatalf("got %q", got)
++	}
++	if got := saveDialogName("", []platform.FileFilter{{Extensions: []string{"csv"}}}); got != "download.csv" {
++		t.Fatalf("got %q", got)
++	}
++	if got := saveDialogName("notes", []platform.FileFilter{{Extensions: []string{".md"}}}); got != "notes.md" {
++		t.Fatalf("got %q", got)
++	}
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/dialogs.go third_party/mygo/internal/web/dialogs.go
+--- /dev/null	2026-12-15 20:13:09
++++ third_party/mygo/internal/web/dialogs.go	2026-12-15 19:55:56
+@@ -0,0 +1,178 @@
++//go:build js
++
++package web
++
++import (
++	"syscall/js"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// dialogs implements file open, file save, and message dialogs in browsers.
++type dialogs struct{ b *Backend }
++
++// ShowOpenDialog opens the browser's file picker via a hidden <input type="file">
++// and stores chosen files in the /mygo-drop virtual FS so os.Stat / os.ReadFile /
++// os.Open work identically to drag-and-drop and desktop dialogs.
++// Directory-only pickers remain unsupported because browsers cannot expose real
++// local filesystem paths.
++func (d dialogs) ShowOpenDialog(_ platform.Window, o *platform.OpenDialogOptions, cb func([]string, error)) {
++	if o != nil && o.OpenDirectories && !o.OpenFiles {
++		cb(nil, errUnsupported)
++		return
++	}
++	d.b.openFileDialog(o, cb)
++}
++
++// ShowSaveDialog allocates a write-once virtual path under /mygo-save/<n>/<name>;
++// writing and closing that file via os.WriteFile / os.Create triggers a browser
++// download of its bytes.
++func (dialogs) ShowSaveDialog(_ platform.Window, o *platform.SaveDialogOptions, cb func(string, error)) {
++	var def string
++	var filters []platform.FileFilter
++	if o != nil {
++		def, filters = o.DefaultPath, o.Filters
++	}
++	cb(drops.prepareSave(saveDialogName(def, filters)), nil)
++}
++
++// ShowMessageBox asks with the browser's own dialogs: an alert for one
++// button, a confirm for more, whose OK is the first button and Cancel the
++// cancel button.
++func (dialogs) ShowMessageBox(_ platform.Window, o *platform.MessageBoxOptions, cb func(platform.MessageBoxResult, error)) {
++	text := o.Message
++	if o.Detail != "" {
++		text += "\n\n" + o.Detail
++	}
++	if len(o.Buttons) <= 1 {
++		js.Global().Call("alert", text)
++		cb(platform.MessageBoxResult{}, nil)
++		return
++	}
++	res := o.CancelID
++	if js.Global().Call("confirm", text).Bool() {
++		res = 0
++		if res == o.CancelID {
++			res = 1
++		}
++	}
++	cb(platform.MessageBoxResult{Response: res, CheckboxChecked: o.CheckboxChecked}, nil)
++}
++
++func (b *Backend) openFileDialog(o *platform.OpenDialogOptions, cb func([]string, error)) {
++	if b.cancelOpen != nil {
++		b.cancelOpen()
++	}
++	doc := js.Global().Get("document")
++	body := doc.Get("body")
++	if body.IsNull() || body.IsUndefined() {
++		cb(nil, errUnsupported)
++		return
++	}
++	input := doc.Call("createElement", "input")
++	input.Set("type", "file")
++	input.Set("tabIndex", -1)
++	input.Call("setAttribute", "aria-hidden", "true")
++	st := input.Get("style")
++	st.Set("position", "fixed")
++	st.Set("left", "-9999px")
++	st.Set("top", "0")
++	st.Set("opacity", "0")
++	st.Set("pointerEvents", "none")
++	if o != nil {
++		if o.Multiple {
++			input.Set("multiple", true)
++		}
++		if accept := fileDialogAccept(o.Filters); accept != "" {
++			input.Set("accept", accept)
++		}
++	}
++	body.Call("appendChild", input)
++
++	b.openSeq++
++	seq := b.openSeq
++	settled := false
++	var onChange, onCancel js.Func
++	var cancelFn func()
++	cleanup := func() {
++		input.Call("removeEventListener", "change", onChange)
++		input.Call("removeEventListener", "cancel", onCancel)
++		input.Call("remove")
++		if b.openSeq == seq {
++			b.cancelOpen = nil
++		}
++		onChange.Release()
++		onCancel.Release()
++	}
++	finish := func(paths []string, err error) {
++		if settled {
++			return
++		}
++		settled = true
++		cleanup()
++		cb(paths, err)
++	}
++	cancelFn = func() {
++		finish(nil, nil)
++	}
++	onCancel = js.FuncOf(func(js.Value, []js.Value) any {
++		b.sync(func() { finish(nil, nil) })
++		return nil
++	})
++	onChange = js.FuncOf(func(js.Value, []js.Value) any {
++		b.sync(func() {
++			if settled {
++				return
++			}
++			list := input.Get("files")
++			n := 0
++			if !list.IsNull() && !list.IsUndefined() {
++				n = list.Length()
++			}
++			if n == 0 {
++				finish(nil, nil)
++				return
++			}
++			settled = true
++			names := make([]string, n)
++			reads := make([]any, n)
++			for i := range names {
++				f := list.Index(i)
++				names[i] = f.Get("name").String()
++				reads[i] = f.Call("arrayBuffer")
++			}
++			cleanup()
++			var done js.Func
++			done = js.FuncOf(func(_ js.Value, args []js.Value) any {
++				done.Release()
++				results := args[0]
++				b.sync(func() {
++					var kept []string
++					var data [][]byte
++					for i, name := range names {
++						r := results.Index(i)
++						if r.Get("status").String() != "fulfilled" {
++							continue
++						}
++						buf := js.Global().Get("Uint8Array").New(r.Get("value"))
++						raw := make([]byte, buf.Length())
++						js.CopyBytesToGo(raw, buf)
++						kept, data = append(kept, name), append(data, raw)
++					}
++					if len(kept) == 0 {
++						cb(nil, nil)
++						return
++					}
++					cb(drops.add(kept, data), nil)
++				})
++				return nil
++			})
++			js.Global().Get("Promise").Call("allSettled", reads).Call("then", done)
++		})
++		return nil
++	})
++	b.cancelOpen = cancelFn
++	input.Call("addEventListener", "change", onChange)
++	input.Call("addEventListener", "cancel", onCancel)
++	input.Call("click")
++}
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/files.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/web/files.go	2026-12-15 19:56:27
+@@ -11,26 +11,36 @@
+ 	"time"
+ )
+ 
+-// Files dropped on a window have no paths in browsers: the backend reads
+-// them as they drop and keeps them at paths of its own, as
+-// /mygo-drop/3/photo.png, which FileDrop gives, and which os.Open,
+-// os.ReadFile, os.Stat and os.ReadDir read, through the fs object that Go's
+-// syscall package calls in browsers (wasm_exec.js's, whose functions fail
+-// there): the backend answers for its paths and passes the others on.
++// Files dropped on a window or picked through Dialog.Open have no paths in
++// browsers: the backend reads them and keeps them at paths of its own, as
++// /mygo-drop/3/photo.png, which os.Open, os.ReadFile, os.Stat and os.ReadDir
++// read through the fs object that Go's syscall package calls in browsers
++// (wasm_exec.js's, whose functions fail there). Dialog.Save allocates a
++// write-once path under /mygo-save/N/name; closing the file written there
++// triggers a browser download of its bytes.
+ 
+-// dropRoot is the directory of the files dropped, one directory for each
+-// drop.
++// dropRoot is the directory of the files dropped or opened, one directory for
++// each drop/pick.
+ const dropRoot = "/mygo-drop"
+ 
+-// keptDrops is how many drops the backend keeps the files of: the oldest
++// saveRoot is the directory of files being saved through Dialog.Save.
++const saveRoot = "/mygo-save"
++
++// keptDrops is how many drops/picks the backend keeps the files of: the oldest
+ // go, with their memory.
+ const keptDrops = 16
+ 
+-// dropped are the files dropped, by path.
++// keptSaves caps pending Dialog.Save targets that a caller never wrote.
++const keptSaves = 32
++
++// dropped are the files dropped/opened, plus active virtual save targets.
+ type dropped struct {
+ 	files map[string]*droppedFile
+ 	drops []string // the directories of the drops kept, oldest first
+ 	n     int
++	saves map[string]*savedFile
++	order []string // pending save paths, oldest first
++	saveN int
+ 	fds   map[int]*openFile
+ 	fd    int
+ }
+@@ -40,15 +50,28 @@
+ 	time time.Time
+ }
+ 
++type savedFile struct {
++	name string
++	data []byte
++	time time.Time
++}
++
+ type openFile struct {
+ 	path string
+-	f    *droppedFile // nil for a directory
++	f    *droppedFile // nil for a directory or a save target
++	save *savedFile   // non-nil for a /mygo-save/... write target
+ 	at   int
+ }
+ 
+-var drops = dropped{files: map[string]*droppedFile{}, fds: map[int]*openFile{}, fd: 1 << 20}
++var drops = dropped{
++	files: map[string]*droppedFile{},
++	saves: map[string]*savedFile{},
++	fds:   map[int]*openFile{},
++	fd:    1 << 20,
++}
+ 
+-// add keeps the files of a drop, by name, and returns their paths.
++// add keeps the files of a drop or file-picker selection, by name, and returns
++// their paths.
+ func (d *dropped) add(names []string, data [][]byte) []string {
+ 	d.n++
+ 	dir := dropRoot + "/" + strconv.Itoa(d.n)
+@@ -77,11 +100,43 @@
+ 	return paths
+ }
+ 
++// prepareSave reserves a write-once virtual path for Dialog.Save so os.WriteFile
++// or os.Create+Write+Close triggers a browser download of the written bytes.
++func (d *dropped) prepareSave(name string) string {
++	d.saveN++
++	safe := strings.ReplaceAll(strings.ReplaceAll(name, "/", "_"), "\\", "_")
++	if safe == "" || safe == "." || safe == ".." {
++		safe = "download"
++	}
++	p := saveRoot + "/" + strconv.Itoa(d.saveN) + "/" + safe
++	d.saves[p] = &savedFile{name: safe, time: time.Now()}
++	d.order = append(d.order, p)
++	for len(d.order) > keptSaves {
++		old := d.order[0]
++		d.order = d.order[1:]
++		delete(d.saves, old)
++	}
++	return p
++}
++
+ // isDir reports whether p is the root of the drops or a drop's directory.
+ func (d *dropped) isDir(p string) bool {
+ 	return p == dropRoot || slices.Contains(d.drops, p)
+ }
+ 
++// isSaveDir reports whether p is the root or parent folder of a pending save.
++func (d *dropped) isSaveDir(p string) bool {
++	if p == saveRoot {
++		return true
++	}
++	for sp := range d.saves {
++		if path.Dir(sp) == p {
++			return true
++		}
++	}
++	return false
++}
++
+ // list returns the names in directory p.
+ func (d *dropped) list(p string) []string {
+ 	var names []string
+@@ -101,7 +156,7 @@
+ }
+ 
+ // installFiles has the fs object answer for the paths of the files
+-// dropped.
++// dropped/opened and the virtual save paths from Dialog.Save.
+ func installFiles() {
+ 	fs := js.Global().Get("fs")
+ 	if fs.IsUndefined() {
+@@ -114,6 +169,13 @@
+ 		s := path.Clean(p.String())
+ 		return s, s == dropRoot || strings.HasPrefix(s, dropRoot+"/")
+ 	}
++	isSave := func(p js.Value) (string, bool) {
++		if p.Type() != js.TypeString {
++			return "", false
++		}
++		s := path.Clean(p.String())
++		return s, s == saveRoot || strings.HasPrefix(s, saveRoot+"/")
++	}
+ 	// The flags of opening to write, as the fs object numbers them (-1 in
+ 	// browsers, where it writes nothing).
+ 	writes := 0
+@@ -132,6 +194,16 @@
+ 		}))
+ 	}
+ 	stat := func(args []js.Value, cb js.Value) bool {
++		if p, ok := isSave(args[0]); ok {
++			if drops.isSaveDir(p) {
++				cb.Invoke(js.Null(), statSize(0, true, time.Now()))
++			} else if sf := drops.saves[p]; sf != nil {
++				cb.Invoke(js.Null(), statSize(len(sf.data), false, sf.time))
++			} else {
++				cb.Invoke(fsError("ENOENT"))
++			}
++			return true
++		}
+ 		p, ok := ours(args[0])
+ 		if !ok {
+ 			return false
+@@ -148,6 +220,19 @@
+ 	wrap("stat", stat)
+ 	wrap("lstat", stat)
+ 	wrap("open", func(args []js.Value, cb js.Value) bool {
++		if p, ok := isSave(args[0]); ok {
++			sf := drops.saves[p]
++			if sf == nil {
++				cb.Invoke(fsError("ENOENT"))
++				return true
++			}
++			sf.data = nil
++			sf.time = time.Now()
++			drops.fd++
++			drops.fds[drops.fd] = &openFile{path: p, save: sf}
++			cb.Invoke(js.Null(), drops.fd)
++			return true
++		}
+ 		p, ok := ours(args[0])
+ 		if !ok {
+ 			return false
+@@ -176,9 +261,12 @@
+ 		if o == nil {
+ 			return false
+ 		}
+-		if o.f == nil {
++		switch {
++		case o.save != nil:
++			cb.Invoke(js.Null(), statSize(len(o.save.data), false, o.save.time))
++		case o.f == nil:
+ 			cb.Invoke(js.Null(), statOf(nil, time.Now()))
+-		} else {
++		default:
+ 			cb.Invoke(js.Null(), statOf(o.f, o.f.time))
+ 		}
+ 		return true
+@@ -188,7 +276,13 @@
+ 		if o == nil {
+ 			return false
+ 		}
+-		if o.f == nil {
++		var data []byte
++		switch {
++		case o.save != nil:
++			data = o.save.data
++		case o.f != nil:
++			data = o.f.data
++		default:
+ 			cb.Invoke(fsError("EISDIR"))
+ 			return true
+ 		}
+@@ -199,19 +293,55 @@
+ 		} else {
+ 			defer func() { o.at = at }()
+ 		}
+-		n := min(length, max(len(o.f.data)-at, 0))
++		n := min(length, max(len(data)-at, 0))
+ 		if n > 0 {
+-			js.CopyBytesToJS(buf.Call("subarray", offset, offset+n), o.f.data[at:at+n])
++			js.CopyBytesToJS(buf.Call("subarray", offset, offset+n), data[at:at+n])
+ 			at += n
+ 		}
+ 		cb.Invoke(js.Null(), n)
+ 		return true
+ 	})
++	wrap("write", func(args []js.Value, cb js.Value) bool {
++		o := fd(args[0])
++		if o == nil || o.save == nil {
++			return false
++		}
++		buf, offset, length := args[1], args[2].Int(), args[3].Int()
++		at := o.at
++		hasPos := len(args) > 4 && args[4].Type() == js.TypeNumber
++		if hasPos {
++			at = args[4].Int() // pwrite
++		}
++		if at < 0 {
++			at = 0
++		}
++		if length > 0 {
++			end := at + length
++			if end > len(o.save.data) {
++				grown := make([]byte, end)
++				copy(grown, o.save.data)
++				o.save.data = grown
++			}
++			js.CopyBytesToGo(o.save.data[at:end], buf.Call("subarray", offset, offset+length))
++			if !hasPos {
++				o.at = end
++			}
++		}
++		cb.Invoke(js.Null(), length)
++		return true
++	})
+ 	wrap("close", func(args []js.Value, cb js.Value) bool {
+-		if fd(args[0]) == nil {
++		o := fd(args[0])
++		if o == nil {
+ 			return false
+ 		}
+ 		delete(drops.fds, args[0].Int())
++		if o.save != nil {
++			delete(drops.saves, o.path)
++			name, data := o.save.name, o.save.data
++			o.save.data = nil
++			triggerBlobDownload(name, data)
++		}
+ 		cb.Invoke(js.Null())
+ 		return true
+ 	})
+@@ -229,20 +359,53 @@
+ 	})
+ }
+ 
++func triggerBlobDownload(name string, data []byte) {
++	u8 := js.Global().Get("Uint8Array").New(len(data))
++	if len(data) > 0 {
++		js.CopyBytesToJS(u8, data)
++	}
++	blob := js.Global().Get("Blob").New([]any{u8}, map[string]any{"type": "application/octet-stream"})
++	urlObj := js.Global().Get("URL")
++	href := urlObj.Call("createObjectURL", blob).String()
++	doc := js.Global().Get("document")
++	a := doc.Call("createElement", "a")
++	a.Set("href", href)
++	a.Set("download", name)
++	a.Set("rel", "noopener")
++	a.Get("style").Set("display", "none")
++	doc.Get("body").Call("appendChild", a)
++	a.Call("click")
++	a.Call("remove")
++	var revoke js.Func
++	revoke = js.FuncOf(func(js.Value, []js.Value) any {
++		revoke.Release()
++		urlObj.Call("revokeObjectURL", href)
++		return nil
++	})
++	js.Global().Call("setTimeout", revoke, 60_000)
++}
++
+ // statOf returns the stat of a file dropped, or of a directory for nil, as
+ // Node's fs gives it.
+ func statOf(f *droppedFile, t time.Time) js.Value {
+-	mode, size := 0o40555, 0 // a directory, read only
+-	if f != nil {
+-		mode, size = 0o100444, len(f.data)
++	if f == nil {
++		return statSize(0, true, t)
+ 	}
++	return statSize(len(f.data), false, t)
++}
++
++func statSize(size int, dir bool, t time.Time) js.Value {
++	mode := 0o100444
++	if dir {
++		mode = 0o40555
++	}
+ 	ms := float64(t.UnixMilli())
+ 	st := js.ValueOf(map[string]any{
+ 		"dev": 0, "ino": 0, "mode": mode, "nlink": 1, "uid": 0, "gid": 0, "rdev": 0,
+ 		"size": size, "blksize": 4096, "blocks": (size + 511) / 512,
+ 		"atimeMs": ms, "mtimeMs": ms, "ctimeMs": ms,
+ 	})
+-	st.Set("isDirectory", isDirectory[f == nil])
++	st.Set("isDirectory", isDirectory[dir])
+ 	return st
+ }
+ 
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/surface.go third_party/mygo/internal/web/surface.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/surface.go	2026-12-07 22:18:47
 +++ third_party/mygo/internal/web/surface.go	2026-12-15 03:56:20
@@ -35793,6 +36426,80 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/surface.go thir
  		release.Release()
  		return nil
  	})
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/web.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/web/web.go	2026-12-15 19:55:56
+@@ -49,8 +49,10 @@
+ 	// source is the appearance the app asked for: "light", "dark" or
+ 	// "system".
+ 	source string
+-	mac    bool
+-	funcs  []js.Func
++	mac        bool
++	funcs      []js.Func
++	openSeq    int
++	cancelOpen func()
+ }
+ 
+ // New returns the browser backend.
+@@ -127,6 +129,9 @@
+ }
+ 
+ func (b *Backend) Quit() {
++	if b.cancelOpen != nil {
++		b.cancelOpen()
++	}
+ 	select {
+ 	case <-b.quit:
+ 	default:
+@@ -204,7 +209,7 @@
+ func (*Backend) SetApplicationMenu(*platform.Menu)                   {}
+ func (*Backend) UpdateMenuItem(*platform.MenuItem)                   {}
+ func (b *Backend) App() platform.AppController                       { return app{} }
+-func (b *Backend) Dialogs() platform.Dialogs                         { return dialogs{} }
++func (b *Backend) Dialogs() platform.Dialogs                         { return dialogs{b} }
+ func (b *Backend) Clipboard() platform.Clipboard                     { return clipboard{b} }
+ func (b *Backend) Shell() platform.Shell                             { return shell{} }
+ func (b *Backend) Screen() platform.Screen                           { return screen{} }
+@@ -347,39 +352,6 @@
+ 		dir = "rtl"
+ 	}
+ 	root.Set("dir", dir)
+-}
+-
+-type dialogs struct{}
+-
+-func (dialogs) ShowOpenDialog(_ platform.Window, _ *platform.OpenDialogOptions, cb func([]string, error)) {
+-	cb(nil, errUnsupported)
+-}
+-
+-func (dialogs) ShowSaveDialog(_ platform.Window, _ *platform.SaveDialogOptions, cb func(string, error)) {
+-	cb("", errUnsupported)
+-}
+-
+-// ShowMessageBox asks with the browser's own dialogs: an alert for one
+-// button, a confirm for more, whose OK is the first button and Cancel the
+-// cancel button.
+-func (dialogs) ShowMessageBox(_ platform.Window, o *platform.MessageBoxOptions, cb func(platform.MessageBoxResult, error)) {
+-	text := o.Message
+-	if o.Detail != "" {
+-		text += "\n\n" + o.Detail
+-	}
+-	if len(o.Buttons) <= 1 {
+-		js.Global().Call("alert", text)
+-		cb(platform.MessageBoxResult{}, nil)
+-		return
+-	}
+-	res := o.CancelID
+-	if js.Global().Call("confirm", text).Bool() {
+-		res = 0
+-		if res == o.CancelID {
+-			res = 1
+-		}
+-	}
+-	cb(platform.MessageBoxResult{Response: res, CheckboxChecked: o.CheckboxChecked}, nil)
+ }
+ 
+ // clipboard keeps the text copied, and writes it to the system's
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/window.go third_party/mygo/internal/web/window.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/web/window.go	2026-12-07 22:18:47
 +++ third_party/mygo/internal/web/window.go	2026-12-15 03:56:21

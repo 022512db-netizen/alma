@@ -10,6 +10,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -806,7 +807,12 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 					win := a.win
 					go func() {
 						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
-						if err != nil || len(paths) == 0 {
+						if err != nil {
+							log.Printf("herdr attach files: %v", err)
+							a.update(func() { d.err = err.Error() })
+							return
+						}
+						if len(paths) == 0 {
 							return
 						}
 						a.update(func() { a.hdcAttachPaths(ps, d, paths) })

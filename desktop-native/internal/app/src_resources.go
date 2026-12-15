@@ -740,15 +740,22 @@ func (a *App) srcOutputRow(c *ui.Context, p *theme.Palette, key string, r *srcOu
 				a.srcOpenInSidebar(r.Path)
 				done()
 			}
-			if srcMenuAction(c, p, "open", srcIcAppWindow, mzT("openDefault", "Open with default app")) {
-				srcOpenPath(a, r.Path)
-				done()
-			}
-			if srcMenuAction(c, p, "reveal", srcIcFolderOpen, artRevealLabel()) {
-				if mygo.App.IsReady() {
-					a.rcReveal(r.Path)
+			if webFileUI {
+				if srcMenuAction(c, p, "download", apIDownload, webDownloadLabel()) {
+					a.webDownloadPath(a.rcSide(), r.Path)
+					done()
 				}
-				done()
+			} else {
+				if srcMenuAction(c, p, "open", srcIcAppWindow, mzT("openDefault", "Open with default app")) {
+					srcOpenPath(a, r.Path)
+					done()
+				}
+				if srcMenuAction(c, p, "reveal", srcIcFolderOpen, artRevealLabel()) {
+					if mygo.App.IsReady() {
+						a.rcReveal(r.Path)
+					}
+					done()
+				}
 			}
 			if srcMenuAction(c, p, "copy", srcIcCopy, mzT("copyPath", "Copy path")) {
 				c.WriteClipboard(r.Path)

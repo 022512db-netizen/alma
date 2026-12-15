@@ -44,6 +44,14 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 	if d, dir := a.tsLocalPath(a.artS(), raw); dir { // a folder: open it, copy its path
 		return mxDirLinkMenu(d), true
 	}
+	if webFileUI {
+		return []ui.LinkMenuItem{
+			{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
+			{Label: webDownloadLabel(), Run: func() { a.update(func() { a.webDownloadArtFile(a.artS(), a.tsFileRefAbs(raw)) }) }},
+			{},
+			{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }},
+		}, true
+	}
 	return []ui.LinkMenuItem{
 		{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
 		{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: func() { a.update(func() { a.tsOpenFileRefApp(raw) }) }},

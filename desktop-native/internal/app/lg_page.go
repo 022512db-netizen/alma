@@ -679,7 +679,7 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	a.lgDeleteDialog(c, p)
 	// Add Project on another computer opens its remote folder browser here
 	// (rcOverlays only runs rcBrowseDialog on the Alma side).
-	if target := a.lgApp(); target != nil && target.rcRemote() {
+	if target := a.lgApp(); target != nil && (target.rcRemote() || webBuild) {
 		target.rcBrowseDialog(c, p)
 	}
 }

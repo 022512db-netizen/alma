@@ -8,6 +8,7 @@ import (
 	_ "image/gif" // decoders compressAndUploadImage's <img> reads
 	"image/jpeg"
 	_ "image/png"
+	"log"
 	"mime"
 	"net/url"
 	"os"
@@ -81,7 +82,12 @@ func (a *App) cmpPickFiles(key string) {
 	win := a.win
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true, Filters: c2QcFilters(a)}) // c2_qc.go
-		if err != nil || len(paths) == 0 {
+		if err != nil {
+			log.Printf("attach files: %v", err)
+			a.update(func() { a.showError(err.Error()) })
+			return
+		}
+		if len(paths) == 0 {
 			return
 		}
 		for _, p := range paths {
@@ -106,14 +112,14 @@ func (a *App) cmpAddPath(key, path string) {
 	if st.IsDir() {
 		// A folder is no attachment: its path goes into the message, for the
 		// agent to work in (Discord: ivan_lu). It was dropped without a word.
-		if !a.rcRemote() {
+		if !a.rcRemote() && !webFileUI {
 			a.update(func() { a.draft[key] = cmpDraftWithPath(a.draft[key], path) })
 		}
 		return
 	}
 	mt := cmpMediaType(name)
-	if !cmpBitmap(mt) && a.rcRemote() {
-		a.rcAttachFile(key, path, name, mt, st.Size()) // the chat is on another computer (rc_files.go)
+	if !cmpBitmap(mt) && (a.rcRemote() || webFileUI) {
+		a.rcAttachFile(key, path, name, mt, st.Size()) // remote chat or browser tab (rc_files.go)
 		return
 	}
 	if !cmpBitmap(mt) {
@@ -217,6 +223,9 @@ func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt 
 }
 
 func (a *App) cmpAppend(key string, at *cmpAtt) {
+	if a.cmp.atts == nil {
+		a.cmp.atts = map[string][]*cmpAtt{}
+	}
 	a.cmp.attSeq++
 	at.id = "att-" + strconv.Itoa(a.cmp.attSeq)
 	a.cmp.atts[key] = append(a.cmp.atts[key], at)

@@ -113,7 +113,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Icon(c, artFIFolder).Size(39, 39).TextColor(p.MutedForeground.Alpha(0.5)).Margin(0, 0, 9.75, 0)
 			ui.Text(c, i18n.T("artifactsUi.folderCannotPreview", "Folders can't be previewed here")).FontSize(textSm).FontWeight(500).
 				LineHeight(lhSm).TextColor(p.MutedForeground)
-			if !a.artWorkspaceIsRemote(s) && w1ShowReveal(s, v, false) {
+			if !webFileUI && !a.artWorkspaceIsRemote(s) && w1ShowReveal(s, v, false) {
 				b := mgBtn(c.Key("pv-open-dir"), p, btnOpt{V: btnOutline, Sm: true, Label: mxDirActionLabel(v.path)}).
 					Margin(9.75, 0, 0, 0)
 				if b.Clicked() {
@@ -141,7 +141,13 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 				ui.Text(c, i18n.T("artifactsUi.fileTypeNotSupported", "File type .{{extension}} is not supported", "extension", strings.ToLower(base[i+1:]))).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 			}
-			if a.artCanReveal(s) && w1ShowReveal(s, v, false) && (!a.artWorkspaceIsRemote(s) || !artIsBundleExt(v.path)) {
+			if webFileUI && !v.missing && v.path != "" {
+				b := mgBtn(c.Key("pv-download-unsup"), p, btnOpt{V: btnOutline, Sm: true, Label: webDownloadLabel()}).
+					Margin(9.75, 0, 0, 0)
+				if b.Clicked() {
+					a.webDownloadArtFile(s, v.path)
+				}
+			} else if a.artCanReveal(s) && w1ShowReveal(s, v, false) && (!a.artWorkspaceIsRemote(s) || !artIsBundleExt(v.path)) {
 				b := mgBtn(c.Key("pv-reveal-unsup"), p, btnOpt{V: btnOutline, Sm: true, Label: artRevealLabel()}).
 					Margin(9.75, 0, 0, 0)
 				if b.Clicked() {
@@ -257,7 +263,11 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				}
 			}
 		}
-		if a.artCanReveal(s) && w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
+		if webFileUI && !st.editing && !v.missing && v.path != "" && v.kind != artKindDir {
+			if btn.build(c.Key("pv-download"), p, apIDownload, webDownloadLabel()).Clicked() {
+				a.webDownloadArtFile(s, v.path)
+			}
+		} else if a.artCanReveal(s) && w1ShowReveal(s, v, st.editing) && (!a.artWorkspaceIsRemote(s) || (v.kind != artKindDir && !artIsBundleExt(v.path))) { // FilePreview: revealTarget && !isEditing && !missing
 			if btn.build(c.Key("pv-reveal"), p, artFIFolderOpen, artRevealLabel()).Clicked() {
 				a.c1ArtReveal(s, v.path)
 			}

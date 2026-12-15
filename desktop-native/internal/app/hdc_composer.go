@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -731,7 +732,12 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					win := a.win
 					go func() {
 						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Multiple: true})
-						if err != nil || len(paths) == 0 {
+						if err != nil {
+							log.Printf("herdr attach files: %v", err)
+							a.update(func() { d.err = err.Error() })
+							return
+						}
+						if len(paths) == 0 {
 							return
 						}
 						a.update(func() { a.hdcAttachPaths(ps, d, paths) })

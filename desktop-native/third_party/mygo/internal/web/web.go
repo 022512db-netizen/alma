@@ -49,8 +49,10 @@ type Backend struct {
 	// source is the appearance the app asked for: "light", "dark" or
 	// "system".
 	source string
-	mac    bool
-	funcs  []js.Func
+	mac        bool
+	funcs      []js.Func
+	openSeq    int
+	cancelOpen func()
 }
 
 // New returns the browser backend.
@@ -127,6 +129,9 @@ func (b *Backend) Run() error {
 }
 
 func (b *Backend) Quit() {
+	if b.cancelOpen != nil {
+		b.cancelOpen()
+	}
 	select {
 	case <-b.quit:
 	default:
@@ -204,7 +209,7 @@ func (b *Backend) removeWindow(w *window) {
 func (*Backend) SetApplicationMenu(*platform.Menu)                   {}
 func (*Backend) UpdateMenuItem(*platform.MenuItem)                   {}
 func (b *Backend) App() platform.AppController                       { return app{} }
-func (b *Backend) Dialogs() platform.Dialogs                         { return dialogs{} }
+func (b *Backend) Dialogs() platform.Dialogs                         { return dialogs{b} }
 func (b *Backend) Clipboard() platform.Clipboard                     { return clipboard{b} }
 func (b *Backend) Shell() platform.Shell                             { return shell{} }
 func (b *Backend) Screen() platform.Screen                           { return screen{} }
@@ -347,39 +352,6 @@ func (app) SetLanguages(tags []string, rtl bool) {
 		dir = "rtl"
 	}
 	root.Set("dir", dir)
-}
-
-type dialogs struct{}
-
-func (dialogs) ShowOpenDialog(_ platform.Window, _ *platform.OpenDialogOptions, cb func([]string, error)) {
-	cb(nil, errUnsupported)
-}
-
-func (dialogs) ShowSaveDialog(_ platform.Window, _ *platform.SaveDialogOptions, cb func(string, error)) {
-	cb("", errUnsupported)
-}
-
-// ShowMessageBox asks with the browser's own dialogs: an alert for one
-// button, a confirm for more, whose OK is the first button and Cancel the
-// cancel button.
-func (dialogs) ShowMessageBox(_ platform.Window, o *platform.MessageBoxOptions, cb func(platform.MessageBoxResult, error)) {
-	text := o.Message
-	if o.Detail != "" {
-		text += "\n\n" + o.Detail
-	}
-	if len(o.Buttons) <= 1 {
-		js.Global().Call("alert", text)
-		cb(platform.MessageBoxResult{}, nil)
-		return
-	}
-	res := o.CancelID
-	if js.Global().Call("confirm", text).Bool() {
-		res = 0
-		if res == o.CancelID {
-			res = 1
-		}
-	}
-	cb(platform.MessageBoxResult{Response: res, CheckboxChecked: o.CheckboxChecked}, nil)
 }
 
 // clipboard keeps the text copied, and writes it to the system's

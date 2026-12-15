@@ -97,6 +97,13 @@ func (a *App) hdcFileMenuItems(abs string, line, col int) []ui.LinkMenuItem {
 	if preview {
 		items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: run(func() { a.artOpenChatFile(abs) })})
 	}
+	if webFileUI {
+		return append(items,
+			ui.LinkMenuItem{Label: webDownloadLabel(), Run: run(func() { a.webDownloadPath(a.hdcSide(), abs) })},
+			ui.LinkMenuItem{},
+			ui.LinkMenuItem{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(abs) }},
+		)
+	}
 	id, name := a.edFavorite()
 	var ed, app []ui.LinkMenuItem
 	if id != edFiles && !hdcOpensInApp(abs) && !hdcRunsWhenOpened(abs) {

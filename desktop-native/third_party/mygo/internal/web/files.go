@@ -11,26 +11,36 @@ import (
 	"time"
 )
 
-// Files dropped on a window have no paths in browsers: the backend reads
-// them as they drop and keeps them at paths of its own, as
-// /mygo-drop/3/photo.png, which FileDrop gives, and which os.Open,
-// os.ReadFile, os.Stat and os.ReadDir read, through the fs object that Go's
-// syscall package calls in browsers (wasm_exec.js's, whose functions fail
-// there): the backend answers for its paths and passes the others on.
+// Files dropped on a window or picked through Dialog.Open have no paths in
+// browsers: the backend reads them and keeps them at paths of its own, as
+// /mygo-drop/3/photo.png, which os.Open, os.ReadFile, os.Stat and os.ReadDir
+// read through the fs object that Go's syscall package calls in browsers
+// (wasm_exec.js's, whose functions fail there). Dialog.Save allocates a
+// write-once path under /mygo-save/N/name; closing the file written there
+// triggers a browser download of its bytes.
 
-// dropRoot is the directory of the files dropped, one directory for each
-// drop.
+// dropRoot is the directory of the files dropped or opened, one directory for
+// each drop/pick.
 const dropRoot = "/mygo-drop"
 
-// keptDrops is how many drops the backend keeps the files of: the oldest
+// saveRoot is the directory of files being saved through Dialog.Save.
+const saveRoot = "/mygo-save"
+
+// keptDrops is how many drops/picks the backend keeps the files of: the oldest
 // go, with their memory.
 const keptDrops = 16
 
-// dropped are the files dropped, by path.
+// keptSaves caps pending Dialog.Save targets that a caller never wrote.
+const keptSaves = 32
+
+// dropped are the files dropped/opened, plus active virtual save targets.
 type dropped struct {
 	files map[string]*droppedFile
 	drops []string // the directories of the drops kept, oldest first
 	n     int
+	saves map[string]*savedFile
+	order []string // pending save paths, oldest first
+	saveN int
 	fds   map[int]*openFile
 	fd    int
 }
@@ -40,15 +50,28 @@ type droppedFile struct {
 	time time.Time
 }
 
+type savedFile struct {
+	name string
+	data []byte
+	time time.Time
+}
+
 type openFile struct {
 	path string
-	f    *droppedFile // nil for a directory
+	f    *droppedFile // nil for a directory or a save target
+	save *savedFile   // non-nil for a /mygo-save/... write target
 	at   int
 }
 
-var drops = dropped{files: map[string]*droppedFile{}, fds: map[int]*openFile{}, fd: 1 << 20}
+var drops = dropped{
+	files: map[string]*droppedFile{},
+	saves: map[string]*savedFile{},
+	fds:   map[int]*openFile{},
+	fd:    1 << 20,
+}
 
-// add keeps the files of a drop, by name, and returns their paths.
+// add keeps the files of a drop or file-picker selection, by name, and returns
+// their paths.
 func (d *dropped) add(names []string, data [][]byte) []string {
 	d.n++
 	dir := dropRoot + "/" + strconv.Itoa(d.n)
@@ -77,9 +100,41 @@ func (d *dropped) add(names []string, data [][]byte) []string {
 	return paths
 }
 
+// prepareSave reserves a write-once virtual path for Dialog.Save so os.WriteFile
+// or os.Create+Write+Close triggers a browser download of the written bytes.
+func (d *dropped) prepareSave(name string) string {
+	d.saveN++
+	safe := strings.ReplaceAll(strings.ReplaceAll(name, "/", "_"), "\\", "_")
+	if safe == "" || safe == "." || safe == ".." {
+		safe = "download"
+	}
+	p := saveRoot + "/" + strconv.Itoa(d.saveN) + "/" + safe
+	d.saves[p] = &savedFile{name: safe, time: time.Now()}
+	d.order = append(d.order, p)
+	for len(d.order) > keptSaves {
+		old := d.order[0]
+		d.order = d.order[1:]
+		delete(d.saves, old)
+	}
+	return p
+}
+
 // isDir reports whether p is the root of the drops or a drop's directory.
 func (d *dropped) isDir(p string) bool {
 	return p == dropRoot || slices.Contains(d.drops, p)
+}
+
+// isSaveDir reports whether p is the root or parent folder of a pending save.
+func (d *dropped) isSaveDir(p string) bool {
+	if p == saveRoot {
+		return true
+	}
+	for sp := range d.saves {
+		if path.Dir(sp) == p {
+			return true
+		}
+	}
+	return false
 }
 
 // list returns the names in directory p.
@@ -101,7 +156,7 @@ func (d *dropped) list(p string) []string {
 }
 
 // installFiles has the fs object answer for the paths of the files
-// dropped.
+// dropped/opened and the virtual save paths from Dialog.Save.
 func installFiles() {
 	fs := js.Global().Get("fs")
 	if fs.IsUndefined() {
@@ -113,6 +168,13 @@ func installFiles() {
 		}
 		s := path.Clean(p.String())
 		return s, s == dropRoot || strings.HasPrefix(s, dropRoot+"/")
+	}
+	isSave := func(p js.Value) (string, bool) {
+		if p.Type() != js.TypeString {
+			return "", false
+		}
+		s := path.Clean(p.String())
+		return s, s == saveRoot || strings.HasPrefix(s, saveRoot+"/")
 	}
 	// The flags of opening to write, as the fs object numbers them (-1 in
 	// browsers, where it writes nothing).
@@ -132,6 +194,16 @@ func installFiles() {
 		}))
 	}
 	stat := func(args []js.Value, cb js.Value) bool {
+		if p, ok := isSave(args[0]); ok {
+			if drops.isSaveDir(p) {
+				cb.Invoke(js.Null(), statSize(0, true, time.Now()))
+			} else if sf := drops.saves[p]; sf != nil {
+				cb.Invoke(js.Null(), statSize(len(sf.data), false, sf.time))
+			} else {
+				cb.Invoke(fsError("ENOENT"))
+			}
+			return true
+		}
 		p, ok := ours(args[0])
 		if !ok {
 			return false
@@ -148,6 +220,19 @@ func installFiles() {
 	wrap("stat", stat)
 	wrap("lstat", stat)
 	wrap("open", func(args []js.Value, cb js.Value) bool {
+		if p, ok := isSave(args[0]); ok {
+			sf := drops.saves[p]
+			if sf == nil {
+				cb.Invoke(fsError("ENOENT"))
+				return true
+			}
+			sf.data = nil
+			sf.time = time.Now()
+			drops.fd++
+			drops.fds[drops.fd] = &openFile{path: p, save: sf}
+			cb.Invoke(js.Null(), drops.fd)
+			return true
+		}
 		p, ok := ours(args[0])
 		if !ok {
 			return false
@@ -176,9 +261,12 @@ func installFiles() {
 		if o == nil {
 			return false
 		}
-		if o.f == nil {
+		switch {
+		case o.save != nil:
+			cb.Invoke(js.Null(), statSize(len(o.save.data), false, o.save.time))
+		case o.f == nil:
 			cb.Invoke(js.Null(), statOf(nil, time.Now()))
-		} else {
+		default:
 			cb.Invoke(js.Null(), statOf(o.f, o.f.time))
 		}
 		return true
@@ -188,7 +276,13 @@ func installFiles() {
 		if o == nil {
 			return false
 		}
-		if o.f == nil {
+		var data []byte
+		switch {
+		case o.save != nil:
+			data = o.save.data
+		case o.f != nil:
+			data = o.f.data
+		default:
 			cb.Invoke(fsError("EISDIR"))
 			return true
 		}
@@ -199,19 +293,55 @@ func installFiles() {
 		} else {
 			defer func() { o.at = at }()
 		}
-		n := min(length, max(len(o.f.data)-at, 0))
+		n := min(length, max(len(data)-at, 0))
 		if n > 0 {
-			js.CopyBytesToJS(buf.Call("subarray", offset, offset+n), o.f.data[at:at+n])
+			js.CopyBytesToJS(buf.Call("subarray", offset, offset+n), data[at:at+n])
 			at += n
 		}
 		cb.Invoke(js.Null(), n)
 		return true
 	})
+	wrap("write", func(args []js.Value, cb js.Value) bool {
+		o := fd(args[0])
+		if o == nil || o.save == nil {
+			return false
+		}
+		buf, offset, length := args[1], args[2].Int(), args[3].Int()
+		at := o.at
+		hasPos := len(args) > 4 && args[4].Type() == js.TypeNumber
+		if hasPos {
+			at = args[4].Int() // pwrite
+		}
+		if at < 0 {
+			at = 0
+		}
+		if length > 0 {
+			end := at + length
+			if end > len(o.save.data) {
+				grown := make([]byte, end)
+				copy(grown, o.save.data)
+				o.save.data = grown
+			}
+			js.CopyBytesToGo(o.save.data[at:end], buf.Call("subarray", offset, offset+length))
+			if !hasPos {
+				o.at = end
+			}
+		}
+		cb.Invoke(js.Null(), length)
+		return true
+	})
 	wrap("close", func(args []js.Value, cb js.Value) bool {
-		if fd(args[0]) == nil {
+		o := fd(args[0])
+		if o == nil {
 			return false
 		}
 		delete(drops.fds, args[0].Int())
+		if o.save != nil {
+			delete(drops.saves, o.path)
+			name, data := o.save.name, o.save.data
+			o.save.data = nil
+			triggerBlobDownload(name, data)
+		}
 		cb.Invoke(js.Null())
 		return true
 	})
@@ -229,12 +359,45 @@ func installFiles() {
 	})
 }
 
+func triggerBlobDownload(name string, data []byte) {
+	u8 := js.Global().Get("Uint8Array").New(len(data))
+	if len(data) > 0 {
+		js.CopyBytesToJS(u8, data)
+	}
+	blob := js.Global().Get("Blob").New([]any{u8}, map[string]any{"type": "application/octet-stream"})
+	urlObj := js.Global().Get("URL")
+	href := urlObj.Call("createObjectURL", blob).String()
+	doc := js.Global().Get("document")
+	a := doc.Call("createElement", "a")
+	a.Set("href", href)
+	a.Set("download", name)
+	a.Set("rel", "noopener")
+	a.Get("style").Set("display", "none")
+	doc.Get("body").Call("appendChild", a)
+	a.Call("click")
+	a.Call("remove")
+	var revoke js.Func
+	revoke = js.FuncOf(func(js.Value, []js.Value) any {
+		revoke.Release()
+		urlObj.Call("revokeObjectURL", href)
+		return nil
+	})
+	js.Global().Call("setTimeout", revoke, 60_000)
+}
+
 // statOf returns the stat of a file dropped, or of a directory for nil, as
 // Node's fs gives it.
 func statOf(f *droppedFile, t time.Time) js.Value {
-	mode, size := 0o40555, 0 // a directory, read only
-	if f != nil {
-		mode, size = 0o100444, len(f.data)
+	if f == nil {
+		return statSize(0, true, t)
+	}
+	return statSize(len(f.data), false, t)
+}
+
+func statSize(size int, dir bool, t time.Time) js.Value {
+	mode := 0o100444
+	if dir {
+		mode = 0o40555
 	}
 	ms := float64(t.UnixMilli())
 	st := js.ValueOf(map[string]any{
@@ -242,7 +405,7 @@ func statOf(f *droppedFile, t time.Time) js.Value {
 		"size": size, "blksize": 4096, "blocks": (size + 511) / 512,
 		"atimeMs": ms, "mtimeMs": ms, "ctimeMs": ms,
 	})
-	st.Set("isDirectory", isDirectory[f == nil])
+	st.Set("isDirectory", isDirectory[dir])
 	return st
 }
 

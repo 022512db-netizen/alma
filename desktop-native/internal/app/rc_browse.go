@@ -39,7 +39,7 @@ func (a *App) rcPickDir(done func(dir string), cancel func()) {
 // rcPickDirAt is rcPickDir opening at start ("" for the default), titled
 // title.
 func (a *App) rcPickDirAt(start, title string, done func(dir string), cancel func()) {
-	if !a.rcRemote() {
+	if !a.rcRemote() && !webBuild {
 		if !mygo.App.IsReady() {
 			if cancel != nil {
 				cancel()
