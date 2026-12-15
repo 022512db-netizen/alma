@@ -87,3 +87,56 @@ func TestBpScanProfilesSaysWhyABrowserIsMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestBpScanProfilesDarwinIncludesSafari(t *testing.T) {
+	home := t.TempDir()
+	chromeCookies := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "Default", "Network", "Cookies")
+	safariCookies := filepath.Join(home, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies")
+	for _, p := range []string{chromeCookies, safariCookies} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, missing := bpScanProfiles(home, func(app string) bool { return app == "Safari" })
+	if len(missing) != 0 {
+		t.Fatalf("unexpected missing: %+v", missing)
+	}
+	if len(got) != 2 || got[0].ID != "chrome:Default" || got[1].ID != "safari:Default" || got[1].Source != "safari" || got[1].AppName != "Safari" || got[1].ProfilePath != safariCookies {
+		t.Fatalf("got %+v, want chrome:Default then safari:Default", got)
+	}
+}
+
+func TestBpScanProfilesDarwinSafariMissingStates(t *testing.T) {
+	// Missing cookie file when Safari is installed -> bpNeverOpened.
+	homeEmpty := t.TempDir()
+	got, missing := bpScanProfiles(homeEmpty, func(app string) bool { return app == "Safari" })
+	if len(got) != 0 || len(missing) != 1 || missing[0] != (bpMissing{AppName: "Safari", Why: bpNeverOpened}) {
+		t.Fatalf("empty home: got %+v missing %+v, want Safari bpNeverOpened", got, missing)
+	}
+
+	// Unreadable Safari cookie store -> bpUnreadable (triggers Full Disk Access row).
+	if os.Getuid() == 0 {
+		t.Skip("root reads mode-0 files")
+	}
+	homeDenied := t.TempDir()
+	safariCookies := filepath.Join(homeDenied, "Library", "Containers", "com.apple.Safari", "Data", "Library", "Cookies", "Cookies.binarycookies")
+	if err := os.MkdirAll(filepath.Dir(safariCookies), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(safariCookies, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(safariCookies, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(safariCookies, 0o600) })
+
+	got, missing = bpScanProfiles(homeDenied, func(app string) bool { return app == "Safari" })
+	if len(got) != 0 || len(missing) != 1 || missing[0] != (bpMissing{AppName: "Safari", Why: bpUnreadable}) {
+		t.Fatalf("denied home: got %+v missing %+v, want Safari bpUnreadable", got, missing)
+	}
+}

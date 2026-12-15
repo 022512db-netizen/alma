@@ -68,7 +68,9 @@ func bpListProfiles(home string) []api.BpProfile {
 // computer (installed says which apps are) but have no profile to import
 // from.
 func bpScanProfiles(home string, installed func(app string) bool) ([]api.BpProfile, []bpMissing) {
-	return bpScan(home, bpCatalog, installed)
+	out, missing := bpScan(home, bpCatalog, installed)
+	extra, extraMissing := bpScanExtraProfiles(home, installed)
+	return append(out, extra...), append(missing, extraMissing...)
 }
 
 // bpRoot is the first of the browser's user data directories that exists.

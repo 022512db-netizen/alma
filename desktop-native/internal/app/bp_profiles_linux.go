@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // bpCatalog is where Chromium-family browsers keep their profiles on
@@ -38,4 +40,8 @@ func bpInstalled(home, app string) bool {
 		}
 	}
 	return false
+}
+
+func bpScanExtraProfiles(string, func(string) bool) ([]api.BpProfile, []bpMissing) {
+	return nil, nil
 }

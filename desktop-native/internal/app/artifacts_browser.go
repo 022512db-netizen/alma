@@ -406,7 +406,7 @@ func (a *App) artBrowserBar(c *ui.Context, p *theme.Palette, s *artState) {
 			a.artBrowserIconBtn(c.Key("brw-fwd"), p, artXIArrowRight, i18n.T("artifactsUi.goForward", "Go forward"), false)
 			a.artBrowserIconBtn(c.Key("brw-reload"), p, artXIRefreshCw, i18n.T("common.refresh", "Refresh"), false)
 			a.artBrowserIconBtn(c.Key("brw-inspect"), p, artXISquareDashedMousePointer, i18n.T("artifactsUi.inspectHint", "Select elements to edit with AI"), false)
-			a.artBrowserIconBtn(c.Key("brw-cookies"), p, artXIKeyRound, i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Chrome, Edge, Brave…)"), false)
+			a.artBrowserIconBtn(c.Key("brw-cookies"), p, artXIKeyRound, i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Safari, Chrome, Edge, Brave…)"), false)
 			a.artBrowserIconBtn(c.Key("brw-pip"), p, artXIPictureInPicture2, i18n.T("artifactsUi.openPip", "Picture in Picture — float this browser tab on top so you can watch it anywhere"), false)
 		})
 		ui.Row(c).Grow(1).MinWidth(130).AlignItems(ui.Center).Gap(1.625).Children(func() {

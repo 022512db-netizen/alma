@@ -282,7 +282,10 @@ func (a *App) bpOutlineText(c *ui.Context, p *theme.Palette, label string) ui.El
 
 func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab) {
 	b := a.bpS()
-	label := i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Chrome, Edge, Brave…)")
+	label := i18n.T("artifactsUi.reuseBrowserLoginTitle", "Reuse a browser login (import cookies from Safari, Chrome, Edge, Brave…)")
+	if runtime.GOOS == "linux" {
+		label = i18n.T("artifactsUi.reuseBrowserLoginTitleLinux", "Reuse a browser login (import cookies from Chrome, Edge, Brave…)")
+	}
 	cookies := runtime.GOOS == "darwin" || runtime.GOOS == "linux" // not on Windows yet (bp_cookies_other.go)
 	if !cookies {
 		label = i18n.T("artifactsUi.envSectionTitle", "Environments")
@@ -319,7 +322,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 			}
 			ui.Column(c).FillWidth().Padding(8.125, 9.75).Gap(1.625).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Text(c, i18n.T("artifactsUi.reuseBrowserLogin", "Reuse a browser login")).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground)
-				desc := i18n.T("artifactsUi.reuseBrowserLoginDesc", "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain access.")
+				desc := i18n.T("artifactsUi.reuseBrowserLoginDesc", "Import cookies from a browser profile so this preview is already signed in. macOS may ask for Keychain or Full Disk Access.")
 				if runtime.GOOS == "linux" {
 					desc = i18n.T("artifactsUi.reuseBrowserLoginDescLinux", "Import cookies from a browser profile so this preview is already signed in. Your keyring may ask to unlock the first time.")
 				}
@@ -342,7 +345,7 @@ func (a *App) bpCookieButton(c *ui.Context, p *theme.Palette, w *bpWs, t *bpTab)
 						ui.Text(c, i18n.T("artifactsUi.findingProfiles", "Finding browser profiles…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 					})
 				case len(b.profiles) == 0 && len(b.profMissing) == 0:
-					ui.Text(c, i18n.T("artifactsUi.noProfilesFound", "No Chromium-based browser profiles found.")).
+					ui.Text(c, i18n.T("artifactsUi.noProfilesFound", "No supported browser profiles found.")).
 						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(9.75)
 				}
 				for _, pr := range b.profiles {
@@ -461,14 +464,14 @@ func (a *App) bpLoadProfiles() {
 	}()
 }
 
-// bpImportProfile copies a Chromium profile's cookies into the tab's
-// environment session, then reloads the page.
+// bpImportProfile copies a browser profile's cookies (Safari or Chromium)
+// into the tab's environment session, then reloads the page.
 func (a *App) bpImportProfile(w *bpWs, t *bpTab, pr api.BpProfile) {
 	b := a.bpS()
 	b.importing = pr.ID
 	sess := a.bpSessionOn(w.host, t.envID)
 	go func() {
-		cookies, err := bpReadChromiumCookies(pr)
+		cookies, err := bpReadProfileCookies(pr)
 		n := 0
 		if err == nil {
 			for _, ck := range cookies {

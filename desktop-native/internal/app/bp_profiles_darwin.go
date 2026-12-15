@@ -5,6 +5,8 @@ package app
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
 // bpCatalog is chromeProfileImporter.ts's MAC_CATALOG.
@@ -20,13 +22,23 @@ var bpCatalog = []bpBrowser{
 	{Source: "vivaldi", App: "Vivaldi", Dirs: []string{"Library/Application Support/Vivaldi"}},
 }
 
-// bpInstalled reports whether the browser's app is in /Applications or
-// ~/Applications.
+// bpInstalled reports whether the browser's app is installed on this Mac.
 func bpInstalled(home, app string) bool {
-	for _, d := range []string{"/Applications", filepath.Join(home, "Applications")} {
+	dirs := []string{
+		"/Applications",
+		filepath.Join(home, "Applications"),
+		"/System/Applications",
+		"/System/Volumes/Preboot/Cryptexes/App/System/Applications",
+	}
+	for _, d := range dirs {
 		if st, err := os.Stat(filepath.Join(d, app+".app")); err == nil && st.IsDir() {
 			return true
 		}
 	}
 	return false
+}
+
+// bpScanExtraProfiles discovers non-Chromium browsers on macOS (Safari).
+func bpScanExtraProfiles(home string, installed func(app string) bool) ([]api.BpProfile, []bpMissing) {
+	return bpScanSafari(home, installed)
 }
