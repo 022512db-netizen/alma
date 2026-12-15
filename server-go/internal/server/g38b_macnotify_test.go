@@ -6,9 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/linuxnotify"
 	"github.com/yetone/alma/server-go/internal/macnotify"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -22,6 +25,7 @@ func TestG38bMacNotifyEnv(t *testing.T) {
 	defer func() { personalGOOS = old }()
 	personalGOOS = "darwin"
 	t.Setenv("ALMA_NODE_MAC_NOTIFICATIONS", "")
+	t.Setenv("ALMA_NO_LINUX_NOTIFICATIONS", "")
 	if !macNotifyGoOn(router.New("")) || macNotifyGoOn(router.New("-"+personal.Group)) || macNotifyGoOn(nil) {
 		t.Fatal("darwin: Go's when the personal group is")
 	}
@@ -31,8 +35,17 @@ func TestG38bMacNotifyEnv(t *testing.T) {
 	}
 	t.Setenv("ALMA_NODE_MAC_NOTIFICATIONS", "")
 	personalGOOS = "linux"
+	if !macNotifyGoOn(router.New("")) || macNotifyGoOn(router.New("-"+personal.Group)) || macNotifyGoOn(nil) {
+		t.Fatal("linux: Go's when the personal group is")
+	}
+	t.Setenv("ALMA_NO_LINUX_NOTIFICATIONS", "1")
 	if macNotifyGoOn(router.New("")) {
-		t.Fatal("linux: no watcher")
+		t.Fatal("linux kill switch ignored")
+	}
+	t.Setenv("ALMA_NO_LINUX_NOTIFICATIONS", "")
+	personalGOOS = "windows"
+	if macNotifyGoOn(router.New("")) {
+		t.Fatal("windows: no watcher")
 	}
 	env := []string{"A=1", macNotifyEnv + "=1", "B=2"}
 	if got := macNotifyChildEnv(env, false); !reflect.DeepEqual(got, []string{"A=1", "B=2"}) {
@@ -89,6 +102,18 @@ INSERT INTO chat_threads (id, title) VALUES ('main', 'Alma');`)
 	old := personalGOOS
 	defer func() { personalGOOS = old }()
 	personalGOOS = "darwin"
+	var pendingWG sync.WaitGroup
+	s.Personal.Node.OnStateChanged = func(*jsonx.Object) {
+		if s.Personal.Pending() {
+			pendingWG.Add(1)
+		}
+	}
+	origPending := s.Personal.Node.OnPendingState
+	s.Personal.Node.OnPendingState = func(snap *jsonx.Object) {
+		defer pendingWG.Done()
+		origPending(snap)
+	}
+	defer pendingWG.Wait()
 	ctx := context.Background()
 	writePersonalState(t, `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true,"mutedApps":["com.example.muted"]}}}`)
 	if r := s.personalBootNeed(ctx, db); r != "" {
@@ -168,5 +193,182 @@ INSERT INTO chat_threads (id, title) VALUES ('main', 'Alma');`)
 	got, _ = jsonx.AsObject(a.Overview(ctx).Val("notifications"))
 	if got.Val("status") != macnotify.StatusOff {
 		t.Fatalf("off: %v", got)
+	}
+}
+
+type fakeLinuxMonitorConn struct {
+	ch   chan linuxnotify.RawNotification
+	once sync.Once
+}
+
+func (f *fakeLinuxMonitorConn) Messages() <-chan linuxnotify.RawNotification { return f.ch }
+func (f *fakeLinuxMonitorConn) Err() error                                   { return nil }
+func (f *fakeLinuxMonitorConn) Close() error {
+	f.once.Do(func() { close(f.ch) })
+	return nil
+}
+
+// TestG38bLinuxNotifyWatcher verifies Linux session D-Bus notification routing
+// on a lazy-booted server: Node stays idle, status/platform/apps reach the
+// personal agent overview, incoming D-Bus messages batch and mute cleanly, and
+// disabling or missing D-Bus surfaces immediately.
+func TestG38bLinuxNotifyWatcher(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	t.Setenv("ALMA_NO_LINUX_NOTIFICATIONS", "")
+	db := routetest.DB(t, `CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, metadata TEXT);
+INSERT INTO chat_threads (id, title) VALUES ('main', 'Alma');`)
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true}), db: db, Registry: router.New("")}
+	var calls []string
+	g38Personal(s, &calls)
+	old := personalGOOS
+	defer func() { personalGOOS = old }()
+	personalGOOS = "linux"
+	var pendingWG sync.WaitGroup
+	s.Personal.Node.OnStateChanged = func(snap *jsonx.Object) {
+		if s.Personal.Pending() {
+			pendingWG.Add(1)
+		}
+		s.macNotifyStateChanged(snap)
+	}
+	origPending := s.Personal.Node.OnPendingState
+	s.Personal.Node.OnPendingState = func(snap *jsonx.Object) {
+		defer pendingWG.Done()
+		origPending(snap)
+	}
+	defer pendingWG.Wait()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	writePersonalState(t, `{"settings":{"threadId":"main","proactive":false,"routing":{"notifications":true,"mutedApps":["com.discordapp.discord"]}}}`)
+	if r := s.personalBootNeed(ctx, db); r != "" {
+		t.Fatalf("linux boot need %q, want empty (Node stays idle)", r)
+	}
+	s.personalAttachIdle(ctx)
+	a := s.Personal.Current()
+	if a == nil {
+		t.Fatal("not attached")
+	}
+
+	var (
+		mu       sync.Mutex
+		busDown  = true
+		curConn  *fakeLinuxMonitorConn
+		batches  []macnotify.Batch
+		batchCh  = make(chan macnotify.Batch, 8)
+	)
+	w := s.newLinuxNotify(ctx)
+	w.BatchWindow = 30 * time.Millisecond
+	w.PollInterval = 5 * time.Second
+	w.ReconnectMin = 30 * time.Millisecond
+	w.ReconnectMax = 60 * time.Millisecond
+	w.Connect = func(context.Context) (linuxnotify.MonitorConn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if busDown {
+			return nil, linuxnotify.ErrBusUnavailable
+		}
+		curConn = &fakeLinuxMonitorConn{ch: make(chan linuxnotify.RawNotification, 16)}
+		return curConn, nil
+	}
+	w.OnBatch = func(b macnotify.Batch) {
+		mu.Lock()
+		batches = append(batches, b)
+		mu.Unlock()
+		batchCh <- b
+	}
+	s.macNotify.w = w
+	s.Personal.Node.GoPoll = s.macNotifyPoll
+
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	// Wait for initial dbus_unavailable status without waking Node.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if got, _ := jsonx.AsObject(a.Overview(ctx).Val("notifications")); got != nil && got.Val("status") == linuxnotify.StatusDBusUnavailable {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, _ := jsonx.AsObject(a.Overview(ctx).Val("notifications"))
+	if got == nil || got.Val("status") != linuxnotify.StatusDBusUnavailable || got.Val("platform") != "linux" {
+		t.Fatalf("dbus_unavailable overview: %v", got)
+	}
+	if len(calls) != 0 || !s.nodeIdle() {
+		t.Fatalf("Node woken on dbus_unavailable: calls=%v reason=%q", calls, s.Child.WakeReason())
+	}
+
+	// Bring D-Bus up and call POST /api/personal/notifications/check.
+	mu.Lock()
+	busDown = false
+	mu.Unlock()
+	info := s.Personal.Node.PollNotifications(ctx)
+	if info == nil || info.Val("status") != linuxnotify.StatusOK || info.Val("platform") != "linux" {
+		t.Fatalf("poll after bus up: %v", info)
+	}
+
+	// Feed Slack (routed), Discord (muted), and Alma (self-filtered).
+	mu.Lock()
+	mc := curConn
+	mu.Unlock()
+	mc.ch <- linuxnotify.RawNotification{AppName: "Slack", DesktopEntry: "slack", Summary: "Amy", Body: "<b>Deploy ready?</b>"}
+	mc.ch <- linuxnotify.RawNotification{AppName: "Discord", DesktopEntry: "com.discordapp.Discord", Summary: "General", Body: "muted"}
+	mc.ch <- linuxnotify.RawNotification{AppName: "Alma", Summary: "Alma", Body: "self"}
+
+	select {
+	case b := <-batchCh:
+		if b.BundleID != "slack" || b.App != "Slack" || len(b.Items) != 1 || b.Items[0].Body != "Deploy ready?" {
+			t.Fatalf("unexpected batch: %+v", b)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Linux notification batch")
+	}
+	// Verify overview lists both Slack and Discord (muted), never Alma, and Node stays idle.
+	got, _ = jsonx.AsObject(a.Overview(ctx).Val("notifications"))
+	apps, _ := got.Val("apps").([]any)
+	if len(apps) != 2 {
+		t.Fatalf("expected 2 seen apps (slack + muted discord), got %v", apps)
+	}
+	if len(calls) != 0 || !s.nodeIdle() {
+		t.Fatalf("Node woken: calls=%v reason=%q", calls, s.Child.WakeReason())
+	}
+
+	// Turning notifications off pokes the watcher via OnStateChanged -> status becomes "off".
+	v, _ := jsonx.Parse([]byte(`{"routing":{"notifications":false}}`))
+	patch, _ := jsonx.AsObject(v)
+	a.UpdateSettings(patch)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if g, _ := jsonx.AsObject(a.Overview(ctx).Val("notifications")); g != nil && g.Val("status") == linuxnotify.StatusOff {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	got, _ = jsonx.AsObject(a.Overview(ctx).Val("notifications"))
+	if got == nil || got.Val("status") != linuxnotify.StatusOff {
+		t.Fatalf("off overview: %v", got)
+	}
+}
+
+func TestG38bLinuxPersonalIdlePlatform(t *testing.T) {
+	t.Setenv("ALMA_USER_DATA_DIR", t.TempDir())
+	old := personalGOOS
+	defer func() { personalGOOS = old }()
+	personalGOOS = "linux"
+
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true}), Registry: router.New("")}
+	var calls []string
+	g38Personal(s, &calls)
+	s.macNotify.w = s.newLinuxNotify(context.Background())
+
+	a := s.personalIdle()
+	if a == nil {
+		t.Fatal("expected idle agent when no state.json exists")
+	}
+	got, _ := jsonx.AsObject(a.Overview(context.Background()).Val("notifications"))
+	if got == nil || got.Val("status") != linuxnotify.StatusOff || got.Val("platform") != "linux" {
+		t.Fatalf("idle overview notifications = %v, want status=off platform=linux", got)
 	}
 }

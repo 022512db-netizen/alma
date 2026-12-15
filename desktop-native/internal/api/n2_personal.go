@@ -2,8 +2,8 @@ package api
 
 import "context"
 
-// Mac notification routing for the personal agent (origin 3c5d82f4,
-// src/services/personalApiClient.ts).
+// Desktop notification routing for the personal agent (origin 3c5d82f4,
+// src/services/personalApiClient.ts; extended for Linux D-Bus monitoring).
 
 // N2NotificationApp is one app whose notifications Alma has seen.
 type N2NotificationApp struct {
@@ -14,10 +14,12 @@ type N2NotificationApp struct {
 }
 
 // N2NotificationInfo is PersonalOverview.notifications: status is off | ok |
-// needs_access | unsupported | error.
+// needs_access | dbus_unavailable | unsupported | error.
 type N2NotificationInfo struct {
-	Status string              `json:"status"`
-	Apps   []N2NotificationApp `json:"apps"`
+	Status   string              `json:"status"`
+	Platform string              `json:"platform,omitempty"`
+	Error    string              `json:"error,omitempty"`
+	Apps     []N2NotificationApp `json:"apps"`
 }
 
 // N2PersonalNotificationAccessURL is the System Settings pane the server's

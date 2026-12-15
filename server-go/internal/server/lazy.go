@@ -554,7 +554,9 @@ func (s *Server) personalIdle() *personal.Agent {
 	if _, err := os.Stat(filepath.Join(dir, "state.json")); !os.IsNotExist(err) {
 		return nil
 	}
-	return personal.New(dir, nil)
+	a := personal.New(dir, nil)
+	s.macNotifySyncInfo(a)
+	return a
 }
 
 // lazyBootWait bounds a route's wait for the launch's lazyBoot.

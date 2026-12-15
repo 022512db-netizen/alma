@@ -127,6 +127,7 @@ func (s *Server) personalAttachIdle(ctx context.Context) {
 		return
 	}
 	log.Printf("[GoLazy] personal agent attached in Go (Node idle)")
+	s.macNotifyAttach(a)
 	s.personalCronAttach(ctx, a)
 }
 

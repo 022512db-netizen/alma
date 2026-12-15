@@ -743,7 +743,7 @@ export function buildTriagePrompt(
             ? '- "new_thread": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- "existing_thread": it continues one of the listed conversations; give its id.'
             : '- (Starting work is switched off: use only ignore or notify.)',
         m.source === 'notification'
-            ? 'This one is a notification another app showed on the Mac (the app is the sender); the user may already have seen it. Ignore chatter, promotions, progress and status pings; pass on only what they would regret missing or what the agent can act on.'
+            ? 'This one is a notification another app showed on the computer (the app is the sender); the user may already have seen it. Ignore chatter, promotions, progress and status pings; pass on only what they would regret missing or what the agent can act on.'
             : '',
         'interrupt=true only when the user would want to know right now: a real person waiting on them, money, security, travel changes, deadlines today. Most messages are false.',
         'Reply with JSON only: {"action": "...", "interrupt": true|false, "threadId": "...", "title": "...", "summary": "<one sentence, in the language of the message>", "reason": "<few words>"}',

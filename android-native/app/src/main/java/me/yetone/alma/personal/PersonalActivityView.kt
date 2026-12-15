@@ -412,14 +412,23 @@ fun PersonalRulesView(app: AppModel, model: PersonalActivityModel) {
                 JsonValue.of("routing" to JsonValue.of("telegram" to it))
             }
             Hairline0()
-            Toggle("Route Mac notifications through the chat", "Other apps’ notifications on your Mac, batched per app. Most are only noted.", rules.routeNotifications) {
+            val isLinux = model.overview?.notificationPlatform == "linux"
+            Toggle(
+                if (isLinux) "Route system notifications through the chat" else "Route Mac notifications through the chat",
+                if (isLinux) "Other apps’ notifications on your computer, batched per app. Most are only noted." else "Other apps’ notifications on your Mac, batched per app. Most are only noted.",
+                rules.routeNotifications,
+            ) {
                 JsonValue.of("routing" to JsonValue.of("notifications" to it))
             }
             val status = model.overview?.notificationStatus
-            if (rules.routeNotifications && (status == "needs_access" || status == "error")) {
+            if (rules.routeNotifications && (status == "needs_access" || status == "dbus_unavailable" || status == "error")) {
+                val notice = when (status) {
+                    "needs_access" -> "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
+                    "dbus_unavailable" -> "Alma couldn’t connect to the desktop D-Bus session bus on your computer."
+                    else -> if (isLinux) "Alma on your computer couldn’t read notifications. It will keep trying." else "Alma on your Mac couldn’t read notifications. It will keep trying."
+                }
                 T(
-                    if (status == "needs_access") "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
-                    else "Alma on your Mac couldn’t read notifications. It will keep trying.",
+                    notice,
                     sysFont(13), Sys.orange, Modifier.padding(bottom = 10.dp),
                 )
             }

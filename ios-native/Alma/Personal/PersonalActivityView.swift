@@ -335,13 +335,17 @@ struct PersonalRulesView: View {
                         ["routing": .object(["telegram": .bool($0)])]
                     }
                     divider
-                    toggle("Route Mac notifications through the chat", "Other apps’ notifications on your Mac, batched per app. Most are only noted.", isOn: rules.routeNotifications) {
+                    let isLinux = model.overview?.notificationPlatform == "linux"
+                    toggle(
+                        isLinux ? "Route system notifications through the chat" : "Route Mac notifications through the chat",
+                        isLinux ? "Other apps’ notifications on your computer, batched per app. Most are only noted." : "Other apps’ notifications on your Mac, batched per app. Most are only noted.",
+                        isOn: rules.routeNotifications
+                    ) {
                         ["routing": .object(["notifications": .bool($0)])]
                     }
-                    if rules.routeNotifications, let status = model.overview?.notificationStatus, status == "needs_access" || status == "error" {
-                        Text(status == "needs_access"
-                            ? "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
-                            : "Alma on your Mac couldn’t read notifications. It will keep trying.")
+                    if rules.routeNotifications, let status = model.overview?.notificationStatus,
+                       status == "needs_access" || status == "dbus_unavailable" || status == "error" {
+                        Text(notificationNotice(status: status, isLinux: isLinux))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(uiColor: .systemOrange))
                             .padding(.bottom, 10)
@@ -368,6 +372,19 @@ struct PersonalRulesView: View {
 
     private static func trim(_ v: Double) -> String {
         v == v.rounded() ? String(Int(v)) : String(format: "%.2f", v)
+    }
+
+    private func notificationNotice(status: String, isLinux: Bool) -> LocalizedStringKey {
+        switch status {
+        case "needs_access":
+            return "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access."
+        case "dbus_unavailable":
+            return "Alma couldn’t connect to the desktop D-Bus session bus on your computer."
+        default:
+            return isLinux
+                ? "Alma on your computer couldn’t read notifications. It will keep trying."
+                : "Alma on your Mac couldn’t read notifications. It will keep trying."
+        }
     }
 
     private func commitBudget() {

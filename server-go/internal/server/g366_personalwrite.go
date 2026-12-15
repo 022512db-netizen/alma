@@ -25,6 +25,7 @@ func (s *Server) personalWriteIdle(ctx context.Context) bool {
 		return s.Personal.Started()
 	}
 	log.Printf("[GoLazy] personal agent attached in Go for a write (Node idle)")
+	s.macNotifyAttach(a)
 	s.personalCronAttach(ctx, a)
 	return true
 }

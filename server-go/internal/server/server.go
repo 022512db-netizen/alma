@@ -423,7 +423,7 @@ func New(cfg Config) *Server {
 	// G24: the activity recorder is Go's on a lazy native launch.
 	s.recGo.on = recorderInGo(s.Registry, cfg.Child.Env)
 	cfg.Child.Env = recorderChildEnv(cfg.Child.Env, s.recGo.on)
-	// G38b: the Mac notification watcher is Go's on macOS.
+	// G38b: the desktop notification watcher is Go's on macOS and Linux.
 	cfg.Child.Env = macNotifyChildEnv(cfg.Child.Env, macNotifyGoOn(s.Registry))
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, personal.Group, "ALMA_GO_PERSONAL_URL", cfg.PublicPort) // B86b
 	cfg.Child.Env = urlChildEnv(cfg.Child.Env, s.Registry, userquestion.Group, "ALMA_GO_QUESTIONS_URL", cfg.PublicPort)
@@ -2034,9 +2034,13 @@ func New(cfg Config) *Server {
 	personalHost.Pending, personalHost.Idle = s.Personal.Pending, s.nodeIdle
 	personalHost.Busy = func(id string) bool { return s.Threads != nil && s.Threads.Busy(id) }
 	personalHost.OnPendingState = s.personalStateChanged
+	personalHost.OnStateChanged = s.macNotifyStateChanged
 	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
 	if macNotifyGoOn(s.Registry) {         // G38b: the watcher is Go's
-		personalHost.GoPoll, personalHost.GoOpenAccess = s.macNotifyPoll, openFullDiskAccessPane
+		personalHost.GoPoll = s.macNotifyPoll
+		if personalGOOS == "darwin" {
+			personalHost.GoOpenAccess = openFullDiskAccessPane
+		}
 	}
 	personalHost.LocalSync = func(typ string, data any) {
 		if data == nil {

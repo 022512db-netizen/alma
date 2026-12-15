@@ -122,10 +122,14 @@ func (w *Watcher) SeenApps(limit int) []SeenApp {
 	return out
 }
 
-// Info is the {status, apps} the agent shows (setNotificationInfo).
+// Info is the {status, platform, error?, apps} the agent shows (setNotificationInfo).
 func (w *Watcher) Info() *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("status", w.Status())
+	o.Set("platform", "darwin")
+	if msg := w.Err(); msg != "" {
+		o.Set("error", msg)
+	}
 	apps := []any{}
 	for _, a := range w.SeenApps(30) {
 		e := jsonx.NewObject()

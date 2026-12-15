@@ -64,8 +64,10 @@
 "Alma can't tell which %@ session this pane is in yet. Use the screen view until then." = "Alma 还无法确定这个窗格是哪个 %@ 会话，在此之前请使用屏幕视图。";
 "Alma decides whether to tell you, and hands real work to a thread." = "Alma 会判断是否告诉你，并把真正要做的事交给一个对话。";
 "Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近两次都没能正常打开，所以这次直接打开对话列表，没有恢复上次的页面。在 TestFlight 中更新 Alma 通常可以解决。";
+"Alma couldn’t connect to the desktop D-Bus session bus on your computer." = "Alma 无法连接到电脑上的桌面 D-Bus 会话总线。";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac 上的 Alma 无法读取通知，会继续尝试。";
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要“完全磁盘访问权限”才能读取通知。请在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 中开启。";
+"Alma on your computer couldn’t read notifications. It will keep trying." = "电脑上的 Alma 无法读取通知，会继续尝试。";
 "Alma opened in safe mode" = "Alma 已以安全模式打开";
 "Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次显示一台设备，可在对话列表的标题处切换。所有设备的通知都会送达，点按通知即可打开对应设备。";
 "Alma, your conversation" = "Alma，你的对话";
@@ -408,6 +410,7 @@
 "Orders, payments, reservations" = "订单、付款、预订";
 "Other" = "其他";
 "Other apps’ notifications on your Mac, batched per app. Most are only noted." = "Mac 上其他应用的通知，按应用汇总。大多数只做记录。";
+"Other apps’ notifications on your computer, batched per app. Most are only noted." = "电脑上其他应用的通知，按应用汇总。大多数只做记录。";
 "Overall note: style, lighting, keep unchanged…" = "整体说明：风格、光线、保持不变的部分…";
 "Paired" = "配对时间";
 "Paired %@" = "配对于 %@";
@@ -486,6 +489,7 @@
 "Right-click" = "右键点击";
 "Rotate" = "旋转";
 "Route Mac notifications through the chat" = "Mac 通知经由对话处理";
+"Route system notifications through the chat" = "系统通知经由对话处理";
 "Route Telegram messages through the chat" = "Telegram 消息经由对话处理";
 "Route new email through the chat" = "新邮件经由对话处理";
 "Routine" = "例行任务";

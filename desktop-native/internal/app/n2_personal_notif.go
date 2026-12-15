@@ -14,11 +14,27 @@ import (
 
 // PersonalAgentSettings.tsx after origin 3c5d82f4: in the toggles card,
 // between "Route new email" and "Let routed messages start work", the
-// Telegram routing switch and (macOS only) Mac notification routing with its
-// Full Disk Access notice, its error line and the per-app mute list.
+// Telegram routing switch and (macOS & Linux) system notification routing
+// with macOS's Full Disk Access notice, Linux's D-Bus status notice, the
+// error line, and the per-app mute list.
 
-// n2PersonalIsMac is usePlatformContext().isMac.
-var n2PersonalIsMac = runtime.GOOS == "darwin"
+// n2PersonalGOOS is runtime.GOOS for notification routing UI (overridden in tests).
+var n2PersonalGOOS = runtime.GOOS
+
+// n2PersonalNotifPlatform returns "darwin" or "linux" when desktop
+// notification routing is supported on this platform (or by the connected
+// server in webBuild), else "".
+func n2PersonalNotifPlatform(notif *api.N2NotificationInfo) string {
+	switch n2PersonalGOOS {
+	case "darwin", "linux":
+		return n2PersonalGOOS
+	case "js":
+		if notif != nil && (notif.Platform == "darwin" || notif.Platform == "linux") {
+			return notif.Platform
+		}
+	}
+	return ""
+}
 
 // n2Routing is { ...settings.routing, <patch> } as the TSX saves it.
 func n2Routing(r api.D6Routing, patch func(m map[string]any)) map[string]any {
@@ -101,7 +117,7 @@ func n2NotifApps(notif *api.N2NotificationInfo, muted []string) []api.N2Notifica
 	return out
 }
 
-// n2PersonalRouting draws the Telegram row and the Mac notifications block;
+// n2PersonalRouting draws the Telegram row and the desktop notifications block;
 // it sits in the toggles card's space-y-4 column.
 func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov *api.D6PersonalOverview) {
 	T := i18n.T
@@ -110,24 +126,30 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 		T("settings.personal.routeTelegramHint", "Messages the Alma bot won’t answer itself: direct messages from others, and group replies or @-mentions for you."), r.Telegram) {
 		a.d6Save(st, n2Routing(r, func(m map[string]any) { m["telegram"] = !r.Telegram }))
 	}
-	if !n2PersonalIsMac {
+	notif := ov.Notifications
+	plat := n2PersonalNotifPlatform(notif)
+	if plat == "" {
 		return
 	}
-	notif := ov.Notifications
 	status := ""
 	if notif != nil {
 		status = notif.Status
 	}
+	label := T("settings.personal.routeNotifications", "Route Mac notifications through the main conversation")
+	hint := T("settings.personal.routeNotificationsHint", "Notifications from other apps, batched per app. Most are only noted; ones that need you are passed on.")
+	if plat == "linux" {
+		label = T("settings.personal.routeLinuxNotifications", "Route system notifications through the main chat")
+		hint = T("settings.personal.routeLinuxNotificationsHint", "Desktop notifications from other apps via session D-Bus, batched per app. Most are only noted; ones that need you are passed on.")
+	}
 	// div.space-y-3
 	ui.Column(c.Key("n2-notif")).Gap(sgStackY).Children(func() {
-		if d6SwitchRow(c.Key("n2-notif-switch"), p, T("settings.personal.routeNotifications", "Route Mac notifications through the main conversation"),
-			T("settings.personal.routeNotificationsHint", "Notifications from other apps, batched per app. Most are only noted; ones that need you are passed on."), r.Notifications) {
+		if d6SwitchRow(c.Key("n2-notif-switch"), p, label, hint, r.Notifications) {
 			a.n2SetRouteNotifications(st, r, !r.Notifications)
 		}
 		if !r.Notifications {
 			return
 		}
-		if status == "needs_access" {
+		if plat == "darwin" && status == "needs_access" {
 			// flex items-center gap-3 rounded-md bg-muted/50 px-3 py-2
 			ui.Row(c.Key("n2-notif-access")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
 				d6Xs(c, p, T("settings.personal.notificationsAccess", "Alma needs Full Disk Access to read notifications. Turn it on for Alma in System Settings, then check again.")).
@@ -137,6 +159,15 @@ func (a *App) n2PersonalRouting(c *ui.Context, p *theme.Palette, st *d6State, ov
 					// native app opens the pane itself.
 					go openExternal(api.N2PersonalNotificationAccessURL)
 				}
+				if d6SmButton(c.Key("n2-check-again"), p, btnOutline, T("settings.personal.checkAgain", "Check again"), false).Shrink(0).Clicked() {
+					a.n2CheckNotifications(st)
+				}
+			})
+		}
+		if plat == "linux" && status == "dbus_unavailable" {
+			ui.Row(c.Key("n2-notif-dbus")).AlignItems(ui.Center).Gap(sgInlineX).Radius(radiusMd).Background(p.Muted.Alpha(0.5)).Padding(sgFieldY, sgListItemPad).Children(func() {
+				d6Xs(c, p, T("settings.personal.notificationsDBusUnavailable", "Alma couldn’t connect to the desktop D-Bus session bus. Make sure a desktop notification session is running, then check again.")).
+					Grow(1).Basis(0).MinWidth(0)
 				if d6SmButton(c.Key("n2-check-again"), p, btnOutline, T("settings.personal.checkAgain", "Check again"), false).Shrink(0).Clicked() {
 					a.n2CheckNotifications(st)
 				}

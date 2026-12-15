@@ -63,8 +63,10 @@ struct PersonalOverview: Equatable, Sendable {
     var overBudget: Bool
     var running: Int
     var pendingApprovals: Int
-    /// Mac notification routing: off, ok, needs_access, unsupported or error.
+    /// Desktop notification routing: off, ok, needs_access, dbus_unavailable, unsupported or error.
     var notificationStatus: String?
+    /// Desktop OS running the notification watcher: "darwin" or "linux".
+    var notificationPlatform: String?
 
     init(_ j: JSONValue?) {
         threadId = j?["threadId"]?.string
@@ -75,6 +77,7 @@ struct PersonalOverview: Equatable, Sendable {
         running = j?["running"]?.int ?? 0
         pendingApprovals = j?["pendingApprovals"]?.int ?? 0
         notificationStatus = j?["notifications"]?["status"]?.string
+        notificationPlatform = j?["notifications"]?["platform"]?.string
     }
 }
 

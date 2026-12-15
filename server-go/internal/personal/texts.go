@@ -266,7 +266,7 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 		sys = append(sys, "- (Starting work is switched off: use only ignore or notify.)")
 	}
 	if m.Source == "notification" {
-		sys = append(sys, "This one is a notification another app showed on the Mac (the app is the sender); the user may already have seen it. Ignore chatter, promotions, progress and status pings; pass on only what they would regret missing or what the agent can act on.")
+		sys = append(sys, "This one is a notification another app showed on the computer (the app is the sender); the user may already have seen it. Ignore chatter, promotions, progress and status pings; pass on only what they would regret missing or what the agent can act on.")
 	}
 	sys = append(sys,
 		"interrupt=true only when the user would want to know right now: a real person waiting on them, money, security, travel changes, deadlines today. Most messages are false.",

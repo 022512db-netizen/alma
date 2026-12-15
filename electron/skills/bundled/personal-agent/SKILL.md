@@ -93,7 +93,7 @@ These are routed automatically when the user has them switched on:
 
 - **New email.**
 - **Telegram**: messages the Alma bot won't answer itself — a direct message from someone who isn't the owner, and group messages that reply to or @-mention the owner.
-- **Mac notifications** from other apps (needs Full Disk Access for Alma). They're batched per app; apps the user muted are skipped. Most are already on the user's screen, so they are usually ignored unless they need action.
+- **Desktop notifications** from other apps on macOS (needs Full Disk Access for Alma) and Linux (observed passively over session D-Bus). They're batched per app; apps the user muted are skipped. Most are already on the user's screen, so they are usually ignored unless they need action.
 
 For other sources, such as a script or a bridge, pass the message through the main conversation:
 
@@ -115,6 +115,6 @@ The user sets what background runs may do in Alma: Settings → Personal agent o
 - each kind of action (web, browser, files, sending, spending) is allowed, ask first, or never;
 - the daily budget;
 - whether results are reported;
-- whether email, Telegram and Mac notifications are routed, and which apps' notifications are muted.
+- whether email, Telegram and desktop notifications are routed, and which apps' notifications are muted.
 
 Background runs cannot change these settings or approve their own requests.

@@ -168,8 +168,10 @@ data class PersonalOverview(
     val overBudget: Boolean,
     val running: Int,
     val pendingApprovals: Int,
-    /** Mac notification routing: off, ok, needs_access, unsupported or error. */
+    /** Desktop notification routing: off, ok, needs_access, dbus_unavailable, unsupported or error. */
     val notificationStatus: String?,
+    /** Desktop OS running the notification watcher: "darwin" or "linux". */
+    val notificationPlatform: String? = null,
 ) {
     companion object {
         fun from(j: JsonValue?) = PersonalOverview(
@@ -181,6 +183,7 @@ data class PersonalOverview(
             running = j?.get("running")?.int ?: 0,
             pendingApprovals = j?.get("pendingApprovals")?.int ?: 0,
             notificationStatus = j?.get("notifications")?.get("status")?.string,
+            notificationPlatform = j?.get("notifications")?.get("platform")?.string,
         )
     }
 }

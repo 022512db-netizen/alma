@@ -67,6 +67,9 @@ type NodeHost struct {
 	Busy           func(threadID string) bool
 	LocalSync      func(typ string, data any)
 	OnPendingState func(snapshot *jsonx.Object)
+	// OnStateChanged fires on every StateChanged snapshot (Node idle or awake),
+	// so event-driven watchers (Linux D-Bus notifications) react immediately.
+	OnStateChanged func(snapshot *jsonx.Object)
 
 	// G38b: Go runs the Mac notification watcher; GoPoll and GoOpenAccess,
 	// when set, are the pollNotifications and openAccess extras here.
@@ -384,6 +387,9 @@ func (h *NodeHost) feed(name string, kv ...any) {
 
 func (h *NodeHost) StateChanged(snapshot *jsonx.Object) {
 	h.last.Store(snapshot)
+	if h.OnStateChanged != nil {
+		h.OnStateChanged(snapshot)
+	}
 	if h.pending() {
 		// Node's copy comes with its start; the clients refetch now.
 		if h.OnPendingState != nil {
@@ -716,7 +722,11 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		if a := s.agent(); a != nil && s.goBoot.Load() {
 			return s.bootSnapshot(a), nil
 		}
-		return s.start(ctx, sv(in, "dir")).Snapshot(), nil
+		snap := s.start(ctx, sv(in, "dir")).Snapshot()
+		if s.Node != nil && s.Node.OnStateChanged != nil {
+			s.Node.OnStateChanged(snap)
+		}
+		return snap, nil
 	}
 	a := s.agent()
 	if a == nil {
