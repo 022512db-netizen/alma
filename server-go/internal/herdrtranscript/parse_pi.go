@@ -2,7 +2,11 @@ package herdrtranscript
 
 import (
 	"math"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
 // piMessageID is piMessageId: a pi assistant message's items are named for
@@ -137,8 +141,18 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 			isErr := truthy(get(m, "isError"))
 			input := item.Tool.vals["input"]
 			if next := piResultInput(item.Tool.name(), input, details); next != nil {
+				if item.Tool.name() == "Edit" {
+					if _, hasEdits := get(next, "edits").([]any); hasEdits {
+						item.Tool.set("name", "MultiEdit")
+					}
+				}
 				input = trimInput(next)
 				item.Tool.set("input", input)
+				if !truthy(item.Tool.vals["summary"]) {
+					if s := ToolSummary(item.Tool.name(), input); s != "" {
+						item.Tool.set("summary", s)
+					}
+				}
 			}
 			setResult(item.Tool, piResultText(item.Tool.name(), text, details, input, isErr), images, orFalsy(get(m, "isError")))
 		case "bashExecution":
@@ -183,9 +197,64 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 	return p.done()
 }
 
+const blobRefPrefix = "blob:sha256:"
+
+var reBlobRef = regexp.MustCompile(`^blob:sha256:([a-f0-9]{64})$`)
+
+func readPiBlob(transcriptPath, hash, mediaType string) []byte {
+	if transcriptPath == "" {
+		return nil
+	}
+	ext, ok := imageExt[mediaType]
+	if !ok {
+		return nil
+	}
+	var dirs []string
+	cur := filepath.Dir(transcriptPath)
+	for range 5 {
+		if filepath.Base(cur) == "sessions" {
+			dirs = append(dirs, filepath.Join(filepath.Dir(cur), "blobs"))
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	dirs = append(dirs, filepath.Join(filepath.Dir(transcriptPath), "blobs"))
+	names := [2]string{hash, hash + "." + ext}
+	for _, dir := range dirs {
+		for _, name := range names {
+			p := filepath.Join(dir, name)
+			st, err := os.Stat(p)
+			if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxBlobImageBytes {
+				continue
+			}
+			raw, err := os.ReadFile(p)
+			if err == nil && len(raw) > 0 {
+				return raw
+			}
+		}
+	}
+	return nil
+}
+
 func (t *Transcript) storePiImage(b any) *Image {
 	if !truthy(get(b, "data")) || !truthy(get(b, "mimeType")) || t.Images == nil {
 		return nil
+	}
+	if data, ok := get(b, "data").(string); ok && strings.HasPrefix(data, blobRefPrefix) {
+		m := reBlobRef.FindStringSubmatch(data)
+		mt, _ := get(b, "mimeType").(string)
+		if m == nil || mt == "" {
+			return nil
+		}
+		raw := readPiBlob(t.Path, m[1], mt)
+		if len(raw) == 0 {
+			return nil
+		}
+		return t.Images.imageRaw(raw, mt)
 	}
 	return t.Images.image(get(b, "data"), get(b, "mimeType"))
 }

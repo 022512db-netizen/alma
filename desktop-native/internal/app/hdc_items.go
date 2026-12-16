@@ -792,9 +792,12 @@ func hdcThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatI
 	})
 }
 
-// hdcThoughtFor is a finished thinking's line: "Thought for Ns", or
-// "Thought" when how long isn't known.
+// hdcThoughtFor is a finished thinking's line: "Thought for Ns" (or "10m 18s"
+// once it reaches a minute), or "Thought" when how long isn't known.
 func hdcThoughtFor(secs int) string {
+	if secs >= 60 {
+		return i18n.T("herdr.chat.thoughtForDuration", "Thought for {{duration}}", "duration", fmtElapsed(int64(secs)))
+	}
 	if secs > 0 {
 		return i18n.T("herdr.chat.thoughtFor", "Thought for {{seconds}}s", "seconds", secs)
 	}
@@ -815,8 +818,11 @@ func hdcThoughtTitle(live bool, secs int) string {
 // header so the reader can fold an individual long thought while keeping
 // surrounding tool calls and their outputs open.
 func (a *App) hdcStepThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
-	thinkID := "think:" + it.ID
-	thinkOpen := hdcOpenAs(ps, thinkID, func() bool { return true })
+	a.hdcStepThinkingKeyed(c, p, ps, it, "think:"+it.ID, true)
+}
+
+func (a *App) hdcStepThinkingKeyed(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, thinkID string, defaultOpen bool) {
+	thinkOpen := hdcOpenAs(ps, thinkID, func() bool { return defaultOpen })
 	live, secs := hdcThinkLive(ps, it)
 	ui.Column(c.Key(it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
@@ -1233,7 +1239,7 @@ func (a *App) hdcTeammate(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 
 func hdcToolIcon(name string) *ui.SVG {
 	switch name {
-	case "Bash", "BashOutput":
+	case "Bash", "BashOutput", "eval":
 		return hdciSquareTerminal
 	case "Read":
 		return hdciFileText
@@ -1372,7 +1378,11 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 				m, _ := e.(map[string]any)
 				o, _ := hdcStr(m["old_string"])
 				n, _ := hdcStr(m["new_string"])
-				ui.Column(c.Key(i)).FillWidth().Children(func() { hdcDiff(c, p, o, n, filePath) })
+				ep, _ := hdcStr(m["file_path"])
+				if ep == "" {
+					ep = filePath
+				}
+				ui.Column(c.Key(i)).FillWidth().Children(func() { hdcDiff(c, p, o, n, ep) })
 			}
 		case "Write":
 			if s, ok := hdcStr(in["content"]); ok {
@@ -1385,6 +1395,21 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 		case "TodoWrite":
 			todos, _ := in["todos"].([]any)
 			hdcTodoList(c, p, todos)
+		case "eval":
+			if s, ok := hdcStr(in["code"]); ok && s != "" {
+				lang, _ := hdcStr(in["language"])
+				switch lang {
+				case "py":
+					lang = "python"
+				case "js":
+					lang = "javascript"
+				case "":
+					lang = "text"
+				}
+				a.hdcCode(c, p, s, lang)
+			} else {
+				hdcToolFields(c, p, in, hdcToolGist(t))
+			}
 		default:
 			hdcToolFields(c, p, in, hdcToolGist(t))
 		}
@@ -1748,7 +1773,13 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		failed = failed || t.IsError
 		images = append(images, t.ResultImages...)
 	}
-	groupSettled := settled && running == nil && liveThought == nil
+	// Live: while the turn is still working on this trailing steps group (or a
+	// tool/thought inside it is active), keep the last few steps visible on the
+	// rail instead of collapsing the whole viewport into one static wrench line.
+	const hdcStepsLiveTail = 4
+	held := !settled && !ps.readOnly
+	live := running != nil || liveThought != nil || held
+	groupSettled := !live
 	ui.Column(c.Key("steps")).FillWidth().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
 		fg := p.MutedForeground
@@ -1768,6 +1799,12 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			case liveThought != nil:
 				hdcSpin(c, 9.75, fg).Margin(0, 1.625, 0, 0)
 				label = i18n.T("herdr.chat.thinking", "Thinking")
+			case live:
+				hdcSpin(c, 9.75, fg).Margin(0, 1.625, 0, 0)
+				label = hdcStepsSummary(tools)
+				if label == "" {
+					label = i18n.T("herdr.pane.working", "Working…")
+				}
 			default:
 				// One glyph leads the folded run, so the line reads as the
 				// work at a glance, apart from the reply's prose.
@@ -1783,10 +1820,10 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			}
 			ui.Text(c, label).FontSize(13).LineHeight(1.4).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).TextAlign(ui.Start) // m2: leading 1.4, as the reference (18.2)
 			// How long the run took, beside its line and never cut by it.
-			if span > 0 && running == nil && liveThought == nil {
+			if span > 0 && !live {
 				ui.Text(c.Key("span"), fmtElapsed(int64(span/time.Second))).FontSize(13).LineHeight(1.4).FontFeatures("tnum").TextColor(fg.Alpha(.6)).SingleLine().Shrink(0).Margin(0, 0, 0, 3.25)
 			}
-			if failed && running == nil && liveThought == nil {
+			if failed && !live {
 				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
 			}
 			hdcChevron(c, "chev", open, 9.75, fg)
@@ -1794,12 +1831,41 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		if b.Clicked() {
 			hdcToggle(ps, id)
 		}
-		if !open && liveThought != nil && !truthy(a.settingAt("chat.autoCollapseReasoning")) {
-			ui.Column(c.Key("live-think")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
-				ui.Column(c).FillWidth().Padding(0, hdcToolPadX, 0, 5+hdcToolPadX).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
-					hdcThoughtBody(c, p, liveThought, &a.hdcMarkdown(p).think)
+		if !open && live {
+			tail := items
+			if len(tail) > hdcStepsLiveTail {
+				tail = tail[len(tail)-hdcStepsLiveTail:]
+			}
+			autoCollapse := truthy(a.settingAt("chat.autoCollapseReasoning"))
+			hasVisible := false
+			for i := range tail {
+				if tail[i].Kind != herdr.KindThinking || liveThought == nil || tail[i].ID != liveThought.ID || !autoCollapse {
+					hasVisible = true
+					break
+				}
+			}
+			if hasVisible {
+				ui.Column(c.Key("live-tail")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
+					ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+						for i := range tail {
+							it := &tail[i]
+							if it.Kind == herdr.KindThinking {
+								if liveThought != nil && it.ID == liveThought.ID {
+									if !autoCollapse {
+										ui.Column(c.Key("live-think:"+it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
+											hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
+										})
+									}
+								} else {
+									a.hdcStepThinkingKeyed(c, p, ps, it, "live-think:"+it.ID, false)
+								}
+								continue
+							}
+							ui.Column(c.Key(it.ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, it, nil) })
+						}
+					})
 				})
-			})
+			}
 		}
 		hdcReveal(c, "items", open, func() {
 			// The run hangs off the header on a hairline under its glyph, the
@@ -1819,7 +1885,7 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 				})
 			})
 		})
-		hdcReveal(c, "images", !open && len(images) > 0, func() {
+		hdcReveal(c, "images", !open && !live && len(images) > 0, func() {
 			strip := ui.ScrollHorizontal(c).FillWidth()
 			vp := strip.Bounds()
 			strip.Children(func() {

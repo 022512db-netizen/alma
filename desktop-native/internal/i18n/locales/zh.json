@@ -6997,6 +6997,7 @@
             "thinking": "思考",
             "thought": "已思考",
             "thoughtFor": "已思考 {{seconds}} 秒",
+            "thoughtForDuration": "已思考 {{duration}}",
             "event": {
                 "command": "后台命令",
                 "agent": "子代理",

@@ -308,7 +308,7 @@ private struct AgentStepsGroup: View {
                     withAnimation(Motion.snappy) { open.toggle() }
                 } label: {
                     HStack(spacing: 5) {
-                        if running != nil { Spinner(size: .mini) }
+                        if live { Spinner(size: .mini) }
                         Text(headerText)
                             .lineLimit(1)
                             .truncationMode(aiSummary != nil ? .tail : .middle)
@@ -369,8 +369,30 @@ private struct AgentStepsGroup: View {
                     .padding(.bottom, 4)
                     .transition(.opacity)
                 } else if live {
+                    let tailStart = max(0, items.count - Self.liveTail)
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(items.suffix(Self.liveTail)) { AgentChatItemView(item: $0) }
+                        ForEach(Array(items.enumerated().dropFirst(tailStart)), id: \.element.id) { index, item in
+                            if item.kind == .thinking, liveThought, index == items.count - 1 {
+                                let itemPrevTime = index > 0 ? items[index - 1].time : prevTime
+                                let thinkOpen = !collapsedThoughts.contains(item.id)
+                                InlineStepThinkingView(
+                                    text: item.text ?? "",
+                                    label: AgentStepsSummary.thoughtLabel(item: item, previousTime: itemPrevTime, live: true),
+                                    open: thinkOpen,
+                                    onToggle: {
+                                        withAnimation(Motion.snappy) {
+                                            if thinkOpen {
+                                                collapsedThoughts.insert(item.id)
+                                            } else {
+                                                collapsedThoughts.remove(item.id)
+                                            }
+                                        }
+                                    }
+                                )
+                            } else {
+                                AgentChatItemView(item: item)
+                            }
+                        }
                     }
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) {
@@ -1394,7 +1416,7 @@ struct AgentToolCard: View {
 
     private var icon: String {
         switch tool.name {
-        case "Bash", "BashOutput": "terminal"
+        case "Bash", "BashOutput", "eval": "terminal"
         case "Read": "doc.text"
         case "Write": "square.and.pencil"
         case "Edit", "MultiEdit", "NotebookEdit": "pencil.line"
@@ -1419,7 +1441,12 @@ private struct ToolDetail: View {
                 EditDiff(old: tool.string("old_string") ?? "", new: tool.string("new_string") ?? "")
             case "MultiEdit":
                 ForEach(Array((tool.input["edits"]?.array ?? []).enumerated()), id: \.offset) { _, e in
-                    EditDiff(old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let ep = e["file_path"]?.string, !ep.isEmpty {
+                            Text(ep).font(.caption.monospaced()).foregroundStyle(Theme.Text.secondary).textSelection(.enabled)
+                        }
+                        EditDiff(old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
+                    }
                 }
             case "Write":
                 if let content = tool.string("content") {
@@ -1427,6 +1454,14 @@ private struct ToolDetail: View {
                 }
             case "TodoWrite":
                 TodoList(todos: tool.input["todos"]?.array ?? [])
+            case "eval":
+                if let code = tool.string("code"), !code.isEmpty {
+                    let rawLang = tool.string("language") ?? ""
+                    let lang = rawLang == "py" ? "python" : rawLang == "js" ? "javascript" : rawLang
+                    CodeBlockView(source: "```\(lang)\n\(code)\n```")
+                } else if !tool.input.isEmpty {
+                    CodeBlockView(source: "```json\n\(JSONValue.object(tool.input).prettyText)\n```")
+                }
             default:
                 if !tool.input.isEmpty { CodeBlockView(source: "```json\n\(JSONValue.object(tool.input).prettyText)\n```") }
             }

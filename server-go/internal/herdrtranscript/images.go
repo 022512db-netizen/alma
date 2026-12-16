@@ -15,6 +15,8 @@ const ImagePrefix = "/api/herdr/image/"
 
 var imageExt = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
 
+const maxBlobImageBytes = 50 * mb
+
 // ImageStore is HerdrImageStore: transcript images on disk, named by
 // content hash, so the phone loads them by URL instead of inside chat JSON.
 // The names it has seen are this process's own.
@@ -45,6 +47,14 @@ func (s *ImageStore) image(data, mediaType any) *Image {
 		return nil
 	}
 	return &Image{URL: ImagePrefix + name, MediaType: mt}
+}
+
+func (s *ImageStore) imageRaw(raw []byte, mediaType string) *Image {
+	name := s.PutRaw(raw, mediaType)
+	if name == "" {
+		return nil
+	}
+	return &Image{URL: ImagePrefix + name, MediaType: mediaType}
 }
 
 var canonicalB64 = regexp.MustCompile(`^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2,3})?$`)
@@ -79,6 +89,55 @@ func (s *ImageStore) Put(b64, mediaType string) string {
 			unsure()
 			return ""
 		}
+		if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+			return ""
+		}
+		tf, err := os.CreateTemp(s.Dir, name+".*.tmp")
+		if err != nil {
+			return ""
+		}
+		tmp := tf.Name()
+		if err := tf.Chmod(0o600); err != nil {
+			tf.Close()
+			os.Remove(tmp)
+			return ""
+		}
+		if _, err := tf.Write(raw); err != nil {
+			tf.Close()
+			os.Remove(tmp)
+			return ""
+		}
+		if err := tf.Close(); err != nil {
+			os.Remove(tmp)
+			return ""
+		}
+		if err := os.Rename(tmp, file); err != nil {
+			os.Remove(tmp)
+			return ""
+		}
+	}
+	s.seen[name] = true
+	return name
+}
+
+// PutRaw stores raw image bytes and returns its content-addressed name, "" for none.
+func (s *ImageStore) PutRaw(raw []byte, mediaType string) string {
+	ext, ok := imageExt[mediaType]
+	if !ok || len(raw) == 0 || len(raw) > maxBlobImageBytes {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	name := hex.EncodeToString(sum[:])[:32] + "." + ext
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]bool{}
+	}
+	if s.seen[name] {
+		return name
+	}
+	file := filepath.Join(s.Dir, name)
+	if _, err := os.Stat(file); err != nil {
 		if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 			return ""
 		}

@@ -39,7 +39,7 @@ struct AgentTurnChanges: Equatable {
                 record(tool.string("file_path"), old: tool.string("old_string") ?? "", new: tool.string("new_string") ?? "")
             case "MultiEdit":
                 for e in tool.input["edits"]?.array ?? [] {
-                    record(tool.string("file_path"), old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
+                    record(e["file_path"]?.string ?? tool.string("file_path"), old: e["old_string"]?.string ?? "", new: e["new_string"]?.string ?? "")
                 }
             case "Write":
                 record(tool.string("file_path"), old: "", new: tool.string("content") ?? "")

@@ -270,7 +270,7 @@ private fun AgentStepsGroup(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (running != null) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
+            if (live) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
             T(
                 headerText,
                 IosFont.footnote,
@@ -323,7 +323,26 @@ private fun AgentStepsGroup(
                     .padding(start = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items.takeLast(LIVE_TAIL).forEach { key(it.id) { AgentChatItemView(it) } }
+                val tailStart = maxOf(0, items.size - LIVE_TAIL)
+                for (index in tailStart until items.size) {
+                    val it = items[index]
+                    key(it.id) {
+                        if (it.kind == HerdrChatItem.Kind.Thinking && liveThought && index == items.lastIndex) {
+                            val itemPrevTime = if (index > 0) items[index - 1].time else prevTime
+                            val thinkOpen = it.id !in collapsedThoughts
+                            InlineStepThinkingView(
+                                text = it.text ?: "",
+                                label = StepsSummary.thoughtLabel(it, itemPrevTime, true),
+                                open = thinkOpen,
+                                onToggle = {
+                                    collapsedThoughts = if (thinkOpen) collapsedThoughts + it.id else collapsedThoughts - it.id
+                                },
+                            )
+                        } else {
+                            AgentChatItemView(it)
+                        }
+                    }
+                }
             }
         }
         if (!open && !live && images.isNotEmpty()) {
@@ -1353,7 +1372,7 @@ fun AgentToolCard(tool: HerdrToolCall) {
 }
 
 private fun toolIcon(name: String): String = when (name) {
-    "Bash", "BashOutput" -> "terminal"
+    "Bash", "BashOutput", "eval" -> "terminal"
     "Read" -> "doc.text"
     "Write" -> "square.and.pencil"
     "Edit", "MultiEdit", "NotebookEdit" -> "pencil.line"
@@ -1371,7 +1390,12 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
             "Bash" -> tool.string("command")?.let { CodeBlockView("```sh\n$it\n```") }
             "Edit" -> EditDiff(tool.string("old_string") ?: "", tool.string("new_string") ?: "")
             "MultiEdit" -> (tool.input["edits"]?.array ?: emptyList()).forEach { e ->
-                EditDiff(e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    e["file_path"]?.string?.takeIf { it.isNotEmpty() }?.let { ep ->
+                        SelectionContainer { T(ep, IosFont.caption.monospaced, Theme.Text.secondary) }
+                    }
+                    EditDiff(e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
+                }
             }
             "Write" -> tool.string("content")?.let { content ->
                 val ext = (tool.string("file_path") ?: "").let { p ->
@@ -1382,6 +1406,19 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
                 CodeBlockView("```$ext\n$content\n```")
             }
             "TodoWrite" -> TodoList(tool.input["todos"]?.array ?: emptyList())
+            "eval" -> {
+                val code = tool.string("code")
+                if (!code.isNullOrEmpty()) {
+                    val lang = when (val raw = tool.string("language") ?: "") {
+                        "py" -> "python"
+                        "js" -> "javascript"
+                        else -> raw
+                    }
+                    CodeBlockView("```$lang\n$code\n```")
+                } else if (tool.input.isNotEmpty()) {
+                    CodeBlockView("```json\n${JsonValue.Obj(tool.input).prettyText}\n```")
+                }
+            }
             else -> if (tool.input.isNotEmpty()) CodeBlockView("```json\n${JsonValue.Obj(tool.input).prettyText}\n```")
         }
         tool.string("file_path")?.let { path ->

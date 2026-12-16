@@ -203,9 +203,11 @@ func (c *ChatStream) piLiveFollow() *herdrtranscript.PiLiveFollow {
 	if c.t.Format != herdrtranscript.Pi {
 		return nil
 	}
+	sep := string(filepath.Separator)
 	roots := []string{
-		filepath.Join(c.r.o.Home, ".pi", "agent", "sessions") + string(filepath.Separator),
-		filepath.Join(c.r.o.Home, ".omp", "agent", "sessions") + string(filepath.Separator),
+		filepath.Join(c.r.o.Home, ".pi", "agent", "sessions") + sep,
+		filepath.Join(c.r.o.Home, ".omp", "agent", "sessions") + sep,
+		filepath.Join(c.r.o.Home, ".omp", "profiles") + sep,
 	}
 	id, ok := herdrtranscript.PiSessionIDOf(c.t.Path)
 	if !ok || id == "" {

@@ -90,15 +90,19 @@ func (h *hdcChanges) add(t *herdr.ToolCall) {
 		n, _ := hdcStr(in["new_string"])
 		h.diff(path, o, n)
 	case "multiedit":
-		if path == "" {
-			return
-		}
 		edits, _ := in["edits"].([]any)
 		for _, e := range edits {
 			m, _ := e.(map[string]any)
+			ep := herdr.ChatFirstString("file_path", m)
+			if ep == "" {
+				ep = path
+			}
+			if ep == "" {
+				continue
+			}
 			o, _ := hdcStr(m["old_string"])
 			n, _ := hdcStr(m["new_string"])
-			h.diff(path, o, n)
+			h.diff(ep, o, n)
 		}
 	case "write":
 		if path == "" {

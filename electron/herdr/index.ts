@@ -6631,7 +6631,11 @@ export function chatSessionLeft(format: string, followed: string, current: strin
 function piLiveFollowFor(transcript: HerdrTranscript): PiLiveFollow | null {
     if (transcript.format !== 'pi') return null;
     const home = os.homedir();
-    const roots = [path.join(home, '.pi', 'agent', 'sessions') + path.sep, path.join(home, '.omp', 'agent', 'sessions') + path.sep];
+    const roots = [
+        path.join(home, '.pi', 'agent', 'sessions') + path.sep,
+        path.join(home, '.omp', 'agent', 'sessions') + path.sep,
+        path.join(home, '.omp', 'profiles') + path.sep,
+    ];
     const id = piSessionIdOf(transcript.path);
     return id && roots.some(r => transcript.path.startsWith(r)) ? new PiLiveFollow(transcript.path, id) : null;
 }

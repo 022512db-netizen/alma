@@ -35,6 +35,26 @@ class AgentTurnChangesTest {
     }
 
     @Test
+    fun multiFileMultiEditCountsEachFile() {
+        val c = AgentTurnChanges(listOf(
+            tool(
+                "1",
+                "MultiEdit",
+                "file_path" to "/r/a.kt",
+                "edits" to listOf(
+                    mapOf("file_path" to "/r/a.kt", "old_string" to "a", "new_string" to "b\nc"),
+                    mapOf("file_path" to "/r/b.kt", "old_string" to "x\ny", "new_string" to "z"),
+                ),
+            ),
+        ))
+        assertEquals(listOf("/r/a.kt", "/r/b.kt"), c.files.map { it.path })
+        assertEquals(2, c.files[0].added)
+        assertEquals(1, c.files[0].removed)
+        assertEquals(1, c.files[1].added)
+        assertEquals(2, c.files[1].removed)
+    }
+
+    @Test
     fun applyPatch() {
         val patch = listOf(
             "*** Begin Patch",

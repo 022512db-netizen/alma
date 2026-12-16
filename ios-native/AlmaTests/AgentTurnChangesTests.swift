@@ -31,6 +31,23 @@ final class AgentTurnChangesTests: XCTestCase {
         XCTAssertEqual(c.removed, 2)
     }
 
+    func testMultiFileMultiEditCountsEachFile() {
+        let c = AgentTurnChanges([
+            tool("1", "MultiEdit", [
+                "file_path": .string("/r/a.swift"),
+                "edits": .array([
+                    .object(["file_path": .string("/r/a.swift"), "old_string": .string("a"), "new_string": .string("b\nc")]),
+                    .object(["file_path": .string("/r/b.swift"), "old_string": .string("x\ny"), "new_string": .string("z")]),
+                ]),
+            ]),
+        ])
+        XCTAssertEqual(c.files.map(\.path), ["/r/a.swift", "/r/b.swift"])
+        XCTAssertEqual(c.files[0].added, 2)
+        XCTAssertEqual(c.files[0].removed, 1)
+        XCTAssertEqual(c.files[1].added, 1)
+        XCTAssertEqual(c.files[1].removed, 2)
+    }
+
     func testApplyPatch() {
         let patch = """
         *** Begin Patch

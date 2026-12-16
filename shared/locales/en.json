@@ -7012,6 +7012,7 @@
             "thinking": "Thinking",
             "thought": "Thought",
             "thoughtFor": "Thought for {{seconds}}s",
+            "thoughtForDuration": "Thought for {{duration}}",
             "event": {
                 "command": "Background command",
                 "agent": "Agent",

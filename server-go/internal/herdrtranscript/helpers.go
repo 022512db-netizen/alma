@@ -177,7 +177,9 @@ func ToolSummary(name string, input any) string {
 	case "Skill":
 		s = str("skill")
 	default:
-		for _, k := range []string{"description", "command", "query", "url", "path", "file_path", "pattern", "name", "prompt"} {
+		// `title`: omp's eval names its cell; `i`: the intent omp gives
+		// every call, last, as a line about it when nothing else says.
+		for _, k := range []string{"description", "title", "command", "query", "url", "path", "file_path", "pattern", "name", "prompt", "i"} {
 			if s = str(k); s != "" {
 				break
 			}
@@ -325,7 +327,11 @@ func PiTool(name string, args any) (string, any) {
 	g := func(k string) any { return getU(a, k) }
 	switch name {
 	case "bash":
-		return "Bash", obj("command", g("command"), "timeout", g("timeout"))
+		out := obj("command", g("command"), "timeout", g("timeout"))
+		if intent, ok := get(a, "i").(string); ok && intent != "" {
+			out.Set("description", intent)
+		}
+		return "Bash", out
 	case "read":
 		// omp's read also takes a URL.
 		if path, ok := g("path").(string); ok && reHTTPURL.MatchString(path) {
@@ -335,12 +341,16 @@ func PiTool(name string, args any) (string, any) {
 	case "write":
 		return "Write", obj("file_path", g("path"), "content", g("content"))
 	case "edit":
-		// omp's hashline edit: a script headed by `[path#HASH]`; the text it
-		// changed arrives with the result (piResultInput).
+		// omp's hashline (`[path#HASH]`) or patch (`@@:open path`) edit:
+		// the text it changed arrives with the result (piResultInput).
 		if script, ok := get(a, "input").(string); ok && !truthy(get(a, "path")) && !truthy(get(a, "edits")) {
 			var file any = undef
 			if m := reHashlineHead.FindStringSubmatch(script); m != nil {
 				file = m[1]
+			} else if m := reOmpPatchOpen.FindStringSubmatch(script); m != nil {
+				if p := trim(m[1]); p != "" {
+					file = p
+				}
 			}
 			return "Edit", obj("file_path", file, "old_string", "", "new_string", "")
 		}
@@ -363,7 +373,8 @@ func PiTool(name string, args any) (string, any) {
 	case "grep":
 		return "Grep", obj("pattern", g("pattern"), "path", g("path"), "glob", g("glob"))
 	case "find":
-		return "Glob", obj("pattern", g("pattern"), "path", g("path"))
+		// omp's find puts semantic query in `query`; pi's find puts glob in `pattern`.
+		return "Glob", obj("pattern", orDefault(g("pattern"), g("query")), "path", g("path"))
 	case "glob":
 		// omp's glob puts the pattern in `path`.
 		var path any = undef
@@ -372,13 +383,24 @@ func PiTool(name string, args any) (string, any) {
 		}
 		return "Glob", obj("pattern", orDefault(g("pattern"), g("path")), "path", path)
 	case "todo":
-		// omp's todo sends changes; the list as it stands arrives with the
-		// result (piResultInput).
+		// omp's todo sends changes (`init` with flat `items` or phased `list`);
+		// the list as it stands arrives with the result (piResultInput).
 		todos := []any{}
 		if items, ok := g("items").([]any); ok {
 			for _, x := range items {
 				if c, ok := x.(string); ok {
 					todos = append(todos, obj("content", c, "status", "pending"))
+				}
+			}
+		}
+		if list, ok := g("list").([]any); ok {
+			for _, ph := range list {
+				if items, ok := get(ph, "items").([]any); ok {
+					for _, x := range items {
+						if c, ok := x.(string); ok {
+							todos = append(todos, obj("content", c, "status", "pending"))
+						}
+					}
 				}
 			}
 		}
@@ -397,6 +419,8 @@ func PiTool(name string, args any) (string, any) {
 var (
 	reHTTPURL         = regexp.MustCompile(`(?i)^https?://`)
 	reHashlineHead    = regexp.MustCompile(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
+	reOmpPatchOpen    = regexp.MustCompile(`(?:^|\n)@@:open[ \t]+([^\r\n]+)`)
+	reOmpDiffLine     = regexp.MustCompile(`^([ +-])\s*(\d+)\|(.*)$`)
 	reHTMLComment     = regexp.MustCompile(`(?s)<!--.*?-->`)
 	reHTMLScriptStyle = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(?:script|style)>`)
 	reHTMLForm        = regexp.MustCompile(`(?is)<form\b[^>]*>(.*?)(?:</form>|$)`)
@@ -1050,9 +1074,57 @@ func piAskValStr(v any, opts []string) string {
 	return ""
 }
 
+type ompDiffHunk struct{ old, new string }
+
+func parseOmpDiff(diff string) []ompDiffHunk {
+	var hunks []ompDiffHunk
+	var oldLines, newLines []string
+	changed := false
+	lastOldLine := 0
+	flush := func() {
+		if changed {
+			hunks = append(hunks, ompDiffHunk{old: join(oldLines, "\n"), new: join(newLines, "\n")})
+		}
+		oldLines = nil
+		newLines = nil
+		changed = false
+		lastOldLine = 0
+	}
+	for _, raw := range strings.Split(diff, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		m := reOmpDiffLine.FindStringSubmatch(line)
+		if m == nil {
+			flush()
+			continue
+		}
+		op := m[1]
+		num, _ := strconv.Atoi(m[2])
+		body := m[3]
+		if op == " " && lastOldLine > 0 && num > lastOldLine+1 {
+			flush()
+		}
+		switch op {
+		case " ":
+			oldLines = append(oldLines, body)
+			newLines = append(newLines, body)
+			lastOldLine = num
+		case "-":
+			oldLines = append(oldLines, body)
+			changed = true
+			lastOldLine = num
+		default:
+			newLines = append(newLines, body)
+			changed = true
+		}
+	}
+	flush()
+	return hunks
+}
+
 // piResultInput is piResultInput: a tool's input completed from its
-// result's details, which omp gives (a hashline edit's old and new text,
-// the todo list after the change). Nil when there is nothing to add.
+// result's details, which omp gives (a hashline/patch edit's old and new text
+// or reconstructed diff hunks when snapshots were pruned or multiple files were
+// edited, and the todo list after the change). Nil when there is nothing to add.
 func piResultInput(name string, input any, details any) any {
 	if !truthy(details) || !isObj(details) {
 		return nil
@@ -1070,16 +1142,96 @@ func piResultInput(name string, input any, details any) any {
 		}
 		return out
 	}
-	oldText, okOld := get(details, "oldText").(string)
-	newText, okNew := get(details, "newText").(string)
-	if name == "Edit" && okOld && okNew && !truthy(get(in, "old_string")) && !truthy(get(in, "new_string")) {
-		var file any = undef
-		if p, ok := get(details, "path").(string); ok && p != "" {
-			file = p
-		} else if in != nil && in.Has("file_path") {
-			file = in.Val("file_path")
+	if name == "Edit" && !truthy(get(in, "old_string")) && !truthy(get(in, "new_string")) {
+		oldText, okOld := get(details, "oldText").(string)
+		newText, okNew := get(details, "newText").(string)
+		if okOld && okNew {
+			var file any = undef
+			if p, ok := get(details, "path").(string); ok && p != "" {
+				file = p
+			} else if in != nil && in.Has("file_path") {
+				file = in.Val("file_path")
+			}
+			return rest(obj("file_path", file, "old_string", oldText, "new_string", newText))
 		}
-		return rest(obj("file_path", file, "old_string", oldText, "new_string", newText))
+		if perFile, ok := get(details, "perFileResults").([]any); ok && len(perFile) > 0 {
+			type editEntry struct{ fp, old, new string }
+			var entries []editEntry
+			fallbackPath, _ := get(in, "file_path").(string)
+			for _, pf := range perFile {
+				if !isObj(pf) {
+					continue
+				}
+				fp, _ := get(pf, "path").(string)
+				if fp == "" {
+					fp = fallbackPath
+				}
+				pfOld, okPO := get(pf, "oldText").(string)
+				pfNew, okPN := get(pf, "newText").(string)
+				if okPO && okPN {
+					entries = append(entries, editEntry{fp, pfOld, pfNew})
+				} else if diff, ok := get(pf, "diff").(string); ok && diff != "" {
+					for _, h := range parseOmpDiff(diff) {
+						entries = append(entries, editEntry{fp, h.old, h.new})
+					}
+				}
+			}
+			if len(entries) == 1 {
+				var file any = undef
+				if entries[0].fp != "" {
+					file = entries[0].fp
+				} else if in != nil && in.Has("file_path") {
+					file = in.Val("file_path")
+				}
+				return rest(obj("file_path", file, "old_string", entries[0].old, "new_string", entries[0].new))
+			}
+			if len(entries) > 1 {
+				distinct := map[string]bool{}
+				var firstPath any = undef
+				for _, e := range entries {
+					if e.fp != "" {
+						distinct[e.fp] = true
+						if _, isUndef := firstPath.(undefT); isUndef {
+							firstPath = e.fp
+						}
+					}
+				}
+				if _, isUndef := firstPath.(undefT); isUndef && in != nil && in.Has("file_path") {
+					firstPath = in.Val("file_path")
+				}
+				edits := make([]any, 0, len(entries))
+				for _, e := range entries {
+					if len(distinct) > 1 {
+						edits = append(edits, obj("file_path", e.fp, "old_string", e.old, "new_string", e.new))
+					} else {
+						edits = append(edits, obj("old_string", e.old, "new_string", e.new))
+					}
+				}
+				return obj("file_path", firstPath, "edits", edits)
+			}
+		}
+		if diff, ok := get(details, "diff").(string); ok && diff != "" {
+			hunks := parseOmpDiff(diff)
+			var fp any = undef
+			if p, ok := get(details, "path").(string); ok && p != "" {
+				fp = p
+			} else if in != nil && in.Has("file_path") {
+				fp = in.Val("file_path")
+			}
+			if len(hunks) == 1 {
+				return rest(obj("file_path", fp, "old_string", hunks[0].old, "new_string", hunks[0].new))
+			}
+			if len(hunks) > 1 {
+				edits := make([]any, 0, len(hunks))
+				for _, h := range hunks {
+					edits = append(edits, obj("old_string", h.old, "new_string", h.new))
+				}
+				return obj("file_path", fp, "edits", edits)
+			}
+			if p, ok := get(details, "path").(string); ok && p != "" && !truthy(get(in, "file_path")) {
+				return rest(obj("file_path", p))
+			}
+		}
 	}
 	if phases, ok := get(details, "phases").([]any); ok && name == "TodoWrite" {
 		todos := []any{}

@@ -437,4 +437,131 @@ describe('pi sessions', () => {
         expect(findPiTranscript('path', outside, home)).toBeNull();
         expect(findPiTranscript('path', path.join(dir, '..', '..', '..', '..', 'other.jsonl'), home)).toBeNull();
     });
+
+    it('resolves omp blob:sha256 images, pruned/multi-file edits, find/todo/bash/eval tools, custom notices, and skips synthetic 1-token usage', () => {
+        const home = tmp();
+        const sessionsDir = path.join(home, '.omp', 'agent', 'sessions', '-proj');
+        const blobsDir = path.join(home, '.omp', 'agent', 'blobs');
+        fs.mkdirSync(sessionsDir, { recursive: true });
+        fs.mkdirSync(blobsDir, { recursive: true });
+        const rawPng = Buffer.from(PIXEL, 'base64');
+        const hash = 'a'.repeat(64);
+        fs.writeFileSync(path.join(blobsDir, hash), rawPng);
+        const missingHash = 'b'.repeat(64);
+        const file = path.join(sessionsDir, '2026-12-16T07-37-35-903Z_01a27dc9-059f-77de-aa4a-acc36aa62d26.jsonl');
+        const lines = [
+            JSON.stringify({ type: 'title', v: 1, title: '', updatedAt: '2026-12-16T07:37:35.903Z' }),
+            JSON.stringify({ type: 'session', version: 3, id: '01a27dc9-059f-77de-aa4a-acc36aa62d26', timestamp: '2026-12-16T07:37:35.903Z', cwd: '/work/proj' }),
+            JSON.stringify({ type: 'model_change', id: 'm1', timestamp: '2026-12-16T07:37:36.000Z', model: 'magpie/auto/gemini-4-neon' }),
+            JSON.stringify({ type: 'thinking_level_change', id: 't1', timestamp: '2026-12-16T07:37:36.001Z', thinkingLevel: 'high' }),
+            // Image-only user message with blob ref (whitespace text)
+            msg('u-blob', {
+                role: 'user',
+                content: [
+                    { type: 'text', text: ' ' },
+                    { type: 'image', data: `blob:sha256:${hash}`, mimeType: 'image/png' },
+                    { type: 'image', data: `blob:sha256:${missingHash}`, mimeType: 'image/png' },
+                ],
+            }),
+            msg('a1', {
+                role: 'assistant',
+                model: 'auto/gemini-4-neon',
+                usage: { input: 30476, output: 654, cacheRead: 12000, cacheWrite: 0 },
+                stopReason: 'toolUse',
+                content: [
+                    { type: 'toolCall', id: 'c-edit', name: 'edit', arguments: { i: 'Fix a.ts', input: '@@:open src/a.ts\n@@:find\nold\n@@:rep\nnew' } },
+                    { type: 'toolCall', id: 'c-multi', name: 'edit', arguments: { input: '@@:open src/x.ts\n@@:find\na\n@@:rep\nb' } },
+                    { type: 'toolCall', id: 'c-find', name: 'find', arguments: { query: 'herdr chat render', path: 'src' } },
+                    { type: 'toolCall', id: 'c-todo', name: 'todo', arguments: { op: 'init', list: [{ phase: 'Fix', items: ['Step A', 'Step B'] }] } },
+                    { type: 'toolCall', id: 'c-bash', name: 'bash', arguments: { i: 'Run unit tests', command: 'go test ./...' } },
+                    { type: 'toolCall', id: 'c-eval', name: 'eval', arguments: { language: 'py', title: 'Inspect session', code: 'print(1)' } },
+                ],
+            }),
+            msg('r-edit', {
+                role: 'toolResult',
+                toolCallId: 'c-edit',
+                toolName: 'edit',
+                content: [{ type: 'text', text: 'ok' }],
+                details: { path: '/work/proj/src/a.ts', diff: ' 1|ctx\n-2|old\n+2|new\n 3|end', snapshotsPruned: true },
+            }),
+            msg('r-multi', {
+                role: 'toolResult',
+                toolCallId: 'c-multi',
+                toolName: 'edit',
+                content: [{ type: 'text', text: 'ok' }],
+                details: {
+                    perFileResults: [
+                        { path: '/work/proj/src/x.ts', diff: ' 1|k\n-2|a\n+2|b' },
+                        { path: '/work/proj/src/y.ts', diff: ' 10|m\n-11|c\n+11|d' },
+                    ],
+                },
+            }),
+            // Split tool-call assistant record with synthetic cacheRead: 1 placeholder
+            msg('a2', {
+                role: 'assistant',
+                model: 'auto/gemini-4-neon',
+                usage: { input: 0, output: 0, cacheRead: 1, cacheWrite: 0, totalTokens: 1 },
+                stopReason: 'toolUse',
+                content: [{ type: 'toolCall', id: 'c-read', name: 'read', arguments: { path: 'src/a.ts' } }],
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'cm-bg',
+                timestamp: '2026-12-16T07:38:00.000Z',
+                customType: 'async-result',
+                display: true,
+                content: '<system-notice>\nBackground job go-test (go test ./...) has completed.\nResume your work.\n</system-notice>',
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'cm-fail',
+                timestamp: '2026-12-16T07:38:01.000Z',
+                customType: 'async-result',
+                display: true,
+                details: { jobs: [{ jobId: 'build-1', type: 'bash', status: 'failed', exitCode: 2 }] },
+                content: '<system-notice>\nBackground job build-1 (pnpm build) has completed.\n[exit code 2]\n</system-notice>',
+            }),
+        ];
+        fs.writeFileSync(file, lines.join('\n') + '\n');
+        const imgStore = new HerdrImageStore(path.join(home, 'img'));
+        const t = new HerdrTranscript(file, imgStore, false, 'pi');
+        const items = t.readBefore(-1, 100).items;
+        // User image-only message preserved with resolved blob image (missing blob skipped cleanly)
+        expect(items[0].kind).toBe('user');
+        expect(items[0].images).toHaveLength(1);
+        const storedFile = imgStore.file(items[0].images![0].url.replace('/api/herdr/image/', ''));
+        expect(storedFile && fs.readFileSync(storedFile).equals(rawPng)).toBe(true);
+        // Edit with pruned snapshots reconstructed from diff
+        const tools = items.filter(i => i.kind === 'tool').map(i => i.tool!);
+        expect(tools[0]).toMatchObject({
+            name: 'Edit',
+            summary: 'src/a.ts',
+            input: { file_path: '/work/proj/src/a.ts', old_string: 'ctx\nold\nend', new_string: 'ctx\nnew\nend' },
+        });
+        // Multi-file edit upgraded to MultiEdit with per-edit file_path
+        expect(tools[1]).toMatchObject({
+            name: 'MultiEdit',
+            input: {
+                file_path: '/work/proj/src/x.ts',
+                edits: [
+                    { file_path: '/work/proj/src/x.ts', old_string: 'k\na', new_string: 'k\nb' },
+                    { file_path: '/work/proj/src/y.ts', old_string: 'm\nc', new_string: 'm\nd' },
+                ],
+            },
+        });
+        expect(tools[2]).toMatchObject({ name: 'Glob', summary: 'herdr chat render' });
+        expect(tools[3]).toMatchObject({ name: 'TodoWrite', input: { todos: [{ content: 'Step A', status: 'pending' }, { content: 'Step B', status: 'pending' }] } });
+        expect(tools[4]).toMatchObject({ name: 'Bash', summary: 'Run unit tests', input: { command: 'go test ./...', description: 'Run unit tests' } });
+        expect(tools[5]).toMatchObject({ name: 'eval', summary: 'Inspect session' });
+        // Async background job custom messages normalized to clean notice events
+        const notices = items.filter(i => i.kind === 'notice').map(i => i.text);
+        expect(notices).toEqual(['Background command "go-test" completed', 'Background command "build-1" failed (exit code 2)']);
+        // Settings skip cacheRead: 1 synthetic placeholder and report real 42476 tokens
+        expect(t.agentSettings()).toMatchObject({
+            cwd: '/work/proj',
+            model: 'auto/gemini-4-neon',
+            effort: 'high',
+            contextTokens: 42476,
+        });
+    });
 });

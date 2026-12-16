@@ -143,7 +143,7 @@ class AgentTurnChanges(tools: List<HerdrToolCall>) {
             when (tool.name) {
                 "Edit" -> record(tool.string("file_path"), tool.string("old_string") ?: "", tool.string("new_string") ?: "")
                 "MultiEdit" -> (tool.input["edits"]?.array ?: emptyList()).forEach { e ->
-                    record(tool.string("file_path"), e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
+                    record(e["file_path"]?.string ?: tool.string("file_path"), e["old_string"]?.string ?: "", e["new_string"]?.string ?: "")
                 }
                 "Write" -> record(tool.string("file_path"), "", tool.string("content") ?: "")
                 "apply_patch" -> patch(tool.string("patch") ?: "").forEach { record(it.path, it.old, it.new) }

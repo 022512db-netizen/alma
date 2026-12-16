@@ -12,7 +12,9 @@ import (
 // line AgentSettings reads for the folder.
 const headLineMax = 256 * 1024
 
-// head is the file's first line, empty when it has none within headLineMax.
+// head is the file's opening lines (all complete lines within headLineMax for
+// pi/omp, where title/session/model_change/thinking_level_change sit at the
+// start; first line only for Codex), empty when none ends within headLineMax.
 func (t *Transcript) head() ([]byte, error) {
 	f, err := os.Open(t.Path)
 	if err != nil {
@@ -27,7 +29,12 @@ func (t *Transcript) head() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	i := bytes.IndexByte(buf, '\n')
+	var i int
+	if t.format() == Pi {
+		i = bytes.LastIndexByte(buf, '\n')
+	} else {
+		i = bytes.IndexByte(buf, '\n')
+	}
 	if i < 0 {
 		return nil, nil
 	}
@@ -104,7 +111,9 @@ func readPiSettings(buf, head []byte) *Settings {
 			}
 		case "model_change":
 			if out.Model == nil {
-				out.Model = str(get(e, "modelId"))
+				if out.Model = str(get(e, "modelId")); out.Model == nil {
+					out.Model = str(get(e, "model"))
+				}
 			}
 		case "thinking_level_change":
 			level(get(e, "thinkingLevel"))
@@ -119,19 +128,65 @@ func readPiSettings(buf, head []byte) *Settings {
 				out.Model = str(get(m, "model"))
 			}
 			level(get(m, "thinkingLevel"))
-			if u := get(m, "usage"); !contextKnown && jsObject(u) {
-				tokens := tokenCount(get(u, "input")) + tokenCount(get(u, "cacheRead")) + tokenCount(get(u, "cacheWrite"))
-				if tokens > 0 {
-					out.ContextTokens = &tokens
+			if u := get(m, "usage"); !contextKnown && !is(m, "stopReason", "error") && !is(m, "stopReason", "aborted") && jsObject(u) {
+				if explicit := tokenCount(get(u, "contextTokens")); explicit > 0 {
+					out.ContextTokens = &explicit
 					contextKnown = true
+				} else {
+					inp := tokenCount(get(u, "input"))
+					cr := tokenCount(get(u, "cacheRead"))
+					cw := tokenCount(get(u, "cacheWrite"))
+					outTok := tokenCount(get(u, "output"))
+					tokens := inp + cr + cw
+					// Skip synthetic 1-token cacheRead placeholders emitted on split tool-call records.
+					if tokens > 0 && !(inp == 0 && outTok == 0 && cw == 0 && cr <= 1) {
+						out.ContextTokens = &tokens
+						contextKnown = true
+					}
 				}
 			}
 		}
 	}
-	if out.Cwd == nil {
-		if e := parseLine(decode(head)); is(e, "type", "session") {
-			out.Cwd = str(get(e, "cwd"))
+	if out.Cwd != nil && effortKnown && out.Model != nil {
+		return out
+	}
+	var headEffort *string
+	hasHeadEffort := false
+	var headModel *string
+	for _, line := range strings.Split(decode(head), "\n") {
+		e := parseLine(line)
+		if e == nil {
+			continue
 		}
+		switch get(e, "type") {
+		case "session":
+			if out.Cwd == nil {
+				out.Cwd = str(get(e, "cwd"))
+			}
+		case "model_change":
+			m := str(get(e, "modelId"))
+			if m == nil {
+				m = str(get(e, "model"))
+			}
+			if m != nil {
+				headModel = m
+			}
+		case "thinking_level_change":
+			if s := str(get(e, "thinkingLevel")); s != nil {
+				hasHeadEffort = true
+				if *s == "off" {
+					headEffort = nil
+				} else {
+					headEffort = ptr(jsLower(*s))
+				}
+			}
+		}
+	}
+	if !effortKnown && hasHeadEffort {
+		out.Effort = headEffort
+	}
+	if out.Model == nil && headModel != nil {
+		out.Model = headModel
 	}
 	return out
 }

@@ -881,7 +881,11 @@ export class HerdrTranscript {
                         }
                     }
                     const input = piResultInput(item.tool.name, item.tool.input, m.details);
-                    if (input) item.tool.input = trimInput(input);
+                    if (input) {
+                        if (item.tool.name === 'Edit' && Array.isArray(input.edits)) item.tool.name = 'MultiEdit';
+                        item.tool.input = trimInput(input);
+                        if (!item.tool.summary) item.tool.summary = toolSummary(item.tool.name, item.tool.input ?? {}) || undefined;
+                    }
                     item.tool.result = truncate(piResultText(item.tool.name, texts.join('\n'), m.details, item.tool.input, Boolean(m.isError)), 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = m.isError || undefined;
@@ -1245,6 +1249,14 @@ export class HerdrTranscript {
 
     private storePiImage(b: PiContent): HerdrChatImage | null {
         if (!b.data || !b.mimeType || !this.images) return null;
+        if (b.data.startsWith(BLOB_REF_PREFIX)) {
+            const m = RE_BLOB_REF.exec(b.data);
+            if (!m) return null;
+            const raw = readPiBlob(this.path, m[1], b.mimeType);
+            if (!raw) return null;
+            const name = this.images.putRaw(raw, b.mimeType);
+            return name ? { url: HERDR_IMAGE_PREFIX + name, media_type: b.mimeType } : null;
+        }
         const name = this.images.put(b.data, b.mimeType);
         return name ? { url: HERDR_IMAGE_PREFIX + name, media_type: b.mimeType } : null;
     }
@@ -1611,7 +1623,7 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
         if (e.type === 'session') {
             if (out.cwd === null) out.cwd = str(e.cwd);
         } else if (e.type === 'model_change') {
-            if (out.model === null) out.model = str(e.modelId);
+            if (out.model === null) out.model = str(e.modelId) ?? str(e.model);
         } else if (e.type === 'thinking_level_change') {
             if (!effortKnown && str(e.thinkingLevel)) {
                 out.effort = e.thinkingLevel === 'off' ? null : String(e.thinkingLevel).toLowerCase();
@@ -1627,28 +1639,44 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
                 effortKnown = true;
             }
             const u = m.usage;
-            if (!contextKnown && u && typeof u === 'object') {
-                const tokens = tokenCount(u.input) + tokenCount(u.cacheRead) + tokenCount(u.cacheWrite);
-                if (tokens > 0) {
-                    out.contextTokens = tokens;
+            if (!contextKnown && m.stopReason !== 'error' && m.stopReason !== 'aborted' && u && typeof u === 'object') {
+                const explicit = tokenCount(u.contextTokens);
+                if (explicit > 0) {
+                    out.contextTokens = explicit;
                     contextKnown = true;
+                } else {
+                    const inp = tokenCount(u.input);
+                    const cr = tokenCount(u.cacheRead);
+                    const cw = tokenCount(u.cacheWrite);
+                    const outTok = tokenCount(u.output);
+                    const tokens = inp + cr + cw;
+                    // Skip synthetic 1-token cacheRead placeholders emitted on split tool-call records.
+                    if (tokens > 0 && !(inp === 0 && outTok === 0 && cw === 0 && cr <= 1)) {
+                        out.contextTokens = tokens;
+                        contextKnown = true;
+                    }
                 }
             }
         }
     }
-    if (out.cwd !== null && effortKnown) return out;
-    // The file's opening lines: the session header, and the thinking level
-    // the session started on, which pi writes once and only again on a
-    // change, so a long session's tail may hold neither.
+    if (out.cwd !== null && effortKnown && out.model !== null) return out;
+    // The file's opening lines: the session header, initial model, and the
+    // thinking level the session started on, which pi/omp write once and only
+    // again on a change, so a long session's tail may hold none of them.
     let headEffort: string | null | undefined;
+    let headModel: string | null | undefined;
     for (const line of head.toString('utf8').split('\n')) {
         const e = parseLine(line);
         if (e?.type === 'session' && out.cwd === null) out.cwd = str(e.cwd);
-        else if (e?.type === 'thinking_level_change' && str(e.thinkingLevel)) {
+        else if (e?.type === 'model_change') {
+            const m = str(e.modelId) ?? str(e.model);
+            if (m !== null) headModel = m;
+        } else if (e?.type === 'thinking_level_change' && str(e.thinkingLevel)) {
             headEffort = e.thinkingLevel === 'off' ? null : String(e.thinkingLevel).toLowerCase();
         }
     }
     if (!effortKnown && headEffort !== undefined) out.effort = headEffort;
+    if (out.model === null && headModel !== undefined) out.model = headModel;
     return out;
 }
 
@@ -2791,8 +2819,11 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         return { old_string: o.oldText ?? o.old_string ?? '', new_string: o.newText ?? o.new_string ?? '' };
     };
     switch (name) {
-        case 'bash':
-            return { name: 'Bash', input: { command: a.command, timeout: a.timeout } };
+        case 'bash': {
+            const input: Record<string, unknown> = { command: a.command, timeout: a.timeout };
+            if (typeof a.i === 'string' && a.i) input.description = a.i;
+            return { name: 'Bash', input };
+        }
         case 'read':
             // omp's read also takes a URL.
             if (typeof a.path === 'string' && /^https?:\/\//i.test(a.path)) return { name: 'WebFetch', input: { url: a.path } };
@@ -2800,10 +2831,10 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         case 'write':
             return { name: 'Write', input: { file_path: a.path, content: a.content } };
         case 'edit': {
-            // omp's hashline edit: a script headed by `[path#HASH]`; the text
-            // it changed arrives with the result (piResultInput).
+            // omp's hashline (`[path#HASH]`) or patch (`@@:open path`) edit:
+            // the text it changed arrives with the result (piResultInput).
             if (typeof a.input === 'string' && !a.path && !a.edits) {
-                const file = HASHLINE_HEAD.exec(a.input)?.[1];
+                const file = HASHLINE_HEAD.exec(a.input)?.[1] ?? OMP_PATCH_OPEN.exec(a.input)?.[1]?.trim();
                 return { name: 'Edit', input: { file_path: file, old_string: '', new_string: '' } };
             }
             const edits = Array.isArray(a.edits) ? a.edits.map(edit) : [edit(a)];
@@ -2814,14 +2845,24 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         case 'grep':
             return { name: 'Grep', input: { pattern: a.pattern, path: a.path, glob: a.glob } };
         case 'find':
-            return { name: 'Glob', input: { pattern: a.pattern, path: a.path } };
+            // omp's find puts semantic query in `query`; pi's find puts glob in `pattern`.
+            return { name: 'Glob', input: { pattern: a.pattern ?? a.query, path: a.path } };
         case 'glob':
             // omp's glob puts the pattern in `path`.
             return { name: 'Glob', input: { pattern: a.pattern ?? a.path, path: a.pattern ? a.path : undefined } };
         case 'todo': {
-            // omp's todo sends changes (`init` with items, `done` with a task);
+            // omp's todo sends changes (`init` with flat `items` or phased `list`, `done` with a task);
             // the list as it stands arrives with the result (piResultInput).
-            const items = Array.isArray(a.items) ? a.items.filter((x): x is string => typeof x === 'string') : [];
+            const items: string[] = [];
+            if (Array.isArray(a.items)) {
+                for (const x of a.items) if (typeof x === 'string') items.push(x);
+            }
+            if (Array.isArray(a.list)) {
+                for (const ph of a.list as { items?: unknown }[]) {
+                    if (!Array.isArray(ph?.items)) continue;
+                    for (const x of ph.items) if (typeof x === 'string') items.push(x);
+                }
+            }
             return { name: 'TodoWrite', input: { todos: items.map(content => ({ content, status: 'pending' })) } };
         }
         case 'web_search':
@@ -2836,6 +2877,11 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
 }
 
 const HASHLINE_HEAD = /^\[([^\]\n]+?)#[0-9A-Za-z]+\]/;
+const OMP_PATCH_OPEN = /(?:^|\n)@@:open[ \t]+([^\r\n]+)/;
+const OMP_DIFF_LINE = /^([ +-])\s*(\d+)\|(.*)$/;
+const BLOB_REF_PREFIX = 'blob:sha256:';
+const RE_BLOB_REF = /^blob:sha256:([a-f0-9]{64})$/;
+const MAX_BLOB_IMAGE_BYTES = 50 * MB;
 const RE_HTML_COMMENT = /<!--[\s\S]*?-->/g;
 const RE_HTML_SCRIPT_STYLE = /<(script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi;
 const RE_HTML_FORM = /<form\b[^>]*>([\s\S]*?)(?:<\/form>|$)/i;
@@ -3305,16 +3351,131 @@ export function piAskAnswers(text: string, details: unknown, input: Record<strin
     return text;
 }
 
+/** Reconstructs `{old, new}` hunks from omp's numbered diff (` 12|ctx`, `-13|old`, `+13|new`). */
+function parseOmpDiff(diff: string): { old: string; new: string }[] {
+    const hunks: { old: string; new: string }[] = [];
+    let oldLines: string[] = [];
+    let newLines: string[] = [];
+    let changed = false;
+    let lastOldLine = 0;
+    const flush = () => {
+        if (changed) hunks.push({ old: oldLines.join('\n'), new: newLines.join('\n') });
+        oldLines = [];
+        newLines = [];
+        changed = false;
+        lastOldLine = 0;
+    };
+    for (const raw of diff.split('\n')) {
+        const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+        const m = OMP_DIFF_LINE.exec(line);
+        if (!m) {
+            flush();
+            continue;
+        }
+        const op = m[1];
+        const num = Number(m[2]);
+        const body = m[3];
+        if (op === ' ' && lastOldLine > 0 && num > lastOldLine + 1) flush();
+        if (op === ' ') {
+            oldLines.push(body);
+            newLines.push(body);
+            lastOldLine = num;
+        } else if (op === '-') {
+            oldLines.push(body);
+            changed = true;
+            lastOldLine = num;
+        } else {
+            newLines.push(body);
+            changed = true;
+        }
+    }
+    flush();
+    return hunks;
+}
+
+/** Resolves an omp `blob:sha256:<hash>` file from the `blobs/` directory beside `sessions/` (or beside the transcript). */
+function readPiBlob(transcriptPath: string, hash: string, mediaType: string): Buffer | null {
+    if (!transcriptPath) return null;
+    const ext = IMAGE_EXT[mediaType];
+    if (!ext) return null;
+    const dirs: string[] = [];
+    let cur = path.dirname(transcriptPath);
+    for (let i = 0; i < 5; i++) {
+        if (path.basename(cur) === 'sessions') {
+            dirs.push(path.join(path.dirname(cur), 'blobs'));
+            break;
+        }
+        const parent = path.dirname(cur);
+        if (parent === cur) break;
+        cur = parent;
+    }
+    dirs.push(path.join(path.dirname(transcriptPath), 'blobs'));
+    for (const dir of dirs) {
+        for (const name of [hash, `${hash}.${ext}`]) {
+            const p = path.join(dir, name);
+            try {
+                const st = fs.statSync(p);
+                if (st.isFile() && st.size > 0 && st.size <= MAX_BLOB_IMAGE_BYTES) return fs.readFileSync(p);
+            } catch {
+                // try next candidate
+            }
+        }
+    }
+    return null;
+}
+
 /**
  * A tool's input completed from its result's details, which omp gives:
- * a hashline edit's old and new text, and the todo list after the change.
- * Null when there is nothing to add.
+ * a hashline/patch edit's old and new text (or reconstructed diff hunks when
+ * snapshots were pruned or multiple files were edited), and the todo list
+ * after the change. Null when there is nothing to add.
  */
 export function piResultInput(name: string, input: Record<string, unknown> | undefined, details: unknown): Record<string, unknown> | null {
     if (!details || typeof details !== 'object') return null;
     const d = details as Record<string, unknown>;
-    if (name === 'Edit' && typeof d.oldText === 'string' && typeof d.newText === 'string' && !input?.old_string && !input?.new_string) {
-        return { ...input, file_path: (typeof d.path === 'string' && d.path) || input?.file_path, old_string: d.oldText, new_string: d.newText };
+    if (name === 'Edit' && !input?.old_string && !input?.new_string) {
+        if (typeof d.oldText === 'string' && typeof d.newText === 'string') {
+            return { ...input, file_path: (typeof d.path === 'string' && d.path) || input?.file_path, old_string: d.oldText, new_string: d.newText };
+        }
+        if (Array.isArray(d.perFileResults) && d.perFileResults.length > 0) {
+            const entries: { file_path: string; old_string: string; new_string: string }[] = [];
+            const fallbackPath = typeof input?.file_path === 'string' ? input.file_path : '';
+            for (const rawPf of d.perFileResults) {
+                if (!rawPf || typeof rawPf !== 'object') continue;
+                const pf = rawPf as Record<string, unknown>;
+                const fp = (typeof pf.path === 'string' && pf.path) || fallbackPath;
+                if (typeof pf.oldText === 'string' && typeof pf.newText === 'string') {
+                    entries.push({ file_path: fp, old_string: pf.oldText, new_string: pf.newText });
+                } else if (typeof pf.diff === 'string' && pf.diff) {
+                    for (const h of parseOmpDiff(pf.diff)) entries.push({ file_path: fp, old_string: h.old, new_string: h.new });
+                }
+            }
+            if (entries.length === 1) {
+                return { ...input, file_path: entries[0].file_path || input?.file_path, old_string: entries[0].old_string, new_string: entries[0].new_string };
+            }
+            if (entries.length > 1) {
+                const distinct = new Set(entries.map(e => e.file_path).filter(Boolean));
+                const firstPath = entries.find(e => e.file_path)?.file_path || input?.file_path;
+                const edits =
+                    distinct.size > 1
+                        ? entries.map(e => ({ file_path: e.file_path, old_string: e.old_string, new_string: e.new_string }))
+                        : entries.map(e => ({ old_string: e.old_string, new_string: e.new_string }));
+                return { file_path: firstPath, edits };
+            }
+        }
+        if (typeof d.diff === 'string' && d.diff) {
+            const hunks = parseOmpDiff(d.diff);
+            const fp = (typeof d.path === 'string' && d.path) || input?.file_path;
+            if (hunks.length === 1) {
+                return { ...input, file_path: fp, old_string: hunks[0].old, new_string: hunks[0].new };
+            }
+            if (hunks.length > 1) {
+                return { file_path: fp, edits: hunks.map(h => ({ old_string: h.old, new_string: h.new })) };
+            }
+            if (typeof d.path === 'string' && d.path && !input?.file_path) {
+                return { ...input, file_path: d.path };
+            }
+        }
     }
     if (name === 'TodoWrite' && Array.isArray(d.phases)) {
         const todos: { content: string; status: string }[] = [];
@@ -3572,6 +3733,35 @@ export class HerdrImageStore {
                 const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
                 try {
                     fs.writeFileSync(tmp, Buffer.from(b64, 'base64'), { mode: 0o600 });
+                    fs.renameSync(tmp, file);
+                } catch (err) {
+                    try {
+                        fs.unlinkSync(tmp);
+                    } catch {
+                        // best-effort cleanup
+                    }
+                    throw err;
+                }
+            }
+        } catch {
+            return null;
+        }
+        this.seen.add(name);
+        return name;
+    }
+
+    putRaw(raw: Buffer, mediaType: string): string | null {
+        const ext = IMAGE_EXT[mediaType];
+        if (!ext || raw.length === 0 || raw.length > MAX_BLOB_IMAGE_BYTES) return null;
+        const name = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32) + '.' + ext;
+        if (this.seen.has(name)) return name;
+        const file = path.join(this.dir, name);
+        try {
+            if (!fs.existsSync(file)) {
+                fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+                const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+                try {
+                    fs.writeFileSync(tmp, raw, { mode: 0o600 });
                     fs.renameSync(tmp, file);
                 } catch (err) {
                     try {

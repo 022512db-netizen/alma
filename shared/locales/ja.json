@@ -6948,6 +6948,7 @@
             "thinking": "思考",
             "thought": "思考済み",
             "thoughtFor": "{{seconds}}秒間思考",
+            "thoughtForDuration": "{{duration}}思考",
             "event": {
                 "command": "バックグラウンドコマンド",
                 "agent": "エージェント",

@@ -784,6 +784,23 @@ final class AgentStatusLineTests: XCTestCase {
         XCTAssertNil(AgentStatusLine.parse("⏺ Done.\n\n────\n❯\n────"))
         XCTAssertNil(AgentStatusLine.parse("plain shell $"))
     }
+
+    func testOmpStatusLines() {
+        let working = """
+          ⎋ Inspect CreateTweet Relay mutation                                   🐦 TWEETS: Monitor
+          └─ ⟳ Send replies ▸ [2/18]                                             3m18s
+         ⠇ 8h > ◕ Gemini 4 Neon > 📁 ~/magpie > 16%
+        ╰─
+        """
+        XCTAssertEqual(AgentStatusLine.parse(working), AgentStatusLine(text: "Inspect CreateTweet Relay mutation", elapsed: nil, live: true))
+        let linuxWorking = "  Esc Reading agy-tui/index.mjs lines 1-80                 💳 PLAN\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"
+        XCTAssertEqual(AgentStatusLine.parse(linuxWorking), AgentStatusLine(text: "Reading agy-tui/index.mjs lines 1-80", elapsed: nil, live: true))
+        let compacting = " ⠋ Compacting context… (Esc to cancel)\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"
+        XCTAssertEqual(AgentStatusLine.parse(compacting), AgentStatusLine(text: "Compacting context…", elapsed: nil, live: true))
+        XCTAssertNil(AgentStatusLine.parse("  Esc to cancel\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"))
+        let idle = "                                           💬 DISC: Redesign side-panel\n π > ◕ Gemini 4 Neon > 📁 ~/alma > 27%\n╰─"
+        XCTAssertNil(AgentStatusLine.parse(idle))
+    }
 }
 
 final class HerdrPaneChatTests: XCTestCase {

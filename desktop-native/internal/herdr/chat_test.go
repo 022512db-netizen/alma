@@ -143,6 +143,12 @@ func TestModels(t *testing.T) {
 	eq(AgentStatusLineOf("• Ran ls\n\n› Ask Codex") == nil, true)
 	eq(AgentStatusLineOf("✻ Sautéed for 2s · done 11:01 PM\n\n────\n❯ \n────").Live, false)
 	eq(AgentStatusLineOf("Done.\n\n────\n❯ \n────") == nil, true)
+	// omp working rows above its `band` composer (`╰─`) and child job line (`└─`).
+	eq(*AgentStatusLineOf("  ⎋ Inspect CreateTweet Relay mutation                                   🐦 TWEETS: Monitor\n  └─ ⟳ Send replies ▸ [2/18]                                             3m18s\n ⠇ 8h > ◕ Gemini 4 Neon > 📁 ~/magpie > 16%\n╰─"), StatusLine{"Inspect CreateTweet Relay mutation", -1, true})
+	eq(*AgentStatusLineOf("  Esc Reading agy-tui/index.mjs lines 1-80                 💳 PLAN\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"), StatusLine{"Reading agy-tui/index.mjs lines 1-80", -1, true})
+	eq(*AgentStatusLineOf(" ⠋ Compacting context… (Esc to cancel)\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"), StatusLine{"Compacting context…", -1, true})
+	eq(AgentStatusLineOf("  Esc to cancel\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─") == nil, true)
+	eq(AgentStatusLineOf("                                           💬 DISC: Redesign side-panel\n π > ◕ Gemini 4 Neon > 📁 ~/alma > 27%\n╰─") == nil, true)
 	q, ok := SlashQuery("/skill:br")
 	eq([]any{q, ok}, []any{"skill:br", true})
 	_, ok = SlashQuery("/Users/me/shot.png")

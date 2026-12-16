@@ -49,4 +49,21 @@ class OmpPaneTest {
         assertEquals("[model]", AgentCommand.builtIn("omp").first { it.name == "switch" }.hint)
         assertTrue(pane(""","agent":"codex"""").commandOpensScreen("/model"))
     }
+
+    @Test fun ompStatusLineParsing() {
+        val working = """
+              ⎋ Inspect CreateTweet Relay mutation                                   🐦 TWEETS: Monitor
+              └─ ⟳ Send replies ▸ [2/18]                                             3m18s
+             ⠇ 8h > ◕ Gemini 4 Neon > 📁 ~/magpie > 16%
+            ╰─
+        """.trimIndent()
+        assertEquals(AgentStatusLine("Inspect CreateTweet Relay mutation", null, true), AgentStatusLine.parse(working))
+        val linuxWorking = "  Esc Reading agy-tui/index.mjs lines 1-80                 💳 PLAN\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"
+        assertEquals(AgentStatusLine("Reading agy-tui/index.mjs lines 1-80", null, true), AgentStatusLine.parse(linuxWorking))
+        val compacting = " ⠋ Compacting context… (Esc to cancel)\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"
+        assertEquals(AgentStatusLine("Compacting context…", null, true), AgentStatusLine.parse(compacting))
+        assertEquals(null, AgentStatusLine.parse("  Esc to cancel\n ⠦ 8h > ◕ Gemini 4 Neon\n╰─"))
+        val idle = "                                           💬 DISC: Redesign side-panel\n π > ◕ Gemini 4 Neon > 📁 ~/alma > 27%\n╰─"
+        assertEquals(null, AgentStatusLine.parse(idle))
+    }
 }

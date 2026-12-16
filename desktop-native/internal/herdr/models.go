@@ -675,11 +675,37 @@ type StatusLine struct {
 }
 
 var (
-	reCounters = regexp.MustCompile(`\s*\(([^()]*)\)?\s*$`)
-	reCounted  = regexp.MustCompile(`\d+s|interrupt|tokens`)
-	reCounter  = regexp.MustCompile(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
-	spinners   = "·✢✳✶✻✽*•"
+	reCounters       = regexp.MustCompile(`\s*\(([^()]*)\)?\s*$`)
+	reCounted        = regexp.MustCompile(`\d+s|interrupt|tokens|to cancel`)
+	reClosedCounters = regexp.MustCompile(`\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)`)
+	reWideGap        = regexp.MustCompile(`\s{3,}`)
+	reCounter        = regexp.MustCompile(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
+	spinners         = "·✢✳✶✻✽*•"
+	ompSpinners      = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
 )
+
+// ompWorkingText extracts the working intent from an omp working row
+// (`⎋ <intent>` on macOS, `Esc <intent>` on Linux/Windows), rejecting key hints
+// such as "Esc to cancel".
+func ompWorkingText(line string) (string, bool) {
+	var rest string
+	switch {
+	case strings.HasPrefix(line, "⎋ "):
+		rest = strings.TrimSpace(line[len("⎋ "):])
+	case strings.HasPrefix(line, "Esc "):
+		rest = strings.TrimSpace(line[len("Esc "):])
+		low := strings.ToLower(rest)
+		if strings.HasPrefix(low, "to ") || strings.HasPrefix(low, "again") || strings.HasPrefix(low, ":") {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
+}
 
 func counterMs(c string) int64 {
 	m := reCounter.FindStringSubmatch(c)
@@ -706,9 +732,15 @@ func AgentStatusLineOf(screen string) *StatusLine {
 		lines[i] = trimEdge(l)
 	}
 	input := -1
+	ompBand := false
 	for i := len(lines) - 1; i >= 0; i-- {
 		if strings.HasPrefix(lines[i], "❯") || strings.HasPrefix(lines[i], "›") {
 			input = i
+			break
+		}
+		if lines[i] == "╰─" || strings.HasPrefix(lines[i], "╰─ ") {
+			input = i
+			ompBand = true
 			break
 		}
 	}
@@ -720,8 +752,24 @@ func AgentStatusLineOf(screen string) *StatusLine {
 		if line == "" || strings.HasPrefix(line, "⎿") || strings.Trim(line, "─━═╭╮╰╯") == "" {
 			continue
 		}
+		// omp's default `band` composer puts its status band right above `╰─`
+		// and active background-job child lines (`└─` / `├─`) under the working row.
+		if ompBand && (i == input-1 || strings.HasPrefix(line, "└─") || strings.HasPrefix(line, "├─")) {
+			continue
+		}
+		if text, ok := ompWorkingText(line); ok {
+			if loc := reWideGap.FindStringIndex(text); loc != nil {
+				text = text[:loc[0]]
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return nil
+			}
+			return &StatusLine{Text: text, ElapsedMs: -1, Live: true}
+		}
 		g, sz := utf8.DecodeRuneInString(line)
-		if !strings.ContainsRune(spinners, g) {
+		isOmpSpin := strings.ContainsRune(ompSpinners, g)
+		if !strings.ContainsRune(spinners, g) && !isOmpSpin {
 			return nil
 		}
 		text := strings.TrimSpace(line[sz:])
@@ -732,6 +780,12 @@ func AgentStatusLineOf(screen string) *StatusLine {
 		// not the status.
 		if k := strings.IndexFunc(text, func(r rune) bool { return r >= 0x2500 && r <= 0x257f }); k >= 0 {
 			text = strings.TrimRight(text[:k], " \t")
+		}
+		if loc := reClosedCounters.FindStringIndex(text); loc != nil {
+			text = text[:loc[1]]
+		}
+		if loc := reWideGap.FindStringIndex(text); loc != nil {
+			text = text[:loc[0]]
 		}
 		st := &StatusLine{ElapsedMs: -1}
 		if loc := reCounters.FindStringSubmatchIndex(text); loc != nil {
@@ -745,6 +799,10 @@ func AgentStatusLineOf(screen string) *StatusLine {
 				st.Live = true
 			}
 		}
+		if isOmpSpin && !st.Live {
+			return nil
+		}
+		text = strings.TrimSpace(text)
 		if text == "" {
 			return nil
 		}

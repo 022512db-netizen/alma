@@ -1238,6 +1238,21 @@ struct AgentStatusLine: Equatable {
     let live: Bool
 
     private static let spinners: Set<Character> = ["·", "✢", "✳", "✶", "✻", "✽", "*", "•"]
+    private static let ompSpinners: Set<Character> = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "◜", "◠", "◝", "◞", "◡", "◟"]
+
+    private static func ompWorkingText(_ line: String) -> String? {
+        let rest: String
+        if line.hasPrefix("⎋ ") {
+            rest = line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("Esc ") {
+            rest = line.dropFirst(4).trimmingCharacters(in: .whitespaces)
+            let low = rest.lowercased()
+            if low.hasPrefix("to ") || low.hasPrefix("again") || low.hasPrefix(":") { return nil }
+        } else {
+            return nil
+        }
+        return rest.isEmpty ? nil : rest
+    }
 
     static func parse(_ screen: String) -> AgentStatusLine? {
         let edge = CharacterSet(charactersIn: "│ \u{a0}").union(.whitespaces)
@@ -1246,10 +1261,23 @@ struct AgentStatusLine: Equatable {
             let line = raw.trimmingCharacters(in: edge)
             return line.split(separator: "│", maxSplits: 1).first.map { $0.trimmingCharacters(in: edge) } ?? line
         }
-        guard let input = lines.lastIndex(where: { $0.hasPrefix("❯") || $0.hasPrefix("›") }) else { return nil }
-        for line in lines[..<input].reversed().prefix(8) {
+        guard let input = lines.lastIndex(where: { $0.hasPrefix("❯") || $0.hasPrefix("›") || $0 == "╰─" || $0.hasPrefix("╰─ ") }) else { return nil }
+        let ompBand = lines[input] == "╰─" || lines[input].hasPrefix("╰─ ")
+        let lower = max(0, input - 8)
+        for idx in stride(from: input - 1, through: lower, by: -1) {
+            let line = lines[idx]
             if line.isEmpty || line.hasPrefix("⎿") || line.allSatisfy({ "─━═╭╮╰╯".contains($0) }) { continue }
-            guard let glyph = line.first, spinners.contains(glyph) else { return nil }
+            // omp's default `band` composer puts its status band right above `╰─`
+            // and active background-job child lines (`└─` / `├─`) under the working row.
+            if ompBand, idx == input - 1 || line.hasPrefix("└─") || line.hasPrefix("├─") { continue }
+            if var ompText = ompWorkingText(line) {
+                if let gap = ompText.firstMatch(of: /\s{3,}/) { ompText = String(ompText[..<gap.range.lowerBound]) }
+                ompText = ompText.trimmingCharacters(in: .whitespaces)
+                return ompText.isEmpty ? nil : AgentStatusLine(text: ompText, elapsed: nil, live: true)
+            }
+            guard let glyph = line.first else { return nil }
+            let isOmpSpin = ompSpinners.contains(glyph)
+            guard spinners.contains(glyph) || isOmpSpin else { return nil }
             var text = line.dropFirst().trimmingCharacters(in: .whitespaces)
             // Codex draws its output with the same bullet; only its status line can be interrupted.
             if glyph == "•", !text.contains("interrupt") { return nil }
@@ -1257,16 +1285,18 @@ struct AgentStatusLine: Equatable {
             if let box = text.firstMatch(of: /\s*[\u{2500}-\u{257F}].*$/) { text = String(text[..<box.range.lowerBound]) }
             // Cells of earlier frames can linger on the row ("… (4s · ↓ 145 tokens)    22985   else {"):
             // the status ends at its counters, or at a wide gap.
-            if let closed = text.firstMatch(of: /\([^()]*(?:\d+s|interrupt|tokens)[^()]*\)/) { text = String(text[..<closed.range.upperBound]) }
+            if let closed = text.firstMatch(of: /\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)/) { text = String(text[..<closed.range.upperBound]) }
             if let gap = text.firstMatch(of: /\s{3,}/) { text = String(text[..<gap.range.lowerBound]) }
             // The counters in brackets, cut off at the edge when the pane is narrow.
             var elapsed: TimeInterval?
             var live = false
-            if let m = text.firstMatch(of: /\s*\(([^()]*)\)?\s*$/), m.output.1.contains(/\d+s|interrupt|tokens/) {
+            if let m = text.firstMatch(of: /\s*\(([^()]*)\)?\s*$/), m.output.1.contains(/\d+s|interrupt|tokens|to cancel/) {
                 elapsed = counter(String(m.output.1))
                 live = true
                 text = String(text[..<m.range.lowerBound])
             }
+            if isOmpSpin, !live { return nil }
+            text = text.trimmingCharacters(in: .whitespaces)
             return text.isEmpty ? nil : AgentStatusLine(text: text, elapsed: elapsed, live: live)
         }
         return nil

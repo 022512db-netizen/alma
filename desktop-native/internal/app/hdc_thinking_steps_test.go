@@ -398,3 +398,96 @@ func TestHdcStepsGroupPerThoughtCollapse(t *testing.T) {
 		}
 	})
 }
+
+// An active working turn whose tools are all done between model steps (typical
+// of omp's sequential tool calls) keeps a spinner and a live tail of the last
+// few steps visible instead of collapsing the whole viewport into a static
+// wrench summary line, and formats thought durations >= 60s as minutes+seconds.
+func TestHdcStepsGroupOmpLiveTailAndFormatting(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+
+	if got := hdcThoughtFor(618); got != "Thought for 10m 18s" {
+		t.Fatalf("hdcThoughtFor(618) = %q, want %q", got, "Thought for 10m 18s")
+	}
+	if got := hdcThoughtFor(45); got != "Thought for 45s" {
+		t.Fatalf("hdcThoughtFor(45) = %q, want %q", got, "Thought for 45s")
+	}
+
+	t0 := time.Date(2026, 12, 16, 7, 37, 37, 0, time.UTC)
+	items := []herdr.ChatItem{
+		{ID: "u1", Kind: herdr.KindUser, Text: "Inspect OMP GUI rendering", Time: t0},
+		{ID: "t1", Kind: herdr.KindTool, Time: t0.Add(5 * time.Second), Tool: &herdr.ToolCall{ID: "c1", Name: "Read", Summary: "README.md", Done: true}},
+		{ID: "t2", Kind: herdr.KindTool, Time: t0.Add(15 * time.Second), Tool: &herdr.ToolCall{ID: "c2", Name: "Grep", Summary: "hdcStepsGroup", Done: true}},
+		{ID: "k1", Kind: herdr.KindThinking, Text: "Reviewing desktop live tail layout before editing.", Time: t0.Add(25 * time.Second)},
+		{ID: "t3", Kind: herdr.KindTool, Time: t0.Add(30 * time.Second), Tool: &herdr.ToolCall{ID: "c3", Name: "Bash", Summary: "Run desktop herdr unit tests", Done: true, Input: map[string]any{"command": "go test ./internal/herdr/..."}}},
+		{ID: "t4", Kind: herdr.KindTool, Time: t0.Add(40 * time.Second), Tool: &herdr.ToolCall{ID: "c4", Name: "eval", Summary: "Inspect session usage records", Done: true, Input: map[string]any{"language": "py", "code": "print(len(entries))"}}},
+		{ID: "t5", Kind: herdr.KindTool, Time: t0.Add(50 * time.Second), Tool: &herdr.ToolCall{ID: "c5", Name: "Edit", Summary: "desktop-native/internal/app/hdc_items.go", Done: true}},
+	}
+	steps := items[1:]
+	a := &App{}
+	ps := &hdcPaneSt{
+		open:      map[string]bool{},
+		sel:       &hdcSel{Pane: herdr.ChatPane{Agent: "omp", AgentStatus: "working"}},
+		citeItems: items,
+	}
+	settled := false
+	for _, dark := range []bool{true, false} {
+		ps.open = map[string]bool{}
+		settled = false
+		view := func(c *ui.Context) {
+			p := theme.For(dark)
+			c.SetTheme(p.UI())
+			ui.Column(c).Fill().Padding(19.5).Background(p.Background).Children(func() {
+				a.hdcStepsGroup(c, p, ps, steps, settled, 0)
+			})
+		}
+		tt := ui.NewTester(view, 580, 260)
+		tt.SetScale(2)
+		tt.SetDark(dark)
+		rfFrames(tt, 20)
+
+		// Live tail shows the last 4 steps (k1 collapsed header, t3, t4, t5) and hides earlier t1/t2.
+		for _, want := range []string{
+			"Thought for 10s",
+			"Run desktop herdr unit tests",
+			"Inspect session usage records",
+			"desktop-native/internal/app/hdc_items.go",
+		} {
+			if !tt.HasText(want) {
+				t.Fatalf("dark=%v live tail missing %q; texts: %v", dark, want, tt.Texts())
+			}
+		}
+		if tt.HasText("README.md") || tt.HasText("Reviewing desktop live tail layout before editing.") {
+			t.Fatalf("dark=%v live tail should keep earlier steps and finished thought body collapsed; texts: %v", dark, tt.Texts())
+		}
+		// Live preview must not pollute expanded think:k1 state.
+		if _, leaked := ps.open["think:k1"]; leaked {
+			t.Fatalf("live tail polluted ps.open[think:k1]: %v", ps.open)
+		}
+		mode := "dark"
+		if !dark {
+			mode = "light"
+		}
+		rfSave(t, tt, "herdr-omp-live-tail-"+mode)
+
+		// Once settled, the live tail folds cleanly into one summary line, and
+		// expanding it shows k1's body open by default.
+		settled = true
+		ps.sel.Pane.AgentStatus = "done"
+		rfFrames(tt, 20)
+		if tt.HasText("Run desktop herdr unit tests") || tt.HasText("desktop-native/internal/app/hdc_items.go") {
+			t.Fatalf("dark=%v settled group kept live tail visible; texts: %v", dark, tt.Texts())
+		}
+		settledLabel := "Thought for 10s · Ran 1 command, edited 1 file, read 1 file, searched once, Inspect session usage records"
+		if err := tt.Click(settledLabel); err != nil {
+			t.Fatalf("dark=%v click settled group: %v; texts: %v", dark, err, tt.Texts())
+		}
+		rfFrames(tt, 60)
+		if !tt.HasText("Reviewing desktop live tail layout before editing.") || !tt.HasText("README.md") {
+			t.Fatalf("dark=%v expanded settled group missing full content; texts: %v", dark, tt.Texts())
+		}
+		ps.sel.Pane.AgentStatus = "working"
+	}
+}

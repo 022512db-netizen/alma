@@ -7049,6 +7049,7 @@
             "thinking": "Думает",
             "thought": "Размышление",
             "thoughtFor": "Думал {{seconds}} с",
+            "thoughtForDuration": "Думал {{duration}}",
             "event": {
                 "command": "Фоновая команда",
                 "agent": "Агент",

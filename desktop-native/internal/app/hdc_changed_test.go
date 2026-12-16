@@ -55,6 +55,22 @@ func TestHdcChanges(t *testing.T) {
 	if got := hdcRelPath("/q/a.go", "/r"); got != "/q/a.go" {
 		t.Errorf("rel outside %q", got)
 	}
+	// Multi-file MultiEdit (omp multi-file patch) records each edit under its own file_path.
+	var hm hdcChanges
+	hm.add(&herdr.ToolCall{
+		Name: "MultiEdit",
+		Input: map[string]any{
+			"file_path": "/r/first.go",
+			"edits": []any{
+				map[string]any{"file_path": "/r/first.go", "old_string": "a", "new_string": "b\nc"},
+				map[string]any{"file_path": "/r/second.go", "old_string": "x\ny", "new_string": "z"},
+			},
+		},
+	})
+	if len(hm.files) != 2 || hm.files[0].path != "/r/first.go" || hm.files[0].add != 2 || hm.files[0].del != 1 ||
+		hm.files[1].path != "/r/second.go" || hm.files[1].add != 1 || hm.files[1].del != 2 {
+		t.Fatalf("multi-file MultiEdit = %+v", hm.files)
+	}
 }
 
 func TestHdcTurnTarget(t *testing.T) {

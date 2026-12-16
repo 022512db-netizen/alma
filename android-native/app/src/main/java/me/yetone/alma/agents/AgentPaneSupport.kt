@@ -137,10 +137,11 @@ data class AgentStatusLine(
 ) {
     companion object {
         private val spinners = setOf('·', '✢', '✳', '✶', '✻', '✽', '*', '•')
+        private val ompSpinners = setOf('⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏', '◜', '◠', '◝', '◞', '◡', '◟')
         private const val edge = "│  "
         private val brackets = Regex("""\s*\(([^()]*)\)?\s*$""")
-        private val counters = Regex("""\d+s|interrupt|tokens""")
-        private val closedCounters = Regex("""\([^()]*(?:\d+s|interrupt|tokens)[^()]*\)""")
+        private val counters = Regex("""\d+s|interrupt|tokens|to cancel""")
+        private val closedCounters = Regex("""\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)""")
         private val wideGap = Regex("""\s{3,}""")
         private val boxDrawing = Regex("""\s*[\u2500-\u257F].*$""")
         private val counter = Regex("""^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?""")
@@ -149,18 +150,43 @@ data class AgentStatusLine(
 
         private fun trimEdge(s: String): String = s.trim { it in edge || it.isWhitespace() }
 
+        private fun ompWorkingText(line: String): String? {
+            val rest = when {
+                line.startsWith("⎋ ") -> line.drop(2).trim()
+                line.startsWith("Esc ") -> {
+                    val r = line.drop(4).trim()
+                    val low = r.lowercase()
+                    if (low.startsWith("to ") || low.startsWith("again") || low.startsWith(":")) return null
+                    r
+                }
+                else -> return null
+            }
+            return rest.ifEmpty { null }
+        }
+
         fun parse(screen: String): AgentStatusLine? {
             val lines = screen.split(lineSplit).map { raw ->
                 // herdr's side panel sits to the right of a │ on the same rows.
                 val line = trimEdge(raw)
                 trimEdge(line.substringBefore('│'))
             }
-            val input = lines.indexOfLast { it.startsWith("❯") || it.startsWith("›") }
+            val input = lines.indexOfLast { it.startsWith("❯") || it.startsWith("›") || it == "╰─" || it.startsWith("╰─ ") }
             if (input < 0) return null
-            for (line in lines.subList(0, input).asReversed().take(8)) {
+            val ompBand = lines[input] == "╰─" || lines[input].startsWith("╰─ ")
+            val lower = maxOf(0, input - 8)
+            for (idx in (input - 1) downTo lower) {
+                val line = lines[idx]
                 if (line.isEmpty() || line.startsWith("⎿") || line.all { it in "─━═╭╮╰╯" }) continue
+                // omp's default `band` composer puts its status band right above `╰─`
+                // and active background-job child lines (`└─` / `├─`) under the working row.
+                if (ompBand && (idx == input - 1 || line.startsWith("└─") || line.startsWith("├─"))) continue
+                ompWorkingText(line)?.let { rawOmp ->
+                    val text = rawOmp.split(wideGap, 2)[0].trim()
+                    return if (text.isEmpty()) null else AgentStatusLine(text, null, true)
+                }
                 val glyph = line.first()
-                if (glyph !in spinners) return null
+                val isOmpSpin = glyph in ompSpinners
+                if (glyph !in spinners && !isOmpSpin) return null
                 var text = line.drop(1).trim()
                 // Codex draws its output with the same bullet; only its status line can be interrupted.
                 if (glyph == '•' && !text.contains("interrupt")) return null
@@ -179,6 +205,8 @@ data class AgentStatusLine(
                     live = true
                     text = text.substring(0, m.range.first)
                 }
+                if (isOmpSpin && !live) return null
+                text = text.trim()
                 return if (text.isEmpty()) null else AgentStatusLine(text, elapsed, live)
             }
             return null
