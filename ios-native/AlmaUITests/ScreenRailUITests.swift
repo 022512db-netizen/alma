@@ -74,24 +74,28 @@ final class ScreenRailUITests: XCTestCase {
         sleep(2)
         save("keys")
         XCTAssertTrue(app.otherElements["screen.keysBar"].firstMatch.exists, "the rail's keyboard brought no keys")
-        // The keys bar ends left of the status column (Discord: EC: it ran
-        // under the column and the rail).
-        let bar = app.otherElements["screen.keysBar"].firstMatch.frame
-        XCTAssertLessThanOrEqual(bar.maxX, stage.maxX + 1, "the keys bar \(bar) runs under the column right of \(stage)")
+        // With the keyboard up, the rail has stepped aside and the keyboard
+        // spans the full screen width, so the keys bar uses the full width too.
+        let barUp = app.otherElements["screen.keysBar"].firstMatch.frame
+        XCTAssertGreaterThanOrEqual(barUp.maxX, w.maxX - 16, "the keys bar \(barUp) leaves wasted space on the right of \(w)")
+        XCTAssertLessThanOrEqual(barUp.maxX, w.maxX + 1, "the keys bar \(barUp) runs past \(w)")
         // The row over the keyboard has the rail's buttons; the rail steps
         // aside rather than stand half under the keyboard.
-        if app.keyboards.firstMatch.exists {
-            XCTAssertFalse(app.otherElements["screen.rail"].firstMatch.exists, "the rail stays under the keyboard")
-        }
+        XCTAssertFalse(app.otherElements["screen.rail"].firstMatch.exists, "the rail stays under the keyboard")
 
         // More is the session: Disconnect is how the page is left.
         let more = app.buttons["screen.more"].firstMatch
-        if app.keyboards.firstMatch.exists, app.buttons["screen.keyboardToggle"].exists {
+        if app.buttons["screen.keyboardToggle"].exists {
             app.buttons["screen.keyboardToggle"].firstMatch.tap()
             sleep(1)
         }
         XCTAssertTrue(rail.waitForExistence(timeout: 3), "the rail did not come back with the keyboard down")
         save("keys-down")
+        // Keyboard down: the rail is back, so the keys bar ends right beside
+        // the picture (no overlap with the rail, and no double inset).
+        let barDown = app.otherElements["screen.keysBar"].firstMatch.frame
+        XCTAssertLessThanOrEqual(barDown.maxX, stage.maxX + 1, "the keys bar \(barDown) runs under the rail right of \(stage)")
+        XCTAssertGreaterThanOrEqual(barDown.maxX, stage.maxX - 16, "the keys bar \(barDown) is double-inset left of \(stage)")
         XCTAssertTrue(more.waitForExistence(timeout: 3), "no More on the rail")
         more.tap()
         XCTAssertTrue(app.buttons["screen.session.disconnect"].firstMatch.waitForExistence(timeout: 3), "no Disconnect in the session")
@@ -200,9 +204,33 @@ final class ScreenRailUITests: XCTestCase {
         XCTAssertTrue(close.isHittable, "the rail's close is out of reach")
         let stage = app.otherElements["screen.stage"].firstMatch.frame
         XCTAssertGreaterThanOrEqual(close.frame.minX, stage.maxX - 0.5, "the close \(close.frame) is over the picture \(stage)")
-        XCTAssertLessThanOrEqual(close.frame.maxX, app.windows.firstMatch.frame.maxX, "the rail runs off the screen")
+        let w = app.windows.firstMatch.frame
+        XCTAssertLessThanOrEqual(close.frame.maxX, w.maxX, "the rail runs off the screen")
         XCTAssertFalse(app.buttons["screen.floatingClose"].firstMatch.exists, "a corner close beside the rail's")
         save("duo-open")
+
+        // Keyboard up hides the rail and lets the keys bar span the full width
+        // above the keyboard; keyboard down brings the rail back and keeps the
+        // keys bar left of the rail without double-insetting.
+        let kb = app.buttons["screen.rail.keyboard"].firstMatch
+        XCTAssertTrue(kb.waitForExistence(timeout: 5), "no keyboard on the Duo rail")
+        kb.tap()
+        sleep(2)
+        save("duo-open-keys")
+        let barUp = app.otherElements["screen.keysBar"].firstMatch
+        XCTAssertTrue(barUp.waitForExistence(timeout: 3), "no keys bar after tapping keyboard on Duo rail")
+        XCTAssertGreaterThanOrEqual(barUp.frame.maxX, w.maxX - 16, "keys bar \(barUp.frame) leaves wasted space on the right of \(w)")
+        XCTAssertLessThanOrEqual(barUp.frame.maxX, w.maxX + 1, "keys bar \(barUp.frame) runs past \(w)")
+        if app.buttons["screen.keyboardToggle"].exists {
+            app.buttons["screen.keyboardToggle"].firstMatch.tap()
+            sleep(1)
+        }
+        XCTAssertTrue(close.waitForExistence(timeout: 3), "rail did not return after hiding keyboard")
+        save("duo-open-keys-down")
+        let barDown = app.otherElements["screen.keysBar"].firstMatch.frame
+        XCTAssertLessThanOrEqual(barDown.maxX, stage.maxX + 1, "keys bar \(barDown) runs under the Duo rail right of \(stage)")
+        XCTAssertGreaterThanOrEqual(barDown.maxX, stage.maxX - 16, "keys bar \(barDown) is double-inset left of \(stage)")
+
         close.tap()
         XCTAssertTrue(app.staticTexts["screen.left"].firstMatch.waitForExistence(timeout: 5), "the close left the page up")
         app.terminate()

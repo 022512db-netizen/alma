@@ -109,12 +109,43 @@ struct ScreenFullView: View {
         if housing.right >= ScreenRailMetrics.minColumn { return housing.right }
         return OrientationLock.isDuo ? ScreenRailMetrics.ownColumn : 0
     }
-    /// The system's status column down a folded Duo's right edge, which
-    /// stays there with the phone's keyboard up and the rail stood aside:
-    /// the keys bar ends left of it. Running under it, its right end sat
-    /// under the rail and the status (Discord: EC).
-    private var sideColumn: CGFloat {
-        flat && !landscape && housing.right >= ScreenRailMetrics.minColumn ? housing.right : 0
+    /// Whether the bottom keys bar expands across the right column (a folded
+    /// iPhone Duo's trailing safe area): only while the rail has stepped aside
+    /// for the full-width keyboard or local input bar. Landscape camera
+    /// cutouts keep `railed == false` so they stay respected.
+    nonisolated static func keysBarIgnoresTrailingSafeArea(railed: Bool, anyKeyboardShown: Bool) -> Bool {
+        railed && anyKeyboardShown
+    }
+
+    /// Trailing padding for `screen.keysBar` inside `.overlay(alignment: .bottom)`:
+    /// - With the keyboard or local input up, the rail is hidden and the bar
+    ///   uses the full width above the keyboard (`8 pt` margin).
+    /// - With the rail visible beside the picture, only the portion of
+    ///   `railColumn` not already covered by SwiftUI's trailing safe area
+    ///   (`housingRight`) needs extra padding — avoiding a double inset on a
+    ///   folded Duo (`housingRight == railColumn`) while still clearing the
+    ///   rail's own column on an open Duo (`housingRight == 0`).
+    nonisolated static func keysBarTrailingPadding(
+        railed: Bool,
+        anyKeyboardShown: Bool,
+        railColumn: CGFloat,
+        housingRight: CGFloat
+    ) -> CGFloat {
+        guard railed, !anyKeyboardShown else { return 8 }
+        return max(0, railColumn - housingRight) + 8
+    }
+
+    private var keysBarSpansRightColumn: Bool {
+        Self.keysBarIgnoresTrailingSafeArea(railed: railed, anyKeyboardShown: live.anyKeyboardShown)
+    }
+
+    private var keysBarTrailing: CGFloat {
+        Self.keysBarTrailingPadding(
+            railed: railed,
+            anyKeyboardShown: live.anyKeyboardShown,
+            railColumn: railColumn,
+            housingRight: housing.right
+        )
     }
 
     /// The window orb is up: on the whole desktop of a Mac that takes its
@@ -379,6 +410,7 @@ struct ScreenFullView: View {
                 }
                 bottomBar
             }
+            .ignoresSafeArea(.container, edges: keysBarSpansRightColumn ? .trailing : [])
         }
         .animation(Motion.snappy, value: live.locked)
         .animation(Motion.snappy, value: live.unlockAtComputer)
@@ -1169,7 +1201,7 @@ struct ScreenFullView: View {
                 withAnimation(Motion.snappy) { keysShown = false }
             }
                 .padding(.leading, 8)
-                .padding(.trailing, sideColumn > 0 ? sideColumn + 4 : 8)
+                .padding(.trailing, keysBarTrailing)
                 .padding(.bottom, 4)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barTop = $0.minY; barHeight = $0.height }
                 .onDisappear { barTop = nil }

@@ -27,4 +27,28 @@ final class ScreenQuickRowTests: XCTestCase {
         XCTAssertFalse(ScreenStage.showsBottom(clickY: 0.1, picture: 1000, seen: 600), "a field up top stays in sight")
         XCTAssertTrue(ScreenStage.showsBottom(clickY: 0.59, picture: 1000, seen: 600), "just above the keyboard's edge: the bottom")
     }
+
+    func testKeysBarTrailingInsetClearsRailWithoutDoubleInsetAndSpansAboveKeyboard() {
+        // Folded iPhone Duo (84 pt trailing safe area): keyboard up hides the rail,
+        // so the keys bar ignores trailing safe area and uses full width above the keyboard.
+        XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: true))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: true, railColumn: 84, housingRight: 84), 8)
+
+        // Folded iPhone Duo: keyboard down brings the rail back; SwiftUI's container
+        // trailing safe area already accounts for the 84 pt column, so padding stays 8 pt.
+        XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: false, railColumn: 84, housingRight: 84), 8)
+
+        // Open iPhone Duo (no system trailing safe area, 66 pt own rail column):
+        // keyboard up spans full width; keyboard down pads past the rail's 66 pt column.
+        XCTAssertTrue(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: true))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: true, railColumn: 66, housingRight: 0), 8)
+        XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: true, anyKeyboardShown: false))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: true, anyKeyboardShown: false, railColumn: 66, housingRight: 0), 74)
+
+        // Non-railed device (regular iPhone landscape with camera cutout on right):
+        // never ignores trailing safe area.
+        XCTAssertFalse(ScreenFullView.keysBarIgnoresTrailingSafeArea(railed: false, anyKeyboardShown: true))
+        XCTAssertEqual(ScreenFullView.keysBarTrailingPadding(railed: false, anyKeyboardShown: true, railColumn: 0, housingRight: 59), 8)
+    }
 }
