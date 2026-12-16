@@ -178,3 +178,16 @@ func TestStartWithoutAttach(t *testing.T) {
 		t.Fatalf("attach: %+v %v", s2, err)
 	}
 }
+
+func TestCommandStripsBundleIdentifier(t *testing.T) {
+	t.Setenv("__CFBundleIdentifier", "com.yetone.alma")
+	cmd := command(&Launch{Name: "node", Args: []string{"server.mjs"}, Env: []string{"EXTRA=1"}}, 23001, Options{})
+	for _, kv := range cmd.Env {
+		if strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			t.Fatalf("sidecar command inherited %q", kv)
+		}
+	}
+	if !slices.Contains(cmd.Env, "ALMA_PORT=23001") || !slices.Contains(cmd.Env, "EXTRA=1") {
+		t.Fatalf("missing expected env entries: %v", cmd.Env)
+	}
+}

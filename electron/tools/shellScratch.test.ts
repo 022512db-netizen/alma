@@ -60,4 +60,18 @@ describe('spawned shells get a temp dir Alma owns', () => {
         // Cold-importing the shell/tool graph can exceed Vitest's 5s default on
         // a busy build host; the scratch ownership assertions remain unchanged.
     }, 20_000);
+
+    it('drops __CFBundleIdentifier so child tools do not check in under Alma in the Dock', async () => {
+        const prev = process.env.__CFBundleIdentifier;
+        process.env.__CFBundleIdentifier = 'com.yetone.alma';
+        try {
+            const { getEnhancedEnv } = await import('./shellManager');
+            const env = getEnhancedEnv();
+            expect(env.__CFBundleIdentifier).toBeUndefined();
+            expect(env.PATH).toBeTruthy();
+        } finally {
+            if (prev === undefined) delete process.env.__CFBundleIdentifier;
+            else process.env.__CFBundleIdentifier = prev;
+        }
+    });
 });

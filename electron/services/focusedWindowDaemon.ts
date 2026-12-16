@@ -23,6 +23,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import { randomUUID } from 'crypto';
 import { app } from '../headless/electron-shim';
+import { helperEnv } from './browserAppleScript';
 
 const RESPONSE_SENTINEL = '<<LB>>';
 const REQUEST_SENTINEL = '<<LB>>';
@@ -75,7 +76,7 @@ class FocusedWindowDaemon {
 
         this.starting = (async () => {
             try {
-                this.child = spawn(this.binaryPath, ['daemon'], { stdio: ['pipe', 'pipe', 'pipe'] });
+                this.child = spawn(this.binaryPath, ['daemon'], { stdio: ['pipe', 'pipe', 'pipe'], env: helperEnv() });
                 this.child.stdout.setEncoding('utf8');
                 this.child.stderr.setEncoding('utf8');
 

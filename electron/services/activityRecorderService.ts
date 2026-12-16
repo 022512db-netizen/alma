@@ -53,6 +53,7 @@ import {
     BROWSER_TAB_SWIFT_SOURCE,
     FRONT_WINDOW_TIMEOUT_MS,
     getBrowserAppleScript,
+    helperEnv,
     runAppleScript,
 } from './browserAppleScript';
 import { ActivityRotator, DEFAULT_ROTATOR_CONFIG } from './activityRotator';
@@ -749,7 +750,7 @@ export class ActivityRecorderService {
             .then(() => {
                 if (!this.inputMonitorBinaryPath || !this.isRunning) return;
                 console.log('[ActivityRecorder] Starting input monitor…');
-                const proc = spawn(this.inputMonitorBinaryPath, [], { stdio: ['ignore', 'pipe', 'pipe'] });
+                const proc = spawn(this.inputMonitorBinaryPath, [], { stdio: ['ignore', 'pipe', 'pipe'], env: helperEnv() });
 
                 proc.stdout?.on('data', (chunk: Buffer) => {
                     this.inputBuffer += chunk.toString('utf-8');
@@ -1263,7 +1264,7 @@ export class ActivityRecorderService {
         return new Promise((resolve, reject) => {
             if (!this.ocrBinaryPath) return reject(new Error('OCR binary not compiled'));
             const langs = this.config.ocrLanguages.join(',');
-            execFile(this.ocrBinaryPath, [imagePath, langs], { timeout: 30_000 }, (err, stdout, stderr) => {
+            execFile(this.ocrBinaryPath, [imagePath, langs], { timeout: 30_000, env: helperEnv() }, (err, stdout, stderr) => {
                 if (err) {
                     if (stderr) console.error('[ActivityRecorder] OCR stderr:', stderr);
                     return reject(err);

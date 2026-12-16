@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -143,11 +144,24 @@ func StartWith(ctx context.Context, opts Options) (*Server, error) {
 	return s, nil
 }
 
+// sidecarEnv strips Alma's macOS LaunchServices bundle identifier from the
+// sidecar's environment so unbundled helpers, shells, and scripts spawned by
+// the server never check in as extra Alma Dock icons on macOS 27+.
+func sidecarEnv(base []string) []string {
+	out := make([]string, 0, len(base))
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 // command is the server's process for l.
 func command(l *Launch, port int, opts Options) *exec.Cmd {
 	cmd := exec.Command(l.Name, l.Args...)
 	cmd.Dir = workDir()
-	cmd.Env = append(append(os.Environ(), l.Env...), "ALMA_PORT="+strconv.Itoa(port))
+	cmd.Env = append(append(sidecarEnv(os.Environ()), l.Env...), "ALMA_PORT="+strconv.Itoa(port))
 	if d := opts.DataDir; d != "" {
 		cmd.Env = append(cmd.Env, "ALMA_DATA_DIR="+d)
 	} else if d := DataDir(); d != "" {

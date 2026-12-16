@@ -24,4 +24,10 @@ describe('terminal locale (Discord: ylorn)', () => {
     it('leaves an LC_ALL the user set', () => {
         expect(terminalEnv({ LC_ALL: 'C' })).toEqual({ LC_ALL: 'C', TERM: 'xterm-256color' });
     });
+
+    it('drops __CFBundleIdentifier so child processes do not check in as Alma in the Dock', () => {
+        const env = terminalEnv({ HOME: '/Users/a', __CFBundleIdentifier: 'com.yetone.alma' });
+        expect(env.__CFBundleIdentifier).toBeUndefined();
+        expect(env.HOME).toBe('/Users/a');
+    });
 });

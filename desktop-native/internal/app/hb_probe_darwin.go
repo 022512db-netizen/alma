@@ -95,7 +95,9 @@ func hbWarm() { go hbEnsureBinary() }
 func hbRun(timeout time.Duration, name string, args ...string) ([]byte, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = darwinHelperEnv(nil)
+	out, err := cmd.Output()
 	if err != nil || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, false
 	}

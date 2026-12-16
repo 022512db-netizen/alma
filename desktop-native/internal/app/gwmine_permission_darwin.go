@@ -145,18 +145,27 @@ func gwmLocEnsureBinary() string {
 	return target
 }
 
-func gwmLocRun(timeout time.Duration, name string, args ...string) ([]byte, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
-	// helperEnv: without our bundle id the helper is not attributed to Alma.
-	env := os.Environ()[:0:0]
-	for _, kv := range os.Environ() {
+// darwinHelperEnv drops Alma's LaunchServices bundle identifier so unbundled
+// macOS helpers (osascript, swiftc probes, screencapture) do not check in under
+// com.yetone.alma and flash extra Alma icons in the Dock.
+func darwinHelperEnv(base []string) []string {
+	if base == nil {
+		base = os.Environ()
+	}
+	env := make([]string, 0, len(base))
+	for _, kv := range base {
 		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = env
+	return env
+}
+
+func gwmLocRun(timeout time.Duration, name string, args ...string) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = darwinHelperEnv(nil)
 	out, err := cmd.Output()
 	return out, err == nil && ctx.Err() == nil
 }

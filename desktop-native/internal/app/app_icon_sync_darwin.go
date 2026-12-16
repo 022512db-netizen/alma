@@ -73,7 +73,9 @@ func appIconSetBundle(bundle, icon string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", appIconSetJXA, bundle, icon).Output()
+	cmd := exec.CommandContext(ctx, "/usr/bin/osascript", "-l", "JavaScript", "-e", appIconSetJXA, bundle, icon)
+	cmd.Env = darwinHelperEnv(nil)
+	out, err := cmd.Output()
 	if r := strings.TrimSpace(string(out)); err != nil || r != "ok" {
 		fmt.Fprintln(os.Stderr, "[AppIcon] Could not set bundle icon:", r, err)
 		return false

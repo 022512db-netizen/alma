@@ -10,6 +10,10 @@
  */
 export function terminalEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...base, TERM: 'xterm-256color' };
+    // Never pass Alma's LaunchServices bundle id into interactive shells; on
+    // macOS 27+ unbundled child tools (osascript, Python, etc.) inherit it and
+    // flash extra Alma icons in the Dock.
+    delete env.__CFBundleIdentifier;
     if (env.LC_ALL) return env;
     const ctype = env.LC_CTYPE || env.LANG || '';
     if (/utf-?8/i.test(ctype)) return env;

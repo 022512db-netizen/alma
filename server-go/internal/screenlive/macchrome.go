@@ -64,11 +64,22 @@ func chromeWant(c MacChrome) MacChromeWant {
 
 var defaultsTrue = regexp.MustCompile(`(?i)^(1|true|yes)$`)
 
+func helperEnv(base []string) []string {
+	out := make([]string, 0, len(base))
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 func osascript(ctx context.Context, script string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var stderr strings.Builder
 	cmd := exec.CommandContext(ctx, "osascript", "-e", script)
+	cmd.Env = helperEnv(os.Environ())
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {

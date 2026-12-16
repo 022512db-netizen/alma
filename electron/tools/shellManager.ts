@@ -147,8 +147,13 @@ export function getEnhancedEnv(extra?: Record<string, string>): NodeJS.ProcessEn
     const scratch = almaScratchDir();
     sweepScratchOnce(scratch);
 
+    const baseEnv: NodeJS.ProcessEnv = { ...process.env };
+    // Drop Alma's macOS LaunchServices bundle id so Bash child processes
+    // (osascript, scripts, etc.) do not register as extra Alma Dock icons.
+    delete baseEnv.__CFBundleIdentifier;
+
     return {
-        ...process.env,
+        ...baseEnv,
         PATH: enhancedPath,
         TMPDIR: scratch,
         TMP: scratch,

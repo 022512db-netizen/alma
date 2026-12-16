@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -33,11 +34,24 @@ const darwinJXA = `ObjC.import("AppKit"); $.NSFontManager.sharedFontManager.avai
 // winScript is font-list's win32/getByPowerShell.js command.
 const winScript = `chcp 65001|Out-Null;Add-Type -AssemblyName PresentationCore;$families=[Windows.Media.Fonts]::SystemFontFamilies;foreach($family in $families){$name='';if(!$family.FamilyNames.TryGetValue([Windows.Markup.XmlLanguage]::GetLanguage('zh-cn'),[ref]$name)){$name=$family.FamilyNames[[Windows.Markup.XmlLanguage]::GetLanguage('en-us')]}echo $name}`
 
+func helperEnv(base []string) []string {
+	out := make([]string, 0, len(base))
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 func run(ctx context.Context, name string, args ...string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, fontsTimeout)
 	defer cancel()
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
+	if runtime.GOOS == "darwin" {
+		cmd.Env = helperEnv(os.Environ())
+	}
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
 		return "", false

@@ -705,7 +705,7 @@ func (r *Recorder) startInputMonitor(gen uint64) {
 		}
 		r.logf("[ActivityRecorder] Starting input monitor…")
 		cmd := exec.Command(r.inputMonitorBinary)
-		cmd.Env = r.opt.Env
+		cmd.Env = helperEnv(r.opt.Env)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			r.logf("[ActivityRecorder] failed to start input monitor: %v", err)
@@ -1335,7 +1335,7 @@ func (r *Recorder) runOcr(bin, imagePath, langs string) (string, error) {
 	ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, imagePath, langs)
-	cmd.Env = r.opt.Env
+	cmd.Env = helperEnv(r.opt.Env)
 	var stdout, stderr strings.Builder
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

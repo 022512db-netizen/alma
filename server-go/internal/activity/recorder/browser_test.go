@@ -233,3 +233,27 @@ func TestFrontWindowTimeout(t *testing.T) {
 		t.Fatal("a stuck helper was kept")
 	}
 }
+
+func TestHelperEnvStripsBundleID(t *testing.T) {
+	got := helperEnv([]string{"PATH=/bin", "__CFBundleIdentifier=com.yetone.alma", "HOME=/tmp"})
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			t.Fatalf("bundle id survived: %v", got)
+		}
+	}
+	t.Setenv("__CFBundleIdentifier", "com.yetone.alma")
+	t.Setenv("ALMA_HELPER_ENV_CHECK", "ok")
+	fromOS := helperEnv(nil)
+	var sawCheck bool
+	for _, kv := range fromOS {
+		if strings.HasPrefix(kv, "__CFBundleIdentifier=") {
+			t.Fatalf("nil helperEnv kept bundle id: %v", kv)
+		}
+		if kv == "ALMA_HELPER_ENV_CHECK=ok" {
+			sawCheck = true
+		}
+	}
+	if !sawCheck {
+		t.Fatal("nil helperEnv lost ambient env")
+	}
+}

@@ -169,6 +169,9 @@ func (e *errScriptTimeout) Error() string { return e.msg }
 
 // helperEnv is helperEnv(): the environment without __CFBundleIdentifier.
 func helperEnv(env []string) []string {
+	if env == nil {
+		env = os.Environ()
+	}
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		if !strings.HasPrefix(kv, "__CFBundleIdentifier=") {

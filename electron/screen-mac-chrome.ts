@@ -7,6 +7,7 @@
  * back when the last phone leaves.
  */
 import { execFile } from 'node:child_process';
+import { helperEnv } from './services/browserAppleScript';
 
 export interface MacChrome {
     /** The menu bar stays on screen (not auto-hidden). */
@@ -19,7 +20,7 @@ export type OsaRunner = (script: string) => Promise<string>;
 
 const osascript: OsaRunner = script =>
     new Promise((resolve, reject) => {
-        execFile('osascript', ['-e', script], { timeout: 8000 }, (err, stdout, stderr) => {
+        execFile('osascript', ['-e', script], { timeout: 8000, env: helperEnv() }, (err, stdout, stderr) => {
             if (err) reject(new Error((stderr || err.message).trim()));
             else resolve(String(stdout).trim());
         });

@@ -37,7 +37,9 @@ func gwcNativeGrab(w *mygo.Window) ([]byte, error) {
 	out := filepath.Join(dir, "window.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "png", "-l", strconv.Itoa(num), out).Run(); err != nil {
+	cmd := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "png", "-l", strconv.Itoa(num), out)
+	cmd.Env = darwinHelperEnv(nil)
+	if err := cmd.Run(); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(out)
