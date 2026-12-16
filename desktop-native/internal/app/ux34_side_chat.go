@@ -850,7 +850,7 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 		if pc.ts == nil || a.states[sideID] != pc.ts {
 			ts = a.state(sideID)
 			if ts.data == nil {
-				ts.entryFence = nowMs() - 1
+				ts.raiseEntryFence()
 				a.fetchThread(sideID)
 			}
 			pc.ts = ts
@@ -873,7 +873,7 @@ func (a *App) ux34DockTab(c *ui.Context, p *theme.Palette, s *artState) {
 			a.ux34EmptyState(c, cp)
 		} else {
 			a.ux34Pane(ts)
-			if ts.data == nil {
+			if a.chatShowsLoadState(ts) {
 				a.chatLoading(c, cp, ts)
 			} else if len(a.ux34Added(sideID)) == 0 && !a.generating[sideID] {
 				a.ux34EmptyState(c, cp)

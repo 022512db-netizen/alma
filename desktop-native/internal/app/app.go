@@ -35,6 +35,14 @@ import (
 // maxLiveThreads bounds how many visited threads keep live state.
 const maxLiveThreads = 12
 
+// maxBlockRecoveryRetries bounds automatic recovery refetches when
+// applySnapshot hits ledger.Block while ts.data == nil and nothing else is
+// in flight for the open thread.
+const maxBlockRecoveryRetries = 3
+
+// threadLoadSlowLog is the duration past which fetchThread logs a slow load.
+var threadLoadSlowLog = 2 * time.Second
+
 // threadState is one thread's live, ledger-governed message state.
 type threadState struct {
 	id     string
@@ -47,7 +55,9 @@ type threadState struct {
 	rowKeysOf *api.ThreadWithMessages // ... worked out for this data
 
 	entryFence        int64
+	fetchReqAt        int64 // highest requestedAt stamped on this thread
 	lastApplied       *int64
+	blockRetries      int // consecutive ledger.Block recovery fetches while data == nil
 	loading           bool
 	fetching          int  // thread fetches in flight
 	stale             bool // refetchLive: changed while off screen; read again when drawn
@@ -301,7 +311,10 @@ func (a *App) Close() {
 	if a.rc.parent == nil {
 		a.ux7Flush() // deletes still waiting out their Undo (ux7_undo.go)
 	}
-	a.cancel()
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.gb1StopTimer()
 	if a.awakeRelease != nil {
 		a.awakeRelease()
 		a.awakeRelease = nil
@@ -419,7 +432,9 @@ func (a *App) Connect(base string) {
 	a.w4TtsToastsStart(client) // TTS download toasts (w4_tts.go)
 }
 
-func nowMs() int64 { return time.Now().UnixMilli() }
+var nowMsFn = func() int64 { return time.Now().UnixMilli() }
+
+func nowMs() int64 { return nowMsFn() }
 
 // refreshAll refetches the list and every live thread (after a reconnect
 // the server may have dropped frames): the open one now, the rest when
@@ -633,6 +648,15 @@ func (a *App) state(id string) *threadState {
 	ts := a.states[id]
 	if ts == nil {
 		ts = &threadState{id: id, ledger: ledger.New(), accs: map[string]*api.Accumulator{}, early: map[string][]api.Delta{}}
+		// Keep live-write stamps strictly ahead of any fetch already stamped
+		// on this thread across same-ms collisions or wall-clock step-backs.
+		ts.ledger.Now = func() int64 {
+			n := nowMs()
+			if n <= ts.fetchReqAt {
+				return ts.fetchReqAt + 1
+			}
+			return n
+		}
 		ts.list.FollowEnd = true
 		ts.list.FollowAnimation = &ui.Smooth
 		a.states[id] = ts
@@ -640,6 +664,42 @@ func (a *App) state(id string) *threadState {
 	}
 	ts.usedAt = nowMs()
 	return ts
+}
+
+// raiseEntryFence advances ts.entryFence monotonically so any pre-entry
+// in-flight fetch (including one stamped in the same ms or before a clock
+// step-back) is fenced out while a fresh fetchThread right after passes.
+func (ts *threadState) raiseEntryFence() {
+	fence := nowMs() - 1
+	if ts.entryFence > fence {
+		fence = ts.entryFence
+	}
+	if ts.fetchReqAt > fence {
+		fence = ts.fetchReqAt
+	}
+	if ts.lastApplied != nil && *ts.lastApplied > fence {
+		fence = *ts.lastApplied
+	}
+	ts.entryFence = fence
+	ts.blockRetries = 0
+}
+
+// nextFetchStamp captures requestedAt BEFORE a fetch starts (rule 1),
+// strictly monotonic past entryFence, lastApplied, and any prior fetch on
+// this thread so clock jitter or same-ms collisions never hit ledger.Block.
+func (ts *threadState) nextFetchStamp() int64 {
+	stamp := nowMs()
+	if stamp <= ts.entryFence {
+		stamp = ts.entryFence + 1
+	}
+	if ts.lastApplied != nil && stamp <= *ts.lastApplied {
+		stamp = *ts.lastApplied + 1
+	}
+	if stamp <= ts.fetchReqAt {
+		stamp = ts.fetchReqAt + 1
+	}
+	ts.fetchReqAt = stamp
+	return stamp
 }
 
 func (a *App) evictStates() {
@@ -676,10 +736,8 @@ func (a *App) openThread(id string) {
 		return
 	}
 	ts := a.state(id)
-	// -1: the fence check is strict (requestedAt > fence) and the fetch
-	// below is usually stamped in this same millisecond; without it the
-	// entry fetch is dropped and the thread stays empty.
-	ts.entryFence = nowMs() - 1
+	ts.err, ts.gaveUp, ts.slow = "", false, false
+	ts.raiseEntryFence()
 	a.fetchThread(id)
 }
 
@@ -693,28 +751,37 @@ func (a *App) fetchThread(id string) {
 	ts.loading = ts.data == nil
 	ts.fetching++
 	ts.stale = false
-	requestedAt := nowMs() // captured BEFORE the request (rule 1)
+	requestedAt := ts.nextFetchStamp() // captured BEFORE the request (rule 1)
+	started := time.Now()
 	go func() {
 		snap, err := c.ThreadWindow(a.ctx, id, ltTail, "", 0) // lt_window.go
 		a.update(func() {
+			elapsed := time.Since(started)
 			ts := a.states[id]
 			if ts == nil {
+				log.Printf("[thread-load] dropped thread=%s reason=ts_nil elapsedMs=%d err=%v", id, elapsed.Milliseconds(), err)
 				return
 			}
-			ts.loading = false
 			if ts.fetching > 0 {
 				ts.fetching--
 			}
+			ts.loading = ts.data == nil && ts.fetching > 0
 			if err != nil {
 				if e, ok := err.(*api.Error); ok && e.Status == 404 {
+					log.Printf("[thread-load] error thread=%s elapsedMs=%d status=404 err=%v", id, elapsed.Milliseconds(), err)
 					a.removeThread(id)
 					return
 				}
+				log.Printf("[thread-load] error thread=%s elapsedMs=%d err=%v", id, elapsed.Milliseconds(), err)
 				ts.err = err.Error()
 				return
 			}
-			ts.err, ts.gaveUp = "", false
-			a.applySnapshot(ts, a.ltStitch(ts, snap), requestedAt)
+			ts.err, ts.gaveUp, ts.slow = "", false, false
+			stitched := a.ltStitch(ts, snap)
+			if elapsed > threadLoadSlowLog {
+				log.Printf("[thread-load] slow thread=%s elapsedMs=%d msgs=%d hasMore=%v", id, elapsed.Milliseconds(), len(snap.Messages), ts.lt.earlier > 0)
+			}
+			a.applySnapshot(ts, stitched, requestedAt)
 		})
 	}()
 }
@@ -797,9 +864,20 @@ func (a *App) applySnapshot(ts *threadState, snap *api.ThreadWithMessages, reque
 		a.setMessages(ts, next, "fetch")
 		ra := requestedAt
 		ts.lastApplied = &ra
+		ts.blockRetries = 0
 	case ledger.CacheMetadata:
 		a.setMessages(ts, ts.ledger.ApplyCacheMetadata(ts.data, snap), "metadata")
 	case ledger.Block:
+		var lastApp int64 = -1
+		if ts.lastApplied != nil {
+			lastApp = *ts.lastApplied
+		}
+		log.Printf("[thread-load] blocked thread=%s requestedAt=%d entryFence=%d lastApplied=%d dataNil=%v fetching=%d retries=%d",
+			ts.id, requestedAt, ts.entryFence, lastApp, ts.data == nil, ts.fetching, ts.blockRetries)
+		if ts.data == nil && a.current == ts.id && ts.fetching == 0 && a.client != nil && ts.blockRetries < maxBlockRecoveryRetries {
+			ts.blockRetries++
+			a.fetchThread(ts.id)
+		}
 	}
 	a.mergeThreadMeta(snap.Thread)
 }

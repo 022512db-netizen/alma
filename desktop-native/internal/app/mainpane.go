@@ -141,11 +141,22 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// chatShowsLoadState reports whether the chat pane should render chatLoading
+// (spinner / load error + Retry) rather than the message list: either no
+// snapshot has landed yet, or ts.data is an empty shell whose fetch errored
+// (or the watchdog gave up) while nothing is fetching or generating.
+func (a *App) chatShowsLoadState(ts *threadState) bool {
+	if ts.data == nil {
+		return true
+	}
+	return len(ts.data.Messages) == 0 && !a.generating[ts.id] && (ts.gaveUp || (ts.err != "" && ts.fetching == 0))
+}
+
 func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	if ts.stale && ts.fetching == 0 { // app.go refetchLive
 		a.fetchThread(ts.id)
 	}
-	if ts.data == nil {
+	if a.chatShowsLoadState(ts) {
 		a.chatLoading(c, p, ts)
 		return
 	}
@@ -778,7 +789,10 @@ func (a *App) chatLoading(c *ui.Context, p *theme.Palette, ts *threadState) {
 // fresh watchdog with its full patience.
 func (a *App) retryThreadLoad(id string) {
 	ts := a.state(id)
-	ts.err, ts.gaveUp, ts.slow = "", false, false
+	ts.err, ts.gaveUp, ts.slow, ts.blockRetries = "", false, false, 0
+	if ts.data != nil && len(ts.data.Messages) == 0 && !a.generating[id] {
+		ts.data = nil
+	}
 	if ts.fetching == 0 {
 		a.fetchThread(id)
 	}

@@ -305,7 +305,7 @@ func (a *App) cvTeamPaneChat(c *ui.Context, p *theme.Palette, st *cvTeamState, i
 	pc := &pn.pc
 	if pc.ts == nil || a.states[id] != pc.ts {
 		ts := a.state(id)
-		ts.entryFence = nowMs() - 1
+		ts.raiseEntryFence()
 		a.fetchThread(id)
 		pc.ts = ts
 	}

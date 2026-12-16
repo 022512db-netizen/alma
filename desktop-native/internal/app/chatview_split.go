@@ -1127,9 +1127,7 @@ func (a *App) cvSplitLeaf(c *ui.Context, p *theme.Palette, id string, underRail,
 	// whenever its live state was evicted.
 	if pc.ts == nil || a.states[id] != pc.ts {
 		ts := a.state(id)
-		// The fence is strict (requestedAt > fence) and the fetch below is
-		// stamped in the same millisecond, so fence one tick earlier.
-		ts.entryFence = nowMs() - 1
+		ts.raiseEntryFence()
 		a.fetchThread(id)
 		pc.ts = ts
 	}

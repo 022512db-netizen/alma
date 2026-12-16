@@ -156,20 +156,21 @@ func (a *App) gb1OnSettings(tree map[string]any) {
 
 // ---- the main router: $pageview and the loading watchdog ----
 
-// gb1Frame runs every frame of the main window's view.
+// gb1Frame runs every frame of a window's view: keeps the loading watchdog
+// armed on every App (primary, secondary windows, remote computers) and
+// sends PostHog $pageview events for the main window.
 func (a *App) gb1Frame() {
-	if gb1MainApp.Load() != a {
-		return
-	}
 	g := &a.gb1
 	r := a.cvRoute()
 	if g.seen && r == g.route {
 		return
 	}
 	g.seen, g.route = true, r
-	path := gb1Path(r)
-	gb1WinOf(a).url.Store(path)
-	gb1CaptureFrom(a, "$pageview", map[string]any{"$current_url": path}, path)
+	if gb1MainApp.Load() == a {
+		path := gb1Path(r)
+		gb1WinOf(a).url.Store(path)
+		gb1CaptureFrom(a, "$pageview", map[string]any{"$current_url": path}, path)
+	}
 	a.gb1Watch(r)
 }
 
@@ -185,11 +186,19 @@ func gb1Path(r string) string {
 	}
 }
 
-// gb1State is the main App's analytics state (App.gb1).
+// gb1State is an App's route-analytics and loading-watchdog state (App.gb1).
 type gb1State struct {
-	seen  bool
-	route string
-	watch int // the watchdog's generation; a route change bumps it
+	seen       bool
+	route      string
+	watch      int // the watchdog's generation; a route change bumps it
+	watchTimer atomic.Pointer[time.Timer]
+}
+
+// gb1StopTimer cancels any pending loading-watchdog timer for a.
+func (a *App) gb1StopTimer() {
+	if old := a.gb1.watchTimer.Swap(nil); old != nil {
+		old.Stop()
+	}
 }
 
 // gb1WatchEvery is ChatLayout's LOADING WATCHDOG interval: the first check;
@@ -220,7 +229,11 @@ func gb1WatchDelay(n int) time.Duration {
 // Checks back off, and after gb1WatchGiveUp the pane shows why with Retry.
 func (a *App) gb1Watch(r string) {
 	a.gb1.watch++
+	a.gb1StopTimer()
 	if r == "" || strings.HasPrefix(r, "/") {
+		return
+	}
+	if a.ctx != nil && a.ctx.Err() != nil {
 		return
 	}
 	gen, id, attempt, n := a.gb1.watch, r, 0, 0
@@ -229,13 +242,28 @@ func (a *App) gb1Watch(r string) {
 		ts.slow, ts.gaveUp = false, false
 	}
 	var tick func()
+	schedule := func(d time.Duration) {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
+		t := time.AfterFunc(d, tick)
+		if old := a.gb1.watchTimer.Swap(t); old != nil {
+			old.Stop()
+		}
+		if a.ctx != nil && a.ctx.Err() != nil {
+			a.gb1StopTimer()
+		}
+	}
 	tick = func() {
+		if a.ctx != nil && a.ctx.Err() != nil {
+			return
+		}
 		a.update(func() {
-			if a.gb1.watch != gen || a.current != id || a.goneThreads[id] {
+			if (a.ctx != nil && a.ctx.Err() != nil) || a.gb1.watch != gen || a.current != id || a.goneThreads[id] {
 				return
 			}
 			ts := a.states[id]
-			if ts != nil && ts.data != nil {
+			if ts != nil && ts.data != nil && (len(ts.data.Messages) > 0 || ts.err == "") {
 				return
 			}
 			if ts != nil {
@@ -251,11 +279,11 @@ func (a *App) gb1Watch(r string) {
 				a.fetchThread(id)
 			}
 			n++
-			time.AfterFunc(gb1WatchDelay(n+1), tick)
+			schedule(gb1WatchDelay(n + 1))
 		})
 	}
 	n++
-	time.AfterFunc(gb1WatchDelay(n), tick)
+	schedule(gb1WatchDelay(n))
 }
 
 // ---- thread events (newChatThreads.ts) ----
