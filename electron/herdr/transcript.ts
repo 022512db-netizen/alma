@@ -866,10 +866,10 @@ export class HerdrTranscript {
                             if (img) images.push(img);
                         }
                     }
-                    item.tool.result = truncate(piResultText(item.tool.name, texts.join('\n'), m.details), 6000) || undefined;
-                    item.tool.result_images = images.length ? images : undefined;
                     const input = piResultInput(item.tool.name, item.tool.input, m.details);
                     if (input) item.tool.input = trimInput(input);
+                    item.tool.result = truncate(piResultText(item.tool.name, texts.join('\n'), m.details, item.tool.input, Boolean(m.isError)), 6000) || undefined;
+                    item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = m.isError || undefined;
                     item.tool.done = true;
                     break;
@@ -1015,8 +1015,11 @@ export class HerdrTranscript {
                         const item = userItem(id, time, text, images);
                         if (item) out.push(item);
                     } else if (p.role === 'assistant') {
+                        // Codex hides `<oai-mem-citation>…</oai-mem-citation>` in its TUI/event
+                        // stream, but writes the raw markup into rollout `response_item` text.
+                        const cleaned = stripCodexCitations(text).trim();
                         // The approval reviewer's verdict, wherever Codex wrote it.
-                        if (text.trim() && !isGuardianAssessment(text)) out.push({ id, kind: 'assistant', time, text: text.trim() });
+                        if (cleaned && !isGuardianAssessment(cleaned)) out.push({ id, kind: 'assistant', time, text: cleaned });
                     }
                     break;
                 }
@@ -1806,6 +1809,12 @@ function isMachineMessage(text: string): boolean {
 }
 
 const RE_SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+const RE_CODEX_MEM_CITATION = /<oai-mem-citation>[\s\S]*?<\/oai-mem-citation>/g;
+
+/** Strip Codex's hidden memory-citation XML blocks from assistant rollout text. */
+export function stripCodexCitations(text: string): string {
+    return text.replace(RE_CODEX_MEM_CITATION, '');
+}
 const RE_COMMAND_NAME = /<command-name>([\s\S]*?)<\/command-name>/;
 const RE_COMMAND_ARGS = /<command-args>([\s\S]*?)<\/command-args>/;
 const RE_COMMAND_OUT = /<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>/;
@@ -2798,12 +2807,484 @@ export function piTool(name: string, args: Record<string, unknown>): { name: str
         }
         case 'web_search':
             return { name: 'WebSearch', input: { query: a.query } };
+        case 'ask': {
+            if (typeof args === 'string') return { name: AGY_ASK, input: { questions: parsePiAskHtml(args) } };
+            return { name: AGY_ASK, input: { questions: piAskQuestions(a) } };
+        }
         default:
             return { name, input: a };
     }
 }
 
 const HASHLINE_HEAD = /^\[([^\]\n]+?)#[0-9A-Za-z]+\]/;
+const RE_HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const RE_HTML_SCRIPT_STYLE = /<(script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)>/gi;
+const RE_HTML_FORM = /<form\b[^>]*>([\s\S]*?)(?:<\/form>|$)/i;
+const RE_HTML_BOOLDECK = /<booldeck\b([^>]*)>([\s\S]*?)<\/booldeck>/gi;
+const RE_HTML_CARD = /<card\b([^>]*)>([\s\S]*?)<\/card>/gi;
+const RE_HTML_PRE_SVG = /<(?:pre|svg)\b[^>]*>[\s\S]*?<\/(?:pre|svg)>/gi;
+const RE_HTML_PARAGRAPH = /<(?:p|h[1-6])\b[^>]*>([\s\S]*?)<\/(?:p|h[1-6])>/i;
+const RE_HTML_IMG = /<img\b([^>]*)>/gi;
+const RE_HTML_BR = /<br\s*\/?>/gi;
+const RE_HTML_CONTROL_TAG = /<(?:input|select|textarea)\b/i;
+const RE_HTML_CONTROL_DROP = /<(?:select|textarea|svg)\b[^>]*>[\s\S]*?<\/(?:select|textarea|svg)>|<input\b[^>]*>/gi;
+const RE_HTML_ANY_TAG = /<[^>]+>/g;
+const RE_HTML_ATTR = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const RE_HTML_LABEL = /<label\b([^>]*)>([\s\S]*?)<\/label>/gi;
+const RE_HTML_OPTION = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+const RE_HTML_ENTITY = /&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos|nbsp));/g;
+const RE_PI_ASK_JSON_HEAD =
+    /^(?:User answers:|No answer before the timeout; submitted the form's current values:|Ask interrupted by message\. Answers the user gave before it:)\s*/;
+
+const collapsePiText = (s: string): string => s.split(/\s+/).filter(Boolean).join(' ');
+
+function decodePiHtml(s: string): string {
+    return s.replace(RE_HTML_ENTITY, (m, dec, hex, named) => {
+        if (dec) {
+            const n = Number.parseInt(dec, 10);
+            if (n > 0 && n <= 0x10ffff) return String.fromCodePoint(n);
+        } else if (hex) {
+            const n = Number.parseInt(hex, 16);
+            if (n > 0 && n <= 0x10ffff) return String.fromCodePoint(n);
+        } else {
+            switch (named) {
+                case 'amp':
+                    return '&';
+                case 'lt':
+                    return '<';
+                case 'gt':
+                    return '>';
+                case 'quot':
+                    return '"';
+                case 'apos':
+                    return "'";
+                case 'nbsp':
+                    return ' ';
+            }
+        }
+        return m;
+    });
+}
+
+function parsePiAttrs(raw: string): Record<string, string> {
+    const attrs: Record<string, string> = {};
+    for (const m of raw.matchAll(RE_HTML_ATTR)) {
+        const k = m[1].toLowerCase();
+        const v = m[2] ?? m[3] ?? m[4] ?? '';
+        attrs[k] = decodePiHtml(v);
+    }
+    return attrs;
+}
+
+function stripPiHtmlText(raw: string): string {
+    let s = raw.replace(RE_HTML_CONTROL_DROP, ' ');
+    s = s.replace(RE_HTML_IMG, (_, attrs) => {
+        const alt = parsePiAttrs(attrs).alt;
+        return alt ? ` ${alt} ` : ' ';
+    });
+    s = s.replace(RE_HTML_BR, ' ');
+    s = s.replace(RE_HTML_ANY_TAG, '');
+    return collapsePiText(decodePiHtml(s));
+}
+
+function piAskQuestions(a: Record<string, unknown>): Record<string, unknown>[] {
+    if (typeof a.html === 'string') return parsePiAskHtml(a.html);
+    let list = Array.isArray(a.questions) ? (a.questions as Record<string, unknown>[]) : [];
+    if (!list.length && typeof a.question === 'string' && a.question.trim()) list = [a];
+    const questions: Record<string, unknown>[] = [];
+    for (const q of list) {
+        if (!q || typeof q !== 'object' || typeof q.question !== 'string' || !q.question.trim()) continue;
+        const rawOpts = Array.isArray(q.options) ? q.options : [];
+        const options: Record<string, unknown>[] = [];
+        for (const o of rawOpts) {
+            if (typeof o === 'string') options.push({ label: o });
+            else if (o && typeof o === 'object') {
+                const labelVal = 'label' in o ? o.label : undefined;
+                const descVal = 'description' in o ? o.description : undefined;
+                const item: Record<string, unknown> = { label: String(labelVal ?? '') };
+                if (typeof descVal === 'string' && descVal) item.description = descVal;
+                options.push(item);
+            }
+        }
+        const entry: Record<string, unknown> = { question: q.question };
+        if (typeof q.header === 'string' && q.header.trim()) entry.header = q.header.trim();
+        entry.options = options;
+        entry.multiSelect = q.multiSelect === true || q.multi === true || q.is_multi_select === true;
+        questions.push(entry);
+    }
+    return questions;
+}
+
+/**
+ * Extracts Claude-shaped AskUserQuestion entries from omp's HTML `<form>` ask
+ * payload (`<fieldset>`, `<input>`, `<select>`, `<textarea>`, and `<booldeck>`/`<card>`).
+ */
+export function parsePiAskHtml(raw: string): Record<string, unknown>[] {
+    let src = raw.replace(RE_HTML_COMMENT, '').replace(RE_HTML_SCRIPT_STYLE, '');
+    const formMatch = RE_HTML_FORM.exec(src);
+    if (formMatch) src = formMatch[1];
+
+    const deckQuestions: Record<string, unknown>[] = [];
+    const srcNoDeck = src.replace(RE_HTML_BOOLDECK, (_, deckAttrsRaw: string, deckBody: string) => {
+        const dAttrs = parsePiAttrs(deckAttrsRaw);
+        const deckYes = collapsePiText(dAttrs.yes ?? '') || 'Yes';
+        const deckNo = collapsePiText(dAttrs.no ?? '') || 'No';
+        for (const cm of deckBody.matchAll(RE_HTML_CARD)) {
+            const cAttrs = parsePiAttrs(cm[1]);
+            const yes = collapsePiText(cAttrs.yes ?? '') || deckYes;
+            const no = collapsePiText(cAttrs.no ?? '') || deckNo;
+            const body = cm[2].replace(RE_HTML_PRE_SVG, '');
+            let q = '';
+            const pm = RE_HTML_PARAGRAPH.exec(body);
+            if (pm) q = stripPiHtmlText(pm[1]);
+            if (!q) {
+                const im = /<img\b([^>]*)>/i.exec(cm[2]);
+                if (im) q = collapsePiText(parsePiAttrs(im[1]).alt ?? '');
+            }
+            if (!q) q = stripPiHtmlText(body);
+            if (!q) q = collapsePiText(cAttrs.name ?? '');
+            if (q) deckQuestions.push({ question: q, options: [{ label: yes }, { label: no }], multiSelect: false });
+        }
+        return '';
+    });
+
+    const labelFor = new Map<string, string>();
+    for (const lm of srcNoDeck.matchAll(RE_HTML_LABEL)) {
+        if (RE_HTML_CONTROL_TAG.test(lm[2])) continue;
+        const target = parsePiAttrs(lm[1]).for;
+        if (target && !labelFor.has(target)) labelFor.set(target, stripPiHtmlText(lm[2]));
+    }
+
+    type PiHtmlField = { question: string; options: { label: string }[]; multiSelect: boolean };
+    const fields: PiHtmlField[] = [];
+    const groups = new Map<string, PiHtmlField>();
+    let fieldsetDepth = 0;
+    let sectionTitle = '';
+    let caption = '';
+
+    const addControl = (tag: string, attrRaw: string, inner: string, wrapLabel: string) => {
+        const attrs = parsePiAttrs(attrRaw);
+        const name = attrs.name ?? '';
+        let own = wrapLabel;
+        if (!own && attrs.id) own = labelFor.get(attrs.id) ?? '';
+        if (tag === 'input') {
+            const typ = (attrs.type ?? 'text').toLowerCase() || 'text';
+            if (typ === 'hidden' || typ === 'button' || typ === 'submit' || typ === 'reset' || typ === 'file' || typ === 'image') return;
+            if (typ === 'radio' || typ === 'checkbox') {
+                const optLabel = own || collapsePiText(attrs.value ?? '');
+                const key = `${typ}\0${name}`;
+                if (name) {
+                    const existing = groups.get(key);
+                    if (existing) {
+                        if (optLabel) existing.options.push({ label: optLabel });
+                        return;
+                    }
+                }
+                const q = caption || sectionTitle || optLabel || name;
+                caption = '';
+                const f: PiHtmlField = { question: q, options: optLabel ? [{ label: optLabel }] : [], multiSelect: typ === 'checkbox' };
+                fields.push(f);
+                if (name) groups.set(key, f);
+                return;
+            }
+            const q = own || caption || sectionTitle || name;
+            caption = '';
+            fields.push({ question: q, options: [], multiSelect: false });
+            return;
+        }
+        if (tag === 'textarea') {
+            const q = own || caption || sectionTitle || name;
+            caption = '';
+            fields.push({ question: q, options: [], multiSelect: false });
+            return;
+        }
+        if (tag === 'select') {
+            const q = own || caption || sectionTitle || name;
+            caption = '';
+            const multi = 'multiple' in attrs;
+            const opts: { label: string }[] = [];
+            for (const om of inner.matchAll(RE_HTML_OPTION)) {
+                const lbl = stripPiHtmlText(om[2]) || collapsePiText(parsePiAttrs(om[1]).value ?? '');
+                if (lbl) opts.push({ label: lbl });
+            }
+            fields.push({ question: q, options: opts, multiSelect: multi });
+        }
+    };
+
+    const findClose = (s: string, from: number, tag: string): [number, number] => {
+        const openPat = '<' + tag;
+        const closePat = '</' + tag;
+        const lower = s.toLowerCase();
+        let depth = 1;
+        let pos = from;
+        while (pos < lower.length) {
+            const nextOpen = lower.indexOf(openPat, pos);
+            const nextClose = lower.indexOf(closePat, pos);
+            if (nextClose < 0) return [s.length, s.length];
+            if (nextOpen >= 0 && nextOpen < nextClose) {
+                const abs = nextOpen + openPat.length;
+                const ch = lower[abs];
+                if (ch === '>' || ch === '/' || ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') depth++;
+                pos = abs;
+                continue;
+            }
+            const gt = lower.indexOf('>', nextClose);
+            if (gt < 0) return [nextClose, s.length];
+            depth--;
+            if (depth === 0) return [nextClose, gt + 1];
+            pos = gt + 1;
+        }
+        return [s.length, s.length];
+    };
+
+    const scanControls = (s: string, wrapLabel: string) => {
+        let pos = 0;
+        while (pos < s.length) {
+            const lt = s.indexOf('<', pos);
+            if (lt < 0) break;
+            const gt = s.indexOf('>', lt);
+            if (gt < 0) break;
+            const trimmed = s.slice(lt + 1, gt).trim();
+            const next = gt + 1;
+            if (!trimmed || trimmed[0] === '/' || trimmed[0] === '!') {
+                pos = next;
+                continue;
+            }
+            const sp = trimmed.search(/[\s/]/);
+            const tName = (sp >= 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
+            const attrRaw = sp >= 0 ? trimmed.slice(sp).replace(/[/\s]+$/, '') : '';
+            if (tName === 'input') {
+                addControl('input', attrRaw, '', wrapLabel);
+                pos = next;
+            } else if (tName === 'select' || tName === 'textarea') {
+                const [iEnd, after] = findClose(s, next, tName);
+                addControl(tName, attrRaw, s.slice(next, iEnd), wrapLabel);
+                pos = after;
+            } else pos = next;
+        }
+    };
+
+    let pos = 0;
+    while (pos < srcNoDeck.length) {
+        const lt = srcNoDeck.indexOf('<', pos);
+        if (lt < 0) break;
+        const gt = srcNoDeck.indexOf('>', lt);
+        if (gt < 0) break;
+        let trimmed = srcNoDeck.slice(lt + 1, gt).trim();
+        const next = gt + 1;
+        if (!trimmed || trimmed[0] === '!') {
+            pos = next;
+            continue;
+        }
+        const closing = trimmed[0] === '/';
+        if (closing) trimmed = trimmed.slice(1).trim();
+        const sp = trimmed.search(/[\s/]/);
+        const tName = (sp >= 0 ? trimmed.slice(0, sp) : trimmed).toLowerCase();
+        const attrRaw = sp >= 0 ? trimmed.slice(sp).replace(/[/\s]+$/, '') : '';
+        if (closing) {
+            if (tName === 'fieldset' && fieldsetDepth > 0) {
+                fieldsetDepth--;
+                if (fieldsetDepth === 0) {
+                    sectionTitle = '';
+                    caption = '';
+                }
+            }
+            pos = next;
+            continue;
+        }
+        switch (tName) {
+            case 'fieldset':
+                fieldsetDepth++;
+                if (fieldsetDepth === 1) {
+                    sectionTitle = '';
+                    caption = '';
+                }
+                pos = next;
+                break;
+            case 'legend': {
+                const [iEnd, after] = findClose(srcNoDeck, next, 'legend');
+                const txt = stripPiHtmlText(srcNoDeck.slice(next, iEnd));
+                if (fieldsetDepth <= 1) sectionTitle = txt;
+                else if (txt) caption = txt;
+                pos = after;
+                break;
+            }
+            case 'p':
+            case 'h1':
+            case 'h2':
+            case 'h3':
+            case 'h4':
+            case 'h5':
+            case 'h6': {
+                const [iEnd, after] = findClose(srcNoDeck, next, tName);
+                const inner = srcNoDeck.slice(next, iEnd);
+                if (RE_HTML_CONTROL_TAG.test(inner)) pos = next;
+                else {
+                    const txt = stripPiHtmlText(inner);
+                    if (txt) caption = txt;
+                    pos = after;
+                }
+                break;
+            }
+            case 'ul':
+            case 'ol':
+            case 'table':
+            case 'pre': {
+                const [iEnd, after] = findClose(srcNoDeck, next, tName);
+                const inner = srcNoDeck.slice(next, iEnd);
+                if (RE_HTML_CONTROL_TAG.test(inner)) pos = next;
+                else {
+                    caption = '';
+                    pos = after;
+                }
+                break;
+            }
+            case 'label': {
+                const [iEnd, after] = findClose(srcNoDeck, next, 'label');
+                const inner = srcNoDeck.slice(next, iEnd);
+                if (RE_HTML_CONTROL_TAG.test(inner)) scanControls(inner, stripPiHtmlText(inner));
+                pos = after;
+                break;
+            }
+            case 'input':
+                addControl('input', attrRaw, '', '');
+                pos = next;
+                break;
+            case 'select':
+            case 'textarea': {
+                const [iEnd, after] = findClose(srcNoDeck, next, tName);
+                addControl(tName, attrRaw, srcNoDeck.slice(next, iEnd), '');
+                pos = after;
+                break;
+            }
+            default:
+                pos = next;
+        }
+    }
+
+    const out: Record<string, unknown>[] = [];
+    for (const f of fields) {
+        if (f.question) out.push({ question: f.question, options: f.options, multiSelect: f.multiSelect });
+    }
+    out.push(...deckQuestions);
+    return out;
+}
+
+function piAskValStr(v: unknown, opts?: string[]): string {
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'boolean') {
+        if (opts && opts.length === 2) return v ? opts[0] : opts[1];
+        return v ? 'Yes' : 'No';
+    }
+    if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+    if (Array.isArray(v)) {
+        return v
+            .map(el => piAskValStr(el))
+            .filter(Boolean)
+            .join(', ');
+    }
+    return '';
+}
+
+export function piAskAnswers(text: string, details: unknown, input: Record<string, unknown> | undefined): string {
+    const trimmed = text.trim();
+    if (
+        trimmed.startsWith('Your questions have been answered:') ||
+        trimmed.startsWith('The user answered:') ||
+        trimmed.startsWith('The user did not answer')
+    ) {
+        return text;
+    }
+    const rawQs = Array.isArray(input?.questions) ? (input.questions as Record<string, unknown>[]) : [];
+    const qs: string[] = [];
+    const qOpts: string[][] = [];
+    for (const r of rawQs) {
+        qs.push(typeof r?.question === 'string' ? r.question : '');
+        const opts: string[] = [];
+        if (Array.isArray(r?.options)) {
+            for (const o of r.options) {
+                if (typeof o === 'string') opts.push(o);
+                else if (o && typeof o === 'object' && 'label' in o && typeof o.label === 'string') opts.push(o.label);
+            }
+        }
+        qOpts.push(opts);
+    }
+    const matchQ = (cand: string, idx: number): [string, number] => {
+        for (let i = 0; i < qs.length; i++) if (qs[i] === cand && qs[i]) return [qs[i], i];
+        const cNorm = collapsePiText(cand);
+        if (cNorm) {
+            for (let i = 0; i < qs.length; i++) if (collapsePiText(qs[i]) === cNorm) return [qs[i], i];
+        }
+        if (cand) return [cand, -1];
+        if (idx >= 0 && idx < qs.length) return [qs[idx], idx];
+        return ['', -1];
+    };
+    const formatPairs = (pairs: string[]) =>
+        pairs.length ? `Your questions have been answered: ${pairs.join(', ')}. You can now continue with these answers in mind.` : 'The user did not answer the questions.';
+
+    const d = details && typeof details === 'object' ? (details as Record<string, unknown>) : null;
+    if (d) {
+        if (Array.isArray(d.answers)) {
+            const pairs: string[] = [];
+            d.answers.forEach((a, i) => {
+                if (!a || typeof a !== 'object') return;
+                const rec = a as { question?: unknown; answer?: unknown };
+                const ans = typeof rec.answer === 'string' ? rec.answer.trim() : '';
+                if (!ans) return;
+                const [q] = matchQ(typeof rec.question === 'string' ? rec.question : '', i);
+                if (q) pairs.push(`"${q}"="${ans}"`);
+            });
+            if (pairs.length) return formatPairs(pairs);
+            if (d.timedOut === true || d.answers.length > 0) return 'The user did not answer the questions.';
+        } else if (d.answers && typeof d.answers === 'object') {
+            const ansMap = d.answers as Record<string, unknown>;
+            const keys = Object.keys(ansMap);
+            const pairs: string[] = [];
+            keys.forEach((k, i) => {
+                const v = piAskValStr(ansMap[k]);
+                if (!v) return;
+                let [q] = matchQ(k, -1);
+                if (q === k && qs.length === keys.length) q = qs[i];
+                else if (q === k && qs.length === 1 && keys.length === 1) q = qs[0];
+                if (q) pairs.push(`"${q}"="${v}"`);
+            });
+            if (pairs.length) return formatPairs(pairs);
+            if (d.timedOut === true) return 'The user did not answer the questions.';
+        }
+    }
+
+    if (trimmed.startsWith('The ask timed out before the user answered')) return 'The user did not answer the questions.';
+    const head = RE_PI_ASK_JSON_HEAD.exec(trimmed);
+    if (head) {
+        let body = trimmed.slice(head[0].length);
+        const noteAt = body.indexOf('\nOption notes:');
+        if (noteAt >= 0) body = body.slice(0, noteAt);
+        try {
+            const parsed = JSON.parse(body.trim());
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                const data = parsed as Record<string, unknown>;
+                const keys = Object.keys(data);
+                const pairs: string[] = [];
+                keys.forEach((k, i) => {
+                    let [q, qi] = matchQ(k, -1);
+                    if (qi < 0 && qs.length === keys.length) {
+                        q = qs[i];
+                        qi = i;
+                    } else if (qi < 0 && qs.length === 1 && keys.length === 1) {
+                        q = qs[0];
+                        qi = 0;
+                    }
+                    const v = piAskValStr(data[k], qi >= 0 ? qOpts[qi] : undefined);
+                    if (q && v) pairs.push(`"${q}"="${v}"`);
+                });
+                return formatPairs(pairs);
+            }
+        } catch {
+            // Fall through to raw text.
+        }
+    }
+    return text;
+}
 
 /**
  * A tool's input completed from its result's details, which omp gives:
@@ -2828,18 +3309,29 @@ export function piResultInput(name: string, input: Record<string, unknown> | und
         }
         return { ...input, todos };
     }
+    if (name === AGY_ASK && Array.isArray(d.answers)) {
+        const existing = Array.isArray(input?.questions) ? input.questions : [];
+        if (existing.length === 0 && d.answers.length > 0) {
+            const qs = (d.answers as { question?: unknown }[])
+                .filter(a => typeof a?.question === 'string' && a.question.trim())
+                .map(a => ({ question: a.question, options: [], multiSelect: false }));
+            if (qs.length > 0) return { ...input, questions: qs };
+        }
+    }
     return null;
 }
 
 /**
  * A tool's result text as the phone shows it: omp's file read heads the
  * text with `[path#HASH]` and numbers each line `N:`, for the model's
- * edits; its details carry the text as the user sees it.
+ * edits; its details carry the text as the user sees it. For ask_user_question,
+ * answers from omp's ask result are formatted as Claude Code's answer text.
  */
-export function piResultText(name: string, text: string, details: unknown): string {
+export function piResultText(name: string, text: string, details: unknown, input?: Record<string, unknown>, isError?: boolean): string {
     const d = details && typeof details === 'object' ? (details as Record<string, unknown>) : null;
     const shown = d?.displayContent as { text?: unknown } | undefined;
     if (name === 'Read' && d?.rowPrefixes && typeof shown?.text === 'string') return shown.text;
+    if (name === AGY_ASK && !isError) return piAskAnswers(text, details, input);
     return text;
 }
 

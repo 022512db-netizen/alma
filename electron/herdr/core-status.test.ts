@@ -130,13 +130,21 @@ describe('codexTurn', () => {
 });
 
 describe('piTurn', () => {
-    const m = (role: string, stopReason?: string) => ({ type: 'message', message: { role, stopReason } });
+    const m = (role: string, stopReason?: string, content?: unknown[]) => ({ type: 'message', message: { role, stopReason, ...(content ? { content } : {}) } });
     it('reads where the turn is', () => {
         expect(piTurn(j({ type: 'session' }))).toBeNull();
         expect(piTurn(j(m('user')))).toEqual({ state: 'working', toolPending: false });
         expect(piTurn(j(m('user'), m('assistant', 'toolUse')))).toEqual({ state: 'working', toolPending: true });
         expect(piTurn(j(m('user'), m('assistant', 'toolUse'), m('toolResult')))).toEqual({ state: 'working', toolPending: false });
         for (const r of ['stop', 'aborted', 'error', 'length']) expect(piTurn(j(m('user'), m('assistant', r)))?.state).toBe('done');
+    });
+
+    it('marks a pending ask toolCall as asks: true until its toolResult arrives', () => {
+        const askCall = m('assistant', 'toolUse', [{ type: 'toolCall', id: 'c1', name: 'ask', arguments: { html: '<form><label>Q <input name="a"></label></form>' } }]);
+        expect(piTurn(j(m('user'), askCall))).toEqual({ state: 'working', toolPending: true, asks: true });
+        expect(piTurn(j(m('user'), askCall, m('toolResult')))?.asks).toBeUndefined();
+        const bashCall = m('assistant', 'toolUse', [{ type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: 'ls' } }]);
+        expect(piTurn(j(m('user'), bashCall))).toEqual({ state: 'working', toolPending: true });
     });
 });
 

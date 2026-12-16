@@ -124,14 +124,19 @@ export function codexTurn(lines: string[]): Turn | null {
     return null;
 }
 
+const PI_ASK_TOOLS: Record<string, true> = { ask: true, ask_user_question: true, AskUserQuestion: true };
+
 /** pi: an assistant message that stopped (not for a tool) ends the turn. */
 export function piTurn(lines: string[]): Turn | null {
     for (let i = lines.length - 1; i >= 0; i--) {
         const j = parse(lines[i]);
         if (j?.type !== 'message') continue;
-        const m = (j.message ?? {}) as { role?: string; stopReason?: string };
+        const m = (j.message ?? {}) as { role?: string; stopReason?: string; content?: unknown };
         if (m.role === 'assistant') {
-            if (m.stopReason === 'toolUse') return { state: 'working', toolPending: true };
+            if (m.stopReason === 'toolUse') {
+                const asks = blocks(m.content).some(b => b.type === 'toolCall' && typeof b.name === 'string' && PI_ASK_TOOLS[b.name]);
+                return { state: 'working', toolPending: true, ...(asks ? { asks } : {}) };
+            }
             if (m.stopReason === 'stop' || m.stopReason === 'aborted' || m.stopReason === 'error' || m.stopReason === 'length')
                 return { state: 'done', toolPending: false };
             return { state: 'working', toolPending: false };

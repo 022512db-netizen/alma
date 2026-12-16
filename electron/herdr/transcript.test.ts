@@ -867,6 +867,174 @@ describe('toolSummary', () => {
     });
 });
 
+describe('pi ask tool normalization', () => {
+    it('normalizes omp HTML form, booldeck, legacy questions, answers, timeout, cancel, and live calls', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-pi-ask-'));
+        dirs.push(dir);
+        const file = path.join(dir, 's.jsonl');
+        const formHtml = `<form>
+  <p>Context paragraph</p>
+  <fieldset>
+    <legend>发版基线</legend>
+    <label><input type="radio" name="s" value="main" checked> 基于 main</label>
+    <label><input type="radio" name="s" value="local"> 仅本地</label>
+  </fieldset>
+  <fieldset>
+    <legend>模块</legend>
+    <label><input type="checkbox" name="m" value="a"> A</label>
+    <label><input type="checkbox" name="m" value="b"> B</label>
+  </fieldset>
+</form>`;
+        const deckHtml = `<form><booldeck yes="Fix" no="Skip"><card name="bug"><p>Fix N+1?</p></card></booldeck></form>`;
+        const lines = [
+            JSON.stringify({
+                type: 'message',
+                id: 'a1',
+                timestamp: '2026-12-16T10:00:00Z',
+                message: {
+                    role: 'assistant',
+                    timestamp: 1765879200000,
+                    stopReason: 'toolUse',
+                    content: [{ type: 'toolCall', id: 'c1', name: 'ask', arguments: { html: formHtml } }],
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'r1',
+                timestamp: '2026-12-16T10:00:05Z',
+                message: {
+                    role: 'toolResult',
+                    toolCallId: 'c1',
+                    toolName: 'ask',
+                    isError: false,
+                    content: [{ type: 'text', text: 'User answers:\n{"s":"main","m":["a","b"]}' }],
+                    details: {
+                        answers: [
+                            { name: 's', question: '发版基线', answer: '基于 main' },
+                            { name: 'm', question: '模块', answer: 'A, B' },
+                        ],
+                    },
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'a2',
+                timestamp: '2026-12-16T10:00:10Z',
+                message: {
+                    role: 'assistant',
+                    timestamp: 1765879210000,
+                    stopReason: 'toolUse',
+                    content: [{ type: 'toolCall', id: 'c2', name: 'ask', arguments: { html: deckHtml } }],
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'r2',
+                timestamp: '2026-12-16T10:00:15Z',
+                message: {
+                    role: 'toolResult',
+                    toolCallId: 'c2',
+                    toolName: 'ask',
+                    isError: false,
+                    content: [{ type: 'text', text: 'User answers:\n{"bug": true}\n\nOption notes:\n- Fix N+1?: Fix [bug=true] — asap' }],
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'a3',
+                timestamp: '2026-12-16T10:00:20Z',
+                message: {
+                    role: 'assistant',
+                    timestamp: 1765879220000,
+                    stopReason: 'toolUse',
+                    content: [
+                        {
+                            type: 'toolCall',
+                            id: 'c3',
+                            name: 'ask',
+                            arguments: {
+                                questions: [{ id: 'q1', question: 'Pick one?', header: 'Choice', options: [{ label: 'Alpha', description: 'Fast' }, 'Beta'], multi: true }],
+                            },
+                        },
+                    ],
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'r3',
+                timestamp: '2026-12-16T10:00:25Z',
+                message: {
+                    role: 'toolResult',
+                    toolCallId: 'c3',
+                    toolName: 'ask',
+                    isError: false,
+                    content: [{ type: 'text', text: 'The ask timed out before the user answered its required fields; no answer was given.' }],
+                    details: { answers: [], timedOut: true },
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'a4',
+                timestamp: '2026-12-16T10:00:30Z',
+                message: {
+                    role: 'assistant',
+                    timestamp: 1765879230000,
+                    stopReason: 'toolUse',
+                    content: [{ type: 'toolCall', id: 'c4', name: 'ask', arguments: { html: '<form><label>Confirm <input name="ok"></label></form>' } }],
+                },
+            }),
+            JSON.stringify({
+                type: 'message',
+                id: 'r4',
+                timestamp: '2026-12-16T10:00:35Z',
+                message: {
+                    role: 'toolResult',
+                    toolCallId: 'c4',
+                    toolName: 'ask',
+                    isError: true,
+                    content: [{ type: 'text', text: 'Ask input was cancelled' }],
+                    details: {},
+                },
+            }),
+        ];
+        fs.writeFileSync(file, lines.join('\n') + '\n');
+        const tr = new HerdrTranscript(file, null, false, 'pi');
+        const page = tr.readBefore(-1, 50);
+        expect(page.items).toHaveLength(4);
+        expect(page.items[0].tool?.name).toBe('ask_user_question');
+        expect(page.items[0].tool?.input).toEqual({
+            questions: [
+                { question: '发版基线', options: [{ label: '基于 main' }, { label: '仅本地' }], multiSelect: false },
+                { question: '模块', options: [{ label: 'A' }, { label: 'B' }], multiSelect: true },
+            ],
+        });
+        expect(page.items[0].tool?.result).toBe('Your questions have been answered: "发版基线"="基于 main", "模块"="A, B". You can now continue with these answers in mind.');
+        expect(page.items[1].tool?.name).toBe('ask_user_question');
+        expect(page.items[1].tool?.input).toEqual({
+            questions: [{ question: 'Fix N+1?', options: [{ label: 'Fix' }, { label: 'Skip' }], multiSelect: false }],
+        });
+        expect(page.items[1].tool?.result).toBe('Your questions have been answered: "Fix N+1?"="Fix". You can now continue with these answers in mind.');
+        expect(page.items[2].tool?.input).toEqual({
+            questions: [{ question: 'Pick one?', header: 'Choice', options: [{ label: 'Alpha', description: 'Fast' }, { label: 'Beta' }], multiSelect: true }],
+        });
+        expect(page.items[2].tool?.result).toBe('The user did not answer the questions.');
+        expect(page.items[3].tool?.result).toBe('Ask input was cancelled');
+        expect(page.items[3].tool?.is_error).toBe(true);
+
+        const live = tr.parsePiLive({
+            timestamp: 1765879240000,
+            role: 'assistant',
+            content: [{ type: 'toolCall', id: 'c5', name: 'ask', arguments: { html: '<form><fieldset><legend>Deploy?</legend><label><input type="radio" name="d" value="yes"> Ship it</label></fieldset></form>' } }],
+        } as never);
+        expect(live).toHaveLength(1);
+        expect(live[0].streaming).toBe(true);
+        expect(live[0].tool?.name).toBe('ask_user_question');
+        expect(live[0].tool?.input).toEqual({
+            questions: [{ question: 'Deploy?', options: [{ label: 'Ship it' }], multiSelect: false }],
+        });
+    });
+});
+
 describe('agy readSince ceiling', () => {
     it('returns null when an index-only rewind ceiling is active on the file', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-agy-since-'));

@@ -23,13 +23,14 @@ func re(src string) *regexp.Regexp {
 }
 
 var (
-	reANSI           = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]`)
-	reSystemReminder = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	reCommandName    = regexp.MustCompile(`(?s)<command-name>(.*?)</command-name>`)
-	reCommandArgs    = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
-	reCommandOut     = regexp.MustCompile(`(?s)<local-command-(?:stdout|stderr)>(.*?)</local-command-(?:stdout|stderr)>`)
-	reTaskSummary    = regexp.MustCompile(`(?s)<task-notification>.*?<summary>(.*?)</summary>`)
-	reAnyTag         = re(`^\s*<([a-z][a-z0-9-]*)>`)
+	reANSI             = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]`)
+	reSystemReminder   = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
+	reCodexMemCitation = regexp.MustCompile(`(?s)<oai-mem-citation>.*?</oai-mem-citation>`)
+	reCommandName      = regexp.MustCompile(`(?s)<command-name>(.*?)</command-name>`)
+	reCommandArgs      = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
+	reCommandOut       = regexp.MustCompile(`(?s)<local-command-(?:stdout|stderr)>(.*?)</local-command-(?:stdout|stderr)>`)
+	reTaskSummary      = regexp.MustCompile(`(?s)<task-notification>.*?<summary>(.*?)</summary>`)
+	reAnyTag           = re(`^\s*<([a-z][a-z0-9-]*)>`)
 	// pi's `/skill:<name> [args]`: the whole SKILL.md in front of what the user typed.
 	rePiSkill       = regexp.MustCompile(`^<skill name="([^"]+)" location="[^"]*">\r?\n(?s:.*?)\r?\n</skill>(?:\r?\n\r?\n((?s:.+)))?$`)
 	reLeadingTag    = re(`^\s*<([a-z][a-z0-9_-]*)[\s>]`)
@@ -51,6 +52,8 @@ var (
 func stripANSI(s string) string { return reANSI.ReplaceAllString(s, "") }
 
 func stripReminders(s string) string { return reSystemReminder.ReplaceAllString(s, "") }
+
+func stripCodexCitations(s string) string { return reCodexMemCitation.ReplaceAllString(s, "") }
 
 func trim(s string) string { return jsonx.TrimJS(s) }
 

@@ -877,7 +877,7 @@ func WaitsOnAnswer(items []any) bool {
 		}
 		name := ccGet(t, "name")
 		_, hasResult := optGet(t, "result")
-		return (name == "AskUserQuestion" || name == "ask") && !jsonx.Truthy(ccGet(t, "done")) && !hasResult
+		return (name == "AskUserQuestion" || name == "ask_user_question" || name == "ask") && !jsonx.Truthy(ccGet(t, "done")) && !hasResult
 	}
 	return false
 }
@@ -903,7 +903,8 @@ func PendingQuestion(items []any) (string, bool) {
 		if kind != "tool" || !jsonx.Truthy(t) {
 			continue
 		}
-		if ccGet(t, "name") != "AskUserQuestion" {
+		name := ccGet(t, "name")
+		if name != "AskUserQuestion" && name != "ask_user_question" {
 			return "", false
 		}
 		if _, ok := optGet(t, "result"); ok {

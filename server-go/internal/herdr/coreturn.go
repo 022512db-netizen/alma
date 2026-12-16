@@ -220,7 +220,16 @@ func PiTurn(lines []string) *Turn {
 		case "assistant":
 			switch m.Val("stopReason") {
 			case "toolUse":
-				return &Turn{State: "working", ToolPending: true}
+				asks := false
+				for _, b := range blockList(m.Val("content")) {
+					if b.Val("type") == "toolCall" {
+						if n, _ := b.Val("name").(string); n == "ask" || n == "ask_user_question" || n == "AskUserQuestion" {
+							asks = true
+							break
+						}
+					}
+				}
+				return &Turn{State: "working", ToolPending: true, Asks: asks}
 			case "stop", "aborted", "error", "length":
 				return &Turn{State: "done"}
 			}

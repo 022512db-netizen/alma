@@ -385,14 +385,670 @@ func PiTool(name string, args any) (string, any) {
 		return "TodoWrite", obj("todos", todos)
 	case "web_search":
 		return "WebSearch", obj("query", g("query"))
+	case "ask":
+		if s, ok := args.(string); ok {
+			return agyAsk, obj("questions", parsePiAskHTML(s))
+		}
+		return agyAsk, obj("questions", piAskQuestions(a))
 	}
 	return name, a
 }
 
 var (
-	reHTTPURL      = regexp.MustCompile(`(?i)^https?://`)
-	reHashlineHead = regexp.MustCompile(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
+	reHTTPURL         = regexp.MustCompile(`(?i)^https?://`)
+	reHashlineHead    = regexp.MustCompile(`^\[([^\]\n]+?)#[0-9A-Za-z]+\]`)
+	reHTMLComment     = regexp.MustCompile(`(?s)<!--.*?-->`)
+	reHTMLScriptStyle = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*?</(?:script|style)>`)
+	reHTMLForm        = regexp.MustCompile(`(?is)<form\b[^>]*>(.*?)(?:</form>|$)`)
+	reHTMLBooldeck    = regexp.MustCompile(`(?is)<booldeck\b([^>]*)>(.*?)</booldeck>`)
+	reHTMLCard        = regexp.MustCompile(`(?is)<card\b([^>]*)>(.*?)</card>`)
+	reHTMLPreSvg      = regexp.MustCompile(`(?is)<(?:pre|svg)\b[^>]*>.*?</(?:pre|svg)>`)
+	reHTMLParagraph   = regexp.MustCompile(`(?is)<(?:p|h[1-6])\b[^>]*>(.*?)</(?:p|h[1-6])>`)
+	reHTMLImg         = regexp.MustCompile(`(?is)<img\b([^>]*)>`)
+	reHTMLBr          = regexp.MustCompile(`(?is)<br\s*/?>`)
+	reHTMLControlTag  = regexp.MustCompile(`(?i)<(?:input|select|textarea)\b`)
+	reHTMLControlDrop = regexp.MustCompile(`(?is)<(?:select|textarea|svg)\b[^>]*>.*?</(?:select|textarea|svg)>|<input\b[^>]*>`)
+	reHTMLAnyTag      = regexp.MustCompile(`(?s)<[^>]+>`)
+	reHTMLAttr        = regexp.MustCompile(`([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+)))?`)
+	reHTMLLabel       = regexp.MustCompile(`(?is)<label\b([^>]*)>(.*?)</label>`)
+	reHTMLOption      = regexp.MustCompile(`(?is)<option\b([^>]*)>(.*?)</option>`)
+	reHTMLEntity      = regexp.MustCompile(`&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos|nbsp));`)
+	rePiAskJSONHead   = regexp.MustCompile(`^(?:User answers:|No answer before the timeout; submitted the form's current values:|Ask interrupted by message\. Answers the user gave before it:)\s*`)
 )
+
+func decodePiHTML(s string) string {
+	return reHTMLEntity.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reHTMLEntity.FindStringSubmatch(m)
+		if sub[1] != "" {
+			if n, err := strconv.ParseInt(sub[1], 10, 32); err == nil && n > 0 && n <= 0x10FFFF {
+				return string(rune(n))
+			}
+		} else if sub[2] != "" {
+			if n, err := strconv.ParseInt(sub[2], 16, 32); err == nil && n > 0 && n <= 0x10FFFF {
+				return string(rune(n))
+			}
+		} else {
+			switch sub[3] {
+			case "amp":
+				return "&"
+			case "lt":
+				return "<"
+			case "gt":
+				return ">"
+			case "quot":
+				return `"`
+			case "apos":
+				return "'"
+			case "nbsp":
+				return " "
+			}
+		}
+		return m
+	})
+}
+
+func parsePiAttrs(raw string) map[string]string {
+	attrs := map[string]string{}
+	for _, m := range reHTMLAttr.FindAllStringSubmatch(raw, -1) {
+		k := strings.ToLower(m[1])
+		v := m[2]
+		if v == "" && m[3] != "" {
+			v = m[3]
+		} else if v == "" && m[4] != "" {
+			v = m[4]
+		}
+		attrs[k] = decodePiHTML(v)
+	}
+	return attrs
+}
+
+func stripPiHTMLText(raw string) string {
+	s := reHTMLControlDrop.ReplaceAllString(raw, " ")
+	s = reHTMLImg.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reHTMLImg.FindStringSubmatch(m)
+		if alt := parsePiAttrs(sub[1])["alt"]; alt != "" {
+			return " " + alt + " "
+		}
+		return " "
+	})
+	s = reHTMLBr.ReplaceAllString(s, " ")
+	s = reHTMLAnyTag.ReplaceAllString(s, "")
+	return collapse(decodePiHTML(s))
+}
+
+func piAskQuestions(a any) []any {
+	if html, ok := get(a, "html").(string); ok {
+		return parsePiAskHTML(html)
+	}
+	list, _ := get(a, "questions").([]any)
+	if len(list) == 0 {
+		if q, ok := get(a, "question").(string); ok && trim(q) != "" {
+			list = []any{a}
+		}
+	}
+	questions := []any{}
+	for _, q := range list {
+		text, ok := get(q, "question").(string)
+		if !isObj(q) || !ok || trim(text) == "" {
+			continue
+		}
+		opts, _ := get(q, "options").([]any)
+		options := make([]any, 0, len(opts))
+		for _, o := range opts {
+			if label, isStr := o.(string); isStr {
+				options = append(options, obj("label", label))
+			} else if isObj(o) {
+				label := jsonx.ToString(coalesce(getU(o, "label"), ""))
+				var desc any = undef
+				if d, ok := get(o, "description").(string); ok && d != "" {
+					desc = d
+				}
+				options = append(options, obj("label", label, "description", desc))
+			}
+		}
+		var header any = undef
+		if h, ok := get(q, "header").(string); ok && trim(h) != "" {
+			header = trim(h)
+		}
+		multi := get(q, "multiSelect") == true || get(q, "multi") == true || get(q, "is_multi_select") == true
+		questions = append(questions, obj("question", text, "header", header, "options", options, "multiSelect", multi))
+	}
+	return questions
+}
+
+type piHTMLField struct {
+	question    string
+	options     []any
+	multiSelect bool
+}
+
+// parsePiAskHTML extracts Claude-shaped AskUserQuestion entries from omp's
+// HTML `<form>` ask payload (`<fieldset>`, `<input>`, `<select>`, `<textarea>`,
+// and `<booldeck>`/`<card>`).
+func parsePiAskHTML(raw string) []any {
+	src := reHTMLComment.ReplaceAllString(raw, "")
+	src = reHTMLScriptStyle.ReplaceAllString(src, "")
+	if m := reHTMLForm.FindStringSubmatch(src); m != nil {
+		src = m[1]
+	}
+
+	var deckQuestions []any
+	srcNoDeck := reHTMLBooldeck.ReplaceAllStringFunc(src, func(m string) string {
+		sub := reHTMLBooldeck.FindStringSubmatch(m)
+		dAttrs := parsePiAttrs(sub[1])
+		deckYes := collapse(dAttrs["yes"])
+		if deckYes == "" {
+			deckYes = "Yes"
+		}
+		deckNo := collapse(dAttrs["no"])
+		if deckNo == "" {
+			deckNo = "No"
+		}
+		for _, cm := range reHTMLCard.FindAllStringSubmatch(sub[2], -1) {
+			cAttrs := parsePiAttrs(cm[1])
+			yes := collapse(cAttrs["yes"])
+			if yes == "" {
+				yes = deckYes
+			}
+			no := collapse(cAttrs["no"])
+			if no == "" {
+				no = deckNo
+			}
+			body := reHTMLPreSvg.ReplaceAllString(cm[2], "")
+			q := ""
+			if pm := reHTMLParagraph.FindStringSubmatch(body); pm != nil {
+				q = stripPiHTMLText(pm[1])
+			}
+			if q == "" {
+				if im := reHTMLImg.FindStringSubmatch(cm[2]); im != nil {
+					q = collapse(parsePiAttrs(im[1])["alt"])
+				}
+			}
+			if q == "" {
+				q = stripPiHTMLText(body)
+			}
+			if q == "" {
+				q = collapse(cAttrs["name"])
+			}
+			if q != "" {
+				deckQuestions = append(deckQuestions, obj(
+					"question", q,
+					"options", []any{obj("label", yes), obj("label", no)},
+					"multiSelect", false,
+				))
+			}
+		}
+		return ""
+	})
+
+	// Index `<label for="id">...</label>` elements that don't wrap controls.
+	labelFor := map[string]string{}
+	for _, lm := range reHTMLLabel.FindAllStringSubmatch(srcNoDeck, -1) {
+		if reHTMLControlTag.MatchString(lm[2]) {
+			continue
+		}
+		if target := parsePiAttrs(lm[1])["for"]; target != "" {
+			if _, exists := labelFor[target]; !exists {
+				labelFor[target] = stripPiHTMLText(lm[2])
+			}
+		}
+	}
+
+	var fields []*piHTMLField
+	groups := map[string]*piHTMLField{}
+	fieldsetDepth := 0
+	sectionTitle := ""
+	caption := ""
+
+	addControl := func(tag, attrRaw, inner, wrapLabel string) {
+		attrs := parsePiAttrs(attrRaw)
+		name := attrs["name"]
+		own := wrapLabel
+		if own == "" && attrs["id"] != "" {
+			own = labelFor[attrs["id"]]
+		}
+		switch tag {
+		case "input":
+			typ := strings.ToLower(attrs["type"])
+			if typ == "" {
+				typ = "text"
+			}
+			switch typ {
+			case "hidden", "button", "submit", "reset", "file", "image":
+				return
+			case "radio", "checkbox":
+				optLabel := own
+				if optLabel == "" {
+					optLabel = collapse(attrs["value"])
+				}
+				key := typ + "\x00" + name
+				if name != "" {
+					if g, ok := groups[key]; ok {
+						if optLabel != "" {
+							g.options = append(g.options, obj("label", optLabel))
+						}
+						return
+					}
+				}
+				q := caption
+				if q == "" {
+					q = sectionTitle
+				}
+				if q == "" {
+					q = optLabel
+				}
+				if q == "" {
+					q = name
+				}
+				caption = ""
+				f := &piHTMLField{question: q, options: []any{}, multiSelect: typ == "checkbox"}
+				if optLabel != "" {
+					f.options = append(f.options, obj("label", optLabel))
+				}
+				fields = append(fields, f)
+				if name != "" {
+					groups[key] = f
+				}
+			default:
+				q := own
+				if q == "" {
+					q = caption
+				}
+				if q == "" {
+					q = sectionTitle
+				}
+				if q == "" {
+					q = name
+				}
+				caption = ""
+				fields = append(fields, &piHTMLField{question: q, options: []any{}, multiSelect: false})
+			}
+		case "textarea":
+			q := own
+			if q == "" {
+				q = caption
+			}
+			if q == "" {
+				q = sectionTitle
+			}
+			if q == "" {
+				q = name
+			}
+			caption = ""
+			fields = append(fields, &piHTMLField{question: q, options: []any{}, multiSelect: false})
+		case "select":
+			q := own
+			if q == "" {
+				q = caption
+			}
+			if q == "" {
+				q = sectionTitle
+			}
+			if q == "" {
+				q = name
+			}
+			caption = ""
+			_, multi := attrs["multiple"]
+			opts := []any{}
+			for _, om := range reHTMLOption.FindAllStringSubmatch(inner, -1) {
+				lbl := stripPiHTMLText(om[2])
+				if lbl == "" {
+					lbl = collapse(parsePiAttrs(om[1])["value"])
+				}
+				if lbl != "" {
+					opts = append(opts, obj("label", lbl))
+				}
+			}
+			fields = append(fields, &piHTMLField{question: q, options: opts, multiSelect: multi})
+		}
+	}
+
+	findClose := func(s string, from int, tag string) (innerEnd, after int) {
+		openPat := "<" + tag
+		closePat := "</" + tag
+		lower := strings.ToLower(s)
+		depth := 1
+		pos := from
+		for pos < len(lower) {
+			nextOpen := strings.Index(lower[pos:], openPat)
+			nextClose := strings.Index(lower[pos:], closePat)
+			if nextClose < 0 {
+				return len(s), len(s)
+			}
+			if nextOpen >= 0 && nextOpen < nextClose {
+				abs := pos + nextOpen + len(openPat)
+				if abs < len(lower) && (lower[abs] == '>' || lower[abs] == '/' || lower[abs] == ' ' || lower[abs] == '\t' || lower[abs] == '\n' || lower[abs] == '\r') {
+					depth++
+				}
+				pos = pos + nextOpen + len(openPat)
+				continue
+			}
+			cEnd := pos + nextClose
+			gt := strings.IndexByte(lower[cEnd:], '>')
+			if gt < 0 {
+				return cEnd, len(s)
+			}
+			depth--
+			if depth == 0 {
+				return cEnd, cEnd + gt + 1
+			}
+			pos = cEnd + gt + 1
+		}
+		return len(s), len(s)
+	}
+
+	scanControls := func(s, wrapLabel string) {
+		pos := 0
+		for pos < len(s) {
+			lt := strings.IndexByte(s[pos:], '<')
+			if lt < 0 {
+				break
+			}
+			pos += lt
+			gt := strings.IndexByte(s[pos:], '>')
+			if gt < 0 {
+				break
+			}
+			tagBody := s[pos+1 : pos+gt]
+			next := pos + gt + 1
+			trimmed := strings.TrimSpace(tagBody)
+			if trimmed == "" || trimmed[0] == '/' || trimmed[0] == '!' {
+				pos = next
+				continue
+			}
+			sp := strings.IndexAny(trimmed, " \t\r\n/")
+			tName, attrRaw := trimmed, ""
+			if sp >= 0 {
+				tName = trimmed[:sp]
+				attrRaw = strings.TrimRight(trimmed[sp:], "/ \t\r\n")
+			}
+			tName = strings.ToLower(tName)
+			switch tName {
+			case "input":
+				addControl("input", attrRaw, "", wrapLabel)
+				pos = next
+			case "select", "textarea":
+				iEnd, after := findClose(s, next, tName)
+				addControl(tName, attrRaw, s[next:iEnd], wrapLabel)
+				pos = after
+			default:
+				pos = next
+			}
+		}
+	}
+
+	pos := 0
+	for pos < len(srcNoDeck) {
+		lt := strings.IndexByte(srcNoDeck[pos:], '<')
+		if lt < 0 {
+			break
+		}
+		pos += lt
+		gt := strings.IndexByte(srcNoDeck[pos:], '>')
+		if gt < 0 {
+			break
+		}
+		tagBody := srcNoDeck[pos+1 : pos+gt]
+		next := pos + gt + 1
+		trimmed := strings.TrimSpace(tagBody)
+		if trimmed == "" || trimmed[0] == '!' {
+			pos = next
+			continue
+		}
+		closing := trimmed[0] == '/'
+		if closing {
+			trimmed = strings.TrimSpace(trimmed[1:])
+		}
+		sp := strings.IndexAny(trimmed, " \t\r\n/")
+		tName, attrRaw := trimmed, ""
+		if sp >= 0 {
+			tName = trimmed[:sp]
+			attrRaw = strings.TrimRight(trimmed[sp:], "/ \t\r\n")
+		}
+		tName = strings.ToLower(tName)
+		if closing {
+			if tName == "fieldset" && fieldsetDepth > 0 {
+				fieldsetDepth--
+				if fieldsetDepth == 0 {
+					sectionTitle = ""
+					caption = ""
+				}
+			}
+			pos = next
+			continue
+		}
+		switch tName {
+		case "fieldset":
+			fieldsetDepth++
+			if fieldsetDepth == 1 {
+				sectionTitle = ""
+				caption = ""
+			}
+			pos = next
+		case "legend":
+			iEnd, after := findClose(srcNoDeck, next, "legend")
+			txt := stripPiHTMLText(srcNoDeck[next:iEnd])
+			if fieldsetDepth <= 1 {
+				sectionTitle = txt
+			} else if txt != "" {
+				caption = txt
+			}
+			pos = after
+		case "p", "h1", "h2", "h3", "h4", "h5", "h6":
+			iEnd, after := findClose(srcNoDeck, next, tName)
+			inner := srcNoDeck[next:iEnd]
+			if reHTMLControlTag.MatchString(inner) {
+				pos = next
+			} else {
+				if txt := stripPiHTMLText(inner); txt != "" {
+					caption = txt
+				}
+				pos = after
+			}
+		case "ul", "ol", "table", "pre":
+			iEnd, after := findClose(srcNoDeck, next, tName)
+			inner := srcNoDeck[next:iEnd]
+			if reHTMLControlTag.MatchString(inner) {
+				pos = next
+			} else {
+				caption = ""
+				pos = after
+			}
+		case "label":
+			iEnd, after := findClose(srcNoDeck, next, "label")
+			inner := srcNoDeck[next:iEnd]
+			if reHTMLControlTag.MatchString(inner) {
+				scanControls(inner, stripPiHTMLText(inner))
+			}
+			pos = after
+		case "input":
+			addControl("input", attrRaw, "", "")
+			pos = next
+		case "select", "textarea":
+			iEnd, after := findClose(srcNoDeck, next, tName)
+			addControl(tName, attrRaw, srcNoDeck[next:iEnd], "")
+			pos = after
+		default:
+			pos = next
+		}
+	}
+
+	out := make([]any, 0, len(fields)+len(deckQuestions))
+	for _, f := range fields {
+		if f.question != "" {
+			out = append(out, obj("question", f.question, "options", f.options, "multiSelect", f.multiSelect))
+		}
+	}
+	out = append(out, deckQuestions...)
+	return out
+}
+
+func piAskAnswers(text string, details any, input any) string {
+	trimmed := trim(text)
+	if strings.HasPrefix(trimmed, "Your questions have been answered:") ||
+		strings.HasPrefix(trimmed, "The user answered:") ||
+		strings.HasPrefix(trimmed, "The user did not answer") {
+		return text
+	}
+	rawQs, _ := get(input, "questions").([]any)
+	qs := make([]string, 0, len(rawQs))
+	qOpts := make([][]string, 0, len(rawQs))
+	for _, r := range rawQs {
+		q, _ := get(r, "question").(string)
+		qs = append(qs, q)
+		var opts []string
+		if rawOpts, ok := get(r, "options").([]any); ok {
+			for _, o := range rawOpts {
+				if s, ok := o.(string); ok {
+					opts = append(opts, s)
+				} else if s, ok := get(o, "label").(string); ok {
+					opts = append(opts, s)
+				}
+			}
+		}
+		qOpts = append(qOpts, opts)
+	}
+	matchQ := func(cand string, idx int) (string, int) {
+		for i, q := range qs {
+			if q == cand && q != "" {
+				return q, i
+			}
+		}
+		cNorm := collapse(cand)
+		if cNorm != "" {
+			for i, q := range qs {
+				if collapse(q) == cNorm {
+					return q, i
+				}
+			}
+		}
+		if cand != "" {
+			return cand, -1
+		}
+		if idx >= 0 && idx < len(qs) {
+			return qs[idx], idx
+		}
+		return "", -1
+	}
+	formatPairs := func(pairs []string) string {
+		if len(pairs) == 0 {
+			return "The user did not answer the questions."
+		}
+		return "Your questions have been answered: " + strings.Join(pairs, ", ") + ". You can now continue with these answers in mind."
+	}
+
+	if isObj(details) {
+		if list, ok := get(details, "answers").([]any); ok {
+			var pairs []string
+			for i, a := range list {
+				if !isObj(a) {
+					continue
+				}
+				ans := trim(nz(get(a, "answer"), ""))
+				if ans == "" {
+					continue
+				}
+				q, _ := matchQ(nz(get(a, "question"), ""), i)
+				if q != "" {
+					pairs = append(pairs, `"`+q+`"="`+ans+`"`)
+				}
+			}
+			if len(pairs) > 0 {
+				return formatPairs(pairs)
+			}
+			if get(details, "timedOut") == true || len(list) > 0 {
+				return "The user did not answer the questions."
+			}
+		} else if ansMap, ok := get(details, "answers").(*jsonx.Object); ok && ansMap != nil {
+			var pairs []string
+			keys := ansMap.Keys()
+			for i, k := range keys {
+				v := piAskValStr(ansMap.Val(k), nil)
+				if v == "" {
+					continue
+				}
+				q, _ := matchQ(k, -1)
+				if q == k && len(qs) == len(keys) {
+					q = qs[i]
+				} else if q == k && len(qs) == 1 && len(keys) == 1 {
+					q = qs[0]
+				}
+				if q != "" {
+					pairs = append(pairs, `"`+q+`"="`+v+`"`)
+				}
+			}
+			if len(pairs) > 0 {
+				return formatPairs(pairs)
+			}
+			if get(details, "timedOut") == true {
+				return "The user did not answer the questions."
+			}
+		}
+	}
+
+	if strings.HasPrefix(trimmed, "The ask timed out before the user answered") {
+		return "The user did not answer the questions."
+	}
+	if loc := rePiAskJSONHead.FindStringIndex(trimmed); loc != nil {
+		body := trimmed[loc[1]:]
+		if noteAt := strings.Index(body, "\nOption notes:"); noteAt >= 0 {
+			body = body[:noteAt]
+		}
+		if parsed, ok := parseJSONString(trim(body)); ok {
+			if data, ok := parsed.(*jsonx.Object); ok && data != nil {
+				keys := data.Keys()
+				var pairs []string
+				for i, k := range keys {
+					q, qi := matchQ(k, -1)
+					if qi < 0 && len(qs) == len(keys) {
+						q, qi = qs[i], i
+					} else if qi < 0 && len(qs) == 1 && len(keys) == 1 {
+						q, qi = qs[0], 0
+					}
+					var opts []string
+					if qi >= 0 && qi < len(qOpts) {
+						opts = qOpts[qi]
+					}
+					v := piAskValStr(data.Val(k), opts)
+					if q != "" && v != "" {
+						pairs = append(pairs, `"`+q+`"="`+v+`"`)
+					}
+				}
+				return formatPairs(pairs)
+			}
+		}
+	}
+	return text
+}
+
+func piAskValStr(v any, opts []string) string {
+	switch x := v.(type) {
+	case string:
+		return trim(x)
+	case bool:
+		if len(opts) == 2 {
+			if x {
+				return opts[0]
+			}
+			return opts[1]
+		}
+		if x {
+			return "Yes"
+		}
+		return "No"
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	case []any:
+		var parts []string
+		for _, el := range x {
+			if s := piAskValStr(el, nil); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, ", ")
+	}
+	return ""
+}
 
 // piResultInput is piResultInput: a tool's input completed from its
 // result's details, which omp gives (a hashline edit's old and new text,
@@ -453,17 +1109,43 @@ func piResultInput(name string, input any, details any) any {
 		out.Set("todos", todos)
 		return out
 	}
+	if answers, ok := get(details, "answers").([]any); ok && name == agyAsk {
+		existing, _ := get(in, "questions").([]any)
+		if len(existing) == 0 && len(answers) > 0 {
+			qs := []any{}
+			for _, a := range answers {
+				if q, ok := get(a, "question").(string); ok && trim(q) != "" {
+					qs = append(qs, obj("question", q, "options", []any{}, "multiSelect", false))
+				}
+			}
+			if len(qs) > 0 {
+				out := jsonx.NewObject()
+				if in != nil {
+					for _, k := range in.Keys() {
+						out.Set(k, in.Val(k))
+					}
+				}
+				out.Set("questions", qs)
+				return out
+			}
+		}
+	}
 	return nil
 }
 
 // piResultText is piResultText: omp's file read heads its text with
 // `[path#HASH]` and numbers each line for the model; its details carry the
-// text as the user sees it.
-func piResultText(name, text string, details any) string {
+// text as the user sees it. For ask_user_question, answers from omp's ask
+// result are formatted as Claude Code's answer text so every client draws
+// the answered question card.
+func piResultText(name, text string, details any, input any, isError bool) string {
 	if name == "Read" && truthy(get(details, "rowPrefixes")) {
 		if shown, ok := get(get(details, "displayContent"), "text").(string); ok {
 			return shown
 		}
+	}
+	if name == agyAsk && !isError {
+		return piAskAnswers(text, details, input)
 	}
 	return text
 }

@@ -415,7 +415,7 @@ export function waitsOnAnswer(items: HerdrChatItem[]): boolean {
         const it = items[i];
         if (it.kind === 'user' && !it.queued) return false;
         if (it.kind !== 'tool' || !it.tool) continue;
-        return (it.tool.name === 'AskUserQuestion' || it.tool.name === 'ask') && !it.tool.done && it.tool.result === undefined;
+        return (it.tool.name === 'AskUserQuestion' || it.tool.name === 'ask_user_question' || it.tool.name === 'ask') && !it.tool.done && it.tool.result === undefined;
     }
     return false;
 }
@@ -426,7 +426,7 @@ export function pendingQuestion(items: HerdrChatItem[]): string | null {
         const it = items[i];
         if (it.kind === 'user') return null;
         if (it.kind !== 'tool' || !it.tool) continue;
-        if (it.tool.name !== 'AskUserQuestion') return null;
+        if (it.tool.name !== 'AskUserQuestion' && it.tool.name !== 'ask_user_question') return null;
         if (it.tool.result !== undefined) return null;
         const qs = (it.tool.input as AskInput | undefined)?.questions ?? [];
         const lines: string[] = [];

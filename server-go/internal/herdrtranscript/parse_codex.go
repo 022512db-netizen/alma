@@ -132,8 +132,9 @@ func (t *Transcript) parseCodex(buf []byte, tools map[string]*Item) []*Item {
 					p.push(item)
 				}
 			case "assistant":
-				if trim(text) != "" && !isGuardianAssessment(text) {
-					p.push(&Item{ID: id(), Kind: "assistant", Time: time(), Text: trim(text)})
+				cleaned := trim(stripCodexCitations(text))
+				if cleaned != "" && !isGuardianAssessment(cleaned) {
+					p.push(&Item{ID: id(), Kind: "assistant", Time: time(), Text: cleaned})
 				}
 			}
 		case "reasoning":

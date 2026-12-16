@@ -180,6 +180,38 @@ describe('Codex rollouts', () => {
         expect(items.some(i => i.text?.includes('"outcome"'))).toBe(false);
     });
 
+    it('strips <oai-mem-citation> blocks from assistant replies and drops standalone citation messages', () => {
+        const citation = [
+            '<oai-mem-citation>',
+            '<citation_entries>',
+            'MEMORY.md:128-128|note=[isolated Snellius source staging guidance]',
+            '</citation_entries>',
+            '<rollout_ids>',
+            '01a22e7b-25a6-7b42-8aa5-47b5d6d4dcfb',
+            '</rollout_ids>',
+            '</oai-mem-citation>',
+        ].join('\n');
+        const t = rollout(
+            ['session_meta', { id: 'abc' }],
+            item({ type: 'message', id: 'a1', role: 'assistant', content: [{ type: 'output_text', text: `Report written; ready.\n\n${citation}` }] }),
+            item({ type: 'message', id: 'a2', role: 'assistant', content: [{ type: 'output_text', text: `  ${citation}\n` }] }),
+            item({
+                type: 'message',
+                id: 'a3',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: `First part.\n${citation}\nSecond part.\n${citation}` }],
+            }),
+            // Prose mentioning the opener without a closing tag stays intact.
+            item({ type: 'message', id: 'a4', role: 'assistant', content: [{ type: 'output_text', text: 'Codex uses `<oai-mem-citation>` for memory.' }] })
+        );
+        const items = t.readBefore(-1, 50).items;
+        expect(items.map(i => [i.id, i.text])).toEqual([
+            ['a1', 'Report written; ready.'],
+            ['a3', 'First part.\n\nSecond part.'],
+            ['a4', 'Codex uses `<oai-mem-citation>` for memory.'],
+        ]);
+    });
+
     it('attaches an output that arrives in a later read', () => {
         const dir = tmp('herdr-codex-');
         const file = path.join(dir, 'rollout.jsonl');

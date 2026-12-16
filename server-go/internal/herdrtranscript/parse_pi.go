@@ -127,10 +127,13 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 			var images []Image
 			text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")
 			details := get(m, "details")
-			setResult(item.Tool, piResultText(item.Tool.name(), text, details), images, orFalsy(get(m, "isError")))
-			if input := piResultInput(item.Tool.name(), item.Tool.vals["input"], details); input != nil {
-				item.Tool.set("input", trimInput(input))
+			isErr := truthy(get(m, "isError"))
+			input := item.Tool.vals["input"]
+			if next := piResultInput(item.Tool.name(), input, details); next != nil {
+				input = trimInput(next)
+				item.Tool.set("input", input)
 			}
+			setResult(item.Tool, piResultText(item.Tool.name(), text, details, input, isErr), images, orFalsy(get(m, "isError")))
 		case "bashExecution":
 			// A command the user ran with `!`.
 			command := orDefault(getU(m, "command"), "")
