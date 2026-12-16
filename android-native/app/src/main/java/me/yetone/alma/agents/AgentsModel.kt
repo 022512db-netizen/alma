@@ -2149,6 +2149,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     var appendCount by mutableIntStateOf(0); private set
     /** Sent while the agent works, not taken in yet. */
     var queued by mutableStateOf<List<HerdrQueuedMessage>>(emptyList()); private set
+    /** The session's latest todo list (from `/api/herdr/chat` and `/ws/herdr/chat` `todos`). */
+    var todos by mutableStateOf<List<AgentPlan.Step>>(emptyList()); private set
+    var hasServerTodos by mutableStateOf(false); private set
     /** Sent from the phone and shown at once, before the transcript or the
      *  queue has it: a slow tunnel must not make a sent message look lost. */
     var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
@@ -2159,7 +2162,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     var settings by mutableStateOf(HerdrAgentSettings()); private set
     /** Bumped when the history starts over, so an older page asked for
      *  before it is dropped. */
-    private var generation = 0
+    var generation by mutableIntStateOf(0); private set
     /** How many items at the front came from "Load earlier". The view lays
      *  those out lazily; the boundary never moves as new items arrive. */
     var olderCount by mutableIntStateOf(0); private set
@@ -2356,6 +2359,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 if (code != "read_failed") {
                     mustReplace = true
                     session = null
+                    hasServerTodos = false
+                    todos = emptyList()
                     turns = null
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
@@ -2406,7 +2411,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // messages between out with nothing to show they were missing.
             // Start over from the page, the older ones a scroll up.
             val gap = items.isNotEmpty() && end > 0 && page.start > end
-            if (mustReplace || items.isEmpty() || gap || shrank) {
+            val replaced = mustReplace || items.isEmpty() || gap || shrank
+            if (replaced) {
                 replace(page.items)
                 if (gap) appendCount += 1
                 olderCount = 0
@@ -2427,6 +2433,18 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 end = maxOf(end, page.end)
             }
             applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
+            val parsedTodos = AgentPlan.parse(json?.get("todos"))
+            hasServerTodos = parsedTodos != null
+            if (parsedTodos != null) {
+                todos = parsedTodos
+            } else {
+                val extracted = AgentPlan.extract(page.items)
+                if (extracted != null) {
+                    todos = extracted
+                } else if (replaced) {
+                    todos = emptyList()
+                }
+            }
             settings = HerdrAgentSettings.from(json?.get("settings"))
             phase = Phase.Ready
             missSince = 0L
@@ -2516,7 +2534,15 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         for (item in fresh) upsert(list, item)
                         items = list
                         j["end"]?.double?.let { end = it.toLong() }
-                        if (fresh.isNotEmpty()) appendCount += 1
+                        if (fresh.isNotEmpty()) {
+                            appendCount += 1
+                            AgentPlan.extract(fresh)?.let { todos = it }
+                        }
+                    }
+                    "todos" -> {
+                        missSince = 0L
+                        hasServerTodos = true
+                        todos = AgentPlan.parse(j["todos"]) ?: emptyList()
                     }
                     "queued" -> {
                         missSince = 0L
@@ -2588,6 +2614,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             if (fresh.isEmpty()) return
             replace(fresh + items)
             olderCount += fresh.size
+            if (!hasServerTodos && todos.isEmpty()) {
+                AgentPlan.extract(fresh)?.let { todos = it }
+            }
         } finally {
             loadingOlder = false
         }

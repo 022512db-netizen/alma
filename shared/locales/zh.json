@@ -6972,6 +6972,14 @@
             "moreModelsAgent": "在 {{name}} 里选更多…",
             "effortSwitched": "思考强度已切换为 {{level}}"
         },
+        "todo": {
+            "title": "任务列表",
+            "allDone": "所有任务已完成",
+            "hide": "隐藏任务列表",
+            "expand": "展开任务列表",
+            "collapse": "折叠任务列表",
+            "progress": "{{completed}}/{{total}} 任务"
+        },
         "chat": {
             "loadEarlier": "加载更早的消息",
             "errorId": "错误 ID：{{id}}",

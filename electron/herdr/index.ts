@@ -126,6 +126,7 @@ import { PhoneAlertGate } from './phone-alert-gate';
 import {
     HerdrImageStore,
     HerdrTranscript,
+    extractTodosFromItems,
     findClaudeSubagent,
     findPiSubagent,
     settleBackgroundSubagents,
@@ -6027,6 +6028,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             if (found.transcript.format === 'claude') settleBackgroundSubagents(found.transcript.path, page.items);
             // Messages the user sent while Claude was working that it has not taken in yet.
             const queued = found.transcript.pendingQueue();
+            const todos = found.transcript.latestTodos();
             const settings = await settingsWithModels(found.transcript, found.sessionId);
             // A rewound agy conversation is another branch: a client holding
             // the abandoned one takes this page in place of what it has.
@@ -6035,6 +6037,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
                 session_id: branch ? `${found.sessionId}~${branch}` : found.sessionId,
                 page,
                 queued,
+                todos,
                 settings,
                 home: svc.homeFor(pane),
                 file: found.transcript.path,
@@ -6744,8 +6747,18 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     // Messages typed while the agent works wait in Claude Code's queue; the
     // file only changes when one is added or taken, so it is replayed then.
     let queued = '';
+    let todosSent = '';
     let settings = '';
     let queueChecked = -1;
+    const sendTodosFrom = (items: HerdrChatItem[]) => {
+        const todos = extractTodosFromItems(items);
+        if (todos === null) return;
+        const next = JSON.stringify(todos);
+        if (next !== todosSent) {
+            todosSent = next;
+            send({ type: 'todos', todos });
+        }
+    };
     const sendQueue = () => {
         if (queueChecked === offset) return;
         queueChecked = offset;
@@ -6880,15 +6893,22 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
                 watchAgents(read.items);
                 piLive?.finished(read.items);
                 send({ type: 'items', items: read.items, end: offset });
+                sendTodosFrom(read.items);
             }
             if (agy && agyPending.length > 0) {
                 const { upgraded, remaining } = transcript.agyUpgradePending(agyPending, tools);
                 agyPending = remaining;
-                if (upgraded.length > 0) send({ type: 'items', items: upgraded, end: offset });
+                if (upgraded.length > 0) {
+                    send({ type: 'items', items: upgraded, end: offset });
+                    sendTodosFrom(upgraded);
+                }
             }
             // pi's reply while it is written, which its session file has only once it is done (pi-live.ts).
             const live = piLive?.next(m => transcript.parsePiLive(m));
-            if (live) send({ type: 'items', items: live, end: offset });
+            if (live) {
+                send({ type: 'items', items: live, end: offset });
+                sendTodosFrom(live);
+            }
             sendQueue();
             // agy's model, level and mode move with no line in the transcript
             // (/model, /effort, Shift+Tab): its log says, looked at every few ticks.
@@ -6917,7 +6937,10 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
     // Push any in-flight pi reply immediately instead of waiting STREAM_POLL_MS.
     try {
         const initialLive = piLive?.next(m => transcript.parsePiLive(m));
-        if (initialLive) send({ type: 'items', items: initialLive, end: offset });
+        if (initialLive) {
+            send({ type: 'items', items: initialLive, end: offset });
+            sendTodosFrom(initialLive);
+        }
     } catch {
         /* the next tick retries */
     }

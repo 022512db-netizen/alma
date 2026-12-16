@@ -138,7 +138,11 @@ func expectChat(t *testing.T, file string, page *herdrtranscript.Page, models bo
 		}
 		m = mc.JS()
 	}
-	return jsonx.MarshalString(obj("session_id", "sess-1", "page", page.JS(), "queued", herdrtranscript.QueueJS(q), "settings", st.JS(m), "home", home(), "file", file))
+	todos, err := tr.LatestTodos()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jsonx.MarshalString(obj("session_id", "sess-1", "page", page.JS(), "queued", herdrtranscript.QueueJS(q), "todos", herdrtranscript.TodosJS(todos), "settings", st.JS(m), "home", home(), "file", file))
 }
 
 func TestB83Chat(t *testing.T) {
@@ -184,7 +188,8 @@ func TestB83Chat(t *testing.T) {
 	piPage, _ := piTr.ReadBefore(-1, 60)
 	q, _ := piTr.PendingQueue()
 	st, _ := piTr.AgentSettings()
-	want := jsonx.MarshalString(obj("session_id", "sess-1", "page", piPage.JS(), "queued", herdrtranscript.QueueJS(q), "settings", st.JS(nil), "home", home(), "file", pi))
+	todos, _ := piTr.LatestTodos()
+	want := jsonx.MarshalString(obj("session_id", "sess-1", "page", piPage.JS(), "queued", herdrtranscript.QueueJS(q), "todos", herdrtranscript.TodosJS(todos), "settings", st.JS(nil), "home", home(), "file", pi))
 	if got := b83Get(t, reg, "/api/herdr/chat?pane=p1"); got != want || strings.Contains(got, `"models"`) {
 		t.Fatalf("pi: %s\nwant %s", got, want)
 	}

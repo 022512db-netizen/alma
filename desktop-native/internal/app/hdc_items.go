@@ -1253,7 +1253,7 @@ func hdcToolIcon(name string) *ui.SVG {
 		return hdciGlobe
 	case "Task", "Agent":
 		return hdciUsers
-	case "TodoWrite":
+	case "TodoWrite", "todo_write", "todowrite", "update_plan", "update_steps":
 		return hdciListChecks
 	}
 	if strings.HasPrefix(name, "mcp__") {
@@ -1327,30 +1327,27 @@ func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
 	})
 }
 
-func hdcTodoList(c *ui.Context, p *theme.Palette, todos []any) {
+func hdcTodoList(c *ui.Context, p *theme.Palette, todos []herdr.TodoItem) {
 	ui.Column(c).Gap(4.875).Children(func() {
-		for _, t := range todos {
-			m, _ := t.(map[string]any)
-			status, _ := hdcStr(m["status"])
-			content, _ := hdcStr(m["content"])
+		for _, td := range todos {
 			icon := hdciCircle
-			switch status {
+			switch td.Status {
 			case "completed":
 				icon = hdciCircleCheck
 			case "in_progress":
 				icon = hdciCircleDot
 			}
 			ic, fg := p.MutedForeground, p.Foreground
-			if status == "in_progress" {
+			if td.Status == "in_progress" {
 				ic = p.Foreground
 			}
-			if status == "completed" {
+			if td.Status == "completed" {
 				fg = p.MutedForeground
 			}
 			ui.Row(c).Gap(6.5).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, icon).Size(11.375, 11.375).TextColor(ic).Shrink(0).Margin(1.625, 0, 0, 0)
-				tx := ui.Text(c, content).FontSize(12.5).TextColor(fg).TextAlign(ui.Start)
-				if status == "completed" {
+				tx := ui.Text(c, td.Content).FontSize(12.5).TextColor(fg).TextAlign(ui.Start)
+				if td.Status == "completed" {
 					tx.Strikethrough()
 				}
 			})
@@ -1392,9 +1389,12 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 				}
 				a.hdcCode(c, p, s, lang)
 			}
-		case "TodoWrite":
-			todos, _ := in["todos"].([]any)
-			hdcTodoList(c, p, todos)
+		case "TodoWrite", "todo_write", "todowrite":
+			hdcTodoList(c, p, herdr.ParseTodos(in["todos"]))
+		case "update_plan":
+			hdcTodoList(c, p, herdr.ParseTodos(in["plan"]))
+		case "update_steps":
+			hdcTodoList(c, p, herdr.ParseTodos(in["steps"]))
 		case "eval":
 			if s, ok := hdcStr(in["code"]); ok && s != "" {
 				lang, _ := hdcStr(in["language"])
@@ -1416,7 +1416,8 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 		if filePath != "" && t.Name != "Edit" && t.Name != "MultiEdit" {
 			ui.Text(c, filePath).Font(theme.FontMono).FontSize(11.5).TextColor(p.MutedForeground).Selectable()
 		}
-		if t.Result != "" && t.Name != "TodoWrite" {
+		isTodoTool := t.Name == "TodoWrite" || t.Name == "todo_write" || t.Name == "todowrite" || t.Name == "update_plan" || t.Name == "update_steps"
+		if t.Result != "" && (!isTodoTool || t.IsError) {
 			fg := p.MutedForeground
 			if t.IsError {
 				fg = p.Destructive

@@ -170,6 +170,10 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil {
 		return readFailed(w, r, err)
 	}
+	todos, err := t.LatestTodos()
+	if err != nil {
+		return readFailed(w, r, err)
+	}
 	settings, err := t.AgentSettings()
 	if err != nil {
 		return readFailed(w, r, err)
@@ -193,6 +197,7 @@ func (s *Service) chatPage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		"session_id", sessionID,
 		"page", page.JS(),
 		"queued", herdrtranscript.QueueJS(queued),
+		"todos", herdrtranscript.TodosJS(todos),
 		"settings", settings.JS(models),
 		"home", h,
 		"file", t.Path,

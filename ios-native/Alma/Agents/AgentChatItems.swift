@@ -1423,7 +1423,7 @@ struct AgentToolCard: View {
         case "Grep", "Glob": "magnifyingglass"
         case "WebFetch", "WebSearch": "globe"
         case "Task", "Agent": "person.2"
-        case "TodoWrite": "checklist"
+        case "TodoWrite", "todo_write", "todowrite", "update_plan", "update_steps": "checklist"
         default: tool.name.hasPrefix("mcp__") ? "puzzlepiece.extension" : "wrench.and.screwdriver"
         }
     }
@@ -1452,8 +1452,12 @@ private struct ToolDetail: View {
                 if let content = tool.string("content") {
                     CodeBlockView(source: "```\(((tool.string("file_path") ?? "") as NSString).pathExtension)\n\(content)\n```")
                 }
-            case "TodoWrite":
-                TodoList(todos: tool.input["todos"]?.array ?? [])
+            case "TodoWrite", "todo_write", "todowrite":
+                TodoList(steps: AgentPlan.parse(tool.input["todos"]) ?? [])
+            case "update_plan":
+                TodoList(steps: AgentPlan.parse(tool.input["plan"], primaryKey: "step") ?? [])
+            case "update_steps":
+                TodoList(steps: AgentPlan.parse(tool.input["steps"], primaryKey: "title") ?? [])
             case "eval":
                 if let code = tool.string("code"), !code.isEmpty {
                     let rawLang = tool.string("language") ?? ""
@@ -1468,7 +1472,8 @@ private struct ToolDetail: View {
             if let path = tool.string("file_path") {
                 Text(path).font(.caption.monospaced()).foregroundStyle(Theme.Text.secondary).textSelection(.enabled)
             }
-            if let result = tool.result, !result.isEmpty, tool.name != "TodoWrite" {
+            let isTodoTool = tool.name == "TodoWrite" || tool.name == "todo_write" || tool.name == "todowrite" || tool.name == "update_plan" || tool.name == "update_steps"
+            if let result = tool.result, !result.isEmpty, (!isTodoTool || tool.isError) {
                 let text = Text(CodeURL.linked(result, color: tool.isError ? Theme.Text.destructive : Theme.Text.secondary))
                     .font(.terminalFace(size: 12))
                     .foregroundStyle(tool.isError ? Theme.Text.destructive : Theme.Text.secondary)
@@ -1531,19 +1536,18 @@ struct EditDiff: View {
 }
 
 private struct TodoList: View {
-    let todos: [JSONValue]
+    let steps: [AgentPlan.Step]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(todos.enumerated()), id: \.offset) { _, todo in
-                let status = todo["status"]?.string ?? ""
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: status == "completed" ? "checkmark.circle.fill" : status == "in_progress" ? "circle.dotted.circle" : "circle")
-                        .foregroundStyle(status == "in_progress" ? Theme.Text.primary : Theme.Text.secondary)
-                    Text(todo["content"]?.string ?? "")
+                    Image(systemName: step.status == "completed" ? "checkmark.circle.fill" : step.status == "in_progress" ? "circle.dotted.circle" : "circle")
+                        .foregroundStyle(step.status == "completed" ? AgentStatus.done.color : step.status == "in_progress" ? Theme.Text.primary : Theme.Text.secondary)
+                    Text(step.text)
                         .font(.footnote)
-                        .strikethrough(status == "completed")
-                        .foregroundStyle(status == "completed" ? Theme.Text.secondary : Theme.Text.primary)
+                        .strikethrough(step.status == "completed")
+                        .foregroundStyle(step.status == "completed" ? Theme.Text.secondary : Theme.Text.primary)
                 }
             }
         }
@@ -1793,25 +1797,74 @@ struct AgentTurnFooter: View {
     }
 }
 
-/// The agent's plan as it last wrote it: Claude Code's TodoWrite, Codex's
-/// update_plan.
-struct AgentPlan: Equatable {
-    struct Step: Equatable { var text: String; var status: String }
+/// The agent's plan/todo list as it last wrote it across Claude Code (`TodoWrite`),
+/// Codex (`update_plan`), Agy (`update_steps`), OpenCode (`todowrite`), Grok (`todo_write`),
+/// and omp (`todo` -> `TodoWrite`).
+struct AgentPlan: Equatable, Sendable {
+    struct Step: Equatable, Sendable {
+        var text: String
+        var status: String
+        var activeForm: String? = nil
+    }
+
     var steps: [Step]
     var done: Int { steps.filter { $0.status == "completed" }.count }
     var current: Step? { steps.first { $0.status == "in_progress" } }
+    var nextStep: Step? { current ?? steps.first { $0.status != "completed" } }
+    var allDone: Bool { !steps.isEmpty && done == steps.count }
+    var signature: String {
+        steps.map { "\($0.status)\u{1E}\($0.text)\u{1E}\($0.activeForm ?? "")" }.joined(separator: "\u{1F}")
+    }
+
+    static func normalizeStatus(_ raw: String?) -> String {
+        switch (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "completed", "done": return "completed"
+        case "in_progress", "in-progress": return "in_progress"
+        default: return "pending"
+        }
+    }
+
+    static func parse(_ json: JSONValue?, primaryKey: String = "content") -> [Step]? {
+        guard let arr = json?.array else { return nil }
+        return arr.compactMap { raw in
+            let str: (String) -> String = { key in
+                (raw[key]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let text = [primaryKey, "content", "step", "title"].lazy.map(str).first { !$0.isEmpty } ?? ""
+            guard !text.isEmpty else { return nil }
+            let af = str("activeForm")
+            return Step(text: text, status: normalizeStatus(raw["status"]?.string), activeForm: af.isEmpty ? nil : af)
+        }
+    }
+
+    static func fromTodos(_ steps: [Step]) -> AgentPlan? {
+        steps.isEmpty ? nil : AgentPlan(steps: steps)
+    }
+
+    static func extract(in items: some BidirectionalCollection<HerdrChatItem>) -> (found: Bool, steps: [Step]) {
+        for item in items.reversed() {
+            guard let tool = item.tool, !tool.isError else { continue }
+            let parsed: [Step]?
+            switch tool.name {
+            case "TodoWrite", "todo_write", "todowrite":
+                parsed = parse(tool.input["todos"], primaryKey: "content")
+            case "update_plan":
+                parsed = parse(tool.input["plan"], primaryKey: "step")
+            case "update_steps":
+                parsed = parse(tool.input["steps"], primaryKey: "title")
+            default:
+                parsed = nil
+            }
+            guard let steps = parsed else { continue }
+            if steps.isEmpty && !tool.done { continue }
+            return (true, steps)
+        }
+        return (false, [])
+    }
 
     static func latest(in items: some BidirectionalCollection<HerdrChatItem>) -> AgentPlan? {
-        for item in items.reversed() {
-            guard let tool = item.tool else { continue }
-            if tool.name == "TodoWrite", let todos = tool.input["todos"]?.array {
-                return AgentPlan(steps: todos.map { Step(text: $0["content"]?.string ?? "", status: $0["status"]?.string ?? "") })
-            }
-            if tool.name == "update_plan", let plan = tool.input["plan"]?.array {
-                return AgentPlan(steps: plan.map { Step(text: $0["step"]?.string ?? "", status: $0["status"]?.string ?? "") })
-            }
-        }
-        return nil
+        let result = extract(in: items)
+        return result.found ? fromTodos(result.steps) : nil
     }
 }
 
@@ -1843,26 +1896,145 @@ struct AgentPlanPill: View {
     }
 }
 
-/// The plan's steps, unfolded from its pill.
-struct AgentPlanCard: View {
+/// Reusable bounded checklist rows for `AgentPlanCard` and `AgentTodoBar`.
+private struct AgentPlanStepsList: View {
     let plan: AgentPlan
+    let working: Bool
+    let maxHeight: CGFloat
 
-    var body: some View {
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(plan.steps.enumerated()), id: \.offset) { _, step in
+                let isDone = step.status == "completed"
+                let isActive = step.status == "in_progress"
+                let label = (isActive && working && !(step.activeForm ?? "").isEmpty) ? (step.activeForm ?? step.text) : step.text
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: step.status == "completed" ? "checkmark.circle.fill" : step.status == "in_progress" ? "circle.dotted.circle" : "circle")
-                        .foregroundStyle(step.status == "completed" ? AgentStatus.done.color : step.status == "in_progress" ? Theme.Text.primary : Theme.Text.tertiary)
-                    Text(step.text)
-                        .font(.footnote.weight(step.status == "in_progress" ? .semibold : .regular))
-                        .foregroundStyle(step.status == "completed" ? Theme.Text.secondary : Theme.Text.primary)
+                    if isActive && working {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .frame(width: 14, height: 14)
+                    } else {
+                        Image(systemName: isDone ? "checkmark.circle.fill" : isActive ? "circle.dotted.circle" : "circle")
+                            .font(.footnote)
+                            .foregroundStyle(isDone ? AgentStatus.done.color : isActive ? Theme.Text.primary : Theme.Text.tertiary)
+                    }
+                    Text(label)
+                        .font(.footnote.weight(isActive ? .semibold : .regular))
+                        .strikethrough(isDone)
+                        .foregroundStyle(isDone ? Theme.Text.secondary : Theme.Text.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
             }
         }
-        .padding(14)
-        .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView(.vertical, showsIndicators: true) {
+                rows
+            }
+            .frame(maxHeight: maxHeight)
+        }
+    }
+}
+
+/// The plan's steps, unfolded from its pill.
+struct AgentPlanCard: View {
+    let plan: AgentPlan
+    var working: Bool = false
+
+    var body: some View {
+        AgentPlanStepsList(plan: plan, working: working, maxHeight: 240)
+            .padding(14)
+            .floatingChrome(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: false)
+    }
+}
+
+/// Global collapsible todo bar pinned in the Herdr chat bottom band.
+struct AgentTodoBar: View {
+    let plan: AgentPlan
+    let working: Bool
+    @Binding var expanded: Bool
+    var onDismiss: () -> Void
+
+    private var headerText: String {
+        if plan.allDone { return String(localized: "All tasks completed") }
+        if expanded { return String(localized: "Tasks") }
+        if working, let cur = plan.current, let af = cur.activeForm, !af.isEmpty { return af }
+        return plan.nextStep?.text ?? String(localized: "Tasks")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    Haptics.selection()
+                    withAnimation(Motion.settle) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if plan.allDone {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(AgentStatus.done.color)
+                        } else if !expanded && working && plan.current != nil {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "checklist")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Theme.Text.secondary)
+                        }
+                        Text(headerText)
+                            .font(.footnote.weight(plan.allDone ? .regular : .medium))
+                            .foregroundStyle(plan.allDone ? Theme.Text.secondary : Theme.Text.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        Text("\(plan.done)/\(plan.steps.count)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(plan.allDone ? AgentStatus.done.color : Theme.Text.secondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                (plan.allDone ? AgentStatus.done.color.opacity(0.14) : Theme.Text.secondary.opacity(0.12)),
+                                in: Capsule()
+                            )
+                            .contentTransition(.numericText())
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tasks, \(plan.done) of \(plan.steps.count) done")
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Theme.Text.tertiary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide task list")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+
+            if expanded {
+                Divider()
+                    .opacity(0.5)
+                AgentPlanStepsList(plan: plan, working: working, maxHeight: 220)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .transition(.opacity)
+            }
+        }
+        .floatingChrome(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: false)
     }
 }
 

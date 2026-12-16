@@ -350,28 +350,35 @@ func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page 
 
 // tail is the file's last n bytes from a line start.
 func (t *Transcript) tail(n int64) ([]byte, error) {
+	buf, _, err := t.tailAt(n)
+	return buf, err
+}
+
+// tailAt is tail with the byte offset in the file where the returned slice starts.
+func (t *Transcript) tailAt(n int64) ([]byte, int64, error) {
 	f, err := os.Open(t.Path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	sz, err := size(f)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	start := max(0, sz-n)
 	buf, err := readAt(f, start, sz-start)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if start > 0 {
 		if i := bytes.IndexByte(buf, '\n'); i < 0 {
-			buf = nil
+			return nil, sz, nil
 		} else {
 			buf = buf[i+1:]
+			start += int64(i + 1)
 		}
 	}
-	return buf, nil
+	return buf, start, nil
 }
 
 // PendingQueue is pendingQueue: the messages still waiting in Claude

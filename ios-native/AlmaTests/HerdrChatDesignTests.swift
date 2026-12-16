@@ -37,6 +37,33 @@ final class HerdrChatDesignTests: XCTestCase {
         XCTAssertNil(AgentPlan.latest(in: [tool("1", "Bash", ["command": "ls"])]))
     }
 
+    func testPlanReadsAgyUpdateStepsAndSkipsInFlightEmptyOrError() {
+        let errored = HerdrChatItem(.object([
+            "id": "e1",
+            "kind": "tool",
+            "tool": .object(["id": "ke1", "name": "TodoWrite", "done": true, "is_error": true, "input": ["todos": []]]),
+        ]))!
+        let items = [
+            tool("1", "update_steps", ["steps": [
+                ["title": "Inspect", "status": "done"],
+                ["title": "Implement", "status": "in_progress", "activeForm": "Implementing"],
+            ]]),
+            tool("2", "TodoWrite", ["todos": []], done: false),
+            errored,
+        ]
+        let plan = AgentPlan.latest(in: items)
+        XCTAssertEqual(plan?.steps.map(\.text), ["Inspect", "Implement"])
+        XCTAssertEqual(plan?.done, 1)
+        XCTAssertEqual(plan?.current?.activeForm, "Implementing")
+        XCTAssertFalse(plan?.allDone ?? true)
+
+        // Explicit completed clear returns found=true with empty steps.
+        let cleared = AgentPlan.extract(in: items + [tool("3", "TodoWrite", ["todos": []], done: true)])
+        XCTAssertTrue(cleared.found)
+        XCTAssertTrue(cleared.steps.isEmpty)
+        XCTAssertNil(AgentPlan.latest(in: items + [tool("3", "TodoWrite", ["todos": []], done: true)]))
+    }
+
     func testSlashListNarrowsPrefixFirst() {
         let all = AgentCommand.builtIn("claude") + [AgentCommand("pr-review", "")]
         XCTAssertEqual(AgentCommand.matching("re", in: all).map(\.name), ["review", "resume", "pr-review"])

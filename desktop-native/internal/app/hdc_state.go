@@ -187,6 +187,13 @@ type hdcPaneSt struct {
 	queuedKept hdcKept[[]herdr.QueuedMessage]
 	queuedSeen bool
 
+	// Global collapsible todo list bar above the composer (hdc_todo.go).
+	todoOpen         bool
+	todoAll          bool
+	todoSeen         bool
+	todoDismissedSig string
+	todoKept         []herdr.TodoItem
+
 	subShown bool
 	subDlg   hdcSubDlg
 	// subAct: what each running subagent is doing now, by its tool call's

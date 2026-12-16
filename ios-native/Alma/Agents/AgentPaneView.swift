@@ -1165,8 +1165,10 @@ private struct AgentChatView: View {
     @State private var statusLine: AgentStatusLine?
     /// When the agent's own counter says this step started.
     @State private var elapsedFrom: Date?
-    /// The plan's steps, unfolded from its pill.
+    /// The global todo list's fold and dismiss state.
     @State private var planShown = ProcessInfo.processInfo.environment["ALMA_DEV_PLAN_OPEN"] == "1"
+    @State private var planAllDone = false
+    @State private var planDismissedSig = ""
     /// Stop was pressed and the agent hasn't stopped yet.
     @State private var stopping = false
     /// The bubble wrap is out, since this turn's start.
@@ -1294,6 +1296,43 @@ private struct AgentChatView: View {
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .transition(.floatUp)
         }
+        todoStrip
+    }
+
+    @ViewBuilder private var todoStrip: some View {
+        if let plan, planDismissedSig != plan.signature {
+            AgentTodoBar(plan: plan, working: showsWorking, expanded: $planShown) {
+                Haptics.selection()
+                withAnimation(Motion.settle) {
+                    planDismissedSig = plan.signature
+                    planShown = false
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.gutter)
+            .transition(.floatUp)
+        }
+    }
+
+    private func resetTodoState() {
+        planAllDone = false
+        planDismissedSig = ""
+        if ProcessInfo.processInfo.environment["ALMA_DEV_PLAN_OPEN"] != "1" {
+            planShown = false
+        }
+    }
+
+    private func syncTodoState(sig: String?) {
+        guard let plan, let sig else {
+            resetTodoState()
+            return
+        }
+        if !planDismissedSig.isEmpty && planDismissedSig != sig {
+            planDismissedSig = ""
+        }
+        if !planAllDone && plan.allDone {
+            planShown = false
+        }
+        planAllDone = plan.allDone
     }
 
     private func changeScheduledSend(_ change: @escaping @MainActor () async throws -> Void) {
@@ -1461,11 +1500,6 @@ private struct AgentChatView: View {
                         // out again on every frame.
                         .transition(promptEntrance)
                     } else if showsWorking || !subagents.isEmpty || pane.agentStatus == .blocked && !asking && !(boxShows && !HerdrChatItem.busy(model.items + model.sending)) {
-                        if planShown, let plan {
-                            AgentPlanCard(plan: plan)
-                                .padding(.horizontal, Theme.Spacing.gutter)
-                                .transition(.scale(scale: 0.9, anchor: .bottomLeading).combined(with: .opacity))
-                        }
                         if subagentsShown && !subagents.isEmpty {
                             SubagentList(subagents: subagents) { openSubagent = $0 }
                                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -1497,10 +1531,6 @@ private struct AgentChatView: View {
                             HStack(spacing: 8) {
                                 if !subagents.isEmpty {
                                     SubagentPill(count: subagents.count, expanded: $subagentsShown)
-                                        .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
-                                }
-                                if let plan, showsWorking {
-                                    AgentPlanPill(plan: plan, expanded: $planShown)
                                         .transition(.scale(scale: 0.4, anchor: .leading).combined(with: .opacity))
                                 }
                                 if showsWorking {
@@ -1552,6 +1582,8 @@ private struct AgentChatView: View {
                 .animation(Motion.settle, value: restart?.phase)
                 .animation(Motion.settle, value: subagents.isEmpty)
                 .animation(Motion.settle, value: showsWorking)
+                .animation(Motion.settle, value: plan?.signature ?? "")
+                .animation(Motion.settle, value: planDismissedSig)
                 .animation(Swarm.enter, value: swarm.snap == nil)
                 .animation(Lead.enter, value: lead.showsStrip)
                 .animation(Lead.enter, value: legion.shows)
@@ -1675,7 +1707,10 @@ private struct AgentChatView: View {
             }
         }
         .task(id: pane.agentStatus) { await readSuggestion() }
-        return wired
+        let withTodoSync = wired
+            .onChange(of: model.generation) { _, _ in resetTodoState() }
+            .onChange(of: plan?.signature) { _, sig in syncTodoState(sig: sig) }
+        return withTodoSync
         .task(id: FailureKey(status: pane.agentStatus, last: model.items.last?.id, sending: model.sending.count)) { await readFailure() }
         .onChange(of: pane.agentStatus) { answered = nil; stopping = false }
         .task(id: asking) { await readAsk() }
@@ -1943,10 +1978,10 @@ private struct AgentChatView: View {
         }
     }
 
-    /// The agent's plan while steps remain; gone once all are done.
+    /// The session's latest todo list (from server `todos`, falling back to loaded items on older servers).
     private var plan: AgentPlan? {
-        guard let plan = AgentPlan.latest(in: model.items.suffix(120)), plan.done < plan.steps.count else { return nil }
-        return plan
+        if model.hasServerTodos { return AgentPlan.fromTodos(model.todos) }
+        return AgentPlan.fromTodos(model.todos) ?? AgentPlan.latest(in: model.items)
     }
 
     /// Subagents still at work in this turn, oldest first.

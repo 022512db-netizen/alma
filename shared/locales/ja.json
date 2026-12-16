@@ -6923,6 +6923,14 @@
             "moreModelsAgent": "{{name}} でさらに選ぶ…",
             "effortSwitched": "思考レベルを {{level}} に設定しました"
         },
+        "todo": {
+            "title": "タスク",
+            "allDone": "すべてのタスクが完了しました",
+            "hide": "タスクリストを隠す",
+            "expand": "タスクリストを展開",
+            "collapse": "タスクリストを折りたたむ",
+            "progress": "{{completed}}/{{total}} タスク"
+        },
         "chat": {
             "loadEarlier": "以前のメッセージを読み込む",
             "errorId": "エラー ID: {{id}}",

@@ -2,7 +2,11 @@ package me.yetone.alma.agents
 
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The plan's pill and the edit waiting for approval, as data. Mirrors
@@ -45,6 +49,41 @@ class AgentPlanTest {
 
     @Test fun noPlanWithoutATodoTool() {
         assertNull(AgentPlan.latest(listOf(tool("1", "Bash", "command" to "ls"))))
+    }
+
+    @Test fun planReadsAgyUpdateStepsAndSkipsInFlightEmptyOrError() {
+        val errored = HerdrChatItem(
+            "e1", HerdrChatItem.Kind.Tool, null, emptyList(),
+            HerdrToolCall("ke1", "TodoWrite", null, mapOf("todos" to JsonValue.wrap(emptyList<Any>())), null, emptyList(), true, true),
+            false,
+        )
+        val items = listOf(
+            tool(
+                "1", "update_steps",
+                "steps" to listOf(
+                    mapOf("title" to "Inspect", "status" to "done"),
+                    mapOf("title" to "Implement", "status" to "in_progress", "activeForm" to "Implementing"),
+                ),
+            ),
+            tool("2", "TodoWrite", "todos" to emptyList<Any>(), done = false),
+            errored,
+        )
+        val plan = AgentPlan.latest(items)
+        assertNotNull(plan)
+        assertEquals(listOf("Inspect", "Implement"), plan?.steps?.map { it.text })
+        assertEquals(1, plan?.done)
+        assertEquals("Implementing", plan?.current?.activeForm)
+        assertFalse(plan?.allDone ?: true)
+
+        val donePlan = AgentPlan(listOf(AgentPlan.Step("Inspect", "completed"), AgentPlan.Step("Implement", "completed")))
+        assertTrue(donePlan.allDone)
+        assertNotEquals(plan?.signature, donePlan.signature)
+
+        val clearedItems = items + tool("3", "TodoWrite", "todos" to emptyList<Any>(), done = true)
+        val extracted = AgentPlan.extract(clearedItems)
+        assertNotNull(extracted)
+        assertTrue(extracted!!.isEmpty())
+        assertNull(AgentPlan.latest(clearedItems))
     }
 
     @Test fun pendingEditIsTheLastFileChange() {

@@ -7,6 +7,7 @@ import {
     HerdrImageStore,
     HerdrTranscript,
     claudeConfigDirOf,
+    extractTodosFromItems,
     findClaudeSubagent,
     findPiSubagent,
     findClaudeTranscript,
@@ -1054,6 +1055,83 @@ describe('agy readSince ceiling', () => {
             expect(before).toEqual({ items: [], start: st.size, end: st.size });
             expect(tr.agyIndexed({ count: 1, at: st.mtimeMs + 10_000 })).toBe(true);
             expect(tr.readSince(st.size, 2000)).toBeNull();
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('latestTodos and extractTodosFromItems', () => {
+    it('finds Claude TodoWrite beyond the latest page and ignores sidechain updates', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-todos-claude-'));
+        const file = path.join(root, 'claude.jsonl');
+        const pad = 'x'.repeat(1600);
+        const lines = [
+            JSON.stringify({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'TodoWrite', input: { todos: [{ content: 'Old', status: 'pending' }] } }] } }),
+            JSON.stringify({
+                type: 'assistant',
+                uuid: 'a2',
+                message: {
+                    role: 'assistant',
+                    content: [{ type: 'tool_use', id: 't2', name: 'TodoWrite', input: { todos: [{ content: 'Step 1', status: 'completed' }, { content: 'Step 2', status: 'in_progress', activeForm: 'Working on step 2' }] } }],
+                },
+            }),
+            JSON.stringify({ type: 'assistant', isSidechain: true, uuid: 's1', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'ts1', name: 'TodoWrite', input: { todos: [{ content: 'Subagent', status: 'in_progress' }] } }] } }),
+            ...Array.from({ length: 80 }, (_, i) => JSON.stringify({ type: 'assistant', uuid: `p${i}`, message: { role: 'assistant', content: [{ type: 'text', text: pad }] } })),
+        ];
+        fs.writeFileSync(file, lines.join('\n') + '\n');
+        try {
+            const tr = new HerdrTranscript(file, null, false, 'claude');
+            const page = tr.readBefore(-1, 5);
+            expect(page.start).toBeGreaterThan(0);
+            expect(extractTodosFromItems(page.items)).toBeNull();
+            expect(tr.latestTodos()).toEqual([
+                { content: 'Step 1', status: 'completed' },
+                { content: 'Step 2', status: 'in_progress', activeForm: 'Working on step 2' },
+            ]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('supports Codex update_plan, Agy update_steps with rewind, and skips in-flight empty calls', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-todos-multi-'));
+        try {
+            const codexFile = path.join(root, 'codex.jsonl');
+            fs.writeFileSync(
+                codexFile,
+                JSON.stringify({
+                    timestamp: '2026-10-29T00:00:17Z',
+                    type: 'response_item',
+                    payload: { type: 'function_call', id: 'f1', name: 'update_plan', arguments: JSON.stringify({ plan: [{ step: 'Inspect', status: 'completed' }, { step: 'Build', status: 'in_progress' }] }), call_id: 'c1' },
+                }) + '\n',
+            );
+            expect(new HerdrTranscript(codexFile, null, false, 'codex').latestTodos()).toEqual([
+                { content: 'Inspect', status: 'completed' },
+                { content: 'Build', status: 'in_progress' },
+            ]);
+
+            const agyFile = path.join(root, 'agy.jsonl');
+            fs.writeFileSync(
+                agyFile,
+                [
+                    JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-01T00:00:00Z', content: 'hi' }),
+                    JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-01T00:00:01Z', tool_calls: [{ name: 'update_steps', args: { steps: [{ title: 'Plan', status: 'done' }, { title: 'Ship', status: 'in_progress' }] } }] }),
+                    JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-12-01T00:00:02Z', tool_calls: [{ name: 'update_steps', args: { steps: [{ title: 'Abandoned', status: 'pending' }] } }] }),
+                    JSON.stringify({ step_index: 2, type: 'USER_INPUT', created_at: '2026-12-01T00:00:03Z', content: 'rewind' }),
+                ].join('\n') + '\n',
+            );
+            expect(new HerdrTranscript(agyFile, null, false, 'agy').latestTodos()).toEqual([
+                { content: 'Plan', status: 'completed' },
+                { content: 'Ship', status: 'in_progress' },
+            ]);
+
+            expect(
+                extractTodosFromItems([
+                    { id: '1', kind: 'tool', tool: { id: 'c1', name: 'TodoWrite', input: { todos: [{ content: 'Keep', status: 'in_progress' }] }, done: true } },
+                    { id: '2', kind: 'tool', tool: { id: 'c2', name: 'TodoWrite', input: { todos: [] }, done: false } },
+                ]),
+            ).toEqual([{ content: 'Keep', status: 'in_progress' }]);
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
         }

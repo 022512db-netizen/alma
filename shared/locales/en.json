@@ -6986,6 +6986,14 @@
             "moreModelsAgent": "More in {{name}}…",
             "effortSwitched": "Thinking effort set to {{level}}"
         },
+        "todo": {
+            "title": "Tasks",
+            "allDone": "All tasks completed",
+            "hide": "Hide task list",
+            "expand": "Expand task list",
+            "collapse": "Collapse task list",
+            "progress": "{{completed}}/{{total}} tasks"
+        },
         "chat": {
             "loadEarlier": "Load earlier messages",
             "errorId": "Error ID: {{id}}",

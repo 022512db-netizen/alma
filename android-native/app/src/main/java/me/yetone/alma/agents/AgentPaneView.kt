@@ -816,9 +816,12 @@ private fun AgentChatView(
         composerFocus += 1
         onFileQuote(null)
     }
-    /** The plan's steps, unfolded from its pill. Open for a headless run:
+    /** The global todo list's fold and dismiss state. Open for a headless run:
      *  ALMA_DEV_PLAN_OPEN=1. */
-    var planShown by remember { mutableStateOf(me.yetone.alma.support.DevFlags.env("ALMA_DEV_PLAN_OPEN") == "1") }
+    val devPlanOpen = me.yetone.alma.support.DevFlags.env("ALMA_DEV_PLAN_OPEN") == "1"
+    var planShown by remember(pane.id) { mutableStateOf(devPlanOpen) }
+    var planAllDone by remember(pane.id) { mutableStateOf(false) }
+    var planDismissedSig by remember(pane.id) { mutableStateOf("") }
     /** Stop was pressed and the agent hasn't stopped yet. */
     var stopping by remember { mutableStateOf(false) }
     // The games are out, since this turn's start; the working bar has been
@@ -1045,8 +1048,34 @@ private fun AgentChatView(
      *  running spinner it hasn't caught up with. */
     val showsWorking = pane.agentStatus == AgentStatus.Working || statusLine?.live == true
     LaunchedEffect(showsWorking) { if (!showsWorking) { bubblesOpened = false; bubbleTip = false } }
-    /** The agent's plan while steps remain; gone once all are done. */
-    val plan = AgentPlan.latest(model.items.takeLast(120))?.takeIf { it.done < it.steps.size }
+    /** The session's latest todo list (from server `todos`, falling back to loaded items on older servers). */
+    val plan = if (model.hasServerTodos) {
+        AgentPlan.fromTodos(model.todos)
+    } else {
+        AgentPlan.fromTodos(model.todos) ?: AgentPlan.latest(model.items)
+    }
+    LaunchedEffect(model.generation) {
+        planAllDone = false
+        planDismissedSig = ""
+        if (!devPlanOpen) planShown = false
+    }
+    LaunchedEffect(plan?.signature) {
+        val current = plan
+        val sig = current?.signature
+        if (current == null || sig == null) {
+            planAllDone = false
+            planDismissedSig = ""
+            if (!devPlanOpen) planShown = false
+            return@LaunchedEffect
+        }
+        if (planDismissedSig.isNotEmpty() && planDismissedSig != sig) {
+            planDismissedSig = ""
+        }
+        if (!planAllDone && current.allDone) {
+            planShown = false
+        }
+        planAllDone = current.allDone
+    }
     /** The agent's own counter when its spinner shows one: a message that is
      *  still being compacted isn't in the transcript yet, and the last one
      *  there started an earlier turn. */
@@ -1198,6 +1227,27 @@ private fun AgentChatView(
             AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
                 AgentQueuedStack(model.queued)
             }
+            var lastTodoPlan by remember(pane.id) { mutableStateOf(plan) }
+            if (plan != null) lastTodoPlan = plan
+            AnimatedVisibility(
+                !keyboardCrowds && plan != null && planDismissedSig != plan.signature,
+                enter = floatUpEnter(),
+                exit = floatUpExit(),
+            ) {
+                lastTodoPlan?.let { currentPlan ->
+                    AgentTodoBar(
+                        plan = currentPlan,
+                        working = showsWorking,
+                        expanded = planShown,
+                        onToggle = { planShown = !planShown },
+                        onDismiss = {
+                            planDismissedSig = currentPlan.signature
+                            planShown = false
+                        },
+                        modifier = Modifier.padding(horizontal = Theme.Spacing.gutter),
+                    )
+                }
+            }
             // The last restart shown, so its bar can leave as it was.
             var lastRestart by remember { mutableStateOf(restart) }
             if (showsRestart) lastRestart = restart
@@ -1234,18 +1284,6 @@ private fun AgentChatView(
             }
             AnimatedVisibility(showsTray, enter = floatUpEnter(), exit = floatUpExit()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // The last plan shown, so its card can leave as it was.
-                    var lastPlan by remember { mutableStateOf(plan) }
-                    if (plan != null) lastPlan = plan
-                    AnimatedVisibility(
-                        planShown && plan != null,
-                        enter = scaleIn(Motion.settle(), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(Motion.snappy()),
-                        exit = scaleOut(Motion.snappy(), targetScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(Motion.snappy()),
-                    ) {
-                        Box(Modifier.padding(horizontal = Theme.Spacing.gutter)) {
-                            lastPlan?.let { AgentPlanCard(it) }
-                        }
-                    }
                     AnimatedVisibility(
                         subagentsShown && subagents.isNotEmpty(),
                         enter = scaleIn(Motion.settle(), initialScale = 0.2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(Motion.snappy()),
@@ -1282,15 +1320,6 @@ private fun AgentChatView(
                             exit = scaleOut(Motion.snappy(), targetScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeOut(Motion.snappy()),
                         ) {
                             SubagentPill(subagents.size, subagentsShown) { subagentsShown = !subagentsShown }
-                        }
-                        var pillPlan by remember { mutableStateOf(plan) }
-                        if (plan != null) pillPlan = plan
-                        AnimatedVisibility(
-                            plan != null && showsWorking,
-                            enter = scaleIn(Motion.snappy(), initialScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeIn(Motion.snappy()),
-                            exit = scaleOut(Motion.snappy(), targetScale = 0.4f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)) + fadeOut(Motion.snappy()),
-                        ) {
-                            pillPlan?.let { AgentPlanPill(it, planShown) { planShown = !planShown } }
                         }
                         if (showsWorking) {
                             val density = androidx.compose.ui.platform.LocalDensity.current

@@ -66,6 +66,13 @@ export interface HerdrQueuedMessage {
     text: string;
 }
 
+/** One task in the session's current todo list. */
+export interface HerdrTodoItem {
+    content: string;
+    status: 'pending' | 'in_progress' | 'completed';
+    activeForm?: string;
+}
+
 interface ContentBlock {
     type?: string;
     text?: string;
@@ -87,6 +94,8 @@ const NEWLINE = 0x0a;
 const QUEUE_TAIL = 512 * 1024;
 /** How much of the file's end `agentSettings` reads: a few turns hold the latest reply. */
 const SETTINGS_TAIL = 2 * MB;
+/** How much of the file's end `latestTodos` scans backwards. */
+const TODOS_TAIL = 8 * MB;
 /** The most of a pi or Codex file's first line `agentSettings` reads for the folder. */
 const HEAD_LINE_MAX = 256 * 1024;
 
@@ -323,6 +332,82 @@ export class HerdrTranscript {
         // Neither records the branch as it is now: the folder's checkout says.
         if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
         return out;
+    }
+
+    /**
+     * Most recent todo list written by the agent across Claude Code, Codex,
+     * pi/omp, OpenCode, Grok, and Agy, scanning backwards from the file's end.
+     */
+    latestTodos(tail = TODOS_TAIL): HerdrTodoItem[] {
+        const fd = fs.openSync(this.path, 'r');
+        let buf: Buffer;
+        let base = 0;
+        try {
+            const size = fs.fstatSync(fd).size;
+            let start = Math.max(0, size - tail);
+            buf = readAt(fd, start, size - start);
+            if (start > 0) {
+                const i = buf.indexOf(NEWLINE);
+                if (i < 0) {
+                    buf = Buffer.alloc(0);
+                    start = size;
+                } else {
+                    buf = buf.subarray(i + 1);
+                    start += i + 1;
+                }
+            }
+            base = start;
+        } finally {
+            fs.closeSync(fd);
+        }
+        switch (this.format) {
+            case 'codex':
+                return latestCodexTodos(buf);
+            case 'pi':
+                return latestPiTodos(buf);
+            case 'agy':
+                return this.latestAgyTodos(buf, base);
+            default:
+                return latestClaudeTodos(buf, this.sidechain);
+        }
+    }
+
+    private latestAgyTodos(buf: Buffer, base: number): HerdrTodoItem[] {
+        const steps: { at: number; end: number; step: number }[] = [];
+        for (let pos = 0; pos < buf.length;) {
+            let end = buf.indexOf(NEWLINE, pos);
+            if (end < 0) end = buf.length;
+            steps.push({ at: pos, end, step: agyStepOf(buf.subarray(pos, end)) });
+            pos = end + 1;
+        }
+        const cut = base >= 0 ? this.agyCut(base) : undefined;
+        let floor = Infinity;
+        for (let i = steps.length - 1; i >= 0; i--) {
+            const s = steps[i];
+            const kept = s.step >= 0 && s.step < floor && (!cut || !cut(s.at, s.step));
+            if (s.step >= 0) floor = Math.min(floor, s.step);
+            if (!kept) continue;
+            const raw = buf.subarray(s.at, s.end);
+            if (!hasTodoHint(raw)) continue;
+            let e: AgyStep;
+            try {
+                e = JSON.parse(raw.toString('utf8')) as AgyStep;
+            } catch {
+                continue;
+            }
+            if (!e || typeof e !== 'object') continue;
+            if (agyTruncated(e)) e = agyFullStep(this.path, e) ?? e;
+            if (e.type !== 'PLANNER_RESPONSE') continue;
+            const calls = Array.isArray(e.tool_calls) ? e.tool_calls : [];
+            for (let j = calls.length - 1; j >= 0; j--) {
+                const c = calls[j];
+                if (!c || typeof c !== 'object') continue;
+                const mapped = agyTool(c.name ?? '', c.args ?? {});
+                const todos = extractTodosFromToolInput(mapped.name, mapped.input, true);
+                if (todos !== null) return todos;
+            }
+        }
+        return [];
     }
 
     /**
@@ -4121,4 +4206,234 @@ export function settleBackgroundSubagents(sessionFile: string, items: Iterable<H
         }
     }
     return settled;
+}
+
+function normalizeTodoStatus(raw: unknown): HerdrTodoItem['status'] {
+    const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (s === 'completed' || s === 'done') return 'completed';
+    if (s === 'in_progress' || s === 'in-progress') return 'in_progress';
+    return 'pending';
+}
+
+function todoText(v: unknown): string {
+    return typeof v === 'string' ? v.trim() : '';
+}
+
+function parseTodoArray(arr: unknown[], primaryKey: 'content' | 'step' | 'title'): HerdrTodoItem[] {
+    const out: HerdrTodoItem[] = [];
+    for (const raw of arr) {
+        if (!raw || typeof raw !== 'object') continue;
+        const o = raw as Record<string, unknown>;
+        const content =
+            todoText(o[primaryKey]) ||
+            (primaryKey !== 'content' ? todoText(o.content) : '') ||
+            (primaryKey !== 'step' ? todoText(o.step) : '') ||
+            (primaryKey !== 'title' ? todoText(o.title) : '');
+        if (!content) continue;
+        const item: HerdrTodoItem = { content, status: normalizeTodoStatus(o.status) };
+        const activeForm = todoText(o.activeForm);
+        if (activeForm) item.activeForm = activeForm;
+        out.push(item);
+    }
+    return out;
+}
+
+function parsePiPhases(phases: unknown[]): HerdrTodoItem[] {
+    const out: HerdrTodoItem[] = [];
+    for (const ph of phases) {
+        const tasks = (ph as { tasks?: unknown } | null)?.tasks;
+        if (!Array.isArray(tasks)) continue;
+        out.push(...parseTodoArray(tasks, 'content'));
+    }
+    return out;
+}
+
+function extractTodosFromToolInput(name: string, input: Record<string, unknown> | undefined, done: boolean): HerdrTodoItem[] | null {
+    if (!input || typeof input !== 'object') return null;
+    switch (name) {
+        case 'TodoWrite':
+        case 'todo_write':
+        case 'todowrite': {
+            if (!Array.isArray(input.todos)) return null;
+            const out = parseTodoArray(input.todos, 'content');
+            if (out.length === 0 && !done) return null;
+            return out;
+        }
+        case 'update_plan': {
+            if (!Array.isArray(input.plan)) return null;
+            const out = parseTodoArray(input.plan, 'step');
+            if (out.length === 0 && !done) return null;
+            return out;
+        }
+        case 'update_steps': {
+            if (!Array.isArray(input.steps)) return null;
+            const out = parseTodoArray(input.steps, 'title');
+            if (out.length === 0 && !done) return null;
+            return out;
+        }
+        default:
+            return null;
+    }
+}
+
+/** Latest todo list in parsed chat items, or null if none carry a todo update. */
+export function extractTodosFromItems(items: HerdrChatItem[]): HerdrTodoItem[] | null {
+    for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (!it || it.kind !== 'tool' || !it.tool || it.tool.is_error) continue;
+        const todos = extractTodosFromToolInput(it.tool.name, it.tool.input, it.tool.done);
+        if (todos !== null) return todos;
+    }
+    return null;
+}
+
+function forEachReverseLine(buf: Buffer, fn: (line: Buffer) => boolean): void {
+    let end = buf.length;
+    while (end > 0) {
+        const nl = buf.lastIndexOf(NEWLINE, end - 1);
+        const line = nl < 0 ? buf.subarray(0, end) : buf.subarray(nl + 1, end);
+        end = nl < 0 ? 0 : nl;
+        if (line.length === 0) continue;
+        if (fn(line)) return;
+    }
+}
+
+function hasTodoHint(line: Buffer): boolean {
+    return (
+        line.includes('TodoWrite') ||
+        line.includes('todo_write') ||
+        line.includes('todowrite') ||
+        line.includes('update_plan') ||
+        line.includes('update_steps')
+    );
+}
+
+function latestClaudeTodos(buf: Buffer, sidechain: boolean): HerdrTodoItem[] {
+    let found: HerdrTodoItem[] | null = null;
+    forEachReverseLine(buf, line => {
+        if (!hasTodoHint(line)) return false;
+        let e: Record<string, unknown>;
+        try {
+            e = JSON.parse(line.toString('utf8')) as Record<string, unknown>;
+        } catch {
+            return false;
+        }
+        if (!e || typeof e !== 'object') return false;
+        if (!sidechain && e.isSidechain === true) return false;
+        if (e.type !== 'assistant') return false;
+        const content = (e.message as { content?: unknown } | undefined)?.content;
+        if (!Array.isArray(content)) return false;
+        for (let i = content.length - 1; i >= 0; i--) {
+            const b = content[i] as ContentBlock | null;
+            if (!b || b.type !== 'tool_use' || typeof b.name !== 'string') continue;
+            const todos = extractTodosFromToolInput(b.name, b.input, true);
+            if (todos !== null) {
+                found = todos;
+                return true;
+            }
+        }
+        return false;
+    });
+    return found ?? [];
+}
+
+function latestCodexTodos(buf: Buffer): HerdrTodoItem[] {
+    let found: HerdrTodoItem[] | null = null;
+    forEachReverseLine(buf, line => {
+        if (!hasTodoHint(line)) return false;
+        let e: Record<string, unknown>;
+        try {
+            e = JSON.parse(line.toString('utf8')) as Record<string, unknown>;
+        } catch {
+            return false;
+        }
+        if (!e || typeof e !== 'object' || e.type !== 'response_item') return false;
+        const p = e.payload as { type?: unknown; name?: unknown; arguments?: unknown } | undefined;
+        if (!p || p.type !== 'function_call' || typeof p.name !== 'string') return false;
+        let args: Record<string, unknown> | undefined;
+        if (typeof p.arguments === 'string') {
+            try {
+                const parsed = JSON.parse(p.arguments);
+                if (parsed && typeof parsed === 'object') args = parsed as Record<string, unknown>;
+            } catch {
+                return false;
+            }
+        } else if (p.arguments && typeof p.arguments === 'object') {
+            args = p.arguments as Record<string, unknown>;
+        }
+        const todos = extractTodosFromToolInput(p.name, args, true);
+        if (todos !== null) {
+            found = todos;
+            return true;
+        }
+        return false;
+    });
+    return found ?? [];
+}
+
+function latestPiTodos(buf: Buffer): HerdrTodoItem[] {
+    let found: HerdrTodoItem[] | null = null;
+    forEachReverseLine(buf, line => {
+        if (!hasTodoHint(line) && !line.includes('"phases"') && !line.includes('"todo"')) return false;
+        let e: Record<string, unknown>;
+        try {
+            e = JSON.parse(line.toString('utf8')) as Record<string, unknown>;
+        } catch {
+            return false;
+        }
+        if (!e || typeof e !== 'object' || e.type !== 'message') return false;
+        const msg = e.message as Record<string, unknown> | undefined;
+        if (!msg || typeof msg !== 'object') return false;
+        if (msg.role === 'toolResult') {
+            if (msg.isError === true) return false;
+            if (msg.toolName === 'todo' || msg.toolName === 'TodoWrite') {
+                const phases = (msg.details as { phases?: unknown } | undefined)?.phases;
+                if (Array.isArray(phases)) {
+                    found = parsePiPhases(phases);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (msg.role !== 'assistant') return false;
+        const content = msg.content;
+        if (!Array.isArray(content)) return false;
+        for (let i = content.length - 1; i >= 0; i--) {
+            const b = content[i] as { type?: unknown; name?: unknown; arguments?: unknown } | null;
+            if (!b || b.type !== 'toolCall' || typeof b.name !== 'string') continue;
+            const args = b.arguments && typeof b.arguments === 'object' ? (b.arguments as Record<string, unknown>) : undefined;
+            const todos = extractTodosFromToolInput(b.name, args, true);
+            if (todos !== null) {
+                found = todos;
+                return true;
+            }
+            if (b.name === 'todo' && args) {
+                const out: HerdrTodoItem[] = [];
+                let hasList = false;
+                if (Array.isArray(args.items)) {
+                    hasList = true;
+                    for (const x of args.items) {
+                        const s = todoText(x);
+                        if (s) out.push({ content: s, status: 'pending' });
+                    }
+                }
+                if (Array.isArray(args.list)) {
+                    hasList = true;
+                    for (const ph of args.list as { items?: unknown }[]) {
+                        if (!Array.isArray(ph?.items)) continue;
+                        for (const x of ph.items) {
+                            const s = todoText(x);
+                            if (s) out.push({ content: s, status: 'pending' });
+                        }
+                    }
+                }
+                if (hasList) {
+                    found = out;
+                    return true;
+                }
+            }
+        }
+        return false;
+    });
+    return found ?? [];
 }

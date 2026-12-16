@@ -153,6 +153,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		ps.following, ps.wheelLeft = true, false
 		ps.unseenBelow = 0
 		ps.queuedSeen = false
+		ps.todoOpen, ps.todoAll, ps.todoSeen = false, false, false
+		ps.todoDismissedSig = ""
+		ps.todoKept = nil
 		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0
 		ps.winFirst, ps.winTop, ps.winLast = "", false, ""
 		ps.olderKeep, ps.olderKeepID, ps.olderShiftFrame = false, "", 0
@@ -579,6 +582,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			if !a.lgSquadBar(c, p, leadSelRef(sel), 6.5) { // lg_battle.go
 				a.leadStrip(c, p, leadSelRef(sel), 6.5) // lead_ui.go
 			}
+			a.hdcTodoBar(c, p, ps, st.Todos, showsWorking)
 			a.hdcBarArea(c, p, s, ps, restart, bar, subagents, showsWorking, activity, turnStart, showScreen)
 			a.hdcComposer(c, p, s, ps, st)
 			a.hdcRewindDialog(c, p, s) // hdc_rewind.go

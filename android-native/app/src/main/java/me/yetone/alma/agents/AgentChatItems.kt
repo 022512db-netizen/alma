@@ -1379,7 +1379,7 @@ private fun toolIcon(name: String): String = when (name) {
     "Grep", "Glob" -> "magnifyingglass"
     "WebFetch", "WebSearch" -> "globe"
     "Task", "Agent" -> "person.2"
-    "TodoWrite" -> "checklist"
+    "TodoWrite", "todo_write", "todowrite", "update_plan", "update_steps" -> "checklist"
     else -> if (name.startsWith("mcp__")) "puzzlepiece.extension" else "wrench.and.screwdriver"
 }
 
@@ -1405,7 +1405,9 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
                 }
                 CodeBlockView("```$ext\n$content\n```")
             }
-            "TodoWrite" -> TodoList(tool.input["todos"]?.array ?: emptyList())
+            "TodoWrite", "todo_write", "todowrite" -> TodoList(AgentPlan.parse(tool.input["todos"], "content") ?: emptyList())
+            "update_plan" -> TodoList(AgentPlan.parse(tool.input["plan"], "step") ?: emptyList())
+            "update_steps" -> TodoList(AgentPlan.parse(tool.input["steps"], "title") ?: emptyList())
             "eval" -> {
                 val code = tool.string("code")
                 if (!code.isNullOrEmpty()) {
@@ -1425,7 +1427,8 @@ private fun ToolDetail(tool: HerdrToolCall, modifier: Modifier = Modifier) {
             SelectionContainer { T(path, IosFont.caption.monospaced, Theme.Text.secondary) }
         }
         val result = tool.result
-        if (!result.isNullOrEmpty() && tool.name != "TodoWrite") {
+        val isTodoTool = tool.name == "TodoWrite" || tool.name == "todo_write" || tool.name == "todowrite" || tool.name == "update_plan" || tool.name == "update_steps"
+        if (!result.isNullOrEmpty() && (!isTodoTool || tool.isError)) {
             Box(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 SelectionContainer {
                     val linked = remember(result) { me.yetone.alma.markdown.CodeUrl.linked(result) }
@@ -1480,24 +1483,25 @@ private object EditDiffLines {
 }
 
 @Composable
-private fun TodoList(todos: List<JsonValue>) {
+private fun TodoList(steps: List<AgentPlan.Step>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        todos.forEach { todo ->
-            val status = todo["status"]?.string ?: ""
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        steps.forEach { step ->
+            val completed = step.status == "completed"
+            val active = step.status == "in_progress"
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sym(
-                    when (status) {
-                        "completed" -> "checkmark.circle.fill"
-                        "in_progress" -> "circle.dotted.circle"
+                    when {
+                        completed -> "checkmark.circle.fill"
+                        active -> "circle.dotted.circle"
                         else -> "circle"
                     },
                     IosFont.body,
-                    if (status == "in_progress") Theme.Text.primary else Theme.Text.secondary,
+                    if (completed) AgentStatus.Done.color else if (active) Theme.Text.primary else Theme.Text.secondary,
                 )
                 T(
-                    todo["content"]?.string ?: "",
-                    IosFont.footnote.copy(textDecoration = if (status == "completed") TextDecoration.LineThrough else null),
-                    if (status == "completed") Theme.Text.secondary else Theme.Text.primary,
+                    step.text,
+                    IosFont.footnote.copy(textDecoration = if (completed) TextDecoration.LineThrough else null),
+                    if (completed) Theme.Text.secondary else Theme.Text.primary,
                 )
             }
         }
@@ -1510,29 +1514,60 @@ internal object PendingEdit {
         pending.lastOrNull { it.name in setOf("Edit", "MultiEdit", "Write") }
 }
 
-/** The agent's plan as it last wrote it: Claude Code's TodoWrite, Codex's
- *  update_plan. */
+/** The agent's plan/todo list as it last wrote it across Claude Code (`TodoWrite`),
+ *  Codex (`update_plan`), Agy (`update_steps`), OpenCode (`todowrite`), Grok (`todo_write`),
+ *  and omp (`todo` -> `TodoWrite`). */
 data class AgentPlan(val steps: List<Step>) {
-    data class Step(val text: String, val status: String)
+    data class Step(val text: String, val status: String, val activeForm: String? = null)
 
     val done: Int get() = steps.count { it.status == "completed" }
     val current: Step? get() = steps.firstOrNull { it.status == "in_progress" }
+    val nextStep: Step? get() = current ?: steps.firstOrNull { it.status != "completed" }
+    val allDone: Boolean get() = steps.isNotEmpty() && done == steps.size
+    val signature: String
+        get() = steps.joinToString("\u001F") { "${it.status}\u001E${it.text}\u001E${it.activeForm.orEmpty()}" }
 
     companion object {
-        fun latest(items: List<HerdrChatItem>): AgentPlan? {
+        fun normalizeStatus(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            "completed", "done" -> "completed"
+            "in_progress", "in-progress" -> "in_progress"
+            else -> "pending"
+        }
+
+        fun parse(json: JsonValue?, primaryKey: String = "content"): List<Step>? {
+            val arr = json?.array ?: return null
+            val out = ArrayList<Step>(arr.size)
+            for (raw in arr) {
+                fun str(k: String): String = raw[k]?.string?.trim().orEmpty()
+                val text = str(primaryKey).ifEmpty {
+                    str("content").ifEmpty { str("step").ifEmpty { str("title") } }
+                }
+                if (text.isEmpty()) continue
+                val af = str("activeForm").takeIf { it.isNotEmpty() }
+                out.add(Step(text = text, status = normalizeStatus(raw["status"]?.string), activeForm = af))
+            }
+            return out
+        }
+
+        fun fromTodos(steps: List<Step>): AgentPlan? = if (steps.isEmpty()) null else AgentPlan(steps)
+
+        fun extract(items: List<HerdrChatItem>): List<Step>? {
             for (item in items.asReversed()) {
                 val tool = item.tool ?: continue
-                if (tool.name == "TodoWrite") {
-                    val todos = tool.input["todos"]?.array ?: continue
-                    return AgentPlan(todos.map { Step(it["content"]?.string ?: "", it["status"]?.string ?: "") })
-                }
-                if (tool.name == "update_plan") {
-                    val plan = tool.input["plan"]?.array ?: continue
-                    return AgentPlan(plan.map { Step(it["step"]?.string ?: "", it["status"]?.string ?: "") })
-                }
+                if (tool.isError) continue
+                val parsed = when (tool.name) {
+                    "TodoWrite", "todo_write", "todowrite" -> parse(tool.input["todos"], "content")
+                    "update_plan" -> parse(tool.input["plan"], "step")
+                    "update_steps" -> parse(tool.input["steps"], "title")
+                    else -> null
+                } ?: continue
+                if (parsed.isEmpty() && !tool.done) continue
+                return parsed
             }
             return null
         }
+
+        fun latest(items: List<HerdrChatItem>): AgentPlan? = extract(items)?.let(::fromTodos)
     }
 }
 
@@ -1557,30 +1592,144 @@ fun AgentPlanPill(plan: AgentPlan, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** The plan's steps, unfolded from its pill. */
 @Composable
-fun AgentPlanCard(plan: AgentPlan) {
+private fun AgentPlanStepsList(plan: AgentPlan, working: Boolean, maxHeightDp: Int, modifier: Modifier = Modifier) {
     Column(
-        Modifier.fillMaxWidth().floatingChrome(RoundedCornerShape(22.dp)).padding(14.dp),
+        modifier.fillMaxWidth().heightIn(max = maxHeightDp.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         plan.steps.forEach { step ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val completed = step.status == "completed"
                 val now = step.status == "in_progress"
-                Sym(
-                    if (completed) "checkmark.circle.fill" else if (now) "circle.dotted.circle" else "circle",
-                    IosFont.footnote,
-                    if (completed) AgentStatus.Done.color else if (now) Theme.Text.primary else Theme.Text.tertiary,
-                )
+                val label = if (now && working && !step.activeForm.isNullOrEmpty()) step.activeForm else step.text
+                if (now && working) {
+                    Box(Modifier.padding(top = 2.dp).size(14.dp), contentAlignment = Alignment.Center) {
+                        Spinner(SpinnerSize.mini, Theme.Text.primary)
+                    }
+                } else {
+                    Sym(
+                        if (completed) "checkmark.circle.fill" else if (now) "circle.dotted.circle" else "circle",
+                        IosFont.footnote,
+                        if (completed) AgentStatus.Done.color else if (now) Theme.Text.primary else Theme.Text.tertiary,
+                    )
+                }
                 T(
-                    step.text,
-                    if (now) IosFont.footnote.semibold else IosFont.footnote,
+                    label,
+                    (if (now) IosFont.footnote.semibold else IosFont.footnote).copy(
+                        textDecoration = if (completed) TextDecoration.LineThrough else null,
+                    ),
                     if (completed) Theme.Text.secondary else Theme.Text.primary,
                     Modifier.weight(1f),
                     align = TextAlign.Start,
                 )
             }
+        }
+    }
+}
+
+/** The plan's steps, unfolded from its pill. */
+@Composable
+fun AgentPlanCard(plan: AgentPlan, working: Boolean = false) {
+    Box(Modifier.fillMaxWidth().floatingChrome(RoundedCornerShape(22.dp)).padding(14.dp)) {
+        AgentPlanStepsList(plan, working = working, maxHeightDp = 240)
+    }
+}
+
+/** Global collapsible todo bar pinned in the Herdr chat bottom band. */
+@Composable
+fun AgentTodoBar(
+    plan: AgentPlan,
+    working: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val headerText = when {
+        plan.allDone -> me.yetone.alma.support.L10n.tr("All tasks completed")
+        expanded -> me.yetone.alma.support.L10n.tr("Tasks")
+        working && plan.current != null && !plan.current!!.activeForm.isNullOrEmpty() -> plan.current!!.activeForm!!
+        else -> plan.nextStep?.text ?: me.yetone.alma.support.L10n.tr("Tasks")
+    }
+    val toggleLabel = me.yetone.alma.support.L10n.tr("Tasks, ${plan.done} of ${plan.steps.size} done")
+    val hideLabel = me.yetone.alma.support.L10n.tr("Hide task list")
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, Motion.snappy(), label = "todo-chevron")
+    Column(
+        modifier
+            .fillMaxWidth()
+            .floatingChrome(RoundedCornerShape(18.dp))
+            .animateContentSize(Motion.settleSize),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        Haptics.selection()
+                        onToggle()
+                    }
+                    .semantics { contentDescription = toggleLabel },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when {
+                    plan.allDone -> Sym("checkmark.circle.fill", IosFont.footnote.semibold, AgentStatus.Done.color)
+                    !expanded && working && plan.current != null -> Spinner(SpinnerSize.mini, Theme.Text.primary)
+                    else -> Sym("checklist", IosFont.footnote.semibold, Theme.Text.secondary)
+                }
+                T(
+                    headerText,
+                    if (plan.allDone) IosFont.footnote else IosFont.footnote.medium,
+                    if (plan.allDone) Theme.Text.secondary else Theme.Text.primary,
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    align = TextAlign.Start,
+                )
+                Box(
+                    Modifier
+                        .background(
+                            if (plan.allDone) AgentStatus.Done.color.copy(alpha = 0.14f) else Theme.Text.secondary.copy(alpha = 0.12f),
+                            CircleShape,
+                        )
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    T(
+                        "${plan.done}/${plan.steps.size}",
+                        IosFont.caption.semibold.copy(fontFeatureSettings = "tnum"),
+                        if (plan.allDone) AgentStatus.Done.color else Theme.Text.secondary,
+                        maxLines = 1,
+                    )
+                }
+                Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.rotate(angle))
+            }
+            Box(
+                Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(remember { MutableInteractionSource() }, null) {
+                        Haptics.selection()
+                        onDismiss()
+                    }
+                    .semantics { contentDescription = hideLabel },
+                contentAlignment = Alignment.Center,
+            ) {
+                Sym("xmark", IosFont.caption2.semibold, Theme.Text.tertiary)
+            }
+        }
+        if (expanded) {
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(Sys.separator.copy(alpha = 0.5f)))
+            AgentPlanStepsList(
+                plan = plan,
+                working = working,
+                maxHeightDp = 220,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
         }
     }
 }

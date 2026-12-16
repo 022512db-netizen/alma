@@ -7023,6 +7023,14 @@
             "moreModelsAgent": "Больше в {{name}}…",
             "effortSwitched": "Уровень размышления: {{level}}"
         },
+        "todo": {
+            "title": "Задачи",
+            "allDone": "Все задачи выполнены",
+            "hide": "Скрыть список задач",
+            "expand": "Развернуть список задач",
+            "collapse": "Свернуть список задач",
+            "progress": "{{completed}}/{{total}} задач"
+        },
         "chat": {
             "loadEarlier": "Загрузить более ранние сообщения",
             "errorId": "ID ошибки: {{id}}",

@@ -74,6 +74,13 @@ type QueuedMessage struct {
 	Text string
 }
 
+// TodoItem is one task in a pane's current todo list.
+type TodoItem struct {
+	Content    string
+	Status     string // "pending" | "in_progress" | "completed"
+	ActiveForm string
+}
+
 // ChatPage is HerdrChatPage.
 type ChatPage struct {
 	Items      []ChatItem
@@ -202,6 +209,124 @@ func ParseQueued(v any) []QueuedMessage {
 		}
 	}
 	return out
+}
+
+func normalizeTodoStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "completed", "done":
+		return "completed"
+	case "in_progress", "in-progress":
+		return "in_progress"
+	default:
+		return "pending"
+	}
+}
+
+func parseTodoList(v any, primaryKey string) ([]TodoItem, bool) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]TodoItem, 0, len(list))
+	for _, raw := range list {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		str := func(k string) string {
+			s, _ := chatJstr(m[k])
+			return strings.TrimSpace(s)
+		}
+		content := str(primaryKey)
+		if content == "" && primaryKey != "content" {
+			content = str("content")
+		}
+		if content == "" && primaryKey != "step" {
+			content = str("step")
+		}
+		if content == "" && primaryKey != "title" {
+			content = str("title")
+		}
+		if content == "" {
+			continue
+		}
+		out = append(out, TodoItem{
+			Content:    content,
+			Status:     normalizeTodoStatus(str("status")),
+			ActiveForm: str("activeForm"),
+		})
+	}
+	return out, true
+}
+
+// ParseTodos decodes the server's `todos` array.
+func ParseTodos(v any) []TodoItem {
+	todos, ok := parseTodoList(v, "content")
+	if !ok {
+		return nil
+	}
+	return todos
+}
+
+// ExtractTodosFromTool extracts a todo list from a single tool call if it is a
+// known todo/plan tool. ok is true even for an explicit clear when done is true.
+func ExtractTodosFromTool(t *ToolCall) ([]TodoItem, bool) {
+	if t == nil || t.IsError {
+		return nil, false
+	}
+	var (
+		todos []TodoItem
+		ok    bool
+	)
+	switch t.Name {
+	case "TodoWrite", "todo_write", "todowrite":
+		todos, ok = parseTodoList(t.Input["todos"], "content")
+	case "update_plan":
+		todos, ok = parseTodoList(t.Input["plan"], "step")
+	case "update_steps":
+		todos, ok = parseTodoList(t.Input["steps"], "title")
+	default:
+		return nil, false
+	}
+	if !ok || (len(todos) == 0 && !t.Done) {
+		return nil, false
+	}
+	return todos, true
+}
+
+// ExtractTodosFromItems finds the newest todo tool update in items.
+func ExtractTodosFromItems(items []ChatItem) ([]TodoItem, bool) {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind != KindTool || items[i].Tool == nil {
+			continue
+		}
+		if todos, ok := ExtractTodosFromTool(items[i].Tool); ok {
+			return todos, true
+		}
+	}
+	return nil, false
+}
+
+// TodosSignature returns a stable fingerprint for a todo list so UI dismiss
+// state clears automatically whenever tasks or statuses change.
+func TodosSignature(todos []TodoItem) string {
+	if len(todos) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, td := range todos {
+		if i > 0 {
+			b.WriteByte('\x1f')
+		}
+		b.WriteString(td.Status)
+		b.WriteByte('\x1e')
+		b.WriteString(td.Content)
+		if td.ActiveForm != "" {
+			b.WriteByte('\x1e')
+			b.WriteString(td.ActiveForm)
+		}
+	}
+	return b.String()
 }
 
 // ParseAgentSettings is parseAgentSettings; nil when nothing was sent.

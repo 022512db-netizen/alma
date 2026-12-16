@@ -1627,3 +1627,9 @@
 "By default, only the main Lead chat appears in Unread; child chats stay expandable under it, and approval or question alerts always show. Synced with desktop." = "默认仅将 Lead 主会话计入未读清单，子会话仍可展开查看；需要授权或补充信息时始终单独提醒。与桌面端同步。";
 "Needs approval" = "等待授权";
 "Waiting for answer" = "等待补充信息";
+
+/* Global collapsible Herdr chat todo bar (agents/AgentChatItems.kt) */
+"Tasks" = "任务列表";
+"All tasks completed" = "所有任务已完成";
+"Hide task list" = "隐藏任务列表";
+"Tasks, %lld of %lld done" = "任务列表，已完成 %1$lld / %2$lld";

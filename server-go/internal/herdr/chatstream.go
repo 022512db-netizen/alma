@@ -70,8 +70,8 @@ type ChatStream struct {
 	piLive   *herdrtranscript.PiLiveFollow
 	lastSent float64
 
-	queued, settings string
-	queueChecked     int64
+	queued, todos, settings string
+	queueChecked            int64
 	models           string // JSON of the model config, "" for none
 	modelsJS         any
 	modelsAsking     bool
@@ -185,6 +185,7 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 	// Any pi reply in flight goes out now, not a poll later.
 	if live := c.nextLive(); live != nil {
 		c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(live), "end", c.offset))
+		c.sendTodosFrom(live)
 	}
 	return c, nil
 }
@@ -301,6 +302,20 @@ func (c *ChatStream) sendQueue() {
 	}
 	// A reply or a /model or /effort changes what the picker shows.
 	_ = c.sendSettings()
+}
+
+// sendTodosFrom pushes the updated todo list when newly streamed items carry
+// a todo update that differs from the last one sent on this stream.
+func (c *ChatStream) sendTodosFrom(items []*herdrtranscript.Item) {
+	todos, ok := herdrtranscript.ExtractTodosFromItems(items)
+	if !ok {
+		return
+	}
+	js := herdrtranscript.TodosJS(todos)
+	if next := jsonx.MarshalString(js); next != c.todos {
+		c.todos = next
+		c.out(obj("type", "todos", "todos", js))
+	}
 }
 
 func (c *ChatStream) sendSettings() error {
@@ -483,6 +498,7 @@ func (c *ChatStream) read() bool {
 		c.watchAgents(items)
 		c.finished(items)
 		c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(items), "end", c.offset))
+		c.sendTodosFrom(items)
 	}
 	// Late-arriving transcript_full.jsonl: re-emit any previously truncated
 	// agy step with its full copy once transcript_full.jsonl catches up.
@@ -491,11 +507,13 @@ func (c *ChatStream) read() bool {
 		c.agyPending = remaining
 		if len(upgraded) > 0 {
 			c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(upgraded), "end", c.offset))
+			c.sendTodosFrom(upgraded)
 		}
 	}
 	// pi's reply while it is written, which its session file has only once it is done.
 	if live := c.nextLive(); live != nil {
 		c.out(obj("type", "items", "items", herdrtranscript.ItemsJS(live), "end", c.offset))
+		c.sendTodosFrom(live)
 	}
 	c.sendQueue()
 	// agy's model, level and mode move with no line in the transcript

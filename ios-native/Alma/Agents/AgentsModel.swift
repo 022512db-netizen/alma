@@ -2223,6 +2223,9 @@ final class AgentChatModel {
     let arrivals = HerdrArrivals()
     /// Sent while the agent works, not taken in yet.
     private(set) var queued: [HerdrQueuedMessage] = []
+    /// The session's latest todo list (from `/api/herdr/chat` and `/ws/herdr/chat` `todos`).
+    private(set) var todos: [AgentPlan.Step] = []
+    private(set) var hasServerTodos = false
     /// The model and effort the session runs on; empty for other agents.
     private(set) var settings = HerdrAgentSettings()
     /// Sent from the phone and shown at once, before the transcript or the
@@ -2278,7 +2281,7 @@ final class AgentChatModel {
     private var session: String?
     /// Bumped when the history starts over, so an older page asked for
     /// before it is dropped.
-    private var generation = 0
+    private(set) var generation = 0
 
     private var start: Int64 = 0
     private var end: Int64 = 0
@@ -2407,6 +2410,8 @@ final class AgentChatModel {
         let page: HerdrChatPage?
         let incomingSession: String?
         let queued: [HerdrQueuedMessage]
+        let hasServerTodos: Bool
+        let todos: [AgentPlan.Step]
         let settings: HerdrAgentSettings
     }
 
@@ -2421,6 +2426,7 @@ final class AgentChatModel {
             let page = HerdrChatPage(rawPage)
             let incomingSession = json?["session_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
             let queued = HerdrQueuedMessage.list(json?["queued"])
+            let parsedTodos = AgentPlan.parse(json?["todos"])
             let settings = HerdrAgentSettings(json?["settings"])
             return DecodedLatest(
                 errorCode: errorCode,
@@ -2429,6 +2435,8 @@ final class AgentChatModel {
                 page: page,
                 incomingSession: incomingSession,
                 queued: queued,
+                hasServerTodos: parsedTodos != nil,
+                todos: parsedTodos ?? [],
                 settings: settings
             )
         }.value
@@ -2561,6 +2569,8 @@ final class AgentChatModel {
                 if code != "read_failed" {
                     mustReplace = true
                     session = nil
+                    hasServerTodos = false
+                    todos = []
                     dropRecaps(unless: nil)
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
@@ -2617,7 +2627,8 @@ final class AgentChatModel {
             // messages between out with nothing to show they were missing.
             // Start over from the page, the older ones a scroll up.
             let gap = !items.isEmpty && end > 0 && page.start > end
-            if mustReplace || items.isEmpty || gap || shrank {
+            let replaced = mustReplace || items.isEmpty || gap || shrank
+            if replaced {
                 replace(with: page.items)
                 if gap { appendCount += 1 }
                 olderCount = 0
@@ -2637,6 +2648,17 @@ final class AgentChatModel {
                 end = max(end, page.end)
             }
             setQueued(decoded.queued)
+            hasServerTodos = decoded.hasServerTodos
+            if decoded.hasServerTodos {
+                todos = decoded.todos
+            } else {
+                let extracted = AgentPlan.extract(in: page.items)
+                if extracted.found {
+                    todos = extracted.steps
+                } else if replaced {
+                    todos = []
+                }
+            }
             settings = decoded.settings
             phase = .ready
             missSince = nil
@@ -2721,11 +2743,19 @@ final class AgentChatModel {
                 for item in fresh where item.kind == .assistant && index[item.id] == nil { arrivals.at[item.id] = now }
                 for item in fresh { upsert(item) }
                 if let e = j["end"]?.double { end = Int64(e) }
-                if !fresh.isEmpty { appendCount += 1 }
+                if !fresh.isEmpty {
+                    appendCount += 1
+                    let extracted = AgentPlan.extract(in: fresh)
+                    if extracted.found { todos = extracted.steps }
+                }
                 if fresh.contains(where: { $0.kind == .user }) {
                     Task { await refreshTurns(backend) }
                 }
                 if readerAtEnd && liveTooLong { return true }
+            case "todos":
+                missSince = nil
+                hasServerTodos = true
+                todos = AgentPlan.parse(j["todos"]) ?? []
             case "queued":
                 missSince = nil
                 setQueued(HerdrQueuedMessage.list(j["queued"]))
@@ -2770,6 +2800,10 @@ final class AgentChatModel {
         guard !fresh.isEmpty else { return }
         replace(with: fresh + items)
         olderCount += fresh.count
+        if !hasServerTodos && todos.isEmpty {
+            let extracted = AgentPlan.extract(in: fresh)
+            if extracted.found { todos = extracted.steps }
+        }
     }
 
     /// Loads earlier pages (at `seekPageLimit` items per request) until `id`

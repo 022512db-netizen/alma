@@ -559,3 +559,61 @@ func TestChatStreamAgyLateFullUpgrade(t *testing.T) {
 	}
 	g.want()
 }
+
+func TestChatStreamTodosPushAndDedup(t *testing.T) {
+	home := t.TempDir()
+	conf := filepath.Join(home, ".claude")
+	file := filepath.Join(conf, "projects", "-x", rtSession+".jsonl")
+	writeRows(t, file, `{"type":"user","uuid":"u1","timestamp":"2026-12-01T10:00:00Z","cwd":"/w","message":{"role":"user","content":"start"}}`)
+	g := newChatRig(t, home, []string{conf}, jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"working","cwd":"/w","agent_session":{"agent":"claude","kind":"id","value":"`+rtSession+`"}}]}`))
+
+	c := g.open("w1:p1", sizeOf(t, file))
+	c.waitModels()
+	g.want(`{"type":"tick","end":` + sizeOf(t, file) + `}`)
+
+	// Append a TodoWrite tool_use: stream emits items followed by a todos update.
+	appendRows(t, file, `{"type":"assistant","uuid":"a1","timestamp":"2026-12-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"td1","name":"TodoWrite","input":{"todos":[{"content":"Step A","status":"in_progress"},{"content":"Step B","status":"pending"}]}}]}}`)
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	msgs := g.take()
+	wantTodos := `{"type":"todos","todos":[{"content":"Step A","status":"in_progress"},{"content":"Step B","status":"pending"}]}`
+	foundTodos := false
+	for _, m := range msgs {
+		if m == wantTodos {
+			foundTodos = true
+		}
+	}
+	if !foundTodos {
+		t.Fatalf("expected todos push %s in %v", wantTodos, msgs)
+	}
+
+	// Tool result for the same TodoWrite does not re-emit identical todos.
+	appendRows(t, file, `{"type":"user","uuid":"u2","timestamp":"2026-12-01T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"td1","content":"ok"}]}}`)
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	for _, m := range g.take() {
+		if strings.Contains(m, `"type":"todos"`) {
+			t.Fatalf("unexpected duplicate todos push: %s", m)
+		}
+	}
+
+	// Explicit clear (with tool_result completing it) pushes an empty todos array.
+	appendRows(t, file,
+		`{"type":"assistant","uuid":"a2","timestamp":"2026-12-01T10:00:03Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"td2","name":"TodoWrite","input":{"todos":[]}}]}}`,
+		`{"type":"user","uuid":"u3","timestamp":"2026-12-01T10:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"td2","content":"cleared"}]}}`,
+	)
+	if c.Tick() != nil {
+		t.Fatal("closed")
+	}
+	cleared := false
+	for _, m := range g.take() {
+		if m == `{"type":"todos","todos":[]}` {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("expected cleared todos push")
+	}
+}

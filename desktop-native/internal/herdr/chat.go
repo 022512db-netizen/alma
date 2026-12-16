@@ -67,6 +67,7 @@ type ChatState struct {
 	// AppendCount is bumped when new items arrive at the bottom.
 	AppendCount int
 	Queued      []QueuedMessage
+	Todos       []TodoItem
 	Settings    *AgentSettings
 	Home        string
 	// Generation is bumped when the history starts over (another session):
@@ -107,7 +108,8 @@ type ChatStore struct {
 	index       map[string]int
 	startIndex  int
 	end         int
-	mustReplace bool
+	mustReplace    bool
+	hasServerTodos bool
 	// n4 (4aafa602): the session the items on screen are from, as the
 	// computer said.
 	sessionID    string
@@ -426,10 +428,10 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 				return
 			}
 			st.Settings = nil
-			s.mustReplace, s.sessionID = true, ""
+			s.mustReplace, s.sessionID, s.hasServerTodos = true, "", false
 			s.generation++
 			s.startIndex, s.end = 0, 0
-			st.Items, st.Queued = s.indexed(nil), nil
+			st.Items, st.Queued, st.Todos = s.indexed(nil), nil, nil
 		})
 		return
 	}
@@ -444,6 +446,11 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 	}
 	home, _ := j["home"].(string)
 	queued := ParseQueued(j["queued"])
+	rawTodos, hasServerTodos := j["todos"]
+	var serverTodos []TodoItem
+	if hasServerTodos {
+		serverTodos = ParseTodos(rawTodos)
+	}
 	settings := ParseAgentSettings(j["settings"])
 	session, _ := j["session_id"].(string)
 	if ctx.Err() != nil {
@@ -479,7 +486,8 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 		// ux57: a store taken up again after a while away, the latest page
 		// past the end it has (or behind it after a file replacement): merged,
 		// the chat would skip what came between or keep stale items.
-		if s.mustReplace || len(st.Items) == 0 || page.Start > s.end || (s.end > 0 && page.End < s.end) {
+		replaced := s.mustReplace || len(st.Items) == 0 || page.Start > s.end || (s.end > 0 && page.End < s.end)
+		if replaced {
 			// Another session is another file: following it from the old
 			// file's offset replayed its history at the bottom of the chat.
 			st.Items = s.indexed(page.Items)
@@ -500,6 +508,14 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) {
 		}
 		s.arrivedLocked(st, newQueuedTexts(st.Queued, queued))
 		st.Queued = queued
+		s.hasServerTodos = hasServerTodos
+		if hasServerTodos {
+			st.Todos = serverTodos
+		} else if extracted, ok := ExtractTodosFromItems(page.Items); ok {
+			st.Todos = extracted
+		} else if replaced {
+			st.Todos = nil
+		}
 		st.Settings = settings
 		st.Home = home
 		st.Phase = ChatPhase{Kind: "ready"}
@@ -591,8 +607,18 @@ func (s *ChatStore) follow(ctx context.Context) followResult {
 					arrived := s.newUserTexts(fresh)
 					st.Items = s.upserted(st.Items, fresh)
 					s.arrivedLocked(st, arrived)
+					if extracted, ok := ExtractTodosFromItems(fresh); ok {
+						st.Todos = extracted
+					}
 					st.AppendCount++
 				}
+			})
+		case "todos":
+			td := ParseTodos(j["todos"])
+			s.set(func(st *ChatState) {
+				s.missSince = time.Time{}
+				s.hasServerTodos = true
+				st.Todos = td
 			})
 		case "queued":
 			q := ParseQueued(j["queued"])
@@ -651,6 +677,11 @@ func (s *ChatStore) LoadOlder() {
 			}
 			s.startIndex = page.Start
 			st.Items = s.indexed(append(fresh, st.Items...))
+			if !s.hasServerTodos && len(st.Todos) == 0 {
+				if extracted, ok := ExtractTodosFromItems(fresh); ok {
+					st.Todos = extracted
+				}
+			}
 		})
 	}()
 }
