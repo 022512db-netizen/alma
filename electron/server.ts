@@ -29,6 +29,7 @@ import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
+import { isChannelSource, isSilentNotificationOnlyTurn } from './channels/silent-reply';
 import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
@@ -33826,8 +33827,24 @@ ${memoryList}`;
                     console.error(`[STREAM_ERROR] LLM ended without user-visible output, with captured error for thread: ${threadId}, model: ${model}:`, realError.message);
                     throw realError;
                 }
-                console.error(`[STREAM_ERROR] LLM ended without user-visible output for thread: ${threadId}, model: ${model}`);
-                throw new Error('LLM_EMPTY_STREAM');
+                const lastStepForSilence = allSteps.length > 0 ? allSteps[allSteps.length - 1] : null;
+                const isChannelTurn =
+                    isChannelSource(opts?.source) ||
+                    Boolean(channelMappingService.getMappingByThreadId(threadId) || channelMappingService.getAnyMappingByThreadId(threadId));
+                if (
+                    isSilentNotificationOnlyTurn({
+                        finishReason: lastStepForSilence?.finishReason,
+                        outputTokens: lastStepForSilence?.usage?.outputTokens ?? totalUsage?.outputTokens,
+                        rawStepText: lastStepForSilence?.text,
+                        notificationOverview: almaNotificationOverview,
+                        isChannel: isChannelTurn,
+                    })
+                ) {
+                    console.log(`[Stream] Silent channel completion (notification-only, finish=stop) for thread: ${threadId}, model: ${model}`);
+                } else {
+                    console.error(`[STREAM_ERROR] LLM ended without user-visible output for thread: ${threadId}, model: ${model}`);
+                    throw new Error('LLM_EMPTY_STREAM');
+                }
             }
 
             // A reply that is nothing but the tool router's private

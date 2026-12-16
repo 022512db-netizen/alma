@@ -38,6 +38,7 @@ import {
     toBridgeMessageDelta,
 } from './bridgeEvents';
 import { stripSentPrefix } from './sent-text';
+import { isEmptyStreamError, isSilentReply } from './silent-reply';
 import { databaseService } from '../database-sqlite';
 import { goFeishuBrain } from './go-brain-wire';
 
@@ -283,7 +284,14 @@ export class FeishuBridge {
             }
             case 'inbound':
                 return {
-                    handled: await this.inboundShortcut(chatId, str(a.userId) ?? '', typeof a.text === 'string' ? a.text : '', str(a.username), str(a.userMessageId), a.isGroup === true),
+                    handled: await this.inboundShortcut(
+                        chatId,
+                        str(a.userId) ?? '',
+                        typeof a.text === 'string' ? a.text : '',
+                        str(a.username),
+                        str(a.userMessageId),
+                        a.isGroup === true
+                    ),
                 };
             case 'workspace':
                 return { workspaceId: getWorkspaceIdForChannel(this.platform, chatId) ?? null };
@@ -608,7 +616,7 @@ export class FeishuBridge {
                                 this.log(`[FeishuBridge] Idle timeout recovery: extracted text from AttemptCompletion, length=${recovered.length}`);
                             }
                         }
-                        if (recovered) {
+                        if (recovered && !isSilentReply(recovered)) {
                             const lastId = lastAssistant.id ? String(lastAssistant.id) : undefined;
                             if (lastId && !this.deliveredMessages.mark(threadId, lastId)) return;
                             const outcome = await this.bot?.sendMessageWithOutcome(channelId, recovered);
@@ -749,7 +757,7 @@ EMOJI REACTIONS — You can react to messages with emoji (like a real person wou
 
 DUPLICATE MESSAGE PREVENTION — When you send a file or use a tool that already delivers a message to the chat, your text reply should NOT repeat what the tool already sent. If the tool's output IS the message, your text reply should be empty or minimal. Don't double-post.
 
-NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", "我做不到", "I can't", "我没有这个功能". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.
+NEVER SAY "I CAN'T" — SELF-EVOLVE: You are FORBIDDEN from saying "我不会", "我做不到", "I can't", "我没有这个功能". When you encounter something you don't know how to do: (1) IMMEDIATELY run \`alma skill search <keyword>\`, (2) If found, install it: \`alma skill install <user/repo>\`, (3) Use the new skill. You can learn new abilities on the fly. NEVER give up before searching for a skill. NEVER tell the user you lack a capability without first trying to acquire it.${isGroupChat ? '\n\nGROUP SILENT REPLY — In a group chat, you do NOT need to reply to every message. For routine chatter, brief acknowledgements ("好", "收到", "ok"), or human-to-human exchanges where you have nothing meaningful to add, stay silent by replying with EXACTLY `NO_REPLY` and nothing else. The bridge suppresses `NO_REPLY` so nothing is posted to the group while keeping the conversation in your context.' : ''}
 
 SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hoodie, sweater, blouse). NO 吊带, NO revealing outfits, NO 擦边. Keep it cute and casual.' : 'PRIVATE CHAT — you can be more expressive and playful with your selfie style. If chatting with your owner, feel free to be yourself.'}]`;
 
@@ -1009,7 +1017,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
 
                 if (gen.toolStatus.length === 1) {
                     const earlyText = gen.accumulatedText.trim();
-                    if (earlyText) {
+                    if (earlyText && !isSilentReply(earlyText)) {
                         (gen.inTopic
                             ? this.bot?.sendMessageWithOutcome(gen.channelId, earlyText, gen.userMessageId, true).then(o => this.bindOpenedTopic(gen, o))
                             : this.bot?.sendMessage(gen.channelId, earlyText)
@@ -1118,7 +1126,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                             this.log(`[FeishuBridge] Fallback recovery: extracted text from AttemptCompletion, length=${text.length}`);
                         }
                     }
-                    if (text) {
+                    if (text && !isSilentReply(text)) {
                         const sent = await this.bot?.sendMessage(row.external_chat_id, text);
                         if (!sent) {
                             this.log('[FeishuBridge] Fallback recovery: sendMessage failed for chat:', row.external_chat_id);
@@ -1195,7 +1203,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
                 finalText = stripSentPrefix(finalText, gen.earlySentText);
             }
 
-            if (!finalText) return;
+            if (!finalText || isSilentReply(finalText)) return;
 
             // Suppress "(sent)" status — AI outputs this when it already sent content via tool
             {
@@ -1253,7 +1261,7 @@ SELFIE RULES: ${isGroupChat ? 'GROUP CHAT — wear normal clothes (T-shirt, hood
             await this.sendFilesFromToolResults(gen.channelId, gen.threadId, new Set(filePaths), topicReplyTo, resolvedMessageId);
         } catch (err) {
             this.log('[FeishuBridge] handleGenerationCompleted error:', err);
-            if (!textDeliveryAttempted && gen.accumulatedText?.trim()) {
+            if (!textDeliveryAttempted && gen.accumulatedText?.trim() && !isSilentReply(gen.accumulatedText)) {
                 await this.bot?.sendMessage(gen.channelId, gen.accumulatedText).catch(() => {});
             }
         } finally {
@@ -1382,6 +1390,10 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
 
         // Errors often carry full stack traces — only surface the message line in chat
         const raw = (data.error || '生成失败').trim();
+        if (gen.isGroupChat && isEmptyStreamError(raw)) {
+            this.log(`[FeishuBridge] Suppressing empty-stream error in group chat ${gen.channelId}: ${raw.slice(0, 200)}`);
+            return;
+        }
         const firstLine = raw.split('\n').find(l => l.trim() && !l.trim().startsWith('at ')) || raw.split('\n')[0];
         const summary = firstLine.trim().slice(0, 500);
         const hint = /authentication|token|unauthorized|401|signing in/i.test(raw) ? '\n💡 模型提供商登录已失效，请在 Alma 设置 → 模型提供商 中重新登录。' : '';

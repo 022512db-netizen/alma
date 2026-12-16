@@ -256,6 +256,79 @@ func TestSentStatusSuppressed(t *testing.T) {
 	}
 }
 
+func TestSilentReplySuppressed(t *testing.T) {
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+	for _, s := range []string{"NO_REPLY", "  no_reply\n", "`NO_REPLY`", "**NO_REPLY**", "[NO_REPLY]", "SILENT_REPLY"} {
+		g := &gen{channelID: "oc_1", threadID: "t1", userMessageID: "om_u", isGroupChat: true, accumulatedText: s}
+		if a, err := b.deliver(g, "t1"); a || err != nil {
+			t.Fatalf("%q: %v %v", s, a, err)
+		}
+	}
+	if c := f.take(); len(c) != 0 {
+		t.Fatalf("expected no bot calls for silent replies, got %v", c)
+	}
+
+	// NO_REPLY before a tool call must not be sent as an early acknowledgement.
+	g := &gen{channelID: "oc_1", threadID: "t2", userMessageID: "om_u", isGroupChat: true}
+	b.gens["t2"] = g
+	b.handleWsMessage(parseObj(t, `{"type":"message_delta","data":{"threadId":"t2","messageId":"a1","deltas":[
+		{"type":"text_append","partType":"text","text":"NO_REPLY"},
+		{"type":"part_add","part":{"type":"tool-Bash"}}]}}`))
+	if g.earlySentText != "" {
+		t.Fatalf("earlySentText = %q, want empty", g.earlySentText)
+	}
+	if c := f.take(); len(c) != 0 {
+		t.Fatalf("expected no early send for NO_REPLY, got %v", c)
+	}
+}
+
+func TestGroupEmptyStreamErrorSuppressed(t *testing.T) {
+	f := &fakeRT{}
+	b := newTestBot(t, f)
+
+	// Group chat suppresses empty-stream retry exhaustion error spam.
+	b.gens["t_grp"] = &gen{channelID: "oc_grp", threadID: "t_grp", isGroupChat: true}
+	b.handleGenerationError("t_grp", "LLM returned empty response after multiple retries. Please try again.")
+	time.Sleep(30 * time.Millisecond)
+	if c := f.take(); len(c) != 0 {
+		t.Fatalf("expected group empty-stream error to be suppressed, got %v", c)
+	}
+
+	// DM still surfaces empty-stream errors.
+	b.gens["t_dm"] = &gen{channelID: "oc_dm", threadID: "t_dm", isGroupChat: false}
+	b.handleGenerationError("t_dm", "LLM returned empty response after multiple retries. Please try again.")
+	for i := 0; i < 100 && len(f.calls) == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c := f.take(); len(c) != 1 || !strings.Contains(c[0], "LLM returned empty response") {
+		t.Fatalf("expected DM empty-stream error to be delivered, got %v", c)
+	}
+
+	// Real provider errors in group chats are still surfaced.
+	b.gens["t_auth"] = &gen{channelID: "oc_grp", threadID: "t_auth", isGroupChat: true}
+	b.handleGenerationError("t_auth", "Error: 401 Unauthorized")
+	for i := 0; i < 100 && len(f.calls) == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c := f.take(); len(c) != 1 || !strings.Contains(c[0], "401 Unauthorized") {
+		t.Fatalf("expected group auth error to be delivered, got %v", c)
+	}
+}
+
+func TestPlatformHintIncludesGroupSilentReplyOnlyForGroups(t *testing.T) {
+	b := newTestBot(t, &fakeRT{})
+	home := t.TempDir()
+	grp := b.platformHint("oc_grp", true, home)
+	if !strings.Contains(grp, "GROUP SILENT REPLY") || !strings.Contains(grp, "NO_REPLY") {
+		t.Fatalf("group platformHint missing silent reply instruction:\n%s", grp)
+	}
+	dm := b.platformHint("oc_dm", false, home)
+	if strings.Contains(dm, "GROUP SILENT REPLY") {
+		t.Fatalf("DM platformHint should not include GROUP SILENT REPLY:\n%s", dm)
+	}
+}
+
 func TestSummarizeError(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                                       "生成失败",

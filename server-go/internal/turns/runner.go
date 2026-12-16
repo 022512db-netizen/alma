@@ -2352,7 +2352,10 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				if te := t.takeCapturedError(); te != nil {
 					return nil, te
 				}
-				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+				if !isSilentNotificationOnlyTurn(last, notification, t.isChannelTurn()) {
+					return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
+				}
+				log.Printf("[turns] turn %s: silent channel completion (notification-only, finish=stop)", p.TurnID)
 			}
 			if hasVisible && !executed && isToolSelectionPayloadText(assistantResponseText(latest.Parts)) {
 				return nil, &nodebridge.TurnError{Message: "LLM_EMPTY_STREAM", Name: "Error"}
@@ -2409,6 +2412,45 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		}
 		return out, nil
 	}
+}
+
+// turnSource returns the best-known source tag for this turn (Go-entered
+// facts first, then tool-gate metadata when Node prepared the turn).
+func (t *turn) turnSource() string {
+	if s := t.localSource(); s != "" {
+		return s
+	}
+	if t.p.PersonalGate != nil && t.p.PersonalGate.Source != nil && *t.p.PersonalGate.Source != "" {
+		return *t.p.PersonalGate.Source
+	}
+	if nt := t.p.NativeTools; nt != nil {
+		if nt.BashGate != nil && nt.BashGate.Source != nil && *nt.BashGate.Source != "" {
+			return *nt.BashGate.Source
+		}
+		if nt.AskUser != nil && nt.AskUser.Source != nil && *nt.AskUser.Source != "" {
+			return *nt.AskUser.Source
+		}
+	}
+	return ""
+}
+
+// isChannelTurn reports whether this turn belongs to an external channel
+// conversation (either by its source or by a channel_mappings row).
+func (t *turn) isChannelTurn() bool {
+	if isChannelSource(t.turnSource()) {
+		return true
+	}
+	if t.r.DB == nil || t.p.ThreadID == "" {
+		return false
+	}
+	db := t.r.DB()
+	if db == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var one int
+	return db.QueryRowContext(ctx, `SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1`, t.p.ThreadID).Scan(&one) == nil
 }
 
 // sameBubbleSeed is captureSameBubbleContinuation: the stored assistant row

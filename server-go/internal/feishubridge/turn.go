@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -359,7 +360,7 @@ func (b *Bot) startWatchdog(g *gen) {
 			if id, msg, stale, err := b.turnReplyRow(g.threadID); stale {
 				b.logf("Idle timeout: the thread's last reply is an earlier turn's, not sent again")
 			} else if err == nil && msg != nil {
-				if recovered := textOrCompletion(msg); recovered != "" {
+				if recovered := textOrCompletion(msg); recovered != "" && !chanops.IsSilentReply(recovered) {
 					if id != "" {
 						b.mu.Lock()
 						dup := b.isDeliveredLocked(g.threadID, id)

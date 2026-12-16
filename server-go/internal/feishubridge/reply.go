@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/htmlmd"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -156,7 +157,7 @@ func (b *Bot) handleMessageDelta(threadID, messageID string, deltas []any) {
 			// The first tool call: what the reply has so far goes out now
 			// (in the user's topic when they wrote in one).
 			if g.toolStatus == 1 {
-				if early := jsonx.TrimJS(g.accumulatedText); early != "" {
+				if early := jsonx.TrimJS(g.accumulatedText); early != "" && !chanops.IsSilentReply(early) {
 					ch, mid, inTopic, opens := g.channelID, g.userMessageID, g.inTopic, g.opensTopic
 					go func() {
 						if inTopic {
@@ -288,7 +289,7 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID string) {
 			b.mu.Lock()
 			acc := g.accumulatedText
 			b.mu.Unlock()
-			if !attempted && jsonx.TrimJS(acc) != "" {
+			if !attempted && jsonx.TrimJS(acc) != "" && !chanops.IsSilentReply(acc) {
 				b.sendMessage(g.channelID, acc, "", false)
 			}
 		}
@@ -323,7 +324,7 @@ func (b *Bot) completionFallback(threadID, assistantMessageID string) {
 			return
 		}
 	}
-	if text := textOrCompletion(msg); text != "" {
+	if text := textOrCompletion(msg); text != "" && !chanops.IsSilentReply(text) {
 		if b.sendMessage(chatID, text, "", false) == "" {
 			b.logf("Fallback recovery: sendMessage failed for chat: %s", chatID)
 		}
@@ -372,7 +373,7 @@ func (b *Bot) deliverFor(g *gen, threadID, assistantMessageID string) (attempted
 	if early != "" {
 		finalText = stripSentPrefix(finalText, early)
 	}
-	if finalText == "" {
+	if finalText == "" || chanops.IsSilentReply(finalText) {
 		return false, nil
 	}
 	// A bare "(sent)" status: the content already went out through a tool.
@@ -462,6 +463,10 @@ func (b *Bot) handleGenerationError(threadID, rawError string) {
 	b.mu.Unlock()
 	g.stopTimers()
 	b.clearTypingReaction(g)
+	if g.isGroupChat && chanops.IsEmptyStreamError(rawError) {
+		b.logf("Suppressing empty-stream error in group chat %s: %s", g.channelID, summarizeError(rawError))
+		return
+	}
 	text := "❌ 错误: " + summarizeError(rawError)
 	go b.recoverGo("generation_error", func() { b.sendMessage(g.channelID, text, "", false) })
 }

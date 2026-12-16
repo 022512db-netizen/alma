@@ -68,7 +68,7 @@ describe('Feishu reply assembly', () => {
 
     // Attachments in a topic are replies to the user's message, as the text
     // is: sent to the chat they opened a new topic (Discord: smithereens).
-    it('sends a topic reply\'s files into the topic', async () => {
+    it("sends a topic reply's files into the topic", async () => {
         const { b, bot, firstRow, complete } = fixture();
         const fs = await import('fs');
         const os = await import('os');
@@ -88,7 +88,7 @@ describe('Feishu reply assembly', () => {
 });
 
 describe('Feishu reply in a new topic (replyInThread)', () => {
-    it('binds the topic the reply opened to the turn\'s thread', async () => {
+    it("binds the topic the reply opened to the turn's thread", async () => {
         const { b, bot, firstRow, complete } = fixture();
         Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, inTopic: true, opensTopic: true, userMessageId: 'om_u' });
         bot.sendMessageWithOutcome.mockResolvedValue({ delivery: 'sent', threadId: 'omt_new' } as never);
@@ -159,5 +159,56 @@ describe('Feishu subagent reply isolation', () => {
         gen.lastActivity = 1000;
         ws('subagent_message_delta', { context: { threadId: 't1', parentToolCallId: 'tc_sub_1' }, deltas: [] });
         expect(gen.lastActivity).toBeGreaterThan(1000);
+    });
+});
+
+describe('Feishu group silent reply', () => {
+    it.each(['NO_REPLY', '`NO_REPLY`', '**NO_REPLY**', 'SILENT_REPLY'])('suppresses %j without posting to Feishu', async sentinel => {
+        const { b, bot, firstRow, complete } = fixture();
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, userMessageId: 'om_u', typingReactionId: 'rx_1' });
+        firstRow(sentinel);
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: sentinel }));
+        await complete();
+        expect(bot.sendMessageWithOutcome).not.toHaveBeenCalled();
+        expect(bot.sendMessage).not.toHaveBeenCalled();
+        expect(bot.removeReaction).toHaveBeenCalledWith('om_u', 'rx_1');
+    });
+
+    it('suppresses NO_REPLY before a tool call instead of sending it early', async () => {
+        const { b, bot, ws, firstRow, complete } = fixture();
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, userMessageId: 'om_u' });
+        firstRow('NO_REPLY');
+        ws('message_delta', { threadId: 't1', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] });
+        expect(bot.sendMessage).not.toHaveBeenCalled();
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: 'NO_REPLY' }, { type: 'tool-Bash' }));
+        await complete();
+        expect(bot.sendMessageWithOutcome).not.toHaveBeenCalled();
+        expect(bot.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('suppresses empty visible reply after notification-only turn without posting', async () => {
+        const { b, bot, complete } = fixture();
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, userMessageId: 'om_u', typingReactionId: 'rx_2' });
+        mocks.messages.mockReturnValue(stored({ type: 'text', text: '' }));
+        await complete();
+        expect(bot.sendMessageWithOutcome).not.toHaveBeenCalled();
+        expect(bot.sendMessage).not.toHaveBeenCalled();
+        expect(bot.removeReaction).toHaveBeenCalledWith('om_u', 'rx_2');
+    });
+
+    it('suppresses LLM_EMPTY_STREAM error in group chats while keeping DM and real group errors visible', async () => {
+        const { b, bot } = fixture();
+        Object.assign(b.activeGenerations.get('t1'), { isGroupChat: true, userMessageId: 'om_u', typingReactionId: 'rx_3' });
+        await b.handleGenerationError({ threadId: 't1', error: 'LLM returned empty response after multiple retries. Please try again.' });
+        expect(bot.sendMessage).not.toHaveBeenCalled();
+        expect(bot.removeReaction).toHaveBeenCalledWith('om_u', 'rx_3');
+
+        b.activeGenerations.set('t2', { channelId: 'c1', threadId: 't2', accumulatedText: '', toolStatus: [], completed: false, isGroupChat: false });
+        await b.handleGenerationError({ threadId: 't2', error: 'LLM returned empty response after multiple retries. Please try again.' });
+        expect(bot.sendMessage).toHaveBeenCalledWith('c1', expect.stringContaining('LLM returned empty response'));
+
+        b.activeGenerations.set('t3', { channelId: 'c1', threadId: 't3', accumulatedText: '', toolStatus: [], completed: false, isGroupChat: true });
+        await b.handleGenerationError({ threadId: 't3', error: 'Error: 401 Unauthorized' });
+        expect(bot.sendMessage).toHaveBeenCalledWith('c1', expect.stringContaining('401 Unauthorized'));
     });
 });

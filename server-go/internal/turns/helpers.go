@@ -222,6 +222,41 @@ func hasExecutedToolWork(parts []ai.UIMessagePart) bool {
 	return false
 }
 
+// isChannelSource reports whether a turn source originates from an external
+// messaging channel bridge (where a model may intentionally stay silent).
+func isChannelSource(source string) bool {
+	switch source {
+	case "feishu", "lark", "telegram", "telegram-group", "discord", "weixin", "dingtalk", "raft":
+		return true
+	}
+	return false
+}
+
+func hasClosedNotificationTag(text string) bool {
+	openIdx := strings.Index(text, notificationOpen)
+	if openIdx < 0 {
+		return false
+	}
+	return strings.Index(text[openIdx+len(notificationOpen):], notificationClose) >= 0
+}
+
+// isSilentNotificationOnlyTurn reports whether a channel turn ended cleanly
+// (finishReason == "stop") after emitting only a stripped <alma_notification>
+// block and no visible reply text. That is intentional voluntary silence, not
+// an upstream LLM_EMPTY_STREAM failure.
+func isSilentNotificationOnlyTurn(last *ai.StepResult, notification string, isChannel bool) bool {
+	if !isChannel || last == nil || last.FinishReason != "stop" {
+		return false
+	}
+	if notification == "" && !hasClosedNotificationTag(last.Text()) {
+		return false
+	}
+	if last.Usage.OutputTokens != nil && *last.Usage.OutputTokens == 0 {
+		return false
+	}
+	return true
+}
+
 // assistantResponseText is getAssistantResponseText.
 func assistantResponseText(parts []ai.UIMessagePart) string {
 	var texts []string

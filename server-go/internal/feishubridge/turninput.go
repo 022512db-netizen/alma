@@ -106,12 +106,14 @@ func (b *Bot) platformHint(channelID string, isGroup bool, home string) string {
 	if b.platform == "lark" {
 		brand = "Lark"
 	}
+	groupSilent := ""
 	selfie := selfiePrivate
 	if isGroup {
+		groupSilent = groupSilentReplyHint
 		selfie = selfieGroup
 	}
 	p := platformHintParts
-	return p[0] + brand + p[1] + channelID + p[2] + osName() + p[3] + ownerHint(readOwnerInfo(home)) + p[4] + selfie + p[5]
+	return p[0] + brand + p[1] + channelID + p[2] + osName() + p[3] + ownerHint(readOwnerInfo(home)) + p[4] + groupSilent + p[5] + selfie + p[6]
 }
 
 // historyContext is the RECENT CHAT HISTORY block; ok=false when a line

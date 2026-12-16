@@ -446,6 +446,88 @@ func TestRunEmptyStream(t *testing.T) {
 	}
 }
 
+func TestRunChannelSilentNotificationOnly(t *testing.T) {
+	const notifUsage = `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","usage":{"prompt_tokens":100,"completion_tokens":32,"total_tokens":132}}` + "\n\n"
+	const zeroUsage = `data: {"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","usage":{"prompt_tokens":100,"completion_tokens":0,"total_tokens":100}}` + "\n\n"
+	setFeishuSource := func(p map[string]any) {
+		p["personalGate"] = map[string]any{"source": "feishu"}
+	}
+
+	t.Run("NO_REPLY on channel turn completes cleanly with 0 retries", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(
+			chunk(`{"role":"assistant","content":"NO_REPLY\n<alma_notification>无需回复</alma_notification>"}`, ""),
+			chunk(`{}`, "stop"),
+			notifUsage,
+		)}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, setFeishuSource)
+		if fin.Error != nil || fin.Outcome == nil {
+			t.Fatalf("finish = %+v, want clean outcome", fin)
+		}
+		if len(l.bodies) != 1 {
+			t.Fatalf("expected 1 LLM call (0 retries), got %d", len(l.bodies))
+		}
+	})
+
+	t.Run("notification-only stop turn on channel completes silently without LLM_EMPTY_STREAM", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(
+			chunk(`{"role":"assistant","content":"<alma_notification>群成员回复“好”，保持静默。</alma_notification>"}`, ""),
+			chunk(`{}`, "stop"),
+			notifUsage,
+		)}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, setFeishuSource)
+		if fin.Error != nil || fin.Outcome == nil {
+			t.Fatalf("finish = %+v, want silent outcome", fin)
+		}
+		if fin.Outcome.AlmaNotificationOverview == nil || *fin.Outcome.AlmaNotificationOverview != "群成员回复“好”，保持静默。" {
+			t.Fatalf("notification = %v", fin.Outcome.AlmaNotificationOverview)
+		}
+		if len(l.bodies) != 1 {
+			t.Fatalf("expected 1 LLM call (0 retries), got %d", len(l.bodies))
+		}
+	})
+
+	t.Run("empty closed notification tag on channel stop turn completes silently", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(
+			chunk(`{"role":"assistant","content":"<alma_notification></alma_notification>"}`, ""),
+			chunk(`{}`, "stop"),
+			notifUsage,
+		)}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, setFeishuSource)
+		if fin.Error != nil || fin.Outcome == nil {
+			t.Fatalf("finish = %+v, want silent outcome", fin)
+		}
+	})
+
+	t.Run("notification-only on non-channel turn still triggers LLM_EMPTY_STREAM", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(
+			chunk(`{"role":"assistant","content":"<alma_notification>done</alma_notification>"}`, ""),
+			chunk(`{}`, "stop"),
+			notifUsage,
+		)}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, nil)
+		if fin.Error == nil || fin.Error.Message != "LLM_EMPTY_STREAM" {
+			t.Fatalf("finish = %+v, want LLM_EMPTY_STREAM", fin)
+		}
+	})
+
+	t.Run("genuine empty upstream stream on channel turn still triggers LLM_EMPTY_STREAM", func(t *testing.T) {
+		l := &llm{script: []func(http.ResponseWriter, http.Flusher){sse(
+			chunk(`{"role":"assistant","content":""}`, ""),
+			chunk(`{}`, "stop"),
+			zeroUsage,
+		)}}
+		b, th := newFakeBridge(), &fakeThreads{}
+		_, fin := startTurn(t, l, b, th, setFeishuSource)
+		if fin.Error == nil || fin.Error.Message != "LLM_EMPTY_STREAM" {
+			t.Fatalf("finish = %+v, want LLM_EMPTY_STREAM", fin)
+		}
+	})
+}
+
 func TestRunAPIError(t *testing.T) {
 	l := &llm{script: []func(http.ResponseWriter, http.Flusher){func(w http.ResponseWriter, f http.Flusher) {
 		w.Header().Set("Content-Type", "application/json")
