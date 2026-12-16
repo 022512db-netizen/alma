@@ -1,6 +1,7 @@
 package threadshttp
 
 import (
+	"context"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -96,5 +97,46 @@ func TestCompactPersistChildEnv(t *testing.T) {
 	t.Setenv("ALMA_NODE_COMPACT", "1")
 	if has(CompactPersistChildEnv(nil, "http://x")) != "" {
 		t.Fatal("ALMA_NODE_COMPACT kept the url")
+	}
+}
+
+// TestPersistCompactionBodyMidTurnLiveBubble verifies PersistCompactionBody
+// atomically marks earlier rows and appends a mid-turn indicator carrying
+// liveTurnMessageId, and PresendRows surfaces both for the next turn.
+func TestPersistCompactionBodyMidTurnLiveBubble(t *testing.T) {
+	db, _, _ := setupB26(t)
+	ctx := context.Background()
+	thread(t, db, "t", "T", `{"activePath":["t--u1","t--a1","t--u2","t--live"],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":"2026-01-01T00:00:01.000Z","lastUserMessageAt":"2026-01-01T00:00:03.000Z","coverage":"active-path"}}`)
+	message(t, db, "t--u1", "t", "t--u1", "2026-01-01T00:00:01.000Z", "2026-01-01T00:00:01.000Z")
+	message(t, db, "t--a1", "t", "t--a1", "2026-01-01T00:00:02.000Z", "2026-01-01T00:00:02.000Z")
+	message(t, db, "t--u2", "t", "t--u2", "2026-01-01T00:00:03.000Z", "2026-01-01T00:00:03.000Z")
+	message(t, db, "t--live", "t", "t--live", "2026-01-01T00:00:04.000Z", "2026-01-01T00:00:04.000Z")
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"u1","role":"user","parts":[{"type":"text","text":"q1"}]}', metadata = '{}' WHERE id = 't--u1'`)
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"a1","role":"assistant","parts":[{"type":"text","text":"r1"}]}', metadata = '{}' WHERE id = 't--a1'`)
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"u2","role":"user","parts":[{"type":"text","text":"q2"}]}', metadata = '{}' WHERE id = 't--u2'`)
+	exec(t, db, `UPDATE chat_messages SET message = '{"id":"live","role":"assistant","parts":[{"type":"text","text":"r2"}]}', metadata = '{"usage":{"inputTokens":16000}}' WHERE id = 't--live'`)
+
+	raw := `{"threadId":"t","marks":[{"id":"t--u1","patch":{"isCompacted":true}},{"id":"t--a1","patch":{"isCompacted":true}}],` +
+		`"indicator":{"threadId":"t","role":"assistant","appendToActivePath":true,"userParticipation":false,` +
+		`"row":{"id":"t--compaction-1","message":"{\"id\":\"compaction-1\",\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"text\":\"compacted\"}]}",` +
+		`"metadata":"{\"isCompactionIndicator\":true,\"compactedMessageCount\":2,\"compactedMessageIds\":[\"t--u1\",\"t--a1\"],\"compactionSummary\":\"S\",\"originalTokens\":80000,\"compactedTokens\":16000,\"liveTurnMessageId\":\"t--live\"}",` +
+		`"parentId":null,"slotId":"t--compaction-1","depth":0,"parentToolCallId":null}}}`
+
+	clues, err := PersistCompactionBody(ctx, db, []byte(raw))
+	if err != nil {
+		t.Fatalf("PersistCompactionBody: %v", err)
+	}
+	if len(clues) != 1 || clues[0] != "t--u1" {
+		t.Fatalf("clues = %v, want [t--u1]", clues)
+	}
+	rows, err := PresendRows(ctx, db, "t")
+	if err != nil {
+		t.Fatalf("PresendRows: %v", err)
+	}
+	if len(rows) != 5 {
+		t.Fatalf("PresendRows len = %d, want 5", len(rows))
+	}
+	if got := LatestUsageMessageIDFromPresendRows(rows); got != "t--live" {
+		t.Fatalf("LatestUsageMessageIDFromPresendRows = %q, want t--live", got)
 	}
 }

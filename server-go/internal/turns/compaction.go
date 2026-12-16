@@ -109,6 +109,9 @@ func (t *turn) newCompaction(sink SSEDebugSink, statelessKeys []string) *midTurn
 		c.apply = newCompactApply(p, t.r.Threads, func(m []ai.ModelMessage) []ai.ModelMessage {
 			return stripUnpersistedResponseItemIDs(m, statelessKeys)
 		})
+		if c.apply != nil {
+			c.apply.persist = t.persistMidTurnCompaction
+		}
 	}
 	if c.nodeLess && c.enabled && (c.gate == nil || c.overhead == nil || c.summarize == nil || c.apply == nil) {
 		log.Printf("[AutoCompact:prepareStep] go turn %s: gap: the Node-less turn cannot compact mid-turn (gate %v, overhead %v, summary %v, apply %v)",

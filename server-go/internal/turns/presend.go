@@ -121,7 +121,7 @@ func (t *turn) presend() error {
 
 func (t *turn) presendInGo(raw json.RawMessage) error {
 	p := t.p
-	if len(p.HistoryInGo) == 0 || t.r.DB == nil || t.r.DB() == nil || t.r.Threads == nil || t.r.PushCall == nil {
+	if len(p.HistoryInGo) == 0 || t.r.DB == nil || t.r.DB() == nil || t.r.Threads == nil || (!t.nodeLess() && t.r.PushCall == nil) {
 		return errPresendNode
 	}
 	releaseCompact, waited, waitErr := AcquireThreadCompaction(t.ctx, p.ThreadID)
@@ -792,6 +792,10 @@ type compactionWrite struct {
 }
 
 func newCompactionWrite(threadID string, res *UICompactResult, orig, comp float64, rows []any) *compactionWrite {
+	return newCompactionWriteWithLive(threadID, res, orig, comp, rows, "")
+}
+
+func newCompactionWriteWithLive(threadID string, res *UICompactResult, orig, comp float64, rows []any, liveTurnMessageID string) *compactionWrite {
 	marks, dbIDs := presendMarks(threadID, res, rows)
 	truncated := isTruncationResult(res)
 	text := compactionIndicatorText(res.CompactedMessageCount, orig, comp, truncated)
@@ -812,6 +816,9 @@ func newCompactionWrite(threadID string, res *UICompactResult, orig, comp float6
 	}
 	if res.ToolOutputsClearedThrough != "" {
 		meta.Set(compaction.ToolOutputsClearedKey, res.ToolOutputsClearedThrough)
+	}
+	if liveTurnMessageID != "" {
+		meta.Set("liveTurnMessageId", liveTurnMessageID)
 	}
 	indicatorID, _ := indicator.Val("id").(string)
 	rowID := threadID + "--" + indicatorID

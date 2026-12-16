@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -226,5 +227,313 @@ func TestNodeLessCompactionSummarizerGate(t *testing.T) {
 	tt.p.NodeLess = false // Node holds the turn: Node makes the call
 	if tt.compactionSummarizer(nil) != nil {
 		t.Fatal("a Node-held turn's summary model is Node's")
+	}
+}
+
+// TestNodeLessMidTurnCompactionPersistsEarlierTurns reproduces the Discord
+// infinite auto-compaction loop: on a Node-less Go turn, mid-turn compaction
+// summarizes earlier turns (split=false, apply.Persist != nil). It must
+// persist the marks + indicator (with liveTurnMessageId) in SQLite and run
+// PresendPersisted so the next turn starts from the summary + post-compaction
+// usage instead of re-sending all uncompacted messages and re-compacting.
+func TestNodeLessMidTurnCompactionPersistsEarlierTurns(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "compact.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT, metadata TEXT, updated_at TEXT);
+		CREATE TABLE chat_messages (
+			id TEXT PRIMARY KEY, thread_id TEXT, parent_id TEXT, slot_id TEXT, depth INTEGER,
+			parent_tool_call_id TEXT, message TEXT, timestamp TEXT, metadata TEXT, created_at TEXT, updated_at TEXT
+		);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build 12 earlier turns (24 UI messages) + current user turn (u12) + live streaming bubble (live-a).
+	var activePath []string
+	var uiMsgs []any
+	var modelMsgs []ai.ModelMessage
+	for i := range 12 {
+		uid := fmt.Sprintf("u%d", i)
+		aid := fmt.Sprintf("a%d", i)
+		uText := fmt.Sprintf("User turn %d: %s", i, strings.Repeat("question ", 250))
+		aText := fmt.Sprintf("Assistant turn %d: %s", i, strings.Repeat("analysis ", 250))
+		uMsg := fmt.Sprintf(`{"id":%q,"role":"user","parts":[{"type":"text","text":%q}]}`, uid, uText)
+		aMsg := fmt.Sprintf(`{"id":%q,"role":"assistant","parts":[{"type":"text","text":%q}]}`, aid, aText)
+		tsU := fmt.Sprintf("2026-12-16T00:%02d:01.000Z", i)
+		tsA := fmt.Sprintf("2026-12-16T00:%02d:02.000Z", i)
+		if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+			"th--"+uid, "th", "th--"+uid, i*2, uMsg, tsU, `{}`, tsU, tsU); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+			"th--"+aid, "th", "th--"+aid, i*2+1, aMsg, tsA, `{}`, tsA, tsA); err != nil {
+			t.Fatal(err)
+		}
+		activePath = append(activePath, "th--"+uid, "th--"+aid)
+		uv, _ := jsonx.Parse([]byte(uMsg))
+		av, _ := jsonx.Parse([]byte(aMsg))
+		uiMsgs = append(uiMsgs, uv, av)
+		modelMsgs = append(modelMsgs,
+			ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: uText}}},
+			ai.ModelMessage{Role: "assistant", Parts: []ai.ModelPart{{Type: "text", Text: aText}}},
+		)
+	}
+	// Current turn user message + live streaming assistant bubble on activePath.
+	curUMsg := `{"id":"u12","role":"user","parts":[{"type":"text","text":"Fix the parser bug."}]}`
+	liveAMsg := `{"id":"live-a","role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Working on it."}]}`
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		"th--u12", "th", "th--u12", 24, curUMsg, "2026-12-16T00:12:01.000Z", `{}`, "2026-12-16T00:12:01.000Z", "2026-12-16T00:12:01.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		"th--live-a", "th", "th--live-a", 25, liveAMsg, "2026-12-16T00:12:02.000Z", `{}`, "2026-12-16T00:12:02.000Z", "2026-12-16T00:12:02.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	// Off-path row must never be marked.
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		"th--off", "th", "th--off", 1, `{"id":"off","role":"user","parts":[{"type":"text","text":"branch"}]}`, "2026-12-16T00:00:05.000Z", `{}`, "2026-12-16T00:00:05.000Z", "2026-12-16T00:00:05.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	activePath = append(activePath, "th--u12", "th--live-a")
+	curUV, _ := jsonx.Parse([]byte(curUMsg))
+	uiMsgs = append(uiMsgs, curUV)
+	modelMsgs = append(modelMsgs, ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "Fix the parser bug."}}})
+
+	pathJSON, _ := json.Marshal(map[string]any{"activePath": activePath})
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title, metadata, updated_at) VALUES ('th', 'T', ?, '2026-12-16T00:12:02.000Z')`, string(pathJSON)); err != nil {
+		t.Fatal(err)
+	}
+
+	rawModelMsgs, _ := json.Marshal(modelMsgs)
+	rawUIMsgs := jsonx.Marshal(uiMsgs)
+
+	tt, b, hub, _ := nodeLessCompactTurn(t, func(p *nodebridge.TurnPrepareResponse) {
+		p.ModelMessages = rawModelMsgs
+		p.UIMessagesForCompaction = rawUIMsgs
+	})
+	tt.storageID = "th--live-a"
+	tt.r.DB = func() *sql.DB { return db }
+
+	type persistedBody struct {
+		ThreadID string `json:"threadId"`
+		Marks    []struct {
+			ID    string          `json:"id"`
+			Patch json.RawMessage `json:"patch"`
+		} `json:"marks"`
+		Indicator struct {
+			ThreadID           string `json:"threadId"`
+			AppendToActivePath bool   `json:"appendToActivePath"`
+			Row                struct {
+				ID       string `json:"id"`
+				Message  string `json:"message"`
+				Metadata string `json:"metadata"`
+			} `json:"row"`
+		} `json:"indicator"`
+	}
+	var gotBody persistedBody
+	persistCalls := 0
+	tt.r.PersistCompaction = func(_ context.Context, d *sql.DB, raw []byte) ([]string, error) {
+		persistCalls++
+		if err := json.Unmarshal(raw, &gotBody); err != nil {
+			return nil, err
+		}
+		// Apply marks and indicator to SQLite just as threadshttp.PersistCompactionBody does.
+		for _, m := range gotBody.Marks {
+			if _, err := d.Exec(`UPDATE chat_messages SET metadata = ? WHERE id = ?`, string(m.Patch), m.ID); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := d.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+			gotBody.Indicator.Row.ID, "th", gotBody.Indicator.Row.ID, 0, gotBody.Indicator.Row.Message,
+			"2026-12-16T00:12:03.000Z", gotBody.Indicator.Row.Metadata, "2026-12-16T00:12:03.000Z", "2026-12-16T00:12:03.000Z"); err != nil {
+			return nil, err
+		}
+		activePath = append(activePath, gotBody.Indicator.Row.ID)
+		pJSON, _ := json.Marshal(map[string]any{"activePath": activePath})
+		if _, err := d.Exec(`UPDATE chat_threads SET metadata = ? WHERE id = 'th'`, string(pJSON)); err != nil {
+			return nil, err
+		}
+		return []string{"th--u0"}, nil
+	}
+	var presendIndicator string
+	var presendCompacted, presendClues []string
+	tt.r.PresendPersisted = func(_ context.Context, threadID, indicatorID string, compacted, clues []string) {
+		if threadID != "th" {
+			t.Errorf("PresendPersisted threadID = %q, want th", threadID)
+		}
+		presendIndicator = indicatorID
+		presendCompacted = append([]string(nil), compacted...)
+		presendClues = append([]string(nil), clues...)
+	}
+
+	c := tt.newCompaction(nil, nil)
+	c.startCall()
+	// Step 1 adds the current turn's first assistant tool step on top of history.
+	stepMsgs := append(append([]ai.ModelMessage(nil), modelMsgs...),
+		ai.ModelMessage{Role: "assistant", Parts: []ai.ModelPart{{Type: "text", Text: "Checking the parser files."}}},
+		ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "Tool result: ok"}}},
+	)
+	out, _ := c.step(tt.ctx, overWindowStep(1), stepMsgs, []string{"Bash", "Grep"}, func() {})
+	if out == nil {
+		t.Fatalf("expected mid-turn compaction to run (Node calls %d, broadcasts %v)", b.compacts, hub.types)
+	}
+	if b.compacts != 0 {
+		t.Fatalf("expected 0 Node bridge calls, got %d", b.compacts)
+	}
+	if c.liveCompaction() != nil {
+		t.Fatalf("expected non-split earlier-turns compaction (liveCompaction == nil), got %s", c.liveCompaction())
+	}
+	if persistCalls != 1 {
+		t.Fatalf("expected PersistCompaction to be called once, got %d", persistCalls)
+	}
+	if len(gotBody.Marks) == 0 {
+		t.Fatal("expected earlier active-path messages to be marked compacted")
+	}
+	if !gotBody.Indicator.AppendToActivePath || !strings.HasPrefix(gotBody.Indicator.Row.ID, "th--compaction-") {
+		t.Fatalf("unexpected indicator row: %+v", gotBody.Indicator)
+	}
+	var indMeta map[string]any
+	if err := json.Unmarshal([]byte(gotBody.Indicator.Row.Metadata), &indMeta); err != nil {
+		t.Fatalf("bad indicator metadata: %v", err)
+	}
+	if indMeta["isCompactionIndicator"] != true {
+		t.Fatalf("indicator missing isCompactionIndicator: %v", indMeta)
+	}
+	if indMeta["liveTurnMessageId"] != "th--live-a" {
+		t.Fatalf("indicator liveTurnMessageId = %v, want th--live-a", indMeta["liveTurnMessageId"])
+	}
+	if summary, _ := indMeta["compactionSummary"].(string); !strings.Contains(summary, "turn model summary") {
+		t.Fatalf("indicator compactionSummary = %q", summary)
+	}
+	if presendIndicator != gotBody.Indicator.Row.ID || len(presendCompacted) != len(gotBody.Marks) || !slices.Equal(presendClues, []string{"th--u0"}) {
+		t.Fatalf("PresendPersisted got (%q, %d ids, %v), want (%q, %d ids, [th--u0])",
+			presendIndicator, len(presendCompacted), presendClues, gotBody.Indicator.Row.ID, len(gotBody.Marks))
+	}
+	// Verify off-path row was NOT marked compacted.
+	var offMeta string
+	if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 'th--off'`).Scan(&offMeta); err != nil {
+		t.Fatal(err)
+	}
+	if offMeta != `{}` {
+		t.Fatalf("off-path row was modified: %s", offMeta)
+	}
+
+	// Simulate turn end (post-compaction usage ~16% of 100k = 16,000) and next turn's short user message.
+	if _, err := db.Exec(`UPDATE chat_messages SET metadata = '{"usage":{"inputTokens":15500,"outputTokens":500}}' WHERE id = 'th--live-a'`); err != nil {
+		t.Fatal(err)
+	}
+	nextUMsg := `{"id":"u13","role":"user","parts":[{"type":"text","text":"Thanks, next step please."}]}`
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, thread_id, slot_id, depth, message, timestamp, metadata, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+		"th--u13", "th", "th--u13", 27, nextUMsg, "2026-12-16T00:13:00.000Z", `{}`, "2026-12-16T00:13:00.000Z", "2026-12-16T00:13:00.000Z"); err != nil {
+		t.Fatal(err)
+	}
+	activePath = append(activePath, "th--u13")
+
+	// Reconstruct next turn's rows + effective messages from SQLite as turnprep/buildEffectiveMessages does.
+	var decideRows []any
+	var nextEffective []any
+	summarySlot := -1
+	for _, id := range activePath {
+		var msgText, metaText string
+		if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = ?`, id).Scan(&msgText, &metaText); err != nil {
+			t.Fatal(err)
+		}
+		mv, _ := jsonx.Parse([]byte(msgText))
+		mtv, _ := jsonx.Parse([]byte(metaText))
+		mo, _ := jsonx.AsObject(mv)
+		mto, _ := jsonx.AsObject(mtv)
+		rowObj := jsonx.NewObject()
+		rowObj.Set("id", id)
+		rowObj.Set("uiId", mo.Val("id"))
+		rowObj.Set("role", mo.Val("role"))
+		rowObj.Set("metadata", mto)
+		decideRows = append(decideRows, rowObj)
+
+		if jsonx.Truthy(mto.Val("isCompacted")) {
+			if summarySlot < 0 {
+				summarySlot = len(nextEffective)
+			}
+			continue
+		}
+		if jsonx.Truthy(mto.Val("isCompactionIndicator")) {
+			sumText, _ := mto.Val("compactionSummary").(string)
+			sumMsg := uiTextMessage(mo.Val("id").(string), "user", "<context_from_earlier_conversation>\n"+sumText+"\n</context_from_earlier_conversation>")
+			sumMeta := jsonx.NewObject()
+			sumMeta.Set("isCompactionSummary", true)
+			sumMsg.Set("metadata", sumMeta)
+			slot := summarySlot
+			if slot < 0 {
+				slot = len(nextEffective)
+			}
+			nextEffective = slices.Insert(nextEffective, slot, any(sumMsg))
+			summarySlot = -1
+			continue
+		}
+		nextEffective = append(nextEffective, mv)
+	}
+
+	// Already-compacted early messages must be excluded from the next turn's effective messages.
+	if len(nextEffective) >= len(uiMsgs) {
+		t.Fatalf("next turn effective messages (%d) did not shrink from pre-compaction count (%d)", len(nextEffective), len(uiMsgs))
+	}
+
+	// Next turn's pre-send decision must NOT re-trigger compaction (usage ~16% << 50% threshold).
+	in := jsonx.NewObject()
+	in.Set("threadId", "th")
+	in.Set("systemPrompt", "sys")
+	in.Set("toolDefinitionTokens", 700.0)
+	in.Set("fixedOverheadTokens", 1200.0)
+	in.Set("contextWindow", 100_000.0)
+	in.Set("threshold", 50.0)
+	in.Set("configuredKeepRecentMessages", 4.0)
+	in.Set("wireRatio", 1.0)
+	in.Set("messages", nextEffective)
+	in.Set("rows", decideRows)
+	dec, err := DecideTurnStartCompaction(in)
+	if err != nil {
+		t.Fatalf("DecideTurnStartCompaction: %v", err)
+	}
+	if dec.ShouldCompact {
+		t.Fatalf("next turn unexpectedly triggered compaction again (effectiveTokens=%.0f, logs=%+v)", dec.EffectiveTokens, dec.Logs)
+	}
+	if dec.EffectiveTokens > 25_000 {
+		t.Fatalf("next turn effectiveTokens=%.0f, expected ~16k (post-compaction usage + short user message)", dec.EffectiveTokens)
+	}
+}
+
+// TestActivePathPersistRowsLiveBubble verifies liveBubbleOnPath parity:
+// liveTurnMessageId is set only when the bubble row exists and is on activePath.
+func TestActivePathPersistRowsLiveBubble(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "path.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, metadata TEXT);
+		CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, parent_tool_call_id TEXT, timestamp TEXT);
+		INSERT INTO chat_threads VALUES ('t1', '{"activePath":["t1--u1","t1--a1"]}');
+		INSERT INTO chat_messages VALUES ('t1--u1', 't1', NULL, '2026-12-16T00:00:01Z');
+		INSERT INTO chat_messages VALUES ('t1--a1', 't1', NULL, '2026-12-16T00:00:02Z');
+		INSERT INTO chat_messages VALUES ('t1--off', 't1', NULL, '2026-12-16T00:00:03Z');
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, live, err := activePathPersistRows(context.Background(), db, "t1", "t1--a1")
+	if err != nil || len(rows) != 2 || live != "t1--a1" {
+		t.Fatalf("on-path bubble: rows=%d live=%q err=%v", len(rows), live, err)
+	}
+	_, live, err = activePathPersistRows(context.Background(), db, "t1", "t1--off")
+	if err != nil || live != "" {
+		t.Fatalf("off-path bubble should not set liveTurnMessageId: live=%q err=%v", live, err)
+	}
+	_, live, err = activePathPersistRows(context.Background(), db, "t1", "t1--missing")
+	if err != nil || live != "" {
+		t.Fatalf("missing bubble should not set liveTurnMessageId: live=%q err=%v", live, err)
 	}
 }

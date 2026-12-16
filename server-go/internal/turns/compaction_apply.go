@@ -15,10 +15,12 @@ package turns
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -41,6 +43,8 @@ type compactApply struct {
 	uiMessages            json.RawMessage
 	// strip is sanitizeStatelessResponseMessages.
 	strip func([]ai.ModelMessage) []ai.ModelMessage
+	// persist writes a non-live-only mid-turn compaction for a Node-less turn.
+	persist func(context.Context, *nodebridge.TurnCompactPersist)
 }
 
 // newCompactApply is nil (Node applies every step) without the kill
@@ -531,11 +535,16 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 	}
 	if c.nodeLess {
 		// applyStepCompaction's ledger half is Go's; a live-only compaction
-		// is persisted at the turn's end (persistLiveCompaction).
+		// is persisted at the turn's end (persistLiveCompaction), while a
+		// non-live compaction of earlier turns is persisted here directly.
 		goThinkingLedger.invalidate(apply.StaleSignatures)
-		if apply.Persist != nil {
-			log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: gap: the Node-less turn's compaction of %d earlier message(s) is not persisted; the next turn's pre-send compaction compacts them",
-				c.turnID, o.StepNumber, len(apply.Persist.CompactedMessageIDs))
+		if apply.Persist != nil && len(apply.Persist.CompactedMessageIDs) > 0 {
+			if a.persist != nil {
+				a.persist(ctx, apply.Persist)
+			} else {
+				log.Printf("[AutoCompact:prepareStep] go turn %s: step %d: gap: the Node-less turn's compaction of %d earlier message(s) is not persisted (no Go persistence wired)",
+					c.turnID, o.StepNumber, len(apply.Persist.CompactedMessageIDs))
+			}
 		}
 	} else {
 		// Node's ledger and rows follow the broadcasts above, as in its own order.
@@ -559,6 +568,127 @@ func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptio
 		out = a.strip(out)
 	}
 	return out, stale, true
+}
+
+// persistMidTurnCompaction is Node's applyStepCompaction persist half for a
+// Node-less Go turn: marks the compacted earlier active-path rows and appends
+// the compaction indicator (carrying liveTurnMessageId when the streaming
+// bubble is on the active path) in one SQLite transaction, then runs
+// post-commit indexing and broadcasts via PresendPersisted.
+func (t *turn) persistMidTurnCompaction(ctx context.Context, persist *nodebridge.TurnCompactPersist) {
+	if persist == nil || len(persist.CompactedMessageIDs) == 0 {
+		return
+	}
+	if t.r == nil || t.r.DB == nil || t.r.DB() == nil || t.r.PersistCompaction == nil {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: gap: cannot persist Node-less compaction of %d earlier message(s) (no DB or PersistCompaction wired)",
+			t.p.TurnID, len(persist.CompactedMessageIDs))
+		return
+	}
+	threadID := t.p.ThreadID
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
+	defer cancel()
+	rows, liveBubbleID, err := activePathPersistRows(pctx, t.r.DB(), threadID, t.messageStorageID())
+	if err != nil {
+		log.Printf("[AutoCompact:prepareStep] Failed to persist compaction: active path: %v", err)
+		return
+	}
+	res := &UICompactResult{
+		Success:                   true,
+		Summary:                   persist.Summary,
+		CompactedMessageCount:     len(persist.CompactedMessageIDs),
+		CompactedMessageIDs:       persist.CompactedMessageIDs,
+		OriginalTokenCount:        int(math.Round(persist.OriginalTokenCount)),
+		CompactedTokenCount:       int(math.Round(persist.CompactedTokenCount)),
+		ToolOutputsClearedThrough: persist.ToolOutputsClearedThrough,
+	}
+	w := newCompactionWriteWithLive(threadID, res, persist.OriginalTokenCount, persist.CompactedTokenCount, rows, liveBubbleID)
+	clues, err := t.r.persistCompaction(pctx, jsonx.Marshal(w.body))
+	if err != nil {
+		log.Printf("[AutoCompact:prepareStep] Failed to persist compaction: %v", err)
+		return
+	}
+	if t.r.PresendPersisted != nil {
+		t.r.PresendPersisted(pctx, threadID, w.rowID, w.dbIDs, clues)
+	} else {
+		log.Printf("[AutoCompact:prepareStep] go turn %s: gap: no broadcasts for the Node-less turn's compaction", t.p.TurnID)
+	}
+	log.Printf("[AutoCompact:prepareStep] Persisted compaction: %d messages marked", len(persist.CompactedMessageIDs))
+}
+
+// activePathPersistRows reads the thread's active-path row IDs (in path order,
+// matching getActivePathMessages for presendMarks / planCompactionMarks) and
+// checks whether bubbleID is the live streaming reply currently on the active
+// path (Node's liveBubbleOnPath).
+func activePathPersistRows(ctx context.Context, db *sql.DB, threadID, bubbleID string) (rows []any, liveTurnMessageID string, err error) {
+	var metaRaw sql.NullString
+	if err = db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&metaRaw); err != nil {
+		return nil, "", err
+	}
+	var pathIDs []string
+	hasActivePath := false
+	if metaRaw.Valid && metaRaw.String != "" {
+		if v, perr := jsonx.Parse([]byte(metaRaw.String)); perr == nil {
+			if meta, ok := jsonx.AsObject(v); ok {
+				if arr, ok := meta.Val("activePath").([]any); ok {
+					hasActivePath = true
+					pathIDs = make([]string, 0, len(arr))
+					for _, x := range arr {
+						if s, ok := x.(string); ok {
+							pathIDs = append(pathIDs, s)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	qrows, err := db.QueryContext(ctx, `SELECT id, parent_tool_call_id FROM chat_messages WHERE thread_id = ? ORDER BY timestamp ASC`, threadID)
+	if err != nil {
+		return nil, "", err
+	}
+	defer qrows.Close()
+	exists := map[string]bool{}
+	var fallbackIDs []string
+	for qrows.Next() {
+		var id string
+		var parentToolCallID sql.NullString
+		if err = qrows.Scan(&id, &parentToolCallID); err != nil {
+			return nil, "", err
+		}
+		exists[id] = true
+		if !parentToolCallID.Valid || parentToolCallID.String == "" {
+			fallbackIDs = append(fallbackIDs, id)
+		}
+	}
+	if err = qrows.Err(); err != nil {
+		return nil, "", err
+	}
+
+	var rowIDs []string
+	if hasActivePath {
+		rowIDs = make([]string, 0, len(pathIDs))
+		for _, id := range pathIDs {
+			if exists[id] {
+				rowIDs = append(rowIDs, id)
+			}
+		}
+	} else {
+		rowIDs = fallbackIDs
+	}
+
+	if bubbleID != "" && exists[bubbleID] {
+		if !hasActivePath || slices.Contains(rowIDs, bubbleID) {
+			liveTurnMessageID = bubbleID
+		}
+	}
+
+	rows = make([]any, len(rowIDs))
+	for i, id := range rowIDs {
+		o := jsonx.NewObject()
+		o.Set("id", id)
+		rows[i] = o
+	}
+	return rows, liveTurnMessageID, nil
 }
 
 func (c *midTurnCompaction) broadcast(typ string, data any) {
