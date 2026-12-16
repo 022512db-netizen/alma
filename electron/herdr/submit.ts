@@ -1,5 +1,5 @@
 import { HerdrRpcError } from './client';
-import { claudeComposer, codexComposer, piComposer } from './core-status';
+import { claudeComposer, codexComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
 
 /**
  * A message from the chat is pasted into the agent and Enter pressed a
@@ -27,6 +27,9 @@ const POLL_MS = 150;
 // Claude's `[Pasted text #1 …]` and `[Image #1]`; Codex's
 // `[Pasted Content 1288 chars]`.
 const PASTE_PLACEHOLDER = /\[(?:(?:Image|Pasted text) #\d+|Pasted Content \d+ chars\])/;
+const CLAUDE_PLACEHOLDER = /^(?:try\s+["'“]|press up to edit queued messages)/i;
+const CODEX_PLACEHOLDER =
+    /^(?:ask codex to do anything|explain this codebase|find and fix a bug in @|summarize recent commits|implement \{feature\}|write tests for @|improve documentation in @|use \/skills to\b)/i;
 
 /** All whitespace out: the box wraps lines (and CJK text has no spaces to wrap at). */
 function compact(s: string): string {
@@ -77,6 +80,41 @@ export function piComposerHolds(screen: string, text: string): boolean {
     const sent = compact(text);
     if (!held || !sent) return false;
     return held.includes(sent.slice(0, 40)) || (held.length >= Math.min(sent.length, 12) && sent.includes(held));
+}
+
+/**
+ * Returns any partial user-typed draft sitting in the agent's CLI input box,
+ * or null when the box is empty, shows a dimmed placeholder, or a dialog/picker
+ * is on screen. Used before GUI sends so CLI draft text is not concatenated
+ * with the incoming GUI message (Discord: inaction).
+ */
+export function composerDraft(agent: string | null | undefined, screen: string): string | null {
+    if (!screen || waitsOnPerson(screen) || pickerOpen(screen)) return null;
+    if (agent === 'claude') {
+        const box = claudeComposer(screen);
+        return box && !CLAUDE_PLACEHOLDER.test(box) ? box : null;
+    }
+    if (agent === 'codex') {
+        const box = codexComposer(screen);
+        return box && !CODEX_PLACEHOLDER.test(box) ? box : null;
+    }
+    if (agent === 'pi' || agent === 'omp') {
+        const box = piComposer(screen);
+        return box && box !== '>' && box !== '❯' && box !== '›' ? box : null;
+    }
+    return null;
+}
+
+/**
+ * Returns the terminal control bytes to clear an existing CLI draft without
+ * sending Esc (unless `piSlash` is true to dismiss pi's slash autocomplete)
+ * or Ctrl+C (which would interrupt a running turn).
+ */
+export function clearDraftBytes(draft: string, piSlash = false): string {
+    const lines = Math.min(12, draft.split('\n').length);
+    const prefix = piSlash ? '\x1b' : '';
+    if (lines <= 1) return `${prefix}\x15\x0b`;
+    return `${prefix}${'\x15\x0b\x7f\x0b'.repeat(lines - 1)}\x15\x0b`;
 }
 
 /**

@@ -42,6 +42,9 @@ type PaneReaders struct {
 	TranscriptPath func(paneID string) (string, bool)
 	// EnableHealth turns on abnormal-state detection (usage limit & disconnected agent).
 	EnableHealth bool
+	// OnCodexNewSession is called when a Codex pane's screen shows a fresh
+	// `/new` or `/clear` session while still bound to an old session ID.
+	OnCodexNewSession func(paneID, sessionID string)
 
 	mu           sync.Mutex
 	claudeFiles  map[string]*claudeFileSeen
@@ -87,14 +90,16 @@ type piTitleFileSeen struct {
 }
 
 type paneHealthSeen struct {
-	at      float64
-	limit   *UsageLimitInfo
-	disc    *DisconnectedInfo
-	sig     string
-	trFile  string
-	trMtime float64
-	trSize  int64
-	trLimit *UsageLimitInfo
+	at            float64
+	limit         *UsageLimitInfo
+	disc          *DisconnectedInfo
+	bareShell     bool
+	codexLeftSess string
+	sig           string
+	trFile        string
+	trMtime       float64
+	trSize        int64
+	trLimit       *UsageLimitInfo
 }
 
 // piGoalSeen is an omp or pi pane's goal mode as its transcript last said,
@@ -897,8 +902,8 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 	sleeping := p.Val("sleeping") == true
 	if status == "working" || sleeping {
 		r.mu.Lock()
-		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil) {
-			h.limit, h.disc, h.trLimit = nil, nil, nil
+		if h := r.health[id]; h != nil && (h.limit != nil || h.disc != nil || h.bareShell) {
+			h.limit, h.disc, h.trLimit, h.bareShell = nil, nil, nil, false
 		}
 		r.mu.Unlock()
 		return nil, nil
@@ -978,15 +983,29 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 			if disc == nil && agent != "" {
 				lim = ParseScreenUsageLimit(text, nowT)
 			}
+			bareShell := disc == nil && lim == nil && IsBareShellScreen(text)
+			codexNew := agent == "codex" && sessVal != "" && disc == nil && CodexScreenShowsNewSession(text)
 			r.mu.Lock()
 			cur := r.health[id]
 			if cur == nil {
 				cur = &paneHealthSeen{}
 				r.health[id] = cur
 			}
-			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc)
-			cur.limit, cur.disc = lim, disc
+			changed := !cur.limit.Equal(lim) || !cur.disc.Equal(disc) || cur.bareShell != bareShell
+			cur.limit, cur.disc, cur.bareShell = lim, disc, bareShell
+			notifyCodexNew := false
+			if codexNew {
+				if cur.codexLeftSess != sessVal {
+					cur.codexLeftSess = sessVal
+					notifyCodexNew = true
+				}
+			} else {
+				cur.codexLeftSess = ""
+			}
 			r.mu.Unlock()
+			if notifyCodexNew && r.OnCodexNewSession != nil {
+				r.OnCodexNewSession(id, sessVal)
+			}
 			if changed {
 				r.redecorate()
 			}
@@ -1000,6 +1019,23 @@ func (r *PaneReaders) PaneHealth(id string, p *jsonx.Object) (*UsageLimitInfo, *
 		return trLimit, nil
 	}
 	return screenLimit, nil
+}
+
+// StaleBlocked reports whether a pane herdr/hc still marks "blocked" is
+// actually sitting at a bare shell prompt with no reconnect banner or usage
+// limit, so its stale "Needs input" badge should be cleared (Discord: jym).
+func (r *PaneReaders) StaleBlocked(id string, p *jsonx.Object) bool {
+	if r == nil || !r.EnableHealth || p == nil || id == "" {
+		return false
+	}
+	status, _ := p.Val("agent_status").(string)
+	if status != "blocked" || p.Val("sleeping") == true {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := r.health[id]
+	return h != nil && h.bareShell && h.disc == nil && h.limit == nil
 }
 
 // PaneTurnTitles is turn-title.ts PaneTurnTitles: each agent pane's turn

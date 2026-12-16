@@ -340,7 +340,8 @@ describe('sendTask', () => {
         const call = kept.deps.call;
         kept.deps.call = async (method, params, timeoutMs) => {
             const r = await call(method, params, timeoutMs);
-            if (method === 'tab.create') (kept.deps.snapshot() as { panes: { pane_id: string; agent?: string }[] }).panes.find(p => p.pane_id === 'w2:p9')!.agent = 'claude';
+            if (method === 'tab.create')
+                (kept.deps.snapshot() as { panes: { pane_id: string; agent?: string }[] }).panes.find(p => p.pane_id === 'w2:p9')!.agent = 'claude';
             return r;
         };
         await expect(sendTask(kept.deps, { text: 'add rss', workspace: 'alma' })).rejects.toMatchObject({ code: 'start_failed' });
@@ -619,13 +620,13 @@ describe('Plan B: strict no-implicit-create & worktree/temp folding', () => {
             expect(calls.filter(c => c.method === 'tab.create')).toHaveLength(3);
 
             // Unmatched non-temp cwd refuses even when callerWorkspace and callerPane are provided.
-            await expect(
-                sendTask(deps, { text: 'go', cwd: '/Users/me/code/other-project', callerWorkspace: 'w2', callerPane: 'w2:p1' })
-            ).rejects.toMatchObject({
-                code: 'not_found',
-                message:
-                    'no open herdr workspace matches "/Users/me/code/other-project"; run `alma herdr workspaces` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace',
-            });
+            await expect(sendTask(deps, { text: 'go', cwd: '/Users/me/code/other-project', callerWorkspace: 'w2', callerPane: 'w2:p1' })).rejects.toMatchObject(
+                {
+                    code: 'not_found',
+                    message:
+                        'no open herdr workspace matches "/Users/me/code/other-project"; run `alma herdr workspaces` and pass --workspace <name|id> to open a tab in an existing workspace, or pass --new-workspace to create a new workspace',
+                }
+            );
             expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
         } finally {
             fs.rmSync(base, { recursive: true, force: true });
@@ -636,7 +637,8 @@ describe('Plan B: strict no-implicit-create & worktree/temp folding', () => {
         const { deps, calls } = fakeDeps();
         await expect(sendTask(deps, { text: 'go', workspace: 'ghost', cwd: '/Users/me/code/ghost' })).rejects.toMatchObject({
             code: 'not_found',
-            message: 'no open herdr workspace matches "ghost"; run `alma herdr workspaces` to see open workspaces, or pass --new-workspace to create a new workspace',
+            message:
+                'no open herdr workspace matches "ghost"; run `alma herdr workspaces` to see open workspaces, or pass --new-workspace to create a new workspace',
         });
         expect(calls).toEqual([]);
 
@@ -646,5 +648,93 @@ describe('Plan B: strict no-implicit-create & worktree/temp folding', () => {
         expect(r.cwd).toBe('/Users/me/alma/worktrees/alma/wt1');
         expect(calls[0]).toEqual({ method: 'tab.create', params: { workspace_id: 'w2', focus: false, cwd: '/Users/me/alma/worktrees/alma/wt1' } });
         expect(calls.filter(c => c.method === 'workspace.create')).toHaveLength(0);
+    });
+});
+
+describe('Windows -> WSL2 workspace matching, codexNoDaemon, and Herdr Core agent.start errors (Discord: jym)', () => {
+    it('matches UNC <-> WSL POSIX paths and extracts backslash workspace labels', async () => {
+        const snap = {
+            workspaces: [
+                { workspace_id: 'hc:sp1', label: 'proj', folder: '\\\\wsl.localhost\\Ubuntu\\home\\joe\\proj' },
+                { workspace_id: 'hc:sp2', label: 'posix-ws', folder: '/home/joe/other' },
+                { workspace_id: 'hc:sp3', label: 'win-app', folder: 'C:\\Users\\joe\\app' },
+                { workspace_id: 'hc:sp4', label: 'deb-proj', folder: '\\\\wsl.localhost\\Debian\\home\\joe\\deb' },
+            ],
+            tabs: [],
+            panes: [],
+        };
+        const all = listWorkspaces(snap);
+        expect(findWorkspace(all, '/home/joe/proj')?.workspace_id).toBe('hc:sp1');
+        expect(findWorkspace(all, '/home/joe/proj/sub')?.workspace_id).toBe('hc:sp1');
+        expect(findWorkspace(all, '\\\\wsl$\\Ubuntu\\home\\joe\\proj')?.workspace_id).toBe('hc:sp1');
+        expect(findWorkspace(all, '\\\\wsl.localhost\\Ubuntu\\home\\joe\\proj\\')?.workspace_id).toBe('hc:sp1');
+        expect(findWorkspace(all, '\\\\wsl.localhost\\Ubuntu\\home\\joe\\other')?.workspace_id).toBe('hc:sp2');
+        expect(findWorkspace(all, '\\\\wsl$\\Ubuntu\\home\\joe\\other\\sub')?.workspace_id).toBe('hc:sp2');
+        expect(findWorkspace(all, 'C:/Users/joe/app')?.workspace_id).toBe('hc:sp3');
+        expect(findWorkspace(all, 'C:\\Users\\joe\\app\\src')?.workspace_id).toBe('hc:sp3');
+        expect(findWorkspace(all, '\\\\wsl.localhost\\Ubuntu\\home\\joe\\deb')).toBeUndefined();
+
+        const { deps, calls } = fakeDeps();
+        await sendTask(deps, {
+            text: 'hi',
+            cwd: '\\\\wsl.localhost\\Ubuntu\\home\\joe\\my-proj\\',
+            agent: 'claude',
+            newWorkspace: true,
+        });
+        expect(calls[0]).toEqual({
+            method: 'workspace.create',
+            params: { label: 'my-proj', cwd: '\\\\wsl.localhost\\Ubuntu\\home\\joe\\my-proj\\', focus: false },
+        });
+    });
+
+    it('skips host codexNoDaemon on WSL/remote panes and propagates real Herdr Core agent.start failures', async () => {
+        const makeCore = (paneId: string, startErr?: Error) => {
+            const calls: { method: string; params: Record<string, unknown> }[] = [];
+            const s = {
+                workspaces: [{ workspace_id: 'hc:sp1', label: 'proj', folder: '\\\\wsl.localhost\\Ubuntu\\home\\joe\\proj' }],
+                tabs: [] as Record<string, unknown>[],
+                panes: [] as Record<string, unknown>[],
+            };
+            const deps: TaskDeps = {
+                snapshot: () => s,
+                sleep: async () => {},
+                codexNoDaemon: async () => true,
+                call: async (method, params) => {
+                    calls.push({ method, params });
+                    if (method === 'tab.create') {
+                        s.tabs.push({ tab_id: 'hc:tb1', workspace_id: 'hc:sp1' });
+                        s.panes.push({ pane_id: paneId, tab_id: 'hc:tb1', workspace_id: 'hc:sp1', cwd: '/home/joe/proj' });
+                        return { tab: { tab_id: 'hc:tb1' }, root_pane: { pane_id: paneId } };
+                    }
+                    if (method === 'agent.start') {
+                        if (startErr) throw startErr;
+                        return { agent: { name: params.name, pane_id: paneId } };
+                    }
+                    if (method === 'agent.prompt') return { started: true };
+                    if (method === 'pane.read') return { read: { text: '' } };
+                    return { ok: true };
+                },
+            };
+            return { deps, calls };
+        };
+
+        // WSL pane must not receive host --no-daemon.
+        const wsl = makeCore('hc:wsl-ubuntu/t1');
+        await sendTask(wsl.deps, { text: 'run tests', cwd: '/home/joe/proj', agent: 'codex' });
+        expect(wsl.calls.find(c => c.method === 'agent.start')?.params.args).toBeUndefined();
+
+        // Local Herdr Core pane still receives --no-daemon.
+        const local = makeCore('hc:t1');
+        await sendTask(local.deps, { text: 'run tests', cwd: '/home/joe/proj', agent: 'codex' });
+        expect(local.calls.find(c => c.method === 'agent.start')?.params.args).toEqual(['--no-daemon']);
+
+        // Real agent.start failure on hc: pane propagates and drops the blank tab without raw shell paste.
+        const fail = makeCore('hc:wsl-ubuntu/t2', new HerdrRpcError('agent_not_found', "codex isn't installed there"));
+        await expect(sendTask(fail.deps, { text: 'run tests', cwd: '/home/joe/proj', agent: 'codex' })).rejects.toMatchObject({
+            code: 'agent_not_found',
+        });
+        expect(fail.calls.map(c => c.method)).not.toContain('pane.send_text');
+        expect(fail.calls.map(c => c.method)).not.toContain('agent.prompt');
+        expect(fail.calls.filter(c => c.method === 'tab.close').map(c => c.params)).toEqual([{ tab_id: 'hc:tb1' }]);
     });
 });

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { activityState } from './live-activity';
+import { chatSessionLeft } from './index';
 import {
+    codexScreenShowsNewSession,
+    isBareShellScreen,
     isBillingQuotaWithoutReset,
     parseResetTime,
     parseScreenDisconnected,
@@ -28,11 +31,7 @@ describe('pane-health (Discord: Taichi94)', () => {
     });
 
     it('does not trigger usage limit on ordinary prose discussing usage limits', () => {
-        const screen = [
-            '› explain how usage limit works',
-            'We detect usage limit errors and schedule automatic recovery.',
-            '› ',
-        ].join('\n');
+        const screen = ['› explain how usage limit works', 'We detect usage limit errors and schedule automatic recovery.', '› '].join('\n');
         expect(parseScreenUsageLimit(screen)).toBeNull();
     });
 
@@ -183,10 +182,11 @@ describe('pane-health (Discord: Taichi94)', () => {
         ];
         expect(transcriptUsageLimit('pi', piLines, now)?.reset_at).toBe(1797652881 * 1000);
         expect(
-            transcriptUsageLimit('pi', [
-                ...piLines,
-                JSON.stringify({ type: 'model_change', provider: 'magpie', modelId: 'workbuddy-ai/deepseek-v4.1-flash' }),
-            ], now)
+            transcriptUsageLimit(
+                'pi',
+                [...piLines, JSON.stringify({ type: 'model_change', provider: 'magpie', modelId: 'workbuddy-ai/deepseek-v4.1-flash' })],
+                now
+            )
         ).toBeNull();
 
         const screenAfterSwitch = [
@@ -197,5 +197,40 @@ describe('pane-health (Discord: Taichi94)', () => {
             '> ',
         ].join('\n');
         expect(parseScreenUsageLimit(screenAfterSwitch, now)).toBeNull();
+    });
+
+    it('detects bare shell screens for stale blocked downgrade (Discord: jym)', () => {
+        for (const s of ['user@host ~/work % ', 'PS C:\\Users\\joe\\proj> ', 'C:\\Users\\joe> ', '❯ ', '> ']) {
+            expect(isBareShellScreen(s)).toBe(true);
+        }
+        for (const s of [
+            '',
+            '</div>',
+            '● Done.\n──────────\n❯ \n──────────\n  ? for shortcuts',
+            '• Ready\n\n› \n\n  gpt-5.4 · 100% left · ~/app',
+            'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel',
+        ]) {
+            expect(isBareShellScreen(s)).toBe(false);
+        }
+    });
+
+    it('detects fresh Codex /new screen and gates chatSessionLeft on explicit departure (Discord: xy)', () => {
+        const freshBanner = [
+            'OpenAI Codex (v0.172.0)',
+            'model: gpt-5.4 · ~/work/app',
+            '',
+            '› Ask Codex to do anything',
+            '',
+            '  gpt-5.4 · 100% context left · ~/work/app',
+        ].join('\n');
+        expect(codexScreenShowsNewSession(freshBanner)).toBe(true);
+        expect(codexScreenShowsNewSession('› \n\n  gpt-5.4 · 100% left · ~/work/app')).toBe(true);
+        expect(codexScreenShowsNewSession('OpenAI Codex\n› hi\n• Done.\n\n› \n\n  gpt-5.4 · 95% left · ~/work/app')).toBe(false);
+
+        expect(chatSessionLeft('codex', 'old', null, true)).toBe(false);
+        expect(chatSessionLeft('codex', 'old', null, true, false)).toBe(false);
+        expect(chatSessionLeft('codex', 'old', null, true, true)).toBe(true);
+        expect(chatSessionLeft('codex', 'old', null, false, true)).toBe(false);
+        expect(chatSessionLeft('codex', 'old', 'old', true, true)).toBe(false);
     });
 });

@@ -216,3 +216,47 @@ func TestTypedSlashCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmitComposerDraftAndClear(t *testing.T) {
+	claudeBox := func(body string) string {
+		return strings.Join([]string{"● Done.", "──────────", "❯ " + body, "──────────", "  ? for shortcuts"}, "\n")
+	}
+	codexBox := func(body string) string {
+		return strings.Join([]string{"• Ready", "", "› " + body, "", "  gpt-5.4 · 90% left · ~/app"}, "\n")
+	}
+	piBox := func(body string) string {
+		return strings.Join([]string{"──────────", body, "──────────", "~/app"}, "\n")
+	}
+
+	if got := ComposerDraft("claude", claudeBox("half typed")); got != "half typed" {
+		t.Fatalf("claude draft = %q, want %q", got, "half typed")
+	}
+	if got := ComposerDraft("claude", claudeBox(`Try "refactor <filepath>"`)); got != "" {
+		t.Fatalf("claude placeholder should be ignored, got %q", got)
+	}
+	if got := ComposerDraft("codex", codexBox("partial note")); got != "partial note" {
+		t.Fatalf("codex draft = %q, want %q", got, "partial note")
+	}
+	if got := ComposerDraft("codex", codexBox("Ask Codex to do anything")); got != "" {
+		t.Fatalf("codex placeholder should be ignored, got %q", got)
+	}
+	if got := ComposerDraft("pi", piBox("/model")); got != "/model" {
+		t.Fatalf("pi draft = %q, want %q", got, "/model")
+	}
+	if got := ComposerDraft("pi", piBox(">")); got != "" {
+		t.Fatalf("empty pi prompt should be ignored, got %q", got)
+	}
+	if got := ComposerDraft("claude", "Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel"); got != "" {
+		t.Fatalf("dialog screen should not report a draft, got %q", got)
+	}
+
+	if got := ClearDraftBytes("one line", false); got != "\x15\x0b" {
+		t.Fatalf("single-line clear = %q", got)
+	}
+	if got := ClearDraftBytes("/model", true); got != "\x1b\x15\x0b" {
+		t.Fatalf("pi slash clear = %q", got)
+	}
+	if got := ClearDraftBytes("line1\nline2", false); got != "\x15\x0b\x7f\x0b\x15\x0b" {
+		t.Fatalf("multi-line clear = %q", got)
+	}
+}

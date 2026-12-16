@@ -112,7 +112,13 @@ var (
 	reOrdSuffix       = regexp.MustCompile(`(\d+)(?:st|nd|rd|th)\b`)
 	reModelSwitchRow  = regexp.MustCompile(`(?i)^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)`)
 	// PowerShell and Windows prompts (e.g. "PS C:\Users\foo>", "C:\Users\foo>").
-	reWinShellPrompt = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
+	reWinShellPrompt    = regexp.MustCompile(`^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$`)
+	reStrictShellEnd    = regexp.MustCompile(`[%$#>❯➜λ»→]$`)
+	reStrictShellHead   = regexp.MustCompile(`^[➜❯λ]\s`)
+	reAgentFooterNotice = regexp.MustCompile(`(?i)(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)`)
+	reCodexBanner       = regexp.MustCompile(`(?i)(?:openai codex\b|\b(?:started new|new) session\b)`)
+	reCodexFullContext  = regexp.MustCompile(`(?i)\b100%\s+(?:context\s+)?left\b`)
+	reCodexTurnRow      = regexp.MustCompile(`^(?:[•●⏺]\s|›\s+\S|Worked for\b)`)
 
 	// Disconnected / reconnect lines printed by agents before returning to shell.
 	reCodexDisconnected = regexp.MustCompile(`(?i)disconnected from this task\b[^\n]*`)
@@ -482,6 +488,119 @@ func looksLikeAnyShellPrompt(screen string) bool {
 	}
 	line := jsTrim(lastLine(screen))
 	return reWinShellPrompt.MatchString(line)
+}
+
+// IsBareShellScreen reports whether screen ends at a bare shell prompt (such as
+// ">", "❯", "PS C:\...>", "user@host ~ % ") with no agent composer, footer,
+// picker, or permission/question dialog on screen. Used to clear stale
+// "blocked" status when a Herdr agent exited/disconnected back to a shell
+// without a reconnect banner (Discord: jym).
+func IsBareShellScreen(screen string) bool {
+	if screen == "" {
+		return false
+	}
+	clean := stripHealthAnsi(screen)
+	line := jsTrim(lastLine(clean))
+	if line == "" {
+		return false
+	}
+	if !reWinShellPrompt.MatchString(line) {
+		if !reStrictShellEnd.MatchString(line) && !reStrictShellHead.MatchString(line) {
+			return false
+		}
+		// Reject XML/HTML closing tags like "</tag>" that end with ">".
+		if strings.HasSuffix(line, ">") && strings.Contains(line, "<") {
+			return false
+		}
+	}
+	if WaitsOnPerson(clean) || PickerOpen(clean) || InputBoxShows(clean) || ParsePermissionPrompt(clean) != nil {
+		return false
+	}
+	if _, ok := ClaudeComposer(clean); ok {
+		return false
+	}
+	if _, ok := CodexComposer(clean); ok {
+		return false
+	}
+	if _, ok := PiComposer(clean); ok {
+		return false
+	}
+	rawLines := strings.Split(clean, "\n")
+	for i, seen := len(rawLines)-1, 0; i >= 0 && seen < 6; i-- {
+		t := strings.TrimSpace(rawLines[i])
+		if t == "" {
+			continue
+		}
+		seen++
+		if reAgentFooterNotice.MatchString(t) {
+			return false
+		}
+	}
+	return true
+}
+
+// CodexScreenShowsNewSession reports whether a Codex TUI screen shows a freshly
+// started empty session (after `/new` or `/clear`) with no conversation turns
+// above its composer (Discord: xy). Codex writes no new rollout file until the
+// first message is sent, so its screen is what tells Alma it left the old chat.
+func CodexScreenShowsNewSession(screen string) bool {
+	if screen == "" {
+		return false
+	}
+	clean := stripHealthAnsi(screen)
+	if WaitsOnPerson(clean) || PickerOpen(clean) {
+		return false
+	}
+	rows := crlf.Split(clean, -1)
+	for i, l := range rows {
+		rows[i] = trimEndJS(l)
+	}
+	composerIdx := -1
+	for i := len(rows) - 1; i >= 0; i-- {
+		if !codexRow.MatchString(rows[i]) {
+			continue
+		}
+		end := i + 1
+		for end < len(rows) && rows[end] != "" {
+			end++
+		}
+		footerOK := true
+		for _, l := range rows[end:] {
+			if l != "" && !codexLead.MatchString(l) {
+				footerOK = false
+				break
+			}
+		}
+		if footerOK {
+			composerIdx = i
+			break
+		}
+	}
+	if composerIdx < 0 {
+		return false
+	}
+	hasBanner := false
+	for i := 0; i < composerIdx; i++ {
+		trimmed := strings.TrimSpace(rows[i])
+		if trimmed == "" {
+			continue
+		}
+		if reCodexTurnRow.MatchString(trimmed) {
+			return false
+		}
+		if reCodexBanner.MatchString(trimmed) {
+			hasBanner = true
+		}
+	}
+	if hasBanner {
+		return true
+	}
+	for i := composerIdx + 1; i < len(rows); i++ {
+		if reCodexFullContext.MatchString(rows[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseScreenDisconnected detects when an agent has disconnected or exited to

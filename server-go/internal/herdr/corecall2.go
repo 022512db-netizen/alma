@@ -395,30 +395,62 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	if !named {
 		address = fromCoreID(target)
 	}
+	var lastScreen string
+	hasScreen := false
+	readAttempted := false
 	// An agent with no turn yet that shows a question (Claude's "Do you trust
 	// this folder?") would take the message as the answer: Enter picks the
 	// highlighted choice, "No, exit" quits.
 	if s.Status.Asking(address) {
-		if text, ok := s.readText(address, timeout); ok && WaitsOnPerson(text) && !PickerOpen(text) {
-			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+		readAttempted = true
+		if screen, ok := s.readText(address, timeout); ok {
+			lastScreen, hasScreen = screen, true
+			if WaitsOnPerson(screen) && !PickerOpen(screen) {
+				return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
+			}
 		}
 	}
 	// A picker of omp's left open (the model chip sends a bare /model) would
 	// take the message as its search: close it.
 	term, termErr := s.terminal(address)
+	agent := ""
 	if termErr == nil {
-		for i := 0; herdrtranscript.IsPiAgent(s.Claude.AgentOf(term)) && i < 3; i++ {
-			text, ok := s.readText(address, timeout)
-			if !ok || !PickerOpen(text) {
+		agent = s.Claude.AgentOf(term)
+		for i := 0; herdrtranscript.IsPiAgent(agent) && i < 3; i++ {
+			readAttempted = true
+			screen, ok := s.readText(address, timeout)
+			if !ok {
+				hasScreen = false
+				break
+			}
+			lastScreen, hasScreen = screen, true
+			if !PickerOpen(screen) {
 				break
 			}
 			if err := s.typeInto(address, "\x1b", term); err != nil {
 				return nil, err
 			}
+			hasScreen = false
+			readAttempted = false
 			s.sleep(150)
 		}
 	}
 	text := paramStr(p, "text")
+	clearDraft := func(screen string, skipIfHolds bool) error {
+		if skipIfHolds && ComposerHolds(screen, text) {
+			return nil
+		}
+		draft := ComposerDraft(agent, screen)
+		if draft == "" {
+			return nil
+		}
+		piSlash := herdrtranscript.IsPiAgent(agent) && strings.HasPrefix(draft, "/")
+		if err := s.typeInto(address, ClearDraftBytes(draft, piSlash), term); err != nil {
+			return err
+		}
+		s.sleep(80)
+		return nil
+	}
 	// A one-line slash command is typed, not pasted: Claude Code wraps a
 	// paste in <pasted_content>, and the command never ran (submit.go).
 	// Exception: pi's Editor triggers argument autocomplete on typed "/model …"
@@ -426,20 +458,20 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	// returns "applied" without submitting, Discord: Taichi94). pi's handlePaste
 	// explicitly cancels autocomplete and inserts single-line text atomically.
 	if termErr == nil && TypedSlashCommand(text) {
-		screen, screenOK := s.readText(address, timeout)
+		screen, screenOK := lastScreen, hasScreen
+		if !screenOK && !readAttempted {
+			screen, screenOK = s.readText(address, timeout)
+		}
 		if screenOK && WaitsOnPerson(screen) {
 			return nil, &RPCError{Code: "agent_blocked", Message: "The agent is waiting on a choice: answer the question on screen first."}
 		}
-		piAgent := herdrtranscript.IsPiAgent(s.Claude.AgentOf(term))
-		if piAgent {
-			if screenOK {
-				if box, ok := PiComposer(screen); ok && strings.HasPrefix(box, "/") {
-					if err := s.typeInto(address, "\x1b\x15\x0b", term); err != nil {
-						return nil, err
-					}
-					s.sleep(80)
-				}
+		if screenOK {
+			if err := clearDraft(screen, false); err != nil {
+				return nil, err
 			}
+		}
+		piAgent := herdrtranscript.IsPiAgent(agent)
+		if piAgent {
 			if err := s.typeInto(address, "\x1b[200~"+text+"\x1b[201~", term); err != nil {
 				return nil, err
 			}
@@ -471,7 +503,30 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 			return nil, err
 		}
 		s.typed(address)
+		if agent == "codex" {
+			cmd := strings.ToLower(jsonx.TrimJS(text))
+			if cmd == "/new" || cmd == "/clear" {
+				if sess := s.Sessions.SessionOf(term, "codex"); sess != nil {
+					if sid, _ := strAt(sess, "value"); sid != "" {
+						s.ClearCodexSession(address, sid)
+					}
+				}
+			}
+		}
 		return obj("typed", true), nil
+	}
+	// Clear any partial user-typed CLI draft sitting in the terminal's composer
+	// so the incoming GUI message is not concatenated onto it (Discord: inaction).
+	if termErr == nil && jsonx.TrimJS(text) != "" && (agent == "claude" || agent == "codex" || herdrtranscript.IsPiAgent(agent)) {
+		screen, screenOK := lastScreen, hasScreen
+		if !screenOK && !readAttempted {
+			screen, screenOK = s.readText(address, timeout)
+		}
+		if screenOK {
+			if err := clearDraft(screen, true); err != nil {
+				return nil, err
+			}
+		}
 	}
 	sent, err := s.client.Call("terminal.send", obj("terminal", address, "text", text), timeout)
 	if err != nil {

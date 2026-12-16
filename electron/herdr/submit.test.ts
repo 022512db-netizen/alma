@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HerdrService } from './index';
-import { SUBMIT_TRIES, composerHolds, ensureSubmitted } from './submit';
+import { SUBMIT_TRIES, clearDraftBytes, composerDraft, composerHolds, ensureSubmitted } from './submit';
 
 // X: @Lemo369 — "in Alma's Herdr window a message sometimes fails with no
 // reaction, as if it was never sent, and has to be sent again". The Enter
@@ -142,7 +142,11 @@ describe('HerdrService: a prompt to the old herdr', () => {
         const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-herdr-submit-'));
         dirs.push(dataDir);
         const svc = new HerdrService({ dataDir });
-        const s = svc as unknown as Record<string, any>;
+        const s = svc as unknown as {
+            core: unknown;
+            client: { call: (m: string) => Promise<unknown> };
+            callDirect: (m: string, p: Record<string, unknown>) => Promise<unknown>;
+        };
         const calls: string[] = [];
         let enters = 0;
         s.core = null;
@@ -158,7 +162,7 @@ describe('HerdrService: a prompt to the old herdr', () => {
         return { s, calls, enters: () => enters };
     }
 
-    it("presses Enter again in a Claude whose box still holds the message", async () => {
+    it('presses Enter again in a Claude whose box still holds the message', async () => {
         const { s, calls, enters } = fake('claude', 1);
         await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
         expect(enters()).toBe(1);
@@ -181,5 +185,26 @@ describe('HerdrService: a prompt to the old herdr', () => {
         const { s, calls } = fake('opencode', Infinity);
         await s.callDirect('agent.prompt', { target: 'w1:p1', text: 'fix the build' });
         expect(calls).toEqual(['agent.prompt']);
+    });
+});
+
+describe('composerDraft and clearDraftBytes (Discord: inaction)', () => {
+    const codexBox = (held: string) => ['• Ready', '', `› ${held}`, '', '  gpt-5.4 · 90% left · ~/app'].join('\n');
+    const piBox = (held: string) => ['──────────', held, '──────────', '~/app'].join('\n');
+
+    it('detects user-typed drafts and ignores placeholders and dialogs', () => {
+        expect(composerDraft('claude', box('half typed'))).toBe('half typed');
+        expect(composerDraft('claude', box('Try "refactor <filepath>"'))).toBeNull();
+        expect(composerDraft('codex', codexBox('partial note'))).toBe('partial note');
+        expect(composerDraft('codex', codexBox('Ask Codex to do anything'))).toBeNull();
+        expect(composerDraft('pi', piBox('/model'))).toBe('/model');
+        expect(composerDraft('pi', piBox('>'))).toBeNull();
+        expect(composerDraft('claude', 'Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel')).toBeNull();
+    });
+
+    it('produces control bytes for single-line, multi-line, and pi slash drafts', () => {
+        expect(clearDraftBytes('one line', false)).toBe('\x15\x0b');
+        expect(clearDraftBytes('/model', true)).toBe('\x1b\x15\x0b');
+        expect(clearDraftBytes('line1\nline2', false)).toBe('\x15\x0b\x7f\x0b\x15\x0b');
     });
 });

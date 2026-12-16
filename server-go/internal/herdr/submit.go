@@ -37,6 +37,9 @@ var (
 	slashCommandHead = regexp.MustCompile(`^/[\w:-]+`)
 	// Codex's `[Pasted Content 1288 chars]`.
 	codexPasted = regexp.MustCompile(`\[Pasted Content \d+ chars\]`)
+	// Dimmed placeholder hints rendered inside an otherwise empty composer.
+	claudePlaceholder = regexp.MustCompile(`(?i)^(?:try\s+["'“]|press up to edit queued messages)`)
+	codexPlaceholder  = regexp.MustCompile(`(?i)^(?:ask codex to do anything|explain this codebase|find and fix a bug in @|summarize recent commits|implement \{feature\}|write tests for @|improve documentation in @|use /skills to\b)`)
 )
 
 // submitCompact is compact(): all whitespace out, as the box wraps lines
@@ -139,6 +142,58 @@ func PiComposerHolds(screen, text string) bool {
 		head = head[:40]
 	}
 	return u16Contains(held, head) || (len(held) >= min(len(sent), 12) && u16Contains(sent, held))
+}
+
+// ComposerDraft returns any partial user-typed draft sitting in the agent's
+// CLI input box, or "" when the box is empty, shows a dimmed placeholder, or
+// a dialog/picker is on screen. Used before GUI sends so CLI draft text is not
+// concatenated with the incoming GUI message (Discord: inaction).
+func ComposerDraft(agent, screen string) string {
+	if screen == "" || WaitsOnPerson(screen) || PickerOpen(screen) {
+		return ""
+	}
+	var box string
+	var ok bool
+	switch agent {
+	case "claude":
+		box, ok = ClaudeComposer(screen)
+		if !ok || box == "" || claudePlaceholder.MatchString(box) {
+			return ""
+		}
+		return box
+	case "codex":
+		box, ok = CodexComposer(screen)
+		if !ok || box == "" || codexPlaceholder.MatchString(box) {
+			return ""
+		}
+		return box
+	case "pi", "omp":
+		box, ok = PiComposer(screen)
+		if !ok || box == "" || box == ">" || box == "❯" || box == "›" {
+			return ""
+		}
+		return box
+	default:
+		return ""
+	}
+}
+
+// ClearDraftBytes returns the terminal control bytes to clear an existing CLI
+// draft without sending Esc (unless piSlash is true to dismiss pi's slash
+// autocomplete) or Ctrl+C (which would interrupt a running turn).
+func ClearDraftBytes(draft string, piSlash bool) string {
+	lines := strings.Count(draft, "\n") + 1
+	if lines > 12 {
+		lines = 12
+	}
+	prefix := ""
+	if piSlash {
+		prefix = "\x1b"
+	}
+	if lines <= 1 {
+		return prefix + "\x15\x0b"
+	}
+	return prefix + strings.Repeat("\x15\x0b\x7f\x0b", lines-1) + "\x15\x0b"
 }
 
 // HasSlashArg reports whether text is a one-line slash command carrying a

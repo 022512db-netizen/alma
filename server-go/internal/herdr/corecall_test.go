@@ -321,3 +321,32 @@ func TestCoreCallMirrorsNode(t *testing.T) {
 		}
 	}
 }
+
+func TestWslOpenShellNoWindowsFallback(t *testing.T) {
+	// When Windows opens a WSL folder and hc cannot add/reach the WSL machine,
+	// openShell must return wsl_unavailable instead of silently spawning a
+	// native Windows shell with cwd = \\wsl.localhost\... (Discord: jym).
+	h := &ccallHC{
+		doc:        obj("value", obj("spaces", []any{}), "version", 1.0),
+		terminals:  []any{},
+		machines:   []any{},
+		addMachine: false,
+	}
+	src := NewCoreSource(h, CoreSourceOptions{
+		Home:       t.TempDir(),
+		Windows:    true,
+		AppRunning: func() bool { return true },
+		Now:        func() float64 { return 1_000 },
+		Hex:        func() string { return "0102" },
+	})
+	_, err := src.Call("workspace.create", obj("label", "proj", "cwd", `\\wsl.localhost\Ubuntu\home\joe\proj`), 5*time.Second)
+	re, ok := asRPCError(err)
+	if !ok || re.Code != "wsl_unavailable" {
+		t.Fatalf("expected wsl_unavailable RPCError, got %v", err)
+	}
+	for _, c := range h.calls {
+		if arr, ok := c.([]any); ok && len(arr) > 0 && arr[0] == "run" {
+			t.Fatalf("must not fall back to Windows terminal.run on WSL failure; calls=%v", h.calls)
+		}
+	}
+}

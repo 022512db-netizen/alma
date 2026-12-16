@@ -372,6 +372,7 @@ fun AgentsHomeView(workspaceID: String? = null) {
                 "ask" -> RowNote.Answer
                 "approve" -> RowNote.Approval
                 "usage_limit" -> RowNote.UsageLimit
+                "disconnected" -> RowNote.Exited
                 else -> null
             }
         }

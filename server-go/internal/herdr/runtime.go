@@ -414,7 +414,15 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		AgyLook:           r.agyLook(),
 		Now:               r.o.Now,
 		After:             r.o.After,
-		EnableHealth:      o.EnableHealth || (o.Old == nil && o.Core == nil),
+		EnableHealth: o.EnableHealth || (o.Old == nil && o.Core == nil),
+		OnCodexNewSession: func(paneID, sessionID string) {
+			if isCoreID(paneID) && r.CoreSource != nil {
+				r.CoreSource.ClearCodexSession(fromCoreID(paneID), sessionID)
+			} else if r.codex != nil {
+				r.codex.NoteLeft(paneID, sessionID, r.o.Now())
+			}
+			r.Hub.Kick()
+		},
 		ObserveUsageLimit: r.Resume.ObserveUsageLimit,
 		ScheduledResume:   r.Resume.Get,
 		ScheduledSend:     r.SchedSends.Get,
@@ -796,6 +804,21 @@ func (r *Runtime) agyLook() func() herdrtranscript.AgyLook {
 	return func() herdrtranscript.AgyLook {
 		return herdrtranscript.AgyConversations(herdrtranscript.AgyScan{}, src.AgyPanes)
 	}
+}
+
+// CodexLeftSession reports whether a Codex pane explicitly left sessionID
+// (e.g. via /new or /clear) and is waiting for a replacement rollout.
+func (r *Runtime) CodexLeftSession(paneID, sessionID string) bool {
+	if r == nil || paneID == "" {
+		return false
+	}
+	if isCoreID(paneID) && r.CoreSource != nil {
+		return r.CoreSource.CodexLeftSession(fromCoreID(paneID), sessionID)
+	}
+	if r.codex != nil {
+		return r.codex.LeftSession(paneID, sessionID)
+	}
+	return false
 }
 
 // AgySessionOf returns the live conversation id AgySessions observed for paneID.

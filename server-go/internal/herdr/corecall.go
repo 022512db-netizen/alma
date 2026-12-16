@@ -429,16 +429,21 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 	var run any
 	if s.opts.Windows {
 		if distro, posix, ok := wslGuestFolder(cwd); ok {
-			if on := s.wslMachine(distro); on != "" {
-				r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", posix, "keep", true, "labels", labels, "on", on), 30*time.Second)
-				if err != nil {
-					s.mu.Lock()
-					delete(s.wslMachines, distro)
-					s.mu.Unlock()
-				} else {
-					run = r
+			on := s.wslMachine(distro)
+			if on == "" {
+				return "", &RPCError{
+					Code:    "wsl_unavailable",
+					Message: "WSL distro " + distro + " is not reachable via Herdr Core (make sure hc is installed in WSL)",
 				}
 			}
+			r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", posix, "keep", true, "labels", labels, "on", on), 30*time.Second)
+			if err != nil {
+				s.mu.Lock()
+				delete(s.wslMachines, distro)
+				s.mu.Unlock()
+				return "", err
+			}
+			run = r
 		}
 	}
 	if run == nil {

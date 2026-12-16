@@ -15,6 +15,8 @@ import { HerdrRpcError } from './client';
 import { parsePrompt } from '../../shared/lib/herdr/prompt';
 import { trustPrompt } from './prompt';
 import { isCoreId, fromCoreId } from './core-snapshot';
+import { machineOf } from './core-machine';
+import { wslGuestFolder } from './files';
 import { noteCodexPrompt } from './codex-session';
 import { hasExplicitPermissionFlag } from './permission-mode';
 
@@ -277,11 +279,7 @@ export function listWorkspaces(snapshot: unknown): WorkspaceSummary[] {
             .filter(p => p.workspace_id === ws.workspace_id)
             .map(p => {
                 const tab = tabs.get(p.tab_id);
-                const status = p.disconnected
-                    ? 'disconnected'
-                    : p.usage_limit && p.agent_status !== 'working'
-                      ? 'usage_limited'
-                      : p.agent_status || 'unknown';
+                const status = p.disconnected ? 'disconnected' : p.usage_limit && p.agent_status !== 'working' ? 'usage_limited' : p.agent_status || 'unknown';
                 return {
                     pane_id: p.pane_id,
                     tab_id: p.tab_id,
@@ -304,17 +302,62 @@ export function listWorkspaces(snapshot: unknown): WorkspaceSummary[] {
  * folder, so it only matches itself: `--cwd ~/code/app` opens a workspace
  * there rather than a chat in `~`.
  */
+interface NormWorkspacePath {
+    slash: string;
+    distro: string;
+    posix: string;
+}
+
+function parseNormWorkspacePath(p: string): NormWorkspacePath {
+    if (!p) return { slash: '', distro: '', posix: '' };
+    const slash = trimSlash(p.replace(/\\/g, '/'));
+    const guest = wslGuestFolder(p);
+    if (guest) return { slash, distro: guest.distro.toLowerCase(), posix: trimSlash(guest.posix) };
+    return { slash, distro: '', posix: '' };
+}
+
+function sameWorkspaceFolder(q: NormWorkspacePath, w: NormWorkspacePath): boolean {
+    if (!q.slash || !w.slash) return false;
+    if (q.slash === w.slash) return true;
+    if (q.distro && w.distro) return q.distro === w.distro && q.posix === w.posix;
+    if (q.distro) return q.posix === w.slash;
+    if (w.distro) return q.slash === w.posix;
+    return false;
+}
+
+function holdingWorkspaceFolderLen(q: NormWorkspacePath, w: NormWorkspacePath, homeTrim: string): number {
+    if (!q.slash || !w.slash) return -1;
+    const holds = (child: string, parent: string) => {
+        if (!parent || parent === '/' || parent === homeTrim) return -1;
+        return child.startsWith(`${parent}/`) ? parent.length : -1;
+    };
+    if (q.distro && w.distro) return q.distro === w.distro ? holds(q.posix, w.posix) : -1;
+    if (q.distro) return holds(q.posix, w.slash);
+    if (w.distro) return holds(q.slash, w.posix);
+    return holds(q.slash, w.slash);
+}
+
+function baseLabel(p: string): string {
+    const trimmed = p.replace(/[\\/]+$/, '');
+    if (!trimmed) return p;
+    return trimmed.split(/[\\/]/).pop() || trimmed;
+}
+
 export function findWorkspace(all: WorkspaceSummary[], query: string): WorkspaceSummary | undefined {
     const q = query.trim();
     if (!q) return undefined;
     const lower = q.toLowerCase();
     const home = process.env.HOME ?? '~';
-    const homeTrim = trimSlash(home);
-    const dir = trimSlash(q.replace(/^~(?=\/|$)/, home));
-    const broad = (f: string) => f === '/' || f === homeTrim;
-    const holding = all
-        .filter(w => w.folder && !broad(w.folder) && dir.startsWith(`${w.folder}/`))
-        .reduce<WorkspaceSummary | undefined>((best, w) => (!best || w.folder!.length > best.folder!.length ? w : best), undefined);
+    const homeTrim = trimSlash(home.replace(/\\/g, '/'));
+    const expanded = q.replace(/^~(?=\/|$)/, home);
+    const dir = trimSlash(expanded);
+    const qNorm = parseNormWorkspacePath(expanded);
+    let holding: { w: WorkspaceSummary; len: number } | undefined;
+    for (const w of all) {
+        if (!w.folder) continue;
+        const n = holdingWorkspaceFolderLen(qNorm, parseNormWorkspacePath(w.folder), homeTrim);
+        if (n >= 0 && (!holding || n > holding.len)) holding = { w, len: n };
+    }
     const canonicalMatch = (): WorkspaceSummary | undefined => {
         const realDir = canonicalDir(dir);
         if (!realDir) return undefined;
@@ -335,8 +378,8 @@ export function findWorkspace(all: WorkspaceSummary[], query: string): Workspace
     return (
         all.find(w => w.workspace_id === q) ??
         all.find(w => w.label.toLowerCase() === lower) ??
-        all.find(w => w.folder === dir) ??
-        holding ??
+        all.find(w => w.folder && sameWorkspaceFolder(qNorm, parseNormWorkspacePath(w.folder))) ??
+        holding?.w ??
         canonicalMatch() ??
         (() => {
             const partial = all.filter(w => w.label.toLowerCase().includes(lower));
@@ -575,14 +618,19 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?:
     // Codex 0.172+ runs in a shared app-server daemon unless told not to:
     // its commands then run outside the pane, and herdr misses its turns
     // (herdr's own docs say Codex must run with --no-daemon; Discord: lzyleo.).
-    if (agent === 'codex' && !args?.includes('--no-daemon') && (await deps.codexNoDaemon?.().catch(() => false))) {
+    // Only probe this host's codex binary for local panes: a WSL or remote
+    // machine pane runs that machine's own codex, which may be a different
+    // version (Discord: jym).
+    if (agent === 'codex' && !machineOf(fromCoreId(pane)) && !args?.includes('--no-daemon') && (await deps.codexNoDaemon?.().catch(() => false))) {
         args = ['--no-daemon', ...(args ?? [])];
     }
+    let lastErr: unknown = null;
     for (let attempt = 0; attempt < 60; attempt++) {
         try {
             await deps.call('agent.start', { name, kind: agent, pane_id: pane, ...(args?.length ? { args } : {}) }, 40_000);
             return name;
         } catch (err) {
+            lastErr = err;
             const message = errText(err);
             if (/not an available shell/.test(message) && attempt < 59) {
                 await deps.sleep(500);
@@ -590,6 +638,13 @@ async function startAgent(deps: TaskDeps, pane: string, agent: TaskAgent, args?:
             }
             break;
         }
+    }
+    // On a Herdr Core pane, agent.start is always supported: a real failure
+    // (agent_not_found, timeout, invalid_state, invalid_params, etc.) must be
+    // surfaced instead of falling back to typing the raw command and pasting
+    // the task into a bare shell (Discord: jym).
+    if (isCoreId(pane) && lastErr !== null && !/unknown variant/.test(errText(lastErr))) {
+        throw lastErr;
     }
     // A herdr without agent.start: type the command.
     await deps.call('pane.send_text', {
@@ -706,8 +761,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         // Step C: temp or worktree dir -> caller's workspace (if open).
         if (!ws && isTempOrWorktreeDir(req.cwd, isWorktree)) {
             const callerWs =
-                req.callerWorkspace ||
-                (req.callerPane ? (currentSnap.panes ?? []).find(p => p.pane_id === req.callerPane)?.workspace_id : undefined);
+                req.callerWorkspace || (req.callerPane ? (currentSnap.panes ?? []).find(p => p.pane_id === req.callerPane)?.workspace_id : undefined);
             if (callerWs) ws = findWorkspace(all, callerWs);
         }
         // Step D: refuse implicit workspace creation unless explicitly requested.
@@ -734,7 +788,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         pane = firstPaneId(await deps.call('tab.create', params));
     } else {
         cwd = trimSlash(req.cwd!);
-        label = req.workspace || cwd.split('/').pop() || cwd;
+        label = req.workspace || baseLabel(cwd);
         const made = await deps.call('workspace.create', { label, cwd: here(cwd), focus: false });
         pane = firstPaneId(made);
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';

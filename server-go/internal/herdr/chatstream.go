@@ -32,15 +32,21 @@ const (
 )
 
 // ChatSessionLeft is chatSessionLeft: whether a chat stream following
-// followed has to start over: the pane is in another session, or, for pi,
-// in none (a pi run anew in the pane has no session until its first
-// message). A Claude or Codex pane's session can be unknown for a moment,
-// as across /clear; that keeps the stream.
-func ChatSessionLeft(format, followed string, current any, paneKnown bool) bool {
+// followed has to start over: the pane is in another session, or, for pi
+// (or a Codex pane that explicitly left its session via /new or /clear),
+// in none. A Claude or Codex pane's session can otherwise be unknown for a
+// moment, as across /clear; that keeps the stream.
+func ChatSessionLeft(format, followed string, current any, paneKnown bool, explicitlyLeft ...bool) bool {
 	if jsonx.Truthy(current) {
 		return !jsSame(current, followed)
 	}
-	return format == herdrtranscript.Pi && paneKnown
+	if !paneKnown {
+		return false
+	}
+	if format == herdrtranscript.Pi {
+		return true
+	}
+	return format == herdrtranscript.Codex && len(explicitlyLeft) > 0 && explicitlyLeft[0]
 }
 
 // ChatStream is one /ws/herdr/chat stream. Tick is the stream's 350 ms
@@ -393,7 +399,9 @@ func (c *ChatStream) Tick() *ChatClose {
 	}
 	// The snapshot names the session; finding its file means scanning
 	// folders, which is left to the client's reload.
-	if current, known := c.paneSessionNow(); ChatSessionLeft(c.t.Format, c.sessionID, current, known) {
+	current, known := c.paneSessionNow()
+	left := c.t.Format == herdrtranscript.Codex && c.r.CodexLeftSession(c.pane, c.sessionID)
+	if ChatSessionLeft(c.t.Format, c.sessionID, current, known, left) {
 		c.out(obj("type", "session_changed", "session_id", current))
 		return &ChatClose{1000, "session changed"}
 	}

@@ -449,3 +449,67 @@ func TestPiSlashBracketedPasteAndPickerClose(t *testing.T) {
 		t.Fatalf("stuck typed = %q, want %q", typed2, want2)
 	}
 }
+
+func TestCoreCall2DraftClearAndCodexNewSession(t *testing.T) {
+	// Different CLI draft is cleared before sending GUI message; matching draft is left alone.
+	draftScreen := "● Done.\n──────────\n❯ partial cli draft\n──────────\n  ? for shortcuts"
+	sameScreen := "● Done.\n──────────\n❯ fix the bug\n──────────\n  ? for shortcuts"
+	hc := &ccall2HC{
+		terminals: []any{obj("address", "t1", "cols", 100.0, "rows", 30.0, "foreground", obj("name", "claude", "argv", []any{"claude"}))},
+		screens:   obj("t1", []any{draftScreen}),
+		gets:      map[string]int{},
+		step:      obj("send", obj("started", true)),
+	}
+	src := NewCoreSource(hc, CoreSourceOptions{Home: t.TempDir(), Sleep: func(int) {}})
+	if _, err := src.Call("agent.prompt", obj("target", "hc:t1", "text", "fix the bug"), time.Second); err != nil {
+		t.Fatalf("agent.prompt with draft: %v", err)
+	}
+	var typed []string
+	for _, c := range hc.calls {
+		if arr, ok := c.([]any); ok && len(arr) >= 3 && arr[0] == "type" {
+			typed = append(typed, arr[2].(string))
+		}
+	}
+	if len(typed) != 1 || typed[0] != "\x15\x0b" {
+		t.Fatalf("expected clear draft bytes before send, got %q", typed)
+	}
+
+	hc.calls = nil
+	hc.screens = obj("t1", []any{sameScreen})
+	if _, err := src.Call("agent.prompt", obj("target", "hc:t1", "text", "fix the bug"), time.Second); err != nil {
+		t.Fatalf("agent.prompt with matching draft: %v", err)
+	}
+	for _, c := range hc.calls {
+		if arr, ok := c.([]any); ok && len(arr) >= 1 && arr[0] == "type" {
+			t.Fatalf("should not clear composer already holding outgoing message, got %v", hc.calls)
+		}
+	}
+
+	// Sending /new to a Codex terminal clears its session label and marks it as left.
+	hcCodex := &ccall2HC{
+		terminals: []any{obj(
+			"address", "t2", "cols", 100.0, "rows", 30.0,
+			"foreground", obj("name", "codex", "argv", []any{"codex"}),
+			"labels", obj(SessionLabel, "codex:id:old-sess", FoundByLabel, FoundBy),
+		)},
+		screens: obj("t2", []any{"› \n  gpt-5.4 · 90% left · ~/app"}),
+		gets:    map[string]int{},
+	}
+	srcCodex := NewCoreSource(hcCodex, CoreSourceOptions{
+		Home:  t.TempDir(),
+		Sleep: func(int) {},
+		Go:    func(f func()) { f() },
+	})
+	if _, err := srcCodex.Call("agent.prompt", obj("target", "hc:t2", "text", "/new"), time.Second); err != nil {
+		t.Fatalf("codex /new: %v", err)
+	}
+	if !srcCodex.CodexLeftSession("t2", "old-sess") {
+		t.Fatalf("expected CodexLeftSession(t2, old-sess) to be true")
+	}
+	if srcCodex.CodexLeftSession("t2", "other-sess") {
+		t.Fatalf("expected CodexLeftSession(t2, other-sess) to be false")
+	}
+	if len(hcCodex.labels) == 0 || !strings.Contains(hcCodex.labels[0], `"alma.session":""`) {
+		t.Fatalf("expected terminal.label to clear alma.session, got %v", hcCodex.labels)
+	}
+}

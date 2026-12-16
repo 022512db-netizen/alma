@@ -255,3 +255,59 @@ func cfRun(t *testing.T, dir string, c any) any {
 	}
 	return out
 }
+
+func TestCodexSessionFinderNoteLeftAndLeftSession(t *testing.T) {
+	home := t.TempDir()
+	now := float64(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC).UnixMilli())
+	writeRollout := func(id string, atMs float64) string {
+		ts := time.UnixMilli(int64(atMs)).UTC()
+		dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+		meta := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"` + id + `","cwd":"/w","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+		if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.UnixMilli(int64(atMs))
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	oldPath := writeRollout("old-1", now-60_000)
+	f := NewCodexSessionFinder(CodexSessionFinderDeps{
+		Home: home,
+		Now:  func() float64 { return now },
+		Processes: func() ([]CodexProcess, error) {
+			return []CodexProcess{{PaneID: "t1", Started: now - 120_000, Rollout: oldPath}}, nil
+		},
+		Threads: func() ([]CodexThread, error) { return nil, nil },
+		Zone:    time.UTC,
+	})
+
+	f.NoteLeft("t1", "old-1", now)
+	if !f.LeftSession("t1", "old-1") {
+		t.Fatalf("expected LeftSession(t1, old-1) to be true")
+	}
+	// Must not re-attach to old-1 even while the process still holds oldPath open.
+	if got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 0 {
+		t.Fatalf("expected no match while waiting for new rollout, got %+v", got)
+	}
+	if !f.LeftSession("t1", "old-1") {
+		t.Fatalf("expected LeftSession to persist until new rollout is bound")
+	}
+
+	// Once a new rollout starts at/after NoteLeft, Finder binds it and clears LeftSession.
+	now += 5_000
+	writeRollout("new-2", now)
+	got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil)
+	if len(got) != 1 || got[0].PaneID != "t1" || got[0].SessionID != "new-2" {
+		t.Fatalf("expected new-2 bound, got %+v", got)
+	}
+	if f.LeftSession("t1", "old-1") {
+		t.Fatalf("expected LeftSession cleared after binding new-2")
+	}
+}

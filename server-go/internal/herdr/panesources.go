@@ -55,6 +55,9 @@ type PaneSourcesOptions struct {
 	After func(ms float64, f func()) (stop func())
 	// EnableHealth activates usage-limit and disconnected-agent detection on panes.
 	EnableHealth bool
+	// OnCodexNewSession is called when a Codex pane's screen shows a fresh
+	// `/new` or `/clear` session while still bound to an old session ID.
+	OnCodexNewSession func(paneID, sessionID string)
 	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
 	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume returns a pending auto-resume for a pane (nil for none).
@@ -121,8 +124,9 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		Now:            o.Now,
 		Spawn:          o.Spawn,
 		After:          func(ms float64, f func()) { o.After(ms, f) },
-		TranscriptPath: o.TranscriptPath,
-		EnableHealth:   o.EnableHealth,
+		TranscriptPath:    o.TranscriptPath,
+		EnableHealth:      o.EnableHealth,
+		OnCodexNewSession: o.OnCodexNewSession,
 	}
 	s.Held = &HeldPi{
 		CallDirect:    o.CallDirect,
@@ -196,6 +200,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
 		PaneHealth:        s.Readers.PaneHealth,
+		StaleBlocked:      s.Readers.StaleBlocked,
 		ObserveUsageLimit: o.ObserveUsageLimit,
 		ScheduledResume:   o.ScheduledResume,
 		PermissionMode:    o.PermissionMode,

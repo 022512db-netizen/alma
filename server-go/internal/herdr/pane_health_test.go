@@ -544,6 +544,90 @@ func TestUsageLimitJSONResetAndModelSwitchClears(t *testing.T) {
 		t.Fatalf("expected screen usage limit to clear after Model: switch line, got %+v", got)
 	}
 }
+func TestPaneHealthBareShellAndStaleBlocked(t *testing.T) {
+	for _, screen := range []string{
+		"user@host ~/work % ",
+		"PS C:\\Users\\joe\\proj> ",
+		"C:\\Users\\joe> ",
+		"❯ ",
+		"> ",
+	} {
+		if !IsBareShellScreen(screen) {
+			t.Errorf("IsBareShellScreen(%q) = false, want true", screen)
+		}
+	}
+	for _, screen := range []string{
+		"",
+		"</div>",
+		"● Done.\n──────────\n❯ \n──────────\n  ? for shortcuts",
+		"• Ready\n\n› \n\n  gpt-5.4 · 100% left · ~/app",
+		"Do you want to proceed?\n ❯ 1. Yes\n   2. No\n Esc to cancel",
+	} {
+		if IsBareShellScreen(screen) {
+			t.Errorf("IsBareShellScreen(%q) = true, want false", screen)
+		}
+	}
+
+	readers := &PaneReaders{
+		EnableHealth: true,
+		Call: func(method string, params any, timeout time.Duration) (any, error) {
+			return obj("read", obj("text", "PS C:\\Users\\joe\\proj> ")), nil
+		},
+		Spawn: func(f func()) { f() },
+		Now:   func() float64 { return 1_000 },
+	}
+	pane := mustParseObj(t, `{"pane_id":"hc:t1","agent":"codex","agent_status":"blocked"}`)
+	lim, disc := readers.PaneHealth("hc:t1", pane)
+	if lim != nil || disc != nil {
+		t.Fatalf("expected no limit/disc on bare shell, got %+v %+v", lim, disc)
+	}
+	if !readers.StaleBlocked("hc:t1", pane) {
+		t.Fatalf("expected StaleBlocked=true for blocked pane on bare shell")
+	}
+	extras := (&PaneExtras{
+		Asleep:       NewHerdrSleep(filepath.Join(t.TempDir(), "sleep.json"), nil),
+		PaneHealth:   readers.PaneHealth,
+		StaleBlocked: readers.StaleBlocked,
+	}).Extras("hc:t1", pane)
+	if extras == nil || extras.Val("agent_status") != "idle" || extras.Val("blocked_kind") != nil {
+		t.Fatalf("expected stale blocked downgraded to idle with nil blocked_kind, got %v", extras)
+	}
+}
+
+func TestPaneHealthCodexScreenShowsNewSession(t *testing.T) {
+	freshBanner := strings.Join([]string{
+		"OpenAI Codex (v0.172.0)",
+		"model: gpt-5.4 · ~/work/app",
+		"",
+		"› Ask Codex to do anything",
+		"",
+		"  gpt-5.4 · 100% context left · ~/work/app",
+	}, "\n")
+	if !CodexScreenShowsNewSession(freshBanner) {
+		t.Fatalf("expected CodexScreenShowsNewSession=true for fresh banner")
+	}
+	fullCtxOnly := strings.Join([]string{
+		"› ",
+		"",
+		"  gpt-5.4 · 100% left · ~/work/app",
+	}, "\n")
+	if !CodexScreenShowsNewSession(fullCtxOnly) {
+		t.Fatalf("expected CodexScreenShowsNewSession=true for 100%% left empty composer")
+	}
+	withTurn := strings.Join([]string{
+		"OpenAI Codex (v0.172.0)",
+		"› fix the bug",
+		"• Done.",
+		"",
+		"› ",
+		"",
+		"  gpt-5.4 · 95% left · ~/work/app",
+	}, "\n")
+	if CodexScreenShowsNewSession(withTurn) {
+		t.Fatalf("expected CodexScreenShowsNewSession=false when conversation turns exist")
+	}
+}
+
 func mustParseObj(t *testing.T, s string) *jsonx.Object {
 	t.Helper()
 	v, err := jsonx.Parse([]byte(s))

@@ -236,6 +236,11 @@ type rolloutCache struct {
 	list      []Rollout
 }
 
+type codexLeft struct {
+	sessionID string
+	at        float64
+}
+
 // CodexSessionFinder is CodexSessionFinder. Find is called by one poll at
 // a time.
 type CodexSessionFinder struct {
@@ -254,9 +259,12 @@ type CodexSessionFinder struct {
 		at   float64
 		list []CodexThread
 	}
-	named *omap[string]
-	why   *omap[*CodexSessionMiss]
-	asks  map[string]askEntry
+	named         *omap[string]
+	why           *omap[*CodexSessionMiss]
+	asks          map[string]askEntry
+	leftMu        sync.Mutex
+	left          map[string]codexLeft
+	leftClearedID []string
 }
 
 // NewCodexSessionFinder is new CodexSessionFinder(...), its defaults filled.
@@ -301,6 +309,7 @@ func NewCodexSessionFinder(d CodexSessionFinderDeps) *CodexSessionFinder {
 		named:     newOmap[string](),
 		why:       newOmap[*CodexSessionMiss](),
 		asks:      map[string]askEntry{},
+		left:      map[string]codexLeft{},
 	}
 }
 
@@ -330,6 +339,51 @@ func (f *CodexSessionFinder) Explain(paneID string) *CodexSessionMiss {
 	return m
 }
 
+// NoteLeft records that paneID explicitly left sessionID (e.g. via /new or
+// /clear) at timestamp at (ms). While waiting for the new rollout, sessionID
+// is kept claimed so the pane will not re-attach to it, and only rollouts
+// begun at or after at are considered for paneID (Discord: xy).
+func (f *CodexSessionFinder) NoteLeft(paneID, sessionID string, at float64) {
+	if f == nil || paneID == "" {
+		return
+	}
+	if at <= 0 {
+		at = f.d.Now()
+	}
+	f.leftMu.Lock()
+	f.left[paneID] = codexLeft{sessionID: sessionID, at: at}
+	f.leftClearedID = append(f.leftClearedID, paneID)
+	f.leftMu.Unlock()
+}
+
+// LeftSession reports whether paneID explicitly left sessionID (e.g. via /new
+// or /clear) and has not been bound to a replacement rollout yet. When
+// sessionID is "", any recorded departure matches.
+func (f *CodexSessionFinder) LeftSession(paneID, sessionID string) bool {
+	if f == nil || paneID == "" {
+		return false
+	}
+	f.leftMu.Lock()
+	l, ok := f.left[paneID]
+	f.leftMu.Unlock()
+	return ok && (sessionID == "" || l.sessionID == sessionID)
+}
+
+func (f *CodexSessionFinder) leftOf(paneID string) (codexLeft, bool) {
+	f.leftMu.Lock()
+	l, ok := f.left[paneID]
+	f.leftMu.Unlock()
+	return l, ok
+}
+
+func (f *CodexSessionFinder) deleteLeftIfOther(paneID, sessionID string) {
+	f.leftMu.Lock()
+	if l, ok := f.left[paneID]; ok && sessionID != l.sessionID {
+		delete(f.left, paneID)
+	}
+	f.leftMu.Unlock()
+}
+
 func findPane(list []CodexPane, id string) (CodexPane, bool) {
 	for _, p := range list {
 		if p.PaneID == id {
@@ -348,6 +402,33 @@ func minOf(vals []float64) float64 {
 }
 
 func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) bool, t float64, held map[string]bool) []Named {
+	liveCodex := map[string]string{}
+	for _, p := range panes {
+		if p.Agent == "codex" {
+			liveCodex[p.PaneID] = p.session()
+		}
+	}
+	f.leftMu.Lock()
+	if len(f.leftClearedID) > 0 {
+		for _, id := range f.leftClearedID {
+			f.renamed.del(id)
+		}
+		f.leftClearedID = nil
+		f.writtenCache = nil
+	}
+	for id, l := range f.left {
+		cur, ok := liveCodex[id]
+		if !ok || (cur != "" && cur != l.sessionID) {
+			delete(f.left, id)
+		}
+	}
+	var leftClaimed []string
+	for _, l := range f.left {
+		if l.sessionID != "" {
+			leftClaimed = append(leftClaimed, l.sessionID)
+		}
+	}
+	f.leftMu.Unlock()
 	switched := f.switched(panes, mayRename, t, held)
 	var waiting []CodexPane
 	ids := map[string]bool{}
@@ -363,8 +444,15 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		return switched
 	}
 	for _, p := range waiting {
-		if !f.firstSeen.has(p.PaneID) {
-			f.firstSeen.set(p.PaneID, t)
+		minSeen := t
+		l, hasLeft := f.leftOf(p.PaneID)
+		if hasLeft && l.at > minSeen {
+			minSeen = l.at
+		}
+		if cur, has := f.firstSeen.get(p.PaneID); !has {
+			f.firstSeen.set(p.PaneID, minSeen)
+		} else if hasLeft && cur < l.at {
+			f.firstSeen.set(p.PaneID, l.at)
 		}
 	}
 
@@ -375,6 +463,9 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 			shown[v] = true
 			claimed[v] = true
 		}
+	}
+	for _, id := range leftClaimed {
+		claimed[id] = true
 	}
 	for id := range held {
 		claimed[id] = true
@@ -418,25 +509,33 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		if given[q.PaneID] || q.Cwd != r.Cwd {
 			return false
 		}
+		l, hasLeft := f.leftOf(q.PaneID)
+		if hasLeft && r.Started < l.at-codexProcessSlackMs {
+			return false
+		}
 		proc, ok := own.get(q.PaneID)
 		if !ok {
 			return r.Started >= firstSeenOr(q.PaneID)-codexLeadMs
 		}
-		if proc.Resume != "" || proc.Resumed {
+		if !hasLeft && (proc.Resume != "" || proc.Resumed) {
 			return false
 		}
 		if proc.Rollout != "" && !stale[q.PaneID] {
-			if m := f.meta(proc.Rollout); (m == nil || !m.Side) && f.meta(proc.Rollout) != nil {
+			if m := f.meta(proc.Rollout); m != nil && !m.Side && (!hasLeft || m.ID != l.sessionID) {
 				return false
 			}
 		}
 		return r.Started >= proc.Started-codexProcessSlackMs
 	}
 	startOf := func(q CodexPane) float64 {
+		s := firstSeenOr(q.PaneID)
 		if p, ok := own.get(q.PaneID); ok {
-			return p.Started
+			s = p.Started
 		}
-		return firstSeenOr(q.PaneID)
+		if l, ok := f.leftOf(q.PaneID); ok && l.at > s {
+			return l.at
+		}
+		return s
 	}
 	rivalsOf := func(paneID string, r Rollout) []CodexPane {
 		var out []CodexPane
@@ -487,6 +586,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		f.reported[sessionID] = true
 		claimed[sessionID] = true
 		given[paneID] = true
+		f.deleteLeftIfOther(paneID, sessionID)
 		out = append(out, Named{PaneID: paneID, SessionID: sessionID})
 	}
 
@@ -613,9 +713,13 @@ func (f *CodexSessionFinder) matchProcesses(
 	}
 	sort.SliceStable(pending, func(i, j int) bool { return pending[i].Started > pending[j].Started })
 	for _, p := range pending {
+		l, hasLeft := f.leftOf(p.PaneID)
 		var open *Rollout
 		if p.Rollout != "" && !stale[p.PaneID] {
 			open = f.meta(p.Rollout)
+		}
+		if open != nil && hasLeft && open.ID == l.sessionID {
+			open = nil
 		}
 		if open != nil && !open.Side {
 			if !claimed[open.ID] {
@@ -625,7 +729,7 @@ func (f *CodexSessionFinder) matchProcesses(
 			}
 			continue
 		}
-		if p.Resume != "" {
+		if p.Resume != "" && (!hasLeft || p.Resume != l.sessionID) {
 			if !resumeTaken(p.Resume) {
 				give(p.PaneID, p.Resume)
 			} else {
@@ -633,13 +737,17 @@ func (f *CodexSessionFinder) matchProcesses(
 			}
 			continue
 		}
-		if p.Resumed {
+		if p.Resumed && !hasLeft {
 			continue
 		}
 		cwd, has := cwdOf(p.PaneID)
+		minStart := p.Started - codexProcessSlackMs
+		if hasLeft && l.at-codexProcessSlackMs > minStart {
+			minStart = l.at - codexProcessSlackMs
+		}
 		var first *Rollout
 		for i, r := range rollouts {
-			if r.TUI && has && r.Cwd == cwd && r.Started >= p.Started-codexProcessSlackMs && !claimed[r.ID] {
+			if r.TUI && has && r.Cwd == cwd && r.Started >= minStart && !claimed[r.ID] {
 				if first == nil || r.Started < first.Started {
 					first = &rollouts[i]
 				}
@@ -873,15 +981,14 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 		var open *Rollout
 		if hasProc && proc.Rollout != "" {
 			open = f.meta(proc.Rollout)
-		} else {
+		}
+		if open == nil || open.Side || open.ID == p.session() {
+			var pp *CodexProcess
 			if hasProc {
-				open = f.newestAfter(p, proc, panes, claimed, registry)
+				pp = &proc
 			}
+			open = f.newestAfter(p, pp, panes, claimed, registry, t)
 			if open == nil {
-				var pp *CodexProcess
-				if hasProc {
-					pp = &proc
-				}
 				open = f.lastWritten(p, pp, panes, claimed, registry, t)
 			}
 		}
@@ -918,6 +1025,22 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 	}
 	since -= codexProcessSlackMs
 	list := f.written(since, t)
+	if recent := f.recent(since); len(recent) > 0 {
+		seen := map[string]int{}
+		for i, r := range list {
+			seen[r.ID] = i
+		}
+		for _, r := range recent {
+			if idx, ok := seen[r.ID]; ok {
+				if r.HasWritten && r.Written > list[idx].Written {
+					list[idx] = r
+				}
+			} else {
+				seen[r.ID] = len(list)
+				list = append(list, r)
+			}
+		}
+	}
 	var known map[string]CodexThread
 	if registry != nil {
 		known = map[string]CodexThread{}
@@ -987,7 +1110,7 @@ func (f *CodexSessionFinder) lastWritten(p CodexPane, proc *CodexProcess, panes 
 	return best
 }
 
-func (f *CodexSessionFinder) newestAfter(p CodexPane, proc CodexProcess, panes []CodexPane, claimed map[string]bool, registry []CodexThread) *Rollout {
+func (f *CodexSessionFinder) newestAfter(p CodexPane, proc *CodexProcess, panes []CodexPane, claimed map[string]bool, registry []CodexThread, t float64) *Rollout {
 	if p.Cwd == "" {
 		return nil
 	}
@@ -997,7 +1120,14 @@ func (f *CodexSessionFinder) newestAfter(p CodexPane, proc CodexProcess, panes [
 		}
 	}
 	current := p.session()
-	since := proc.Started - codexProcessSlackMs
+	var since float64
+	if proc != nil {
+		since = proc.Started - codexProcessSlackMs
+	} else if w, ok := f.watching.get(p.PaneID); ok {
+		since = w - codexProcessSlackMs
+	} else {
+		since = t - codexProcessSlackMs
+	}
 	var all, list []Rollout
 	for _, r := range f.recentAll(since) {
 		if r.Cwd == p.Cwd {

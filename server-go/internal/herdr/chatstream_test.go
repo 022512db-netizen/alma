@@ -382,11 +382,55 @@ func TestChatSessionLeft(t *testing.T) {
 		{"pi", "a", nil, false, false},
 		{"pi", "a", "a", true, false},
 		{"codex", "1", float64(1), true, true},
+		{"codex", "a", nil, true, false},
 	} {
 		if got := ChatSessionLeft(c.format, c.followed, c.current, c.known); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
+	if !ChatSessionLeft("codex", "a", nil, true, true) {
+		t.Errorf("expected ChatSessionLeft=true for codex when explicitlyLeft and current is nil")
+	}
+	if ChatSessionLeft("codex", "a", nil, false, true) {
+		t.Errorf("expected ChatSessionLeft=false when pane is unknown")
+	}
+	if ChatSessionLeft("codex", "a", "a", true, true) {
+		t.Errorf("expected ChatSessionLeft=false while current still matches followed")
+	}
+}
+
+func TestChatStreamCodexLeftEmitsSessionChanged(t *testing.T) {
+	home := t.TempDir()
+	sid := "0199a000-0000-7000-8000-000000000099"
+	rollout := filepath.Join(home, ".codex", "sessions", "2026", "12", "16", "rollout-2026-12-16T00-00-00-"+sid+".jsonl")
+	writeRows(t, rollout,
+		`{"timestamp":"2026-12-16T00:00:00.000Z","type":"session_meta","payload":{"id":"`+sid+`","cwd":"/w","originator":"codex-tui"}}`,
+		`{"timestamp":"2026-12-16T00:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}`,
+	)
+	withSession := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"codex","agent_status":"idle","cwd":"/w","agent_session":{"agent":"codex","kind":"id","value":"`+sid+`"}}]}`)
+	withoutSession := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"codex","agent_status":"idle","cwd":"/w"}]}`)
+
+	end := sizeOf(t, rollout)
+	g := newChatRig(t, home, nil, withSession)
+	g.r.codex = herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	c := g.open("w1:p1", end)
+	g.want(`{"type":"tick","end":` + end + `}`)
+
+	// Temporary miss without NoteLeft keeps the stream alive.
+	g.setSnap(withoutSession)
+	if cl := c.Tick(); cl != nil {
+		t.Fatalf("unexpected close on temporary codex session miss: %+v", cl)
+	}
+	for _, msg := range g.take() {
+		if strings.Contains(msg, `"session_changed"`) {
+			t.Fatalf("unexpected session_changed on temporary miss: %s", msg)
+		}
+	}
+
+	// Explicit /new (NoteLeft) immediately emits session_changed so clients clear stale messages.
+	g.r.codex.NoteLeft("w1:p1", sid, 1_000)
+	wantClose(t, c.Tick(), 1000, "session changed")
+	g.want(`{"type":"session_changed","session_id":null}`)
 }
 
 func TestChatStreamNodeSource(t *testing.T) {
@@ -395,7 +439,7 @@ func TestChatStreamNodeSource(t *testing.T) {
 		"let offset = Math.max(0, Number.parseInt(url.searchParams.get('from') ?? '0', 10) || 0);",
 		"if (initStat !== null && offset > initStat.size) offset = initStat.size;",
 		"const seed = transcript.readBefore(offset, 40).items;",
-		"if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane))) {",
+		"if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane), left)) {",
 		"const ownFile = agy && isAgyHistoryCopy(transcript.path) && ++agyCopyTicks % AGY_INDEX_TICKS === 0 && findAgyTranscript(sessionId) !== null;",
 		"if ((now !== null && now.size < offset) || replacedIno || pathMoved || (agy && agyRewound()) || ownFile) {",
 		"branch = transcript.agyRewindAfter(offset) && offset > 0 ? '?' : transcript.agyBranch();",

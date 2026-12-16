@@ -9,7 +9,9 @@
  *     To reconnect, run: codex resume <id>" above "PS ...>", Claude
  *     "claude --resume <id>", etc.) so the pane is NOT reported as "idle".
  */
-import { looksLikeShellPrompt } from './prompt';
+import { claudeComposer, codexComposer, piComposer, pickerOpen, waitsOnPerson } from './core-status';
+import { inputBoxShows } from '../../shared/lib/herdr/prompt';
+import { looksLikeShellPrompt, permissionPrompt } from './prompt';
 
 export interface UsageLimitInfo {
     message: string;
@@ -24,6 +26,7 @@ export interface DisconnectedInfo {
     reason?: string;
 }
 
+// eslint-disable-next-line no-control-regex
 const ANSI_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 
 const USAGE_LIMIT_STRONG =
@@ -32,7 +35,8 @@ const USAGE_LIMIT_ERROR =
     /(?:usage_limit_reached|rate_limit_exceeded|rate_limit_error|usage limit reached|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|quota exceeded|insufficient_quota|too many requests|429\b.*(?:rate|limit|quota|rejected|too many))/i;
 const SCREEN_LIMIT_MARK =
     /^(?:[■⚠✕✗!]\s*|(?:api\s+)?error:\s*)(?:.*(?:rate limit|usage limit|quota exceeded|too many requests|429\b|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit).*)/i;
-const BILLING_QUOTA = /(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)/i;
+const BILLING_QUOTA =
+    /(?:insufficient[_\s]quota|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|check your (?:plan and )?billing)/i;
 
 const RETRY_AFTER_HTTP = /\bretry[-_\s]?after\s*[:=]\s*([A-Z][a-z]{2},\s+\d{1,2}\s+[A-Z][a-z]{2}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)/i;
 const RETRY_AFTER_DUR = /\bretry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)\s*(ms|s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?\b/i;
@@ -46,6 +50,13 @@ const RESET_AT =
 const FIXED_ZONE = /^(?:UTC|GMT)(?:\s*([+-])\s*(\d{1,2})(?::?(\d{2}))?)?$/i;
 const MODEL_SWITCH_ROW = /^(?:(?:default\s+|session-only\s+)?model:\s+\S|model\s+changed\s+to\b|set\s+model\s+to\b)/i;
 const WIN_SHELL_PROMPT = /^(?:PS\s+[A-Za-z]:\\[^>]*>|PS\s+[^>]*>|[A-Za-z]:\\[^>]*>)$/;
+const STRICT_SHELL_END = /[%$#>❯➜λ»→]$/u;
+const STRICT_SHELL_HEAD = /^[➜❯λ]\s/u;
+const AGENT_FOOTER_NOTICE =
+    /(?:\?\s*for shortcuts|shift\+tab\s+to\s+cycle|\besc(?:ape)?\s+to\s+cancel\b|\benter\s+to\s+(?:confirm|select|submit)\b|\bpress enter to confirm\b)/i;
+const CODEX_BANNER = /(?:openai codex\b|\b(?:started new|new) session\b)/i;
+const CODEX_FULL_CONTEXT = /\b100%\s+(?:context\s+)?left\b/i;
+const CODEX_TURN_ROW = /^(?:[•●⏺]\s|›\s+\S|Worked for\b)/;
 const CODEX_DISCONNECTED = /disconnected from this task\b[^\n]*/i;
 const CODEX_RESUME_CMD = /\b(?:to reconnect,\s*run:|to continue this session,\s*run:?)\s*(codex(?:\.exe)?\s+resume\s+([A-Za-z0-9._-]+))/i;
 const CLAUDE_RESUME_CMD = /\b(?:resume this session with:?|to continue,\s*run:?)\s*(claude(?:\.exe)?\s+(?:--resume|-r)\s+([A-Za-z0-9._-]+))/i;
@@ -232,10 +243,7 @@ export function parseResetTime(text: string, nowMs = Date.now()): { resetText?: 
     }
     const inM = RESET_IN.exec(text);
     if (inM && (inM[1] || inM[2] || inM[3])) {
-        const ms =
-            (inM[1] ? Number(inM[1]) * 3_600_000 : 0) +
-            (inM[2] ? Number(inM[2]) * 60_000 : 0) +
-            (inM[3] ? Number(inM[3]) * 1_000 : 0);
+        const ms = (inM[1] ? Number(inM[1]) * 3_600_000 : 0) + (inM[2] ? Number(inM[2]) * 60_000 : 0) + (inM[3] ? Number(inM[3]) * 1_000 : 0);
         if (ms > 0) {
             const target = nowMs + ms;
             return { resetText: formatClock(target), resetAt: target };
@@ -378,6 +386,75 @@ function looksLikeAnyShellPrompt(screen: string): boolean {
     return false;
 }
 
+/**
+ * Whether `screen` ends at a bare shell prompt (such as `>`, `❯`, `PS C:\...>`,
+ * `user@host ~ %`) with no agent composer, footer, picker, or permission/question
+ * dialog on screen. Used to clear stale "blocked" status when a Herdr agent
+ * exited/disconnected back to a shell without a reconnect banner (Discord: jym).
+ */
+export function isBareShellScreen(screen: string): boolean {
+    if (!screen) return false;
+    const clean = stripAnsi(screen);
+    const rawLines = clean.split(/\r?\n/);
+    let last = '';
+    for (let i = rawLines.length - 1; i >= 0; i--) {
+        const t = rawLines[i].trim();
+        if (t) {
+            last = t;
+            break;
+        }
+    }
+    if (!last) return false;
+    if (!WIN_SHELL_PROMPT.test(last)) {
+        if (!STRICT_SHELL_END.test(last) && !STRICT_SHELL_HEAD.test(last)) return false;
+        // Reject XML/HTML closing tags like "</tag>" that end with ">".
+        if (last.endsWith('>') && last.includes('<')) return false;
+    }
+    if (waitsOnPerson(clean) || pickerOpen(clean) || inputBoxShows(clean) || permissionPrompt(clean) !== null) return false;
+    if (claudeComposer(clean) !== null || codexComposer(clean) !== null || piComposer(clean) !== null) return false;
+    for (let i = rawLines.length - 1, seen = 0; i >= 0 && seen < 6; i--) {
+        const t = rawLines[i].trim();
+        if (!t) continue;
+        seen++;
+        if (AGENT_FOOTER_NOTICE.test(t)) return false;
+    }
+    return true;
+}
+
+/**
+ * Whether a Codex TUI screen shows a freshly started empty session (after `/new`
+ * or `/clear`) with no conversation turns above its composer (Discord: xy).
+ */
+export function codexScreenShowsNewSession(screen: string): boolean {
+    if (!screen) return false;
+    const clean = stripAnsi(screen);
+    if (waitsOnPerson(clean) || pickerOpen(clean)) return false;
+    const rows = clean.split(/\r?\n/).map(l => l.replace(/\s+$/, ''));
+    let composerIdx = -1;
+    for (let i = rows.length - 1; i >= 0; i--) {
+        if (!/^›(?:\s|$)/.test(rows[i])) continue;
+        let end = i + 1;
+        while (end < rows.length && rows[end] !== '') end++;
+        if (!rows.slice(end).some(l => l !== '' && !/^\s/.test(l))) {
+            composerIdx = i;
+            break;
+        }
+    }
+    if (composerIdx < 0) return false;
+    let hasBanner = false;
+    for (let i = 0; i < composerIdx; i++) {
+        const trimmed = rows[i].trim();
+        if (!trimmed) continue;
+        if (CODEX_TURN_ROW.test(trimmed)) return false;
+        if (CODEX_BANNER.test(trimmed)) hasBanner = true;
+    }
+    if (hasBanner) return true;
+    for (let i = composerIdx + 1; i < rows.length; i++) {
+        if (CODEX_FULL_CONTEXT.test(rows[i])) return true;
+    }
+    return false;
+}
+
 export function parseScreenDisconnected(screen: string): DisconnectedInfo | null {
     if (!screen) return null;
     const clean = stripAnsi(screen);
@@ -458,7 +535,8 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
                 if (!info) return null;
                 const ql = j.quotaLimits as { resetsAt?: number } | undefined;
                 const ep = j.apiErrorParams as { rate_limit_info?: { resetsAt?: number } } | undefined;
-                const resets = typeof ql?.resetsAt === 'number' ? ql.resetsAt : typeof ep?.rate_limit_info?.resetsAt === 'number' ? ep.rate_limit_info.resetsAt : 0;
+                const resets =
+                    typeof ql?.resetsAt === 'number' ? ql.resetsAt : typeof ep?.rate_limit_info?.resetsAt === 'number' ? ep.rate_limit_info.resetsAt : 0;
                 if (resets > 0) {
                     const ms = resets > 1e12 ? Math.round(resets) : Math.round(resets * 1000);
                     info.reset_at = ms;
@@ -543,5 +621,7 @@ export function sameUsageLimit(a: UsageLimitInfo | null | undefined, b: UsageLim
 export function sameDisconnected(a: DisconnectedInfo | null | undefined, b: DisconnectedInfo | null | undefined): boolean {
     if (!a && !b) return true;
     if (!a || !b) return false;
-    return a.agent === b.agent && (a.session_id ?? '') === (b.session_id ?? '') && (a.command ?? '') === (b.command ?? '') && (a.reason ?? '') === (b.reason ?? '');
+    return (
+        a.agent === b.agent && (a.session_id ?? '') === (b.session_id ?? '') && (a.command ?? '') === (b.command ?? '') && (a.reason ?? '') === (b.reason ?? '')
+    );
 }

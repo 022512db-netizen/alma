@@ -521,3 +521,156 @@ func TestB88TaskDropsBlankTab(t *testing.T) {
 		t.Fatalf("closed a tab with another pane: %s", js(a))
 	}
 }
+
+func TestFindWorkspaceWslAndWindows(t *testing.T) {
+	all := []workspaceSummary{
+		{id: "hc:sp1", label: "proj", folder: `\\wsl.localhost\Ubuntu\home\joe\proj`},
+		{id: "hc:sp2", label: "posix-ws", folder: "/home/joe/other"},
+		{id: "hc:sp3", label: "win-app", folder: `C:\Users\joe\app`},
+		{id: "hc:sp4", label: "debian-proj", folder: `\\wsl.localhost\Debian\home\joe\deb`},
+	}
+	cases := []struct {
+		query string
+		want  string
+	}{
+		{"/home/joe/proj", "hc:sp1"},
+		{"/home/joe/proj/sub/dir", "hc:sp1"},
+		{`\\wsl$\Ubuntu\home\joe\proj`, "hc:sp1"},
+		{`\\wsl.localhost\Ubuntu\home\joe\proj\`, "hc:sp1"},
+		{`\\wsl.localhost\Ubuntu\home\joe\other`, "hc:sp2"},
+		{`\\wsl$\Ubuntu\home\joe\other\sub`, "hc:sp2"},
+		{"C:/Users/joe/app", "hc:sp3"},
+		{`C:\Users\joe\app\src`, "hc:sp3"},
+		// Different WSL distros must not cross-match each other.
+		{`\\wsl.localhost\Ubuntu\home\joe\deb`, ""},
+	}
+	for _, tc := range cases {
+		ws, ok := findWorkspace(all, tc.query)
+		if !ok {
+			t.Fatalf("findWorkspace(%q) deferred", tc.query)
+		}
+		got := ""
+		if ws != nil {
+			got = ws.id
+		}
+		if got != tc.want {
+			t.Errorf("findWorkspace(%q) = %q, want %q", tc.query, got, tc.want)
+		}
+	}
+	if got := baseLabel(`\\wsl.localhost\Ubuntu\home\joe\proj\`); got != "proj" {
+		t.Errorf("baseLabel UNC = %q, want proj", got)
+	}
+	if got := baseLabel(`C:\Users\joe\my-app`); got != "my-app" {
+		t.Errorf("baseLabel Windows = %q, want my-app", got)
+	}
+}
+
+func TestTaskWslCodexNoDaemonAndCoreStartError(t *testing.T) {
+	// 1. Host codexNoDaemon must not inject --no-daemon on WSL/remote panes, but must on local panes.
+	orig := codexNoDaemon
+	codexNoDaemon = func() bool { return true }
+	defer func() { codexNoDaemon = orig }()
+	origIsDir := isDir
+	isDir = func(string) bool { return true }
+	defer func() { isDir = origIsDir }()
+
+	runStart := func(paneID string, startErr *jsonx.Object) (*jsonx.Object, []string, *jsonx.Object) {
+		f := newHub()
+		f.snap = map[string]any{
+			"workspaces": []any{map[string]any{"workspace_id": "hc:sp1", "label": "proj", "folder": `\\wsl.localhost\Ubuntu\home\joe\proj`}},
+			"tabs":       []any{},
+			"panes":      []any{},
+		}
+		var startParams *jsonx.Object
+		var called []string
+		f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "tab.create")
+			f.snap = map[string]any{
+				"workspaces": []any{map[string]any{"workspace_id": "hc:sp1", "label": "proj", "folder": `\\wsl.localhost\Ubuntu\home\joe\proj`}},
+				"tabs":       []any{map[string]any{"tab_id": "hc:tb1", "workspace_id": "hc:sp1"}},
+				"panes":      []any{map[string]any{"pane_id": paneID, "tab_id": "hc:tb1", "workspace_id": "hc:sp1", "cwd": "/home/joe/proj"}},
+			}
+			return map[string]any{"tab": map[string]any{"tab_id": "hc:tb1"}, "root_pane": map[string]any{"pane_id": paneID}}, nil
+		}
+		f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "agent.start")
+			startParams = p
+			if startErr != nil {
+				return nil, startErr
+			}
+			return map[string]any{"agent": map[string]any{"name": p.Val("name"), "pane_id": paneID}}, nil
+		}
+		f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "agent.prompt")
+			return map[string]any{"started": true}, nil
+		}
+		f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			return map[string]any{"read": map[string]any{"text": ""}}, nil
+		}
+		f.calls["pane.send_text"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "pane.send_text")
+			return map[string]any{"ok": true}, nil
+		}
+		f.calls["pane.send_keys"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "pane.send_keys")
+			return map[string]any{"ok": true}, nil
+		}
+		f.calls["tab.close"] = func(*jsonx.Object) (any, *jsonx.Object) {
+			called = append(called, "tab.close")
+			return map[string]any{"ok": true}, nil
+		}
+		reg, _ := hubReg(f)
+		got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/home/joe/proj","agent":"codex","text":"run tests"}`, 200)
+		return startParams, called, got
+	}
+
+	wslArgs, _, gotWsl := runStart("hc:wsl-ubuntu/t1", nil)
+	if gotWsl.Val("error") != nil {
+		t.Fatalf("unexpected error on wsl codex start: %s", js(gotWsl))
+	}
+	if wslArgs.Val("args") != nil {
+		t.Fatalf("expected no host --no-daemon on WSL pane, got args=%s", js(wslArgs.Val("args")))
+	}
+
+	localArgs, _, gotLocal := runStart("hc:t1", nil)
+	if gotLocal.Val("error") != nil {
+		t.Fatalf("unexpected error on local codex start: %s", js(gotLocal))
+	}
+	if js(localArgs.Val("args")) != `["--no-daemon"]` {
+		t.Fatalf("expected --no-daemon on local pane, got %s", js(localArgs.Val("args")))
+	}
+
+	// 2. Real agent.start failure on Herdr Core pane must propagate and drop the blank tab without raw shell paste.
+	_, calledErr, gotErr := runStart("hc:wsl-ubuntu/t2", rpcE("agent_not_found", "codex isn't installed there"))
+	if e, _ := jsonx.AsObject(gotErr.Val("error")); e == nil || e.Val("code") != "agent_not_found" {
+		t.Fatalf("expected agent_not_found error, got %s", js(gotErr))
+	}
+	for _, m := range calledErr {
+		if m == "pane.send_text" || m == "pane.send_keys" || m == "agent.prompt" {
+			t.Fatalf("must not fall back to raw shell paste on hc: agent.start failure; calls=%v", calledErr)
+		}
+	}
+	if !strings.Contains(strings.Join(calledErr, ","), "tab.close") {
+		t.Fatalf("expected dropBlank to close empty tab on failure; calls=%v", calledErr)
+	}
+
+	// 3. workspace.create label splits on backslashes too.
+	f3 := newHub()
+	f3.snap = map[string]any{"workspaces": []any{}, "tabs": []any{}, "panes": []any{}}
+	var createdLabel string
+	f3.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		createdLabel, _ = p.Val("label").(string)
+		return map[string]any{"workspace": map[string]any{"workspace_id": "hc:sp9"}, "root_pane": map[string]any{"pane_id": "hc:wsl-ubuntu/t9"}}, nil
+	}
+	f3.calls["agent.start"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	f3.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"started": true}, nil }
+	f3.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"read": map[string]any{"text": ""}}, nil }
+	reg3, _ := hubReg(f3)
+	got3 := routetest.Obj(t, reg3, "POST", "/api/herdr/task", `{"cwd":"\\\\wsl.localhost\\Ubuntu\\home\\joe\\my-proj\\","agent":"claude","text":"hi","new_workspace":true}`, 200)
+	if got3.Val("error") != nil {
+		t.Fatalf("workspace.create failed: %s", js(got3))
+	}
+	if createdLabel != "my-proj" {
+		t.Fatalf("workspace.create label = %q, want my-proj", createdLabel)
+	}
+}

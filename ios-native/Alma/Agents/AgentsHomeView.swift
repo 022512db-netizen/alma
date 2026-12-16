@@ -992,6 +992,7 @@ struct AgentsHomeView: View {
             case "ask": return .answer
             case "approve": return .approval
             case "usage_limit": return .usageLimit
+            case "disconnected": return .exited
             default: return nil
             }
         }

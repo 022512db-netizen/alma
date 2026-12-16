@@ -58,6 +58,8 @@ type PaneExtras struct {
 	RemoteAddress func(paneID string) string
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// StaleBlocked reports when a "blocked" pane's screen is a bare shell prompt.
+	StaleBlocked func(paneID string, p *jsonx.Object) bool
 	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
 	ObserveUsageLimit func(paneID string, info *UsageLimitInfo) *ScheduledResume
 	// ScheduledResume reports a pending auto-resume send for a usage-limited pane.
@@ -231,8 +233,13 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		usageLimit, disconnected = x.PaneHealth(id, p)
 	}
 	sleeping := jsonx.Truthy(pane.Val("sleeping"))
+	staleBlocked := disconnected == nil && usageLimit == nil && !sleeping && status == "blocked" && call1(x.StaleBlocked, id, p)
+	if staleBlocked {
+		asks = false
+		kind = ""
+	}
 	subRuns := false
-	if x.SubagentsRunning != nil && !asks && !mainRuns && !sleeping && agentStr != "" &&
+	if x.SubagentsRunning != nil && !asks && !mainRuns && !sleeping && !staleBlocked && agentStr != "" &&
 		disconnected == nil && usageLimit == nil &&
 		status != "working" && (status != "blocked" || agyIdle) {
 		subRuns = x.SubagentsRunning(id, p, session)
@@ -253,7 +260,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.PermissionMode != nil {
 		permMode = ParseObservedPermissionMode(x.PermissionMode(id, p))
 	}
-	if title == "" && !asks && !runs && !agyIdle && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
+	if title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
 	out := jsonx.NewObject()
@@ -286,6 +293,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	if kind != "" {
 		out.Set("blocked_kind", kind)
+	}
+	if staleBlocked && !runs {
+		out.Set("agent_status", "idle")
+		out.Set("blocked_kind", nil)
 	}
 	if agy != "" {
 		out.Set("agent_session", obj("agent", "agy", "kind", "id", "value", agy))

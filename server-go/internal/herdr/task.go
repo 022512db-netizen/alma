@@ -519,6 +519,83 @@ func isTempOrWorktreeDir(cwd string, isWorktree bool) bool {
 	return false
 }
 
+type normWorkspacePath struct {
+	slash  string
+	distro string
+	posix  string
+}
+
+func parseNormWorkspacePath(p string) normWorkspacePath {
+	if p == "" {
+		return normWorkspacePath{}
+	}
+	s := trimSlash(strings.ReplaceAll(p, `\`, "/"))
+	if d, px, ok := wslGuestFolder(p); ok {
+		return normWorkspacePath{slash: s, distro: strings.ToLower(d), posix: trimSlash(px)}
+	}
+	return normWorkspacePath{slash: s}
+}
+
+func sameWorkspaceFolder(q, w normWorkspacePath) bool {
+	if q.slash == "" || w.slash == "" {
+		return false
+	}
+	if q.slash == w.slash {
+		return true
+	}
+	if q.distro != "" && w.distro != "" {
+		return q.distro == w.distro && q.posix == w.posix
+	}
+	if q.distro != "" {
+		return q.posix == w.slash
+	}
+	if w.distro != "" {
+		return q.slash == w.posix
+	}
+	return false
+}
+
+func holdingWorkspaceFolderLen(q, w normWorkspacePath, homeTrim string) int {
+	if q.slash == "" || w.slash == "" {
+		return -1
+	}
+	holds := func(child, parent string) int {
+		if parent == "" || parent == "/" || parent == homeTrim {
+			return -1
+		}
+		if strings.HasPrefix(child, parent+"/") {
+			return len(parent)
+		}
+		return -1
+	}
+	if q.distro != "" && w.distro != "" {
+		if q.distro != w.distro {
+			return -1
+		}
+		return holds(q.posix, w.posix)
+	}
+	if q.distro != "" {
+		return holds(q.posix, w.slash)
+	}
+	if w.distro != "" {
+		return holds(q.slash, w.posix)
+	}
+	return holds(q.slash, w.slash)
+}
+
+func baseLabel(p string) string {
+	trimmed := strings.TrimRight(p, `/\`)
+	if trimmed == "" {
+		return p
+	}
+	if i := strings.LastIndexAny(trimmed, `/\`); i >= 0 {
+		if base := trimmed[i+1:]; base != "" {
+			return base
+		}
+	}
+	return trimmed
+}
+
 // findWorkspace is a workspace by id, then label, then the folder its code
 // is in (or the deepest one holding it, never home or /, with symlink-canonical
 // fallback when paths exist on disk), then the only label containing the query.
@@ -550,6 +627,7 @@ func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, boo
 		expanded = home + q[1:]
 	}
 	dir := trimSlash(expanded)
+	qNorm := parseNormWorkspacePath(expanded)
 	for i := range all {
 		if all[i].id == q {
 			return &all[i], true
@@ -561,21 +639,26 @@ func findWorkspace(all []workspaceSummary, query string) (*workspaceSummary, boo
 		}
 	}
 	for i := range all {
-		if all[i].folder != "" && all[i].folder == dir {
+		if all[i].folder != "" && sameWorkspaceFolder(qNorm, parseNormWorkspacePath(all[i].folder)) {
 			return &all[i], true
 		}
 	}
 	// The deepest folder holding it; home and / hold everything, so they
 	// only match themselves.
-	homeTrim := trimSlash(home)
+	homeTrim := trimSlash(strings.ReplaceAll(home, `\`, "/"))
 	holding := -1
+	holdingLen := -1
 	for i := range all {
-		f := all[i].folder
-		if f == "" || f == "/" || f == homeTrim || !strings.HasPrefix(dir, f+"/") {
+		if all[i].folder == "" {
 			continue
 		}
-		if holding < 0 || len(f) > len(all[holding].folder) {
+		n := holdingWorkspaceFolderLen(qNorm, parseNormWorkspacePath(all[i].folder), homeTrim)
+		if n < 0 {
+			continue
+		}
+		if holding < 0 || n > holdingLen {
 			holding = i
+			holdingLen = n
 		}
 	}
 	if holding >= 0 {
@@ -958,11 +1041,14 @@ func (h *hubSession) startAgent(pane, agent string, args []string) (string, erro
 		args = withSkipPermissions(agent, args)
 	}
 	// Codex 0.172+ runs in a shared app-server daemon unless told not to,
-	// and herdr then misses its turns (Discord: lzyleo.).
-	if agent == "codex" && !slices.Contains(args, "--no-daemon") && codexNoDaemon() {
+	// and herdr then misses its turns (Discord: lzyleo.). Only probe this
+	// host's codex binary for local panes: a WSL or remote machine pane runs
+	// that machine's own codex, which may be a different version (Discord: jym).
+	if agent == "codex" && MachineOf(fromCoreID(pane)) == "" && !slices.Contains(args, "--no-daemon") && codexNoDaemon() {
 		args = append([]string{"--no-daemon"}, args...)
 	}
-	for attempt := 0; attempt < 60; attempt++ {
+	var lastErr error
+	for attempt := range 60 {
 		p := jsonx.NewObject()
 		p.Set("name", name)
 		p.Set("kind", agent)
@@ -978,11 +1064,21 @@ func (h *hubSession) startAgent(pane, agent string, args []string) (string, erro
 		if !js {
 			return "", err
 		}
+		lastErr = e
 		if notAvailableShell.MatchString(e.message) && attempt < 59 {
 			h.taskSleep(500)
 			continue
 		}
 		break
+	}
+	// On a Herdr Core pane, agent.start is always supported: a real failure
+	// (agent_not_found, timeout, invalid_state, invalid_params, etc.) must be
+	// surfaced instead of falling back to typing the raw command and pasting
+	// the task into a bare shell (Discord: jym).
+	if isCoreID(pane) && lastErr != nil {
+		if e, ok := lastErr.(*hubError); !ok || !strings.Contains(e.message, "unknown variant") {
+			return "", lastErr
+		}
 	}
 	if _, _, err := h.call("pane.send_text", paneParams(pane, "text", commandLine(agent, args)), 0); err != nil {
 		return "", err
@@ -1174,7 +1270,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		cwd = &c
 		label = req.workspace
 		if label == "" {
-			label = c[strings.LastIndexByte(c, '/')+1:]
+			label = baseLabel(c)
 		}
 		if label == "" {
 			label = c

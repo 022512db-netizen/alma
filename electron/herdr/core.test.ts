@@ -904,13 +904,19 @@ describe('HerdrCoreSource', () => {
         it('names the thread a Codex under the shell was resumed on, from the process list (Discord: lwaay)', async () => {
             const id = '01a2f3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b';
             proc(900, 1, PS);
-            proc(901, 900, `"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" resume ${id}`);
+            proc(
+                901,
+                900,
+                `"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js" resume ${id}`
+            );
             core.terminals.set('t5', shell('t5', 900));
             source = make('win32');
             await vi.waitFor(
                 async () =>
                     expect((await source.snapshot()).panes).toEqual(
-                        expect.arrayContaining([expect.objectContaining({ pane_id: 'hc:t5', agent: 'codex', agent_session: expect.objectContaining({ value: id }) })])
+                        expect.arrayContaining([
+                            expect.objectContaining({ pane_id: 'hc:t5', agent: 'codex', agent_session: expect.objectContaining({ value: id }) }),
+                        ])
                     ),
                 // The finder looks at processes at most every 5s, the first time before the list is in.
                 { timeout: 8_000, interval: 100 }
@@ -925,12 +931,18 @@ describe('HerdrCoreSource', () => {
             core.terminals.set('t4', shell('t4', 800));
             source = make('win32');
             await vi.waitFor(
-                async () => expect((await source.snapshot()).panes).toEqual(expect.arrayContaining([expect.objectContaining({ pane_id: 'hc:t4', agent: 'agy' })])),
+                async () =>
+                    expect((await source.snapshot()).panes).toEqual(expect.arrayContaining([expect.objectContaining({ pane_id: 'hc:t4', agent: 'agy' })])),
                 { timeout: 2_000, interval: 50 }
             );
             const found = source.agentProcesses('agy');
             expect([...found.keys()]).toEqual(['hc:t4']);
-            expect(found.get('hc:t4')!.map(p => p.pid).sort()).toEqual([800, 801, 802, 803]);
+            expect(
+                found
+                    .get('hc:t4')!
+                    .map(p => p.pid)
+                    .sort()
+            ).toEqual([800, 801, 802, 803]);
             expect(found.get('hc:t4')!.find(p => p.pid === 802)!.start).toBe(now - 10_000);
             expect(source.agentProcesses('codex').has('hc:t4')).toBe(false);
         });
@@ -941,7 +953,8 @@ describe('HerdrCoreSource', () => {
             const old = path.join(sessions, '2026-11-18T08-00-00-000Z_01a1ee47-old.jsonl');
             fs.writeFileSync(old, '{"type":"session"}\n');
             fs.utimesSync(old, (now - 600_000) / 1000, (now - 600_000) / 1000);
-            const cli = '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"';
+            const cli =
+                '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"';
             proc(800, 1, PS);
             proc(801, 800, cli);
             proc(900, 1, PS);
@@ -954,7 +967,10 @@ describe('HerdrCoreSource', () => {
                 core.terminals.clear();
                 core.terminals.set(t, shell(t, pid));
                 source = make('win32');
-                const pane = async () => (await source.snapshot()).panes.find(p => (p as { pane_id: string }).pane_id === `hc:${t}`) as { agent?: string; agent_session?: unknown } | undefined;
+                const pane = async () =>
+                    (await source.snapshot()).panes.find(p => (p as { pane_id: string }).pane_id === `hc:${t}`) as
+                        | { agent?: string; agent_session?: unknown }
+                        | undefined;
                 await vi.waitFor(async () => expect((await pane())?.agent).toBe('pi'), { timeout: 2_000, interval: 50 });
                 await new Promise(r => setTimeout(r, 100));
                 expect((await pane())?.agent_session ?? null).toEqual(want);
@@ -1585,7 +1601,10 @@ describe('HerdrCoreSource', () => {
         const stamp = (at: number) => new Date(at).toISOString().replace(/:/g, '-').replace('.', '-');
         fs.writeFileSync(path.join(sessions, `${stamp(Date.now() - 3_600_000)}_first.jsonl`), '');
         const pi = (address: string, session: string) =>
-            term(address, { labels: { 'herdr.space': 'sp1', 'alma.session': `pi:id:${session}` }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } });
+            term(address, {
+                labels: { 'herdr.space': 'sp1', 'alma.session': `pi:id:${session}` },
+                foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' },
+            });
         core.terminals.set('t1', pi('t1', 'first'));
         core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         await source.snapshot();
@@ -1615,7 +1634,10 @@ describe('HerdrCoreSource', () => {
         const orphan = path.join(sessions, `${stamp(Date.now() - 30_000)}_orphan.jsonl`);
         fs.writeFileSync(orphan, '');
         fs.utimesSync(orphan, (Date.now() - 20_000) / 1000, (Date.now() - 20_000) / 1000);
-        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:first' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } }));
+        core.terminals.set(
+            't1',
+            term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:first' }, foreground: { pid: 0, name: 'pi', argv: ['pi'], cwd: '/work/app' } })
+        );
         core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         const snap = await source.snapshot();
         expect(snap.panes).toEqual([expect.objectContaining({ pane_id: 'hc:t1', agent_session: { agent: 'pi', kind: 'id', value: 'first' } })]);
@@ -1639,10 +1661,14 @@ describe('HerdrCoreSource', () => {
         const stamp = new Date().toISOString().replace(/:/g, '-').replace('.', '-');
         fs.writeFileSync(path.join(sessions, `${stamp}_its-own.jsonl`), '');
         snap = await source.snapshot();
-        expect((snap.panes as { pane_id: string; agent_session?: unknown }[]).find(p => p.pane_id === 'hc:t1')?.agent_session).toEqual({ agent: 'pi', kind: 'id', value: 'its-own' });
+        expect((snap.panes as { pane_id: string; agent_session?: unknown }[]).find(p => p.pane_id === 'hc:t1')?.agent_session).toEqual({
+            agent: 'pi',
+            kind: 'id',
+            value: 'its-own',
+        });
     });
 
-    it('puts a pi run with --session <file> in that session before it writes it, not the folder\'s last (GitHub: alma-releases#568)', async () => {
+    it("puts a pi run with --session <file> in that session before it writes it, not the folder's last (GitHub: alma-releases#568)", async () => {
         const sessions = path.join(dir, '.pi', 'agent', 'sessions', '--work-app--');
         fs.mkdirSync(sessions, { recursive: true });
         fs.writeFileSync(path.join(sessions, '2026-10-01T08-00-00-000Z_old-one.jsonl'), '');
@@ -1735,7 +1761,10 @@ describe('HerdrCoreSource', () => {
         const wake = async () => {
             core.terminals.set(
                 't1',
-                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' }, foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' } })
+                term('t1', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' },
+                    foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' },
+                })
             );
             core.readText = 'me@mac app % ';
             await expect(source.call('agent.start', { kind: 'pi', pane_id: 'hc:t1', args: ['--session', 'old-one'], timeout_ms: 300 }, 5_000)).rejects.toThrow(
@@ -1782,7 +1811,10 @@ describe('HerdrCoreSource', () => {
             (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4343, Date.now() - 500);
             core.terminals.set(
                 't1',
-                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' }, foreground: { pid: 4343, name: 'pi', argv: ['pi'], cwd: '/work/app' } })
+                term('t1', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': 'pi:id:old-one' },
+                    foreground: { pid: 4343, name: 'pi', argv: ['pi'], cwd: '/work/app' },
+                })
             );
             await expect.poll(session).toBeNull();
         });
@@ -1819,7 +1851,10 @@ describe('HerdrCoreSource', () => {
             starts.set(7101, now - 1_000);
             starts.set(7102, now - 2_000);
             starts.set(7103, now - 60_000);
-            core.terminals.set('t8y', term('t8y', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7101, name: 'node', argv: ['pi', '', '', ''], cwd: '/work/app' } }));
+            core.terminals.set(
+                't8y',
+                term('t8y', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7101, name: 'node', argv: ['pi', '', '', ''], cwd: '/work/app' } })
+            );
             // Even when t98 previously had a wrong guessed label, pi-sessions/<pid>.json overrides it.
             core.terminals.set(
                 't98',
@@ -1828,20 +1863,25 @@ describe('HerdrCoreSource', () => {
                     foreground: { pid: 7102, name: 'node', argv: ['pi', '', '', ''], cwd: '/work/app' },
                 })
             );
-            core.terminals.set('t9p', term('t9p', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7103, name: 'node', argv: ['pi', ''], cwd: '/work/app' } }));
+            core.terminals.set(
+                't9p',
+                term('t9p', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 7103, name: 'node', argv: ['pi', ''], cwd: '/work/app' } })
+            );
             core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
             // Even if screen text looks like `/new`, the extension's authoritative binding wins.
             core.readText = afterNew;
             const snap = await source.snapshot();
-            const byId = Object.fromEntries((snap.panes as { pane_id: string; agent_session?: { value?: string } }[]).map(p => [p.pane_id, p.agent_session?.value]));
+            const byId = Object.fromEntries(
+                (snap.panes as { pane_id: string; agent_session?: { value?: string } }[]).map(p => [p.pane_id, p.agent_session?.value])
+            );
             expect(byId).toEqual({ 'hc:t8y': 'ui-ux-old', 'hc:t98': 'x100-old', 'hc:t9p': 'tab-136' });
-            await expect
-                .poll(() => core.terminals.get('t8y')?.labels)
-                .toMatchObject({ 'alma.session': 'pi:id:ui-ux-old', 'alma.session.by': 'pi-ext:7101' });
+            await expect.poll(() => core.terminals.get('t8y')?.labels).toMatchObject({ 'alma.session': 'pi:id:ui-ux-old', 'alma.session.by': 'pi-ext:7101' });
             // A nested pi with a different pid writing to t8y's terminal label cannot hijack foreground pid 7101.
             core.terminals.get('t8y')!.labels = { 'herdr.space': 'sp1', 'alma.session': 'pi:id:nested-child', 'alma.session.by': 'pi-ext:9999' };
             const snap2 = await source.snapshot();
-            expect((snap2.panes as { pane_id: string; agent_session?: { value?: string } }[]).find(p => p.pane_id === 'hc:t8y')?.agent_session?.value).toBe('ui-ux-old');
+            expect((snap2.panes as { pane_id: string; agent_session?: { value?: string } }[]).find(p => p.pane_id === 'hc:t8y')?.agent_session?.value).toBe(
+                'ui-ux-old'
+            );
         });
 
         it('self-heals when an older pi stole a session begun right as another pi booted (no extension)', async () => {
@@ -1869,7 +1909,9 @@ describe('HerdrCoreSource', () => {
             );
             core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
             const snap = await source.snapshot();
-            const byId = Object.fromEntries((snap.panes as { pane_id: string; agent_session?: { value?: string } | null }[]).map(p => [p.pane_id, p.agent_session?.value ?? null]));
+            const byId = Object.fromEntries(
+                (snap.panes as { pane_id: string; agent_session?: { value?: string } | null }[]).map(p => [p.pane_id, p.agent_session?.value ?? null])
+            );
             expect(byId['hc:t9p']).toBe('tab136-real');
             expect(byId['hc:t98']).toBeNull();
         });
@@ -1897,7 +1939,9 @@ describe('HerdrCoreSource', () => {
             core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/work/app' } }));
             core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
             core.readText = 'me@mac app % ';
-            await expect(source.call('agent.start', { kind: 'pi', pane_id: 'hc:t1', args: ['--session', file], timeout_ms: 250 }, 5_000)).rejects.toThrow(/didn't start/);
+            await expect(source.call('agent.start', { kind: 'pi', pane_id: 'hc:t1', args: ['--session', file], timeout_ms: 250 }, 5_000)).rejects.toThrow(
+                /didn't start/
+            );
             await expect.poll(() => core.terminals.get('t1')?.labels?.['alma.session']).toBe('pi:id:unwritten');
             const callsAfterStart = labels().length;
             (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4444, Date.now() - 500);
@@ -1935,7 +1979,10 @@ describe('HerdrCoreSource', () => {
             (source as unknown as { piStarts: Map<number, number | null> }).piStarts.set(4242, started);
             core.terminals.set(
                 't1',
-                term('t1', { labels: { 'herdr.space': 'sp1', 'alma.session': `omp:id:${label}` }, foreground: { pid: 4242, name: 'omp', argv, cwd: '/work/app' } })
+                term('t1', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': `omp:id:${label}` },
+                    foreground: { pid: 4242, name: 'omp', argv, cwd: '/work/app' },
+                })
             );
             core.doc = { value: { spaces: [{ id: 'sp1', folder: '/work/app', name: 'App', tabs: [] }] }, version: 3 };
         };
@@ -2217,7 +2264,12 @@ describe('HerdrCoreSource', () => {
         hold.resize(120, 40);
         // The same size again still goes: it claims the size back from another viewer.
         hold.resize(120, 40);
-        await vi.waitFor(() => expect(core.resizes).toEqual([{ cols: 120, rows: 40 }, { cols: 120, rows: 40 }]));
+        await vi.waitFor(() =>
+            expect(core.resizes).toEqual([
+                { cols: 120, rows: 40 },
+                { cols: 120, rows: 40 },
+            ])
+        );
         hold.close();
         await vi.waitFor(() => expect(core.closed).toEqual([7]));
         expect(hold.ended).toBe(true);
@@ -2275,7 +2327,9 @@ describe('HerdrCoreSource', () => {
 
     it("closes omp's model picker before a message, which it would take as its search (Discord: SayaGoodBye)", async () => {
         core.terminals.set('t1', term('t1', { foreground: { pid: 601, name: 'omp', argv: ['omp'], cwd: '/work/app' } }));
-        const picker = ['│   ○ anthropic   │   magpie/kimi/k3-256k   262k │', '│ ⏎/→ models · ↑/↓ providers · type to search · ⎋ close │', '╰──────╯'].join('\n');
+        const picker = ['│   ○ anthropic   │   magpie/kimi/k3-256k   262k │', '│ ⏎/→ models · ↑/↓ providers · type to search · ⎋ close │', '╰──────╯'].join(
+            '\n'
+        );
         core.readText = picker;
         core.onTyped = data => {
             if (data === '\x1b') core.readText = ' π > ◒ Gemini 4 Neon > ▶─1%──1M─\n╰─   ⇧⇥ to change thinking effort';
@@ -2363,13 +2417,15 @@ describe('HerdrCoreSource', () => {
         expect(core.typed).toEqual(['\r']);
         core.onTyped = null;
 
-        // Taken: nothing more is pressed, and the screen is not read for it.
+        // Taken: nothing more is pressed, and the screen is not read after send.
         core.typed = [];
         core.calls = [];
         core.sendResult = { started: true };
         await source.call('agent.prompt', { target: 'hc:t1', text: '/u/a.png' }, 1_000);
         expect(core.typed).toEqual([]);
-        expect(core.calls.some(c => c.method === 'terminal.read')).toBe(false);
+        const sendIdx = core.calls.findIndex(c => c.method === 'terminal.send');
+        expect(sendIdx).toBeGreaterThanOrEqual(0);
+        expect(core.calls.slice(sendIdx + 1).some(c => c.method === 'terminal.read')).toBe(false);
 
         // Not started, but the composer holds no paste: left alone.
         core.sendResult = { started: false };
@@ -2404,6 +2460,32 @@ describe('HerdrCoreSource', () => {
         await expect(source.call('agent.prompt', { target: 'hc:t1', text: 'fix the build' }, 1_000)).rejects.toMatchObject({ code: 'not_submitted' });
         expect(core.typed).toEqual(['\r', '\r', '\r']);
     }, 15_000);
+
+    it('clears an unrelated CLI draft before sending and records Codex /new session departure', async () => {
+        core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'idle' } }));
+        core.readText = ['● Done.', '────────────', '❯ unrelated cli draft', '────────────', '  ? for shortcuts'].join('\n');
+        core.sendResult = { started: true };
+        await source.call('agent.prompt', { target: 'hc:t1', text: 'fix the build' }, 1_000);
+        expect(core.typed).toEqual(['\x15\x0b']);
+
+        // Codex /new clears the session label and marks leftSession immediately.
+        core.typed = [];
+        core.calls = [];
+        core.terminals.set(
+            't2',
+            term('t2', {
+                foreground: { pid: 22, name: 'codex', argv: ['codex'], cwd: '/w' },
+                labels: { 'alma.session': 'codex:id:old-sess', 'alma.session_by': 'alma' },
+            })
+        );
+        core.readText = '› \n  gpt-5.4 · 90% left · /w';
+        await source.call('agent.prompt', { target: 'hc:t2', text: '/new' }, 1_000);
+        expect(source.codexLeftSession('t2', 'old-sess')).toBe(true);
+        expect(source.codexLeftSession('t2', 'other')).toBe(false);
+        await vi.waitFor(() => {
+            expect(core.calls.some(c => c.method === 'terminal.label' && (c.params.labels as Record<string, string>)['alma.session'] === '')).toBe(true);
+        });
+    });
 
     it("says a blocked agent's prompt was turned away the way the old herdr does", async () => {
         core.terminals.set('t1', claude('t1', { status: { app: 'claude-code', state: 'blocked' } }));
@@ -2500,7 +2582,9 @@ describe('HerdrCoreSource', () => {
             workspace: { workspace_id: string };
         };
         await win.call('tab.create', { workspace_id: ws.workspace.workspace_id }, 5_000);
-        expect(core.calls.filter(c => c.method === 'machine.add').map(c => c.params)).toEqual([{ name: 'wsl-ubuntu-24-04', via: 'wsl.exe -d Ubuntu-24.04 -e sh -c' }]);
+        expect(core.calls.filter(c => c.method === 'machine.add').map(c => c.params)).toEqual([
+            { name: 'wsl-ubuntu-24-04', via: 'wsl.exe -d Ubuntu-24.04 -e sh -c' },
+        ]);
         const runs = core.calls.filter(c => c.method === 'terminal.run').map(c => [c.params.on, c.params.cwd]);
         expect(runs).toEqual([
             ['wsl-ubuntu-24-04', '/home/u/app'],
@@ -2508,11 +2592,13 @@ describe('HerdrCoreSource', () => {
         ]);
         expect([...core.terminals.keys()]).toEqual(['wsl-ubuntu-24-04/t1', 'wsl-ubuntu-24-04/t2']);
 
-        // A distro with no hc in it: a Windows shell in the folder, as before.
+        // A distro with no hc in it fails clearly instead of silently falling back to a Windows shell.
         core.machineAddFails = 'hc_missing';
-        await win.call('workspace.create', { cwd: '\\\\wsl$\\Debian\\srv' }, 5_000);
-        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ cwd: '\\\\wsl$\\Debian\\srv' });
-        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params.on).toBeUndefined();
+        const runsBefore = core.calls.filter(c => c.method === 'terminal.run').length;
+        await expect(win.call('workspace.create', { cwd: '\\\\wsl$\\Debian\\srv' }, 5_000)).rejects.toMatchObject({
+            code: 'wsl_unavailable',
+        });
+        expect(core.calls.filter(c => c.method === 'terminal.run')).toHaveLength(runsBefore);
 
         // Not on Windows, a path is never taken for a WSL one.
         await source.call('workspace.create', { cwd: '/home/u/app' }, 5_000);
@@ -2527,14 +2613,25 @@ describe('HerdrCoreSource', () => {
             platform: 'win32',
         });
         core.machines.push({ name: 'wsl-ubuntu', target: 'wsl.exe -d Ubuntu -e sh -c' });
-        core.terminals.set('wsl-ubuntu/t9', term('wsl-ubuntu/t9', { cwd: '/home/u/app', foreground: { pid: 10, name: 'pi', argv: ['pi'], cwd: '/home/u/app' }, labels: { 'herdr.space': 'q1' } }));
+        core.terminals.set(
+            'wsl-ubuntu/t9',
+            term('wsl-ubuntu/t9', {
+                cwd: '/home/u/app',
+                foreground: { pid: 10, name: 'pi', argv: ['pi'], cwd: '/home/u/app' },
+                labels: { 'herdr.space': 'q1' },
+            })
+        );
         core.doc = { value: { spaces: [] }, version: 1 };
         const snap = await win.snapshot();
         expect((snap.workspaces as { workspace_id: string }[]).map(w => w.workspace_id)).toEqual(['hc:q1']);
 
         const tab = (await win.call('tab.create', { workspace_id: 'hc:q1' }, 5_000)) as { tab: { workspace_id: string } };
         expect(tab.tab.workspace_id).toBe('hc:q1');
-        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ on: 'wsl-ubuntu', cwd: '/home/u/app', labels: { 'herdr.space': 'q1' } });
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({
+            on: 'wsl-ubuntu',
+            cwd: '/home/u/app',
+            labels: { 'herdr.space': 'q1' },
+        });
 
         await win.call('workspace.close', { workspace_id: 'hc:q1' }, 5_000);
         expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toContain('wsl-ubuntu/t9');
@@ -2543,12 +2640,24 @@ describe('HerdrCoreSource', () => {
 
     it('opens a new tab of a space on another machine there, in its folder there (Discord: GavinSun0921)', async () => {
         core.machines.push({ name: 'labpc', target: 'gavin@labpc' });
-        core.terminals.set('labpc/t4', term('labpc/t4', { cwd: '/home/grace/via-next', foreground: { pid: 7, name: 'fish', argv: ['fish'], cwd: '/home/grace/via-next' }, labels: { 'herdr.space': 'r1' } }));
+        core.terminals.set(
+            'labpc/t4',
+            term('labpc/t4', {
+                cwd: '/home/grace/via-next',
+                foreground: { pid: 7, name: 'fish', argv: ['fish'], cwd: '/home/grace/via-next' },
+                labels: { 'herdr.space': 'r1' },
+            })
+        );
         core.doc = { value: { spaces: [] }, version: 1 };
 
         const tab = (await source.call('tab.create', { workspace_id: 'hc:r1', cwd: '/home/grace/via-next' }, 5_000)) as { root_pane: { pane_id: string } };
         expect(tab.root_pane.pane_id).toBe('hc:labpc/t1');
-        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ on: 'labpc', argv: [], cwd: '/home/grace/via-next', labels: { 'herdr.space': 'r1' } });
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({
+            on: 'labpc',
+            argv: [],
+            cwd: '/home/grace/via-next',
+            labels: { 'herdr.space': 'r1' },
+        });
 
         // No folder asked: the one its terminals work in there, never this computer's home.
         await source.call('tab.create', { workspace_id: 'hc:r1' }, 5_000);
@@ -2565,7 +2674,12 @@ describe('HerdrCoreSource', () => {
         expect(tabIds).toEqual(['hc:tb5d81', 'hc:new-wsl-ubuntu/t9']);
 
         await source.call('tab.close', { tab_id: 'hc:tb5d81' }, 5_000);
-        expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal).sort()).toEqual(['wsl-ubuntu/t7', 'wsl-ubuntu/t8']);
+        expect(
+            core.calls
+                .filter(c => c.method === 'terminal.kill')
+                .map(c => c.params.terminal)
+                .sort()
+        ).toEqual(['wsl-ubuntu/t7', 'wsl-ubuntu/t8']);
         await source.call('tab.close', { tab_id: 'hc:new-wsl-ubuntu/t9' }, 5_000);
         expect(core.calls.filter(c => c.method === 'terminal.kill').map(c => c.params.terminal)).toContain('wsl-ubuntu/t9');
         await expect(source.call('tab.close', { tab_id: 'hc:tbnope' }, 5_000)).rejects.toThrow(/no tab hc:tbnope/);

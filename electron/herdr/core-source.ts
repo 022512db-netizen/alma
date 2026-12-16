@@ -42,8 +42,18 @@ import {
     type PiAgent,
 } from './pi-session';
 import { piExtLabel, pruneDeadPiSessions, readPiPidSession, type PiPidSession } from './pi-live';
-import { TURN_READERS, piComposer, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
-import { SUBMIT_SETTLE_MS, TYPED_SLASH_GAP_MS, ensureSubmitted, hasSlashArg, piComposerHolds, typedSlashCommand } from './submit';
+import { TURN_READERS, pickerOpen, tailLines, waitsOnPerson, type Turn } from './core-status';
+import {
+    SUBMIT_SETTLE_MS,
+    TYPED_SLASH_GAP_MS,
+    clearDraftBytes,
+    composerDraft,
+    composerHolds,
+    ensureSubmitted,
+    hasSlashArg,
+    piComposerHolds,
+    typedSlashCommand,
+} from './submit';
 import { claudeBorderTitle, claudeJobs, claudeShownSession, parseClaudeSessionFile, samePath, type ClaudeJob } from './claude-session';
 import {
     PI_PERMISSION_LABEL,
@@ -275,7 +285,7 @@ export interface CoreSourceOptions {
     /** Herdr.app's own socket: while it answers, the app tidies its window itself. */
     appSocket?: string;
     /** Finds the thread each Codex is in; tests give their own. */
-    codex?: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain'>>;
+    codex?: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain' | 'noteLeft' | 'leftSession'>>;
     /** Claude config folders besides CLAUDE_CONFIG_DIR and ~/.claude; by default those of the Claude processes running. */
     claudeConfigDirs?: () => string[];
     /** The processes running; by default from `ps`, or from Windows' process list there. */
@@ -414,7 +424,7 @@ export class HerdrCoreSource {
     private readonly appSocket: string;
     /** Agents started through `agent.start`, by the name they were given. */
     private started = new Map<string, string>();
-    private codex: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain'>>;
+    private codex: Pick<CodexSessionFinder, 'find'> & Partial<Pick<CodexSessionFinder, 'explain' | 'noteLeft' | 'leftSession'>>;
     private pi = new Map<string, number>();
     /**
      * Whether each pi's screen shows a `/new` it has said nothing in yet, and
@@ -765,6 +775,29 @@ export class HerdrCoreSource {
         const miss = name ? (this.machines.get(name)?.codex.explain(address) ?? null) : (this.codex.explain?.(address) ?? null);
         // The other terminals by the ids the apps know them by.
         return miss?.rivals ? { ...miss, rivals: miss.rivals.map(coreId) } : miss;
+    }
+
+    /**
+     * Clears a Codex terminal's session label and records that it left `sessionId`
+     * (e.g. after `/new` or `/clear`) so the next rollout is bound immediately
+     * without re-attaching to the old session (Discord: xy).
+     */
+    clearCodexSession(address: string, sessionId: string): void {
+        if (!address) return;
+        const name = machineOf(address);
+        if (name) {
+            this.machines.get(name)?.codex.noteLeft(address, sessionId);
+        } else {
+            this.codex.noteLeft?.(address, sessionId);
+        }
+        this.client.call('terminal.label', { terminal: address, labels: { [SESSION_LABEL]: '', [FOUND_BY_LABEL]: '' } }, 2_000).catch(() => {});
+    }
+
+    /** Whether a Codex terminal explicitly left `sessionId` (e.g. via `/new` or `/clear`). */
+    codexLeftSession(address: string, sessionId: string): boolean {
+        if (!address) return false;
+        const name = machineOf(address);
+        return name ? (this.machines.get(name)?.codex.leftSession(address, sessionId) ?? false) : (this.codex.leftSession?.(address, sessionId) ?? false);
     }
 
     /** Whether hc could not read the machine a terminal is on, at the last look; null for this machine's own. */
@@ -2165,15 +2198,18 @@ export class HerdrCoreSource {
             return far.address;
         }
         const guest = this.shellHidesChildren ? wslGuestFolder(cwd) : null;
-        const on = guest ? await this.wslMachine(guest.distro) : null;
         let run: CoreTerminal | null = null;
-        if (guest && on) {
-            run = (await this.client
-                .call('terminal.run', { argv: [], cwd: guest.posix, keep: true, labels, on }, 30_000)
-                .catch(() => {
-                    this.wslMachines.delete(guest.distro);
-                    return null;
-                })) as CoreTerminal | null;
+        if (guest) {
+            const on = await this.wslMachine(guest.distro);
+            if (!on) {
+                throw new HerdrRpcError('wsl_unavailable', `WSL distro ${guest.distro} is not reachable via Herdr Core (make sure hc is installed in WSL)`);
+            }
+            try {
+                run = (await this.client.call('terminal.run', { argv: [], cwd: guest.posix, keep: true, labels, on }, 30_000)) as CoreTerminal;
+            } catch (err) {
+                this.wslMachines.delete(guest.distro);
+                throw err;
+            }
         }
         run ??= (await this.client.call('terminal.run', { argv: [], cwd, keep: true, labels }, 15_000)) as CoreTerminal;
         if (!(await this.appRunning())) {
@@ -2364,28 +2400,50 @@ export class HerdrCoreSource {
             case 'agent.prompt': {
                 const target = String(params.target ?? '');
                 const address = this.started.get(target) ?? fromCoreId(target);
+                let lastScreen: string | null = null;
+                let readAttempted = false;
                 // An agent with no turn yet that shows a question (Claude's
                 // "Do you trust this folder?") would take the message as the
                 // answer: Enter picks the highlighted choice, "No, exit" quits.
                 if (!this.turns.has(address) && this.screenAskedAt.has(address)) {
+                    readAttempted = true;
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
+                    if (typeof r?.text === 'string') lastScreen = r.text;
                     if (r && waitsOnPerson(r.text ?? '') && !pickerOpen(r.text ?? ''))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
                 }
                 // A picker of omp's left open (the model chip sends a bare
                 // /model) would take the message as its search: close it.
                 const term = await this.terminal(address).catch(() => null);
+                const agent = term ? this.agentOf(term) : null;
+                const size = term ? { cols: term.cols ?? 80, rows: term.rows ?? 24 } : { cols: 80, rows: 24 };
                 for (let i = 0; term && isPiAgent(this.agentOf(term)) && i < 3; i++) {
+                    readAttempted = true;
                     const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
                         text?: string;
                     } | null;
-                    if (!r || !pickerOpen(r.text ?? '')) break;
-                    await this.client.type(address, '\x1b', { cols: term.cols ?? 80, rows: term.rows ?? 24 });
+                    if (!r) {
+                        lastScreen = null;
+                        break;
+                    }
+                    lastScreen = typeof r.text === 'string' ? r.text : null;
+                    if (!pickerOpen(r.text ?? '')) break;
+                    await this.client.type(address, '\x1b', size);
+                    lastScreen = null;
+                    readAttempted = false;
                     await sleep(150);
                 }
                 const text = String(params.text ?? '');
+                const clearDraft = async (screen: string, skipIfHolds: boolean) => {
+                    if (skipIfHolds && composerHolds(screen, text)) return;
+                    const draft = composerDraft(agent, screen);
+                    if (!draft) return;
+                    const piSlash = isPiAgent(agent) && draft.startsWith('/');
+                    await this.client.type(address, clearDraftBytes(draft, piSlash), size);
+                    await sleep(80);
+                };
                 // A one-line slash command is typed, not pasted: Claude Code
                 // wraps a paste in <pasted_content>, and the command never
                 // ran (submit.ts). Exception: pi triggers argument autocomplete
@@ -2393,19 +2451,17 @@ export class HerdrCoreSource {
                 // pi's handlePaste cancels autocomplete and inserts atomically
                 // (Discord: Taichi94).
                 if (term && typedSlashCommand(text)) {
-                    const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
-                        text?: string;
-                    } | null;
-                    const screen = r?.text ?? '';
-                    if (r && waitsOnPerson(screen))
+                    let screen = lastScreen;
+                    if (screen === null && !readAttempted) {
+                        const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                            text?: string;
+                        } | null;
+                        if (r) screen = r.text ?? '';
+                    }
+                    if (screen !== null && waitsOnPerson(screen))
                         throw new HerdrRpcError('agent_blocked', 'The agent is waiting on a choice: answer the question on screen first.');
-                    const size = { cols: term.cols ?? 80, rows: term.rows ?? 24 };
-                    if (isPiAgent(this.agentOf(term))) {
-                        const box = r ? piComposer(screen) : null;
-                        if (box && box.startsWith('/')) {
-                            await this.client.type(address, '\x1b\x15\x0b', size);
-                            await sleep(80);
-                        }
+                    if (screen !== null) await clearDraft(screen, false);
+                    if (isPiAgent(agent)) {
                         await this.client.type(address, `\x1b[200~${text}\x1b[201~`, size);
                         await sleep(TYPED_SLASH_GAP_MS);
                         await this.client.type(address, '\r', size);
@@ -2413,9 +2469,9 @@ export class HerdrCoreSource {
                         if (hasSlashArg(text)) {
                             for (let attempt = 0; attempt < 2; attempt++) {
                                 await sleep(250);
-                                const after = (await this.client
-                                    .call('terminal.read', { terminal: address, lines: 0 }, timeoutMs)
-                                    .catch(() => null)) as { text?: string } | null;
+                                const after = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                                    text?: string;
+                                } | null;
                                 if (!after || !piComposerHolds(after.text ?? '', text)) break;
                                 await this.client.type(address, '\r', size);
                                 this.typedAt.set(address, Date.now());
@@ -2427,7 +2483,26 @@ export class HerdrCoreSource {
                     await sleep(TYPED_SLASH_GAP_MS);
                     await this.client.type(address, '\r', size);
                     this.typedAt.set(address, Date.now());
+                    if (agent === 'codex') {
+                        const cmd = text.trim().toLowerCase();
+                        if (cmd === '/new' || cmd === '/clear') {
+                            const sid = this.sessionOf(term, 'codex')?.value;
+                            if (sid) this.clearCodexSession(address, sid);
+                        }
+                    }
                     return { typed: true };
+                }
+                // Clear any partial user-typed CLI draft sitting in the terminal's composer
+                // so the incoming GUI message is not concatenated onto it (Discord: inaction).
+                if (term && text.trim() && (agent === 'claude' || agent === 'codex' || isPiAgent(agent))) {
+                    let screen = lastScreen;
+                    if (screen === null && !readAttempted) {
+                        const r = (await this.client.call('terminal.read', { terminal: address, lines: 0 }, timeoutMs).catch(() => null)) as {
+                            text?: string;
+                        } | null;
+                        if (typeof r?.text === 'string') screen = r.text;
+                    }
+                    if (screen !== null) await clearDraft(screen, true);
                 }
                 let sent: { started?: boolean } | null;
                 try {

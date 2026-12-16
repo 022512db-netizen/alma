@@ -70,6 +70,8 @@ import {
     type HerdrPermissionMode,
 } from './permission-mode';
 import {
+    codexScreenShowsNewSession,
+    isBareShellScreen,
     isBillingQuotaWithoutReset,
     parseScreenDisconnected,
     parseScreenUsageLimit,
@@ -659,6 +661,8 @@ export class HerdrService {
             sig: string;
             limit: UsageLimitInfo | null;
             disc: DisconnectedInfo | null;
+            bareShell?: boolean;
+            codexLeftSess?: string;
             trFile?: string;
             trMtime?: number;
             trSize?: number;
@@ -955,10 +959,12 @@ export class HerdrService {
             const machineId = isCoreId(id) ? (this.coreIds?.of(fromCoreId(id)) ?? null) : null;
             const health = this.paneHealthOf(id, pane);
             const sleeping = Boolean((pane as { sleeping?: unknown }).sleeping);
+            const staleBlocked = !health.disc && !health.limit && !sleeping && p.agent_status === 'blocked' && health.bareShell;
             const subRuns =
                 !asks &&
                 !mainRuns &&
                 !sleeping &&
+                !staleBlocked &&
                 typeof pane.agent === 'string' &&
                 pane.agent !== '' &&
                 !health.disc &&
@@ -974,7 +980,7 @@ export class HerdrService {
             if (!schedResume) schedResume = this.scheduledResumeOf(id);
             const schedSend = this.schedSends.get(id);
             const permMode = this.panePermissionMode(id, { ...p, sleeping });
-            if (!title && !asks && !runs && !agyIdle && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !schedSend && !permMode)
+            if (!title && !asks && !runs && !agyIdle && !staleBlocked && !heldSession && !kind && !agy && !omp && !oc && !grok && titleOverride === null && !zz.overlay && active === undefined && !machineId && !health.limit && !health.disc && !schedResume && !schedSend && !permMode)
                 return undefined;
             return {
                 ...(zz.overlay ?? {}),
@@ -983,10 +989,11 @@ export class HerdrService {
                 ...(active !== undefined ? { last_active: active } : {}),
                 ...(titleOverride !== null && titleOverride !== raw.terminal_title_stripped ? { terminal_title_stripped: titleOverride } : {}),
                 ...(title ? { turn_title: title } : {}),
-                ...(asks ? { agent_status: 'blocked' } : {}),
+                ...(asks && !staleBlocked ? { agent_status: 'blocked' } : {}),
                 ...(runs ? { agent_status: 'working' } : {}),
                 ...(agyIdle && !subRuns ? { agent_status: 'idle' } : {}),
-                ...(kind ? { blocked_kind: kind } : {}),
+                ...(kind && !staleBlocked ? { blocked_kind: kind } : {}),
+                ...(staleBlocked && !runs ? { agent_status: 'idle', blocked_kind: null } : {}),
                 ...(agy ? { agent_session: { agent: 'agy', kind: 'id', value: agy } } : {}),
                 ...(omp ? { agent_session: omp } : {}),
                 ...(oc ? { agent_session: { agent: 'opencode', kind: 'id', value: oc } } : {}),
@@ -2518,16 +2525,17 @@ export class HerdrService {
     private paneHealthOf(
         id: string,
         pane: Record<string, unknown> & { agent?: string | null }
-    ): { limit: UsageLimitInfo | null; disc: DisconnectedInfo | null } {
+    ): { limit: UsageLimitInfo | null; disc: DisconnectedInfo | null; bareShell: boolean } {
         const status = typeof pane.agent_status === 'string' ? pane.agent_status : '';
         if (status === 'working' || pane.sleeping === true) {
             const prev = this.paneHealthCache.get(id);
-            if (prev && (prev.limit || prev.disc || prev.trLimit)) {
+            if (prev && (prev.limit || prev.disc || prev.trLimit || prev.bareShell)) {
                 prev.limit = null;
                 prev.disc = null;
                 prev.trLimit = null;
+                prev.bareShell = false;
             }
-            return { limit: null, disc: null };
+            return { limit: null, disc: null, bareShell: false };
         }
         const agent = typeof pane.agent === 'string' ? pane.agent : '';
         const sessObj = pane.agent_session && typeof pane.agent_session === 'object' ? (pane.agent_session as Record<string, unknown>) : null;
@@ -2574,19 +2582,39 @@ export class HerdrService {
                     const text = typeof readObj?.text === 'string' ? readObj.text : '';
                     const disc = parseScreenDisconnected(text);
                     const lim = !disc && agent ? parseScreenUsageLimit(text, Date.now()) : null;
+                    const bareShell = !disc && !lim && isBareShellScreen(text);
+                    const codexNew = agent === 'codex' && sessVal !== '' && !disc && codexScreenShowsNewSession(text);
                     const cur = this.paneHealthCache.get(id);
                     if (!cur) return;
-                    if (!sameUsageLimit(cur.limit, lim) || !sameDisconnected(cur.disc, disc)) {
+                    let notifyCodexNew = false;
+                    if (codexNew) {
+                        if (cur.codexLeftSess !== sessVal) {
+                            cur.codexLeftSess = sessVal;
+                            notifyCodexNew = true;
+                        }
+                    } else {
+                        cur.codexLeftSess = '';
+                    }
+                    if (!sameUsageLimit(cur.limit, lim) || !sameDisconnected(cur.disc, disc) || Boolean(cur.bareShell) !== bareShell) {
                         cur.limit = lim;
                         cur.disc = disc;
+                        cur.bareShell = bareShell;
                         this.hub.redecorate();
+                    }
+                    if (notifyCodexNew) {
+                        if (isCoreId(id) && this.core) {
+                            this.core.clearCodexSession(fromCoreId(id), sessVal);
+                        } else {
+                            this.codexSessions.noteLeft(id, sessVal);
+                        }
+                        this.hub.kick();
                     }
                 })
                 .catch(() => {});
         }
 
-        if (entry.disc) return { limit: null, disc: entry.disc };
-        return { limit: trLimit ?? entry.limit, disc: null };
+        if (entry.disc) return { limit: null, disc: entry.disc, bareShell: false };
+        return { limit: trLimit ?? entry.limit, disc: null, bareShell: Boolean(entry.bareShell) };
     }
 
     /** What blocked agy panes' screens last said: whether they end in agy's input box. */
@@ -2997,6 +3025,15 @@ export class HerdrService {
     /** Whether the snapshot has the pane at all, with or without a session. */
     hasPane(paneId: string): boolean {
         return !!this.paneSession(paneId);
+    }
+
+    /** Whether a Codex pane explicitly left `sessionId` (e.g. via `/new` or `/clear`). */
+    codexLeftSession(paneId: string, sessionId: string): boolean {
+        if (!paneId) return false;
+        if (isCoreId(paneId) && this.core) {
+            return this.core.codexLeftSession(fromCoreId(paneId), sessionId);
+        }
+        return this.codexSessions.leftSession(paneId, sessionId);
     }
 
     /** The folder a pane's agent works in, as herdr reports it. */
@@ -6619,9 +6656,16 @@ function serveEvents(svc: HerdrService, ws: WebSocket, phone: boolean, deltas: b
  * pane's session can be unknown for a moment, as across /clear; that keeps
  * the stream.)
  */
-export function chatSessionLeft(format: string, followed: string, current: string | null, paneKnown: boolean): boolean {
+export function chatSessionLeft(
+    format: string,
+    followed: string,
+    current: string | null,
+    paneKnown: boolean,
+    explicitlyLeft = false
+): boolean {
     if (current) return current !== followed;
-    return format === 'pi' && paneKnown;
+    if (!paneKnown) return false;
+    return format === 'pi' || (format === 'codex' && explicitlyLeft);
 }
 
 // Follows a transcript and pushes items as Claude Code appends them. When the
@@ -6798,7 +6842,8 @@ async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Prom
         // The snapshot names the session; finding its file means scanning
         // folders, which is left to the phone's reload.
         const current = svc.sessionOf(pane);
-        if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane))) {
+        const left = transcript.format === 'codex' && svc.codexLeftSession(pane, sessionId);
+        if (chatSessionLeft(transcript.format, sessionId, current, svc.hasPane(pane), left)) {
             send({ type: 'session_changed', session_id: current });
             ws.close(1000, 'session changed');
             return;

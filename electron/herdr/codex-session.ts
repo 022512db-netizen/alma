@@ -217,6 +217,8 @@ export class CodexSessionFinder {
     private why = new Map<string, CodexSessionMiss>();
     /** Each rollout's first message, or for one with none yet, the size it had then. */
     private asks = new Map<string, string | number>();
+    /** Panes that explicitly left a session (e.g. via /new or /clear). */
+    private left = new Map<string, { sessionId: string; at: number }>();
 
     constructor(
         home = os.homedir(),
@@ -249,16 +251,31 @@ export class CodexSessionFinder {
     }
 
     private match(panes: Pane[], mayRename: (paneId: string) => boolean, t: number, held: ReadonlySet<string>): { paneId: string; sessionId: string }[] {
+        const liveCodex = new Map<string, string>();
+        for (const p of panes) {
+            if (p.agent === 'codex') liveCodex.set(p.pane_id, p.agent_session?.value ?? '');
+        }
+        for (const [id, l] of this.left) {
+            const cur = liveCodex.get(id);
+            if (cur === undefined || (cur && cur !== l.sessionId)) this.left.delete(id);
+        }
         const switched = this.switched(panes, mayRename, t, held);
         const waiting = panes.filter(p => p.agent === 'codex' && !p.agent_session?.value && p.cwd);
         const ids = new Set(waiting.map(p => p.pane_id));
         for (const id of this.firstSeen.keys()) if (!ids.has(id)) this.firstSeen.delete(id);
         for (const id of this.why.keys()) if (!ids.has(id)) this.why.delete(id);
         if (waiting.length === 0) return switched;
-        for (const p of waiting) if (!this.firstSeen.has(p.pane_id)) this.firstSeen.set(p.pane_id, t);
+        for (const p of waiting) {
+            const l = this.left.get(p.pane_id);
+            const minSeen = l && l.at > t ? l.at : t;
+            const cur = this.firstSeen.get(p.pane_id);
+            if (cur === undefined) this.firstSeen.set(p.pane_id, minSeen);
+            else if (l && cur < l.at) this.firstSeen.set(p.pane_id, l.at);
+        }
 
         const shown = new Set(panes.map(p => p.agent_session?.value).filter((v): v is string => !!v));
         const claimed = new Set([...shown, ...held]);
+        for (const l of this.left.values()) if (l.sessionId) claimed.add(l.sessionId);
         const own = this.processesOf(ids, t);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
@@ -283,10 +300,15 @@ export class CodexSessionFinder {
         // line, has its thread already.
         const couldBegin = (q: Pane, r: Rollout) => {
             if (given.has(q.pane_id) || q.cwd !== r.cwd) return false;
+            const l = this.left.get(q.pane_id);
+            if (l && r.started < l.at - PROCESS_SLACK_MS) return false;
             const proc = own.get(q.pane_id);
             if (!proc) return r.started >= (this.firstSeen.get(q.pane_id) ?? t) - LEAD_MS;
-            if (proc.resume || proc.resumed) return false;
-            if (proc.rollout && !stale.has(q.pane_id) && !this.meta(proc.rollout)?.side && this.meta(proc.rollout)) return false;
+            if (!l && (proc.resume || proc.resumed)) return false;
+            if (proc.rollout && !stale.has(q.pane_id)) {
+                const m = this.meta(proc.rollout);
+                if (m && !m.side && (!l || m.id !== l.sessionId)) return false;
+            }
             return r.started >= proc.started - PROCESS_SLACK_MS;
         };
         // No other pane's Codex could have begun the thread. Codex 0.165+
@@ -305,7 +327,11 @@ export class CodexSessionFinder {
         // this, a Codex tab left idle in a folder kept every later Codex tab
         // there from ever being named, and their chats stayed empty while
         // their screens showed the whole conversation (yetone, 2026-11-26).
-        const startOf = (q: Pane) => own.get(q.pane_id)?.started ?? this.firstSeen.get(q.pane_id) ?? t;
+        const startOf = (q: Pane) => {
+            const s = own.get(q.pane_id)?.started ?? this.firstSeen.get(q.pane_id) ?? t;
+            const l = this.left.get(q.pane_id);
+            return l && l.at > s ? l.at : s;
+        };
         const rivalsOf = (paneId: string, r: Rollout) => waiting.filter(q => q.pane_id !== paneId && couldBegin(q, r));
         const alone = (paneId: string, r: Rollout) => {
             const rivals = rivalsOf(paneId, r);
@@ -321,6 +347,8 @@ export class CodexSessionFinder {
             this.reported.add(sessionId);
             claimed.add(sessionId);
             given.add(paneId);
+            const l = this.left.get(paneId);
+            if (l && sessionId !== l.sessionId) this.left.delete(paneId);
             out.push({ paneId, sessionId });
         };
 
@@ -331,9 +359,7 @@ export class CodexSessionFinder {
         for (const p of waiting) {
             const t0 = told.get(p.pane_id);
             if (!t0 || given.has(p.pane_id)) continue;
-            const hits = rollouts.filter(
-                r => r.cwd === p.cwd && !claimed.has(r.id) && r.started >= t0.at - TOLD_LEAD_MS && sameAsk(this.firstAsk(r), t0.ask)
-            );
+            const hits = rollouts.filter(r => r.cwd === p.cwd && !claimed.has(r.id) && r.started >= t0.at - TOLD_LEAD_MS && sameAsk(this.firstAsk(r), t0.ask));
             if (hits.length === 1) give(p.pane_id, hits[0].id);
         }
 
@@ -341,7 +367,19 @@ export class CodexSessionFinder {
         // its folder-mates are looked at again until nothing changes.
         for (let more = true; more; ) {
             const before = out.length;
-            this.matchProcesses(own, stale, rollouts, registry, claimed, id => shown.has(id) || out.some(o => o.sessionId === id), given, cwdOf, alone, give, t);
+            this.matchProcesses(
+                own,
+                stale,
+                rollouts,
+                registry,
+                claimed,
+                id => shown.has(id) || out.some(o => o.sessionId === id),
+                given,
+                cwdOf,
+                alone,
+                give,
+                t
+            );
             more = out.length > before;
         }
 
@@ -383,6 +421,26 @@ export class CodexSessionFinder {
         return this.why.get(paneId) ?? null;
     }
 
+    /**
+     * Records that `paneId` explicitly left `sessionId` (e.g. via `/new` or
+     * `/clear`) at `at` ms. While waiting for the new rollout, `sessionId` is
+     * kept claimed so the pane will not re-attach to it, and only rollouts
+     * begun at or after `at` are considered for `paneId` (Discord: xy).
+     */
+    noteLeft(paneId: string, sessionId: string, at = this.now()): void {
+        if (!paneId) return;
+        this.left.set(paneId, { sessionId, at: at > 0 ? at : this.now() });
+        this.renamed.delete(paneId);
+        this.writtenCache = null;
+    }
+
+    /** Whether `paneId` explicitly left `sessionId` (e.g. via `/new` or `/clear`) and has not started a new rollout yet. */
+    leftSession(paneId: string, sessionId = ''): boolean {
+        if (!paneId) return false;
+        const l = this.left.get(paneId);
+        return !!l && (!sessionId || l.sessionId === sessionId);
+    }
+
     /** One pass over the panes whose Codex process is known and that have no thread yet. */
     private matchProcesses(
         own: Map<string, CodexProcess>,
@@ -400,22 +458,23 @@ export class CodexSessionFinder {
     ): void {
         const pending = [...own.values()].filter(p => !given.has(p.paneId)).sort((a, b) => b.started - a.started);
         for (const p of pending) {
-            const open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
+            const l = this.left.get(p.paneId);
+            let open = p.rollout && !stale.has(p.paneId) ? this.meta(p.rollout) : null;
+            if (open && l && open.id === l.sessionId) open = null;
             if (open && !open.side) {
                 if (!claimed.has(open.id)) give(p.paneId, open.id);
                 else given.add(p.paneId);
                 continue;
             }
-            if (p.resume) {
+            if (p.resume && (!l || p.resume !== l.sessionId)) {
                 if (!resumeTaken(p.resume)) give(p.paneId, p.resume);
                 else given.add(p.paneId);
                 continue;
             }
-            if (p.resumed) continue;
+            if (p.resumed && !l) continue;
             const cwd = cwdOf(p.paneId);
-            const first = rollouts
-                .filter(r => r.tui && r.cwd === cwd && r.started >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id))
-                .sort((a, b) => a.started - b.started)[0];
+            const minStart = Math.max(p.started - PROCESS_SLACK_MS, l ? l.at - PROCESS_SLACK_MS : -Infinity);
+            const first = rollouts.filter(r => r.tui && r.cwd === cwd && r.started >= minStart && !claimed.has(r.id)).sort((a, b) => a.started - b.started)[0];
             if (first && alone(p.paneId, first)) give(p.paneId, first.id);
         }
 
@@ -550,9 +609,10 @@ export class CodexSessionFinder {
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
-            const open = proc?.rollout
-                ? this.meta(proc.rollout)
-                : ((proc ? this.newestAfter(p, proc, panes, claimed, registry) : null) ?? this.lastWritten(p, proc, panes, claimed, registry, t));
+            let open = proc?.rollout ? this.meta(proc.rollout) : null;
+            if (!open || open.side || open.id === p.agent_session?.value) {
+                open = this.newestAfter(p, proc, panes, claimed, registry, t) ?? this.lastWritten(p, proc, panes, claimed, registry, t);
+            }
             if (!open || open.side || open.id === p.agent_session?.value || claimed.has(open.id)) continue;
             // A leftover the registry never knew, older than the process, is not where it is now.
             if (proc && registered && !registered.has(open.id) && open.started < proc.started - PROCESS_SLACK_MS) continue;
@@ -588,7 +648,20 @@ export class CodexSessionFinder {
         // Only a pane at work writes; one known to be idle stays where it is.
         if (p.agent_status != null && p.agent_status !== 'working') return null;
         const since = (proc?.started ?? this.watching.get(p.pane_id) ?? t) - PROCESS_SLACK_MS;
-        const list = this.written(since, t);
+        const list = [...this.written(since, t)];
+        const recent = this.recent(since);
+        if (recent.length > 0) {
+            const seen = new Map(list.map((r, i) => [r.id, i]));
+            for (const r of recent) {
+                const idx = seen.get(r.id);
+                if (idx !== undefined) {
+                    if ((r.written ?? 0) > (list[idx].written ?? 0)) list[idx] = r;
+                } else {
+                    seen.set(r.id, list.length);
+                    list.push(r);
+                }
+            }
+        }
         const known = registry && new Map(registry.map(r => [r.id, r] as const));
         // The walk of every day folder is reused for a while, so a thread
         // begun since then is missing from it: it was written when it began.
@@ -630,10 +703,17 @@ export class CodexSessionFinder {
      * the newest TUI thread in its folder begun after both the process and
      * the thread it was on, as long as no other Codex pane shares the folder.
      */
-    private newestAfter(p: Pane, proc: CodexProcess, panes: Pane[], claimed: Set<string>, registry: CodexThread[] | null): Rollout | null {
+    private newestAfter(
+        p: Pane,
+        proc: CodexProcess | undefined,
+        panes: Pane[],
+        claimed: Set<string>,
+        registry: CodexThread[] | null,
+        t: number
+    ): Rollout | null {
         if (!p.cwd || panes.some(o => o.pane_id !== p.pane_id && o.agent === 'codex' && o.cwd === p.cwd)) return null;
         const current = p.agent_session?.value;
-        const since = proc.started - PROCESS_SLACK_MS;
+        const since = (proc?.started ?? this.watching.get(p.pane_id) ?? t) - PROCESS_SLACK_MS;
         const all = this.recentAll(since).filter(r => r.cwd === p.cwd);
         const list = all.filter(r => !r.side);
         const known = registry?.find(r => r.id === current);
@@ -646,7 +726,9 @@ export class CodexSessionFinder {
         // thread began is still the pane's: that thread is a Codex outside
         // herdr in the same folder, and taking it flipped the pane's chat
         // between the two conversations while both worked (Discord: tangcuyu).
-        const lastWrite = onSide ? 0 : (all.find(r => r.id === current)?.written ?? (current ? this.written(since, this.now()).find(r => r.id === current)?.written : 0) ?? 0);
+        const lastWrite = onSide
+            ? 0
+            : (all.find(r => r.id === current)?.written ?? (current ? this.written(since, this.now()).find(r => r.id === current)?.written : 0) ?? 0);
         return (
             list
                 .filter(r => r.id !== current && r.started > began && r.started + FOLLOW_MS >= lastWrite && !claimed.has(r.id))

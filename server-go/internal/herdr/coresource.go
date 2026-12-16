@@ -853,6 +853,58 @@ type codexExplainer interface {
 	Explain(paneID string) *herdrtranscript.CodexSessionMiss
 }
 
+type codexLeftNoter interface {
+	NoteLeft(paneID, sessionID string, at float64)
+}
+
+type codexLeftChecker interface {
+	LeftSession(paneID, sessionID string) bool
+}
+
+// ClearCodexSession clears a Codex terminal's session label and records that it
+// left sessionID (e.g. after /new or /clear) so the next rollout is bound
+// immediately without re-attaching to the old session (Discord: xy).
+func (s *CoreSource) ClearCodexSession(address, sessionID string) {
+	if address == "" {
+		return
+	}
+	now := s.now()
+	if name := MachineOf(address); name != "" {
+		s.mu.Lock()
+		m := s.machines[name]
+		s.mu.Unlock()
+		if m != nil && m.Codex != nil {
+			m.Codex.NoteLeft(address, sessionID, now)
+		}
+	} else if n, ok := s.Sessions.d.Codex.(codexLeftNoter); ok {
+		n.NoteLeft(address, sessionID, now)
+	}
+	labels := jsonx.NewRecord(2)
+	labels.Set(SessionLabel, "")
+	labels.Set(FoundByLabel, "")
+	s.async(func() {
+		_, _ = s.client.Call("terminal.label", obj("terminal", address, "labels", labels), 3*time.Second)
+	})
+}
+
+// CodexLeftSession reports whether a Codex terminal explicitly left sessionID
+// (e.g. via /new or /clear) and is waiting for a replacement rollout.
+func (s *CoreSource) CodexLeftSession(address, sessionID string) bool {
+	if address == "" {
+		return false
+	}
+	if name := MachineOf(address); name != "" {
+		s.mu.Lock()
+		m := s.machines[name]
+		s.mu.Unlock()
+		return m != nil && m.Codex != nil && m.Codex.LeftSession(address, sessionID)
+	}
+	if c, ok := s.Sessions.d.Codex.(codexLeftChecker); ok {
+		return c.LeftSession(address, sessionID)
+	}
+	return false
+}
+
 // ExplainCodex is explainCodex: why a Codex terminal has no thread named
 // yet, from the last look; nil when it isn't known.
 func (s *CoreSource) ExplainCodex(address string) *herdrtranscript.CodexSessionMiss {

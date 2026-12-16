@@ -30,8 +30,14 @@ afterEach(() => {
 function ask(file: string, text: string, event = true): void {
     const lines = [
         { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'You are Codex' }] } },
-        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions\n\n<INSTRUCTIONS>x</INSTRUCTIONS>' }] } },
-        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n</environment_context>' }] } },
+        {
+            type: 'response_item',
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions\n\n<INSTRUCTIONS>x</INSTRUCTIONS>' }] },
+        },
+        {
+            type: 'response_item',
+            payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n</environment_context>' }] },
+        },
         { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } },
         ...(event ? [{ type: 'event_msg', payload: { type: 'user_message', message: text } }] : []),
     ];
@@ -271,12 +277,27 @@ describe('CodexSessionFinder', () => {
         // dropped out of this look (on Windows: the last process list).
         rollout(dir, 'b-thread', '/p', NOW - 1_000);
         const working = { ...codex('t1', '/p', 'a-thread'), agent_status: 'working' };
-        const blind = new CodexSessionFinder(dir, () => NOW, () => [], () => null);
+        const blind = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [],
+            () => null
+        );
         expect(blind.find([working])).toEqual([{ paneId: 't1', sessionId: 'b-thread' }]);
-        const finder = new CodexSessionFinder(dir, () => NOW, () => [], () => null);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [],
+            () => null
+        );
         expect(finder.find([working], undefined, undefined, new Set(['b-thread']))).toEqual([]);
         // A Codex started on that very thread (`codex resume <id>`) still gets it.
-        const resumed = new CodexSessionFinder(dir, () => NOW, () => [{ paneId: 't2', started: NOW - 5_000, resume: 'b-thread' }], () => null);
+        const resumed = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => [{ paneId: 't2', started: NOW - 5_000, resume: 'b-thread' }],
+            () => null
+        );
         expect(resumed.find([codex('t2', '/p')], undefined, undefined, new Set(['b-thread']))).toEqual([{ paneId: 't2', sessionId: 'b-thread' }]);
     });
 
@@ -657,7 +678,12 @@ describe('CodexSessionFinder', () => {
         it('gives the thread to the Codex it began seconds after, when the other is not at work', () => {
             const dir = home();
             rollout(dir, '01a21678', '/alma', THREAD);
-            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            const finder = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                procs,
+                () => null
+            );
             expect(finder.find([pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'done')])).toEqual([{ paneId: 'w2:p6Z', sessionId: '01a21678' }]);
         });
 
@@ -670,26 +696,51 @@ describe('CodexSessionFinder', () => {
                 { paneId: 'w2:p6Y', started: s - 400_000 },
                 { paneId: 'w2:p6Z', started: s - 300_000 },
             ];
-            const finder = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            const finder = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                at(NOW),
+                () => null
+            );
             expect(finder.find([pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'working')])).toEqual([{ paneId: 'w2:p6Z', sessionId: 'later' }]);
             // Not when the other could be at it too.
-            const unsure = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            const unsure = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                at(NOW),
+                () => null
+            );
             expect(unsure.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
-            const done = new CodexSessionFinder(dir, () => NOW, at(NOW), () => null);
+            const done = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                at(NOW),
+                () => null
+            );
             expect(done.find([pane('w2:p6Y', 'done'), pane('w2:p6Z', 'working')])).toEqual([]);
         });
 
         it('stays unsure while the other Codex is at work', () => {
             const dir = home();
             rollout(dir, '01a21678', '/alma', THREAD);
-            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            const finder = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                procs,
+                () => null
+            );
             expect(finder.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
         });
 
         it('says why a pane has no thread, for its empty chat', () => {
             const dir = home();
             rollout(dir, 'shared', '/alma', THREAD);
-            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            const finder = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                procs,
+                () => null
+            );
             expect(finder.find([pane('w2:p6Y', 'working'), pane('w2:p6Z', 'working')])).toEqual([]);
             const why = finder.explain('w2:p6Z');
             expect(why).toMatchObject({ cwd: '/alma', since: P6Z, thread: 'shared', rivals: ['w2:p6Y'] });
@@ -704,7 +755,12 @@ describe('CodexSessionFinder', () => {
             const dir = home();
             const id = '01a21678-63b9-7782-82b6-fb1f964c126c';
             const file = rollout(dir, id, '/alma', THREAD);
-            const finder = new CodexSessionFinder(dir, () => NOW, procs, () => null);
+            const finder = new CodexSessionFinder(
+                dir,
+                () => NOW,
+                procs,
+                () => null
+            );
             const panes = [pane('w2:p6Y', 'idle'), pane('w2:p6Z', 'working')];
             expect(finder.find(panes)).toEqual([{ paneId: 'w2:p6Z', sessionId: id }]);
             // Interrupted and continued: the same thread goes on in the same file.
@@ -855,7 +911,10 @@ describe("herdr's hook run from Codex's app-server daemon (Codex 0.165+)", () =>
         rollout(dir, a, '/p', NOW - 7_200_000, 'codex-tui', meta171);
         // Begun an hour ago; Alma's Restart quit that Codex and started `codex resume <b>`.
         rollout(dir, b, '/p', NOW - 3_600_000, 'codex-tui', meta171);
-        const procs = parseCodexPs(ps([]) + `  300 ${lstart(NOW - 10_000)}     /opt/homebrew/bin/codex resume ${b} TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n`, new Map());
+        const procs = parseCodexPs(
+            ps([]) + `  300 ${lstart(NOW - 10_000)}     /opt/homebrew/bin/codex resume ${b} TERM=xterm HERDR_PANE_ID=w1:b HOME=/u\n`,
+            new Map()
+        );
         const finder = new CodexSessionFinder(
             dir,
             () => NOW,
@@ -1064,5 +1123,29 @@ describe('parseLsofRollouts', () => {
             '',
         ].join('\n');
         expect(parseLsofRollouts(text).get('101')).toBe('/Users/u/.codex/sessions/2026/10/21/rollout-2026-10-21T09-00-00-new.jsonl');
+    });
+});
+
+describe('CodexSessionFinder noteLeft / leftSession (Discord: xy)', () => {
+    it('keeps the left session claimed until a new rollout begins after /new', () => {
+        const dir = home();
+        let now = NOW;
+        const oldPath = rollout(dir, 'old-1', '/p', now - 60_000);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => now,
+            () => [{ paneId: 't1', started: now - 120_000, rollout: oldPath }],
+            () => null
+        );
+        finder.noteLeft('t1', 'old-1', now);
+        expect(finder.leftSession('t1', 'old-1')).toBe(true);
+        expect(finder.leftSession('t1', 'other')).toBe(false);
+        expect(finder.find([codex('t1', '/p')])).toEqual([]);
+        expect(finder.leftSession('t1', 'old-1')).toBe(true);
+
+        now += 5_000;
+        rollout(dir, 'new-2', '/p', now);
+        expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'new-2' }]);
+        expect(finder.leftSession('t1', 'old-1')).toBe(false);
     });
 });

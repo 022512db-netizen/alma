@@ -2105,8 +2105,11 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 					})
 				} else {
 					lbl := i18n.T("herdr.sidebar.needsInput", "Needs input")
-					if cv.Pane.BlockedKind == "usage_limit" {
+					switch cv.Pane.BlockedKind {
+					case "usage_limit":
 						lbl = i18n.T("herdr.status.usageLimit", "Usage limit")
+					case "disconnected":
+						lbl = i18n.T("herdr.status.disconnected", "Disconnected")
 					}
 					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 						hdsStatusDot(c, p, herdr.StatusBlocked, "row:"+cv.RowID())
