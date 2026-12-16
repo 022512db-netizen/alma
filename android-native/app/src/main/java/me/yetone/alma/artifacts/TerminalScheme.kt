@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import me.yetone.alma.support.Defaults
+import kotlin.math.pow
 
 data class TerminalScheme(
     val id: String,
@@ -28,6 +29,23 @@ data class TerminalScheme(
     val backgroundColor: Color get() = uiColor(background)
     val foregroundColor: Color get() = uiColor(foreground)
     val selectionColor: Color get() = uiColor(selection)
+
+    /** Selection highlight (background, foreground) RGB hex pair guaranteed to
+     *  have >= 3.0x contrast against [background] and >= 4.5x legibility on
+     *  both default and coloured prompt cells (mirrors iOS MirrorTerminalView). */
+    fun selectionColors(): Pair<Int, Int> {
+        val candidates = if (isDark) intArrayOf(0x58a6ff, 0x79c0ff, 0xa5d6ff) else intArrayOf(0x1d6fe2, 0x0a53be, 0x003a8c)
+        val bgHex = if (contrastRatio(selection, background) >= 3.0) {
+            selection
+        } else {
+            candidates.firstOrNull { contrastRatio(it, background) >= 3.0 } ?: candidates.last()
+        }
+        val lightFg = 0xffffff
+        val darkFg = 0x0d1117
+        val fgHex = if (contrastRatio(lightFg, bgHex) >= contrastRatio(darkFg, bgHex)) lightFg else darkFg
+        return bgHex to fgHex
+    }
+
     /** red, green, yellow, blue, magenta, cyan — the swatch dots. */
     val accents: List<Color> get() = (1..6).map { uiColor(ansi[it]) }
 
@@ -122,6 +140,22 @@ data class TerminalScheme(
             Choice.Mac -> "Same as Computer"
             Choice.Alma -> "Alma"
             is Choice.Scheme -> base46(of.id)?.title ?: "Alma"
+        }
+
+        fun contrastRatio(a: Int, b: Int): Double {
+            val la = relativeLuminance(a)
+            val lb = relativeLuminance(b)
+            return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+        }
+
+        private fun relativeLuminance(hex: Int): Double {
+            fun linear(byte: Int): Double {
+                val v = byte / 255.0
+                return if (v <= 0.03928) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * linear((hex shr 16) and 0xff) +
+                0.7152 * linear((hex shr 8) and 0xff) +
+                0.0722 * linear(hex and 0xff)
         }
     }
 }

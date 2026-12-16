@@ -93,4 +93,31 @@ final class ReplyTextSizeTests: XCTestCase {
             XCTAssertEqual(reply, 28, accuracy: 0.25, "\(size)")
         }
     }
+
+    /// Regression test (Discord: wandergis): TextSize resolves relative to the
+    /// device's own Dynamic Type size so `small <= standard <= large <= xlarge`
+    /// holds at every system setting — including `.xSmall` (14 pt), where
+    /// Standard previously rendered smaller than Small (hardcoded 15 pt).
+    func testTextSizeIsMonotonicAtEverySystemDynamicType() {
+        for base in TextSize.scale {
+            let small = TextSize.small.resolvedDynamicType(from: base)
+            let standard = TextSize.standard.resolvedDynamicType(from: base)
+            let large = TextSize.large.resolvedDynamicType(from: base)
+            let xlarge = TextSize.xlarge.resolvedDynamicType(from: base)
+            XCTAssertEqual(standard, base, "Standard must leave system size \(base) unchanged")
+            XCTAssertLessThanOrEqual(bodyPoints(small), bodyPoints(standard), "Small must never exceed Standard at base \(base)")
+            XCTAssertLessThanOrEqual(bodyPoints(standard), bodyPoints(large), "Standard must never exceed Large at base \(base)")
+            XCTAssertLessThanOrEqual(bodyPoints(large), bodyPoints(xlarge), "Large must never exceed Extra Large at base \(base)")
+        }
+        // At iOS default `.large` (17 pt), steps remain 15, 17, 19, 21 pt.
+        XCTAssertEqual(TextSize.small.resolvedDynamicType(from: .large), .small)
+        XCTAssertEqual(TextSize.standard.resolvedDynamicType(from: .large), .large)
+        XCTAssertEqual(TextSize.large.resolvedDynamicType(from: .large), .xLarge)
+        XCTAssertEqual(TextSize.xlarge.resolvedDynamicType(from: .large), .xxLarge)
+        // At iOS smallest `.xSmall` (14 pt), Small clamps to `.xSmall` (never > Standard) and Large steps up.
+        XCTAssertEqual(TextSize.small.resolvedDynamicType(from: .xSmall), .xSmall)
+        XCTAssertEqual(TextSize.large.resolvedDynamicType(from: .xSmall), .small)
+        XCTAssertNil(TextSize.standard.resolvedContentSize(from: .extraSmall))
+        XCTAssertEqual(TextSize.small.resolvedContentSize(from: .extraSmall), .extraSmall)
+    }
 }

@@ -129,7 +129,8 @@ struct LegionBoard: View {
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize) {
         let all = view.regions.flatMap(\.cells).map(Self.centre)
         guard !all.isEmpty else { return }
-        let minX = all.map(\.x).min()! - Self.root3 / 2, maxX = all.map(\.x).max()! + Self.root3 / 2
+        let halfRoot3 = CGFloat(Self.root3 / 2)
+        let minX = all.map(\.x).min()! - halfRoot3, maxX = all.map(\.x).max()! + halfRoot3
         let minY = all.map(\.y).min()! - 1, maxY = all.map(\.y).max()! + 1
         let unit = min(size.width / max(maxX - minX, 1), size.height / max(maxY - minY, 1), 20)
         let ox = (size.width - (maxX - minX) * unit) / 2 - minX * unit

@@ -34,6 +34,9 @@ final class BoardStore {
     /// Each herdr pane started from a card: the card and its board, as last
     /// looked up (a pane known not to be a card's is absent).
     private(set) var panes: [String: PaneBoard] = [:]
+    /// Cached `GET /api/herdr/models?agent=` catalogs for the current computer,
+    /// keyed by agent raw value (`""` = the computer's default coding agent).
+    private(set) var models: [String: AgentLaunch] = [:]
     /// Bumped on every `board_changed`, so an open chat looks its card up again.
     private(set) var revision = 0
 
@@ -68,6 +71,7 @@ final class BoardStore {
         cards = []
         loadError = nil
         openID = nil
+        models = [:]
     }
 
     /// The boards of `computer` (nil: the one on screen), whose pairing is
@@ -96,6 +100,20 @@ final class BoardStore {
     func cards(in column: BoardColumn) -> [BoardCard] { cards.filter { $0.column == column } }
 
     func card(_ id: String) -> BoardCard? { cards.first { $0.id == id } }
+
+    /// Fetches and caches `GET /api/herdr/models?agent=` for the current computer
+    /// (`""` = its default coding agent). Failures and still-loading responses
+    /// are not cached so the next open retries.
+    @discardableResult
+    func loadModels(agent: String, api: AlmaAPI?) async -> AgentLaunch? {
+        if let hit = models[agent] { return hit }
+        guard let api else { return nil }
+        let asked = (computer, pairing)
+        guard let launch = try? await BoardAPI(backend: api.backend).models(agent: agent),
+              asked == (computer, pairing) else { return nil }
+        if !launch.loading { models[agent] = launch }
+        return launch
+    }
 
     // MARK: Fetching
 

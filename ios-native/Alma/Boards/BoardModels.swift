@@ -58,6 +58,8 @@ struct Board: Identifiable, Hashable, Sendable {
     var cwd: String?
     /// claude, codex or pi; nil = the user's coding agent setting.
     var agent: String?
+    /// The model its cards start on (`--model`); nil = the agent's own default.
+    var model: String?
     /// How many cards it keeps in progress by itself; 0 = only by hand.
     var parallel: Int
     /// The personal agent follows every chat the board starts.
@@ -88,6 +90,7 @@ struct Board: Identifiable, Hashable, Sendable {
         workspace = j["workspace"]?.string.trimmedNonEmpty
         cwd = j["cwd"]?.string.trimmedNonEmpty
         agent = j["agent"]?.string.trimmedNonEmpty
+        model = j["model"]?.string.trimmedNonEmpty
         parallel = j["parallel"]?.int ?? 0
         follow = j["follow"]?.bool ?? false
         projectDir = j["projectDir"]?.string.trimmedNonEmpty
@@ -341,6 +344,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
     var workspace: String?
     var cwd: String?
     var agent: String?
+    var model: String?
     var chat: BoardChat?
     var needsYou: Bool
     var lastReply: String?
@@ -363,6 +367,7 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         workspace = j["workspace"]?.string.trimmedNonEmpty
         cwd = j["cwd"]?.string.trimmedNonEmpty
         agent = j["agent"]?.string.trimmedNonEmpty
+        model = j["model"]?.string.trimmedNonEmpty
         chat = BoardChat(j["chat"])
         needsYou = j["needsYou"]?.bool ?? false
         lastReply = j["lastReply"]?.string.trimmedNonEmpty
@@ -404,6 +409,62 @@ extension Optional where Wrapped == String {
     var trimmedNonEmpty: String? {
         guard let s = self?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
         return s
+    }
+}
+
+/// Model validation and inheritance for boards and cards (matching
+/// `server-go/internal/board/board.go`'s `modelOf` and `CardModel`).
+enum BoardModelRules {
+    /// Matches server `modelMax = 100`.
+    static let maxLength = 100
+
+    /// Whether `raw` is a single model identifier accepted by the board API
+    /// (trimmed non-empty, <= 100 UTF-16 units, no leading `-`, no whitespace/controls).
+    static func validModel(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !s.isEmpty && s.utf16.count <= maxLength && !s.hasPrefix("-") && !s.unicodeScalars.contains {
+            CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0)
+        }
+    }
+
+    /// Which agent's models to fetch for a card (`""` = computer's default coding agent).
+    static func effectiveAgent(card: String?, board: String?) -> String {
+        card.trimmedNonEmpty ?? board.trimmedNonEmpty ?? ""
+    }
+
+    /// Whether a card uses the board's agent (so leaving model blank inherits `board.model`).
+    static func inheritsBoard(cardAgent: String?, boardAgent: String?) -> Bool {
+        guard let ca = cardAgent.trimmedNonEmpty else { return true }
+        return ca == boardAgent.trimmedNonEmpty
+    }
+
+    /// The model a card inherits when its own model is unset: the board's
+    /// model while the card runs the board's agent, else nil.
+    static func inheritedModel(cardAgent: String?, board: Board?) -> String? {
+        guard let board, inheritsBoard(cardAgent: cardAgent, boardAgent: board.agent) else { return nil }
+        return board.model
+    }
+
+    /// Summary shown on the form's Model row.
+    static func displayName(model: String, inheritedModel: String?, inheritLabel: String, catalog: AgentLaunch?) -> String {
+        if let m = Optional(model).trimmedNonEmpty {
+            return catalog?.name(of: m) ?? m
+        }
+        if let inh = inheritedModel.trimmedNonEmpty {
+            return "\(inheritLabel) · \(catalog?.name(of: inh) ?? inh)"
+        }
+        return inheritLabel
+    }
+
+    /// Title of the default (unset) row inside the model picker.
+    static func defaultRowLabel(inheritedModel: String?, inheritLabel: String, catalog: AgentLaunch?) -> String {
+        if let inh = inheritedModel.trimmedNonEmpty {
+            return "\(inheritLabel) · \(catalog?.name(of: inh) ?? inh)"
+        }
+        if let cur = catalog?.current?.model?.trimmingCharacters(in: .whitespacesAndNewlines), !cur.isEmpty {
+            return "\(inheritLabel) · \(catalog?.name(of: cur) ?? cur)"
+        }
+        return inheritLabel
     }
 }
 
@@ -543,6 +604,16 @@ struct BoardAPI: Sendable {
     }
 
     // Board project sync (X: @JonahFu)
+    /// The models `agent` (empty = the computer's default coding agent) can
+    /// start on here (`GET /api/herdr/models?agent=`).
+    func models(agent: String) async throws -> AgentLaunch {
+        var c = URLComponents()
+        c.path = "/api/herdr/models"
+        c.queryItems = [URLQueryItem(name: "agent", value: agent)]
+        let j = try await call("GET", c.string ?? "/api/herdr/models")
+        return AgentLaunch(j)
+    }
+
     /// The projects of the board's repo owner it can sync with.
     func projects(board: String) async throws -> [BoardProject] {
         try await call("GET", "/api/boards/\(Self.id(board))/projects")["projects"]?.array?.compactMap(BoardProject.init) ?? []

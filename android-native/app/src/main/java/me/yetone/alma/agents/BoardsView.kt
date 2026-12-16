@@ -64,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
@@ -77,6 +78,7 @@ import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.ImageCache
+import me.yetone.alma.support.L10n
 import kotlin.math.roundToInt
 
 // MARK: - The list of boards
@@ -114,6 +116,8 @@ fun BoardsView() {
                 store.added(b)
                 nav?.push(AgentRoute.board(b.id))
             },
+            store = store,
+            api = api,
         )
     }
 }
@@ -478,7 +482,7 @@ internal fun BoardScreen(
     val d = detail
     if (d != null && ui.adding) {
         AddCardSheet(
-            snapshot,
+            d.board, snapshot, store, api,
             onDismiss = { ui.adding = false },
             add = { fields ->
                 val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
@@ -491,7 +495,7 @@ internal fun BoardScreen(
     val openCard = d?.cards?.firstOrNull { it.id == ui.open }
     if (openCard != null) {
         CardSheet(
-            openCard, snapshot, api,
+            openCard, d.board, snapshot, store, api,
             onDismiss = { ui.open = null },
             save = { fields -> call("Couldn't save the card") { a -> landed(a.updateCard(openCard.id, fields)) } },
             move = { to -> move(openCard, to) },
@@ -502,13 +506,13 @@ internal fun BoardScreen(
             },
             openChat = { pane -> ui.open = null; openPane(pane) },
             delete = { ui.deleting = openCard.id },
-            createIssue = if (d?.board?.issueRemote == null) null else suspend {
+            createIssue = if (d.board.issueRemote == null) null else suspend {
                 val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
                 val c = a.createIssue(openCard.id)
                 store.details[boardId]?.let { store.put(boardId, it.replacing(c)) }
                 Unit
             },
-            addToProject = if (!openCard.canAddToProject(d?.board)) null else suspend {
+            addToProject = if (!openCard.canAddToProject(d.board)) null else suspend {
                 val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
                 val c = a.addToProject(openCard.id)
                 store.details[boardId]?.let { store.put(boardId, it.replacing(c)) }
@@ -535,6 +539,8 @@ internal fun BoardScreen(
                 store.forget(d.board.id)
                 closed()
             },
+            store = store,
+            api = api,
         )
     }
     if (ui.creating) {
@@ -547,6 +553,8 @@ internal fun BoardScreen(
                 store.added(b)
                 openBoard(b.id)
             },
+            store = store,
+            api = api,
         )
     }
     ui.deleting?.let { id ->
@@ -1004,7 +1012,9 @@ private fun Raw(text: String, style: TextStyle, color: Color, modifier: Modifier
 @Composable
 private fun CardSheet(
     card: BoardCard,
+    board: Board?,
     snapshot: HerdrSnapshot,
+    store: BoardStore,
     api: AlmaApi?,
     onDismiss: () -> Unit,
     save: (Map<String, Any?>) -> Unit,
@@ -1027,6 +1037,7 @@ private fun CardSheet(
     var workspace by remember(card.id) { mutableStateOf(card.workspace ?: "") }
     var cwd by remember(card.id) { mutableStateOf(card.cwd ?: "") }
     var agent by remember(card.id) { mutableStateOf(card.agent) }
+    var model by remember(card.id) { mutableStateOf(card.model ?: "") }
     var advanced by remember(card.id) { mutableStateOf(false) }
     var note by remember(card.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -1040,6 +1051,7 @@ private fun CardSheet(
         if (workspace.trim() != (card.workspace ?: "")) put("workspace", workspace.trim().ifEmpty { null })
         if (cwd.trim() != (card.cwd ?: "")) put("cwd", cwd.trim().ifEmpty { null })
         if (agent != card.agent) put("agent", agent?.raw)
+        if (model.trim() != (card.model ?: "")) put("model", model.trim().ifEmpty { null })
     }
 
     fun close() {
@@ -1199,7 +1211,21 @@ private fun CardSheet(
             }
             AdvancedSection(advanced, { advanced = !advanced }) {
                 PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot)
-                AgentPicker(agent, { agent = it }, last = true)
+                AgentPicker(agent, { next ->
+                    val was = BoardModelRules.effectiveAgent(agent, board?.agent)
+                    val now = BoardModelRules.effectiveAgent(next, board?.agent)
+                    agent = next
+                    if (was != now) model = ""
+                })
+                ModelRow(
+                    agent = BoardModelRules.effectiveAgent(agent, board?.agent),
+                    model = model,
+                    onModel = { model = it },
+                    inheritedModel = BoardModelRules.inheritedModel(agent, board),
+                    store = store,
+                    api = api,
+                    last = true,
+                )
             }
             IosSection {
                 IosRow(onClick = delete, separator = false) { ActionLabel("Delete Card", "trash", Theme.Text.destructive) }
@@ -1326,15 +1352,23 @@ private fun RowScope.ActionLabel(title: String, symbol: String, tint: Color) {
 }
 
 /** A new card: its title and task; where and with what it runs fold under
- *  Advanced (the board's own place and agent, unless set here). */
+ *  Advanced (the board's own place, agent and model, unless set here). */
 @Composable
-private fun AddCardSheet(snapshot: HerdrSnapshot, onDismiss: () -> Unit, add: suspend (Map<String, Any?>) -> Unit) {
+private fun AddCardSheet(
+    board: Board,
+    snapshot: HerdrSnapshot,
+    store: BoardStore,
+    api: AlmaApi?,
+    onDismiss: () -> Unit,
+    add: suspend (Map<String, Any?>) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var workspace by remember { mutableStateOf("") }
     var cwd by remember { mutableStateOf("") }
     var agent by remember { mutableStateOf<AgentKind?>(null) }
+    var model by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1354,6 +1388,7 @@ private fun AddCardSheet(snapshot: HerdrSnapshot, onDismiss: () -> Unit, add: su
                         workspace.trim().takeIf { it.isNotEmpty() }?.let { put("workspace", it) }
                         cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
                         agent?.let { put("agent", it.raw) }
+                        BoardModelRules.normalize(model)?.let { put("model", it) }
                     },
                 )
                 Haptics.notify(Haptics.Notify.Success)
@@ -1385,7 +1420,21 @@ private fun AddCardSheet(snapshot: HerdrSnapshot, onDismiss: () -> Unit, add: su
             }
             AdvancedSection(advanced, { advanced = !advanced }) {
                 PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot)
-                AgentPicker(agent, { agent = it }, last = true)
+                AgentPicker(agent, { next ->
+                    val was = BoardModelRules.effectiveAgent(agent, board.agent)
+                    val now = BoardModelRules.effectiveAgent(next, board.agent)
+                    agent = next
+                    if (was != now) model = ""
+                })
+                ModelRow(
+                    agent = BoardModelRules.effectiveAgent(agent, board.agent),
+                    model = model,
+                    onModel = { model = it },
+                    inheritedModel = BoardModelRules.inheritedModel(agent, board),
+                    store = store,
+                    api = api,
+                    last = true,
+                )
             }
             error?.let { e -> IosSection { IosRow(separator = false) { Raw(e, IosFont.body, Theme.Text.destructive, Modifier.weight(1f)) } } }
         }
@@ -1405,12 +1454,15 @@ internal fun BoardSettingsSheet(
     advancedOpen: Boolean = false,
     /** The projects the board can sync with; null for a new board. */
     projects: (suspend () -> List<BoardProject>)? = null,
+    store: BoardStore? = null,
+    api: AlmaApi? = null,
 ) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(board?.name ?: "") }
     var workspace by remember { mutableStateOf(board?.workspace ?: "") }
     var cwd by remember { mutableStateOf(board?.cwd ?: "") }
     var agent by remember { mutableStateOf(board?.agent) }
+    var model by remember { mutableStateOf(board?.model ?: "") }
     // Auto-run is a switch: on keeps the board's own count (5 unless it had
     // another), off is 0. A new board starts on, as the computer makes it.
     var autoRun by remember { mutableStateOf(board == null || board.parallel > 0) }
@@ -1463,6 +1515,7 @@ internal fun BoardSettingsSheet(
             put("workspace", workspace.trim().ifEmpty { null })
             put("cwd", cwd.trim().ifEmpty { null })
             put("agent", agent?.raw)
+            put("model", model.trim().ifEmpty { null })
             put("parallel", if (!autoRun) 0 else parallel.coerceIn(1, MaxParallel))
             put("follow", follow)
             // The server finds the folder; send it only when it means something:
@@ -1491,7 +1544,17 @@ internal fun BoardSettingsSheet(
                 PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot, last = true)
             }
             AdvancedSection(advanced, { advanced = !advanced }) {
-                AgentPicker(agent, { agent = it })
+                AgentPicker(agent, { next ->
+                    if (next != agent) model = ""
+                    agent = next
+                })
+                ModelRow(
+                    agent = agent?.raw ?: "",
+                    model = model,
+                    onModel = { model = it },
+                    store = store,
+                    api = api,
+                )
                 IosRow {
                     T("Auto-run To do", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
                     Spacer(Modifier.width(10.dp))
@@ -1760,6 +1823,195 @@ private fun AgentPicker(agent: AgentKind?, onChange: (AgentKind?) -> Unit, last:
             offset = DpOffset((-12).dp, 48.dp),
             alignment = Alignment.TopEnd,
         )
+    }
+}
+
+/** The model a board or card starts its agent on (`--model`): empty uses the
+ *  board's model (on a card running the board's agent) or the agent's own
+ *  default. Prefetches `GET /api/herdr/models?agent=` so the row resolves
+ *  labels and the picker opens immediately. */
+@Composable
+private fun ModelRow(
+    agent: String,
+    model: String,
+    onModel: (String) -> Unit,
+    inheritedModel: String? = null,
+    inheritLabel: String = "Default",
+    store: BoardStore? = null,
+    api: AlmaApi? = null,
+    last: Boolean = false,
+) {
+    var picking by remember { mutableStateOf(false) }
+    val catalog = store?.models?.get(agent)
+    LaunchedEffect(agent, store, api) {
+        store?.loadModels(agent, api)
+    }
+    val summary = BoardModelRules.displayName(model, inheritedModel, L10n.tr(inheritLabel), catalog)
+    IosRow(onClick = { picking = true }, separator = !last) {
+        T("Model", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
+        Spacer(Modifier.width(10.dp))
+        Raw(summary, IosFont.body, Sys.secondaryLabel, Modifier.widthIn(max = 200.dp), maxLines = 1)
+        Spacer(Modifier.width(6.dp))
+        Sym("chevron.right", IosFont.footnote, Sys.tertiaryLabel)
+    }
+    if (picking) {
+        BoardModelPickerSheet(
+            agent = agent,
+            selection = model,
+            inheritedModel = inheritedModel,
+            inheritLabel = inheritLabel,
+            store = store,
+            api = api,
+            onDismiss = { picking = false },
+            onSelect = { onModel(it) },
+        )
+    }
+}
+
+/** Searchable list of models returned by `GET /api/herdr/models?agent=`, plus
+ *  a default option and custom model ID entry (for unlisted models or hosts
+ *  without a model catalog). */
+@Composable
+private fun BoardModelPickerSheet(
+    agent: String,
+    selection: String,
+    inheritedModel: String?,
+    inheritLabel: String,
+    store: BoardStore?,
+    api: AlmaApi?,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var loading by remember(agent) { mutableStateOf(store != null && api != null && store.models[agent] == null) }
+    var query by remember { mutableStateOf("") }
+    var typing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    LaunchedEffect(agent, store, api) {
+        if (store == null || api == null || store.models[agent] != null) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        try {
+            store.loadModels(agent, api)
+        } finally {
+            loading = false
+        }
+    }
+    val catalog = store?.models?.get(agent)
+    val searchable = catalog != null && (catalog.models.size > 12 || catalog.sections().size > 1)
+    val sections = remember(catalog, query) { catalog?.sections(query) ?: emptyList() }
+    val picked = BoardModelRules.normalize(selection)
+    val checkedId = picked?.let { catalog?.listed(it)?.id }
+    val q = query.trim()
+    val typedId = q.takeIf { it.isNotEmpty() && catalog?.model(it) == null && BoardModelRules.validModel(it) }
+    val choose: (String) -> Unit = { value ->
+        Haptics.selection()
+        onSelect(value)
+        onDismiss()
+    }
+
+    IosSheet(onDismiss = onDismiss, background = Theme.Surface.background, medium = !searchable) {
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp).height(44.dp).padding(horizontal = 16.dp)) {
+            Box(Modifier.align(Alignment.Center).padding(horizontal = 48.dp)) { NavTitle("Model") }
+            Box(Modifier.align(Alignment.CenterStart)) { NavCircleButton("xmark", "Close") { onDismiss() } }
+        }
+        if (searchable) {
+            SearchField(query, { query = it }, "Search models", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        }
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp)) {
+            if (q.isEmpty()) {
+                item("default") {
+                    BoardModelRow(
+                        title = BoardModelRules.defaultRowLabel(inheritedModel, L10n.tr(inheritLabel), catalog),
+                        id = null,
+                        description = null,
+                        checked = picked == null,
+                    ) { choose("") }
+                }
+                if (picked != null && checkedId == null) {
+                    val name = HerdrAgentSettings.displayName(picked)
+                    item("picked") {
+                        BoardModelRow(
+                            title = name,
+                            id = picked.takeIf { it != name },
+                            description = null,
+                            checked = true,
+                            mono = name == picked,
+                        ) { onDismiss() }
+                    }
+                }
+            }
+            if (loading && (catalog == null || catalog.models.isEmpty())) {
+                item("loading") {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) { Spinner() }
+                }
+            }
+            if (q.isNotEmpty() && sections.isEmpty() && typedId == null) {
+                item("empty") {
+                    T("No results", IosFont.subheadline, Theme.Text.secondary, Modifier.fillMaxWidth().padding(24.dp), align = TextAlign.Center)
+                }
+            }
+            sections.forEach { (group, models) ->
+                if (group != null) {
+                    item("h:$group") {
+                        Raw(
+                            group, IosFont.footnote.weight(FontWeight.Medium), Theme.Text.secondary,
+                            Modifier.padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 6.dp), maxLines = 1,
+                        )
+                    }
+                }
+                items(models, key = { (group ?: "") + "/" + it.id }) { m ->
+                    BoardModelRow(
+                        title = m.title,
+                        id = m.id.takeIf { it != m.title },
+                        description = m.description,
+                        checked = m.id == checkedId || m.id == picked,
+                    ) { choose(m.id) }
+                }
+            }
+            if (typedId != null) {
+                item("typed") {
+                    BoardModelRow("${L10n.tr("Use")} “$typedId”", null, null, checked = false) { choose(typedId) }
+                }
+            } else if (!searchable) {
+                item("custom") {
+                    BoardModelRow(L10n.tr("Custom model…"), null, null, checked = false) {
+                        typed = if (checkedId == null) picked ?: "" else ""
+                        typing = true
+                    }
+                }
+            }
+        }
+    }
+    if (typing) {
+        val id = BoardModelRules.normalize(typed)?.takeIf { BoardModelRules.validModel(it) }
+        IosAlert(
+            title = "Custom model",
+            buttons = listOf(
+                AlertButton("Cancel", AlertButton.Role.Cancel),
+                AlertButton("Use") { if (id != null) choose(id) },
+            ),
+            onDismiss = { typing = false },
+            field = AlertField("Model ID", typed, { typed = it }, autocap = false),
+        )
+    }
+}
+
+@Composable
+private fun BoardModelRow(title: String, id: String?, description: String?, checked: Boolean, mono: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().pressableRow(onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 22.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Raw(title, if (mono) IosFont.body.monospaced else IosFont.body, Theme.Text.primary, maxLines = 1)
+            if (id != null) Raw(id, IosFont.caption.monospaced, Theme.Text.tertiary, maxLines = 1)
+            if (description != null) Raw(description, IosFont.footnote, Theme.Text.secondary, maxLines = 2)
+        }
+        Sym("checkmark", IosFont.body.semibold, Theme.accent, Modifier.alpha(if (checked) 1f else 0f))
     }
 }
 

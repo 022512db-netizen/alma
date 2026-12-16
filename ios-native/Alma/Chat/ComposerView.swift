@@ -497,7 +497,7 @@ struct ComposerView: View {
                     .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
-                    .overlay(alignment: .topLeading) {
+                    .overlay(alignment: .leading) {
                         if text.isEmpty {
                             let hint = model.editing != nil
                                 ? String(localized: "Edit message")
@@ -507,7 +507,7 @@ struct ComposerView: View {
                                 .foregroundStyle(Color(uiColor: .placeholderText))
                                 .lineLimit(1)
                                 .padding(.leading, pieces ? 14 : card ? 12 : 4)
-                                .padding(.vertical, 7)
+                                .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
                                 .allowsHitTesting(false)
                                 #if DEBUG
                                 .accessibilityIdentifier("composerPlaceholder")

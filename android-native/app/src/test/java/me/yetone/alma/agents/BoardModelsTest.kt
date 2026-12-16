@@ -1,7 +1,18 @@
 package me.yetone.alma.agents
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.BackendSocket
+import me.yetone.alma.networking.HttpResponse
+import me.yetone.alma.relay.RelayError
+import me.yetone.alma.relay.RelayResponseHead
+import me.yetone.alma.relay.TunnelBody
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -316,5 +327,98 @@ class BoardModelsTest {
         assertTrue(!inIt.canAddToProject(linked))
         assertTrue(!fresh.canAddToProject(Board("b1", "A", issueRemote = IssueRemote("github", "github.com", "acme/app"))))
         assertTrue(!fresh.canAddToProject(null))
+    }
+
+    @Test fun parsesBoardAndCardModel() {
+        val board = Board.from(JsonValue.of("id" to "b1", "name" to "Alma", "agent" to "claude", "model" to "  opus  "))!!
+        assertEquals("opus", board.model)
+        assertNull(Board.from(JsonValue.of("id" to "b2", "name" to "Plain", "model" to "   "))!!.model)
+        assertNull(Board.from(JsonValue.of("id" to "b3", "name" to "Old"))!!.model)
+
+        assertEquals("gpt-5.5", card("c1", "todo", 0.0, "model" to " gpt-5.5 ").model)
+        assertNull(card("c2", "todo", 1.0, "model" to "").model)
+        assertNull(card("c3", "todo", 2.0).model)
+    }
+
+    @Test fun boardModelRules() {
+        assertTrue(BoardModelRules.validModel("opus"))
+        assertTrue(BoardModelRules.validModel("  openai/gpt-5.5  "))
+        assertFalse(BoardModelRules.validModel(""))
+        assertFalse(BoardModelRules.validModel("   "))
+        assertFalse(BoardModelRules.validModel("-flag"))
+        assertFalse(BoardModelRules.validModel("opus --dangerously"))
+        assertFalse(BoardModelRules.validModel("a".repeat(101)))
+
+        assertEquals("codex", BoardModelRules.effectiveAgent(null, AgentKind.Codex))
+        assertEquals("claude", BoardModelRules.effectiveAgent(AgentKind.Claude, AgentKind.Codex))
+        assertEquals("", BoardModelRules.effectiveAgent(null, null))
+
+        val board = Board("b1", "Alma", agent = AgentKind.Claude, model = "opus")
+        assertTrue(BoardModelRules.inheritsBoard(null, board.agent))
+        assertTrue(BoardModelRules.inheritsBoard(AgentKind.Claude, board.agent))
+        assertFalse(BoardModelRules.inheritsBoard(AgentKind.Codex, board.agent))
+        assertEquals("opus", BoardModelRules.inheritedModel(null, board))
+        assertEquals("opus", BoardModelRules.inheritedModel(AgentKind.Claude, board))
+        assertNull(BoardModelRules.inheritedModel(AgentKind.Codex, board))
+
+        val catalog = AgentLaunchCatalog(
+            models = listOf(AgentModelOption("opus", "Opus"), AgentModelOption("sonnet", "Sonnet")),
+            current = AgentLaunchCurrent(model = "sonnet"),
+        )
+        assertEquals("Opus", BoardModelRules.displayName("opus", "sonnet", "Default", catalog))
+        assertEquals("Default · Opus", BoardModelRules.displayName("", "opus", "Default", catalog))
+        assertEquals("Default", BoardModelRules.displayName("", null, "Default", catalog))
+        assertEquals("Default · Opus", BoardModelRules.defaultRowLabel("opus", "Default", catalog))
+        assertEquals("Default · Sonnet", BoardModelRules.defaultRowLabel(null, "Default", catalog))
+    }
+
+    @Test fun roundTripsCardModelAndCachesCatalogs() = runTest {
+        val routes = HashMap<String, Pair<Int, String>>()
+        val calls = mutableListOf<String>()
+        val bodies = HashMap<String, JsonValue>()
+        val backend = object : Backend {
+            override val displayName = "test"
+            override val isEncrypted = false
+            override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+                val key = "$method $path"
+                calls += key
+                if (body != null) JsonValue.parse(body.decodeToString())?.let { bodies[key] = it }
+                val hit = routes[key] ?: return HttpResponse(404, emptyMap(), "Not found".toByteArray())
+                return HttpResponse(hit.first, mapOf("content-type" to "application/json"), hit.second.toByteArray())
+            }
+            override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
+                throw RelayError.NotConnected()
+            override suspend fun socket(path: String): BackendSocket = throw RelayError.NotConnected()
+            override suspend fun shutdown() {}
+        }
+
+        routes["GET /api/herdr/models?agent=codex"] = 200 to """{"models":[{"id":"gpt-5.5","label":"GPT-5.5"},{"id":"gpt-5.5-mini","label":"GPT-5.5 Mini"}],"current":{"model":"gpt-5.5"}}"""
+        routes["GET /api/herdr/models?agent="] = 200 to """{"models":[{"id":"opus","label":"Opus"}],"loading":true}"""
+        routes["POST /api/boards/b1/cards"] = 200 to """{"card":{"id":"c1","boardId":"b1","title":"Task","column":"todo","order":0,"model":"gpt-5.5-mini"}}"""
+        routes["PATCH /api/boards/cards/c1"] = 200 to """{"card":{"id":"c1","boardId":"b1","title":"Task","column":"todo","order":0}}"""
+
+        val api = AlmaApi(backend)
+        val store = BoardStore(CoroutineScope(Dispatchers.Unconfined), memory = null)
+        store.show(null, "mac1")
+
+        val codex = store.loadModels("codex", api)
+        assertEquals(listOf("gpt-5.5", "gpt-5.5-mini"), codex?.models?.map { it.id })
+        store.loadModels("codex", api)
+        assertEquals(1, calls.count { it == "GET /api/herdr/models?agent=codex" })
+
+        val loading = store.loadModels("", api)
+        assertEquals(true, loading?.loading)
+        assertNull(store.models[""])
+
+        val added = api.addCard("b1", mapOf("title" to "Task", "model" to "gpt-5.5-mini"))
+        assertEquals("gpt-5.5-mini", bodies["POST /api/boards/b1/cards"]?.get("model")?.string)
+        assertEquals("gpt-5.5-mini", added.card.model)
+
+        val updated = api.updateCard("c1", mapOf("model" to null))
+        assertTrue(bodies["PATCH /api/boards/cards/c1"]?.obj?.containsKey("model") == true)
+        assertNull(updated.card.model)
+
+        store.show("peer2", "mac2")
+        assertTrue(store.models.isEmpty())
     }
 }

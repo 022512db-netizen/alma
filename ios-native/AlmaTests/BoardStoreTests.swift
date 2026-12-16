@@ -775,4 +775,112 @@ final class BoardStoreTests: XCTestCase {
             XCTAssertEqual(error.localizedDescription, String(localized: "Update Alma on your computer to do this from here."))
         }
     }
+
+    // MARK: Model selection
+
+    func testBoardAndCardModelDecode() throws {
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        XCTAssertNil(Board(.object(b))?.model)
+        b["model"] = "   "
+        XCTAssertNil(Board(.object(b))?.model)
+        b["model"] = "  opus  "
+        XCTAssertEqual(try XCTUnwrap(Board(.object(b))).model, "opus")
+
+        guard case .object(var c) = Self.card("c1", "todo") else { return XCTFail() }
+        XCTAssertNil(BoardCard(.object(c))?.model)
+        c["model"] = ""
+        XCTAssertNil(BoardCard(.object(c))?.model)
+        c["model"] = "gpt-5.5"
+        XCTAssertEqual(try XCTUnwrap(BoardCard(.object(c))).model, "gpt-5.5")
+    }
+
+    func testBoardModelRules() throws {
+        XCTAssertTrue(BoardModelRules.validModel("opus"))
+        XCTAssertTrue(BoardModelRules.validModel("  openai/gpt-5.5  "))
+        XCTAssertFalse(BoardModelRules.validModel(""))
+        XCTAssertFalse(BoardModelRules.validModel("   "))
+        XCTAssertFalse(BoardModelRules.validModel("-flag"))
+        XCTAssertFalse(BoardModelRules.validModel("opus --dangerously"))
+        XCTAssertFalse(BoardModelRules.validModel(String(repeating: "a", count: 101)))
+
+        XCTAssertEqual(BoardModelRules.effectiveAgent(card: "", board: "codex"), "codex")
+        XCTAssertEqual(BoardModelRules.effectiveAgent(card: "claude", board: "codex"), "claude")
+        XCTAssertEqual(BoardModelRules.effectiveAgent(card: nil, board: nil), "")
+
+        guard case .object(var bObj) = Self.board else { return XCTFail() }
+        bObj["agent"] = "claude"
+        bObj["model"] = "opus"
+        let board = try XCTUnwrap(Board(.object(bObj)))
+        XCTAssertTrue(BoardModelRules.inheritsBoard(cardAgent: "", boardAgent: board.agent))
+        XCTAssertTrue(BoardModelRules.inheritsBoard(cardAgent: "claude", boardAgent: board.agent))
+        XCTAssertFalse(BoardModelRules.inheritsBoard(cardAgent: "codex", boardAgent: board.agent))
+        XCTAssertEqual(BoardModelRules.inheritedModel(cardAgent: "", board: board), "opus")
+        XCTAssertEqual(BoardModelRules.inheritedModel(cardAgent: "claude", board: board), "opus")
+        XCTAssertNil(BoardModelRules.inheritedModel(cardAgent: "codex", board: board))
+
+        let catalog = AgentLaunch(
+            models: [AgentLaunchModel(id: "opus", label: "Opus"), AgentLaunchModel(id: "sonnet", label: "Sonnet")],
+            current: AgentLaunch.Current(model: "sonnet")
+        )
+        XCTAssertEqual(BoardModelRules.displayName(model: "opus", inheritedModel: "sonnet", inheritLabel: "Board’s", catalog: catalog), "Opus")
+        XCTAssertEqual(BoardModelRules.displayName(model: "", inheritedModel: "opus", inheritLabel: "Board’s", catalog: catalog), "Board’s · Opus")
+        XCTAssertEqual(BoardModelRules.displayName(model: "", inheritedModel: nil, inheritLabel: "Default", catalog: catalog), "Default")
+        XCTAssertEqual(BoardModelRules.defaultRowLabel(inheritedModel: "opus", inheritLabel: "Board’s", catalog: catalog), "Board’s · Opus")
+        XCTAssertEqual(BoardModelRules.defaultRowLabel(inheritedModel: nil, inheritLabel: "Default", catalog: catalog), "Default · Sonnet")
+    }
+
+    func testBoardModelRoundTripAndLoadModels() async throws {
+        let mac = Scripted()
+        guard case .object(var b) = Self.board else { return XCTFail() }
+        b["agent"] = "codex"
+        b["model"] = "gpt-5.5"
+        mac.routes["GET /api/boards"] = (200, ["boards": [.object(b)]])
+        mac.routes["GET /api/boards/b1"] = (200, ["board": .object(b), "cards": []])
+        mac.routes["GET /api/herdr/models?agent=codex"] = (200, [
+            "models": [["id": "gpt-5.5", "label": "GPT-5.5"], ["id": "gpt-5.5-mini", "label": "GPT-5.5 Mini"]],
+            "current": ["model": "gpt-5.5"],
+        ])
+        mac.routes["GET /api/herdr/models?agent="] = (200, [
+            "models": [["id": "opus", "label": "Opus"]],
+            "loading": true,
+        ])
+
+        guard case .object(var createdCard) = Self.card("c1", "todo") else { return XCTFail() }
+        createdCard["model"] = "gpt-5.5-mini"
+        mac.routes["POST /api/boards/b1/cards"] = (200, ["card": .object(createdCard)])
+        guard case .object(var clearedCard) = Self.card("c1", "todo") else { return XCTFail() }
+        clearedCard["model"] = nil
+        mac.routes["PATCH /api/boards/cards/c1"] = (200, ["card": .object(clearedCard)])
+
+        let store = BoardStore(memory: memory())
+        let api = AlmaAPI(backend: mac)
+        store.show(computer: nil, pairing: "mac1")
+        await store.refreshList(api: api)
+        await store.open("b1", api: api)
+        XCTAssertEqual(store.board?.model, "gpt-5.5")
+
+        // Cached per agent.
+        let codex = await store.loadModels(agent: "codex", api: api)
+        XCTAssertEqual(codex?.models.map(\.id), ["gpt-5.5", "gpt-5.5-mini"])
+        _ = await store.loadModels(agent: "codex", api: api)
+        XCTAssertEqual(mac.calls.filter { $0 == "GET /api/herdr/models?agent=codex" }.count, 1)
+
+        // Loading responses are returned but not cached.
+        let loading = await store.loadModels(agent: "", api: api)
+        XCTAssertEqual(loading?.loading, true)
+        XCTAssertNil(store.models[""])
+
+        // Card add & edit round-trip `model`.
+        try await store.addCard(["title": "Task", "model": "gpt-5.5-mini"], api: api)
+        XCTAssertEqual(mac.bodies["POST /api/boards/b1/cards"]?["model"]?.string, "gpt-5.5-mini")
+        XCTAssertEqual(store.card("c1")?.model, "gpt-5.5-mini")
+
+        try await store.updateCard("c1", ["model": ""], api: api)
+        XCTAssertEqual(mac.bodies["PATCH /api/boards/cards/c1"]?["model"]?.string, "")
+        XCTAssertNil(store.card("c1")?.model)
+
+        // Switching computer clears the model cache.
+        store.show(computer: "peer2", pairing: "mac2")
+        XCTAssertTrue(store.models.isEmpty)
+    }
 }

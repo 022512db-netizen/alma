@@ -165,9 +165,9 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         addSubview(placeholder)
         NSLayoutConstraint.activate([
-            placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
-            placeholder.topAnchor.constraint(equalTo: topAnchor),
-            placeholder.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor),
+            placeholder.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor),
+            placeholder.centerYAnchor.constraint(equalTo: frameLayoutGuide.centerYAnchor),
+            placeholder.widthAnchor.constraint(lessThanOrEqualTo: frameLayoutGuide.widthAnchor),
         ])
         pasteDelegate = self
         updatePasteConfiguration()

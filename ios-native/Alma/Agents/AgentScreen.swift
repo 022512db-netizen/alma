@@ -2449,6 +2449,7 @@ struct AgentScreenView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(Color(uiColor: scheme.foregroundColor))
             .background(Color(uiColor: scheme.backgroundColor))
+            .tint(Color(uiColor: MirrorTerminalView.selectionColors(for: scheme).background))
             .onReceive(NotificationCenter.default.publisher(for: TerminalScheme.changed)) { _ in schemeTick += 1 }
             .accessibilityIdentifier("agentScreen")
             .gesture(

@@ -250,6 +250,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // Safe area & insets
     private var swiftUISafeArea = EdgeInsets()
     private var sideInsets = ChatView.SideInsets()
+    private var hasMeasuredSideInsets = false
+    private var lastAppliedHorizontalSide = ChatView.SideInsets()
     private var statusExtraBottomInset: CGFloat = 0
 
     // Sent-exchange hold (non-personal chats)
@@ -330,8 +332,50 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         applyAdditionalSafeAreaInsets()
+        invalidateHorizontalLayoutIfNeeded()
         updateAnswerProbeScrollTop()
         reportMetricsIfChanged()
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        applyAdditionalSafeAreaInsets()
+        invalidateHorizontalLayoutIfNeeded()
+    }
+
+    /// Computes horizontal section insets for the centered `readable` column
+    /// inside `totalWidth` after accounting for horizontal safe-area `side` insets
+    /// (iPad sidebar overlay, iPhone Duo rail, landscape notch).
+    nonisolated static func sectionHorizontalInsets(
+        totalWidth: CGFloat,
+        side: ChatView.SideInsets,
+        readable: CGFloat = Theme.Spacing.readable
+    ) -> (leading: CGFloat, trailing: CGFloat) {
+        guard totalWidth > 0 else { return (0, 0) }
+        let leadingSide = max(0, min(side.leading, totalWidth))
+        let trailingSide = max(0, min(side.trailing, totalWidth - leadingSide))
+        let usable = max(0, totalWidth - leadingSide - trailingSide)
+        let centerPad = max(0, (usable - readable) / 2)
+        return (leadingSide + centerPad, trailingSide + centerPad)
+    }
+
+    /// Horizontal safe-area insets: SwiftUI's measured `sideInsets` once
+    /// reported, falling back to UIKit's `view.safeAreaInsets` on frame 1
+    /// so iPad landscape opens centered in the detail column rather than
+    /// shifting under the sidebar.
+    private var effectiveSideInsets: ChatView.SideInsets {
+        if hasMeasuredSideInsets { return sideInsets }
+        guard isViewLoaded else { return sideInsets }
+        let sa = view.safeAreaInsets
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return ChatView.SideInsets(leading: rtl ? sa.right : sa.left, trailing: rtl ? sa.left : sa.right)
+    }
+
+    private func invalidateHorizontalLayoutIfNeeded() {
+        let current = effectiveSideInsets
+        guard current != lastAppliedHorizontalSide else { return }
+        lastAppliedHorizontalSide = current
+        collectionView?.collectionViewLayout.invalidateLayout()
     }
 
     func teardown() {
@@ -356,15 +400,14 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             let section = NSCollectionLayoutSection(group: group)
             section.interGroupSpacing = Theme.Spacing.messageGap
             section.contentInsetsReference = .none
-            let side = self?.sideInsets ?? ChatView.SideInsets()
-            let totalWidth = env.container.contentSize.width
-            let usable = max(0, totalWidth - side.leading - side.trailing)
-            let centerPad = max(0, (usable - Theme.Spacing.readable) / 2)
+            let side = self?.effectiveSideInsets ?? ChatView.SideInsets()
+            self?.lastAppliedHorizontalSide = side
+            let h = Self.sectionHorizontalInsets(totalWidth: env.container.contentSize.width, side: side)
             section.contentInsets = NSDirectionalEdgeInsets(
                 top: 8,
-                leading: side.leading + centerPad,
+                leading: h.leading,
                 bottom: 8,
-                trailing: side.trailing + centerPad
+                trailing: h.trailing
             )
             return section
         }, configuration: config)
@@ -531,6 +574,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         self.highlights = view.highlights
         self.swiftUISafeArea = view.swiftUISafeArea
         self.sideInsets = view.sideInsets
+        if view.swiftUISafeArea != EdgeInsets() || view.sideInsets != ChatView.SideInsets() {
+            self.hasMeasuredSideInsets = true
+        }
         self.statusExtraBottomInset = view.statusExtraBottomInset
         self.railHeld = view.railHeld
         self.railGrip = view.railGrip
@@ -587,7 +633,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
         if prevSafeArea != view.swiftUISafeArea {
             applyAdditionalSafeAreaInsets()
         }
-        if prevSide != view.sideInsets {
+        if prevSide != view.sideInsets || effectiveSideInsets != lastAppliedHorizontalSide {
+            lastAppliedHorizontalSide = effectiveSideInsets
             collectionView.collectionViewLayout.invalidateLayout()
         }
         if prevStatusExtra != view.statusExtraBottomInset {
@@ -1285,7 +1332,8 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             let cb = onViewportChanged
             DispatchQueue.main.async { cb?(v) }
         }
-        let pw = max(0, view.bounds.width - sideInsets.leading - sideInsets.trailing)
+        let side = effectiveSideInsets
+        let pw = max(0, view.bounds.width - side.leading - side.trailing)
         if abs(pw - reportedPaneWidth) > 0.5 {
             reportedPaneWidth = pw
             let cb = onPaneWidthChanged

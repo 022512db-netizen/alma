@@ -185,6 +185,8 @@ data class Board(
     val workspace: String? = null,
     val cwd: String? = null,
     val agent: AgentKind? = null,
+    /** The model its cards start on (`--model`); null = the agent's own default. */
+    val model: String? = null,
     val parallel: Int = 0,
     val follow: Boolean = false,
     val counts: BoardCounts = BoardCounts(),
@@ -216,7 +218,8 @@ data class Board(
             return Board(
                 id, j["name"]?.string ?: id,
                 j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
-                AgentKind.of(j["agent"]?.string), j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
+                AgentKind.of(j["agent"]?.string), j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
                 BoardCounts.from(j["counts"]), Iso.parse(j["updatedAt"]?.string),
                 j["projectDir"]?.string?.takeIf { it.isNotBlank() },
                 BoardIssues.from(j["issues"]), IssueRemote.from(j["issueRemote"]),
@@ -297,6 +300,8 @@ data class BoardCard(
     val workspace: String? = null,
     val cwd: String? = null,
     val agent: AgentKind? = null,
+    /** The model its chat starts on (`--model`); null = board's model or agent default. */
+    val model: String? = null,
     val chat: BoardChat? = null,
     val needsYou: Boolean = false,
     val lastReply: String? = null,
@@ -324,7 +329,8 @@ data class BoardCard(
                 id, j["boardId"]?.string ?: "", j["title"]?.string ?: "", j["body"]?.string ?: "",
                 BoardColumn.of(j["column"]?.string), j["order"]?.double ?: 0.0,
                 j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
-                AgentKind.of(j["agent"]?.string), BoardChat.from(j["chat"]), j["needsYou"]?.bool ?: false,
+                AgentKind.of(j["agent"]?.string), j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                BoardChat.from(j["chat"]), j["needsYou"]?.bool ?: false,
                 j["lastReply"]?.string?.trim()?.takeIf { it.isNotEmpty() }, j["error"]?.string?.takeIf { it.isNotBlank() },
                 Iso.parse(j["updatedAt"]?.string),
                 j["attachments"]?.array?.mapNotNull { BoardAttachment.from(it) } ?: emptyList(),
@@ -358,6 +364,52 @@ data class BoardDetail(val board: Board, val cards: List<BoardCard>) {
     fun removing(id: String): BoardDetail {
         val all = cards.filter { it.id != id }
         return copy(cards = all, board = board.copy(counts = BoardCounts.of(all)))
+    }
+}
+
+/** Model validation and inheritance for boards and cards (matching
+ *  `server-go/internal/board/board.go`'s `modelOf` and `CardModel`). */
+object BoardModelRules {
+    /** Matches server `modelMax = 100`. */
+    const val MAX_LENGTH = 100
+
+    /** Whether [raw] is a single model identifier accepted by the board API
+     *  (trimmed non-empty, <= 100 chars, no leading `-`, no whitespace/controls). */
+    fun validModel(raw: String): Boolean {
+        val s = raw.trim()
+        return s.isNotEmpty() && s.length <= MAX_LENGTH && !s.startsWith("-") && s.none { it.isWhitespace() || it.isISOControl() }
+    }
+
+    /** Trims [raw]; returns null when blank. */
+    fun normalize(raw: String): String? = raw.trim().takeIf { it.isNotEmpty() }
+
+    /** Which agent's models to fetch for a card (`""` = computer's default coding agent). */
+    fun effectiveAgent(card: AgentKind?, board: AgentKind?): String = (card ?: board)?.raw ?: ""
+
+    /** Whether a card runs the board's agent (so leaving model blank inherits `board.model`). */
+    fun inheritsBoard(cardAgent: AgentKind?, boardAgent: AgentKind?): Boolean = cardAgent == null || cardAgent == boardAgent
+
+    /** The model a card inherits when its own model is unset: the board's
+     *  model while the card runs the board's agent, else null. */
+    fun inheritedModel(cardAgent: AgentKind?, board: Board?): String? =
+        if (board != null && inheritsBoard(cardAgent, board.agent)) board.model else null
+
+    /** Summary shown on the form's Model row. */
+    fun displayName(model: String, inheritedModel: String?, inheritLabel: String, catalog: AgentLaunchCatalog?): String {
+        val m = normalize(model)
+        if (m != null) return catalog?.name(m) ?: m
+        val inh = inheritedModel?.trim()?.takeIf { it.isNotEmpty() }
+        if (inh != null) return "$inheritLabel · ${catalog?.name(inh) ?: inh}"
+        return inheritLabel
+    }
+
+    /** Title of the default (unset) row inside the model picker. */
+    fun defaultRowLabel(inheritedModel: String?, inheritLabel: String, catalog: AgentLaunchCatalog?): String {
+        val inh = inheritedModel?.trim()?.takeIf { it.isNotEmpty() }
+        if (inh != null) return "$inheritLabel · ${catalog?.name(inh) ?: inh}"
+        val cur = catalog?.current?.model?.trim()?.takeIf { it.isNotEmpty() }
+        if (cur != null) return "$inheritLabel · ${catalog.name(cur)}"
+        return inheritLabel
     }
 }
 
@@ -468,9 +520,18 @@ suspend fun AlmaApi.deleteBoard(id: String) { boardCheck(backend.delete("/api/bo
 suspend fun AlmaApi.addCard(boardId: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("POST", "/api/boards/${enc(boardId)}/cards", JsonValue.wrap(fields))))
 
-/** title, body, column, index, workspace, cwd, agent. */
+/** title, body, column, index, workspace, cwd, agent, model. */
 suspend fun AlmaApi.updateCard(id: String, fields: Map<String, Any?>): CardResult =
     cardResult(boardCheck(json("PATCH", "/api/boards/cards/${enc(id)}", JsonValue.wrap(fields))))
+
+/** The models [agent] (empty = computer's default coding agent) can start on
+ *  here (`GET /api/herdr/models?agent=`); null when unreachable or unsupported. */
+suspend fun AlmaApi.boardModels(agent: String): AgentLaunchCatalog? {
+    val path = "/api/herdr/models?agent=" + enc(agent)
+    val r = try { backend.get(path) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+    if (r == null || !r.isOK) return null
+    return AgentLaunchCatalog.decode(r.json)
+}
 
 suspend fun AlmaApi.deleteCard(id: String) { boardCheck(backend.delete("/api/boards/cards/${enc(id)}")) }
 
@@ -556,6 +617,9 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
     /** Each herdr pane started from a card: the card and its board, as last
      *  looked up (a pane known not to be a card's is absent). */
     val panes = mutableStateMapOf<String, PaneBoard>()
+    /** Cached `GET /api/herdr/models?agent=` catalogs for the current computer,
+     *  keyed by agent raw value (`""` = the computer's default coding agent). */
+    val models = mutableStateMapOf<String, AgentLaunchCatalog>()
     /** Bumped on every `board_changed`, so an open chat looks its card up again. */
     var revision by mutableIntStateOf(0); private set
     private var listJob: Job? = null
@@ -581,6 +645,7 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
         boards = emptyList()
         details.clear()
         revisions.clear()
+        models.clear()
         val kept = pairing?.let { memory?.get(memoryKey(it))?.toIntOrNull() }
         supported = kept?.let { it >= 0 }
         knownCount = kept?.takeIf { it >= 0 }
@@ -670,6 +735,19 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
         if (found == null) panes.remove(pane) else if (panes[pane] != found) panes[pane] = found
     }
 
+    /** Fetches and caches `GET /api/herdr/models?agent=` for the current computer
+     *  (`""` = its default coding agent). Failures and still-loading responses
+     *  are not cached so the next open retries. */
+    suspend fun loadModels(agent: String, api: AlmaApi?): AgentLaunchCatalog? {
+        models[agent]?.let { return it }
+        api ?: return null
+        val asked = computer to pairing
+        val catalog = api.boardModels(agent) ?: return null
+        if (asked != computer to pairing) return null
+        if (!catalog.loading) models[agent] = catalog
+        return catalog
+    }
+
     suspend fun load(api: AlmaApi, id: String): BoardDetail {
         val d = api.board(id)
         put(id, d)
@@ -703,5 +781,6 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
         details.clear()
         revisions.clear()
         panes.clear()
+        models.clear()
     }
 }

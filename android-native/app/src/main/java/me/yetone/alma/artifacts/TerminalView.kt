@@ -1059,7 +1059,11 @@ internal class TerminalHostView(context: Context, cols: Int, rows: Int) : View(c
         var fg = color(fgIndex)
         var bg = color(bgIndex)
         if (inverse != emulator.isReverseVideo) { val t = fg; fg = bg; bg = t }
-        if (selected) bg = 0xff000000.toInt() or scheme.selection
+        if (selected) {
+            val (selBg, selFg) = scheme.selectionColors()
+            bg = 0xff000000.toInt() or selBg
+            fg = 0xff000000.toInt() or selFg
+        }
         if (cursor) {
             // The caret: the foreground colour, the cell's text in the page colour.
             bg = 0xff000000.toInt() or scheme.foreground

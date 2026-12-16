@@ -45,7 +45,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.material3.Text
@@ -2137,7 +2139,18 @@ fun TerminalGrid(raw: String, fontSize: Float, columns: Int, selectable: Boolean
         }
     }
     // While typing, a long press is the arrow keys' (AgentScreenView), not a selection's.
-    if (selectable) SelectionContainer { grid(lines, face, cellDp * columns) } else grid(lines, face, cellDp * columns)
+    if (selectable) {
+        val dark = me.yetone.alma.design.LocalDark.current
+        val selHex = remember(dark, me.yetone.alma.artifacts.TerminalScheme.changed) {
+            me.yetone.alma.artifacts.TerminalScheme.resolved(dark).selectionColors().first
+        }
+        val selColor = Color(0xFF000000.toInt() or (selHex and 0xFFFFFF))
+        CompositionLocalProvider(
+            LocalTextSelectionColors provides TextSelectionColors(handleColor = selColor, backgroundColor = selColor.copy(alpha = 0.4f)),
+        ) {
+            SelectionContainer { grid(lines, face, cellDp * columns) }
+        }
+    } else grid(lines, face, cellDp * columns)
 }
 
 /** Splits styled text at its line breaks; an empty line keeps a space so

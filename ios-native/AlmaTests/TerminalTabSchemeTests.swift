@@ -63,4 +63,60 @@ final class TerminalTabSchemeTests: XCTestCase {
         host.terminal.mirrorFeed(" ")
         check(host, b)
     }
+
+    /// Regression test (Discord: xy): every terminal scheme must paint an
+    /// unmistakable selection highlight with >= 3.0x contrast against its
+    /// background and >= 4.5x foreground legibility, even on low-contrast
+    /// base46 themes like `paper` (1.18x) or `chocolate` (1.00x) and over
+    /// coloured zsh/powerline10k prompt cells.
+    func testSelectionHighlightHasHighContrastOnEveryScheme() throws {
+        let allSchemes = [TerminalScheme.almaLight, TerminalScheme.almaDark] + TerminalScheme.base46
+        let view = MirrorTerminalView(cols: 40, rows: 10)
+        for scheme in allSchemes {
+            view.apply(scheme)
+            XCTAssertNotEqual(
+                view.selectedTextBackgroundColor,
+                view.nativeBackgroundColor,
+                "selection bg equals terminal bg on \(scheme.id)"
+            )
+            let selBg = hex(of: view.selectedTextBackgroundColor)
+            let selFg = hex(of: view.selectedTextForegroundColor)
+            let bgContrast = MirrorTerminalView.contrastRatio(selBg, scheme.background)
+            let fgContrast = MirrorTerminalView.contrastRatio(selFg, selBg)
+            XCTAssertGreaterThanOrEqual(bgContrast, 3.0, "\(scheme.id): selection bg contrast \(bgContrast) too low")
+            XCTAssertGreaterThanOrEqual(fgContrast, 4.5, "\(scheme.id): selection fg contrast \(fgContrast) too low")
+        }
+
+        // Verify actual rendered selection pixels on the `paper` light scheme
+        // over a powerline10k-style coloured background segment.
+        let paper = try XCTUnwrap(TerminalScheme.base46(named: "paper"))
+        TerminalScheme.choice = .scheme(paper.id)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 240))
+        window.overrideUserInterfaceStyle = .light
+        let host = TerminalHostView(cols: 40, rows: 8)
+        host.frame = window.bounds
+        window.addSubview(host)
+        window.isHidden = false
+        host.setNeedsLayout(); host.layoutIfNeeded()
+        host.terminal.mirrorFeed("\u{1B}[42;30m  main  \u{1B}[0m hello world")
+        host.terminal.setSelectionRange(start: Position(col: 0, row: 0), end: Position(col: 14, row: 0))
+        host.terminal.setNeedsDisplay(); host.terminal.layoutIfNeeded()
+        let (w, h, px) = pixels(host)
+        let expectedSel = rgb(hex(of: host.terminal.selectedTextBackgroundColor))
+        var selPixels = 0
+        for y in 8..<min(h, 40) {
+            for x in 8..<min(w, 240) {
+                let i = (y * w + x) * 4
+                let p = (Int(px[i]), Int(px[i + 1]), Int(px[i + 2]))
+                if near(p, expectedSel, 16) { selPixels += 1 }
+            }
+        }
+        XCTAssertGreaterThan(selPixels, 50, "expected visible selection highlight pixels on paper theme over p10k prompt")
+    }
+
+    private func hex(of color: UIColor) -> UInt32 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (UInt32(round(r * 255)) << 16) | (UInt32(round(g * 255)) << 8) | UInt32(round(b * 255))
+    }
 }

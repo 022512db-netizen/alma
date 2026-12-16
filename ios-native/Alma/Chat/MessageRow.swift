@@ -485,6 +485,7 @@ private struct UserRow: View {
             // second change a moment after the first.
             .opacity(thread?.unsentId == message.id ? 0.7 : 1)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .swipeToReply(enabled: canSwipeReply) {
             thread?.beginReply(message, text: parsed.plain)
         }
@@ -1755,6 +1756,9 @@ struct SelectableText: UIViewRepresentable {
         view.font = .almaBody
         view.adjustsFontForContentSizeCategory = true
         view.textColor = .label
+        // Distinct blue selection highlight instead of inheriting the app's
+        // low-contrast monochrome AccentColor.
+        view.tintColor = .systemBlue
         view.textContainerInset = UIEdgeInsets(top: 12, left: 16, bottom: 32, right: 16)
         view.textContainer.lineFragmentPadding = 0
         view.alwaysBounceVertical = true

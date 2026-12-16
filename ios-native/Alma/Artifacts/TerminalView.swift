@@ -1000,11 +1000,52 @@ final class MirrorTerminalView: TerminalView {
         nativeForegroundColor = scheme.foregroundColor
         caretColor = scheme.foregroundColor
         caretTextColor = scheme.backgroundColor
-        selectedTextBackgroundColor = scheme.selectionColor
+        let selection = Self.selectionColors(for: scheme)
+        selectedTextBackgroundColor = selection.background
+        selectedTextForegroundColor = selection.foreground
+        selectionHandleColor = selection.background
         installColors(scheme.ansi.map { hex in
             SwiftTerm.Color(red8: UInt16((hex >> 16) & 0xff), green8: UInt16((hex >> 8) & 0xff), blue8: UInt16(hex & 0xff))
         })
         keyboardAppearance = scheme.isDark ? .dark : .light
+    }
+
+    /// Selection highlight colours that remain unmistakably visible on both
+    /// default backgrounds and coloured cells (e.g. zsh / powerline10k prompts).
+    /// Most base46 schemes set `selection` (`base02`) to a subtle editor line
+    /// tint (1.0x–1.4x contrast vs background — and SwiftTerm skips drawing
+    /// runs whose background equals `nativeBackgroundColor`, while leaving
+    /// `selectedTextForegroundColor` at `.black`). When the scheme's own
+    /// selection lacks >= 3.0x contrast against its background, substitute a
+    /// high-contrast selection fill and matching foreground.
+    nonisolated static func selectionColors(for scheme: TerminalScheme) -> (background: UIColor, foreground: UIColor) {
+        let candidates: [UInt32] = scheme.isDark ? [0x58a6ff, 0x79c0ff, 0xa5d6ff] : [0x1d6fe2, 0x0a53be, 0x003a8c]
+        let bgHex: UInt32
+        if contrastRatio(scheme.selection, scheme.background) >= 3.0 {
+            bgHex = scheme.selection
+        } else {
+            bgHex = candidates.first { contrastRatio($0, scheme.background) >= 3.0 } ?? candidates.last!
+        }
+        let lightFg: UInt32 = 0xffffff
+        let darkFg: UInt32 = 0x0d1117
+        let fgHex = contrastRatio(lightFg, bgHex) >= contrastRatio(darkFg, bgHex) ? lightFg : darkFg
+        return (UIColor(hex: bgHex), UIColor(hex: fgHex))
+    }
+
+    nonisolated static func contrastRatio(_ a: UInt32, _ b: UInt32) -> Double {
+        let la = relativeLuminance(a)
+        let lb = relativeLuminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    private nonisolated static func relativeLuminance(_ hex: UInt32) -> Double {
+        func linear(_ byte: UInt32) -> Double {
+            let v = Double(byte) / 255.0
+            return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear((hex >> 16) & 0xff)
+            + 0.7152 * linear((hex >> 8) & 0xff)
+            + 0.0722 * linear(hex & 0xff)
     }
 
     override func layoutSubviews() {

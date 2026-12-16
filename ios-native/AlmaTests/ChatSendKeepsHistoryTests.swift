@@ -214,4 +214,56 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         }
         return Double(diff) / Double(max(total, 1))
     }
+
+    /// Regression test (Discord: hutao): iPad landscape centers the readable
+    /// message column symmetrically within the detail pane (after sidebar safe
+    /// area), matching the composer's `.readableColumn()`, and clamps transient
+    /// side insets that exceed container width.
+    func testIPadLandscapeSectionHorizontalInsetsCenterWithinDetailPane() {
+        // iPad Pro 13" landscape (1376pt) with 350pt sidebar overlay:
+        // usable detail pane = 1026pt, readable = 780pt -> 123pt on each side of column.
+        let open = ChatCollectionViewController.sectionHorizontalInsets(
+            totalWidth: 1376,
+            side: ChatView.SideInsets(leading: 350, trailing: 0)
+        )
+        XCTAssertEqual(open.leading, 473, accuracy: 0.5)
+        XCTAssertEqual(open.trailing, 123, accuracy: 0.5)
+        XCTAssertEqual(1376 - open.leading - open.trailing, Theme.Spacing.readable, accuracy: 0.5)
+
+        // Sidebar hidden (1376pt full width): 298pt on each side.
+        let hidden = ChatCollectionViewController.sectionHorizontalInsets(
+            totalWidth: 1376,
+            side: ChatView.SideInsets(leading: 0, trailing: 0)
+        )
+        XCTAssertEqual(hidden.leading, 298, accuracy: 0.5)
+        XCTAssertEqual(hidden.trailing, 298, accuracy: 0.5)
+
+        // Transient narrow width smaller than stale side inset never overflows.
+        let clamped = ChatCollectionViewController.sectionHorizontalInsets(
+            totalWidth: 300,
+            side: ChatView.SideInsets(leading: 350, trailing: 40)
+        )
+        XCTAssertEqual(clamped.leading, 300, accuracy: 0.5)
+        XCTAssertEqual(clamped.trailing, 0, accuracy: 0.5)
+    }
+
+    /// Regression test (Discord: Kano): PastingTextView's placeholder stays
+    /// vertically centered in the text view frame even when the host frame is
+    /// taller than one line of text (e.g. `.small` Dynamic Type in a 36pt/48pt capsule).
+    func testComposerPlaceholderIsVerticallyCentered() {
+        let tv = PastingTextView(frame: CGRect(x: 0, y: 0, width: 260, height: 36))
+        tv.placeholder.text = "按住 说话"
+        tv.text = ""
+        tv.updatePlaceholder()
+        tv.setNeedsLayout()
+        tv.layoutIfNeeded()
+        XCTAssertFalse(tv.placeholder.isHidden)
+        XCTAssertGreaterThan(tv.placeholder.frame.height, 0)
+        XCTAssertEqual(
+            tv.placeholder.frame.midY,
+            tv.bounds.midY,
+            accuracy: 1.0,
+            "placeholder midY (\(tv.placeholder.frame.midY)) must match text view midY (\(tv.bounds.midY))"
+        )
+    }
 }

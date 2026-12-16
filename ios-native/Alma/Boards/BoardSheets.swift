@@ -48,6 +48,212 @@ private struct BoardAgentPicker: View {
     }
 }
 
+/// The model a board or card starts its agent on (`--model`): empty uses the
+/// board's model (on a card running the board's agent) or the agent's own
+/// default. Prefetches `GET /api/herdr/models?agent=` so the row resolves
+/// labels and the picker opens immediately.
+private struct BoardModelField: View {
+    @AppEnvironment private var app
+    let agent: String
+    let inheritedModel: String?
+    let inheritTitle: String
+    @Binding var model: String
+
+    private var catalog: AgentLaunch? { app.boards.models[agent] }
+
+    var body: some View {
+        NavigationLink {
+            BoardModelPicker(agent: agent, inheritedModel: inheritedModel, inheritTitle: inheritTitle, selection: $model)
+        } label: {
+            LabeledContent("Model") {
+                Text(BoardModelRules.displayName(model: model, inheritedModel: inheritedModel, inheritLabel: inheritTitle, catalog: catalog))
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .task(id: agent) {
+            await app.boards.loadModels(agent: agent, api: app.boardsAPI)
+        }
+    }
+}
+
+/// Searchable list of models returned by `GET /api/herdr/models?agent=`, plus
+/// a default option and custom model ID entry (for unlisted models or hosts
+/// without a model catalog).
+private struct BoardModelPicker: View {
+    @AppEnvironment private var app
+    let agent: String
+    let inheritedModel: String?
+    let inheritTitle: String
+    @Binding var selection: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var loading = false
+    @State private var query = ""
+    @State private var typing = false
+    @State private var typed = ""
+
+    private var catalog: AgentLaunch? { app.boards.models[agent] }
+    private var long: Bool {
+        guard let catalog else { return false }
+        return catalog.models.count > 12 || catalog.sections.count > 1
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .onAppear {
+                    if long, let picked = Optional(selection).trimmedNonEmpty {
+                        let target = catalog?.listed(picked)?.id ?? picked
+                        proxy.scrollTo(target, anchor: .center)
+                    }
+                }
+        }
+        .navigationTitle("Model")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: agent) {
+            guard app.boards.models[agent] == nil else { return }
+            loading = true
+            defer { loading = false }
+            await app.boards.loadModels(agent: agent, api: app.boardsAPI)
+        }
+        .alert("Custom model", isPresented: $typing) {
+            TextField("Model ID", text: $typed)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Use") {
+                let id = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard BoardModelRules.validModel(id) else { return }
+                choose(id)
+            }
+            .disabled(!BoardModelRules.validModel(typed))
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private var list: some View {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let sections = (catalog?.sections ?? []).compactMap { s -> (group: String?, models: [AgentLaunchModel])? in
+            let ms = s.models.filter { AgentLaunch.matches($0, q) }
+            return ms.isEmpty ? nil : (s.group, ms)
+        }
+        let picked = Optional(selection).trimmedNonEmpty
+        let pickedListed = picked.flatMap { catalog?.listed($0)?.id }
+        let typedID = q.isEmpty || catalog?.model(q) != nil || !BoardModelRules.validModel(q) ? nil : q
+        let rows = List {
+            if q.isEmpty {
+                Section {
+                    row(BoardModelRules.defaultRowLabel(inheritedModel: inheritedModel, inheritLabel: inheritTitle, catalog: catalog),
+                        id: nil, description: nil, checked: picked == nil) {
+                        choose("")
+                    }
+                    if let m = picked, pickedListed == nil {
+                        let name = HerdrAgentSettings.displayName(m)
+                        row(name, id: name == m ? nil : m, description: nil, checked: true, mono: name == m) {
+                            dismiss()
+                        }
+                        .id(m)
+                    }
+                }
+            }
+            if loading && (catalog?.models.isEmpty ?? true) {
+                Section {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            ForEach(sections, id: \.group) { s in
+                Section {
+                    ForEach(s.models) { m in
+                        row(m.name,
+                            id: m.label == nil || m.label == m.id ? nil : m.id,
+                            description: m.description,
+                            checked: m.id == pickedListed || m.id == picked) {
+                            choose(m.id)
+                        }
+                        .id(m.id)
+                    }
+                } header: {
+                    if let g = s.group {
+                        Text(g)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .textCase(nil)
+                    }
+                }
+            }
+            if let typedID {
+                Section {
+                    row("\(String(localized: "Use")) “\(typedID)”", id: nil, description: nil, checked: false) {
+                        choose(typedID)
+                    }
+                }
+            } else if !long {
+                Section {
+                    row(String(localized: "Custom model…"), id: nil, description: nil, checked: false) {
+                        typed = pickedListed == nil ? (picked ?? "") : ""
+                        typing = true
+                    }
+                }
+            }
+            if !q.isEmpty && sections.isEmpty && typedID == nil {
+                Section {
+                    Text("No results")
+                        .foregroundStyle(Theme.Text.secondary)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        if long {
+            rows.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
+        } else {
+            rows
+        }
+    }
+
+    private func choose(_ value: String) {
+        Haptics.selection()
+        selection = value
+        dismiss()
+    }
+
+    private func row(_ name: String, id: String?, description: String?, checked: Bool, mono: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .font(mono ? .body.monospaced() : .body)
+                        .foregroundStyle(Theme.Text.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let id {
+                        Text(id)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if let description {
+                        Text(description)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 8)
+                if checked {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(Theme.Text.primary)
+    }
+}
+
 // MARK: - New card
 
 struct BoardCardSheet: View {
@@ -61,6 +267,7 @@ struct BoardCardSheet: View {
     @State private var workspace = ""
     @State private var folder = ""
     @State private var agent = ""
+    @State private var model = ""
     @State private var advanced = false
     @State private var saving = false
     @State private var error: String?
@@ -79,7 +286,15 @@ struct BoardCardSheet: View {
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
                         BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
-                        BoardAgentPicker(agent: $agent, inherit: "Board’s")
+                        BoardAgentPicker(agent: agentBinding, inherit: "Board’s")
+                        BoardModelField(
+                            agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
+                            inheritedModel: BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                            inheritTitle: BoardModelRules.inheritsBoard(cardAgent: agent, boardAgent: board.agent)
+                                ? String(localized: "Board’s")
+                                : String(localized: "Default"),
+                            model: $model
+                        )
                     }
                 }
                 if let error {
@@ -106,6 +321,18 @@ struct BoardCardSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private var agentBinding: Binding<String> {
+        Binding(
+            get: { agent },
+            set: { next in
+                let was = BoardModelRules.effectiveAgent(card: agent, board: board.agent)
+                let now = BoardModelRules.effectiveAgent(card: next, board: board.agent)
+                agent = next
+                if was != now { model = "" }
+            }
+        )
+    }
+
     private func add() {
         var fields: [String: JSONValue] = ["title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines))]
         let body = detail.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -116,6 +343,7 @@ struct BoardCardSheet: View {
             fields["cwd"] = .string(f)
         }
         if !agent.isEmpty { fields["agent"] = .string(agent) }
+        if let m = Optional(model).trimmedNonEmpty { fields["model"] = .string(m) }
         saving = true
         error = nil
         Task {
@@ -149,6 +377,7 @@ struct BoardCardDetail: View {
     @State private var workspace = ""
     @State private var folder = ""
     @State private var agent = ""
+    @State private var model = ""
     @State private var loaded = false
     @State private var editingDetail = false
     @State private var advanced = false
@@ -257,10 +486,19 @@ struct BoardCardDetail: View {
             }
             actions(card)
             if card.column == .todo {
+                let board = app.boards.board
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
                         BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
-                        BoardAgentPicker(agent: $agent, inherit: "Board’s")
+                        BoardAgentPicker(agent: agentBinding(boardAgent: board?.agent), inherit: "Board’s")
+                        BoardModelField(
+                            agent: BoardModelRules.effectiveAgent(card: agent, board: board?.agent),
+                            inheritedModel: BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                            inheritTitle: BoardModelRules.inheritsBoard(cardAgent: agent, boardAgent: board?.agent)
+                                ? String(localized: "Board’s")
+                                : String(localized: "Default"),
+                            model: $model
+                        )
                     }
                 }
             }
@@ -322,6 +560,19 @@ struct BoardCardDetail: View {
         workspace = card.workspace ?? ""
         folder = card.cwd ?? ""
         agent = card.agent ?? ""
+        model = card.model ?? ""
+    }
+
+    private func agentBinding(boardAgent: String?) -> Binding<String> {
+        Binding(
+            get: { agent },
+            set: { next in
+                let was = BoardModelRules.effectiveAgent(card: agent, board: boardAgent)
+                let now = BoardModelRules.effectiveAgent(card: next, board: boardAgent)
+                agent = next
+                if was != now { model = "" }
+            }
+        )
     }
 
     /// The fields edited here, as a PATCH; nil when nothing changed.
@@ -335,6 +586,8 @@ struct BoardCardDetail: View {
             let cwd = workspace.isEmpty ? (Optional(folder).trimmedNonEmpty ?? "") : ""
             if cwd != (card.cwd ?? "") { f["cwd"] = .string(cwd) }
             if agent != (card.agent ?? "") { f["agent"] = .string(agent) }
+            let m = Optional(model).trimmedNonEmpty ?? ""
+            if m != (card.model ?? "") { f["model"] = .string(m) }
         }
         return f.isEmpty ? nil : .object(f)
     }
@@ -439,6 +692,7 @@ struct BoardSettingsSheet: View {
     @State private var workspace = ""
     @State private var folder = ""
     @State private var agent = ""
+    @State private var model = ""
     /// Auto-run is a switch: on means `parallel` > 0. New boards start on,
     /// as the Mac makes them.
     @State private var autoRun = true
@@ -471,7 +725,8 @@ struct BoardSettingsSheet: View {
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
-                        BoardAgentPicker(agent: $agent, inherit: "Default")
+                        BoardAgentPicker(agent: agentBinding, inherit: "Default")
+                        BoardModelField(agent: agent, inheritedModel: nil, inheritTitle: String(localized: "Default"), model: $model)
                         Toggle("Auto-run To do", isOn: $autoRun)
                             .toggleStyle(.almaSwitch)
                         if autoRun {
@@ -549,6 +804,7 @@ struct BoardSettingsSheet: View {
                 workspace = board.workspace ?? ""
                 folder = board.cwd ?? ""
                 agent = board.agent ?? ""
+                model = board.model ?? ""
                 autoRun = board.parallel > 0
                 if board.parallel > 0 { parallel = board.parallel }
                 follow = board.follow
@@ -560,6 +816,17 @@ struct BoardSettingsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var agentBinding: Binding<String> {
+        Binding(
+            get: { agent },
+            set: { next in
+                let changed = next != agent
+                agent = next
+                if changed { model = "" }
+            }
+        )
     }
 
     /// A board keeps itself in a project only when it has a place to find one.
@@ -578,16 +845,19 @@ struct BoardSettingsSheet: View {
             "follow": .bool(follow),
         ]
         let cwd = workspace.isEmpty ? (Optional(folder).trimmedNonEmpty ?? "") : ""
+        let m = Optional(model).trimmedNonEmpty ?? ""
         if board == nil {
             if !workspace.isEmpty { f["workspace"] = .string(workspace) }
             if !cwd.isEmpty { f["cwd"] = .string(cwd) }
             if !agent.isEmpty { f["agent"] = .string(agent) }
+            if !m.isEmpty { f["model"] = .string(m) }
             if project && hasPlace { f["project"] = .bool(true) }
         } else {
             // "" clears.
             f["workspace"] = .string(workspace)
             f["cwd"] = .string(cwd)
             f["agent"] = .string(agent)
+            f["model"] = .string(m)
             if let board, project != (board.projectDir != nil), hasPlace || !project {
                 f["project"] = .bool(project)
             }
