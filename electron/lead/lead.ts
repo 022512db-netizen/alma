@@ -35,7 +35,7 @@ import {
     type LeadOpen,
     type ParsedRef,
 } from './core';
-import { installLeadHooks, leadHookRefusal, leadModeNote, syncPaneMarkers } from './hook';
+import { installLeadHooks, leadHookRefusal, leadModeNote, repairLeadHooks, syncPaneMarkers, type HookEnv } from './hook';
 
 export class LeadError extends Error {
     constructor(
@@ -204,6 +204,8 @@ export interface LeadServiceOptions {
     hookDir?: string;
     /** The home whose Claude Code and Codex get the hook (default: the user's); null = do not install. */
     hookHome?: string | null;
+    /** Optional runtime environment override for hook resolution (used by tests). */
+    hookEnv?: HookEnv;
 }
 
 export class LeadService {
@@ -211,6 +213,7 @@ export class LeadService {
     /** Lead mode notes waiting for a herdr chat to be idle (ref → text). */
     private pendingNotes = new Map<string, string>();
     private hooksInstalled = false;
+    private hooksRepaired = false;
     private markersSynced = false;
     private syncedMarkerUrl = '';
     private syncedMarkers = new Map<string, string>();
@@ -513,9 +516,15 @@ export class LeadService {
             if (same) return;
         }
         try {
-            if (want.size && !this.hooksInstalled && this.options.hookHome !== null) {
-                installLeadHooks(this.hookDir, this.options.hookHome ?? undefined);
-                this.hooksInstalled = true;
+            if (this.options.hookHome !== null) {
+                if (want.size && !this.hooksInstalled) {
+                    installLeadHooks(this.hookDir, this.options.hookHome ?? undefined, this.options.hookEnv);
+                    this.hooksInstalled = true;
+                    this.hooksRepaired = true;
+                } else if (!want.size && !this.hooksRepaired) {
+                    repairLeadHooks(this.hookDir, this.options.hookHome ?? undefined, this.options.hookEnv);
+                    this.hooksRepaired = true;
+                }
             }
             syncPaneMarkers(this.hookDir, want);
             this.markersSynced = true;
@@ -1447,7 +1456,7 @@ export class LeadService {
                 if (c.id !== computer && c.id !== reqComp && c.state !== 'ready' && c.state !== 'online' && c.state !== '') return null;
                 const timeoutMs = c.id === computer || c.id === reqComp ? REMOTE_AGENTS_TIMEOUT_MS : REMOTE_AGENTS_OTHER_TIMEOUT_MS;
                 return this.fetchRemoteAgents(c.id, timeoutMs);
-            }),
+            })
         );
         let defaultAgent: LeadAgent = 'alma';
         try {

@@ -139,9 +139,10 @@ a note plus a gate (`electron/lead/hook.ts`):
   it is idle: lead mode on (start threads with `alma lead spawn`, follow
   up, report; do not edit files or run programs) or off. A switch and its
   undo before the chat heard either send nothing.
-- **Gate.** `<userData>/leads/lead-gate.sh` is registered once as a
-  PreToolUse hook (`matcher: "*"`) in `~/.claude/settings.json` and
-  `~/.codex/hooks.json`, when those agents are set up. It is inert in every
+- **Gate.** `<userData>/leads/lead-gate.sh` (`<userData>/leads/lead-gate.ps1`
+  via PowerShell on Windows) is registered once as a PreToolUse hook
+  (`matcher: "*"`) in `~/.claude/settings.json` and `~/.codex/hooks.json`,
+  when those agents are set up. It is inert in every
   chat but those in lead mode: it finds the chat's pane (`HERDR_PANE_ID`,
   or `hc:$HC_TERMINAL_ID`), looks for `<userData>/leads/panes/<pane>` (the
   pane id with bytes outside `[A-Za-z0-9._-]` as `_`, holding this Alma's

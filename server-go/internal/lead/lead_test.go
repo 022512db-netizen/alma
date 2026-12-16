@@ -770,7 +770,7 @@ func TestReadAndTargets(t *testing.T) {
 		"agents.8.id": "agy", "agents.8.label": "Antigravity",
 		"agents.9.id": "grok", "agents.9.label": "Grok Build",
 		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
-		"computers.0.label": "mac1",
+		"computers.0.label":       "mac1",
 		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,
 		"computers.0.agents.1.id": "codex", "computers.0.agents.1.installed": false,
 		"computers.0.agents.3.id": "omp", "computers.0.agents.3.installed": true,
@@ -1082,6 +1082,360 @@ func TestGateScriptRuns(t *testing.T) {
 	// Alma gone: the chat is not stuck.
 	if code, _ := run([]string{"HC_TERMINAL_ID=t7"}, `{"tool_name":"Edit"}`); code != 0 {
 		t.Fatalf("Alma gone: %d", code)
+	}
+}
+
+func TestWindowsHookInstallPowerShellOnPath(t *testing.T) {
+	root := t.TempDir()
+	hookDir := filepath.Join(root, "小布 O'Brien", "leads")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	psExe := `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	he := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"Path": `C:\Tools;"C:\Windows\System32\WindowsPowerShell\v1.0"`},
+		exists: func(p string) bool { return p == psExe },
+	}
+
+	inst, err := installHooks(hookDir, home, he)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantScript := filepath.Join(hookDir, WindowsGateScriptName)
+	if inst.Script != wantScript || !inst.Claude || !inst.Codex {
+		t.Fatalf("install result %+v, want script=%q claude=true codex=true", inst, wantScript)
+	}
+	bodyBytes, err := os.ReadFile(wantScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(bodyBytes)
+	if body != gateScriptWindows() {
+		t.Fatal("written script differs from gateScriptWindows()")
+	}
+	for i, b := range bodyBytes {
+		if b >= 0x80 {
+			t.Fatalf("non-ASCII byte 0x%02x at offset %d in lead-gate.ps1", b, i)
+		}
+	}
+	if regexp.MustCompile(`(?i)\$input\b`).MatchString(body) {
+		t.Fatal("lead-gate.ps1 must never reference PowerShell $input")
+	}
+	if !strings.Contains(body, "$PSScriptRoot") {
+		t.Fatal("lead-gate.ps1 must use $PSScriptRoot")
+	}
+
+	slashScript := strings.ReplaceAll(wantScript, `\`, `/`)
+	claude := readJSON(t, filepath.Join(home, ".claude", "settings.json"))
+	codex := readJSON(t, filepath.Join(home, ".codex", "hooks.json"))
+	wantClaude := `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "` + slashScript + `" claude`
+	wantCodex := `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "` + slashScript + `" codex`
+	if got := str(at(claude, "hooks.PreToolUse.0.hooks.0.command")); got != wantClaude {
+		t.Fatalf("claude hook = %q, want %q", got, wantClaude)
+	}
+	if got := str(at(codex, "hooks.PreToolUse.0.hooks.0.command")); got != wantCodex {
+		t.Fatalf("codex hook = %q, want %q", got, wantCodex)
+	}
+}
+
+func TestWindowsHookUpgradeInstallAndStartupRepair(t *testing.T) {
+	root := t.TempDir()
+	psExe := `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	he := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Windows\System32\WindowsPowerShell\v1.0`},
+		exists: func(p string) bool { return p == psExe },
+	}
+	otherPre := `{"matcher":"*","hooks":[{"type":"command","command":"other-pre-hook"}]}`
+	otherStop := `{"matcher":"*","hooks":[{"type":"command","command":"other-stop-hook"}]}`
+	staleClaude := `{"matcher":"*","hooks":[{"type":"command","command":"sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' claude","timeout":15}]}`
+	staleCodex := `{"matcher":"*","hooks":[{"type":"command","command":"sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' codex","timeout":15}]}`
+
+	// 1. Direct installHooks upgrade.
+	home1 := filepath.Join(root, "home1")
+	hookDir1 := filepath.Join(root, "hooks1")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home1, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home1, ".claude", "settings.json"), []byte(`{"model":"opus","hooks":{"PreToolUse":[`+otherPre+`,`+staleClaude+`],"Stop":[`+otherStop+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home1, ".codex", "hooks.json"), []byte(`{"hooks":{"PreToolUse":[`+otherPre+`,`+staleCodex+`],"Stop":[`+otherStop+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	inst1, err := installHooks(hookDir1, home1, he)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slash1 := strings.ReplaceAll(filepath.Join(hookDir1, WindowsGateScriptName), `\`, `/`)
+	if !inst1.Claude || !inst1.Codex {
+		t.Fatalf("unexpected install result %+v", inst1)
+	}
+	claude1 := readJSON(t, filepath.Join(home1, ".claude", "settings.json"))
+	if claude1.Val("model") != "opus" || js(at(claude1, "hooks.Stop")) != `[`+otherStop+`]` || len(at(claude1, "hooks.PreToolUse").([]any)) != 2 {
+		t.Fatalf("claude1 settings %s", js(claude1))
+	}
+	if js(at(claude1, "hooks.PreToolUse.0")) != otherPre {
+		t.Fatalf("claude1 lost other PreToolUse: %s", js(claude1))
+	}
+	if got, want := str(at(claude1, "hooks.PreToolUse.1.hooks.0.command")), `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slash1+`" claude`; got != want {
+		t.Fatalf("claude1 cmd = %q, want %q", got, want)
+	}
+	codex1 := readJSON(t, filepath.Join(home1, ".codex", "hooks.json"))
+	if js(at(codex1, "hooks.Stop")) != `[`+otherStop+`]` || len(at(codex1, "hooks.PreToolUse").([]any)) != 2 {
+		t.Fatalf("codex1 hooks %s", js(codex1))
+	}
+	if got, want := str(at(codex1, "hooks.PreToolUse.1.hooks.0.command")), `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slash1+`" codex`; got != want {
+		t.Fatalf("codex1 cmd = %q, want %q", got, want)
+	}
+
+	// 2. Startup repair via Service.Start() when NO leads are active.
+	home2 := filepath.Join(root, "home2")
+	hookDir2 := filepath.Join(root, "hooks2")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home2, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home2, ".claude", "settings.json"), []byte(`{"model":"sonnet","hooks":{"PreToolUse":[`+otherPre+`,`+staleClaude+`],"Stop":[`+otherStop+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home2, ".codex", "hooks.json"), []byte(`{"hooks":{"PreToolUse":[`+staleCodex+`],"Stop":[`+otherStop+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(Options{
+		File:     filepath.Join(root, "leads2.json"),
+		Host:     newFake(),
+		Tick:     time.Hour,
+		APIURL:   func() string { return "http://127.0.0.1:23001" },
+		HookDir:  hookDir2,
+		HookHome: home2,
+		hookEnv:  he,
+		Sleep:    noSleep,
+	})
+	svc.Start()
+	svc.Stop()
+
+	slash2 := strings.ReplaceAll(filepath.Join(hookDir2, WindowsGateScriptName), `\`, `/`)
+	if _, err := os.Stat(filepath.Join(hookDir2, WindowsGateScriptName)); err != nil {
+		t.Fatalf("expected repaired lead-gate.ps1: %v", err)
+	}
+	claude2 := readJSON(t, filepath.Join(home2, ".claude", "settings.json"))
+	if claude2.Val("model") != "sonnet" || js(at(claude2, "hooks.Stop")) != `[`+otherStop+`]` || len(at(claude2, "hooks.PreToolUse").([]any)) != 2 {
+		t.Fatalf("claude2 settings %s", js(claude2))
+	}
+	if got, want := str(at(claude2, "hooks.PreToolUse.1.hooks.0.command")), `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slash2+`" claude`; got != want {
+		t.Fatalf("claude2 cmd = %q, want %q", got, want)
+	}
+	codex2 := readJSON(t, filepath.Join(home2, ".codex", "hooks.json"))
+	if js(at(codex2, "hooks.Stop")) != `[`+otherStop+`]` || len(at(codex2, "hooks.PreToolUse").([]any)) != 1 {
+		t.Fatalf("codex2 hooks %s", js(codex2))
+	}
+	if got, want := str(at(codex2, "hooks.PreToolUse.0.hooks.0.command")), `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slash2+`" codex`; got != want {
+		t.Fatalf("codex2 cmd = %q, want %q", got, want)
+	}
+}
+
+func TestStartupRepairNoOpWithoutAlmaHook(t *testing.T) {
+	root := t.TempDir()
+	hookDir := filepath.Join(root, "hooks")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claudeFile := filepath.Join(home, ".claude", "settings.json")
+	origBody := `{"model":"x","hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"user-hook"}]}]}}`
+	if err := os.WriteFile(claudeFile, []byte(origBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	origTime := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(claudeFile, origTime, origTime); err != nil {
+		t.Fatal(err)
+	}
+	he := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Windows\System32\WindowsPowerShell\v1.0`},
+		exists: func(p string) bool { return p == `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` },
+	}
+
+	inst, err := repairHooks(hookDir, home, he)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst != (HookInstall{}) {
+		t.Fatalf("expected empty HookInstall, got %+v", inst)
+	}
+	if _, err := os.Stat(hookDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("hookDir should not be created: err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "hooks.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("codex hooks.json should not be created: err=%v", err)
+	}
+	if st, err := os.Stat(claudeFile); err != nil || !st.ModTime().Equal(origTime) {
+		t.Fatalf("claude settings modified: err=%v mod=%v want=%v", err, st.ModTime(), origTime)
+	}
+
+	svc := New(Options{
+		File:     filepath.Join(root, "leads.json"),
+		Host:     newFake(),
+		Tick:     time.Hour,
+		APIURL:   func() string { return "http://127.0.0.1:23001" },
+		HookDir:  hookDir,
+		HookHome: home,
+		hookEnv:  he,
+		Sleep:    noSleep,
+	})
+	svc.Start()
+	svc.Stop()
+	if _, err := os.Stat(hookDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Service.Start should not create hookDir without active leads/hooks: err=%v", err)
+	}
+	if st, err := os.Stat(claudeFile); err != nil || !st.ModTime().Equal(origTime) {
+		t.Fatalf("Service.Start modified claude settings: err=%v mod=%v want=%v", err, st.ModTime(), origTime)
+	}
+}
+
+func TestWindowsNoPowerShellSkipsAndCleansStaleHook(t *testing.T) {
+	root := t.TempDir()
+	hookDir := filepath.Join(root, "hooks")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	otherPre := `{"matcher":"*","hooks":[{"type":"command","command":"other-hook"}]}`
+	staleClaude := `{"matcher":"*","hooks":[{"type":"command","command":"sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' claude","timeout":15}]}`
+	staleCodex := `{"matcher":"*","hooks":[{"type":"command","command":"sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' codex","timeout":15}]}`
+	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"model":"x","hooks":{"PreToolUse":[`+otherPre+`,`+staleClaude+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".codex", "hooks.json"), []byte(`{"hooks":{"PreToolUse":[`+staleCodex+`]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	noPs := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Tools`, "SystemRoot": `C:\Windows`},
+		exists: func(string) bool { return false },
+	}
+	inst, err := installHooks(hookDir, home, noPs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inst != (HookInstall{}) {
+		t.Fatalf("expected empty HookInstall, got %+v", inst)
+	}
+	if _, err := os.Stat(filepath.Join(hookDir, WindowsGateScriptName)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("lead-gate.ps1 should not exist: err=%v", err)
+	}
+	claude := readJSON(t, filepath.Join(home, ".claude", "settings.json"))
+	if js(claude) != `{"model":"x","hooks":{"PreToolUse":[`+otherPre+`]}}` {
+		t.Fatalf("claude settings after cleanup = %s", js(claude))
+	}
+	codex := readJSON(t, filepath.Join(home, ".codex", "hooks.json"))
+	if js(codex) != `{}` {
+		t.Fatalf("codex hooks after cleanup = %s", js(codex))
+	}
+}
+
+func TestWindowsPowerShellFallbacks(t *testing.T) {
+	root := t.TempDir()
+	hookDir := filepath.Join(root, "hooks")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slashScript := strings.ReplaceAll(filepath.Join(hookDir, WindowsGateScriptName), `\`, `/`)
+
+	// 1. pwsh.exe on PATH.
+	pwshEnv := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Program Files\PowerShell\7`},
+		exists: func(p string) bool { return p == `C:\Program Files\PowerShell\7\pwsh.exe` },
+	}
+	if _, err := installHooks(hookDir, home, pwshEnv); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".claude", "settings.json")), "hooks.PreToolUse.0.hooks.0.command")), `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" claude`; got != want {
+		t.Fatalf("pwsh claude = %q, want %q", got, want)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".codex", "hooks.json")), "hooks.PreToolUse.0.hooks.0.command")), `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" codex`; got != want {
+		t.Fatalf("pwsh codex = %q, want %q", got, want)
+	}
+
+	// 2. SystemRoot fallback (unquoted standard path).
+	sysExe := `D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	sysEnv := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Empty`, "SystemRoot": `D:\Windows`},
+		exists: func(p string) bool { return p == sysExe },
+	}
+	if _, err := installHooks(hookDir, home, sysEnv); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".claude", "settings.json")), "hooks.PreToolUse.0.hooks.0.command")), `D:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" claude`; got != want {
+		t.Fatalf("sysroot claude = %q, want %q", got, want)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".codex", "hooks.json")), "hooks.PreToolUse.0.hooks.0.command")), `D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" codex`; got != want {
+		t.Fatalf("sysroot codex = %q, want %q", got, want)
+	}
+
+	// 3. SystemRoot fallback with space in path.
+	spacedExe := `C:\Win Dir\System32\WindowsPowerShell\v1.0\powershell.exe`
+	spacedEnv := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": "", "SystemRoot": `C:\Win Dir`},
+		exists: func(p string) bool { return p == spacedExe },
+	}
+	if _, err := installHooks(hookDir, home, spacedEnv); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".claude", "settings.json")), "hooks.PreToolUse.0.hooks.0.command")), `"C:/Win Dir/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" claude`; got != want {
+		t.Fatalf("spaced sysroot claude = %q, want %q", got, want)
+	}
+	if got, want := str(at(readJSON(t, filepath.Join(home, ".codex", "hooks.json")), "hooks.PreToolUse.0.hooks.0.command")), `& 'C:\Win Dir\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -ExecutionPolicy Bypass -File "`+slashScript+`" codex`; got != want {
+		t.Fatalf("spaced sysroot codex = %q, want %q", got, want)
+	}
+}
+
+func TestWindowsGatePathWithDollarQuotedPerAgent(t *testing.T) {
+	root := t.TempDir()
+	hookDir := filepath.Join(root, "user$1's")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{".claude", ".codex"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	he := &hookEnv{
+		goos:   "windows",
+		env:    map[string]string{"PATH": `C:\Windows\System32\WindowsPowerShell\v1.0`},
+		exists: func(p string) bool { return p == `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` },
+	}
+	if _, err := installHooks(hookDir, home, he); err != nil {
+		t.Fatal(err)
+	}
+	slashScript := strings.ReplaceAll(filepath.Join(hookDir, WindowsGateScriptName), `\`, `/`)
+	wantClaude := `powershell.exe -NoProfile -ExecutionPolicy Bypass -File '` + strings.ReplaceAll(slashScript, "'", `'\''`) + `' claude`
+	wantCodex := `powershell.exe -NoProfile -ExecutionPolicy Bypass -File '` + strings.ReplaceAll(slashScript, "'", "''") + `' codex`
+	if got := str(at(readJSON(t, filepath.Join(home, ".claude", "settings.json")), "hooks.PreToolUse.0.hooks.0.command")); got != wantClaude {
+		t.Fatalf("claude dollar path = %q, want %q", got, wantClaude)
+	}
+	if got := str(at(readJSON(t, filepath.Join(home, ".codex", "hooks.json")), "hooks.PreToolUse.0.hooks.0.command")); got != wantCodex {
+		t.Fatalf("codex dollar path = %q, want %q", got, wantCodex)
 	}
 }
 

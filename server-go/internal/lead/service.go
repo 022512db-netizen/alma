@@ -169,6 +169,7 @@ type Options struct {
 	// (default: the user's); NoHooks installs none.
 	HookHome string
 	NoHooks  bool
+	hookEnv  *hookEnv
 	// Home is this computer's home, for folders sent to another computer
 	// (default: the user's).
 	Home string
@@ -319,6 +320,7 @@ type Service struct {
 	// idle (ref → text).
 	pendingNotes    orderedStrings
 	hooksInstalled  bool
+	hooksRepaired   bool
 	markersSynced   bool
 	syncedMarkerURL string
 	syncedMarkers   map[string]string
@@ -958,16 +960,25 @@ func (s *Service) syncHerdrLeadMode() {
 	if s.markersSynced && s.syncedMarkerURL == url && maps.Equal(s.syncedMarkers, want) {
 		return
 	}
-	if len(want) > 0 && !s.hooksInstalled && !s.o.NoHooks {
+	if !s.o.NoHooks {
 		home := s.o.HookHome
 		if home == "" {
 			home, _ = os.UserHomeDir()
 		}
-		if _, err := installHooks(s.hookDir(), home); err != nil {
-			log.Printf("[lead] lead mode markers: %v", err)
-			return
+		if len(want) > 0 && !s.hooksInstalled {
+			if _, err := installHooks(s.hookDir(), home, s.o.hookEnv); err != nil {
+				log.Printf("[lead] lead mode markers: %v", err)
+				return
+			}
+			s.hooksInstalled = true
+			s.hooksRepaired = true
+		} else if len(want) == 0 && !s.hooksRepaired {
+			if _, err := repairHooks(s.hookDir(), home, s.o.hookEnv); err != nil {
+				log.Printf("[lead] lead mode markers: %v", err)
+				return
+			}
+			s.hooksRepaired = true
 		}
-		s.hooksInstalled = true
 	}
 	if err := syncPaneMarkers(s.hookDir(), want); err != nil {
 		log.Printf("[lead] lead mode markers: %v", err)

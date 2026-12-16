@@ -6,7 +6,17 @@ import { almaState, herdrState, leadBashRefusal, leadContext, parseRef, remoteCw
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
-import { gateScript, installLeadHooks, leadHookRefusal, paneMarkerName, syncPaneMarkers } from './hook';
+import {
+    WINDOWS_GATE_SCRIPT_NAME,
+    gateScript,
+    gateScriptWindows,
+    installLeadHooks,
+    leadHookRefusal,
+    paneMarkerName,
+    repairLeadHooks,
+    syncPaneMarkers,
+    type HookEnv,
+} from './hook';
 import { spawn, spawnSync } from 'child_process';
 import http from 'http';
 
@@ -694,6 +704,295 @@ describe('lead mode hook', () => {
             ).toBe(0);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('installs pure-ASCII PowerShell hook on Windows when powershell.exe is on Path', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-'));
+        try {
+            const hookDir = path.join(root, "小布 O'Brien", 'leads');
+            const home = path.join(root, 'home');
+            fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+
+            const psExe = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+            const hookEnv: HookEnv = {
+                platform: 'win32',
+                env: {
+                    Path: `C:\\Tools;"C:\\Windows\\System32\\WindowsPowerShell\\v1.0"`,
+                },
+                exists: p => p === psExe,
+            };
+
+            const inst = installLeadHooks(hookDir, home, hookEnv);
+            const expectedScript = path.join(hookDir, WINDOWS_GATE_SCRIPT_NAME);
+            expect(inst).toEqual({ script: expectedScript, claude: true, codex: true });
+
+            const body = fs.readFileSync(expectedScript, 'utf8');
+            expect(body).toBe(gateScriptWindows());
+            // Pure 7-bit ASCII, never uses PowerShell $input trap, locates panes via $PSScriptRoot.
+            expect([...body].every(ch => ch.charCodeAt(0) <= 0x7f)).toBe(true);
+            expect(/\$input\b/i.test(body)).toBe(false);
+            expect(body).toContain('$PSScriptRoot');
+
+            const slashScript = expectedScript.replace(/\\/g, '/');
+            const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+            const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+            expect(claude.hooks.PreToolUse[0].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" claude`);
+            expect(codex.hooks.PreToolUse[0].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" codex`);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('upgrades stale lead-gate.sh entries on Windows via install and LeadService.start() repair while preserving unrelated hooks', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-upgrade-'));
+        try {
+            const psExe = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+            const hookEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0' },
+                exists: p => p === psExe,
+            };
+            const otherPre = { matcher: '*', hooks: [{ type: 'command', command: 'other-pre-hook' }] };
+            const otherStop = { matcher: '*', hooks: [{ type: 'command', command: 'other-stop-hook' }] };
+            const staleClaude = {
+                matcher: '*',
+                hooks: [{ type: 'command', command: `sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' claude`, timeout: 15 }],
+            };
+            const staleCodex = {
+                matcher: '*',
+                hooks: [{ type: 'command', command: `sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' codex`, timeout: 15 }],
+            };
+
+            // 1. Direct installLeadHooks upgrade.
+            const home1 = path.join(root, 'home1');
+            const hookDir1 = path.join(root, 'hooks1');
+            fs.mkdirSync(path.join(home1, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home1, '.codex'), { recursive: true });
+            fs.writeFileSync(
+                path.join(home1, '.claude', 'settings.json'),
+                JSON.stringify({ model: 'opus', hooks: { PreToolUse: [otherPre, staleClaude], Stop: [otherStop] } })
+            );
+            fs.writeFileSync(path.join(home1, '.codex', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [otherPre, staleCodex], Stop: [otherStop] } }));
+
+            const inst1 = installLeadHooks(hookDir1, home1, hookEnv);
+            const slash1 = path.join(hookDir1, WINDOWS_GATE_SCRIPT_NAME).replace(/\\/g, '/');
+            expect(inst1).toEqual({ script: path.join(hookDir1, WINDOWS_GATE_SCRIPT_NAME), claude: true, codex: true });
+
+            const claude1 = JSON.parse(fs.readFileSync(path.join(home1, '.claude', 'settings.json'), 'utf8'));
+            expect(claude1.model).toBe('opus');
+            expect(claude1.hooks.Stop).toEqual([otherStop]);
+            expect(claude1.hooks.PreToolUse).toHaveLength(2);
+            expect(claude1.hooks.PreToolUse[0]).toEqual(otherPre);
+            expect(claude1.hooks.PreToolUse[1].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slash1}" claude`);
+
+            const codex1 = JSON.parse(fs.readFileSync(path.join(home1, '.codex', 'hooks.json'), 'utf8'));
+            expect(codex1.hooks.Stop).toEqual([otherStop]);
+            expect(codex1.hooks.PreToolUse).toHaveLength(2);
+            expect(codex1.hooks.PreToolUse[0]).toEqual(otherPre);
+            expect(codex1.hooks.PreToolUse[1].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slash1}" codex`);
+
+            // 2. Startup repair via LeadService.start() when NO leads are active.
+            const home2 = path.join(root, 'home2');
+            const hookDir2 = path.join(root, 'hooks2');
+            fs.mkdirSync(path.join(home2, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home2, '.codex'), { recursive: true });
+            fs.writeFileSync(
+                path.join(home2, '.claude', 'settings.json'),
+                JSON.stringify({ model: 'sonnet', hooks: { PreToolUse: [otherPre, staleClaude], Stop: [otherStop] } })
+            );
+            fs.writeFileSync(path.join(home2, '.codex', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [staleCodex], Stop: [otherStop] } }));
+
+            const f = fakeHost();
+            const svc = new LeadService({
+                file: path.join(root, 'leads2.json'),
+                host: f.host,
+                apiUrl: () => 'http://127.0.0.1:23001',
+                hookDir: hookDir2,
+                hookHome: home2,
+                hookEnv,
+            });
+            svc.start();
+            svc.stop();
+
+            const slash2 = path.join(hookDir2, WINDOWS_GATE_SCRIPT_NAME).replace(/\\/g, '/');
+            expect(fs.existsSync(path.join(hookDir2, WINDOWS_GATE_SCRIPT_NAME))).toBe(true);
+            const claude2 = JSON.parse(fs.readFileSync(path.join(home2, '.claude', 'settings.json'), 'utf8'));
+            expect(claude2.model).toBe('sonnet');
+            expect(claude2.hooks.Stop).toEqual([otherStop]);
+            expect(claude2.hooks.PreToolUse).toHaveLength(2);
+            expect(claude2.hooks.PreToolUse[0]).toEqual(otherPre);
+            expect(claude2.hooks.PreToolUse[1].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slash2}" claude`);
+            const codex2 = JSON.parse(fs.readFileSync(path.join(home2, '.codex', 'hooks.json'), 'utf8'));
+            expect(codex2.hooks.Stop).toEqual([otherStop]);
+            expect(codex2.hooks.PreToolUse).toHaveLength(1);
+            expect(codex2.hooks.PreToolUse[0].hooks[0].command).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slash2}" codex`);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('startup repair touches nothing when no Alma hook exists', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-repair-noop-'));
+        try {
+            const hookDir = path.join(root, 'hooks');
+            const home = path.join(root, 'home');
+            fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+            const claudeFile = path.join(home, '.claude', 'settings.json');
+            const origBody = JSON.stringify({ model: 'x', hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'user-hook' }] }] } });
+            fs.writeFileSync(claudeFile, origBody);
+            const origTime = new Date(1_700_000_000_000);
+            fs.utimesSync(claudeFile, origTime, origTime);
+
+            const hookEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0' },
+                exists: p => p === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+            };
+
+            expect(repairLeadHooks(hookDir, home, hookEnv)).toEqual({ script: '', claude: false, codex: false });
+            expect(fs.existsSync(hookDir)).toBe(false);
+            expect(fs.existsSync(path.join(home, '.codex', 'hooks.json'))).toBe(false);
+            expect(fs.readFileSync(claudeFile, 'utf8')).toBe(origBody);
+            expect(fs.statSync(claudeFile).mtimeMs).toBe(origTime.getTime());
+
+            const f = fakeHost();
+            const svc = new LeadService({
+                file: path.join(root, 'leads.json'),
+                host: f.host,
+                apiUrl: () => 'http://127.0.0.1:23001',
+                hookDir,
+                hookHome: home,
+                hookEnv,
+            });
+            svc.start();
+            svc.stop();
+            expect(fs.existsSync(hookDir)).toBe(false);
+            expect(fs.statSync(claudeFile).mtimeMs).toBe(origTime.getTime());
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('skips hook install and cleans up stale lead-gate.sh when no PowerShell is available on Windows', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-nops-'));
+        try {
+            const hookDir = path.join(root, 'hooks');
+            const home = path.join(root, 'home');
+            fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+            const otherPre = { matcher: '*', hooks: [{ type: 'command', command: 'other-hook' }] };
+            const staleClaude = {
+                matcher: '*',
+                hooks: [{ type: 'command', command: `sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' claude`, timeout: 15 }],
+            };
+            const staleCodex = {
+                matcher: '*',
+                hooks: [{ type: 'command', command: `sh 'C:\\Users\\u\\AppData\\Roaming\\alma\\leads\\lead-gate.sh' codex`, timeout: 15 }],
+            };
+            fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'x', hooks: { PreToolUse: [otherPre, staleClaude] } }));
+            fs.writeFileSync(path.join(home, '.codex', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [staleCodex] } }));
+
+            const noPsEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Tools', SystemRoot: 'C:\\Windows' },
+                exists: () => false,
+            };
+
+            const inst = installLeadHooks(hookDir, home, noPsEnv);
+            expect(inst).toEqual({ script: '', claude: false, codex: false });
+            expect(fs.existsSync(path.join(hookDir, WINDOWS_GATE_SCRIPT_NAME))).toBe(false);
+
+            const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+            expect(claude).toEqual({ model: 'x', hooks: { PreToolUse: [otherPre] } });
+            const codex = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8'));
+            expect(codex).toEqual({});
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('falls back to pwsh.exe on PATH and then SystemRoot powershell.exe on Windows', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-fallback-'));
+        try {
+            const hookDir = path.join(root, 'hooks');
+            const home = path.join(root, 'home');
+            fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+            const slashScript = path.join(hookDir, WINDOWS_GATE_SCRIPT_NAME).replace(/\\/g, '/');
+
+            // 1. pwsh.exe on PATH when powershell.exe is absent (or a directory).
+            const pwshEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Program Files\\PowerShell\\7' },
+                exists: p => p === 'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+            };
+            installLeadHooks(hookDir, home, pwshEnv);
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" claude`
+            );
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" codex`
+            );
+
+            // 2. SystemRoot fallback (unquoted standard path).
+            const sysRootExe = 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+            const sysRootEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Empty', SystemRoot: 'D:\\Windows' },
+                exists: p => p === sysRootExe,
+            };
+            installLeadHooks(hookDir, home, sysRootEnv);
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `D:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" claude`
+            );
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" codex`
+            );
+
+            // 3. SystemRoot fallback with space in path: quoted per agent.
+            const spacedExe = 'C:\\Win Dir\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+            const spacedEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: '', SystemRoot: 'C:\\Win Dir' },
+                exists: p => p === spacedExe,
+            };
+            installLeadHooks(hookDir, home, spacedEnv);
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `"C:/Win Dir/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" claude`
+            );
+            expect(JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command).toBe(
+                `& 'C:\\Win Dir\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' -NoProfile -ExecutionPolicy Bypass -File "${slashScript}" codex`
+            );
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('quotes Windows gate script paths containing $ safely per agent', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-win-dollar-'));
+        try {
+            const hookDir = path.join(root, "user$1's");
+            const home = path.join(root, 'home');
+            fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+            fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+
+            const hookEnv: HookEnv = {
+                platform: 'win32',
+                env: { PATH: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0' },
+                exists: p => p === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+            };
+            installLeadHooks(hookDir, home, hookEnv);
+
+            const slashScript = path.join(hookDir, WINDOWS_GATE_SCRIPT_NAME).replace(/\\/g, '/');
+            const claudeCmd = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
+            const codexCmd = JSON.parse(fs.readFileSync(path.join(home, '.codex', 'hooks.json'), 'utf8')).hooks.PreToolUse[0].hooks[0].command;
+            expect(claudeCmd).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${slashScript.replace(/'/g, `'\\''`)}' claude`);
+            expect(codexCmd).toBe(`powershell.exe -NoProfile -ExecutionPolicy Bypass -File '${slashScript.replace(/'/g, "''")}' codex`);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
         }
     });
 
