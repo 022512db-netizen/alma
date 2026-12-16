@@ -46,7 +46,23 @@ export function externalizeToolImageBase64(message: UIMessage, persist: (base64:
     return changed ? { ...message, parts: nextParts as typeof parts } : message;
 }
 
-export async function rehydrateCachedToolImages(messages: UIMessage[], readBase64: (cacheFile: string) => Promise<string | undefined>): Promise<UIMessage[]> {
+function getToolPartName(part: unknown): string | undefined {
+    if (!part || typeof part !== 'object') return undefined;
+    const candidate = part as { type?: unknown; toolName?: unknown };
+    if (typeof candidate.type === 'string' && candidate.type.startsWith('tool-')) {
+        return candidate.type.slice('tool-'.length);
+    }
+    if (candidate.type === 'dynamic-tool' && typeof candidate.toolName === 'string') {
+        return candidate.toolName;
+    }
+    return undefined;
+}
+
+export async function rehydrateCachedToolImages(
+    messages: UIMessage[],
+    readBase64: (cacheFile: string) => Promise<string | undefined>,
+    shouldRehydrate?: (toolName: string) => boolean
+): Promise<UIMessage[]> {
     const result: UIMessage[] = [];
     for (const message of messages) {
         const parts = message.parts;
@@ -61,6 +77,13 @@ export async function rehydrateCachedToolImages(messages: UIMessage[], readBase6
             if (!output || typeof output.image_cache_file !== 'string' || typeof output.image_base64 === 'string') {
                 nextParts.push(part);
                 continue;
+            }
+            if (shouldRehydrate) {
+                const toolName = getToolPartName(part);
+                if (!toolName || !shouldRehydrate(toolName)) {
+                    nextParts.push(part);
+                    continue;
+                }
             }
             const base64 = await readBase64(output.image_cache_file);
             if (!base64) {

@@ -79,4 +79,53 @@ describe('slimMessageImagesForRenderer', () => {
         expect((rehydrated.parts[0] as any).output.image_cache_file).toBeUndefined();
         expect((externalized.parts[0] as any).output.image_base64).toBeUndefined();
     });
+
+    it('skips rehydration for tool parts excluded by shouldRehydrate', async () => {
+        const message = {
+            id: 'assistant-2',
+            role: 'assistant' as const,
+            parts: [
+                {
+                    type: 'tool-Read',
+                    state: 'output-available',
+                    toolCallId: 'call-read',
+                    input: {},
+                    output: { is_image: true, mime_type: 'image/png', image_cache_file: 'read-img.png', content: 'Image' },
+                },
+                {
+                    type: 'tool-CustomRemovedTool',
+                    state: 'output-available',
+                    toolCallId: 'call-custom',
+                    input: {},
+                    output: { image_cache_file: 'custom-img.png', content: 'Custom' },
+                },
+                {
+                    type: 'dynamic-tool',
+                    toolName: 'unknown_dyn_tool',
+                    state: 'output-available',
+                    toolCallId: 'call-dyn',
+                    input: {},
+                    output: { image_cache_file: 'dyn-img.png' },
+                },
+            ],
+        };
+
+        const readCalls: string[] = [];
+        const [rehydrated] = await rehydrateCachedToolImages(
+            [message as any],
+            async file => {
+                readCalls.push(file);
+                return 'z'.repeat(100);
+            },
+            toolName => toolName === 'Read'
+        );
+
+        expect(readCalls).toEqual(['read-img.png']);
+        expect((rehydrated.parts[0] as any).output.image_base64).toHaveLength(100);
+        expect((rehydrated.parts[0] as any).output.image_cache_file).toBeUndefined();
+        expect((rehydrated.parts[1] as any).output.image_base64).toBeUndefined();
+        expect((rehydrated.parts[1] as any).output.image_cache_file).toBe('custom-img.png');
+        expect((rehydrated.parts[2] as any).output.image_base64).toBeUndefined();
+        expect((rehydrated.parts[2] as any).output.image_cache_file).toBe('dyn-img.png');
+    });
 });

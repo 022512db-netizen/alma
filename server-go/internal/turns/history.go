@@ -108,17 +108,6 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	rehydrateCachedToolImages(msgs, req.GalleryCacheDir)
-	for i := range msgs {
-		if msgs[i].Role != "assistant" {
-			continue
-		}
-		for j := range msgs[i].Parts {
-			if msgs[i].Parts[j].Type == "text" {
-				msgs[i].Parts[j].Text = stripBrokenLeakTail(msgs[i].Parts[j].Text)
-			}
-		}
-	}
 	ts := &ai.ToolSet{Tools: map[string]*ai.Tool{}}
 	for _, name := range req.ReadTools {
 		ts.Add(name, &ai.Tool{ToModelOutput: readToolModelOutput(req.VisionInput)})
@@ -130,6 +119,22 @@ func ConvertHistory(req *TurnHistoryRequest) ([]ai.ModelMessage, error) {
 	}
 	for _, name := range req.ShotTools {
 		ts.Add(name, &ai.Tool{ToModelOutput: shotModelOutput(name, req.VisionInput)})
+	}
+	// Only rehydrate image_cache_file for tools that have a ToModelOutput
+	// converter registered; otherwise ConvertToModelMessages would serialize
+	// the restored image_base64 as raw JSON text into the prompt.
+	rehydrateCachedToolImages(msgs, req.GalleryCacheDir, func(toolName string) bool {
+		return ts.Tools[toolName] != nil
+	})
+	for i := range msgs {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for j := range msgs[i].Parts {
+			if msgs[i].Parts[j].Type == "text" {
+				msgs[i].Parts[j].Text = stripBrokenLeakTail(msgs[i].Parts[j].Text)
+			}
+		}
 	}
 	out, err := ai.ConvertToModelMessages(msgs, &ai.ConvertToModelMessagesOptions{Tools: ts})
 	if err != nil {
@@ -355,11 +360,14 @@ func galleryCacheName(name string) bool {
 
 // rehydrateCachedToolImages is rendererMessagePayload.ts's, reading
 // gallery_cache like server.ts's rehydrateToolImagesForModel.
-func rehydrateCachedToolImages(msgs []ai.UIMessage, dir string) {
+func rehydrateCachedToolImages(msgs []ai.UIMessage, dir string, shouldRehydrate func(toolName string) bool) {
 	for mi := range msgs {
 		for pi := range msgs[mi].Parts {
 			p := &msgs[mi].Parts[pi]
 			if !p.IsToolUIPart() || (p.State != "" && p.State != ai.ToolStateOutputAvailable) {
+				continue
+			}
+			if shouldRehydrate != nil && !shouldRehydrate(p.GetToolName()) {
 				continue
 			}
 			o, ok := p.Output.(*jsjson.Object)

@@ -1230,12 +1230,21 @@ func composeHistory(q *Request, c *Composed) {
 // the screenshot built-ins (shotTools, G269: BrowserScreenshot,
 // ChromeRelayScreenshot); a tool that is not a catalog built-in keeps the
 // conversion Node's.
+func isHistoryShotBuiltin(name string) bool {
+	return name == "BrowserScreenshot" || name == "ChromeRelayScreenshot" || name == "Screenshot"
+}
+
+func isMCPResourceTool(name string, def nodebridge.TurnTool, hasMCP bool) bool {
+	return (hasMCP && def.MCP != nil && def.MCP.Resource != "") || name == "mcp_read_resource" || name == "mcp_list_resources"
+}
+
 func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.TurnTool) (readTools, mcpTools, shotTools []string, why string) {
 	if tools == nil {
 		return nil, nil, nil, "no turn_tools"
 	}
 	readTools = []string{}
 	seen := map[string]bool{}
+	seenMCP := map[string]bool{}
 	for _, m := range msgs {
 		mo, ok := jsonx.AsObject(m)
 		if !ok {
@@ -1266,26 +1275,62 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 			if !ok {
 				return nil, nil, nil, "a dynamic tool without a name"
 			}
-			def, isMCP := mcp[n]
-			isMCP = isMCP && def.MCP != nil && def.MCP.Resource == "" && slices.Contains(tools, n)
-			if isMCP && !historyMCPBinaryInGo() && mcpOutputHasBinary(po.Val("output")) {
+			selected := slices.Contains(tools, n)
+			def, hasMCP := mcp[n]
+			isMCP := selected && hasMCP && def.MCP != nil && def.MCP.Resource == ""
+			hasBin := mcpOutputHasBinary(po.Val("output"))
+			if isMCP && !historyMCPBinaryInGo() && hasBin {
 				// getMCPToolSet's toModelOutput makes it a file part (G270:
 				// Go's runner offloads and strips it as Node does).
 				return nil, nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
+			}
+			isBuiltinImage := !hasMCP && (n == "Read" || isHistoryShotBuiltin(n))
+			// An unselected historical MCP tool carrying binary content (e.g.
+			// Lead mode, __auto__ omission, or disconnected server) must still
+			// convert via mcpModelOutput instead of JSON-stringifying base64
+			// into the prompt. Checked before seen[n] so a later binary call of
+			// an already-seen tool is never missed.
+			if !selected && !isBuiltinImage && !isMCPResourceTool(n, def, hasMCP) && hasBin {
+				if !historyMCPBinaryInGo() {
+					return nil, nil, nil, "a replayed " + n + " result with an image, audio or blob: Node converts the history"
+				}
+				if !seenMCP[n] {
+					seenMCP[n] = true
+					mcpTools = append(mcpTools, n)
+				}
+				continue
 			}
 			if seen[n] {
 				continue
 			}
 			seen[n] = true
-			if !slices.Contains(tools, n) {
+			if !selected {
+				// Replayed built-in image tools still convert via their own
+				// toModelOutput even when omitted from this turn's selected
+				// tools (e.g. Lead mode strips Read; __auto__ omits unused
+				// tools), preventing rehydrated image_base64 from leaking as
+				// raw JSON text.
+				if !hasMCP {
+					switch n {
+					case "Read":
+						readTools = append(readTools, n)
+					case "BrowserScreenshot", "ChromeRelayScreenshot", "Screenshot":
+						if !historyShotsInGo() {
+							return nil, nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
+						}
+						shotTools = append(shotTools, n)
+					}
+				}
 				continue
 			}
 			switch n {
 			case "Read":
-				readTools = append(readTools, n)
-				continue
+				if !hasMCP {
+					readTools = append(readTools, n)
+					continue
+				}
 			case "BrowserScreenshot", "ChromeRelayScreenshot":
-				if _, ok := mcp[n]; ok || !historyShotsInGo() {
+				if hasMCP || !historyShotsInGo() {
 					return nil, nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
 				}
 				if _, ok := turntools.Builtin(n); !ok {
@@ -1293,12 +1338,21 @@ func historyReadTools(msgs []any, tools []string, mcp map[string]nodebridge.Turn
 				}
 				shotTools = append(shotTools, n)
 				continue
-			}
-			if isMCP {
-				mcpTools = append(mcpTools, n)
+			case "Screenshot":
+				if hasMCP || !historyShotsInGo() {
+					return nil, nil, nil, "a replayed " + n + " result: its toModelOutput is Node's"
+				}
+				shotTools = append(shotTools, n)
 				continue
 			}
-			if def, ok := mcp[n]; ok && def.MCP != nil && def.MCP.Resource != "" {
+			if isMCP {
+				if !seenMCP[n] {
+					seenMCP[n] = true
+					mcpTools = append(mcpTools, n)
+				}
+				continue
+			}
+			if hasMCP && def.MCP != nil && def.MCP.Resource != "" {
 				continue // the resource tools have no toModelOutput
 			}
 			if _, ok := turntools.Builtin(n); !ok && n != "run_script" {

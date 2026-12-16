@@ -7,6 +7,7 @@ import { app } from './headless/electron-shim';
 import { buildChildNoProxy } from './proxy-bypass';
 import { EventEmitter } from 'events';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { mcpToolResultToModelOutput } from './turn-history';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
 import { loadMcpSdk, mcpSdk } from './mcp-sdk';
@@ -917,84 +918,8 @@ class MCPClientManager extends EventEmitter {
                             };
                         }
                     },
-                    // Translate MCP content parts into AI SDK v6 tool result
-                    // output. Binary payloads use the `file` part with tagged
-                    // data; the flat `image-data` / `file-data` shapes this used
-                    // to emit are deprecated and warn once per request.
-                    // MCP spec content types:
-                    //   text    → { type: 'text', text }
-                    //   image   → { type: 'file', mediaType, data: { type: 'data', data } }
-                    //   audio   → { type: 'file', mediaType, data: { type: 'data', data } }
-                    //   resource (with text or blob) → text with URI / file
-                    toModelOutput: ({ output }) => {
-                        if (output && typeof output === 'object' && '__mcp_error' in output) {
-                            return {
-                                type: 'error-text' as const,
-                                value: String((output as any).message || 'MCP tool error'),
-                            };
-                        }
-
-                        const result = output as { content?: unknown; isError?: boolean };
-                        const contentArr = Array.isArray(result?.content) ? (result.content as any[]) : [];
-                        if (contentArr.length === 0) {
-                            return { type: 'text' as const, value: JSON.stringify(output) };
-                        }
-
-                        const parts: Array<
-                            { type: 'text'; text: string } | { type: 'file'; data: { type: 'data'; data: string }; mediaType: string; filename?: string }
-                        > = [];
-
-                        for (const c of contentArr) {
-                            if (!c || typeof c !== 'object') continue;
-                            switch (c.type) {
-                                case 'text':
-                                    if (typeof c.text === 'string') parts.push({ type: 'text', text: c.text });
-                                    break;
-                                case 'image':
-                                    if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
-                                        parts.push({ type: 'file', data: { type: 'data', data: c.data }, mediaType: c.mimeType });
-                                    }
-                                    break;
-                                case 'audio':
-                                    if (typeof c.data === 'string' && typeof c.mimeType === 'string') {
-                                        parts.push({ type: 'file', data: { type: 'data', data: c.data }, mediaType: c.mimeType });
-                                    }
-                                    break;
-                                case 'resource': {
-                                    // MCP embedded resource: text or blob
-                                    const res = c.resource as any;
-                                    if (!res) break;
-                                    if (typeof res.text === 'string') {
-                                        parts.push({ type: 'text', text: res.uri ? `[${res.uri}]\n${res.text}` : res.text });
-                                    } else if (typeof res.blob === 'string' && typeof res.mimeType === 'string') {
-                                        parts.push({
-                                            type: 'file',
-                                            data: { type: 'data', data: res.blob },
-                                            mediaType: res.mimeType,
-                                            filename: res.uri,
-                                        });
-                                    } else if (typeof res.uri === 'string') {
-                                        parts.push({ type: 'text', text: `[resource: ${res.uri}]` });
-                                    }
-                                    break;
-                                }
-                                case 'resource_link':
-                                    if (typeof c.uri === 'string') {
-                                        parts.push({ type: 'text', text: `[resource: ${c.uri}]` });
-                                    }
-                                    break;
-                                default:
-                                    // Unknown content type — include its JSON so the model at
-                                    // least has a handle on it, instead of silently dropping.
-                                    parts.push({ type: 'text', text: JSON.stringify(c) });
-                            }
-                        }
-
-                        if (parts.length === 0) {
-                            return { type: 'text' as const, value: JSON.stringify(output) };
-                        }
-                        return { type: 'content' as const, value: parts };
-                    },
+                    // Translate MCP content parts into AI SDK tool result output.
+                    toModelOutput: mcpToolResultToModelOutput,
                 });
                 (toolSet[toolId] as any)[MCP_TOOL_META] = { server: serverName, tool: mcpTool.name } satisfies MCPToolMeta; // go-bridge(turns) B7
             }

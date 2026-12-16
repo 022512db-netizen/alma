@@ -68,4 +68,27 @@ func TestG270ComposeMCPBinary(t *testing.T) {
 	if c := run(); c.Owned["historyInGo"] || !strings.Contains(c.Not["historyInGo"], "image, audio or blob") {
 		t.Fatalf("kill switch: %q", c.Not["historyInGo"])
 	}
+	t.Setenv("ALMA_NODE_HISTORY_MCP_BINARY", "")
+
+	// Unselected historical MCP tool (e.g. Lead turn or disconnected server,
+	// MCPDefs=nil) whose later call carries an image: still named in mcpTools
+	// with offload inputs so base64 never serializes as raw JSON.
+	txt, err := jsonx.Parse([]byte(`{"content":[{"type":"text","text":"ready"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pText := historyPart("tool-" + name)
+	pText.Set("output", txt)
+	q.Messages = []any{historyMsg(pText), historyMsg(p)}
+	q.Tools = []string{"Bash"}
+	q.MCPDefs = nil
+	vision = &yes
+	if c := run(); !c.Owned["historyInGo"] || !strings.Contains(string(c.P.HistoryInGo), `"mcpTools":["`+name+`"]`) ||
+		!strings.Contains(string(c.P.HistoryInGo), `"imageOffloadAt":16,"attachmentsDir":"/d/attachments"`) {
+		t.Fatalf("unselected binary MCP: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
+	t.Setenv("ALMA_NODE_HISTORY_MCP_BINARY", "1")
+	if c := run(); c.Owned["historyInGo"] || !strings.Contains(c.Not["historyInGo"], "image, audio or blob") {
+		t.Fatalf("unselected binary MCP kill switch: %q", c.Not["historyInGo"])
+	}
 }

@@ -28,7 +28,7 @@ func g269Msgs(parts ...string) string {
 
 func g269Convert(t *testing.T, messages string, vision *bool) (string, error) {
 	t.Helper()
-	req := TurnHistoryRequest{Messages: []json.RawMessage{}, ShotTools: []string{"BrowserScreenshot", "ChromeRelayScreenshot"}, VisionInput: vision}
+	req := TurnHistoryRequest{Messages: []json.RawMessage{}, ShotTools: []string{"BrowserScreenshot", "ChromeRelayScreenshot", "Screenshot"}, VisionInput: vision}
 	if err := json.Unmarshal([]byte(messages), &req.Messages); err != nil {
 		t.Fatal(err)
 	}
@@ -76,12 +76,31 @@ func TestG269ConvertShots(t *testing.T) {
 		t.Errorf("no vision: %s", got)
 	}
 
-	// The vision gate's reason (a string) and a failure.
-	got, err = g269Convert(t, g269Msgs(g269Part("BrowserScreenshot", `"blocked by the gate"`), g269Part("ChromeRelayScreenshot", `{"success":false}`)), nil)
+	// Legacy Screenshot built-in (retired from active catalog, replayed from old threads).
+	legacy := g269Part("Screenshot", `{"success":true,"image_base64":"`+g269JPG+`","width":1280,"height":720,"full_image_path":"/tmp/legacy.jpg"}`)
+	got, err = g269Convert(t, g269Msgs(legacy), &yes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "blocked by the gate") || !strings.Contains(got, "Screenshot failed") {
+	if !strings.Contains(got, "Screenshot captured (1280x720, resized to 1024px wide for context). Full resolution saved at: /tmp/legacy.jpg") ||
+		!strings.Contains(got, `"mediaType":"image/jpeg"`) {
+		t.Errorf("legacy screenshot vision: %s", got)
+	}
+	got, err = g269Convert(t, g269Msgs(legacy), &no)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Screenshot captured (1280x720) and saved at: /tmp/legacy.jpg\\n"+toolImageNoticeUnsupported) ||
+		strings.Contains(got, g269JPG) {
+		t.Errorf("legacy screenshot no vision: %s", got)
+	}
+
+	// The vision gate's reason (a string) and a failure.
+	got, err = g269Convert(t, g269Msgs(g269Part("BrowserScreenshot", `"blocked by the gate"`), g269Part("ChromeRelayScreenshot", `{"success":false}`), g269Part("Screenshot", `{"success":false,"error":"denied"}`)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "blocked by the gate") || !strings.Contains(got, "Screenshot failed") || !strings.Contains(got, "denied") {
 		t.Errorf("text outputs: %s", got)
 	}
 
@@ -93,7 +112,7 @@ func TestG269ConvertShots(t *testing.T) {
 		`{"success":true,"image_base64":"AA==","title":{"a":1}}`,
 		`{"success":true,"image_base64":"AA==","width":[1]}`,
 	} {
-		for _, tool := range []string{"BrowserScreenshot", "ChromeRelayScreenshot"} {
+		for _, tool := range []string{"BrowserScreenshot", "ChromeRelayScreenshot", "Screenshot"} {
 			_, err := g269Convert(t, g269Msgs(g269Part(tool, out)), &yes)
 			var fb errHistoryFallback
 			if !errors.As(err, &fb) {

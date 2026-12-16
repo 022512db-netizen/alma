@@ -31,11 +31,50 @@ func shotModelOutput(name string, vision *bool) func(ai.ToModelOutputOptions) (p
 				return provider.ToolResultOutput{}, errHistoryFallback("a replayed " + name + " result that is not an object")
 			}
 		}
-		if name == "ChromeRelayScreenshot" {
+		switch name {
+		case "ChromeRelayScreenshot":
 			return chromeRelayScreenshotModelOutput(o.Output), nil
+		case "Screenshot":
+			return legacyScreenshotModelOutput(o.Output, vision), nil
+		default:
+			return browserScreenshotModelOutput(o.Output, vision), nil
 		}
-		return browserScreenshotModelOutput(o.Output, vision), nil
 	}
+}
+
+// legacyScreenshotModelOutput is screenshot.ts's toModelOutput for historical
+// Screenshot tool parts: the JPEG preview only for a model confirmed to see
+// images (modelCanSeeImages), else the caption and imageNotLoadedNotice; a
+// string output as is.
+func legacyScreenshotModelOutput(out any, visionInput *bool) provider.ToolResultOutput {
+	o, ok := out.(*jsjson.Object)
+	if !ok || o == nil {
+		s, _ := out.(string)
+		return provider.ToolResultOutput{Type: "text", Value: s}
+	}
+	get := func(k string) any { v, _ := o.Get(k); return v }
+	image, _ := get("image_base64").(string)
+	if jsTruthy(get("success")) && image != "" {
+		tmpl := func(k string) string { return jsTemplateField(o, k) }
+		if visionInput == nil || !*visionInput {
+			notice := toolImageNoticeUnconfirmed
+			if visionInput != nil {
+				notice = toolImageNoticeUnsupported
+			}
+			return provider.ToolResultOutput{
+				Type:  "text",
+				Value: "Screenshot captured (" + tmpl("width") + "x" + tmpl("height") + ") and saved at: " + tmpl("full_image_path") + "\n" + notice,
+			}
+		}
+		return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
+			{Type: "text", Text: "Screenshot captured (" + tmpl("width") + "x" + tmpl("height") + ", resized to 1024px wide for context). Full resolution saved at: " + tmpl("full_image_path")},
+			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg"},
+		}}
+	}
+	if e, ok := get("error").(string); ok && e != "" {
+		return provider.ToolResultOutput{Type: "text", Value: e}
+	}
+	return provider.ToolResultOutput{Type: "text", Value: "Screenshot failed"}
 }
 
 // shotOutputOdd names a field of a screenshot result whose JS reading Go

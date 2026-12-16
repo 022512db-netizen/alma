@@ -137,7 +137,7 @@ import {
 } from './turn-provider-options';
 import { buildTurnMaxOutputTokens, turnMaxOutputTokensWireExact, useGoTurnMaxOutputTokens, type TurnMaxOutputTokensRequest } from './turn-max-output-tokens';
 import { buildTurnAttemptCompletion, turnAttemptCompletionWireExact, useGoTurnAttemptCompletion } from './turn-attempt-completion';
-import { buildTurnHistory, turnHistoryForGo, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
+import { buildHistoryConversionTools, buildTurnHistory, turnHistoryForGo, turnHistoryWire, useGoTurnHistory, type TurnHistoryWire } from './turn-history';
 import { hummingbirdGuidance, renderTurnHummingbirdContext, useGoTurnHummingbird } from './turn-hummingbird';
 import {
     decideTurnStartCompaction,
@@ -230,6 +230,7 @@ import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
 import { builtInEditTools, builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { screenshotTool } from './tools/screenshot';
 import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
 import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(turns): TurnNativeWeb.Engine
 import { focusedWindowShowsThread } from './notificationVisibility';
@@ -5804,17 +5805,32 @@ export class APIServer {
         });
     }
 
-    private async rehydrateToolImagesForModel(messages: UIMessage[]): Promise<UIMessage[]> {
-        return rehydrateCachedToolImages(messages, async cacheFile => {
-            const safeName = path.basename(cacheFile);
-            if (!safeName || safeName !== cacheFile) return undefined;
-            try {
-                return (await fs.promises.readFile(path.join(this.galleryCacheDir, safeName))).toString('base64');
-            } catch (error) {
-                console.warn(`[ToolImageCache] Failed to restore ${safeName} for model context:`, error);
-                return undefined;
-            }
-        });
+    private static readonly HISTORY_FALLBACK_BUILTIN_TOOLS: Record<string, any> = {
+        Read: builtInTools.Read,
+        BrowserScreenshot: builtInTools.BrowserScreenshot,
+        ChromeRelayScreenshot: builtInTools.ChromeRelayScreenshot,
+        Screenshot: screenshotTool,
+    };
+
+    private historyConversionTools(messages: UIMessage[], selectedTools: Record<string, any> | undefined): Record<string, any> | undefined {
+        return buildHistoryConversionTools(messages, selectedTools, APIServer.HISTORY_FALLBACK_BUILTIN_TOOLS);
+    }
+
+    private async rehydrateToolImagesForModel(messages: UIMessage[], conversionTools: Record<string, any> | undefined): Promise<UIMessage[]> {
+        return rehydrateCachedToolImages(
+            messages,
+            async cacheFile => {
+                const safeName = path.basename(cacheFile);
+                if (!safeName || safeName !== cacheFile) return undefined;
+                try {
+                    return (await fs.promises.readFile(path.join(this.galleryCacheDir, safeName))).toString('base64');
+                } catch (error) {
+                    console.warn(`[ToolImageCache] Failed to restore ${safeName} for model context:`, error);
+                    return undefined;
+                }
+            },
+            toolName => typeof conversionTools?.[toolName]?.toModelOutput === 'function'
+        );
     }
 
     private formatGenerationError(error: unknown): string {
@@ -15706,9 +15722,10 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
     ): Promise<ModelMessage[]> {
         const { providerId, modelId, providerType, apiDatabaseProviderType, providerAvailableModels, selectedTools } = opts;
-        const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages));
+        const conversionTools = this.historyConversionTools(messages, selectedTools);
+        const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages), conversionTools);
         let convertedMessages = withSanitizedModelMessages(
-            await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+            await convertToModelMessages(normalizedMessages, conversionTools ? { tools: conversionTools } : undefined)
         );
         // Apply prompt caching markers for supported providers
         // For plugin providers, try to get SDK type; otherwise use providerType directly
@@ -20240,10 +20257,11 @@ Write it in the same language as the user's message (or the agent's reply if the
      */
     private steeringModelMessages(threadId: string, steers: UIMessage[], prepared: PreparedTurnRequest): Promise<ModelMessage[]> {
         const { selectedTools, turnVisionInput, effectiveProviderType } = prepared;
+        const conversionTools = this.historyConversionTools(steers, selectedTools);
         return steeringModelMessages(steers, turnVisionInput, {
-            prepare: messages => this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages)),
+            prepare: messages => this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages), conversionTools),
             convert: messages =>
-                runWithVisionInput(turnVisionInput, () => convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined)),
+                runWithVisionInput(turnVisionInput, () => convertToModelMessages(messages, conversionTools ? { tools: conversionTools } : undefined)),
             processFileParts: messages =>
                 this.processFilePartsToText(messages, {
                     pdfCapable: APIServer.PDF_CAPABLE_PROVIDER_TYPES.has(effectiveProviderType || ''),
@@ -29813,12 +29831,13 @@ ${memoryList}`;
             );
             // go-bridge(turnhistory): Go converts the history when it can (turn-history.ts).
             let modelMessages = await buildTurnHistory({ ...turnHistoryRequest, messages: historyMessages }, async () => {
-                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(historyMessages));
+                const conversionTools = this.historyConversionTools(historyMessages, selectedTools);
+                const normalizedMessages = await this.rehydrateToolImagesForModel(normalizeMessagesForConversion(historyMessages), conversionTools);
                 // A corrupted image payload anywhere in the replayed history wedges
                 // the thread on EVERY later turn — see modelMessageSanitizer.ts.
                 return withSanitizedModelMessages(
                     await runWithVisionInput(turnVisionInput, () =>
-                        convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined)
+                        convertToModelMessages(normalizedMessages, conversionTools ? { tools: conversionTools } : undefined)
                     )
                 );
             });

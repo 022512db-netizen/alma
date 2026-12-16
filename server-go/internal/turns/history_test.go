@@ -76,6 +76,22 @@ func TestConvertHistoryReadImage(t *testing.T) {
 	if strings.Contains(got, "cG5nIQ==") || !strings.Contains(got, toolImageNoticeUnsupported) {
 		t.Errorf("no vision: %s", got)
 	}
+
+	// Tools without a registered ToModelOutput must never have image_cache_file
+	// rehydrated into raw image_base64 JSON text.
+	unknown := rawMsgs(t, `[
+		{"id":"u","role":"user","parts":[{"type":"text","text":"hi"}]},
+		{"id":"a","role":"assistant","parts":[
+			{"type":"tool-UnknownImgTool","toolCallId":"u1","state":"output-available","input":{},"output":{"content":"img","image_cache_file":"a.png"}}
+		]}
+	]`)
+	got = historyJSON(t, &TurnHistoryRequest{Messages: unknown, ReadTools: []string{}, VisionInput: &yes, GalleryCacheDir: dir})
+	if strings.Contains(got, "image_base64") || strings.Contains(got, "cG5nIQ==") {
+		t.Errorf("unknown tool leaked rehydrated base64: %s", got)
+	}
+	if !strings.Contains(got, `"image_cache_file":"a.png"`) {
+		t.Errorf("unknown tool lost image_cache_file metadata: %s", got)
+	}
 }
 
 func TestConvertHistoryFallbacks(t *testing.T) {

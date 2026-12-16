@@ -57,9 +57,37 @@ func TestG269ComposeShots(t *testing.T) {
 	q.MCPDefs = map[string]nodebridge.TurnTool{"BrowserScreenshot": {Name: "BrowserScreenshot", MCP: &nodebridge.TurnMCPTool{Server: "s", Tool: "t"}}}
 	notComposed("an MCP namesake", "toModelOutput is Node's")
 	q.MCPDefs = nil
-	// Not selected this turn: no toModelOutput, nothing to name.
-	q.Tools = []string{"Read"}
-	if c := run(); !c.Owned["historyInGo"] || strings.Contains(string(c.P.HistoryInGo), "shotTools") || strings.Contains(string(c.P.HistoryInGo), "imageOffloadAt") {
-		t.Fatalf("unselected: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	// Not selected this turn (e.g. Lead turn / __auto__ omission): replayed
+	// Read and screenshot built-ins still name their converters and carry the
+	// offload inputs so rehydrated image_base64 never leaks as raw JSON text.
+	q.Tools = []string{"Bash"}
+	for _, v := range []bool{false, true} {
+		vision = v
+		c := run()
+		got := string(c.P.HistoryInGo)
+		if !c.Owned["historyInGo"] || !strings.Contains(got, `"readTools":["Read"],"shotTools":["ChromeRelayScreenshot","BrowserScreenshot"]`) ||
+			!strings.Contains(got, `"imageOffloadAt":16,"attachmentsDir":"/d/attachments"`) {
+			t.Fatalf("unselected vision=%t: %q %s", v, c.Not["historyInGo"], got)
+		}
+	}
+	// Lead turn with only historical Read (no screenshots): vision=true carries
+	// offload inputs; vision=false converts Read to text notice without offload.
+	q.Messages = []any{historyMsg(historyPart("tool-Read"))}
+	vision = true
+	if c := run(); !c.Owned["historyInGo"] || !strings.Contains(string(c.P.HistoryInGo), `"readTools":["Read"]`) ||
+		!strings.Contains(string(c.P.HistoryInGo), `"imageOffloadAt":16`) {
+		t.Fatalf("unselected Read vision=true: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
+	vision = false
+	if c := run(); !c.Owned["historyInGo"] || !strings.Contains(string(c.P.HistoryInGo), `"readTools":["Read"]`) ||
+		strings.Contains(string(c.P.HistoryInGo), `"imageOffloadAt"`) {
+		t.Fatalf("unselected Read vision=false: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
+	}
+	// Legacy Screenshot built-in (retired from active catalog, present in old threads).
+	q.Messages = []any{historyMsg(historyPart("tool-Screenshot"))}
+	vision = true
+	if c := run(); !c.Owned["historyInGo"] || !strings.Contains(string(c.P.HistoryInGo), `"shotTools":["Screenshot"]`) ||
+		!strings.Contains(string(c.P.HistoryInGo), `"imageOffloadAt":16`) {
+		t.Fatalf("unselected Screenshot: %q %s", c.Not["historyInGo"], c.P.HistoryInGo)
 	}
 }
