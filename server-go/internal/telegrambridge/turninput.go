@@ -182,7 +182,7 @@ func (s *Service) crossGroupNeedsNode(l *ledger, username string) bool {
 
 // turnInputLocal is buildTurnInput; nil when Node is to build it. A
 // group's needs the group metadata in Go (G13f).
-func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imagePaths []string, isVoice bool, voiceLang any) *jsonx.Object {
+func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imagePaths []string, isVoice bool, voiceLang any, filePaths ...[]fileAttachment) *jsonx.Object {
 	isGroup := chatID < 0
 	if nodeChannel() || (isGroup && b.groups == nil) {
 		return nil
@@ -291,7 +291,143 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 		userText += "\n\n[Attached image files saved at: " + strings.Join(q, ", ") + ". You can use these paths for image editing/processing.]"
 	}
 	partsOut := append([]any{obj("type", "text", "text", userText)}, b.imageParts(imagePaths)...)
+	if len(filePaths) > 0 && len(filePaths[0]) > 0 {
+		partsOut = append(partsOut, b.fileParts(filePaths[0])...)
+	}
 	return obj("ephemeralContext", ephemeral, "parts", partsOut)
+}
+
+var telegramFileMimes = map[string]string{
+	"pdf":  "application/pdf",
+	"doc":  "application/msword",
+	"docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	"xls":  "application/vnd.ms-excel",
+	"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	"ppt":  "application/vnd.ms-powerpoint",
+	"pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	"txt":  "text/plain",
+	"md":   "text/markdown",
+	"csv":  "text/csv",
+	"json": "application/json",
+	"xml":  "application/xml",
+	"html": "text/html",
+	"htm":  "text/html",
+	"yaml": "text/yaml",
+	"yml":  "text/yaml",
+	"zip":  "application/zip",
+	"tar":  "application/x-tar",
+	"gz":   "application/gzip",
+}
+
+const telegramInlineMaxBytes = 20 * 1024 * 1024
+
+var telegramXMLJSONRe = regexp.MustCompile(`\+(json|xml)$`)
+
+func canInlineTelegramFile(mt string) bool {
+	return mt == "application/pdf" ||
+		mt == "application/json" ||
+		mt == "application/xml" ||
+		mt == "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+		strings.HasPrefix(mt, "text/") ||
+		telegramXMLJSONRe.MatchString(mt)
+}
+
+func resolveTelegramFileMime(f fileAttachment) string {
+	rawMime := strings.ToLower(jsonx.TrimJS(strings.SplitN(f.mimeType, ";", 2)[0]))
+	ext := ""
+	if i := strings.LastIndexByte(f.name, '.'); i >= 0 {
+		ext = strings.ToLower(f.name[i+1:])
+	}
+	byExt := telegramFileMimes[ext]
+	if rawMime != "" && rawMime != "application/octet-stream" {
+		return rawMime
+	}
+	if byExt != "" {
+		return byExt
+	}
+	if rawMime != "" {
+		return rawMime
+	}
+	return "application/octet-stream"
+}
+
+func fileAttachmentList(v any) []fileAttachment {
+	a, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]fileAttachment, 0, len(a))
+	for _, e := range a {
+		o, ok := jsonx.AsObject(e)
+		if !ok {
+			continue
+		}
+		p := str(o.Val("path"))
+		if p == "" {
+			continue
+		}
+		name := str(o.Val("name"))
+		if name == "" {
+			name = filepath.Base(p)
+		}
+		out = append(out, fileAttachment{path: p, name: name, mimeType: str(o.Val("mimeType"))})
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func fileAttachmentsToJSON(files []fileAttachment) []any {
+	out := make([]any, 0, len(files))
+	for _, f := range files {
+		o := obj("path", f.path, "name", f.name)
+		if f.mimeType != "" {
+			o.Set("mimeType", f.mimeType)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// fileParts is buildFileParts: each model-supported document (<=20 MB) as a
+// data URL FileUIPart; unsupported/oversized/unreadable files are skipped
+// (their saved path remains in the text part).
+func (b *Bot) fileParts(files []fileAttachment) []any {
+	out := []any{}
+	for _, f := range files {
+		mt := resolveTelegramFileMime(f)
+		if !canInlineTelegramFile(mt) {
+			continue
+		}
+		st, err := os.Stat(f.path)
+		if err != nil {
+			b.logf("Failed to stat file %s: %v", f.path, err)
+			continue
+		}
+		if st.Size() > telegramInlineMaxBytes {
+			continue
+		}
+		buf, err := os.ReadFile(f.path)
+		if err != nil {
+			b.logf("Failed to read file %s: %v", f.path, err)
+			continue
+		}
+		if len(buf) > telegramInlineMaxBytes {
+			continue
+		}
+		media := mt
+		if mt == "application/xml" {
+			media = "text/xml"
+		}
+		out = append(out, obj(
+			"type", "file",
+			"url", "data:"+mt+";base64,"+base64.StdEncoding.EncodeToString(buf),
+			"mediaType", media,
+			"filename", f.name,
+		))
+	}
+	return out
 }
 
 // imageParts is buildImageParts: each readable image as a data URL file

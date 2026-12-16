@@ -1534,10 +1534,11 @@ func New(cfg Config) *Server {
 			// G405: the idle watchdog waits on a turn still running.
 			Generating: s.Threads.Busy,
 			RT:         s.Bridge.TelegramBridge,
-			STT:        &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
-			WSURL:      func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
-			Logf:       log.Printf,
-			Gen:        &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			STT:                &cloudstt.Service{DB: s.DB, Resolve: s.systemProxy},
+			ResolveSystemProxy: s.systemProxy,
+			WSURL:              func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
+			Logf:               log.Printf,
+			Gen:                &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 			// G13d: the brain's Bot API sends go out with the token of
 			// Go's poll; no poll, or a request Go cannot make, is Node's.
 			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {

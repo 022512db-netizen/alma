@@ -3,6 +3,7 @@ package telegrambridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,7 @@ import (
 // EnvNodeMedia keeps private and directed media in Node.
 const EnvNodeMedia = "ALMA_NODE_TG_MEDIA"
 
-const mediaGroupDebounce = 800 * time.Millisecond
+var mediaGroupDebounce = 800 * time.Millisecond
 
 func (s *Service) mediaInGo() bool {
 	return s.sentimentInGo() && chatLogInGo() && !nodeKeeps(EnvNodeMedia)
@@ -54,18 +55,92 @@ func (s *Service) mediaInGo() bool {
 // errMediaNode: Node runs the branch itself.
 var errMediaNode = errors.New("media: Node's")
 
+type failedFileDownload struct {
+	name   string
+	reason string
+}
+
 type album struct {
-	chatID, userID int64
-	username       string
-	messageID      int64
-	caption        string // msg.caption?.trim() (undefined: "")
-	fwdPrefix      string
-	replyContext   string
-	replyPhotoPath string
-	imagePaths     []string
-	isGroup        bool
-	topicID        int64
-	timer          *time.Timer
+	chatID, userID  int64
+	username        string
+	messageID       int64
+	caption         string // msg.caption?.trim() (undefined: "")
+	fwdPrefix       string
+	replyContext    string
+	replyPhotoPath  string
+	imagePaths      []string
+	filePaths       []fileAttachment
+	failedFiles     []failedFileDownload
+	isDocumentGroup bool
+	isGroup         bool
+	topicID         int64
+	timer           *time.Timer
+}
+
+func isJSSpaceRune(r rune) bool {
+	if r == ' ' || (r >= '\t' && r <= '\r') {
+		return true
+	}
+	if r < 0x80 {
+		return false
+	}
+	return jsonx.TrimJS(string(r)) == ""
+}
+
+// sanitizeFileName strips control chars, replaces path separators and
+// Windows-illegal chars, collapses consecutive dots, trims leading/trailing
+// dots and whitespace, and falls back when empty — matching Node's
+// sanitizeTelegramFileName.
+func sanitizeFileName(raw, fallback string) string {
+	if raw == "" {
+		return fallback
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	prevDot := false
+	for _, r := range raw {
+		if r <= 0x1f || r == 0x7f {
+			continue
+		}
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			r = '_'
+		}
+		if r == '.' {
+			if prevDot {
+				continue
+			}
+			prevDot = true
+		} else {
+			prevDot = false
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimFunc(b.String(), func(r rune) bool {
+		return r == '.' || isJSSpaceRune(r)
+	})
+	if cleaned == "" {
+		return fallback
+	}
+	return cleaned
+}
+
+func formatTelegramDownloadError(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.Contains(strings.ToLower(trimmed), "file is too big") {
+		return "file exceeds Telegram Bot API 20 MB download limit"
+	}
+	if trimmed == "" {
+		return "unknown download error"
+	}
+	return trimmed
+}
+
+func downloadErrorReason(err error) string {
+	if err == nil {
+		return formatTelegramDownloadError("")
+	}
+	return formatTelegramDownloadError(err.Error())
 }
 
 type mediaState struct {
@@ -95,10 +170,11 @@ func optStr(o any, key string) (string, bool) {
 	return s, ok
 }
 
-// fileURL is getFileUrl: "" for no file_path (null in Node).
+// fileURL resolves a Telegram file_id via getFile, preserving any Bot API
+// error description so callers can surface concrete reasons to the user.
 func (b *Bot) fileURL(ctx context.Context, token, fileID string) (string, error) {
 	u := "https://api.telegram.org/bot" + token + "/getFile"
-	res, err := providers.NetForward(ctx, b.s.cfg.DB, "POST", authbase.URL(u),
+	res, err := providers.NetRequest(ctx, b.s.cfg.DB, b.s.cfg.ResolveSystemProxy, "POST", authbase.URL(u),
 		[]providers.Header{{Name: "content-type", Value: "application/json"}}, jsonx.Marshal(obj("file_id", fileID)))
 	if err != nil {
 		return "", err
@@ -108,21 +184,28 @@ func (b *Bot) fileURL(ctx context.Context, token, fileID string) (string, error)
 		return "", errors.New("getFile: not JSON or null") // Node's resp.json() / null.ok throws
 	}
 	if !jsTruthy(get(v, "ok")) {
-		return "", nil
+		desc := jsonx.TrimJS(str(get(v, "description")))
+		if desc == "" {
+			desc = "Telegram getFile failed"
+		}
+		return "", errors.New(desc)
 	}
 	p := get(v, "result", "file_path")
 	if !jsTruthy(p) {
-		return "", nil
+		return "", errors.New("Telegram getFile failed")
 	}
 	return "https://api.telegram.org/file/bot" + token + "/" + jsonx.ToString(p), nil
 }
 
-// fetchTo is networkFetch(fileUrl) → arrayBuffer → writeFile(path): the
-// body whatever the status, as Node keeps it.
+// fetchTo downloads fileURL to path, rejecting non-2xx HTTP responses before
+// touching disk so error pages are never saved as user files.
 func (b *Bot) fetchTo(ctx context.Context, fileURL, path string) error {
-	res, err := providers.NetForward(ctx, b.s.cfg.DB, "GET", authbase.URL(fileURL), nil, nil)
+	res, err := providers.NetRequest(ctx, b.s.cfg.DB, b.s.cfg.ResolveSystemProxy, "GET", authbase.URL(fileURL), nil, nil)
 	if err != nil {
 		return err
+	}
+	if !res.OK() {
+		return fmt.Errorf("HTTP %d", res.Status)
 	}
 	return os.WriteFile(path, res.Body, 0o666)
 }
@@ -279,13 +362,13 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 		}
 	}
 	doc := get(msg, "document")
-	var docID, docName string
+	var docID, docName, docMime string
 	if jsTruthy(doc) {
-		var ok bool
-		if docID, ok = get(doc, "file_id").(string); !ok {
-			return errMediaNode
-		}
-		if docName, ok = optStr(doc, "file_name"); !ok {
+		var ok1, ok2, ok3 bool
+		docID, ok1 = get(doc, "file_id").(string)
+		docName, ok2 = optStr(doc, "file_name")
+		docMime, ok3 = optStr(doc, "mime_type")
+		if !ok1 || !ok2 || !ok3 {
 			return errMediaNode
 		}
 	}
@@ -382,7 +465,7 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 			b.logf("Failed to download photo: %v", err)
 		}
 		if mediaGroup != "" && path != "" {
-			b.bufferAlbum(mediaGroup, m, trimmed, fwdPrefix, replyContext, replyPhotoPath, path, isGroup)
+			b.bufferAlbumItem(mediaGroup, m, trimmed, fwdPrefix, replyContext, replyPhotoPath, isGroup, albumItem{imagePath: path})
 			return nil
 		}
 		if path != "" {
@@ -413,7 +496,16 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 			b.logf("Failed to download video: %v", err)
 		}
 		if path == "" {
-			b.captionOnly(m, trimmed)
+			reason := downloadErrorReason(err)
+			if trimmed != "" {
+				m.text = prefixed(trimmed + "\n\n[Failed to download video: " + reason + "]")
+				if len(all) > 0 {
+					m.imagePaths = all
+				}
+				b.deliver(m)
+			} else {
+				b.notifyDownloadError(m.chatID, m.messageID, m.topicID, "❌ Failed to download video: "+reason)
+			}
 			return nil
 		}
 		m.text = prefixed(or2(trimmed, "User sent a video")) + "\n\n[Video saved at: " + path + "]\n[System hint: To analyze this video, use `alma video analyze \"" + path + "\" \"your prompt here\"` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]"
@@ -421,7 +513,8 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 		b.deliver(m)
 
 	case docID != "":
-		name := or2(docName, "file")
+		name := sanitizeFileName(docName, "file")
+		isImage := isImageName(name)
 		path, err := b.grab(ctx, token, docID, func(string) string {
 			return mediaDir + "/alma-telegram-" + msNow() + "-" + name
 		})
@@ -431,26 +524,48 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 		if err != nil {
 			b.logf("Failed to download document: %v", err)
 		}
+		if mediaGroup != "" {
+			var item albumItem
+			item.isDocument = true
+			if path != "" {
+				if isImage {
+					item.imagePath = path
+				} else {
+					item.file = &fileAttachment{path: path, name: name, mimeType: docMime}
+				}
+			} else {
+				item.failedFile = &failedFileDownload{name: name, reason: downloadErrorReason(err)}
+			}
+			b.bufferAlbumItem(mediaGroup, m, trimmed, fwdPrefix, replyContext, replyPhotoPath, isGroup, item)
+			return nil
+		}
 		if path == "" {
-			b.captionOnly(m, trimmed)
+			reason := downloadErrorReason(err)
+			if trimmed != "" {
+				m.text = prefixed(trimmed + "\n\n[Failed to download file " + name + ": " + reason + "]")
+				if len(all) > 0 {
+					m.imagePaths = all
+				}
+				b.deliver(m)
+			} else {
+				b.notifyDownloadError(m.chatID, m.messageID, m.topicID, `❌ Failed to download file "`+name+`": `+reason)
+			}
 			return nil
 		}
 		logLine(jsonx.TrimJS("[file: " + path + "] " + trimmed))
-		if isImageName(name) {
-			t := or2(trimmed, "User sent an image file")
-			if fwdPrefix != "" {
-				t = fwdPrefix + " " + t
-			}
-			m.text, m.imagePaths = t, []string{path}
+		if isImage {
+			m.text = prefixed(or2(trimmed, "User sent an image file"))
+			m.imagePaths = append(all, path)
 		} else {
 			t := "[User sent a file: " + name + ", saved to: " + path + "]"
 			if trimmed != "" {
 				t = trimmed + "\n\n" + t
 			}
-			if fwdPrefix != "" {
-				t = fwdPrefix + " " + t
+			m.text = prefixed(t)
+			if len(all) > 0 {
+				m.imagePaths = all
 			}
-			m.text = t
+			m.filePaths = []fileAttachment{{path: path, name: name, mimeType: docMime}}
 		}
 		b.deliver(m)
 
@@ -490,18 +605,25 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 	return nil
 }
 
-// captionOnly is the video and document branches' end when nothing was
-// saved: the bare trimmed caption, if any.
-func (b *Bot) captionOnly(m inboundMessage, trimmed string) {
-	if trimmed == "" {
+func (b *Bot) notifyDownloadError(chatID, replyTo, topicID int64, text string) {
+	if b.s.cfg.Send == nil && b.s.cfg.RT == nil {
+		b.logf("download error notice (no transport): %s", text)
 		return
 	}
-	m.text = trimmed
-	b.deliver(m)
+	if _, err := b.sendMessage(chatID, text, replyTo, topicID); err != nil {
+		b.logf("Failed to send download error reply: %v", err)
+	}
 }
 
-// bufferAlbum is the photo branch's media_group buffer.
-func (b *Bot) bufferAlbum(id string, m inboundMessage, caption, fwdPrefix, replyContext, replyPhotoPath, path string, isGroup bool) {
+type albumItem struct {
+	imagePath  string
+	file       *fileAttachment
+	failedFile *failedFileDownload
+	isDocument bool
+}
+
+// bufferAlbumItem buffers a photo or document into a media_group_id album.
+func (b *Bot) bufferAlbumItem(id string, m inboundMessage, caption, fwdPrefix, replyContext, replyPhotoPath string, isGroup bool, item albumItem) {
 	b.media.mu.Lock()
 	defer b.media.mu.Unlock()
 	if b.media.albums == nil {
@@ -509,19 +631,54 @@ func (b *Bot) bufferAlbum(id string, m inboundMessage, caption, fwdPrefix, reply
 	}
 	a := b.media.albums[id]
 	if a != nil {
-		a.imagePaths = append(a.imagePaths, path)
+		if item.imagePath != "" {
+			a.imagePaths = append(a.imagePaths, item.imagePath)
+		}
+		if item.file != nil {
+			a.filePaths = append(a.filePaths, *item.file)
+		}
+		if item.failedFile != nil {
+			a.failedFiles = append(a.failedFiles, *item.failedFile)
+		}
+		if item.isDocument {
+			a.isDocumentGroup = true
+		}
 		if caption != "" && a.caption == "" {
 			a.caption = caption
 		}
+		if fwdPrefix != "" && a.fwdPrefix == "" {
+			a.fwdPrefix = fwdPrefix
+		}
+		if replyContext != "" && a.replyContext == "" {
+			a.replyContext = replyContext
+		}
+		if replyPhotoPath != "" && a.replyPhotoPath == "" {
+			a.replyPhotoPath = replyPhotoPath
+		}
 		a.timer.Stop()
 	} else {
-		a = &album{chatID: m.chatID, userID: m.userID, username: m.username, messageID: m.messageID, caption: caption,
-			fwdPrefix: fwdPrefix, replyContext: replyContext, replyPhotoPath: replyPhotoPath, imagePaths: []string{path},
-			isGroup: isGroup, topicID: m.topicID}
+		a = &album{
+			chatID: m.chatID, userID: m.userID, username: m.username, messageID: m.messageID,
+			caption: caption, fwdPrefix: fwdPrefix, replyContext: replyContext, replyPhotoPath: replyPhotoPath,
+			isDocumentGroup: item.isDocument, isGroup: isGroup, topicID: m.topicID,
+		}
+		if item.imagePath != "" {
+			a.imagePaths = []string{item.imagePath}
+		}
+		if item.file != nil {
+			a.filePaths = []fileAttachment{*item.file}
+		}
+		if item.failedFile != nil {
+			a.failedFiles = []failedFileDownload{*item.failedFile}
+		}
 		b.media.albums[id] = a
 	}
 	a.timer = time.AfterFunc(mediaGroupDebounce, func() { b.flushAlbum(id, a) })
-	b.logf("Buffered photo for media_group %s, count=%d", id, len(a.imagePaths))
+	if a.isDocumentGroup {
+		b.logf("Buffered document for media_group %s, files=%d, images=%d", id, len(a.filePaths), len(a.imagePaths))
+	} else {
+		b.logf("Buffered photo for media_group %s, count=%d", id, len(a.imagePaths))
+	}
 }
 
 // flushAlbum is flushMediaGroup.
@@ -533,31 +690,107 @@ func (b *Bot) flushAlbum(id string, a *album) {
 	}
 	delete(b.media.albums, id)
 	paths := append([]string(nil), a.imagePaths...)
+	files := append([]fileAttachment(nil), a.filePaths...)
+	failed := append([]failedFileDownload(nil), a.failedFiles...)
+	isDocGroup := a.isDocumentGroup
+	rawCaption := a.caption
+	fwdPrefix := a.fwdPrefix
+	replyContext := a.replyContext
+	replyPhotoPath := a.replyPhotoPath
 	b.media.mu.Unlock()
 
 	var all []string
-	if a.replyPhotoPath != "" {
-		all = append(all, a.replyPhotoPath)
+	if replyPhotoPath != "" {
+		all = append(all, replyPhotoPath)
 	}
 	all = append(all, paths...)
-	n := jsonx.FormatNumber(float64(len(paths)))
-	caption := or2(a.caption, "User sent "+n+" photos")
-	if a.fwdPrefix != "" {
-		caption = a.fwdPrefix + " " + caption
+
+	if !isDocGroup {
+		n := jsonx.FormatNumber(float64(len(paths)))
+		caption := or2(rawCaption, "User sent "+n+" photos")
+		if fwdPrefix != "" {
+			caption = fwdPrefix + " " + caption
+		}
+		if replyContext != "" {
+			caption = replyContext + " " + caption
+		}
+		if !a.isGroup {
+			from := a.username
+			if from == "" {
+				from = jsonx.FormatNumber(float64(a.userID))
+			}
+			b.s.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+n+" photos] "+rawCaption),
+				"isBot", false, "timestamp", float64(nowMS()), "messageId", optF(a.messageID), "userId", float64(a.userID), "username", nilIfEmpty(a.username)))
+		}
+		b.logf("Flushing media_group %s: %d images", id, len(all))
+		b.deliver(inboundMessage{chatID: a.chatID, userID: a.userID, text: caption, username: a.username, messageID: a.messageID, imagePaths: all, topicID: a.topicID})
+		return
 	}
-	if a.replyContext != "" {
-		caption = a.replyContext + " " + caption
+
+	if len(paths) == 0 && len(files) == 0 {
+		if rawCaption != "" {
+			failNotes := make([]string, len(failed))
+			for i, ff := range failed {
+				failNotes[i] = "[Failed to download file " + ff.name + ": " + ff.reason + "]"
+			}
+			text := rawCaption + "\n\n" + strings.Join(failNotes, "\n")
+			if fwdPrefix != "" {
+				text = fwdPrefix + " " + text
+			}
+			if replyContext != "" {
+				text = replyContext + " " + text
+			}
+			b.deliver(inboundMessage{chatID: a.chatID, userID: a.userID, text: text, username: a.username, messageID: a.messageID, imagePaths: all, topicID: a.topicID})
+		} else if len(failed) == 1 {
+			b.notifyDownloadError(a.chatID, a.messageID, a.topicID, `❌ Failed to download file "`+failed[0].name+`": `+failed[0].reason)
+		} else if len(failed) > 1 {
+			lines := make([]string, len(failed))
+			for i, ff := range failed {
+				lines[i] = "- " + ff.name + ": " + ff.reason
+			}
+			b.notifyDownloadError(a.chatID, a.messageID, a.topicID, "❌ Failed to download "+jsonx.FormatNumber(float64(len(failed)))+" files:\n"+strings.Join(lines, "\n"))
+		}
+		return
+	}
+
+	var notes []string
+	for _, f := range files {
+		notes = append(notes, "[User sent a file: "+f.name+", saved to: "+f.path+"]")
+	}
+	for _, ff := range failed {
+		notes = append(notes, "[Failed to download file "+ff.name+": "+ff.reason+"]")
+	}
+	var text string
+	if len(notes) > 0 {
+		if rawCaption != "" {
+			text = rawCaption + "\n\n" + strings.Join(notes, "\n")
+		} else {
+			text = strings.Join(notes, "\n")
+		}
+	} else {
+		n := jsonx.FormatNumber(float64(len(paths)))
+		text = or2(rawCaption, "User sent "+n+" image files")
+	}
+	if fwdPrefix != "" {
+		text = fwdPrefix + " " + text
+	}
+	if replyContext != "" {
+		text = replyContext + " " + text
 	}
 	if !a.isGroup {
 		from := a.username
 		if from == "" {
 			from = jsonx.FormatNumber(float64(a.userID))
 		}
-		b.s.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+n+" photos] "+a.caption),
+		total := jsonx.FormatNumber(float64(len(paths) + len(files)))
+		b.s.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+total+" files] "+rawCaption),
 			"isBot", false, "timestamp", float64(nowMS()), "messageId", optF(a.messageID), "userId", float64(a.userID), "username", nilIfEmpty(a.username)))
 	}
-	b.logf("Flushing media_group %s: %d images", id, len(all))
-	b.deliver(inboundMessage{chatID: a.chatID, userID: a.userID, text: caption, username: a.username, messageID: a.messageID, imagePaths: all, topicID: a.topicID})
+	b.logf("Flushing media_group %s: %d images, %d files", id, len(all), len(files))
+	b.deliver(inboundMessage{
+		chatID: a.chatID, userID: a.userID, text: text, username: a.username, messageID: a.messageID,
+		imagePaths: all, filePaths: files, topicID: a.topicID,
+	})
 }
 
 // deliver is onMessage: the `message` op's handler, on its own.

@@ -49,12 +49,19 @@ func (g *gen) stopTimers() {
 	}
 }
 
+type fileAttachment struct {
+	path     string
+	name     string
+	mimeType string
+}
+
 type inboundMessage struct {
 	chatID, userID int64
 	text, username string
 	messageID      int64
 	voiceFileID    string
 	imagePaths     []string
+	filePaths      []fileAttachment
 	topicID        int64
 }
 
@@ -207,7 +214,21 @@ func (b *Bot) handleMessage(m inboundMessage) {
 				imageParts = b.imageParts(m.imagePaths) // G41b
 			}
 		}
+		var fileParts []any
+		if len(m.filePaths) > 0 {
+			if nodeChannel() {
+				v, err := b.call("file-parts", obj("files", fileAttachmentsToJSON(m.filePaths)))
+				if err != nil {
+					fail(err)
+					return
+				}
+				fileParts, _ = v.([]any)
+			} else {
+				fileParts = b.fileParts(m.filePaths)
+			}
+		}
 		steerParts := append([]any{obj("type", "text", "text", steerText)}, imageParts...)
+		steerParts = append(steerParts, fileParts...)
 		t, err := b.thread(threadID)
 		if err != nil {
 			fail(err)
@@ -289,13 +310,17 @@ func (b *Bot) handleMessage(m inboundMessage) {
 	if m.imagePaths != nil {
 		imagePaths = m.imagePaths
 	}
+	var filePaths any
+	if len(m.filePaths) > 0 {
+		filePaths = fileAttachmentsToJSON(m.filePaths)
+	}
 	var in any
 	err = nil
-	if loc := b.turnInputLocal(chatID, m.userID, text, m.username, m.imagePaths, isVoiceInput, voiceLang); loc != nil {
+	if loc := b.turnInputLocal(chatID, m.userID, text, m.username, m.imagePaths, isVoiceInput, voiceLang, m.filePaths); loc != nil {
 		in = loc // G13c: built here (turninput.go)
 	} else {
 		in, err = b.call("turn-input", obj("chatId", chatID, "userId", m.userID, "text", text, "username", username,
-			"imagePaths", imagePaths, "isVoiceInput", isVoiceInput, "voiceSpokenLanguage", voiceLang))
+			"imagePaths", imagePaths, "filePaths", filePaths, "isVoiceInput", isVoiceInput, "voiceSpokenLanguage", voiceLang))
 	}
 	if err != nil {
 		fail(err)

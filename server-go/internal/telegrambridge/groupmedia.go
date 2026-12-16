@@ -81,7 +81,7 @@ func (b *Bot) groupMediaJob(body *jsonx.Object) (string, string, error) {
 		var ok1, ok2 bool
 		docID, ok1 = get(doc, "file_id").(string)
 		docName, ok2 = optStr(doc, "file_name")
-		if !ok1 || !ok2 || docName != "" && !safeName(docName) {
+		if !ok1 || !ok2 {
 			return "", "", errMediaNode
 		}
 	}
@@ -145,7 +145,7 @@ func (b *Bot) groupMediaJob(body *jsonx.Object) (string, string, error) {
 		}
 	}
 	if docID != "" {
-		p, err := fetch(docID, func() string { return chat + "_doc_" + msNow() + "_" + or2(docName, "file_"+msNow()) })
+		p, err := fetch(docID, func() string { return chat + "_doc_" + msNow() + "_" + sanitizeFileName(docName, "file_"+msNow()) })
 		if err != nil {
 			return "", "", err
 		}
@@ -286,7 +286,7 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 	if !ok4 || hasReplyPhoto && replyPhoto == "" {
 		return errMediaNode
 	}
-	var vidID, mime, docID, docName string
+	var vidID, mime, docID, docName, docMime string
 	switch {
 	case voice, isText, hasPhoto:
 	case jsTruthy(vid):
@@ -297,10 +297,11 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 			return errMediaNode
 		}
 	default:
-		var ok1, ok2 bool
+		var ok1, ok2, ok3 bool
 		docID, ok1 = get(doc, "file_id").(string)
 		docName, ok2 = optStr(doc, "file_name")
-		if !ok1 || !ok2 || docID == "" {
+		docMime, ok3 = optStr(doc, "mime_type")
+		if !ok1 || !ok2 || !ok3 || docID == "" {
 			return errMediaNode
 		}
 	}
@@ -406,7 +407,7 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 		m.text = senderPrefix + " " + or2(trimmed, "User sent a video") + "\n\n[Video saved at: " + p + "]"
 
 	default:
-		name := or2(docName, "file")
+		name := sanitizeFileName(docName, "file")
 		p, err := b.grab(ctx, token, docID, func(string) string {
 			return mediaDir + "/alma-telegram-doc-" + msNow() + "-" + name
 		})
@@ -420,9 +421,22 @@ func (b *Bot) detectedMediaJob(body *jsonx.Object) error {
 		if p == "" {
 			return nil
 		}
-		m.text = senderPrefix + " " + or2(trimmed, "User sent a file: "+name) + "\n\n[File saved at: `" + p + "`]"
-		if isImageName(p) {
-			m.imagePaths = []string{p}
+		docText := or2(trimmed, "User sent a file: "+name)
+		if replyContext != "" {
+			docText = replyContext + " " + docText
+		}
+		m.text = senderPrefix + " " + docText + "\n\n[File saved at: `" + p + "`]"
+		if isImageName(name) {
+			if replyPhotoPath != "" {
+				m.imagePaths = []string{replyPhotoPath, p}
+			} else {
+				m.imagePaths = []string{p}
+			}
+		} else {
+			if replyPhotoPath != "" {
+				m.imagePaths = []string{replyPhotoPath}
+			}
+			m.filePaths = []fileAttachment{{path: p, name: name, mimeType: docMime}}
 		}
 	}
 	b.deliver(m)

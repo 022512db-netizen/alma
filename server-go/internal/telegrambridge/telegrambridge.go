@@ -66,6 +66,8 @@ type Config struct {
 	// STT transcribes voice notes with the cloud speech provider picked
 	// in Settings → Speech Input (nil: Node does).
 	STT *cloudstt.Service
+	// ResolveSystemProxy answers network.proxy type "system" for Telegram media downloads.
+	ResolveSystemProxy func(ctx context.Context, target string) (string, error)
 	// RT calls Node's /__alma_go/telegram-rt (nodebridge.TelegramRT).
 	RT    func(ctx context.Context, body *jsonx.Object) (*jsonx.Object, error)
 	WSURL func() string
@@ -329,6 +331,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 					messageID:   num(body.Val("messageId")),
 					voiceFileID: str(body.Val("voiceFileId")),
 					imagePaths:  strList(body.Val("imagePaths")),
+					filePaths:   fileAttachmentList(body.Val("filePaths")),
 					topicID:     num(body.Val("topicId")),
 				})
 			case "command":

@@ -30,6 +30,50 @@ export interface TelegramExternalMessage {
     messageId?: number;
 }
 
+export interface TelegramFileAttachment {
+    path: string;
+    name: string;
+    mimeType?: string;
+}
+
+export function sanitizeTelegramFileName(raw: string | undefined, fallback = 'file'): string {
+    if (!raw) return fallback;
+    let out = '';
+    let prevDot = false;
+    for (let i = 0; i < raw.length; i++) {
+        const code = raw.charCodeAt(i);
+        // Strip ASCII control characters (0x00-0x1F, 0x7F)
+        if (code <= 0x1f || code === 0x7f) continue;
+        let ch = raw[i];
+        // Replace path separators and Windows-illegal characters
+        if (ch === '/' || ch === '\\' || ch === ':' || ch === '*' || ch === '?' || ch === '"' || ch === '<' || ch === '>' || ch === '|') {
+            ch = '_';
+        }
+        // Collapse consecutive dots to prevent ".." traversal
+        if (ch === '.') {
+            if (prevDot) continue;
+            prevDot = true;
+        } else {
+            prevDot = false;
+        }
+        out += ch;
+    }
+    let start = 0;
+    let end = out.length;
+    while (start < end && (out[start] === '.' || out[start].trim() === '')) start++;
+    while (end > start && (out[end - 1] === '.' || out[end - 1].trim() === '')) end--;
+    const cleaned = out.slice(start, end);
+    return cleaned || fallback;
+}
+
+export function formatTelegramDownloadError(rawError: string): string {
+    const trimmed = rawError.trim();
+    if (/file is too big/i.test(trimmed)) {
+        return 'file exceeds Telegram Bot API 20 MB download limit';
+    }
+    return trimmed || 'unknown download error';
+}
+
 export interface TelegramSettings {
     enabled: boolean;
     botToken: string;
@@ -133,7 +177,7 @@ export class TelegramBot {
     private detectionDebounce: Map<number, ReturnType<typeof setTimeout>> = new Map();
     private pendingDetection: Map<number, { senderName: string; text: string; msg: TelegramMessage }[]> = new Map();
     private static readonly DETECTION_DEBOUNCE_MS = 1500; // Wait 1.5s for messages to settle
-    // Media group (album) aggregation: buffer photos with same media_group_id
+    // Media group (album) aggregation: buffer photos or documents with same media_group_id
     private mediaGroupBuffer: Map<
         string,
         {
@@ -146,13 +190,16 @@ export class TelegramBot {
             replyContext?: string;
             replyPhotoPath?: string;
             imagePaths: string[];
+            filePaths: TelegramFileAttachment[];
+            failedFiles: Array<{ name: string; reason: string }>;
+            isDocumentGroup: boolean;
             isGroup: boolean;
             mediaDir: string;
             topicId?: number;
             timer: ReturnType<typeof setTimeout>;
         }
     > = new Map();
-    private static readonly MEDIA_GROUP_DEBOUNCE_MS = 800; // Wait for all photos in album
+    private static readonly MEDIA_GROUP_DEBOUNCE_MS = 800; // Wait for all items in album
     private onMessage: (
         chatId: number,
         userId: number,
@@ -161,7 +208,8 @@ export class TelegramBot {
         messageId?: number,
         voiceFileId?: string,
         imagePaths?: string[],
-        topicId?: number
+        topicId?: number,
+        filePaths?: TelegramFileAttachment[]
     ) => void;
     private onCommand: (chatId: number, userId: number, command: string, args: string) => void;
     private onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
@@ -182,7 +230,8 @@ export class TelegramBot {
                 messageId?: number,
                 voiceFileId?: string,
                 imagePaths?: string[],
-                topicId?: number
+                topicId?: number,
+                filePaths?: TelegramFileAttachment[]
             ) => void;
             onCommand: (chatId: number, userId: number, command: string, args: string) => void;
             onCallbackQuery?: (callbackQueryId: string, chatId: number, userId: number, data: string, messageId?: number) => void;
@@ -255,7 +304,10 @@ export class TelegramBot {
             return view;
         }
         try {
-            const v = await this.ledgerCall<Array<[number, { title: string; type: string; members: number }]>>('meta-view', chatId === undefined ? {} : { chatId });
+            const v = await this.ledgerCall<Array<[number, { title: string; type: string; members: number }]>>(
+                'meta-view',
+                chatId === undefined ? {} : { chatId }
+            );
             return new Map(v || []);
         } catch (err) {
             console.warn('[TelegramBot] group metadata view failed:', err);
@@ -276,9 +328,7 @@ export class TelegramBot {
     }
 
     /** The ledger as Maps: this bot's own, or Go's (one chat's, when chatId is given). */
-    private async ledgerView(
-        chatId?: number
-    ): Promise<{
+    private async ledgerView(chatId?: number): Promise<{
         history: Map<number, GroupMessage[]>;
         lastReply: Map<number, number>;
         ownerUsername: string | null;
@@ -451,6 +501,10 @@ export class TelegramBot {
         this.pollGeneration++;
         this.abortController?.abort();
         this.abortController = null;
+        for (const group of this.mediaGroupBuffer.values()) {
+            clearTimeout(group.timer);
+        }
+        this.mediaGroupBuffer.clear();
         if (this.goPollId) {
             const id = this.goPollId;
             this.goPollId = null;
@@ -547,9 +601,66 @@ export class TelegramBot {
         console.log(`[TelegramBot] Poll loop ended. running=${this.running}`);
     }
 
+    private bufferMediaGroupItem(
+        groupId: string,
+        meta: {
+            chatId: number;
+            userId: number;
+            username?: string;
+            messageId: number;
+            caption?: string;
+            fwdPrefix?: string;
+            replyContext?: string;
+            replyPhotoPath?: string;
+            isGroup: boolean;
+            mediaDir: string;
+            topicId?: number;
+        },
+        item: {
+            imagePath?: string;
+            file?: TelegramFileAttachment;
+            failedFile?: { name: string; reason: string };
+            isDocument?: boolean;
+        }
+    ): void {
+        const existing = this.mediaGroupBuffer.get(groupId);
+        if (existing) {
+            if (item.imagePath) existing.imagePaths.push(item.imagePath);
+            if (item.file) existing.filePaths.push(item.file);
+            if (item.failedFile) existing.failedFiles.push(item.failedFile);
+            if (item.isDocument) existing.isDocumentGroup = true;
+            if (meta.caption && !existing.caption) existing.caption = meta.caption;
+            if (meta.fwdPrefix && !existing.fwdPrefix) existing.fwdPrefix = meta.fwdPrefix;
+            if (meta.replyContext && !existing.replyContext) existing.replyContext = meta.replyContext;
+            if (meta.replyPhotoPath && !existing.replyPhotoPath) existing.replyPhotoPath = meta.replyPhotoPath;
+            clearTimeout(existing.timer);
+            existing.timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+            return;
+        }
+        const timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
+        this.mediaGroupBuffer.set(groupId, {
+            chatId: meta.chatId,
+            userId: meta.userId,
+            username: meta.username,
+            messageId: meta.messageId,
+            caption: meta.caption,
+            fwdPrefix: meta.fwdPrefix,
+            replyContext: meta.replyContext,
+            replyPhotoPath: meta.replyPhotoPath,
+            imagePaths: item.imagePath ? [item.imagePath] : [],
+            filePaths: item.file ? [item.file] : [],
+            failedFiles: item.failedFile ? [item.failedFile] : [],
+            isDocumentGroup: item.isDocument === true,
+            isGroup: meta.isGroup,
+            mediaDir: meta.mediaDir,
+            topicId: meta.topicId,
+            timer,
+        });
+    }
+
     /**
      * Flush a buffered media group (album) — called after debounce timer.
-     * Merges all downloaded photos into one onMessage call.
+     * Merges all downloaded photos or documents into one onMessage call.
      */
     private flushMediaGroup(groupId: string): void {
         const group = this.mediaGroupBuffer.get(groupId);
@@ -566,6 +677,9 @@ export class TelegramBot {
             replyContext,
             replyPhotoPath,
             imagePaths,
+            filePaths,
+            failedFiles,
+            isDocumentGroup,
             isGroup,
             topicId: groupTopicId,
         } = group;
@@ -573,16 +687,74 @@ export class TelegramBot {
         if (replyPhotoPath) allImagePaths.push(replyPhotoPath);
         allImagePaths.push(...imagePaths);
 
-        let caption = rawCaption || `User sent ${imagePaths.length} photos`;
-        if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
-        if (replyContext) caption = `${replyContext} ${caption}`;
+        if (!isDocumentGroup) {
+            let caption = rawCaption || `User sent ${imagePaths.length} photos`;
+            if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+            if (replyContext) caption = `${replyContext} ${caption}`;
 
-        // Log for private chats
+            // Log for private chats
+            if (!isGroup) {
+                this.appendToChatLog(
+                    chatId,
+                    username || String(userId),
+                    `[album: ${imagePaths.length} photos] ${rawCaption || ''}`.trim(),
+                    false,
+                    Date.now(),
+                    messageId,
+                    userId,
+                    username
+                ).catch(() => {});
+            }
+
+            console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images`);
+            this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths, groupTopicId);
+            return;
+        }
+
+        // Document album
+        if (imagePaths.length === 0 && filePaths.length === 0) {
+            if (rawCaption) {
+                const failNotes = failedFiles.map(f => `[Failed to download file ${f.name}: ${f.reason}]`);
+                let text = `${rawCaption}\n\n${failNotes.join('\n')}`;
+                if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                if (replyContext) text = `${replyContext} ${text}`;
+                this.onMessage(chatId, userId, text, username, messageId, undefined, allImagePaths.length > 0 ? allImagePaths : undefined, groupTopicId);
+            } else if (failedFiles.length === 1) {
+                void this.sendMessage(
+                    chatId,
+                    `❌ Failed to download file "${failedFiles[0].name}": ${failedFiles[0].reason}`,
+                    undefined,
+                    messageId,
+                    groupTopicId
+                ).catch(err => console.error('[TelegramBot] Failed to send download error reply:', err));
+            } else if (failedFiles.length > 1) {
+                const lines = failedFiles.map(f => `- ${f.name}: ${f.reason}`).join('\n');
+                void this.sendMessage(chatId, `❌ Failed to download ${failedFiles.length} files:\n${lines}`, undefined, messageId, groupTopicId).catch(err =>
+                    console.error('[TelegramBot] Failed to send download error reply:', err)
+                );
+            }
+            return;
+        }
+
+        const notes: string[] = [
+            ...filePaths.map(f => `[User sent a file: ${f.name}, saved to: ${f.path}]`),
+            ...failedFiles.map(f => `[Failed to download file ${f.name}: ${f.reason}]`),
+        ];
+        let text: string;
+        if (notes.length > 0) {
+            text = rawCaption ? `${rawCaption}\n\n${notes.join('\n')}` : notes.join('\n');
+        } else {
+            text = rawCaption || `User sent ${imagePaths.length} image files`;
+        }
+        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+        if (replyContext) text = `${replyContext} ${text}`;
+
         if (!isGroup) {
+            const totalCount = imagePaths.length + filePaths.length;
             this.appendToChatLog(
                 chatId,
                 username || String(userId),
-                `[album: ${imagePaths.length} photos] ${rawCaption || ''}`.trim(),
+                `[album: ${totalCount} files] ${rawCaption || ''}`.trim(),
                 false,
                 Date.now(),
                 messageId,
@@ -591,8 +763,18 @@ export class TelegramBot {
             ).catch(() => {});
         }
 
-        console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images`);
-        this.onMessage(chatId, userId, caption, username, messageId, undefined, allImagePaths, groupTopicId);
+        console.log(`[TelegramBot] Flushing media_group ${groupId}: ${allImagePaths.length} images, ${filePaths.length} files`);
+        this.onMessage(
+            chatId,
+            userId,
+            text,
+            username,
+            messageId,
+            undefined,
+            allImagePaths.length > 0 ? allImagePaths : undefined,
+            groupTopicId,
+            filePaths.length > 0 ? filePaths : undefined
+        );
     }
 
     /**
@@ -647,15 +829,19 @@ export class TelegramBot {
             const largestPhoto = msg.photo[msg.photo.length - 1];
             let downloadedPath: string | undefined;
             try {
-                const fileUrl = await this.getFileUrl(largestPhoto.file_id);
-                if (fileUrl) {
-                    const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
-                    const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
-                    await fs.promises.writeFile(localPath, buffer);
-                    downloadedPath = localPath;
+                const { url: fileUrl, error: fileUrlError } = await this.getFileUrlResult(largestPhoto.file_id);
+                if (!fileUrl) {
+                    throw new Error(fileUrlError || 'Telegram getFile failed');
                 }
+                const resp = await networkFetch(fileUrl);
+                if (!resp.ok) {
+                    throw new Error(`HTTP ${resp.status}`);
+                }
+                const buffer = Buffer.from(await resp.arrayBuffer());
+                const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
+                const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}-${msg.message_id}${ext}`;
+                await fs.promises.writeFile(localPath, buffer);
+                downloadedPath = localPath;
             } catch (err) {
                 console.error('[TelegramBot] Failed to download photo:', err);
             }
@@ -663,36 +849,23 @@ export class TelegramBot {
             // If this photo is part of a media group (album), buffer it
             if (msg.media_group_id && downloadedPath) {
                 const groupId = msg.media_group_id;
-                const existing = this.mediaGroupBuffer.get(groupId);
-                if (existing) {
-                    // Add photo to existing buffer
-                    existing.imagePaths.push(downloadedPath);
-                    // Use caption from whichever message has one (Telegram only sends caption on first)
-                    if (msg.caption?.trim() && !existing.caption) {
-                        existing.caption = msg.caption.trim();
-                    }
-                    // Reset timer to wait for more photos
-                    clearTimeout(existing.timer);
-                    existing.timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
-                } else {
-                    // First photo in this album
-                    const timer = setTimeout(() => this.flushMediaGroup(groupId), TelegramBot.MEDIA_GROUP_DEBOUNCE_MS);
-                    this.mediaGroupBuffer.set(groupId, {
+                this.bufferMediaGroupItem(
+                    groupId,
+                    {
                         chatId,
                         userId,
                         username: msg.from.username,
                         messageId: msg.message_id,
-                        caption: msg.caption?.trim(),
+                        caption: msg.caption?.trim() || undefined,
                         fwdPrefix: fwdPrefix || undefined,
                         replyContext: replyContext || undefined,
                         replyPhotoPath: replyPhotoPath || undefined,
-                        imagePaths: [downloadedPath],
                         isGroup,
                         mediaDir,
                         topicId,
-                        timer,
-                    });
-                }
+                    },
+                    { imagePath: downloadedPath }
+                );
                 console.log(`[TelegramBot] Buffered photo for media_group ${groupId}, count=${this.mediaGroupBuffer.get(groupId)?.imagePaths.length}`);
                 return true;
             }
@@ -724,90 +897,199 @@ export class TelegramBot {
         // Handle video messages
         if (msg.video || msg.video_note) {
             const vid = msg.video || msg.video_note;
+            let downloadError = '';
             try {
-                const fileUrl = await this.getFileUrl(vid!.file_id);
-                if (fileUrl) {
+                const { url: fileUrl, error: fileUrlError } = await this.getFileUrlResult(vid!.file_id);
+                if (!fileUrl) {
+                    downloadError = fileUrlError || 'Telegram getFile failed';
+                } else {
                     const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
-                    const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
-                    await fs.promises.writeFile(localPath, buffer);
-                    let caption = msg.caption?.trim() || 'User sent a video';
-                    if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
-                    if (replyContext) caption = `${replyContext} ${caption}`;
-                    caption += `\n\n[Video saved at: ${localPath}]\n[System hint: To analyze this video, use \`alma video analyze "${localPath}" "your prompt here"\` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]`;
-                    if (!isGroup) {
-                        const sn = msg.from.first_name || msg.from.username || String(userId);
-                        this.appendToChatLog(
-                            chatId,
-                            sn,
-                            `[video: ${localPath}] ${msg.caption || ''}`.trim(),
-                            false,
-                            Date.now(),
-                            msg.message_id,
-                            userId,
-                            msg.from.username
-                        ).catch(() => {});
+                    if (!resp.ok) {
+                        downloadError = `HTTP ${resp.status}`;
+                    } else {
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                        const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
+                        await fs.promises.writeFile(localPath, buffer);
+                        let caption = msg.caption?.trim() || 'User sent a video';
+                        if (fwdPrefix) caption = `${fwdPrefix} ${caption}`;
+                        if (replyContext) caption = `${replyContext} ${caption}`;
+                        caption += `\n\n[Video saved at: ${localPath}]\n[System hint: To analyze this video, use \`alma video analyze "${localPath}" "your prompt here"\` — this uses Gemini native video understanding. Do NOT use ffmpeg frame extraction.]`;
+                        if (!isGroup) {
+                            const sn = msg.from.first_name || msg.from.username || String(userId);
+                            this.appendToChatLog(
+                                chatId,
+                                sn,
+                                `[video: ${localPath}] ${msg.caption || ''}`.trim(),
+                                false,
+                                Date.now(),
+                                msg.message_id,
+                                userId,
+                                msg.from.username
+                            ).catch(() => {});
+                        }
+                        this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                        return true;
                     }
-                    this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
-                    return true;
                 }
             } catch (err) {
+                downloadError = err instanceof Error ? err.message : String(err);
                 console.error('[TelegramBot] Failed to download video:', err);
             }
+            const reason = formatTelegramDownloadError(downloadError);
             const caption = msg.caption?.trim();
             if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                let text = `${caption}\n\n[Failed to download video: ${reason}]`;
+                if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                if (replyContext) text = `${replyContext} ${text}`;
+                this.onMessage(
+                    chatId,
+                    userId,
+                    text,
+                    msg.from.username,
+                    msg.message_id,
+                    undefined,
+                    allImagePaths.length > 0 ? allImagePaths : undefined,
+                    topicId
+                );
+            } else {
+                await this.sendMessage(chatId, `❌ Failed to download video: ${reason}`, undefined, msg.message_id, topicId).catch(err =>
+                    console.error('[TelegramBot] Failed to send video download error reply:', err)
+                );
             }
             return true;
         }
 
-        // Handle document/file messages (images sent as files, PDFs, etc.)
+        // Handle document/file messages (images sent as files, PDFs, etc., with media_group_id batching)
         if (msg.document) {
             const fileId = msg.document.file_id;
-            const fileName = msg.document.file_name || 'file';
+            const fileName = sanitizeTelegramFileName(msg.document.file_name);
+            const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
+            const caption = msg.caption?.trim() || '';
+            let downloadedPath: string | undefined;
+            let downloadError = '';
             try {
-                const fileUrl = await this.getFileUrl(fileId);
-                if (fileUrl) {
+                const { url: fileUrl, error: fileUrlError } = await this.getFileUrlResult(fileId);
+                if (!fileUrl) {
+                    downloadError = fileUrlError || 'Telegram getFile failed';
+                } else {
                     const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
-
-                    await fs.promises.writeFile(localPath, buffer);
-                    const caption = msg.caption?.trim() || '';
-                    if (!isGroup) {
-                        const sn = msg.from.first_name || msg.from.username || String(userId);
-                        this.appendToChatLog(
-                            chatId,
-                            sn,
-                            `[file: ${localPath}] ${caption}`.trim(),
-                            false,
-                            Date.now(),
-                            msg.message_id,
-                            userId,
-                            msg.from.username
-                        ).catch(() => {});
-                    }
-                    const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
-                    if (isImage) {
-                        let text = caption || 'User sent an image file';
-                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, [localPath], topicId);
+                    if (!resp.ok) {
+                        downloadError = `HTTP ${resp.status}`;
                     } else {
-                        let text = caption
-                            ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${localPath}]`
-                            : `[User sent a file: ${fileName}, saved to: ${localPath}]`;
-                        if (fwdPrefix) text = `${fwdPrefix} ${text}`;
-                        this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const localPath = `${mediaDir}/alma-telegram-${Date.now()}-${fileName}`;
+                        await fs.promises.writeFile(localPath, buffer);
+                        downloadedPath = localPath;
                     }
-                    return true;
                 }
             } catch (err) {
+                downloadError = err instanceof Error ? err.message : String(err);
                 console.error('[TelegramBot] Failed to download document:', err);
             }
-            const caption = msg.caption?.trim();
+
+            if (msg.media_group_id) {
+                const groupId = msg.media_group_id;
+                const meta = {
+                    chatId,
+                    userId,
+                    username: msg.from.username,
+                    messageId: msg.message_id,
+                    caption: caption || undefined,
+                    fwdPrefix: fwdPrefix || undefined,
+                    replyContext: replyContext || undefined,
+                    replyPhotoPath: replyPhotoPath || undefined,
+                    isGroup,
+                    mediaDir,
+                    topicId,
+                };
+                if (downloadedPath) {
+                    if (isImage) {
+                        this.bufferMediaGroupItem(groupId, meta, { imagePath: downloadedPath, isDocument: true });
+                    } else {
+                        const fileAttachment: TelegramFileAttachment = {
+                            path: downloadedPath,
+                            name: fileName,
+                            ...(msg.document.mime_type ? { mimeType: msg.document.mime_type } : {}),
+                        };
+                        this.bufferMediaGroupItem(groupId, meta, { file: fileAttachment, isDocument: true });
+                    }
+                } else {
+                    const reason = formatTelegramDownloadError(downloadError);
+                    this.bufferMediaGroupItem(groupId, meta, { failedFile: { name: fileName, reason }, isDocument: true });
+                }
+                const g = this.mediaGroupBuffer.get(groupId);
+                console.log(
+                    `[TelegramBot] Buffered document for media_group ${groupId}, files=${g?.filePaths.length ?? 0}, images=${g?.imagePaths.length ?? 0}`
+                );
+                return true;
+            }
+
+            if (downloadedPath) {
+                if (!isGroup) {
+                    const sn = msg.from.first_name || msg.from.username || String(userId);
+                    this.appendToChatLog(
+                        chatId,
+                        sn,
+                        `[file: ${downloadedPath}] ${caption}`.trim(),
+                        false,
+                        Date.now(),
+                        msg.message_id,
+                        userId,
+                        msg.from.username
+                    ).catch(() => {});
+                }
+                if (isImage) {
+                    let text = caption || 'User sent an image file';
+                    if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                    if (replyContext) text = `${replyContext} ${text}`;
+                    const imgs = [...allImagePaths, downloadedPath];
+                    this.onMessage(chatId, userId, text, msg.from.username, msg.message_id, undefined, imgs, topicId);
+                } else {
+                    let text = caption
+                        ? `${caption}\n\n[User sent a file: ${fileName}, saved to: ${downloadedPath}]`
+                        : `[User sent a file: ${fileName}, saved to: ${downloadedPath}]`;
+                    if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                    if (replyContext) text = `${replyContext} ${text}`;
+                    const fileAttachment: TelegramFileAttachment = {
+                        path: downloadedPath,
+                        name: fileName,
+                        ...(msg.document.mime_type ? { mimeType: msg.document.mime_type } : {}),
+                    };
+                    this.onMessage(
+                        chatId,
+                        userId,
+                        text,
+                        msg.from.username,
+                        msg.message_id,
+                        undefined,
+                        allImagePaths.length > 0 ? allImagePaths : undefined,
+                        topicId,
+                        [fileAttachment]
+                    );
+                }
+                return true;
+            }
+
+            const reason = formatTelegramDownloadError(downloadError);
             if (caption) {
-                this.onMessage(chatId, userId, caption, msg.from.username, msg.message_id, undefined, undefined, topicId);
+                let text = `${caption}\n\n[Failed to download file ${fileName}: ${reason}]`;
+                if (fwdPrefix) text = `${fwdPrefix} ${text}`;
+                if (replyContext) text = `${replyContext} ${text}`;
+                this.onMessage(
+                    chatId,
+                    userId,
+                    text,
+                    msg.from.username,
+                    msg.message_id,
+                    undefined,
+                    allImagePaths.length > 0 ? allImagePaths : undefined,
+                    topicId
+                );
+            } else {
+                await this.sendMessage(chatId, `❌ Failed to download file "${fileName}": ${reason}`, undefined, msg.message_id, topicId).catch(err =>
+                    console.error('[TelegramBot] Failed to send document download error reply:', err)
+                );
             }
             return true;
         }
@@ -826,10 +1108,12 @@ export class TelegramBot {
                 const fileUrl = await this.getFileUrl(sticker.file_id);
                 if (fileUrl) {
                     const resp = await networkFetch(fileUrl);
-                    const buffer = Buffer.from(await resp.arrayBuffer());
-                    const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
-                    stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
-                    await fs.promises.writeFile(stickerPath, buffer);
+                    if (resp.ok) {
+                        const buffer = Buffer.from(await resp.arrayBuffer());
+                        const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
+                        stickerPath = `${mediaDir}/alma-telegram-sticker-${Date.now()}.${ext}`;
+                        await fs.promises.writeFile(stickerPath, buffer);
+                    }
                 }
             } catch {
                 /* ignore download errors */
@@ -1034,41 +1318,51 @@ export class TelegramBot {
             let groupMediaInfo = '';
             // go-bridge(tg group media): Go downloads the files and answers the history text; null keeps them here.
             let goGroup = false;
-            if (this.goGroupMedia && (msg.photo?.length || msg.document || msg.video || msg.video_note || msg.voice || msg.audio || (msg as Record<string, unknown>).sticker)) {
+            if (
+                this.goGroupMedia &&
+                (msg.photo?.length || msg.document || msg.video || msg.video_note || msg.voice || msg.audio || (msg as Record<string, unknown>).sticker)
+            ) {
                 const r = await postGoTelegramBrain({ op: 'group-history', call: 'group-media', id: this.goBrainId, msg, token: this.token })
                     .then(r => (r as { result?: { info?: unknown; audioPath?: unknown } | null } | null)?.result)
-                    .catch(err => { console.warn('[TelegramBot] group media in Go failed:', err); return null; });
+                    .catch(err => {
+                        console.warn('[TelegramBot] group media in Go failed:', err);
+                        return null;
+                    });
                 if (r && typeof r.info === 'string') {
                     goGroup = true;
                     groupMediaInfo = r.info;
                     if (typeof r.audioPath === 'string') this.transcribeGroupVoice(chatId, r.audioPath, senderName, msg.message_id).catch(() => {});
                 }
             }
-            if (!goGroup && (msg.photo && msg.photo.length > 0)) {
+            if (!goGroup && msg.photo && msg.photo.length > 0) {
                 try {
                     const largestPhoto = msg.photo[msg.photo.length - 1];
                     const fileUrl = await this.getFileUrl(largestPhoto.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        const localPath = path.join(mediaDir, `${chatId}_photo_${Date.now()}.jpg`);
-                        await fs.promises.writeFile(localPath, buffer);
-                        groupMediaInfo = ` [image: ${localPath}]`;
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            const localPath = path.join(mediaDir, `${chatId}_photo_${Date.now()}.jpg`);
+                            await fs.promises.writeFile(localPath, buffer);
+                            groupMediaInfo = ` [image: ${localPath}]`;
+                        }
                     }
                 } catch {
                     /* ignore download errors for background group photos */
                 }
             }
-            if (!goGroup && (msg.document)) {
+            if (!goGroup && msg.document) {
                 try {
                     const fileUrl = await this.getFileUrl(msg.document.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        const fileName = msg.document.file_name || `file_${Date.now()}`;
-                        const localPath = path.join(mediaDir, `${chatId}_doc_${Date.now()}_${fileName}`);
-                        await fs.promises.writeFile(localPath, buffer);
-                        groupMediaInfo += ` [file: ${localPath}]`;
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            const fileName = sanitizeTelegramFileName(msg.document.file_name, `file_${Date.now()}`);
+                            const localPath = path.join(mediaDir, `${chatId}_doc_${Date.now()}_${fileName}`);
+                            await fs.promises.writeFile(localPath, buffer);
+                            groupMediaInfo += ` [file: ${localPath}]`;
+                        }
                     }
                 } catch {
                     /* ignore download errors */
@@ -1080,11 +1374,13 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(vid!.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
-                        const localPath = path.join(mediaDir, `${chatId}_video_${Date.now()}.${ext}`);
-                        await fs.promises.writeFile(localPath, buffer);
-                        groupMediaInfo += ` [video: ${localPath}] [System hint: Use \`alma video analyze "${localPath}"\` for native video understanding, NOT ffmpeg]`;
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
+                            const localPath = path.join(mediaDir, `${chatId}_video_${Date.now()}.${ext}`);
+                            await fs.promises.writeFile(localPath, buffer);
+                            groupMediaInfo += ` [video: ${localPath}] [System hint: Use \`alma video analyze "${localPath}"\` for native video understanding, NOT ffmpeg]`;
+                        }
                     }
                 } catch {
                     /* ignore */
@@ -1096,19 +1392,21 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(fileId);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        const ext = msg.voice ? 'ogg' : 'mp3';
-                        const localPath = path.join(mediaDir, `${chatId}_audio_${Date.now()}.${ext}`);
-                        await fs.promises.writeFile(localPath, buffer);
-                        groupMediaInfo += ` [audio: ${localPath}]`;
-                        // Async transcription: update groupHistory with transcribed text (non-blocking)
-                        this.transcribeGroupVoice(chatId, localPath, senderName, msg.message_id).catch(() => {});
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            const ext = msg.voice ? 'ogg' : 'mp3';
+                            const localPath = path.join(mediaDir, `${chatId}_audio_${Date.now()}.${ext}`);
+                            await fs.promises.writeFile(localPath, buffer);
+                            groupMediaInfo += ` [audio: ${localPath}]`;
+                            // Async transcription: update groupHistory with transcribed text (non-blocking)
+                            this.transcribeGroupVoice(chatId, localPath, senderName, msg.message_id).catch(() => {});
+                        }
                     }
                 } catch {
                     /* ignore */
                 }
             }
-            if (!goGroup && ((msg as Record<string, unknown>).sticker)) {
+            if (!goGroup && (msg as Record<string, unknown>).sticker) {
                 const sticker = (msg as Record<string, unknown>).sticker as {
                     file_id: string;
                     emoji?: string;
@@ -1120,11 +1418,15 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(sticker.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
-                        const localPath = path.join(mediaDir, `${chatId}_sticker_${Date.now()}.${ext}`);
-                        await fs.promises.writeFile(localPath, buffer);
-                        groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} file:${localPath}]`;
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            const ext = sticker.is_video ? 'webm' : sticker.is_animated ? 'tgs' : 'webp';
+                            const localPath = path.join(mediaDir, `${chatId}_sticker_${Date.now()}.${ext}`);
+                            await fs.promises.writeFile(localPath, buffer);
+                            groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'} file:${localPath}]`;
+                        } else {
+                            groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
+                        }
                     } else {
                         groupMediaInfo += ` [sticker: ${sticker.emoji || '?'} set:${sticker.set_name || 'unknown'}]`;
                     }
@@ -1210,9 +1512,24 @@ export class TelegramBot {
         // go-bridge(tg media): Go downloads the files and hands the message on; false keeps it here.
         if (
             this.goMedia &&
-            (msg.voice?.file_id || msg.audio?.file_id || msg.photo?.length || msg.video || msg.video_note || msg.document || (msg as Record<string, unknown>).sticker)
+            (msg.voice?.file_id ||
+                msg.audio?.file_id ||
+                msg.photo?.length ||
+                msg.video ||
+                msg.video_note ||
+                msg.document ||
+                (msg as Record<string, unknown>).sticker)
         ) {
-            const taken = await postGoTelegramBrain({ op: 'group-history', call: 'media', id: this.goBrainId, msg, isGroup, replyContext, fwdPrefix, token: this.token })
+            const taken = await postGoTelegramBrain({
+                op: 'group-history',
+                call: 'media',
+                id: this.goBrainId,
+                msg,
+                isGroup,
+                replyContext,
+                fwdPrefix,
+                token: this.token,
+            })
                 .then(r => (r as { result?: unknown } | null)?.result === true)
                 .catch(err => {
                     console.warn('[TelegramBot] media in Go failed:', err);
@@ -1223,7 +1540,18 @@ export class TelegramBot {
 
         // Download photo from replied-to message (if any); the media branch (Node's downloads)
         const allImagePaths: string[] = [];
-        if (await this.nodeMediaBranch(msg as TelegramMessage & { from: NonNullable<TelegramMessage['from']> }, isGroup, topicId, replyContext, fwdPrefix, mediaDir, allImagePaths)) return;
+        if (
+            await this.nodeMediaBranch(
+                msg as TelegramMessage & { from: NonNullable<TelegramMessage['from']> },
+                isGroup,
+                topicId,
+                replyContext,
+                fwdPrefix,
+                mediaDir,
+                allImagePaths
+            )
+        )
+            return;
 
         if (!msg.text) return;
         let text = msg.text.trim();
@@ -1887,12 +2215,18 @@ export class TelegramBot {
         }
     }
 
-    async getFileUrl(fileId: string): Promise<string | null> {
+    private async getFileUrlResult(fileId: string): Promise<{ url: string | null; error?: string }> {
         const result = await this.apiCall('getFile', { file_id: fileId });
-        if (result.ok && result.result?.file_path) {
-            return `https://api.telegram.org/file/bot${this.token}/${result.result.file_path}`;
+        if (result?.ok && result.result?.file_path) {
+            return { url: `https://api.telegram.org/file/bot${this.token}/${result.result.file_path}` };
         }
-        return null;
+        const desc = typeof result?.description === 'string' && result.description.trim() ? result.description.trim() : 'Telegram getFile failed';
+        return { url: null, error: desc };
+    }
+
+    async getFileUrl(fileId: string): Promise<string | null> {
+        const { url } = await this.getFileUrlResult(fileId);
+        return url;
     }
 
     /**
@@ -2100,6 +2434,7 @@ export class TelegramBot {
             const fileUrl = await this.getFileUrl(largestPhoto.file_id);
             if (!fileUrl) return null;
             const resp = await networkFetch(fileUrl);
+            if (!resp.ok) return null;
             const buffer = Buffer.from(await resp.arrayBuffer());
             const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
             const replyMediaDir = path.join(os.homedir(), '.config', 'alma', 'chats', 'media');
@@ -2366,8 +2701,10 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(largestPhoto.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
-                        const buffer = Buffer.from(await resp.arrayBuffer());
-                        detectionImages.push({ base64: buffer.toString('base64'), mediaType: 'image/jpeg' });
+                        if (resp.ok) {
+                            const buffer = Buffer.from(await resp.arrayBuffer());
+                            detectionImages.push({ base64: buffer.toString('base64'), mediaType: 'image/jpeg' });
+                        }
                     }
                 } catch {
                     /* ignore */
@@ -2443,7 +2780,10 @@ export class TelegramBot {
                     token: this.token,
                 })
                     .then(r => (r as { result?: unknown } | null)?.result === true)
-                    .catch(err => { console.warn('[TelegramBot] detected media in Go failed:', err); return false; });
+                    .catch(err => {
+                        console.warn('[TelegramBot] detected media in Go failed:', err);
+                        return false;
+                    });
                 if (taken) return;
             }
 
@@ -2462,6 +2802,7 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(fid);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
+                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = fileUrl.includes('.png') ? '.png' : '.jpg';
                         const localPath = `${mediaDir}/alma-telegram-photo-${Date.now()}${ext}`;
@@ -2487,6 +2828,7 @@ export class TelegramBot {
                     const fileUrl = await this.getFileUrl(vid!.file_id);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
+                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                         const buffer = Buffer.from(await resp.arrayBuffer());
                         const ext = msg.video?.mime_type?.split('/')[1] || 'mp4';
                         const localPath = `${mediaDir}/alma-telegram-video-${Date.now()}.${ext}`;
@@ -2503,26 +2845,24 @@ export class TelegramBot {
             } else if (msg.document) {
                 // Handle document messages from group chat detection queue
                 const fid = msg.document.file_id;
+                const fileName = sanitizeTelegramFileName(msg.document.file_name);
                 try {
                     const fileUrl = await this.getFileUrl(fid);
                     if (fileUrl) {
                         const resp = await networkFetch(fileUrl);
+                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
                         const buffer = Buffer.from(await resp.arrayBuffer());
-                        const fileName = msg.document.file_name || 'file';
                         const localPath = `${mediaDir}/alma-telegram-doc-${Date.now()}-${fileName}`;
                         await fs.promises.writeFile(localPath, buffer);
                         let docText = msg.caption?.trim() || `User sent a file: ${fileName}`;
+                        if (replyContext) docText = `${replyContext} ${docText}`;
                         docText = `${senderPrefix} ${docText}\n\n[File saved at: \`${localPath}\`]`;
-                        this.onMessage(
-                            chatId,
-                            userId,
-                            docText,
-                            username,
-                            messageId,
-                            undefined,
-                            localPath.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) ? [localPath] : undefined,
-                            detectedTopicId
-                        );
+                        const isImage = /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fileName);
+                        const imgs = isImage ? (replyPhotoPath ? [replyPhotoPath, localPath] : [localPath]) : replyPhotoPath ? [replyPhotoPath] : undefined;
+                        const files: TelegramFileAttachment[] | undefined = isImage
+                            ? undefined
+                            : [{ path: localPath, name: fileName, ...(msg.document.mime_type ? { mimeType: msg.document.mime_type } : {}) }];
+                        this.onMessage(chatId, userId, docText, username, messageId, undefined, imgs, detectedTopicId, files);
                     }
                 } catch (err) {
                     console.error('[TelegramBot] Failed to download group document:', err);

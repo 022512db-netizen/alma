@@ -11,7 +11,7 @@ import fs, { appendFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import { BrowserWindow, ipcMain } from '../headless/electron-shim';
-import { TelegramBot, type TelegramExternalMessage, type TelegramSettings } from './telegram-bot';
+import { TelegramBot, type TelegramExternalMessage, type TelegramFileAttachment, type TelegramSettings } from './telegram-bot';
 import { shouldSendAsRichMessage } from './telegram-rich-message';
 import { whisperService } from '../whisper-service';
 
@@ -33,6 +33,64 @@ function splitDelayMs(): number {
 function truncateTelegramReply(text: string): string {
     if (shouldSendAsRichMessage(text)) return text;
     return text.length > 4000 ? text.substring(0, 4000) + '\n\n... (truncated)' : text;
+}
+
+const TELEGRAM_FILE_MIME_TYPES: Record<string, string> = {
+    pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    csv: 'text/csv',
+    json: 'application/json',
+    xml: 'application/xml',
+    html: 'text/html',
+    htm: 'text/html',
+    yaml: 'text/yaml',
+    yml: 'text/yaml',
+    zip: 'application/zip',
+    tar: 'application/x-tar',
+    gz: 'application/gzip',
+};
+
+const TELEGRAM_INLINE_MAX_BYTES = 20 * 1024 * 1024;
+
+function canInlineTelegramFile(mt: string): boolean {
+    return (
+        mt === 'application/pdf' ||
+        mt === 'application/json' ||
+        mt === 'application/xml' ||
+        mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        mt.startsWith('text/') ||
+        /\+(json|xml)$/.test(mt)
+    );
+}
+
+function resolveTelegramFileMime(file: TelegramFileAttachment): string {
+    const rawMime = (file.mimeType || '').split(';')[0].trim().toLowerCase();
+    const dotIdx = file.name.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? file.name.slice(dotIdx + 1).toLowerCase() : '';
+    const byExt = ext ? TELEGRAM_FILE_MIME_TYPES[ext] : undefined;
+    if (rawMime && rawMime !== 'application/octet-stream') return rawMime;
+    return byExt || rawMime || 'application/octet-stream';
+}
+
+function parseTelegramFileAttachments(raw: unknown): TelegramFileAttachment[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const out: TelegramFileAttachment[] = [];
+    for (const item of raw) {
+        if (!item || typeof item !== 'object') continue;
+        const o = item as Record<string, unknown>;
+        if (typeof o.path !== 'string' || !o.path) continue;
+        const name = typeof o.name === 'string' && o.name ? o.name : path.basename(o.path);
+        const mimeType = typeof o.mimeType === 'string' && o.mimeType ? o.mimeType : undefined;
+        out.push(mimeType ? { path: o.path, name, mimeType } : { path: o.path, name });
+    }
+    return out.length > 0 ? out : undefined;
 }
 
 /** The TelegramBot methods the Go brain calls (goBridgeCall 'bot'). */
@@ -371,8 +429,8 @@ export class MessageBridge {
 
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
-            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
-                this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId),
+            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId, filePaths) =>
+                this.handleMessage(chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId, filePaths),
             onCommand: (chatId, userId, command, args) => this.handleCommand(chatId, userId, command, args),
             onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) => this.handleCallbackQuery(callbackQueryId, chatId, userId, data, messageId),
             onExternal: this.onExternal,
@@ -476,14 +534,28 @@ export class MessageBridge {
         const fence = started?.group === true;
         const forward = (body: Record<string, unknown>) => {
             const post = () => postGoTelegramBrain({ ...body, id });
-            void (fence && this.bot ? this.bot.ledgerFence().then(post) : post()).catch(err => debugLog(`[MessageBridge] Go brain ${String(body.op)} failed:`, err));
+            void (fence && this.bot ? this.bot.ledgerFence().then(post) : post()).catch(err =>
+                debugLog(`[MessageBridge] Go brain ${String(body.op)} failed:`, err)
+            );
         };
         this.bot = new TelegramBot(this.settings.botToken, {
             allowedUserIds: this.settings.allowedUserIds,
-            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId) =>
-                forward({ op: 'message', chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId }),
+            onMessage: (chatId, userId, text, username, messageId, voiceFileId, imagePaths, topicId, filePaths) =>
+                forward({
+                    op: 'message',
+                    chatId,
+                    userId,
+                    text,
+                    username,
+                    messageId,
+                    voiceFileId,
+                    imagePaths,
+                    topicId,
+                    ...(filePaths?.length ? { filePaths } : {}),
+                }),
             onCommand: (chatId, userId, command, args) => forward({ op: 'command', chatId, userId, command, args }),
-            onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) => forward({ op: 'callback', callbackQueryId, chatId, userId, data, messageId }),
+            onCallbackQuery: (callbackQueryId, chatId, userId, data, messageId) =>
+                forward({ op: 'callback', callbackQueryId, chatId, userId, data, messageId }),
             onExternal: this.onExternal,
             ownerId: () => this.getOwnerInfo().telegramId || this.settings.ownerId || undefined,
             goBrainId: id,
@@ -620,10 +692,13 @@ export class MessageBridge {
                     str(a.username),
                     Array.isArray(a.imagePaths) ? (a.imagePaths as string[]) : undefined,
                     a.isVoiceInput === true,
-                    str(a.voiceSpokenLanguage) ?? null
+                    str(a.voiceSpokenLanguage) ?? null,
+                    parseTelegramFileAttachments(a.filePaths)
                 );
             case 'image-parts':
                 return await this.buildImageParts(Array.isArray(a.paths) ? (a.paths as string[]) : []);
+            case 'file-parts':
+                return await this.buildFileParts(parseTelegramFileAttachments(a.files) ?? []);
             case 'commitment':
                 return await this.detectCommitment(str(a.text) ?? '');
             case 'voice-smart':
@@ -835,6 +910,31 @@ export class MessageBridge {
         return parts;
     }
 
+    private async buildFileParts(filePaths: TelegramFileAttachment[]): Promise<Array<Record<string, unknown>>> {
+        const parts: Array<Record<string, unknown>> = [];
+        for (const file of filePaths) {
+            try {
+                const mimeType = resolveTelegramFileMime(file);
+                if (!canInlineTelegramFile(mimeType)) continue;
+                const stat = await fs.promises.stat(file.path);
+                if (stat.size > TELEGRAM_INLINE_MAX_BYTES) continue;
+                const fileBuffer = await fs.promises.readFile(file.path);
+                if (fileBuffer.length > TELEGRAM_INLINE_MAX_BYTES) continue;
+                const base64 = fileBuffer.toString('base64');
+                parts.push({
+                    type: 'file',
+                    url: `data:${mimeType};base64,${base64}`,
+                    mediaType: mimeType === 'application/xml' ? 'text/xml' : mimeType,
+                    filename: file.name,
+                });
+                debugLog(`[MessageBridge] Added file part: ${file.name} (${mimeType}, ${fileBuffer.length} bytes)`);
+            } catch (err) {
+                debugLog(`[MessageBridge] Failed to read file ${file.path}:`, err);
+            }
+        }
+        return parts;
+    }
+
     private async handleMessage(
         chatId: number,
         userId: number,
@@ -843,7 +943,8 @@ export class MessageBridge {
         userMessageId?: number,
         voiceFileId?: string,
         imagePaths?: string[],
-        topicId?: number
+        topicId?: number,
+        filePaths?: TelegramFileAttachment[]
     ): Promise<void> {
         debugLog('[MessageBridge] handleMessage called', { chatId, userId, text, username, userMessageId, voiceFileId });
         // Record message for fatigue tracking
@@ -925,6 +1026,9 @@ export class MessageBridge {
                 const steerParts: Array<Record<string, unknown>> = [{ type: 'text', text: steerText }];
                 if (imagePaths && imagePaths.length > 0) {
                     steerParts.push(...(await this.buildImageParts(imagePaths)));
+                }
+                if (filePaths && filePaths.length > 0) {
+                    steerParts.push(...(await this.buildFileParts(filePaths)));
                 }
                 runningGen.lastActivity = Date.now();
                 runningGen.userMessageText = text;
@@ -1116,7 +1220,16 @@ export class MessageBridge {
 
             // Trigger generation via WebSocket
             if (this.ws?.readyState === WebSocket.OPEN) {
-                const { ephemeralContext, parts } = await this.buildTurnInput(chatId, userId, text, username, imagePaths, isVoiceInput, voiceSpokenLanguage);
+                const { ephemeralContext, parts } = await this.buildTurnInput(
+                    chatId,
+                    userId,
+                    text,
+                    username,
+                    imagePaths,
+                    isVoiceInput,
+                    voiceSpokenLanguage,
+                    filePaths
+                );
 
                 try {
                     this.ws.send(
@@ -1167,7 +1280,8 @@ export class MessageBridge {
         username: string | undefined,
         imagePaths: string[] | undefined,
         isVoiceInput: boolean,
-        voiceSpokenLanguage: string | null
+        voiceSpokenLanguage: string | null,
+        filePaths?: TelegramFileAttachment[]
     ): Promise<{ ephemeralContext: string; parts: Array<Record<string, unknown>> }> {
         const isGroupChat = chatId < 0;
         // Add Telegram context hint so the AI knows the platform
@@ -1511,6 +1625,9 @@ PRIVATE GOSSIP: When something funny, awkward, or gossip-worthy happens in a gro
                     debugLog(`[MessageBridge] Failed to read image ${imgPath}:`, err);
                 }
             }
+        }
+        if (filePaths && filePaths.length > 0) {
+            parts.push(...(await this.buildFileParts(filePaths)));
         }
         return { ephemeralContext, parts };
     }
