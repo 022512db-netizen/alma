@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testPermission = `╭──────────────────────────────────────────────────────────╮
@@ -108,7 +109,15 @@ func TestModels(t *testing.T) {
 	eq(ParseNoticeEvent(`Agent "w40" was stopped`).State, "stopped")
 	m := ParseNoticeEvent(`Monitor "deploy" fired: build green`)
 	eq([]string{m.Subject, m.State, m.Rest}, []string{"monitor", "other", "fired: build green"})
+	bt := ParseNoticeEvent(`Background task "Send real-time Discord ack replies" failed`)
+	eq([]string{bt.Subject, bt.Name, bt.State}, []string{"task", "Send real-time Discord ack replies", "failed"})
 	eq(ParseNoticeEvent("Agent \"a\" finished\nand more") == nil, true)
+	it, ok := ParseChatItem(map[string]any{
+		"id": "ev1", "kind": "notice", "time": "2026-12-16T10:02:31.859Z", "text": `Agent "Wave1Systemd" finished`,
+		"tool": map[string]any{"id": "Wave1Systemd", "name": "Agent", "done": true, "started_at": "2026-12-16T09:35:34.714Z", "result": "### OK"},
+	})
+	eq(ok && it.Tool != nil && !it.Tool.StartedAt.IsZero(), true)
+	eq(it.Time.Sub(it.Tool.StartedAt).Round(time.Second).String(), "26m57s")
 	eq(ModelDisplayName("claude-opus-5-5"), "Opus 5.5")
 	eq(ModelDisplayName("claude-haiku-4-5-20251001"), "Haiku 4.5")
 	eq(ModelDisplayName("claude-opus-4-20250514"), "Opus 4")

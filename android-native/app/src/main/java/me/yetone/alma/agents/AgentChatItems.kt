@@ -489,8 +489,8 @@ val HerdrChatItem.imageURLs: List<String>
         val paths: List<String> = when (kind) {
             HerdrChatItem.Kind.User -> images.map { it.url } + HerdrMedia.imagePaths(text ?: "")
             HerdrChatItem.Kind.Assistant -> HerdrMedia.imagePaths(text ?: "")
-            HerdrChatItem.Kind.Tool -> tool?.resultImages?.map { it.url } ?: emptyList()
-            HerdrChatItem.Kind.Thinking, HerdrChatItem.Kind.Notice,
+            HerdrChatItem.Kind.Tool, HerdrChatItem.Kind.Notice -> tool?.resultImages?.map { it.url } ?: emptyList()
+            HerdrChatItem.Kind.Thinking,
             HerdrChatItem.Kind.Recap, HerdrChatItem.Kind.Teammate -> emptyList()
         }
         return paths.map { HerdrMedia.url(it) }
@@ -999,7 +999,13 @@ private fun CommandCard(command: SlashCommand, time: java.time.Instant?, initial
 
 /** Claude Code's word that something it left running is done:
  *  `Background command "Run the tests" completed (exit code 0)`. */
-private class BackgroundEvent(val source: Source, val title: String, val outcome: Outcome, val exitCode: Int?) {
+internal class BackgroundEvent(
+    val source: Source,
+    val title: String,
+    val outcome: Outcome,
+    val exitCode: Int?,
+    val detail: String? = null,
+) {
     enum class Source { Command, Monitor, Agent, Workflow, Task }
     enum class Outcome { Done, Failed, Stopped, Ended }
 
@@ -1036,7 +1042,8 @@ private class BackgroundEvent(val source: Source, val title: String, val outcome
             val title = m.groupValues[2]
                 .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
                 .trim()
-            val rest = m.groupValues[3].lowercase()
+            val rawRest = m.groupValues[3].trim().removeSuffix(".")
+            val rest = rawRest.lowercase()
             val code = exit.find(rest)?.groupValues?.get(1)?.toIntOrNull()
             val outcome = when {
                 "fail" in rest || "error" in rest || (code ?: 0) != 0 -> Outcome.Failed
@@ -1044,7 +1051,8 @@ private class BackgroundEvent(val source: Source, val title: String, val outcome
                 "complete" in rest || "finish" in rest || "succeed" in rest -> Outcome.Done
                 else -> Outcome.Ended
             }
-            return BackgroundEvent(source, title, outcome, code?.takeIf { it != 0 })
+            val detail = if (outcome == Outcome.Ended) rawRest.ifEmpty { null } else null
+            return BackgroundEvent(source, title, outcome, code?.takeIf { it != 0 }, detail)
         }
     }
 }
@@ -1057,7 +1065,12 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
     var menu by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val shape = RoundedCornerShape(16.dp)
-    val hasDetail = job != null && (job.string("command") != null || !job.result.isNullOrEmpty())
+    val isAgentDetail = job != null && job.string("command") == null && (job.string("prompt") != null || event.source == BackgroundEvent.Source.Agent)
+    val hasDetail = job != null && if (isAgentDetail) {
+        !job.string("prompt").isNullOrBlank() || !job.result.isNullOrBlank() || job.resultImages.isNotEmpty()
+    } else {
+        job.string("command") != null || !job.result.isNullOrBlank() || job.resultImages.isNotEmpty()
+    }
     // Something to open to: the job's command and output, or a name two
     // lines may cut short.
     val long = hasDetail || event.title.length > 70 || '\n' in event.title
@@ -1065,7 +1078,7 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
         BackgroundEvent.Outcome.Done -> Triple("Completed", "checkmark.circle.fill", Sys.green)
         BackgroundEvent.Outcome.Failed -> Triple(event.exitCode?.let { "Failed · exit $it" } ?: "Failed", "xmark.circle.fill", Theme.Text.destructive)
         BackgroundEvent.Outcome.Stopped -> Triple("Stopped", "stop.circle.fill", Theme.Text.secondary)
-        BackgroundEvent.Outcome.Ended -> Triple("Ended", "checkmark.circle", Theme.Text.secondary)
+        BackgroundEvent.Outcome.Ended -> Triple(event.detail ?: "Ended", "checkmark.circle", Theme.Text.secondary)
     }
     // From the call that started the job to its notice: "4m 32s".
     val ran = job?.startedAt?.let { start ->
@@ -1143,10 +1156,20 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
                 )
             }
             if (open && job != null && hasDetail) {
-                if (job.string("command") == null && (job.string("prompt") != null || event.source == BackgroundEvent.Source.Agent)) {
-                    AgentJobDetail(job)
-                } else {
-                    ToolDetail(job)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isAgentDetail) {
+                        AgentJobDetail(job)
+                    } else {
+                        ToolDetail(job)
+                    }
+                    if (job.resultImages.isNotEmpty()) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            job.resultImages.forEach { key(it.url) { RemoteImage(HerdrMedia.url(it.url), 200.dp) } }
+                        }
+                    }
                 }
             }
         }
@@ -1168,7 +1191,16 @@ private fun BackgroundEventCard(event: BackgroundEvent, time: java.time.Instant?
  *  message it is — rendered Markdown, not JSON and a monospaced dump. */
 @Composable
 private fun AgentJobDetail(job: HerdrToolCall) {
+    val metaLine = remember(job.input) {
+        buildList {
+            job.string("agent")?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            job.string("model")?.trim()?.takeIf { it.isNotEmpty() }?.let { m -> add(m.substringAfterLast('/')) }
+        }.joinToString(" · ").takeIf { it.isNotEmpty() }
+    }
     Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        metaLine?.let { meta ->
+            T(meta, IosFont.caption.monospaced, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         job.string("prompt")?.takeIf { it.isNotEmpty() }?.let { prompt ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 T("Task", IosFont.caption.semibold, Theme.Text.secondary)

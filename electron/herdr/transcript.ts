@@ -8,6 +8,7 @@ import { agyLiveSettings, agyTime } from './agy-session';
 import { codexCellOutput, parseCodexCell } from './codex-cell';
 import { codexHomes } from './codex-session';
 import { type LineScan, scanLines, scanSettled } from './line-scan';
+import { piCustomItems } from './pi-custom';
 
 /** One row of the chat the phone draws for an agent pane. */
 export interface HerdrChatItem {
@@ -774,7 +775,16 @@ export class HerdrTranscript {
             if (nl < 0) nl = buf.length;
             const line = buf.subarray(pos, nl);
             pos = nl + 1;
-            let e: { type?: string; id?: string; timestamp?: string; display?: boolean; content?: string | PiContent[]; message?: PiMessage };
+            let e: {
+                type?: string;
+                id?: string;
+                timestamp?: string;
+                customType?: string;
+                display?: boolean;
+                content?: string | PiContent[];
+                details?: unknown;
+                message?: PiMessage;
+            };
             try {
                 e = JSON.parse(line.toString('utf8'));
             } catch {
@@ -789,12 +799,16 @@ export class HerdrTranscript {
             if (e?.type === 'custom_message') {
                 if (e.display) {
                     const blocks: PiContent[] = typeof e.content === 'string' ? [{ type: 'text', text: e.content }] : Array.isArray(e.content) ? e.content : [];
-                    const text = blocks
-                        .filter(b => b?.type === 'text')
-                        .map(b => b.text ?? '')
-                        .join('\n')
-                        .trim();
-                    if (text) out.push({ id: uuid, kind: 'notice', time, text: truncate(text, 2000) });
+                    const texts: string[] = [];
+                    const images: HerdrChatImage[] = [];
+                    for (const b of blocks) {
+                        if (b?.type === 'text') texts.push(b.text ?? '');
+                        else if (b?.type === 'image') {
+                            const img = this.storePiImage(b);
+                            if (img) images.push(img);
+                        }
+                    }
+                    out.push(...piCustomItems(uuid, time, e.customType ?? '', texts.join('\n'), images, e.details));
                 }
                 continue;
             }
@@ -893,12 +907,16 @@ export class HerdrTranscript {
                     break;
                 case 'custom':
                     if (m.display) {
-                        const text = blocks
-                            .filter(b => b?.type === 'text')
-                            .map(b => b.text ?? '')
-                            .join('\n')
-                            .trim();
-                        if (text) out.push({ id: uuid, kind: 'notice', time, text: truncate(text, 2000) });
+                        const texts: string[] = [];
+                        const images: HerdrChatImage[] = [];
+                        for (const b of blocks) {
+                            if (b?.type === 'text') texts.push(b.text ?? '');
+                            else if (b?.type === 'image') {
+                                const img = this.storePiImage(b);
+                                if (img) images.push(img);
+                            }
+                        }
+                        out.push(...piCustomItems(uuid, time, m.customType ?? '', texts.join('\n'), images, m.details));
                     }
                     break;
                 case 'compactionSummary':
@@ -2219,6 +2237,7 @@ interface PiMessage {
     exitCode?: number;
     cancelled?: boolean;
     display?: boolean;
+    customType?: string;
     /** omp: what the tool did, past its text (an edit's old and new text, the todo list). */
     details?: Record<string, unknown>;
 }

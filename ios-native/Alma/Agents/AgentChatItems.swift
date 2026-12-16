@@ -447,8 +447,8 @@ extension HerdrChatItem {
         switch kind {
         case .user: paths = images.map(\.url) + HerdrMedia.imagePaths(in: text ?? "")
         case .assistant: paths = HerdrMedia.imagePaths(in: text ?? "")
-        case .tool: paths = tool?.resultImages.map(\.url) ?? []
-        case .thinking, .notice, .recap, .teammate: paths = []
+        case .tool, .notice: paths = tool?.resultImages.map(\.url) ?? []
+        case .thinking, .recap, .teammate: paths = []
         }
         return paths.map(HerdrMedia.url(for:))
     }
@@ -839,6 +839,8 @@ struct BackgroundEvent: Equatable {
     let outcome: Outcome
     /// Shown only when it says something: a non-zero exit.
     let exitCode: Int?
+    /// Custom trailing status when outcome is `.ended` (e.g. `matched 5 lines`).
+    let detail: String?
 
     init?(_ text: String) {
         guard let m = text.firstMatch(of: /^(Background command|Monitor|Agent|Subagent|Workflow|Task|Background task)\s+"([\s\S]+)"\s+([^"]+)$/) else { return nil }
@@ -857,16 +859,22 @@ struct BackgroundEvent: Equatable {
             .replacingOccurrences(of: "&apos;", with: "'")
             .replacingOccurrences(of: "&amp;", with: "&")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let rest = String(m.3).lowercased()
+        let rawRest = String(m.3).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRest = rawRest.hasSuffix(".") ? String(rawRest.dropLast()) : rawRest
+        let rest = trimmedRest.lowercased()
         let code = rest.firstMatch(of: /exit code (-?\d+)/).flatMap { Int($0.1) }
         if rest.contains("fail") || rest.contains("error") || (code ?? 0) != 0 {
             outcome = .failed
+            detail = nil
         } else if rest.contains("stop") || rest.contains("kill") || rest.contains("cancel") || rest.contains("timed out") {
             outcome = .stopped
+            detail = nil
         } else if rest.contains("complete") || rest.contains("finish") || rest.contains("succeed") {
             outcome = .done
+            detail = nil
         } else {
             outcome = .ended
+            detail = trimmedRest.isEmpty ? nil : trimmedRest
         }
         exitCode = code.flatMap { $0 == 0 ? nil : $0 }
     }
@@ -901,23 +909,38 @@ private struct BackgroundEventCard: View {
     let job: HerdrToolCall?
     @State private var open = false
 
-    private var hasDetail: Bool { job.map { $0.string("command") != nil || !($0.result ?? "").isEmpty } ?? false }
+    private var isAgentDetail: Bool {
+        guard let job else { return false }
+        return job.string("command") == nil && (job.string("prompt") != nil || event.source == .agent)
+    }
+
+    private var hasDetail: Bool {
+        guard let job else { return false }
+        if isAgentDetail {
+            let hasPrompt = !(job.string("prompt") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasResult = !(job.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return hasPrompt || hasResult || !job.resultImages.isEmpty
+        }
+        return job.string("command") != nil
+            || !(job.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !job.resultImages.isEmpty
+    }
     /// Something to open to: the job's command and output, or a name two
     /// lines may cut short.
     private var long: Bool { hasDetail || event.title.count > 70 || event.title.contains("\n") }
 
-    private var status: (label: LocalizedStringKey, symbol: String, tint: Color) {
+    private var status: (label: String, symbol: String, tint: Color) {
         switch event.outcome {
-        case .done: ("Completed", "checkmark.circle.fill", .green)
+        case .done: (String(localized: "Completed"), "checkmark.circle.fill", .green)
         case .failed:
-            if let code = event.exitCode { ("Failed · exit \(code)", "xmark.circle.fill", Theme.Text.destructive) }
-            else { ("Failed", "xmark.circle.fill", Theme.Text.destructive) }
-        case .stopped: ("Stopped", "stop.circle.fill", Theme.Text.secondary)
-        case .ended: ("Ended", "checkmark.circle", Theme.Text.secondary)
+            if let code = event.exitCode { (String(localized: "Failed · exit \(code)"), "xmark.circle.fill", Theme.Text.destructive) }
+            else { (String(localized: "Failed"), "xmark.circle.fill", Theme.Text.destructive) }
+        case .stopped: (String(localized: "Stopped"), "stop.circle.fill", Theme.Text.secondary)
+        case .ended: (event.detail ?? String(localized: "Ended"), "checkmark.circle", Theme.Text.secondary)
         }
     }
 
-    private func header(_ status: (label: LocalizedStringKey, symbol: String, tint: Color)) -> some View {
+    private func header(_ status: (label: String, symbol: String, tint: Color)) -> some View {
         HStack(alignment: open ? .top : .center, spacing: 12) {
             // The job's kind in a quiet tile; how it went rides on its
             // corner, as a badge does on an app icon.
@@ -942,7 +965,7 @@ private struct BackgroundEventCard: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 5) {
-                    Text(status.label).foregroundStyle(event.outcome == .failed ? status.tint : Theme.Text.secondary)
+                    Text(verbatim: status.label).foregroundStyle(event.outcome == .failed ? status.tint : Theme.Text.secondary)
                     Text("·")
                     Text(event.sourceName)
                     // An icon says which a bare "4:32" is: how long the job
@@ -988,11 +1011,14 @@ private struct BackgroundEventCard: View {
             }
             .buttonStyle(.plain)
             if open, let job, hasDetail {
-                Group {
-                    if job.string("command") == nil, job.string("prompt") != nil || event.source == .agent {
+                VStack(alignment: .leading, spacing: 10) {
+                    if isAgentDetail {
                         AgentJobDetail(job: job)
                     } else {
                         ToolDetail(tool: job)
+                    }
+                    if !job.resultImages.isEmpty {
+                        ToolResultImages(urls: job.resultImages.map { HerdrMedia.url(for: $0.url) })
                     }
                 }
                 .transition(.opacity)
@@ -1508,8 +1534,26 @@ private extension LabelStyle where Self == MetaIconLabelStyle {
 private struct AgentJobDetail: View {
     let job: HerdrToolCall
 
+    private var metaLine: String? {
+        var parts: [String] = []
+        if let agent = job.string("agent")?.trimmingCharacters(in: .whitespacesAndNewlines), !agent.isEmpty {
+            parts.append(agent)
+        }
+        if let rawModel = job.string("model")?.trimmingCharacters(in: .whitespacesAndNewlines), !rawModel.isEmpty {
+            let short = rawModel.split(separator: "/").last.map(String.init) ?? rawModel
+            parts.append(short)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let metaLine {
+                Text(metaLine)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(1)
+            }
             if let prompt = job.string("prompt"), !prompt.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Task").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)

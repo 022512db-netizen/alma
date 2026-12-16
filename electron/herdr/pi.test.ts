@@ -241,6 +241,186 @@ describe('pi sessions', () => {
         ]);
     });
 
+    it('turns omp async-result, irc, diagnostics, notify, launch, advisor, and generic system-notice custom_messages into structured items', () => {
+        const t = writeSession(
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a1',
+                parentId: null,
+                timestamp: '2026-12-16T10:02:31.859Z',
+                customType: 'async-result',
+                display: true,
+                content:
+                    '<system-notice>\nBackground job Wave1Systemd has completed.\nResume your work using the result below.\n' +
+                    '<task-result id="Wave1Systemd" agent="task" status="completed" model="magpie/auto/gemini-4-neon:high" duration="26m57s">\n' +
+                    '<output>\n### Root Cause\nFixed systemd quoting.\n</output>\n</task-result>\n\n' +
+                    'Wave1Systemd is now idle — message it via `write agent://Wave1Systemd` to follow up; transcript at history://Wave1Systemd\n</system-notice>',
+                details: {
+                    jobs: [{ jobId: 'Wave1Systemd', type: 'task', status: 'completed', agentId: 'Wave1Systemd', label: 'Wave1Systemd', durationMs: 1617145 }],
+                },
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a2',
+                parentId: 'a1',
+                timestamp: '2026-12-16T09:30:47.525Z',
+                customType: 'async-result',
+                display: true,
+                content:
+                    '<system-notice>\nBackground job xcodebuild-build (xcodebuild build -scheme Alma 2>&1 | grep "error:") has completed.\n' +
+                    'Resume your work using the result below.\n(no output, exit code 0)\n</system-notice>',
+                details: {
+                    jobs: [
+                        {
+                            jobId: 'xcodebuild-build',
+                            type: 'bash',
+                            status: 'completed',
+                            label: 'xcodebuild...',
+                            intent: 'Check "Swift" build',
+                            durationMs: 122882,
+                        },
+                    ],
+                },
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a3',
+                parentId: 'a2',
+                timestamp: '2026-12-16T10:30:17.471Z',
+                customType: 'async-result',
+                display: true,
+                content:
+                    '<system-notice>\nBackground job send-real has completed.\nResume your work using the result below.\n[timed out after 180s]\n</system-notice>',
+                details: {
+                    jobs: [{ jobId: 'send-real', type: 'eval', status: 'failed', label: 'Send ack replies', intent: 'Send ack replies', durationMs: 180010 }],
+                },
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a4',
+                parentId: 'a3',
+                timestamp: '2026-12-16T10:35:00.000Z',
+                customType: 'async-result',
+                display: true,
+                content:
+                    '<system-notice>\n2 background jobs have completed. Resume your work using the results below.\n\n' +
+                    '── Job j1 (echo one) ──\none\n\n── Job j2 (echo two) ──\ncancelled\n</system-notice>',
+                details: {
+                    jobs: [
+                        { jobId: 'j1', type: 'bash', status: 'failed', label: 'echo one', exitCode: 2, durationMs: 5000 },
+                        { jobId: 'j2', type: 'bash', status: 'cancelled', label: 'echo two', durationMs: 2000 },
+                    ],
+                },
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a5',
+                parentId: 'a4',
+                timestamp: '2026-12-16T10:40:00.000Z',
+                customType: 'irc:incoming',
+                display: true,
+                content: '<irc>\nIncoming IRC message from agent `35418`:\n\nHello\n</irc>',
+                details: { from: '35418', fromLabel: 'Sponsor loop', message: 'DM handoff' },
+            }),
+            JSON.stringify({
+                type: 'custom_message',
+                id: 'a6',
+                parentId: 'a5',
+                timestamp: '2026-12-16T10:41:00.000Z',
+                customType: 'other',
+                display: true,
+                content: '<system-notice>\nPlain notice body\n</system-notice>',
+            })
+        );
+        const items = t.readBefore(-1, 30).items;
+        expect(items).toEqual([
+            {
+                id: 'a1',
+                kind: 'notice',
+                time: '2026-12-16T10:02:31.859Z',
+                text: 'Agent "Wave1Systemd" finished',
+                tool: {
+                    id: 'Wave1Systemd',
+                    name: 'Agent',
+                    input: { agent: 'task', model: 'magpie/auto/gemini-4-neon:high' },
+                    result: '### Root Cause\nFixed systemd quoting.',
+                    done: true,
+                    started_at: '2026-12-16T09:35:34.714Z',
+                },
+            },
+            {
+                id: 'a2',
+                kind: 'notice',
+                time: '2026-12-16T09:30:47.525Z',
+                text: `Background command "Check 'Swift' build" completed`,
+                tool: {
+                    id: 'xcodebuild-build',
+                    name: 'Bash',
+                    input: { command: 'xcodebuild build -scheme Alma 2>&1 | grep "error:"' },
+                    result: '(no output, exit code 0)',
+                    done: true,
+                    started_at: '2026-12-16T09:28:44.643Z',
+                },
+            },
+            {
+                id: 'a3',
+                kind: 'notice',
+                time: '2026-12-16T10:30:17.471Z',
+                text: 'Background task "Send ack replies" failed',
+                tool: {
+                    id: 'send-real',
+                    name: 'Eval',
+                    result: '[timed out after 180s]',
+                    is_error: true,
+                    done: true,
+                    started_at: '2026-12-16T10:27:17.461Z',
+                },
+            },
+            {
+                id: 'a4',
+                kind: 'notice',
+                time: '2026-12-16T10:35:00.000Z',
+                text: 'Background command "echo one" failed (exit code 2)',
+                tool: {
+                    id: 'j1',
+                    name: 'Bash',
+                    input: { command: 'echo one' },
+                    result: 'one',
+                    is_error: true,
+                    done: true,
+                    started_at: '2026-12-16T10:34:55.000Z',
+                },
+            },
+            {
+                id: 'a4:1',
+                kind: 'notice',
+                time: '2026-12-16T10:35:00.000Z',
+                text: 'Background command "echo two" stopped',
+                tool: {
+                    id: 'j2',
+                    name: 'Bash',
+                    input: { command: 'echo two' },
+                    result: 'cancelled',
+                    done: true,
+                    started_at: '2026-12-16T10:34:58.000Z',
+                },
+            },
+            {
+                id: 'a5',
+                kind: 'teammate',
+                time: '2026-12-16T10:40:00.000Z',
+                from: 'Sponsor loop',
+                text: 'DM handoff',
+            },
+            {
+                id: 'a6',
+                kind: 'notice',
+                time: '2026-12-16T10:41:00.000Z',
+                text: 'Plain notice body',
+            },
+        ]);
+    });
+
     it('finds the session file by path or by ID, only under pi sessions', () => {
         const home = tmp();
         const dir = path.join(home, '.pi', 'agent', 'sessions', '--Users-me-proj--');

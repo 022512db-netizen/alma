@@ -59,7 +59,6 @@ var btnGuardAllow = map[string]bool{
 	"d1_hds_browse.go:d1HdsFolderRow":                 true,
 	"fa1_media.go:fa1DataDownload":                    true,
 	"hdc_bars.go:hdcPromptOption":                     true,
-	"hdc_items.go:hdcNoticeEvent":                     true,
 	"hdc_rewind.go:hdcRewindList":                     true,
 	"hdc_rewind.go:hdcRewindOptions":                  true,
 	"hdc_subagents.go:hdcSubagentPrompt":              true,

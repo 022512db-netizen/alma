@@ -36,13 +36,20 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 		if get(e, "type") == "custom_message" {
 			if truthy(get(e, "display")) {
 				var out []string
+				var images []Image
 				for _, b := range blocksOf(get(e, "content")) {
-					if get(b, "type") == "text" {
+					switch get(b, "type") {
+					case "text":
 						out = append(out, nz(get(b, "text"), ""))
+					case "image":
+						if img := t.storePiImage(b); img != nil {
+							images = append(images, *img)
+						}
 					}
 				}
-				if text := trim(join(out, "\n")); text != "" {
-					p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: truncate(text, 2000)})
+				customType, _ := get(e, "customType").(string)
+				for _, item := range piCustomItems(uuid(), time(), customType, join(out, "\n"), images, get(e, "details")) {
+					p.push(item)
 				}
 			}
 			return
@@ -162,8 +169,11 @@ func (t *Transcript) parsePi(buf []byte, tools map[string]*Item) []*Item {
 				"is_error", isError, "done", true)})
 		case "custom":
 			if truthy(get(m, "display")) {
-				if text := trim(join(texts(nil), "\n")); text != "" {
-					p.push(&Item{ID: uuid(), Kind: "notice", Time: time(), Text: truncate(text, 2000)})
+				var images []Image
+				text := join(texts(func(img *Image) { images = append(images, *img) }), "\n")
+				customType, _ := get(m, "customType").(string)
+				for _, item := range piCustomItems(uuid(), time(), customType, text, images, get(m, "details")) {
+					p.push(item)
 				}
 			}
 		case "compactionSummary":

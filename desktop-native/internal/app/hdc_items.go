@@ -866,34 +866,86 @@ func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herd
 	}
 	id := "notice:" + it.ID
 	open := ps.open[id]
-	b := ui.ButtonBase(c.Key("long")).FillWidth().Justify(ui.Start).AlignItems(ui.Start).BorderWidth(0, 0, 0, 2).BorderColor(p.Border.Alpha(.8)).Padding(0, 0, 0, 9.75).Cursor(ui.CursorDefault)
-	b.Children(func() {
-		t := ui.Text(c, body).FontSize(12.5).LineHeight(1.625).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
-		if !open {
-			t.MaxLines(4).Ellipsis("…")
+	long := strings.Count(body, "\n") >= 4 || len([]rune(body)) > 240
+	ui.Column(c.Key("long")).FillWidth().Radius(10).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.3)).Clip().Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Justify(ui.Start).AlignItems(ui.Start).Gap(8).Padding(8, 11).Transition(colorFade(hoverDuration))
+		if long && b.Hovered() {
+			b.Background(rowHover(p))
+		}
+		if !long {
+			b.Cursor(ui.CursorDefault)
+		}
+		b.Children(func() {
+			t := ui.Text(c, body).FontSize(12.5).LineHeight(1.6).TextColor(p.MutedForeground).TextAlign(ui.Start).MinWidth(0).Grow(1).Shrink(1).Selectable()
+			if !open {
+				t.MaxLines(4).Ellipsis("…")
+			}
+			if long {
+				ui.Box(c).Margin(4, 0, 0, 0).Shrink(0).Children(func() {
+					hdcChevron(c, "chev", open, 9.75, p.MutedForeground.Alpha(.6))
+				})
+			}
+		})
+		if long && b.Clicked() {
+			hdcToggle(ps, id)
 		}
 	})
-	if b.Clicked() {
-		hdcToggle(ps, id)
+}
+
+func hdcShortModel(model string) string {
+	s := strings.TrimSpace(model)
+	if i := strings.LastIndex(s, "/"); i >= 0 && i+1 < len(s) {
+		s = s[i+1:]
+	}
+	if base, effort, ok := strings.Cut(s, ":"); ok && base != "" {
+		return herdr.ModelDisplayName(base) + ":" + effort
+	}
+	return herdr.ModelDisplayName(s)
+}
+
+func hdcNoticeSubjectIcon(subject string) *ui.SVG {
+	switch subject {
+	case "command":
+		return hdciSquareTerminal
+	case "agent":
+		return hdciUsers
+	case "monitor":
+		return hdciMonitor
+	default:
+		return hdciLayers
 	}
 }
 
 func (a *App) hdcNoticeEvent(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, ev *herdr.NoticeEvent) {
 	tool := it.Tool
-	opens := tool != nil && (tool.Result != "" || len(tool.Input) > 0)
+	isAgentDetail := false
+	hasDetail := false
+	if tool != nil {
+		_, hasCmd := hdcStr(tool.Input["command"])
+		isAgentDetail = !hasCmd && (ev.Subject == "agent" || tool.Name == "Agent")
+		if isAgentDetail {
+			prompt, _ := hdcStr(tool.Input["prompt"])
+			hasDetail = strings.TrimSpace(prompt) != "" || strings.TrimSpace(tool.Result) != "" || len(tool.ResultImages) > 0
+		} else {
+			hasDetail = strings.TrimSpace(tool.Result) != "" || len(tool.Input) > 0 || len(tool.ResultImages) > 0
+		}
+	}
+	opens := hasDetail || len([]rune(ev.Name)) > 72 || strings.Contains(ev.Name, "\n")
 	id := "event:" + it.ID
 	open := ps.open[id]
-	icon := hdciCircleDot
+
+	badgeIcon, badgeColor := hdciCircleDot, p.MutedForeground
 	switch ev.State {
 	case "done":
-		icon = hdciCircleCheck
+		badgeIcon, badgeColor = hdciCircleCheck, msgGreen(p)
 	case "failed":
-		icon = hdciCircleX
+		badgeIcon, badgeColor = hdciCircleX, msgRed(p)
 	case "waiting":
-		icon = hdciHourglass
+		badgeIcon, badgeColor = hdciHourglass, p.MutedForeground
 	case "stopped":
-		icon = hdciCircleStop
+		badgeIcon, badgeColor = hdciCircleStop, p.MutedForeground
 	}
+
 	var state string
 	switch {
 	case ev.State == "failed" && ev.ExitCode != nil:
@@ -912,38 +964,156 @@ func (a *App) hdcNoticeEvent(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it 
 		state = i18n.T("herdr.chat.event.stopped", "stopped")
 	}
 	subjects := map[string]string{"command": "Background command", "agent": "Agent", "monitor": "Monitor", "task": "Task"}
-	ui.Column(c.Key("event")).MinWidth(0).Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(6.5).AlignItems(ui.Center).Padding(1.625, 0)
+	subjectLabel := i18n.T("herdr.chat.event."+ev.Subject, subjects[ev.Subject])
+
+	var agentKind, modelLabel string
+	if tool != nil && ev.Subject == "agent" {
+		if k, ok := hdcStr(tool.Input["agent"]); ok {
+			k = strings.TrimSpace(k)
+			if k != "" && !strings.EqualFold(k, subjectLabel) {
+				agentKind = k
+			}
+		}
+		if m, ok := hdcStr(tool.Input["model"]); ok && strings.TrimSpace(m) != "" {
+			modelLabel = hdcShortModel(m)
+		}
+	}
+	var durationStr, endTimeStr string
+	if tool != nil && !tool.StartedAt.IsZero() && !it.Time.IsZero() && it.Time.After(tool.StartedAt) {
+		secs := int64(it.Time.Sub(tool.StartedAt).Round(time.Second) / time.Second)
+		durationStr = fmtElapsed(secs)
+	} else if !it.Time.IsZero() {
+		endTimeStr = it.Time.Local().Format("15:04")
+	}
+
+	stateColor := p.MutedForeground
+	if ev.State == "failed" {
+		stateColor = msgRed(p)
+	}
+
+	card := ui.Column(c.Key("event")).FillWidth().MinWidth(0).Radius(12).Background(p.Card).Clip()
+	edge := p.Border.Alpha(.6)
+	if ev.State == "failed" {
+		edge = p.Destructive.Alpha(.35)
+	} else if card.Hovered() && opens {
+		edge = p.Border
+	}
+	card.Border(1, edge).Transition(colorFade(hoverDuration))
+	if !p.Dark {
+		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .03))
+	}
+	card.Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Padding(8.5, 12, 8.5, 10).Transition(colorFade(hoverDuration))
 		if !opens {
 			b.Cursor(ui.CursorDefault)
+		} else if b.Hovered() {
+			b.Background(rowHover(p))
 		}
 		hov := b.Hovered()
 		b.Children(func() {
-			ui.Icon(c, icon).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
-			ui.Text(c, i18n.T("herdr.chat.event."+ev.Subject, subjects[ev.Subject])).FontSize(12.5).TextColor(p.MutedForeground).Shrink(0)
-			ui.Text(c, ev.Name).FontSize(12.5).FontWeight(500).TextColor(p.Foreground.Alpha(.85)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Selectable()
-			sc := p.MutedForeground.Alpha(.8)
-			if ev.State == "failed" {
-				sc = p.Destructive.Alpha(.8)
-			}
-			ui.Text(c, state).FontSize(12.5).TextColor(sc).Shrink(0)
-			if opens {
-				cc := p.MutedForeground.Alpha(.5)
-				if hov {
-					cc = p.MutedForeground
+			// Quiet subject tile with a corner status badge, echoing iOS/Android
+			// BackgroundEventCard and hdcSubagentCardFace.
+			ui.Box(c.Key("tile")).Size(28, 28).Shrink(0).Children(func() {
+				ui.Box(c.Key("bg")).Absolute().Left(0).Top(0).Size(28, 28).Radius(8).Background(p.Muted.Alpha(.7)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, hdcNoticeSubjectIcon(ev.Subject)).Size(13, 13).TextColor(p.MutedForeground)
+				})
+				ui.Box(c.Key("badge")).Absolute().Right(-3).Bottom(-3).Size(14, 14).Radius(9999).Background(p.Card).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, badgeIcon).Size(12, 12).TextColor(badgeColor)
+				})
+			})
+			ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+				title := ui.Text(c.Key("name"), ev.Name).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).MinWidth(0).FillWidth().TextAlign(ui.Start)
+				if !open {
+					title.SingleLine().Ellipsis("…")
 				}
-				hdcChevron(c, "chev", open, 9.75, cc)
+				sep := func(k string) {
+					ui.Text(c.Key(k), "·").FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
+				}
+				ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c.Key("state"), state).FontSize(11.5).LineHeight(1.35).TextColor(stateColor).SingleLine().Shrink(0)
+					sep("s1")
+					ui.Text(c.Key("subj"), subjectLabel).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+					if agentKind != "" {
+						sep("s2")
+						ui.Text(c.Key("ak"), agentKind).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground).SingleLine().Shrink(0)
+					}
+					if modelLabel != "" {
+						sep("s3")
+						ui.Text(c.Key("mod"), modelLabel).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(.85)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+					}
+					if durationStr != "" {
+						sep("s4")
+						ui.Row(c.Key("dur")).Gap(3).AlignItems(ui.Center).Shrink(0).Children(func() {
+							ui.Icon(c, hdciClock).Size(10, 10).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
+							ui.Text(c, durationStr).FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.85)).SingleLine().Shrink(0)
+						})
+					} else if endTimeStr != "" {
+						sep("s4")
+						ui.Text(c.Key("tm"), endTimeStr).FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.7)).SingleLine().Shrink(0)
+					}
+				})
+			})
+			if opens {
+				cc := p.MutedForeground.Alpha(.55)
+				if hov {
+					cc = p.Foreground.Alpha(.85)
+				}
+				hdcChevron(c, "chev", open, 10, cc)
 			}
 		})
 		if b.Clicked() && opens {
 			hdcToggle(ps, id)
 		}
-		if tool != nil {
+		if hasDetail {
 			hdcReveal(c, "reveal", open, func() {
-				ui.Column(c).Padding(4.875, 0, 0, 19.5).Children(func() {
-					ui.Column(c).Radius(10).Border(1, p.Border.Alpha(.7)).Background(p.Muted.Alpha(.35)).Padding(9.75).Children(func() {
-						a.hdcToolDetail(c, p, tool)
+				ui.Column(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.55)).Background(p.Muted.Alpha(.22)).Padding(10, 12).Children(func() {
+					a.hdcNoticeEventDetail(c, p, ps, isAgentDetail, tool)
+				})
+			})
+		}
+	})
+}
+
+func (a *App) hdcNoticeEventDetail(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, isAgent bool, tool *herdr.ToolCall) {
+	if isAgent {
+		md := a.hdcMarkdown(p)
+		ui.Column(c.Key("agent")).FillWidth().MinWidth(0).Gap(10).Children(func() {
+			if prompt, ok := hdcStr(tool.Input["prompt"]); ok && strings.TrimSpace(prompt) != "" {
+				ui.Column(c.Key("prompt")).FillWidth().BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(0, 0, 0, 9).Children(func() {
+					ui.Text(c, strings.TrimSpace(prompt)).FontSize(12.5).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
+				})
+			}
+			if report := strings.TrimSpace(tool.Result); report != "" {
+				ui.Scroll(c.Key("report")).MaxHeight(380).Children(func() {
+					ui.Column(c).FillWidth().Selectable().Children(func() {
+						markdown.View(c, report, &md.note)
 					})
+				})
+			}
+			if len(tool.ResultImages) > 0 {
+				strip := ui.ScrollHorizontal(c.Key("imgs")).FillWidth()
+				vp := strip.Bounds()
+				strip.Children(func() {
+					ui.Row(c).Gap(6.5).Children(func() {
+						for _, im := range tool.ResultImages {
+							a.hdcImage(c, p, ps, im.URL, 200, vp)
+						}
+					})
+				})
+			}
+		})
+		return
+	}
+	ui.Column(c.Key("tool")).FillWidth().MinWidth(0).Gap(8).Children(func() {
+		a.hdcToolDetail(c, p, tool)
+		if len(tool.ResultImages) > 0 {
+			strip := ui.ScrollHorizontal(c.Key("imgs")).FillWidth()
+			vp := strip.Bounds()
+			strip.Children(func() {
+				ui.Row(c).Gap(6.5).Children(func() {
+					for _, im := range tool.ResultImages {
+						a.hdcImage(c, p, ps, im.URL, 200, vp)
+					}
 				})
 			})
 		}

@@ -1375,6 +1375,21 @@
    "op": "agyAnswers",
    "result": "A1: x",
    "input": null
+  },
+  {
+   "name": "omp-custom/from-0",
+   "op": "from",
+   "file": "omp-custom.jsonl",
+   "format": "pi",
+   "offset": 0
+  },
+  {
+   "name": "omp-custom/before",
+   "op": "before",
+   "file": "omp-custom.jsonl",
+   "format": "pi",
+   "end": -1,
+   "want": 60
   }
  ]
 }

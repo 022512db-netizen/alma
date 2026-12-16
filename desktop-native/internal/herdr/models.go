@@ -33,6 +33,7 @@ type ToolCall struct {
 	ResultImages []ChatImage
 	IsError      bool
 	Done         bool
+	StartedAt    time.Time
 }
 
 // ChatItemKind: user | assistant | thinking | tool | notice | recap | teammate.
@@ -151,6 +152,11 @@ func parseTool(j map[string]any) *ToolCall {
 	t.ResultImages = parseImages(j["result_images"])
 	t.IsError = j["is_error"] == true
 	t.Done = j["done"] == true
+	if ts, ok := chatJstr(j["started_at"]); ok && ts != "" {
+		if tm, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			t.StartedAt = tm
+		}
+	}
 	return t
 }
 
