@@ -237,7 +237,8 @@ func normalizeSpec(spec Spec, goos, home string) (Spec, error) {
 	if strings.TrimSpace(spec.LogPath) == "" {
 		spec.LogPath = filepath.Join(spec.DataDir, "logs", "daemon.log")
 	}
-	if strings.TrimSpace(spec.WorkingDir) == "" {
+	spec.WorkingDir = strings.TrimSpace(spec.WorkingDir)
+	if spec.WorkingDir == "" {
 		if home != "" {
 			spec.WorkingDir = home
 		} else {
@@ -457,8 +458,19 @@ func ParseLaunchdPlist(data []byte) (program string, port int, dataDir string, l
 	return program, port, dataDir, logPath
 }
 
+// systemdEscapeSpecifiers escapes '%' specifiers for systemd directives that
+// take a raw unquoted path (WorkingDirectory=, StandardOutput=append:...,
+// StandardError=append:...). Systemd does NOT strip quotes or unescape C-style
+// escapes on those directives; wrapping them in quotes makes systemd reject
+// the path as non-absolute.
+func systemdEscapeSpecifiers(s string) string {
+	return strings.ReplaceAll(s, "%", "%%")
+}
+
 // systemdQuote quotes an argument for systemd ExecStart / Environment values.
-func systemdQuote(s string) string {
+// When escapeDollar is true (ExecStart= arguments after argv[0]), '$' is
+// doubled to '$$' so systemd does not perform environment variable expansion.
+func systemdQuote(s string, escapeDollar bool) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -469,6 +481,12 @@ func systemdQuote(s string) string {
 			b.WriteString(`\"`)
 		case '%':
 			b.WriteString(`%%`)
+		case '$':
+			if escapeDollar {
+				b.WriteString(`$$`)
+			} else {
+				b.WriteByte('$')
+			}
 		case '\n':
 			b.WriteString(`\n`)
 		case '\r':
@@ -494,7 +512,7 @@ func RenderSystemdUnit(spec Spec) (string, error) {
 	argv := ProgramArgs(norm)
 	quotedArgs := make([]string, len(argv))
 	for i, a := range argv {
-		quotedArgs[i] = systemdQuote(a)
+		quotedArgs[i] = systemdQuote(a, i > 0)
 	}
 	keys := make([]string, 0, len(norm.Env))
 	for k := range norm.Env {
@@ -508,15 +526,15 @@ func RenderSystemdUnit(spec Spec) (string, error) {
 	b.WriteString("After=network-online.target\n\n")
 	b.WriteString("[Service]\n")
 	b.WriteString("Type=simple\n")
-	b.WriteString("WorkingDirectory=" + systemdQuote(norm.WorkingDir) + "\n")
+	b.WriteString("WorkingDirectory=" + systemdEscapeSpecifiers(norm.WorkingDir) + "\n")
 	b.WriteString("ExecStart=" + strings.Join(quotedArgs, " ") + "\n")
 	for _, k := range keys {
-		b.WriteString("Environment=" + systemdQuote(k+"="+norm.Env[k]) + "\n")
+		b.WriteString("Environment=" + systemdQuote(k+"="+norm.Env[k], false) + "\n")
 	}
 	b.WriteString("Restart=on-failure\n")
 	b.WriteString("RestartSec=3\n")
-	b.WriteString("StandardOutput=append:" + strings.ReplaceAll(norm.LogPath, "%", "%%") + "\n")
-	b.WriteString("StandardError=append:" + strings.ReplaceAll(norm.LogPath, "%", "%%") + "\n\n")
+	b.WriteString("StandardOutput=append:" + systemdEscapeSpecifiers(norm.LogPath) + "\n")
+	b.WriteString("StandardError=append:" + systemdEscapeSpecifiers(norm.LogPath) + "\n\n")
 	b.WriteString("[Install]\n")
 	b.WriteString("WantedBy=default.target\n")
 	return b.String(), nil
@@ -544,7 +562,7 @@ func ParseSystemdUnit(text string) (program string, port int, dataDir string, lo
 						}
 					case "--data-dir":
 						if i+1 < len(args) {
-							dataDir = args[i+1]
+							dataDir = strings.ReplaceAll(args[i+1], "$$", "$")
 						}
 					}
 				}

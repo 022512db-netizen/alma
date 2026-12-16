@@ -117,6 +117,7 @@ func TestRenderAndParseSystemdUnit(t *testing.T) {
 		"[Unit]",
 		"[Service]",
 		"Type=simple",
+		"\nWorkingDirectory=/home/alice\n",
 		`ExecStart="/opt/alma/alma-server/go/alma-server" "serve" "--daemon" "--port" "23001" "--data-dir" "/home/alice/.config/alma 100%%"`,
 		`Environment="ALMA_DAEMON=1"`,
 		`Environment="ALMA_DATA_DIR=/home/alice/.config/alma 100%%"`,
@@ -124,12 +125,16 @@ func TestRenderAndParseSystemdUnit(t *testing.T) {
 		"Restart=on-failure",
 		"RestartSec=3",
 		"StandardOutput=append:/home/alice/.config/alma 100%%/logs/daemon.log",
+		"StandardError=append:/home/alice/.config/alma 100%%/logs/daemon.log",
 		"[Install]",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("systemd unit missing %q:\n%s", want, unit)
 		}
+	}
+	if strings.Contains(unit, `WorkingDirectory="`) {
+		t.Fatalf("WorkingDirectory must not be quoted (systemd treats quotes as part of path):\n%s", unit)
 	}
 
 	// Round-trip parse.
@@ -144,6 +149,53 @@ func TestRenderAndParseSystemdUnit(t *testing.T) {
 		t.Errorf("parsed dataDir = %q, want %q", dataDir, spec.DataDir)
 	}
 	wantLog := "/home/alice/.config/alma 100%/logs/daemon.log"
+	if logPath != wantLog {
+		t.Errorf("parsed logPath = %q, want %q", logPath, wantLog)
+	}
+}
+
+func TestRenderSystemdUnitSpecialPaths(t *testing.T) {
+	spec := Spec{
+		Program:    "/opt/alma app/alma-server",
+		Port:       23001,
+		WorkingDir: "/home/chen y/work 50%/$dir",
+		DataDir:    "/home/chen y/.config/alma $100%",
+		Env: map[string]string{
+			"HOME": "/home/chen y",
+		},
+	}
+
+	unit, err := RenderSystemdUnit(spec)
+	if err != nil {
+		t.Fatalf("RenderSystemdUnit: %v", err)
+	}
+
+	for _, want := range []string{
+		"\nWorkingDirectory=/home/chen y/work 50%%/$dir\n",
+		`ExecStart="/opt/alma app/alma-server" "serve" "--daemon" "--port" "23001" "--data-dir" "/home/chen y/.config/alma $$100%%"`,
+		`Environment="ALMA_DATA_DIR=/home/chen y/.config/alma $100%%"`,
+		"\nStandardOutput=append:/home/chen y/.config/alma $100%%/logs/daemon.log\n",
+		"\nStandardError=append:/home/chen y/.config/alma $100%%/logs/daemon.log\n",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("systemd unit missing %q:\n%s", want, unit)
+		}
+	}
+	if strings.Contains(unit, `WorkingDirectory="`) {
+		t.Fatalf("WorkingDirectory must not be quoted:\n%s", unit)
+	}
+
+	prog, port, dataDir, logPath := ParseSystemdUnit(unit)
+	if prog != spec.Program {
+		t.Errorf("parsed program = %q, want %q", prog, spec.Program)
+	}
+	if port != 23001 {
+		t.Errorf("parsed port = %d, want 23001", port)
+	}
+	if dataDir != spec.DataDir {
+		t.Errorf("parsed dataDir = %q, want %q", dataDir, spec.DataDir)
+	}
+	wantLog := "/home/chen y/.config/alma $100%/logs/daemon.log"
 	if logPath != wantLog {
 		t.Errorf("parsed logPath = %q, want %q", logPath, wantLog)
 	}
