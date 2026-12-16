@@ -144,6 +144,20 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 
 	ps.citeItems = items // hdc_cite.go
+	// A new session is another history: drop the old session's window,
+	// anchors and arrival state before hdcWindow inspects them.
+	if st.Generation != ps.gen {
+		ps.gen = st.Generation
+		ps.known = map[string]bool{}
+		ps.arrivedAt = map[string]time.Time{}
+		ps.following, ps.wheelLeft = true, false
+		ps.unseenBelow = 0
+		ps.queuedSeen = false
+		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0
+		ps.winFirst, ps.winTop, ps.winLast = "", false, ""
+		ps.olderKeep, ps.olderKeepID, ps.olderShiftFrame = false, "", 0
+		ps.olderRetryAt = time.Time{}
+	}
 	// Only the end of a long session is built (hdc_window.go); all is
 	// everything loaded, for find, cites and the turns' ends.
 	all := items
@@ -153,15 +167,6 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	items = items[wStart:wEnd]
 	groups := hdcStepGroups(items)
 	spans := hdcStepsSpans(all, wStart, wEnd) // hdc_stepspan.go
-	// A new session is another history: it appears, it does not rise.
-	if st.Generation != ps.gen {
-		ps.gen = st.Generation
-		ps.known = map[string]bool{}
-		ps.arrivedAt = map[string]time.Time{}
-		ps.following, ps.wheelLeft = true, false
-		ps.unseenBelow = 0
-		ps.queuedSeen = false
-	}
 	lastKnown := -1
 	for i, g := range groups {
 		if ps.known[g[0].ID] {
@@ -260,16 +265,24 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	// An older page is put in a frame after it is measured out of sight,
 	// moving the scroll by its height then, so nothing on screen jumps.
-	hold, cut := hdcOlderHold(ps, groups, first)
+	hold, cut := hdcOlderHold(c, ps, groups, first)
+	olderShifted := false
 	if an := ps.anchor; an != nil && hold == 0 && cut == 0 && ps.oldHold == 0 {
 		switch {
 		case an[1] < 0: // the page is in: MaxY is the new one
-			sc.Y = -an[1] - 1 + (sc.MaxY - an[0])
+			sc.Y = max(0, -an[1]-1+(sc.MaxY-an[0]))
 			ps.anchor = nil
+			olderShifted = true
+			ps.olderShiftFrame = c.Frame()
 		case first != ps.firstID && ps.firstID != "":
 			an[1] = -an[1] - 1
-		case !st.LoadingOlder && !hasOlder:
+		case !st.LoadingOlder:
+			// Failed or empty LoadOlder fetch: release the anchor so manual
+			// retries work, and back off auto-load to avoid a tight retry loop.
 			ps.anchor = nil
+			if hasOlder {
+				ps.olderRetryAt = time.Now().Add(3 * time.Second)
+			}
 		}
 	}
 	ps.firstID = first
@@ -298,11 +311,26 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	ps.d2PinMaxY, ps.d2Pinned = viewH, ps.following && ps.anchor == nil // p2: the viewport height
 	ps.m2Sig = sig
-	if sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil {
+	startOlder := func(manual bool) {
+		if ps.anchor != nil {
+			return
+		}
+		if manual {
+			ps.olderRetryAt = time.Time{}
+		}
 		ps.anchor = &[2]float32{sc.MaxY, sc.Y}
-		if !hdcWinOlder(ps, all) {
+		ps.olderKeep = true
+		if len(all) > 0 {
+			ps.olderKeepID = all[len(all)-1].ID
+		}
+		if hdcWinOlder(ps, all) {
+			c.Invalidate()
+		} else {
 			s.store.LoadOlder()
 		}
+	}
+	if !ps.following && sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil && time.Now().After(ps.olderRetryAt) {
+		startOlder(false)
 	}
 
 	bar := ""
@@ -444,7 +472,14 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			if cut > 0 {
 				held = groups[:hold+1]
 			}
-			hdcOlderMeasure(c, ps, held, renderGroup, hasOlder)
+			if hdcOlderMeasure(c, ps, held, renderGroup, hasOlder, rowsL, rowsR+a.paneHdcRestGutter(chatCol), holdContentW) {
+				olderShifted = true
+				ps.olderShiftFrame = c.Frame()
+				ps.d2Pinned = ps.following
+				if ps.olderKeep && len(all) > 0 {
+					ps.olderKeepID = all[len(all)-1].ID
+				}
+			}
 			ui.Scroll(c.Key("hdc-scroll")).TrackScroll(sc).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
 				inScroll = true
 				// p1: the page's leading (1.4, body's) for every item text without its own
@@ -458,7 +493,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					rows.FillWidth()
 					a.paneHdcNoteRestGutter(chatCol, colB.W, rbW)
 				}
-				a.hdcCullBegin(c, p, ps, rows, cullW, first, hold == 0 && cut == 0) // hdc_cull.go
+				shiftThisFrame := olderShifted || (c.Frame() > 0 && ps.olderShiftFrame == c.Frame())
+				a.hdcCullBegin(c, p, ps, rows, cullW, first, hold == 0 && cut == 0 && !shiftThisFrame) // hdc_cull.go
 				rows.Children(func() {
 					ps.olderShown = hasOlder || hold > 0 || cut > 0
 					if ps.olderShown {
@@ -475,12 +511,10 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 								ui.Text(c, i18n.T("herdr.chat.loadEarlier", "Load earlier messages")).FontSize(12).TextColor(fg)
 							}
 						})
-						if b.Clicked() && ps.anchor == nil {
-							ps.anchor = &[2]float32{sc.MaxY, sc.Y}
-							if !hdcWinOlder(ps, all) {
-								s.store.LoadOlder()
-							}
+						if b.Clicked() && ps.anchor == nil && !st.LoadingOlder {
+							startOlder(true)
 						}
+
 					}
 					if phase.Kind == "loading" && len(items) == 0 && len(st.Sending) == 0 {
 						ui.Row(c.Key("hdc-loading")).Justify(ui.Center).Padding(52, 0, 0, 0).Children(func() {
@@ -618,8 +652,10 @@ func (a *App) hdcToBottom(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, workin
 		if b.Clicked() && open {
 			ps.unseenBelow = 0
 			ps.following, ps.wheelLeft = true, false
+			ps.olderKeep, ps.olderKeepID = false, ""
 			ps.scroll.ScrollTo(0, math.MaxFloat32, ui.Animation{Duration: 320 * time.Millisecond, Ease: hdcEaseOut})
 		}
+
 	})
 }
 

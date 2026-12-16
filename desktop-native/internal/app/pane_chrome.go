@@ -330,6 +330,14 @@ func (a *App) paneHdcNoteRestGutter(chatCol ui.Element, colW, rowsW float32) {
 	}
 }
 
+func (a *App) paneHdcRestGutter(chatCol ui.Element) float32 {
+	if restGutter := ui.Local(chatCol, paneGutterKey{}, func() float32 { return 0 }); restGutter != nil {
+		return *restGutter
+	}
+	return 0
+}
+
+
 // paneComposerW returns the composer column's current width for cmpInColumn,
 // avoiding the 1-frame-stale col.Bounds().W lag during horizontal side-panel
 // animations.

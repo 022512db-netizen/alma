@@ -21,7 +21,102 @@ const (
 	hdcWinPage = 120
 	// hdcWinWarm: items a chat shown anew builds in a frame (hdcWarm).
 	hdcWinWarm = 32
+	// hdcWinStepCap: maximum window-budget weight of one contiguous run of
+	// step items (thinking/tool calls). A collapsed tool-heavy turn renders
+	// as a single summary line, so counting raw items 1:1 dropped every
+	// earlier turn above a 250-step turn and left the pane half-empty.
+	hdcWinStepCap = 3
+	// Raw-item safety ceilings keep pathological thousands-of-steps runs bounded.
+	hdcWinMaxRawKeep = 2400
+	hdcWinMaxRawPage = 1200
 )
+
+// hdcWinUnits is the window-budget weight of items: messages count as 1, and
+// each contiguous run of step items (thinking/tools) counts as at most
+// hdcWinStepCap.
+func hdcWinUnits(items []herdr.ChatItem) int {
+	units, run := 0, 0
+	for i := range items {
+		if hdcStepHead(items[i]) {
+			if run < hdcWinStepCap {
+				run++
+				units++
+			}
+			continue
+		}
+		run = 0
+		units++
+	}
+	return units
+}
+
+// hdcWinBack walks backward from end (exclusive) up to budget units (and at
+// most maxRaw raw items when maxRaw > 0) and returns the start index in
+// [minStart, end).
+func hdcWinBack(items []herdr.ChatItem, minStart, end, budget, maxRaw int) int {
+	if end <= minStart {
+		return minStart
+	}
+	units, raw, run := 0, 0, 0
+	i := end
+	for i > minStart {
+		next := i - 1
+		step := hdcStepHead(items[next])
+		add := 1
+		if step && run >= hdcWinStepCap {
+			add = 0
+		}
+		if i < end && (units+add > budget || (maxRaw > 0 && raw+1 > maxRaw)) {
+			break
+		}
+		i = next
+		raw++
+		if step {
+			if run < hdcWinStepCap {
+				run++
+				units++
+			}
+		} else {
+			run = 0
+			units++
+		}
+	}
+	return i
+}
+
+// hdcWinForward walks forward from start up to budget units (and at most
+// maxRaw raw items when maxRaw > 0) and returns the exclusive end index in
+// (start, len(items)].
+func hdcWinForward(items []herdr.ChatItem, start, budget, maxRaw int) int {
+	n := len(items)
+	if start >= n {
+		return n
+	}
+	units, raw, run := 0, 0, 0
+	i := start
+	for i < n {
+		step := hdcStepHead(items[i])
+		add := 1
+		if step && run >= hdcWinStepCap {
+			add = 0
+		}
+		if i > start && (units+add > budget || (maxRaw > 0 && raw+1 > maxRaw)) {
+			break
+		}
+		i++
+		raw++
+		if step {
+			if run < hdcWinStepCap {
+				run++
+				units++
+			}
+		} else {
+			run = 0
+			units++
+		}
+	}
+	return i
+}
 
 // hdcWarm cuts the window [start, end) of a chat shown anew — another tab,
 // pane or session picked — to its last items, and gives it hdcWinWarm more
@@ -46,13 +141,16 @@ func (a *App) hdcWarm(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem, star
 			ps.warm += hdcWinWarm
 		}
 	}
-	following := ps.following && ps.anchor == nil && ps.oldHold == 0
-	if ps.warm == 0 || !following || len(a.hdcWinTargets(ps)) > 0 || end-start <= ps.warm {
+	following := ps.following && ps.anchor == nil && ps.oldHold == 0 && !ps.olderKeep
+	if ps.warm == 0 || !following || len(a.hdcWinTargets(ps)) > 0 || hdcWinUnits(items[start:end]) <= ps.warm {
 		ps.warm = 0
 		return start
 	}
-	i := end - ps.warm
+	i := hdcWinBack(items, start, end, ps.warm, 0)
 	for i > start && hdcStepHead(items[i]) && hdcStepHead(items[i-1]) {
+		i--
+	}
+	if i > start && items[i-1].Kind == herdr.KindUser {
 		i--
 	}
 	c.Invalidate() // the next frame builds more
@@ -67,6 +165,7 @@ func (a *App) hdcWindow(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem) (s
 	n := len(items)
 	if n == 0 {
 		ps.winFirst, ps.winTop, ps.winLast = "", false, ""
+		ps.olderKeep, ps.olderKeepID = false, ""
 		return 0, 0
 	}
 	start = -1
@@ -76,11 +175,27 @@ func (a *App) hdcWindow(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem) (s
 	case ps.winFirst != "":
 		start = hdcItemIndex(items, ps.winFirst)
 	}
-	following := ps.following && ps.anchor == nil && ps.oldHold == 0
+	sc := &ps.scroll
+	view := sc.Bounds(c)
+	f := c.Frame()
+	anchoring := ps.anchor != nil || ps.oldHold > 0 || (f > 0 && ps.olderShiftFrame == f)
+	if !anchoring && ps.olderKeep {
+		if !ps.following {
+			ps.olderKeep, ps.olderKeepID = false, ""
+		} else if idx := hdcItemIndex(items, ps.olderKeepID); idx >= 0 && hdcWinUnits(items[idx+1:]) > hdcWinKeep {
+			ps.olderKeep, ps.olderKeepID = false, ""
+		}
+	}
+	following := ps.following && !anchoring
 	if start < 0 {
-		start = hdcWinCut(items, n-hdcWinKeep)
-	} else if following && n-start > hdcWinKeep+hdcWinPage {
-		start = hdcWinCut(items, n-hdcWinKeep)
+		start = hdcWinCut(items, hdcWinBack(items, 0, n, hdcWinKeep, hdcWinMaxRawKeep))
+	} else if following && !ps.olderKeep && (hdcWinUnits(items[start:n]) > hdcWinKeep+hdcWinPage || n-start > hdcWinMaxRawKeep+hdcWinMaxRawPage) {
+		cut := hdcWinCut(items, hdcWinBack(items, 0, n, hdcWinKeep, hdcWinMaxRawKeep))
+		// Never evict items currently visible or right above the viewport
+		// (e.g. a short collapsed tail whose older page sits on screen).
+		if cut > start && hdcWinSafeEvict(ps, items, start, cut, view) {
+			start = cut
+		}
 	}
 	end = n
 	if following {
@@ -104,9 +219,7 @@ func (a *App) hdcWindow(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem) (s
 			}
 		}
 	}
-	sc := &ps.scroll
-	view := sc.Bounds(c)
-	if !following && len(targets) == 0 && view.H > 0 {
+	if !following && !anchoring && len(targets) == 0 && view.H > 0 {
 		end = hdcWinTail(ps, items, start, end, view)
 		start = hdcWinHead(ps, items, start, end, view)
 	}
@@ -124,7 +237,7 @@ func (a *App) hdcWindow(c *ui.Context, ps *hdcPaneSt, items []herdr.ChatItem) (s
 func hdcWinTail(ps *hdcPaneSt, items []herdr.ChatItem, start, end int, view ui.Rect) int {
 	sc := &ps.scroll
 	if end < len(items) && sc.MaxY-sc.Y < 2*view.H {
-		i := min(len(items), end+hdcWinPage)
+		i := hdcWinForward(items, end, hdcWinPage, hdcWinMaxRawPage)
 		for i < len(items) && (items[i].Kind != herdr.KindUser || items[i].Queued) {
 			i++
 		}
@@ -135,7 +248,7 @@ func hdcWinTail(ps *hdcPaneSt, items []herdr.ChatItem, start, end int, view ui.R
 		if ps.turnY[id] <= below {
 			continue
 		}
-		if i := hdcItemIndex(items, id); i > start && end-i > 2*hdcWinPage {
+		if i := hdcItemIndex(items, id); i > start && (hdcWinUnits(items[i:end]) > 2*hdcWinPage || end-i > 2*hdcWinMaxRawPage) {
 			return i
 		}
 		break
@@ -167,7 +280,7 @@ func hdcWinHead(ps *hdcPaneSt, items []herdr.ChatItem, start, end int, view ui.R
 			cutAt, cutY = i, y
 		}
 	}
-	if cutAt < 0 || cutAt-start <= 2*hdcWinPage {
+	if cutAt < 0 || (hdcWinUnits(items[start:cutAt]) <= 2*hdcWinPage && cutAt-start <= 2*hdcWinMaxRawPage) {
 		return start
 	}
 	d := cutY - y0
@@ -187,8 +300,11 @@ func hdcWinOlder(ps *hdcPaneSt, items []herdr.ChatItem) bool {
 	if ps.winTop || start <= 0 {
 		return false
 	}
-	start = hdcWinCut(items, start-hdcWinPage)
-	ps.winFirst, ps.winTop = items[start].ID, start == 0
+	next := hdcWinCut(items, hdcWinBack(items, 0, start, hdcWinPage, hdcWinMaxRawPage))
+	if next >= start {
+		next = start - 1
+	}
+	ps.winFirst, ps.winTop = items[next].ID, next == 0
 	return true
 }
 
@@ -208,9 +324,43 @@ func (a *App) hdcWinTargets(ps *hdcPaneSt) []string {
 	return out
 }
 
+// hdcWinSafeEvict reports whether evicting items[:cut] while following the end
+// will only drop content safely above the viewport (at least one viewport up),
+// never ripping visible older messages off screen.
+func hdcWinSafeEvict(ps *hdcPaneSt, items []herdr.ChatItem, start, cut int, view ui.Rect) bool {
+	if view.H <= 0 {
+		return true
+	}
+	above := view.Y - view.H
+	if y, ok := ps.turnY[items[cut].ID]; ok {
+		return y < above
+	}
+	// If the user turn opening cut's turn is already laid out on or near the
+	// screen, cut itself (which lies below it) cannot be safely above view.
+	for j := cut - 1; j >= start; j-- {
+		if items[j].Kind == herdr.KindUser {
+			if y, ok := ps.turnY[items[j].ID]; ok && y >= above {
+				return false
+			}
+			break
+		}
+	}
+	// If another user turn exists after cut, use its laid-out position when
+	// known; if it is brand new (burst growth), evicting up to cut is safe.
+	for j := cut + 1; j < len(items); j++ {
+		if items[j].Kind == herdr.KindUser {
+			if y, ok := ps.turnY[items[j].ID]; ok {
+				return y < above
+			}
+			return true
+		}
+	}
+	return ps.scroll.MaxY > 2*view.H
+}
+
 // hdcWinCut moves a start at i back to where a turn begins, so the chat
 // does not open in the middle of one, or, when that turn is long, to the
-// start of the run of steps it falls in.
+// start of the run of steps it falls in (and the user prompt opening it).
 func hdcWinCut(items []herdr.ChatItem, i int) int {
 	i = max(0, min(i, len(items)-1))
 	for j := i; j >= 0 && i-j <= hdcWinPage; j-- {
@@ -221,5 +371,9 @@ func hdcWinCut(items []herdr.ChatItem, i int) int {
 	for i > 0 && hdcStepHead(items[i]) && hdcStepHead(items[i-1]) {
 		i--
 	}
+	if i > 0 && items[i-1].Kind == herdr.KindUser {
+		i--
+	}
 	return i
 }
+

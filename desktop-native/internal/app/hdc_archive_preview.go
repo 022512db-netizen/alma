@@ -410,12 +410,15 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 	if an := ps.anchor; an != nil {
 		switch {
 		case an[1] < 0:
-			sc.Y = -an[1] - 1 + (sc.MaxY - an[0])
+			sc.Y = max(0, -an[1]-1+(sc.MaxY-an[0]))
 			ps.anchor = nil
 		case first != ps.firstID && ps.firstID != "":
 			an[1] = -an[1] - 1
-		case !pv.loadingOlder && !pv.hasOlder:
+		case !pv.loadingOlder:
 			ps.anchor = nil
+			if pv.hasOlder {
+				ps.olderRetryAt = time.Now().Add(3 * time.Second)
+			}
 		}
 	}
 	ps.firstID = first
@@ -432,7 +435,7 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		}
 		pv.initFrames++
 	}
-	if pv.scrolledInit && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil {
+	if pv.scrolledInit && !ps.atBottom && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil && time.Now().After(ps.olderRetryAt) {
 		ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 		a.hdsArchivePreviewOlder(sel.Store)
 	}
@@ -470,7 +473,8 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 								ui.Text(c, i18n.T("herdr.chat.loadEarlier", "Load earlier messages")).FontSize(12).TextColor(fg)
 							}
 						})
-						if b.Clicked() && ps.anchor == nil {
+						if b.Clicked() && ps.anchor == nil && !pv.loadingOlder {
+							ps.olderRetryAt = time.Time{}
 							ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 							a.hdsArchivePreviewOlder(sel.Store)
 						}

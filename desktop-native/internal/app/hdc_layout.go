@@ -253,13 +253,28 @@ func hdcPopOut(e, host ui.Element, leaving bool) {
 // older steps group, that group is held too (cut is where the old first
 // item is in it, > 0): the old first group stands in for it in the flow,
 // built from the items it had, so nothing on screen moves this frame.
-func hdcOlderHold(ps *hdcPaneSt, groups [][]herdr.ChatItem, first string) (hold, cut int) {
-	if ps.anchor == nil || ps.oldHold > 0 || ps.firstID == "" || first == ps.firstID {
+func hdcOlderHold(c *ui.Context, ps *hdcPaneSt, groups [][]herdr.ChatItem, first string) (hold, cut int) {
+	if ps.anchor == nil {
+		return 0, 0
+	}
+	f := c.Frame()
+	prev := ps.firstID
+	if ps.oldHold > 0 {
+		// If MyGo runs a second build pass in the same frame before layout
+		// measures hdc-older-measure, keep holding the same leading groups.
+		if f == 0 || f != ps.oldHoldFrame || ps.oldHoldPrev == "" {
+			return 0, 0
+		}
+		prev = ps.oldHoldPrev
+	} else if prev == "" || first == prev {
 		return 0, 0
 	}
 	for i, g := range groups {
 		for j := range g {
-			if g[j].ID == ps.firstID {
+			if g[j].ID == prev {
+				if ps.oldHold == 0 {
+					ps.oldHoldPrev = prev
+				}
 				return i, j
 			}
 		}
@@ -271,10 +286,17 @@ func hdcOlderHold(ps *hdcPaneSt, groups [][]herdr.ChatItem, first string) (hold,
 // width; the frame after, they go in and the scroll moves by their height
 // (and the gap after them, less "Load earlier" if it went; less the stand-in
 // they replace, standH, when the last one was cut), in the same frame, as
-// the browser's scroll anchoring keeps the reader's place.
-func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, render func([]herdr.ChatItem), hasOlder bool) {
-	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(19.5).Right(39).Gap(18).Opacity(0).IgnoreInput(true)
-	if ps.oldHold > 0 && len(held) == 0 {
+// the browser's scroll anchoring keeps the reader's place. It returns true on
+// the frame the measured groups enter the flow and shift the scroll offset.
+func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, render func([]herdr.ChatItem), hasOlder bool, left, right, contentW float32) bool {
+	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(left).Gap(18).LineHeight(1.4).Opacity(0).IgnoreInput(true)
+	if contentW > 0 {
+		m.Width(contentW)
+	} else {
+		m.Right(right)
+	}
+	f := c.Frame()
+	if ps.oldHold > 0 && len(held) == 0 && (f == 0 || f != ps.oldHoldFrame) {
 		d := m.LayoutBounds().H + 18
 		if ps.oldStandH > 0 {
 			d -= ps.oldStandH + 18
@@ -282,16 +304,21 @@ func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, rend
 		if !hasOlder {
 			d -= 22.75 + 18
 		}
-		ps.scroll.Y += d
-		ps.anchor, ps.oldHold, ps.oldStandH = nil, 0, 0
+		ps.scroll.Y = max(0, ps.scroll.Y+d)
+		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0
+		return true
 	}
 	if len(held) == 0 {
-		return
+		return false
 	}
 	ps.oldHold = len(held)
+	ps.oldHoldFrame = f
+	c.Invalidate() // the next frame inserts the measured groups into the flow
 	m.Children(func() {
 		for _, g := range held {
 			render(g)
 		}
 	})
+	return false
 }
+

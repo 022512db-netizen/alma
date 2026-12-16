@@ -137,19 +137,27 @@ type hdcPaneSt struct {
 	stoppingAt  time.Time // when Stop was clicked in hdcWorkingBar (0-frame Stopping… + patience timer)
 	errOpen     bool      // hdcFailureRow progressive-disclosure state
 	errKey      string
-	firstID     string
-	gen         int
-	anchor      *[2]float32 // MaxY and Y when older history was asked for
-	oldHold     int         // groups of an older page measured out of sight this frame (hdc_layout.go)
-	oldStandH   float32     // the height of the group standing in for one held (hdcOlderHold's cut)
+	firstID      string
+	gen          int
+	anchor       *[2]float32 // MaxY and Y when older history was asked for
+	oldHold      int         // groups of an older page measured out of sight this frame (hdc_layout.go)
+	oldHoldFrame uint64      // frame on which the held groups are being laid out for measurement
+	oldHoldPrev  string      // old firstID while held on oldHoldFrame (survives 2-pass frames)
+	oldStandH    float32     // the height of the group standing in for one held (hdcOlderHold's cut)
 	// winFirst is the first item the chat builds, winTop that it builds from
 	// the first one loaded (hdc_window.go).
 	winFirst string
 	winTop   bool
 	// winLast is the first item below the window, "" when it builds to the
 	// end; olderShown, that "Load earlier messages" was in the last frame.
-	winLast    string
-	olderShown bool
+	winLast      string
+	olderShown      bool
+	olderKeep       bool      // user loaded earlier history: do not evict it while following the end
+	olderKeepID     string    // last item id when olderKeep was set
+	olderShiftFrame uint64    // frame on which an older page shifted scroll.Y into flow
+	olderRetryAt    time.Time // backoff for auto-load after a failed/empty LoadOlder fetch
+
+
 	// builtFrame is the last frame that built this chat; warm, how many
 	// items at the end it builds while it fills in after being shown anew
 	// (hdcWarm, hdc_window.go), 0 once it builds the whole window.
