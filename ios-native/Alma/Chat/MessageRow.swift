@@ -1954,6 +1954,7 @@ struct ReasoningRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .zIndex(1)
             if expanded {
                 Text(Self.joined(parts.map(\.text)))
                     .font(.subheadline)

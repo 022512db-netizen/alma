@@ -698,6 +698,27 @@ enum DevHerdrFixture {
         return ["start": 0, "end": 4000, "items": .array(items)]
     }
 
+    /// A chat (p3, ALMA_DEV_HERDR_THOUGHTS=1) with an interleaved steps group
+    /// containing two Bash commands and two multiline thinking segments, for
+    /// verifying per-thought collapse/re-expand taps inside an expanded rail.
+    static var stepThoughtsChat: JSONValue {
+        [
+            "start": 0, "end": 4000,
+            "items": [
+                ["id": "st-u1", "kind": "user", "time": iso(300), "text": "Inspect the truncation logic in the binary."],
+                ["id": "st-b1", "kind": "tool", "time": iso(280), "tool": ["id": "st-k1", "name": "Bash", "done": true,
+                    "input": ["command": "objdump -d --start-address=0x1000 /tmp/sample"], "result": "0x1000: ret"]],
+                ["id": "st-t1", "kind": "thinking", "time": iso(261),
+                    "text": "Discovered exact string matches referencing truncation messages within the target binary. These strings mirror the output truncation notices observed during previous tool executions.\n\nRealization strikes: the truncation messages match the exact size limits experienced throughout the session."],
+                ["id": "st-b2", "kind": "tool", "time": iso(259), "tool": ["id": "st-k2", "name": "Bash", "done": true,
+                    "input": ["command": "python3 -c 'print(9828)'"], "result": "9828"]],
+                ["id": "st-t2", "kind": "thinking", "time": iso(237),
+                    "text": "The binary points directly to the output truncation logic inside the tool decorators. Locating all sibling functions will expose the exact limits."],
+                ["id": "st-a1", "kind": "assistant", "time": iso(220), "text": "Found the truncation ceiling at 9828 bytes."],
+            ],
+        ]
+    }
+
     /// A chat (p3, ALMA_DEV_HERDR_CODEURL=1) whose answer and command
     /// output name the server's addresses in code: those open, the rest
     /// stays code (CodeURL).
@@ -1197,6 +1218,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let sent = pane == "p3" && env["ALMA_DEV_HERDR_SENT"] == "1"
         let mermaid = pane == "p3" && env["ALMA_DEV_HERDR_MERMAID"] == "1"
         let codeURL = pane == "p3" && env["ALMA_DEV_HERDR_CODEURL"] == "1"
+        if pane == "p3" && env["ALMA_DEV_HERDR_THOUGHTS"] == "1" { return DevHerdrFixture.stepThoughtsChat }
         if pane == "p3" && env["ALMA_DEV_HERDR_RAIL"] == "1" { return DevHerdrFixture.railChat }
         if pane == "p4", let n = Int(env["ALMA_DEV_HERDR_LONG"] ?? "") { return DevHerdrFixture.longChat(n) }
         return codeURL ? DevHerdrFixture.codeURLChat : mermaid ? DevHerdrFixture.mermaidChat : pane == "p9" ? DevHerdrFixture.agyChat : pane == "p4" ? DevHerdrFixture.workingChat : cite ? DevHerdrFixture.citeChat : sent ? DevHerdrFixture.sentChat : edit ? DevHerdrFixture.editChat : DevHerdrFixture.chat

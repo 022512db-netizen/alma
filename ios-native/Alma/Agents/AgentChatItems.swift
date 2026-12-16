@@ -334,6 +334,7 @@ private struct AgentStepsGroup: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .zIndex(1)
 
                 if open {
                     VStack(alignment: .leading, spacing: 8) {
@@ -400,19 +401,25 @@ private struct InlineStepThinkingView: View {
     var body: some View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
                 Button(action: onToggle) {
                     HStack(spacing: 5) {
                         Text(label)
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
                             .rotationEffect(.degrees(open ? 90 : 0))
+                        Spacer(minLength: 0)
                     }
                     .font(.caption)
                     .foregroundStyle(Theme.Text.secondary.opacity(0.85))
+                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Keep the header button above the selectable body text in
+                // hit-test order: on iOS 26/27 a trailing `.textSelection(.enabled)`
+                // sibling intercepts taps aimed at a compact button directly above it.
+                .zIndex(1)
                 if open {
                     Text(trimmed)
                         .font(.footnote)
@@ -701,6 +708,7 @@ private struct BoardContextFold: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .zIndex(1)
             .accessibilityValue(open ? Text("Shown") : Text("Hidden"))
             if open {
                 Text(context)
@@ -771,6 +779,7 @@ private struct ThinkingView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .zIndex(1)
             if open {
                 Text(text)
                     .font(.footnote)

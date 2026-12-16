@@ -165,6 +165,7 @@ struct ActivitySegment: View {
         let phases = phases
         VStack(alignment: .leading, spacing: 0) {
             header(phases)
+                .zIndex(1)
             if railOpen {
                 rail(phases)
                     .transition(.opacity)

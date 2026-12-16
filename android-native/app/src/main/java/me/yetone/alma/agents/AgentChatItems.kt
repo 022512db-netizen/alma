@@ -343,10 +343,12 @@ private fun InlineStepThinkingView(
 ) {
     val trimmed = text.trim()
     if (trimmed.isNotEmpty()) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth()) {
             val headerTint = Theme.Text.secondary.copy(alpha = 0.85f)
             Row(
-                Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onToggle),
+                Modifier.fillMaxWidth()
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onToggle)
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
