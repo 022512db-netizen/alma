@@ -168,10 +168,13 @@ func TestRemoteLateTailnetMovesToRelay(t *testing.T) {
 }
 
 // A host the relay opens a socket to but which never answers (asleep,
-// while the relay still holds its registration) fails after a short wait,
-// once, instead of four 20s handshakes in a row (Discord: pseudoyu).
+// while the relay still holds its registration) gets 1 quick retry and then
+// fails fast, instead of four 20s handshakes in a row (Discord: pseudoyu).
 func TestRemoteSilentHostFailsFast(t *testing.T) {
 	rmtShorten(t)
+	savedSilentRetry := rmtSilentRetry
+	rmtSilentRetry = 20 * time.Millisecond
+	defer func() { rmtSilentRetry = savedSilentRetry }()
 	code := strings.Repeat("d", 43)
 	const id = "0123456789abcd04"
 	relay := newRmtFake(t, code)
@@ -192,8 +195,8 @@ func TestRemoteSilentHostFailsFast(t *testing.T) {
 	if took >= rmtRelayHandshake {
 		t.Fatalf("waited %v, the whole handshake", took)
 	}
-	if n := len(relay.dialled()); n != 1 {
-		t.Fatalf("dialled a silent host %d times", n)
+	if n := len(relay.dialled()); n != 2 {
+		t.Fatalf("dialled a silent host %d times, want 2 (initial + 1 quick retry)", n)
 	}
 	st, _ := m.Status(id)
 	if st.State != TunnelError || st.Error != RemoteHostSilentError {

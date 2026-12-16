@@ -74,6 +74,7 @@ const (
 type timing struct {
 	reconnectMin, reconnectMax time.Duration
 	heartbeat                  time.Duration
+	pingTimeout                time.Duration
 	registerTimeout            time.Duration
 	dialStuck                  time.Duration
 	watchdog                   time.Duration
@@ -113,6 +114,7 @@ var defaultTiming = timing{
 	reconnectMin:    time.Second,
 	reconnectMax:    30 * time.Second,
 	heartbeat:       10 * time.Second,
+	pingTimeout:     5 * time.Second,
 	registerTimeout: 20 * time.Second,
 	dialStuck:       (20 + 30 + 15) * time.Second,
 	watchdog:        15 * time.Second,
@@ -204,7 +206,8 @@ type relayConn struct {
 	hbOnce   sync.Once
 	// missed counts heartbeats since the last ping went unanswered; -1 is no
 	// ping out. Any frame from the relay, like a pong, sets it back to -1.
-	missed atomic.Int32
+	missed  atomic.Int32
+	pingGen atomic.Uint64
 }
 
 func (rc *relayConn) stopHeartbeat() { rc.hbOnce.Do(func() { close(rc.hbStop) }) }
@@ -674,6 +677,10 @@ const backedUpMissedBeats = 9
 
 func (c *Client) startHeartbeatLocked(rc *relayConn) {
 	rc.missed.Store(-1)
+	pingTimeout := c.t.pingTimeout
+	if pingTimeout <= 0 {
+		pingTimeout = c.t.heartbeat
+	}
 	go func() {
 		tick := time.NewTicker(c.t.heartbeat)
 		defer tick.Stop()
@@ -709,11 +716,29 @@ func (c *Client) startHeartbeatLocked(rc *relayConn) {
 				continue
 			}
 			c.mu.Unlock()
+			gen := rc.pingGen.Add(1)
 			rc.missed.Store(0)
 			go func() {
-				if rc.ws.Ping(rc.ctx) == nil {
+				pctx, cancel := context.WithTimeout(rc.ctx, pingTimeout)
+				err := rc.ws.Ping(pctx)
+				cancel()
+				if err == nil {
 					rc.missed.Store(-1)
+					return
 				}
+				if pctx.Err() == nil || rc.ctx.Err() != nil {
+					return
+				}
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				if c.conn != rc || !rc.open.Load() || rc.pingGen.Load() != gen {
+					return
+				}
+				if rc.missed.Load() < 0 || rc.out.buffered() > 0 {
+					return
+				}
+				c.log("warn", "Relay ping timed out; reconnecting")
+				rc.terminate() // 'close' (1006) schedules the reconnect
 			}()
 		}
 	}()

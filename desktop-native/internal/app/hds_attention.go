@@ -137,7 +137,10 @@ func (a *App) hdsSectionsForHost(hostID string, shown, urgent []herdr.Conversati
 			sec = hdsSecWorking
 		}
 		if open {
-			if s.pinSec == "" {
+			// Starting work promotes the open chat into Working immediately;
+			// finishing work still keeps it pinned in Working until another
+			// conversation is opened so it does not jump out from under you.
+			if s.pinSec == "" || (s.pinSec == hdsSecSettled && sec == hdsSecWorking) {
 				s.pinSec = sec
 			}
 			sec = s.pinSec

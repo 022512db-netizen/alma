@@ -120,6 +120,7 @@ type cvTeamState struct {
 	loadErr      string
 	generating   bool
 	pinned       bool
+	wheelLeft    bool // a mouse wheel notch up let go of the end (hdc_chatview.go)
 	restoreY     float32 // a remembered offset to apply once the channel lays out (-1: none)
 	scroll       ui.ScrollState
 	highlight    string
@@ -929,6 +930,7 @@ func (a *App) cvTeamSyncChannel(st *cvTeamState) {
 		st.msgs = st.msgs[:0]
 		st.rowsDirty = true
 		st.pinned = true
+		st.wheelLeft = false
 		st.scroll.Y = math.MaxFloat32
 		st.restoreY = cvTeamScrollRecall(id)
 		st.generating = false
@@ -1510,15 +1512,10 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 		return
 	}
 	cvTeamScrollRestore(st)
-	// Pinned to the bottom while rows arrive, unless the reader scrolled up.
-	if st.scroll.MaxY-st.scroll.Y >= 48 && st.scroll.MaxY > 0 && !st.scroll.Scrolling() {
-		st.pinned = false
-	} else if st.scroll.MaxY-st.scroll.Y < 48 && !st.scroll.Scrolling() { // e2: a centring glide must not re-pin
-		st.pinned = true
-	}
-	if st.pinned && st.highlight == "" {
-		st.scroll.Y = math.MaxFloat32
-	}
+	// A notch of the mouse wheel up lets go of the bottom immediately: within
+	// the 48px slack, pinning scroll.Y back to MaxFloat32 cancelled the wheel
+	// glide on every upward tick (Discord: 毛丁, same class as hdc_chatview.go).
+	cvTeamUpdatePin(st, st.scroll.WheelingUp(c), st.scroll.Wheeling(c))
 	cvTeamScrollRemember(st)
 	a.applyMarkdownTheme(p)
 	if !st.mdReady || st.mdDark != p.Dark || st.x2gen != a.x2ThemeGen(p) || st.mdTheme.CodeFont != a.md.Theme.CodeFont {

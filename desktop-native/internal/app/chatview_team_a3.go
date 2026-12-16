@@ -1,6 +1,10 @@
 package app
 
-import "github.com/yetone/alma/desktop-native/internal/api"
+import (
+	"math"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
 
 // The Team page's entry points: the More menu's "Team" and the alma://team
 // and alma://team/join deep links (TeamNavHost in App.tsx) run these.
@@ -47,7 +51,28 @@ func cvTeamScrollRestore(st *cvTeamState) {
 	}
 	st.scroll.Y = y
 	st.pinned = st.scroll.MaxY-y < 48
+	st.wheelLeft = !st.pinned
 	st.restoreY = -1
+}
+
+// cvTeamUpdatePin updates bottom-pin state for one frame. An upward wheel
+// notch immediately detaches from the bottom so a small wheel step inside the
+// 48px slack is not snapped back to MaxFloat32 (Discord: 毛丁).
+func cvTeamUpdatePin(st *cvTeamState, wheelingUp, wheeling bool) {
+	if wheelingUp {
+		st.wheelLeft = true
+		st.pinned = false
+	} else if st.wheelLeft && !wheeling && st.scroll.MaxY > 0 && st.scroll.Y >= st.scroll.MaxY-0.5 {
+		st.wheelLeft = false
+	}
+	if st.scroll.MaxY-st.scroll.Y >= 48 && st.scroll.MaxY > 0 && !st.scroll.Scrolling() {
+		st.pinned = false
+	} else if !st.wheelLeft && !wheeling && st.scroll.MaxY-st.scroll.Y < 48 && !st.scroll.Scrolling() { // e2: a centring glide must not re-pin
+		st.pinned = true
+	}
+	if st.pinned && st.highlight == "" && !wheeling {
+		st.scroll.Y = math.MaxFloat32
+	}
 }
 
 // cvTeamScrollRemember records where the reader is in the shown channel.

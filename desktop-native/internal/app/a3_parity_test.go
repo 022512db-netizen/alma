@@ -118,6 +118,28 @@ func TestA3TeamScrollMemory(t *testing.T) {
 	}
 }
 
+func TestA3TeamScrollWheelUpUnpins(t *testing.T) {
+	st := &cvTeamState{pinned: true}
+	st.scroll.MaxY = 600
+	st.scroll.Y = 580 // 20px above bottom, inside the 48px pin slack
+	// An upward mouse wheel notch inside the 48px slack must unpin and NOT snap back to MaxFloat32.
+	cvTeamUpdatePin(st, true, true)
+	if st.pinned || !st.wheelLeft || st.scroll.Y != 580 {
+		t.Fatalf("after wheel up: pinned=%v wheelLeft=%v y=%v", st.pinned, st.wheelLeft, st.scroll.Y)
+	}
+	// Subsequent frame after wheel settles still above bottom must remain unpinned.
+	cvTeamUpdatePin(st, false, false)
+	if st.pinned || !st.wheelLeft || st.scroll.Y != 580 {
+		t.Fatalf("after wheel settle: pinned=%v wheelLeft=%v y=%v", st.pinned, st.wheelLeft, st.scroll.Y)
+	}
+	// Reaching the very bottom again re-enables bottom pinning.
+	st.scroll.Y = 600
+	cvTeamUpdatePin(st, false, false)
+	if !st.pinned || st.wheelLeft {
+		t.Fatalf("at bottom again: pinned=%v wheelLeft=%v", st.pinned, st.wheelLeft)
+	}
+}
+
 func TestA3TeamHooks(t *testing.T) {
 	if palHooks["open-team"] == nil || palTeamJoin == nil {
 		t.Fatal("Team entry points are not registered")

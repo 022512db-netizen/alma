@@ -128,7 +128,29 @@ func utf16Bytes(s string) []byte {
 	return b
 }
 
+func isWinClipboard(s *winClipboardSource) bool { return currentWinClipboard() == s }
+
+// readOwnClipboard reads format f directly from this process's current OLE
+// clipboard source, avoiding OpenClipboard contention and re-entering OLE
+// delayed rendering on the main thread (as ReadData already does).
+func readOwnClipboard(s *winClipboardSource, f transfer.Format, stillCurrent func(*winClipboardSource) bool) ([]byte, bool) {
+	if s == nil {
+		return nil, false
+	}
+	b, err := s.data.Read(f)
+	if !stillCurrent(s) {
+		return nil, false
+	}
+	if err != nil {
+		return nil, true
+	}
+	return b, true
+}
+
 func (c clipboard) ReadText() string {
+	if b, ok := readOwnClipboard(currentWinClipboard(), transfer.Text, isWinClipboard); ok {
+		return string(b)
+	}
 	if !c.open() {
 		return ""
 	}
@@ -145,6 +167,9 @@ func (c clipboard) WriteText(text string) { _ = c.WriteData(transfer.TextData(te
 
 // CF_HTML wraps a fragment in a header of byte offsets.
 func (c clipboard) ReadHTML() string {
+	if b, ok := readOwnClipboard(currentWinClipboard(), transfer.HTML, isWinClipboard); ok {
+		return string(b)
+	}
 	if !c.open() {
 		return ""
 	}
@@ -191,6 +216,9 @@ func htmlData(markup string) []byte {
 }
 
 func (c clipboard) ReadImage() []byte {
+	if b, ok := readOwnClipboard(currentWinClipboard(), transfer.PNG, isWinClipboard); ok {
+		return b
+	}
 	if !c.open() {
 		return nil
 	}

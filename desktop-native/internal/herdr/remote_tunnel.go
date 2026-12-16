@@ -261,6 +261,10 @@ var (
 	// Through the relay, how long the host gets to answer the handshake
 	// once the relay has opened the socket (RemoteHostSilentError).
 	rmtHostHello = 10 * time.Second
+	// Delay before the single quick retry on RemoteHostSilentError, giving a
+	// host mid-reconnect across a NAT blip or wake a chance to answer without
+	// turning an offline host into an 80s hang.
+	rmtSilentRetry = 1500 * time.Millisecond
 	// With no recent relay round trip on this network, the relay is dialled
 	// beside the tailnet road and the faster one is taken; once the tailnet
 	// is up, the relay gets this much longer to answer.
@@ -552,13 +556,7 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		t.install(road.c, road.route, road.tailnet)
 		return nil
 	}
-	if road.relayErr != nil && road.relayErr.Error() == RemoteHostSilentError {
-		// The relay raced beside the tailnet reached the relay, and the host
-		// did not answer there either.
-		t.log("route: none (the host answers neither on the tailnet nor through the relay)")
-		t.setStatus(TunnelError, "", RemoteHostSilentError, false)
-		return road.relayErr
-	}
+	prevSilent := road.relayErr != nil && road.relayErr.Error() == RemoteHostSilentError
 	if r := t.routes(); r.NoRelay && !r.NoDirect() {
 		msg := RemoteRelayOffError
 		t.mu.Lock()
@@ -570,7 +568,19 @@ func (t *RemoteTunnel) dial(epoch int) error {
 		t.setStatus(TunnelError, "", msg, false)
 		return errors.New(msg)
 	}
-	relay, err := t.dialRelay(epoch)
+	if prevSilent {
+		if len(rmtRelayRetry) == 0 {
+			t.log("route: none (the host answers neither on the tailnet nor through the relay)")
+			t.setStatus(TunnelError, "", RemoteHostSilentError, false)
+			return road.relayErr
+		}
+		t.log("route: relay (raced relay got no answer from host; retrying once)")
+		time.Sleep(rmtSilentRetryDelay())
+		if !t.current(epoch) {
+			return errors.New("Disconnected")
+		}
+	}
+	relay, err := t.dialRelay(epoch, prevSilent)
 	if err != nil {
 		return err
 	}
@@ -955,7 +965,15 @@ func (t *RemoteTunnel) dialRelayHedged(epoch int) (*RemoteClient, error) {
 	return nil, lastErr
 }
 
-func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {
+func rmtSilentRetryDelay() time.Duration {
+	return min(rmtSilentRetry, rmtHostHello)
+}
+
+func (t *RemoteTunnel) dialRelay(epoch int, prevSilent bool) (*RemoteClient, error) {
+	silentAttempts := 0
+	if prevSilent {
+		silentAttempts = 1
+	}
 	for attempt := 0; ; attempt++ {
 		c, err := t.dialRelayHedged(epoch)
 		if err == nil {
@@ -973,12 +991,24 @@ func (t *RemoteTunnel) dialRelay(epoch int) (*RemoteClient, error) {
 			t.setStatus(TunnelError, "", msg, true)
 			return nil, err
 		}
-		// A host that doesn't answer the relay's socket is asleep or off
-		// its network while the relay still holds its registration; the
-		// same wait again only delays the error (Discord: pseudoyu: four
-		// 20s waits in a row). The next use, or the registry's heal, dials
-		// again.
-		if attempt >= len(rmtRelayRetry) || msg == RemoteHostSilentError {
+		// A host that doesn't answer the relay's socket may be asleep/offline
+		// while the relay still holds its registration, or mid-reconnect after
+		// a NAT blip or wake. Allow 1 quick retry (instead of 0 or four 20s
+		// waits) so a reconnecting host recovers without an immediate 502 while
+		// an offline host still fails fast.
+		if msg == RemoteHostSilentError {
+			silentAttempts++
+			if len(rmtRelayRetry) == 0 || silentAttempts > 1 {
+				t.setStatus(TunnelError, "", msg, false)
+				return nil, err
+			}
+			time.Sleep(rmtSilentRetryDelay())
+			if !t.current(epoch) {
+				return nil, err
+			}
+			continue
+		}
+		if attempt >= len(rmtRelayRetry) {
 			t.setStatus(TunnelError, "", msg, false)
 			return nil, err
 		}

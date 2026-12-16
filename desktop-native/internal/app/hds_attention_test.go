@@ -48,6 +48,17 @@ func TestHdsSections(t *testing.T) {
 		t.Fatalf("unpinned: working %q settled %q", hdsIDs(wk), hdsIDs(st))
 	}
 
+	// Opened while settled, starting work promotes it into Working immediately
+	// without needing to switch away first, and it stays pinned there when done.
+	wk, st = a.hdsSections([]herdr.Conversation{hdsConv("i", herdr.StatusWorking)}, nil, "i")
+	if hdsIDs(wk) != "i " || len(st) != 0 {
+		t.Fatalf("promoted to working: working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+	wk, st = a.hdsSections([]herdr.Conversation{hdsConv("i", herdr.StatusDone)}, nil, "i")
+	if hdsIDs(wk) != "i " || len(st) != 0 {
+		t.Fatalf("stays pinned after promotion: working %q settled %q", hdsIDs(wk), hdsIDs(st))
+	}
+
 	// An open conversation that asks for input becomes a card; answered
 	// and back at work, it lands in Working and stays there.
 	wk, _ = a.hdsSections([]herdr.Conversation{blocked}, []herdr.Conversation{blocked}, "b")

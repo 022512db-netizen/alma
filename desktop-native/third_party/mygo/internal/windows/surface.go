@@ -39,6 +39,8 @@ var (
 	procImmSetCandidateWindow = imm32.NewProc("ImmSetCandidateWindow")
 	procImmAssociateContextEx = imm32.NewProc("ImmAssociateContextEx")
 	procImmNotifyIME          = imm32.NewProc("ImmNotifyIME")
+	procImmGetVirtualKey      = imm32.NewProc("ImmGetVirtualKey")
+	procMapVirtualKeyW        = user32.NewProc("MapVirtualKeyW")
 	surfaceClassRegistered    bool
 	surfaceCursors            = map[platform.Cursor]uintptr{}
 	surfaceWheelLines         = 0
@@ -93,6 +95,7 @@ const (
 	rdwUpdateNow         = 0x0100
 	spiGetWheelScrollLns = 0x0068
 	tmeLeaveFlag         = 0x0002
+	mapvkVscToVkEx       = 3
 )
 
 type paintStruct struct {
@@ -125,15 +128,16 @@ type surface struct {
 	paintDC uintptr
 	// now tells that a frame draws at once: one a resize draws, or one
 	// FrameNow draws for a frame left to draw (platform.PacedSurface).
-	now      bool
-	tracking bool
-	buttons  int
-	clicks   platform.ClickCounter
-	cursor   platform.Cursor
-	high     uint16 // a high surrogate of WM_CHAR waiting for its pair
-	ime      bool
-	caret    platform.RectF
-	input    platform.TextInputState
+	now       bool
+	tracking  bool
+	buttons   int
+	clicks    platform.ClickCounter
+	cursor    platform.Cursor
+	high      uint16 // a high surrogate of WM_CHAR waiting for its pair
+	ime       bool
+	composing bool
+	caret     platform.RectF
+	input     platform.TextInputState
 
 	// touch follows the fingers on the surface (surface_touch.go);
 	// touchPassed are those left to DefWindowProc, over a web view, and
@@ -560,6 +564,7 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 	active, caret := t.Active && !t.NoInputMethod, t.Caret
 	if s.input.Active && s.input.Client != t.Client {
 		s.clientComposition.Reset()
+		s.composing = false
 		if himc, _, _ := procImmGetContext.Call(s.hwnd); himc != 0 {
 			procImmNotifyIME.Call(himc, niCompositionStr, cpsCancel, 0)
 			procImmReleaseContext.Call(s.hwnd, himc)
@@ -572,6 +577,7 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 		if active {
 			procImmAssociateContextEx.Call(s.hwnd, 0, iaceDefault)
 		} else {
+			s.composing = false
 			s.reconvert = nil
 			if himc, _, _ := procImmGetContext.Call(s.hwnd); himc != 0 {
 				procImmNotifyIME.Call(himc, niCompositionStr, cpsComplete, 0)
@@ -857,12 +863,16 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
 		return 0, true
 	case wmKillFocus:
+		s.composing = false
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
 		return 0, true
 	case wmKeyDown, wmSysKeyDown:
 		s.clientComposition.Reset()
 		s.keyTaken, s.menuRan = false, false
 		modifiers := mods()
+		if wp == vkProcessKey {
+			wp = s.resolveProcessKey(lp, modifiers)
+		}
 		if modifierKey(wp) {
 			s.send(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: modifiers})
 		}
@@ -879,6 +889,9 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		return 0, m == wmKeyDown
 	case wmKeyUp, wmSysKeyUp:
 		modifiers := mods()
+		if wp == vkProcessKey {
+			wp = s.resolveProcessKey(lp, modifiers)
+		}
 		if modifierKey(wp) {
 			s.send(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: modifiers})
 		}
@@ -923,6 +936,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(m), wp, lp&^iscShowUICompWindow)
 		return r, true
 	case wmImeStartComp:
+		s.composing = true
 		s.placeIME()
 		return 0, true
 	case wmImeComposition:
@@ -937,6 +951,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		}
 		if lp&gcsCompStr != 0 {
 			text := imeString(himc, gcsCompStr)
+			s.composing = text != ""
 			pos, _, _ := procImmGetCompositionStrW.Call(himc, gcsCursorPos, 0, 0)
 			units := utf16.Encode([]rune(text))
 			caret := len(utf16.Decode(units[:min(int(pos), len(units))]))
@@ -946,6 +961,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		s.placeIME()
 		return 0, true
 	case wmImeEndComp:
+		s.composing = false
 		s.reconvert = nil
 		if c := s.input.Client; c != nil {
 			s.clientComposition.End(c)
@@ -969,6 +985,60 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		return 0, true
 	}
 	return 0, false
+}
+
+// imeComposing reports whether an active IME preedit composition exists.
+func (s *surface) imeComposing() bool {
+	himc, _, _ := procImmGetContext.Call(s.hwnd)
+	if himc != 0 {
+		n, _, _ := procImmGetCompositionStrW.Call(himc, gcsCompStr, 0, 0)
+		procImmReleaseContext.Call(s.hwnd, himc)
+		return int32(n) > 0
+	}
+	return s.composing
+}
+
+// resolveProcessKey recovers the real virtual key behind VK_PROCESSKEY when a
+// shortcut modifier is held and no IME composition is active.
+func (s *surface) resolveProcessKey(lp uintptr, modifiers platform.Modifiers) uintptr {
+	if modifiers&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0 {
+		return vkProcessKey
+	}
+	return resolveProcessKeyVK(
+		vkProcessKey, lp, modifiers, s.imeComposing(),
+		func() uintptr {
+			vk, _, _ := procImmGetVirtualKey.Call(s.hwnd)
+			return vk
+		},
+		func(sc uintptr) uintptr {
+			vk, _, _ := procMapVirtualKeyW.Call(sc, mapvkVscToVkEx)
+			return vk
+		},
+	)
+}
+
+// resolveProcessKeyVK resolves VK_PROCESSKEY to the underlying virtual key for
+// shortcut chords when idle (not composing), first via ImmGetVirtualKey and
+// then via scancode mapping (since TranslateMessage may clear ImmGetVirtualKey
+// back to VK_PROCESSKEY before DispatchMessage delivers WM_KEYDOWN).
+func resolveProcessKeyVK(vk, lp uintptr, modifiers platform.Modifiers, composing bool, immVK func() uintptr, mapVSC func(scancode uintptr) uintptr) uintptr {
+	if vk != vkProcessKey || composing || modifiers&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0 {
+		return vk
+	}
+	if immVK != nil {
+		if real := immVK(); real != 0 && real != vkProcessKey && real != 0xFF {
+			return real
+		}
+	}
+	if sc := (lp >> 16) & 0xFF; sc != 0 && mapVSC != nil {
+		if lp&(1<<24) != 0 {
+			sc |= 0xE000
+		}
+		if real := mapVSC(sc); real != 0 && real != vkProcessKey && real != 0xFF {
+			return real
+		}
+	}
+	return vk
 }
 
 // imeString reads a composition string of an input context.

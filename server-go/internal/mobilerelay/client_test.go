@@ -516,6 +516,55 @@ func TestClientHeartbeatCountsFramesAsAlive(t *testing.T) {
 	relay.accept(t) // falls silent: dropped
 }
 
+// A half-open relay socket leaves Ping unanswered; bounding Ping with
+// pingTimeout detects the dead link and reconnects before the next heartbeat
+// tick rather than hanging on rc.ctx.
+func TestClientHeartbeatPingTimeoutReconnectsBeforeNextBeat(t *testing.T) {
+	relay := newMockRelay(t)
+	relay.noRead.Store(true) // accepts TCP/WS writes, never responds with pong
+	tm := fastTiming
+	tm.heartbeat = 400 * time.Millisecond
+	tm.pingTimeout = 50 * time.Millisecond
+	c := startClient(t, ClientConfig{ServerURL: relay.srv.URL, ConnectCode: "c"}, tm)
+	a := relay.accept(t)
+	a.sendJSON(t, "t", "registered", "proto", 2.0)
+	waitState(t, c, "connected")
+
+	start := time.Now()
+	relay.accept(t) // must reconnect on ping timeout (~450ms), well before tick 2 (~800ms)
+	elapsed := time.Since(start)
+	if elapsed >= 700*time.Millisecond {
+		t.Fatalf("reconnect took %v; ping timeout did not fire before second heartbeat beat", elapsed)
+	}
+	s := c.Status()
+	if s.LastError == nil || *s.LastError != "Relay connection closed (1006)" {
+		t.Fatalf("lastError %v", s.LastError)
+	}
+}
+
+// A ping timeout must still respect backed-up sends (#486) and not drop the
+// socket early while outbound bytes are queued.
+func TestClientHeartbeatPingTimeoutRespectsBackedUpRelay(t *testing.T) {
+	relay := newMockRelay(t)
+	relay.noRead.Store(true)
+	tm := fastTiming
+	tm.heartbeat = 50 * time.Millisecond
+	tm.pingTimeout = 20 * time.Millisecond
+	c := startClient(t, ClientConfig{ServerURL: relay.srv.URL, ConnectCode: "c"}, tm)
+	a := relay.accept(t)
+	a.sendJSON(t, "t", "registered", "proto", 2.0)
+	waitState(t, c, "connected")
+	c.mu.Lock()
+	rc := c.conn
+	c.mu.Unlock()
+	rc.out.enqueue(websocket.MessageBinary, make([]byte, 64<<20))
+
+	time.Sleep(4 * tm.heartbeat)
+	if n := relay.dials.Load(); n != 1 {
+		t.Fatalf("ping timeout prematurely dropped a backed-up relay (dials %d)", n)
+	}
+}
+
 func TestClientWatchdogRedialsStuckDial(t *testing.T) {
 	relay := newMockRelay(t)
 	tm := fastTiming
