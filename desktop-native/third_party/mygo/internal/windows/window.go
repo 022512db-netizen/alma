@@ -457,9 +457,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, true
 	case wmShowWindow:
 		w.hidden = wp == 0
-		for _, v := range w.webViews {
-			v.placeEmbedded()
-		}
+		w.reconcileEmbedded()
 		return 0, false
 	case wmMove:
 		if w.controller != 0 {
@@ -470,6 +468,9 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 				comCall(v.controller, ctlNotifyParentWindowPositionChanged)
 			}
 		}
+		if w.surface != nil && w.surface.layer != nil && len(w.webViews) > 0 {
+			w.surface.layer.commit()
+		}
 		w.h.Moved()
 		return 0, true
 	case wmActivate:
@@ -479,6 +480,9 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if loword(wp) == waInactive {
 			w.h.Blurred()
 		} else {
+			if len(w.webViews) > 0 && !w.hidden && w.state != sizeMinimized {
+				w.reconcileEmbedded()
+			}
 			w.h.Focused()
 		}
 		return 0, false
@@ -510,6 +514,9 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 	case wmDpiChanged:
 		r := (*rect)(native(lp))
 		procSetWindowPos.Call(w.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
+		if len(w.webViews) > 0 {
+			w.reconcileEmbedded()
+		}
 		return 0, true
 	case wmNCCalcSize:
 		if w.captionless() && wp != 0 && !w.fullScreen {
@@ -541,9 +548,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 		if f := pos.Flags & (swpShowWindow | swpHideWindow); f != 0 && len(w.webViews) > 0 {
 			if hidden := f == swpHideWindow; hidden != w.hidden {
 				w.hidden = hidden
-				for _, v := range w.webViews {
-					v.placeEmbedded()
-				}
+				w.reconcileEmbedded()
 			}
 		}
 		w.maximizeInWorkArea(pos)
@@ -632,6 +637,9 @@ func (w *window) sized(kind uintptr) {
 			w.h.Unmaximized()
 		}
 		w.state = sizeRestored
+	}
+	if len(w.webViews) > 0 {
+		w.reconcileEmbedded()
 	}
 	w.h.Resized()
 }

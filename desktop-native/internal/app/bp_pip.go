@@ -53,7 +53,19 @@ type bpPipState struct {
 
 type bpPipCtlKey struct{}
 
-func (a *App) bpPipOpen() bool { return a.bpS().pip.win != nil || a.bpS().pip.opening }
+func (a *App) bpPipOpen() bool {
+	ps := &a.bpS().pip
+	return (ps.win != nil && !ps.win.IsDestroyed()) || ps.opening
+}
+
+func (a *App) bpPipHasBrowser() bool {
+	for _, it := range a.bpS().pip.items {
+		if it.kind == "browser" {
+			return true
+		}
+	}
+	return false
+}
 
 // bpPipHidesTab: frames are captured from the tab's own view, so the
 // dock keeps showing it.
@@ -95,9 +107,12 @@ func (a *App) bpPipShow() {
 	ps.seq++
 	a.bzPipRefit() // bz_pip.go: a new source reshapes the panel
 	if ps.win != nil {
-		ps.win.Invalidate()
-		a.bpPipPoll(ps.seq)
-		return
+		if !ps.win.IsDestroyed() {
+			ps.win.Invalidate()
+			a.bpPipPoll(ps.seq)
+			return
+		}
+		ps.win = nil
 	}
 	if a.win == nil || ps.opening {
 		return
@@ -240,11 +255,28 @@ func (a *App) bpPipPoll(seq int) {
 	switch it.kind {
 	case "browser":
 		a.c4PipFollow(it) // c4_pip.go: the agent's tab, the thread title
+		if it.ws == nil || it.tab == nil || it.ws.find(it.tab.id) == nil {
+			a.bzPipComplete(it.id) // bz_pip.go: the tab is gone
+			ps.busy = false
+			next()
+			return
+		}
 		v := it.tab.view
-		if v == nil || !bpPipCapturable(it.tab) || it.ws.find(it.tab.id) == nil {
-			if it.ws.find(it.tab.id) == nil {
-				a.bzPipComplete(it.id) // bz_pip.go: the tab is gone
+		if v != nil && v.IsDestroyed() {
+			a.bpRebuildTab(it.ws, it.tab)
+			ps.busy = false
+			next()
+			return
+		}
+		if v == nil {
+			if it.tab.url != "" && !it.tab.creating {
+				a.bpEnsureView(it.ws, it.tab)
 			}
+			ps.busy = false
+			next()
+			return
+		}
+		if !bpPipCapturable(it.tab) {
 			ps.busy = false
 			next()
 			return

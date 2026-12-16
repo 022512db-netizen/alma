@@ -61,6 +61,10 @@ type Options struct {
 	// NoBrowser is the in-app browser's error for a workspace with no
 	// browser bound (iabManager.resolve).
 	NoBrowser func(ws any) string
+	// IabPipHost forwards POST /api/iab/pip/{show,hide,toggle,status} to a
+	// connected native desktop host when present (returning ok=false when no
+	// host is connected so the headless fallback handles it).
+	IabPipHost func(ctx context.Context, action string, req *jsonx.Object) (status int, out any, ok bool)
 	// Logf writes the pump's failures (nil: none).
 	Logf func(format string, args ...any)
 }

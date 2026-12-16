@@ -303,6 +303,11 @@ func (w *window) setUp(controller uintptr) {
 			w.h.RenderProcessGone("crashed")
 		case 2:
 			w.h.RenderProcessGone("unresponsive")
+		case 6: // COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED
+			if w.host != nil {
+				w.host.reconcileEmbedded()
+			}
+			w.h.RenderProcessGone("gpu-exited")
 		}
 	})
 	add(wvAddWebResourceRequested, w.resourceRequested)

@@ -27,12 +27,13 @@ import { WebSocket } from 'ws';
 export const IAB_NATIVE_HOST_WS_PATH = '/ws/iab-host';
 const REQUEST_TIMEOUT_MS = 60_000;
 
-/** The routes the host answers. Everything else (envs, profiles, history, clipboard, fetch, pip) stays on the server. */
+/** The routes the host answers. Everything else (envs, profiles, history, clipboard, fetch, pip/frame) stays on the server. */
 const HOST_OPS = new Set([
     'status',
     'info',
     'navigate',
     'reload',
+    'rebuild',
     'back',
     'forward',
     'screenshot',
@@ -55,6 +56,10 @@ const HOST_OPS = new Set([
     'get-visible-dom',
     'dom-click',
     'dom-type',
+    'pip/show',
+    'pip/hide',
+    'pip/toggle',
+    'pip/status',
 ]);
 
 export interface IabNativeTarget {

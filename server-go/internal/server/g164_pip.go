@@ -39,6 +39,17 @@ func (s *Server) pipGoRegister(r *router.Registry) {
 		Daemon:    cu,
 		TempDir:   os.TempDir(),
 		NoBrowser: iabstate.NoBrowser,
+		IabPipHost: func(ctx context.Context, action string, req *jsonx.Object) (int, any, bool) {
+			if s.Iab == nil || !s.Iab.Connected() {
+				return 0, nil, false
+			}
+			if req == nil {
+				req = jsonx.NewObject()
+			}
+			s.Iab.MapThreadWorkspace(ctx, req, false)
+			st, out := s.Iab.Request(ctx, "pip/"+action, req)
+			return st, out, true
+		},
 		Logf:      log.Printf,
 		Enabled: func(ctx context.Context) bool {
 			if s.Settings == nil {

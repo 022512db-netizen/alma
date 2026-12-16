@@ -1,6 +1,7 @@
 package iabhost
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -12,7 +13,7 @@ import (
 
 // HostOps is HOST_OPS: the routes the host answers.
 var HostOps = []string{
-	"status", "info", "navigate", "reload", "back", "forward", "screenshot", "click", "type", "eval",
+	"status", "info", "navigate", "reload", "rebuild", "back", "forward", "screenshot", "click", "type", "eval",
 	"scroll", "read-dom", "read", "viewport", "locator", "cdp", "upload", "download", "download-media",
 	"dialog", "export", "export-gsuite", "cua", "get-visible-dom", "dom-click", "dom-type",
 }
@@ -80,16 +81,25 @@ func (h *Hub) forward(op string) router.Handler {
 				return httpx.ErrDefer
 			}
 			req = o
-			if thread, ok := o.Val("thread").(string); ok && !jsonx.Truthy(o.Val("workspace")) {
-				if ws, err := threadWorkspace(r.Context(), h.cfg.DB, thread); err == nil && ws != "" {
-					if (r.Method == http.MethodPost && p == "/api/iab/navigate") || h.hasTarget(ws) {
-						o.Set("workspace", ws)
-					}
-				}
-			}
+			h.MapThreadWorkspace(r.Context(), o, r.Method == http.MethodPost && p == "/api/iab/navigate")
 		}
 		status, out := h.Request(r.Context(), op, req)
 		httpx.JSON(w, r, status, out)
 		return nil
+	}
+}
+
+// MapThreadWorkspace resolves req.thread to req.workspace when req.workspace
+// is unset, matching app.all('/api/iab/{*path}') in electron/server.ts.
+func (h *Hub) MapThreadWorkspace(ctx context.Context, req *jsonx.Object, always bool) {
+	if req == nil {
+		return
+	}
+	if thread, ok := req.Val("thread").(string); ok && !jsonx.Truthy(req.Val("workspace")) {
+		if ws, err := threadWorkspace(ctx, h.cfg.DB, thread); err == nil && ws != "" {
+			if always || h.hasTarget(ws) {
+				req.Set("workspace", ws)
+			}
+		}
 	}
 }

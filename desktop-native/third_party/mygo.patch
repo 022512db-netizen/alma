@@ -38365,8 +38365,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/titlebar.go
 +	}
  }
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go third_party/mygo/internal/windows/webview.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go	2026-11-02 03:31:10
-+++ third_party/mygo/internal/windows/webview.go	2026-11-06 01:43:18
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go	2026-12-07 22:18:47
++++ third_party/mygo/internal/windows/webview.go	2026-12-16 22:33:08
 @@ -199,7 +199,7 @@
  	s := w.settings
  	comCall(s, setPutIsScriptEnabled, 1)
@@ -38407,7 +38407,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	if wv4 := queryInterface(w.webview, &iidICoreWebView2_4); wv4 != 0 {
  		withHandler(w.downloadStarting, func(h uintptr) uintptr { return comCall(wv4, wv4AddDownloadStarting, h, uintptr(unsafe.Pointer(&tok))) })
  		release(wv4)
-@@ -547,6 +564,11 @@
+@@ -286,6 +303,11 @@
+ 			w.h.RenderProcessGone("crashed")
+ 		case 2:
+ 			w.h.RenderProcessGone("unresponsive")
++		case 6: // COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED
++			if w.host != nil {
++				w.host.reconcileEmbedded()
++			}
++			w.h.RenderProcessGone("gpu-exited")
+ 		}
+ 	})
+ 	add(wvAddWebResourceRequested, w.resourceRequested)
+@@ -547,6 +569,11 @@
  	var user int32
  	comCall(args, newWinGetIsUserInitiated, uintptr(unsafe.Pointer(&user)))
  	req := platform.NewWindowRequest{URL: w.appURL(raw), UserInitiated: user != 0}
@@ -38419,7 +38431,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  	var features uintptr
  	if comCall(args, newWinGetWindowFeatures, uintptr(unsafe.Pointer(&features))) == sOK && features != 0 {
  		var hasSize, hasPos int32
-@@ -1253,7 +1275,7 @@
+@@ -1253,7 +1280,7 @@
  	}
  	stream := memStream(body)
  	var resp uintptr
@@ -38428,7 +38440,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview.go 
  		uintptr(unsafe.Pointer(u16(http.StatusText(status)))), uintptr(unsafe.Pointer(u16(raw.String()))), uintptr(unsafe.Pointer(&resp)))
  	release(stream)
  	if !failed(hr) && resp != 0 {
-@@ -1355,3 +1377,10 @@
+@@ -1355,3 +1382,10 @@
  	};
  })();`
  }
@@ -38471,7 +38483,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview2.go
  
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go third_party/mygo/internal/windows/webview_embed.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed.go	2026-12-07 22:18:47
-+++ third_party/mygo/internal/windows/webview_embed.go	2026-12-15 15:30:05
++++ third_party/mygo/internal/windows/webview_embed.go	2026-12-16 22:33:08
 @@ -175,6 +175,7 @@
  // visual and to its host's surface, before setUp.
  func (w *window) setUpEmbedded(comp uintptr) uintptr {
@@ -38480,27 +38492,122 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_emb
  	controller := queryInterface(comp, &iidICoreWebView2Controller)
  	comCall(comp, compPutRootVisualTarget, w.webVis)
  	// The add methods write a registration token. Its address is taken in
-@@ -322,9 +323,17 @@
- 		return
+@@ -282,7 +283,8 @@
+ 			}
+ 		}
  	}
- 	if w.shown {
--		putBounds(w.controller, rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))})
-+		b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
-+		if !w.lastBoundsSet || b != w.lastBounds {
-+			w.lastBounds, w.lastBoundsSet = b, true
-+			putBounds(w.controller, b)
+-	if !slices.Equal(shown, s.stacked) {
++	stackChanged := !slices.Equal(shown, s.stacked)
++	if stackChanged {
+ 		// The visuals of those shown, in the order painted.
+ 		comCall(s.layer.root, dcompVisualRemoveAllVisuals)
+ 		prev := uintptr(0)
+@@ -293,17 +295,75 @@
+ 		s.stacked = shown
+ 	}
+ 	for _, v := range s.w.webViews {
+-		v.placeEmbedded()
++		v.placeEmbeddedForce(stackChanged && v.shown)
+ 	}
+ 	s.layer.commit()
+ }
+ 
+ const dcompVisualRemoveAllVisuals = 18
++
++// embeddedPlacementPlan decides which cross-process WebView2 controller calls
++// placeEmbeddedForce must issue for the target visibility and bounds.
++// Steady-state frames with unchanged visibility and bounds skip COM calls;
++// forced reconciles (window show/size/maximize/restore/DPI/activate) and
++// hidden->visible transitions re-sync root visual, bounds, visibility, and
++// parent window position so WebView2's composition visual never stalls white.
++type embeddedPlacementPlan struct {
++	rebindVisual   bool
++	putBounds      bool
++	putVisible     bool
++	notifyPosition bool
++}
++
++func planEmbeddedPlacement(shown, vis, lastVis, lastVisSet bool, b, lastBounds rect, lastBoundsSet, force bool) embeddedPlacementPlan {
++	visChanged := !lastVisSet || vis != lastVis
++	reconcile := force || (vis && visChanged)
++	hasBounds := shown && b.Right > b.Left && b.Bottom > b.Top
++	return embeddedPlacementPlan{
++		rebindVisual:   reconcile && vis,
++		putBounds:      hasBounds && (reconcile || !lastBoundsSet || b != lastBounds),
++		putVisible:     reconcile || visChanged,
++		notifyPosition: reconcile && vis,
++	}
++}
++
++func (w *window) invalidateEmbeddedPlacement() {
++	w.lastBoundsSet, w.lastVisSet = false, false
++}
++
++// reconcileEmbedded idempotently re-attaches and commits every embedded
++// WebView2 controller under this host window after host-level transitions
++// (show/hide, minimize/restore/maximize, resize, DPI change, activation).
++func (w *window) reconcileEmbedded() {
++	if w.closed || len(w.webViews) == 0 {
++		return
++	}
++	s := w.surface
++	if s != nil && s.layer != nil {
++		comCall(s.layer.root, dcompVisualRemoveAllVisuals)
++		prev := uintptr(0)
++		for _, v := range s.stacked {
++			if v != nil && !v.closed && v.shown && v.clipVis != 0 {
++				comCall(s.layer.root, dcompVisualAddVisual, v.clipVis, 1, prev)
++				prev = v.clipVis
++			}
 +		}
 +	}
-+	vis := w.shown && !w.host.hidden
-+	if !w.lastVisSet || vis != w.lastVis {
-+		w.lastVis, w.lastVisSet = vis, true
-+		comCall(w.controller, ctlPutIsVisible, boolArg(vis))
++	for _, v := range w.webViews {
++		v.invalidateEmbeddedPlacement()
++		v.placeEmbeddedForce(true)
++	}
++	if s != nil && s.layer != nil {
++		s.layer.commit()
++	}
++}
+ 
+ // placeEmbedded shows a web view where the content last showed it, or
+ // hides it, once it has its controller. It stays hidden while its host
+ // is.
+-func (w *window) placeEmbedded() {
++func (w *window) placeEmbedded() { w.placeEmbeddedForce(false) }
++
++func (w *window) placeEmbeddedForce(force bool) {
+ 	s := w.host.surface
+ 	if s == nil {
+ 		return
+@@ -321,10 +381,23 @@
+ 	if w.controller == 0 {
+ 		return
+ 	}
+-	if w.shown {
+-		putBounds(w.controller, rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))})
++	b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
++	vis := w.shown && !w.host.hidden && w.host.state != sizeMinimized
++	plan := planEmbeddedPlacement(w.shown, vis, w.lastVis, w.lastVisSet, b, w.lastBounds, w.lastBoundsSet, force)
++	if plan.rebindVisual && w.comp != 0 && w.webVis != 0 {
++		comCall(w.comp, compPutRootVisualTarget, w.webVis)
  	}
 -	comCall(w.controller, ctlPutIsVisible, boolArg(w.shown && !w.host.hidden))
++	if plan.putBounds {
++		w.lastBounds, w.lastBoundsSet = b, true
++		putBounds(w.controller, b)
++	}
++	if plan.putVisible {
++		w.lastVis, w.lastVisSet = vis, true
++		comCall(w.controller, ctlPutIsVisible, boolArg(vis))
++	}
++	if plan.notifyPosition {
++		comCall(w.controller, ctlNotifyParentWindowPositionChanged)
++	}
  }
  
  // webViewAt returns the web view that takes the pointer at x, y in the
-@@ -498,6 +507,7 @@
+@@ -498,6 +571,7 @@
  		release(w.webview)
  		release(w.controller)
  		w.controller, w.webview, w.settings = 0, 0, 0
@@ -38508,6 +38615,61 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_emb
  	}
  	release(w.comp)
  	release(w.comp3)
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/webview_embed_test.go third_party/mygo/internal/windows/webview_embed_test.go
+--- /dev/null	2026-12-16 23:15:32
++++ third_party/mygo/internal/windows/webview_embed_test.go	2026-12-16 22:33:08
+@@ -0,0 +1,51 @@
++//go:build windows && (amd64 || arm64)
++
++package windows
++
++import "testing"
++
++func TestPlanEmbeddedPlacement(t *testing.T) {
++	r1 := rect{Left: 100, Top: 50, Right: 900, Bottom: 700}
++	r2 := rect{Left: 100, Top: 50, Right: 1100, Bottom: 700}
++
++	// Steady-state visible frame with unchanged bounds skips cross-process COM calls.
++	if got := planEmbeddedPlacement(true, true, true, true, r1, r1, true, false); got != (embeddedPlacementPlan{}) {
++		t.Fatalf("steady state = %+v, want all false", got)
++	}
++
++	// Steady-state bounds change only updates bounds.
++	wantBoundsOnly := embeddedPlacementPlan{putBounds: true}
++	if got := planEmbeddedPlacement(true, true, true, true, r2, r1, true, false); got != wantBoundsOnly {
++		t.Fatalf("bounds change = %+v, want %+v", got, wantBoundsOnly)
++	}
++
++	// Transitioning hidden -> visible with identical cached bounds MUST reconcile
++	// visual target, bounds, visibility, and parent window position.
++	wantReconcile := embeddedPlacementPlan{rebindVisual: true, putBounds: true, putVisible: true, notifyPosition: true}
++	if got := planEmbeddedPlacement(true, true, false, true, r1, r1, true, false); got != wantReconcile {
++		t.Fatalf("hidden->visible same bounds = %+v, want %+v", got, wantReconcile)
++	}
++
++	// Forced reconcile (window show/resize/maximize/restore/DPI/activate) re-syncs
++	// even when cached bounds and visibility match.
++	if got := planEmbeddedPlacement(true, true, true, true, r1, r1, true, true); got != wantReconcile {
++		t.Fatalf("forced reconcile = %+v, want %+v", got, wantReconcile)
++	}
++
++	// Transitioning visible -> hidden hides controller without rebinding or notifying.
++	wantHide := embeddedPlacementPlan{putVisible: true}
++	if got := planEmbeddedPlacement(false, false, true, true, r1, r1, true, false); got != wantHide {
++		t.Fatalf("visible->hidden = %+v, want %+v", got, wantHide)
++	}
++
++	// Minimized host hides an otherwise shown tab without issuing notifyPosition.
++	if got := planEmbeddedPlacement(true, false, true, true, r1, r1, true, true); got != (embeddedPlacementPlan{putBounds: true, putVisible: true}) {
++		t.Fatalf("minimized host force = %+v", got)
++	}
++
++	// Zero-size bounds never call putBounds.
++	empty := rect{Left: 10, Top: 10, Right: 10, Bottom: 10}
++	if got := planEmbeddedPlacement(true, true, false, true, empty, r1, true, true); got.putBounds {
++		t.Fatalf("zero bounds should not putBounds: %+v", got)
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go third_party/mygo/internal/windows/win32.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go	2026-11-02 03:31:10
 +++ third_party/mygo/internal/windows/win32.go	2026-11-05 04:53:50
@@ -38529,7 +38691,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/win32.go th
  	wmNCCalcSize        = 0x0083
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go third_party/mygo/internal/windows/window.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go	2026-12-07 22:18:47
-+++ third_party/mygo/internal/windows/window.go	2026-12-15 15:30:03
++++ third_party/mygo/internal/windows/window.go	2026-12-16 22:33:08
 @@ -4,6 +4,7 @@
  
  import (
@@ -38582,7 +38744,38 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  		// Windows 11 gives tool windows the small corners of menus, and
  		// frameless windows none: rounded, they take its own corners,
  		// whatever the radius.
-@@ -474,6 +489,11 @@
+@@ -442,9 +457,7 @@
+ 		return 0, true
+ 	case wmShowWindow:
+ 		w.hidden = wp == 0
+-		for _, v := range w.webViews {
+-			v.placeEmbedded()
+-		}
++		w.reconcileEmbedded()
+ 		return 0, false
+ 	case wmMove:
+ 		if w.controller != 0 {
+@@ -455,6 +468,9 @@
+ 				comCall(v.controller, ctlNotifyParentWindowPositionChanged)
+ 			}
+ 		}
++		if w.surface != nil && w.surface.layer != nil && len(w.webViews) > 0 {
++			w.surface.layer.commit()
++		}
+ 		w.h.Moved()
+ 		return 0, true
+ 	case wmActivate:
+@@ -464,6 +480,9 @@
+ 		if loword(wp) == waInactive {
+ 			w.h.Blurred()
+ 		} else {
++			if len(w.webViews) > 0 && !w.hidden && w.state != sizeMinimized {
++				w.reconcileEmbedded()
++			}
+ 			w.h.Focused()
+ 		}
+ 		return 0, false
+@@ -474,6 +493,11 @@
  			w.focusWebView()
  		}
  		return 0, true
@@ -38594,11 +38787,20 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  	case wmGetMinMaxInfo:
  		info := (*minMaxInfo)(native(lp))
  		dpi := dpiOf(w.hwnd)
-@@ -513,12 +533,31 @@
- 		pos := (*windowPos)(native(lp))
+@@ -490,6 +514,9 @@
+ 	case wmDpiChanged:
+ 		r := (*rect)(native(lp))
+ 		procSetWindowPos.Call(w.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
++		if len(w.webViews) > 0 {
++			w.reconcileEmbedded()
++		}
+ 		return 0, true
+ 	case wmNCCalcSize:
+ 		if w.captionless() && wp != 0 && !w.fullScreen {
+@@ -514,11 +541,28 @@
  		if pos.Flags&swpShowWindow != 0 && w.surface != nil {
  			w.surface.showing()
-+		}
+ 		}
 +		// Shown or hidden by SetWindowPos, which sends no WM_SHOWWINDOW:
 +		// hidden follows, or a web view hidden with the window stayed
 +		// hidden once it showed again, an empty page until the app restarted
@@ -38606,11 +38808,9 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
 +		if f := pos.Flags & (swpShowWindow | swpHideWindow); f != 0 && len(w.webViews) > 0 {
 +			if hidden := f == swpHideWindow; hidden != w.hidden {
 +				w.hidden = hidden
-+				for _, v := range w.webViews {
-+					v.placeEmbedded()
-+				}
++				w.reconcileEmbedded()
 +			}
- 		}
++		}
  		w.maximizeInWorkArea(pos)
 +		return 0, false
 +	case wmMoving:
@@ -38628,7 +38828,17 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  	case wmCommand:
  		if hiword(wp) == 0 && lp == 0 { // a menu item
  			w.b.menuCommand(loword(wp), w)
-@@ -898,6 +937,38 @@
+@@ -593,6 +637,9 @@
+ 			w.h.Unmaximized()
+ 		}
+ 		w.state = sizeRestored
++	}
++	if len(w.webViews) > 0 {
++		w.reconcileEmbedded()
+ 	}
+ 	w.h.Resized()
+ }
+@@ -898,6 +945,38 @@
  }
  
  func (w *window) SetMinimumSize(s platform.Size) { w.minW, w.minH = s.Width, s.Height }
@@ -38667,7 +38877,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/windows/window.go t
  func (w *window) SetMaximumSize(s platform.Size) { w.maxW, w.maxH = s.Width, s.Height }
  
  func (w *window) setStyle(bits uint32, on bool) {
-@@ -979,6 +1050,25 @@
+@@ -979,6 +1058,25 @@
  
  func (w *window) IsAlwaysOnTop() bool { return windowLong(w.hwnd, gwlExStyle)&wsExTopmost != 0 }
  

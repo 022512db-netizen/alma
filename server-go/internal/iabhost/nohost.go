@@ -113,6 +113,8 @@ func (h *Hub) noHost(op string, w http.ResponseWriter, r *http.Request, body []b
 			return nil
 		}
 		return reject(400, "Unknown dialog action: "+jsString(a, present))
+	case op == "rebuild":
+		return notFound(w, r, body, over)
 	}
 	return httpx.ErrDefer
 }

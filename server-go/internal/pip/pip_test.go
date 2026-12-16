@@ -561,6 +561,43 @@ func TestIabPipAction(t *testing.T) {
 	}
 }
 
+func TestIabPipActionHostForward(t *testing.T) {
+	var gotAction string
+	var gotWS any
+	connected := true
+	r := newRig(t)
+	r.svc.opts.IabPipHost = func(_ context.Context, action string, req *jsonx.Object) (int, any, bool) {
+		if !connected {
+			return 0, nil, false
+		}
+		gotAction = action
+		gotWS = req.Val("workspace")
+		return 200, map[string]any{"open": action != "hide", "workspace": "w1"}, true
+	}
+	for _, action := range []string{"show", "status", "toggle", "hide"} {
+		code, out := r.do("POST", "/api/iab/pip/"+action, js, `{"workspace":"w1"}`)
+		if code != 200 || gotAction != action || gotWS != "w1" {
+			t.Fatalf("%s: code=%d out=%s gotAction=%q gotWS=%v", action, code, out, gotAction, gotWS)
+		}
+		wantOpen := action != "hide"
+		if wantOpen && !strings.Contains(out, `"open":true`) {
+			t.Fatalf("%s: want open=true, got %s", action, out)
+		}
+		if !wantOpen && !strings.Contains(out, `"open":false`) {
+			t.Fatalf("%s: want open=false, got %s", action, out)
+		}
+	}
+	// Unknown actions and disconnected host fall back to headless behavior.
+	gotAction = ""
+	if code, out := r.do("POST", "/api/iab/pip/frame", js, `{"workspace":"w1"}`); code != 200 || gotAction != "" {
+		t.Fatalf("unknown action should not forward: code=%d out=%s gotAction=%q", code, out, gotAction)
+	}
+	connected = false
+	if code, out := r.do("POST", "/api/iab/pip/show", js, `{"workspace":"w1"}`); code != 200 || out != `{"open":false,"workspace":"w1"}` {
+		t.Fatalf("disconnected fallback failed: code=%d out=%s", code, out)
+	}
+}
+
 func TestEnabledSetting(t *testing.T) {
 	for _, c := range []struct {
 		raw  string

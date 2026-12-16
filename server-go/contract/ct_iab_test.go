@@ -461,6 +461,7 @@ func TestIabNativeHostForwarding(t *testing.T) {
 		"navigate",
 		// route: POST /api/iab/reload
 		"reload",
+		"rebuild",
 		// route: POST /api/iab/back
 		"back",
 		// route: POST /api/iab/forward
@@ -503,6 +504,11 @@ func TestIabNativeHostForwarding(t *testing.T) {
 		"dom-click",
 		// route: POST /api/iab/dom-type
 		"dom-type",
+		// route: POST /api/iab/pip/:action
+		"pip/show",
+		"pip/hide",
+		"pip/toggle",
+		"pip/status",
 	} {
 		// dialog/cua actions are the host's to validate.
 		m := c.post("/api/iab/"+op, map[string]any{"action": "ct-nope"}).Want(200).Obj()
@@ -517,7 +523,6 @@ func TestIabNativeHostForwarding(t *testing.T) {
 	c.get("/api/iab/profiles").Want(200)
 	c.post("/api/iab/clipboard", map[string]any{"action": "read"}).Want(200)
 	c.post("/api/iab/history", map[string]any{"source": "safari"}).Want(200)
-	c.post("/api/iab/pip/hide", map[string]any{}).Want(200)
 	c.get("/api/iab/pip/frame").Want(200)
 	if after := len(h.p.received(func(m map[string]any) bool { return m["type"] == "request" })); after != before {
 		t.Errorf("non-host ops reached the host: %v", h.p.received(nil)[before:])

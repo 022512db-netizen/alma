@@ -283,7 +283,8 @@ func (s *surface) PlaceWebViews(views []platform.WebViewPlacement) {
 			}
 		}
 	}
-	if !slices.Equal(shown, s.stacked) {
+	stackChanged := !slices.Equal(shown, s.stacked)
+	if stackChanged {
 		// The visuals of those shown, in the order painted.
 		comCall(s.layer.root, dcompVisualRemoveAllVisuals)
 		prev := uintptr(0)
@@ -294,17 +295,75 @@ func (s *surface) PlaceWebViews(views []platform.WebViewPlacement) {
 		s.stacked = shown
 	}
 	for _, v := range s.w.webViews {
-		v.placeEmbedded()
+		v.placeEmbeddedForce(stackChanged && v.shown)
 	}
 	s.layer.commit()
 }
 
 const dcompVisualRemoveAllVisuals = 18
 
+// embeddedPlacementPlan decides which cross-process WebView2 controller calls
+// placeEmbeddedForce must issue for the target visibility and bounds.
+// Steady-state frames with unchanged visibility and bounds skip COM calls;
+// forced reconciles (window show/size/maximize/restore/DPI/activate) and
+// hidden->visible transitions re-sync root visual, bounds, visibility, and
+// parent window position so WebView2's composition visual never stalls white.
+type embeddedPlacementPlan struct {
+	rebindVisual   bool
+	putBounds      bool
+	putVisible     bool
+	notifyPosition bool
+}
+
+func planEmbeddedPlacement(shown, vis, lastVis, lastVisSet bool, b, lastBounds rect, lastBoundsSet, force bool) embeddedPlacementPlan {
+	visChanged := !lastVisSet || vis != lastVis
+	reconcile := force || (vis && visChanged)
+	hasBounds := shown && b.Right > b.Left && b.Bottom > b.Top
+	return embeddedPlacementPlan{
+		rebindVisual:   reconcile && vis,
+		putBounds:      hasBounds && (reconcile || !lastBoundsSet || b != lastBounds),
+		putVisible:     reconcile || visChanged,
+		notifyPosition: reconcile && vis,
+	}
+}
+
+func (w *window) invalidateEmbeddedPlacement() {
+	w.lastBoundsSet, w.lastVisSet = false, false
+}
+
+// reconcileEmbedded idempotently re-attaches and commits every embedded
+// WebView2 controller under this host window after host-level transitions
+// (show/hide, minimize/restore/maximize, resize, DPI change, activation).
+func (w *window) reconcileEmbedded() {
+	if w.closed || len(w.webViews) == 0 {
+		return
+	}
+	s := w.surface
+	if s != nil && s.layer != nil {
+		comCall(s.layer.root, dcompVisualRemoveAllVisuals)
+		prev := uintptr(0)
+		for _, v := range s.stacked {
+			if v != nil && !v.closed && v.shown && v.clipVis != 0 {
+				comCall(s.layer.root, dcompVisualAddVisual, v.clipVis, 1, prev)
+				prev = v.clipVis
+			}
+		}
+	}
+	for _, v := range w.webViews {
+		v.invalidateEmbeddedPlacement()
+		v.placeEmbeddedForce(true)
+	}
+	if s != nil && s.layer != nil {
+		s.layer.commit()
+	}
+}
+
 // placeEmbedded shows a web view where the content last showed it, or
 // hides it, once it has its controller. It stays hidden while its host
 // is.
-func (w *window) placeEmbedded() {
+func (w *window) placeEmbedded() { w.placeEmbeddedForce(false) }
+
+func (w *window) placeEmbeddedForce(force bool) {
 	s := w.host.surface
 	if s == nil {
 		return
@@ -322,17 +381,22 @@ func (w *window) placeEmbedded() {
 	if w.controller == 0 {
 		return
 	}
-	if w.shown {
-		b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
-		if !w.lastBoundsSet || b != w.lastBounds {
-			w.lastBounds, w.lastBoundsSet = b, true
-			putBounds(w.controller, b)
-		}
+	b := rect{int32(fx), int32(fy), int32(px(w.frame.X + w.frame.W)), int32(px(w.frame.Y + w.frame.H))}
+	vis := w.shown && !w.host.hidden && w.host.state != sizeMinimized
+	plan := planEmbeddedPlacement(w.shown, vis, w.lastVis, w.lastVisSet, b, w.lastBounds, w.lastBoundsSet, force)
+	if plan.rebindVisual && w.comp != 0 && w.webVis != 0 {
+		comCall(w.comp, compPutRootVisualTarget, w.webVis)
 	}
-	vis := w.shown && !w.host.hidden
-	if !w.lastVisSet || vis != w.lastVis {
+	if plan.putBounds {
+		w.lastBounds, w.lastBoundsSet = b, true
+		putBounds(w.controller, b)
+	}
+	if plan.putVisible {
 		w.lastVis, w.lastVisSet = vis, true
 		comCall(w.controller, ctlPutIsVisible, boolArg(vis))
+	}
+	if plan.notifyPosition {
+		comCall(w.controller, ctlNotifyParentWindowPositionChanged)
 	}
 }
 

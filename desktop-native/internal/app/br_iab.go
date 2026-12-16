@@ -200,8 +200,9 @@ type brIabTarget struct {
 	sess *mygo.Session
 }
 
-// brIabPageOf is the tab's page (UI thread).
-func (a *App) brIabPageOf(t *bpTab) brIabPage {
+// brIabLivePageOf returns t's already-live page without lazily spawning a
+// test fake (UI thread).
+func (a *App) brIabLivePageOf(t *bpTab) brIabPage {
 	if t == nil {
 		return nil
 	}
@@ -211,10 +212,21 @@ func (a *App) brIabPageOf(t *bpTab) brIabPage {
 	s := a.brIab()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p := s.fakes[t.id]; p != nil {
+	return s.fakes[t.id]
+}
+
+// brIabPageOf is the tab's page (UI thread).
+func (a *App) brIabPageOf(t *bpTab) brIabPage {
+	if p := a.brIabLivePageOf(t); p != nil {
 		return p
 	}
-	if s.newFake != nil && t.url != "" {
+	if t == nil || t.url == "" {
+		return nil
+	}
+	s := a.brIab()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.newFake != nil {
 		p := s.newFake(t)
 		s.fakes[t.id] = p
 		return p
@@ -230,7 +242,8 @@ func (a *App) brIabEnvName(envID string) string {
 }
 
 // brIabBound lists the bound browsers (UI thread): per workspace the
-// agent's tab, else the active tab of the workspace on screen.
+// agent's tab, else the active tab of the workspace on screen, else any
+// live (non-destroyed) tab kept alive across thread switches or dock close.
 func (a *App) brIabBound() []brIabTarget {
 	cur := ""
 	if a.artOwner() != "" && a.artS().open { // a thread's dock, or a herdr chat's
@@ -245,12 +258,38 @@ func (a *App) brIabBound() []brIabTarget {
 	for _, k := range keys {
 		w := a.bpS().ws[k]
 		var t *bpTab
+		var p brIabPage
 		if at := w.find(w.agent); at != nil && !at.pinned && at.url != "" {
-			t = at
-		} else if k == cur {
-			t = w.activeTab()
+			if ap := a.brIabPageOf(at); ap != nil {
+				t, p = at, ap
+			}
 		}
-		if p := a.brIabPageOf(t); p != nil {
+		if p == nil && k == cur {
+			if act := w.activeTab(); act != nil && act.url != "" {
+				if ap := a.brIabPageOf(act); ap != nil {
+					t, p = act, ap
+				}
+			}
+		}
+		if p == nil {
+			if act := w.activeTab(); act != nil && act.url != "" {
+				if lp := a.brIabLivePageOf(act); lp != nil {
+					t, p = act, lp
+				}
+			}
+		}
+		if p == nil {
+			for _, cand := range w.tabs {
+				if cand.url == "" {
+					continue
+				}
+				if lp := a.brIabLivePageOf(cand); lp != nil {
+					t, p = cand, lp
+					break
+				}
+			}
+		}
+		if p != nil {
 			// A remote herdr pane's workspace browses through that
 			// computer: its cookies are that session's (bp_env.go).
 			out = append(out, brIabTarget{key: k, tab: t, page: p, env: a.brIabEnvName(t.envID), sess: a.bpSessionOn(w.host, t.envID)})
@@ -388,9 +427,18 @@ func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
 		return a.brIabNavigate(ws, brIabStr(body, "url"), brIabStr(body, "env"))
 	case "scrape":
 		return a.brIabScrape(body) // br_iab_scrape.go: WebSearch's result page
+	case "pip", "pip/show", "pip/hide", "pip/toggle", "pip/status":
+		action := strings.TrimPrefix(r.Op, "pip/")
+		if r.Op == "pip" {
+			action = brIabStr(body, "action")
+			if action == "" {
+				action = "toggle"
+			}
+		}
+		return a.brIabPipAction(action, ws) // br_iab_pip.go
 	}
 	b, err := a.brIabTargetFor(ws)
-	throws := map[string]bool{"info": true, "reload": true, "back": true, "forward": true, "screenshot": true, "cdp": true, "dom-click": true, "dom-type": true}
+	throws := map[string]bool{"info": true, "reload": true, "rebuild": true, "back": true, "forward": true, "screenshot": true, "cdp": true, "dom-click": true, "dom-type": true}
 	if err != nil {
 		if throws[r.Op] {
 			return brIabErr(500, err)
@@ -401,8 +449,26 @@ func (a *App) brIabHandle(r api.BrIabRequest) (int, any) {
 	switch r.Op {
 	case "info":
 		return 200, a.brIabInfo(b)
+	case "rebuild":
+		a.brIabUI(func() {
+			if w := a.bpS().ws[b.key]; w != nil && b.tab != nil {
+				a.bpRebuildTab(w, b.tab)
+			}
+		})
+		return 200, map[string]any{"success": true}
 	case "reload":
-		p.Reload()
+		rebuilt := false
+		a.brIabUI(func() {
+			if b.tab != nil && (b.tab.dead || (b.tab.view != nil && b.tab.view.IsDestroyed())) {
+				if w := a.bpS().ws[b.key]; w != nil {
+					a.bpRebuildTab(w, b.tab)
+					rebuilt = true
+				}
+			}
+		})
+		if !rebuilt {
+			p.Reload()
+		}
 		return 200, map[string]any{"success": true}
 	case "back":
 		if !p.CanGoBack() {

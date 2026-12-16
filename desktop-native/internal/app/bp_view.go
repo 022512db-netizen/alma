@@ -23,8 +23,12 @@ func (a *App) bpBrowserTab(c *ui.Context, p *theme.Palette, s *artState) bool {
 	w := a.bpWorkspace(s.wsID)
 	a.bpFollow(s, w)
 	t := w.activeTab()
-	if t.view == nil && t.url != "" {
-		a.bpEnsureView(w, t)
+	if t.url != "" {
+		if t.view != nil && t.view.IsDestroyed() {
+			a.bpRebuildTab(w, t)
+		} else if t.view == nil {
+			a.bpEnsureView(w, t)
+		}
 	}
 	ui.Column(c.Key("art-brw")).Grow(1).FillWidth().MinHeight(0).Background(p.Background).Children(func() {
 		a.bpTabStrip(c, p, s, w)
@@ -90,10 +94,22 @@ func (a *App) bpFollow(s *artState, w *bpWs) {
 	s.brw.url = u
 }
 
+// bpRebuildTab drops and recreates t's native WebView controller/view while
+// keeping its URL, title, environment, origin, and pin state intact.
+func (a *App) bpRebuildTab(w *bpWs, t *bpTab) {
+	if w == nil || t == nil || t.url == "" {
+		return
+	}
+	t.gone = time.Time{}
+	t.dead = false
+	a.bpDropView(t)
+	a.bpEnsureView(w, t)
+}
+
 // bpReloadTab is the Refresh button: the page again, or its view made.
 func (a *App) bpReloadTab(w *bpWs, t *bpTab) {
-	if t.dead { // its process died (bpPageGone): a new view
-		a.bpEnsureView(w, t)
+	if t.dead || (t.view != nil && t.view.IsDestroyed()) { // its process died or controller closed: a new view
+		a.bpRebuildTab(w, t)
 		return
 	}
 	if t.view != nil {
@@ -347,13 +363,18 @@ func (a *App) bpTabMenu(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) {
 				sub.Background(p.Muted)
 			}
 			subAnchor = sub.Bounds()
+			rebuild := sbMenuItem(c, p, "rebuild", bpIRefreshCw, p.Foreground, i18n.T("artifactsUi.rebuildView", "Rebuild browser view"), p.Foreground, nil).Margin(0).Disabled(t.url == "")
+			if rebuild.Clicked() && open && t.url != "" {
+				a.bpRebuildTab(w, t)
+				b.menu = nil
+			}
 			menuSeparator(c, p)
 			cl := sbMenuItem(c, p, "close", bpIX, p.Foreground, i18n.T("artifactsUi.closeTab", "Close tab"), p.Foreground, nil).Margin(0).Disabled(t.pinned)
 			if cl.Clicked() && open && !t.pinned {
 				a.bpUserClose(w, t.id)
 				b.menu = nil
 			}
-			if (pin.Hovered() || cl.Hovered()) && m.sub {
+			if (pin.Hovered() || rebuild.Hovered() || cl.Hovered()) && m.sub {
 				// Coyote time: hold the open submenu while the pointer glides
 				// diagonally through the safe triangle toward it.
 				if m.coyote.shouldHold(now, px, py, ptrOK) {

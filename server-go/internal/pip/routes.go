@@ -203,13 +203,24 @@ func browserItemID(ws any) string {
 	return "browser:" + jsonx.ToString(ws)
 }
 
-// iabAction is POST /api/iab/pip/:action (show, hide, toggle): the in-app
-// browser's mirror in the stack. The headless server has no panel open,
-// so toggle shows.
+// iabAction is POST /api/iab/pip/:action (show, hide, toggle, status): the
+// in-app browser's mirror in the stack. When a native desktop host is
+// connected, show/hide/toggle/status forward to it so PiP reflects the real
+// floating window; otherwise the headless server handles it locally.
 func (s *Service) iabAction(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
 	in, ok := bodyOf(r, b, over)
 	if !ok {
 		return httpx.ErrDefer
+	}
+	action := router.Param(r, "action")
+	if s.opts.IabPipHost != nil {
+		switch action {
+		case "show", "hide", "toggle", "status":
+			if status, out, handled := s.opts.IabPipHost(r.Context(), action, in); handled {
+				httpx.JSON(w, r, status, out)
+				return nil
+			}
+		}
 	}
 	ws := val(in, "workspace")
 	if !truthy(ws) {
@@ -217,7 +228,7 @@ func (s *Service) iabAction(w http.ResponseWriter, r *http.Request, b []byte, ov
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	switch router.Param(r, "action") {
+	switch action {
 	case "show", "toggle":
 		args := newRecord()
 		args.set("id", browserItemID(ws))
