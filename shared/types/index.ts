@@ -56,6 +56,9 @@ export interface AppSettings {
         // Show inline Herdr permission shield buttons in the sidebar and chat toolbar.
         // Default: true. Read by desktop-native (hds_perm.go).
         herdrShowPermissionButton?: boolean;
+        // Default agent for new Herdr chats ('': ask every time, 'terminal', or an AgentKind like 'claude').
+        // Read by desktop-native (hds_default_agent.go).
+        herdrDefaultAgent?: string;
     };
 
     // Chat settings

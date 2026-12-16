@@ -91,6 +91,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.hdsModeRow(c, p) // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			if s.on("general.herdrEnabled") {
 				a.hdsAgentsSetting(c, p) // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
+				a.hdsDefaultAgentRow(c, p) // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
 				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
 					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
 				// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).

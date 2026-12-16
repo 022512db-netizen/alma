@@ -679,11 +679,7 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 	if m.groupWS != nil && sel.Store != nil {
 		if sbMenuItem(c, p, "grp-new", luFolderPlus, p.Foreground, i18n.T("herdr.groups.newChat", "New chat in group"), p.Foreground, nil).Clicked() && open {
 			s.ctxMenu = nil
-			agent := herdr.AgentKind("claude")
-			if kinds := herdr.InstalledKinds(sel.State.Installed); len(kinds) > 0 && !containsAgentKind(kinds, agent) {
-				agent = kinds[0].Kind
-			}
-			a.hdsNewTabWithGroup(sel, *m.groupWS, agent, &g)
+			a.hdsNewTabWithGroup(sel, *m.groupWS, a.hdsFallbackAgent(sel.State.Installed), &g)
 		}
 	}
 	if sbMenuItem(c, p, "grp-rename", hdsIPencil, p.Foreground, i18n.T("herdr.groups.rename", "Rename group…"), p.Foreground, nil).Clicked() && open {
@@ -714,15 +710,6 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 		s.ctxMenu = nil
 		a.hdsDissolveGroup(hostID, g.ID)
 	}
-}
-
-func containsAgentKind(kinds []herdr.AgentKindInfo, target herdr.AgentKind) bool {
-	for _, k := range kinds {
-		if k.Kind == target {
-			return true
-		}
-	}
-	return false
 }
 
 // hdsGroupSubmenu renders the "Group ›" submenu for a Herdr tab context menu.

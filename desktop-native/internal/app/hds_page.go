@@ -50,21 +50,31 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 		a.hdsArchivePreviewLeave()
 	}
 
-	// No conversation chosen: open the one on top, in the project the
-	// sidebar shows (unless a post-update restore is waiting for a specific pane).
-	var top *herdr.Conversation
+	// No conversation chosen: open the most relevant/recent conversation in
+	// the project the sidebar shows (unless a post-update restore is waiting
+	// for a specific pane).
+	topPane := ""
 	if !screen && paneID == "" && archiveID == "" && !a.updRestorePendingHerdr() && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
 		pid := a.hdsProject(sel.Host.ID)
 		list := a.hdsConversations(sel, &act, pid)
+		spaceID := pid
+		if sp := sel.State.Snapshot.SpaceOf(pid); sp != nil {
+			spaceID = sp.ID
+		}
 		// A project of its own with nothing in it shows the empty page, not
 		// another project's chat (Discord: Taichi94); a stale one falls back.
 		if len(list) == 0 && (pid == "" || sel.State.Snapshot.SpaceOf(pid) == nil) {
 			list = a.hdsConversations(sel, &act, "")
+			spaceID = ""
 		}
-		if us := hdsUnits(list); len(us) > 0 {
-			top = &us[0].Lead // a main chat, not a swarm's worker under it
-			hostID, id := sel.Host.ID, top.Pane.ID
+		last := ""
+		if spaceID != "" {
+			last = a.hds.lastIn[hdsLastKey(sel.Host.ID, spaceID)]
+		}
+		if id, _ := hdsPickInAt(list, "", last, c.Now().UnixMilli()); id != "" {
+			topPane = id
+			hostID := sel.Host.ID
 			a.update(func() {
 				if a.cvRoute() == route {
 					a.hdsReplace(herdr.PaneRoute(hostID, id))
@@ -115,7 +125,7 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 			i18n.T("herdr.page.pickDetail", "Pick an agent in the sidebar to chat with it or see its screen."))
 		return
 	}
-	if top != nil {
+	if topPane != "" {
 		connecting()
 		return
 	}

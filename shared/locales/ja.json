@@ -1261,7 +1261,8 @@
             "titleInstructions": "ツールモデルがスレッド名を付ける方法",
             "autoResumeUsageLimit": "レート制限時にチャットを自動スヌーズし、リセット後に「続ける」を自動送信します",
             "autoSwitchSidebar": "オフの場合、Herdr 側から Alma セッション（または Alma 側から Herdr セッション）を開いてもサイドバーを自動で切り替えません",
-            "herdrShowPermissionButton": "Herdr サイドバーとチャットツールバーに権限シールドボタンを表示します（オフでも右クリックメニューから切替可能）"
+            "herdrShowPermissionButton": "Herdr サイドバーとチャットツールバーに権限シールドボタンを表示します（オフでも右クリックメニューから切替可能）",
+            "herdrDefaultAgent": "新規タブのクリックや ⌘N でこのエージェントを直接起動します（右クリックで他のエージェントを選択可能）"
         },
         "language": "言語",
         "theme": "テーマ",
@@ -1583,6 +1584,8 @@
             "keepAwake": "エージェントの作業中はコンピュータをスリープさせない",
             "herdrSkipPermissions": "コーディングエージェントを権限確認なしで起動",
             "herdrShowPermissionButton": "Herdr の権限切替ボタンを表示",
+            "herdrDefaultAgent": "新規 Herdr チャットの既定エージェント",
+            "herdrDefaultAgentAsk": "毎回確認",
             "installAgentSkills": "コーディングエージェントに Alma のスキルを入れる",
             "herdrRecaps": "エージェントのチャットに戻ったときに振り返りを表示",
             "autoSwitchSidebar": "Alma と Herdr のサイドバーを自動切替",
@@ -6558,7 +6561,9 @@
             "title": "新しいチャット",
             "hintStart": "開始",
             "hintWorkspace": "ワークスペース",
-            "moreAgents": "エージェントを追加…"
+            "moreAgents": "エージェントを追加…",
+            "defaultTip": "新しい {{agent}} チャット（右クリックでメニュー）",
+            "defaultBadge": "既定"
         },
         "sort": {
             "label": "並べ替え",

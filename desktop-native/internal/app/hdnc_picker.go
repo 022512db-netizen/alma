@@ -66,6 +66,12 @@ func (a *App) hdncNewChat() bool {
 		return true
 	}
 	s.newTabMenu, s.moreMenu, s.hostMenu = false, false, false
+	if defKind, hasDef := r.hdsDefaultAgent(); hasDef && hdsAgentUsable(sel.State.Installed, defKind) {
+		if ws := r.hdncWorkspace(sel); ws.ID != "" {
+			r.hdsNewTab(sel, ws, defKind)
+			return true
+		}
+	}
 	s.nc = hdncState{open: true, ws: r.hdncWorkspace(sel).ID}
 	rows := hdncRows(sel.State.Installed)
 	var last string

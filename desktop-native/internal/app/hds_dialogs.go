@@ -4,7 +4,6 @@ package app
 // workspace. Adding and managing computers are in hdm_dialogs.go.
 
 import (
-	"slices"
 	"sort"
 	"strings"
 
@@ -41,10 +40,8 @@ func (a *App) hdsOpenNewWorkspace(sel hdsSel) {
 		return
 	}
 	s.newWs, s.newWsStore = true, sel.Store
-	s.newWsFolder, s.newWsName, s.newWsAgent = "", "", "claude"
-	if kinds := herdr.InstalledKinds(sel.State.Installed); !slices.ContainsFunc(kinds, func(k herdr.AgentKindInfo) bool { return k.Kind == "claude" }) {
-		s.newWsAgent = kinds[0].Kind
-	}
+	s.newWsFolder, s.newWsName = "", ""
+	s.newWsAgent = a.hdsFallbackAgent(sel.State.Installed)
 	sel.Store.RefreshAgents()
 	s.newWsBusy, s.newWsErr = false, ""
 	s.newWsDirs, s.newWsDirIn, s.newWsDirsOpen = nil, "", false

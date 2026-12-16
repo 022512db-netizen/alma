@@ -248,15 +248,31 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 	sel := r.hdsSelected()
 	online := sel.Store != nil && sel.State.HerdrOnline
 	_, _, screen := hdsRouteOf(r.cvRoute())
+	defKind, hasDef := r.hdsDefaultAgent()
 	label := i18n.T("herdr.sidebar.newTab", "New tab")
 	if screen {
 		label = i18n.T("herdr.newWorkspace.menu", "New workspace…")
+	} else if hasDef {
+		label = i18n.T("herdr.newTab.defaultTip", "New {{agent}} chat (right-click for menu)", "agent", hdsDefaultAgentTitle(defKind))
 	}
 	b := a.sbPenButton(c, p, label, s.newTabMenu, online && !s.starting)
+	if !screen && b.RightClicked() && online && !s.starting {
+		s.newTabMenu = !s.newTabMenu
+		s.newTabAsked = ""
+	}
 	if b.Clicked() && online && !s.starting {
 		switch {
 		case screen:
 			r.hdsOpenNewWorkspace(sel)
+		case hasDef:
+			ws := hdsNewTabWs(sel.State.Snapshot, r.hdsProjectOf(sel), hdsActivePane(sel, r.cvRoute()))
+			if ws != nil && hdsAgentUsable(sel.State.Installed, defKind) {
+				s.newTabMenu = false
+				r.hdsNewTab(sel, *ws, defKind)
+			} else {
+				s.newTabMenu = !s.newTabMenu
+				s.newTabAsked = ""
+			}
 		default:
 			s.newTabMenu = !s.newTabMenu
 			s.newTabAsked = ""

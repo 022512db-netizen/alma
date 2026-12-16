@@ -217,6 +217,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},
 	{"general", "settings-general-auto-switch-sidebar", "settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr", "auto switch sidebar jump herdr alma legion cross 自动 跳转 切换 侧边栏 军团 工兵 自動切替 サイドバー", ""},
 	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
+	{"general", hdsDefaultAgentAnchor, "settings.general.herdrDefaultAgent", "Default agent for new Herdr chats", "default agent new tab chat herdr claude code codex pi omp terminal 默认 智能体 新建 会话 聊天 デフォルト エージェント", ""},
 	{"general", "settings-general-herdr-notifications", "herdr.notify.setting", "Notify when an agent asks or finishes", "herdr notification agent notifications", ""},
 	{"general", "settings-general-agent-sleep", "settings.general.agentSleep.title", "Put idle agents to sleep", "idle agent sleep quit exit herdr 空闲 休眠 退出 自动 スリープ 終了", ""},
 	{"general", "settings-general-keep-awake", "settings.general.keepAwake", "Keep the computer awake while agents work", "keep awake sleep prevent caffeinate power laptop idle", ""},

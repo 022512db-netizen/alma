@@ -797,6 +797,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		}
 		hdsSection(c, p, hdsWsTitle(snap, sel.Host, &ws), 4.875)
 		// A plain shell first: a tab needn't start an agent.
+		defKind, hasDef := a.hdsDefaultAgent()
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
 		for _, k := range kinds {
 			b := ui.ButtonBase(c.Key("agent-"+string(k.Kind))).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).AlignItems(ui.Center).Label(k.Title)
@@ -810,6 +811,9 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 					hdsAgentMark(c, p, string(k.Kind), false, false)
 				}
 				ui.Text(c, k.Title).Grow(1).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				if hasDef && k.Kind == defKind {
+					ui.Text(c, i18n.T("herdr.newTab.defaultBadge", "Default")).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				}
 			})
 			if b.Clicked() && s.newTabMenu {
 				a.hdsNewTab(sel, ws, k.Kind)
@@ -829,6 +833,8 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 		if len(snap.Workspaces) > 1 {
 			hdsPopSep(c, p)
 			hdsSection(c, p, i18n.T("herdr.newTab.elsewhere", "In another workspace"), 3.25)
+			elseAgent := a.hdsFallbackAgent(sel.State.Installed)
+			elseTitle := hdsDefaultAgentTitle(elseAgent)
 			ui.Scroll(c.Key("elsewhere")).FillWidth().MaxHeight(156).Children(func() {
 				for _, w := range a.hdsSortedSpaces(sel) {
 					if w.ID == ws.ID {
@@ -842,10 +848,10 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 					}
 					b.Children(func() {
 						ui.Text(c, wTitle).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-						ui.Text(c, "Claude Code").Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+						ui.Text(c, elseTitle).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
 					})
 					if b.Clicked() && s.newTabMenu {
-						a.hdsNewTab(sel, w, "claude")
+						a.hdsNewTab(sel, w, elseAgent)
 					}
 				}
 			})

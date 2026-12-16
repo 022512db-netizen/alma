@@ -1,15 +1,17 @@
 package app
 
 import (
+	"time"
+
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
 // hdsPickProject is a project chosen in the sidebar's filter. The filter
 // moves to it and, unless the open conversation is one of its own, the
-// right side follows (Discord: Taichi94, "选中项目后右侧还是别的项目的对话"):
-// an agent waiting on you first, then one at work, then the one last open
-// in that project, then its first. A project with none shows the empty
-// page, never another project's chat. All keeps what is open.
+// right side follows (Discord: Taichi94, X: @DesperateGuts): an agent
+// waiting on you first, then one at work, then the one last open in that
+// project, then its most recent conversation. A project with none shows
+// the empty page, never another project's chat. All keeps what is open.
 func (a *App) hdsPickProject(sel hdsSel, id string) {
 	if sel.Host == nil {
 		return
@@ -21,14 +23,24 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	if id == "" || sel.Store == nil || sel.Activity == nil || screen {
 		return
 	}
-	_, _, isPane := herdr.AgentsRoute(route)
+	routeHost, routePane, isPane := herdr.AgentsRoute(route)
 	_, _, isArch := herdr.ArchivePreviewRoute(route)
-	if !isPane && !isArch && route != "/agents" {
+	if !isPane && !isArch && route != "/agents" && route != bdRoute && route != lgRoute && a.hdsSideHold() != hdsHoldHerdr {
 		return
 	}
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, id)
-	pane, keep := hdsPickIn(list, a.hds.shownPane, a.hds.lastIn[hdsLastKey(host, id)])
+	shown := a.hds.shownPane
+	if shown == "" && isPane && routeHost == host && routePane != "" && routePane != "screen" {
+		if p := sel.State.Snapshot.FindPane(routePane); p != nil {
+			shown = p.ID
+		}
+	}
+	spaceID := id
+	if sp := sel.State.Snapshot.SpaceOf(id); sp != nil {
+		spaceID = sp.ID
+	}
+	pane, keep := hdsPickInAt(list, shown, a.hds.lastIn[hdsLastKey(host, spaceID)], time.Now().UnixMilli())
 	switch {
 	case keep:
 	case pane != "":
@@ -38,30 +50,75 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 	}
 }
 
-// hdsPickIn is the conversation of a project to show: keep is true when
-// the shown one is already in it; else the pane to open, "" for none.
+// hdsPickIn is hdsPickInAt with nowMs == 0 (for tests without snooze timestamps).
 func hdsPickIn(list []herdr.Conversation, shown, last string) (pane string, keep bool) {
+	return hdsPickInAt(list, shown, last, 0)
+}
+
+// hdsPickInAt is the conversation of a project to show: keep is true when
+// the shown one is already in it; else the pane to open, "" for none.
+// Priority: non-snoozed blocked (most recent) -> active working (most recent)
+// -> last open in this project -> most recent non-snoozed unit by Time
+// (falling back to slice order when timestamps are absent, and to snoozed
+// units only if every unit is snoozed).
+func hdsPickInAt(list []herdr.Conversation, shown, last string, nowMs int64) (pane string, keep bool) {
 	for _, cv := range list {
 		if shown != "" && cv.Pane.ID == shown {
 			return "", true
 		}
 	}
-	for _, want := range []herdr.AgentStatus{herdr.StatusBlocked, herdr.StatusWorking} {
+	pickStatus := func(match func(herdr.Conversation) bool) string {
+		bestID := ""
+		var bestTime int64 = -1
 		for _, cv := range list {
-			if cv.Pane.Agent != "" && cv.Pane.AgentStatus == want {
-				return cv.Pane.ID, false
+			if !match(cv) {
+				continue
+			}
+			if bestID == "" || cv.Time > bestTime {
+				bestID, bestTime = cv.Pane.ID, cv.Time
 			}
 		}
+		return bestID
+	}
+	if id := pickStatus(func(cv herdr.Conversation) bool {
+		return cv.Pane.Agent != "" && cv.Pane.AgentStatus == herdr.StatusBlocked && !cv.Pane.IsSnoozed(nowMs)
+	}); id != "" {
+		return id, false
+	}
+	if id := pickStatus(func(cv herdr.Conversation) bool {
+		return cv.Pane.Agent != "" && !cv.Pane.Sleeping && cv.Pane.AgentStatus == herdr.StatusWorking && !cv.Pane.IsSnoozed(nowMs)
+	}); id != "" {
+		return id, false
 	}
 	for _, cv := range list {
 		if last != "" && cv.Pane.ID == last {
 			return last, false
 		}
 	}
-	if us := hdsUnits(list); len(us) > 0 {
-		return us[0].Lead.Pane.ID, false
+	us := hdsUnits(list)
+	if len(us) == 0 {
+		return "", false
 	}
-	return "", false
+	pickUnit := func(skipSnoozed bool) string {
+		bestID := ""
+		var bestTime int64 = -1
+		for _, u := range us {
+			if skipSnoozed {
+				if _, sr := hdsUnitSnooze(u, nowMs); sr != nil {
+					continue
+				}
+			}
+			t := u.time()
+			if bestID == "" || t > bestTime {
+				bestID, bestTime = u.Lead.Pane.ID, t
+			}
+		}
+		return bestID
+	}
+	if id := pickUnit(true); id != "" {
+		return id, false
+	}
+	return pickUnit(false), false
 }
 
 func hdsLastKey(host, space string) string { return host + "\x00" + space }

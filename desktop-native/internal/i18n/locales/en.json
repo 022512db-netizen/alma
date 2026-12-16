@@ -1155,7 +1155,8 @@
             "titleInstructions": "How the tool model names threads",
             "autoResumeUsageLimit": "Automatically snooze rate-limited chats and send Continue when the limit resets",
             "autoSwitchSidebar": "When off, opening an Alma session from Herdr (or a Herdr session from Alma) keeps the current sidebar in place",
-            "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"
+            "herdrShowPermissionButton": "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)",
+            "herdrDefaultAgent": "Click New tab or press ⌘N to start directly with this agent (right-click New tab to pick another)"
         },
         "language": "Language",
         "theme": "Theme",
@@ -1482,6 +1483,8 @@
             "keepAwake": "Keep the computer awake while agents work",
             "herdrSkipPermissions": "Start coding agents without permission prompts",
             "herdrShowPermissionButton": "Show Herdr permission mode button",
+            "herdrDefaultAgent": "Default agent for new Herdr chats",
+            "herdrDefaultAgentAsk": "Ask every time",
             "installAgentSkills": "Install Alma's skills for coding agents",
             "herdrRecaps": "Recap an agent chat when you come back to it",
             "autoSwitchSidebar": "Auto-switch sidebar between Alma and Herdr",
@@ -6621,7 +6624,9 @@
             "title": "New chat",
             "hintStart": "start",
             "hintWorkspace": "workspace",
-            "moreAgents": "Install more agents…"
+            "moreAgents": "Install more agents…",
+            "defaultTip": "New {{agent}} chat (right-click for menu)",
+            "defaultBadge": "Default"
         },
         "sort": {
             "label": "Sort",
