@@ -506,6 +506,32 @@ function parseJsonLine(line: string): Record<string, unknown> | null {
     }
 }
 
+function parseCreditBalance(raw: unknown): number | null {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+    if (typeof raw === 'string') {
+        const cleaned = raw.trim().replace(/^\$/, '').replace(/,/g, '');
+        if (!cleaned) return null;
+        const n = Number(cleaned);
+        return Number.isFinite(n) ? n : null;
+    }
+    return null;
+}
+
+/**
+ * Whether a Codex `rate_limits` snapshot shows usable credits (unlimited or
+ * positive balance), meaning primary/secondary subscription windows at 100% do
+ * not block requests (Discord: wawaa).
+ */
+function codexHasAvailableCredits(rl: Record<string, unknown> | undefined): boolean {
+    if (!rl) return false;
+    const credits = rl.credits && typeof rl.credits === 'object' ? (rl.credits as Record<string, unknown>) : null;
+    if (!credits) return false;
+    if (credits.unlimited === true) return true;
+    if (credits.has_credits !== true) return false;
+    const bal = parseCreditBalance(credits.balance);
+    return bal === null || bal > 0;
+}
+
 export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Date.now()): UsageLimitInfo | null {
     if (agent === 'claude') {
         for (let i = lines.length - 1; i >= 0; i--) {
@@ -548,7 +574,10 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
         return null;
     }
     if (agent === 'codex') {
-        let sawDone = false;
+        let sawAborted = false;
+        let sawComplete = false;
+        let sawAssistant = false;
+        let pendingTokenLimit: UsageLimitInfo | null = null;
         for (let i = lines.length - 1; i >= 0; i--) {
             const j = parseJsonLine(lines[i]);
             if (!j) continue;
@@ -559,17 +588,35 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
                     return parseUsageLimitText(String(p.message ?? ''), nowMs, true);
                 }
                 if (typ === 'turn_aborted') {
-                    sawDone = true;
-                    const info = parseUsageLimitText(`${String(p.message ?? '')} ${String(p.reason ?? '')}`, nowMs, true);
+                    const reason = String(p.reason ?? '');
+                    const info = parseUsageLimitText(`${String(p.message ?? '')} ${reason}`, nowMs, true);
                     if (info) return info;
+                    if (reason.trim().toLowerCase() === 'interrupted') return null;
+                    sawAborted = true;
                 } else if (typ === 'task_complete') {
-                    sawDone = true;
-                } else if (typ === 'task_started' || typ === 'agent_message') {
-                    return null;
-                } else if (typ === 'token_count' && sawDone) {
-                    const rl = p.rate_limits as Record<string, { used_percent?: number; resets_at?: number }> | undefined;
+                    sawComplete = true;
+                    if (typeof p.last_agent_message === 'string' && p.last_agent_message.trim() !== '') {
+                        sawAssistant = true;
+                    }
+                } else if (typ === 'task_started' || typ === 'user_message') {
+                    return sawAssistant ? null : pendingTokenLimit;
+                } else if (typ === 'agent_message') {
+                    sawAssistant = true;
+                    if (!sawAborted) return null;
+                } else if (typ === 'item_completed') {
+                    const item = p.item && typeof p.item === 'object' ? (p.item as Record<string, unknown>) : null;
+                    if (item?.type === 'AgentMessage') {
+                        sawAssistant = true;
+                        if (!sawAborted) return null;
+                    }
+                } else if (typ === 'token_count' && (sawAborted || sawComplete)) {
+                    const rl = p.rate_limits && typeof p.rate_limits === 'object' ? (p.rate_limits as Record<string, unknown>) : undefined;
+                    if (!rl) continue;
+                    const reachedType = typeof rl.rate_limit_reached_type === 'string' ? rl.rate_limit_reached_type.trim() : '';
+                    const explicitReached = reachedType !== '' || rl.spend_control_reached === true;
+                    if (!explicitReached && codexHasAvailableCredits(rl)) continue;
                     for (const slot of ['primary', 'secondary'] as const) {
-                        const b = rl?.[slot];
+                        const b = rl[slot] && typeof rl[slot] === 'object' ? (rl[slot] as { used_percent?: number; resets_at?: number }) : undefined;
                         if (b && typeof b.used_percent === 'number' && b.used_percent >= 100) {
                             const info: UsageLimitInfo = { message: "You've hit your usage limit." };
                             if (typeof b.resets_at === 'number' && b.resets_at > 0) {
@@ -577,15 +624,18 @@ export function transcriptUsageLimit(agent: string, lines: string[], nowMs = Dat
                                 info.reset_at = ms;
                                 info.reset_text = formatClock(ms);
                             }
-                            return info;
+                            if (explicitReached || sawAborted) return info;
+                            if (!pendingTokenLimit && !sawAssistant) pendingTokenLimit = info;
+                            break;
                         }
                     }
                 }
             } else if (j.type === 'response_item' && typ === 'message' && p.role === 'assistant') {
-                return null;
+                sawAssistant = true;
+                if (!sawAborted) return null;
             }
         }
-        return null;
+        return sawAssistant ? null : pendingTokenLimit;
     }
     if (agent === 'pi' || agent === 'omp') {
         for (let i = lines.length - 1; i >= 0; i--) {

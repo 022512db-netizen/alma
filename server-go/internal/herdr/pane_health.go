@@ -768,8 +768,41 @@ func claudeTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 	return nil
 }
 
+func codexHasAvailableCredits(rl *jsonx.Object) bool {
+	if rl == nil {
+		return false
+	}
+	credits := objOf(rl.Val("credits"))
+	if credits == nil {
+		return false
+	}
+	if credits.Val("unlimited") == true {
+		return true
+	}
+	if credits.Val("has_credits") != true {
+		return false
+	}
+	if bal, ok := numAt(credits, "balance"); ok {
+		return !math.IsNaN(bal) && !math.IsInf(bal, 0) && bal > 0
+	}
+	if raw, ok := credits.Val("balance").(string); ok {
+		cleaned := strings.TrimSpace(raw)
+		cleaned = strings.TrimPrefix(cleaned, "$")
+		cleaned = strings.ReplaceAll(cleaned, ",", "")
+		if cleaned != "" {
+			if n, err := strconv.ParseFloat(cleaned, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+				return n > 0
+			}
+		}
+	}
+	return true
+}
+
 func codexTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
-	sawAbortedOrComplete := false
+	sawAborted := false
+	sawComplete := false
+	sawAssistant := false
+	var pendingTokenLimit *UsageLimitInfo
 	for i := len(lines) - 1; i >= 0; i-- {
 		j := parseLine(lines[i])
 		if j == nil {
@@ -787,22 +820,47 @@ func codexTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 				}
 				return nil
 			case "turn_aborted":
-				sawAbortedOrComplete = true
 				reason := orBlank(p.Val("reason"))
 				msg := orBlank(p.Val("message"))
 				if info := ParseUsageLimitText(msg+" "+reason, now, true); info != nil {
 					return info
 				}
+				if strings.EqualFold(strings.TrimSpace(reason), "interrupted") {
+					return nil
+				}
+				sawAborted = true
 			case "task_complete":
-				sawAbortedOrComplete = true
-			case "task_started", "agent_message":
-				return nil
+				sawComplete = true
+				if strings.TrimSpace(orBlank(p.Val("last_agent_message"))) != "" {
+					sawAssistant = true
+				}
+			case "task_started", "user_message":
+				if sawAssistant {
+					return nil
+				}
+				return pendingTokenLimit
+			case "agent_message":
+				sawAssistant = true
+				if !sawAborted {
+					return nil
+				}
+			case "item_completed":
+				if item := objOf(p.Val("item")); item != nil && orBlank(item.Val("type")) == "AgentMessage" {
+					sawAssistant = true
+					if !sawAborted {
+						return nil
+					}
+				}
 			case "token_count":
-				if !sawAbortedOrComplete {
+				if !sawAborted && !sawComplete {
 					continue
 				}
 				rl := objOf(p.Val("rate_limits"))
 				if rl == nil {
+					continue
+				}
+				explicitReached := strings.TrimSpace(orBlank(rl.Val("rate_limit_reached_type"))) != "" || rl.Val("spend_control_reached") == true
+				if !explicitReached && codexHasAvailableCredits(rl) {
 					continue
 				}
 				for _, slot := range []string{"primary", "secondary"} {
@@ -821,17 +879,29 @@ func codexTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {
 							info.ResetAt = ms
 							info.ResetText = time.UnixMilli(ms).In(now.Location()).Format("3:04 PM")
 						}
-						return info
+						if explicitReached || sawAborted {
+							return info
+						}
+						if pendingTokenLimit == nil && !sawAssistant {
+							pendingTokenLimit = info
+						}
+						break
 					}
 				}
 			}
 		case "response_item":
 			if typ == "message" && orBlank(p.Val("role")) == "assistant" {
-				return nil
+				sawAssistant = true
+				if !sawAborted {
+					return nil
+				}
 			}
 		}
 	}
-	return nil
+	if sawAssistant {
+		return nil
+	}
+	return pendingTokenLimit
 }
 
 func piTranscriptUsageLimit(lines []string, now time.Time) *UsageLimitInfo {

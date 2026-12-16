@@ -628,6 +628,82 @@ func TestPaneHealthCodexScreenShowsNewSession(t *testing.T) {
 	}
 }
 
+func TestTranscriptUsageLimitCodexCreditsAndCompletedTurns(t *testing.T) {
+	now := time.Date(2026, 12, 16, 9, 2, 0, 0, time.UTC)
+	const resetsAt int64 = 1797907322
+
+	// 1. Weekly plan at 100% while Codex runs normally on credits (Discord: wawaa).
+	onCredits := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"window_minutes":10080,"resets_at":1797907322},"credits":{"has_credits":true,"unlimited":false,"balance":"62500.0000000000"},"rate_limit_reached_type":null,"spend_control_reached":null}}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":null}}`,
+	}
+	if got := TranscriptUsageLimit("codex", onCredits, now); got != nil {
+		t.Fatalf("expected nil on Codex credits turn, got %+v", got)
+	}
+
+	// 2. Aborted turn while credits remain available (or user Esc interrupt) must not trigger usage_limit.
+	creditsAborted := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"secondary":{"used_percent":100,"resets_at":1797907322},"credits":{"has_credits":true,"unlimited":false,"balance":"12.50"},"rate_limit_reached_type":null}}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","reason":"error"}}`,
+	}
+	if got := TranscriptUsageLimit("codex", creditsAborted, now); got != nil {
+		t.Fatalf("expected nil when credits have positive balance, got %+v", got)
+	}
+
+	userInterrupted := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"resets_at":1797907322}}}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`,
+	}
+	if got := TranscriptUsageLimit("codex", userInterrupted, now); got != nil {
+		t.Fatalf("expected nil on user-interrupted turn, got %+v", got)
+	}
+
+	// 3. Normal completed turn with assistant response (even without credits field) must not snooze.
+	completedNoCreditsField := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"All set."}]}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"resets_at":1797907322}}}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":null}}`,
+	}
+	if got := TranscriptUsageLimit("codex", completedNoCreditsField, now); got != nil {
+		t.Fatalf("expected nil on completed turn with assistant message, got %+v", got)
+	}
+
+	// 4. Credits depleted (balance "0.00") + aborted turn triggers usage_limit.
+	creditsDepleted := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"resets_at":1797907322},"credits":{"has_credits":true,"unlimited":false,"balance":"0.00"}}}}`,
+		`{"type":"event_msg","payload":{"type":"turn_aborted","reason":"error"}}`,
+	}
+	if got := TranscriptUsageLimit("codex", creditsDepleted, now); got == nil || got.ResetAt != resetsAt*1000 {
+		t.Fatalf("expected usage limit when credits depleted, got %+v", got)
+	}
+
+	// 5. Explicit rate_limit_reached_type triggers even if credits object is present.
+	explicitLimit := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"resets_at":1797907322},"credits":{"has_credits":true,"unlimited":false,"balance":"5.00"},"rate_limit_reached_type":"workspace_member_usage_limit_reached"}}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":null}}`,
+	}
+	if got := TranscriptUsageLimit("codex", explicitLimit, now); got == nil || got.ResetAt != resetsAt*1000 {
+		t.Fatalf("expected usage limit when rate_limit_reached_type is set, got %+v", got)
+	}
+
+	// 6. Real usage limit without credits and without assistant response triggers.
+	realLimitNoAssistant := []string{
+		`{"type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":100,"resets_at":1797907322}}}}`,
+		`{"type":"event_msg","payload":{"type":"task_complete","last_agent_message":null}}`,
+	}
+	if got := TranscriptUsageLimit("codex", realLimitNoAssistant, now); got == nil || got.ResetAt != resetsAt*1000 {
+		t.Fatalf("expected usage limit when task_complete has no assistant reply, got %+v", got)
+	}
+}
+
 func mustParseObj(t *testing.T, s string) *jsonx.Object {
 	t.Helper()
 	v, err := jsonx.Parse([]byte(s))

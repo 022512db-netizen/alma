@@ -233,4 +233,115 @@ describe('pane-health (Discord: Taichi94)', () => {
         expect(chatSessionLeft('codex', 'old', null, false, true)).toBe(false);
         expect(chatSessionLeft('codex', 'old', 'old', true, true)).toBe(false);
     });
+
+    it('ignores Codex 100% subscription window when credits are available or a turn completed normally (Discord: wawaa)', () => {
+        const now = Date.parse('2026-12-16T09:02:00Z');
+        const resetsAt = 1797907322; // 2026-12-22T02:42:02Z
+
+        // 1. Weekly plan at 100% while Codex runs normally on credits.
+        const onCredits = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.' }] } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: {
+                    type: 'token_count',
+                    rate_limits: {
+                        primary: { used_percent: 100, window_minutes: 10080, resets_at: resetsAt },
+                        credits: { has_credits: true, unlimited: false, balance: '62500.0000000000' },
+                        rate_limit_reached_type: null,
+                        spend_control_reached: null,
+                    },
+                },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: null } }),
+        ];
+        expect(transcriptUsageLimit('codex', onCredits, now)).toBeNull();
+
+        // 2. Even an aborted turn on credits (non-limit error or user Esc interrupt) must not trigger usage_limit.
+        const creditsAborted = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: {
+                    type: 'token_count',
+                    rate_limits: {
+                        secondary: { used_percent: 100, resets_at: resetsAt },
+                        credits: { has_credits: true, unlimited: false, balance: '12.50' },
+                        rate_limit_reached_type: null,
+                    },
+                },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'error' } }),
+        ];
+        expect(transcriptUsageLimit('codex', creditsAborted, now)).toBeNull();
+
+        const userInterrupted = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: { type: 'token_count', rate_limits: { primary: { used_percent: 100, resets_at: resetsAt } } },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted' } }),
+        ];
+        expect(transcriptUsageLimit('codex', userInterrupted, now)).toBeNull();
+
+        // 3. Normal completed turn that delivered an assistant answer (even without credits field) must not snooze.
+        const completedWithoutCreditsField = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'All set.' }] } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: { type: 'token_count', rate_limits: { primary: { used_percent: 100, resets_at: resetsAt } } },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: null } }),
+        ];
+        expect(transcriptUsageLimit('codex', completedWithoutCreditsField, now)).toBeNull();
+
+        // 4. Credits depleted (balance "0.00") + aborted turn DOES trigger usage_limit.
+        const creditsDepleted = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: {
+                    type: 'token_count',
+                    rate_limits: {
+                        primary: { used_percent: 100, resets_at: resetsAt },
+                        credits: { has_credits: true, unlimited: false, balance: '0.00' },
+                    },
+                },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'error' } }),
+        ];
+        expect(transcriptUsageLimit('codex', creditsDepleted, now)?.reset_at).toBe(resetsAt * 1000);
+
+        // 5. Explicit rate_limit_reached_type still triggers even if credits object is present.
+        const explicitLimit = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: {
+                    type: 'token_count',
+                    rate_limits: {
+                        primary: { used_percent: 100, resets_at: resetsAt },
+                        credits: { has_credits: true, unlimited: false, balance: '5.00' },
+                        rate_limit_reached_type: 'workspace_member_usage_limit_reached',
+                    },
+                },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: null } }),
+        ];
+        expect(transcriptUsageLimit('codex', explicitLimit, now)?.reset_at).toBe(resetsAt * 1000);
+
+        // 6. Real usage limit without credits and without assistant response still triggers.
+        const realLimitNoAssistant = [
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_started' } }),
+            JSON.stringify({
+                type: 'event_msg',
+                payload: { type: 'token_count', rate_limits: { primary: { used_percent: 100, resets_at: resetsAt } } },
+            }),
+            JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', last_agent_message: null } }),
+        ];
+        expect(transcriptUsageLimit('codex', realLimitNoAssistant, now)?.reset_at).toBe(resetsAt * 1000);
+    });
 });
