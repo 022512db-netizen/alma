@@ -1290,7 +1290,8 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
 		}
 	})
-	if row.Clicked() && !active && !a.ux21Shifted(c, row, nil, id) {
+	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
+	if row.Clicked() && !active && !slid {
 		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
@@ -1338,7 +1339,8 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		a.sbSetPin(id, 0)
 		return
 	}
-	if row.Clicked() && !active && !a.ux21Shifted(c, row, nil, id) {
+	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
+	if row.Clicked() && !active && !slid {
 		a.ux21OpenRow(id)
 	}
 	if row.RightClicked() {
