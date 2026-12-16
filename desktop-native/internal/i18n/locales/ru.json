@@ -3919,7 +3919,12 @@
             "title": "Git",
             "commitMessageLanguage": "Язык сообщений коммита",
             "poweredByAlma": "Значок Powered by Alma",
-            "poweredByAlmaDesc": "В конце описаний PR, issue и документов, которые пишет Alma, — небольшой значок"
+            "poweredByAlmaDesc": "В конце описаний PR, issue и документов, которые пишет Alma, — небольшой значок",
+            "snapshotIgnoreMode": "Игнорирование каталога снимков в Git",
+            "snapshotIgnoreModeDesc": "Как Alma игнорирует .alma-snapshots в Git-репозиториях при создании снимков",
+            "snapshotIgnoreExclude": "Локальное исключение (.git/info/exclude)",
+            "snapshotIgnoreGitignore": "Файл .gitignore репозитория",
+            "snapshotIgnoreOff": "Не изменять файлы игнорирования Git"
         },
         "reset": {
             "toDefault": "Сбросить к значению по умолчанию",

@@ -904,7 +904,7 @@ Usage:
   alma model set <provider:model>      Set default model
 
   alma threads [limit|--all] [--project id] [--cron] [--json]  List visible thread metadata (source discovery only); --cron adds the hidden cron-run threads, marked cron
-  alma thread create <title> [--project <id>] [--group <name|id>]  Create a new thread (in this thread's project unless --project)
+  alma thread create <title> [--project <id>] [--model m] [--effort e] [--group <name|id>]  Create a new thread (in this thread's project unless --project)
   alma thread info [id] [--json]        Show a thread's title, project, group and model
   alma thread delete <id>...          Delete threads (several ids at once)
   alma thread archive <id>...         Archive threads, as the sidebar's Archive does (unarchive <id>... brings them back)
@@ -1077,7 +1077,7 @@ Usage:
   alma board set <board> --sync-project <number|owner/number|owner/repo/number|URL|off> [--project-field F] [--project-map todo=X,doing=Y,review=Z,done=W|off]   Sync the board with a GitHub Project (gh needs \`gh auth refresh -s project\`) or a Gitea 28+ project board (gt): items come in as cards by their Status, a card moved here moves its item, and the later move wins
   alma board item <card>               Add a card to the board's project: as its issue, or as a draft (Gitea: issues only)
   alma personal                        Personal agent: main conversation, today's spend, waiting approvals
-  alma personal dispatch [--title T] [--model provider:model] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
+  alma personal dispatch [--title T] [--model provider:model] [--effort e] <task>   Hand a big job to its own work thread (on that model; the default model is left as it is); its conclusion comes back here
   alma personal send <id> <message>    Add to, change or ask a job already handed off (it takes it at once, or picks the job up again)
   alma personal stop <id> | --all      Stop a background run, or every running one; nothing from it is posted
   alma personal progress <line>        Inside a dispatched run: report a milestone to the main conversation
@@ -2700,7 +2700,7 @@ Environment:
                 if (i === -1) return undefined;
                 const v = createArgs[i + 1];
                 if (!v || v.startsWith('--')) {
-                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName] [--group <name|id>] [--group-id <id>]');
+                    console.error('Usage: alma thread create <title> [--project <id>] [--model providerId:modelName] [--effort <level>] [--group <name|id>] [--group-id <id>]');
                     process.exit(1);
                 }
                 createArgs.splice(i, 2);
@@ -2708,6 +2708,7 @@ Environment:
             };
             let workspaceId = take('--project');
             const model = take('--model');
+            const reasoningEffort = take('--reasoning-effort') ?? take('--effort');
             const groupArg = take('--group');
             const groupIdArg = take('--group-id');
             // Same project as the calling thread unless --project says otherwise,
@@ -2727,6 +2728,7 @@ Environment:
             const body = { title };
             if (workspaceId) body.workspaceId = workspaceId;
             if (model) body.model = model;
+            if (reasoningEffort) body.reasoningEffort = reasoningEffort;
             if (self) body.fromThreadId = self;
             if (groupArg) {
                 const threadGroup = await resolveAlmaThreadGroup(groupArg, groupIdArg);
@@ -8832,15 +8834,17 @@ Without --squad: the squad for this folder, or the only one.`;
         if (sub === 'dispatch') {
             const title = flag('--title');
             const model = flag('--model');
+            const reasoningEffort = flag('--reasoning-effort') ?? flag('--effort');
             const task = rest.join(' ').trim();
             if (!task) {
-                console.error('Usage: alma personal dispatch [--title "<short title>"] [--model <provider:model>] "<full task>"');
+                console.error('Usage: alma personal dispatch [--title "<short title>"] [--model <provider:model>] [--effort <level>] "<full task>"');
                 process.exit(1);
             }
             const run = await api('POST', '/api/personal/dispatch', {
                 title,
                 task,
                 model,
+                ...(reasoningEffort ? { reasoningEffort } : {}),
                 sourceThreadId: process.env.ALMA_THREAD_ID || undefined,
                 sourceMessageId: process.env.ALMA_MESSAGE_ID || undefined,
             });

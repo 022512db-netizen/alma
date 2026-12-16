@@ -12,6 +12,7 @@
  * - Workspace-scoped snapshots
  */
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -21,6 +22,153 @@ import { compileIgnoreGlobs } from './snapshotIgnore';
 
 const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
+
+export type SnapshotIgnoreMode = 'exclude' | 'gitignore' | 'off';
+
+export function normalizeSnapshotIgnoreMode(value: unknown): SnapshotIgnoreMode {
+    if (typeof value === 'string') {
+        const v = value.trim().toLowerCase();
+        if (v === 'exclude' || v === 'gitignore' || v === 'off') return v;
+    }
+    return 'exclude';
+}
+
+export function snapshotIgnoreModeFromSettingsJson(json: string | null | undefined): SnapshotIgnoreMode {
+    if (!json) return 'exclude';
+    try {
+        const v = (JSON.parse(json) as { git?: { snapshotIgnoreMode?: unknown } } | null)?.git?.snapshotIgnoreMode;
+        return normalizeSnapshotIgnoreMode(v);
+    } catch {
+        return 'exclude';
+    }
+}
+
+let snapshotIgnoreModeReader: (() => Promise<SnapshotIgnoreMode> | SnapshotIgnoreMode) | null = null;
+
+export function setSnapshotIgnoreModeReader(reader: (() => Promise<SnapshotIgnoreMode> | SnapshotIgnoreMode) | null): void {
+    snapshotIgnoreModeReader = reader;
+}
+
+async function readSnapshotIgnoreMode(): Promise<SnapshotIgnoreMode> {
+    if (!snapshotIgnoreModeReader) return 'exclude';
+    try {
+        return normalizeSnapshotIgnoreMode(await snapshotIgnoreModeReader());
+    } catch {
+        return 'exclude';
+    }
+}
+
+const SNAPSHOT_IGNORE_PATTERNS: Record<string, true> = {
+    '.alma-snapshots': true,
+    '.alma-snapshots/': true,
+    '/.alma-snapshots': true,
+    '/.alma-snapshots/': true,
+    '.alma-snapshots/*': true,
+    '/.alma-snapshots/*': true,
+    '.alma-snapshots/**': true,
+    '/.alma-snapshots/**': true,
+    '**/.alma-snapshots': true,
+    '**/.alma-snapshots/': true,
+    '**/.alma-snapshots/*': true,
+    '**/.alma-snapshots/**': true,
+};
+
+export function hasSnapshotIgnoreEntry(content: string): boolean {
+    for (const line of content.split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) continue;
+        if (Object.prototype.hasOwnProperty.call(SNAPSHOT_IGNORE_PATTERNS, trimmed)) return true;
+    }
+    return false;
+}
+
+interface GitExecResult {
+    exitCode: number;
+    stdout: string;
+    spawnError?: NodeJS.ErrnoException;
+}
+
+function runGit(cwd: string, args: string[], timeoutMs = 3000): Promise<GitExecResult> {
+    return new Promise<GitExecResult>(resolve => {
+        execFile(
+            'git',
+            args,
+            {
+                cwd,
+                timeout: timeoutMs,
+                windowsHide: true,
+                env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+            },
+            (err, stdout) => {
+                if (!err) {
+                    resolve({ exitCode: 0, stdout: String(stdout ?? '') });
+                    return;
+                }
+                const e = err as NodeJS.ErrnoException & { code?: number | string };
+                if (typeof e.code === 'number') {
+                    resolve({ exitCode: e.code, stdout: String(stdout ?? '') });
+                    return;
+                }
+                resolve({ exitCode: -1, stdout: String(stdout ?? ''), spawnError: e });
+            }
+        );
+    });
+}
+
+async function resolveGitInfoExcludeFS(workspaceRoot: string): Promise<string | null> {
+    let dir: string | null = path.resolve(workspaceRoot);
+    while (dir) {
+        const dotGit = path.join(dir, '.git');
+        try {
+            const st = await fs.stat(dotGit);
+            if (st.isDirectory()) {
+                return path.join(dotGit, 'info', 'exclude');
+            }
+            if (st.isFile()) {
+                const text = await fs.readFile(dotGit, 'utf8');
+                const match = text.match(/^\s*gitdir:\s*(.+?)\s*$/m);
+                if (match && match[1]) {
+                    const gitDir = path.isAbsolute(match[1]) ? match[1] : path.resolve(dir, match[1]);
+                    let commonDir = gitDir;
+                    try {
+                        const commonRaw = (await fs.readFile(path.join(gitDir, 'commondir'), 'utf8')).trim();
+                        if (commonRaw) {
+                            commonDir = path.isAbsolute(commonRaw) ? commonRaw : path.resolve(gitDir, commonRaw);
+                        }
+                    } catch {
+                        // No commondir file; gitDir itself is the common dir
+                    }
+                    return path.join(commonDir, 'info', 'exclude');
+                }
+            }
+        } catch {
+            // No .git at this level
+        }
+        const parent = path.dirname(dir);
+        dir = parent === dir ? null : parent;
+    }
+    return null;
+}
+
+async function resolveGitExcludePath(workspaceRoot: string): Promise<{ isRepo: boolean; excludePath: string | null; gitAvailable: boolean }> {
+    const res = await runGit(workspaceRoot, ['rev-parse', '--is-inside-work-tree', '--git-path', 'info/exclude']);
+    if (!res.spawnError) {
+        if (res.exitCode !== 0) {
+            return { isRepo: false, excludePath: null, gitAvailable: true };
+        }
+        const lines = res.stdout
+            .split(/\r?\n/)
+            .map(l => l.trim())
+            .filter(Boolean);
+        if (lines[0] !== 'true' || !lines[1]) {
+            return { isRepo: false, excludePath: null, gitAvailable: true };
+        }
+        const excludePath = path.isAbsolute(lines[1]) ? lines[1] : path.resolve(workspaceRoot, lines[1]);
+        return { isRepo: true, excludePath, gitAvailable: true };
+    }
+    const fallback = await resolveGitInfoExcludeFS(workspaceRoot);
+    return { isRepo: fallback !== null, excludePath: fallback, gitAvailable: false };
+}
 
 // ============================================================================
 // Types
@@ -201,33 +349,58 @@ export class SnapshotService {
     }
 
     /**
-     * Ensure .alma-snapshots is in .gitignore
+     * Ensure .alma-snapshots is ignored by Git according to git.snapshotIgnoreMode
+     * ("exclude" -> <gitdir>/info/exclude, "gitignore" -> <workspace>/.gitignore, "off" -> no-op).
+     * Never writes anything outside a Git repository or when .alma-snapshots is already ignored.
      */
     private async ensureGitignore(): Promise<void> {
-        const gitignorePath = path.join(this.workspaceRoot, '.gitignore');
         const entry = '.alma-snapshots';
 
         try {
-            // Check if .gitignore exists
+            const mode = await readSnapshotIgnoreMode();
+            if (mode === 'off') return;
+
+            const repo = await resolveGitExcludePath(this.workspaceRoot);
+            if (!repo.isRepo) return;
+
+            // Check if .alma-snapshots is already ignored by any git ignore source
+            // (.gitignore, parent .gitignore, info/exclude, global core.excludesFile).
+            if (repo.gitAvailable) {
+                const check = await runGit(this.workspaceRoot, ['check-ignore', '--', entry, `${entry}/__alma_ignore_probe__`]);
+                if (!check.spawnError && check.exitCode === 0) return;
+            } else {
+                // Fallback when git binary is unavailable: check both .gitignore and info/exclude
+                for (const candidate of [path.join(this.workspaceRoot, '.gitignore'), repo.excludePath]) {
+                    if (!candidate) continue;
+                    try {
+                        const existing = await fs.readFile(candidate, 'utf8');
+                        if (hasSnapshotIgnoreEntry(existing)) return;
+                    } catch {
+                        // Missing file
+                    }
+                }
+            }
+
+            const targetPath = mode === 'gitignore' ? path.join(this.workspaceRoot, '.gitignore') : repo.excludePath;
+            if (!targetPath) return;
+
             let content = '';
             try {
-                content = await fs.readFile(gitignorePath, 'utf8');
+                content = await fs.readFile(targetPath, 'utf8');
             } catch {
-                // .gitignore doesn't exist, will create it
+                // Target file doesn't exist yet
             }
 
-            // Check if .alma-snapshots is already in .gitignore
-            const lines = content.split('\n');
-            const hasEntry = lines.some(line => line.trim() === entry || line.trim() === `${entry}/`);
+            if (hasSnapshotIgnoreEntry(content)) return;
 
-            if (!hasEntry) {
-                // Add .alma-snapshots to .gitignore
-                const newContent = content ? (content.endsWith('\n') ? `${content}${entry}\n` : `${content}\n${entry}\n`) : `${entry}\n`;
-                await fs.writeFile(gitignorePath, newContent, 'utf8');
+            if (mode === 'exclude') {
+                await fs.mkdir(path.dirname(targetPath), { recursive: true });
             }
+            const newContent = content ? (content.endsWith('\n') ? `${content}${entry}\n` : `${content}\n${entry}\n`) : `${entry}\n`;
+            await fs.writeFile(targetPath, newContent, 'utf8');
         } catch (error) {
-            // Silently fail - not critical if we can't update .gitignore
-            console.warn('Failed to update .gitignore:', error);
+            // Silently fail - not critical if we can't update git ignore/exclude
+            console.warn('Failed to update git ignore:', error);
         }
     }
 

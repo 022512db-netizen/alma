@@ -57,17 +57,22 @@ export interface LeadMessage {
 export interface LeadHost {
     /** An Alma chat's title and project, or null when it is gone. */
     thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
-    createThread(title: string, opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean }): string;
+    createThread(
+        title: string,
+        opts: { projectId?: string | null; model?: string; effort?: string; leadParentId?: string; preserveNoProject?: boolean }
+    ): string;
     /** Persists metadata.leadParentId on an existing Alma child thread (attach, handoff). */
     linkLeadChild?(childThreadId: string, leadThreadId: string): void;
     /** `alma thread send`'s path: a turn in the chat with `text` as its user message. */
     sendAlma(
         threadId: string,
         text: string,
-        opts: { fromThreadId?: string; model?: string; reasoningEffort?: string },
+        opts: { fromThreadId?: string; model?: string; reasoningEffort?: string }
     ): Promise<{ status: number; body: unknown }>;
     /** run-status (threadFanout.ts): its state, last reply, and whether anything answered yet. */
     almaStatus(threadId: string): { state: string; reply: string | null; answered: boolean } | null;
+    /** Optional fast path allowing Lead to skip reply extraction when not needed. */
+    almaStatusOpt?(threadId: string, includeReply: boolean): { state: string; reply: string | null; answered: boolean } | null;
     waitsOnUser(threadId: string): Promise<boolean>;
     almaMessages(threadId: string, limit: number): LeadMessage[] | null;
     /** A turn of an Alma lead with the report as its message; 'busy' while it is mid-turn. */
@@ -175,6 +180,9 @@ interface Live {
 const TICK_MS = 5_000;
 const COALESCE_MS = 8_000;
 const FRESH_MS = 90_000;
+const SETTLED_POLL_MS = 5 * 60_000;
+const SETTLED_LEAD_WINDOW_MS = 24 * 60 * 60_000;
+const SETTLED_POLL_BATCH = 2;
 const WAIT_MAX_MS = 280_000;
 const HANDOFFS_MAX = 2_000;
 const CHILDREN_MAX = 60;
@@ -203,9 +211,15 @@ export class LeadService {
     /** Lead mode notes waiting for a herdr chat to be idle (ref → text). */
     private pendingNotes = new Map<string, string>();
     private hooksInstalled = false;
+    private markersSynced = false;
+    private syncedMarkerUrl = '';
+    private syncedMarkers = new Map<string, string>();
     private live = new Map<string, Live>();
     /** When a herdr thread was last asked to start or given a message. */
     private freshAt = new Map<string, number>();
+    private startedAt = 0;
+    private lastPolled = new Map<string, number>();
+    private woken = new Set<string>();
     private pendingReports = new Map<string, { refs: Set<string>; since: number }>();
     private tick: NodeJS.Timeout | null = null;
     private ticking = false;
@@ -213,6 +227,7 @@ export class LeadService {
     private remoteAgentsCache = new Map<string, { at: number; all: boolean; agents: LeadAgent[] }>();
 
     constructor(private readonly options: LeadServiceOptions) {
+        this.startedAt = this.now();
         this.load();
     }
 
@@ -304,12 +319,22 @@ export class LeadService {
         return { id, label: c?.label ?? id };
     }
 
-    private snapPanes(): Map<string, { workspace_id?: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }> | null {
+    private snapPanes(): Map<
+        string,
+        { workspace_id?: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }
+    > | null {
         const h = this.host.herdr();
         if (!h || !h.online()) return null;
         const snap = h.snapshot() as {
             workspaces?: { workspace_id: string; folder?: string | null; worktree?: { checkout_path?: string; repo_root?: string } | null }[];
-            panes?: { pane_id: string; workspace_id?: string; agent?: string | null; agent_status?: string | null; turn_title?: string | null; cwd?: string | null }[];
+            panes?: {
+                pane_id: string;
+                workspace_id?: string;
+                agent?: string | null;
+                agent_status?: string | null;
+                turn_title?: string | null;
+                cwd?: string | null;
+            }[];
         } | null;
         if (!snap?.panes) return null;
         const wsFolder = new Map<string, string>();
@@ -320,9 +345,7 @@ export class LeadService {
         for (const p of snap.panes) {
             if (p.workspace_id && p.cwd && !wsFolder.has(p.workspace_id)) wsFolder.set(p.workspace_id, p.cwd);
         }
-        return new Map(
-            snap.panes.map(p => [p.pane_id, p.cwd || !p.workspace_id ? p : { ...p, cwd: wsFolder.get(p.workspace_id) ?? p.cwd }])
-        );
+        return new Map(snap.panes.map(p => [p.pane_id, p.cwd || !p.workspace_id ? p : { ...p, cwd: wsFolder.get(p.workspace_id) ?? p.cwd }]));
     }
 
     /** A conversation's title, agent and folder, as well as can be told synchronously (using cached remote info when available). */
@@ -345,7 +368,9 @@ export class LeadService {
     }
 
     /** Like describe, warming the remote computer's chat list first when p is on another computer. */
-    private async describeRef(p: ParsedRef): Promise<{ title: string; agent: LeadAgent; cwd: string | null; workspaceId: string | null; projectId: string | null }> {
+    private async describeRef(
+        p: ParsedRef
+    ): Promise<{ title: string; agent: LeadAgent; cwd: string | null; workspaceId: string | null; projectId: string | null }> {
         if (p.kind === 'herdr' && p.computerId) await this.remotePanes(p.computerId);
         return this.describe(p);
     }
@@ -477,12 +502,25 @@ export class LeadService {
             const p = l.active ? parseRef(l.ref) : null;
             if (p?.kind === 'herdr' && !p.computerId) want.set(p.pane, url);
         }
+        if (this.markersSynced && this.syncedMarkerUrl === url && this.syncedMarkers.size === want.size) {
+            let same = true;
+            for (const [k, v] of want) {
+                if (this.syncedMarkers.get(k) !== v) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) return;
+        }
         try {
             if (want.size && !this.hooksInstalled && this.options.hookHome !== null) {
                 installLeadHooks(this.hookDir, this.options.hookHome ?? undefined);
                 this.hooksInstalled = true;
             }
             syncPaneMarkers(this.hookDir, want);
+            this.markersSynced = true;
+            this.syncedMarkerUrl = url;
+            this.syncedMarkers = want;
         } catch (err) {
             console.warn('[lead] lead mode markers:', err instanceof Error ? err.message : err);
         }
@@ -638,7 +676,8 @@ export class LeadService {
             existing.archived = false;
             return existing;
         }
-        if (l.children.filter(x => !x.archived).length >= CHILDREN_MAX) throw new LeadError(409, `a lead holds at most ${CHILDREN_MAX} threads; archive finished ones`);
+        if (l.children.filter(x => !x.archived).length >= CHILDREN_MAX)
+            throw new LeadError(409, `a lead holds at most ${CHILDREN_MAX} threads; archive finished ones`);
         // A thread joins one lead at a time.
         for (const other of Object.values(this.store.leads)) if (other !== l) other.children = other.children.filter(x => x.ref !== c.ref);
         const rec: ChildRec = {
@@ -740,7 +779,16 @@ export class LeadService {
     /** Opens a herdr chat with `text` here or on `computer`; its pane id. */
     private async startHerdr(
         computer: LeadComputer | null,
-        body: { text: string; agent: string; title: string; cwd?: string; workspace?: string; caller_workspace?: string; new_workspace?: boolean; args?: string[] },
+        body: {
+            text: string;
+            agent: string;
+            title: string;
+            cwd?: string;
+            workspace?: string;
+            caller_workspace?: string;
+            new_workspace?: boolean;
+            args?: string[];
+        },
         translateLocalCwd = true
     ): Promise<string> {
         if (computer) {
@@ -789,6 +837,7 @@ export class LeadService {
             });
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
             this.live.set(c.ref, { ...(this.live.get(c.ref) ?? { lastReply: null }), state: 'working', updatedAt: this.now() });
+            l.updatedAt = this.now();
             this.save();
             this.changed(l.ref, c.ref);
             return { ok: true, ...((r.body as { steered?: boolean })?.steered ? { steered: true } : {}) };
@@ -811,6 +860,7 @@ export class LeadService {
         }
         this.freshAt.set(c.ref, this.now());
         this.live.set(c.ref, { ...(this.live.get(c.ref) ?? { lastReply: null }), state: 'working', updatedAt: this.now() });
+        l.updatedAt = this.now();
         this.save();
         this.changed(l.ref, c.ref);
         return { ok: true };
@@ -827,6 +877,8 @@ export class LeadService {
         const state = this.live.get(ref)?.state ?? 'idle';
         // What it is doing now is not news to the lead: only the next stop is.
         const child = this.addChild(l, { ref, agent: d.agent, computer, title: d.title, origin: 'attach', brief: '' }, isStopped(state) ? state : '');
+        child.lastState = state;
+        this.lastPolled.set(ref, this.now());
         this.save();
         if (leadP.kind === 'alma' && p.kind === 'alma') this.host.linkLeadChild?.(p.threadId, leadP.threadId);
         this.changed(leadRef, ref);
@@ -837,6 +889,7 @@ export class LeadService {
         const l = this.leadFor(b);
         const c = this.childOf(l, b.child);
         c.archived = b.archived === undefined ? true : b.archived === true;
+        if (!c.archived) this.woken.add(c.ref);
         l.updatedAt = this.now();
         this.save();
         this.changed(l.ref, c.ref);
@@ -866,7 +919,13 @@ export class LeadService {
         try {
             const r = await this.host.remote(computerId, 'GET', 'workspaces');
             const ws = (
-                r.body as { workspaces?: { workspace_id?: string; folder?: string | null; chats?: { pane_id: string; agent?: string | null; status?: string; title?: string; cwd?: string | null }[] }[] }
+                r.body as {
+                    workspaces?: {
+                        workspace_id?: string;
+                        folder?: string | null;
+                        chats?: { pane_id: string; agent?: string | null; status?: string; title?: string; cwd?: string | null }[];
+                    }[];
+                }
             )?.workspaces;
             if (Array.isArray(ws)) {
                 chats = new Map(
@@ -880,15 +939,89 @@ export class LeadService {
         return chats;
     }
 
-    private async refreshOne(ref: string, p: ParsedRef, _computer: LeadComputer | null, panes = this.snapPanes()): Promise<void> {
+    private knownState(c: ChildRec): ChildState | '' {
+        const lv = this.live.get(c.ref);
+        if (lv) return lv.state;
+        if (c.lastState) return c.lastState;
+        return (c.reportedState as ChildState | '') || '';
+    }
+
+    /** Whether c is in a terminal stopped state already reported, outside fresh window and not woken. */
+    private isChildSettled(c: ChildRec, nowMs: number): boolean {
+        if (!c.reportedState) return false;
+        if (this.woken.has(c.ref)) return false;
+        const fresh = this.freshAt.get(c.ref);
+        if (fresh && nowMs - fresh < FRESH_MS) return false;
+        const st = this.knownState(c);
+        if (!st || !isStopped(st) || st === 'needs_you') return false;
+        return true;
+    }
+
+    /** Marks a tracked Alma child thread for immediate polling on the next sweep. */
+    wakeThread(threadId: string, running = false): void {
+        if (!threadId) return;
+        const ref = almaRef(threadId);
+        let found = false;
+        for (const l of Object.values(this.store.leads)) {
+            for (const c of l.children) {
+                if (c.archived || c.ref !== ref) continue;
+                found = true;
+                if (running && c.reportedState) c.reportedState = '';
+            }
+        }
+        if (found) this.woken.add(ref);
+    }
+
+    /** Wakes tracked Alma child threads from thread-sync broadcast events. */
+    observeThreadEvent(type: string, data: Record<string, unknown> | null | undefined): void {
+        if (!data) return;
+        if (type === 'thread_generating') {
+            if (typeof data.id === 'string' && data.id && data.isGenerating === true) this.wakeThread(data.id, true);
+        } else if (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped') {
+            if (typeof data.threadId === 'string' && data.threadId) this.wakeThread(data.threadId, false);
+        } else if (type === 'thread_deleted') {
+            if (typeof data.id === 'string' && data.id) this.wakeThread(data.id, false);
+        }
+    }
+
+    private async refreshOne(
+        ref: string,
+        p: ParsedRef,
+        _computer: LeadComputer | null,
+        panes = this.snapPanes(),
+        settledState: ChildState | '' = ''
+    ): Promise<void> {
+        const settled = settledState !== '';
         const prev = this.live.get(ref);
         if (p.kind === 'alma') {
-            const st = this.host.almaStatus(p.threadId);
+            let st: { state: string; reply: string | null; answered: boolean } | null;
+            if (this.host.almaStatusOpt) {
+                const wantReply = !settled && (!prev || prev.state === 'starting');
+                st = this.host.almaStatusOpt(p.threadId, wantReply);
+                if (st && !wantReply && st.state !== 'running') {
+                    const needFull =
+                        (!settled && (!prev || !isStopped(prev.state) || prev.lastReply === null)) ||
+                        (settled && finishedClass(st.state) !== finishedClass(settledState));
+                    if (needFull) {
+                        const full = this.host.almaStatusOpt(p.threadId, true);
+                        if (full) st = full;
+                    }
+                }
+                if (st && !wantReply && st.state === 'running' && prev && (prev.state === 'working' || prev.state === 'needs_you')) {
+                    st = { ...st, answered: true };
+                }
+            } else {
+                st = this.host.almaStatus(p.threadId);
+            }
             if (!st) return this.setLive(ref, 'missing', undefined);
             const waits = st.state === 'running' ? await this.host.waitsOnUser(p.threadId).catch(() => false) : false;
             return this.setLive(ref, almaState(st.state, { waitsOnUser: waits, answered: st.answered }), st.reply);
         }
         const fresh = this.now() - (this.freshAt.get(ref) ?? 0) < FRESH_MS;
+        const needsReply = (state: ChildState) => {
+            if (settled && finishedClass(state) === finishedClass(settledState)) return false;
+            return isStopped(state) && (!prev || !isStopped(prev.state) || prev.lastReply === null);
+        };
         if (p.computerId) {
             const chats = await this.remotePanes(p.computerId);
             if (!chats) return this.setLive(ref, prev?.state ?? 'starting', undefined);
@@ -896,7 +1029,7 @@ export class LeadService {
             if (fresh && (chat?.status === 'working' || chat?.status === 'blocked')) this.freshAt.delete(ref);
             const state = herdrState(chat ? { agent: chat.agent, status: chat.status } : null, { online: true, fresh: fresh && chat?.status !== 'blocked' });
             let reply: string | null | undefined;
-            if (isStopped(state) && (!prev || !isStopped(prev.state) || prev.lastReply === null)) {
+            if (needsReply(state)) {
                 try {
                     const r = await this.host.remote(p.computerId, 'GET', `chat?pane=${encodeURIComponent(p.pane)}&limit=40`);
                     const items = (r.body as { page?: { items?: { kind: string; text?: string }[] } })?.page?.items ?? [];
@@ -911,36 +1044,127 @@ export class LeadService {
         const pane = panes?.get(p.pane);
         // Seen at work: the ask has landed, so its next stop is real.
         if (fresh && (pane?.agent_status === 'working' || pane?.agent_status === 'blocked')) this.freshAt.delete(ref);
-        const state = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, { online: !!panes, fresh: fresh && pane?.agent_status !== 'blocked' });
+        const state = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, {
+            online: !!panes,
+            fresh: fresh && pane?.agent_status !== 'blocked',
+        });
         let reply: string | null | undefined;
-        if (h && panes && isStopped(state) && state !== 'missing' && (!prev || !isStopped(prev.state) || prev.lastReply === null))
-            reply = await h.lastReply(p.pane).catch(() => undefined);
+        if (h && panes && state !== 'missing' && needsReply(state)) reply = await h.lastReply(p.pane).catch(() => undefined);
         this.setLive(ref, state, reply, pane?.turn_title || undefined);
     }
 
-    /** Refreshes every listed thread's state; reports stops to their leads. */
+    /** Refreshes active/unsettled threads and reports stops to their leads; settled historical threads are skipped on the fast tick. */
     async sweep(): Promise<void> {
         if (this.ticking) return;
         this.ticking = true;
         try {
-            const panes = this.snapPanes();
-            const touched = new Set<string>();
+            const nowMs = this.now();
+            type Item = { l: LeadRec; c: ChildRec; p: ParsedRef; settledState: ChildState | ''; lastAt: number };
+            const pollItems: Item[] = [];
+            const localSettled: Item[] = [];
+            const remoteSettled: Item[] = [];
+            const activeRefs = new Set<string>();
+            let needLocalPanes = false;
             for (const l of Object.values(this.store.leads)) {
+                const recentActive = l.active && nowMs - l.updatedAt < SETTLED_LEAD_WINDOW_MS;
                 for (const c of l.children) {
                     if (c.archived) continue;
-                    const before = this.live.get(c.ref);
-                    try {
-                        await this.refreshOne(c.ref, parseRef(c.ref)!, c.computer, panes);
-                    } catch (err) {
-                        console.warn('[lead] refresh', c.ref, err instanceof Error ? err.message : err);
+                    const p = parseRef(c.ref);
+                    if (!p) continue;
+                    const isLocalHerdr = p.kind === 'herdr' && !p.computerId;
+                    if (isLocalHerdr) needLocalPanes = true;
+                    if (!this.isChildSettled(c, nowMs)) {
+                        pollItems.push({ l, c, p, settledState: '', lastAt: 0 });
+                        activeRefs.add(c.ref);
                         continue;
                     }
-                    const now = this.live.get(c.ref)!;
-                    if (now.title && now.title !== c.title && c.origin !== 'spawn') c.title = now.title;
-                    if (!before || before.state !== now.state || before.lastReply !== now.lastReply) touched.add(l.ref);
-                    if (c.lastState !== now.state) c.lastState = now.state;
-                    this.judge(l, c, now.state);
+                    const ks = this.knownState(c);
+                    if (isLocalHerdr) {
+                        localSettled.push({ l, c, p, settledState: ks, lastAt: 0 });
+                        continue;
+                    }
+                    if (!recentActive) continue;
+                    let last = this.lastPolled.get(c.ref) ?? 0;
+                    if (!last) {
+                        last = this.startedAt;
+                        this.lastPolled.set(c.ref, last);
+                    }
+                    if (nowMs - last >= SETTLED_POLL_MS) {
+                        remoteSettled.push({ l, c, p, settledState: ks, lastAt: last });
+                    }
                 }
+            }
+            const panes = needLocalPanes ? this.snapPanes() : null;
+            const touched = new Set<string>();
+
+            // Settled local herdr panes are checked purely in memory against the snapshot.
+            if (localSettled.length && panes) {
+                for (const it of localSettled) {
+                    if (it.p.kind !== 'herdr') continue;
+                    const pane = panes.get(it.p.pane);
+                    if (pane && (pane.agent_status === 'working' || pane.agent_status === 'blocked')) {
+                        pollItems.push({ ...it, settledState: '' });
+                        activeRefs.add(it.c.ref);
+                        continue;
+                    }
+                    const state = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, { online: true, fresh: false });
+                    const title = pane?.turn_title || undefined;
+                    const before = this.live.get(it.c.ref);
+                    const prevState = this.knownState(it.c);
+                    if (!before && state === prevState && (!title || title === it.c.title || it.c.origin === 'spawn')) continue;
+                    this.setLive(it.c.ref, state, undefined, title);
+                    const now = this.live.get(it.c.ref);
+                    if (now) {
+                        if (now.title && now.title !== it.c.title && it.c.origin !== 'spawn') it.c.title = now.title;
+                        if (!before || before.state !== now.state || before.lastReply !== now.lastReply) touched.add(it.l.ref);
+                        if (it.c.lastState !== now.state) it.c.lastState = now.state;
+                        this.judge(it.l, it.c, now.state);
+                    }
+                }
+            }
+
+            // Pick at most SETTLED_POLL_BATCH oldest due settled alma/remote refs per sweep.
+            if (remoteSettled.length) {
+                remoteSettled.sort((a, b) => a.lastAt - b.lastAt);
+                const chosen = new Set<string>();
+                for (const it of remoteSettled) {
+                    if (activeRefs.has(it.c.ref)) {
+                        pollItems.push(it);
+                        continue;
+                    }
+                    if (!chosen.has(it.c.ref)) {
+                        if (chosen.size >= SETTLED_POLL_BATCH) continue;
+                        chosen.add(it.c.ref);
+                    }
+                    pollItems.push(it);
+                }
+            }
+
+            // Deduplicate refreshOne by c.ref so a thread referenced by multiple leads is polled at most once per sweep.
+            const refreshed = new Map<string, { before: Live | undefined; failed?: boolean }>();
+            for (const it of pollItems) {
+                let rs = refreshed.get(it.c.ref);
+                if (!rs) {
+                    const before = this.live.get(it.c.ref);
+                    this.woken.delete(it.c.ref);
+                    try {
+                        await this.refreshOne(it.c.ref, it.p, it.c.computer, panes, it.settledState);
+                        this.lastPolled.set(it.c.ref, this.now());
+                        rs = { before };
+                    } catch (err) {
+                        console.warn('[lead] refresh', it.c.ref, err instanceof Error ? err.message : err);
+                        rs = { before, failed: true };
+                    }
+                    refreshed.set(it.c.ref, rs);
+                }
+                if (rs.failed) continue;
+                const now = this.live.get(it.c.ref);
+                if (!now) continue;
+                if (now.title && now.title !== it.c.title && it.c.origin !== 'spawn') it.c.title = now.title;
+                const unchangedSettled = it.settledState !== '' && !rs.before && now.state === it.settledState && now.lastReply === null;
+                if (!unchangedSettled && (!rs.before || rs.before.state !== now.state || rs.before.lastReply !== now.lastReply)) touched.add(it.l.ref);
+                if (it.c.lastState !== now.state) it.c.lastState = now.state;
+                this.judge(it.l, it.c, now.state);
             }
             for (const ref of touched) this.changed(ref);
             await this.deliverReports();
@@ -994,6 +1218,7 @@ export class LeadService {
             const text = reportText(items, remaining);
             const ok = await this.tellLead(l, text);
             if (ok) {
+                l.updatedAt = this.now();
                 this.pendingReports.delete(leadRef);
                 dirty = true;
             }
@@ -1035,7 +1260,9 @@ export class LeadService {
     async wait(b: Record<string, unknown>): Promise<{ children: ChildView[]; timedOut: boolean }> {
         const l = this.leadFor(b, 'children');
         const asked = Array.isArray(b.children) ? b.children : [];
-        const kids = asked.length ? asked.map(x => this.childOf(l, x)) : l.children.filter(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'starting'));
+        const kids = asked.length
+            ? asked.map(x => this.childOf(l, x))
+            : l.children.filter(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'starting'));
         if (!kids.length) return { children: [], timedOut: false };
         const timeout = Math.min(Math.max(Number(b.timeoutMs) || WAIT_MAX_MS, 1_000), WAIT_MAX_MS);
         const any = b.any === true;
@@ -1060,15 +1287,25 @@ export class LeadService {
         }
         // What wait returned is told: no report of it follows.
         const pend = this.pendingReports.get(l.ref);
+        let dirty = false;
+        const nowMs = this.now();
         for (const c of kids) {
             const st = this.live.get(c.ref)?.state;
             if (st && isStopped(st)) {
-                c.reportedState = st;
-                pend?.refs.delete(c.ref);
+                if (c.reportedState !== st) {
+                    c.reportedState = st;
+                    dirty = true;
+                }
+                if (c.lastState !== st) {
+                    c.lastState = st;
+                    dirty = true;
+                }
+                this.lastPolled.set(c.ref, nowMs);
+                if (pend?.refs.delete(c.ref)) dirty = true;
             }
         }
         if (pend && !pend.refs.size) this.pendingReports.delete(l.ref);
-        this.save();
+        if (dirty) this.save();
         return { children: kids.map(c => this.view(c)), timedOut: false };
     }
 
@@ -1084,7 +1321,9 @@ export class LeadService {
         const computer = p.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null;
         await this.refreshOne(ref, p, computer).catch(() => undefined);
         const d = this.describe(p);
-        const owner = Object.values(this.store.leads).flatMap(l => l.children).find(c => c.ref === ref);
+        const owner = Object.values(this.store.leads)
+            .flatMap(l => l.children)
+            .find(c => c.ref === ref);
         return { ref, title: owner?.title ?? d.title, state: this.live.get(ref)?.state ?? 'idle', text: transcriptText(messages) };
     }
 
@@ -1132,7 +1371,15 @@ export class LeadService {
             lead: l ? this.info(l) : null,
             children: l ? l.children.map(c => this.view(c)) : [],
             ledBy: ledBy ? this.info(ledBy) : null,
-            handoffFrom: from ? this.linkOf(from.from, from.fromAgent, parseRef(from.from)?.kind === 'herdr' ? this.remoteComputerOf(from.from) : null, from.fromTitle, from.at) : null,
+            handoffFrom: from
+                ? this.linkOf(
+                      from.from,
+                      from.fromAgent,
+                      parseRef(from.from)?.kind === 'herdr' ? this.remoteComputerOf(from.from) : null,
+                      from.fromTitle,
+                      from.at
+                  )
+                : null,
             handoffTo: to.map(h => this.linkOf(h.to, h.agent, h.computer, h.title, h.at)),
         };
         // Times move every few seconds in nothing the client draws; the etag covers what it does.

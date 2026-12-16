@@ -176,6 +176,9 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	case s.titles == nil || tr == nil:
 		return "", nil, nil, "no threads service or turn runner"
 	}
+	if s.hooksHasAny(turnHookNames...) {
+		return "", nil, nil, "hooks.json turn hooks"
+	}
 	if why := idleFrameWhy(in.Frame); why != "" {
 		return "", nil, nil, "the send has " + why
 	}

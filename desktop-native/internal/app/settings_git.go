@@ -20,6 +20,9 @@ func init() {
 	if _, ok := settingsDefaults["git.poweredByAlma"]; !ok {
 		settingsDefaults["git.poweredByAlma"] = false
 	}
+	if _, ok := settingsDefaults["git.snapshotIgnoreMode"]; !ok {
+		settingsDefaults["git.snapshotIgnoreMode"] = "exclude"
+	}
 }
 
 var snGitCommit = lucideStroke(`<circle cx="12" cy="12" r="3"></circle><line x1="3" x2="9" y1="12" y2="12"></line><line x1="15" x2="21" y1="12" y2="12"></line>`, "1.6")
@@ -41,6 +44,15 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 	if val == "" {
 		val = "en"
 	}
+	ignoreMode := s.str("git.snapshotIgnoreMode")
+	if ignoreMode == "" {
+		ignoreMode = "exclude"
+	}
+	snapshotIgnoreOpts := []selOpt{
+		{"exclude", T("settings.git.snapshotIgnoreExclude", "Local exclude (.git/info/exclude)")},
+		{"gitignore", T("settings.git.snapshotIgnoreGitignore", "Repository .gitignore")},
+		{"off", T("settings.git.snapshotIgnoreOff", "Do not modify Git ignore files")},
+	}
 	sgStack(c, func() {
 		sCard(c.Key("git-commit-message"), p, func() {
 			ui.Column(c).Children(func() {
@@ -49,6 +61,17 @@ func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {
 					s.set("git.commitMessageLanguage", v)
 				}
 			})
+		})
+		sGroup(c.Key("git-snapshot-ignore"), p, "", func() {
+			a2Mark(c, p, "settings-git-snapshot-ignore", sRowOf(c.Key("snapshot-ignore-mode"), p, sRowSpec{
+				title: T("settings.git.snapshotIgnoreMode", "Snapshot directory Git ignore"),
+				desc:  T("settings.git.snapshotIgnoreModeDesc", "How Alma ignores .alma-snapshots in Git repositories when creating snapshots"),
+				control: func() {
+					if v, ok := s.rowSelect(c, p, "git-snapshot-ignore-mode", ignoreMode, snapshotIgnoreOpts); ok {
+						s.set("git.snapshotIgnoreMode", v)
+					}
+				},
+			}))
 		})
 		sGroup(c.Key("git-powered-by"), p, "", func() {
 			s.toggleRow(c, p, "settings-git-powered-by", "git.poweredByAlma",

@@ -3919,7 +3919,12 @@
             "title": "Git",
             "commitMessageLanguage": "Commit message language",
             "poweredByAlma": "Powered by Alma badge",
-            "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge"
+            "poweredByAlmaDesc": "PR descriptions, issues and docs Alma writes end with a small badge",
+            "snapshotIgnoreMode": "Snapshot directory Git ignore",
+            "snapshotIgnoreModeDesc": "How Alma ignores .alma-snapshots in Git repositories when creating snapshots",
+            "snapshotIgnoreExclude": "Local exclude (.git/info/exclude)",
+            "snapshotIgnoreGitignore": "Repository .gitignore",
+            "snapshotIgnoreOff": "Do not modify Git ignore files"
         },
         "reset": {
             "toDefault": "Reset to default",

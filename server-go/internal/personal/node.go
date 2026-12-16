@@ -12,9 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
@@ -285,7 +287,11 @@ func (h *NodeHost) UpdateNoticeMeta(ctx context.Context, messageID string, meta 
 
 func (h *NodeHost) CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
 	if h.GoCreateThread != nil {
-		if id, ok, err := h.GoCreateThread(ctx, title, model, meta); ok {
+		explicitEffort, cleanMeta := extractMetaReasoningEffort(meta)
+		if id, ok, err := h.GoCreateThread(ctx, title, model, cleanMeta); ok {
+			if err == nil && id != "" {
+				h.applyPersonalThreadEffort(ctx, id, explicitEffort, cleanMeta)
+			}
 			return id, err
 		}
 	}
@@ -295,6 +301,67 @@ func (h *NodeHost) CreateThread(ctx context.Context, title, model string, meta *
 	}
 	id, _ := v.(string)
 	return id, nil
+}
+
+// extractMetaReasoningEffort pulls top-level reasoningEffort out of CreateThread
+// metadata so GoCreateThread does not persist it inside chat_threads.metadata.
+func extractMetaReasoningEffort(meta *jsonx.Object) (string, *jsonx.Object) {
+	if meta == nil {
+		return "", nil
+	}
+	raw, ok := meta.Val("reasoningEffort").(string)
+	if !ok && meta.Val("reasoningEffort") == nil {
+		return "", meta
+	}
+	clean := jsonx.NewObject()
+	for _, k := range meta.Keys() {
+		if k != "reasoningEffort" {
+			clean.Set(k, meta.Val(k))
+		}
+	}
+	return strings.TrimSpace(raw), clean
+}
+
+// applyPersonalThreadEffort ensures a Personal Agent work thread created via
+// GoCreateThread inherits explicit -> project default -> chat.newChatReasoningEffort
+// -> parent thread effort -> "medium" (matching Node's createThread lambda).
+func (h *NodeHost) applyPersonalThreadEffort(ctx context.Context, threadID, explicitEffort string, meta *jsonx.Object) {
+	if h.DB == nil {
+		return
+	}
+	db := h.DB()
+	if db == nil {
+		return
+	}
+	var wsID, curEffort sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "workspace_id", "reasoning_effort" FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&wsID, &curEffort); err != nil {
+		return
+	}
+	parentID := ""
+	if meta != nil {
+		if pr, ok := jsonx.AsObject(meta.Val("personalRun")); ok {
+			parentID, _ = pr.Val("parentThreadId").(string)
+		}
+	}
+	desired := chanops.ResolvePersonalThreadEffort(ctx, db, explicitEffort, wsID.String, parentID)
+	if desired == "" || desired == curEffort.String {
+		return
+	}
+	up := jsonx.NewObject()
+	up.Set("reasoningEffort", desired)
+	var updated *jsonx.Object
+	err := threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
+		var uerr error
+		updated, uerr = threadshttp.UpdateThread(tx, threadID, up, true)
+		return uerr
+	})
+	if err != nil {
+		log.Printf("[Personal] thread %s: reasoning effort %s: %v", threadID, desired, err)
+		return
+	}
+	if updated != nil && (h.Call != nil || h.LocalSync != nil) {
+		h.Broadcast("thread_updated", updated)
+	}
 }
 
 func (h *NodeHost) MessageText(ctx context.Context, messageID string) string {

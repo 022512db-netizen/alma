@@ -387,10 +387,15 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, b []byte, ove
 	if err != nil {
 		return fail(w, r, err)
 	}
+	effort := strField(in, "reasoningEffort")
+	if effort == "" {
+		effort = strField(in, "effort")
+	}
 	run, err := a.Dispatch(r.Context(), DispatchInput{
 		Title:           strField(in, "title"),
 		Task:            task,
 		Model:           strField(in, "model"),
+		ReasoningEffort: effort,
 		SourceThreadID:  src,
 		SourceMessageID: strField(in, "sourceMessageId"),
 	})

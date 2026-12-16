@@ -58,7 +58,12 @@ describe('lead core', () => {
         expect(r).toContain('#2 "Tests" (Codex on mac1) finished.');
         expect(r).toContain('All green.');
         expect(r).toContain('1 other thread is still working.');
-        const c = leadContext({ ref: 'alma:l', title: 'L', goal: 'Ship it', children: [{ n: 1, title: 'A', agent: 'alma', computer: null, state: 'working', archived: false }] });
+        const c = leadContext({
+            ref: 'alma:l',
+            title: 'L',
+            goal: 'Ship it',
+            children: [{ n: 1, title: 'A', agent: 'alma', computer: null, state: 'working', archived: false }],
+        });
         expect(c).toContain('Goal: Ship it');
         expect(c).toContain('#1 A — Alma, working');
     });
@@ -74,7 +79,15 @@ type Pane = { pane_id: string; workspace_id?: string; agent: string | null; agen
 function fakeHost() {
     const threads = new Map<
         string,
-        { title: string; projectId: string | null; cwd: string | null; state: string; reply: string | null; messages: { role: string; text: string }[]; effort?: string }
+        {
+            title: string;
+            projectId: string | null;
+            cwd: string | null;
+            state: string;
+            reply: string | null;
+            messages: { role: string; text: string }[];
+            effort?: string;
+        }
     >();
     const panes: Pane[] = [];
     const sent: { threadId: string; text: string; fromThreadId?: string }[] = [];
@@ -92,7 +105,15 @@ function fakeHost() {
         },
         createThread: (title, opts) => {
             const id = `t${++nextId}`;
-            threads.set(id, { title, projectId: opts.projectId ?? null, cwd: null, state: 'idle', reply: null, messages: [], ...(opts.effort ? { effort: opts.effort } : {}) });
+            threads.set(id, {
+                title,
+                projectId: opts.projectId ?? null,
+                cwd: null,
+                state: 'idle',
+                reply: null,
+                messages: [],
+                ...(opts.effort ? { effort: opts.effort } : {}),
+            });
             return id;
         },
         sendAlma: async (threadId, text, opts) => {
@@ -223,7 +244,21 @@ describe('LeadService', () => {
         const { svc } = make();
         svc.startLead({ ref: 'alma:lead1' });
         setLeadThreadCheck(id => svc.isLeadThread(id));
-        const names = ['Bash', 'BashOutput', 'KillShell', 'Skill', 'WebSearch', 'AskUserQuestion', 'run_script', 'Task', 'Read', 'Write', 'Edit', 'ToolSearch', 'pieChart'];
+        const names = [
+            'Bash',
+            'BashOutput',
+            'KillShell',
+            'Skill',
+            'WebSearch',
+            'AskUserQuestion',
+            'run_script',
+            'Task',
+            'Read',
+            'Write',
+            'Edit',
+            'ToolSearch',
+            'pieChart',
+        ];
         const tools = Object.fromEntries(names.map(n => [n, { n }]));
         const keys = { effectiveToolKeys: names, initialActiveTools: ['Bash', 'Read', 'ToolSearch'] };
         try {
@@ -308,7 +343,14 @@ describe('LeadService', () => {
         const here = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'Fix', brief: 'fix it' });
         expect(here).toMatchObject({ agent: 'codex', kind: 'herdr', computer: null, state: 'starting' });
         expect(f.herdrStarts[0]).toMatchObject({ agent: 'codex', cwd: '/code/app', title: 'Fix' });
-        const there = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', computer: 'mac1', cwd: path.join(os.homedir(), 'code', 'gpu'), title: 'GPU', brief: 'train' });
+        const there = await svc.spawn({
+            lead: 'alma:lead1',
+            agent: 'codex',
+            computer: 'mac1',
+            cwd: path.join(os.homedir(), 'code', 'gpu'),
+            title: 'GPU',
+            brief: 'train',
+        });
         expect((f.sentRemote.at(-1) as { cwd?: string }).cwd).toBe('~/code/gpu');
         expect(there).toMatchObject({ ref: 'herdr:0123456789abcdef/w9:p1', computer: { id: '0123456789abcdef', label: 'mac1' } });
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'alma', computer: 'mac1', title: 'x', brief: 'y' })).rejects.toBeInstanceOf(LeadError);
@@ -522,7 +564,14 @@ describe('LeadService', () => {
         const other = { matcher: '*', hooks: [{ type: 'command', command: 'other-hook' }] };
         fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'x', hooks: { PreToolUse: [other], Stop: [other] } }));
         const hookDir = path.join(dir, 'hooks');
-        const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now, apiUrl: () => 'http://127.0.0.1:1', hookDir, hookHome: home });
+        const svc = new LeadService({
+            file: path.join(dir, 'leads.json'),
+            host: f.host,
+            now: () => now,
+            apiUrl: () => 'http://127.0.0.1:1',
+            hookDir,
+            hookHome: home,
+        });
 
         expect(() => svc.startLead({ ref: 'herdr:0123456789abcdef/w9:p1' })).toThrow(LeadError);
         const info = svc.startLead({ ref: 'herdr:w1:p5' });
@@ -545,7 +594,14 @@ describe('LeadService', () => {
         expect(svc.gate('w1:p6', { tool_name: 'Edit' })).toBeNull();
 
         // Again after a restart: one hook entry each, the marker kept.
-        const again = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now, apiUrl: () => 'http://127.0.0.1:2', hookDir, hookHome: home });
+        const again = new LeadService({
+            file: path.join(dir, 'leads.json'),
+            host: f.host,
+            now: () => now,
+            apiUrl: () => 'http://127.0.0.1:2',
+            hookDir,
+            hookHome: home,
+        });
         again.start();
         again.stop();
         expect(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')).hooks.PreToolUse).toHaveLength(2);
@@ -555,7 +611,12 @@ describe('LeadService', () => {
         expect(fs.readdirSync(path.join(hookDir, 'panes'))).toEqual([]);
         expect(again.gate('w1:p5', { tool_name: 'Edit' })).toBeNull();
         await again.sweep();
-        expect(f.herdrStarts.filter(b => b.pane === 'w1:p5').map(b => String(b.text)).at(-1)).toContain('Lead mode is off');
+        expect(
+            f.herdrStarts
+                .filter(b => b.pane === 'w1:p5')
+                .map(b => String(b.text))
+                .at(-1)
+        ).toContain('Lead mode is off');
 
         // The chat switching itself (alma lead start) needs no note.
         const n = f.herdrStarts.length;
@@ -567,7 +628,10 @@ describe('LeadService', () => {
     it('takes herdr chats out of lead mode when reading a version 1 store', () => {
         const f = fakeHost();
         const lead = (ref: string) => ({ ref, title: 't', goal: '', active: true, createdAt: 1, updatedAt: 1, children: [] });
-        fs.writeFileSync(path.join(dir, 'leads.json'), JSON.stringify({ version: 1, leads: { 'herdr:w1:p1': lead('herdr:w1:p1'), 'alma:lead1': lead('alma:lead1') }, handoffs: [] }));
+        fs.writeFileSync(
+            path.join(dir, 'leads.json'),
+            JSON.stringify({ version: 1, leads: { 'herdr:w1:p1': lead('herdr:w1:p1'), 'alma:lead1': lead('alma:lead1') }, handoffs: [] })
+        );
         f.threads.set('lead1', { title: 'L', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
         const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now });
         expect(svc.isLeadThread('lead1')).toBe(true);
@@ -622,7 +686,12 @@ describe('lead mode hook', () => {
             expect(seen[0]).toMatchObject({ pane: 'hc:t7', agent: 'codex' });
             server.close();
             // Alma gone: the chat is not stuck.
-        expect(spawnSync('sh', [script], { env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv, input: '{"tool_name":"Edit"}' }).status).toBe(0);
+            expect(
+                spawnSync('sh', [script], {
+                    env: { PATH: process.env.PATH!, HC_TERMINAL_ID: 't7' } as unknown as NodeJS.ProcessEnv,
+                    input: '{"tool_name":"Edit"}',
+                }).status
+            ).toBe(0);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
@@ -685,7 +754,15 @@ describe('lead mode hook', () => {
             expect(f.herdrStarts[1]).toMatchObject({ caller_workspace: 'hc:w2', new_workspace: true });
 
             // 3. Cross-computer spawn does NOT forward local caller_workspace.
-            await svc.spawn({ lead: 'herdr:hc:p10', agent: 'codex', computer: 'mac1', cwd: '/Users/me/code/alma', new_workspace: true, title: 'Remote', brief: 'work' });
+            await svc.spawn({
+                lead: 'herdr:hc:p10',
+                agent: 'codex',
+                computer: 'mac1',
+                cwd: '/Users/me/code/alma',
+                new_workspace: true,
+                title: 'Remote',
+                brief: 'work',
+            });
             expect(f.sentRemote[0]).not.toHaveProperty('caller_workspace');
             expect(f.sentRemote[0]).toMatchObject({ new_workspace: true });
 
@@ -704,6 +781,258 @@ describe('lead mode hook', () => {
                 note: 'continue',
             });
             expect(f.sentRemote[1]).not.toHaveProperty('caller_workspace');
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('skips settled historical children on fast ticks, batches active-lead safety-net polls, and wakes immediately on thread activity', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-settled-'));
+        try {
+            let now = 100_000_000;
+            const f = fakeHost();
+            const calls: { id: string; includeReply: boolean }[] = [];
+            const origAlmaStatus = f.host.almaStatus;
+            f.host.almaStatus = id => {
+                calls.push({ id, includeReply: true });
+                return origAlmaStatus(id);
+            };
+            f.host.almaStatusOpt = (id, includeReply) => {
+                calls.push({ id, includeReply });
+                const st = origAlmaStatus(id);
+                if (!st) return null;
+                return includeReply ? st : { state: st.state, reply: null, answered: false };
+            };
+
+            f.threads.set('leadActive', { title: 'Active', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            f.threads.set('leadInactive', { title: 'Inactive', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            f.threads.set('leadOld', { title: 'Old', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            for (const id of ['a1', 'a2', 'a3', 'i1', 'o1']) {
+                f.threads.set(id, { title: id, projectId: null, cwd: null, state: 'done', reply: `done ${id}`, messages: [] });
+            }
+
+            const leadsFile = path.join(dir, 'leads.json');
+            fs.writeFileSync(
+                leadsFile,
+                JSON.stringify({
+                    version: 2,
+                    leads: {
+                        'alma:leadActive': {
+                            ref: 'alma:leadActive',
+                            title: 'Active',
+                            goal: '',
+                            active: true,
+                            createdAt: 99_000_000,
+                            updatedAt: 99_900_000,
+                            children: ['a1', 'a2', 'a3'].map((id, idx) => ({
+                                ref: `alma:${id}`,
+                                agent: 'alma',
+                                computer: null,
+                                title: id,
+                                origin: 'spawn',
+                                brief: '',
+                                n: idx + 1,
+                                createdAt: 99_000_000,
+                                archived: false,
+                                lastState: 'done',
+                                reportedState: 'done',
+                            })),
+                        },
+                        'alma:leadInactive': {
+                            ref: 'alma:leadInactive',
+                            title: 'Inactive',
+                            goal: '',
+                            active: false,
+                            createdAt: 99_000_000,
+                            updatedAt: 99_900_000,
+                            children: [
+                                {
+                                    ref: 'alma:i1',
+                                    agent: 'alma',
+                                    computer: null,
+                                    title: 'i1',
+                                    origin: 'spawn',
+                                    brief: '',
+                                    n: 1,
+                                    createdAt: 99_000_000,
+                                    archived: false,
+                                    lastState: 'done',
+                                    reportedState: 'done',
+                                },
+                            ],
+                        },
+                        'alma:leadOld': {
+                            ref: 'alma:leadOld',
+                            title: 'Old',
+                            goal: '',
+                            active: true,
+                            createdAt: 1000,
+                            updatedAt: 1000,
+                            children: [
+                                {
+                                    ref: 'alma:o1',
+                                    agent: 'alma',
+                                    computer: null,
+                                    title: 'o1',
+                                    origin: 'spawn',
+                                    brief: '',
+                                    n: 1,
+                                    createdAt: 1000,
+                                    archived: false,
+                                    lastState: 'done',
+                                    reportedState: 'done',
+                                },
+                            ],
+                        },
+                    },
+                    handoffs: [],
+                })
+            );
+            const origTime = new Date(1_700_000_000_000);
+            fs.utimesSync(leadsFile, origTime, origTime);
+
+            const svc = new LeadService({ file: leadsFile, host: f.host, now: () => now, hookHome: null });
+
+            // Fast 5s ticks right after startup: ZERO almaStatus calls across all 5 settled threads.
+            for (let i = 0; i < 10; i++) {
+                now += 5_000;
+                await svc.sweep();
+            }
+            expect(calls).toEqual([]);
+            expect(fs.statSync(leadsFile).mtimeMs).toBe(origTime.getTime());
+
+            // After 5m, only the recent active lead gets safety-net reconciliation,
+            // capped at 2 per sweep and with includeReply=false.
+            now += 5 * 60_000;
+            await svc.sweep();
+            expect(calls).toHaveLength(2);
+            expect(calls.every(c => c.id.startsWith('a') && !c.includeReply)).toBe(true);
+            calls.length = 0;
+
+            // Next tick picks up the 3rd settled child of leadActive, then quiets down again.
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toHaveLength(1);
+            expect(calls[0].includeReply).toBe(false);
+            calls.length = 0;
+
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toEqual([]);
+
+            // User sends a new message directly in settled thread i1 on inactive lead ->
+            // observeThreadEvent wakes it immediately, fast-polls while running, and reports completion.
+            f.threads.get('i1')!.state = 'running';
+            f.threads.get('i1')!.reply = 'working...';
+            svc.observeThreadEvent('thread_generating', { id: 'i1', isGenerating: true });
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toEqual([{ id: 'i1', includeReply: true }]);
+            calls.length = 0;
+
+            // Still running in 'working' state -> skips reply extraction.
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toEqual([{ id: 'i1', includeReply: false }]);
+            calls.length = 0;
+
+            // Transition to done -> status probe then reply fetch, then reports to leadInactive.
+            f.threads.get('i1')!.state = 'done';
+            f.threads.get('i1')!.reply = 'fresh answer';
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toEqual([
+                { id: 'i1', includeReply: false },
+                { id: 'i1', includeReply: true },
+            ]);
+            expect(f.leadTurns).toHaveLength(1);
+            expect(f.leadTurns[0].threadId).toBe('leadInactive');
+            expect(f.leadTurns[0].text).toContain('fresh answer');
+            calls.length = 0;
+
+            // Re-settled -> 0 polls on subsequent fast ticks.
+            now += 5_000;
+            await svc.sweep();
+            expect(calls).toEqual([]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('deduplicates shared child refs within a single sweep', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lead-dedup-'));
+        try {
+            const f = fakeHost();
+            const polled: string[] = [];
+            const origAlmaStatus = f.host.almaStatus;
+            f.host.almaStatus = id => {
+                polled.push(id);
+                return origAlmaStatus(id);
+            };
+            f.threads.set('l1', { title: 'L1', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            f.threads.set('l2', { title: 'L2', projectId: null, cwd: null, state: 'idle', reply: null, messages: [] });
+            f.threads.set('shared', { title: 'Shared', projectId: null, cwd: null, state: 'running', reply: 'working', messages: [] });
+
+            const leadsFile = path.join(dir, 'leads.json');
+            fs.writeFileSync(
+                leadsFile,
+                JSON.stringify({
+                    version: 2,
+                    leads: {
+                        'alma:l1': {
+                            ref: 'alma:l1',
+                            title: 'L1',
+                            goal: '',
+                            active: true,
+                            createdAt: 1,
+                            updatedAt: 1_000_000,
+                            children: [
+                                {
+                                    ref: 'alma:shared',
+                                    agent: 'alma',
+                                    computer: null,
+                                    title: 'Shared',
+                                    origin: 'spawn',
+                                    brief: '',
+                                    n: 1,
+                                    createdAt: 1,
+                                    archived: false,
+                                    lastState: 'working',
+                                    reportedState: '',
+                                },
+                            ],
+                        },
+                        'alma:l2': {
+                            ref: 'alma:l2',
+                            title: 'L2',
+                            goal: '',
+                            active: true,
+                            createdAt: 1,
+                            updatedAt: 1_000_000,
+                            children: [
+                                {
+                                    ref: 'alma:shared',
+                                    agent: 'alma',
+                                    computer: null,
+                                    title: 'Shared',
+                                    origin: 'spawn',
+                                    brief: '',
+                                    n: 1,
+                                    createdAt: 1,
+                                    archived: false,
+                                    lastState: 'working',
+                                    reportedState: '',
+                                },
+                            ],
+                        },
+                    },
+                    handoffs: [],
+                })
+            );
+
+            const svc = new LeadService({ file: leadsFile, host: f.host, now: () => 1_000_000, hookHome: null });
+            await svc.sweep();
+            expect(polled).toEqual(['shared']);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

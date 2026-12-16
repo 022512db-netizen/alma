@@ -383,7 +383,15 @@ func (h *leadHost) SendAlma(ctx context.Context, id, text, fromThreadID, model, 
 }
 
 func (h *leadHost) AlmaStatus(ctx context.Context, id string) *lead.AlmaStatus {
-	status, v := h.s.selfCall(ctx, http.MethodGet, threadPath(id, "/run-status?reply=1"), nil)
+	return h.AlmaStatusOpt(ctx, id, true)
+}
+
+func (h *leadHost) AlmaStatusOpt(ctx context.Context, id string, includeReply bool) *lead.AlmaStatus {
+	q := "/run-status"
+	if includeReply {
+		q = "/run-status?reply=1"
+	}
+	status, v := h.s.selfCall(ctx, http.MethodGet, threadPath(id, q), nil)
 	o, ok := jsonx.AsObject(v)
 	if status != http.StatusOK || !ok {
 		return nil

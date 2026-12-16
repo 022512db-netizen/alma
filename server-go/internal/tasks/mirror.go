@@ -204,6 +204,24 @@ func (m *Mirror) Running(id string) bool {
 	return r != nil && (r.running || m.own[id])
 }
 
+// RunningListTexts returns listText for records currently marked running (either
+// by Node or owned by Go), avoiding serializing and parsing all historical tasks.
+func (m *Mirror) RunningListTexts() []string {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for _, id := range m.order {
+		r := m.recs[id]
+		if r != nil && (r.running || m.own[id]) {
+			out = append(out, r.listText)
+		}
+	}
+	return out
+}
+
 // WaitAgent is waitForAgent(id, timeout): it returns when the background
 // agent is no longer running, the timeout passes or ctx ends; at once when
 // none is running.

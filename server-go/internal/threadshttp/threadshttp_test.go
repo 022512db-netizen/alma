@@ -165,6 +165,37 @@ func TestCreate(t *testing.T) {
 	isDefer(t, reg, "POST", "/api/threads", `{"title":"\ud800"}`)
 }
 
+func TestCreateNewChatReasoningEffort(t *testing.T) {
+	db, reg, _ := setup(t)
+	exec(t, db, `INSERT INTO app_settings VALUES ('default', '{"chat":{"newChatReasoningEffort":"low"}}')`)
+
+	// Omitted reasoningEffort (e.g. `alma thread create test`) inherits chat.newChatReasoningEffort.
+	row := routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"CLI default"}`, 201)
+	if row.Val("reasoningEffort") != "low" {
+		t.Fatalf("omitted effort = %v, want low", row.Val("reasoningEffort"))
+	}
+
+	// Explicit request reasoningEffort overrides chat.newChatReasoningEffort when project has no default.
+	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"Explicit","reasoningEffort":"high"}`, 201)
+	if row.Val("reasoningEffort") != "high" {
+		t.Fatalf("explicit effort = %v, want high", row.Val("reasoningEffort"))
+	}
+
+	// Project defaultReasoningEffort wins over chat.newChatReasoningEffort.
+	exec(t, db, `INSERT INTO workspaces (id, name, project_config) VALUES ('wp', 'WP', '{"defaultReasoningEffort":"xhigh"}')`)
+	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"Project","workspaceId":"wp"}`, 201)
+	if row.Val("reasoningEffort") != "xhigh" {
+		t.Fatalf("project effort = %v, want xhigh", row.Val("reasoningEffort"))
+	}
+
+	// Invalid chat.newChatReasoningEffort falls back to column default 'medium'.
+	exec(t, db, `UPDATE app_settings SET settings_data = '{"chat":{"newChatReasoningEffort":"invalid"}}' WHERE id = 'default'`)
+	row = routetest.Obj(t, reg, "POST", "/api/threads", `{"title":"Invalid global"}`, 201)
+	if row.Val("reasoningEffort") != "medium" {
+		t.Fatalf("invalid global effort = %v, want medium", row.Val("reasoningEffort"))
+	}
+}
+
 func TestUpdate(t *testing.T) {
 	db, reg, log := setup(t)
 	thread(t, db, "t", "T", `{"keep":1,"activePath":["m1"]}`)

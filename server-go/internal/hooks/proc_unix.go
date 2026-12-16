@@ -10,6 +10,10 @@ import (
 
 // isolateHookProc puts each user hook shell in its own session so a hook
 // signalling its process group (e.g. kill 0) cannot signal alma-server.
+func hookShellCommand(command string, _ []string) *exec.Cmd {
+	return exec.Command("sh", "-c", command)
+}
+
 func isolateHookProc(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }

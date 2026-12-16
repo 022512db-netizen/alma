@@ -662,9 +662,13 @@ func New(cfg Config) *Server {
 		if s.Heartbeat != nil {
 			s.Heartbeat.Observe(frame) // G36: the end of its Go-run turn
 		}
+		if s.leads != nil {
+			s.leads.ObserveThreadEvent(frame)
+		}
 		s.personalLocalEvent(frame)   // G38a
 		s.limitResume.observe(frame)  // limitresume.go
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
+		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
 	}
 	s.Threads.OnTurnEnd = s.turnEndFanout // G7d step 3: Node idle
 	// The AskUserQuestion dispatcher: every turn's question cards, the
@@ -930,8 +934,11 @@ func New(cfg Config) *Server {
 				}
 				return s.Personal.MainThreadID(ctx), true
 			},
-			// G6b: whether a plugin may take part in a send's turn (G1's set).
+			// G6b: whether a plugin or file-based hook may take part in a send's turn (G1's set).
 			PluginGate: func(ctx context.Context, model string) bool {
+				if s.hooksHasAny(turnHookNames...) {
+					return true
+				}
 				dir, ok := pluginspath.Dir()
 				return !ok || plugins.ReadSet(ctx, s.DB(), dir).TouchesTurn(model)
 			},
@@ -983,7 +990,7 @@ func New(cfg Config) *Server {
 			return msgindex.ReferenceLinks(ctx, db, id, tid, role, text, now)
 		}}
 	if s.lazy() {
-		ths.ActivateIdle = s.pluginsIdle // G23
+		ths.ActivateIdle = s.activateIdle // G23 + hooks.json thread.activated
 		s.activator = ths
 	}
 	if gen := s.Threads.Gen(); gen != nil {
@@ -1055,6 +1062,9 @@ func New(cfg Config) *Server {
 	// enabled-plugin set as empty (G1).
 	if !plugins.SetKill() {
 		s.afterTurn.NoPlugins = func() bool {
+			if s.hooksHasAny("chat.message.didReceive") {
+				return false
+			}
 			dir, ok := pluginspath.Dir()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

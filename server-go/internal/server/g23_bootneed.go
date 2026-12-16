@@ -75,12 +75,18 @@ func (s *Server) bootNeedMore(ctx context.Context, db *sql.DB, now time.Time) st
 	if r := plainSecretsNeed(ctx, db, s.nodeGetenv("ALMA_SAFE_STORAGE_KEY")); r != "" {
 		return r
 	}
-	if home := s.nodeHome(); home == "" { // os.homedir(): USERPROFILE on Windows
+	home := s.nodeHome()
+	if home == "" { // os.homedir(): USERPROFILE on Windows
 		return "hooks.json unknown (no HOME)"
-	} else if s.appReadyInGo() {
+	}
+	hooksPath := filepath.Join(home, ".config", "alma", "hooks.json")
+	if s.appReadyInGo() {
 		// G52: Go runs hooks.json's app.ready rules (lazyBootWork).
-	} else if hooksHas(filepath.Join(home, ".config", "alma", "hooks.json"), "app.ready") {
+	} else if hooksHas(hooksPath, "app.ready") {
 		return "hooks.json app.ready"
+	}
+	if r := s.idleThreadHooksBootNeed(hooksPath); r != "" {
+		return r
 	}
 	return ""
 }

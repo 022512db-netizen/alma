@@ -4,6 +4,7 @@ package lead
 // it, the reports a lead gets when its threads stop, wait and read.
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -122,12 +123,139 @@ func lastAssistant(body any) *string {
 	return nil
 }
 
+// knownState is a child's last observed state across live memory and the
+// persisted store; "" when never observed. s.mu held.
+func (s *Service) knownState(c *childRec) string {
+	if lv := s.live[c.Ref]; lv != nil {
+		return lv.State
+	}
+	if c.LastState != "" {
+		return c.LastState
+	}
+	return c.ReportedState
+}
+
+// isChildSettled reports whether c is in a terminal stopped state that has
+// already been reported to its lead, has no pending wakeup, and is outside
+// its post-send fresh window. Settled children do not need 5s polling. s.mu held.
+func (s *Service) isChildSettled(c *childRec, now int64) bool {
+	if c.ReportedState == "" {
+		return false
+	}
+	if s.woken[c.Ref] {
+		return false
+	}
+	if at := s.freshAt[c.Ref]; at > 0 && now-at < freshMs {
+		return false
+	}
+	st := s.knownState(c)
+	if st == "" || !isStopped(st) || st == "needs_you" {
+		return false
+	}
+	return true
+}
+
+// WakeThread marks a tracked Alma child thread for immediate polling on the
+// next sweep (e.g. when a user sends a new message directly in a previously
+// settled child thread). When running is true, ReportedState is cleared so
+// the new turn's completion is reported even if it finishes before the next
+// sweep tick.
+func (s *Service) WakeThread(threadID string, running bool) {
+	if s == nil || threadID == "" {
+		return
+	}
+	ref := AlmaRef(threadID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	for _, k := range s.order {
+		l := s.leads[k]
+		for _, c := range l.Children {
+			if c.Archived || c.Ref != ref {
+				continue
+			}
+			found = true
+			if running && c.ReportedState != "" {
+				c.ReportedState = ""
+			}
+		}
+	}
+	if found {
+		s.woken[ref] = true
+	}
+}
+
+// ObserveThreadEvent inspects a thread-sync broadcast frame and wakes any
+// matching tracked Alma child thread so settled threads do not need fast
+// background polling to detect user-initiated activity.
+func (s *Service) ObserveThreadEvent(frame []byte) {
+	if s == nil || len(frame) == 0 {
+		return
+	}
+	if !bytes.Contains(frame, []byte(`"thread_generating"`)) &&
+		!bytes.Contains(frame, []byte(`"generation_`)) &&
+		!bytes.Contains(frame, []byte(`"thread_deleted"`)) {
+		return
+	}
+	v, err := jsonx.Parse(frame)
+	if err != nil {
+		return
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return
+	}
+	typ, _ := o.Val("type").(string)
+	data, ok := jsonx.AsObject(o.Val("data"))
+	if !ok {
+		return
+	}
+	switch typ {
+	case "thread_generating":
+		if id, _ := data.Val("id").(string); id != "" && data.Val("isGenerating") == true {
+			s.WakeThread(id, true)
+		}
+	case "generation_completed", "generation_error", "generation_stopped":
+		if id, _ := data.Val("threadId").(string); id != "" {
+			s.WakeThread(id, false)
+		}
+	case "thread_deleted":
+		if id, _ := data.Val("id").(string); id != "" {
+			s.WakeThread(id, false)
+		}
+	}
+}
+
 // refreshOne looks at one thread now. panes is herdr's snapshot (given
-// false: taken here).
-func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[string]*Pane, given bool) {
+// false: taken here). settledState is non-empty during slow safety-net
+// reconciliation of an already-settled child so reply extraction is skipped
+// when its stopped state has not changed.
+func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[string]*Pane, given bool, settledState string) {
+	settled := settledState != ""
 	h := s.host()
 	if p.Kind == "alma" {
-		st := h.AlmaStatus(ctx, p.ThreadID)
+		s.mu.Lock()
+		prev := s.live[ref]
+		s.mu.Unlock()
+		var st *AlmaStatus
+		if opt, ok := h.(AlmaStatusOpt); ok {
+			wantReply := !settled && (prev == nil || prev.State == "starting")
+			st = opt.AlmaStatusOpt(ctx, p.ThreadID, wantReply)
+			if st != nil && !wantReply && st.State != "running" {
+				needFull := (!settled && (prev == nil || !isStopped(prev.State) || prev.LastReply == nil)) ||
+					(settled && finishedClass(st.State) != finishedClass(settledState))
+				if needFull {
+					if full := opt.AlmaStatusOpt(ctx, p.ThreadID, true); full != nil {
+						st = full
+					}
+				}
+			}
+			if st != nil && !wantReply && st.State == "running" && prev != nil && (prev.State == "working" || prev.State == "needs_you") {
+				st.Answered = true
+			}
+		} else {
+			st = h.AlmaStatus(ctx, p.ThreadID)
+		}
 		if st == nil {
 			s.mu.Lock()
 			s.setLive(ref, "missing", nil, "")
@@ -149,6 +277,9 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 	fresh := s.now()-s.freshAt[ref] < freshMs
 	s.mu.Unlock()
 	needsReply := func(state string) bool {
+		if settled && finishedClass(state) == finishedClass(settledState) {
+			return false
+		}
 		return isStopped(state) && (prev == nil || !isStopped(prev.State) || prev.LastReply == nil)
 	}
 	// Seen at work: the ask has landed, so its next stop is real.
@@ -214,8 +345,9 @@ func (s *Service) refreshOne(ctx context.Context, ref string, p *Ref, panes map[
 	s.mu.Unlock()
 }
 
-// Sweep refreshes every listed thread's state and reports stops to their
-// leads.
+// Sweep refreshes active/unsettled threads and reports stops to their leads.
+// Settled historical threads are skipped on the fast tick (and never polled on
+// inactive/stale leads) to avoid unbounded polling overhead.
 func (s *Service) Sweep(ctx context.Context) {
 	s.mu.Lock()
 	if s.ticking {
@@ -223,16 +355,54 @@ func (s *Service) Sweep(ctx context.Context) {
 		return
 	}
 	s.ticking = true
+	nowMs := s.now()
 	type item struct {
-		l *leadRec
-		c *childRec
+		l            *leadRec
+		c            *childRec
+		p            *Ref
+		settledState string
+		lastAt       int64
 	}
-	var items []item
+	var pollItems []item
+	var localSettled []item
+	var remoteSettled []item
+	activeRefs := map[string]bool{}
+	needLocalPanes := false
 	for _, k := range s.order {
 		l := s.leads[k]
+		recentActive := l.Active && (nowMs-l.Updated < settledLeadWindowMs)
 		for _, c := range l.Children {
-			if !c.Archived {
-				items = append(items, item{l, c})
+			if c.Archived {
+				continue
+			}
+			p := ParseRef(c.Ref)
+			if p == nil {
+				continue
+			}
+			isLocalHerdr := p.Kind == "herdr" && p.ComputerID == ""
+			if isLocalHerdr {
+				needLocalPanes = true
+			}
+			if !s.isChildSettled(c, nowMs) {
+				pollItems = append(pollItems, item{l: l, c: c, p: p})
+				activeRefs[c.Ref] = true
+				continue
+			}
+			ks := s.knownState(c)
+			if isLocalHerdr {
+				localSettled = append(localSettled, item{l: l, c: c, p: p, settledState: ks})
+				continue
+			}
+			if !recentActive {
+				continue
+			}
+			last := s.lastPolled[c.Ref]
+			if last == 0 {
+				last = s.startedAt
+				s.lastPolled[c.Ref] = last
+			}
+			if nowMs-last >= settledPollMs {
+				remoteSettled = append(remoteSettled, item{l: l, c: c, p: p, settledState: ks, lastAt: last})
 			}
 		}
 	}
@@ -242,27 +412,112 @@ func (s *Service) Sweep(ctx context.Context) {
 		s.ticking = false
 		s.mu.Unlock()
 	}()
-	panes := s.snapPanes()
+
+	var panes map[string]*Pane
+	if needLocalPanes {
+		panes = s.snapPanes()
+	}
+
 	var touched []string
 	seen := map[string]bool{}
-	for _, it := range items {
-		p := ParseRef(it.c.Ref)
-		if p == nil {
-			continue
+	markTouched := func(leadRef string) {
+		if !seen[leadRef] {
+			seen[leadRef] = true
+			touched = append(touched, leadRef)
 		}
-		s.mu.Lock()
-		before := s.live[it.c.Ref]
-		s.mu.Unlock()
-		s.refreshOne(ctx, it.c.Ref, p, panes, true)
+	}
+
+	// Settled local herdr panes are checked purely in memory against the snapshot
+	// (zero disk/RPC I/O): if one woke up, promote it to full refresh; otherwise
+	// only update in-memory state when the pane's stopped state changed.
+	if len(localSettled) > 0 && panes != nil {
+		for _, it := range localSettled {
+			pane := panes[it.p.Pane]
+			if pane != nil && (pane.AgentStatus == "working" || pane.AgentStatus == "blocked") {
+				it.settledState = ""
+				pollItems = append(pollItems, it)
+				activeRefs[it.c.Ref] = true
+				continue
+			}
+			var hp *herdrPane
+			title := ""
+			if pane != nil {
+				title = pane.TurnTitle
+				hp = &herdrPane{agent: pane.Agent, status: pane.AgentStatus}
+			}
+			state := herdrState(hp, true, false)
+			s.mu.Lock()
+			before := s.live[it.c.Ref]
+			prevState := s.knownState(it.c)
+			if before == nil && state == prevState && (title == "" || title == it.c.Title || it.c.Origin == "spawn") {
+				s.mu.Unlock()
+				continue
+			}
+			s.setLive(it.c.Ref, state, nil, title)
+			now := s.live[it.c.Ref]
+			if now != nil {
+				if now.Title != "" && now.Title != it.c.Title && it.c.Origin != "spawn" {
+					it.c.Title = now.Title
+				}
+				if before == nil || before.State != now.State || !sameReply(before.LastReply, now.LastReply) {
+					markTouched(it.l.Ref)
+				}
+				it.c.LastState = now.State
+				s.judge(it.l, it.c, now.State)
+			}
+			s.mu.Unlock()
+		}
+	}
+
+	// Pick at most settledPollBatch oldest due settled alma/remote refs so
+	// safety-net reconciliation never causes a burst.
+	if len(remoteSettled) > 0 {
+		stableSort(remoteSettled, func(a, b item) bool { return a.lastAt < b.lastAt })
+		chosen := map[string]bool{}
+		for _, it := range remoteSettled {
+			if activeRefs[it.c.Ref] {
+				pollItems = append(pollItems, it)
+				continue
+			}
+			if !chosen[it.c.Ref] {
+				if len(chosen) >= settledPollBatch {
+					continue
+				}
+				chosen[it.c.Ref] = true
+			}
+			pollItems = append(pollItems, it)
+		}
+	}
+
+	// Deduplicate refreshOne by c.Ref so a thread referenced by multiple leads
+	// is polled at most once per sweep.
+	type refSnap struct {
+		before *liveRec
+	}
+	refreshed := map[string]*refSnap{}
+	for _, it := range pollItems {
+		rs, done := refreshed[it.c.Ref]
+		if !done {
+			s.mu.Lock()
+			before := s.live[it.c.Ref]
+			delete(s.woken, it.c.Ref)
+			s.mu.Unlock()
+			s.refreshOne(ctx, it.c.Ref, it.p, panes, true, it.settledState)
+			s.mu.Lock()
+			s.lastPolled[it.c.Ref] = s.now()
+			s.mu.Unlock()
+			rs = &refSnap{before: before}
+			refreshed[it.c.Ref] = rs
+		}
 		s.mu.Lock()
 		now := s.live[it.c.Ref]
 		if now != nil {
 			if now.Title != "" && now.Title != it.c.Title && it.c.Origin != "spawn" {
 				it.c.Title = now.Title
 			}
-			if (before == nil || before.State != now.State || !sameReply(before.LastReply, now.LastReply)) && !seen[it.l.Ref] {
-				seen[it.l.Ref] = true
-				touched = append(touched, it.l.Ref)
+			unchangedSettled := it.settledState != "" && rs.before == nil && now.State == it.settledState && now.LastReply == nil
+			if !unchangedSettled && (rs.before == nil || rs.before.State != now.State || !sameReply(rs.before.LastReply, now.LastReply)) {
+				markTouched(it.l.Ref)
 			}
 			it.c.LastState = now.State
 			s.judge(it.l, it.c, now.State)
@@ -395,6 +650,9 @@ func (s *Service) deliverReports(ctx context.Context) {
 		s.mu.Unlock()
 		if s.tellLead(ctx, leadRef, text) {
 			s.mu.Lock()
+			if l := s.leads[leadRef]; l != nil {
+				l.Updated = s.now()
+			}
 			s.dropPending(leadRef)
 			dirty = true
 			s.mu.Unlock()
@@ -526,7 +784,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		for _, c := range kids {
 			// Right after a spawn or a send, the first look can still see the turn before.
 			if p := ParseRef(c.Ref); p != nil {
-				s.refreshOne(ctx, c.Ref, p, nil, false)
+				s.refreshOne(ctx, c.Ref, p, nil, false, "")
 			}
 		}
 		s.mu.Lock()
@@ -559,18 +817,31 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	defer s.mu.Unlock()
 	// What wait returned is told: no report of it follows.
 	pend := s.pending[l.Ref]
+	dirty := false
+	nowMs := s.now()
 	for _, c := range kids {
 		if lv := s.live[c.Ref]; lv != nil && isStopped(lv.State) {
-			c.ReportedState = lv.State
-			if pend != nil {
+			if c.ReportedState != lv.State {
+				c.ReportedState = lv.State
+				dirty = true
+			}
+			if c.LastState != lv.State {
+				c.LastState = lv.State
+				dirty = true
+			}
+			s.lastPolled[c.Ref] = nowMs
+			if pend != nil && pend.has(c.Ref) {
 				pend.drop(c.Ref)
+				dirty = true
 			}
 		}
 	}
 	if pend != nil && len(pend.refs) == 0 {
 		s.dropPending(l.Ref)
 	}
-	s.save()
+	if dirty {
+		s.save()
+	}
 	return result(s.views(ctx, kids), false), nil
 }
 
@@ -606,7 +877,7 @@ func (s *Service) Read(ctx context.Context, q *jsonx.Object) (*jsonx.Object, err
 	if conv == nil {
 		return nil, errf(404, "no conversation for that reference")
 	}
-	s.refreshOne(ctx, ref, p, nil, false)
+	s.refreshOne(ctx, ref, p, nil, false, "")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.describe(ctx, p)

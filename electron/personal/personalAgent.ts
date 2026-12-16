@@ -1050,6 +1050,7 @@ export class PersonalAgent implements PersonalAgentApi {
         title?: string;
         task: string;
         model?: string;
+        reasoningEffort?: string;
         sourceThreadId?: string;
         busy?: boolean;
         /** The task says all it needs; no dispatch note after it. */
@@ -1100,6 +1101,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 ...(input.followUp && input.herdr ? { herdrFollowUp: true } : {}),
             },
             ...(input.projectId ? { projectId: input.projectId } : {}),
+            ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
         });
         run.threadId = threadId;
         // An explicit dispatch carries only its task. The conversation it came

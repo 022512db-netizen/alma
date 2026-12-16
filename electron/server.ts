@@ -354,7 +354,7 @@ import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, createLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
 import { listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
-import { getSnapshotService } from './snapshotService';
+import { getSnapshotService, setSnapshotIgnoreModeReader, snapshotIgnoreModeFromSettingsJson } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import {
     syncAcpSessionModel,
@@ -788,6 +788,11 @@ import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { postPersonalNotice } from './personal/notice';
+import {
+    parseNewChatReasoningEffort,
+    resolveNewThreadReasoningEffort,
+    resolvePersonalThreadReasoningEffort,
+} from './personal/reasoningEffort';
 import { ackReactions } from '../shared/lib/messageReactions';
 import { registerPersonalRoutes } from './personal/routes';
 import { todayMessageOf } from './personal/today';
@@ -9741,6 +9746,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const st = this.threadRunStatusOf(t, { includeReply: true, ignoreShells: false }) as { state: string; reply?: { text?: string } | null };
                     return { state: st.state, reply: st.reply?.text ?? null, answered: !!st.reply };
                 },
+                almaStatusOpt: (threadId, includeReply) => {
+                    const t = databaseService.getThreadById(threadId);
+                    if (!t) return null;
+                    const st = this.threadRunStatusOf(t, { includeReply, ignoreShells: false }) as { state: string; reply?: { text?: string } | null };
+                    return { state: st.state, reply: st.reply?.text ?? null, answered: !!st.reply };
+                },
                 waitsOnUser: threadId => threadWaitsOnUser(threadId),
                 almaMessages: (threadId, limit) => {
                     const t = databaseService.getThreadById(threadId);
@@ -16559,11 +16570,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             // composer reads the persisted value on entry.
             const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
             let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
-            // Otherwise the renderer's last hand-picked effort, so a new chat
-            // doesn't snap back to `medium` every time.
-            const initialEffort =
-                projectDefaults?.reasoningEffort ??
-                (['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].includes(reasoningEffort) ? reasoningEffort : undefined);
+            // Otherwise the caller's explicit/remembered effort, else Settings → Chat → New chats
+            // (`chat.newChatReasoningEffort`), else the column default `medium`.
+            const initialEffort = resolveNewThreadReasoningEffort({
+                projectEffort: projectDefaults?.reasoningEffort,
+                requestEffort: reasoningEffort,
+                globalNewChatEffort: this.getNewChatReasoningEffort(),
+            });
             // The project's Fast default rides the same write.
             const initialUpdates: { reasoningEffort?: ReasoningEffort; fastMode?: boolean } = {};
             if (initialEffort && initialEffort !== thread.reasoningEffort) initialUpdates.reasoningEffort = initialEffort as ReasoningEffort;
@@ -16604,6 +16617,14 @@ Write it in the same language as the user's message (or the agent's reply if the
         } catch (error) {
             console.error('Error creating thread:', error);
             res.status(500).json({ error: `Failed to create thread: ${error instanceof Error ? error.message : String(error)}` });
+        }
+    }
+
+    private getNewChatReasoningEffort(): ReasoningEffort | undefined {
+        try {
+            return parseNewChatReasoningEffort(databaseService.getSettings()?.settingsData);
+        } catch {
+            return undefined;
         }
     }
 
@@ -22030,6 +22051,13 @@ Write it in the same language as the user's message (or the agent's reply if the
         // `alma thread wait` reads how a thread's last turn ended (threadFanout.ts).
         if (type === 'generation_completed' || type === 'generation_error' || type === 'generation_stopped' || type === 'thread_deleted') {
             this.turnOutcomes.onThreadEvent(type, data);
+        }
+        if (leadService) {
+            try {
+                leadService.observeThreadEvent(type, data as Record<string, unknown> | null | undefined);
+            } catch (err) {
+                console.warn('[Lead] event observe failed:', err);
+            }
         }
         // The personal agent follows runs it owns (completion, cost, failure)
         // and routes new mail. Never on the critical path of the broadcast.
@@ -36188,6 +36216,7 @@ ${memoryList}`;
         logServer('Initializing database...');
         await databaseService.initialize();
         logServer('Database initialized');
+        setSnapshotIgnoreModeReader(() => snapshotIgnoreModeFromSettingsJson(databaseService.getSettings()?.settingsData));
         // Crew runs the restart cut off stop counting as active (agentCrewService.ts).
         void Promise.all([liveSubagentIds(), import('./tools/agentCrewService')])
             .then(([live, { settleCutOffCrewRuns }]) => {
@@ -44164,17 +44193,33 @@ ${result.logs}
             },
             createThread: (title, model, meta) => {
                 // A herdr follow-up's thread goes in the project its follow named (Discord: lioders).
-                const { projectId, ...metadata } = meta as Record<string, unknown> & { projectId?: unknown };
+                const { projectId, reasoningEffort, ...metadata } = meta;
                 const project = typeof projectId === 'string' && projectId ? databaseService.getWorkspaceById(projectId) : undefined;
                 // A dispatched job works where the conversation that dispatched it
                 // does, not in workspaces/default (X: @Xezn_w).
-                const run = (metadata as { personalRun?: { kind?: string; parentThreadId?: string | null } }).personalRun;
-                const parentWs =
-                    !project && run?.kind === 'dispatch' && run.parentThreadId ? databaseService.getThreadById(run.parentThreadId)?.workspaceId : null;
+                const personalRun =
+                    metadata.personalRun && typeof metadata.personalRun === 'object' ? metadata.personalRun : undefined;
+                const runKind = personalRun && 'kind' in personalRun && typeof personalRun.kind === 'string' ? personalRun.kind : undefined;
+                const parentThreadId =
+                    personalRun && 'parentThreadId' in personalRun && typeof personalRun.parentThreadId === 'string'
+                        ? personalRun.parentThreadId
+                        : undefined;
+                const parentThread = parentThreadId ? databaseService.getThreadById(parentThreadId) : undefined;
+                const parentWs = !project && runKind === 'dispatch' ? parentThread?.workspaceId : null;
                 const inherited = parentWs ? databaseService.getWorkspaceById(parentWs) : undefined;
-                const thread = databaseService.createThread(title, model, (project ?? inherited ?? databaseService.getOrCreateDefaultWorkspace()).id);
+                const workspace = project ?? inherited ?? databaseService.getOrCreateDefaultWorkspace();
+                // Inherit reasoning effort: explicit dispatch effort -> project default ->
+                // global Settings -> Chat -> New chats -> parent/main thread effort -> 'medium'.
+                const initialEffort = resolvePersonalThreadReasoningEffort({
+                    explicitEffort: reasoningEffort,
+                    projectEffort: getProjectRunDefaults(workspace.id)?.reasoningEffort,
+                    globalNewChatEffort: this.getNewChatReasoningEffort(),
+                    parentThreadEffort: parentThread?.reasoningEffort,
+                });
+                const thread = databaseService.createThread(title, model, workspace.id, undefined, undefined, initialEffort);
+                const existingMeta = thread.metadata && typeof thread.metadata === 'object' ? thread.metadata : {};
                 const updated =
-                    databaseService.updateThread(thread.id, { metadata: { ...((thread.metadata ?? {}) as Record<string, unknown>), ...metadata } }) ?? thread;
+                    databaseService.updateThread(thread.id, { metadata: { ...existingMeta, ...metadata } }) ?? thread;
                 this.broadcastThreadSync('thread_created', updated);
                 return thread.id;
             },

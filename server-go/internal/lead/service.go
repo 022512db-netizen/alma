@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -145,6 +146,13 @@ type LeadThreadCreator interface {
 	CreateLeadThread(ctx context.Context, title, projectID, model, effort, leadParentID string, preserveNoProject bool) (string, error)
 }
 
+// AlmaStatusOpt is an optional Host extension that lets Lead omit reply
+// extraction (?reply=1) when a thread is already working or already settled
+// with a cached reply.
+type AlmaStatusOpt interface {
+	AlmaStatusOpt(ctx context.Context, id string, includeReply bool) *AlmaStatus
+}
+
 // Options is LeadServiceOptions.
 type Options struct {
 	File string
@@ -169,13 +177,16 @@ type Options struct {
 }
 
 const (
-	tickDefault   = 5 * time.Second
-	coalesceMs    = 8_000
-	freshMs       = 90_000
-	waitMaxMs     = 280_000
-	handoffsMax   = 2_000
-	childrenMax   = 60
-	replyMax      = 600
+	tickDefault              = 5 * time.Second
+	coalesceMs               = 8_000
+	freshMs                  = 90_000
+	settledPollMs            = 5 * 60_000
+	settledLeadWindowMs      = 24 * 60 * 60_000
+	settledPollBatch         = 2
+	waitMaxMs                = 280_000
+	handoffsMax              = 2_000
+	childrenMax              = 60
+	replyMax                 = 600
 	computersTTL             = 60_000
 	remoteChatTTL            = 3_000
 	remoteAgentsTTL          = 60_000
@@ -306,12 +317,18 @@ type Service struct {
 	handoffs []*handoffRec
 	// pendingNotes is the lead mode notes waiting for a herdr chat to be
 	// idle (ref → text).
-	pendingNotes   orderedStrings
-	hooksInstalled bool
-	live           map[string]*liveRec
+	pendingNotes    orderedStrings
+	hooksInstalled  bool
+	markersSynced   bool
+	syncedMarkerURL string
+	syncedMarkers   map[string]string
+	live            map[string]*liveRec
 	// freshAt is when a herdr thread was last asked to start or given a
 	// message.
 	freshAt      map[string]int64
+	startedAt    int64
+	lastPolled   map[string]int64
+	woken        map[string]bool
 	pendOrder    []string
 	pending      map[string]*pendRec
 	ticking      bool
@@ -326,8 +343,18 @@ type Service struct {
 
 // New loads the store.
 func New(o Options) *Service {
-	s := &Service{o: o, leads: map[string]*leadRec{}, live: map[string]*liveRec{}, freshAt: map[string]int64{},
-		pending: map[string]*pendRec{}, remote: map[string]*remoteCache{}, remoteAgents: map[string]*remoteAgentsCache{}}
+	s := &Service{
+		o:            o,
+		leads:        map[string]*leadRec{},
+		live:         map[string]*liveRec{},
+		freshAt:      map[string]int64{},
+		lastPolled:   map[string]int64{},
+		woken:        map[string]bool{},
+		pending:      map[string]*pendRec{},
+		remote:       map[string]*remoteCache{},
+		remoteAgents: map[string]*remoteAgentsCache{},
+	}
+	s.startedAt = s.now()
 	s.load()
 	return s
 }
@@ -928,6 +955,9 @@ func (s *Service) syncHerdrLeadMode() {
 			want[p.Pane] = url
 		}
 	}
+	if s.markersSynced && s.syncedMarkerURL == url && maps.Equal(s.syncedMarkers, want) {
+		return
+	}
 	if len(want) > 0 && !s.hooksInstalled && !s.o.NoHooks {
 		home := s.o.HookHome
 		if home == "" {
@@ -941,7 +971,11 @@ func (s *Service) syncHerdrLeadMode() {
 	}
 	if err := syncPaneMarkers(s.hookDir(), want); err != nil {
 		log.Printf("[lead] lead mode markers: %v", err)
+		return
 	}
+	s.markersSynced = true
+	s.syncedMarkerURL = url
+	s.syncedMarkers = want
 }
 
 // herdrLeadModeChanged tells a herdr chat its lead mode changed; s.mu held.
@@ -1575,6 +1609,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 		}
 		s.mu.Lock()
 		working()
+		l.Updated = s.now()
 		s.save()
 		s.changed(l.Ref, c.Ref)
 		s.mu.Unlock()
@@ -1632,6 +1667,7 @@ func (s *Service) Send(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 	defer s.mu.Unlock()
 	s.freshAt[c.Ref] = s.now()
 	working()
+	l.Updated = s.now()
 	s.save()
 	s.changed(l.Ref, c.Ref)
 	out := jsonx.NewObject()
@@ -1660,7 +1696,7 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 		computer = s.computerLabel(p.ComputerID)
 	}
 	s.mu.Unlock()
-	s.refreshOne(ctx, ref, p, nil, false)
+	s.refreshOne(ctx, ref, p, nil, false, "")
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state := "idle"
@@ -1676,6 +1712,8 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 	if err != nil {
 		return nil, err
 	}
+	child.LastState = state
+	s.lastPolled[ref] = s.now()
 	s.save()
 	if leadP.Kind == "alma" && p.Kind == "alma" {
 		if linker, ok := s.host().(ChildLinker); ok {
@@ -1701,6 +1739,9 @@ func (s *Service) Archive(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		return nil, err
 	}
 	c.Archived = !b.Has("archived") || b.Val("archived") == true
+	if !c.Archived {
+		s.woken[c.Ref] = true
+	}
 	l.Updated = s.now()
 	s.save()
 	s.changed(l.Ref, c.Ref)

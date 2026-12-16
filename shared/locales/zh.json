@@ -3918,7 +3918,12 @@
             "title": "Git",
             "commitMessageLanguage": "提交信息语言",
             "poweredByAlma": "Powered by Alma 徽章",
-            "poweredByAlmaDesc": "Alma 写的 PR 描述、Issue 和文档末尾带一个小徽章"
+            "poweredByAlmaDesc": "Alma 写的 PR 描述、Issue 和文档末尾带一个小徽章",
+            "snapshotIgnoreMode": "快照目录的 Git 忽略方式",
+            "snapshotIgnoreModeDesc": "创建快照时，Alma 如何在 Git 仓库中忽略 .alma-snapshots 目录",
+            "snapshotIgnoreExclude": "本地排除（.git/info/exclude）",
+            "snapshotIgnoreGitignore": "仓库 .gitignore",
+            "snapshotIgnoreOff": "不自动修改任何忽略文件"
         },
         "reset": {
             "toDefault": "恢复默认值",

@@ -221,8 +221,18 @@ func (s *Server) lazyWire() {
 					wake(reason)
 				}
 			}
-			s.Bridge.IdleSync = th.IdleSync
+			s.Bridge.IdleSync = func(typ string, data any) {
+				if th.LocalOpen() {
+					th.IdleSync(typ, data)
+					return
+				}
+				s.idleThreadHookData(typ, data)
+			}
+		} else {
+			s.Bridge.IdleSync = s.idleThreadHookData
 		}
+	} else {
+		s.Bridge.IdleSync = s.idleThreadHookData
 	}
 	if s.Providers != nil && s.Providers.Channel != nil {
 		s.Providers.Channel.Wake = wake

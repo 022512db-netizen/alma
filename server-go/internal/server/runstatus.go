@@ -79,11 +79,19 @@ func (s *Server) runStatusIdle(w http.ResponseWriter, r *http.Request, _ []byte,
 		}
 		outcome = &o
 	}
-	reply, unanswered, ok := lastReplyOnPath(r.Context(), db, thread.activePath)
-	if !ok {
-		return toNode("reply rows")
+	includeReply := flag("reply")
+	busy := act.generating || act.sending > 0 || act.queuedSteers > 0 || act.pendingResumes > 0 ||
+		(act.backgroundShells > 0 && !ignoreShells) || act.backgroundTasks > 0 || act.goalRunning
+	var reply *jsonx.Object
+	var unanswered bool
+	if includeReply || !busy {
+		var ok bool
+		reply, unanswered, ok = lastReplyOnPath(r.Context(), db, thread.activePath)
+		if !ok {
+			return toNode("reply rows")
+		}
 	}
-	httpx.JSON(w, r, http.StatusOK, threadRunStatus(threadID, thread.title, act, outcome, reply, unanswered, flag("reply"), ignoreShells))
+	httpx.JSON(w, r, http.StatusOK, threadRunStatus(threadID, thread.title, act, outcome, reply, unanswered, includeReply, ignoreShells))
 	return nil
 }
 
@@ -169,17 +177,27 @@ func (s *Server) runStatusTasksWhy(threadID string) (int, string) {
 	if !lazyIdleOn("AGENTS") {
 		return 0, "switched off"
 	}
-	recs, why := s.subagentRecordsIdleWhy()
-	if why != "" {
-		return 0, why
+	running := s.taskMirror.RunningListTexts()
+	if len(running) == 0 {
+		return 0, ""
 	}
 	n := 0
-	for _, t := range recs {
+	for _, text := range running {
+		if loneSurrogateEsc.MatchString(text) {
+			return 0, "task list lone surrogate"
+		}
+		v, err := jsonx.Parse([]byte(text))
+		if err != nil {
+			return 0, "task list not JSON"
+		}
+		t, ok := jsonx.AsObject(v)
+		if !ok {
+			return 0, "task record not an object"
+		}
 		if p, _ := t.Val("parentThreadId").(string); p != threadID || !jsonx.Truthy(t.Val("runInBackground")) {
 			continue
 		}
-		id, _ := t.Val("id").(string)
-		if st, _ := t.Val("status").(string); (st == "created" || st == "running" || st == "resumed") && s.taskMirror.Running(id) {
+		if st, _ := t.Val("status").(string); st == "created" || st == "running" || st == "resumed" {
 			n++
 		}
 	}

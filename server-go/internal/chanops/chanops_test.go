@@ -115,3 +115,75 @@ func TestAssistantMessageSkipsSubagentRows(t *testing.T) {
 		t.Fatalf("AssistantMessage(sub1) should skip subagent row: %v %v", subID, err)
 	}
 }
+
+func TestResolvePersonalThreadEffort(t *testing.T) {
+	const effortSchema = `
+CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT, path TEXT, is_temporary INTEGER NOT NULL DEFAULT 0, project_config TEXT);
+CREATE TABLE chat_threads (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, model TEXT, tools TEXT, tools_compact_view INTEGER,
+ prompt_app_id TEXT, workspace_id TEXT, artifact_workspace_id TEXT,
+ is_generating INTEGER DEFAULT 0, is_favorited INTEGER DEFAULT 0, is_favorite_pinned INTEGER DEFAULT 0, favorite_pinned_order INTEGER,
+ sidebar_pin_slot INTEGER, is_incognito INTEGER DEFAULT 0, enable_artifacts INTEGER DEFAULT 0, parent_thread_id TEXT,
+ reasoning_effort TEXT DEFAULT 'medium', fast_mode INTEGER, skill_ids TEXT, metadata TEXT DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
+`
+	db := routetest.DB(t, effortSchema)
+	for _, q := range []string{
+		`INSERT INTO workspaces (id, name, path, is_temporary, project_config) VALUES ('ws-proj', 'Proj', '/p', 0, '{"defaultReasoningEffort":"xhigh"}')`,
+		`INSERT INTO workspaces (id, name, path, is_temporary, project_config) VALUES ('ws-plain', 'Plain', '/q', 0, NULL)`,
+		`INSERT INTO chat_threads (id, title, workspace_id, reasoning_effort, created_at, updated_at) VALUES ('main', 'Main', 'ws-plain', 'high', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+		`INSERT INTO app_settings VALUES ('default', '{"chat":{"newChatReasoningEffort":"low"}}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+
+	// 1. Explicit wins over project default, global setting, and parent thread.
+	if got := ResolvePersonalThreadEffort(ctx, db, "max", "ws-proj", "main"); got != "max" {
+		t.Fatalf("explicit = %q, want max", got)
+	}
+	// 2. Project default wins over global setting and parent thread.
+	if got := ResolvePersonalThreadEffort(ctx, db, "", "ws-proj", "main"); got != "xhigh" {
+		t.Fatalf("project = %q, want xhigh", got)
+	}
+	// 3. Global chat.newChatReasoningEffort wins over parent thread.
+	if got := ResolvePersonalThreadEffort(ctx, db, "", "ws-plain", "main"); got != "low" {
+		t.Fatalf("global = %q, want low", got)
+	}
+	// 4. Parent thread effort wins when global chat.newChatReasoningEffort is unset.
+	if _, err := db.Exec(`UPDATE app_settings SET settings_data = '{"chat":{}}' WHERE id = 'default'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolvePersonalThreadEffort(ctx, db, "", "ws-plain", "main"); got != "high" {
+		t.Fatalf("parent = %q, want high", got)
+	}
+	// 5. Fallback to medium when nothing is configured.
+	if got := ResolvePersonalThreadEffort(ctx, db, "", "ws-plain", ""); got != "medium" {
+		t.Fatalf("fallback = %q, want medium", got)
+	}
+
+	// CreateThreadWithEffortTx writes the requested effort and falls back to medium on bogus values.
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1, err := CreateThreadWithEffortTx(ctx, tx, "Low", "p:m", "ws-plain", nil, "low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := CreateThreadWithEffortTx(ctx, tx, "Bogus", "p:m", "ws-plain", nil, "bogus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var e1, e2 string
+	if err := db.QueryRow(`SELECT reasoning_effort FROM chat_threads WHERE id = ?`, id1).Scan(&e1); err != nil || e1 != "low" {
+		t.Fatalf("id1 effort = %q err = %v", e1, err)
+	}
+	if err := db.QueryRow(`SELECT reasoning_effort FROM chat_threads WHERE id = ?`, id2).Scan(&e2); err != nil || e2 != "medium" {
+		t.Fatalf("id2 effort = %q err = %v", e2, err)
+	}
+}

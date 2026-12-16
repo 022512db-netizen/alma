@@ -161,19 +161,62 @@ func CreateThread(ctx context.Context, db *sql.DB, title string, model, workspac
 	if db == nil {
 		return "", ErrNode
 	}
-	return createThreadIn(ctx, db, title, model, workspaceID, parentThreadID)
+	return createThreadIn(ctx, db, title, model, workspaceID, parentThreadID, "")
 }
 
 // CreateThreadTx is CreateThread inside tx.
 func CreateThreadTx(ctx context.Context, tx *sql.Tx, title string, model, workspaceID, parentThreadID any) (string, error) {
-	return createThreadIn(ctx, tx, title, model, workspaceID, parentThreadID)
+	return createThreadIn(ctx, tx, title, model, workspaceID, parentThreadID, "")
+}
+
+// CreateThreadWithEffortTx is CreateThreadTx with an explicit reasoning_effort
+// (falling back to 'medium' when empty or invalid).
+func CreateThreadWithEffortTx(ctx context.Context, tx *sql.Tx, title string, model, workspaceID, parentThreadID any, reasoningEffort string) (string, error) {
+	return createThreadIn(ctx, tx, title, model, workspaceID, parentThreadID, reasoningEffort)
+}
+
+// ResolvePersonalThreadEffort returns the initial reasoning_effort for a
+// Personal Agent work thread:
+//  1. explicit effort (e.g. dispatch --effort)
+//  2. project default (workspaces.project_config.defaultReasoningEffort)
+//  3. global setting (app_settings chat.newChatReasoningEffort)
+//  4. parent/main thread's reasoning_effort
+//  5. "medium"
+func ResolvePersonalThreadEffort(ctx context.Context, db *sql.DB, explicitEffort, workspaceID, parentThreadID string) string {
+	if e := strings.TrimSpace(explicitEffort); threadshttp.IsValidReasoningEffort(e) {
+		return e
+	}
+	if db == nil {
+		return "medium"
+	}
+	if workspaceID != "" {
+		if _, pEffort, err := threadshttp.ProjectRunDefaults(db, workspaceID); err == nil {
+			if e := strings.TrimSpace(pEffort); threadshttp.IsValidReasoningEffort(e) {
+				return e
+			}
+		}
+	}
+	if gEffort, err := threadshttp.NewChatReasoningEffort(db); err == nil {
+		if e := strings.TrimSpace(gEffort); threadshttp.IsValidReasoningEffort(e) {
+			return e
+		}
+	}
+	if parentThreadID != "" {
+		var pe sql.NullString
+		if err := db.QueryRowContext(ctx, `SELECT "reasoning_effort" FROM "chat_threads" WHERE "id" = ?`, parentThreadID).Scan(&pe); err == nil {
+			if e := strings.TrimSpace(pe.String); threadshttp.IsValidReasoningEffort(e) {
+				return e
+			}
+		}
+	}
+	return "medium"
 }
 
 type threadExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-func createThreadIn(ctx context.Context, db threadExecer, title string, model, workspaceID, parentThreadID any) (string, error) {
+func createThreadIn(ctx context.Context, db threadExecer, title string, model, workspaceID, parentThreadID any, reasoningEffort string) (string, error) {
 	m, ok1 := optStr(model)
 	ws, ok2 := optStr(workspaceID)
 	parent, ok3 := optStr(parentThreadID)
@@ -183,13 +226,17 @@ func createThreadIn(ctx context.Context, db threadExecer, title string, model, w
 	if title == "" {
 		title = "New Chat"
 	}
+	effort := "medium"
+	if e := strings.TrimSpace(reasoningEffort); threadshttp.IsValidReasoningEffort(e) {
+		effort = e
+	}
 	id := dbrow.NewID()
 	now := dbrow.Now()
 	// The insert as Drizzle binds it: the given values, the schema defaults
 	// (false, 'medium', {}), NULL for the rest.
 	if _, err := db.ExecContext(ctx, `INSERT INTO "chat_threads" ("id", "title", "model", "tools", "tools_compact_view", "prompt_app_id", "workspace_id", "artifact_workspace_id", "is_generating", "is_favorited", "is_favorite_pinned", "favorite_pinned_order", "sidebar_pin_slot", "is_incognito", "enable_artifacts", "parent_thread_id", "reasoning_effort", "fast_mode", "skill_ids", "metadata", "created_at", "updated_at")
-		VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, ?, 'medium', NULL, NULL, '{}', ?, ?)`,
-		id, title, m, ws, parent, now, now); err != nil {
+		VALUES (?, ?, ?, NULL, NULL, NULL, ?, NULL, 0, 0, 0, NULL, NULL, 0, 0, ?, ?, NULL, NULL, '{}', ?, ?)`,
+		id, title, m, ws, parent, effort, now, now); err != nil {
 		return "", err
 	}
 	return id, nil

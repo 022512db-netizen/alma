@@ -3872,7 +3872,12 @@
             "title": "Git",
             "commitMessageLanguage": "コミットメッセージの言語",
             "poweredByAlma": "Powered by Alma バッジ",
-            "poweredByAlmaDesc": "Alma が書く PR の説明、Issue、ドキュメントの末尾に小さなバッジを付けます"
+            "poweredByAlmaDesc": "Alma が書く PR の説明、Issue、ドキュメントの末尾に小さなバッジを付けます",
+            "snapshotIgnoreMode": "スナップショットディレクトリの Git 無視",
+            "snapshotIgnoreModeDesc": "スナップショット作成時に Git リポジトリで .alma-snapshots を無視する方法",
+            "snapshotIgnoreExclude": "ローカル除外（.git/info/exclude）",
+            "snapshotIgnoreGitignore": "リポジトリの .gitignore",
+            "snapshotIgnoreOff": "Git の無視ファイルを変更しない"
         },
         "reset": {
             "toDefault": "デフォルトに戻す",

@@ -93,6 +93,32 @@ func TestAppReadyInput(t *testing.T) {
 	}
 }
 
+func TestThreadHookInputsAndPlanEvent(t *testing.T) {
+	if got := string(ThreadCreatedInput("t1", "Hello", "openai:gpt-5")); got != `{"hook":"thread.created","input":{"threadId":"t1","title":"Hello","model":"openai:gpt-5"},"matcher":""}` {
+		t.Fatalf("with model: %s", got)
+	}
+	if got := string(ThreadCreatedInput("t1", "", nil)); got != `{"hook":"thread.created","input":{"threadId":"t1","title":""},"matcher":""}` {
+		t.Fatalf("without model: %s", got)
+	}
+	if got := string(ThreadDeletedInput("t1")); got != `{"hook":"thread.deleted","input":{"threadId":"t1"},"matcher":""}` {
+		t.Fatalf("deleted: %s", got)
+	}
+	p := writeHooks(t, `{"hooks":{"thread.created":[{"hooks":[{"command":"echo created"}]}],"thread.deleted":[{"matcher":"^$","hooks":[{"command":"echo deleted"}]}]}}`)
+	created, why := PlanEvent(p, "thread.created")
+	if why != "" || len(created) != 1 || len(created[0]) != 1 || created[0][0].Command != "echo created" {
+		t.Fatalf("thread.created plan: %+v why=%q", created, why)
+	}
+	deleted, why := PlanEvent(p, "thread.deleted")
+	if why != "" || len(deleted) != 1 || len(deleted[0]) != 1 || deleted[0][0].Command != "echo deleted" {
+		t.Fatalf("thread.deleted plan: %+v why=%q", deleted, why)
+	}
+	// An unplannable matcher on thread.created leaves it to Node.
+	pBad := writeHooks(t, `{"hooks":{"thread.created":[{"matcher":"[a-z]","hooks":[{"command":"echo x"}]}]}}`)
+	if _, why := PlanEvent(pBad, "thread.created"); why == "" {
+		t.Fatal("expected JS-only matcher on thread.created to defer to Node")
+	}
+}
+
 func TestLastDecision(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                                    "",

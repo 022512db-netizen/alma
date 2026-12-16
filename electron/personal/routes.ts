@@ -184,10 +184,12 @@ export function registerPersonalRoutes(
                     console.warn('[Personal] dispatch attachments:', err instanceof Error ? err.message : err);
                 }
             }
+            const reasoningEffort = typeof b.reasoningEffort === 'string' ? b.reasoningEffort : typeof b.effort === 'string' ? b.effort : undefined;
             const run = await need().dispatch({
                 title: typeof b.title === 'string' ? b.title : undefined,
                 task,
                 model: typeof b.model === 'string' ? b.model : undefined,
+                reasoningEffort,
                 sourceThreadId: typeof b.sourceThreadId === 'string' ? b.sourceThreadId : undefined,
                 // The turn that dispatched it, so its result quotes what the user asked.
                 sourceMessageId: typeof b.sourceMessageId === 'string' ? b.sourceMessageId : undefined,

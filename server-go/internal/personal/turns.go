@@ -767,10 +767,10 @@ func (a *Agent) tellMilestoneLocked(ctx context.Context, run *jsonx.Object, line
 
 // DispatchInput is dispatch()'s input. ReplyTo nil: worked out here.
 type DispatchInput struct {
-	Title, Task, Model, SourceThreadID, SourceMessageID string
-	Busy, FollowUp                                      bool
-	ReplyTo                                             any
-	Herdr                                               *jsonx.Object
+	Title, Task, Model, ReasoningEffort, SourceThreadID, SourceMessageID string
+	Busy, FollowUp                                                       bool
+	ReplyTo                                                              any
+	Herdr                                                                *jsonx.Object
 	// ProjectID is the Alma project the run's thread goes in; the default one when empty.
 	ProjectID string
 	// Origin, when set, is what started the run instead of the user (a
@@ -870,7 +870,7 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	pr.Set("runId", runID)
 	pr.Set("kind", "dispatch")
 	pr.Set("parentThreadId", parent)
-	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID))
+	threadID, err := host.CreateThread(ctx, title, model, obj("personalRun", pr, "projectId?", in.ProjectID, "reasoningEffort?", in.ReasoningEffort))
 	if err != nil {
 		return nil, err
 	}

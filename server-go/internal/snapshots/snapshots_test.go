@@ -99,8 +99,8 @@ func TestCreate(t *testing.T) {
 	if one.Added != 2 || one.ParentID != nil {
 		t.Fatalf("first: %+v", one)
 	}
-	if b, _ := os.ReadFile(filepath.Join(root, ".gitignore")); string(b) != "foo\n.alma-snapshots\n" {
-		t.Errorf(".gitignore %q", b)
+	if b, _ := os.ReadFile(filepath.Join(root, ".gitignore")); string(b) != "foo" {
+		t.Errorf(".gitignore %q (non-git dir must stay untouched)", b)
 	}
 	cfg, _ := os.ReadFile(filepath.Join(root, ".alma-snapshots/config.json"))
 	if want := "{\n  \"version\": 1,\n  \"ignorePatterns\": [\n    \"node_modules/**\",\n    \".git/**\",\n    \"dist/**\",\n    \"build/**\",\n    \".next/**\",\n    \"*.log\"\n  ]\n}"; string(cfg) != want {

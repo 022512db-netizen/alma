@@ -48,6 +48,14 @@ const maxTimer = 2147483647
 // commands Node's handlers would run, in the order they run. why != ""
 // when the event is Node's: Go would not read the file as Node does.
 func PlanAppReady(path string) (rules []Rule, why string) {
+	return PlanEvent(path, "app.ready")
+}
+
+// PlanEvent reads hooks.json at path for hookName (an empty-matcher-target
+// lifecycle hook such as app.ready, thread.created, or thread.deleted): the
+// rules whose commands Node's handlers would run, in the order they run.
+// why != "" when the event is Node's: Go would not read the file as Node does.
+func PlanEvent(path, hookName string) (rules []Rule, why string) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, "" // loadConfig: { hooks: {} }
@@ -88,7 +96,7 @@ func PlanAppReady(path string) (rules []Rule, why string) {
 			}
 		}
 	}
-	rs, _ := ho.Get("app.ready")
+	rs, _ := ho.Get(hookName)
 	list, _ := rs.([]any)
 	for _, r := range list {
 		ro, ok := jsonx.AsObject(r)
@@ -97,7 +105,7 @@ func PlanAppReady(path string) (rules []Rule, why string) {
 		}
 		cmds, why := ruleCommands(ro)
 		if why != "" {
-			return nil, "app.ready: " + why
+			return nil, hookName + ": " + why
 		}
 		if len(cmds) == 0 {
 			continue
@@ -105,7 +113,7 @@ func PlanAppReady(path string) (rules []Rule, why string) {
 		m, _ := ro.Get("matcher")
 		match, why := matchesEmpty(m)
 		if why != "" {
-			return nil, "app.ready: " + why
+			return nil, hookName + ": " + why
 		}
 		if match {
 			rules = append(rules, cmds)
@@ -220,22 +228,49 @@ func plainMatcher(s string) bool {
 	return true
 }
 
+// EventInput is the stdin of an empty-matcher-target hook command:
+// JSON.stringify({ hook, input, matcher: "" }).
+func EventInput(hookName string, input *jsonx.Object) []byte {
+	o := jsonx.NewRecord(3)
+	o.Set("hook", hookName)
+	o.Set("input", input)
+	o.Set("matcher", "")
+	return jsonx.Marshal(o)
+}
+
 // AppReadyInput is the stdin of an app.ready command:
 // JSON.stringify({ hook, input: { version }, matcher: "" }).
 func AppReadyInput(version string) []byte {
 	in := jsonx.NewRecord(1)
 	in.Set("version", version)
-	o := jsonx.NewRecord(3)
-	o.Set("hook", "app.ready")
-	o.Set("input", in)
-	o.Set("matcher", "")
-	return jsonx.Marshal(o)
+	return EventInput("app.ready", in)
 }
 
-// RunAppReady runs the rules one after another, as trigger awaits each
+// ThreadCreatedInput is the stdin of a thread.created command:
+// JSON.stringify({ hook: "thread.created", input: { threadId, title, model }, matcher: "" }).
+// Matches electron/server.ts: { threadId: data.id, title: data.title ?? '', model: data.model ?? undefined }.
+func ThreadCreatedInput(threadID, title string, model any) []byte {
+	in := jsonx.NewRecord(3)
+	in.Set("threadId", threadID)
+	in.Set("title", title)
+	if model != nil {
+		in.Set("model", model)
+	}
+	return EventInput("thread.created", in)
+}
+
+// ThreadDeletedInput is the stdin of a thread.deleted command:
+// JSON.stringify({ hook: "thread.deleted", input: { threadId }, matcher: "" }).
+func ThreadDeletedInput(threadID string) []byte {
+	in := jsonx.NewRecord(1)
+	in.Set("threadId", threadID)
+	return EventInput("thread.deleted", in)
+}
+
+// RunRules runs the rules one after another, as trigger awaits each
 // handler: a rule's commands in order, until one exits 2 or says block.
 // env is Node's process.env.
-func RunAppReady(ctx context.Context, rules []Rule, stdin []byte, env []string, logf func(string, ...any)) {
+func RunRules(ctx context.Context, rules []Rule, stdin []byte, env []string, logf func(string, ...any)) {
 	for _, r := range rules {
 		for _, c := range r {
 			res := execCommand(ctx, c, stdin, env, logf)
@@ -244,6 +279,11 @@ func RunAppReady(ctx context.Context, rules []Rule, stdin []byte, env []string, 
 			}
 		}
 	}
+}
+
+// RunAppReady runs app.ready rules one after another.
+func RunAppReady(ctx context.Context, rules []Rule, stdin []byte, env []string, logf func(string, ...any)) {
+	RunRules(ctx, rules, stdin, env, logf)
 }
 
 type result struct {
@@ -280,7 +320,7 @@ func (c *capBuf) String() string {
 // timeout and SIGKILL 500 ms later, the exit code (1 for a signal) and the
 // decision of stdout's last JSON line.
 func execCommand(ctx context.Context, c Command, stdin []byte, env []string, logf func(string, ...any)) result {
-	cmd := exec.Command("sh", "-c", c.Command)
+	cmd := hookShellCommand(c.Command, env)
 	isolateHookProc(cmd)
 	cmd.Env = append(append([]string{}, env...), "ALMA_HOOK=true")
 	var stdout, stderr capBuf

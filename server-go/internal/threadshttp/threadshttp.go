@@ -1089,6 +1089,9 @@ func (s *Service) sidebarPin(w http.ResponseWriter, r *http.Request, body []byte
 
 var efforts = map[string]bool{"off": true, "low": true, "medium": true, "high": true, "xhigh": true, "max": true, "ultra": true, "persistent": true}
 
+// IsValidReasoningEffort reports whether s is a supported reasoning effort level.
+func IsValidReasoningEffort(s string) bool { return efforts[s] }
+
 // projectRunDefaults is getProjectRunDefaults(workspaceId): model and
 // reasoningEffort from the project's config (nil/"" when unset).
 func projectRunDefaults(tx dbtx, wsID string) (model, effort string, err error) {
@@ -1197,6 +1200,43 @@ func defaultWorkspace(tx dbtx) (string, error) {
 	return sid, nil
 }
 
+// newChatReasoningEffort is settings.chat.newChatReasoningEffort when it names
+// a valid reasoning effort level.
+func newChatReasoningEffort(tx dbtx) (string, error) {
+	var raw string
+	err := tx.QueryRow(`SELECT "settings_data" FROM "app_settings" WHERE "id" = 'default'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if raw == "" {
+		return "", nil
+	}
+	v, perr := jsonx.Parse([]byte(raw))
+	if perr != nil {
+		return "", errDefer // Node ignores a parse error; Go's decoder may disagree on which
+	}
+	settings, _ := jsonx.AsObject(v)
+	if settings == nil {
+		return "", nil
+	}
+	chat, _ := jsonx.AsObject(settings.Val("chat"))
+	if chat == nil {
+		return "", nil
+	}
+	s, ok := chat.Val("newChatReasoningEffort").(string)
+	if !ok {
+		return "", nil
+	}
+	s = strings.TrimSpace(s)
+	if !efforts[s] {
+		return "", nil
+	}
+	return s, nil
+}
+
 func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	in, ok := jsonBody(r, body, over)
 	if !ok {
@@ -1293,6 +1333,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		initial := pEffort
 		if initial == "" && efforts[effortIn] {
 			initial = effortIn
+		}
+		if initial == "" {
+			if initial, err = newChatReasoningEffort(tx); err != nil {
+				return err
+			}
 		}
 		if (initial != "" && initial != "medium") || pFast {
 			// The project's Fast default rides the same write.
@@ -1640,4 +1685,10 @@ func IsCronThread(t *jsonx.Object) (bool, error) { return isCronThread(t) }
 // read it as Node does (Node's read is the one that counts).
 func ProjectRunDefaults(db *sql.DB, wsID string) (model, effort string, err error) {
 	return projectRunDefaults(db, wsID)
+}
+
+// NewChatReasoningEffort returns settings.chat.newChatReasoningEffort when set
+// to a valid reasoning effort level.
+func NewChatReasoningEffort(db *sql.DB) (string, error) {
+	return newChatReasoningEffort(db)
 }

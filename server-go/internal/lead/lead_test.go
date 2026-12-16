@@ -1211,3 +1211,200 @@ func TestSpawnAndHandoffForwardCallerWorkspaceAndNewWorkspace(t *testing.T) {
 		t.Fatalf("must not forward local caller_workspace on cross-computer handoff: %s", jsonx.MarshalString(r1))
 	}
 }
+
+type statusCall struct {
+	id           string
+	includeReply bool
+}
+
+type countingFake struct {
+	*fake
+	mu    sync.Mutex
+	calls []statusCall
+}
+
+func (c *countingFake) AlmaStatus(ctx context.Context, id string) *AlmaStatus {
+	c.mu.Lock()
+	c.calls = append(c.calls, statusCall{id: id, includeReply: true})
+	c.mu.Unlock()
+	return c.fake.AlmaStatus(ctx, id)
+}
+
+func (c *countingFake) AlmaStatusOpt(ctx context.Context, id string, includeReply bool) *AlmaStatus {
+	c.mu.Lock()
+	c.calls = append(c.calls, statusCall{id: id, includeReply: includeReply})
+	c.mu.Unlock()
+	st := c.fake.AlmaStatus(ctx, id)
+	if st == nil {
+		return nil
+	}
+	if !includeReply {
+		return &AlmaStatus{State: st.State}
+	}
+	return st
+}
+
+func (c *countingFake) takeCalls() []statusCall {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := append([]statusCall(nil), c.calls...)
+	c.calls = nil
+	return out
+}
+
+func TestSweepSkipsSettledHistoricalChildrenAndWakesOnActivity(t *testing.T) {
+	dir := t.TempDir()
+	now := &atomic.Int64{}
+	now.Store(100_000_000)
+	cf := &countingFake{fake: newFake()}
+	cf.threads["leadActive"] = &fakeThread{title: "Active", state: "idle"}
+	cf.threads["leadInactive"] = &fakeThread{title: "Inactive", state: "idle"}
+	cf.threads["leadOld"] = &fakeThread{title: "Old", state: "idle"}
+	for _, id := range []string{"a1", "a2", "a3", "i1", "o1"} {
+		cf.threads[id] = &fakeThread{title: id, state: "done", reply: strp("done " + id)}
+	}
+
+	// Pre-populate leads.json with settled historical threads across:
+	// - a recent active lead (3 settled children: a1, a2, a3)
+	// - an inactive lead (1 settled child: i1)
+	// - a stale active lead updated > 24h ago (1 settled child: o1)
+	store := fmt.Sprintf(`{
+ "version": 2,
+ "leads": {
+  "alma:leadActive": {"ref":"alma:leadActive","title":"Active","goal":"","active":true,"createdAt":99000000,"updatedAt":99900000,"children":[
+   {"ref":"alma:a1","agent":"alma","computer":null,"title":"a1","origin":"spawn","brief":"","n":1,"createdAt":99000000,"archived":false,"lastState":"done","reportedState":"done"},
+   {"ref":"alma:a2","agent":"alma","computer":null,"title":"a2","origin":"spawn","brief":"","n":2,"createdAt":99000000,"archived":false,"lastState":"done","reportedState":"done"},
+   {"ref":"alma:a3","agent":"alma","computer":null,"title":"a3","origin":"spawn","brief":"","n":3,"createdAt":99000000,"archived":false,"lastState":"done","reportedState":"done"}
+  ]},
+  "alma:leadInactive": {"ref":"alma:leadInactive","title":"Inactive","goal":"","active":false,"createdAt":99000000,"updatedAt":99900000,"children":[
+   {"ref":"alma:i1","agent":"alma","computer":null,"title":"i1","origin":"spawn","brief":"","n":1,"createdAt":99000000,"archived":false,"lastState":"done","reportedState":"done"}
+  ]},
+  "alma:leadOld": {"ref":"alma:leadOld","title":"Old","goal":"","active":true,"createdAt":1000,"updatedAt":1000,"children":[
+   {"ref":"alma:o1","agent":"alma","computer":null,"title":"o1","origin":"spawn","brief":"","n":1,"createdAt":1000,"archived":false,"lastState":"done","reportedState":"done"}
+  ]}
+ },
+ "handoffs": []
+}`)
+	leadsFile := filepath.Join(dir, "leads.json")
+	if err := os.WriteFile(leadsFile, []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	origModTime := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(leadsFile, origModTime, origModTime); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(Options{File: leadsFile, Host: cf, Now: now.Load, Tick: time.Hour, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	ctx := context.Background()
+
+	// Fast 5s ticks right after startup: ZERO AlmaStatus calls across all 5 settled threads.
+	for range 10 {
+		now.Add(5_000)
+		svc.Sweep(ctx)
+	}
+	if calls := cf.takeCalls(); len(calls) != 0 {
+		t.Fatalf("settled children polled on fast ticks: %+v", calls)
+	}
+	if st, err := os.Stat(leadsFile); err != nil || !st.ModTime().Equal(origModTime) {
+		t.Fatalf("idle sweeps rewrote leads.json: err=%v mod=%v want=%v", err, st.ModTime(), origModTime)
+	}
+
+	// After settledPollMs (5m), only the recent active lead gets safety-net reconciliation,
+	// capped at settledPollBatch (2) per sweep and with includeReply=false.
+	now.Add(settledPollMs)
+	svc.Sweep(ctx)
+	calls := cf.takeCalls()
+	if len(calls) != settledPollBatch {
+		t.Fatalf("expected %d safety-net polls, got %+v", settledPollBatch, calls)
+	}
+	for _, c := range calls {
+		if c.id == "i1" || c.id == "o1" {
+			t.Fatalf("inactive or stale lead child %q should never be safety-net polled", c.id)
+		}
+		if c.includeReply {
+			t.Fatalf("unchanged settled poll for %q unexpectedly requested reply=1", c.id)
+		}
+	}
+
+	// Next fast tick picks up the remaining 3rd settled child of the recent active lead, then quiets down again.
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	calls = cf.takeCalls()
+	if len(calls) != 1 || calls[0].includeReply {
+		t.Fatalf("expected 1 remaining settled poll without reply, got %+v", calls)
+	}
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	if calls := cf.takeCalls(); len(calls) != 0 {
+		t.Fatalf("expected 0 polls after settled batch caught up, got %+v", calls)
+	}
+
+	// User sends a new message directly in settled thread i1 on inactive lead ->
+	// ObserveThreadEvent wakes it immediately, fast-polls while running, and reports completion.
+	cf.setThread("i1", "running", strp("working..."))
+	svc.ObserveThreadEvent([]byte(`{"type":"thread_generating","data":{"id":"i1","isGenerating":true}}`))
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	calls = cf.takeCalls()
+	if len(calls) != 1 || calls[0].id != "i1" {
+		t.Fatalf("expected immediate wake poll for i1, got %+v", calls)
+	}
+	// Still running in "working" state -> subsequent poll skips reply extraction (includeReply=false).
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	calls = cf.takeCalls()
+	if len(calls) != 1 || calls[0].id != "i1" || calls[0].includeReply {
+		t.Fatalf("expected lightweight poll while working, got %+v", calls)
+	}
+	// Transition to done -> fetches reply=1 and reports to leadInactive.
+	cf.setThread("i1", "done", strp("fresh answer"))
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	calls = cf.takeCalls()
+	if len(calls) != 2 || calls[0] != (statusCall{id: "i1", includeReply: false}) || calls[1] != (statusCall{id: "i1", includeReply: true}) {
+		t.Fatalf("expected status probe then reply fetch on stop transition, got %+v", calls)
+	}
+	if ts := cf.turns(); len(ts) != 1 || ts[0].threadID != "leadInactive" || !strings.Contains(ts[0].text, "fresh answer") {
+		t.Fatalf("unexpected lead report after wake: %+v", ts)
+	}
+	// Settled again -> next fast ticks do 0 polls.
+	now.Add(5_000)
+	svc.Sweep(ctx)
+	if calls := cf.takeCalls(); len(calls) != 0 {
+		t.Fatalf("re-settled child i1 still polled: %+v", calls)
+	}
+}
+
+func TestSweepDeduplicatesSharedChildRef(t *testing.T) {
+	dir := t.TempDir()
+	now := &atomic.Int64{}
+	now.Store(1_000_000)
+	cf := &countingFake{fake: newFake()}
+	cf.threads["l1"] = &fakeThread{title: "L1", state: "idle"}
+	cf.threads["l2"] = &fakeThread{title: "L2", state: "idle"}
+	cf.threads["shared"] = &fakeThread{title: "Shared", state: "running", reply: strp("working")}
+
+	store := `{
+ "version": 2,
+ "leads": {
+  "alma:l1": {"ref":"alma:l1","title":"L1","goal":"","active":true,"createdAt":1,"updatedAt":1000000,"children":[
+   {"ref":"alma:shared","agent":"alma","computer":null,"title":"Shared","origin":"spawn","brief":"","n":1,"createdAt":1,"archived":false,"lastState":"working","reportedState":""}
+  ]},
+  "alma:l2": {"ref":"alma:l2","title":"L2","goal":"","active":true,"createdAt":1,"updatedAt":1000000,"children":[
+   {"ref":"alma:shared","agent":"alma","computer":null,"title":"Shared","origin":"spawn","brief":"","n":1,"createdAt":1,"archived":false,"lastState":"working","reportedState":""}
+  ]}
+ },
+ "handoffs": []
+}`
+	leadsFile := filepath.Join(dir, "leads.json")
+	if err := os.WriteFile(leadsFile, []byte(store), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := New(Options{File: leadsFile, Host: cf, Now: now.Load, Tick: time.Hour, NoHooks: true, Sleep: noSleep})
+	defer svc.Stop()
+	svc.Sweep(context.Background())
+	if calls := cf.takeCalls(); len(calls) != 1 || calls[0].id != "shared" {
+		t.Fatalf("expected 1 deduplicated poll for shared ref, got %+v", calls)
+	}
+}

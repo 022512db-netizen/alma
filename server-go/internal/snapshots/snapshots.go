@@ -215,32 +215,6 @@ func (s *Service) initialize() error {
 	return nil
 }
 
-func (s *Service) ensureGitignore() {
-	p := filepath.Join(s.root, ".gitignore")
-	const entry = ".alma-snapshots"
-	content := ""
-	if b, err := os.ReadFile(p); err == nil {
-		content = jsonx.DecodeUTF8(b)
-	}
-	for _, line := range strings.Split(content, "\n") {
-		if t := jsonx.TrimJS(line); t == entry || t == entry+"/" {
-			return
-		}
-	}
-	var next string
-	switch {
-	case content == "":
-		next = entry + "\n"
-	case strings.HasSuffix(content, "\n"):
-		next = content + entry + "\n"
-	default:
-		next = content + "\n" + entry + "\n"
-	}
-	if err := os.WriteFile(p, []byte(next), 0o644); err != nil {
-		log.Printf("Failed to update .gitignore: %v", err)
-	}
-}
-
 func (s *Service) createOnce(message string) (*Snapshot, error) {
 	if !s.tooLargeAt.IsZero() && time.Since(s.tooLargeAt) < tooLargeRetry {
 		return nil, &TooLargeError{s.root}

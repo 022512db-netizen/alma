@@ -406,6 +406,9 @@ func (s *Server) nodeGetenv(k string) string {
 // DEFAULT_WORKSPACE_ROOT.
 func (s *Server) turnNativeInputs(ctx context.Context, db *sql.DB, threadID, modelID string, h *jsonx.Object) (*turnprep.NativeInputs, string) {
 	in := &turnprep.NativeInputs{Getenv: s.nodeGetenv, GOOS: runtime.GOOS, Allowed: true, Engine: "google"}
+	if s.hooksHasAny(toolHookNames...) {
+		return nil, "hooks.json tool hooks"
+	}
 	if dir, ok := pluginspath.Dir(); !ok || plugins.ReadSet(ctx, db, dir).TouchesTurn(modelID) {
 		return nil, "plugins may take part"
 	}
