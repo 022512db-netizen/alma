@@ -2008,16 +2008,39 @@ func (r *Renderer) unchangedSinceTrim(s *scene.Scene, scale float64) bool {
 // heapWatch starts watchHeap with the first renderer.
 var heapWatch sync.Once
 
-// watchHeap gives Go's free heap back every 30 s it holds more than
-// 32 MB of it, for a window that never idles long enough to trim, as one
-// showing a spinner: after a burst of work, as loading a long thread, the
-// collector would otherwise keep what it freed for as long as the
-// process lives.
+// shouldReleaseHeap reports whether Go's heap holds enough free spans or
+// uncollected garbage slack to merit a collection and OS memory release.
+func shouldReleaseHeap(freeBytes, objectsBytes, liveBytes uint64) bool {
+	if freeBytes > 32<<20 {
+		return true
+	}
+	return objectsBytes > 96<<20 && objectsBytes > liveBytes+64<<20
+}
+
+// watchHeap gives Go's free heap and uncollected heap slack back every 30 s,
+// for a window that never idles long enough to trim, as one showing a
+// spinner: after a burst of work, as loading a long thread, the collector
+// would otherwise keep what it freed (or wait for GOGC to double the heap)
+// for as long as the process lives.
 func watchHeap() {
-	sample := []metrics.Sample{{Name: "/memory/classes/heap/free:bytes"}}
+	sample := []metrics.Sample{
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/gc/heap/live:bytes"},
+	}
 	for range time.Tick(30 * time.Second) {
 		metrics.Read(sample)
-		if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > 32<<20 {
+		var free, objs, live uint64
+		if sample[0].Value.Kind() == metrics.KindUint64 {
+			free = sample[0].Value.Uint64()
+		}
+		if sample[1].Value.Kind() == metrics.KindUint64 {
+			objs = sample[1].Value.Uint64()
+		}
+		if sample[2].Value.Kind() == metrics.KindUint64 {
+			live = sample[2].Value.Uint64()
+		}
+		if shouldReleaseHeap(free, objs, live) {
 			releaseHeap()
 		}
 	}

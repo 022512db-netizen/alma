@@ -589,6 +589,9 @@ func (z *apZip) open(name string) {
 		b, err := read()
 		if err == nil {
 			z.selImg, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(z.selImg)
+			}
 		}
 		if err != nil {
 			z.selErr = err.Error()
@@ -841,6 +844,7 @@ func (a *App) apPptLoad(ctx context.Context, cl *api.Client, ws string, pv *apPr
 		if err != nil {
 			continue
 		}
+		releaseBitmapPixels(img)
 		done(func(pp *apPpt) {
 			if i < len(pp.slides) {
 				pp.slides[i] = img

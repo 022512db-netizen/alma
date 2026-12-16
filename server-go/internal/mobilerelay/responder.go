@@ -561,7 +561,7 @@ func (r *Responder) openSocket(id, path string) {
 		r.mu.Unlock()
 		return
 	}
-	if old := r.localSockets[id]; old != nil && handoff {
+	if old := r.localSockets[id]; old != nil {
 		old.close()
 	}
 	s := newLocalSocket()
@@ -591,6 +591,7 @@ func (r *Responder) openSocket(id, path string) {
 		if err != nil {
 			delete(r.localSockets, id)
 			r.mu.Unlock()
+			s.end()
 			if handoff {
 				r.send(frameOf("t", "werr", "id", id, "message", dialError(resp, err)))
 			} else {
@@ -628,6 +629,8 @@ func (r *Responder) openSocket(id, path string) {
 				if mine {
 					r.send(frameOf("t", "wclose", "id", id, "code", float64(code), "reason", reason))
 				}
+				s.out.close()
+				_ = ws.CloseNow()
 				s.end()
 				return
 			}

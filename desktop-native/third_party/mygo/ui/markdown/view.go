@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -180,7 +179,7 @@ type Options struct {
 	// view one of its own.
 	ShareSelection bool
 
-	images sync.Map // url → *imageEntry
+	images imageCache // url → *imageEntry (bounded LRU; alma patch)
 }
 
 // InlineObject is math within text, as Options.InlineMath makes it: a

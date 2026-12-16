@@ -135,4 +135,6 @@ func osSignal(pid int, _ Signal) error {
 	return p.Kill()
 }
 
+func osOwnPgid() int { return 0 }
+
 func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }

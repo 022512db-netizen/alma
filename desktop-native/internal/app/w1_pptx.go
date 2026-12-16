@@ -222,6 +222,8 @@ func w1ParsePpt(ctx context.Context, b []byte, started time.Time) ([]w1PptSlide,
 		img, err := ui.DecodeImage(data)
 		if err != nil {
 			img = nil // EMF/WMF and the like: nothing to draw
+		} else {
+			releaseBitmapPixels(img)
 		}
 		media[name] = img
 		return img, nil

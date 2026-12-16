@@ -46,16 +46,76 @@ type tgsHerdrBatch struct {
 	groups    []tgsHerdrGroupPayload
 }
 
+const (
+	tgsMaxCache = 2048
+	tgsMaxAsked = 4096
+)
+
 type tgsState struct {
 	mu         sync.Mutex
 	cache      map[string]api.ToolGroupSummaryText
+	cacheKeys  []string
 	asked      map[string]bool
+	askedKeys  []string
 	almaOff    bool
 	herdrOff   map[string]bool
 	almaQ      map[string][]api.ToolGroupSummarySegment
 	almaTimer  *time.Timer
 	herdrQ     map[string]*tgsHerdrBatch
 	herdrTimer *time.Timer
+}
+
+func (st *tgsState) putLocked(key string, text api.ToolGroupSummaryText) bool {
+	if st.cache == nil {
+		st.cache = map[string]api.ToolGroupSummaryText{}
+	}
+	prev, had := st.cache[key]
+	if had && prev == text {
+		return false
+	}
+	if !had {
+		st.cacheKeys = append(st.cacheKeys, key)
+	}
+	st.cache[key] = text
+	for (len(st.cache) > tgsMaxCache || len(st.cacheKeys) > tgsMaxCache) && len(st.cacheKeys) > 0 {
+		old := st.cacheKeys[0]
+		st.cacheKeys[0] = ""
+		st.cacheKeys = st.cacheKeys[1:]
+		if old != key {
+			delete(st.cache, old)
+			delete(st.asked, old)
+		}
+	}
+	if len(st.cacheKeys) == 0 {
+		st.cacheKeys = nil
+	} else if cap(st.cacheKeys) > tgsMaxCache*2 && len(st.cacheKeys) <= tgsMaxCache {
+		st.cacheKeys = append([]string(nil), st.cacheKeys...)
+	}
+	return true
+}
+
+func (st *tgsState) markAskedLocked(key string) {
+	if st.asked == nil {
+		st.asked = map[string]bool{}
+	}
+	if st.asked[key] {
+		return
+	}
+	st.asked[key] = true
+	st.askedKeys = append(st.askedKeys, key)
+	for (len(st.asked) > tgsMaxAsked || len(st.askedKeys) > tgsMaxAsked) && len(st.askedKeys) > 0 {
+		old := st.askedKeys[0]
+		st.askedKeys[0] = ""
+		st.askedKeys = st.askedKeys[1:]
+		if old != key {
+			delete(st.asked, old)
+		}
+	}
+	if len(st.askedKeys) == 0 {
+		st.askedKeys = nil
+	} else if cap(st.askedKeys) > tgsMaxAsked*2 && len(st.askedKeys) <= tgsMaxAsked {
+		st.askedKeys = append([]string(nil), st.askedKeys...)
+	}
 }
 
 var tgsStates sync.Map // *App -> *tgsState
@@ -197,10 +257,9 @@ func (a *App) tgsPut(key string, text api.ToolGroupSummaryText) {
 	}
 	st := a.tgs()
 	st.mu.Lock()
-	prev, had := st.cache[key]
-	st.cache[key] = text
+	changed := st.putLocked(key, text)
 	st.mu.Unlock()
-	if !had || prev != text {
+	if changed {
 		a.update(func() {})
 	}
 }
@@ -260,7 +319,7 @@ func (a *App) tgsAlmaFor(m *api.Message, g *msgGroup, settled bool) string {
 		st.mu.Unlock()
 		return ""
 	}
-	st.asked[key] = true
+	st.markAskedLocked(key)
 	idsCopy := append([]string(nil), ids...)
 	st.almaQ[m.ThreadID] = append(st.almaQ[m.ThreadID], api.ToolGroupSummarySegment{
 		SegmentKey:  key,
@@ -308,8 +367,7 @@ func (a *App) tgsFlushAlma() {
 			changed := false
 			st.mu.Lock()
 			for k, v := range resp.Summaries {
-				if prev, had := st.cache[k]; !had || prev != v {
-					st.cache[k] = v
+				if st.putLocked(k, v) {
 					changed = true
 				}
 			}
@@ -373,7 +431,7 @@ func (a *App) tgsHerdrFor(sel *hdcSel, items []herdr.ChatItem, settled bool) str
 		st.mu.Unlock()
 		return ""
 	}
-	st.asked[key] = true
+	st.markAskedLocked(key)
 	var tools []tgsHerdrToolPayload
 	var thinking []string
 	for i := range items {
@@ -475,8 +533,7 @@ func (a *App) tgsRunHerdrBatch(b *tgsHerdrBatch, generate bool, pollAttempt int)
 		for k, v := range rawSums {
 			if vm, ok := v.(map[string]any); ok {
 				if parsed, ok := tgsParseMap(vm); ok {
-					if prev, had := st.cache[k]; !had || prev != parsed {
-						st.cache[k] = parsed
+					if st.putLocked(k, parsed) {
 						changed = true
 					}
 				}

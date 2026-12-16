@@ -2050,11 +2050,18 @@ func (l *mLayout) array(n *mNode, st int) *mBox {
 
 // mathRender is laid out math, or its failure.
 type mathRender struct {
-	box *mBox
-	ok  bool
+	box  *mBox
+	ok   bool
+	used uint64
 }
 
-var mathCache sync.Map // mathKey → *mathRender
+const mathCacheMax = 512
+
+var (
+	mathCacheMu  sync.Mutex
+	mathCache    = map[mathKey]*mathRender{}
+	mathCacheSeq uint64
+)
 
 type mathKey struct {
 	tex     string
@@ -2063,13 +2070,17 @@ type mathKey struct {
 }
 
 // mathLayout lays out tex at text size size (display style when
-// display), keeping it.
+// display), keeping it in a bounded LRU cache.
 func mathLayout(tex string, size float32, display bool) (*mBox, bool) {
 	k := mathKey{tex, size, display}
-	if v, ok := mathCache.Load(k); ok {
-		r := v.(*mathRender)
+	mathCacheMu.Lock()
+	if r := mathCache[k]; r != nil {
+		mathCacheSeq++
+		r.used = mathCacheSeq
+		mathCacheMu.Unlock()
 		return r.box, r.ok
 	}
+	mathCacheMu.Unlock()
 	mathRegisterFonts()
 	r := &mathRender{}
 	if n, ok := mathParse(strings.TrimSpace(tex)); ok {
@@ -2080,7 +2091,24 @@ func mathLayout(tex string, size float32, display bool) (*mBox, bool) {
 		}
 		r.box, r.ok = l.node(n, st), true
 	}
-	mathCache.Store(k, r)
+	mathCacheMu.Lock()
+	mathCacheSeq++
+	r.used = mathCacheSeq
+	if _, exists := mathCache[k]; !exists {
+		for len(mathCache) >= mathCacheMax {
+			var oldestKey mathKey
+			var oldestUsed uint64
+			first := true
+			for ek, ev := range mathCache {
+				if first || ev.used < oldestUsed {
+					oldestKey, oldestUsed, first = ek, ev.used, false
+				}
+			}
+			delete(mathCache, oldestKey)
+		}
+	}
+	mathCache[k] = r
+	mathCacheMu.Unlock()
 	return r.box, r.ok
 }
 

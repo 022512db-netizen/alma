@@ -159,3 +159,40 @@ func TestG245ParkerClockStart(t *testing.T) {
 		t.Fatal("the clock did not start")
 	}
 }
+
+func TestG245ParkPollNotUse(t *testing.T) {
+	t.Setenv("ALMA_NODE_GEN_LAZY_RUNSTATUS", "")
+	t.Setenv("ALMA_NODE_GEN_LAZY_BOARDS", "")
+	s := &Server{Child: nodechild.New(nodechild.Config{Lazy: true, Logf: t.Logf})}
+	use := func(reason string) bool {
+		t.Helper()
+		s.park.last.Store(0)
+		s.parkUse(reason)
+		return s.park.last.Load() != 0
+	}
+	for _, c := range []struct {
+		reason string
+		use    bool
+	}{
+		{"proxy GET /api/threads/abc123/run-status", false},
+		{"proxy GET /api/threads/abc123/run-status (deferred)", true}, // wake reason carries suffix
+		{"proxy GET /api/threads/abc123", true},
+		{"proxy GET /api/herdr/swarm", false},
+		{"proxy GET /api/herdr/swarms", false},
+		{"proxy GET /api/boards/by-pane/pane-1", false},
+		{"proxy POST /api/herdr/swarm", true},
+	} {
+		if got := use(c.reason); got != c.use {
+			t.Errorf("%q: use=%v, want %v", c.reason, got, c.use)
+		}
+	}
+
+	t.Setenv("ALMA_NODE_GEN_LAZY_RUNSTATUS", "1")
+	if !use("proxy GET /api/threads/abc123/run-status") {
+		t.Error("RUNSTATUS kill switch should count run-status as use")
+	}
+	t.Setenv("ALMA_NODE_GEN_LAZY_BOARDS", "1")
+	if !use("proxy GET /api/herdr/swarm") || !use("proxy GET /api/boards/by-pane/pane-1") {
+		t.Error("BOARDS kill switch should count swarm/board polls as use")
+	}
+}

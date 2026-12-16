@@ -257,3 +257,45 @@ func parity(t *testing.T, dir, fixture string) {
 		}
 	}
 }
+
+func TestParseTensorCopiesRawBytes(t *testing.T) {
+	buildProto := func(dt byte, raw []byte) []byte {
+		var buf []byte
+		// field 1 (dims): varint 4
+		buf = append(buf, (1<<3)|0, byte(len(raw)))
+		// field 2 (data_type): varint dt
+		buf = append(buf, (2<<3)|0, dt)
+		// field 8 (name): "w"
+		buf = append(buf, (8<<3)|2, 1, 'w')
+		// field 9 (raw_data): bytes
+		buf = append(buf, (9<<3)|2, byte(len(raw)))
+		buf = append(buf, raw...)
+		return buf
+	}
+
+	// dtUint8 / dtInt8 raw slices must be copied so the full ONNX protobuf buffer can be GC'd.
+	for _, dt := range []byte{dtUint8, dtInt8} {
+		msg := buildProto(dt, []byte{11, 22, 33, 44})
+		name, ten, err := parseTensor(msg)
+		if err != nil || name != "w" {
+			t.Fatalf("dt=%d: name=%q err=%v", dt, name, err)
+		}
+		// Mutate the backing protobuf slice in place.
+		for i := len(msg) - 4; i < len(msg); i++ {
+			msg[i] = 99
+		}
+		if !slices.Equal(ten.b, []byte{11, 22, 33, 44}) {
+			t.Fatalf("dt=%d: tensor aliased input protobuf buffer: got %v", dt, ten.b)
+		}
+	}
+
+	// dtBool converts directly to dtInt64 without retaining t.b.
+	msg := buildProto(dtBool, []byte{0, 1, 1, 0})
+	_, ten, err := parseTensor(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ten.dt != dtInt64 || ten.b != nil || !slices.Equal(ten.i, []int64{0, 1, 1, 0}) {
+		t.Fatalf("dtBool parsed as dt=%d b=%v i=%v", ten.dt, ten.b, ten.i)
+	}
+}

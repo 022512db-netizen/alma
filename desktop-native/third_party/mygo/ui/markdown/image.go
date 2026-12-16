@@ -12,12 +12,58 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+// maxMarkdownImages bounds how many decoded markdown images and inline SVGs
+// an Options instance keeps cached across documents/threads (alma patch).
+const maxMarkdownImages = 96
+
 // imageEntry is an image loading or loaded.
 type imageEntry struct {
 	mu   sync.Mutex
 	src  ui.ImageSource
 	err  error
 	done bool
+	used uint64
+}
+
+// imageCache is a bounded LRU cache of markdown images and inline SVGs.
+// Its zero value is ready to use.
+type imageCache struct {
+	mu  sync.Mutex
+	m   map[string]*imageEntry
+	seq uint64
+}
+
+func (ic *imageCache) loadOrStore(key string, limit int) (e *imageEntry, loaded bool) {
+	if limit <= 0 {
+		limit = maxMarkdownImages
+	}
+	ic.mu.Lock()
+	defer ic.mu.Unlock()
+	ic.seq++
+	if ic.m == nil {
+		ic.m = map[string]*imageEntry{}
+	}
+	if existing, ok := ic.m[key]; ok {
+		existing.used = ic.seq
+		return existing, true
+	}
+	for len(ic.m) >= limit {
+		var oldestKey string
+		var oldestUsed uint64
+		first := true
+		for k, v := range ic.m {
+			if first || v.used < oldestUsed {
+				oldestKey, oldestUsed, first = k, v.used, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(ic.m, oldestKey)
+	}
+	e = &imageEntry{used: ic.seq}
+	ic.m[key] = e
+	return e, false
 }
 
 // FileImages returns a LoadImage for the files of directory dir, which
@@ -39,7 +85,11 @@ func FileImages(dir string) func(url string) (ui.ImageSource, error) {
 		if strings.EqualFold(filepath.Ext(path), ".svg") {
 			return ui.ParseSVG(data)
 		}
-		return ui.DecodeBitmap(data)
+		bm, err := ui.DecodeBitmap(data)
+		if err == nil {
+			bm.ReleasePixelsOnUpload()
+		}
+		return bm, err
 	}
 }
 
@@ -50,12 +100,16 @@ func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
 	if o.LoadImage == nil || url == "" {
 		return nil
 	}
-	v, loaded := o.images.LoadOrStore(url, &imageEntry{})
-	e := v.(*imageEntry)
+	e, loaded := o.images.loadOrStore(url, maxMarkdownImages)
 	if !loaded {
 		load, services := o.LoadImage, c.Services()
 		go func() {
 			src, err := loadSafe(load, url)
+			if err == nil {
+				if bm, ok := src.(*ui.Bitmap); ok {
+					bm.ReleasePixelsOnUpload()
+				}
+			}
 			e.mu.Lock()
 			e.src, e.err, e.done = src, err, true
 			e.mu.Unlock()
@@ -133,8 +187,7 @@ func (st *viewState) inlineSVG(c *ui.Context, html string) (ui.Element, bool) {
 	}
 	// Parsing lays out its text, which may first look for the system's
 	// fonts: off the UI thread, as an image loads. The key is no URL.
-	v, loaded := st.o.images.LoadOrStore("\x00svg\x00"+src, &imageEntry{})
-	e := v.(*imageEntry)
+	e, loaded := st.o.images.loadOrStore("\x00svg\x00"+src, maxMarkdownImages)
 	if !loaded {
 		services := c.Services()
 		go func() {

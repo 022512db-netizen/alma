@@ -71,16 +71,33 @@ func bdFileURL(cardID, attID string, thumb int) string {
 	return u
 }
 
+func bdKeepPic(st *bdState, cur string) func(string) bool {
+	return func(k string) bool {
+		if k == cur {
+			return true
+		}
+		if st.lbCard != "" && st.lbID != "" {
+			if k == bdFileURL(st.lbCard, st.lbID, 0) || k == bdFileURL(st.lbCard, st.lbID, 1024) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // bdPic is the picture at path on st's server, fetched once.
 func (a *App) bdPic(st *bdState, path string) *cvTeamPic {
 	if pic := st.pics[path]; pic != nil {
+		picCacheTouch(pic)
 		return pic
 	}
 	if st.pics == nil {
 		st.pics = map[string]*cvTeamPic{}
 	}
 	pic := &cvTeamPic{}
+	picCacheTouch(pic)
 	st.pics[path] = pic
+	picCacheTrim(st.pics, bdKeepPic(st, path), picCacheMaxEntries, picCacheMaxBytes)
 	b := st.be
 	if b == nil {
 		pic.failed = true
@@ -101,6 +118,8 @@ func (a *App) bdPic(st *bdState, path string) *cvTeamPic {
 				return
 			}
 			pic.src, pic.data = src, r.Raw
+			picCacheTouch(pic)
+			picCacheTrim(st.pics, bdKeepPic(st, path), picCacheMaxEntries, picCacheMaxBytes)
 		})
 	}()
 	return pic

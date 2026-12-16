@@ -165,8 +165,45 @@ func New(d Deps) *Host {
 	if md.IdleLimits == nil && d.DB != nil {
 		md.IdleLimits = h.idleLimits
 	}
+	prevOnDispose := md.OnDispose
+	md.OnDispose = func(s *acpsession.Session) {
+		h.forgetSession(s)
+		if prevOnDispose != nil {
+			prevOnDispose(s)
+		}
+	}
 	h.mgr = acpsession.NewManager(md)
 	return h
+}
+
+// forgetSession drops per-model pin/target state when a session is retired
+// (idle reap, cleanup, or config change) so dead *acp.Model instances are GC'd.
+func (h *Host) forgetSession(s *acpsession.Session) {
+	if s == nil {
+		return
+	}
+	ma, ok := s.Agent.(*acpsession.ModelAgent)
+	if !ok || ma == nil {
+		return
+	}
+	m := ma.Model()
+	if m == nil {
+		return
+	}
+	h.mu.Lock()
+	delete(h.pins, m)
+	delete(h.targets, m)
+	h.mu.Unlock()
+}
+
+// forgetThread drops per-thread turn bookkeeping for a cleaned-up thread.
+func (h *Host) forgetThread(threadID string) {
+	h.mu.Lock()
+	delete(h.sources, threadID)
+	delete(h.resets, threadID)
+	delete(h.deniedThreads, threadID)
+	delete(h.deniedIDs, threadID)
+	h.mu.Unlock()
 }
 
 // Manager is the session manager (the slash-command and cleanup routes).

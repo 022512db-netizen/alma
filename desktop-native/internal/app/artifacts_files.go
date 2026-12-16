@@ -375,6 +375,9 @@ func (a *App) artLoadFile(s *artState, path string, unlimited bool) {
 			var src ui.ImageSource
 			if err == nil {
 				src, err = ui.DecodeImage(b)
+				if err == nil {
+					releaseBitmapPixels(src)
+				}
 			}
 			a.update(func() {
 				if v.seq != seq {

@@ -16,10 +16,12 @@ import (
 )
 
 // tkSlashLoad starts the lazy loads the picker needs for composer key
-// while its text has a "/": the ACP list for an ACP thread's provider and
-// the plugin commands (again after f2PlCommandsTTL).
+// when its text matches the slash-command trigger: the ACP list for an ACP
+// thread's provider and the plugin commands (again after f2PlCommandsTTL).
+// Checking cmpSlashTrigger instead of strings.Contains avoids eagerly
+// spawning an ACP agent when the user pastes a URL or file path (Discord: xiaoyumuxi).
 func (a *App) tkSlashLoad(key, text string) {
-	if a.client == nil || !strings.Contains(text, "/") {
+	if a.client == nil || !cmpSlashTrigger.MatchString(text) {
 		return
 	}
 	a.tkPluginsLoad()

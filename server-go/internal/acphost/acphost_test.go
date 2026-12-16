@@ -597,3 +597,49 @@ func TestModelReappliesModelAndEffortWhenSessionIdChanges(t *testing.T) {
 		t.Fatalf("second session sets %q, want sess-2:model=gemini-4-hydrogen,sess-2:thought_level=xhigh", second)
 	}
 }
+
+func TestHostForgetsSessionPinsOnDisposeAndCleanupAll(t *testing.T) {
+	a := &fakeAgent{}
+	h, _ := newHost(t, a, nil)
+	ctx := context.Background()
+	p := &nodebridge.TurnPrepareResponse{ThreadID: "th-1", ProviderID: "agy", ModelID: "m1",
+		ACP: &nodebridge.TurnACP{Config: cfg, AcpCommand: "agy"}}
+	lm, err := h.Model(ctx, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := lm.(*acp.Model)
+	h.mu.Lock()
+	_, hasPin := h.pins[m]
+	_, hasTarget := h.targets[m]
+	h.sources["th-1"] = "desktop"
+	h.resets["th-1"] = func() {}
+	h.mu.Unlock()
+	if !hasPin || !hasTarget {
+		t.Fatalf("expected pins/targets populated: pin=%v target=%v", hasPin, hasTarget)
+	}
+
+	h.mgr.CleanupThread("th-1")
+	h.forgetThread("th-1")
+	h.mu.Lock()
+	_, stillPin := h.pins[m]
+	_, stillTarget := h.targets[m]
+	_, stillSrc := h.sources["th-1"]
+	_, stillReset := h.resets["th-1"]
+	h.mu.Unlock()
+	if stillPin || stillTarget || stillSrc || stillReset {
+		t.Fatalf("leaked host state after thread cleanup: pin=%v target=%v src=%v reset=%v", stillPin, stillTarget, stillSrc, stillReset)
+	}
+
+	h.mu.Lock()
+	h.sources["th-2"] = "mobile"
+	h.resets["th-2"] = func() {}
+	h.mu.Unlock()
+	h.CleanupAll()
+	h.mu.Lock()
+	left := len(h.sources) + len(h.resets) + len(h.deniedThreads) + len(h.deniedIDs) + len(h.pins) + len(h.targets)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("CleanupAll left %d host entries", left)
+	}
+}

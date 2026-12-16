@@ -72,6 +72,7 @@ func TestG252bStateFeeds(t *testing.T) {
 		{"bridge nodebridge.(*Client).CaptureHost <- capturehost.(*Service).Resync", false},
 		{"bridge nodebridge.(*Client).ChromeRelayState <- server.(*Server).chromePushState", false},
 		{"bridge nodebridge.(*Client).MCPState <- mcpclient.(*Manager).publish", false},
+		{"bridge nodebridge.(*Client).NativePower <- server.(*Server).powerFeed", false},
 		{"bridge nodebridge.(*Client).MCPEvent <- server.(*Server).mcpEvent", true},
 		{"bridge nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayStatusFeed", false}, // G252d
 		{"bridge nodebridge.(*Client).MobileRelayRT <- server.(*Server).relayRT", true},

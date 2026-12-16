@@ -182,6 +182,7 @@ func (a *App) c1ArtPptRefresh(cl *api.Client, pv *apPrev, ws string, rseq int, s
 			continue
 		}
 		if img, err := ui.DecodeImage(b); err == nil {
+			releaseBitmapPixels(img)
 			imgs[i] = img
 		}
 	}

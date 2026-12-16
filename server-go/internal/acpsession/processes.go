@@ -133,12 +133,19 @@ var windowsConsolePlumbing = map[string]bool{
 var agentInfraComms = map[string]bool{
 	"node": true, "node.exe": true,
 	"codex": true, "codex.exe": true, "codex-acp": true, "codex-acp.exe": true,
+	"codex-code-mode-host": true, "codex-code-mode-host.exe": true,
 	"claude": true, "claude.exe": true, "claude-code": true, "claude-code.exe": true,
 	"claude-agent-acp": true, "claude-agent-acp.exe": true,
 	"claude-code-acp": true, "claude-code-acp.exe": true,
 	"agy": true, "agy.exe": true, "agy-acp": true, "agy-acp.exe": true,
+	"antigravity": true, "antigravity.exe": true,
+	"magpie": true, "magpie.exe": true,
 	"npm": true, "npx": true,
 	"conhost": true, "conhost.exe": true, "openconsole": true, "openconsole.exe": true,
+}
+
+func isAgentInfraComm(baseLower string) bool {
+	return agentInfraComms[baseLower] || strings.HasPrefix(baseLower, "language_server_")
 }
 
 var windowsNodeInfraMarkers = []string{
@@ -163,7 +170,7 @@ func IsCommandRoot(comm string) bool {
 
 func isWindowsAgentInfra(baseLower string, p ProcessInfo, queryCmd func(int) string) bool {
 	if baseLower != "node.exe" {
-		return agentInfraComms[baseLower]
+		return isAgentInfraComm(baseLower)
 	}
 	cmd := p.CmdLine
 	if cmd == "" && queryCmd != nil {
@@ -247,7 +254,7 @@ func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]
 			switch {
 			case IsCommandRoot(p.Comm) || leadsOwnGroup(p) || inDifferentGroup(p):
 				isBg = true
-			case base == "" || agentInfraComms[strings.ToLower(base)]:
+			case base == "" || isAgentInfraComm(strings.ToLower(base)):
 				isBg = false
 			default:
 				isBg = true
@@ -395,14 +402,17 @@ type DisposeDeps struct {
 	GOOS          string // default runtime.GOOS
 	Run           func(argv []string)
 	ListProcesses func() []ProcessInfo
+	// OwnPgid is Alma's own process group (never signalled as a group; default osOwnPgid()).
+	OwnPgid int
 	// Immediate: app quit — SIGKILL the tree now.
 	Immediate bool
 }
 
 // DisposeAgent is disposeAcpProvider: the tree is read before forceCleanup
 // (which SIGTERMs the direct child, after which its children are
-// reparented), then every descendant is signalled; once more with SIGKILL
-// after the grace. Best-effort throughout.
+// reparented), then every descendant (and on POSIX, the agent's own Setsid
+// process group, if it leads one distinct from Alma's) is signalled; once
+// more with SIGKILL after the grace. Best-effort throughout.
 func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 	d := deps.KillDeps.fill()
 	goos := deps.GOOS
@@ -411,12 +421,34 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 	}
 	list := deps.ListProcesses
 	if list == nil {
-		list = ListProcesses
+		list = ListProcessesDetailed
+	}
+	ownPgid := deps.OwnPgid
+	if ownPgid == 0 {
+		ownPgid = osOwnPgid()
 	}
 	plan := KillPlan(goos, pid)
 	var descendants []int
+	ownGroup := false
 	if pid > 0 && plan == nil {
-		descendants = DescendantsOf(pid, list())
+		table := list()
+		descendants = DescendantsOf(pid, table)
+		if pid > 1 && pid != ownPgid {
+			seen := make(map[int]bool, len(descendants)+1)
+			seen[pid] = true
+			for _, desc := range descendants {
+				seen[desc] = true
+			}
+			for _, p := range table {
+				if p.Pgid == pid {
+					ownGroup = true
+					if p.Pid > 0 && !seen[p.Pid] {
+						seen[p.Pid] = true
+						descendants = append(descendants, p.Pid)
+					}
+				}
+			}
+		}
 	}
 	if forceCleanup != nil {
 		func() {
@@ -445,10 +477,16 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 		d.Log(fmt.Sprintf("[ACP] killing agent tree pid=%d (+%d descendants)", pid, len(descendants)))
 	}
 	if deps.Immediate {
+		if ownGroup {
+			_ = d.Signal(-pid, SIGKILL)
+		}
 		for _, t := range tree {
 			_ = d.Signal(t, SIGKILL)
 		}
 		return
+	}
+	if ownGroup {
+		_ = d.Signal(-pid, SIGTERM)
 	}
 	for _, t := range descendants {
 		_ = d.Signal(t, SIGTERM)
@@ -458,6 +496,9 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 	}
 	d.After(d.Grace, func() {
 		killed := 0
+		if ownGroup {
+			_ = d.Signal(-pid, SIGKILL)
+		}
 		for _, t := range tree {
 			if d.Signal(t, SIGKILL) == nil {
 				killed++

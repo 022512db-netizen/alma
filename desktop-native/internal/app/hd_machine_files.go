@@ -120,6 +120,9 @@ func (a *App) hdMachOpen(m *hdMachSt, p string) {
 		kind := outViewKind(p)
 		if err == nil && kind == outViewImage {
 			img, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(img)
+			}
 		}
 		a.update(func() {
 			if v.seq != seq {

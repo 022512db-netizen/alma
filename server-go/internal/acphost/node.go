@@ -48,7 +48,7 @@ func (h *Host) ServeNode(w http.ResponseWriter, r *http.Request) {
 	switch in.Op {
 	case "cleanup-thread":
 		h.mgr.CleanupThread(in.ThreadID)
-		h.ClearDenial(in.ThreadID)
+		h.forgetThread(in.ThreadID)
 		httpx.JSON(w, r, http.StatusOK, map[string]any{"value": true})
 	case "cleanup-all":
 		h.CleanupAll()
@@ -62,7 +62,17 @@ func (h *Host) ServeNode(w http.ResponseWriter, r *http.Request) {
 }
 
 // CleanupAll stops every agent (app shutdown).
-func (h *Host) CleanupAll() { h.mgr.CleanupAll() }
+func (h *Host) CleanupAll() {
+	h.mgr.CleanupAll()
+	h.mu.Lock()
+	clear(h.sources)
+	clear(h.resets)
+	clear(h.deniedThreads)
+	clear(h.deniedIDs)
+	clear(h.pins)
+	clear(h.targets)
+	h.mu.Unlock()
+}
 
 // Commands is the slash-commands endpoint's session part: a thread without
 // a session for the provider gets one (initialized, its updates captured)

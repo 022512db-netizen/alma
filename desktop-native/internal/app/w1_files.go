@@ -155,7 +155,11 @@ func (a *App) w1ArtMdExtras(p *theme.Palette, s *artState, o *markdown.Options) 
 		if err != nil {
 			return nil, err
 		}
-		return ui.DecodeImage(b)
+		src, err := ui.DecodeImage(b)
+		if err == nil {
+			releaseBitmapPixels(src)
+		}
+		return src, err
 	}
 	fg, muted := p.Foreground, p.MutedForeground
 	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, theme.FontMono) }

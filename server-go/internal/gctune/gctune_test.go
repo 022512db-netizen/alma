@@ -86,3 +86,59 @@ func TestReleaseWhenIdle(t *testing.T) {
 	close(ticks)
 	<-done
 }
+
+func TestParseServerMemLimit(t *testing.T) {
+	env := func(m map[string]string) func(string) string {
+		return func(k string) string { return m[k] }
+	}
+	if got := parseServerMemLimit(env(nil)); got != defaultServerMemLimit {
+		t.Fatalf("default = %d, want %d", got, defaultServerMemLimit)
+	}
+	if got := parseServerMemLimit(env(map[string]string{"GOMEMLIMIT": "512MiB"})); got != 0 {
+		t.Fatalf("with GOMEMLIMIT = %d, want 0", got)
+	}
+	if got := parseServerMemLimit(env(map[string]string{"ALMA_SERVER_MEMLIMIT": "1024"})); got != 1024<<20 {
+		t.Fatalf("custom = %d, want %d", got, int64(1024<<20))
+	}
+	for _, off := range []string{"0", "off", "OFF"} {
+		if got := parseServerMemLimit(env(map[string]string{"ALMA_SERVER_MEMLIMIT": off})); got != 0 {
+			t.Fatalf("off (%q) = %d, want 0", off, got)
+		}
+	}
+	if got := parseServerMemLimit(env(map[string]string{"ALMA_SERVER_MEMLIMIT": "bogus"})); got != defaultServerMemLimit {
+		t.Fatalf("invalid = %d, want default", got)
+	}
+}
+
+func TestReleaseWhenIdleActiveServer(t *testing.T) {
+	old := debug.SetGCPercent(10000)
+	defer debug.SetGCPercent(old)
+	ticks := make(chan time.Time)
+	released := make(chan struct{}, 8)
+	done := make(chan struct{})
+	go func() {
+		releaseWhenIdle(ticks, func() { debug.FreeOSMemory(); released <- struct{}{} })
+		close(done)
+	}()
+	// Keep allocating > idleAlloc on every tick so quiet stays false, while
+	// creating > activeHeapSlack (96 MiB) of dead heap.
+	now := time.Now()
+	for range 220 {
+		sink = append(sink, make([]byte, 512<<10))
+	}
+	sink = nil
+	ticks <- now
+	// Allocate > idleAlloc before the next tick, advanced past activeReleaseEvery.
+	for range 4 {
+		sink = append(sink, make([]byte, 512<<10))
+	}
+	sink = nil
+	ticks <- now.Add(activeReleaseEvery + time.Second)
+	select {
+	case <-released:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected periodic heap release on active server with large slack")
+	}
+	close(ticks)
+	<-done
+}

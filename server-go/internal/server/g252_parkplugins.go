@@ -66,6 +66,7 @@ var parkStateFeeds = map[string]bool{
 	"nodebridge.(*Client).CaptureHost":      true,
 	"nodebridge.(*Client).ChromeRelayState": true,
 	"nodebridge.(*Client).MCPState":         true,
+	"nodebridge.(*Client).NativePower":      true,
 	"nodebridge.(*Client).TurnBashFeed":     true, // G252f
 }
 

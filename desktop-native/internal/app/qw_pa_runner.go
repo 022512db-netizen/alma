@@ -41,6 +41,7 @@ type qwPaPic struct {
 	src    ui.ImageSource
 	failed bool
 	data   []byte // the fetched bytes, for the image menu (sz_pa_runner.go)
+	used   uint64
 }
 
 type qwPaRunner struct {
@@ -142,6 +143,7 @@ func (a *App) qwPaCreateRunner(app *api.QwPaApp) {
 		if r.sizeTimer != nil {
 			r.sizeTimer.Stop()
 		}
+		r.pics = nil
 		child.Close()
 		a.update(func() {
 			if s.runners[rkey] == r {
@@ -258,6 +260,7 @@ func qwPaReadFile(path string) (qwPaUpFile, error) {
 	f := qwPaUpFile{name: filepath.Base(path), mediaType: cmpMediaType(path), data: b}
 	if strings.HasPrefix(f.mediaType, "image/") {
 		f.src, _ = ui.DecodeImage(b)
+		releaseBitmapPixels(f.src)
 	}
 	return f, nil
 }
@@ -333,6 +336,7 @@ func (r *qwPaRunner) paste() bool {
 	}
 	f := qwPaUpFile{name: "pasted-image-" + fa5PasteStamp(time.Now()) + ".png", mediaType: "image/png", data: b} // fa5: toISOString with : and . as -
 	f.src, _ = ui.DecodeImage(b)
+	releaseBitmapPixels(f.src)
 	r.addFiles(*target, []qwPaUpFile{f})
 	return true
 }
@@ -537,12 +541,53 @@ func (r *qwPaRunner) openInMain(threadID string) {
 	})
 }
 
+func (r *qwPaRunner) trimPics(keep string) {
+	if len(r.pics) == 0 {
+		return
+	}
+	totalBytes := 0
+	for _, p := range r.pics {
+		if p != nil {
+			totalBytes += len(p.data)
+		}
+	}
+	for len(r.pics) > picCacheMaxEntries || totalBytes > picCacheMaxBytes {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, p := range r.pics {
+			if k == keep {
+				continue
+			}
+			var u uint64
+			if p != nil {
+				u = p.used
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		if p := r.pics[oldest]; p != nil {
+			totalBytes -= len(p.data)
+		}
+		delete(r.pics, oldest)
+	}
+}
+
 func (r *qwPaRunner) pic(u string) *qwPaPic {
+	if r.pics == nil {
+		r.pics = map[string]*qwPaPic{}
+	}
 	if p := r.pics[u]; p != nil {
+		p.used = picCacheSeq.Add(1)
 		return p
 	}
-	pic := &qwPaPic{}
+	pic := &qwPaPic{used: picCacheSeq.Add(1)}
 	r.pics[u] = pic
+	r.trimPics(u)
 	ch := r.child
 	cl := ch.client
 	if cl == nil {
@@ -554,6 +599,9 @@ func (r *qwPaRunner) pic(u string) *qwPaPic {
 		var src ui.ImageSource
 		if err == nil {
 			src, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(src)
+			}
 		}
 		ch.update(func() {
 			if err != nil {
@@ -561,6 +609,8 @@ func (r *qwPaRunner) pic(u string) *qwPaPic {
 				return
 			}
 			pic.src, pic.data = src, b
+			pic.used = picCacheSeq.Add(1)
+			r.trimPics(u)
 		})
 	}()
 	return pic

@@ -399,20 +399,27 @@ func parseTensor(b []byte) (string, *tensor, error) {
 			t.f = f32
 		}
 	case dtUint8, dtInt8, dtBool:
-		if raw != nil {
-			t.b = raw
+		if dt == dtBool {
+			if raw != nil {
+				t.dt, t.i = dtInt64, make([]int64, len(raw))
+				for i, v := range raw {
+					t.i[i] = int64(v)
+				}
+			} else {
+				t.dt, t.i = dtInt64, make([]int64, len(i64))
+				for i, v := range i64 {
+					t.i[i] = int64(byte(v))
+				}
+			}
+		} else if raw != nil {
+			// Copy out of the raw ONNX protobuf buffer so the full file slice
+			// can be garbage collected once parsing finishes.
+			t.b = append([]byte(nil), raw...)
 		} else {
 			t.b = make([]byte, len(i64))
 			for i, v := range i64 {
 				t.b[i] = byte(v)
 			}
-		}
-		if dt == dtBool {
-			t.dt, t.i = dtInt64, make([]int64, len(t.b))
-			for i, v := range t.b {
-				t.i[i] = int64(v)
-			}
-			t.b = nil
 		}
 	case dtInt32:
 		t.n = make([]int32, n)

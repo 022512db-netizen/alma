@@ -132,28 +132,35 @@ func FindInMessages(messages []string, query string, width int) (string, bool) {
 	return "", false
 }
 
+const maxChatTextFiles = 256
+
 type indexedChat struct {
 	mtime    int64
 	size     int64
 	messages []string
 	folded   []string
 	joined   string
+	used     uint64
 }
 
 // ChatTextIndex is ChatTextIndex: each session file's messages and their
 // folded text, read again only when the file changed.
 type ChatTextIndex struct {
 	mu    sync.Mutex
+	seq   uint64
 	files map[string]*indexedChat
 }
 
 func (x *ChatTextIndex) entry(path string, mtime, size int64, read func() ([]*herdrtranscript.Item, error)) (*indexedChat, error) {
 	x.mu.Lock()
 	had := x.files[path]
-	x.mu.Unlock()
 	if had != nil && had.mtime == mtime && had.size == size {
+		x.seq++
+		had.used = x.seq
+		x.mu.Unlock()
 		return had, nil
 	}
+	x.mu.Unlock()
 	items, err := read()
 	if err != nil {
 		return nil, err
@@ -168,7 +175,30 @@ func (x *ChatTextIndex) entry(path string, mtime, size int64, read func() ([]*he
 	if x.files == nil {
 		x.files = map[string]*indexedChat{}
 	}
+	x.seq++
+	next.used = x.seq
 	x.files[path] = next
+	for len(x.files) > maxChatTextFiles {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, v := range x.files {
+			if k == path {
+				continue
+			}
+			var u uint64
+			if v != nil {
+				u = v.used
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(x.files, oldest)
+	}
 	x.mu.Unlock()
 	return next, nil
 }

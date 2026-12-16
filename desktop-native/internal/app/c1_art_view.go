@@ -44,6 +44,9 @@ func (a *App) c1ArtLoadExternal(s *artState, path string, seq int) bool {
 			var src ui.ImageSource
 			if err == nil {
 				src, err = ui.DecodeImage(b)
+				if err == nil {
+					releaseBitmapPixels(src)
+				}
 			}
 			a.update(func() {
 				if v.seq != seq {

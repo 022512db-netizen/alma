@@ -195,6 +195,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 	att := &hdcAtt{id: "att-" + strconv.Itoa(hdcAttSeq), name: name}
 	if image && f.data != nil {
 		att.thumb, _ = ui.DecodeImage(f.data)
+		releaseBitmapPixels(att.thumb)
 		att.data = f.data
 	}
 	placed := false
@@ -222,6 +223,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 		var thumb ui.ImageSource
 		if err == nil && image && att.thumb == nil {
 			thumb, _ = ui.DecodeImage(data)
+			releaseBitmapPixels(thumb)
 		}
 		path := ""
 		if err == nil {

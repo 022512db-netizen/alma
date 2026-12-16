@@ -708,11 +708,15 @@ func outBadge(c *ui.Context, p *theme.Palette, name string, size float32) {
 type outImg struct {
 	img  ui.ImageSource
 	done bool
+	used uint64
 }
 
+const outImgsMax = 64
+
 var (
-	outImgsMu sync.Mutex
-	outImgs   = map[string]*outImg{}
+	outImgsMu  sync.Mutex
+	outImgs    = map[string]*outImg{}
+	outImgsSeq uint64
 )
 
 // outImage is a local picture, read in the background; nil until it is.
@@ -723,21 +727,36 @@ func (a *App) outImage(abs string) ui.ImageSource {
 	}
 	key := abs + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
 	outImgsMu.Lock()
+	outImgsSeq++
 	e := outImgs[key]
 	if e == nil {
-		e = &outImg{}
+		for len(outImgs) >= outImgsMax {
+			var oldestKey string
+			var oldestUsed uint64
+			first := true
+			for k, v := range outImgs {
+				if first || v.used < oldestUsed {
+					oldestKey, oldestUsed, first = k, v.used, false
+				}
+			}
+			delete(outImgs, oldestKey)
+		}
+		e = &outImg{used: outImgsSeq}
 		outImgs[key] = e
 		go func() {
 			b, err := os.ReadFile(abs)
 			var img ui.ImageSource
 			if err == nil {
 				img, _ = ui.DecodeImage(b)
+				releaseBitmapPixels(img)
 			}
 			outImgsMu.Lock()
 			e.img, e.done = img, true
 			outImgsMu.Unlock()
 			a.update(func() {})
 		}()
+	} else {
+		e.used = outImgsSeq
 	}
 	img := e.img
 	outImgsMu.Unlock()

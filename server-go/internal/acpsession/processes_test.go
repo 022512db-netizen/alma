@@ -259,3 +259,82 @@ func TestBackgroundProcessesWindows(t *testing.T) {
 	}
 }
 
+func TestBackgroundProcessesIgnoresAgyAndCodexInfra(t *testing.T) {
+	base := AgentTree(200, before)
+	infra := append(slices.Clone(before),
+		pi(350, 203, "/Users/me/.local/bin/antigravity", 203),
+		pi(351, 203, "/Users/me/.local/bin/magpie", 203),
+		pi(352, 203, "codex-code-mode-host", 203),
+		pi(353, 203, "/opt/agy/language_server_macos_arm64", 203),
+	)
+	if got := BackgroundProcesses("darwin", 200, base, infra); len(got) != 0 {
+		t.Fatalf("POSIX agent infra should not defer reap: %+v", got)
+	}
+
+	winBefore := []ProcessInfo{
+		{Pid: 100, Ppid: 1, Comm: "Alma.exe"},
+		{Pid: 200, Ppid: 100, Comm: "agy.exe"},
+	}
+	winBase := AgentTree(200, winBefore)
+	winInfra := append(slices.Clone(winBefore),
+		ProcessInfo{Pid: 300, Ppid: 200, Comm: "antigravity.exe"},
+		ProcessInfo{Pid: 301, Ppid: 200, Comm: "magpie.exe"},
+		ProcessInfo{Pid: 302, Ppid: 200, Comm: "codex-code-mode-host.exe"},
+		ProcessInfo{Pid: 303, Ppid: 200, Comm: "language_server_windows_x64.exe"},
+	)
+	if got := backgroundProcessesWithCmdLine("windows", 200, winBase, winInfra, nil); len(got) != 0 {
+		t.Fatalf("Windows agent infra should not defer reap: %+v", got)
+	}
+}
+
+func TestDisposeAgentSignalsOwnProcessGroup(t *testing.T) {
+	// Agent pid=50 leads its own process group (pgid=50), distinct from Alma's ownPgid=100;
+	// pid=52 was reparented to init (ppid=1) while staying in pgid=50.
+	table := []ProcessInfo{
+		pi(50, 100, "agy", 50),
+		pi(51, 50, "language_server_macos_arm64", 50),
+		pi(52, 1, "language_server_macos_arm64", 50),
+	}
+	var calls []sigCall
+	var later func()
+	deps := DisposeDeps{
+		KillDeps: KillDeps{
+			Signal: func(pid int, s Signal) error {
+				calls = append(calls, sigCall{pid, s})
+				return nil
+			},
+			After: func(_ time.Duration, f func()) { later = f },
+		},
+		GOOS:          "darwin",
+		OwnPgid:       100,
+		ListProcesses: func() []ProcessInfo { return table },
+	}
+	DisposeAgent(50, nil, deps)
+	if !reflect.DeepEqual(calls, []sigCall{{-50, SIGTERM}, {51, SIGTERM}, {52, SIGTERM}}) {
+		t.Fatalf("graceful SIGTERM calls = %+v", calls)
+	}
+	calls = nil
+	later()
+	if !reflect.DeepEqual(calls, []sigCall{{-50, SIGKILL}, {50, SIGKILL}, {51, SIGKILL}, {52, SIGKILL}}) {
+		t.Fatalf("graceful SIGKILL calls = %+v", calls)
+	}
+
+	// Immediate mode kills -pid and tree immediately.
+	calls, later = nil, nil
+	deps.Immediate = true
+	DisposeAgent(50, nil, deps)
+	if !reflect.DeepEqual(calls, []sigCall{{-50, SIGKILL}, {50, SIGKILL}, {51, SIGKILL}, {52, SIGKILL}}) || later != nil {
+		t.Fatalf("immediate calls = %+v later=%v", calls, later != nil)
+	}
+
+	// Must never signal -pid when pid == OwnPgid.
+	calls = nil
+	deps.OwnPgid = 50
+	DisposeAgent(50, nil, deps)
+	for _, c := range calls {
+		if c.pid < 0 {
+			t.Fatalf("signalled Alma's own process group: %+v", calls)
+		}
+	}
+}
+

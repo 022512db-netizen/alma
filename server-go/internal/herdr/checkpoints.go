@@ -43,6 +43,8 @@ const (
 	checkpointCoalesceMS = 1_500
 	// A folder that wasn't a worktree may become one: look again after this.
 	checkpointRetryRepo = 60 * time.Second
+	maxCheckpointRepos  = 256
+	maxCheckpointLast   = 64
 )
 
 // Checkpoint is a snapshot: when it was taken and its tree.
@@ -112,6 +114,7 @@ type checkpointFuture struct {
 type checkpointRepoEntry struct {
 	done chan struct{}
 	repo *checkpointRepo
+	at   float64
 }
 
 // Checkpoints is HerdrCheckpoints.
@@ -157,7 +160,44 @@ func (c *Checkpoints) Snapshot(ctx context.Context, cwd string) (*Checkpoint, er
 		return recent.snap.cp, recent.snap.err
 	}
 	f := &checkpointFuture{done: make(chan struct{})}
-	c.last[repo.root] = checkpointLast{at: c.now(), snap: f}
+	now := c.now()
+	c.last[repo.root] = checkpointLast{at: now, snap: f}
+	if len(c.last) > maxCheckpointLast {
+		for k, v := range c.last {
+			if k == repo.root || v.snap == nil {
+				continue
+			}
+			select {
+			case <-v.snap.done:
+				if now-v.at >= checkpointCoalesceMS {
+					delete(c.last, k)
+				}
+			default:
+			}
+		}
+		for len(c.last) > maxCheckpointLast {
+			var oldest string
+			var oldestAt float64
+			first := true
+			for k, v := range c.last {
+				if k == repo.root || v.snap == nil {
+					continue
+				}
+				select {
+				case <-v.snap.done:
+				default:
+					continue
+				}
+				if first || v.at < oldestAt {
+					oldest, oldestAt, first = k, v.at, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(c.last, oldest)
+		}
+	}
 	c.mu.Unlock()
 	unlock := c.serial(repo.root)
 	f.cp, f.err = c.take(ctx, repo, true)
@@ -340,10 +380,33 @@ func appendFile(file, text string) error {
 
 func (c *Checkpoints) repo(ctx context.Context, cwd string) *checkpointRepo {
 	c.mu.Lock()
+	now := c.now()
 	e := c.repos[cwd]
 	if e == nil {
-		e = &checkpointRepoEntry{done: make(chan struct{})}
+		e = &checkpointRepoEntry{done: make(chan struct{}), at: now}
 		c.repos[cwd] = e
+		for len(c.repos) > maxCheckpointRepos {
+			var oldest string
+			var oldestAt float64
+			first := true
+			for k, v := range c.repos {
+				if k == cwd || v == nil {
+					continue
+				}
+				select {
+				case <-v.done:
+				default:
+					continue
+				}
+				if first || v.at < oldestAt {
+					oldest, oldestAt, first = k, v.at, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(c.repos, oldest)
+		}
 		c.mu.Unlock()
 		e.repo = c.open(ctx, cwd)
 		close(e.done)
@@ -358,6 +421,7 @@ func (c *Checkpoints) repo(ctx context.Context, cwd string) *checkpointRepo {
 		}
 		return e.repo
 	}
+	e.at = now
 	c.mu.Unlock()
 	<-e.done
 	return e.repo

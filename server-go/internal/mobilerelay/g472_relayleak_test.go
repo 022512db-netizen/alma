@@ -1,6 +1,7 @@
 package mobilerelay
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"runtime/debug"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // A relay link that ends without a close frame (the relay's side goes away:
@@ -49,5 +52,21 @@ func TestClientClosesSocketOfLinkThatDroppedWithoutCloseFrame(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatalf("the client never dialed")
+	}
+}
+
+func TestWSWriterRunWithExitsOnContextCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := newWSWriter()
+	done := make(chan struct{})
+	go func() {
+		w.runWith(ctx, func(context.Context, websocket.MessageType, []byte) error { return nil })
+		close(done)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("wsWriter.runWith did not exit after context cancellation")
 	}
 }

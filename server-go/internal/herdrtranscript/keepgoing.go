@@ -977,6 +977,8 @@ func NewOngoingScan(now func() float64) *OngoingScan {
 	return o
 }
 
+const maxOngoingScans = 64
+
 // Of is a chat's ongoing work ("goal", "loop" or ""): agent is the pane's,
 // file its transcript, sessionID the agent's id.
 func (o *OngoingScan) Of(agent, file, sessionID string, now float64) string {
@@ -984,6 +986,7 @@ func (o *OngoingScan) Of(agent, file, sessionID string, now float64) string {
 	case Claude:
 		work := ""
 		o.claude.scan(file, func(s *claudeState) { work = claudeOngoing(s, now) })
+		o.claude.trim(maxOngoingScans)
 		return work
 	case Codex:
 		// Codex counts the goal's time while it works, so a running goal's row moves.
@@ -1002,6 +1005,7 @@ func (o *OngoingScan) Of(agent, file, sessionID string, now float64) string {
 				work = OngoingGoalWork
 			}
 		})
+		o.codex.trim(maxOngoingScans)
 		return work
 	case Pi, "omp":
 		work := ""
@@ -1010,6 +1014,7 @@ func (o *OngoingScan) Of(agent, file, sessionID string, now float64) string {
 				work = OngoingGoalWork
 			}
 		})
+		o.pi.trim(maxOngoingScans)
 		return work
 	}
 	return ""
@@ -1025,6 +1030,7 @@ func (o *OngoingScan) Detail(agent, file, sessionID string, now float64) *Ongoin
 			got := claudeDetail(s, now)
 			d = &got
 		})
+		o.claude.trim(maxOngoingScans)
 	case Codex:
 		var goal *OngoingGoal
 		ok := false
@@ -1040,6 +1046,7 @@ func (o *OngoingScan) Detail(agent, file, sessionID string, now float64) *Ongoin
 					}
 				}
 			})
+			o.codex.trim(maxOngoingScans)
 		}
 		d = &OngoingDetail{}
 		if goal != nil && codexShown(goal, now) {
@@ -1053,6 +1060,7 @@ func (o *OngoingScan) Detail(agent, file, sessionID string, now float64) *Ongoin
 				d.Goal = &g
 			}
 		})
+		o.pi.trim(maxOngoingScans)
 	}
 	if d == nil || d.Goal == nil && d.Loop == nil {
 		return nil

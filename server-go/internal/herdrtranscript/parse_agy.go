@@ -445,16 +445,34 @@ const agyPendingMaxAgeMs = 10 * 60 * 1000
 // The module's maps: agyIndexes, agyCeilings (rewinds agy's index told of
 // that the transcript doesn't show yet), agyFullIndexes, agyFullWaits and
 // agyUnresolved (steps emitted truncated, waiting for transcript_full.jsonl).
+const maxAgyParseCache = 64
+
 var (
 	agyParseMu        sync.Mutex
 	agyIndexes        = map[string]*agyBranches{}
+	agyIndexOrder     []string
 	agyCeilings       = map[string]agyIndexStep{}
+	agyCeilingOrder   []string
 	agyFullIndexes    = map[string]*agyFullIndex{}
+	agyFullOrder      []string
 	agyFullWaits      = map[string]float64{}
 	agyWaitOrder      []string
 	agyUnresolved     = map[string][]AgyPendingFull{}
 	agyUnresolvedPath []string
 )
+
+func agyCapPut[V any](m map[string]V, order *[]string, key string, val V, limit int) {
+	if _, ok := m[key]; ok {
+		*order = removeKey(*order, key)
+	}
+	m[key] = val
+	*order = append(*order, key)
+	for len(*order) > limit {
+		old := (*order)[0]
+		*order = (*order)[1:]
+		delete(m, old)
+	}
+}
 
 func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
 	st, err := f.Stat()
@@ -512,7 +530,7 @@ func readFullIndex(file string, f *os.File) (*agyFullIndex, error) {
 		pos += int64(p)
 	}
 	x.scanned = pos
-	agyFullIndexes[file] = x
+	agyCapPut(agyFullIndexes, &agyFullOrder, file, x, maxAgyParseCache)
 	return x, nil
 }
 
@@ -1099,7 +1117,7 @@ func (t *Transcript) agyScan() (agyBranches, error) {
 	}
 	b.scanned = pos
 	b.size = sz
-	agyIndexes[t.Path] = b
+	agyCapPut(agyIndexes, &agyIndexOrder, t.Path, b, maxAgyParseCache)
 	c := *b
 	c.rewinds = append([]agyRewind(nil), b.rewinds...)
 	return c, nil
@@ -1187,6 +1205,7 @@ func (t *Transcript) AgyIndexed(index *AgyIndex, prev *float64) (moved bool, err
 	defer agyParseMu.Unlock()
 	if had, ok := agyCeilings[t.Path]; ok && had.size != b.size {
 		delete(agyCeilings, t.Path)
+		agyCeilingOrder = removeKey(agyCeilingOrder, t.Path)
 	}
 	// A count of 0 is also what agy leaves on a conversation it never indexed.
 	if b.last < 0 || index.Count < 1 || index.Count > b.last {
@@ -1199,7 +1218,7 @@ func (t *Transcript) AgyIndexed(index *AgyIndex, prev *float64) (moved bool, err
 	if now, ok := agyCeilings[t.Path]; ok && now.step == index.Count {
 		return false, nil
 	}
-	agyCeilings[t.Path] = agyIndexStep{size: b.size, step: index.Count}
+	agyCapPut(agyCeilings, &agyCeilingOrder, t.Path, agyIndexStep{size: b.size, step: index.Count}, maxAgyParseCache)
 	return true, nil
 }
 

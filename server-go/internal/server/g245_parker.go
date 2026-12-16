@@ -82,9 +82,34 @@ func parkNotUse(reason string) bool {
 	return reason == "proxy POST /api/native-power" || reason == "proxy GET /api/health"
 }
 
+// parkPollNotUse: passive polling routes Go serves when Node is idle (so
+// forwarding them while Node happens to be awake must not reset the park
+// clock; any real Node work is held by parkHold, and an actual wake carries
+// a "(why)" suffix and still counts as use).
+func parkPollNotUse(reason string) bool {
+	path, ok := strings.CutPrefix(reason, "proxy GET ")
+	if !ok || strings.Contains(path, " ") {
+		return false
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/threads/"); ok {
+		if id, ok := strings.CutSuffix(rest, "/run-status"); ok && id != "" && !strings.Contains(id, "/") {
+			return lazyIdleOn("RUNSTATUS")
+		}
+	}
+	if lazyIdleOn("BOARDS") {
+		if path == "/api/herdr/swarm" || path == "/api/herdr/swarms" {
+			return true
+		}
+		if id, ok := strings.CutPrefix(path, "/api/boards/by-pane/"); ok && id != "" && !strings.Contains(id, "/") {
+			return true
+		}
+	}
+	return false
+}
+
 // parkUse records a use of Node now.
 func (s *Server) parkUse(reason string) {
-	if parkNotUse(reason) || s.parkPluginListRead(reason) || parkStateFeed(reason) { // G252
+	if parkNotUse(reason) || parkPollNotUse(reason) || s.parkPluginListRead(reason) || parkStateFeed(reason) { // G252
 		return
 	}
 	s.park.last.Store(time.Now().UnixNano())

@@ -137,6 +137,9 @@ type ManagerDeps struct {
 	Spawn func(SpawnRequest) (Agent, error)
 	// Dispose kills the agent's tree (DisposeAgent); immediate on quit.
 	Dispose func(s *Session, immediate bool)
+	// OnDispose runs after Dispose for every retired session (reap, cleanup,
+	// or replacement) so hosts can release per-session references.
+	OnDispose func(s *Session)
 	// ClaudeExecutableEnv is ClaudeCodeExecutableOverrides (nil = the real one).
 	ClaudeExecutableEnv func(command string, args []string, env map[string]*string) map[string]string
 	ListProcesses       func() []ProcessInfo
@@ -294,7 +297,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		}
 		m.dropLocked(key, ex)
 		m.mu.Unlock()
-		m.d.Dispose(ex, false)
+		m.disposeSession(ex, false)
 		m.d.RemoveTurnFile(ex.TurnFile)
 	} else {
 		m.mu.Unlock()
@@ -589,11 +592,18 @@ func (m *Manager) idleLimits() (time.Duration, int) {
 	return ttl, n
 }
 
+func (m *Manager) disposeSession(s *Session, immediate bool) {
+	m.d.Dispose(s, immediate)
+	if m.d.OnDispose != nil {
+		m.d.OnDispose(s)
+	}
+}
+
 func (m *Manager) dispose(s *Session, immediate bool) {
 	m.mu.Lock()
 	m.dropLocked(s.Key, s)
 	m.mu.Unlock()
-	m.d.Dispose(s, immediate)
+	m.disposeSession(s, immediate)
 	m.d.RemoveTurnFile(s.TurnFile)
 }
 
@@ -733,7 +743,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		}
 		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
 		id := agentSessionID(e.s) // before dispose: cleanup forgets it
-		m.d.Dispose(e.s, false)
+		m.disposeSession(e.s, false)
 		m.d.RemoveTurnFile(e.s.TurnFile)
 		m.park(e.s, id, now)
 		reaped = append(reaped, e.s.Key)
@@ -757,7 +767,7 @@ func (m *Manager) take(match func(*Session) bool) []*Session {
 
 func (m *Manager) disposeAll(ss []*Session, immediate bool) {
 	for _, s := range ss {
-		m.d.Dispose(s, immediate)
+		m.disposeSession(s, immediate)
 		m.d.RemoveTurnFile(s.TurnFile)
 	}
 }

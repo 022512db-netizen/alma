@@ -15,7 +15,10 @@ const ImagePrefix = "/api/herdr/image/"
 
 var imageExt = map[string]string{"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
 
-const maxBlobImageBytes = 50 * mb
+const (
+	maxBlobImageBytes = 50 * mb
+	maxImageSeen      = 4096
+)
 
 // ImageStore is HerdrImageStore: transcript images on disk, named by
 // content hash, so the phone loads them by URL instead of inside chat JSON.
@@ -116,6 +119,9 @@ func (s *ImageStore) Put(b64, mediaType string) string {
 			return ""
 		}
 	}
+	if len(s.seen) >= maxImageSeen {
+		clear(s.seen)
+	}
 	s.seen[name] = true
 	return name
 }
@@ -164,6 +170,9 @@ func (s *ImageStore) PutRaw(raw []byte, mediaType string) string {
 			os.Remove(tmp)
 			return ""
 		}
+	}
+	if len(s.seen) >= maxImageSeen {
+		clear(s.seen)
 	}
 	s.seen[name] = true
 	return name

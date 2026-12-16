@@ -39,19 +39,42 @@ type msgMdBlock struct {
 	mer     *merDiagram
 	merCode string
 	merAt   time.Time
+	used    uint64
 }
 
-var msgMdBlocks = map[string]*msgMdBlock{}
+const msgMdBlocksMax = 256
+
+var (
+	msgMdBlocks    = map[string]*msgMdBlock{}
+	msgMdBlocksSeq uint64
+)
 
 // mdBlockState is the state of the block of language lang with code.
 func mdBlockState(lang, code string) *msgMdBlock {
 	h := fnv.New64a()
 	h.Write([]byte(code))
 	k := lang + ":" + strconv.FormatUint(h.Sum64(), 36)
+	msgMdBlocksSeq++
 	s := msgMdBlocks[k]
 	if s == nil {
-		s = &msgMdBlock{zoom: 1}
+		for len(msgMdBlocks) >= msgMdBlocksMax {
+			var oldestKey string
+			var oldestUsed uint64
+			first := true
+			for ek, ev := range msgMdBlocks {
+				if first || ev.used < oldestUsed {
+					oldestKey, oldestUsed, first = ek, ev.used, false
+				}
+			}
+			if ev := msgMdBlocks[oldestKey]; ev != nil {
+				delete(azIgs, ev)
+			}
+			delete(msgMdBlocks, oldestKey)
+		}
+		s = &msgMdBlock{zoom: 1, used: msgMdBlocksSeq}
 		msgMdBlocks[k] = s
+	} else {
+		s.used = msgMdBlocksSeq
 	}
 	return s
 }

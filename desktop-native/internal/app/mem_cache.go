@@ -1,0 +1,610 @@
+package app
+
+// Memory policy, bounded image/cache eviction, and inactive-thread cleanup
+// (Discord: xiaoyumuxi).
+
+import (
+	"os"
+	"runtime/debug"
+	"runtime/metrics"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+const (
+	// Default soft memory limit for the native desktop process when the user
+	// has not configured GOMEMLIMIT or ALMA_DESKTOP_MEMLIMIT.
+	defaultDesktopMemLimitBytes = 512 << 20
+
+	// Bounded LRU limits for decoded message/team/board image caches.
+	picCacheMaxEntries = 64
+	picCacheMaxBytes   = 48 << 20
+
+	// Cap on finished subagent accumulators retained outside the active thread.
+	maxIdleSubRuns = 32
+)
+
+var (
+	picCacheSeq          atomic.Uint64
+	desktopHeapWatchOnce sync.Once
+	desktopLastHeapFree  atomic.Int64
+)
+
+// releaseBitmapPixels tells a decoded static bitmap to drop its CPU RGBA
+// pixels and mipmap buffers after the GPU renderer uploads the texture.
+func releaseBitmapPixels(src ui.ImageSource) {
+	if bm, ok := src.(*ui.Bitmap); ok {
+		bm.ReleasePixelsOnUpload()
+	}
+}
+
+// picCacheTouch marks pic as recently used.
+func picCacheTouch(pic *cvTeamPic) {
+	if pic != nil {
+		pic.used = picCacheSeq.Add(1)
+	}
+}
+
+// picCacheTrim evicts least-recently-used entries from pics until both entry
+// count and total retained raw byte count fit within maxEntries / maxBytes.
+// Keys for which keep returns true (e.g. open lightbox images) are retained.
+func picCacheTrim(pics map[string]*cvTeamPic, keep func(string) bool, maxEntries, maxBytes int) {
+	if len(pics) == 0 {
+		return
+	}
+	if maxEntries <= 0 {
+		maxEntries = picCacheMaxEntries
+	}
+	if maxBytes <= 0 {
+		maxBytes = picCacheMaxBytes
+	}
+	totalBytes := 0
+	for _, p := range pics {
+		if p != nil {
+			totalBytes += len(p.data)
+		}
+	}
+	for len(pics) > maxEntries || totalBytes > maxBytes {
+		var oldestKey string
+		var oldestUsed uint64
+		found := false
+		for k, p := range pics {
+			if keep != nil && keep(k) {
+				continue
+			}
+			var u uint64
+			if p != nil {
+				u = p.used
+			}
+			if !found || u < oldestUsed {
+				oldestKey, oldestUsed, found = k, u, true
+			}
+		}
+		if !found {
+			break
+		}
+		if p := pics[oldestKey]; p != nil {
+			totalBytes -= len(p.data)
+		}
+		delete(pics, oldestKey)
+	}
+}
+
+// parseDesktopMemLimit resolves the soft Go memory limit in bytes (0 = unset).
+// Respects GOMEMLIMIT if already set by the user, or ALMA_DESKTOP_MEMLIMIT
+// (MiB integer, or "0"/"off" to disable).
+func parseDesktopMemLimit(getenv func(string) string) int64 {
+	if strings.TrimSpace(getenv("GOMEMLIMIT")) != "" {
+		return 0
+	}
+	raw := strings.TrimSpace(getenv("ALMA_DESKTOP_MEMLIMIT"))
+	if raw == "" {
+		return defaultDesktopMemLimitBytes
+	}
+	if raw == "0" || strings.EqualFold(raw, "off") {
+		return 0
+	}
+	if mb, err := strconv.ParseInt(raw, 10, 64); err == nil && mb > 0 {
+		return mb << 20
+	}
+	return defaultDesktopMemLimitBytes
+}
+
+// desktopShouldReleaseHeap reports whether Go's heap holds enough free spans
+// or uncollected dead objects to justify forcing a GC + OS scavenge.
+func desktopShouldReleaseHeap(freeBytes, objectsBytes, liveBytes uint64) bool {
+	if freeBytes > 32<<20 {
+		return true
+	}
+	return objectsBytes > 96<<20 && objectsBytes > liveBytes+64<<20
+}
+
+// InitMemoryPolicy installs a soft GOMEMLIMIT (unless configured via env) and
+// starts a periodic heap-slack watcher that returns freed/uncollected memory to
+// the OS across all desktop platforms.
+func InitMemoryPolicy() {
+	if lim := parseDesktopMemLimit(os.Getenv); lim > 0 {
+		debug.SetMemoryLimit(lim)
+	}
+	desktopHeapWatchOnce.Do(func() { go watchDesktopHeap() })
+}
+
+func watchDesktopHeap() {
+	sample := []metrics.Sample{
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/memory/classes/heap/objects:bytes"},
+		{Name: "/gc/heap/live:bytes"},
+	}
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for range t.C {
+		metrics.Read(sample)
+		var free, objs, live uint64
+		if sample[0].Value.Kind() == metrics.KindUint64 {
+			free = sample[0].Value.Uint64()
+		}
+		if sample[1].Value.Kind() == metrics.KindUint64 {
+			objs = sample[1].Value.Uint64()
+		}
+		if sample[2].Value.Kind() == metrics.KindUint64 {
+			live = sample[2].Value.Uint64()
+		}
+		if desktopShouldReleaseHeap(free, objs, live) {
+			releaseDesktopHeap()
+		}
+	}
+}
+
+func releaseDesktopHeap() {
+	now, last := time.Now().UnixNano(), desktopLastHeapFree.Load()
+	if now-last < int64(30*time.Second) || !desktopLastHeapFree.CompareAndSwap(last, now) {
+		return
+	}
+	go debug.FreeOSMemory()
+}
+
+// pruneThreadCaches releases per-message UI caches, inline artifact parse
+// caches, and completed subagent accumulators associated with an evicted or
+// removed thread.
+func (a *App) pruneThreadCaches(id string, ts *threadState) {
+	if id == "" {
+		return
+	}
+	if ts != nil && ts.data != nil {
+		msgIDs := make(map[string]struct{}, len(ts.data.Messages))
+		toolIDs := map[string]struct{}{}
+		for i := range ts.data.Messages {
+			m := &ts.data.Messages[i]
+			if m.ID != "" {
+				msgIDs[m.ID] = struct{}{}
+			}
+			for j := range m.Message.Parts {
+				if tc := m.Message.Parts[j].ToolCallID; tc != "" {
+					toolIDs[tc] = struct{}{}
+				}
+			}
+		}
+		if len(msgIDs) > 0 {
+			s := &a.msgUI
+			for mid := range msgIDs {
+				delete(s.derived, mid)
+				delete(s.failed, mid)
+				delete(s.compact, mid)
+			}
+			if len(s.segs) > 0 {
+				for k := range s.segs {
+					if mid, _, ok := strings.Cut(k, "-activity-"); ok {
+						if _, gone := msgIDs[mid]; gone {
+							delete(s.segs, k)
+						}
+					}
+				}
+			}
+			if len(s.collapse) > 0 {
+				for k := range s.collapse {
+					for mid := range msgIDs {
+						if strings.HasPrefix(k, mid) {
+							delete(s.collapse, k)
+							break
+						}
+					}
+				}
+			}
+			if xc := x1ArtCaches[a]; len(xc) > 0 {
+				for mid := range msgIDs {
+					delete(xc, mid)
+				}
+			}
+			if cw := msgCullW[a]; len(cw) > 0 {
+				for k := range cw {
+					for mid := range msgIDs {
+						if strings.HasPrefix(k, mid) {
+							delete(cw, k)
+							break
+						}
+					}
+				}
+			}
+		}
+		if len(toolIDs) > 0 && len(a.msgUI.rows) > 0 {
+			for k := range a.msgUI.rows {
+				if _, gone := toolIDs[k]; gone {
+					delete(a.msgUI.rows, k)
+					delete(a.msgUI.collapse, k+"/detail")
+				}
+			}
+		}
+	}
+
+	if len(a.tk.acp) > 0 {
+		prefix := id + "\x00"
+		for k := range a.tk.acp {
+			if strings.HasPrefix(k, prefix) {
+				delete(a.tk.acp, k)
+			}
+		}
+	}
+	delete(w6Fields, id)
+
+	if mt := a.msgToolsPeek(); mt != nil {
+		for k, r := range mt.subs {
+			if r != nil && !r.streaming && r.threadID == id {
+				delete(mt.subs, k)
+			}
+		}
+		delete(mt.subLoaded, id)
+		delete(mt.liveAt, id)
+		a.trimIdleSubRuns(mt)
+	}
+}
+
+// trimIdleSubRuns caps finished subagent accumulators kept for non-active
+// threads so long multi-thread sessions do not accumulate multi-MB transcripts.
+func (a *App) trimIdleSubRuns(mt *msgToolStore) {
+	if mt == nil || len(mt.subs) <= maxIdleSubRuns {
+		return
+	}
+	var idleKeys []string
+	for k, r := range mt.subs {
+		if r == nil || r.streaming {
+			continue
+		}
+		if r.threadID != "" && (r.threadID == a.current || a.cvSplitShowsThread(r.threadID)) {
+			continue
+		}
+		idleKeys = append(idleKeys, k)
+	}
+	excess := len(idleKeys) - maxIdleSubRuns
+	for i := 0; i < excess; i++ {
+		k := idleKeys[i]
+		if r := mt.subs[k]; r != nil && r.threadID != "" {
+			delete(mt.subLoaded, r.threadID)
+			delete(mt.liveAt, r.threadID)
+		}
+		delete(mt.subs, k)
+	}
+}
+
+// cleanupAppCaches releases live resources and global per-*App map entries
+// when an App window closes so secondary and remote windows do not leak
+// webviews, stores, timers, or state forever.
+func (a *App) cleanupAppCaches() {
+	hdcStatesMu.Lock()
+	hs := hdcStates[a]
+	delete(hdcStates, a)
+	hdcStatesMu.Unlock()
+	if hs != nil {
+		if hs.store != nil {
+			hs.store.Stop()
+		}
+		for _, st := range hs.kept {
+			if st != nil {
+				st.Stop()
+			}
+		}
+		hs.kept = nil
+		for _, ps := range hs.panes {
+			ps.stopEffects()
+			ps.citeItems, ps.citeRects = nil, nil
+		}
+	}
+
+	hdcSplitMu.Lock()
+	spSt := hdcSplits[a]
+	delete(hdcSplits, a)
+	hdcSplitMu.Unlock()
+	if spSt != nil {
+		for _, sp := range spSt.panes {
+			if sp == nil || sp.st == nil {
+				continue
+			}
+			if sp.st.store != nil {
+				sp.st.store.Stop()
+			}
+			for _, ps := range sp.st.panes {
+				ps.stopEffects()
+				ps.citeItems, ps.citeRects = nil, nil
+			}
+			sp.st = nil
+		}
+	}
+
+	hdtMu.Lock()
+	ht := hdtStates[a]
+	delete(hdtStates, a)
+	hdtMu.Unlock()
+	if ht != nil {
+		for _, sc := range ht.screens {
+			sc.close()
+		}
+	}
+
+	bpStatesMu.Lock()
+	bp := bpStates[a]
+	delete(bpStates, a)
+	bpStatesMu.Unlock()
+	if bp != nil {
+		if bp.sleep.timer != nil {
+			bp.sleep.timer.Stop()
+			bp.sleep.timer = nil
+		}
+		for _, w := range bp.ws {
+			for _, t := range w.tabs {
+				a.bpDropView(t)
+			}
+		}
+	}
+
+	apStatesMu.Lock()
+	ap := apStates[a]
+	delete(apStates, a)
+	apStatesMu.Unlock()
+	if ap != nil {
+		a.apClear(ap)
+	}
+
+	if bpg := bpgStates[a]; bpg != nil {
+		for _, w := range bpg.widgets {
+			w.destroy()
+		}
+		delete(bpgStates, a)
+	}
+
+	if ct := cvTeamStates[a]; ct != nil {
+		a.cvTeamLeave(ct)
+		delete(cvTeamStates, a)
+	}
+
+	artStatesMu.Lock()
+	delete(artStates, a)
+	delete(artHdStates, a)
+	artStatesMu.Unlock()
+
+	brCkStatesMu.Lock()
+	delete(brCkStates, a)
+	brCkStatesMu.Unlock()
+
+	brIabStatesMu.Lock()
+	delete(brIabStates, a)
+	brIabStatesMu.Unlock()
+
+	brIabPipMu.Lock()
+	delete(brIabPanelWas, a)
+	brIabPipMu.Unlock()
+
+	brPlMu.Lock()
+	delete(brPlChannels, a)
+	brPlMu.Unlock()
+
+	bzStatesMu.Lock()
+	delete(bzStates, a)
+	bzStatesMu.Unlock()
+
+	c1ArtStatesMu.Lock()
+	delete(c1ArtStates, a)
+	c1ArtStatesMu.Unlock()
+
+	c2StatesMu.Lock()
+	delete(c2States, a)
+	c2StatesMu.Unlock()
+
+	c4StatesMu.Lock()
+	delete(c4States, a)
+	c4StatesMu.Unlock()
+
+	cgRevealMu.Lock()
+	delete(cgRevealStates, a)
+	cgRevealMu.Unlock()
+
+	cvAppStatesMu.Lock()
+	delete(cvAppStates, a)
+	cvAppStatesMu.Unlock()
+
+	czCaretsMu.Lock()
+	delete(czCarets, a)
+	czCaretsMu.Unlock()
+
+	czGlidesMu.Lock()
+	delete(czGlides, a)
+	czGlidesMu.Unlock()
+
+	czQuotesMu.Lock()
+	delete(czQuotes, a)
+	czQuotesMu.Unlock()
+
+	gapResyncMu.Lock()
+	delete(gapResyncMaps, a)
+	gapResyncMu.Unlock()
+
+	gwlMu.Lock()
+	delete(gwlStates, a)
+	gwlMu.Unlock()
+
+	hdGlueMu.Lock()
+	delete(hdGlues, a)
+	hdGlueMu.Unlock()
+
+	k3LiveStatesMu.Lock()
+	delete(k3LiveStates, a)
+	k3LiveStatesMu.Unlock()
+
+	leadHubsMu.Lock()
+	delete(leadHubs, a)
+	leadHubsMu.Unlock()
+
+	lgStatesMu.Lock()
+	delete(lgHosts, a)
+	lgStatesMu.Unlock()
+
+	mzStatesMu.Lock()
+	delete(mzStates, a)
+	mzStatesMu.Unlock()
+
+	pjStatesMu.Lock()
+	delete(pjStates, a)
+	pjStatesMu.Unlock()
+
+	polStatesMu.Lock()
+	delete(polStates, a)
+	polStatesMu.Unlock()
+
+	qwPaMu.Lock()
+	delete(qwPaStates, a)
+	qwPaMu.Unlock()
+
+	sbLampsMu.Lock()
+	delete(sbLamps, a)
+	sbLampsMu.Unlock()
+
+	srcStatesMu.Lock()
+	delete(srcStates, a)
+	srcStatesMu.Unlock()
+
+	tsCodeStatesMu.Lock()
+	delete(tsCodeStates, a)
+	tsCodeStatesMu.Unlock()
+
+	tsPreviewStatesMu.Lock()
+	delete(tsPreviewStates, a)
+	tsPreviewStatesMu.Unlock()
+
+	w1StatesMu.Lock()
+	delete(w1States, a)
+	w1StatesMu.Unlock()
+
+	w1MentSelsMu.Lock()
+	delete(w1MentSels, a)
+	w1MentSelsMu.Unlock()
+
+	z4ParkMu.Lock()
+	delete(z4ParkSizes, a)
+	z4ParkMu.Unlock()
+
+	z5LayoutMu.Lock()
+	delete(z5LayoutSubs, a)
+	z5LayoutMu.Unlock()
+
+	// sync.Map per-*App registries.
+	if v, ok := syncSettingsSockets.LoadAndDelete(a); ok && v != nil {
+		v.(*api.Socket).Close()
+	}
+	if v, ok := syncProviderSockets.LoadAndDelete(a); ok && v != nil {
+		v.(*api.Socket).Close()
+	}
+	if v, ok := fa6PowerStates.LoadAndDelete(a); ok && v != nil {
+		ps := v.(*fa6PowerState)
+		ps.mu.Lock()
+		if ps.cancel != nil {
+			ps.cancel()
+			ps.cancel = nil
+		}
+		ps.mu.Unlock()
+		ps.awakeMu.Lock()
+		if ps.awakeRelease != nil {
+			ps.awakeRelease()
+			ps.awakeRelease = nil
+		}
+		ps.awakeMu.Unlock()
+	}
+	if v, ok := w4TtsHubs.LoadAndDelete(a); ok && v != nil {
+		h := v.(*w4TtsHub)
+		h.mu.Lock()
+		if h.cancel != nil {
+			h.cancel()
+			h.cancel = nil
+		}
+		h.mu.Unlock()
+	}
+	if v, ok := ttsPlayers.LoadAndDelete(a); ok && v != nil {
+		a.ttsStop(v.(*ttsState))
+	}
+	if v, ok := vcStates.LoadAndDelete(a); ok && v != nil {
+		vs := v.(*vcState)
+		vs.mu.Lock()
+		pl := vs.pl
+		vs.id, vs.url, vs.stat, vs.pl, vs.at = "", "", "", nil, 0
+		vs.mu.Unlock()
+		if pl != nil {
+			z2TtsFadeOut(pl, nil)
+		}
+	}
+	if v, ok := tgsStates.LoadAndDelete(a); ok && v != nil {
+		st := v.(*tgsState)
+		st.mu.Lock()
+		if st.almaTimer != nil {
+			st.almaTimer.Stop()
+			st.almaTimer = nil
+		}
+		if st.herdrTimer != nil {
+			st.herdrTimer.Stop()
+			st.herdrTimer = nil
+		}
+		st.mu.Unlock()
+	}
+	daemonAppStates.Delete(a)
+	fa6CapHosts.Delete(a)
+	k2UpdHosts.Delete(a)
+
+	// UI-thread-only registries.
+	delete(a1States, a)
+	delete(c1ArtTestWins, a)
+	delete(cvIndStates, a)
+	delete(e1Annos, a)
+	delete(e1MentionStores, a)
+	delete(e1PptHis, a)
+	delete(e1PptFrames, a)
+	delete(e1TermCache, a)
+	delete(gwStates, a)
+	delete(gwcStates, a)
+	delete(hdcMds, a)
+	delete(ltStores, a)
+	delete(ltModels, a)
+	delete(msgChromeStates, a)
+	delete(msgToolStores, a)
+	delete(mrMetaStates, a)
+	delete(msgCullW, a)
+	delete(p2MentionsLast, a)
+	delete(settingsTabErrs, a)
+	delete(tcStores, a)
+	delete(w2MdScheme, a)
+	delete(w2MdPal, a)
+	delete(w4Grips, a)
+	delete(w5States, a)
+	delete(w6Jumps, a)
+	delete(w6ImageGen, a)
+	delete(w8States, a)
+	delete(w8PaErr, a)
+	delete(x1ArtCaches, a)
+	delete(x1ComposerRect, a)
+	delete(x1QuotePress, a)
+	delete(x1TxStates, a)
+	delete(z5PicWaiters, a)
+	delete(z5TaskFloors, a)
+	delete(z9States, a)
+}

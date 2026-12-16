@@ -1305,6 +1305,9 @@ func agyMetaLoad(root string) *agyMetaCached {
 	if c == nil || c.stamp != stamp {
 		byID, titles := agyMetaRead(file)
 		c = &agyMetaCached{stamp: stamp, byID: byID, titles: titles}
+		if len(agyMeta.m) >= 64 {
+			agyMeta.m = map[string]*agyMetaCached{}
+		}
 		agyMeta.m[file] = c
 	}
 	return c

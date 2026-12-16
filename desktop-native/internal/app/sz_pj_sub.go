@@ -157,6 +157,7 @@ func (a *App) szPjAppCell(c *ui.Context, p *theme.Palette, ws *api.Workspace, ap
 			var src ui.ImageSource
 			if err == nil {
 				src, _ = ui.DecodeImage(b)
+				releaseBitmapPixels(src)
 			}
 			a.update(func() {
 				sz.inflight--

@@ -33,6 +33,9 @@ func (a *App) x1EditThumb(at *cmpAtt, u string) {
 		var src ui.ImageSource
 		if err == nil {
 			src, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(src)
+			}
 		}
 		if err != nil {
 			return

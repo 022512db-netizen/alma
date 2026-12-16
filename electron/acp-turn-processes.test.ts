@@ -128,6 +128,10 @@ describe('backgroundProcesses', () => {
         const table: ProcessInfo[] = [
             ...before,
             p(310, 203, 'node', 203), // agent infra helper in same pgid
+            p(311, 203, '/Users/me/.local/bin/antigravity', 203),
+            p(312, 203, '/Users/me/.local/bin/magpie', 203),
+            p(313, 203, 'codex-code-mode-host', 203),
+            p(314, 203, '/opt/agy/language_server_macos_arm64', 203),
             p(320, 203, '/bin/zsh', 320), // surviving background shell
             p(321, 320, 'cargo', 320), // descendant of 320 (collapsed)
             p(330, 203, 'python3', 330), // detached background monitor
@@ -163,6 +167,10 @@ describe('backgroundProcesses', () => {
             { pid: 211, ppid: 201, pgid: 0, comm: 'OpenConsole.exe' },
             { pid: 212, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe --eval node_repl' },
             { pid: 213, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe C:\\mcp-server\\index.js' },
+            { pid: 214, ppid: 201, pgid: 0, comm: 'antigravity.exe' },
+            { pid: 215, ppid: 201, pgid: 0, comm: 'magpie.exe' },
+            { pid: 216, ppid: 201, pgid: 0, comm: 'codex-code-mode-host.exe' },
+            { pid: 217, ppid: 201, pgid: 0, comm: 'language_server_windows_x64.exe' },
             { pid: 300, ppid: 201, pgid: 0, comm: 'powershell.exe', cmdLine: 'powershell.exe -File build.ps1' },
             { pid: 301, ppid: 300, pgid: 0, comm: 'cargo.exe', cmdLine: 'cargo.exe build' },
             { pid: 310, ppid: 201, pgid: 0, comm: 'node.exe', cmdLine: 'node.exe scripts\\dev-server.js' },

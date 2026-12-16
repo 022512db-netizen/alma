@@ -131,6 +131,11 @@ type claudeLast struct {
 	id string
 }
 
+const (
+	maxClaudeFiles    = 512
+	maxClaudeJobLists = 128
+)
+
 // CoreClaude is HerdrCoreSource's Claude session state.
 type CoreClaude struct {
 	Deps CoreClaudeDeps
@@ -470,6 +475,23 @@ func (c *CoreClaude) claudeSession(pid int) *ClaudeFileSession {
 			session.StatusAt, session.HasStatusAt = numAt(j, "statusUpdatedAt")
 		}
 		c.files[file] = claudeFileEntry{mtime: mtime, session: session}
+		for len(c.files) > maxClaudeFiles {
+			var oldest string
+			var oldestMtime float64
+			first := true
+			for k, v := range c.files {
+				if k == file {
+					continue
+				}
+				if first || v.mtime < oldestMtime {
+					oldest, oldestMtime, first = k, v.mtime, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(c.files, oldest)
+		}
 		if session != nil {
 			return session
 		}
@@ -497,6 +519,23 @@ func (c *CoreClaude) claudeShown(address string, file *ClaudeFileSession) string
 	if !ok || list.at < now-2_000 {
 		list = claudeJobList{at: now, jobs: herdrtranscript.ClaudeJobs(file.Dir)}
 		c.jobLists[file.Dir] = list
+		for len(c.jobLists) > maxClaudeJobLists {
+			var oldest string
+			var oldestAt float64
+			first := true
+			for k, v := range c.jobLists {
+				if k == file.Dir {
+					continue
+				}
+				if first || v.at < oldestAt {
+					oldest, oldestAt, first = k, v.at, false
+				}
+			}
+			if first {
+				break
+			}
+			delete(c.jobLists, oldest)
+		}
 	}
 	return herdrtranscript.ClaudeShownSession(
 		herdrtranscript.ShownFile{SessionID: file.ID, Cwd: file.Cwd, ParkedJobID: file.ParkedJobID},

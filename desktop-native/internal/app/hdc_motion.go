@@ -32,6 +32,7 @@ func hdcAsset(name string) ui.ImageSource {
 	var src ui.ImageSource
 	if err == nil {
 		src, _ = ui.DecodeImage(data)
+		releaseBitmapPixels(src)
 	}
 	hdcImgs[name] = src
 	return src

@@ -126,6 +126,9 @@ func tcBgBitmap(path string, redraw func()) *ui.Bitmap {
 		if st, err := os.Stat(path); err == nil && st.Size() <= tcBgMaxBytes {
 			if data, err := os.ReadFile(path); err == nil {
 				bm, _ = ui.DecodeBitmap(data)
+				if bm != nil {
+					bm.ReleasePixelsOnUpload()
+				}
 			}
 		}
 		c.Lock()

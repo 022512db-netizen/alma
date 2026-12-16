@@ -129,7 +129,10 @@ func mergesToNothing(ctx context.Context, run gitRun, cwd, base string) bool {
 	return err == nil && merged != "" && merged == strings.TrimSpace(tree)
 }
 
-const landedTTL = 15_000 // ms
+const (
+	landedTTL      = 15_000 // ms
+	maxLandedCache = 256
+)
 
 type landedEntry struct {
 	at    int64
@@ -190,10 +193,40 @@ func (c *landedCache) forFolder(ctx context.Context, cwd string) *herdrLanded {
 	v := landedOf(ctx, c.run, cwd)
 	<-c.slots
 	c.mu.Lock()
-	c.cache[cwd] = &landedEntry{at: c.nowMS(), value: v}
+	now := c.nowMS()
+	c.cache[cwd] = &landedEntry{at: now, value: v}
+	c.trimLocked(now)
 	c.mu.Unlock()
 	close(e.done)
 	return v
+}
+
+func (c *landedCache) trimLocked(now int64) {
+	if len(c.cache) <= maxLandedCache {
+		return
+	}
+	for k, e := range c.cache {
+		if e.done == nil && now-e.at >= landedTTL {
+			delete(c.cache, k)
+		}
+	}
+	for len(c.cache) > maxLandedCache {
+		var oldestKey string
+		var oldestAt int64
+		found := false
+		for k, e := range c.cache {
+			if e.done != nil {
+				continue
+			}
+			if !found || e.at < oldestAt {
+				oldestKey, oldestAt, found = k, e.at, true
+			}
+		}
+		if !found {
+			break
+		}
+		delete(c.cache, oldestKey)
+	}
 }
 
 // forPanes is forPanes: each pane's folder's state, by pane id.

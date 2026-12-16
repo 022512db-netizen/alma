@@ -27,12 +27,20 @@ import (
 //go:embed ap_assets
 var apAssets embed.FS
 
+const (
+	apMaxPages = 64
+	apMaxDirs  = 128
+)
+
 type apServer struct {
-	base   string // http://127.0.0.1:port/<token>
-	mu     sync.Mutex
-	pages  map[string]string
-	dirs   map[string]apDir // /d/<id>/…: a folder outside the workspace (apServer.absPageURL)
-	client func() *api.Client
+	base     string // http://127.0.0.1:port/<token>
+	mu       sync.Mutex
+	seq      uint64
+	pages    map[string]string
+	pageUsed map[string]uint64
+	dirs     map[string]apDir // /d/<id>/…: a folder outside the workspace (apServer.absPageURL)
+	dirUsed  map[string]uint64
+	client   func() *api.Client
 	// clientFor is the client whose server u is on: this computer's
 	// (client), or a remote herdr pane's (artState.hdClients); nil: none.
 	clientFor func(u string) *api.Client
@@ -62,7 +70,13 @@ func (a *App) apServe() *apServer {
 	}
 	var tok [16]byte
 	_, _ = rand.Read(tok[:])
-	s := &apServer{base: "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]), pages: map[string]string{}, dirs: map[string]apDir{}}
+	s := &apServer{
+		base:     "http://" + ln.Addr().String() + "/" + hex.EncodeToString(tok[:]),
+		pages:    map[string]string{},
+		pageUsed: map[string]uint64{},
+		dirs:     map[string]apDir{},
+		dirUsed:  map[string]uint64{},
+	}
 	s.client = func() *api.Client {
 		done := make(chan *api.Client, 1)
 		a.update(func() { done <- a.client })
@@ -107,7 +121,34 @@ func (s *apServer) pageURL(doc string) string {
 	h := sha1.Sum([]byte(doc))
 	id := hex.EncodeToString(h[:8])
 	s.mu.Lock()
+	if s.pages == nil {
+		s.pages = map[string]string{}
+	}
+	if s.pageUsed == nil {
+		s.pageUsed = map[string]uint64{}
+	}
+	s.seq++
 	s.pages[id] = doc
+	s.pageUsed[id] = s.seq
+	for len(s.pages) > apMaxPages {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k := range s.pages {
+			if k == id {
+				continue
+			}
+			u := s.pageUsed[k]
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(s.pages, oldest)
+		delete(s.pageUsed, oldest)
+	}
 	s.mu.Unlock()
 	return s.base + "/p/" + id
 }
@@ -136,6 +177,10 @@ func (s *apServer) page(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	s.mu.Lock()
 	doc, ok := s.pages[id]
+	if ok && s.pageUsed != nil {
+		s.seq++
+		s.pageUsed[id] = s.seq
+	}
 	s.mu.Unlock()
 	if !ok {
 		http.NotFound(w, r)
@@ -185,7 +230,34 @@ func (s *apServer) absPageURLOn(cl *api.Client, abs string) string {
 	}
 	id := hex.EncodeToString(h[:8])
 	s.mu.Lock()
+	if s.dirs == nil {
+		s.dirs = map[string]apDir{}
+	}
+	if s.dirUsed == nil {
+		s.dirUsed = map[string]uint64{}
+	}
+	s.seq++
 	s.dirs[id] = apDir{path: dir, base: base}
+	s.dirUsed[id] = s.seq
+	for len(s.dirs) > apMaxDirs {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k := range s.dirs {
+			if k == id {
+				continue
+			}
+			u := s.dirUsed[k]
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(s.dirs, oldest)
+		delete(s.dirUsed, oldest)
+	}
 	s.mu.Unlock()
 	return s.base + "/d/" + id + "/" + url.PathEscape(name)
 }
@@ -210,6 +282,10 @@ func (s *apServer) dir(w http.ResponseWriter, r *http.Request) {
 	id, rest, _ := strings.Cut(rest, "/")
 	s.mu.Lock()
 	dir, ok := s.dirs[id]
+	if ok && s.dirUsed != nil {
+		s.seq++
+		s.dirUsed[id] = s.seq
+	}
 	s.mu.Unlock()
 	target := ""
 	if ok {

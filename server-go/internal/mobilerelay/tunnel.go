@@ -258,6 +258,8 @@ func (w *wsWriter) run(ctx context.Context, conn *websocket.Conn) {
 
 // runWith is run with any writer (the WebRTC data channel's).
 func (w *wsWriter) runWith(ctx context.Context, write func(ctx context.Context, typ websocket.MessageType, data []byte) error) {
+	stop := context.AfterFunc(ctx, w.close)
+	defer stop()
 	for {
 		w.mu.Lock()
 		for len(w.queue) == 0 && !w.closed {

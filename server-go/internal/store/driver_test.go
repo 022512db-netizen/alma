@@ -132,3 +132,30 @@ func TestWithScanCache(t *testing.T) {
 		t.Fatalf("after = %d %v", after, err)
 	}
 }
+
+func TestOpenReadOnlyAppliesCacheSizeAndLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), DBFile)
+	rw, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Exec(`CREATE TABLE kv (k TEXT PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	ro, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	var cache int
+	if err := ro.QueryRow(`PRAGMA cache_size`).Scan(&cache); err != nil || cache != -CacheKiB {
+		t.Fatalf("readonly cache_size = %d, err=%v, want %d", cache, err, -CacheKiB)
+	}
+	if got := ro.Stats().MaxOpenConnections; got != 2 {
+		t.Fatalf("readonly MaxOpenConnections = %d, want 2", got)
+	}
+}

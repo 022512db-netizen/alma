@@ -482,7 +482,9 @@ func (m *Model) connectClient(ctx context.Context) error {
 	}
 	initResult, err := conn.Initialize(ctx, init)
 	if err != nil {
-		return startFailure(proc, m.settings.Command, tail, err)
+		failErr := startFailure(proc, m.settings.Command, tail, err)
+		m.ForceCleanup()
+		return failErr
 	}
 	caps, _ := mustGet(initResult, "agentCapabilities").(*jsjson.Object)
 	canLoad, _ := mustGet(caps, "loadSession").(bool)
@@ -503,6 +505,7 @@ func (m *Model) connectClient(ctx context.Context) error {
 			return nil
 		}
 		if _, err := conn.Authenticate(ctx, jsjson.Obj("methodId", methodID)); err != nil {
+			m.ForceCleanup()
 			return err
 		}
 	}

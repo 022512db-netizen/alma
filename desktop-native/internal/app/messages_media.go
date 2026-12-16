@@ -107,17 +107,36 @@ func msgFetchImage(ctx context.Context, client *api.Client, u, ws string) ([]byt
 	return client.ArtFetchBytes(ctx, u, 64<<20)
 }
 
+func msgKeepPic(m *msgMedia, cur string) func(string) bool {
+	return func(k string) bool {
+		if k == cur {
+			return true
+		}
+		if m.lb.img.lb.open {
+			for _, li := range m.lb.img.lb.imgs {
+				if li.url == k {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
+
 // msgPic returns the cache entry for an image, starting its fetch.
 func (a *App) msgPic(u string) *cvTeamPic {
 	m := &a.msgState().media
 	if pic := m.pics[u]; pic != nil {
+		picCacheTouch(pic)
 		return pic
 	}
 	if m.pics == nil {
 		m.pics = map[string]*cvTeamPic{}
 	}
 	pic := &cvTeamPic{}
+	picCacheTouch(pic)
 	m.pics[u] = pic
+	picCacheTrim(m.pics, msgKeepPic(m, u), picCacheMaxEntries, picCacheMaxBytes)
 	ws := ""
 	if w := a.cvThreadWorkspace(); w != nil {
 		ws = w.Path
@@ -136,6 +155,8 @@ func (a *App) msgPic(u string) *cvTeamPic {
 				return
 			}
 			pic.src, pic.data = src, b
+			picCacheTouch(pic)
+			picCacheTrim(m.pics, msgKeepPic(m, u), picCacheMaxEntries, picCacheMaxBytes)
 		})
 	}()
 	return pic
@@ -325,9 +346,7 @@ func (a *App) msgOpenLightbox(c *ui.Context, u, name string) {
 // msgOpenLightboxImgs opens the in-window lightbox on imgs at idx.
 func (a *App) msgOpenLightboxImgs(c *ui.Context, imgs []api.GwImage, idx int) {
 	st := &a.msgState().media.lb
-	if st.img.pics == nil {
-		st.img.pics = map[string]*cvTeamPic{}
-	}
+	st.img.pics = make(map[string]*cvTeamPic, len(imgs))
 	st.img.svc = c.Services()
 	st.img.lb.imgs = st.img.lb.imgs[:0]
 	for _, im := range imgs {
@@ -346,6 +365,10 @@ func (a *App) msgMediaOverlay(c *ui.Context, p *theme.Palette) {
 	st := &m.lb
 	if !st.img.lb.open {
 		m.lbLaid = false
+		if len(st.img.pics) > 0 {
+			st.img.pics = nil
+			st.img.lb.imgs = nil
+		}
 		return
 	}
 	a.cvTeamLightbox(c, p, st)
@@ -549,8 +572,11 @@ func msgDecodeSafe(b []byte) (src ui.ImageSource, err error) {
 	src, err = ui.DecodeImage(b)
 	if err != nil && !imgDecodable(b) { // ux_heic.go: HEIC, AVIF…
 		if j, jerr := osTranscodeJPEG(b); jerr == nil {
-			return ui.DecodeImage(j)
+			src, err = ui.DecodeImage(j)
 		}
+	}
+	if err == nil {
+		releaseBitmapPixels(src)
 	}
 	return src, err
 }

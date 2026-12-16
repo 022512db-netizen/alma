@@ -209,6 +209,7 @@ func AgyLoop(crons []AgyCron, onScreen int, known bool, now float64) *OngoingLoo
 func (o *OngoingScan) AgyCrons(file string) []AgyCron {
 	var out []AgyCron
 	o.agy.scan(file, func(s *agyState) { out = s.list() })
+	o.agy.trim(maxOngoingScans)
 	return out
 }
 

@@ -262,6 +262,8 @@ type prFlight struct {
 	pr   *herdrPR
 }
 
+const maxPRCache = 256
+
 // prCache is HerdrPRs: answers by folder and branch, one lookup at a time
 // per key, at most four at once.
 type prCache struct {
@@ -407,11 +409,48 @@ func (c *prCache) lookupFolder(ctx context.Context, cwd string) *herdrPR {
 		pr = last // keep the last answer through a passing failure
 	}
 	c.mu.Lock()
-	c.cache[key] = &prEntry{at: c.nowMS(), pr: pr}
+	doneAt := c.nowMS()
+	c.cache[key] = &prEntry{at: doneAt, pr: pr}
+	c.trimLocked(doneAt, key)
 	c.mu.Unlock()
 	f.pr = pr
 	close(f.done)
 	return pr
+}
+
+func (c *prCache) trimLocked(now int64, keep string) {
+	if len(c.cache) <= maxPRCache {
+		return
+	}
+	for k, e := range c.cache {
+		if k == keep || e == nil || e.flight != nil {
+			continue
+		}
+		if now-e.at >= prTTL(e.pr) {
+			delete(c.cache, k)
+		}
+	}
+	for len(c.cache) > maxPRCache {
+		var oldest string
+		var oldestAt int64
+		first := true
+		for k, e := range c.cache {
+			if k == keep || (e != nil && e.flight != nil) {
+				continue
+			}
+			var at int64
+			if e != nil {
+				at = e.at
+			}
+			if first || at < oldestAt {
+				oldest, oldestAt, first = k, at, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(c.cache, oldest)
+	}
 }
 
 // branchOf is branchOf: "" when detached, not a repository, or the default

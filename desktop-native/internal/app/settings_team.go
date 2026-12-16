@@ -553,6 +553,7 @@ func (a *App) teamFetchGravatar(st *teamState, hash string, px int) {
 			if resp.StatusCode == 200 {
 				if b, err := io.ReadAll(resp.Body); err == nil {
 					img, _ = ui.DecodeImage(b)
+					releaseBitmapPixels(img)
 				}
 			}
 			resp.Body.Close()

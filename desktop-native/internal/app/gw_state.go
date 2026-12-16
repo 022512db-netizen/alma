@@ -175,6 +175,9 @@ func (a *App) gwFull(u string) *gwPic {
 		var src ui.ImageSource
 		if err == nil {
 			src, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(src)
+			}
 		}
 		a.update(func() {
 			if err != nil {
@@ -297,6 +300,7 @@ func gwShrink(b []byte, maxW, maxH int) (ui.ImageSource, float32, float32, error
 		if err2 != nil {
 			return nil, 0, 0, err
 		}
+		releaseBitmapPixels(src)
 		w, h := ui.ImageSize(src)
 		return src, w, h, nil
 	}

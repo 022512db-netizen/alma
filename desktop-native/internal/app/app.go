@@ -327,6 +327,7 @@ func (a *App) Close() {
 		if a.socket != nil {
 			a.socket.Close()
 		}
+		a.cleanupAppCaches()
 		return
 	}
 	a.updRestoreClose()
@@ -335,6 +336,7 @@ func (a *App) Close() {
 	if a.socket != nil {
 		a.socket.Close()
 	}
+	a.cleanupAppCaches()
 }
 
 // update runs fn on the UI thread (or now, in tests without a window).
@@ -717,7 +719,9 @@ func (a *App) evictStates() {
 		if len(a.states) <= maxLiveThreads {
 			break
 		}
+		ts := a.states[id]
 		delete(a.states, id)
+		a.pruneThreadCaches(id, ts)
 	}
 }
 
@@ -1078,7 +1082,9 @@ func (a *App) removeThread(id string) {
 			break
 		}
 	}
+	ts := a.states[id]
 	delete(a.states, id)
+	a.pruneThreadCaches(id, ts)
 	delete(a.generating, id)
 	a.ux34OnRemoveThread(id)
 	if a.current == id {

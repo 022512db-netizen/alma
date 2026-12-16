@@ -52,13 +52,21 @@ type msgQuoteSpans struct {
 	dark  bool
 	spans [][]ui.Span
 	x2gen int // x2_codetheme.go
+	used  uint64
 }
 
+const msgQuoteHLMax = 256
+
 // msgQuoteHL caches the highlighted lines per message.
-var msgQuoteHL = map[string]*msgQuoteSpans{}
+var (
+	msgQuoteHL    = map[string]*msgQuoteSpans{}
+	msgQuoteHLSeq uint64
+)
 
 func msgQuoteSpansFor(key string, q *msgQuote, dark bool) [][]ui.Span {
+	msgQuoteHLSeq++
 	if h := msgQuoteHL[key]; h != nil && h.dark == dark && h.x2gen == x2CodeGen(dark) {
+		h.used = msgQuoteHLSeq
 		return h.spans
 	}
 	colors := x2CodePal(dark) // x2_codetheme.go: the base46 scheme's colours
@@ -69,7 +77,18 @@ func msgQuoteSpansFor(key string, q *msgQuote, dark bool) [][]ui.Span {
 			out[i] = append(out[i], ui.Span{Text: r.text, Color: colors[r.role], Italic: r.role == artRComment})
 		}
 	}
-	msgQuoteHL[key] = &msgQuoteSpans{dark, out, x2CodeGen(dark)}
+	for len(msgQuoteHL) >= msgQuoteHLMax {
+		var oldestKey string
+		var oldestUsed uint64
+		first := true
+		for k, v := range msgQuoteHL {
+			if first || v.used < oldestUsed {
+				oldestKey, oldestUsed, first = k, v.used, false
+			}
+		}
+		delete(msgQuoteHL, oldestKey)
+	}
+	msgQuoteHL[key] = &msgQuoteSpans{dark: dark, spans: out, x2gen: x2CodeGen(dark), used: msgQuoteHLSeq}
 	return out
 }
 

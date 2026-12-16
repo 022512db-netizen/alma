@@ -129,6 +129,12 @@ const AGENT_INFRA_COMMS = new Set([
     'agy.exe',
     'agy-acp',
     'agy-acp.exe',
+    'antigravity',
+    'antigravity.exe',
+    'magpie',
+    'magpie.exe',
+    'codex-code-mode-host',
+    'codex-code-mode-host.exe',
     'npm',
     'npx',
     'conhost',
@@ -167,9 +173,13 @@ export function formatBackgroundProcesses(procs: ProcessInfo[]): string {
     return shown.join(', ');
 }
 
+function isAgentInfraComm(baseLower: string): boolean {
+    return AGENT_INFRA_COMMS.has(baseLower) || baseLower.startsWith('language_server_');
+}
+
 function isWindowsAgentInfra(baseLower: string, p: ProcessInfo): boolean {
     if (baseLower !== 'node.exe') {
-        return AGENT_INFRA_COMMS.has(baseLower);
+        return isAgentInfraComm(baseLower);
     }
     const cmd = p.cmdLine?.toLowerCase() ?? '';
     if (!cmd) return false;
@@ -231,7 +241,7 @@ export function backgroundProcesses(
             const base = baseNameCrossPlatform(p.comm);
             if (isCommandRoot(p.comm) || leadsOwnGroup(p) || inDifferentGroup(p)) {
                 isBg = true;
-            } else if (!base || AGENT_INFRA_COMMS.has(base.toLowerCase())) {
+            } else if (!base || isAgentInfraComm(base.toLowerCase())) {
                 isBg = false;
             } else {
                 isBg = true;

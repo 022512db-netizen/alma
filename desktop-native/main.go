@@ -52,6 +52,7 @@ func main() {
 	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
 	app.Z1MigrateElectron()  // z1_electron_migrate.go
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
+	app.InitMemoryPolicy()   // mem_cache.go: default GOMEMLIMIT + periodic heap release (Discord: xiaoyumuxi)
 	// A frame that stalls goes to native.log with what it did — how long
 	// text layout took and the largest text it laid out — so a reported
 	// beachball can be matched to its cause (Discord: Sloan).

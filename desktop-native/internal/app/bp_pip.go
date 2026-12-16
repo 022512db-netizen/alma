@@ -304,6 +304,7 @@ func (a *App) bpPipPoll(seq int) {
 			if err == nil && f.Success && f.ImageBase64 != "" {
 				if b, err := base64.StdEncoding.DecodeString(f.ImageBase64); err == nil {
 					img, _ = ui.DecodeImage(b)
+					releaseBitmapPixels(img)
 				}
 				if f.Cursor != nil {
 					cur = &[2]float64{f.Cursor.X, f.Cursor.Y}

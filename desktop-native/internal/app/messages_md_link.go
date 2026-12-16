@@ -153,8 +153,13 @@ func msgFetchFavicon(ctx context.Context, u string) (ui.ImageSource, bool) {
 		return nil, false
 	}
 	src, err := ui.DecodeImage(b)
+	if err == nil {
+		releaseBitmapPixels(src)
+	}
 	return src, err == nil
 }
+
+const msgFaviconsMax = 256
 
 // favicon is host's favicon, starting its fetch the first time.
 func (a *App) favicon(host string) *msgFavicon {
@@ -162,6 +167,12 @@ func (a *App) favicon(host string) *msgFavicon {
 	defer msgFaviconsMu.Unlock()
 	if f := msgFavicons[host]; f != nil {
 		return f
+	}
+	if len(msgFavicons) >= msgFaviconsMax {
+		for k := range msgFavicons {
+			delete(msgFavicons, k)
+			break
+		}
 	}
 	f := &msgFavicon{}
 	msgFavicons[host] = f

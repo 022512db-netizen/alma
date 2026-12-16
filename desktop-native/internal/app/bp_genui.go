@@ -30,6 +30,11 @@ type bpgDatum struct {
 	text  string // the value as JS prints it
 }
 
+const (
+	bpgMaxInputs  = 128
+	bpgMaxHeights = 512
+)
+
 // bpgInput is a tool part's parsed input, kept while its bytes hold.
 type bpgInput struct {
 	raw   []byte
@@ -39,14 +44,17 @@ type bpgInput struct {
 	data  []bpgDatum
 	pie   *bpgPie // derived by bpChartPie
 	bar   *bpgBar // derived by bpChartBar
+	used  uint64
 }
 
 // bpgState is the generative UI state of an App (UI thread only).
 type bpgState struct {
-	inputs  map[string]*bpgInput
-	widgets map[string]*bpgWidget
-	sweep   bool
-	heights map[string]float32 // ux_genuiheight.go: each page's last height, outliving its widget
+	seq        uint64
+	inputs     map[string]*bpgInput
+	widgets    map[string]*bpgWidget
+	sweep      bool
+	heights    map[string]float32 // ux_genuiheight.go: each page's last height, outliving its widget
+	heightUsed map[string]uint64
 }
 
 var bpgStates = map[*App]*bpgState{}
@@ -54,10 +62,46 @@ var bpgStates = map[*App]*bpgState{}
 func (a *App) bpg() *bpgState {
 	st := bpgStates[a]
 	if st == nil {
-		st = &bpgState{inputs: map[string]*bpgInput{}, widgets: map[string]*bpgWidget{}, heights: map[string]float32{}}
+		st = &bpgState{
+			inputs:     map[string]*bpgInput{},
+			widgets:    map[string]*bpgWidget{},
+			heights:    map[string]float32{},
+			heightUsed: map[string]uint64{},
+		}
 		bpgStates[a] = st
 	}
 	return st
+}
+
+func (st *bpgState) setHeight(key string, h float32) {
+	if st.heights == nil {
+		st.heights = map[string]float32{}
+	}
+	if st.heightUsed == nil {
+		st.heightUsed = map[string]uint64{}
+	}
+	st.seq++
+	st.heights[key] = h
+	st.heightUsed[key] = st.seq
+	for len(st.heights) > bpgMaxHeights {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k := range st.heights {
+			if k == key {
+				continue
+			}
+			u := st.heightUsed[k]
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(st.heights, oldest)
+		delete(st.heightUsed, oldest)
+	}
 }
 
 // bpgStreaming is isToolStreaming: the input is not complete yet.
@@ -102,6 +146,8 @@ func (a *App) bpgParse(key string, pt *api.Part) *bpgInput {
 	}
 	st := a.bpg()
 	if in := st.inputs[key]; in != nil && bytes.Equal(in.raw, raw) {
+		st.seq++
+		in.used = st.seq
 		return in
 	}
 	in := &bpgInput{raw: append([]byte(nil), raw...)}
@@ -126,7 +172,30 @@ func (a *App) bpgParse(key string, pt *api.Part) *bpgInput {
 			}
 		}
 	}
+	st.seq++
+	in.used = st.seq
 	st.inputs[key] = in
+	for len(st.inputs) > bpgMaxInputs {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, v := range st.inputs {
+			if k == key {
+				continue
+			}
+			var u uint64
+			if v != nil {
+				u = v.used
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(st.inputs, oldest)
+	}
 	return in
 }
 

@@ -19,11 +19,15 @@ import (
 type a2AvatarEntry struct {
 	img  ui.ImageSource
 	done bool
+	used uint64
 }
+
+const a2AvatarsMax = 128
 
 var (
 	a2AvatarMu    sync.Mutex
 	a2Avatars     = map[string]*a2AvatarEntry{}
+	a2AvatarSeq   uint64
 	a2AvatarFetch = a2AvatarGet // the e2e test swaps it
 	a2AvatarHTTP  = &http.Client{Timeout: 15 * time.Second}
 )
@@ -35,19 +39,34 @@ func a2AvatarImage(url string) (ui.ImageSource, bool) {
 		return nil, true
 	}
 	a2AvatarMu.Lock()
+	a2AvatarSeq++
 	e := a2Avatars[url]
 	if e == nil {
-		e = &a2AvatarEntry{}
+		for len(a2Avatars) >= a2AvatarsMax {
+			var oldestKey string
+			var oldestUsed uint64
+			first := true
+			for k, v := range a2Avatars {
+				if first || v.used < oldestUsed {
+					oldestKey, oldestUsed, first = k, v.used, false
+				}
+			}
+			delete(a2Avatars, oldestKey)
+		}
+		e = &a2AvatarEntry{used: a2AvatarSeq}
 		a2Avatars[url] = e
 		go func() {
 			var img ui.ImageSource
 			if b, err := a2AvatarFetch(url); err == nil {
 				img, _ = ui.DecodeImage(b)
+				releaseBitmapPixels(img)
 			}
 			a2AvatarMu.Lock()
 			e.img, e.done = img, true
 			a2AvatarMu.Unlock()
 		}()
+	} else {
+		e.used = a2AvatarSeq
 	}
 	img, done := e.img, e.done
 	a2AvatarMu.Unlock()

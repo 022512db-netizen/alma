@@ -251,6 +251,9 @@ func (a *App) peopleAvatar(c *ui.Context, p *theme.Palette, st *peopleState, pp 
 			var img ui.ImageSource
 			if err == nil {
 				img, err = ui.DecodeImage(b)
+				if err == nil {
+					releaseBitmapPixels(img)
+				}
 			}
 			a.update(func() {
 				if err != nil {

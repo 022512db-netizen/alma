@@ -25,8 +25,9 @@ type hdcState struct {
 	// ux57: the stores of the panes last left, stopped, newest last. Going
 	// back to one shows its chat at once, where it was read, and catches up
 	// from there, rather than a spinner and a fresh load at the bottom.
-	kept  []*herdr.ChatStore
-	panes map[string]*hdcPaneSt
+	kept    []*herdr.ChatStore
+	paneSeq uint64
+	panes   map[string]*hdcPaneSt
 	// drafts: the composer's text and attachments, per host:pane.
 	drafts map[string]*hdcDraft
 	// draftProbe caches disk-checked empty keys so sidebar rows don't re-read prefs every frame.
@@ -225,7 +226,10 @@ type hdcPaneSt struct {
 	citeRefs  map[string]hdcCiteRef
 	citeHits  map[string]*hdcCiteHit
 	citeFlash *hdcCiteFlash
+	lastUsed  uint64
 }
+
+const maxHdcPanes = 48
 
 func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
 	key := sel.HostID + ":" + sel.Pane.ID
@@ -236,7 +240,51 @@ func (s *hdcState) pane(sel *hdcSel) *hdcPaneSt {
 		s.panes[key] = ps
 	}
 	ps.sel = sel
+	s.paneSeq++
+	ps.lastUsed = s.paneSeq
+	s.trimPanes(key)
 	return ps
+}
+
+func (s *hdcState) trimPanes(keep string) {
+	if len(s.panes) <= maxHdcPanes {
+		return
+	}
+	keptPanes := map[string]bool{}
+	for _, st := range s.kept {
+		if st != nil && st.PaneID != "" {
+			keptPanes[st.PaneID] = true
+		}
+	}
+	for len(s.panes) > maxHdcPanes {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, ps := range s.panes {
+			if k == keep || k == s.key {
+				continue
+			}
+			if ps != nil {
+				if len(ps.effects) > 0 {
+					continue
+				}
+				if ps.sel != nil && keptPanes[ps.sel.Pane.ID] {
+					continue
+				}
+			}
+			var u uint64
+			if ps != nil {
+				u = ps.lastUsed
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(s.panes, oldest)
+	}
 }
 
 // effect runs fn in the background when dep is new, cancelling the last run.
@@ -274,6 +322,8 @@ func (a *App) hdcSync(sel *hdcSel) (*hdcState, *hdcPaneSt) {
 		}
 		if old := s.panes[s.key]; old != nil {
 			old.stopEffects()
+			old.citeItems, old.citeRects = nil, nil
+			old.imgNow, old.imgList = nil, nil
 		}
 		s.key = key
 		s.store = s.ux57Take(sel.Backend, sel.Pane.ID)
@@ -302,6 +352,8 @@ func (a *App) hdcLeave() {
 	}
 	if old := s.panes[s.key]; old != nil {
 		old.stopEffects()
+		old.citeItems, old.citeRects = nil, nil
+		old.imgNow, old.imgList = nil, nil
 	}
 	s.key = ""
 }

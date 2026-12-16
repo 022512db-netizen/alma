@@ -55,6 +55,7 @@ type cvTeamPic struct {
 	src    ui.ImageSource
 	data   []byte
 	failed bool
+	used   uint64
 }
 
 type cvTeamLbImg struct {
@@ -152,6 +153,7 @@ func (a *App) cvTeamAddFiles(st *cvTeamState, files []cvTeamFileIn) {
 		im.atts = append(im.atts, at)
 		go func() {
 			thumb, _ := ui.DecodeImage(f.data)
+			releaseBitmapPixels(thumb)
 			a.update(func() { at.thumb = thumb })
 			if client == nil {
 				return
@@ -402,17 +404,36 @@ func (a *App) cvTeamMessageImages(c *ui.Context, p *theme.Palette, st *cvTeamSta
 	})
 }
 
+func cvTeamKeepPic(im *cvTeamImgs, cur string) func(string) bool {
+	return func(k string) bool {
+		if k == cur {
+			return true
+		}
+		if im.lb.open {
+			for _, li := range im.lb.imgs {
+				if li.url == k {
+					return true
+				}
+			}
+		}
+		return false
+	}
+}
+
 // cvTeamPic returns the cache entry for a posted image, starting its fetch.
 func (a *App) cvTeamPic(st *cvTeamState, u string) *cvTeamPic {
 	im := &st.img
 	if pic := im.pics[u]; pic != nil {
+		picCacheTouch(pic)
 		return pic
 	}
 	if im.pics == nil {
 		im.pics = map[string]*cvTeamPic{}
 	}
 	pic := &cvTeamPic{}
+	picCacheTouch(pic)
 	im.pics[u] = pic
+	picCacheTrim(im.pics, cvTeamKeepPic(im, u), picCacheMaxEntries, picCacheMaxBytes)
 	client := a.client
 	if client == nil {
 		pic.failed = true
@@ -423,6 +444,9 @@ func (a *App) cvTeamPic(st *cvTeamState, u string) *cvTeamPic {
 		var src ui.ImageSource
 		if err == nil {
 			src, err = ui.DecodeImage(b)
+			if err == nil {
+				releaseBitmapPixels(src)
+			}
 		}
 		a.update(func() {
 			if err != nil {
@@ -430,6 +454,8 @@ func (a *App) cvTeamPic(st *cvTeamState, u string) *cvTeamPic {
 				return
 			}
 			pic.src, pic.data = src, b
+			picCacheTouch(pic)
+			picCacheTrim(im.pics, cvTeamKeepPic(im, u), picCacheMaxEntries, picCacheMaxBytes)
 		})
 	}()
 	return pic

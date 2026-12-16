@@ -428,7 +428,7 @@ func (w *bpgWidget) drain(v *mygo.WebView) {
 			case "widget-resize":
 				if m.Height != nil {
 					w.height = float32(math.Max(50, math.Min(*m.Height+8, 4000)))
-					w.a.bpg().heights[w.key] = w.height // ux_genuiheight.go
+					w.a.bpg().setHeight(w.key, w.height) // ux_genuiheight.go
 				}
 				azBpgElements(w, m.ElementCount) // az_genui.go
 			case "open-link":

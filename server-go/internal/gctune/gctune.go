@@ -11,11 +11,40 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
 // Floor is the smallest heap goal Start keeps.
 const Floor = 96 << 20
+
+// defaultServerMemLimit caps steady-state heap growth on long-running servers
+// unless GOMEMLIMIT or ALMA_SERVER_MEMLIMIT overrides it.
+const defaultServerMemLimit = 512 << 20
+
+var memLimitOnce sync.Once
+
+// parseServerMemLimit resolves the soft Go memory limit in bytes (0 = unset).
+// Respects GOMEMLIMIT if already set by the user, or ALMA_SERVER_MEMLIMIT
+// (MiB integer, or "0"/"off" to disable).
+func parseServerMemLimit(getenv func(string) string) int64 {
+	if strings.TrimSpace(getenv("GOMEMLIMIT")) != "" {
+		return 0
+	}
+	raw := strings.TrimSpace(getenv("ALMA_SERVER_MEMLIMIT"))
+	if raw == "" {
+		return defaultServerMemLimit
+	}
+	if raw == "0" || strings.EqualFold(raw, "off") {
+		return 0
+	}
+	if mb, err := strconv.ParseInt(raw, 10, 64); err == nil && mb > 0 {
+		return mb << 20
+	}
+	return defaultServerMemLimit
+}
 
 // Percent is the GOGC that puts the heap goal at Floor for a live heap of
 // live bytes, and never below base (GOGC=100 once live*2 passes Floor).
@@ -30,9 +59,14 @@ func Percent(live uint64, base int) int {
 	return min(p, 10000)
 }
 
-// Start re-tunes GOGC after every collection. An explicit GOGC in the
-// environment is left alone.
+// Start sets a default soft memory limit (unless overridden) and re-tunes GOGC
+// after every collection. An explicit GOGC in the environment is left alone.
 func Start() {
+	memLimitOnce.Do(func() {
+		if lim := parseServerMemLimit(os.Getenv); lim > 0 {
+			debug.SetMemoryLimit(lim)
+		}
+	})
 	if os.Getenv("GOGC") != "" {
 		return
 	}
@@ -62,9 +96,12 @@ func Start() {
 // (under idleAlloc allocated) with that much to give back, collect and
 // return the pages, once per quiet spell.
 const (
-	idleTick  = 2 * time.Second
-	idleAlloc = 1 << 20
-	idleSlack = 8 << 20
+	idleTick           = 2 * time.Second
+	idleAlloc          = 1 << 20
+	idleSlack          = 8 << 20
+	activeReleaseEvery = 30 * time.Second
+	activeFreeSlack    = 32 << 20
+	activeHeapSlack    = 96 << 20
 )
 
 func releaseWhenIdle(ticks <-chan time.Time, release func()) {
@@ -76,20 +113,33 @@ func releaseWhenIdle(ticks <-chan time.Time, release func()) {
 		{Name: "/memory/classes/heap/free:bytes"},
 	}
 	var last uint64
+	var lastRelease time.Time
 	released := false
-	for range ticks {
+	for now := range ticks {
+		if lastRelease.IsZero() {
+			lastRelease = now
+		}
 		metrics.Read(s)
 		allocs := s[0].Value.Uint64()
+		live := s[1].Value.Uint64()
+		free := s[4].Value.Uint64()
+		resident := s[2].Value.Uint64() + s[3].Value.Uint64() + free
 		quiet := allocs-last < idleAlloc
 		last = allocs
-		if !quiet {
-			released = false
+		if quiet {
+			if !released && resident > live+idleSlack {
+				release()
+				released = true
+				lastRelease = now
+			}
 			continue
 		}
-		resident := s[2].Value.Uint64() + s[3].Value.Uint64() + s[4].Value.Uint64()
-		if !released && resident > s[1].Value.Uint64()+idleSlack {
+		released = false
+		// On an active server with continuous background polling, quiet ticks
+		// may rarely occur; still reclaim large free/dead heap slack periodically.
+		if now.Sub(lastRelease) >= activeReleaseEvery && (free > activeFreeSlack || resident > live+activeHeapSlack) {
 			release()
-			released = true
+			lastRelease = now
 		}
 	}
 }

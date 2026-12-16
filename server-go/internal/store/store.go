@@ -79,9 +79,11 @@ func Open(path string) (*sql.DB, error) {
 	db := sql.OpenDB(c)
 	db.SetMaxOpenConns(4)
 	// A connection's Wasm memory grows to its largest query (page cache,
-	// sorter, statements) and never shrinks; closing one that sat idle is
-	// what gives that back. Reopening costs about a millisecond.
+	// sorter, statements) and never shrinks; closing idle connections and
+	// rotating long-lived ones under steady load gives that memory back.
+	// Reopening costs about a millisecond.
 	db.SetConnMaxIdleTime(ConnMaxIdle)
+	db.SetConnMaxLifetime(ConnMaxLifetime)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
@@ -113,11 +115,15 @@ func CreateIncremental(path string) error {
 // {readonly: true}) through the same driver and scan rules as Open. The
 // file is opened on first use, like sql.Open.
 func OpenReadOnly(path string) (*sql.DB, error) {
-	c, err := newConnector(uriPath(path) + "?mode=ro&_timefmt=sqlite")
+	c, err := newConnector(uriPath(path) + "?mode=ro&_pragma=cache_size(-" + strconv.Itoa(CacheKiB) + ")&_timefmt=sqlite")
 	if err != nil {
 		return nil, err
 	}
-	return sql.OpenDB(c), nil
+	db := sql.OpenDB(c)
+	db.SetMaxOpenConns(2)
+	db.SetConnMaxIdleTime(ConnMaxIdle)
+	db.SetConnMaxLifetime(ConnMaxLifetime)
+	return db, nil
 }
 
 // TableExists reports whether the schema has a table (Node may be older or
@@ -143,9 +149,10 @@ func DSN(path string) string {
 // OS file cache holds the rest. ScanCacheKiB is for the one query that wants
 // more (WithScanCache).
 const (
-	ConnMaxIdle  = 15 * time.Second
-	CacheKiB     = 2000
-	ScanCacheKiB = 16000
+	ConnMaxIdle     = 15 * time.Second
+	ConnMaxLifetime = 10 * time.Minute
+	CacheKiB        = 2000
+	ScanCacheKiB    = 16000
 )
 
 // WithScanCache runs fn with tx's connection holding a 16 MB page cache

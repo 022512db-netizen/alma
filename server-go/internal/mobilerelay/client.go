@@ -1504,6 +1504,9 @@ func (c *Client) openSocketLocked(id, path string) {
 		c.sendLocked(frameOf("t", "werr", "id", id, "message", msg))
 		return
 	}
+	if old := c.localSockets[id]; old != nil {
+		old.close()
+	}
 	s := newLocalSocket()
 	c.localSockets[id] = s
 	go func() {
@@ -1520,6 +1523,7 @@ func (c *Client) openSocketLocked(id, path string) {
 			delete(c.localSockets, id)
 			c.sendLocked(frameOf("t", "wclose", "id", id, "code", float64(1006), "reason", ""))
 			c.mu.Unlock()
+			s.end()
 			return
 		}
 		ws.SetReadLimit(localReadLimit)
@@ -1539,6 +1543,8 @@ func (c *Client) openSocketLocked(id, path string) {
 					c.sendLocked(frameOf("t", "wclose", "id", id, "code", float64(code), "reason", reason))
 				}
 				c.mu.Unlock()
+				s.out.close()
+				_ = ws.CloseNow()
 				s.end()
 				return
 			}

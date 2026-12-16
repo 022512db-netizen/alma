@@ -676,6 +676,8 @@ func (l *LanDirect) onConnection(ws *websocket.Conn, from string) {
 		l.mu.Lock()
 		delete(l.conns, c)
 		l.mu.Unlock()
+		c.out.close()
+		_ = ws.CloseNow()
 		cancel()
 	}()
 	// wss.clients already includes this socket.

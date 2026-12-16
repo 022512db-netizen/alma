@@ -20,6 +20,8 @@ func osSignal(pid int, sig Signal) error {
 	return syscall.Kill(pid, s)
 }
 
+func osOwnPgid() int { return syscall.Getpgrp() }
+
 func hideWindow(*exec.Cmd) {}
 
 func listWindowsProcesses() []ProcessInfo { return nil }

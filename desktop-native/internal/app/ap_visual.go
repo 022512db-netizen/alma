@@ -26,6 +26,13 @@ var (
 	apSvgWebRe    = regexp.MustCompile(`(?i)<(textPath|image|foreignObject|pattern|filter|fe\w+|animate\w*)\b`)
 )
 
+const (
+	apMaxSvgCaches     = 64
+	apMaxMermaidCaches = 64
+)
+
+var apVisualSeq uint64
+
 // apSvgCache is a parsed SVG artifact.
 type apSvgCache struct {
 	content string
@@ -34,9 +41,34 @@ type apSvgCache struct {
 	err     string
 	doc     string
 	url     string
+	used    uint64
 }
 
 var apSvgCaches = map[string]*apSvgCache{}
+
+func apTrimSvgCaches(keep string) {
+	for len(apSvgCaches) > apMaxSvgCaches {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, v := range apSvgCaches {
+			if k == keep {
+				continue
+			}
+			var u uint64
+			if v != nil {
+				u = v.used
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(apSvgCaches, oldest)
+	}
+}
 
 // apSanitizeSvg is SvgRenderer's sanitizer.
 func apSanitizeSvg(s string) string {
@@ -90,6 +122,9 @@ func (a *App) apSvgRenderer(c *ui.Context, p *theme.Palette, s *apState, art *ap
 		sc = &apSvgCache{}
 		apSvgCaches[art.id] = sc
 	}
+	apVisualSeq++
+	sc.used = apVisualSeq
+	apTrimSvgCaches(art.id)
 	if sc.content != art.content || sc.svg == nil && !sc.web && sc.err == "" {
 		sc.content, sc.svg, sc.web, sc.err, sc.doc, sc.url = art.content, nil, false, "", "", ""
 		clean := apSanitizeSvg(art.content)
@@ -158,9 +193,34 @@ type apMermaidCache struct {
 	err     string
 	ready   bool
 	url     string
+	used    uint64
 }
 
 var apMermaidCaches = map[string]*apMermaidCache{}
+
+func apTrimMermaidCaches(keep string) {
+	for len(apMermaidCaches) > apMaxMermaidCaches {
+		var oldest string
+		var oldestUsed uint64
+		first := true
+		for k, v := range apMermaidCaches {
+			if k == keep {
+				continue
+			}
+			var u uint64
+			if v != nil {
+				u = v.used
+			}
+			if first || u < oldestUsed {
+				oldest, oldestUsed, first = k, u, false
+			}
+		}
+		if first {
+			break
+		}
+		delete(apMermaidCaches, oldest)
+	}
+}
 
 func apMermaidDoc(code string, dark bool) string {
 	theme := "default"
@@ -201,6 +261,9 @@ func (a *App) apMermaidRenderer(c *ui.Context, p *theme.Palette, s *apState, art
 		mc = &apMermaidCache{}
 		apMermaidCaches[art.id] = mc
 	}
+	apVisualSeq++
+	mc.used = apVisualSeq
+	apTrimMermaidCaches(art.id)
 	now := c.Now()
 	if mc.content != art.content || mc.dark != p.Dark {
 		if !art.streaming || mc.content == "" || now.Sub(mc.at) >= 260*time.Millisecond {

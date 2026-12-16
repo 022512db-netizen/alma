@@ -30643,9 +30643,37 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/gpu.go third_pa
  			}
  			w := b.wideOf(s, op.Wide)
  			c2 := wideColor(w, scene.WideColor2, op.Color2)
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/heap_watch_test.go third_party/mygo/internal/gpu/metal/heap_watch_test.go
+--- /dev/null	2026-12-17 04:29:16
++++ third_party/mygo/internal/gpu/metal/heap_watch_test.go	2026-12-17 04:20:43
+@@ -0,0 +1,24 @@
++//go:build darwin
++
++package metal
++
++import "testing"
++
++func TestShouldReleaseHeap(t *testing.T) {
++	const mb = 1 << 20
++	for _, tc := range []struct {
++		name             string
++		free, objs, live uint64
++		want             bool
++	}{
++		{"small heap", 4 * mb, 20 * mb, 16 * mb, false},
++		{"free spans above 32 MiB", 33 * mb, 40 * mb, 30 * mb, true},
++		{"uncollected slack above threshold", 4 * mb, 140 * mb, 50 * mb, true},
++		{"large mostly live heap", 4 * mb, 140 * mb, 100 * mb, false},
++		{"below 96 MiB objects threshold", 4 * mb, 90 * mb, 10 * mb, false},
++	} {
++		if got := shouldReleaseHeap(tc.free, tc.objs, tc.live); got != tc.want {
++			t.Errorf("%s: shouldReleaseHeap(%d, %d, %d) = %v, want %v", tc.name, tc.free, tc.objs, tc.live, got, tc.want)
++		}
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go third_party/mygo/internal/gpu/metal/metal.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go	2026-12-07 22:18:47
-+++ third_party/mygo/internal/gpu/metal/metal.go	2026-12-15 21:26:24
++++ third_party/mygo/internal/gpu/metal/metal.go	2026-12-17 03:57:09
 @@ -17,8 +17,11 @@
  	"image"
  	"os"
@@ -30858,13 +30886,13 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go 
  		tx := class("CATransaction")
  		send(tx, "begin")
  		send(tx, "setDisableActions:", 1)
-@@ -1926,8 +1985,59 @@
+@@ -1926,8 +1985,82 @@
  		send(tx, "commit")
  	})
  	r.trimmed = true
 +	releaseHeap()
-+}
-+
+ }
+ 
 +// unchangedSinceTrim reports whether s draws what the frame the trimmed
 +// layer still shows drew, at the same size: Core Animation keeps showing
 +// that frame, so drawing s would make the drawables and the textures again
@@ -30880,21 +30908,44 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go 
 +	r.diff.Wide = r.wide
 +	damage, known := r.diff.Diff(s)
 +	return known && len(damage) == 0
- }
- 
++}
++
 +// heapWatch starts watchHeap with the first renderer.
 +var heapWatch sync.Once
 +
-+// watchHeap gives Go's free heap back every 30 s it holds more than
-+// 32 MB of it, for a window that never idles long enough to trim, as one
-+// showing a spinner: after a burst of work, as loading a long thread, the
-+// collector would otherwise keep what it freed for as long as the
-+// process lives.
++// shouldReleaseHeap reports whether Go's heap holds enough free spans or
++// uncollected garbage slack to merit a collection and OS memory release.
++func shouldReleaseHeap(freeBytes, objectsBytes, liveBytes uint64) bool {
++	if freeBytes > 32<<20 {
++		return true
++	}
++	return objectsBytes > 96<<20 && objectsBytes > liveBytes+64<<20
++}
++
++// watchHeap gives Go's free heap and uncollected heap slack back every 30 s,
++// for a window that never idles long enough to trim, as one showing a
++// spinner: after a burst of work, as loading a long thread, the collector
++// would otherwise keep what it freed (or wait for GOGC to double the heap)
++// for as long as the process lives.
 +func watchHeap() {
-+	sample := []metrics.Sample{{Name: "/memory/classes/heap/free:bytes"}}
++	sample := []metrics.Sample{
++		{Name: "/memory/classes/heap/free:bytes"},
++		{Name: "/memory/classes/heap/objects:bytes"},
++		{Name: "/gc/heap/live:bytes"},
++	}
 +	for range time.Tick(30 * time.Second) {
 +		metrics.Read(sample)
-+		if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > 32<<20 {
++		var free, objs, live uint64
++		if sample[0].Value.Kind() == metrics.KindUint64 {
++			free = sample[0].Value.Uint64()
++		}
++		if sample[1].Value.Kind() == metrics.KindUint64 {
++			objs = sample[1].Value.Uint64()
++		}
++		if sample[2].Value.Kind() == metrics.KindUint64 {
++			live = sample[2].Value.Uint64()
++		}
++		if shouldReleaseHeap(free, objs, live) {
 +			releaseHeap()
 +		}
 +	}
@@ -30918,7 +30969,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/internal/gpu/metal/metal.go 
  // renderOffscreen draws s into a texture of its own and returns its
  // premultiplied BGRA rows, for tests.
  func (r *Renderer) renderOffscreen(s *scene.Scene) (pix []byte, err error) {
-@@ -2019,9 +2129,18 @@
+@@ -2019,9 +2152,18 @@
  	return info
  }
  
@@ -43978,6 +44029,254 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/copy.go third_pa
  	for _, c := range text {
  		k, found := slices.BinarySearchFunc(objects, r, func(o mathObject, r int) int { return o.rune - r })
  		if found && c == '\uFFFC' && objects[k].end <= len(src) {
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/image.go third_party/mygo/ui/markdown/image.go
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/image.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/markdown/image.go	2026-12-17 03:57:09
+@@ -1,6 +1,7 @@
+ package markdown
+ 
+ import (
++	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+@@ -11,14 +12,60 @@
+ 	"github.com/egoist/mygo/ui/markdown/parser"
+ )
+ 
++// maxMarkdownImages bounds how many decoded markdown images and inline SVGs
++// an Options instance keeps cached across documents/threads (alma patch).
++const maxMarkdownImages = 96
++
+ // imageEntry is an image loading or loaded.
+ type imageEntry struct {
+ 	mu   sync.Mutex
+ 	src  ui.ImageSource
+ 	err  error
+ 	done bool
++	used uint64
+ }
+ 
++// imageCache is a bounded LRU cache of markdown images and inline SVGs.
++// Its zero value is ready to use.
++type imageCache struct {
++	mu  sync.Mutex
++	m   map[string]*imageEntry
++	seq uint64
++}
++
++func (ic *imageCache) loadOrStore(key string, limit int) (e *imageEntry, loaded bool) {
++	if limit <= 0 {
++		limit = maxMarkdownImages
++	}
++	ic.mu.Lock()
++	defer ic.mu.Unlock()
++	ic.seq++
++	if ic.m == nil {
++		ic.m = map[string]*imageEntry{}
++	}
++	if existing, ok := ic.m[key]; ok {
++		existing.used = ic.seq
++		return existing, true
++	}
++	for len(ic.m) >= limit {
++		var oldestKey string
++		var oldestUsed uint64
++		first := true
++		for k, v := range ic.m {
++			if first || v.used < oldestUsed {
++				oldestKey, oldestUsed, first = k, v.used, false
++			}
++		}
++		if first {
++			break
++		}
++		delete(ic.m, oldestKey)
++	}
++	e = &imageEntry{used: ic.seq}
++	ic.m[key] = e
++	return e, false
++}
++
+ // FileImages returns a LoadImage for the files of directory dir, which
+ // paths without a scheme are relative to: PNG, JPEG, GIF, WebP, BMP and
+ // SVG. Other addresses do not load.
+@@ -38,7 +85,11 @@
+ 		if strings.EqualFold(filepath.Ext(path), ".svg") {
+ 			return ui.ParseSVG(data)
+ 		}
+-		return ui.DecodeBitmap(data)
++		bm, err := ui.DecodeBitmap(data)
++		if err == nil {
++			bm.ReleasePixelsOnUpload()
++		}
++		return bm, err
+ 	}
+ }
+ 
+@@ -49,12 +100,16 @@
+ 	if o.LoadImage == nil || url == "" {
+ 		return nil
+ 	}
+-	v, loaded := o.images.LoadOrStore(url, &imageEntry{})
+-	e := v.(*imageEntry)
++	e, loaded := o.images.loadOrStore(url, maxMarkdownImages)
+ 	if !loaded {
+ 		load, services := o.LoadImage, c.Services()
+ 		go func() {
+-			src, err := load(url)
++			src, err := loadSafe(load, url)
++			if err == nil {
++				if bm, ok := src.(*ui.Bitmap); ok {
++					bm.ReleasePixelsOnUpload()
++				}
++			}
+ 			e.mu.Lock()
+ 			e.src, e.err, e.done = src, err, true
+ 			e.mu.Unlock()
+@@ -72,6 +127,10 @@
+ 	th := &st.th
+ 	in := st.doc.Inlines(i)
+ 	row := ui.Row(c).Wrap().Gap(th.em(0.5)).AlignSelf(ui.Stretch)
++	if st.align != ui.Start {
++		// Inside an HTML container's align (htmlblock.go).
++		row.Justify(st.align)
++	}
+ 	return row.Children(func() {
+ 		for k := 0; k < len(in); k = in[k].Next {
+ 			n := &in[k]
+@@ -102,9 +161,79 @@
+ 			if w > 0 && h > 0 {
+ 				img.AspectRatio(w / h)
+ 			}
++			if st.nest != nil {
++				// An <img width>, at most as wide as the view.
++				if iw := st.nest.widths[n.Dest]; iw > 0 {
++					img.Width(iw)
++				}
++			}
+ 			if n.Title != "" {
+ 				img.Tooltip(n.Title)
+ 			}
+ 		}
+ 	})
+ }
++
++// inlineSVG shows an HTML block that is an svg element, as browsers do,
++// once parsed, or reports false for other blocks and for one that is not
++// yet whole or is in error.
++func (st *viewState) inlineSVG(c *ui.Context, html string) (ui.Element, bool) {
++	src := strings.TrimSpace(html)
++	if len(src) < 11 || !strings.EqualFold(src[:4], "<svg") || !strings.HasSuffix(src, "</svg>") {
++		return ui.Element{}, false
++	}
++	if r := src[4]; r != ' ' && r != '>' && r != '\n' && r != '\t' && r != '\r' {
++		return ui.Element{}, false
++	}
++	// Parsing lays out its text, which may first look for the system's
++	// fonts: off the UI thread, as an image loads. The key is no URL.
++	e, loaded := st.o.images.loadOrStore("\x00svg\x00"+src, maxMarkdownImages)
++	if !loaded {
++		services := c.Services()
++		go func() {
++			var svg ui.ImageSource
++			err := safely(func() (err error) { svg, err = ui.ParseSVG([]byte(src)); return })
++			e.mu.Lock()
++			if err == nil {
++				e.src = svg
++			}
++			e.err, e.done = err, true
++			e.mu.Unlock()
++			services.Invalidate()
++		}()
++	}
++	e.mu.Lock()
++	svg, _ := e.src.(*ui.SVG)
++	done := e.done
++	e.mu.Unlock()
++	th := &st.th
++	if svg == nil {
++		if !done {
++			// A placeholder as tall as a line, so that the block does not
++			// flash as code.
++			return ui.Box(c).Height(th.em(1.5)), true
++		}
++		return ui.Element{}, false
++	}
++	img := ui.Image(c, svg).MaxWidthPercent(100).AlignSelf(ui.Start)
++	if w, h := svg.Size(); w > 0 && h > 0 {
++		img.AspectRatio(w / h)
++	}
++	return img, true
++}
++
++// safely runs fn, a load off the UI thread, with a panic turned into its
++// error: on its own goroutine a panic would quit the app.
++func safely(fn func() error) (err error) {
++	defer func() {
++		if r := recover(); r != nil {
++			err = fmt.Errorf("markdown: image: %v", r)
++		}
++	}()
++	return fn()
++}
++
++func loadSafe(load func(string) (ui.ImageSource, error), url string) (src ui.ImageSource, err error) {
++	err = safely(func() (err error) { src, err = load(url); return })
++	return
++}
+diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/image_cache_test.go third_party/mygo/ui/markdown/image_cache_test.go
+--- /dev/null	2026-12-17 04:29:16
++++ third_party/mygo/ui/markdown/image_cache_test.go	2026-12-17 04:20:43
+@@ -0,0 +1,48 @@
++package markdown
++
++import (
++	"fmt"
++	"testing"
++)
++
++func TestImageCacheBoundedLRU(t *testing.T) {
++	var ic imageCache
++	e1, loaded := ic.loadOrStore("img-1", 3)
++	if loaded || e1 == nil {
++		t.Fatalf("first insert: loaded=%v e=%v", loaded, e1)
++	}
++	e2, _ := ic.loadOrStore("img-2", 3)
++	_, _ = ic.loadOrStore("img-3", 3)
++
++	// Touch img-1 so img-2 becomes the least recently used entry.
++	e1Again, loaded := ic.loadOrStore("img-1", 3)
++	if !loaded || e1Again != e1 {
++		t.Fatalf("expected cache hit for img-1")
++	}
++
++	// Inserting img-4 should evict img-2 while keeping img-1 and img-3.
++	_, loaded = ic.loadOrStore("img-4", 3)
++	if loaded {
++		t.Fatalf("img-4 should be a miss")
++	}
++	if got := len(ic.m); got != 3 {
++		t.Fatalf("cache len = %d, want 3", got)
++	}
++	if _, ok := ic.m["img-2"]; ok {
++		t.Fatalf("expected img-2 to be evicted (e2=%p)", e2)
++	}
++	for _, k := range []string{"img-1", "img-3", "img-4"} {
++		if _, ok := ic.m[k]; !ok {
++			t.Fatalf("expected %s to remain cached", k)
++		}
++	}
++
++	// Stress default limit.
++	var def imageCache
++	for i := range maxMarkdownImages + 32 {
++		def.loadOrStore(fmt.Sprintf("u-%d", i), 0)
++	}
++	if got := len(def.m); got != maxMarkdownImages {
++		t.Fatalf("default cache len = %d, want %d", got, maxMarkdownImages)
++	}
++}
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/replace.go third_party/mygo/ui/markdown/replace.go
 --- /dev/null	2026-11-06 04:35:54
 +++ third_party/mygo/ui/markdown/replace.go	2026-11-05 03:41:05
@@ -44632,21 +44931,23 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/theme.go third_p
  	c(&out.CodeBlockBackground, def.CodeBlockBackground)
  	c(&out.CodeBlockBorder, def.CodeBlockBorder)
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_party/mygo/ui/markdown/view.go
---- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go	2026-11-02 03:31:10
-+++ third_party/mygo/ui/markdown/view.go	2026-11-06 04:34:45
-@@ -1,9 +1,11 @@
+--- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go	2026-12-07 22:18:48
++++ third_party/mygo/ui/markdown/view.go	2026-12-17 03:57:09
+@@ -1,9 +1,12 @@
  package markdown
  
  import (
 +	"math"
++	"net/url"
  	"slices"
++	"strconv"
  	"strings"
- 	"sync"
+-	"sync"
 +	"unicode/utf8"
  
  	"github.com/egoist/mygo/internal/l10n"
  	"github.com/egoist/mygo/ui"
-@@ -27,6 +29,12 @@
+@@ -27,6 +30,12 @@
  	// router around the view, a link to #a-heading scrolls to that
  	// heading, and links of other schemes do nothing.
  	OnLink func(url string)
@@ -44659,7 +44960,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	// Anchor scrolls to the heading of this slug, with or without its "#",
  	// when the document first shows, when another document replaces it,
  	// and when Anchor changes: a docs reader opens guide.md#install at
-@@ -48,6 +56,9 @@
+@@ -48,6 +57,9 @@
  	// WrapCode wraps the lines of code blocks rather than scrolling them
  	// sideways.
  	WrapCode bool
@@ -44669,7 +44970,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	// Math, when set, builds blocks of display math from their TeX, which
  	// show as their TeX without it; math within text shows as its TeX.
  	Math func(c *ui.Context, tex string)
-@@ -58,6 +69,44 @@
+@@ -58,6 +70,57 @@
  	// TeX. It is asked again whenever the paragraph changes, as every
  	// frame of a paragraph streaming in: keep what it makes.
  	InlineMath func(tex string, size float32) (InlineObject, bool)
@@ -44707,6 +45008,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +	// often as InlineMath: keep what it makes, and set Unsettled while its
 +	// size may still change.
 +	InlineImage func(dest, alt string, size float32) (InlineObject, bool)
++	// Revision, when it changes, builds the text again, asking
++	// InlineMath, InlineImage and the like again: for objects whose size
++	// depends on something other than the text, as the view's width
++	// (alma patch).
++	Revision int
++	// InlineEmoji, when set, may draw the emoji of text, outside code,
++	// as objects, as Twemoji: asked of each run of text, within text of
++	// size DIPs, it returns its first emoji, the bytes [start, end) of
++	// text, and the object to draw in its place, which copies as the
++	// emoji and fades in with its text; ok false when text has none. It
++	// is asked as often as InlineMath, of all text: answer text without
++	// emoji at once, and keep what it makes (alma patch).
++	InlineEmoji func(text string, size float32) (start, end int, o InlineObject, ok bool)
 +	// ImageElement, when set, is told of the element of each image
 +	// InlineImage made an object of outside a link, with its
 +	// destination: to click, hover or give it a menu.
@@ -44714,16 +45028,48 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	// HTML, when set, builds HTML blocks from their HTML, which show as
  	// their HTML without it; within text, the tags of formatting (<b>,
  	// <i>, <code>, <br>, <mark>, <sub>, …) apply, and other tags show as
-@@ -66,9 +115,19 @@
+@@ -66,15 +129,57 @@
  	// Block, when set, is asked first for each block, and builds it in
  	// its place when it returns true.
  	Block func(c *ui.Context, d *parser.Document, i int) bool
++	// Overlay, when set, is called after each block the view builds
++	// itself (Block did not), inside the column holding it, box: what it
++	// adds Absolute floats over the block and takes no room of its own —
++	// a table's toolbar shown on hover (alma patch).
++	Overlay func(c *ui.Context, d *parser.Document, i int, box ui.Element)
++	// Around, when set, builds each top-level block of a View or Stream
++	// (not of a nested one) in a column of its own: it calls build to
++	// make the block as the view would, and may add before or after it,
++	// or show something else in its place (alma patch: live translation,
++	// a translation under or in place of each paragraph).
++	Around func(c *ui.Context, d *parser.Document, i int, build func())
 +	// Replace, when set, is asked of each paragraph, heading and cell
 +	// (block i, whose text reads text) as it is built: when it returns ok,
 +	// the runes [Start, End) of text show as Build makes them, in place,
 +	// keeping the formatting of the rest (an inline translation).
 +	Replace func(d *parser.Document, i int, text string) (Replacement, bool)
++	// Highlight, when set, is asked of each paragraph, heading and cell
++	// (block i, whose text reads text) as it is built: the runs it returns,
++	// in order and not overlapping, draw on their backgrounds (find in
++	// page). It comes before Replace.
++	Highlight func(d *parser.Document, i int, text string) []Highlight
++	// Highlighted, when set, is told of the element of each paragraph
++	// Highlight marked, once built: to scroll a match into view.
++	Highlighted func(c *ui.Context, i int, el ui.Element)
++	// HighlightCurrent, when set, is given the inline element that holds
++	// the Current highlight of a paragraph, built as its own run of the
++	// text, for the app to pose it: find's current match pops (alma
++	// patch). A current match across a link's edge, or in a paragraph
++	// Replace changed, stays in the text.
++	HighlightCurrent func(c *ui.Context, el ui.Element)
  
++	// Visible, when set, is the part of the window the view shows in, as
++	// last drawn: the Bounds of the scroll around it. A long document then
++	// builds only the top-level blocks near it, the rest as room of their
++	// last height, so that a file's preview of thousands of blocks scrolls
++	// as fast as a short one (alma patch, lazy.go).
++	Visible func() ui.Rect
++
  	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
  	Reveal *Reveal
 +	// Appear, when set, takes over how blocks come in while text streams
@@ -44734,7 +45080,14 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	// ShareSelection leaves the selection to a Selectable container around
  	// the view, as one across a chat's messages, rather than giving the
  	// view one of its own.
-@@ -84,6 +143,9 @@
+ 	ShareSelection bool
+ 
+-	images sync.Map // url → *imageEntry
++	images imageCache // url → *imageEntry (bounded LRU; alma patch)
+ }
+ 
+ // InlineObject is math within text, as Options.InlineMath makes it: a
+@@ -84,6 +189,9 @@
  type InlineObject struct {
  	Width, Height, Depth float32
  	Draw                 func(p *ui.Painter, r ui.Rect)
@@ -44744,15 +45097,24 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  }
  
  // View shows src, finished Markdown, as it reads: CommonMark and what
-@@ -132,6 +194,7 @@
+@@ -128,12 +236,16 @@
+ 	def   *Theme
+ 	th    Theme
+ 	paras []paraCache
++	rev   int // Options.Revision the paragraphs were built at
+ 	// elems notes, for copying, the block each paragraph's element shows,
  	// and, for a code block's, its first line.
  	elems  []elemInfo
  	reveal revealState
 +	ap     appearState
  	codes  map[int]*codeState
  	tables map[int]*tableState
++	// details are the <details> open, by their first block's offset.
++	details map[int]bool
  	// scrollTo is a block to scroll into view, -1 for none.
-@@ -141,6 +204,14 @@
+ 	scrollTo      int
+ 	anchor        string
+@@ -141,6 +253,23 @@
  	notes         map[string]int
  	sb            spanBuilder
  	fade          func(src int) float32
@@ -44764,10 +45126,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +	// linkCode tells the link being built is code (Options.CodeLink)
 +	// other than its own address.
 +	linkCode bool
++	// nest is set on a view inside an HTML block's (htmlblock.go).
++	nest *nestInfo
++	// align is how the blocks being built align, inside an HTML
++	// container's align: images by it, text by an inherited TextAlign.
++	align ui.Align
++	// html is the HTML block blockRange read for block to build.
++	html *htmlBlock
++	// lazy is what Options.Visible's windowing keeps (lazy.go).
++	lazy lazyState
  }
  
  type paraCache struct {
-@@ -156,6 +227,7 @@
+@@ -156,17 +285,48 @@
  	id    uint64
  	block int
  	line  int
@@ -44775,18 +45146,76 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  }
  
  func newState() *viewState { return &viewState{scrollTo: -1} }
-@@ -180,6 +252,10 @@
+ 
+ func build(c *ui.Context, src string, o *Options, streaming bool) ui.Element {
++	return buildIn(c, src, o, streaming, nil)
++}
++
++// nestInfo is what a view inside another's HTML block takes from it
++// (htmlblock.go): its text's alignment and its images' widths.
++type nestInfo struct {
++	align  ui.Align
++	widths map[string]float32
++	depth  int // HTML blocks' views this one is inside
++}
++
++// nestDepth is how many HTML blocks' views st's is inside.
++func (st *viewState) nestDepth() int {
++	if st.nest == nil {
++		return 0
++	}
++	return st.nest.depth
++}
++
++// buildNested builds src, Markdown made of an HTML block, inside the view
++// whose block it is: its selection, copying and reveal are that view's.
++func buildNested(c *ui.Context, src string, o *Options, align ui.Align, widths map[string]float32, depth int) ui.Element {
++	return buildIn(c, src, o, false, &nestInfo{align: align, widths: widths, depth: depth})
++}
++
++func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestInfo) ui.Element {
+ 	if o == nil {
+ 		o = &defaultOptions
+ 	}
+ 	root := ui.Column(c)
+ 	st := *ui.Local(root, stateKey{}, newState)
+ 	st.o = o
++	st.nest, st.align = nest, ui.Start
++	if nest != nil {
++		st.align = nest.align
++	}
+ 	ext := o.Extensions
+ 	if ext == 0 {
+ 		ext = parser.Default
+@@ -177,9 +337,20 @@
+ 		st.paras = st.paras[:0]
+ 	}
+ 	st.theme(c)
++	if st.rev != o.Revision {
++		st.rev = o.Revision
++		clear(st.paras)
++	}
  	th := &st.th
  
- 	shown, revealing := st.reveal.step(c, src, streaming, o.Reveal)
-+	if r := o.Reveal; r != nil && r.Observe != nil && (streaming || revealing || st.reveal.observed) {
+-	shown, revealing := st.reveal.step(c, src, streaming, o.Reveal)
++	shown, revealing := len(src), false
++	if nest == nil {
++		shown, revealing = st.reveal.step(c, src, streaming, o.Reveal)
++	}
++	if r := o.Reveal; nest == nil && r != nil && r.Observe != nil && (streaming || revealing || st.reveal.observed) {
 +		r.Observe(src, shown, streaming)
 +		st.reveal.observed = streaming || revealing
 +	}
  	st.doc.SetStreaming(streaming || revealing)
  	if !strings.HasPrefix(src[:shown], st.doc.Source()) {
  		// Another text, not more of it: blocks where blocks were may
-@@ -193,6 +269,7 @@
+@@ -188,17 +359,21 @@
+ 		documentChanged = true
+ 	}
+ 	st.doc.Set(src[:shown])
+-	if o.Anchor != "" && (documentChanged || st.anchor != o.Anchor || st.anchorVersion != o.AnchorVersion) {
++	if nest == nil && o.Anchor != "" && (documentChanged || st.anchor != o.Anchor || st.anchorVersion != o.AnchorVersion) {
+ 		st.scrollTo = st.headingNamed(strings.TrimPrefix(o.Anchor, "#"))
  	}
  	st.anchor, st.anchorVersion = o.Anchor, o.AnchorVersion
  	st.fade = st.reveal.fader(c, o.Reveal)
@@ -44794,7 +45223,27 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  
  	root.FontSize(th.FontSize).LineHeight(th.LineHeight).TextColor(th.Text)
  	if th.Font != "" {
-@@ -251,7 +328,7 @@
+ 		root.Font(th.Font)
+ 	}
+-	if !o.ShareSelection {
++	if nest != nil {
++		// The text of the view around it: its size, color and font.
++		root.AlignSelf(ui.Stretch)
++	} else if !o.ShareSelection {
+ 		root.Selectable()
+ 		root.CopyData(st.copyData)
+ 		root.ContextMenu(func(m *ui.Menu) {
+@@ -213,6 +388,9 @@
+ 	}
+ 	st.elems = st.elems[:0]
+ 	st.numberNotes()
++	if nest == nil {
++		st.lazy.begin(c, st, src[:shown], root.Bounds())
++	}
+ 	root.Children(func() {
+ 		st.blocks(c, 0, false, spanStyle{})
+ 		st.footnotes(c)
+@@ -251,21 +429,53 @@
  }
  
  func (st *viewState) note(id uint64, block, line int) {
@@ -44803,39 +45252,188 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  }
  
  // blocks builds the children of block parent, spaced; tight tells the
-@@ -261,6 +338,7 @@
+ // items of a tight list.
+ func (st *viewState) blocks(c *ui.Context, parent int, tight bool, base spanStyle) {
++	st.blockRange(c, parent+1, st.doc.Block(parent).Next, parent == 0, tight, base)
++}
++
++// blockRange builds the sibling blocks from index from to index to,
++// spaced; top tells the document's own.
++func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bool, base spanStyle) {
+ 	d := st.doc
  	th := &st.th
  	first := true
  	prevHeading := 0
-+	prevRule := false
- 	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
+-	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
++	prevRule, prevFigure := false, false
++	// The alignments of the HTML containers open, which blocks between
++	// an HTML block opening one and one closing it take (alma patch).
++	var aligns []ui.Align
++	var lz *lazyState
++	if top0 && st.nest == nil && st.lazy.on {
++		lz = &st.lazy
++	}
++	for j := from; j < to; j = d.Block(j).Next {
  		b := d.Block(j)
  		if b.Kind == parser.FootnoteDefinition {
-@@ -278,9 +356,15 @@
+ 			continue
+ 		}
++		last := -1
++		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && detailsStart(d.Lines(j)) {
++			last = st.detailsEnd(j, to)
++		}
++		var hb *htmlBlock
++		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && last < 0 && !svgStart(d.Lines(j)) {
++			h := parseHTMLBlock(d.Lines(j), aligns)
++			aligns = h.after
++			if len(h.segs) == 0 {
++				// Tags alone, as a container's own lines: nothing shows.
++				continue
++			}
++			hb = &h
++		}
++		align := htmlStackAlign(aligns)
++		if hb != nil {
++			align = ui.Start // its runs align themselves
++		}
+ 		top := float32(0)
+ 		if !first {
+ 			top = th.em(th.BlockSpacing)
+@@ -278,40 +488,122 @@
  			if b.Kind == parser.Heading {
  				top = max(top, th.em(th.Headings[b.Level-1].Top))
  			}
 +			if th.RuleSpacing > 0 && (prevRule || b.Kind == parser.ThematicBreak) {
 +				top = th.em(th.RuleSpacing)
 +			}
++			if th.FigureSpacing > 0 && !tight && prevHeading == 0 && (prevFigure || isFigure(b.Kind)) {
++				top = max(top, th.em(th.FigureSpacing))
++			}
  		}
- 		el := st.block(c, j, tight, base)
- 		st.fadeIn(el, b)
-+		if parent == 0 {
-+			st.ap.block(c, st, el, j)
+-		el := st.block(c, j, tight, base)
+-		st.fadeIn(el, b)
+-		if top > 0 {
+-			el.Margin(top, 0, 0, 0)
++		skip := false
++		var lbox ui.Element
++		if lz != nil {
++			if skip = lz.skips(st, j, max(j, last), top); skip && st.scrollTo == j {
++				skip = false
++			}
++			if !skip {
++				lbox = lz.box(c, j)
++			}
+ 		}
+-		if st.scrollTo == j {
+-			el.ScrollIntoView()
+-			st.scrollTo = -1
++		var el ui.Element
++		build := func() {
++			if last >= 0 {
++				el = st.detailsBlock(c, j, last, to, base)
++			} else {
++				st.html = hb
++				el = st.block(c, j, tight, base)
++				st.html = nil
++				st.fadeIn(el, b)
++			}
+ 		}
++		if around := st.o.Around; around != nil && top0 && st.nest == nil {
++			inner := build
++			build = func() {
++				box := ui.Column(c).AlignSelf(ui.Stretch)
++				box.Children(func() { around(c, d, j, inner) })
++				el = box
++			}
 +		}
- 		if top > 0 {
- 			el.Margin(top, 0, 0, 0)
- 		}
-@@ -292,6 +376,7 @@
++		place := func() {
++			if align != ui.Start {
++				outer := st.align
++				st.align = align
++				box := ui.Column(c).AlignSelf(ui.Stretch).TextAlign(align)
++				box.Children(build)
++				st.align = outer
++				el = box
++			} else if dir, ok := st.blockDir(c, j, max(j, last), last >= 0); ok {
++				// A list, quote or fold reads in its text's direction (direction.go).
++				box := ui.Column(c).Direction(dir).AlignSelf(ui.Stretch)
++				box.Children(build)
++				el = box
++			} else {
++				build()
++			}
++			if top0 {
++				st.ap.block(c, st, el, j)
++			}
++		}
++		if !skip {
++			if lbox.Valid() {
++				lbox.Children(place)
++				el = lbox
++			} else {
++				place()
++			}
++			if top > 0 {
++				el.Margin(top, 0, 0, 0)
++			}
++			if st.scrollTo == j {
++				el.ScrollIntoView()
++				st.scrollTo = -1
++			}
++		}
+ 		prevHeading = 0
  		if b.Kind == parser.Heading {
  			prevHeading = b.Level
  		}
 +		prevRule = b.Kind == parser.ThematicBreak
++		prevFigure = isFigure(b.Kind)
  		first = false
++		if last >= 0 {
++			j = last
++		}
  	}
++	if lz != nil {
++		lz.flush(c, -1)
++	}
  }
-@@ -331,11 +416,18 @@
+ 
++// isFigure tells the blocks FigureSpacing sets apart.
++func isFigure(k parser.Kind) bool {
++	return k == parser.CodeBlock || k == parser.Table || k == parser.MathBlock
++}
++
+ // block builds block i.
+ func (st *viewState) block(c *ui.Context, i int, tight bool, base spanStyle) ui.Element {
+ 	d := st.doc
+ 	o := st.o
+ 	th := &st.th
+ 	b := d.Block(i)
+-	if o.Block != nil {
++	if o.Block != nil || o.Overlay != nil {
+ 		box := ui.Column(c)
+ 		done := false
+-		box.Children(func() { done = o.Block(c, d, i) })
++		if o.Block != nil {
++			box.Children(func() { done = o.Block(c, d, i) })
++		}
+ 		if done {
+ 			return box
+ 		}
+-		return box.Children(func() { st.defaultBlock(c, i, tight, base) })
++		return box.Children(func() {
++			st.defaultBlock(c, i, tight, base)
++			// A table takes its overlay over its own grid (table.go),
++			// which may be narrower than its column.
++			if o.Overlay != nil && b.Kind != parser.Table {
++				o.Overlay(c, d, i, box)
++			}
++		})
+ 	}
+-	_ = b
+ 	_ = th
+ 	return st.defaultBlock(c, i, tight, base)
+ }
+@@ -331,11 +623,18 @@
  		s := base
  		s.weight, s.size, s.color = h.Weight, th.em(h.Size), h.Color
  		el := st.paragraph(c, i, s).Role(ui.RoleHeading).Level(b.Level)
@@ -44854,8 +45452,33 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  		return ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch).Margin(th.em(0.25), 0)
  	case parser.CodeBlock:
  		return st.codeBlock(c, i)
-@@ -362,8 +454,12 @@
+@@ -345,6 +644,19 @@
+ 			box := ui.Column(c)
+ 			return box.Children(func() { st.o.HTML(c, html) })
+ 		}
++		if el, ok := st.inlineSVG(c, html); ok {
++			return el
++		}
++		// As a browser shows it (htmlblock.go): read by blockRange, or
++		// here for a block built alone.
++		hb := st.html
++		if hb == nil && !svgStart(html) {
++			h := parseHTMLBlock(html, nil)
++			hb = &h
++		}
++		if hb != nil {
++			return st.htmlView(c, hb)
++		}
+ 		el := ui.Text(c, html).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).TextColor(th.Muted)
+ 		st.note(el.ID(), i, 0)
+ 		return el
+@@ -360,10 +672,17 @@
+ 			st.note(el.ID(), i, 0)
+ 		})
  	case parser.Quote:
++		if b.Alert != "" {
++			return st.alert(c, i, b, base)
++		}
  		s := base
  		s.color = th.QuoteText
 +		if th.QuoteItalic {
@@ -44868,7 +45491,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  		return q.Children(func() { st.blocks(c, i, false, s) })
  	case parser.List:
  		return st.list(c, i, base)
-@@ -398,16 +494,22 @@
+@@ -398,16 +717,23 @@
  	b := st.doc.Block(i)
  	st.doc.Inlines(i) // their revision
  	pc := &st.paras[i]
@@ -44890,10 +45513,11 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +	sb.object = st.o.LinkObject
 +	sb.codeLink = st.o.CodeLink
 +	sb.image = st.o.InlineImage
++	sb.emoji = st.o.InlineEmoji
  	sb.build(&pc.p, base)
  	return &pc.p
  }
-@@ -416,11 +518,25 @@
+@@ -416,11 +742,33 @@
  func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element {
  	p := st.para(i, base)
  	ps := p.pieces
@@ -44901,14 +45525,22 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +	st.prefix = nil
 +	var rep Replacement
 +	replaced := false
++	var hs []Highlight
++	if st.o.Highlight != nil {
++		hs = st.o.Highlight(st.doc, i, p.textOf())
++		ps = highlightPieces(ps, hs)
++	}
 +	if st.o.Replace != nil {
 +		if rep, replaced = st.o.Replace(st.doc, i, p.textOf()); replaced {
 +			ps, replaced = replacePieces(ps, &rep)
 +		}
 +	}
++	if st.o.HighlightCurrent != nil && !replaced {
++		ps = isolateCurrent(ps, hs)
++	}
  	var el ui.Element
  	switch {
-+	case pre != nil && len(ps) > 0 && ps[0].link == -1 && ps[0].repl == nil:
++	case pre != nil && len(ps) > 0 && ps[0].link == -1 && ps[0].repl == nil && !ps[0].cur:
 +		el = ui.RichText(c, append([]ui.Span{*pre}, ps[0].spans...)...)
 +		ps = ps[1:]
 +	case pre != nil:
@@ -44916,16 +45548,19 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	case len(ps) == 0:
  		el = ui.Text(c, "")
 -	case ps[0].link == -1:
-+	case ps[0].link == -1 && ps[0].repl == nil:
++	case ps[0].link == -1 && ps[0].repl == nil && !ps[0].cur:
  		el = ui.RichText(c, ps[0].spans...)
  		ps = ps[1:]
  	default:
-@@ -433,20 +549,46 @@
+@@ -433,20 +781,66 @@
  			}
  		})
  	}
 -	if objects := p.objects; len(objects) > 0 {
 +	disc := pre != nil && isDisc(pre)
++	if len(p.objects) > 0 || disc {
++		noteObjects(el.ID(), st)
++	}
 +	if objects := p.objects; len(objects) > 0 || disc {
 +		// A list marker's runes come before the paragraph's own.
 +		shift := 0
@@ -44949,13 +45584,29 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +				}
 +			}
  			if k, ok := slices.BinarySearchFunc(objects, at, func(o mathObject, at int) int { return o.rune - at }); ok && objects[k].draw != nil {
- 				objects[k].draw(pa, r)
+-				objects[k].draw(pa, r)
++				if o := &objects[k]; o.alpha > 0 && o.alpha < 1 {
++					pa.Alpha(o.alpha, func() { o.draw(pa, r) })
++				} else {
++					o.draw(pa, r)
++				}
  			}
  		})
++		if p.emoji && !replaced && len(hs) == 0 {
++			// Assistive technology reads the emoji, not U+FFFC (alma patch).
++			lead := ""
++			if pre != nil && !disc {
++				lead = pre.Text
++			}
++			el.Label(lead + p.labelOf(st.doc.Source()))
++		}
  	}
  	st.note(el.ID(), i, -1)
 +	if disc {
 +		st.elems[len(st.elems)-1].disc = true
++	}
++	if len(hs) > 0 && st.o.Highlighted != nil {
++		st.o.Highlighted(c, i, el)
 +	}
  	return el
  }
@@ -44963,12 +45614,14 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  // piece builds a link, or text after one, within a paragraph.
  func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
  	switch {
++	case pc.cur:
++		st.o.HighlightCurrent(c, ui.RichText(c, pc.spans...))
 +	case pc.repl != nil:
 +		pc.repl.Build(c, pc.spans[0])
  	case pc.link == -1:
  		ui.RichText(c, pc.spans...)
  	case pc.link < -1:
-@@ -461,10 +603,38 @@
+@@ -461,10 +855,38 @@
  		}
  	default:
  		in := st.doc.Inlines(block)[pc.link]
@@ -45007,7 +45660,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  // link builds a link to in.Dest whose text children builds.
  func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
  	dest := in.Dest
-@@ -472,11 +642,20 @@
+@@ -472,11 +894,20 @@
  	switch {
  	case in.Pending:
  		l = ui.Link(c, "", "")
@@ -45030,7 +45683,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	case strings.HasPrefix(dest, "#"):
  		l = ui.Link(c, "", "")
  		if l.Clicked() {
-@@ -490,11 +669,16 @@
+@@ -490,11 +921,16 @@
  	l.TextColor(st.th.Link)
  	l.Children(children)
  	switch {
@@ -45047,7 +45700,51 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  }
  
  // linkAllowed reports whether a link's destination opens without
-@@ -549,6 +733,9 @@
+@@ -512,17 +948,41 @@
+ }
+ 
+ // headingNamed returns the heading whose slug, as GitHub makes it, is
+-// name, or -1.
++// name, or -1. A repeated heading's slug is numbered as GitHub numbers
++// it, setup, setup-1, setup-2, so #setup-1 reaches the second Setup,
++// as soon as it has streamed in.
+ func (st *viewState) headingNamed(name string) int {
+ 	d := st.doc
++	if u, err := url.PathUnescape(name); err == nil {
++		name = u // a link written #%E5%AE%89%E8%A3%85 names the heading 安装
++	}
++	name = strings.ToLower(name)
++	seen := map[string]int{}
+ 	for i := 1; i < d.Len(); i++ {
+-		if d.Block(i).Kind == parser.Heading && Slug(parser.PlainText(d.Inlines(i))) == strings.ToLower(name) {
++		if d.Block(i).Kind != parser.Heading {
++			continue
++		}
++		if uniqueSlug(seen, Slug(parser.PlainText(d.Inlines(i)))) == name {
+ 			return i
+ 		}
+ 	}
+ 	return -1
+ }
+ 
++// uniqueSlug returns slug, or, when seen has it, slug-1, slug-2 and on,
++// the first seen has not, noting it in seen, as github-slugger does.
++func uniqueSlug(seen map[string]int, slug string) string {
++	out := slug
++	_, taken := seen[out]
++	for taken {
++		seen[slug]++
++		out = slug + "-" + strconv.Itoa(seen[slug])
++		_, taken = seen[out]
++	}
++	seen[out] = 0
++	return out
++}
++
+ // Slug returns the anchor of a heading of text, as GitHub makes it: in
+ // lower case, spaces as hyphens, without punctuation.
+ func Slug(text string) string {
+@@ -549,9 +1009,17 @@
  			depth++
  		}
  	}
@@ -45057,8 +45754,21 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  	width := th.em(th.ListIndent)
  	if b.Ordered {
  		last := b.Number + max(0, st.countChildren(i)-1)
-@@ -572,14 +759,171 @@
++		if th.WrittenNumbers {
++			for j := i + 1; j < b.Next; j = d.Block(j).Next {
++				last = max(last, d.Block(j).Number)
++			}
++		}
+ 		w, _ := c.MeasureText(0, ui.Span{Text: itoa(last) + string(b.Marker), Font: th.Font, Size: th.FontSize})
+ 		width = max(width, w+th.em(0.5))
+ 	}
+@@ -570,9 +1038,16 @@
+ 				row.Margin(th.em(gap), 0, 0, 0)
+ 			}
  			num := n
++			if th.WrittenNumbers {
++				num = item.Number
++			}
  			row.Children(func() {
  				st.marker(c, b, item, num, depth, width)
 -				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { st.blocks(c, j, b.Tight, base) })
@@ -45070,10 +45780,10 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  			})
  			n++
  			first = false
- 		}
+@@ -580,6 +1055,162 @@
  	})
-+}
-+
+ }
+ 
 +// insideList builds list i with its markers inside its items, as
 +// list-style-position: inside lays a list out.
 +func (st *viewState) insideList(c *ui.Context, i, depth int, base spanStyle) ui.Element {
@@ -45101,6 +45811,9 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +			item := d.Block(j)
 +			num := n
 +			n++
++			if th.WrittenNumbers {
++				num = item.Number
++			}
 +			if item.Task != parser.NoTask {
 +				// A task's check box stands before its text, as before.
 +				li := ui.Row(c).AlignItems(ui.Start).Role(ui.RoleListItem).PaddingY(th.em(th.ListItemPadding))
@@ -45138,8 +45851,8 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
 +// inline object w wide, where drawDisc paints the disc.
 +func discMarker(font string, size float32, color ui.Color, w float32) ui.Span {
 +	return ui.Span{Text: "\uFFFC", Font: font, Size: size, Color: color, ObjectWidth: w, ObjectHeight: size / 2}
- }
- 
++}
++
 +// isDisc reports whether sp is a discMarker.
 +func isDisc(sp *ui.Span) bool { return sp.Text == "\uFFFC" && sp.ObjectWidth > 0 }
 +
@@ -45230,7 +45943,7 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  func (st *viewState) countChildren(i int) int {
  	n := 0
  	for j := i + 1; j < st.doc.Block(i).Next; j = st.doc.Block(j).Next {
-@@ -617,6 +961,9 @@
+@@ -617,6 +1248,9 @@
  			}
  		case list.Ordered:
  			ui.Text(c, itoa(n)+string(list.Marker)).TextColor(th.Muted).Width(width - th.em(0.4)).TextAlign(ui.End).FontFeatures("tnum")
@@ -45240,6 +45953,85 @@ diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/markdown/view.go third_pa
  		default:
  			bullets := [...]string{"•", "◦", "▪"}
  			ui.Text(c, bullets[min(depth, 2)]).TextColor(th.Muted).Width(width - th.em(0.5)).TextAlign(ui.Center)
+@@ -624,22 +1258,46 @@
+ 	})
+ }
+ 
+-// numberNotes numbers the footnotes by the order of their definitions.
++// numberNotes numbers the footnotes by the order of their first
++// references, as GitHub does, then those no text refers to by the order
++// of their definitions.
+ func (st *viewState) numberNotes() {
+ 	clear(st.notes)
++	d := st.doc
++	var defined map[string]bool
++	for i := 1; i < d.Len(); i++ {
++		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
++			if defined == nil {
++				defined = map[string]bool{}
++			}
++			defined[parser.NormalizeLabel(b.Label())] = true
++		}
++	}
++	if defined == nil {
++		return
++	}
++	if st.notes == nil {
++		st.notes = map[string]int{}
++	}
+ 	n := 0
+-	for i := 1; i < st.doc.Len(); i++ {
+-		if b := st.doc.Block(i); b.Kind == parser.FootnoteDefinition {
+-			if st.notes == nil {
+-				st.notes = map[string]int{}
++	number := func(key string) {
++		if _, ok := st.notes[key]; !ok && defined[key] {
++			n++
++			st.notes[key] = n
++		}
++	}
++	for i := 1; i < d.Len(); i++ {
++		for _, in := range d.Inlines(i) {
++			if in.Kind == parser.FootnoteRef {
++				number(parser.NormalizeLabel(in.Text))
+ 			}
+-			key := parser.NormalizeLabel(b.Label())
+-			if _, ok := st.notes[key]; !ok {
+-				n++
+-				st.notes[key] = n
+-			}
+ 		}
+ 	}
++	for i := 1; i < d.Len(); i++ {
++		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
++			number(parser.NormalizeLabel(b.Label()))
++		}
++	}
+ }
+ 
+ func (st *viewState) noteNumber(label string) int { return st.notes[parser.NormalizeLabel(label)] }
+@@ -653,12 +1311,17 @@
+ 	th := &st.th
+ 	ui.Box(c).Height(1).Background(th.Rule).AlignSelf(ui.Stretch).Margin(th.em(1.2), 0, th.em(0.6), 0)
+ 	base := spanStyle{color: th.Muted, size: th.em(0.875)}
+-	for i := 1; i < d.Len(); i++ {
+-		b := d.Block(i)
+-		if b.Kind != parser.FootnoteDefinition {
++	// By their numbers; a label defined twice shows its first.
++	defs := make([]int, len(st.notes)+1)
++	for i := d.Len() - 1; i >= 1; i-- {
++		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
++			defs[st.notes[parser.NormalizeLabel(b.Label())]] = i
++		}
++	}
++	for num, i := range defs {
++		if num == 0 || i == 0 {
+ 			continue
+ 		}
+-		num := st.notes[parser.NormalizeLabel(b.Label())]
+ 		row := ui.Row(c).AlignItems(ui.Start).Margin(th.em(0.25), 0, 0, 0)
+ 		if st.scrollTo == i {
+ 			row.ScrollIntoView()
 diff -ruN $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/menu.go third_party/mygo/ui/menu.go
 --- $GOMODCACHE/github.com/egoist/mygo@v0.7.4/ui/menu.go	2026-11-02 03:31:10
 +++ third_party/mygo/ui/menu.go	2026-11-05 04:53:50
