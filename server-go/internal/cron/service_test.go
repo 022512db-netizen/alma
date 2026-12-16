@@ -955,6 +955,93 @@ func TestOnlyTheNoOutputSentinelSuppressesDelivery(t *testing.T) {
 	}
 }
 
+func TestExternalDeliveryUsesFinalTextAndFallsBack(t *testing.T) {
+	t.Run("omits multi-step tool narration across external channels", func(t *testing.T) {
+		for _, platform := range []string{"discord", "telegram", "weixin", "feishu", "lark"} {
+			t.Run(platform, func(t *testing.T) {
+				h := newHarness(t)
+				job := h.reminder("isolated", "2026-09-12T16:07:27Z")
+				patch := `{"payload":{"deliverTo":"target-1","deliveryPlatform":"` + platform + `"}}`
+				if _, err := h.update(job.Val("id"), patch); err != nil {
+					t.Fatal(err)
+				}
+				h.handle("response", func(b *jsonx.Object) (any, error) {
+					tid := strings.TrimPrefix(toStr(b.Val("messageId")), "reply:")
+					return mkObj(
+						"found", true, "threadId", tid, "role", "assistant",
+						"responseText", "我先查一下状态。\n再看下日志。\n每日巡检结果：一切正常。",
+						"finalText", "每日巡检结果：一切正常。",
+						"partCount", 5.0, "quiet", false, "quietFinal", false,
+					), nil
+				})
+				h.due(job)
+				h.complete(job)
+				h.eventually("the delivery", func() bool { return h.runs(job)[0]["completedAt"] != nil })
+				d := h.opsOf("deliver")
+				if len(d) != 1 || d[0].Val("platform") != platform || d[0].Val("text") != "每日巡检结果：一切正常。" {
+					t.Fatalf("deliveries: %v", d)
+				}
+				if r := h.runs(job)[0]; r["result"] != "每日巡检结果：一切正常。" || r["error"] != "[Delivery Success]" {
+					t.Fatalf("run: %v", r)
+				}
+			})
+		}
+	})
+
+	t.Run("falls back to full responseText when finalText is empty", func(t *testing.T) {
+		h := newHarness(t)
+		job := h.reminder("isolated", "2026-09-12T16:07:27Z")
+		if _, err := h.update(job.Val("id"), `{"payload":{"deliverTo":"chan-1","deliveryPlatform":"discord"}}`); err != nil {
+			t.Fatal(err)
+		}
+		h.handle("response", func(b *jsonx.Object) (any, error) {
+			tid := strings.TrimPrefix(toStr(b.Val("messageId")), "reply:")
+			return mkObj(
+				"found", true, "threadId", tid, "role", "assistant",
+				"responseText", "巡检完成，发现 1 条告警。",
+				"finalText", "",
+				"partCount", 2.0, "quiet", false, "quietFinal", false,
+			), nil
+		})
+		h.due(job)
+		h.complete(job)
+		h.eventually("the delivery", func() bool { return h.runs(job)[0]["completedAt"] != nil })
+		d := h.opsOf("deliver")
+		if len(d) != 1 || d[0].Val("text") != "巡检完成，发现 1 条告警。" {
+			t.Fatalf("deliveries: %v", d)
+		}
+		if r := h.runs(job)[0]; r["result"] != "巡检完成，发现 1 条告警。" || r["error"] != "[Delivery Success]" {
+			t.Fatalf("run: %v", r)
+		}
+	})
+
+	t.Run("skips delivery when finalText after tool narration is quiet sentinel", func(t *testing.T) {
+		h := newHarness(t)
+		job := h.reminder("isolated", "2026-09-12T16:07:27Z")
+		if _, err := h.update(job.Val("id"), `{"payload":{"deliverTo":"chan-1","deliveryPlatform":"discord"}}`); err != nil {
+			t.Fatal(err)
+		}
+		h.handle("response", func(b *jsonx.Object) (any, error) {
+			tid := strings.TrimPrefix(toStr(b.Val("messageId")), "reply:")
+			return mkObj(
+				"found", true, "threadId", tid, "role", "assistant",
+				"responseText", "我先检查一下有没有新版本。\n(no output)",
+				"finalText", "(no output)",
+				"partCount", 3.0, "quiet", false, "quietFinal", true,
+			), nil
+		})
+		h.due(job)
+		h.complete(job)
+		h.eventually("the receipt", func() bool { return h.runs(job)[0]["completedAt"] != nil })
+		if len(h.opsOf("deliver")) != 0 {
+			t.Fatalf("expected no delivery, got %d", len(h.opsOf("deliver")))
+		}
+		if r := h.runs(job)[0]; r["result"] != "(no output)" || r["error"] != "[Delivery Skipped] Nothing to report" {
+			t.Fatalf("run: %v", r)
+		}
+	})
+}
+
 func TestDeletingDuringDeliveryAddsNoSuccess(t *testing.T) {
 	h := newHarness(t)
 	job := h.reminder("main", "2026-09-12T16:07:27Z")

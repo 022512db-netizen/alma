@@ -264,33 +264,36 @@ describe('one-shot cron lifecycle', () => {
         expect(service.getJobRuns(job.id)).toHaveLength(1);
         expect(service.getJobRuns(job.id)[0].error).toBe('Job removed while running');
     });
-    it.each([undefined, 'telegram', 'discord', 'weixin', 'feishu', 'lark'] as const)('routes only by explicit platform, not numeric target: %s', async deliveryPlatform => {
-        const job = add('isolated');
-        service.updateJob(job.id, { payload: { deliverTo: '123456789012345678', deliveryPlatform } });
-        const telegram = vi.fn(async () => {});
-        const discord = vi.fn(async () => {});
-        const weixin = vi.fn(async () => {});
-        const feishu = vi.fn(async () => {});
-        const lark = vi.fn(async () => {});
-        service.setSendToTelegram(telegram);
-        service.setSendToDiscord(discord);
-        service.setSendToWeixin(weixin);
-        service.setSendToFeishu(feishu);
-        service.setSendToLark(lark);
-        await vi.advanceTimersByTimeAsync(180_000);
-        const text = 'r'.repeat(5000) + '😀尾部';
-        const info = service['activeIsolatedGenerations'].get(job.id)!;
-        mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
-        complete(job.id);
-        await vi.advanceTimersByTimeAsync(0);
-        const sends = { telegram, discord, weixin, feishu, lark };
-        const selected = deliveryPlatform ?? 'telegram';
-        expect(sends[selected]).toHaveBeenCalledExactlyOnceWith('123456789012345678', text);
-        for (const [name, fn] of Object.entries(sends)) if (name !== selected) expect(fn).not.toHaveBeenCalled();
-        expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: text, error: '[Delivery Success]' });
-        const request = JSON.parse(mocks.send.mock.calls[0][0]);
-        expect(request.data.userMessage.parts[0].text).toContain(`${deliveryPlatform ?? 'telegram'} target`);
-    });
+    it.each([undefined, 'telegram', 'discord', 'weixin', 'feishu', 'lark'] as const)(
+        'routes only by explicit platform, not numeric target: %s',
+        async deliveryPlatform => {
+            const job = add('isolated');
+            service.updateJob(job.id, { payload: { deliverTo: '123456789012345678', deliveryPlatform } });
+            const telegram = vi.fn(async () => {});
+            const discord = vi.fn(async () => {});
+            const weixin = vi.fn(async () => {});
+            const feishu = vi.fn(async () => {});
+            const lark = vi.fn(async () => {});
+            service.setSendToTelegram(telegram);
+            service.setSendToDiscord(discord);
+            service.setSendToWeixin(weixin);
+            service.setSendToFeishu(feishu);
+            service.setSendToLark(lark);
+            await vi.advanceTimersByTimeAsync(180_000);
+            const text = 'r'.repeat(5000) + '😀尾部';
+            const info = service['activeIsolatedGenerations'].get(job.id)!;
+            mocks.getMessage.mockReturnValueOnce({ threadId: info.threadId, message: { role: 'assistant', parts: [{ type: 'text', text }] } });
+            complete(job.id);
+            await vi.advanceTimersByTimeAsync(0);
+            const sends = { telegram, discord, weixin, feishu, lark };
+            const selected = deliveryPlatform ?? 'telegram';
+            expect(sends[selected]).toHaveBeenCalledExactlyOnceWith('123456789012345678', text);
+            for (const [name, fn] of Object.entries(sends)) if (name !== selected) expect(fn).not.toHaveBeenCalled();
+            expect(service.getJobRuns(job.id)[0]).toMatchObject({ result: text, error: '[Delivery Success]' });
+            const request = JSON.parse(mocks.send.mock.calls[0][0]);
+            expect(request.data.userMessage.parts[0].text).toContain(`${deliveryPlatform ?? 'telegram'} target`);
+        }
+    );
     it('never falls back to Telegram when the explicitly selected Discord callback is missing', async () => {
         const job = add();
         service.updateJob(job.id, { payload: { deliverTo: '123', deliveryPlatform: 'discord' } });
@@ -448,6 +451,96 @@ describe('one-shot cron lifecycle', () => {
         const quiet = text !== '无需重复操作，三分钟已到。';
         expect(deliver).toHaveBeenCalledTimes(quiet ? 0 : 1);
         expect(service.getJobRuns(job.id)[0].error).toBe(quiet ? '[Delivery Skipped] Nothing to report' : '[Delivery Success]');
+    });
+    it.each(['discord', 'telegram', 'weixin', 'feishu', 'lark'] as const)(
+        'omits multi-step tool narration from external %s delivery',
+        async deliveryPlatform => {
+            const job = add('isolated');
+            service.updateJob(job.id, { payload: { deliverTo: 'target-1', deliveryPlatform } });
+            const deliver = vi.fn(async () => {});
+            const setters = {
+                discord: () => service.setSendToDiscord(deliver),
+                telegram: () => service.setSendToTelegram(deliver),
+                weixin: () => service.setSendToWeixin(deliver),
+                feishu: () => service.setSendToFeishu(deliver),
+                lark: () => service.setSendToLark(deliver),
+            };
+            setters[deliveryPlatform]();
+            await vi.advanceTimersByTimeAsync(180_000);
+            const info = service['activeIsolatedGenerations'].get(job.id)!;
+            mocks.getMessage.mockReturnValueOnce({
+                threadId: info.threadId,
+                message: {
+                    role: 'assistant',
+                    parts: [
+                        { type: 'text', text: '我先查一下服务状态。' },
+                        { type: 'tool-Bash', state: 'output-available', input: {}, output: 'ok' },
+                        { type: 'text', text: '再核对一下最新日志。' },
+                        { type: 'dynamic-tool', state: 'output-available', input: {}, output: 'clean' },
+                        { type: 'text', text: '每日巡检结果：所有服务运行正常。' },
+                    ] as never[],
+                },
+            });
+            complete(job.id);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(deliver).toHaveBeenCalledExactlyOnceWith('target-1', '每日巡检结果：所有服务运行正常。');
+            expect(service.getJobRuns(job.id)[0]).toMatchObject({
+                result: '每日巡检结果：所有服务运行正常。',
+                error: '[Delivery Success]',
+            });
+        }
+    );
+    it('falls back to full text for external delivery when post-tool text is empty', async () => {
+        const job = add('isolated');
+        service.updateJob(job.id, { payload: { deliverTo: 'chan-1', deliveryPlatform: 'discord' } });
+        const deliver = vi.fn(async () => {});
+        service.setSendToDiscord(deliver);
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: {
+                role: 'assistant',
+                parts: [
+                    { type: 'text', text: '巡检完成，发现 1 条告警。' },
+                    { type: 'tool-Bash', state: 'output-available', input: {}, output: 'logged' },
+                    { type: 'text', text: '   ' },
+                ] as never[],
+            },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(deliver).toHaveBeenCalledExactlyOnceWith('chan-1', '巡检完成，发现 1 条告警。');
+        expect(service.getJobRuns(job.id)[0]).toMatchObject({
+            result: '巡检完成，发现 1 条告警。',
+            error: '[Delivery Success]',
+        });
+    });
+    it('skips external delivery when only intermediate narration precedes a quiet sentinel', async () => {
+        const job = add('isolated');
+        service.updateJob(job.id, { payload: { deliverTo: 'chan-1', deliveryPlatform: 'discord' } });
+        const deliver = vi.fn(async () => {});
+        service.setSendToDiscord(deliver);
+        await vi.advanceTimersByTimeAsync(180_000);
+        const info = service['activeIsolatedGenerations'].get(job.id)!;
+        mocks.getMessage.mockReturnValueOnce({
+            threadId: info.threadId,
+            message: {
+                role: 'assistant',
+                parts: [
+                    { type: 'text', text: '我先检查一下有没有新版本。' },
+                    { type: 'tool-Bash', state: 'output-available', input: {}, output: 'none' },
+                    { type: 'text', text: '(no output)' },
+                ] as never[],
+            },
+        });
+        complete(job.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(deliver).not.toHaveBeenCalled();
+        expect(service.getJobRuns(job.id)[0]).toMatchObject({
+            result: '(no output)',
+            error: '[Delivery Skipped] Nothing to report',
+        });
     });
     it('runs a main-session routine out of sight and posts only its reply into the conversation', async () => {
         const post = vi.fn(() => 'posted-1');
@@ -649,7 +742,10 @@ describe('one-shot cron lifecycle', () => {
         restarted['loadAndScheduleAll']();
         expect(mocks.send).toHaveBeenCalledOnce();
         // Another thread's recovery is not this run's.
-        restarted['handleWsMessage']({ type: 'generation_completed', data: { threadId: 'current-thread', source: 'recovery', assistantMessageId: 'reply:current-thread' } });
+        restarted['handleWsMessage']({
+            type: 'generation_completed',
+            data: { threadId: 'current-thread', source: 'recovery', assistantMessageId: 'reply:current-thread' },
+        });
         expect(restarted.getJobRuns(job.id)[0].completedAt).toBeNull();
         restarted['handleWsMessage']({ type: 'generation_completed', data: { threadId: side, source: 'recovery', assistantMessageId: `reply:${side}` } });
         await vi.advanceTimersByTimeAsync(0);

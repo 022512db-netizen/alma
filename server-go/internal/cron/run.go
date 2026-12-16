@@ -785,31 +785,36 @@ func (s *Service) handleIsolatedJobResponse(t *task, jobID any, threadID string,
 	log.Printf("[CronService] Delivery check: platform=%s, hasTarget=%v, hasSendFn=true", platform, truthy(deliverTo))
 	switch {
 	case truthy(deliverTo):
-		if get(resp, "quiet") == true {
-			s.recordRun(t, jobID, responseText, "[Delivery Skipped] Nothing to report", "")
+		text, quiet := finalDeliveryReply(resp, responseText)
+		if quiet {
+			s.recordRun(t, jobID, text, "[Delivery Skipped] Nothing to report", "")
 			return
 		}
-		err := s.deliver(t, platform, deliverTo, responseText)
+		err := s.deliver(t, platform, deliverTo, text)
 		if !stillCurrent() {
 			return
 		}
 		if err != nil {
-			s.recordRun(t, jobID, responseText, "[Delivery Failed] "+err.Error(), "")
+			s.recordRun(t, jobID, text, "[Delivery Failed] "+err.Error(), "")
 		} else {
-			s.recordRun(t, jobID, responseText, "[Delivery Success]", "")
+			s.recordRun(t, jobID, text, "[Delivery Success]", "")
 		}
 	case active.deliverThreadID != "":
-		text, _ := get(resp, "finalText").(string)
-		quiet := get(resp, "quietFinal") == true
-		if text == "" {
-			text = responseText
-			quiet = get(resp, "quiet") == true
-		}
+		text, quiet := finalDeliveryReply(resp, responseText)
 		s.deliverToThread(t, job, active, text, quiet, stillCurrent)
 	default:
 		s.recordRun(t, jobID, responseText, nil, "")
 	}
 	log.Printf("[CronService] Keeping cron thread %s for diary review", threadID)
+}
+
+// finalDeliveryReply picks the final text after the last tool call (and its
+// quiet flag), falling back to the full responseText when finalText is empty.
+func finalDeliveryReply(resp *jsonx.Object, responseText string) (string, bool) {
+	if text, _ := get(resp, "finalText").(string); text != "" {
+		return text, get(resp, "quietFinal") == true
+	}
+	return responseText, get(resp, "quiet") == true
 }
 
 // viaAgentNote tells a run via the personal agent who reads its reply.

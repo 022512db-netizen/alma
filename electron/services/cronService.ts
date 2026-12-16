@@ -1294,41 +1294,46 @@ export class CronService {
             const deliver = this.deliveryFn(platform);
             const target = deliverTarget(job.payload);
             console.log(`[CronService] Delivery check: platform=${platform}, hasTarget=${!!target}, hasSendFn=${!!deliver}`);
-            if (target && deliver && responseText) {
-                // The job prompt defines a sentinel (matched whole, in any
-                // language/punctuation the model writes it). Natural-language
-                // substring guessing also suppressed real reminders containing
-                // words such as "无需" or "skip".
-                const shouldSkip = isQuietRunReply(responseText);
-                if (shouldSkip) {
-                    console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${responseText.substring(0, 80)}`);
-                    this.recordRun(jobId, responseText, '[Delivery Skipped] Nothing to report');
-                } else {
-                    try {
-                        // The channel adapter handles message-size limits and
-                        // must reject unless every chunk has a real receipt.
-                        await deliver(target, responseText);
-                        if (!stillCurrent()) return;
-                        console.log(`[CronService] Delivered to ${target}`);
-                        this.recordRun(jobId, responseText, '[Delivery Success]');
-                    } catch (deliveryErr) {
-                        if (!stillCurrent()) return;
-                        const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
-                        console.error(`[CronService] Delivery failed to ${target}:`, errMsg);
-                        this.recordRun(jobId, responseText, `[Delivery Failed] ${errMsg}`);
+            if (target || active?.deliverThreadId) {
+                // Deliver what the turn finally said after its last tool call,
+                // falling back to the full response when nothing follows it.
+                const deliveryText = getFinalResponseText(response.message) || responseText;
+                if (target && deliver) {
+                    // The job prompt defines a sentinel (matched whole, in any
+                    // language/punctuation the model writes it). Natural-language
+                    // substring guessing also suppressed real reminders containing
+                    // words such as "无需" or "skip".
+                    const shouldSkip = isQuietRunReply(deliveryText);
+                    if (shouldSkip) {
+                        console.log(`[CronService] Skipping delivery — response indicates nothing to report: ${deliveryText.substring(0, 80)}`);
+                        this.recordRun(jobId, deliveryText, '[Delivery Skipped] Nothing to report');
+                    } else {
+                        try {
+                            // The channel adapter handles message-size limits and
+                            // must reject unless every chunk has a real receipt.
+                            await deliver(target, deliveryText);
+                            if (!stillCurrent()) return;
+                            console.log(`[CronService] Delivered to ${target}`);
+                            this.recordRun(jobId, deliveryText, '[Delivery Success]');
+                        } catch (deliveryErr) {
+                            if (!stillCurrent()) return;
+                            const errMsg = deliveryErr instanceof Error ? deliveryErr.message : String(deliveryErr);
+                            console.error(`[CronService] Delivery failed to ${target}:`, errMsg);
+                            this.recordRun(jobId, deliveryText, `[Delivery Failed] ${errMsg}`);
+                        }
                     }
+                } else if (target) {
+                    // A deliver-to target with no way to reach it is a failed
+                    // delivery, not a plain success (the run history is the only
+                    // place the user can learn why nothing arrived).
+                    const channel = DELIVERY_CHANNEL[platform];
+                    console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
+                    this.recordRun(jobId, deliveryText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
+                } else if (active?.deliverThreadId) {
+                    // A message in the conversation is what she finally says, not
+                    // her narration between tool calls.
+                    await this.deliverToThread(job, active, deliveryText, stillCurrent);
                 }
-            } else if (target && responseText && !deliver) {
-                // A deliver-to target with no way to reach it is a failed
-                // delivery, not a plain success (the run history is the only
-                // place the user can learn why nothing arrived).
-                const channel = DELIVERY_CHANNEL[platform];
-                console.error(`[CronService] ${channel} delivery is unavailable — result not delivered`);
-                this.recordRun(jobId, responseText, `[Delivery Failed] ${channel} bot not configured or active (Settings → ${channel})`);
-            } else if (active?.deliverThreadId) {
-                // A message in the conversation is what she finally says, not
-                // her narration between tool calls.
-                await this.deliverToThread(job, active, getFinalResponseText(response.message) || responseText, stillCurrent);
             } else {
                 this.recordRun(jobId, responseText || '(no output)', null);
             }
