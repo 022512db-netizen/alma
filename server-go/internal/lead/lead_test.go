@@ -174,18 +174,21 @@ type fakeThread struct {
 type sentAlma struct{ threadID, text, from string }
 
 type fake struct {
-	mu          sync.Mutex
-	threads     map[string]*fakeThread
-	panes       []Pane
-	sent        []sentAlma
-	sentEfforts []string
-	leadTurns   []sentAlma
-	notices     []sentAlma
-	herdrStarts []*jsonx.Object
-	sentRemote  []*jsonx.Object
-	nextID      int
-	leadBusy    bool
-	summarizeFn func(context.Context, string) (string, error)
+	mu           sync.Mutex
+	threads      map[string]*fakeThread
+	panes        []Pane
+	sent         []sentAlma
+	sentEfforts  []string
+	leadTurns    []sentAlma
+	notices      []sentAlma
+	herdrStarts  []*jsonx.Object
+	sentRemote   []*jsonx.Object
+	remoteAgents map[string]string // computerID -> raw JSON response for GET agents
+	remoteGets   []string          // computerID + ":" + path
+	computersFn  func() []ComputerState
+	nextID       int
+	leadBusy     bool
+	summarizeFn  func(context.Context, string) (string, error)
 }
 
 func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
@@ -275,11 +278,26 @@ func (f *fake) HerdrSessionFile(_ context.Context, pane string) (string, error) 
 }
 
 func (f *fake) Computers(context.Context) ([]ComputerState, error) {
+	if f.computersFn != nil {
+		return f.computersFn(), nil
+	}
 	return []ComputerState{{ID: "0123456789abcdef", Label: "mac1", State: "ready"}}, nil
 }
 
-func (f *fake) Remote(_ context.Context, _, method, p string, body any) (int, any, error) {
+func (f *fake) Remote(_ context.Context, computerID, method, p string, body any) (int, any, error) {
 	parse := func(s string) any { v, _ := jsonx.Parse([]byte(s)); return v }
+	if method == "GET" {
+		f.mu.Lock()
+		f.remoteGets = append(f.remoteGets, computerID+":"+p)
+		raw := f.remoteAgents[computerID]
+		f.mu.Unlock()
+		if p == "agents" {
+			if raw != "" {
+				return 200, parse(raw), nil
+			}
+			return 200, parse(`{"installed":["claude","omp","opencode","grok"]}`), nil
+		}
+	}
 	if method == "POST" && p == "task" {
 		f.mu.Lock()
 		f.sentRemote = append(f.sentRemote, body.(*jsonx.Object))
@@ -740,13 +758,79 @@ func TestReadAndTargets(t *testing.T) {
 		t.Fatalf("text %q", rd.Val("text"))
 	}
 	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
-	expectAt(t, tg, map[string]any{"agents.0.id": "alma", "agents.2.id": "codex", "agents.2.installed": true, "agents.3.id": "pi", "agents.3.installed": false,
-		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude", "computers.0.label": "mac1"})
+	if got := len(at(tg, "agents").([]any)); got != 10 {
+		t.Fatalf("agents count = %d, want 10: %s", got, js(tg))
+	}
+	expectAt(t, tg, map[string]any{
+		"agents.0.id": "alma", "agents.1.id": "claude", "agents.2.id": "codex", "agents.2.installed": true,
+		"agents.3.id": "pi", "agents.3.installed": false,
+		"agents.4.id": "omp", "agents.5.id": "amp", "agents.5.label": "Amp",
+		"agents.6.id": "opencode", "agents.6.label": "OpenCode",
+		"agents.7.id": "devin", "agents.7.label": "Devin",
+		"agents.8.id": "agy", "agents.8.label": "Antigravity",
+		"agents.9.id": "grok", "agents.9.label": "Grok Build",
+		"computer": nil, "cwd": "/code/app", "projectId": "ws1", "defaultAgent": "claude",
+		"computers.0.label": "mac1",
+		"computers.0.agents.0.id": "claude", "computers.0.agents.0.installed": true,
+		"computers.0.agents.1.id": "codex", "computers.0.agents.1.installed": false,
+		"computers.0.agents.3.id": "omp", "computers.0.agents.3.installed": true,
+		"computers.0.agents.5.id": "opencode", "computers.0.agents.5.installed": true,
+		"computers.0.agents.8.id": "grok", "computers.0.agents.8.installed": true,
+	})
 	// Remote herdr chat: returns its computer id and its folder (pane cwd, or workspace folder fallback).
 	rtg := r.svc.Targets(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p1"}`))
 	expectAt(t, rtg, map[string]any{"computer": "0123456789abcdef", "cwd": "/Users/me/workspace/alma"})
 	rtg2 := r.svc.Targets(r.ctx, obj(t, `{"ref":"herdr:0123456789abcdef/w9:p2"}`))
 	expectAt(t, rtg2, map[string]any{"computer": "0123456789abcdef", "cwd": "/Users/me/workspace/alma"})
+}
+
+func TestTargetsPerComputerProbeAndAllCodingAgents(t *testing.T) {
+	r := newRig(t)
+	idleID := "bbbbbbbbbbbbbbbb"
+	nullID := "cccccccccccccccc"
+	r.f.computersFn = func() []ComputerState {
+		return []ComputerState{
+			{ID: "0123456789abcdef", Label: "mac1", State: "ready"},
+			{ID: idleID, Label: "studio", State: "idle"},
+			{ID: nullID, Label: "box", State: "online"},
+		}
+	}
+	r.f.remoteAgents = map[string]string{
+		"0123456789abcdef": `{"installed":["amp","devin"]}`,
+		idleID:             `{"installed":["opencode","grok"]}`,
+		nullID:             `{"installed":null}`,
+	}
+	// Initial probe skips idle computers unless named by ref or ?computer=.
+	tg := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1"}`))
+	if at(tg, "computers.1.agents") != nil {
+		t.Fatalf("idle computer should not be probed eagerly: %s", js(at(tg, "computers.1")))
+	}
+	// Remote answering {"installed": null} treats all coding agents as available.
+	expectAt(t, tg, map[string]any{
+		"computers.0.agents.4.id": "amp", "computers.0.agents.4.installed": true,
+		"computers.0.agents.6.id": "devin", "computers.0.agents.6.installed": true,
+		"computers.0.agents.0.installed": false,
+		"computers.2.agents.0.installed": true,
+		"computers.2.agents.8.installed": true,
+	})
+	// Naming the idle computer probes it on demand.
+	tgIdle := r.svc.Targets(r.ctx, obj(t, `{"ref":"alma:lead1","computer":"`+idleID+`"}`))
+	expectAt(t, tgIdle, map[string]any{
+		"computers.1.agents.5.id": "opencode", "computers.1.agents.5.installed": true,
+		"computers.1.agents.8.id": "grok", "computers.1.agents.8.installed": true,
+		"computers.1.agents.0.installed": false,
+	})
+	// All newly added Herdr coding agents can be spawned and handed off to.
+	r.f.threads["lead1"].messages = []Message{{"user", "Ship it"}}
+	for _, ag := range []string{"omp", "amp", "opencode", "devin", "grok"} {
+		c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"`+ag+`","title":"Task `+ag+`","brief":"do it"}`)))
+		expectAt(t, c, map[string]any{"agent": ag, "kind": "herdr"})
+		ho := must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"`+ag+`"},"note":"go"}`)))
+		expectAt(t, ho, map[string]any{"target.agent": ag, "target.kind": "herdr"})
+	}
+	if _, err := r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"unknown"}}`)); status(err) != 400 || !strings.Contains(err.Error(), "grok") {
+		t.Fatalf("bad agent err = %v", err)
+	}
 }
 
 func TestSpawnWithoutLeadModeStillReports(t *testing.T) {

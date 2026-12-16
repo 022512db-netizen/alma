@@ -94,14 +94,32 @@ class LeadTest {
         assertEquals(2, all[0].needsYou)
         assertEquals(4, all[0].total)
         val t = LeadJson.targets(JsonValue.parse("""{"agents":[{"id":"codex","label":"Codex","installed":true},{"id":"alma","label":"Alma","installed":true},
-            {"id":"agy","label":"agy","installed":false}],"computers":[{"id":"aaaa","label":"MacBook","state":"online"},{"id":"bbbb","label":"Mac mini","state":"online"}],
+            {"id":"agy","label":"Antigravity","installed":false}],"computers":[
+            {"id":"aaaa","label":"MacBook","state":"online","agents":[{"id":"opencode","label":"OpenCode","installed":true},{"id":"grok","label":"Grok Build","installed":true},{"id":"claude","label":"Claude Code","installed":false}]},
+            {"id":"bbbb","label":"Mac mini","state":"online"}],
             "cwd":"/src/app","projectId":null,"defaultAgent":"claude"}"""))
         assertEquals(listOf("alma", "codex"), HandOff.installed(t).map { it.id })
+        assertEquals(listOf("alma", "opencode", "grok"), HandOff.installed(t, "aaaa").map { it.id })
+        assertEquals(listOf("alma", "codex"), HandOff.installed(t, "bbbb").map { it.id })
+        assertEquals("opencode", HandOff.reconcileAgent(t, "codex", "aaaa"))
+        assertEquals("opencode", HandOff.reconcileAgent(t, "alma", "aaaa"))
+        val fresh = LeadJson.targets(JsonValue.parse("""{"agents":[{"id":"alma","label":"Alma","installed":true}],
+            "computers":[{"id":"bbbb","label":"Mac mini","state":"online","agents":[{"id":"omp","label":"omp","installed":true},{"id":"devin","label":"Devin","installed":true}]}],
+            "cwd":null,"projectId":null,"defaultAgent":"alma"}"""))
+        val merged = HandOff.mergeComputerAgents(t, fresh, "bbbb")
+        assertEquals(listOf("alma", "omp", "devin"), HandOff.installed(merged, "bbbb").map { it.id })
+        assertEquals("omp", HandOff.reconcileAgent(merged, "codex", "bbbb"))
         // The default isn't installed: the first installed one.
         assertEquals("alma", HandOff.defaultAgent(t))
         assertEquals("/src/app", t.cwd)
         assertNull(t.projectId)
         assertEquals(2, t.computers.size)
+        assertEquals("omp", LeadL.agent("omp"))
+        assertEquals("Amp", LeadL.agent("amp"))
+        assertEquals("OpenCode", LeadL.agent("opencode"))
+        assertEquals("Devin", LeadL.agent("devin"))
+        assertEquals("Antigravity", LeadL.agent("agy"))
+        assertEquals("Grok Build", LeadL.agent("grok"))
     }
 
     @Test fun handoffRequest() {

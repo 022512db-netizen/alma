@@ -508,18 +508,39 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
     var note by remember { mutableStateOf("") }
     var advanced by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
+    val probed = remember(from, backend) { mutableSetOf<String>() }
     LaunchedEffect(from, backend) {
         try {
             val t = api.targets(from)
             targets = t
-            val installed = HandOff.installed(t)
-            agent = HandOff.defaultAgent(t)
+            val installed = HandOff.installed(t, computer)
+            agent = HandOff.defaultAgent(t, computer)
             folder = t.cwd ?: ""
             if (installed.isEmpty()) error = LeadL.noAgents
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             error = ErrorText.of(e, e.message ?: e.toString())
+        }
+    }
+    fun selectComputer(next: String?) {
+        computer = next
+        val cur = targets ?: return
+        agent = HandOff.reconcileAgent(cur, agent, next)
+        if (next != null && cur.computers.firstOrNull { it.id == next }?.agents == null && probed.add(next)) {
+            scope.launch {
+                val fresh = try {
+                    api.targets(from, next)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                } ?: return@launch
+                val latest = targets ?: return@launch
+                val merged = HandOff.mergeComputerAgents(latest, fresh, next)
+                targets = merged
+                if (computer == next) agent = HandOff.reconcileAgent(merged, agent, next)
+            }
         }
     }
     val t = targets
@@ -559,7 +580,7 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                 }
                 return@Column
             }
-            val installed = HandOff.installed(t)
+            val installed = HandOff.installed(t, computer)
             if (installed.isNotEmpty()) IosSection(header = LeadL.agentHeader) {
                 installed.forEachIndexed { i, a ->
                     IosRow(onClick = { agent = a.id }, separator = i < installed.lastIndex) {
@@ -569,12 +590,13 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
                     }
                 }
             }
+            val hasCoding = installed.any { Lead.takesFolder(it.id) }
             // The paired computers (targets lists only the others); null is the one that answered.
             // Another computer runs coding agents; an Alma chat runs on the chat's own (Discord: jym).
-            if (t.computers.isNotEmpty() && chosen != "alma") IosSection(header = LeadL.computerHeader) {
+            if (t.computers.isNotEmpty() && (chosen != "alma" || !hasCoding)) IosSection(header = LeadL.computerHeader) {
                 val choices = listOf<Pair<String?, String>>(null to LeadL.thisComputer) + t.computers.map { it.id to it.label }
                 choices.forEachIndexed { i, (id, label) ->
-                    IosRow(onClick = { computer = id }, separator = i < choices.lastIndex) {
+                    IosRow(onClick = { selectComputer(id) }, separator = i < choices.lastIndex) {
                         T(label, IosFont.body, Sys.label, maxLines = 1, modifier = Modifier.weight(1f))
                         if (computer == id) Sym("checkmark", 15.dp, Sys.label)
                     }
@@ -630,13 +652,47 @@ fun HandOffSheet(backend: Backend, from: String, onDismiss: () -> Unit, onDone: 
 
 /** The Hand off dialog's choices, apart from its views. */
 object HandOff {
-    /** Installed agents, in the contract's order (unknown ones after). */
-    fun installed(t: LeadTargets) = t.agents.filter { it.installed }
-        .sortedBy { a -> Lead.agents.indexOf(a.id).let { if (it < 0) Int.MAX_VALUE else it } }
+    /** Installed agents on [computer] (`null` = this computer), in the
+     *  contract's order (unknown ones after). Keeps Alma available alongside
+     *  the selected computer's installed coding agents. */
+    fun installed(t: LeadTargets, computer: String? = null) = run {
+        val remote = computer?.let { id -> t.computers.firstOrNull { it.id == id }?.agents }
+        val base = if (remote != null) {
+            buildList {
+                t.agents.firstOrNull { it.id == "alma" && it.installed }?.let { add(it) }
+                addAll(remote.filter { it.installed && it.id != "alma" })
+            }
+        } else {
+            t.agents.filter { it.installed }
+        }
+        base.sortedBy { a -> Lead.agents.indexOf(a.id).let { if (it < 0) Int.MAX_VALUE else it } }
+    }
 
-    fun defaultAgent(t: LeadTargets): String? {
-        val installed = installed(t)
+    fun defaultAgent(t: LeadTargets, computer: String? = null): String? {
+        val installed = installed(t, computer)
         return installed.firstOrNull { it.id == t.defaultAgent }?.id ?: installed.firstOrNull()?.id
+    }
+
+    /** Keeps [current] if available on [computer], else picks a coding agent
+     *  available there when switching computers so the Computer section stays visible. */
+    fun reconcileAgent(t: LeadTargets, current: String?, computer: String?): String? {
+        val list = installed(t, computer)
+        val coding = current != null && Lead.takesFolder(current)
+        if ((computer == null || coding) && current != null && list.any { it.id == current }) return current
+        if (computer != null || coding) {
+            if (Lead.takesFolder(t.defaultAgent) && list.any { it.id == t.defaultAgent }) return t.defaultAgent
+            list.firstOrNull { Lead.takesFolder(it.id) }?.let { return it.id }
+        }
+        return defaultAgent(t, computer)
+    }
+
+
+    /** Merges a probed computer's agents from a follow-up `/api/lead/targets?computer=...` reply. */
+    fun mergeComputerAgents(current: LeadTargets, fresh: LeadTargets, computerId: String): LeadTargets {
+        val probed = fresh.computers.firstOrNull { it.id == computerId }?.agents ?: return current
+        return current.copy(
+            computers = current.computers.map { c -> if (c.id == computerId) c.copy(agents = probed) else c },
+        )
     }
 
     /** The request: a folder only for coding agents (when it says one), the

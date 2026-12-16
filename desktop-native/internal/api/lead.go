@@ -30,7 +30,7 @@ type LeadOpen struct {
 type LeadChild struct {
 	Ref       string        `json:"ref"`
 	N         int           `json:"n"`
-	Agent     string        `json:"agent"` // alma | claude | codex | pi | agy
+	Agent     string        `json:"agent"` // alma | claude | codex | pi | omp | amp | opencode | devin | agy | grok
 	Kind      string        `json:"kind"`  // alma | herdr
 	Computer  *LeadComputer `json:"computer"`
 	Title     string        `json:"title"`
@@ -119,9 +119,10 @@ type LeadTargetAgent struct {
 
 // LeadTargetComputer is a computer the Hand off dialog offers.
 type LeadTargetComputer struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	State string `json:"state"`
+	ID     string            `json:"id"`
+	Label  string            `json:"label"`
+	State  string            `json:"state"`
+	Agents []LeadTargetAgent `json:"agents,omitempty"`
 }
 
 // LeadTargets is GET /api/lead/targets: the Hand off dialog's choices,
@@ -350,9 +351,22 @@ func (c *Client) LeadHandoff(ctx context.Context, from string, to LeadTo, note s
 
 // LeadTargets is what the Hand off dialog offers for ref ("" = none).
 func (c *Client) LeadTargets(ctx context.Context, ref string) (*LeadTargets, error) {
-	p := "/api/lead/targets"
+	return c.LeadTargetsFor(ctx, ref, "")
+}
+
+// LeadTargetsFor is LeadTargets, optionally probing installed agents on a
+// specific paired computer ("" = default probing).
+func (c *Client) LeadTargetsFor(ctx context.Context, ref, computer string) (*LeadTargets, error) {
+	q := url.Values{}
 	if ref != "" {
-		p += "?" + url.Values{"ref": {ref}}.Encode()
+		q.Set("ref", ref)
+	}
+	if computer != "" {
+		q.Set("computer", computer)
+	}
+	p := "/api/lead/targets"
+	if enc := q.Encode(); enc != "" {
+		p += "?" + enc
 	}
 	var out LeadTargets
 	if err := c.do(ctx, http.MethodGet, p, nil, &out); err != nil {

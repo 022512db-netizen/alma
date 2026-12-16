@@ -7337,7 +7337,7 @@ Without --squad: the squad for this folder, or the only one.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
+  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort low|medium|high|xhigh|max] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
@@ -7348,7 +7348,7 @@ Without --squad: the squad for this folder, or the only one.`;
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] ["<note>"]
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is #n, or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -7400,7 +7400,21 @@ Without --squad: the squad for this folder, or the only one.`;
             const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
             return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
         };
-        const label = c => `${{ alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' }[c.agent] || c.agent}${c.computer ? ` on ${c.computer.label}` : ''}`;
+        const label = c =>
+            `${
+                {
+                    alma: 'Alma',
+                    claude: 'Claude Code',
+                    codex: 'Codex',
+                    pi: 'pi',
+                    omp: 'omp',
+                    amp: 'Amp',
+                    opencode: 'OpenCode',
+                    devin: 'Devin',
+                    agy: 'Antigravity',
+                    grok: 'Grok Build',
+                }[c.agent] || c.agent
+            }${c.computer ? ` on ${c.computer.label}` : ''}`;
         const line = c => `#${c.n} ${c.title} — ${label(c)} · ${c.state.replace('_', ' ')} · ${ago(c.updatedAt)}  (${c.ref})${c.archived ? ' [archived]' : ''}`;
         const durationMs = v => {
             if (v === undefined) return undefined;

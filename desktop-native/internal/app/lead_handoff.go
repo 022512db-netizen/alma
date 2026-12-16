@@ -40,9 +40,10 @@ type leadHandoff struct {
 	browsing     bool // choosing a folder on h.computer (a.hds.browse)
 	seq          uint64
 	cancel       context.CancelFunc
+	probed       map[string]bool // computers already probed on demand this dialog open
 }
 
-// leadHandoffAgents are the agents offered: the installed ones.
+// leadHandoffAgents are the agents offered on this computer: the installed ones.
 func leadHandoffAgents(t *api.LeadTargets) []api.LeadTargetAgent {
 	if t == nil {
 		return nil
@@ -54,6 +55,57 @@ func leadHandoffAgents(t *api.LeadTargets) []api.LeadTargetAgent {
 		}
 	}
 	return out
+}
+
+// leadHandoffAgentsFor are the agents offered when computer is chosen
+// ("" = this computer). For a paired computer, its own installed coding agents
+// (from t.Computers[i].Agents, or its live herdr store when already loaded)
+// replace the local computer's coding agents while keeping Alma available.
+func leadHandoffAgentsFor(t *api.LeadTargets, computer string, storeInstalled []herdr.AgentKind) []api.LeadTargetAgent {
+	if t == nil {
+		return nil
+	}
+	if computer == "" {
+		return leadHandoffAgents(t)
+	}
+	var alma *api.LeadTargetAgent
+	for i := range t.Agents {
+		if t.Agents[i].ID == "alma" && t.Agents[i].Installed {
+			a := t.Agents[i]
+			alma = &a
+			break
+		}
+	}
+	for _, pc := range t.Computers {
+		if pc.ID != computer {
+			continue
+		}
+		if len(pc.Agents) > 0 {
+			out := make([]api.LeadTargetAgent, 0, len(pc.Agents)+1)
+			if alma != nil {
+				out = append(out, *alma)
+			}
+			for _, ag := range pc.Agents {
+				if ag.Installed && ag.ID != "alma" {
+					out = append(out, ag)
+				}
+			}
+			return out
+		}
+		break
+	}
+	if len(storeInstalled) > 0 {
+		kinds := herdr.InstalledKinds(storeInstalled)
+		out := make([]api.LeadTargetAgent, 0, len(kinds)+1)
+		if alma != nil {
+			out = append(out, *alma)
+		}
+		for _, k := range kinds {
+			out = append(out, api.LeadTargetAgent{ID: string(k.Kind), Label: k.Title, Installed: true})
+		}
+		return out
+	}
+	return leadHandoffAgents(t)
 }
 
 // leadHandoffComputers are the paired computers (this one is the "" choice
@@ -75,16 +127,66 @@ func leadHandoffComputers(t *api.LeadTargets) []api.LeadTargetComputer {
 // leadHandoffDefault is the agent chosen first: the targets' default when
 // installed, else the first installed one.
 func leadHandoffDefault(t *api.LeadTargets) string {
-	ags := leadHandoffAgents(t)
-	for _, ag := range ags {
-		if ag.ID == t.DefaultAgent {
-			return ag.ID
+	return leadHandoffDefaultFor(t, "", nil)
+}
+
+func leadHandoffDefaultFor(t *api.LeadTargets, computer string, storeInstalled []herdr.AgentKind) string {
+	ags := leadHandoffAgentsFor(t, computer, storeInstalled)
+	if computer != "" {
+		// When a remote computer is preselected, stay on a coding agent so the
+		// Computer and Folder choices remain in view even if local defaultAgent is "alma".
+		if t != nil && leadCoding(t.DefaultAgent) {
+			for _, ag := range ags {
+				if ag.ID == t.DefaultAgent {
+					return ag.ID
+				}
+			}
+		}
+		for _, ag := range ags {
+			if leadCoding(ag.ID) {
+				return ag.ID
+			}
+		}
+	} else {
+		for _, ag := range ags {
+			if ag.ID == t.DefaultAgent {
+				return ag.ID
+			}
 		}
 	}
 	if len(ags) > 0 {
 		return ags[0].ID
 	}
 	return ""
+}
+
+// leadHandoffReconcileAgent keeps current when it is offered on computer;
+// otherwise, when switching computers for a coding agent, picks a coding agent
+// available there so the Computer picker stays visible.
+func leadHandoffReconcileAgent(t *api.LeadTargets, current, computer string, storeInstalled []herdr.AgentKind) string {
+	ags := leadHandoffAgentsFor(t, computer, storeInstalled)
+	if computer == "" || leadCoding(current) {
+		for _, ag := range ags {
+			if ag.ID == current {
+				return current
+			}
+		}
+	}
+	if computer != "" || leadCoding(current) {
+		if t != nil && leadCoding(t.DefaultAgent) {
+			for _, ag := range ags {
+				if ag.ID == t.DefaultAgent {
+					return ag.ID
+				}
+			}
+		}
+		for _, ag := range ags {
+			if leadCoding(ag.ID) {
+				return ag.ID
+			}
+		}
+	}
+	return leadHandoffDefaultFor(t, computer, storeInstalled)
 }
 
 // leadHandoffTo is the body's "to" from the dialog's choices: the computer
@@ -208,8 +310,11 @@ func leadGuessHomeCwd(cwd string) string {
 // applyTargets loads GET /api/lead/targets into the dialog: selects the
 // source conversation's own computer (when paired) and prefills its folder.
 func (h *leadHandoff) applyTargets(t *api.LeadTargets, fallbackCwd, localHome string) {
+	h.applyTargetsWithInstalled(t, fallbackCwd, localHome, nil)
+}
+
+func (h *leadHandoff) applyTargetsWithInstalled(t *api.LeadTargets, fallbackCwd, localHome string, storeInstalled func(string) []herdr.AgentKind) {
 	h.targets = t
-	h.agent = leadHandoffDefault(t)
 	fromComp := leadRefComputer(h.from)
 	if fromComp == "" && t != nil && t.Computer != nil {
 		c := strings.TrimSpace(*t.Computer)
@@ -229,14 +334,19 @@ func (h *leadHandoff) applyTargets(t *api.LeadTargets, fallbackCwd, localHome st
 	if fromComp != "" && leadHasComputer(leadHandoffComputers(t), fromComp) {
 		h.computer = fromComp
 		h.cwd = cwd
-		return
-	}
-	h.computer = ""
-	if fromComp != "" {
-		h.cwd = leadOtherComputerCwd(cwd, fromComp, localHome)
 	} else {
-		h.cwd = cwd
+		h.computer = ""
+		if fromComp != "" {
+			h.cwd = leadOtherComputerCwd(cwd, fromComp, localHome)
+		} else {
+			h.cwd = cwd
+		}
 	}
+	var inst []herdr.AgentKind
+	if storeInstalled != nil && h.computer != "" {
+		inst = storeInstalled(h.computer)
+	}
+	h.agent = leadHandoffDefaultFor(t, h.computer, inst)
 }
 
 // setComputer picks where the agent runs. The folder the dialog came with
@@ -248,6 +358,10 @@ func (h *leadHandoff) setComputer(id string) {
 }
 
 func (h *leadHandoff) setComputerWithHome(id, home string) {
+	h.setComputerWithInstalled(id, home, nil)
+}
+
+func (h *leadHandoff) setComputerWithInstalled(id, home string, storeInstalled []herdr.AgentKind) {
 	if id == h.computer {
 		return
 	}
@@ -259,6 +373,9 @@ func (h *leadHandoff) setComputerWithHome(id, home string) {
 		h.cwd = other
 	}
 	h.computer, h.browsing = id, false
+	if h.targets != nil {
+		h.agent = leadHandoffReconcileAgent(h.targets, h.agent, id, storeInstalled)
+	}
 }
 
 // leadRefCwd reads a herdr pane's folder from the registry's live snapshot,
@@ -317,6 +434,77 @@ func (a *App) leadHandoffStore(id string) *herdr.Store {
 // leadHandoffStoreHook stands in for the computers, in tests.
 var leadHandoffStoreHook func(id string) *herdr.Store
 
+func (a *App) leadHandoffInstalled(id string) []herdr.AgentKind {
+	if id == "" {
+		return nil
+	}
+	if leadHandoffStoreHook != nil {
+		if st := leadHandoffStoreHook(id); st != nil {
+			return st.State().Installed
+		}
+		return nil
+	}
+	reg := a.rcRoot().hds.reg
+	if reg == nil {
+		return nil
+	}
+	if st := reg.Running(id); st != nil {
+		return st.State().Installed
+	}
+	return nil
+}
+
+// leadHandoffSelectComputer switches the dialog's target computer and, when
+// that computer's installed agents were not included in the initial targets
+// payload (e.g. an idle tunnel), probes them on demand.
+func (a *App) leadHandoffSelectComputer(id string) {
+	h := &a.leadHub().handoff
+	home, _ := os.UserHomeDir()
+	h.setComputerWithInstalled(id, home, a.leadHandoffInstalled(id))
+	if id == "" || h.targets == nil || a.client == nil {
+		return
+	}
+	for _, pc := range h.targets.Computers {
+		if pc.ID == id && len(pc.Agents) > 0 {
+			return
+		}
+	}
+	if h.probed == nil {
+		h.probed = map[string]bool{}
+	}
+	if h.probed[id] {
+		return
+	}
+	h.probed[id] = true
+	seq, from, c := h.seq, h.from, a.client
+	go func() {
+		t, err := c.LeadTargetsFor(a.ctx, from, id)
+		if err != nil || t == nil {
+			return
+		}
+		a.update(func() {
+			if h.seq != seq || !h.open || h.targets == nil {
+				return
+			}
+			for _, fresh := range t.Computers {
+				if fresh.ID != id || len(fresh.Agents) == 0 {
+					continue
+				}
+				for i := range h.targets.Computers {
+					if h.targets.Computers[i].ID == id {
+						h.targets.Computers[i].Agents = fresh.Agents
+						break
+					}
+				}
+				if h.computer == id {
+					h.agent = leadHandoffReconcileAgent(h.targets, h.agent, id, a.leadHandoffInstalled(id))
+				}
+				return
+			}
+		})
+	}()
+}
+
 // leadHandoffBrowse shows h.computer's folders, from the one typed (home
 // when that computer has no such folder).
 func (a *App) leadHandoffBrowse() {
@@ -374,7 +562,7 @@ func (a *App) leadHandoffOpen(ref string) {
 				return
 			}
 			home, _ := os.UserHomeDir()
-			h.applyTargets(t, a.leadRefCwd(ref), home)
+			h.applyTargetsWithInstalled(t, a.leadRefCwd(ref), home, a.leadHandoffInstalled)
 		})
 	}()
 }
@@ -490,7 +678,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 				return
 			}
 			t := h.targets
-			ags := leadHandoffAgents(t)
+			ags := leadHandoffAgentsFor(t, h.computer, a.leadHandoffInstalled(h.computer))
 			leadField(c.Key("agent"), p, i18n.T("lead.handoff.agent", "Agent"), func() {
 				if len(ags) == 0 {
 					ui.Text(c, i18n.T("lead.handoff.noAgents", "No agents installed")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
@@ -508,16 +696,26 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 					}
 				})
 			})
-			// Another computer runs coding agents; an Alma chat runs here.
-			if pcs := leadHandoffComputers(t); len(pcs) > 0 && leadCoding(h.agent) {
+			hasCoding := false
+			for _, ag := range ags {
+				if leadCoding(ag.ID) {
+					hasCoding = true
+					break
+				}
+			}
+			// Another computer runs coding agents; an Alma chat runs here. Keep
+			// Computer visible when the selected computer has no coding agents
+			// installed so the user can still pick another computer.
+			if pcs := leadHandoffComputers(t); len(pcs) > 0 && (leadCoding(h.agent) || !hasCoding) {
+
 				leadField(c.Key("computer"), p, i18n.T("lead.handoff.computer", "Computer"), func() {
 					ui.Row(c.Key("chips")).Wrap().Gap(6.5).Children(func() {
 						if leadChip(c.Key("pc-here"), p, i18n.T("lead.handoff.thisComputer", "This computer"), h.computer == "", nil).Clicked() {
-							h.setComputer("")
+							a.leadHandoffSelectComputer("")
 						}
 						for _, pc := range pcs {
 							if leadChip(c.Key("pc-"+pc.ID), p, pc.Label, h.computer == pc.ID, nil).Clicked() {
-								h.setComputer(pc.ID)
+								a.leadHandoffSelectComputer(pc.ID)
 							}
 						}
 					})

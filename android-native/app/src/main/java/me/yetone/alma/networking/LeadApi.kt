@@ -17,7 +17,7 @@ data class LeadOpen(val threadId: String? = null, val pane: String? = null, val 
 data class LeadChild(
     val ref: String,
     val n: Int,
-    /** alma, claude, codex, pi, agy. */
+    /** alma, claude, codex, pi, omp, amp, opencode, devin, agy, grok. */
     val agent: String,
     /** alma or herdr. */
     val kind: String,
@@ -62,7 +62,12 @@ sealed class LeadLinksReply {
 data class LeadSummary(val ref: String, val title: String, val goal: String, val active: Boolean, val open: LeadOpen, val total: Int, val working: Int, val needsYou: Int, val done: Int, val childThreadIds: List<String> = emptyList())
 
 data class LeadAgentOption(val id: String, val label: String, val installed: Boolean)
-data class LeadComputerOption(val id: String, val label: String, val state: String)
+data class LeadComputerOption(
+    val id: String,
+    val label: String,
+    val state: String,
+    val agents: List<LeadAgentOption>? = null,
+)
 
 /** What the Hand off dialog offers, prefilled from the source. */
 data class LeadTargets(
@@ -71,6 +76,7 @@ data class LeadTargets(
     val cwd: String?,
     val projectId: String?,
     val defaultAgent: String,
+    val computer: String? = null,
 )
 
 data class LeadHandoffResult(val target: LeadLinkRef, val child: LeadChild?)
@@ -165,18 +171,22 @@ object LeadJson {
         )
     }
 
+    private fun agentOptions(arr: List<JsonValue>?): List<LeadAgentOption> = arr.orEmpty().mapNotNull { a ->
+        val id = a["id"].str() ?: return@mapNotNull null
+        LeadAgentOption(id, a["label"].str() ?: id, a["installed"]?.bool ?: true)
+    }
+
     fun targets(j: JsonValue?): LeadTargets = LeadTargets(
-        agents = j?.get("agents")?.array.orEmpty().mapNotNull { a ->
-            val id = a["id"].str() ?: return@mapNotNull null
-            LeadAgentOption(id, a["label"].str() ?: id, a["installed"]?.bool ?: true)
-        },
+        agents = agentOptions(j?.get("agents")?.array),
         computers = j?.get("computers")?.array.orEmpty().mapNotNull { c ->
             val id = c["id"].str() ?: return@mapNotNull null
-            LeadComputerOption(id, c["label"].str() ?: id, c["state"].str() ?: "")
+            val remote = c["agents"]?.array?.let(::agentOptions)
+            LeadComputerOption(id, c["label"].str() ?: id, c["state"].str() ?: "", remote)
         },
         cwd = j?.get("cwd").str(),
         projectId = j?.get("projectId").str(),
         defaultAgent = j?.get("defaultAgent").str() ?: "alma",
+        computer = j?.get("computer").str(),
     )
 
     fun handoffBody(from: String, to: LeadHandoffTo, note: String?): JsonValue {
@@ -253,8 +263,14 @@ class LeadApi(val backend: Backend) {
         return LeadHandoffResult(target, LeadJson.child(j?.get("child")))
     }
 
-    suspend fun targets(ref: String? = null): LeadTargets =
-        LeadJson.targets(check(backend.get("/api/lead/targets" + (ref?.let { "?ref=" + q(it) } ?: ""))))
+    suspend fun targets(ref: String? = null, computer: String? = null): LeadTargets {
+        val qs = buildList {
+            ref?.takeIf { it.isNotEmpty() }?.let { add("ref=" + q(it)) }
+            computer?.takeIf { it.isNotEmpty() }?.let { add("computer=" + q(it)) }
+        }
+        val suffix = if (qs.isEmpty()) "" else "?" + qs.joinToString("&")
+        return LeadJson.targets(check(backend.get("/api/lead/targets$suffix")))
+    }
 }
 
 private fun JsonValue.dropNulls(): JsonValue = obj?.let { m -> JsonValue.Obj(m.filterValues { !it.isNull }) } ?: this

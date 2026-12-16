@@ -179,6 +179,9 @@ const WAIT_MAX_MS = 280_000;
 const HANDOFFS_MAX = 2_000;
 const CHILDREN_MAX = 60;
 const REPLY_MAX = 600;
+const REMOTE_AGENTS_TTL_MS = 60_000;
+const REMOTE_AGENTS_TIMEOUT_MS = 7_000;
+const REMOTE_AGENTS_OTHER_TIMEOUT_MS = 2_500;
 
 const finishedClass = (s: string) => (s === 'done' || s === 'idle' ? 'finished' : s);
 
@@ -207,6 +210,7 @@ export class LeadService {
     private tick: NodeJS.Timeout | null = null;
     private ticking = false;
     private computersCache: { at: number; list: (LeadComputer & { state: string })[] } | null = null;
+    private remoteAgentsCache = new Map<string, { at: number; all: boolean; agents: LeadAgent[] }>();
 
     constructor(private readonly options: LeadServiceOptions) {
         this.load();
@@ -664,7 +668,7 @@ export class LeadService {
         const workspace = str(b.workspace);
         let agent: LeadAgent;
         if (b.agent !== undefined) {
-            if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi or agy');
+            if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok');
             agent = b.agent;
         } else agent = cwd || workspace || computer || leadP.kind === 'herdr' ? (this.host.defaultAgent() as LeadAgent) : 'alma';
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer; --computer is for coding agents');
@@ -1145,6 +1149,36 @@ export class LeadService {
 
     // ── Handoff ──────────────────────────────────────────────────────
 
+    private async fetchRemoteAgents(computerId: string, timeoutMs: number): Promise<{ all: boolean; agents: LeadAgent[] } | null> {
+        const cached = this.remoteAgentsCache.get(computerId);
+        if (cached && this.now() - cached.at < REMOTE_AGENTS_TTL_MS) return cached;
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<null>(resolve => {
+            timer = setTimeout(() => resolve(null), timeoutMs);
+            timer.unref?.();
+        });
+        try {
+            const r = await Promise.race([this.host.remote(computerId, 'GET', 'agents'), timeout]);
+            if (!r || r.status !== 200 || !r.body || typeof r.body !== 'object' || !('installed' in r.body)) return null;
+            const raw = r.body.installed;
+            let rec: { at: number; all: boolean; agents: LeadAgent[] };
+            if (raw === null) {
+                rec = { at: this.now(), all: true, agents: [] };
+            } else if (Array.isArray(raw)) {
+                const found = new Set(raw.filter((x): x is string => typeof x === 'string'));
+                rec = { at: this.now(), all: false, agents: CODING_AGENTS.filter(a => found.has(a)) };
+            } else {
+                return null;
+            }
+            this.remoteAgentsCache.set(computerId, rec);
+            return rec;
+        } catch {
+            return null;
+        } finally {
+            if (timer !== undefined) clearTimeout(timer);
+        }
+    }
+
     async targets(q: Record<string, unknown>): Promise<Record<string, unknown>> {
         const installed = new Set(await this.host.installedAgents().catch(() => [] as string[]));
         const computers = await this.computers();
@@ -1160,6 +1194,14 @@ export class LeadService {
                 projectId = d.projectId;
             }
         }
+        const reqComp = typeof q.computer === 'string' ? q.computer.trim() : '';
+        const perComp = await Promise.all(
+            computers.map(async c => {
+                if (c.id !== computer && c.id !== reqComp && c.state !== 'ready' && c.state !== 'online' && c.state !== '') return null;
+                const timeoutMs = c.id === computer || c.id === reqComp ? REMOTE_AGENTS_TIMEOUT_MS : REMOTE_AGENTS_OTHER_TIMEOUT_MS;
+                return this.fetchRemoteAgents(c.id, timeoutMs);
+            }),
+        );
         let defaultAgent: LeadAgent = 'alma';
         try {
             const d = this.host.defaultAgent();
@@ -1172,7 +1214,17 @@ export class LeadService {
                 { id: 'alma', label: AGENT_LABELS.alma, installed: true },
                 ...CODING_AGENTS.map(a => ({ id: a, label: AGENT_LABELS[a], installed: installed.has(a) })),
             ],
-            computers: computers.map(c => ({ id: c.id, label: c.label, state: c.state })),
+            computers: computers.map((c, i) => {
+                const ra = perComp[i];
+                if (!ra) return { id: c.id, label: c.label, state: c.state };
+                const set = new Set<string>(ra.agents);
+                return {
+                    id: c.id,
+                    label: c.label,
+                    state: c.state,
+                    agents: CODING_AGENTS.map(a => ({ id: a, label: AGENT_LABELS[a], installed: ra.all || set.has(a) })),
+                };
+            }),
             computer,
             cwd,
             projectId,
@@ -1183,7 +1235,7 @@ export class LeadService {
     async handoff(b: Record<string, unknown>): Promise<{ target: LinkRef; child: ChildView | null }> {
         const { ref: fromRef, p: fromP } = this.ref(b.from, 'from');
         const to = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>;
-        if (!isAgent(to.agent)) throw new LeadError(400, 'to.agent is alma, claude, codex, pi or agy');
+        if (!isAgent(to.agent)) throw new LeadError(400, 'to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok');
         const agent = to.agent;
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const computer = await this.findComputer(to.computer);

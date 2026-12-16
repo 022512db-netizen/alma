@@ -463,3 +463,103 @@ func TestLeadOpenRemoteHost(t *testing.T) {
 		t.Fatalf("root route = %q, want %q", got, want)
 	}
 }
+
+// TestLeadHandoffAllAgentsAndRemoteProbe: all 10 agents render cleanly, and
+// switching to a paired computer whose agents were not initially probed fetches
+// GET /api/lead/targets?computer=<id> and swaps the Agent chips to that machine's
+// installed agents.
+func TestLeadHandoffAllAgentsAndRemoteProbe(t *testing.T) {
+	theme.RegisterFonts()
+	i18n.SetLanguage("en")
+
+	probed := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/lead/targets" {
+			comp := r.URL.Query().Get("computer")
+			probed <- comp
+			_, _ = w.Write([]byte(`{"agents":[{"id":"alma","label":"Alma","installed":true}],` +
+				`"computers":[{"id":"pc1","label":"Linux Box","state":"ready","agents":[` +
+				`{"id":"claude","label":"Claude Code","installed":false},` +
+				`{"id":"opencode","label":"OpenCode","installed":true},` +
+				`{"id":"grok","label":"Grok Build","installed":true}]}],` +
+				`"computer":null,"cwd":"/src","projectId":null,"defaultAgent":"claude"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	a, _ := liveApp()
+	a.client = api.NewClient(srv.URL)
+	var mu sync.Mutex
+	var queued []func()
+	a.post = func(fn func()) { mu.Lock(); queued = append(queued, fn); mu.Unlock() }
+
+	cwd := "/Users/me/src"
+	h := &a.leadHub().handoff
+	*h = leadHandoff{open: true, from: "herdr:p1", seq: 1}
+	h.applyTargets(&api.LeadTargets{
+		Agents: []api.LeadTargetAgent{
+			{ID: "alma", Label: "Alma", Installed: true},
+			{ID: "claude", Label: "Claude Code", Installed: true},
+			{ID: "codex", Label: "Codex", Installed: true},
+			{ID: "pi", Label: "pi", Installed: true},
+			{ID: "omp", Label: "omp", Installed: true},
+			{ID: "amp", Label: "Amp", Installed: true},
+			{ID: "opencode", Label: "OpenCode", Installed: true},
+			{ID: "devin", Label: "Devin", Installed: true},
+			{ID: "agy", Label: "Antigravity", Installed: true},
+			{ID: "grok", Label: "Grok Build", Installed: true},
+		},
+		Computers:    []api.LeadTargetComputer{{ID: "pc1", Label: "Linux Box", State: "ready"}},
+		Cwd:          &cwd,
+		DefaultAgent: "claude",
+	}, "", "/Users/me")
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		p := theme.Dark()
+		ui.Box(c).Fill().Background(p.Background).Children(func() { a.leadHandoffDialog(c, p) })
+	}, 640, 720)
+	tt.SetScale(2)
+	tt.SetDark(true)
+	pump := func(n int) {
+		for range n {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			time.Sleep(5 * time.Millisecond)
+			mu.Lock()
+			q := queued
+			queued = nil
+			mu.Unlock()
+			for _, fn := range q {
+				fn()
+			}
+		}
+	}
+	pump(25)
+	for _, want := range []string{"Alma", "Claude Code", "Codex", "pi", "omp", "Amp", "OpenCode", "Devin", "Antigravity", "Grok Build"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing agent chip %q in dialog texts: %q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Linux Box"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case gotComp := <-probed:
+		if gotComp != "pc1" {
+			t.Fatalf("probed computer = %q, want pc1", gotComp)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("selecting unprobed computer did not trigger GET /api/lead/targets?computer=pc1")
+	}
+	pump(20)
+	if h.computer != "pc1" || h.agent != "opencode" {
+		t.Fatalf("after remote probe: computer=%q agent=%q, want pc1 / opencode", h.computer, h.agent)
+	}
+	if tt.HasText("Claude Code") || !tt.HasText("OpenCode") || !tt.HasText("Grok Build") {
+		t.Fatalf("remote computer chips not updated: %q", tt.Texts())
+	}
+}
+

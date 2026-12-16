@@ -309,3 +309,30 @@ func TestG159LeadHerdrPanesPreservesWorkspaceID(t *testing.T) {
 		t.Fatalf("unexpected pane: %+v", panes[0])
 	}
 }
+
+func TestG159LeadHostInstalledAgentsUsesHerdrProbe(t *testing.T) {
+	s := newG159Server(t)
+	s.herdrRT.Installed = herdr.NewInstalledAgents(herdr.InstalledAgentsOptions{
+		GOOS:   "darwin",
+		Home:   t.TempDir(),
+		Getenv: func(string) string { return "" },
+		OnPath: func() map[string]bool {
+			return map[string]bool{"omp": true, "opencode": true, "grok": true, "devin": true, "amp": true}
+		},
+		Run: func(context.Context, string, []string, string, []string) string { return "" },
+	})
+	h := &leadHost{s: s}
+	got, err := h.InstalledAgents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := map[string]bool{}
+	for _, a := range got {
+		has[a] = true
+	}
+	for _, want := range []string{"omp", "amp", "opencode", "devin", "grok"} {
+		if !has[want] {
+			t.Fatalf("InstalledAgents = %v, missing %q", got, want)
+		}
+	}
+}

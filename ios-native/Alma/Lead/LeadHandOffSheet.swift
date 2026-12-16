@@ -20,6 +20,7 @@ struct LeadHandOffSheet: View {
     @State private var advanced = false
     @State private var sending = false
     @State private var sendError: String?
+    @State private var probedComputers: Set<String> = []
 
     var body: some View {
         NavigationStack {
@@ -56,12 +57,20 @@ struct LeadHandOffSheet: View {
         }
         .interactiveDismissDisabled(sending)
         .task { await load() }
+        .onChange(of: computer) { _, next in
+            guard let t = targets else { return }
+            agent = t.reconciledAgent(current: agent, for: next)
+            if let id = next, t.computers.first(where: { $0.id == id })?.agents == nil, !probedComputers.contains(id) {
+                probedComputers.insert(id)
+                Task { await probeComputer(id) }
+            }
+        }
     }
 
     private func form(_ t: LeadTargets) -> some View {
         Form {
             Section {
-                ForEach(t.installedAgents) { a in
+                ForEach(t.installedAgents(for: computer)) { a in
                     Button {
                         Haptics.selection()
                         agent = a.id
@@ -84,10 +93,14 @@ struct LeadHandOffSheet: View {
             } header: {
                 Text(String(localized: "lead.handoff.agent", defaultValue: "Agent"))
             }
+            let shownAgents = t.installedAgents(for: computer)
+            let hasCoding = shownAgents.contains { $0.id != "alma" }
             let others = otherComputers(t)
             // Another computer runs coding agents; an Alma chat runs on the
-            // chat's own (Discord: jym).
-            if !others.isEmpty && agent != "alma" {
+            // chat's own (Discord: jym). Keep Computer visible when no coding
+            // agent is installed on the chosen computer so the user can switch.
+            if !others.isEmpty && (agent != "alma" || !hasCoding) {
+
                 Section {
                     Picker(String(localized: "lead.handoff.computer", defaultValue: "Computer"), selection: $computer) {
                         Text(hereTitle).tag(String?.none)
@@ -145,12 +158,23 @@ struct LeadHandOffSheet: View {
         }
         do {
             let t = try await LeadAPI(backend: backend).targets(ref: context.ref)
-            let installed = t.installedAgents
+            let installed = t.installedAgents(for: computer)
             agent = installed.contains { $0.id == t.defaultAgent } ? t.defaultAgent : installed.first?.id ?? ""
             folder = t.cwd ?? ""
             targets = t
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    private func probeComputer(_ id: String) async {
+        guard let backend = app.backend(on: context.scope) else { return }
+        guard let fresh = try? await LeadAPI(backend: backend).targets(ref: context.ref, computer: id),
+              let current = targets else { return }
+        let updated = current.mergingAgents(from: fresh, for: id)
+        targets = updated
+        if computer == id {
+            agent = updated.reconciledAgent(current: agent, for: id)
         }
     }
 

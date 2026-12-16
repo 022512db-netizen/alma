@@ -986,8 +986,18 @@ func leadAgentLabel(agent string) string {
 		return "Codex"
 	case "pi":
 		return "pi"
+	case "omp":
+		return "omp"
+	case "amp":
+		return "Amp"
+	case "opencode":
+		return "OpenCode"
+	case "devin":
+		return "Devin"
 	case "agy":
-		return "agy"
+		return "Antigravity"
+	case "grok":
+		return "Grok Build"
 	}
 	return agent
 }

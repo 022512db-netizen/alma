@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"sync"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -113,6 +115,52 @@ func (s *Service) Links(ctx context.Context, q *jsonx.Object) (*jsonx.Object, er
 	return out, nil
 }
 
+// fetchRemoteAgents reads GET /api/herdr/agents on a paired computer, cached
+// for remoteAgentsTTL; ok is false when that computer did not answer with a
+// valid {installed: ...} payload.
+func (s *Service) fetchRemoteAgents(ctx context.Context, computerID string, timeout time.Duration) (*remoteAgentsCache, bool) {
+	s.mu.Lock()
+	if c := s.remoteAgents[computerID]; c != nil && s.now()-c.at < remoteAgentsTTL {
+		s.mu.Unlock()
+		return c, true
+	}
+	s.mu.Unlock()
+	rctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	status, body, err := s.host().Remote(rctx, computerID, "GET", "agents", nil)
+	if err != nil || status != 200 {
+		return nil, false
+	}
+	o, ok := body.(*jsonx.Object)
+	if !ok || !o.Has("installed") {
+		return nil, false
+	}
+	var rec *remoteAgentsCache
+	if o.Val("installed") == nil {
+		rec = &remoteAgentsCache{at: s.now(), all: true}
+	} else if arr, ok := o.Val("installed").([]any); ok {
+		found := map[string]bool{}
+		for _, x := range arr {
+			if a, ok := x.(string); ok {
+				found[a] = true
+			}
+		}
+		agents := make([]string, 0, len(found))
+		for _, a := range CodingAgents {
+			if found[a] {
+				agents = append(agents, a)
+			}
+		}
+		rec = &remoteAgentsCache{at: s.now(), agents: agents}
+	} else {
+		return nil, false
+	}
+	s.mu.Lock()
+	s.remoteAgents[computerID] = rec
+	s.mu.Unlock()
+	return rec, true
+}
+
 // Targets is where a conversation can be handed off to.
 func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 	h := s.host()
@@ -124,15 +172,37 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 	}
 	computers := s.computers(ctx)
 	var computer, cwd, projectID any
+	fromComp := ""
 	if r, ok := q.Val("ref").(string); ok {
 		if p := ParseRef(r); p != nil {
 			d := s.describeRef(ctx, p)
 			if p.Kind == "herdr" && p.ComputerID != "" {
 				computer = p.ComputerID
+				fromComp = p.ComputerID
 			}
 			cwd, projectID = nullIfEmpty(d.cwd), nullIfEmpty(d.projectID)
 		}
 	}
+	reqComp := trimmed(q.Val("computer"))
+	perComp := make([]*remoteAgentsCache, len(computers))
+	var wg sync.WaitGroup
+	for i, c := range computers {
+		if c.ID != fromComp && c.ID != reqComp && c.State != "ready" && c.State != "online" && c.State != "" {
+			continue
+		}
+		timeout := remoteAgentsOtherTimeout
+		if c.ID == fromComp || c.ID == reqComp {
+			timeout = remoteAgentsTimeout
+		}
+		wg.Add(1)
+		go func(idx int, id string, to time.Duration) {
+			defer wg.Done()
+			if ra, ok := s.fetchRemoteAgents(ctx, id, to); ok {
+				perComp[idx] = ra
+			}
+		}(i, c.ID, timeout)
+	}
+	wg.Wait()
 	def := "alma"
 	if d := h.DefaultAgent(ctx); IsAgent(d) && installed[d] {
 		def = d
@@ -154,6 +224,19 @@ func (s *Service) Targets(ctx context.Context, q *jsonx.Object) *jsonx.Object {
 		o.Set("id", c.ID)
 		o.Set("label", c.Label)
 		o.Set("state", nullIfEmpty(c.State))
+		if ra := perComp[i]; ra != nil {
+			set := map[string]bool{}
+			if !ra.all {
+				for _, a := range ra.agents {
+					set[a] = true
+				}
+			}
+			cAgents := make([]any, 0, len(CodingAgents))
+			for _, a := range CodingAgents {
+				cAgents = append(cAgents, agent(a, ra.all || set[a]))
+			}
+			o.Set("agents", cAgents)
+		}
 		comps[i] = o
 	}
 	out := jsonx.NewObject()
@@ -178,7 +261,7 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		to = jsonx.NewObject()
 	}
 	if !IsAgent(to.Val("agent")) {
-		return nil, errf(400, "to.agent is alma, claude, codex, pi or agy")
+		return nil, errf(400, "to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok")
 	}
 	agent := to.Val("agent").(string)
 	computer, err := s.findComputer(ctx, to.Val("computer"))

@@ -693,9 +693,20 @@ func (h *leadHost) Remote(ctx context.Context, computerID, method, path string, 
 }
 
 func (h *leadHost) InstalledAgents(context.Context) ([]string, error) {
-	out := []string{}
-	for _, a := range []string{"claude", "codex", "pi", "agy"} {
+	found := map[string]bool{}
+	if h.s.herdrRT != nil && h.s.herdrRT.Installed != nil {
+		for _, a := range h.s.herdrRT.Installed.Kinds() {
+			found[a] = true
+		}
+	}
+	for _, a := range lead.CodingAgents {
 		if herdr.AgentInstalled(a) {
+			found[a] = true
+		}
+	}
+	out := make([]string, 0, len(found))
+	for _, a := range lead.CodingAgents {
+		if found[a] {
 			out = append(out, a)
 		}
 	}

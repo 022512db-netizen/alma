@@ -243,24 +243,33 @@ struct LeadTargets: Equatable, Sendable {
         let id: String
         let label: String
         let state: String
+        /// Coding agents on this computer when the server probed it; nil when unknown.
+        let agents: [Agent]?
         /// Not reachable now: offered, but dimmed.
         var isOffline: Bool { state == "offline" || state == "unreachable" }
     }
     let agents: [Agent]
     let computers: [Computer]
+    let computer: String?
     let cwd: String?
     let projectId: String?
     let defaultAgent: String
 
     init(_ j: JSONValue) {
-        agents = (j["agents"]?.array ?? []).compactMap { a in
-            guard let id = a["id"]?.string else { return nil }
-            return Agent(id: id, label: a["label"]?.string ?? Lead.agentTitle(id), installed: a["installed"]?.bool ?? true)
+        let decodeAgents: ([JSONValue]) -> [Agent] = { list in
+            list.compactMap { a in
+                guard let id = a["id"]?.string else { return nil }
+                return Agent(id: id, label: a["label"]?.string ?? Lead.agentTitle(id), installed: a["installed"]?.bool ?? true)
+            }
         }
+        agents = decodeAgents(j["agents"]?.array ?? [])
         computers = (j["computers"]?.array ?? []).compactMap { c in
             guard let id = c["id"]?.string, !id.isEmpty else { return nil }
-            return Computer(id: id, label: c["label"]?.string ?? id, state: c["state"]?.string ?? "")
+            let remote = c["agents"]?.array.map(decodeAgents)
+            return Computer(id: id, label: c["label"]?.string ?? id, state: c["state"]?.string ?? "", agents: remote)
         }
+        let computer = j["computer"]?.string
+        self.computer = computer?.isEmpty == false ? computer : nil
         let cwd = j["cwd"]?.string
         self.cwd = cwd?.isEmpty == false ? cwd : nil
         projectId = j["projectId"]?.string
@@ -268,6 +277,53 @@ struct LeadTargets: Equatable, Sendable {
     }
 
     var installedAgents: [Agent] { agents.filter(\.installed) }
+
+    /// Installed agents offered when `computerId` is chosen (`nil` = this computer).
+    /// Keeps Alma available alongside the chosen computer's installed coding agents.
+    func installedAgents(for computerId: String?) -> [Agent] {
+        guard let computerId, let remote = computers.first(where: { $0.id == computerId })?.agents else {
+            return installedAgents
+        }
+        var out: [Agent] = []
+        if let alma = agents.first(where: { $0.id == "alma" && $0.installed }) {
+            out.append(alma)
+        }
+        out.append(contentsOf: remote.filter { $0.installed && $0.id != "alma" })
+        return out
+    }
+
+    /// Reconciles `current` against the agents offered on `computerId`, staying on a
+    /// coding agent when switching computers so the Computer picker stays in view.
+    func reconciledAgent(current: String, for computerId: String?) -> String {
+        let list = installedAgents(for: computerId)
+        let coding = !current.isEmpty && current != "alma"
+        if (computerId == nil || coding), list.contains(where: { $0.id == current }) { return current }
+        if computerId != nil || coding {
+            if defaultAgent != "alma", list.contains(where: { $0.id == defaultAgent }) { return defaultAgent }
+            if let firstCoding = list.first(where: { $0.id != "alma" }) { return firstCoding.id }
+        }
+        if list.contains(where: { $0.id == defaultAgent }) { return defaultAgent }
+        return list.first?.id ?? ""
+    }
+
+
+    /// Merges a probed computer's agents from a follow-up `/api/lead/targets?computer=...` call.
+    func mergingAgents(from fresh: LeadTargets, for computerId: String) -> LeadTargets {
+        guard let probed = fresh.computers.first(where: { $0.id == computerId })?.agents else { return self }
+        let merged = computers.map { c in
+            c.id == computerId ? Computer(id: c.id, label: c.label, state: c.state, agents: probed) : c
+        }
+        return LeadTargets(agents: agents, computers: merged, computer: computer, cwd: cwd, projectId: projectId, defaultAgent: defaultAgent)
+    }
+
+    init(agents: [Agent], computers: [Computer], computer: String? = nil, cwd: String?, projectId: String?, defaultAgent: String) {
+        self.agents = agents
+        self.computers = computers
+        self.computer = computer
+        self.cwd = cwd
+        self.projectId = projectId
+        self.defaultAgent = defaultAgent
+    }
 }
 
 struct LeadHandoffResult: Equatable, Sendable {
@@ -384,8 +440,8 @@ struct LeadAPI: Sendable {
         return out
     }
 
-    func targets(ref: String?) async throws -> LeadTargets {
-        LeadTargets(try Self.check(try await backend.get("/api/lead/targets" + AlmaAPI.query([("ref", ref)]))))
+    func targets(ref: String?, computer: String? = nil) async throws -> LeadTargets {
+        LeadTargets(try Self.check(try await backend.get("/api/lead/targets" + AlmaAPI.query([("ref", ref), ("computer", computer)]))))
     }
 
     // MARK: Answers

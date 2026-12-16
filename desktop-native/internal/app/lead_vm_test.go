@@ -235,6 +235,86 @@ func TestLeadHandoffChoices(t *testing.T) {
 	}
 }
 
+func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
+	wantLabels := map[string]string{
+		"alma":     "Alma",
+		"claude":   "Claude Code",
+		"codex":    "Codex",
+		"pi":       "pi",
+		"omp":      "omp",
+		"amp":      "Amp",
+		"opencode": "OpenCode",
+		"devin":    "Devin",
+		"agy":      "Antigravity",
+		"grok":     "Grok Build",
+	}
+	for id, want := range wantLabels {
+		if got := leadAgentLabel(id); got != want {
+			t.Errorf("leadAgentLabel(%q) = %q, want %q", id, got, want)
+		}
+		if id != "alma" && !leadCoding(id) {
+			t.Errorf("leadCoding(%q) = false, want true", id)
+		}
+	}
+	if leadCoding("alma") {
+		t.Fatal("leadCoding(alma) = true")
+	}
+
+	tg := &api.LeadTargets{
+		Agents: []api.LeadTargetAgent{
+			{ID: "alma", Label: "Alma", Installed: true},
+			{ID: "claude", Label: "Claude Code", Installed: true},
+			{ID: "omp", Label: "omp", Installed: true},
+			{ID: "opencode", Label: "OpenCode", Installed: false},
+		},
+		Computers: []api.LeadTargetComputer{
+			{
+				ID: "pc1", Label: "Studio", State: "ready",
+				Agents: []api.LeadTargetAgent{
+					{ID: "claude", Label: "Claude Code", Installed: false},
+					{ID: "opencode", Label: "OpenCode", Installed: true},
+					{ID: "grok", Label: "Grok Build", Installed: true},
+				},
+			},
+			{
+				ID: "pc2", Label: "Empty Box", State: "ready",
+				Agents: []api.LeadTargetAgent{
+					{ID: "claude", Label: "Claude Code", Installed: false},
+				},
+			},
+			{ID: "pc3", Label: "Unprobed", State: "offline"},
+		},
+		DefaultAgent: "claude",
+	}
+	// Remote computer uses its own installed coding agents plus Alma.
+	gotPC1 := leadHandoffAgentsFor(tg, "pc1", nil)
+	if len(gotPC1) != 3 || gotPC1[0].ID != "alma" || gotPC1[1].ID != "opencode" || gotPC1[2].ID != "grok" {
+		t.Fatalf("pc1 agents = %+v", gotPC1)
+	}
+	// Reconciling from local coding agent "claude" to pc1 switches to pc1's coding agent "opencode".
+	if got := leadHandoffReconcileAgent(tg, "claude", "pc1", nil); got != "opencode" {
+		t.Fatalf("reconcile claude -> pc1 = %q, want opencode", got)
+	}
+	// Reconciling from "alma" to pc1 picks a coding agent on pc1 (since Alma runs locally).
+	if got := leadHandoffReconcileAgent(tg, "alma", "pc1", nil); got != "opencode" {
+		t.Fatalf("reconcile alma -> pc1 = %q, want opencode", got)
+	}
+	// Remote computer with no coding agents installed falls back to Alma.
+	if got := leadHandoffReconcileAgent(tg, "opencode", "pc2", nil); got != "alma" {
+		t.Fatalf("reconcile opencode -> pc2 = %q, want alma", got)
+	}
+	// Unprobed computer uses live herdr store's installed list when available, else falls back to local.
+	gotPC3Store := leadHandoffAgentsFor(tg, "pc3", []herdr.AgentKind{"amp", "devin"})
+	if len(gotPC3Store) != 3 || gotPC3Store[0].ID != "alma" || gotPC3Store[1].ID != "amp" || gotPC3Store[2].ID != "devin" {
+		t.Fatalf("pc3 store fallback = %+v", gotPC3Store)
+	}
+	gotPC3Local := leadHandoffAgentsFor(tg, "pc3", nil)
+	if len(gotPC3Local) != 3 || gotPC3Local[0].ID != "alma" || gotPC3Local[1].ID != "claude" || gotPC3Local[2].ID != "omp" {
+		t.Fatalf("pc3 local fallback = %+v", gotPC3Local)
+	}
+}
+
+
 // TestLeadHandoffRemoteFolder: a folder handed to another computer is the
 // one that computer reads (~/… under home), and goes back as it was when
 // this computer is chosen again; one typed stays (Discord: jym).

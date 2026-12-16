@@ -138,15 +138,36 @@ final class LeadTests: XCTestCase {
 
     func testTargets() throws {
         let t = LeadTargets(try XCTUnwrap(JSONValue.parse(Data("""
-        {"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"pi","label":"pi","installed":false}],
-         "computers":[{"id":"a1b2c3d4e5f60718","label":"Studio","state":"offline"}],
-         "cwd":"/Users/me/alma","projectId":null,"defaultAgent":"alma"}
+        {"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"claude","label":"Claude Code","installed":true},{"id":"pi","label":"pi","installed":false}],
+         "computers":[
+           {"id":"a1b2c3d4e5f60718","label":"Studio","state":"offline","agents":[{"id":"opencode","label":"OpenCode","installed":true},{"id":"grok","label":"Grok Build","installed":false}]},
+           {"id":"bbbb000011112222","label":"Mini","state":"ready"}
+         ],
+         "cwd":"/Users/me/alma","projectId":null,"defaultAgent":"claude"}
         """.utf8))))
-        XCTAssertEqual(t.installedAgents.map(\.id), ["alma"])
+        XCTAssertEqual(t.installedAgents.map(\.id), ["alma", "claude"])
+        XCTAssertEqual(t.installedAgents(for: "a1b2c3d4e5f60718").map(\.id), ["alma", "opencode"])
+        XCTAssertEqual(t.installedAgents(for: "bbbb000011112222").map(\.id), ["alma", "claude"])
+        XCTAssertEqual(t.reconciledAgent(current: "claude", for: "a1b2c3d4e5f60718"), "opencode")
+        XCTAssertEqual(t.reconciledAgent(current: "alma", for: "a1b2c3d4e5f60718"), "opencode")
+        let fresh = LeadTargets(try XCTUnwrap(JSONValue.parse(Data("""
+        {"agents":[{"id":"alma","label":"Alma","installed":true}],
+         "computers":[{"id":"bbbb000011112222","label":"Mini","state":"ready","agents":[{"id":"omp","label":"omp","installed":true},{"id":"agy","label":"Antigravity","installed":true}]}],
+         "cwd":null,"projectId":null,"defaultAgent":"alma"}
+        """.utf8))))
+        let merged = t.mergingAgents(from: fresh, for: "bbbb000011112222")
+        XCTAssertEqual(merged.installedAgents(for: "bbbb000011112222").map(\.id), ["alma", "omp", "agy"])
+        XCTAssertEqual(merged.reconciledAgent(current: "claude", for: "bbbb000011112222"), "omp")
         XCTAssertEqual(t.computers.first?.isOffline, true)
         XCTAssertEqual(t.cwd, "/Users/me/alma")
         XCTAssertNil(t.projectId)
         XCTAssertEqual(LeadHandoffTarget(agent: "claude", computer: "a1", cwd: "").json, ["agent": "claude", "computer": "a1"])
+        XCTAssertEqual(Lead.agentTitle("omp"), "omp")
+        XCTAssertEqual(Lead.agentTitle("amp"), "Amp")
+        XCTAssertEqual(Lead.agentTitle("opencode"), "OpenCode")
+        XCTAssertEqual(Lead.agentTitle("devin"), "Devin")
+        XCTAssertEqual(Lead.agentTitle("agy"), "Antigravity")
+        XCTAssertEqual(Lead.agentTitle("grok"), "Grok Build")
     }
 
     func testClientRequests() async throws {
@@ -178,7 +199,12 @@ final class LeadTests: XCTestCase {
         XCTAssertNil(out.child)
         XCTAssertEqual(backend.calls.last?.body?["to"]?["cwd"], "/x")
         XCTAssertNil(backend.calls.last?.body?["note"], "an empty note isn't sent")
+
+        backend.answer = (200, ["agents": [], "computers": [], "defaultAgent": "alma"])
+        _ = try await api.targets(ref: "herdr:p1", computer: "a1b2c3d4e5f60718")
+        XCTAssertEqual(backend.calls.last?.path, "/api/lead/targets?ref=herdr%3Ap1&computer=a1b2c3d4e5f60718")
     }
+
 
     /// Lead mode switched on in a chat with no thread yet still leaves the
     /// strip on screen: from the menu, nothing else showed it took.

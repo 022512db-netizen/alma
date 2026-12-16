@@ -64,7 +64,7 @@ func TestLeadRequests(t *testing.T) {
 			_, _ = w.Write([]byte(`{"target":{"ref":"herdr:ab12/w1:p4","agent":"claude","kind":"herdr","computer":{"id":"ab12","label":"Mac mini"},"title":"Fix","at":9,"open":{"pane":"w1:p4","computer":{"id":"ab12","label":"Mac mini"}}},"child":null}`))
 		case "/api/lead/targets":
 			_, _ = w.Write([]byte(`{"agents":[{"id":"alma","label":"Alma","installed":true},{"id":"claude","label":"Claude Code","installed":true},{"id":"pi","label":"pi","installed":false}],
-				"computers":[{"id":"ab12","label":"Mac mini","state":"online"}],"computer":"ab12","cwd":"/src/app","projectId":null,"defaultAgent":"claude"}`))
+				"computers":[{"id":"ab12","label":"Mac mini","state":"online","agents":[{"id":"opencode","label":"OpenCode","installed":true},{"id":"grok","label":"Grok Build","installed":false}]}],"computer":"ab12","cwd":"/src/app","projectId":null,"defaultAgent":"claude"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"error":"no route"}`))
@@ -165,7 +165,17 @@ func TestLeadRequests(t *testing.T) {
 	if err != nil || len(tg.Agents) != 3 || tg.Agents[2].Installed || tg.Computer == nil || *tg.Computer != "ab12" || tg.Cwd == nil || *tg.Cwd != "/src/app" || tg.ProjectID != nil || tg.DefaultAgent != "claude" {
 		t.Fatalf("targets: %+v %v", tg, err)
 	}
+	if len(tg.Computers) != 1 || len(tg.Computers[0].Agents) != 2 || tg.Computers[0].Agents[0].ID != "opencode" || !tg.Computers[0].Agents[0].Installed || tg.Computers[0].Agents[1].Installed {
+		t.Fatalf("targets computer agents: %+v", tg.Computers)
+	}
+	if _, err := c.LeadTargetsFor(ctx, "alma:t1", "ab12"); err != nil {
+		t.Fatalf("targets for computer: %v", err)
+	}
+	if q := got[len(got)-1].query; q != "computer=ab12&ref=alma%3At1" {
+		t.Fatalf("targets query %q", q)
+	}
 }
+
 
 func TestLeadHandoffOutlivesDefaultClientTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

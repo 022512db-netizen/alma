@@ -191,12 +191,14 @@ import { GoLeadProxy, type LeadApi } from './lead/goProxy';
 import { LegionService } from './legion/legion';
 import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
-import { HANDOFF_SUMMARY_SYSTEM, parseRef as parseLeadRef } from './lead/core';
+import { CODING_AGENTS as LEAD_CODING_AGENTS, HANDOFF_SUMMARY_SYSTEM, parseRef as parseLeadRef } from './lead/core';
 import { sessionCost } from './legion/cost';
 import { sysInfo } from './legion/sysinfo';
 import { registerHerdrComputerRoutes } from './herdr/computers';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
+import { installedAgentKinds } from './herdr/installed-agents';
+import type { TaskAgent } from './herdr/task';
 import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } from './mobile-relay-oauth';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
@@ -9776,7 +9778,13 @@ Write it in the same language as the user's message (or the agent's reply if the
                         return { status: 503, body: { error: { message: "other computers are reached through the Alma desktop app, which isn't connected" } } };
                     return iabNativeHost.request('herdr-remote', { host: computerId, method, path: `/api/herdr/${p}`, body });
                 },
-                installedAgents: async () => (['claude', 'codex', 'pi', 'agy'] as const).filter(a => agentInstalled(a)),
+                installedAgents: async () => {
+                    const found = new Set<string>((await installedAgentKinds().catch(() => null)) ?? []);
+                    for (const a of LEAD_CODING_AGENTS) {
+                        if (agentInstalled(a as TaskAgent)) found.add(a);
+                    }
+                    return LEAD_CODING_AGENTS.filter(a => found.has(a));
+                },
                 defaultAgent: () =>
                     defaultHerdrAgent(
                         parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId,

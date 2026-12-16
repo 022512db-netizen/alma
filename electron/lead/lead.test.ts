@@ -141,6 +141,7 @@ function fakeHost() {
         herdrSessionFile: async pane => `/home/me/.claude/projects/-code-app/session-${pane.replace(/\W/g, '')}.jsonl`,
         computers: async () => [{ id: '0123456789abcdef', label: 'mac1', state: 'ready' }],
         remote: async (_id, method, p, body) => {
+            if (method === 'GET' && p === 'agents') return { status: 200, body: { installed: ['claude', 'omp', 'opencode', 'grok'] } };
             if (method === 'POST' && p === 'task') sentRemote.push(body);
             if (method === 'POST' && p === 'task') return { status: 200, body: { result: { pane_id: 'w9:p1' } } };
             if (p === 'workspaces')
@@ -457,12 +458,30 @@ describe('LeadService', () => {
         f.threads.get('lead1')!.messages.push({ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' });
         const r = await svc.read({ child: 'alma:lead1' });
         expect(r.text).toBe('User: hi\n\nAssistant: hello');
-        const t = (await svc.targets({ ref: 'alma:lead1' })) as { agents: { id: string; installed: boolean }[]; computer: string | null; cwd: string; defaultAgent: string };
+        const t = (await svc.targets({ ref: 'alma:lead1' })) as {
+            agents: { id: string; label: string; installed: boolean }[];
+            computers: { id: string; label: string; agents?: { id: string; installed: boolean }[] }[];
+            computer: string | null;
+            cwd: string;
+            defaultAgent: string;
+        };
+        expect(t.agents.map(a => a.id)).toEqual(['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok']);
+        expect(t.agents.find(a => a.id === 'agy')!.label).toBe('Antigravity');
+        expect(t.agents.find(a => a.id === 'opencode')!.label).toBe('OpenCode');
+        expect(t.agents.find(a => a.id === 'grok')!.label).toBe('Grok Build');
         expect(t.agents.find(a => a.id === 'codex')!.installed).toBe(true);
         expect(t.agents.find(a => a.id === 'pi')!.installed).toBe(false);
+        expect(t.computers[0].agents?.filter(a => a.installed).map(a => a.id)).toEqual(['claude', 'omp', 'opencode', 'grok']);
         expect(t.computer).toBeNull();
         expect(t.cwd).toBe('/code/app');
         expect(t.defaultAgent).toBe('claude');
+
+        for (const ag of ['omp', 'amp', 'opencode', 'devin', 'grok'] as const) {
+            const spawned = await svc.spawn({ lead: 'alma:lead1', agent: ag, title: `Task ${ag}`, brief: 'do it' });
+            expect(spawned.agent).toBe(ag);
+            const handed = await svc.handoff({ from: 'alma:lead1', to: { agent: ag }, note: 'go' });
+            expect(handed.target.agent).toBe(ag);
+        }
 
         const rt = (await svc.targets({ ref: 'herdr:0123456789abcdef/w9:p1' })) as { computer: string | null; cwd: string | null };
         expect(rt.computer).toBe('0123456789abcdef');

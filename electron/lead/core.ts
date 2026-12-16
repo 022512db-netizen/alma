@@ -3,7 +3,7 @@
  * the lead's Bash gate, and the texts a lead and its threads are handed.
  */
 
-export type LeadAgent = 'alma' | 'claude' | 'codex' | 'pi' | 'agy';
+export type LeadAgent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'agy' | 'grok';
 export type ChildState = 'starting' | 'working' | 'needs_you' | 'done' | 'idle' | 'error' | 'stopped' | 'missing';
 export type ChildOrigin = 'spawn' | 'handoff' | 'attach';
 export interface LeadComputer {
@@ -16,9 +16,20 @@ export interface LeadOpen {
     computer?: LeadComputer;
 }
 
-export const AGENTS: LeadAgent[] = ['alma', 'claude', 'codex', 'pi', 'agy'];
-export const CODING_AGENTS: LeadAgent[] = ['claude', 'codex', 'pi', 'agy'];
-export const AGENT_LABELS: Record<LeadAgent, string> = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', agy: 'agy' };
+export const AGENTS: LeadAgent[] = ['alma', 'claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
+export const CODING_AGENTS: LeadAgent[] = ['claude', 'codex', 'pi', 'omp', 'amp', 'opencode', 'devin', 'agy', 'grok'];
+export const AGENT_LABELS: Record<LeadAgent, string> = {
+    alma: 'Alma',
+    claude: 'Claude Code',
+    codex: 'Codex',
+    pi: 'pi',
+    omp: 'omp',
+    amp: 'Amp',
+    opencode: 'OpenCode',
+    devin: 'Devin',
+    agy: 'Antigravity',
+    grok: 'Grok Build',
+};
 /** The states a thread stops in: the lead is told of each once. */
 export const STOP_STATES: ChildState[] = ['done', 'needs_you', 'error', 'stopped', 'idle'];
 
@@ -403,7 +414,7 @@ Threads:
 ${roster}
 
 How:
-- \`alma lead spawn [--agent alma|claude|codex|pi|agy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, agy) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools).
+- \`alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] "<title>" --file - <<'EOF'\` … \`EOF\`: a thread with its own context. Give it everything it needs: the goal, the files and constraints, what done looks like, how to check it. A coding agent (claude, codex, pi, omp, amp, opencode, devin, agy, grok) works in an existing project workspace (\`--workspace <name|id>\`, plus optional \`--cwd\` for a subfolder or git worktree; default \`--cwd\` is this chat's project folder, and git worktrees of an open workspace auto-fold into the main repo workspace; pass \`--new-workspace\` only when intentionally opening a brand-new workspace); \`--computer\` runs it on another of the user's computers (\`alma herdr computers\`). \`alma\` is an Alma chat (research, writing, tools).
 - \`alma lead wait [#n …] [--any] [--timeout 9m]\`: block until threads stop; prints each one's last reply. Run it with Bash's \`timeout\` set to 600000. You do not have to wait: end your turn once the threads are running, and the ones that stop are reported to you in a <lead-report> message.
 - \`alma lead send #n "<text>"\`: a follow-up or correction to a thread.
 - \`alma lead read #n [--limit 40]\`: a thread's conversation, when its last reply is not enough.

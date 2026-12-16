@@ -4,8 +4,8 @@ A **lead** is a conversation that directs work instead of doing it. It
 thinks, splits the goal, starts **threads** that do the pieces, sends them
 follow-ups, waits for them, reads their results and reports to the person.
 Each thread runs where its work is: an Alma chat on this server, or a coding
-agent (Claude Code, Codex, pi, agy) in herdr on this computer or on another
-of the user's computers.
+agent (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Antigravity, Grok
+Build) in herdr on this computer or on another of the user's computers.
 
 It follows the shape the agent products converged on in 2026 (Amp's Spaces
 and Puck, Anthropic's Managed Agents "brain and hands", Cursor's
@@ -56,7 +56,7 @@ All bodies are JSON. Errors are `{error: string}` with 400/404/409/503.
 ### Types
 
 ```ts
-type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'agy';
+type Agent = 'alma' | 'claude' | 'codex' | 'pi' | 'omp' | 'amp' | 'opencode' | 'devin' | 'agy' | 'grok';
 type State = 'starting' | 'working' | 'needs_you' | 'done' | 'idle' | 'error' | 'stopped' | 'missing';
 type Computer = { id: string; label: string } | null;           // null = this computer
 type Open = { threadId?: string; pane?: string; computer?: Computer };  // what a client opens
@@ -89,7 +89,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/attach` | `{lead, child}` | `Child` (an existing thread joins the lead) |
 | POST | `/api/lead/archive` | `{lead, child, archived?: bool=true}` | `Child` (hidden from the cards; nothing is stopped) |
 | POST | `/api/lead/handoff` | `{from, to: {agent, computer?, cwd?, workspace?, projectId?, model?}, note?}` | `{target: LinkRef, child: Child\|null}` — starts the target with a brief made from the source and the note, records the handoff (source ↔ target), and when the source belongs to a lead, the target joins that lead (origin `handoff`). |
-| GET | `/api/lead/targets` | `ref?` | `{agents: [{id: Agent, label, installed}], computers: [{id, label, state}], computer: string\|null, cwd: string\|null, projectId: string\|null, defaultAgent: Agent}` — what the Hand off dialog offers, prefilled from the source. |
+| GET | `/api/lead/targets` | `ref?`, `computer?` | `{agents: [{id: Agent, label, installed}], computers: [{id, label, state, agents?: [{id: Agent, label, installed}]}], computer: string\|null, cwd: string\|null, projectId: string\|null, defaultAgent: Agent}` — what the Hand off dialog offers, prefilled from the source (with per-computer installed coding agents when probed). |
 
 State mapping:
 
@@ -111,14 +111,14 @@ one message):
 
 ```
 alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
-alma lead spawn [--agent alma|claude|codex|pi|agy] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
+alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
                 [--model <m>] <title> (<brief> | --file <path|->)      # prints the thread's ref
 alma lead send <thread> (<text> | --file <path|->)
 alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
 alma lead status [--json]
 alma lead read <thread> [--limit 20]
 alma lead attach <ref> | archive <thread>
-alma lead handoff [--to alma|claude|codex|pi|agy] [--computer <name>] [--cwd <dir>] [<note>]   # hand this conversation off
+alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|agy|grok] [--computer <name>] [--cwd <dir>] [<note>]   # hand this conversation off
 ```
 
 `<thread>` is a ref or `#n`. The lead is the calling conversation unless
@@ -176,9 +176,11 @@ All three clients (desktop `desktop-native`, iOS, Android) show the same:
    `Led by <lead title>` (opens the lead), `Continued from <title>`,
    `Continued in <title> · Claude Code on Mac mini`.
 4. **Hand off…** in the conversation menu of Alma chats and herdr chats: a
-   real modal with Agent (Alma, Claude Code, Codex, pi, agy — the installed
-   ones), Computer (this one and the paired ones), Folder (prefilled; only
-   for coding agents), and a note. Hand off opens the new conversation.
+   real modal with Agent (Alma and every installed Herdr coding agent on the
+   selected computer: Claude Code, Codex, pi, omp, Amp, OpenCode, Devin,
+   Antigravity, Grok Build), Computer (this one and the paired ones), Folder
+   (prefilled; only for coding agents), and a note. Hand off opens the new
+   conversation.
 5. **New lead**: in the new-chat menu (Alma chats), and **Lead mode** in
    the menu of an Alma chat and of a herdr chat on this computer. A chat in
    lead mode has the composer placeholder "Describe the goal — the lead

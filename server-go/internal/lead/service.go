@@ -176,8 +176,11 @@ const (
 	handoffsMax   = 2_000
 	childrenMax   = 60
 	replyMax      = 600
-	computersTTL  = 60_000
-	remoteChatTTL = 3_000
+	computersTTL             = 60_000
+	remoteChatTTL            = 3_000
+	remoteAgentsTTL          = 60_000
+	remoteAgentsTimeout      = 7 * time.Second
+	remoteAgentsOtherTimeout = 2500 * time.Millisecond
 )
 
 func finishedClass(s string) string {
@@ -287,6 +290,12 @@ type remoteCache struct {
 	chats map[string]remoteChat // nil = unknown
 }
 
+type remoteAgentsCache struct {
+	at     int64
+	all    bool     // remote answered {"installed": null}
+	agents []string // installed coding agents when !all
+}
+
 // Service is LeadService.
 type Service struct {
 	o Options
@@ -302,22 +311,23 @@ type Service struct {
 	live           map[string]*liveRec
 	// freshAt is when a herdr thread was last asked to start or given a
 	// message.
-	freshAt   map[string]int64
-	pendOrder []string
-	pending   map[string]*pendRec
-	ticking   bool
-	notesDone chan struct{}
-	compAt    int64
-	compList  []ComputerState
-	compSet   bool
-	remote    map[string]*remoteCache
-	stopTick  chan struct{}
+	freshAt      map[string]int64
+	pendOrder    []string
+	pending      map[string]*pendRec
+	ticking      bool
+	notesDone    chan struct{}
+	compAt       int64
+	compList     []ComputerState
+	compSet      bool
+	remote       map[string]*remoteCache
+	remoteAgents map[string]*remoteAgentsCache
+	stopTick     chan struct{}
 }
 
 // New loads the store.
 func New(o Options) *Service {
 	s := &Service{o: o, leads: map[string]*leadRec{}, live: map[string]*liveRec{}, freshAt: map[string]int64{},
-		pending: map[string]*pendRec{}, remote: map[string]*remoteCache{}}
+		pending: map[string]*pendRec{}, remote: map[string]*remoteCache{}, remoteAgents: map[string]*remoteAgentsCache{}}
 	s.load()
 	return s
 }
@@ -1307,7 +1317,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
-			return nil, errf(400, "agent is alma, claude, codex, pi or agy")
+			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, agy or grok")
 		}
 		agent = b.Val("agent").(string)
 	} else if cwd != "" || workspace != "" || computer != nil || leadP.Kind == "herdr" {
