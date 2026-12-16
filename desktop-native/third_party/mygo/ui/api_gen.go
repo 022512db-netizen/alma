@@ -546,7 +546,9 @@ func (_handle *Context) StrayText() string {
 // TextFocused reports whether the keyboard focus is in an editable text
 // field. A view's shortcuts without Cmd, Ctrl or Alt stand down there, as
 // a web page's keydown handler skips INPUT, TEXTAREA and contentEditable
-// targets, so that they do not take keys being typed.
+// targets, so that they do not take keys being typed. An element that
+// takes text itself (TextCaret, as a terminal) counts, as xterm.js's
+// hidden textarea does.
 func (_handle *Context) TextFocused() bool {
 	_ctx := _handle.build()
 	if _ctx == nil {
@@ -3302,19 +3304,6 @@ func (_handle Element) CaretWidth(width float32) Element {
 	return wrapElement(_node.CaretWidth(width))
 }
 
-// PlainSelection keeps this input's selected text in its own color for
-// this build instead of the theme's SelectionText, as a browser <input>
-// whose page sets no ::selection color does. Other elements are unaffected.
-func (_handle Element) PlainSelection() Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.PlainSelection())
-}
-
 // Center centers the children along and across the main axis.
 func (_handle Element) Center() Element {
 	_node := _handle.node()
@@ -4125,6 +4114,19 @@ func (_handle Element) FixedLineHeight(v float32) Element {
 	return wrapElement(_node.FixedLineHeight(v))
 }
 
+// FloatShadow is Shadow for what floats over the window (a menu, a
+// popover). While FlatShadows is set its blur is dropped too: a flat theme
+// edges a floating panel with its border.
+func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.FloatShadow(x, y, blur, spread, c))
+}
+
 // Focus gives the element the keyboard focus. Called in every frame, it
 // keeps it there; AutoFocus gives it once. A field around an input, as
 // SearchField's, gives it to its input, where typing goes.
@@ -4283,6 +4285,18 @@ func (_handle Element) FontWeight(w int) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.FontWeight(w))
+}
+
+// ForceRadius rounds the corners as Radius does, even under a theme's
+// SquareCorners: for the few shapes a square theme still rounds.
+func (_handle Element) ForceRadius(r ...float32) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.ForceRadius(r...))
 }
 
 // Gap puts space between children, and between the lines of a wrapping
@@ -5330,6 +5344,19 @@ func (_handle Element) PlaceholderColor(color Color) Element {
 	return wrapElement(_node.PlaceholderColor(color))
 }
 
+// PlainSelection keeps this input's selected text in its own color for
+// this build instead of the theme's SelectionText, as a browser <input>
+// whose page sets no ::selection color does. Other elements are unaffected.
+func (_handle Element) PlainSelection() Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.PlainSelection())
+}
+
 // PointerPosition returns the pointer's position relative to the
 // element's box and whether it is over the element. Elements asking for it
 // get a frame whenever the pointer moves over them.
@@ -5478,18 +5505,6 @@ func (_handle Element) Radius(r ...float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.Radius(r...))
-}
-
-// ForceRadius rounds the corners as Radius does, even under a theme's
-// SquareCorners: for the few shapes a square theme still rounds.
-func (_handle Element) ForceRadius(r ...float32) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.ForceRadius(r...))
 }
 
 // Range tells assistive technology the range and the value of a slider,
@@ -5907,17 +5922,6 @@ func (_handle Element) Settled(key any) bool {
 	return _node.Settled(key)
 }
 
-// FloatShadow is Shadow for what floats over the window (a menu, a
-// popover). While FlatShadows is set its blur is dropped too: a flat theme
-// edges a floating panel with its border.
-func (_handle Element) FloatShadow(x float32, y float32, blur float32, spread float32, c Color) Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	return wrapElement(_node.FloatShadow(x, y, blur, spread, c))
-}
-
 // Shadow adds a box shadow, offset by x and y, blurred by blur and grown by
 // spread DIPs. As CSS's box-shadow, it shows only outside the box: a
 // translucent background does not show it through.
@@ -5994,9 +5998,9 @@ func (_handle Element) Skew(x float32, y float32) Element {
 
 // SnapLifted tells that the element is where a CSS translate of -dy DIPs
 // moves it from dy lower, as a dialog centered by translate(-50%, -50%):
-// Chromium rounds the text of such an element to whole pixels where it is
-// laid out, before the translation moves it, so that its baselines land
-// on device pixels as there, not as at its place.
+// Chromium rounds the text and boxes of such an element to whole pixels
+// where it is laid out, before the translation moves it, so that they
+// land on device pixels as there, not as at its place (SetCSSPixelSnap).
 func (_handle Element) SnapLifted(dy float32) Element {
 	_node := _handle.node()
 	if _node == nil {
@@ -6074,17 +6078,6 @@ func (_handle Element) Step(step float64) Element {
 	return wrapElement(_node.Step(step))
 }
 
-// Strikethrough strikes text through.
-func (_handle Element) Strikethrough() Element {
-	_node := _handle.node()
-	if _node == nil {
-		return Element{}
-	}
-	_ctx := _node.c
-	_ = _ctx
-	return wrapElement(_node.Strikethrough())
-}
-
 // Sticky pins the element top DIPs below the top edge of the nearest
 // scroll container around it while its parent scrolls past that edge, as
 // CSS's position: sticky; top: <top>. It stays within its parent's
@@ -6100,6 +6093,17 @@ func (_handle Element) Sticky(top float32) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.Sticky(top))
+}
+
+// Strikethrough strikes text through.
+func (_handle Element) Strikethrough() Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.Strikethrough())
 }
 
 // Stripes draws stripes of c over the background, width DIPs wide with
@@ -6198,6 +6202,19 @@ func (_handle Element) TextColor(c Color) Element {
 	_ctx := _node.c
 	_ = _ctx
 	return wrapElement(_node.TextColor(c))
+}
+
+// TextLinearGradient paints the element's text with a linear gradient
+// across its box, in place of its text color, as CSS's background-clip:
+// text does. Color glyphs such as emoji keep their own colors.
+func (_handle Element) TextLinearGradient(g LinearGradient) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.TextLinearGradient(g))
 }
 
 // TextRanges styles runs of a text input's text, in the frames that call

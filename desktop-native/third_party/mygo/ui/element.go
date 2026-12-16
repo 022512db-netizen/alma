@@ -666,14 +666,16 @@ type RadialGradient struct {
 	Oklab bool
 }
 
-// gradients is a conic or radial fill and a border's gradient, linear or
-// conic.
+// gradients is a conic or radial fill, a border's gradient (linear or
+// conic), and a text's linear gradient.
 type gradients struct {
 	conic        ConicGradient
 	radial       RadialGradient
 	borderLinear LinearGradient
 	borderConic  ConicGradient
 	border       borderPaint
+	textLinear   LinearGradient
+	textGrad     bool
 }
 
 // borderPaint is what paints a border: its color, or a gradient.
@@ -1223,6 +1225,15 @@ func (e *node) BorderConicGradient(g ConicGradient) *node {
 	return e
 }
 
+// TextLinearGradient paints the element's text with a linear gradient
+// across its box, in place of its text color, as CSS's background-clip:
+// text does. Color glyphs such as emoji keep their own colors.
+func (e *node) TextLinearGradient(g LinearGradient) *node {
+	gr := e.gradients()
+	gr.textLinear, gr.textGrad = g, true
+	return e
+}
+
 // Blur blurs the element, with its children, by sigma DIPs, the standard
 // deviation of a Gaussian, as CSS's filter: blur() does: what it draws
 // spreads that far around, transparent beyond, on the GPU. It renders
@@ -1407,7 +1418,14 @@ func (e *node) Italic() *node { e.ts.italic = true; e.ts.set |= setItalic; retur
 func (e *node) Font(family string) *node { e.ts.family = family; e.ts.set |= setFamily; return e }
 
 // TextColor sets the color of text.
-func (e *node) TextColor(c Color) *node { e.ts.color = c; e.ts.set |= setColor; return e }
+func (e *node) TextColor(c Color) *node {
+	e.ts.color = c
+	e.ts.set |= setColor
+	if e.grads != nil {
+		e.grads.textGrad = false
+	}
+	return e
+}
 
 // SelectionColor sets the highlight of selected text in the element and
 // the text inside it, as text on a colored bubble needs one that shows

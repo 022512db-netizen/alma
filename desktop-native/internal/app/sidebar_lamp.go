@@ -9,9 +9,11 @@ package app
 // Magpie paints the word with radial-gradient(36px 400px at --lx 50%,
 // hot 0 12%, mix(hot 45%, far) 45%, far 100%) clipped to its glyphs, hot
 // being the row's ink taken to the bright end by how lit the row is (--si)
-// and far 15% of that way. Here the title draws in its ink and a
-// ColorEffect paints each pixel of its glyphs with the gradient's color at
-// that x, so the light falls through a glyph as it does in the browser.
+// and far 15% of that way. Titles apply the horizontal stops directly via
+// TextLinearGradient so the light falls through mask glyphs while color
+// glyphs such as emoji keep their own colors (and without an offscreen
+// effect layer); monochrome icons use ColorEffect so low-alpha marks lift
+// to the same bright ink.
 //
 // It costs nothing while the pointer is elsewhere: a row asks for the
 // pointer only to learn it is over it, and frames run only while a light
@@ -70,9 +72,19 @@ type sbLit struct {
 	x, si float32
 }
 
-// light paints el (a title, or an icon and whatever its box holds) with
-// the torch, from its own ink lo: every part of the row takes the same
-// light by where it sits under it, as the word does.
+func (l *sbLit) colors(lo ui.Color) (hot, mid, far ui.Color) {
+	if oklabChroma(lo) > .02 {
+		// A coloured icon (the amber star, the violet merge) takes the
+		// light in its lightness and keeps its hue, rather than turning
+		// the grey of the titles.
+		return sbLampHueColors(l.p, lo, l.si)
+	}
+	return sbLampColors(l.p, lo, l.si)
+}
+
+// light paints el (an icon and whatever its box holds) with the torch,
+// from its own ink lo: every part of the row takes the same light by where
+// it sits under it, as the word does.
 func (l *sbLit) light(el ui.Element, lo ui.Color) {
 	if l == nil {
 		return
@@ -81,13 +93,7 @@ func (l *sbLit) light(el ui.Element, lo ui.Color) {
 	if b.W <= 0 {
 		return // laid out next frame
 	}
-	hot, mid, far := sbLampColors(l.p, lo, l.si)
-	if oklabChroma(lo) > .02 {
-		// A coloured icon (the amber star, the violet merge) takes the
-		// light in its lightness and keeps its hue, rather than turning
-		// the grey of the titles.
-		hot, mid, far = sbLampHueColors(l.p, lo, l.si)
-	}
+	hot, mid, far := l.colors(lo)
 	// Each pixel's alpha holds lo's own (a grey mark at 40%): the shader
 	// takes it out, so the light reaches past it as it does on an opaque
 	// title, rather than stopping at the ink's 40%.
@@ -95,6 +101,33 @@ func (l *sbLit) light(el ui.Element, lo ui.Color) {
 	el.Effect(sbLampShader().Effect(shader.Options{Uniforms: map[string]any{
 		"X": l.x - b.X, "Hot": hot, "Mid": mid, "Far": far, "Ink": ink,
 	}}))
+}
+
+// lightText paints a text element el with the torch gradient via native
+// glyph stops so mask glyphs take the light while color glyphs (emoji)
+// keep their own colors.
+func (l *sbLit) lightText(el ui.Element, lo ui.Color) {
+	if l == nil {
+		return
+	}
+	b := el.Bounds()
+	if b.W <= 0 {
+		return // laid out next frame
+	}
+	hot, mid, far := l.colors(lo)
+	lx := l.x - b.X
+	at := func(dx float32) float32 { return (lx + dx) / b.W }
+	el.TextLinearGradient(ui.LinearGradient{
+		Angle: 90,
+		Stops: []ui.GradientStop{
+			{Color: far, At: at(-36)},
+			{Color: mid, At: at(-16.2)},
+			{Color: hot, At: at(-4.32)},
+			{Color: hot, At: at(4.32)},
+			{Color: mid, At: at(16.2)},
+			{Color: far, At: at(36)},
+		},
+	})
 }
 
 // sbInk is an icon of a lit row and its own ink.
@@ -123,7 +156,7 @@ func (a *App) sbLamp(c *ui.Context, p *theme.Palette, row, text ui.Element, id s
 	if s := m1Titles[id]; s != nil && s.phase != m1TitleIdle {
 		return l // m1_title.go: its shimmer or caret has the title
 	}
-	l.light(text, lo)
+	l.lightText(text, lo)
 	return l
 }
 

@@ -868,7 +868,10 @@ func (p *Painter) textObjects(l *text.Layout, x, y float32, fn func(p *Painter, 
 				p.transform = saved.Mul(p.inlineTransform(g.Cluster))
 			}
 			if p.visible(r, 0) {
+				savedInline := p.inline
+				p.inline = nil
 				fn(p, g.Cluster, r)
+				p.inline = savedInline
 			}
 		}
 	}
@@ -997,7 +1000,22 @@ func (p *Painter) textForeground(l *text.Layout, x, y float32, color Color, ts t
 		}
 	}
 	if end := int32(len(p.s.Glyphs)); end > start {
-		p.add(scene.Op{Kind: scene.OpGlyphs, Start: start, End: end})
+		op := scene.Op{Kind: scene.OpGlyphs, Start: start, End: end}
+		if e := p.inline; e != nil && e.grads != nil && e.grads.textGrad {
+			if p.opacity <= 0.001 {
+				p.s.Glyphs = p.s.Glyphs[:start]
+				return
+			}
+			g := e.grads.textLinear
+			op.Rect = p.snap(p.boxSnap(Rect{e.x, e.y, e.w, e.h}))
+			p.gradient(&op, g)
+			op.Rect = scene.Rect{}
+			if len(g.Stops) == 0 {
+				op.Wide = p.wide(g.From, g.To, Color{})
+			}
+			op.Opacity = p.opacity
+		}
+		p.add(op)
 	}
 }
 
