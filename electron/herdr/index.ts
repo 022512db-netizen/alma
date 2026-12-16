@@ -95,7 +95,7 @@ import { forgetOpened, markOpened, pruneOpened, readOpened, SPAWNED_FILE, SPAWNE
 import { coreFirst, homeWorkspace, listWorkspaces, sendTask, taskLine, type TaskAgent, type TaskResult } from './task';
 import { keepWorkspaceParams } from './keep-workspace';
 import { agentSkillDirs, installManagedSkill, installSendSkill, removeManagedSkill, SEND_SKILL_NAME } from './send-skill';
-import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtension } from './pi-live';
+import { PiLiveFollow, piSessionIdOf, readPiPidSession, syncPiLiveExtensions } from './pi-live';
 import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
 import { LEGION_SKILL, LEGION_SKILL_NAME } from '../legion/skill';
@@ -2023,13 +2023,17 @@ export class HerdrService {
         for (const id of this.paneTurns.seen(panes)) this.namePaneTurn(id, 0);
     }
 
-    private namePaneTurn(paneId: string, delayMs: number): void {
+    private namePaneTurn(paneId: string, delayMs: number, attempt = 0): void {
         if (!this.turnTitles) return;
+        const retries = [3_000, 6_000, 12_000, 20_000];
         setTimeout(() => {
             // Background: waits behind notifications for as long as the queue takes.
             // No tool model to name it: the user's own ask, rather than "Tab 2".
             void this.namedTurn(paneId, Infinity, true).then(named => {
                 if (named && this.paneTurns.set(paneId, named.session, named.title)) this.hub.redecorate();
+                else if (!named && attempt < retries.length && this.paneTurns.has(paneId) && this.paneSession(paneId)?.agent_status === 'working') {
+                    this.namePaneTurn(paneId, retries[attempt], attempt + 1);
+                }
             });
         }, delayMs);
     }
@@ -2837,7 +2841,7 @@ export class HerdrService {
         if (!s?.value || !s.kind) return null;
         const now = Date.now();
         let e = this.piTitleFiles.get(id);
-        if (!e || e.session !== s.value || (!e.file && now - e.at > 30_000)) {
+        if (!e || e.session !== s.value || (!e.file && now - e.at > 2_000)) {
             e = { session: s.value, file: findPiTranscript(s.kind, s.value), at: now };
             this.piTitleFiles.set(id, e);
         }
@@ -5031,10 +5035,10 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
  * copy the user made their own stays either way.
  */
 export function syncAgentSkills(on: boolean, dirs?: string[]): string[] {
-    // pi's extension that shows its replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
-    const pi = dirs ? null : syncPiLiveExtension(on);
+    // pi/omp's extension that shows replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
+    const pi = dirs ? [] : syncPiLiveExtensions(on);
     const done = syncSkills(on, dirs ?? agentSkillDirs());
-    return pi ? [...done, pi] : done;
+    return [...done, ...pi];
 }
 
 function syncSkills(on: boolean, dirs: string[]): string[] {
@@ -6623,12 +6627,13 @@ export function chatSessionLeft(format: string, followed: string, current: strin
 // Follows a transcript and pushes items as Claude Code appends them. When the
 // pane starts another session (for example after /clear) it says so and the
 // phone reloads.
-/** A pi session file on this computer (pi's own folder, not a copy of another machine's): its message being written. */
+/** A pi or omp session file on this computer (its own folder, not a copy of another machine's): its message being written. */
 function piLiveFollowFor(transcript: HerdrTranscript): PiLiveFollow | null {
     if (transcript.format !== 'pi') return null;
-    const root = path.join(os.homedir(), '.pi', 'agent', 'sessions') + path.sep;
+    const home = os.homedir();
+    const roots = [path.join(home, '.pi', 'agent', 'sessions') + path.sep, path.join(home, '.omp', 'agent', 'sessions') + path.sep];
     const id = piSessionIdOf(transcript.path);
-    return id && transcript.path.startsWith(root) ? new PiLiveFollow(transcript.path, id) : null;
+    return id && roots.some(r => transcript.path.startsWith(r)) ? new PiLiveFollow(transcript.path, id) : null;
 }
 
 async function serveChatStream(svc: HerdrService, ws: WebSocket, url: URL): Promise<void> {

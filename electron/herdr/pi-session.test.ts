@@ -10,6 +10,7 @@ import {
     ompSessionAsPi,
     ompSessionDirName,
     ompTitle,
+    piArgvResumeId,
     piArgvSession,
     piResumes,
     piScreenShowsNewSession,
@@ -243,7 +244,22 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
         expect(piResumes(['pi', '--resume'])).toBe(true);
         expect(piResumes(['pi', '--session=abc'])).toBe(true);
         expect(piResumes(['pi', '--fork', 'abc'])).toBe(true);
+        expect(piResumes(['omp', '--restore', '01a27da7-8bd8-7048-883c-89e0fe3bbeb0'])).toBe(true);
         expect(piResumes(undefined)).toBe(false);
+    });
+
+    it('reads explicit session IDs from --resume, --restore, --session-id, and --session', () => {
+        const uuid = '01a27da7-8bd8-7048-883c-89e0fe3bbeb0';
+        expect(piArgvResumeId('omp', ['bun', '/u/.bun/bin/omp', '--thinking', 'xhigh', '--resume', uuid])).toBe(uuid);
+        expect(piArgvResumeId('omp', ['omp', `--resume=${uuid}`])).toBe(uuid);
+        expect(piArgvResumeId('omp', ['omp', '-r', uuid])).toBe(uuid);
+        expect(piArgvResumeId('omp', ['omp', '--restore', uuid])).toBe(uuid);
+        expect(piArgvResumeId('omp', ['omp', '--session-id', uuid])).toBe(uuid);
+        expect(piArgvResumeId('omp', ['omp', '--resume'])).toBeNull();
+        expect(piArgvResumeId('omp', ['omp', '--resume', '--thinking', 'high'])).toBeNull();
+        expect(piArgvResumeId('omp', ['omp', '--resume', 'short-prefix'])).toBeNull();
+        expect(piArgvResumeId('pi', ['pi', '--resume', uuid])).toBeNull();
+        expect(piArgvResumeId('pi', ['pi', '--session-id', uuid])).toBe(uuid);
     });
 });
 

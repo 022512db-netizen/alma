@@ -26,11 +26,16 @@ type TurnNamerOptions struct {
 	Redecorate func()
 	// Activity is the Live Activity (nil: none).
 	Activity *LiveActivity
+	// IsWorking reports whether paneID is currently in working state, so an
+	// untitled pane whose transcript has not landed yet can retry naming.
+	IsWorking func(paneID string) bool
 	// After is setTimeout (nil: time.AfterFunc).
 	After func(ms float64, f func()) (stop func())
 	// Warn is console.warn (nil: log.Printf).
 	Warn func(format string, args ...any)
 }
+
+var turnNameRetryMS = []float64{3_000, 6_000, 12_000, 20_000}
 
 // TurnNamer names panes' turns.
 type TurnNamer struct{ o TurnNamerOptions }
@@ -70,13 +75,23 @@ func (n *TurnNamer) NameNewPanes(snapshot any) {
 // background, behind every notification. With no tool model's name, the
 // user's own ask, rather than "Tab 2".
 func (n *TurnNamer) NamePaneTurn(paneID string, delayMS float64) {
+	n.namePaneTurnAttempt(paneID, delayMS, 0)
+}
+
+func (n *TurnNamer) namePaneTurnAttempt(paneID string, delayMS float64, attempt int) {
 	if n.o.Titles == nil {
 		return
 	}
 	n.after(delayMS, func() {
 		n.NamedTurnAsync(paneID, math.Inf(1), true, func(title, session string) {
-			if title != "" && n.o.PaneTurns != nil && n.o.PaneTurns.Set(paneID, session, title) && n.o.Redecorate != nil {
-				n.o.Redecorate()
+			if title != "" {
+				if n.o.PaneTurns != nil && n.o.PaneTurns.Set(paneID, session, title) && n.o.Redecorate != nil {
+					n.o.Redecorate()
+				}
+				return
+			}
+			if attempt < len(turnNameRetryMS) && n.o.PaneTurns != nil && n.o.PaneTurns.Has(paneID) && n.o.IsWorking != nil && n.o.IsWorking(paneID) {
+				n.namePaneTurnAttempt(paneID, turnNameRetryMS[attempt], attempt+1)
 			}
 		})
 	})

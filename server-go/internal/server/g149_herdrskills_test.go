@@ -17,7 +17,7 @@ import (
 // and the setting write pi's extension too.
 func TestG149HerdrSkills(t *testing.T) {
 	home := t.TempDir()
-	for _, d := range []string{".claude", filepath.Join(".pi", "agent")} {
+	for _, d := range []string{".claude", filepath.Join(".pi", "agent"), filepath.Join(".omp", "agent")} {
 		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -32,11 +32,12 @@ func TestG149HerdrSkills(t *testing.T) {
 	send := filepath.Join(home, ".claude", "skills", "alma-send-file", "SKILL.md")
 	piSend := filepath.Join(home, ".pi", "agent", "skills", "alma-send-file", "SKILL.md")
 	ext := filepath.Join(home, ".pi", "agent", "extensions", "alma-live.ts")
+	ompExt := filepath.Join(home, ".omp", "agent", "extensions", "alma-live.ts")
 	exists := func(f string) bool { _, err := os.Stat(f); return err == nil }
 
 	// No database (a test's server): nothing.
 	s.herdrGoSkills(ctx)
-	if exists(send) || exists(ext) {
+	if exists(send) || exists(ext) || exists(ompExt) {
 		t.Fatal("wrote without settings")
 	}
 	db := g23DB(t)
@@ -47,16 +48,19 @@ func TestG149HerdrSkills(t *testing.T) {
 	}
 	row(`{"general":{"installAgentSkills":false}}`)
 	s.herdrGoSkills(ctx)
-	if exists(send) || exists(ext) {
+	if exists(send) || exists(ext) || exists(ompExt) {
 		t.Fatal("wrote with the setting off")
 	}
 	row(`{"general":{}}`)
 	s.herdrGoSkills(ctx)
-	if !exists(send) || !exists(piSend) || !exists(ext) {
+	if !exists(send) || !exists(piSend) || !exists(ext) || !exists(ompExt) {
 		t.Fatal("boot with herdr on Go wrote no skills")
 	}
 	if b, _ := os.ReadFile(ext); string(b) != herdrtranscript.PiLiveExtension {
 		t.Fatal("not Alma's extension")
+	}
+	if b, _ := os.ReadFile(ompExt); string(b) != herdrtranscript.PiLiveExtension {
+		t.Fatal("not Alma's omp extension")
 	}
 	if got := herdrSyncSkills(true, home, s.nodeGetenv); len(got) != 0 {
 		t.Fatal("current, written again:", got)
@@ -69,11 +73,11 @@ func TestG149HerdrSkills(t *testing.T) {
 		return o
 	}
 	s.herdrSkillsWritten(obj(`{}`), obj(`{"general":{"installAgentSkills":false}}`))
-	if exists(send) || exists(ext) {
+	if exists(send) || exists(ext) || exists(ompExt) {
 		t.Fatal("off left Alma's copies")
 	}
 	s.installHerdrSkills(ctx, db) // the lazy boot
-	if !exists(send) || !exists(ext) {
+	if !exists(send) || !exists(ext) || !exists(ompExt) {
 		t.Fatal("lazy boot wrote no extension")
 	}
 	// The user's own copy stays.
@@ -100,7 +104,7 @@ func TestG149HerdrSkillsNodeSource(t *testing.T) {
 		t.Fatal("index.ts: the gate and the boot sync moved", gate, sync)
 	}
 	for _, want := range []string{
-		"const pi = dirs ? null : syncPiLiveExtension(on);",
+		"const pi = dirs ? [] : syncPiLiveExtensions(on);",
 		"on = options.agentSkills?.() ?? true;",
 	} {
 		if !strings.Contains(s, want) {

@@ -356,7 +356,13 @@ func TestChatStreamPi(t *testing.T) {
 	wantClose(t, c.Tick(), 1000, "session changed")
 	g.want(`{"type":"session_changed","session_id":null}`)
 
-	// A copy of another machine's pi session (not under ~/.pi) has no live follow.
+	// An omp session file under ~/.omp/agent/sessions is followed live too.
+	ompFile := filepath.Join(home, ".omp", "agent", "sessions", "-w-proj", "2026-12-01T10-00-00-000Z_"+sid+".jsonl")
+	if f := (&ChatStream{r: g.r, t: &herdrtranscript.Transcript{Path: ompFile, Format: "pi"}}).piLiveFollow(); f == nil {
+		t.Fatal("did not follow omp session")
+	}
+
+	// A copy of another machine's pi session (not under ~/.pi or ~/.omp) has no live follow.
 	if f := (&ChatStream{r: g.r, t: &herdrtranscript.Transcript{Path: filepath.Join(home, "copies", "x_"+sid+".jsonl"), Format: "pi"}}).piLiveFollow(); f != nil {
 		t.Fatal("followed a copy")
 	}
@@ -398,7 +404,7 @@ func TestChatStreamNodeSource(t *testing.T) {
 		"if (Date.now() - lastSent >= CHAT_TICK_MS) send({ type: 'tick', end: offset });",
 		"if (tools.size > 200) for (const [k, v] of tools) if (v.tool?.done) tools.delete(k);",
 		"send({ type: 'tick', end: offset });",
-		"return id && transcript.path.startsWith(root) ? new PiLiveFollow(transcript.path, id) : null;",
+		"return id && roots.some(r => transcript.path.startsWith(r)) ? new PiLiveFollow(transcript.path, id) : null;",
 	} {
 		if !strings.Contains(src, line) {
 			t.Errorf("index.ts no longer has %q", line)

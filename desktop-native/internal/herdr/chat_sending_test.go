@@ -121,6 +121,37 @@ func TestChatSendingUnsendAndLinger(t *testing.T) {
 	}
 }
 
+func TestChatStoreWorkingUnavailableRetriesPromptly(t *testing.T) {
+	oldIdle, oldWorking := chatUnavailableIdleWait, chatUnavailableWorkingWait
+	chatUnavailableIdleWait = 5 * time.Second
+	chatUnavailableWorkingWait = 40 * time.Millisecond
+	t.Cleanup(func() {
+		chatUnavailableIdleWait = oldIdle
+		chatUnavailableWorkingWait = oldWorking
+	})
+	s, set := sendingMac(t)
+	s.SetWorking(true)
+	s.Start()
+	t.Cleanup(s.Stop)
+
+	deadline := time.Now().Add(time.Second)
+	for s.State().Phase.Kind != "unavailable" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ph := s.State().Phase; ph.Kind != "unavailable" || ph.Code != "no_agent_session" {
+		t.Fatalf("initial phase %+v", ph)
+	}
+	// Transcript arrives without any nudge: working pane must recover well before idle wait.
+	set(`{"session_id":"s1","page":{"start":0,"end":10,"items":[{"id":"u1","kind":"user","text":"hello"}]}}`)
+	deadline = time.Now().Add(time.Second)
+	for s.State().Phase.Kind != "ready" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := s.State(); st.Phase.Kind != "ready" || len(st.Items) != 1 {
+		t.Fatalf("did not recover promptly while working: %+v", st)
+	}
+}
+
 // States handed out keep what they had.
 func TestChatSendingStatesAreSnapshots(t *testing.T) {
 	s, _ := sendingMac(t)

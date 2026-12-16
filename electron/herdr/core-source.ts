@@ -27,6 +27,7 @@ import {
     isPiAgent,
     ompActivatedIn,
     piArgvPrompt,
+    piArgvResumeId,
     piArgvSession,
     piFirstAsk,
     piResumes,
@@ -794,15 +795,15 @@ export class HerdrCoreSource {
             const id = this.machines.get(machine)?.agySession(t.address);
             if (id) return { agent: 'agy', kind: 'id', value: id };
         }
-        if (agent === 'pi' && machine) {
-            // The session the remote pi TUI extension wrote for its pid.
+        if (isPiAgent(agent) && machine) {
+            // The session the remote pi/omp TUI extension wrote for its pid.
             const pid = t.foreground?.pid ?? t.pid ?? 0;
             const localId = t.address.slice(machine.length + 1);
             const id = this.machines.get(machine)?.piSession(pid, localId);
             if (id) return { agent: 'pi', kind: 'id', value: id };
         }
-        if (agent === 'pi' && !machine) {
-            // The session alma-live.ts wrote for this foreground pi pid.
+        if (isPiAgent(agent) && !machine) {
+            // The session alma-live.ts wrote for this foreground pi/omp pid.
             const ext = this.piPidSession(t, this.piPidOf(t, agent));
             if (ext) return { agent: 'pi', kind: 'id', value: ext.sessionId };
         }
@@ -839,9 +840,9 @@ export class HerdrCoreSource {
         });
     }
 
-    /** Authoritative session id for a pi terminal when alma-live.ts reported it for the current foreground pid. */
+    /** Authoritative session id for a pi/omp terminal when alma-live.ts reported it for the current foreground pid. */
     private piExtSession(t: CoreTerminal, agent: string | null, pid: number | null): string | null {
-        if (agent !== 'pi' || !pid) return null;
+        if (!isPiAgent(agent) || !pid) return null;
         const machine = machineOf(t.address);
         if (machine) {
             const fromFile = this.machines.get(machine)?.piSession(pid, t.address.slice(machine.length + 1));
@@ -851,8 +852,8 @@ export class HerdrCoreSource {
             if (fromFile) return fromFile.sessionId;
         }
         if (t.labels?.[FOUND_BY_LABEL] === piExtLabel(pid)) {
-            const m = /^pi:id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '');
-            if (m) return m[1];
+            const m = /^(pi|omp):id:(.+)$/.exec(t.labels?.[SESSION_LABEL] ?? '');
+            if (m && m[1] === agent) return m[2];
         }
         return null;
     }
@@ -1434,7 +1435,7 @@ export class HerdrCoreSource {
             }
             for (const p of theirs) {
                 if (!p.ext || !p.pid || remoteUpdated.has(p.pane_id)) continue;
-                const value = `pi:id:${p.ext}`;
+                const value = `${p.agent === 'omp' ? 'omp' : 'pi'}:id:${p.ext}`;
                 const by = piExtLabel(p.pid);
                 if (p.terminal.labels?.[SESSION_LABEL] !== value || p.terminal.labels?.[FOUND_BY_LABEL] !== by) {
                     found.push({ address: p.pane_id, value, by });
@@ -1465,7 +1466,7 @@ export class HerdrCoreSource {
         for (const p of piPanes) {
             if (!p.ext || !p.pid) continue;
             extByPane.set(p.pane_id, p.ext);
-            const value = `pi:id:${p.ext}`;
+            const value = `${p.agent === 'omp' ? 'omp' : 'pi'}:id:${p.ext}`;
             const by = piExtLabel(p.pid);
             if (p.terminal.labels?.[SESSION_LABEL] !== value || p.terminal.labels?.[FOUND_BY_LABEL] !== by) {
                 found.push({ address: p.pane_id, value, by });
@@ -1474,12 +1475,13 @@ export class HerdrCoreSource {
         }
         const claimed = new Set(panes.map(p => extByPane.get(p.pane_id) ?? p.agent_session?.value).filter(Boolean));
         const startOf = (p: (typeof piPanes)[number]) => (p.pid && this.piStarts.get(p.pid)) || null;
-        // Authoritative sessions known from the extension, `--session`, or launch.
+        // Authoritative sessions known from the extension, `--session`/`--resume`, or launch.
         const authByPane = new Map<string, string>(extByPane);
         for (const p of piPanes) {
             if (authByPane.has(p.pane_id)) continue;
-            const named = piArgvSession(p.argv) ?? (p.launched ? { id: p.launched, at: Infinity } : null);
-            if (named) authByPane.set(p.pane_id, named.id);
+            const kind = p.agent === 'omp' ? 'omp' : 'pi';
+            const namedId = piArgvSession(p.argv)?.id ?? piArgvResumeId(kind, p.argv) ?? p.launched;
+            if (namedId) authByPane.set(p.pane_id, namedId);
         }
         // Deterministic match by initial CLI prompt when multiple children
         // start simultaneously in one folder (`hc run --bg omp/pi "<task>"`).
@@ -1564,7 +1566,7 @@ export class HerdrCoreSource {
             const kind = p.agent === 'omp' ? 'omp' : 'pi';
             const had = p.agent_session?.value;
             if (!had) continue;
-            if (piArgvSession(p.argv) || p.launched === had) continue;
+            if (piArgvSession(p.argv) || piArgvResumeId(kind, p.argv) === had || p.launched === had) continue;
             if ([...promptByPane].some(([paneId, sid]) => paneId !== p.pane_id && sid === had)) {
                 stolen.add(p.pane_id);
                 continue;
@@ -1620,7 +1622,11 @@ export class HerdrCoreSource {
             // plain `pi` once it is up, and a woken chat lost its talk every
             // other look, dropped as a pi run anew and found again.
             const launched = p.launched;
-            const named = piArgvSession(p.argv) ?? (launched ? { id: launched, at: piSessionBeganAt(this.home, p.cwd!, launched, kind) ?? Infinity } : null);
+            const argvResume = piArgvResumeId(kind, p.argv);
+            const named =
+                piArgvSession(p.argv) ??
+                (argvResume ? { id: argvResume, at: piSessionBeganAt(this.home, p.cwd!, argvResume, kind) ?? Infinity } : null) ??
+                (launched ? { id: launched, at: piSessionBeganAt(this.home, p.cwd!, launched, kind) ?? Infinity } : null);
             if (named) {
                 const value = `${kind}:id:${named.id}`;
                 const hadBegan = had ? piSessionBeganAt(this.home, p.cwd!, had, kind) : null;

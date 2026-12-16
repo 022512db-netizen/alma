@@ -16,6 +16,7 @@ import {
     pruneDeadPiSessions,
     readPiPidSession,
     syncPiLiveExtension,
+    syncPiLiveExtensions,
 } from './pi-live';
 
 const dirs: string[] = [];
@@ -50,6 +51,132 @@ describe('pi live extension', () => {
         expect(fs.readFileSync(file, 'utf8')).toBe(PI_LIVE_EXTENSION);
         expect(syncPiLiveExtension(false, h)).toBe(file);
         expect(fs.existsSync(file)).toBe(false);
+    });
+
+    it('syncPiLiveExtensions installs and removes in both ~/.pi and ~/.omp', () => {
+        const h = home();
+        expect(syncPiLiveExtensions(true, h)).toEqual([]);
+        fs.mkdirSync(path.join(h, '.pi', 'agent'), { recursive: true });
+        fs.mkdirSync(path.join(h, '.omp', 'agent'), { recursive: true });
+        const piFile = path.join(h, '.pi', 'agent', 'extensions', PI_LIVE_EXTENSION_NAME);
+        const ompFile = path.join(h, '.omp', 'agent', 'extensions', PI_LIVE_EXTENSION_NAME);
+        expect(syncPiLiveExtensions(true, h)).toEqual([piFile, ompFile]);
+        expect(fs.readFileSync(ompFile, 'utf8')).toBe(PI_LIVE_EXTENSION);
+        expect(syncPiLiveExtensions(true, h)).toEqual([]);
+        expect(syncPiLiveExtensions(false, h)).toEqual([piFile, ompFile]);
+        expect(fs.existsSync(piFile)).toBe(false);
+        expect(fs.existsSync(ompFile)).toBe(false);
+    });
+
+    it('labels omp terminals as omp:id:<id>, calls ensureOnDisk on turn start, handles session_switch, and leaves omp tool approvals alone', async () => {
+        const h = home();
+        const sockPath = path.join(h, 'hc-omp.sock');
+        const rpcCalls: { method?: string; params?: Record<string, unknown> }[] = [];
+        const srv = net.createServer(conn => {
+            let buf = '';
+            conn.on('data', chunk => {
+                buf += chunk.toString('utf8');
+                const nl = buf.indexOf('\n');
+                if (nl >= 0) {
+                    const req = JSON.parse(buf.slice(0, nl)) as { id: string; method?: string; params?: Record<string, unknown> };
+                    rpcCalls.push(req);
+                    conn.end(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { ok: true } }) + '\n');
+                }
+            });
+        });
+        await new Promise<void>(resolve => srv.listen(sockPath, resolve));
+        const saved = {
+            HOME: process.env.HOME,
+            HERDR_ENV: process.env.HERDR_ENV,
+            HC_TERMINAL_ID: process.env.HC_TERMINAL_ID,
+            HC_TERMINAL_SOCKET: process.env.HC_TERMINAL_SOCKET,
+        };
+        process.env.HOME = h;
+        delete process.env.HERDR_ENV;
+        process.env.HC_TERMINAL_ID = 't19c';
+        process.env.HC_TERMINAL_SOCKET = sockPath;
+        try {
+            const file = path.join(h, 'alma-live-omp.mjs');
+            fs.writeFileSync(file, PI_LIVE_EXTENSION);
+            const mod = await import(/* @vite-ignore */ `${pathToFileURL(file).href}?t=${Date.now()}`);
+            const on = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+            mod.default({ on: (name: string, fn: (event: unknown, ctx: unknown) => unknown) => on.set(name, fn) });
+
+            let sid = '01a27e98-c193-7620-8fc2-98d93b970aea';
+            let ensured = 0;
+            let selectCalled = 0;
+            const ctx = {
+                mode: 'tui',
+                hasUI: true,
+                isIdle: () => true,
+                ui: {
+                    select: async () => {
+                        selectCalled += 1;
+                        return 'Deny';
+                    },
+                },
+                sessionManager: {
+                    getSessionId: () => sid,
+                    getSessionFile: () => `/u/.omp/agent/sessions/-work-magpie/2026_${sid}.jsonl`,
+                    getCwd: () => '/u/work/magpie',
+                    ensureOnDisk: () => {
+                        ensured += 1;
+                        return Promise.resolve();
+                    },
+                },
+            };
+            // Idle session_start binds session and labels omp:id:<id> without creating an empty jsonl.
+            on.get('session_start')?.({}, ctx);
+            expect(ensured).toBe(0);
+            expect(readPiPidSession(process.pid, { home: h, terminalId: 't19c' })?.sessionId).toBe(sid);
+            await new Promise(r => setTimeout(r, 80));
+            expect(rpcCalls[0]).toMatchObject({
+                method: 'terminal.label',
+                params: {
+                    terminal: 't19c',
+                    labels: {
+                        'alma.session': `omp:id:${sid}`,
+                        'alma.session.by': piExtLabel(process.pid),
+                    },
+                },
+            });
+
+            // Turn start persists session immediately so Alma sees user message & live stream during long thinking.
+            on.get('agent_start')?.({}, ctx);
+            expect(ensured).toBe(1);
+            on.get('message_start')?.({ message: { role: 'user', timestamp: 100, content: 'hello' } }, ctx);
+            expect(ensured).toBe(2);
+
+            // omp tool_call bypasses pi's custom approval prompt.
+            expect(await on.get('tool_call')?.({ toolName: 'bash', input: { command: 'ls' } }, ctx)).toBeUndefined();
+            expect(selectCalled).toBe(0);
+
+            // session_switch updates binding and terminal label without eagerly writing an empty jsonl.
+            sid = '01a27e99-0000-7000-8000-000000000001';
+            on.get('session_switch')?.({ reason: 'new' }, ctx);
+            expect(ensured).toBe(2);
+            expect(readPiPidSession(process.pid, { home: h, terminalId: 't19c' })?.sessionId).toBe(sid);
+            await new Promise(r => setTimeout(r, 80));
+            expect(rpcCalls[rpcCalls.length - 1]).toMatchObject({
+                method: 'terminal.label',
+                params: {
+                    terminal: 't19c',
+                    labels: {
+                        'alma.session': `omp:id:${sid}`,
+                        'alma.session.by': piExtLabel(process.pid),
+                    },
+                },
+            });
+
+            on.get('session_shutdown')?.({}, ctx);
+            expect(readPiPidSession(process.pid, { home: h })).toBeNull();
+        } finally {
+            await new Promise<void>(resolve => srv.close(() => resolve()));
+            for (const [k, v] of Object.entries(saved)) {
+                if (v === undefined) delete process.env[k];
+                else process.env[k] = v;
+            }
+        }
     });
 
     it("leaves a copy that is the user's own", () => {

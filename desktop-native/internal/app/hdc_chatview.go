@@ -88,6 +88,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	a.hdcSwarmEffect(ps)
 
 	// Anything that may mean a transcript now exists, or moved on.
+	s.store.SetWorking(pane.AgentStatus == "working")
 	rph := ""
 	if restart != nil {
 		rph = string(restart.Phase)

@@ -95,6 +95,19 @@ final class AgentChatSendingTests: XCTestCase {
         XCTAssertEqual(model.phase, .ready)
     }
 
+    func testWorkingUnavailableRetriesPromptlyWithoutNudge() async {
+        let backend = NewChatBackend(code: "no_agent_session")
+        let model = AgentChatModel(paneID: "p1")
+        model.setWorking(true)
+        runs.append(Task { await model.run(backend) })
+        await wait { model.phase == .unavailable("no_agent_session") }
+        backend.written = "hello"
+        // No nudge comes; working pane should recover in ~2s instead of 15s.
+        await wait(4) { model.phase == .ready }
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.items.map(\.id), ["u1"])
+    }
+
     /// A new tab's first message, sent from the new-chat page, and the chat
     /// opened minutes later: the agent had written 40 rows under the
     /// message, and only the page's last 20 were matched, so the sent

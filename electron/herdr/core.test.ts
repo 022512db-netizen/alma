@@ -1975,6 +1975,66 @@ describe('HerdrCoreSource', () => {
             omp('newer', now - 60_000);
             expect(await session()).toBe('newer');
         });
+
+        it('trusts alma-live.ts pi-sessions/<pid>.json for multiple omp panes in one folder and labels omp:id:<id>', async () => {
+            const sessDir = path.join(dir, '.cache', 'alma', 'pi-sessions');
+            fs.mkdirSync(sessDir, { recursive: true });
+            const now = Date.now();
+            const s1 = '01a27e98-6d87-749b-9a58-9504e59cdd91';
+            const s2 = '01a27e98-c193-7620-8fc2-98d93b970aea';
+            fs.writeFileSync(path.join(sessDir, '53784.json'), JSON.stringify({ v: 1, pid: 53784, sessionId: s1, terminalId: 't19b', at: now }));
+            fs.writeFileSync(path.join(sessDir, '55323.json'), JSON.stringify({ v: 1, pid: 55323, sessionId: s2, terminalId: 't19c', at: now }));
+            const starts = (source as unknown as { piStarts: Map<number, number | null> }).piStarts;
+            starts.set(53784, now - 10_000);
+            starts.set(55323, now - 5_000);
+            core.terminals.set(
+                't19b',
+                term('t19b', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 53784, name: 'bun', argv: ['bun', '/u/.bun/bin/omp'], cwd: '/work/app' } })
+            );
+            core.terminals.set(
+                't19c',
+                term('t19c', { labels: { 'herdr.space': 'sp1' }, foreground: { pid: 55323, name: 'bun', argv: ['bun', '/u/.bun/bin/omp'], cwd: '/work/app' } })
+            );
+            const snap = await source.snapshot();
+            const byId = Object.fromEntries(
+                (snap.panes as { pane_id: string; agent_session?: { value?: string } }[]).map(p => [p.pane_id, p.agent_session?.value])
+            );
+            expect(byId).toEqual({ 'hc:t19b': s1, 'hc:t19c': s2 });
+            await expect.poll(() => core.terminals.get('t19c')?.labels).toMatchObject({
+                'alma.session': `omp:id:${s2}`,
+                'alma.session.by': 'pi-ext:55323',
+            });
+        });
+
+        it('resolves omp --resume <uuid> deterministically alongside sibling omp panes in the same folder', async () => {
+            const now = Date.now();
+            const resumed = '01a27da7-8bd8-7048-883c-89e0fe3bbeb0';
+            const sibling = '01a27da8-3613-75ac-a940-e5fbf4c1a2dc';
+            write(now - 7_200_000, resumed, now - 1_000);
+            write(now - 60_000, sibling, now - 2_000);
+            const starts = (source as unknown as { piStarts: Map<number, number | null> }).piStarts;
+            starts.set(86692, now - 300_000);
+            starts.set(35418, now - 60_000);
+            core.terminals.set(
+                't18w',
+                term('t18w', {
+                    labels: { 'herdr.space': 'sp1' },
+                    foreground: { pid: 86692, name: 'bun', argv: ['bun', '/u/.bun/bin/omp', '--auto-approve', '--resume', resumed], cwd: '/work/app' },
+                })
+            );
+            core.terminals.set(
+                't18x',
+                term('t18x', {
+                    labels: { 'herdr.space': 'sp1', 'alma.session': `omp:id:${sibling}` },
+                    foreground: { pid: 35418, name: 'bun', argv: ['bun', '/u/.bun/bin/omp', '--auto-approve'], cwd: '/work/app' },
+                })
+            );
+            const snap = await source.snapshot();
+            const byId = Object.fromEntries(
+                (snap.panes as { pane_id: string; agent_session?: { value?: string } }[]).map(p => [p.pane_id, p.agent_session?.value])
+            );
+            expect(byId).toEqual({ 'hc:t18w': resumed, 'hc:t18x': sibling });
+        });
     });
 
     describe('two pis in one folder (X: Anthony25794594)', () => {

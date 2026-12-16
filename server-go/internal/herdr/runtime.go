@@ -505,7 +505,11 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		PaneTurns:  r.Sources.Turns,
 		Redecorate: r.Hub.Redecorate,
 		Activity:   r.Activity,
-		After:      r.o.After,
+		IsWorking: func(id string) bool {
+			p := r.PaneSession(id)
+			return p != nil && p.Val("agent_status") == "working"
+		},
+		After: r.o.After,
 	})
 	r.Status = NewAgentStatus(AgentStatusOptions{
 		NameTurnForActivity: r.Turns.NameTurnForActivity,

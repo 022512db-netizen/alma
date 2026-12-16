@@ -85,6 +85,11 @@ var (
 	chatTickSilence = 30 * time.Second
 	// chatUntickSilence is how long follow waits before any tick arrives.
 	chatUntickSilence = 90 * time.Second
+	// chatUnavailableIdleWait is how long waitForNudge waits for a nudge on an
+	// idle/unsupported pane; chatUnavailableWorkingWait is used while the agent
+	// is actively working and its session/transcript can appear any moment.
+	chatUnavailableIdleWait    = 15 * time.Second
+	chatUnavailableWorkingWait = 2 * time.Second
 )
 
 // ChatStore follows one pane's conversation.
@@ -108,6 +113,7 @@ type ChatStore struct {
 	sessionID    string
 	generation   int
 	nudges       int
+	working      bool
 	cancel       context.CancelFunc
 	followCancel context.CancelFunc
 	runDone      chan struct{}
@@ -189,6 +195,29 @@ func (s *ChatStore) Nudge() {
 	s.mu.Lock()
 	s.nudges++
 	ch := s.nudgeCh
+	s.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// SetWorking updates whether the pane's agent is currently working so an
+// unavailable chat retries promptly while waiting for its session/transcript.
+func (s *ChatStore) SetWorking(working bool) {
+	s.mu.Lock()
+	if s.working == working {
+		s.mu.Unlock()
+		return
+	}
+	s.working = working
+	var ch chan struct{}
+	if working {
+		s.nudges++
+		ch = s.nudgeCh
+	}
 	s.mu.Unlock()
 	if ch != nil {
 		select {
@@ -297,9 +326,13 @@ func (s *ChatStore) waitForNudge(ctx context.Context) {
 	s.mu.Lock()
 	seen := s.nudges
 	ch := s.nudgeCh
+	wait := chatUnavailableIdleWait
+	if s.working && (s.state.Phase.Code == "no_agent_session" || s.state.Phase.Code == "transcript_not_found") {
+		wait = chatUnavailableWorkingWait
+	}
 	s.mu.Unlock()
 	changed := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.nudges != seen }
-	t := time.NewTimer(15 * time.Second)
+	t := time.NewTimer(wait)
 	defer t.Stop()
 	for !changed() && ctx.Err() == nil {
 		select {

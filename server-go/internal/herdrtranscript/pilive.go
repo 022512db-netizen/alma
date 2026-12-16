@@ -263,12 +263,30 @@ func PiExtensionsDir(home string) (string, bool) {
 	return filepath.Join(agent, "extensions"), true
 }
 
-// SyncPiLiveExtension is syncPiLiveExtension: writes the extension into pi's
-// extensions folder (on) or takes Alma's copy away; a copy without the marker
-// is the user's and stays. The file when it was written or removed.
-func SyncPiLiveExtension(on bool, home string) (string, bool) {
-	dir, ok := PiExtensionsDir(home)
-	if !ok {
+// OmpExtensionsDir is ompExtensionsDir: omp's extensions folder, when omp is installed.
+func OmpExtensionsDir(home string) (string, bool) {
+	agent := filepath.Join(homeOr(home), ".omp", "agent")
+	if _, err := os.Stat(agent); err != nil {
+		return "", false
+	}
+	return filepath.Join(agent, "extensions"), true
+}
+
+// PiLiveExtensionDirs is piLiveExtensionDirs: extensions folders for all
+// installed pi-family agents (pi and omp).
+func PiLiveExtensionDirs(home string) []string {
+	var out []string
+	if d, ok := PiExtensionsDir(home); ok {
+		out = append(out, d)
+	}
+	if d, ok := OmpExtensionsDir(home); ok {
+		out = append(out, d)
+	}
+	return out
+}
+
+func syncPiLiveExtensionIn(dir string, on bool) (string, bool) {
+	if dir == "" {
 		return "", false
 	}
 	file := filepath.Join(dir, PiLiveExtensionName)
@@ -300,6 +318,29 @@ func SyncPiLiveExtension(on bool, home string) (string, bool) {
 		return "", false // a folder we may not write: the chat shows replies once they are done
 	}
 	return file, true
+}
+
+// SyncPiLiveExtension is syncPiLiveExtension: writes the extension into pi's
+// extensions folder (on) or takes Alma's copy away; a copy without the marker
+// is the user's and stays. The file when it was written or removed.
+func SyncPiLiveExtension(on bool, home string) (string, bool) {
+	dir, ok := PiExtensionsDir(home)
+	if !ok {
+		return "", false
+	}
+	return syncPiLiveExtensionIn(dir, on)
+}
+
+// SyncPiLiveExtensions is syncPiLiveExtensions: writes the extension into
+// every installed pi-family extensions folder (pi and omp) or removes Alma's copies.
+func SyncPiLiveExtensions(on bool, home string) []string {
+	var out []string
+	for _, dir := range PiLiveExtensionDirs(home) {
+		if f, ok := syncPiLiveExtensionIn(dir, on); ok {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // nodeBasename is path.basename: trailing separators go first.

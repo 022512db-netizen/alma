@@ -252,4 +252,25 @@ class AgentChatClearRegressionTest {
             job.cancelAndJoin()
         }
     }
+
+    @Test fun workingUnavailableRetriesPromptlyWithoutNudge() = runBlocking {
+        val ready = java.util.concurrent.atomic.AtomicBoolean(false)
+        val backend = ScriptedBackend {
+            if (ready.get()) pageResp("s1", 0, 20, listOf("u1" to "hello"))
+            else errorResp("no_agent_session")
+        }
+        val model = AgentChatModel("p1")
+        model.setWorking(true)
+        val job = launch { model.run(backend) }
+        try {
+            waitUntil { model.phase == AgentChatModel.Phase.Unavailable("no_agent_session") }
+            ready.set(true)
+            // No nudge arrives; working pane should recover in ~2s instead of 15s.
+            waitUntil(4_000L) { model.phase == AgentChatModel.Phase.Ready }
+            assertEquals(AgentChatModel.Phase.Ready, model.phase)
+            assertEquals(listOf("u1"), model.items.map { it.id })
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
 }

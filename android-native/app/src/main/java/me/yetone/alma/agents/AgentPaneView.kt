@@ -957,6 +957,7 @@ private fun AgentChatView(
     // A new status ends the wait on an answer, and has the chat read promptly.
     var seenStatus by remember { mutableStateOf(pane.agentStatus) }
     LaunchedEffect(pane.agentStatus) {
+        model.setWorking(pane.agentStatus == AgentStatus.Working)
         if (pane.agentStatus != seenStatus) {
             seenStatus = pane.agentStatus
             answered = null

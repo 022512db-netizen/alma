@@ -365,6 +365,39 @@ func TestReadLatestTurnFallsBackToTranscriptReadHead(t *testing.T) {
 	}
 }
 
+func TestTurnNamerRetriesWhileWorking(t *testing.T) {
+	r := newTNRig(t, true, nil)
+	working := map[string]bool{"p1": true, "p2": false}
+	r.n.o.IsWorking = func(id string) bool { return working[id] }
+	r.n.NameNewPanes(tnSnap("p1:omp:s1:working", "p2:omp:s2:idle"))
+	// Both start with no transcript yet: first pass finds nothing.
+	if len(r.timers) != 2 {
+		t.Fatalf("initial timers %d, want 2", len(r.timers))
+	}
+	first := r.timers
+	r.timers = nil
+	for _, fn := range first {
+		fn()
+	}
+	// Only the working pane schedules a retry; the idle pane does not.
+	if len(r.timers) != 1 {
+		t.Fatalf("retry timers %d, want 1 (working pane only)", len(r.timers))
+	}
+	// Transcript lands before the retry fires.
+	r.pane("p1", "s1", tnUser("u1", "fix empty omp chat and tab title"))
+	r.runTimers()
+	if len(r.asked) != 1 {
+		t.Fatalf("asked %q", r.asked)
+	}
+	r.answers[0]("Fix empty OMP chat", nil)
+	if got := r.turns.Get("p1", "s1"); got != "Fix empty OMP chat" {
+		t.Fatalf("p1 title %q", got)
+	}
+	if r.redecorate != 1 {
+		t.Fatalf("redecorate %d, want 1", r.redecorate)
+	}
+}
+
 // TestTurnNamerMirrorsNode: the lines of index.ts this port follows are
 // still there.
 func TestTurnNamerMirrorsNode(t *testing.T) {

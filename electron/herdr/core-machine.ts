@@ -11,7 +11,7 @@ import {
     type RolloutFiles,
 } from './codex-session';
 import { AGY_COMMAND, presenceConversation } from './agy-session';
-import { isPiAgent, ompSessionDirName, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
+import { isPiAgent, ompSessionDirName, piArgvResumeId, piResumes, piSessionDirName, piSessionFileName } from './pi-session';
 import { parsePiPidSession, piExtLabel } from './pi-live';
 import { grokHistoryCopyDir, grokSameDir } from './grok-history';
 
@@ -549,12 +549,12 @@ export class RemoteMachine {
         const out: { paneId: string; value: string; by?: string }[] = [];
         const extByPane = new Map<string, string>();
         for (const p of mine) {
-            if (kindOf(p) !== 'pi' || !p.pid) continue;
+            if (!p.pid) continue;
             const localId = p.pane_id.includes('/') ? p.pane_id.slice(p.pane_id.indexOf('/') + 1) : p.pane_id;
             const ext = p.ext || this.piSession(p.pid, localId);
             if (!ext) continue;
             extByPane.set(p.pane_id, ext);
-            if (p.agent_session?.value !== ext) out.push({ paneId: p.pane_id, value: `pi:id:${ext}`, by: piExtLabel(p.pid) });
+            if (p.agent_session?.value !== ext) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${ext}`, by: piExtLabel(p.pid) });
         }
         const claimed = new Set(panes.map(p => extByPane.get(p.pane_id) ?? p.agent_session?.value).filter(Boolean));
         const ownerOfFor = (group: RemotePiPane[], at: number) => {
@@ -579,7 +579,8 @@ export class RemoteMachine {
         for (const p of mine) {
             if (extByPane.has(p.pane_id)) continue;
             const had = p.agent_session?.value || undefined;
-            if (!had || p.launched === had) continue;
+            const pinned = p.launched || piArgvResumeId(kindOf(p), p.argv);
+            if (!had || pinned === had) continue;
             const group = mine.filter(q => q.cwd === p.cwd && kindOf(q) === kindOf(p));
             if (group.length < 2) continue;
             const hadFile = filesIn(dirOf(p)).find(f => f.id === had);
@@ -630,12 +631,13 @@ export class RemoteMachine {
                 return ownerOf(f.at) !== p && f.at < watched && f.mtime < watched;
             };
             const free = files.filter(f => f.id === had || (!claimed.has(f.id) && !foreign(f)));
-            // Started here on a session, it is in that one, written since or
-            // not, until it begins a later one (`/new`).
-            if (p.launched && (!had || had === p.launched)) {
-                const from = files.find(f => f.id === p.launched)?.at ?? -Infinity;
+            // Started here (or with `--session` / `--resume <id>`) on a session,
+            // it is in that one, written since or not, until it begins a later one (`/new`).
+            const pinned = p.launched || piArgvResumeId(kindOf(p), p.argv);
+            if (pinned && (!had || had === pinned)) {
+                const from = files.find(f => f.id === pinned)?.at ?? -Infinity;
                 const later = free.filter(f => f.at > from && f.at >= since && (!others.length || ownsFile(f)));
-                const id = later.reduce<(typeof later)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null)?.id ?? p.launched;
+                const id = later.reduce<(typeof later)[number] | null>((a, f) => (!a || f.mtime > a.mtime ? f : a), null)?.id ?? pinned;
                 claimed.add(id);
                 if (id !== originalHad) out.push({ paneId: p.pane_id, value: `${kindOf(p)}:id:${id}` });
                 continue;

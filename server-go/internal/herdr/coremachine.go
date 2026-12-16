@@ -1127,7 +1127,7 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 	out := []PiFound{}
 	extByPane := newOrdMap[string, string]()
 	for _, p := range mine {
-		if kindOf(p) != "pi" || !truthyNum(p.Pid) {
+		if !truthyNum(p.Pid) {
 			continue
 		}
 		localID := p.PaneID
@@ -1143,7 +1143,7 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 		}
 		extByPane.Set(p.PaneID, ext)
 		if p.Session != ext {
-			out = append(out, PiFound{PaneID: p.PaneID, Value: "pi:id:" + ext, By: herdrtranscript.PiExtLabel(p.Pid)})
+			out = append(out, PiFound{PaneID: p.PaneID, Value: kindOf(p) + ":id:" + ext, By: herdrtranscript.PiExtLabel(p.Pid)})
 		}
 	}
 	claimed := map[string]bool{}
@@ -1185,7 +1185,11 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 			continue
 		}
 		had := p.Session
-		if had == "" || p.Launched == had {
+		pinned := p.Launched
+		if pinned == "" {
+			pinned = herdrtranscript.PiArgvResumeID(kindOf(p), p.Argv)
+		}
+		if had == "" || pinned == had {
 			continue
 		}
 		var group []*RemotePiPane
@@ -1296,11 +1300,15 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 				free = append(free, f)
 			}
 		}
-		// Started here on a session, it is in that one, written since or
-		// not, until it begins a later one (`/new`).
-		if p.Launched != "" && (had == "" || had == p.Launched) {
+		// Started here (or with `--session` / `--resume <id>`) on a session,
+		// it is in that one, written since or not, until it begins a later one (`/new`).
+		pinned := p.Launched
+		if pinned == "" {
+			pinned = herdrtranscript.PiArgvResumeID(kindOf(p), p.Argv)
+		}
+		if pinned != "" && (had == "" || had == pinned) {
 			from := math.Inf(-1)
-			if f := find(files, p.Launched); f != nil {
+			if f := find(files, pinned); f != nil {
 				from = f.at
 			}
 			var later []sfile
@@ -1309,7 +1317,7 @@ func (r *RemoteMachine) PiFind(panes []RemotePiPane, heldBy func(kind, id string
 					later = append(later, f)
 				}
 			}
-			id := p.Launched
+			id := pinned
 			if n := newest(later); n != nil {
 				id = n.id
 			}

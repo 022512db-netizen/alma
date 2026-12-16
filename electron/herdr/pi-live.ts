@@ -76,6 +76,14 @@ const PIPE_RE = /^[\\\\/]{2}[.?][\\\\/]pipe[\\\\/]/i;
 const ID_RE = /^[A-Za-z0-9._-]+$/;
 const PERM_SAFE_RE = /[^A-Za-z0-9._-]/g;
 const READONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
+const OMP_PATH_RE = /(?:^|[\\\\/])\\.omp[\\\\/]/i;
+const SELF_OMP = (() => {
+  try {
+    return typeof import.meta.url === "string" && OMP_PATH_RE.test(import.meta.url);
+  } catch {
+    return false;
+  }
+})();
 
 export default function (pi) {
   // A herdr pane: HERDR_ENV in herdr's command line, HC_TERMINAL_ID in
@@ -97,6 +105,13 @@ export default function (pi) {
   let boundId = "";
   let boundFile = "";
   let seq = 0;
+  const agentOf = (sessionFile) => (OMP_PATH_RE.test(sessionFile || "") || SELF_OMP ? "omp" : "pi");
+  const persistSession = (ctx) => {
+    try {
+      const p = ctx?.sessionManager?.ensureOnDisk?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {}
+  };
 
   const idOf = (ctx) => {
     try {
@@ -160,10 +175,10 @@ export default function (pi) {
       to.unref?.();
     } catch {}
   };
-  const labelTerminal = (id) => {
+  const labelTerminal = (id, agent) => {
     if (!id) return;
     sendTerminalLabels({
-      "alma.session": "pi:id:" + id,
+      "alma.session": (agent || "pi") + ":id:" + id,
       "alma.session.by": "pi-ext:" + process.pid,
     });
   };
@@ -283,7 +298,7 @@ export default function (pi) {
       );
       fs.renameSync(tmp, pidFile);
     } catch {}
-    if (force || idChanged) labelTerminal(id);
+    if (force || idChanged) labelTerminal(id, agentOf(sessionFile));
   };
   const clearSession = () => {
     const prev = boundId;
@@ -320,16 +335,27 @@ export default function (pi) {
   };
 
   pi.on("session_start", (_event, ctx) => {
-    // The pane's own pi only: print, JSON and RPC runs have no chat.
+    // The pane's own pi/omp only: print, JSON, RPC and subagent runs have no chat.
     tui = ctx?.mode === "tui";
     sessionBypass = false;
     clear();
     file = tui ? fileOf(ctx) : "";
-    if (tui) syncSession(ctx, true);
-    else clearSession();
+    if (tui) {
+      syncSession(ctx, true);
+      if (ctx?.isIdle?.() === false) persistSession(ctx);
+    } else clearSession();
+  });
+  pi.on("session_switch", (_event, ctx) => {
+    if (ctx?.mode !== undefined) tui = ctx.mode === "tui";
+    if (!tui) return;
+    sessionBypass = false;
+    clear();
+    file = fileOf(ctx);
+    syncSession(ctx, true);
   });
   pi.on("tool_call", async (event, ctx) => {
     if (!tui || !ctx?.hasUI || typeof ctx?.ui?.select !== "function") return undefined;
+    if (agentOf(sessionFileOf(ctx)) === "omp") return undefined;
     const name = typeof event?.toolName === "string" ? event.toolName : "";
     if (!name || READONLY_TOOLS.has(name)) return undefined;
     const mode = await effectivePermMode();
@@ -345,11 +371,14 @@ export default function (pi) {
     return { block: true, reason: "Denied by user" };
   });
   pi.on("agent_start", (_event, ctx) => {
-    if (tui) syncSession(ctx, false);
+    if (!tui) return;
+    syncSession(ctx, false);
+    persistSession(ctx);
   });
   pi.on("message_start", (event, ctx) => {
     if (!tui) return;
     syncSession(ctx, false);
+    persistSession(ctx);
     if (event?.message?.role !== "assistant") return;
     clear();
     file = fileOf(ctx);
@@ -513,14 +542,18 @@ export function piExtensionsDir(home = os.homedir()): string | null {
     return fs.existsSync(agent) ? path.join(agent, 'extensions') : null;
 }
 
-/**
- * Writes the extension into pi's extensions folder (with `on`) or takes
- * Alma's copy away; a copy without the marker is the user's and stays.
- * Returns the file when it was written or removed. pi loads it from its
- * next start (or `/reload`).
- */
-export function syncPiLiveExtension(on: boolean, home = os.homedir()): string | null {
-    const dir = piExtensionsDir(home);
+/** omp's extensions folder, when omp is installed here. */
+export function ompExtensionsDir(home = os.homedir()): string | null {
+    const agent = path.join(home, '.omp', 'agent');
+    return fs.existsSync(agent) ? path.join(agent, 'extensions') : null;
+}
+
+/** Extensions folders for all installed pi-family agents (pi and omp). */
+export function piLiveExtensionDirs(home = os.homedir()): string[] {
+    return [piExtensionsDir(home), ompExtensionsDir(home)].filter((d): d is string => !!d);
+}
+
+function syncPiLiveExtensionIn(dir: string | null, on: boolean): string | null {
     if (!dir) return null;
     const file = path.join(dir, PI_LIVE_EXTENSION_NAME);
     try {
@@ -538,6 +571,30 @@ export function syncPiLiveExtension(on: boolean, home = os.homedir()): string | 
     } catch {
         return null; // a folder we may not write: the chat shows replies once they are done
     }
+}
+
+/**
+ * Writes the extension into pi's extensions folder (with `on`) or takes
+ * Alma's copy away; a copy without the marker is the user's and stays.
+ * Returns the file when it was written or removed. pi loads it from its
+ * next start (or `/reload`).
+ */
+export function syncPiLiveExtension(on: boolean, home = os.homedir()): string | null {
+    return syncPiLiveExtensionIn(piExtensionsDir(home), on);
+}
+
+/**
+ * Writes the extension into every installed pi-family extensions folder
+ * (`~/.pi/agent/extensions` and `~/.omp/agent/extensions`) or takes Alma's
+ * copies away. Returns the files written or removed.
+ */
+export function syncPiLiveExtensions(on: boolean, home = os.homedir()): string[] {
+    const out: string[] = [];
+    for (const dir of piLiveExtensionDirs(home)) {
+        const f = syncPiLiveExtensionIn(dir, on);
+        if (f) out.push(f);
+    }
+    return out;
 }
 
 /** The id that ends a pi session file's name (`<time>_<id>.jsonl`). */

@@ -1683,6 +1683,7 @@ private struct AgentChatView: View {
         .task(id: answered) { await watchAnswered() }
         .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
         .task(id: pane.agentStatus) { await readStatusLine() }
+        .onChange(of: pane.agentStatus, initial: true) { model.setWorking(pane.agentStatus == .working) }
         .onChange(of: pane.agentStatus) { model.nudge() }
         .onChange(of: pane.sessionID) {
             model.syncSession(pane.sessionID)

@@ -466,7 +466,7 @@ func OmpActivatedIn(home, cwd string, since float64, claimed map[string]bool) (i
 	return id, at, ok
 }
 
-var piResumeFlags = map[string]bool{"-c": true, "--continue": true, "-r": true, "--resume": true, "--session": true, "--session-id": true, "--fork": true}
+var piResumeFlags = map[string]bool{"-c": true, "--continue": true, "-r": true, "--resume": true, "--restore": true, "--session": true, "--session-id": true, "--fork": true}
 
 // PiResumes is piResumes: pi was run to take up an earlier session.
 func PiResumes(argv []string) bool {
@@ -498,6 +498,38 @@ func PiArgvSession(argv []string) *PiSessionFile {
 		return PiSessionFileName(value[strings.LastIndexAny(value, `/\`)+1:])
 	}
 	return nil
+}
+
+var rePiUUID = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// PiArgvResumeID is piArgvResumeId: explicit session ID passed on a pi or omp
+// command line (`--session`, `--session-id`, and for omp `--resume`, `-r`,
+// `--restore` with a UUID or session file path); "" when absent.
+func PiArgvResumeID(kind string, argv []string) string {
+	for i, a := range argv {
+		flag, value, inline := strings.Cut(a, "=")
+		ok := flag == "--session" || flag == "--session-id" || (kind == "omp" && (flag == "--resume" || flag == "-r" || flag == "--restore"))
+		if !ok {
+			continue
+		}
+		if !inline {
+			if i+1 >= len(argv) {
+				continue
+			}
+			value = argv[i+1]
+		}
+		if value == "" || strings.HasPrefix(value, "-") {
+			continue
+		}
+		base := value[strings.LastIndexAny(value, `/\`)+1:]
+		if f := PiSessionFileName(base); f != nil {
+			return f.ID
+		}
+		if rePiUUID.MatchString(value) {
+			return value
+		}
+	}
+	return ""
 }
 
 // PiSessionReport is piSessionReport: herdr's pane.report_agent_session
@@ -965,7 +997,7 @@ var piValueFlags = map[string]bool{
 	"--session-dir": true, "--cwd": true, "-C": true, "--mode": true,
 	"-e": true, "--extension": true, "--skill": true, "--add-dir": true,
 	"--tools": true, "--system-prompt": true, "--append-system-prompt": true,
-	"--api-key": true, "--fork": true, "-r": true, "--resume": true,
+	"--api-key": true, "--fork": true, "-r": true, "--resume": true, "--restore": true,
 }
 
 const (

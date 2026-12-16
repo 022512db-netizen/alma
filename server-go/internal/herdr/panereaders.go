@@ -841,7 +841,7 @@ func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) stri
 	r.init()
 	now := r.now()
 	e := r.piTitleFiles[id]
-	if e == nil || e.session != value || (e.file == "" && now-e.at > 30_000) {
+	if e == nil || e.session != value || (e.file == "" && now-e.at > 2_000) {
 		e = &piTitleFileSeen{session: value, file: herdrtranscript.FindPiTranscript(kind, value, r.home()), at: now}
 		r.piTitleFiles[id] = e
 	}

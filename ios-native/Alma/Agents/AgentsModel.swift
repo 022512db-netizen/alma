@@ -2381,11 +2381,20 @@ final class AgentChatModel {
     }
 
     private var nudges = 0
+    private var working = false
     @ObservationIgnored private var activeSocket: (any BackendSocket)?
 
     /// Something about the pane changed (its session, its status, a message
     /// sent) that may mean a transcript now exists.
     func nudge() { nudges += 1 }
+
+    /// Tracks whether the pane's agent is actively working so an unavailable
+    /// chat retries promptly while its session/transcript is created.
+    func setWorking(_ value: Bool) {
+        guard working != value else { return }
+        working = value
+        if value { nudges += 1 }
+    }
 
     /// Immediately restarts the live stream when the snapshot reports a
     /// different non-empty session for this pane than the model holds.
@@ -2402,7 +2411,14 @@ final class AgentChatModel {
     /// Mac again; the snapshot already says when anything happens.
     private func waitForNudge() async {
         let seen = nudges
-        for _ in 0..<30 where nudges == seen && !Task.isCancelled {
+        let retrySoon: Bool
+        if working, case .unavailable(let code) = phase, code == "no_agent_session" || code == "transcript_not_found" {
+            retrySoon = true
+        } else {
+            retrySoon = false
+        }
+        let steps = retrySoon ? 4 : 30
+        for _ in 0..<steps where nudges == seen && !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(500))
         }
         // The transcript file lands a moment after the status turns.

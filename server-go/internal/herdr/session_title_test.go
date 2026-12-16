@@ -95,3 +95,40 @@ func TestPaneExtrasSessionTitleOmpAndAgy(t *testing.T) {
 		t.Fatalf("omp fallback extras = %v", gotFallback)
 	}
 }
+
+func TestPaneReadersSessionTitleMissRetry(t *testing.T) {
+	home := t.TempDir()
+	now := 1_700_000_000_000.0
+	readers := &PaneReaders{
+		Home:   home,
+		Getenv: func(string) string { return "" },
+		Now:    func() float64 { return now },
+	}
+	ompID := "01a27e98-c193-7620-8fc2-98d93b970aea"
+	pane := jsonx.NewObject()
+	pane.Set("pane_id", "p-omp-new")
+	pane.Set("agent", "omp")
+	sess := jsonx.NewObject()
+	sess.Set("agent", "pi")
+	sess.Set("kind", "id")
+	sess.Set("value", ompID)
+	pane.Set("agent_session", sess)
+
+	// Session known from alma-live.ts before .jsonl exists on disk.
+	if got := readers.SessionTitle("p-omp-new", pane, ompID); got != "" {
+		t.Fatalf("before jsonl: %q", got)
+	}
+	ompDir := filepath.Join(home, ".omp", "agent", "sessions", "--tmp-proj--")
+	if err := os.MkdirAll(ompDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ompFile := filepath.Join(ompDir, "2026-12-16T11-24-29-971Z_"+ompID+".jsonl")
+	if err := os.WriteFile(ompFile, []byte("{\"type\":\"title\",\"title\":\"⚡ FLASH: Add border flash\"}\n{\"type\":\"session\",\"id\":\""+ompID+"\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Picks up the newly written .jsonl after >2s (not waiting 30s).
+	now += 2_500
+	if got := readers.SessionTitle("p-omp-new", pane, ompID); got != "⚡ FLASH: Add border flash" {
+		t.Fatalf("after 2.5s: got %q", got)
+	}
+}

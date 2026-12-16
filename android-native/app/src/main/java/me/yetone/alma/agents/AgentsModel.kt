@@ -2273,10 +2273,19 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     }
 
     private var nudges = 0
+    @Volatile private var working = false
 
     /** Something about the pane changed (its session, its status, a message
      *  sent) that may mean a transcript now exists. */
     fun nudge() { nudges += 1 }
+
+    /** Tracks whether the pane's agent is actively working so an unavailable
+     *  chat retries promptly while its session/transcript is created. */
+    fun setWorking(value: Boolean) {
+        if (working == value) return
+        working = value
+        if (value) nudges += 1
+    }
 
     /** The stream [follow] reads, while it does. */
     private var stream: BackendSocket? = null
@@ -2303,7 +2312,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  computer again; the snapshot already says when anything happens. */
     private suspend fun waitForNudge() {
         val seen = nudges
-        for (i in 0 until 30) {
+        val code = (phase as? Phase.Unavailable)?.code
+        val steps = if (working && (code == "no_agent_session" || code == "transcript_not_found")) 4 else 30
+        for (i in 0 until steps) {
             if (nudges != seen || !coroutineContext.isActive) break
             delay(500)
         }

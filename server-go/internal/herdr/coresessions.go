@@ -252,16 +252,16 @@ func (s *CoreSessions) sessionOf(t *jsonx.Object, agent string) *jsonx.Object {
 			}
 		}
 	}
-	if agent == "pi" && machine != "" {
-		// The session the remote pi TUI extension wrote for its pid.
+	if herdrtranscript.IsPiAgent(agent) && machine != "" {
+		// The session the remote pi/omp TUI extension wrote for its pid.
 		if m := s.machine(machine); m != nil {
 			if id := m.PiSession(pid, address[len(machine)+1:]); id != "" {
 				return agentSession("pi", "id", id)
 			}
 		}
 	}
-	if agent == "pi" && machine == "" {
-		// The session alma-live.ts wrote for this foreground pi pid.
+	if herdrtranscript.IsPiAgent(agent) && machine == "" {
+		// The session alma-live.ts wrote for this foreground pi/omp pid.
 		p, _, _ := s.piPidOf(t, agent)
 		if ext := s.piPidSession(t, p); ext != nil {
 			return agentSession("pi", "id", ext.SessionID)
@@ -291,12 +291,10 @@ func (s *CoreSessions) piPidSession(t *jsonx.Object, pid float64) *herdrtranscri
 	return herdrtranscript.ReadPiPidSession(pid, herdrtranscript.PiPidSessionOpts{Home: s.d.Home, TerminalID: addressOf(t), StartedAt: startedAt})
 }
 
-var piLabelRe = regexp.MustCompile(`^pi:id:(` + jsDotPlus + `)$`)
-
-// piExtSession is piExtSession: the session alma-live.ts reported for a pi
+// piExtSession is piExtSession: the session alma-live.ts reported for a pi/omp
 // terminal's foreground pid; "" for none.
 func (s *CoreSessions) piExtSession(t *jsonx.Object, agent string, pid float64) string {
-	if agent != "pi" || pid == 0 {
+	if !herdrtranscript.IsPiAgent(agent) || pid == 0 {
 		return ""
 	}
 	address := addressOf(t)
@@ -311,8 +309,8 @@ func (s *CoreSessions) piExtSession(t *jsonx.Object, agent string, pid float64) 
 	}
 	if by, _ := labelOf(t, FoundByLabel); by == herdrtranscript.PiExtLabel(pid) {
 		label, _ := labelOf(t, SessionLabel)
-		if m := piLabelRe.FindStringSubmatch(label); m != nil {
-			return m[1]
+		if m := piOmpLabelRe.FindStringSubmatch(label); m != nil && m[1] == agent {
+			return m[2]
 		}
 	}
 	return ""
@@ -739,8 +737,11 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		if _, ok := authByPane[p.id]; ok {
 			continue
 		}
+		kind := p.kind()
 		if named := herdrtranscript.PiArgvSession(p.argv); named != nil {
 			authByPane[p.id] = named.ID
+		} else if id := herdrtranscript.PiArgvResumeID(kind, p.argv); id != "" {
+			authByPane[p.id] = id
 		} else if p.launched != "" {
 			authByPane[p.id] = p.launched
 		}
@@ -891,7 +892,7 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		if had == "" {
 			continue
 		}
-		if herdrtranscript.PiArgvSession(p.argv) != nil || p.launched == had {
+		if herdrtranscript.PiArgvSession(p.argv) != nil || herdrtranscript.PiArgvResumeID(kind, p.argv) == had || p.launched == had {
 			continue
 		}
 		promptOwner := false
@@ -997,6 +998,15 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 		// `pi` once it is up.
 		launched := p.launched
 		named := herdrtranscript.PiArgvSession(p.argv)
+		if named == nil {
+			if argvResume := herdrtranscript.PiArgvResumeID(kind, p.argv); argvResume != "" {
+				at, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, argvResume, kind)
+				if !ok {
+					at = math.Inf(1)
+				}
+				named = &herdrtranscript.PiSessionFile{ID: argvResume, At: at}
+			}
+		}
 		if named == nil && launched != "" {
 			at, ok := herdrtranscript.PiSessionBeganAt(home, p.cwd, launched, kind)
 			if !ok {
@@ -1250,10 +1260,10 @@ func (s *CoreSessions) FindSessions(terminals []*jsonx.Object) {
 	}
 }
 
-// extFound adds the label alma-live.ts's session for a pi pane makes, when
+// extFound adds the label alma-live.ts's session for a pi/omp pane makes, when
 // the pane doesn't have it yet.
 func (s *CoreSessions) extFound(found []foundLabel, p *sessPane) []foundLabel {
-	value := "pi:id:" + p.ext
+	value := p.kind() + ":id:" + p.ext
 	by := herdrtranscript.PiExtLabel(p.pid)
 	l, _ := labelOf(p.t, SessionLabel)
 	b, _ := labelOf(p.t, FoundByLabel)

@@ -196,19 +196,27 @@ func (c *ChatStream) fileStat() (int64, uint64, bool) {
 	return st.Size(), fileIno(st), true
 }
 
-// piLiveFollow is piLiveFollowFor: a pi session file on this computer
-// (pi's own folder, not a copy of another machine's) has its message
-// being written followed.
+// piLiveFollow is piLiveFollowFor: a pi or omp session file on this computer
+// (its own folder, not a copy of another machine's) has its message being
+// written followed.
 func (c *ChatStream) piLiveFollow() *herdrtranscript.PiLiveFollow {
 	if c.t.Format != herdrtranscript.Pi {
 		return nil
 	}
-	root := filepath.Join(c.r.o.Home, ".pi", "agent", "sessions") + string(filepath.Separator)
+	roots := []string{
+		filepath.Join(c.r.o.Home, ".pi", "agent", "sessions") + string(filepath.Separator),
+		filepath.Join(c.r.o.Home, ".omp", "agent", "sessions") + string(filepath.Separator),
+	}
 	id, ok := herdrtranscript.PiSessionIDOf(c.t.Path)
-	if !ok || id == "" || !strings.HasPrefix(c.t.Path, root) {
+	if !ok || id == "" {
 		return nil
 	}
-	return herdrtranscript.NewPiLiveFollow(c.t.Path, id, c.r.o.Home)
+	for _, root := range roots {
+		if strings.HasPrefix(c.t.Path, root) {
+			return herdrtranscript.NewPiLiveFollow(c.t.Path, id, c.r.o.Home)
+		}
+	}
+	return nil
 }
 
 func (c *ChatStream) finished(items []*herdrtranscript.Item) {

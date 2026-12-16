@@ -281,7 +281,7 @@ export function ompActivatedIn(home: string, cwd: string, since: number, claimed
  * `pi --session <file>`, `--session-id`, `--fork`. A pi run without them
  * begins a new one, which it writes no file for until the first message.
  */
-const PI_RESUME_FLAGS = new Set(['-c', '--continue', '-r', '--resume', '--session', '--session-id', '--fork']);
+const PI_RESUME_FLAGS = new Set(['-c', '--continue', '-r', '--resume', '--restore', '--session', '--session-id', '--fork']);
 export function piResumes(argv: readonly string[] | null | undefined): boolean {
     return !!argv?.some(a => PI_RESUME_FLAGS.has(a.split('=')[0]));
 }
@@ -301,6 +301,30 @@ export function piArgvSession(argv: readonly string[] | null | undefined): PiSes
         const value = inline ?? argv[i + 1];
         if (!value) return null;
         return piSessionFileName(value.split(/[/\\]/).pop() ?? '');
+    }
+    return null;
+}
+
+const PI_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Explicit session ID passed on a `pi` or `omp` command line (`--session`,
+ * `--session-id`, and for omp `--resume` / `-r` / `--restore` with a UUID or
+ * session file path). Null when no explicit session ID is present (e.g. bare
+ * `--resume` picker).
+ */
+export function piArgvResumeId(kind: PiAgent, argv: readonly string[] | null | undefined): string | null {
+    if (!argv) return null;
+    for (let i = 0; i < argv.length; i++) {
+        const [flag, inline] = argv[i].split(/=(.*)/s);
+        const ok = flag === '--session' || flag === '--session-id' || (kind === 'omp' && (flag === '--resume' || flag === '-r' || flag === '--restore'));
+        if (!ok) continue;
+        const value = inline ?? argv[i + 1];
+        if (!value || value.startsWith('-')) continue;
+        const base = value.split(/[/\\]/).pop() ?? '';
+        const f = piSessionFileName(base);
+        if (f) return f.id;
+        if (PI_UUID_RE.test(value)) return value;
     }
     return null;
 }
@@ -645,6 +669,7 @@ const PI_VALUE_FLAGS = new Set([
     '--fork',
     '-r',
     '--resume',
+    '--restore',
 ]);
 
 const PI_ASK_CHARS = 160;
