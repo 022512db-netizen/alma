@@ -9,6 +9,7 @@ package recorder
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"fmt"
 	"image"
@@ -42,6 +43,8 @@ type rotatorConfig struct {
 	turnContextRetention                       int64
 	vacuumPagesPerSlice, maxVacuumSlices       int
 	autoVacuumMigrateMinFreeBytes              int64
+	autoVacuumMigrateMinFreePct                int64
+	fullVacuumCooldown                         time.Duration
 }
 
 const (
@@ -49,6 +52,10 @@ const (
 	defaultOcrFtsPruneBatch      = 500
 	defaultMaxOcrFtsPrunePerPass = 5000
 	defaultTurnContextRetention  = 14 * day
+	defaultMaxVacuumSlices       = 32
+	defaultFullVacuumCooldown    = 24 * time.Hour
+	rotatorLastVacuumMetaKey     = "activity_rotator_last_vacuum_at"
+	rotatorBatchTxSize           = 200
 )
 
 // defaultRotatorConfig is DEFAULT_ROTATOR_CONFIG with maxTotalBytes.
@@ -69,8 +76,10 @@ func defaultRotatorConfig(maxTotal float64) rotatorConfig {
 		maxOcrFtsPrunePerPass:         defaultMaxOcrFtsPrunePerPass,
 		turnContextRetention:          defaultTurnContextRetention,
 		vacuumPagesPerSlice:           1024,
-		maxVacuumSlices:               256,
+		maxVacuumSlices:               defaultMaxVacuumSlices,
 		autoVacuumMigrateMinFreeBytes: 64 * 1024 * 1024,
+		autoVacuumMigrateMinFreePct:   10,
+		fullVacuumCooldown:            defaultFullVacuumCooldown,
 	}
 }
 
@@ -195,12 +204,14 @@ type rotator struct {
 	recompress recompressor
 	isIdle     func() bool
 
-	mu      sync.Mutex
-	first   *time.Timer
-	ticker  *time.Ticker
-	stopC   chan struct{}
-	running bool
-	avTried bool
+	mu               sync.Mutex
+	first            *time.Timer
+	ticker           *time.Ticker
+	stopC            chan struct{}
+	running          bool
+	avTried          bool
+	lastFullVacuumAt int64
+	fullVacuumRuns   int
 }
 
 func (r *rotator) start() {
@@ -209,7 +220,9 @@ func (r *rotator) start() {
 	if r.ticker != nil {
 		return
 	}
-	// The first pass's setTimeout is never cleared by stop().
+	if r.first != nil {
+		r.first.Stop()
+	}
 	r.first = time.AfterFunc(60*time.Second, func() {
 		if err := r.runOnce(); err != nil {
 			log.Printf("[ActivityRotator] first pass error: %v", err)
@@ -236,6 +249,10 @@ func (r *rotator) start() {
 func (r *rotator) stop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.first != nil {
+		r.first.Stop()
+		r.first = nil
+	}
 	if r.ticker != nil {
 		r.ticker.Stop()
 		close(r.stopC)
@@ -312,6 +329,7 @@ func (r *rotator) runOnce() error {
 		if err != nil {
 			return err
 		}
+		var demoteIDs []string
 		for _, s := range batch {
 			if t-s.timestamp <= float64(stage.threshold) {
 				continue
@@ -327,26 +345,28 @@ func (r *rotator) runOnce() error {
 					continue
 				}
 			}
-			if _, err := db.Exec(`UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?`, stage.next, s.id); err != nil {
-				return err
-			}
-			demoted++
+			demoteIDs = append(demoteIDs, s.id)
 		}
+		if err := batchUpdateSnapshotTier(db, stage.next, demoteIDs); err != nil {
+			return err
+		}
+		demoted += len(demoteIDs)
 	}
 	cold, err := r.listTier(db, "cold", 1000)
 	if err != nil {
 		return err
 	}
+	var coldDeleteIDs []string
 	for _, s := range cold {
 		if t-s.timestamp > float64(r.cfg.coldRetention) {
-			freed := deleteSnapshotFile(s.filePath)
-			if _, err := db.Exec(`DELETE FROM activity_snapshots WHERE id = ?`, s.id); err != nil {
-				return err
-			}
-			deleted++
-			bytesFreed += freed
+			bytesFreed += deleteSnapshotFile(s.filePath)
+			coldDeleteIDs = append(coldDeleteIDs, s.id)
 		}
 	}
+	if err := batchDeleteSnapshots(db, coldDeleteIDs); err != nil {
+		return err
+	}
+	deleted += len(coldDeleteIDs)
 	var total float64
 	fastHit := false
 	if os.Getenv("ALMA_NO_SNAPSHOT_SIZE_COUNTER") != "1" {
@@ -374,15 +394,13 @@ func (r *rotator) runOnce() error {
 			oldest = append(oldest, l...)
 		}
 		sort.SliceStable(oldest, func(i, j int) bool { return oldest[i].timestamp < oldest[j].timestamp })
+		var quotaDeleteIDs []string
 		for _, s := range oldest {
 			if running <= r.cfg.targetTotalBytes {
 				break
 			}
 			freed := deleteSnapshotFile(s.filePath)
-			if _, err := db.Exec(`DELETE FROM activity_snapshots WHERE id = ?`, s.id); err != nil {
-				return err
-			}
-			deleted++
+			quotaDeleteIDs = append(quotaDeleteIDs, s.id)
 			bytesFreed += freed
 			if s.sizeBytes != 0 {
 				running -= s.sizeBytes
@@ -390,6 +408,10 @@ func (r *rotator) runOnce() error {
 				running -= freed
 			}
 		}
+		if err := batchDeleteSnapshots(db, quotaDeleteIDs); err != nil {
+			return err
+		}
+		deleted += len(quotaDeleteIDs)
 	}
 	if demoted != 0 || deleted != 0 || recompressedN != 0 {
 		log.Printf("[ActivityRotator] demoted=%d recompressed=%d deleted=%d bytesFreed=%s", demoted, recompressedN, deleted, strconv.FormatFloat(bytesFreed, 'f', -1, 64))
@@ -402,10 +424,83 @@ func (r *rotator) runOnce() error {
 	return nil
 }
 
-func pragma(db *sql.DB, p string) int64 {
+func batchUpdateSnapshotTier(db *sql.DB, tier string, ids []string) error {
+	for i := 0; i < len(ids); i += rotatorBatchTxSize {
+		end := min(i+rotatorBatchTxSize, len(ids))
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		for _, id := range ids[i:end] {
+			if _, err := tx.Exec(`UPDATE activity_snapshots SET storage_tier = ? WHERE id = ?`, tier, id); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func batchDeleteSnapshots(db *sql.DB, ids []string) error {
+	for i := 0; i < len(ids); i += rotatorBatchTxSize {
+		end := min(i+rotatorBatchTxSize, len(ids))
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		for _, id := range ids[i:end] {
+			if _, err := tx.Exec(`DELETE FROM activity_snapshots WHERE id = ?`, id); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pragmaConn(ctx context.Context, conn *sql.Conn, p string) int64 {
 	var n sql.NullInt64
-	_ = db.QueryRow("PRAGMA " + p).Scan(&n)
+	_ = conn.QueryRowContext(ctx, "PRAGMA "+p).Scan(&n)
 	return n.Int64
+}
+
+func checkpointTruncateConn(ctx context.Context, conn *sql.Conn) error {
+	var busy, logN, ckpt int64
+	return conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &logN, &ckpt)
+}
+
+func pageStatsConn(ctx context.Context, conn *sql.Conn) (av, free, size, count int64) {
+	// Refresh this connection's cached header before reading PRAGMA auto_vacuum:
+	// another connection may have switched auto_vacuum since this conn was opened.
+	var one int64
+	_ = conn.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&one)
+	return pragmaConn(ctx, conn, "auto_vacuum"),
+		pragmaConn(ctx, conn, "freelist_count"),
+		pragmaConn(ctx, conn, "page_size"),
+		pragmaConn(ctx, conn, "page_count")
+}
+
+func readLastVacuumMeta(ctx context.Context, conn *sql.Conn) int64 {
+	var raw string
+	if err := conn.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = ?`, rotatorLastVacuumMetaKey).Scan(&raw); err != nil {
+		return 0
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+func writeLastVacuumMeta(ctx context.Context, conn *sql.Conn, at int64) {
+	_, _ = conn.ExecContext(ctx, `INSERT OR REPLACE INTO fts_metadata (key, value) VALUES (?, ?)`,
+		rotatorLastVacuumMetaKey, strconv.FormatInt(at, 10))
 }
 
 // maintainEvents is maintainEvents.
@@ -467,49 +562,94 @@ func (r *rotator) maintainEvents(db *sql.DB, at int64) error {
 	if err != nil {
 		return err
 	}
-	stats := func() (av, free, size, count int64) {
-		return pragma(db, "auto_vacuum"), pragma(db, "freelist_count"), pragma(db, "page_size"), pragma(db, "page_count")
+	totalPruned := pruned + ocrFramesPruned + ocrPruned + turnCtxPruned + traceStepsPruned + modelCapsPruned + auxUsagePruned + diffStatsPruned
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
 	}
-	av, free, size, count := stats()
+	defer conn.Close()
+
+	// Pin a single connection for auto_vacuum inspection and migration:
+	// PRAGMA auto_vacuum = INCREMENTAL only takes effect when VACUUM executes on
+	// the exact same connection, and reading sqlite_master first ensures the
+	// header reflects any prior migration done on another connection.
+	av, free, size, count := pageStatsConn(ctx, conn)
 	r.mu.Lock()
 	tried := r.avTried
+	lastVac := r.lastFullVacuumAt
 	r.mu.Unlock()
-	if av == 0 && !tried && r.isIdle() {
+	if av == 0 && !tried && totalPruned > 0 && r.isIdle() {
 		freeBytes := free * size
-		if freeBytes >= c.autoVacuumMigrateMinFreeBytes && hasRoomForVacuum(db, (count-free)*size) {
+		minPctOK := c.autoVacuumMigrateMinFreePct <= 0 || (count > 0 && free*100 >= count*c.autoVacuumMigrateMinFreePct)
+		cooldownMs := c.fullVacuumCooldown.Milliseconds()
+		if persisted := readLastVacuumMeta(ctx, conn); persisted > lastVac {
+			lastVac = persisted
+		}
+		cooldownOK := cooldownMs <= 0 || lastVac == 0 || at-lastVac >= cooldownMs
+		if freeBytes >= c.autoVacuumMigrateMinFreeBytes && minPctOK && cooldownOK && hasRoomForVacuum(db, (count-free)*size) {
 			r.mu.Lock()
 			r.avTried = true
+			r.lastFullVacuumAt = at
+			r.fullVacuumRuns++
 			r.mu.Unlock()
+			writeLastVacuumMeta(ctx, conn, at)
 			started := time.Now()
 			ok := true
-			for _, q := range []string{"PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA auto_vacuum = INCREMENTAL", "VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"} {
-				if _, err := db.Exec(q); err != nil {
-					log.Printf("[ActivityRotator] auto-vacuum switch failed: %v", err)
+			if err := checkpointTruncateConn(ctx, conn); err != nil {
+				log.Printf("[ActivityRotator] auto-vacuum pre-checkpoint failed: %v", err)
+				ok = false
+			}
+			if ok {
+				if _, err := conn.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+					log.Printf("[ActivityRotator] auto-vacuum pragma failed: %v", err)
 					ok = false
-					break
 				}
 			}
 			if ok {
-				pages += free
-				log.Printf("[ActivityRotator] switched the database to incremental auto-vacuum, %d bytes back, in %dms", freeBytes, time.Since(started).Milliseconds())
+				if _, err := conn.ExecContext(ctx, "VACUUM"); err != nil {
+					log.Printf("[ActivityRotator] auto-vacuum switch failed: %v", err)
+					ok = false
+				}
 			}
-			av, free, size, count = stats()
+			if ok {
+				if err := checkpointTruncateConn(ctx, conn); err != nil {
+					log.Printf("[ActivityRotator] auto-vacuum post-checkpoint failed: %v", err)
+					ok = false
+				}
+			}
+			av, free, size, count = pageStatsConn(ctx, conn)
+			if ok && av == 2 {
+				pages += freeBytes / max(1, size)
+				log.Printf("[ActivityRotator] switched the database to incremental auto-vacuum, %d bytes back, in %dms", freeBytes, time.Since(started).Milliseconds())
+			} else if ok {
+				log.Printf("[ActivityRotator] auto-vacuum switch did not stick (auto_vacuum=%d)", av)
+			}
 		}
 	}
-	if av == 2 {
-		for i := 0; i < c.maxVacuumSlices && free > 0; i++ {
-			if i > 0 && !r.isIdle() {
-				break
+	if av == 2 && free > 0 {
+		slicePages := max(1, c.vacuumPagesPerSlice)
+		// Avoid pointless WAL churn on idle ticks when nothing was pruned and
+		// fewer than one slice of free pages has accumulated.
+		if totalPruned > 0 || free >= int64(slicePages) {
+			maxSlices := c.maxVacuumSlices
+			if maxSlices <= 0 {
+				maxSlices = defaultMaxVacuumSlices
 			}
-			if _, err := db.Exec(fmt.Sprintf("PRAGMA incremental_vacuum(%d)", max(1, c.vacuumPagesPerSlice))); err != nil {
-				return err
+			for i := 0; i < maxSlices && free > 0; i++ {
+				if i > 0 && !r.isIdle() {
+					break
+				}
+				if _, err := conn.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", slicePages)); err != nil {
+					return err
+				}
+				nfree := pragmaConn(ctx, conn, "freelist_count")
+				pages += max(0, free-nfree)
+				if nfree >= free {
+					break
+				}
+				free = nfree
 			}
-			_, nfree, _, _ := stats()
-			pages += max(0, free-nfree)
-			if nfree >= free {
-				break
-			}
-			free = nfree
 		}
 	}
 	if pruned != 0 || ocrFramesPruned != 0 || ocrPruned != 0 || turnCtxPruned != 0 || traceStepsPruned != 0 || modelCapsPruned != 0 || auxUsagePruned != 0 || diffStatsPruned != 0 || pages != 0 {
@@ -783,14 +923,21 @@ func (r *rotator) recompressSnapshot(db *sql.DB, s snapRef, t recompressTarget, 
 	var cur sql.NullFloat64
 	if err := db.QueryRow(`SELECT session_id, size_bytes FROM activity_snapshots WHERE id = ?`, s.id).Scan(&sessionID, &cur); err == nil {
 		delta := float64(len(out.jpeg)) - cur.Float64
-		_, _ = db.Exec(`UPDATE activity_snapshots
+		if tx, txErr := db.Begin(); txErr == nil {
+			_, err1 := tx.Exec(`UPDATE activity_snapshots
                    SET size_bytes = ?,
                        width = COALESCE(?, width),
                        height = COALESCE(?, height),
                        file_path = COALESCE(?, file_path),
                        storage_tier = COALESCE(?, storage_tier)
                  WHERE id = ?`, len(out.jpeg), out.width, out.height, newPath, next, s.id)
-		_, _ = db.Exec(`UPDATE activity_sessions SET total_bytes = MAX(0, total_bytes + ?), updated_at = ? WHERE id = ?`, delta, r.st.ms(), sessionID)
+			_, err2 := tx.Exec(`UPDATE activity_sessions SET total_bytes = MAX(0, total_bytes + ?), updated_at = ? WHERE id = ?`, delta, r.st.ms(), sessionID)
+			if err1 == nil && err2 == nil {
+				_ = tx.Commit()
+			} else {
+				_ = tx.Rollback()
+			}
+		}
 	}
 	return math.Max(0, s.sizeBytes-float64(len(out.jpeg)))
 }

@@ -160,10 +160,42 @@ func bindable(v any) (any, error) {
 	return nil, errors.New("SQLite3 can only bind numbers, strings, bigints, buffers, and null")
 }
 
-// incrementSessionCounters is incrementSessionCounters; appName is
-// deltas.appName (a truthy non-string throws at its trim()).
-func (s *store) incrementSessionCounters(id string, events, snaps, bytes int64, appName any) error {
-	sess, err := s.getSession(id)
+type sqlQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func getSessionOn(q sqlQuerier, id string) (*session, error) {
+	var started sql.NullInt64
+	var dur sql.NullFloat64
+	var events, snaps sql.NullInt64
+	var apps sql.NullString
+	err := q.QueryRow(`SELECT started_at, duration_ms, event_count, snapshot_count, app_names FROM activity_sessions WHERE id = ?`, id).
+		Scan(&started, &dur, &events, &snaps, &apps)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := &session{id: id, startedAt: started.Int64, eventCount: events.Int64, snapshotCount: snaps.Int64}
+	if dur.Valid {
+		out.durationMs = dur.Float64
+	}
+	if apps.Valid && apps.String != "" {
+		if v, err := jsonx.Parse([]byte(apps.String)); err == nil {
+			if a, ok := v.([]any); ok {
+				out.appNames = a
+			}
+		}
+	}
+	return out, nil
+}
+
+// incrementSessionCountersOn updates session counters on an existing tx or db
+// so event/snapshot inserts and counter updates share a single WAL commit.
+func (s *store) incrementSessionCountersOn(q sqlQuerier, id string, events, snaps, bytes int64, appName any) error {
+	sess, err := getSessionOn(q, id)
 	if err != nil || sess == nil {
 		return err
 	}
@@ -195,11 +227,7 @@ func (s *store) incrementSessionCounters(id string, events, snaps, bytes int64, 
 			apps = append(apps, n)
 		}
 	}
-	db, err := s.handle()
-	if err != nil {
-		return err
-	}
-	_, err = db.Exec(`UPDATE activity_sessions
+	_, err = q.Exec(`UPDATE activity_sessions
                    SET event_count = event_count + ?,
                        snapshot_count = snapshot_count + ?,
                        total_bytes = total_bytes + ?,
@@ -241,11 +269,19 @@ func (s *store) insertEvent(sessionID string, ts float64, kind string, appName a
 		return err
 	}
 	id := "ev_" + randomUUID()
-	if _, err := db.Exec(`INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at)
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?)`, id, sessionID, ts, kind, app, string(jsonx.Marshal(data)), s.ms()); err != nil {
 		return err
 	}
-	return s.incrementSessionCounters(sessionID, 1, 0, 0, appName)
+	if err := s.incrementSessionCountersOn(tx, sessionID, 1, 0, 0, appName); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // snapshotRow is insertSnapshot's params.
@@ -291,7 +327,12 @@ func (s *store) insertSnapshot(p snapshotRow) (string, error) {
 	if p.diffPct != nil {
 		diff = *p.diffPct
 	}
-	if _, err := db.Exec(`INSERT INTO activity_snapshots (
+	tx, err := db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO activity_snapshots (
                     id, session_id, timestamp, file_path, width, height, size_bytes,
                     trigger, app_name, window_title, hash_hex, histogram, diff_pct,
                     storage_tier, created_at
@@ -299,7 +340,13 @@ func (s *store) insertSnapshot(p snapshotRow) (string, error) {
 		id, p.sessionID, p.timestamp, p.filePath, p.width, p.height, p.sizeBytes, p.trigger, app, title, hash, hist, diff, s.ms()); err != nil {
 		return "", err
 	}
-	return id, s.incrementSessionCounters(p.sessionID, 0, 1, p.sizeBytes, p.appName)
+	if err := s.incrementSessionCountersOn(tx, p.sessionID, 0, 1, p.sizeBytes, p.appName); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return id, nil
 }
 
 // insertOcrFrame is insertOcrFrame: char_count is the UTF-16 length.
@@ -314,15 +361,22 @@ func (s *store) insertOcrFrame(snapshotID, sessionID, text string) error {
 		tokens = int64(math.Ceil(float64(n) / 4))
 	}
 	id := "ocr_" + randomUUID()
-	_, err = db.Exec(`INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, char_count, token_count, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)`, id, snapshotID, sessionID, text, n, tokens, s.ms())
-	if err == nil && text != "" {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO activity_ocr_frames (id, snapshot_id, session_id, text, char_count, token_count, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`, id, snapshotID, sessionID, text, n, tokens, s.ms()); err != nil {
+		return err
+	}
+	if text != "" {
 		var ready string
-		if db.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
-			_, _ = db.Exec(`INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)`, id, text)
+		if tx.QueryRow(`SELECT value FROM fts_metadata WHERE key = 'ocr_fts_trigram'`).Scan(&ready) == nil && ready == "1" {
+			_, _ = tx.Exec(`INSERT INTO activity_ocr_fts (frame_id, text) VALUES (?, ?)`, id, text)
 		}
 	}
-	return err
+	return tx.Commit()
 }
 
 func utf16Len(s string) int64 {

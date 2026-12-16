@@ -2,8 +2,10 @@ package recorder
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,5 +177,174 @@ func TestMaintainEventsPrunesOrphanOcrFramesAndStaleTurnContexts(t *testing.T) {
 	_ = db.QueryRow(`SELECT COUNT(*) FROM turn_contexts`).Scan(&tcs)
 	if tcs != 1 {
 		t.Fatalf("expected 1 fresh turn_context remaining, got %d", tcs)
+	}
+}
+
+func openAutoVacuumNoneDB(t *testing.T) *sql.DB {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "none.db")
+	db, err := appstore.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for _, q := range []string{
+		`PRAGMA auto_vacuum = NONE`,
+		`VACUUM`,
+		`CREATE TABLE activity_events (id TEXT PRIMARY KEY, session_id TEXT, timestamp INTEGER, kind TEXT, app_name TEXT, data TEXT, created_at INTEGER)`,
+		`CREATE TABLE fts_metadata (key TEXT PRIMARY KEY, value TEXT)`,
+	} {
+		if _, err := conn.ExecContext(context.Background(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var av int64
+	if err := conn.QueryRowContext(context.Background(), `PRAGMA auto_vacuum`).Scan(&av); err != nil || av != 0 {
+		t.Fatalf("expected auto_vacuum=0, got %d (err=%v)", av, err)
+	}
+	return db
+}
+
+func seedEvents(t *testing.T, db *sql.DB, prefix string, n int, ts int64, padLen int) {
+	t.Helper()
+	pad := strings.Repeat("x", padLen)
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmt, err := tx.Prepare(`INSERT INTO activity_events (id, session_id, timestamp, kind, app_name, data, created_at) VALUES (?, 's1', ?, 'click', 'Code', ?, ?)`)
+	if err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	for i := 0; i < n; i++ {
+		if _, err := stmt.Exec(fmt.Sprintf("%s-%d", prefix, i), ts+int64(i), pad, ts); err != nil {
+			_ = stmt.Close()
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+	}
+	_ = stmt.Close()
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRotatorFullVacuumGatedAndSticksOnPooledDB(t *testing.T) {
+	db := openAutoVacuumNoneDB(t)
+	now := int64(100 * day)
+
+	// Create a DB with >256 KiB of already-freed pages (from a prior external delete)
+	// and NO prunable events. Full VACUUM must NOT run when 0 rows were pruned.
+	seedEvents(t, db, "ext", 400, now, 1024)
+	seedEvents(t, db, "keep", 50, now, 1024)
+	if _, err := db.Exec(`DELETE FROM activity_events WHERE id LIKE 'ext-%'`); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := defaultRotatorConfig(1e12)
+	cfg.autoVacuumMigrateMinFreeBytes = 64 * 1024
+	cfg.autoVacuumMigrateMinFreePct = 10
+	cfg.fullVacuumCooldown = 24 * time.Hour
+
+	rot := &rotator{cfg: cfg, isIdle: func() bool { return true }}
+	for i := 0; i < 3; i++ {
+		if err := rot.maintainEvents(db, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rot.fullVacuumRuns != 0 {
+		t.Fatalf("expected 0 full VACUUM runs when 0 rows pruned, got %d", rot.fullVacuumRuns)
+	}
+
+	// Add a large live body so pruning a tiny amount stays below the 10% free ratio.
+	seedEvents(t, db, "biglive", 1500, now, 1024)
+	seedEvents(t, db, "smallold", 100, now-30*day, 1024)
+	// First reclaim existing freelist by setting a huge minPct check; smallold alone is <10% of total.
+	rotPct := &rotator{cfg: cfg, isIdle: func() bool { return true }}
+	rotPct.cfg.autoVacuumMigrateMinFreePct = 90
+	if err := rotPct.maintainEvents(db, now); err != nil {
+		t.Fatal(err)
+	}
+	if rotPct.fullVacuumRuns != 0 {
+		t.Fatalf("expected 0 full VACUUM runs when freelist ratio below minPct, got %d", rotPct.fullVacuumRuns)
+	}
+
+	// Now seed enough expired rows that pruning frees >64 KiB and >10% of the DB.
+	// Hold another pooled connection open concurrently to verify pinned-conn migration
+	// switches auto_vacuum from 0 to 2 cleanly and sticks across subsequent ticks.
+	seedEvents(t, db, "old", 1200, now-30*day, 1024)
+	otherConn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer otherConn.Close()
+	var dummy int
+	_ = otherConn.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM activity_events`).Scan(&dummy)
+
+	if err := rot.maintainEvents(db, now); err != nil {
+		t.Fatal(err)
+	}
+	if rot.fullVacuumRuns != 1 {
+		t.Fatalf("expected exactly 1 full VACUUM migration run, got %d", rot.fullVacuumRuns)
+	}
+
+	// Verify auto_vacuum actually stuck as INCREMENTAL (2) on a fresh read.
+	av, _, _, _ := pageStatsConn(context.Background(), otherConn)
+	if av != 2 {
+		t.Fatalf("expected auto_vacuum=2 after pinned-conn migration, got %d", av)
+	}
+
+	// Subsequent passes (even after deleting more old rows) must NEVER run full VACUUM again.
+	seedEvents(t, db, "old2", 600, now-30*day, 1024)
+	for i := 0; i < 3; i++ {
+		if err := rot.maintainEvents(db, now+int64(i+1)*day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rot.fullVacuumRuns != 1 {
+		t.Fatalf("expected fullVacuumRuns to remain 1 after migration, got %d", rot.fullVacuumRuns)
+	}
+}
+
+func TestRotatorFullVacuumCooldownAcrossRestarts(t *testing.T) {
+	db := openAutoVacuumNoneDB(t)
+	now := int64(200 * day)
+
+	// Simulate a previous process having attempted a full VACUUM 1 hour ago.
+	lastAttempt := now - int64(time.Hour/time.Millisecond)
+	if _, err := db.Exec(`INSERT OR REPLACE INTO fts_metadata (key, value) VALUES (?, ?)`,
+		rotatorLastVacuumMetaKey, fmt.Sprintf("%d", lastAttempt)); err != nil {
+		t.Fatal(err)
+	}
+	seedEvents(t, db, "old", 800, now-30*day, 1024)
+
+	cfg := defaultRotatorConfig(1e12)
+	cfg.autoVacuumMigrateMinFreeBytes = 64 * 1024
+	cfg.autoVacuumMigrateMinFreePct = 10
+	cfg.fullVacuumCooldown = 24 * time.Hour
+
+	// Fresh rotator (as after server restart) must respect the persisted cooldown.
+	rot := &rotator{cfg: cfg, isIdle: func() bool { return true }}
+	if err := rot.maintainEvents(db, now); err != nil {
+		t.Fatal(err)
+	}
+	if rot.fullVacuumRuns != 0 {
+		t.Fatalf("expected 0 full VACUUM runs within 24h persisted cooldown, got %d", rot.fullVacuumRuns)
+	}
+
+	// Once cooldown elapses and rows are pruned, migration runs once.
+	later := now + 25*int64(time.Hour/time.Millisecond)
+	seedEvents(t, db, "old2", 400, later-30*day, 1024)
+	if err := rot.maintainEvents(db, later); err != nil {
+		t.Fatal(err)
+	}
+	if rot.fullVacuumRuns != 1 {
+		t.Fatalf("expected 1 full VACUUM run after cooldown elapsed, got %d", rot.fullVacuumRuns)
 	}
 }
