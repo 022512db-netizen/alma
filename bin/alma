@@ -8720,6 +8720,9 @@ Without --squad: the squad for this folder, or the only one.`;
                     } catch {
                         o = { error: { code: `http_${resp.status}`, message: text.slice(0, 300) || resp.statusText } };
                     }
+                    if (typeof o?.error === 'string') {
+                        o = { error: { code: `http_${resp.status}`, message: o.error } };
+                    }
                     if (!resp.ok && !o?.error) o = { error: { code: `http_${resp.status}`, message: resp.statusText } };
                 } catch (err) {
                     console.error(describeConnectError(err));

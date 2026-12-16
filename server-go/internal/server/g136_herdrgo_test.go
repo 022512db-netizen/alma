@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 // g136Old is the old herdr for the runtime: one socket, one snapshot, and
@@ -258,5 +259,55 @@ func TestG136HerdrGoNodeSource(t *testing.T) {
 	}
 	if !strings.Contains(string(src), "if (process.env.ALMA_GO_HERDR === '1') {\n        goHerdrOptions = options;\n        return;\n    }") {
 		t.Fatal("registerHerdrRoutes builds its service with herdr on Go")
+	}
+}
+
+type g136RepairSetup struct {
+	repaired chan struct{}
+}
+
+func (g *g136RepairSetup) State() herdr.SetupState { return herdr.SetupState{Phase: "ready"} }
+func (g *g136RepairSetup) Binary() string          { return "/usr/local/bin/herdr-core" }
+func (g *g136RepairSetup) Install() bool           { return true }
+func (g *g136RepairSetup) Start() bool             { return true }
+func (g *g136RepairSetup) RepairLostSession() bool {
+	select {
+	case g.repaired <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func TestG136HerdrGoRepairsLostSessionWhenCoreOnline(t *testing.T) {
+	home, data := t.TempDir(), t.TempDir()
+	db := routetest.DB(t, `CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);`)
+	_, _ = db.Exec(`INSERT INTO app_settings (id, settings_data) VALUES ('default', '{}')`)
+	snap, _ := jsonx.Parse([]byte(`{"panes":[]}`))
+	core := &g136Old{snap: snap.(*jsonx.Object)}
+	setup := &g136RepairSetup{repaired: make(chan struct{}, 1)}
+	t.Setenv(herdrGoKey, "1")
+	s := &Server{db: db}
+	s.herdrSvc = &herdr.Service{DataDir: data}
+	rt := s.herdrGoRuntime(herdr.RuntimeOptions{
+		DataDir:         filepath.Join(data, "herdr"),
+		Old:             &g136Old{snap: snap.(*jsonx.Object)},
+		Core:            core,
+		Setup:           setup,
+		Hub:             herdr.HerdrHubOptions{Present: func(p string) bool { return p == "/x/herdr.sock" }},
+		Getenv:          func(string) string { return "" },
+		Home:            home,
+		Lsof:            func(...string) string { return "" },
+		ClaudeProcesses: func(context.Context) []string { return nil },
+		ClaudeDirs:      func() []string { return nil },
+		CodexHomes:      func() []string { return nil },
+		Finders:         func(o herdr.SessionNamersOptions) herdr.SessionNamersOptions { return o },
+	})
+	s.herdrRT = rt
+	s.herdrGoStart(context.Background())
+	t.Cleanup(rt.Stop)
+	select {
+	case <-setup.repaired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected RepairLostSession to be called when Core is online at boot")
 	}
 }

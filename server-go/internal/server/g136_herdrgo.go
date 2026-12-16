@@ -138,8 +138,15 @@ func (s *Server) herdrGoStart(ctx context.Context) {
 		return
 	}
 	go func() {
-		if !rt.Hub.Check() && rt.Setup.Binary() != "" {
+		online := rt.Hub.Check()
+		if !online && rt.Setup.Binary() != "" {
 			rt.EnsureOnline()
+		} else if _, core := rt.Hub.Backends(); online && core {
+			// A core left from before a macOS logout/login keeps a dead launchd
+			// bootstrap port (`uid 501`); mirror electron/herdr/index.ts repairLostSession.
+			if r, ok := rt.Setup.(interface{ RepairLostSession() bool }); ok {
+				r.RepairLostSession()
+			}
 		}
 	}()
 }
