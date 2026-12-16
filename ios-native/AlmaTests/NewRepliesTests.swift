@@ -113,6 +113,57 @@ final class NewRepliesTests: XCTestCase {
         XCTAssertNil(app.unseenReplies["c"], "a notification still there doesn't bring a read chat back")
     }
 
+    /// Regression test (Discord: watsonldac): a thread read on the Mac while
+    /// iOS was closed still has its old reply notification in Notification Center
+    /// and no local `threads.readAt` entry. On launch (`bootstrapNow`),
+    /// `loadUnseenReplies()` followed by `takeDeliveredReplies()` must respect
+    /// server `metadata.readAt` and NOT resurrect the read thread as unread.
+    func testDeliveredNotificationReadOnAnotherDeviceDoesNotResurrectOnLaunch() {
+        let now = Date.now
+        UserDefaults.standard.set(now.addingTimeInterval(-3600), forKey: notesSinceKey)
+        let deliveredAt = now.addingTimeInterval(-600)
+        let readOnMacAt = now.addingTimeInterval(-300)
+        let unreadDeliveredAt = now.addingTimeInterval(-200)
+
+        let app = AppModel()
+        apps.append(app)
+        let readThread = thread("read-on-mac", metadata: [
+            "readAt": .number(readOnMacAt.timeIntervalSince1970 * 1000),
+        ])
+        let stillUnread = thread("still-unread")
+        app.devSeedThreads([readThread, stillUnread], workspaces: [])
+
+        // Simulate bootstrapNow: loadUnseenReplies() followed by takeDeliveredReplies().
+        app.loadUnseenReplies()
+        app.noteDeliveredReplies([
+            DeliveredReply(threadId: "read-on-mac", at: deliveredAt),
+            DeliveredReply(threadId: "still-unread", at: unreadDeliveredAt),
+            DeliveredReply(threadId: "deleted-on-mac", at: unreadDeliveredAt),
+        ])
+
+        XCTAssertNil(app.unseenReplies["read-on-mac"], "thread already read on Mac must not reappear as unread")
+        XCTAssertNil(app.unseenReplies["deleted-on-mac"], "deleted thread notification must not reappear as unread")
+        XCTAssertEqual(app.unseenReplies["still-unread"], unreadDeliveredAt)
+
+        // Subsequent launch before fresh threads arrive still remembers the synced readAt.
+        let relaunched = AppModel()
+        apps.append(relaunched)
+        relaunched.noteDeliveredReplies([DeliveredReply(threadId: "read-on-mac", at: deliveredAt)])
+        XCTAssertNil(relaunched.unseenReplies["read-on-mac"], "synced readAt prevents resurrection before bootstrap completes")
+    }
+
+    /// Same-second read + notification delivery must not resurrect due to
+    /// whole-second truncation in ThreadLater.encode.
+    func testSameSecondReadDoesNotResurrectDeliveredNotification() {
+        let now = Date.now
+        UserDefaults.standard.set(now.addingTimeInterval(-3600), forKey: notesSinceKey)
+        let app = makeApp(["a"])
+        let delivered = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970) + 0.5)
+        app.markReplySeen("a")
+        app.noteDeliveredReplies([DeliveredReply(threadId: "a", at: delivered)])
+        XCTAssertNil(app.unseenReplies["a"])
+    }
+
     func testAReplyOnScreenIsNotNew() {
         let app = makeApp(["a"])
         let model = app.threadModel(for: "a")

@@ -696,7 +696,6 @@ final class AppModel {
         AppPresence.becameActive()
         foregroundTick &+= 1
         resumeGeneration &+= 1
-        takeDeliveredReplies()
         Log.app.info("resume (backend \(self.backend == nil ? "absent" : "present"))")
         if backend == nil { connect(); return }
         resumedAt = .now
@@ -836,6 +835,7 @@ final class AppModel {
                 status = .offline(error.localizedDescription)
                 return
             }
+            takeDeliveredReplies()
             let genBefore = syncConnectedGen
             let socketUp: Bool
             if let socket { socketUp = await socket.isConnected } else { socketUp = false }
@@ -1805,6 +1805,11 @@ final class AppModel {
         if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
         threads.sort { $0.updatedAt > $1.updatedAt }
         if t.leadParentId != nil { pruneSuppressedLeadChildUnseen() }
+        if let at = unseenReplies[t.id], let read = t.readAt, read >= at {
+            unseenReplies[t.id] = nil
+            UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
+            PushCenter.removeReplyNotifications(threadId: t.id)
+        }
     }
 
     /// Advance a thread's updatedAt monotonically on live conversation activity
@@ -2351,8 +2356,23 @@ extension AppModel {
         let stored = ThreadLater.decode(UserDefaults.standard.string(forKey: unseenKey) ?? "")
         unseenReplies = stored.filter { (known.isEmpty || known.contains($0.key)) && !shouldSuppressLeadChildUnread($0.key) }
         // Read on another device after the reply ended (metadata.readAt).
+        var readDates: [String: Date]?
+        var readChanged = false
         for t in threads {
-            if let at = unseenReplies[t.id], let read = t.readAt, read >= at { unseenReplies[t.id] = nil }
+            if let at = unseenReplies[t.id], let read = t.readAt, read >= at {
+                unseenReplies[t.id] = nil
+                PushCenter.removeReplyNotifications(threadId: t.id)
+                var local = readDates ?? ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
+                let ceiled = Self.ceilToSecond(read)
+                if ceiled > (local[t.id] ?? .distantPast) {
+                    local[t.id] = ceiled
+                    readChanged = true
+                }
+                readDates = local
+            }
+        }
+        if readChanged, let readDates {
+            UserDefaults.standard.set(ThreadLater.encode(readDates), forKey: readKey)
         }
         // A chat deleted or archived since its reply ended is gone for good:
         // dropped from the store too, not only hidden until the next launch.
@@ -2400,9 +2420,13 @@ extension AppModel {
         UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
     }
 
+    private static func ceilToSecond(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: ceil(date.timeIntervalSince1970))
+    }
+
     func markReplySeen(_ id: String) {
         var read = ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
-        read[id] = .now
+        read[id] = Self.ceilToSecond(.now)
         let known = Set(threads.map(\.id))
         if !known.isEmpty { read = read.filter { known.contains($0.key) } }
         UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
@@ -2427,7 +2451,7 @@ extension AppModel {
     /// thread_read: the chat was read on another device.
     func noteReadElsewhere(_ id: String) {
         var read = ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
-        read[id] = .now
+        read[id] = Self.ceilToSecond(.now)
         UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
         PushCenter.removeReplyNotifications(threadId: id)
         if unseenReplies.isEmpty { loadUnseenReplies() }
@@ -2462,9 +2486,31 @@ extension AppModel {
             defaults.set(Date.now, forKey: notesSinceKey)
             return
         }
-        let read = ThreadLater.decode(defaults.string(forKey: readKey) ?? "")
-        for r in found where r.at > since && r.at > (read[r.threadId] ?? .distantPast) {
+        guard !found.isEmpty else { return }
+        var read = ThreadLater.decode(defaults.string(forKey: readKey) ?? "")
+        var readChanged = false
+        let byId = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for r in found where r.at > since {
+            let thread = byId[r.threadId]
+            if threadsLoaded && thread == nil {
+                PushCenter.removeReplyNotifications(threadId: r.threadId)
+                continue
+            }
+            let localRead = read[r.threadId] ?? .distantPast
+            let serverRead = thread?.readAt ?? .distantPast
+            if r.at <= max(localRead, serverRead) {
+                PushCenter.removeReplyNotifications(threadId: r.threadId)
+                let ceiled = Self.ceilToSecond(serverRead)
+                if serverRead > localRead && ceiled > localRead {
+                    read[r.threadId] = ceiled
+                    readChanged = true
+                }
+                continue
+            }
             noteReplyEnded(r.threadId, at: r.at)
+        }
+        if readChanged {
+            UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
         }
     }
 }

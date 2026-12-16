@@ -652,7 +652,9 @@ struct ChatView: View {
             )
             .ignoresSafeArea(.all)
             // Measure SwiftUI's combined safe area (topBand, bottomBand, navBar, keyboard, Duo rail)
-            // without blocking touches.
+            // without blocking touches. Must NOT apply `.ignoresSafeArea(.all)`: doing so consumes
+            // the safe area insets before `.onGeometryChange` reads them, reporting zero insets and
+            // letting the bottom composer overlap the last message.
             Color.clear
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -661,7 +663,6 @@ struct ChatView: View {
                     let nextSide = SideInsets(leading: insets.leading, trailing: insets.trailing)
                     if sideInsets != nextSide { sideInsets = nextSide }
                 }
-                .ignoresSafeArea(.all)
         }
         .background(Theme.Personal.page.ignoresSafeArea())
         .overlay {

@@ -122,6 +122,45 @@ final class ChatSendKeepsHistoryTests: XCTestCase {
         }
     }
 
+    /// Regression test (Discord: Ian, Been, QC): the chat collection view's
+    /// bottom adjustedContentInset must include the bottom composer band so
+    /// scrolling to the bottom keeps the last message above the composer
+    /// instead of hiding it behind the composer pill.
+    func testLastMessageClearsBottomComposerWhenScrolledToBottom() async throws {
+        let app = AppModel()
+        let model = try await loadedModel(app, tallEvery: nil, run: 4)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            ChatView(model: model)
+        }.environment(app))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(900))
+
+        let cv = try XCTUnwrap(Self.findCollectionView(in: window))
+        // Bottom inset must account for both the home indicator and the composer band (> 90pt on iPhone).
+        XCTAssertGreaterThan(
+            cv.adjustedContentInset.bottom, 80,
+            "adjustedContentInset.bottom=\(cv.adjustedContentInset.bottom) must include composer bottomBand height"
+        )
+        let lastSection = cv.numberOfSections - 1
+        let lastItem = cv.numberOfItems(inSection: lastSection) - 1
+        let lastIP = IndexPath(item: lastItem, section: lastSection)
+        let attrs = try XCTUnwrap(cv.layoutAttributesForItem(at: lastIP))
+        let maxOffsetY = max(-cv.adjustedContentInset.top, cv.contentSize.height + cv.adjustedContentInset.bottom - cv.bounds.height)
+        cv.setContentOffset(CGPoint(x: 0, y: maxOffsetY), animated: false)
+        cv.layoutIfNeeded()
+        // At max scroll offset, the last item's bottom edge in window coordinates must sit
+        // above the bottom composer band (window.bounds.maxY - cv.adjustedContentInset.bottom).
+        let lastBottomInWindow = cv.convert(CGPoint(x: 0, y: attrs.frame.maxY), to: window).y
+        let composerTopInWindow = window.bounds.maxY - cv.adjustedContentInset.bottom
+        XCTAssertLessThanOrEqual(
+            lastBottomInWindow, composerTopInWindow + 1,
+            "last message bottom (\(lastBottomInWindow)) overlaps composer top (\(composerTopInWindow)); bottomInset=\(cv.adjustedContentInset.bottom)"
+        )
+    }
+
     private func showsRowsAfterSend(tallEvery: Int?, run: Int) async throws {
         let app = AppModel()
         let model = try await loadedModel(app, tallEvery: tallEvery, run: run)
