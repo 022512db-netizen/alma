@@ -73,4 +73,35 @@ final class KeepWorkspaceTests: XCTestCase {
         XCTAssertEqual(edited.workspaceFolder(for: sp1Edited), "/Users/me/project-v2")
         XCTAssertEqual(AgentsModel.keepWorkspaceParams(edited, edited.tabs[0])?["cwd"]?.string, "/Users/me/project-v2")
     }
+
+    func testFoldSpacesKeepsDistinctFoldersSeparate() {
+        let json = JSONValue.parse(#"""
+        {
+            "workspaces": [
+                {"workspace_id": "hc:a", "label": "api", "folder": "/Users/me/work/api", "tab_count": 2},
+                {"workspace_id": "hc:b", "label": "api", "folder": "/Users/me/personal/api", "tab_count": 1},
+                {"workspace_id": "hc:c", "label": "api", "folder": "/Users/me/work/api/", "tab_count": 3},
+                {"workspace_id": "w-old", "label": "alma", "tab_count": 1},
+                {"workspace_id": "hc:d", "label": "alma", "folder": "/Users/me/alma", "tab_count": 2}
+            ],
+            "tabs": [
+                {"tab_id": "hc:t1", "workspace_id": "hc:a", "number": 1},
+                {"tab_id": "hc:t2", "workspace_id": "hc:b", "number": 1},
+                {"tab_id": "hc:t3", "workspace_id": "hc:c", "number": 1}
+            ],
+            "panes": [
+                {"pane_id": "hc:p1", "tab_id": "hc:t1", "workspace_id": "hc:a", "cwd": "/Users/me/work/api"},
+                {"pane_id": "hc:p2", "tab_id": "hc:t2", "workspace_id": "hc:b", "cwd": "/Users/me/personal/api"},
+                {"pane_id": "hc:p3", "tab_id": "hc:t3", "workspace_id": "hc:c", "cwd": "/Users/me/work/api"}
+            ]
+        }
+        """#)!
+        let snap = HerdrSnapshot(json)
+        XCTAssertEqual(snap.workspaces.map(\.id), ["hc:c", "hc:b", "hc:d"])
+        XCTAssertEqual(snap.workspaces[0].also, ["hc:a"])
+        XCTAssertEqual(snap.workspaces[1].also, [])
+        XCTAssertEqual(snap.workspaces[2].also, ["w-old"])
+        XCTAssertEqual(snap.tabs(in: snap.workspaces[1]).map(\.id), ["hc:t2"])
+        XCTAssertEqual(snap.tabs(in: snap.workspaces[0]).map(\.id), ["hc:t1", "hc:t3"])
+    }
 }

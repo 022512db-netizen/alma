@@ -91,4 +91,38 @@ class KeepWorkspaceTest {
         )
         assertEquals(listOf("/Users/me/project-v2"), folders(edited))
     }
+
+    @Test fun foldSpacesKeepsDistinctFoldersSeparate() {
+        val snap = HerdrSnapshot.from(
+            JsonValue.parse(
+                """
+                {
+                    "workspaces": [
+                        {"workspace_id": "hc:a", "label": "api", "folder": "/Users/me/work/api", "tab_count": 2},
+                        {"workspace_id": "hc:b", "label": "api", "folder": "/Users/me/personal/api", "tab_count": 1},
+                        {"workspace_id": "hc:c", "label": "api", "folder": "/Users/me/work/api/", "tab_count": 3},
+                        {"workspace_id": "w-old", "label": "alma", "tab_count": 1},
+                        {"workspace_id": "hc:d", "label": "alma", "folder": "/Users/me/alma", "tab_count": 2}
+                    ],
+                    "tabs": [
+                        {"tab_id": "hc:t1", "workspace_id": "hc:a", "number": 1},
+                        {"tab_id": "hc:t2", "workspace_id": "hc:b", "number": 1},
+                        {"tab_id": "hc:t3", "workspace_id": "hc:c", "number": 1}
+                    ],
+                    "panes": [
+                        {"pane_id": "hc:p1", "tab_id": "hc:t1", "workspace_id": "hc:a", "cwd": "/Users/me/work/api"},
+                        {"pane_id": "hc:p2", "tab_id": "hc:t2", "workspace_id": "hc:b", "cwd": "/Users/me/personal/api"},
+                        {"pane_id": "hc:p3", "tab_id": "hc:t3", "workspace_id": "hc:c", "cwd": "/Users/me/work/api"}
+                    ]
+                }
+                """.trimIndent()
+            )!!
+        )
+        assertEquals(listOf("hc:c", "hc:b", "hc:d"), snap.workspaces.map { it.id })
+        assertEquals(listOf("hc:a"), snap.workspaces[0].also)
+        assertEquals(emptyList<String>(), snap.workspaces[1].also)
+        assertEquals(listOf("w-old"), snap.workspaces[2].also)
+        assertEquals(listOf("hc:t2"), snap.tabs(snap.workspaces[1]).map { it.id })
+        assertEquals(listOf("hc:t1", "hc:t3"), snap.tabs(snap.workspaces[0]).map { it.id })
+    }
 }

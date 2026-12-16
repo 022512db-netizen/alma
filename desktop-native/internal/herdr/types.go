@@ -549,15 +549,54 @@ func ShortCwd(cwd string) string {
 	return cwd
 }
 
+func normFoldFolder(folder string) string {
+	s := strings.ReplaceAll(strings.TrimSpace(folder), `\`, "/")
+	if s == "" || s == "/" {
+		return s
+	}
+	if len(s) >= 2 && s[1] == ':' {
+		drive := strings.ToLower(s[:1])
+		rest := strings.TrimRight(s[2:], "/")
+		if rest == "" {
+			return drive + ":/"
+		}
+		return drive + ":" + rest
+	}
+	return strings.TrimRight(s, "/")
+}
+
 // foldSpaces makes the old herdr's workspace and Herdr Core's of the same
 // name one, while its chats move from one to the other: the user sees one
 // project, not two. A name Herdr Core holds more than once (an early move
-// made a new workspace each time) folds too. The one standing for them is
-// Herdr Core's with the most tabs, in the place of the first of them.
+// made a new workspace each time) folds too, unless they point to distinct
+// folders (e.g. /work/api vs /personal/api, Discord: rocdeng). The one
+// standing for them is Herdr Core's with the most tabs, in the place of the
+// first of them.
 func foldSpaces(in []Workspace) []Workspace {
 	// Only on one machine: another machine's project of the same name is
-	// another project.
-	key := func(w Workspace) string { return w.Machine + "\x00" + w.Label }
+	// another project. When workspaces with the same (machine, label) report
+	// multiple distinct non-empty folders, fold by folder too so unrelated
+	// projects never mix sessions.
+	baseKey := func(w Workspace) string { return w.Machine + "\x00" + w.Label }
+	folders := map[string]map[string]bool{}
+	for _, w := range in {
+		f := normFoldFolder(w.Folder)
+		if f == "" {
+			continue
+		}
+		b := baseKey(w)
+		if folders[b] == nil {
+			folders[b] = map[string]bool{}
+		}
+		folders[b][f] = true
+	}
+	key := func(w Workspace) string {
+		b := baseKey(w)
+		if len(folders[b]) > 1 {
+			return b + "\x00" + normFoldFolder(w.Folder)
+		}
+		return b
+	}
 	core := map[string]bool{}
 	for _, w := range in {
 		if strings.HasPrefix(w.ID, "hc:") {

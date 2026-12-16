@@ -347,6 +347,153 @@ func terminalsIn(node any, out []string) []string {
 	return out
 }
 
+var (
+	wslUncPrefixRe  = regexp.MustCompile(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
+	winDriveRootRe  = regexp.MustCompile(`^[A-Za-z]:/?$`)
+	winDrivePathRe  = regexp.MustCompile(`^[A-Za-z]:/`)
+	unixHomeDirRe   = regexp.MustCompile(`^/(?:Users|home)/[^/]+$`)
+	winHomeDirRe    = regexp.MustCompile(`(?i)^[a-z]:/users/[^/]+$`)
+)
+
+func splitWslUnc(dir string) (prefix, posix string, ok bool) {
+	m := wslUncPrefixRe.FindStringSubmatch(dir)
+	if m == nil {
+		return "", "", false
+	}
+	p := m[2]
+	if p == "" {
+		p = "/"
+	}
+	return m[1], strings.ReplaceAll(p, `\`, "/"), true
+}
+
+func normSnapPath(dir string) string {
+	s := strings.ReplaceAll(dir, `\`, "/")
+	if s == "/private/tmp" || strings.HasPrefix(s, "/private/tmp/") || s == "/private/var" || strings.HasPrefix(s, "/private/var/") {
+		s = s[len("/private"):]
+	}
+	if s == "/" {
+		return "/"
+	}
+	if winDriveRootRe.MatchString(s) {
+		return strings.ToLower(s[:1]) + ":/"
+	}
+	trimmed := strings.TrimRight(s, "/")
+	if winDrivePathRe.MatchString(trimmed) {
+		return strings.ToLower(trimmed[:1]) + trimmed[1:]
+	}
+	return trimmed
+}
+
+func sameSnapPath(a, b string) bool {
+	return normSnapPath(a) == normSnapPath(b)
+}
+
+func isStrictSubdirPath(child, parent string) bool {
+	c := normSnapPath(child)
+	p := normSnapPath(parent)
+	if c == p {
+		return false
+	}
+	if strings.HasSuffix(p, "/") {
+		return strings.HasPrefix(c, p)
+	}
+	return strings.HasPrefix(c, p+"/")
+}
+
+func isHomeOrRootPath(dir, home string) bool {
+	d := normSnapPath(dir)
+	if d == "~" || d == "/" || (len(d) == 3 && d[1] == ':' && d[2] == '/' && d[0] >= 'a' && d[0] <= 'z') {
+		return true
+	}
+	if home != "" && d == normSnapPath(home) {
+		return true
+	}
+	if d == "/root" || unixHomeDirRe.MatchString(d) {
+		return true
+	}
+	return winHomeDirRe.MatchString(d)
+}
+
+func isManagedWorktreePath(dir string) bool {
+	d := strings.ToLower(normSnapPath(dir))
+	return strings.Contains(d, "/alma/worktrees/") || strings.Contains(d, "/.alma/worktrees/")
+}
+
+func isAtOrInsideRootPath(dir, root, home string) bool {
+	return sameSnapPath(dir, root) || (!isHomeOrRootPath(root, home) && isStrictSubdirPath(dir, root))
+}
+
+// coreTerminalFolder is core-snapshot.ts coreTerminalFolder: live foreground
+// cwd unless the foreground process is only in a subdirectory of the
+// terminal's own non-home/non-root spawn folder (Discord: humorce). Moving
+// outside the spawn folder — or out of home `~` — follows the live cwd as
+// Herdr.app does (Discord: rocdeng).
+func coreTerminalFolder(t *jsonx.Object, home string) string {
+	if t == nil {
+		return ""
+	}
+	spawn, _ := strAt(t, "cwd")
+	live, _ := strAt(objOf(t.Val("foreground")), "cwd")
+	if live == "" {
+		return spawn
+	}
+	if spawn == "" {
+		return live
+	}
+	if sameSnapPath(live, spawn) {
+		return spawn
+	}
+	if !isHomeOrRootPath(spawn, home) && isStrictSubdirPath(live, spawn) {
+		return spawn
+	}
+	return live
+}
+
+// resolveSpaceFolder is core-snapshot.ts resolveSpaceFolder.
+func resolveSpaceFolder(space *jsonx.Object, terms []*jsonx.Object, home string) (folder, firstCwd string) {
+	if space != nil {
+		folder, _ = space.Val("folder").(string)
+	}
+	if len(terms) > 0 {
+		firstCwd = coreTerminalFolder(terms[0], home)
+	}
+	if folder == "" {
+		return "", firstCwd
+	}
+	if len(terms) == 0 || firstCwd == "" {
+		return folder, firstCwd
+	}
+
+	wslPrefix, wslPosix, isWsl := splitWslUnc(folder)
+	compareSpaceFolder := folder
+	if isWsl && strings.HasPrefix(firstCwd, "/") {
+		compareSpaceFolder = wslPosix
+	}
+	firstInSpaceFolder := isAtOrInsideRootPath(firstCwd, compareSpaceFolder, home)
+	firstSpawn, _ := strAt(terms[0], "cwd")
+	firstLive, _ := strAt(objOf(terms[0].Val("foreground")), "cwd")
+	firstSubdirDrifted := firstSpawn != "" && firstLive != "" && !isHomeOrRootPath(firstSpawn, home) && isStrictSubdirPath(firstLive, firstSpawn)
+	named := space != nil && jsonx.Truthy(space.Val("name"))
+	keepSpaceFolder := firstInSpaceFolder ||
+		isManagedWorktreePath(firstCwd) ||
+		(named && !isHomeOrRootPath(compareSpaceFolder, home)) ||
+		(firstSpawn != "" && !sameSnapPath(firstSpawn, compareSpaceFolder) && firstSubdirDrifted)
+	if keepSpaceFolder {
+		return folder, firstCwd
+	}
+
+	moved := firstCwd
+	if isWsl && strings.HasPrefix(firstCwd, "/") {
+		if strings.Contains(wslPrefix, `\`) {
+			moved = wslPrefix + strings.ReplaceAll(firstCwd, "/", `\`)
+		} else {
+			moved = wslPrefix + firstCwd
+		}
+	}
+	return moved, firstCwd
+}
+
 // placeName is core-snapshot.ts placeName (path.basename, posix).
 func placeName(dir any, home string) string {
 	d, _ := dir.(string)
@@ -577,7 +724,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 
 		var wsStatuses []string
 		wsPanes := 0
-		var firstCwd any
+		var wsTerms []*jsonx.Object
 		// The machines its terminals run on ("" for this one).
 		machines := map[string]bool{}
 		machine := ""
@@ -590,6 +737,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					continue
 				}
 				placed[address] = true
+				wsTerms = append(wsTerms, t)
 				m := ""
 				if k := strings.IndexByte(address, '/'); k > 0 {
 					m = address[:k]
@@ -613,13 +761,6 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					cwd = c
 				} else if jsonx.Truthy(t.Val("cwd")) {
 					cwd = t.Val("cwd")
-				}
-				if firstCwd == nil {
-					if jsonx.Truthy(t.Val("cwd")) {
-						firstCwd = t.Val("cwd")
-					} else {
-						firstCwd = cwd
-					}
 				}
 				title := ""
 				if tv := t.Val("title"); tv != nil {
@@ -726,14 +867,11 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		if wsPanes == 0 {
 			continue
 		}
-		// Anchor a workspace's folder and unnamed label to the space's own
-		// configured folder rather than a live foreground child's transient
-		// cwd (Discord: humorce); fall back to firstCwd only when absent.
-		folder, _ := space.Val("folder").(string)
+		folder, firstCwd := resolveSpaceFolder(space, wsTerms, home)
 		label := space.Val("name")
 		if !jsonx.Truthy(label) {
-			var dir any = folder
-			if folder == "" {
+			dir := folder
+			if dir == "" {
 				dir = firstCwd
 			}
 			label = placeName(dir, home)

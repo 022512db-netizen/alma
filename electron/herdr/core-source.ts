@@ -15,8 +15,10 @@ import {
     coreAgentOf,
     coreId,
     coreSnapshot,
+    coreTerminalFolder,
     fromCoreId,
     isCoreId,
+    resolveSpaceFolder,
     type AgentSession,
     type CoreTerminal,
     type HerdrAppLayout,
@@ -2121,7 +2123,7 @@ export class HerdrCoreSource {
      * so it is \\wsl.localhost\<distro>\… then.
      */
     private async hostFolder(t: CoreTerminal): Promise<string | null> {
-        const cwd = t.cwd || t.foreground?.cwd || null;
+        const cwd = coreTerminalFolder(t, this.home);
         const machine = machineOf(t.address);
         if (!cwd || !machine) return cwd;
         const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
@@ -2180,13 +2182,40 @@ export class HerdrCoreSource {
      * null for this computer's spaces and a WSL distro's, which openShell
      * reaches by the folder.
      */
-    private async sshMachine(spaceId: string): Promise<{ name: string; cwd: string | null } | null> {
-        const t = await this.labeledTerminal(spaceId).catch(() => undefined);
-        const name = t ? machineOf(t.address) : null;
-        if (!t || !name) return null;
-        const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
-        if (/^wsl\.exe -d /.test(listed?.machines?.find(m => m.name === name)?.target ?? '')) return null;
-        return { name, cwd: t.cwd || t.foreground?.cwd || null };
+    private async tabCreateTarget(space: Space): Promise<{ far: { name: string; cwd: string | null } | null; folder: string | null }> {
+        const list = (await this.client.call('terminal.list', {}, 5_000).catch(() => null)) as { terminals?: CoreTerminal[] } | null;
+        const live = (list?.terminals ?? []).filter(t => t.state === undefined || t.state === 'live');
+        const byAddr = new Map(live.map(t => [t.address, t]));
+        const ordered: CoreTerminal[] = [];
+        const seen = new Set<string>();
+        for (const tab of space.tabs ?? []) {
+            for (const a of terminalsIn(tab.root)) {
+                const t = byAddr.get(a);
+                if (t && !seen.has(a)) {
+                    seen.add(a);
+                    ordered.push(t);
+                }
+            }
+        }
+        let firstLabeled: CoreTerminal | undefined;
+        for (const t of live) {
+            if (t.labels?.[SPACE_LABEL] !== space.id) continue;
+            if (!firstLabeled) firstLabeled = t;
+            if (!seen.has(t.address)) {
+                seen.add(t.address);
+                ordered.push(t);
+            }
+        }
+        let far: { name: string; cwd: string | null } | null = null;
+        const name = firstLabeled ? machineOf(firstLabeled.address) : null;
+        if (firstLabeled && name) {
+            const listed = (await this.client.call('machine.list', {}, 5_000).catch(() => null)) as { machines?: { name: string; target?: string }[] } | null;
+            if (!/^wsl\.exe -d /.test(listed?.machines?.find(m => m.name === name)?.target ?? '')) {
+                far = { name, cwd: coreTerminalFolder(firstLabeled, this.home) };
+            }
+        }
+        const { folder } = resolveSpaceFolder(space, ordered, this.home);
+        return { far, folder };
     }
 
     /** A shell in a new tab of `spaceId`, put in the window the way Herdr.app would; on `machine` when given. */
@@ -2554,11 +2583,11 @@ export class HerdrCoreSource {
             case 'tab.create': {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));
                 const asked = typeof params.cwd === 'string' && params.cwd ? params.cwd : null;
-                const far = await this.sshMachine(space.id);
-                const spaceDir = typeof space.folder === 'string' && /^[/~]/.test(space.folder) ? space.folder : null;
+                const { far, folder } = await this.tabCreateTarget(space);
+                const spaceDir = typeof folder === 'string' && /^[/~]/.test(folder) ? folder : null;
                 const address = far
                     ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name)
-                    : await this.openShell(space.id, asked ?? (space.folder || this.home));
+                    : await this.openShell(space.id, asked ?? (folder || this.home));
                 return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
             }
 

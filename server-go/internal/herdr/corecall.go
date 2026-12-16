@@ -256,20 +256,10 @@ func targetOf(m *jsonx.Object) string {
 
 var wslTarget = regexp.MustCompile(`^wsl\.exe -d ([\w.-]+) -e sh -c$`)
 
-// baseCwdOf is t.cwd || t.foreground?.cwd || "": the terminal's own folder
-// before a foreground child's transient cwd (Discord: humorce).
-func baseCwdOf(t *jsonx.Object) string {
-	if s, _ := strAt(t, "cwd"); s != "" {
-		return s
-	}
-	s, _ := strAt(objOf(t.Val("foreground")), "cwd")
-	return s
-}
-
 // hostFolder is hostFolder: a terminal's folder as a new shell here takes
 // it; a WSL distro's /home/u is \\wsl.localhost\<distro>\home\u.
 func (s *CoreSource) hostFolder(t *jsonx.Object) string {
-	cwd := baseCwdOf(t)
+	cwd := coreTerminalFolder(t, s.home)
 	machine := MachineOf(addressOf(t))
 	if cwd == "" || machine == "" {
 		return cwd
@@ -372,23 +362,55 @@ func (s *CoreSource) terminal(id string) (*jsonx.Object, error) {
 	return t, nil
 }
 
-// sshMachine is sshMachine: the other computer a space's terminals run on
-// over ssh, and their folder there; ok false for this computer's spaces
-// and a WSL distro's.
-func (s *CoreSource) sshMachine(spaceID string) (name, cwd string, ok bool) {
-	t, _ := s.labeledTerminal(spaceID)
-	if t == nil {
-		return "", "", false
+// tabCreateTarget resolves a space's remote ssh machine (if any) and effective
+// folder in a single terminal.list call, matching core-source.ts tabCreateTarget.
+func (s *CoreSource) tabCreateTarget(space *jsonx.Object) (far, farCwd string, isFar bool, folder string) {
+	spaceID, _ := strAt(space, "id")
+	live, _ := s.liveTerminals()
+	byAddr := make(map[string]*jsonx.Object, len(live))
+	for _, t := range live {
+		byAddr[addressOf(t)] = t
 	}
-	name = MachineOf(addressOf(t))
-	if name == "" {
-		return "", "", false
+	var ordered []*jsonx.Object
+	seen := map[string]bool{}
+	if space != nil {
+		tabs, _ := space.Val("tabs").([]any)
+		for _, tv := range tabs {
+			tab := objOf(tv)
+			if tab == nil {
+				continue
+			}
+			for _, a := range terminalsIn(tab.Val("root"), nil) {
+				if t := byAddr[a]; t != nil && !seen[a] {
+					seen[a] = true
+					ordered = append(ordered, t)
+				}
+			}
+		}
 	}
-	m := s.machineTarget(func(m *jsonx.Object) bool { return val(m, "name") == name })
-	if strings.HasPrefix(targetOf(m), "wsl.exe -d ") {
-		return "", "", false
+	var firstLabeled *jsonx.Object
+	for _, t := range live {
+		if sp, ok := labelOf(t, SpaceLabel); !ok || sp != spaceID {
+			continue
+		}
+		if firstLabeled == nil {
+			firstLabeled = t
+		}
+		if a := addressOf(t); !seen[a] {
+			seen[a] = true
+			ordered = append(ordered, t)
+		}
 	}
-	return name, baseCwdOf(t), true
+	if firstLabeled != nil {
+		if name := MachineOf(addressOf(firstLabeled)); name != "" {
+			m := s.machineTarget(func(m *jsonx.Object) bool { return val(m, "name") == name })
+			if !strings.HasPrefix(targetOf(m), "wsl.exe -d ") {
+				far, farCwd, isFar = name, coreTerminalFolder(firstLabeled, s.home), true
+			}
+		}
+	}
+	folder, _ = resolveSpaceFolder(space, ordered, s.home)
+	return far, farCwd, isFar, folder
 }
 
 var wslGuestRe = regexp.MustCompile(`(?i)^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]([^\\/]+)(?:[\\/](.*))?$`)
@@ -656,10 +678,10 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		spaceID, _ := strAt(space, "id")
 		asked, _ := strAt(p, "cwd")
 		var address string
-		if far, farCwd, isFar := s.sshMachine(spaceID); isFar {
+		if far, farCwd, isFar, folder := s.tabCreateTarget(space); isFar {
 			cwd := farCwd
-			if sf, _ := strAt(space, "folder"); sf != "" && (strings.HasPrefix(sf, "/") || strings.HasPrefix(sf, "~")) {
-				cwd = sf
+			if folder != "" && (strings.HasPrefix(folder, "/") || strings.HasPrefix(folder, "~")) {
+				cwd = folder
 			}
 			if asked != "" && (strings.HasPrefix(asked, "/") || strings.HasPrefix(asked, "~")) {
 				cwd = asked
@@ -669,10 +691,10 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 			}
 			address, err = s.openShell(spaceID, cwd, far)
 		} else {
-			// asked ?? (space.folder || this.home)
+			// asked ?? (resolvedSpaceFolder || this.home)
 			cwd := asked
 			if cwd == "" {
-				cwd, _ = strAt(space, "folder")
+				cwd = folder
 				if cwd == "" {
 					cwd = s.home
 				}

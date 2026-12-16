@@ -554,9 +554,30 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// Whether any workspace in this snapshot lives on a remote `hc` machine.
     var hasRemoteMachine: Bool { workspaces.contains { $0.machine?.isEmpty == false } }
 
+    private static func normFoldFolder(_ folder: String?) -> String {
+        let s = (folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/")
+        if s.isEmpty || s == "/" { return s }
+        if s.count >= 2, s[s.index(after: s.startIndex)] == ":" {
+            let drive = String(s[s.startIndex]).lowercased()
+            let rest = String(s.dropFirst(2)).replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+            return rest.isEmpty ? "\(drive):/" : "\(drive):\(rest)"
+        }
+        return s.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+    }
+
     static func fold(_ list: [HerdrWorkspace]) -> (spaces: [HerdrWorkspace], into: [String: String]) {
         func core(_ w: HerdrWorkspace) -> Bool { w.id.hasPrefix("hc:") }
-        func key(_ w: HerdrWorkspace) -> String { "\(w.machine ?? "")\0\(w.label)" }
+        func baseKey(_ w: HerdrWorkspace) -> String { "\(w.machine ?? "")\0\(w.label)" }
+        var folders: [String: Set<String>] = [:]
+        for w in list {
+            let f = normFoldFolder(w.folder)
+            if !f.isEmpty { folders[baseKey(w), default: []].insert(f) }
+        }
+        func key(_ w: HerdrWorkspace) -> String {
+            let b = baseKey(w)
+            if (folders[b]?.count ?? 0) > 1 { return "\(b)\0\(normFoldFolder(w.folder))" }
+            return b
+        }
         let named = Set(list.filter(core).map(key))
         var lead: [String: HerdrWorkspace] = [:]
         for w in list where named.contains(key(w)) {

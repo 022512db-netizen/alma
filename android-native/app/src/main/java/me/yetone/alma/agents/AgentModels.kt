@@ -581,9 +581,29 @@ data class HerdrSnapshot(
          *  Mac; so are the copies an early move made in Herdr Core. The one
          *  standing for them is Herdr Core's with the most tabs, in the place
          *  of the first. `into` maps each folded id to the one it went into. */
+        private fun normFoldFolder(folder: String?): String {
+            val s = folder?.trim()?.replace('\\', '/') ?: ""
+            if (s.isEmpty() || s == "/") return s
+            if (s.length >= 2 && s[1] == ':') {
+                val drive = s[0].lowercaseChar()
+                val rest = s.substring(2).trimEnd('/')
+                return if (rest.isEmpty()) "$drive:/" else "$drive:$rest"
+            }
+            return s.trimEnd('/')
+        }
+
         fun fold(list: List<HerdrWorkspace>): Pair<List<HerdrWorkspace>, Map<String, String>> {
             fun core(w: HerdrWorkspace) = w.id.startsWith("hc:")
-            fun key(w: HerdrWorkspace) = "${w.machine.orEmpty()}\u0000${w.label}"
+            fun baseKey(w: HerdrWorkspace) = "${w.machine.orEmpty()}\u0000${w.label}"
+            val folders = mutableMapOf<String, MutableSet<String>>()
+            for (w in list) {
+                val f = normFoldFolder(w.folder)
+                if (f.isNotEmpty()) folders.getOrPut(baseKey(w)) { mutableSetOf() }.add(f)
+            }
+            fun key(w: HerdrWorkspace): String {
+                val b = baseKey(w)
+                return if ((folders[b]?.size ?: 0) > 1) "$b\u0000${normFoldFolder(w.folder)}" else b
+            }
             val named = list.filter(::core).map(::key).toSet()
             val lead = mutableMapOf<String, HerdrWorkspace>()
             for (w in list) {

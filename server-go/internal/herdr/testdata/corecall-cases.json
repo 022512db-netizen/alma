@@ -1282,6 +1282,62 @@
      ]
     }
    ]
+  },
+  {
+   "name": "tab.create follows live cwd when space moved out of inherited folder",
+   "platform": "darwin",
+   "layout": {
+    "value": {
+     "spaces": [
+      {
+       "id": "spB",
+       "folder": "/Users/me/AndPhone",
+       "name": "",
+       "tabs": [
+        {
+         "id": "tbB",
+         "name": null,
+         "root": {
+          "content": {
+           "terminal": "t2"
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "version": 1
+   },
+   "terminals": [
+    {
+     "address": "t2",
+     "state": "live",
+     "cwd": "/Users/me/AndPhone",
+     "foreground": {
+      "pid": 11,
+      "name": "zsh",
+      "argv": [
+       "-zsh"
+      ],
+      "cwd": "/Users/me/Downloads/zelda"
+     },
+     "labels": {
+      "herdr.space": "spB"
+     }
+    }
+   ],
+   "machines": [],
+   "steps": [
+    {
+     "call": [
+      "tab.create",
+      {
+       "workspace_id": "hc:spB"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

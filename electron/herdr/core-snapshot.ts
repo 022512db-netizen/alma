@@ -213,6 +213,117 @@ function terminalsIn(node: LayoutNode | null | undefined, out: string[] = []): s
     return out;
 }
 
+const WSL_UNC_RE = /^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$/i;
+
+function splitWslUnc(dir: string): { prefix: string; posix: string } | null {
+    const m = WSL_UNC_RE.exec(dir);
+    if (!m) return null;
+    return { prefix: m[1], posix: (m[2] || '/').replace(/\\/g, '/') };
+}
+
+function normPath(dir: string): string {
+    let s = dir.replace(/\\/g, '/');
+    if (s === '/private/tmp' || s.startsWith('/private/tmp/') || s === '/private/var' || s.startsWith('/private/var/')) {
+        s = s.slice('/private'.length);
+    }
+    if (s === '/') return '/';
+    if (/^[A-Za-z]:\/?$/.test(s)) return s[0].toLowerCase() + ':/';
+    const trimmed = s.replace(/\/+$/, '');
+    return /^[A-Za-z]:\//.test(trimmed) ? trimmed[0].toLowerCase() + trimmed.slice(1) : trimmed;
+}
+
+function samePath(a: string, b: string): boolean {
+    return normPath(a) === normPath(b);
+}
+
+/** True when `child` is strictly inside `parent` (not equal to `parent`). */
+function isStrictSubdir(child: string, parent: string): boolean {
+    const c = normPath(child);
+    const p = normPath(parent);
+    if (c === p) return false;
+    return p.endsWith('/') ? c.startsWith(p) : c.startsWith(p + '/');
+}
+
+/** True when `dir` is a home directory or filesystem root rather than a project root. */
+function isHomeOrRoot(dir: string, home: string): boolean {
+    const d = normPath(dir);
+    if (d === '~' || d === '/' || /^[a-z]:\/$/.test(d)) return true;
+    if (home && d === normPath(home)) return true;
+    if (d === '/root' || /^\/(?:Users|home)\/[^/]+$/.test(d)) return true;
+    if (/^[a-z]:\/users\/[^/]+$/i.test(d)) return true;
+    return false;
+}
+
+/** True when `dir` is an Alma-managed linked worktree path rather than a space's project root. */
+function isManagedWorktreeDir(dir: string): boolean {
+    const d = normPath(dir).toLowerCase();
+    return d.includes('/alma/worktrees/') || d.includes('/.alma/worktrees/');
+}
+
+function isAtOrInsideRoot(dir: string, root: string, home: string): boolean {
+    return samePath(dir, root) || (!isHomeOrRoot(root, home) && isStrictSubdir(dir, root));
+}
+
+/**
+ * A terminal's effective project folder: live foreground cwd unless the
+ * foreground process is only inside a subdirectory of the terminal's own
+ * non-home/non-root spawn folder (e.g. `node ./output/serve.js` in
+ * `project/output`, Discord: humorce). When the user `cd`s to another
+ * project — or out of home `~` into a project — follow the live cwd as
+ * Herdr.app does (Discord: rocdeng).
+ */
+export function coreTerminalFolder(t: CoreTerminal, home: string): string | null {
+    const spawn = t.cwd || null;
+    const live = t.foreground?.cwd || null;
+    if (!live) return spawn;
+    if (!spawn) return live;
+    if (samePath(live, spawn)) return spawn;
+    if (!isHomeOrRoot(spawn, home) && isStrictSubdir(live, spawn)) return spawn;
+    return live;
+}
+
+/**
+ * Resolve a Herdr.app space's effective workspace folder from its layout
+ * metadata and ordered live terminals.
+ *
+ * Herdr.app's `space.new` (+ button) inherits the previously focused
+ * terminal's cwd into `space.folder` and never updates it when the user `cd`s
+ * to another project. Anchoring blindly to `space.folder` mislabeled space B
+ * with space A's name and folded B's sessions into A while shifting C into B
+ * (Discord: rocdeng). Keeping `space.folder` when the first terminal stays at
+ * or inside it preserves child-process subdir anchoring (Discord: humorce).
+ */
+export function resolveSpaceFolder(
+    space: { folder?: string | null; name?: string | null },
+    terms: readonly CoreTerminal[],
+    home: string
+): { folder: string | null; firstCwd: string | null } {
+    const spaceFolder = typeof space.folder === 'string' && space.folder ? space.folder : null;
+    const firstTerm = terms[0];
+    const firstTermDir = firstTerm ? coreTerminalFolder(firstTerm, home) : null;
+    if (!spaceFolder) return { folder: null, firstCwd: firstTermDir };
+    if (!firstTerm || !firstTermDir) return { folder: spaceFolder, firstCwd: firstTermDir };
+
+    const wsl = splitWslUnc(spaceFolder);
+    const compareSpaceFolder = wsl && firstTermDir.startsWith('/') ? wsl.posix : spaceFolder;
+    const firstInSpaceFolder = isAtOrInsideRoot(firstTermDir, compareSpaceFolder, home);
+    const firstSpawn = firstTerm.cwd || null;
+    const firstLive = firstTerm.foreground?.cwd || null;
+    const firstSubdirDrifted = !!firstSpawn && !!firstLive && !isHomeOrRoot(firstSpawn, home) && isStrictSubdir(firstLive, firstSpawn);
+    const keepSpaceFolder =
+        firstInSpaceFolder ||
+        isManagedWorktreeDir(firstTermDir) ||
+        (Boolean(space.name) && !isHomeOrRoot(compareSpaceFolder, home)) ||
+        (!!firstSpawn && !samePath(firstSpawn, compareSpaceFolder) && firstSubdirDrifted);
+    if (keepSpaceFolder) return { folder: spaceFolder, firstCwd: firstTermDir };
+
+    const moved =
+        wsl && firstTermDir.startsWith('/')
+            ? `${wsl.prefix}${wsl.prefix.includes('\\') ? firstTermDir.replace(/\//g, '\\') : firstTermDir}`
+            : firstTermDir;
+    return { folder: moved, firstCwd: firstTermDir };
+}
+
 /** The names people gave the panes of a layout (pane.rename), by terminal. */
 function paneNamesIn(node: LayoutNode | null | undefined, out: Map<string, string>): Map<string, string> {
     if (!node) return out;
@@ -314,7 +425,7 @@ export function coreSnapshot(
 
         const wsStatuses: string[] = [];
         let wsPanes = 0;
-        let firstCwd: string | null | undefined;
+        const wsTerms: CoreTerminal[] = [];
         // The machines its terminals run on ('' for this one).
         const machines = new Set<string>();
         spaceTabs.forEach((tab, i) => {
@@ -325,6 +436,7 @@ export function coreSnapshot(
                 const t = live.get(address);
                 if (!t || placed.has(address)) continue;
                 placed.add(address);
+                wsTerms.push(t);
                 const machine = /^([^/]+)\//.exec(address)?.[1] ?? '';
                 // A WSL distro is a machine to hc, but its folders are this
                 // computer's (\\wsl.localhost): the dock, browser, Changes and
@@ -333,7 +445,6 @@ export function coreSnapshot(
                 const agent = agentOf(t);
                 const status = coreStatusOf(t, agent, seen.has(address));
                 const cwd = t.foreground?.cwd || t.cwd || null;
-                firstCwd ??= t.cwd || t.foreground?.cwd || null;
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
                 const paneId = coreId(address);
                 const parent = parentIn(t, live, allByAddr);
@@ -385,10 +496,7 @@ export function coreSnapshot(
             });
         });
         if (!wsPanes) continue;
-        // Anchor a workspace's folder and unnamed label to the space's own
-        // configured folder rather than a live foreground child's transient
-        // cwd (Discord: humorce); fall back to firstCwd only when absent.
-        const folder = typeof space.folder === 'string' && space.folder ? space.folder : null;
+        const { folder, firstCwd } = resolveSpaceFolder(space, wsTerms, home);
         workspaces.push({
             workspace_id: wsId,
             number: workspaces.length + 1,

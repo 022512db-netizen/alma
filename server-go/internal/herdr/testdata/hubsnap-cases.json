@@ -2400,5 +2400,209 @@
   "sessions": {},
   "home": "/Users/me",
   "seen": []
+ },
+ {
+  "name": "coreSnapshot follows moved live cwd over inherited space.folder",
+  "op": "coreSnapshot",
+  "terminals": [
+   {
+    "address": "t1",
+    "state": "live",
+    "cwd": "/Users/me/AndPhone",
+    "foreground": {
+     "pid": 10,
+     "name": "zsh",
+     "argv": [
+      "-zsh"
+     ],
+     "cwd": "/Users/me/AndPhone"
+    },
+    "labels": {
+     "herdr.space": "spA",
+     "herdr.tab": "tbA"
+    }
+   },
+   {
+    "address": "t2",
+    "state": "live",
+    "cwd": "/Users/me/AndPhone",
+    "foreground": {
+     "pid": 11,
+     "name": "zsh",
+     "argv": [
+      "-zsh"
+     ],
+     "cwd": "/Users/me/Downloads/zelda"
+    },
+    "labels": {
+     "herdr.space": "spB",
+     "herdr.tab": "tbB"
+    }
+   },
+   {
+    "address": "t3",
+    "state": "live",
+    "cwd": "/Users/me/Downloads/zelda",
+    "foreground": {
+     "pid": 12,
+     "name": "claude",
+     "argv": [
+      "claude"
+     ],
+     "cwd": "/Users/me/Downloads/projC"
+    },
+    "labels": {
+     "herdr.space": "spC",
+     "herdr.tab": "tbC"
+    }
+   },
+   {
+    "address": "t4",
+    "state": "live",
+    "cwd": "/Users/me",
+    "foreground": {
+     "pid": 13,
+     "name": "zsh",
+     "argv": [
+      "-zsh"
+     ],
+     "cwd": "/Users/me/Downloads/notes"
+    },
+    "labels": {
+     "herdr.space": "spD",
+     "herdr.tab": "tbD"
+    }
+   },
+   {
+    "address": "t5",
+    "state": "live",
+    "cwd": "/Users/me/alma",
+    "foreground": {
+     "pid": 14,
+     "name": "zsh",
+     "argv": [
+      "-zsh"
+     ],
+     "cwd": "/tmp"
+    },
+    "labels": {
+     "herdr.space": "spE",
+     "herdr.tab": "tbE1"
+    }
+   },
+   {
+    "address": "t6",
+    "state": "live",
+    "cwd": "/Users/me/alma",
+    "foreground": {
+     "pid": 15,
+     "name": "claude",
+     "argv": [
+      "claude"
+     ],
+     "cwd": "/Users/me/alma"
+    },
+    "labels": {
+     "herdr.space": "spE",
+     "herdr.tab": "tbE2"
+    }
+   }
+  ],
+  "layout": {
+   "spaces": [
+    {
+     "id": "spA",
+     "folder": "/Users/me/AndPhone",
+     "name": "",
+     "tabs": [
+      {
+       "id": "tbA",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t1"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "spB",
+     "folder": "/Users/me/AndPhone",
+     "name": "",
+     "tabs": [
+      {
+       "id": "tbB",
+       "name": "TOTK 与 OOT 移植更新维护",
+       "root": {
+        "content": {
+         "terminal": "t2"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "spC",
+     "folder": "/Users/me/Downloads/zelda",
+     "name": "",
+     "tabs": [
+      {
+       "id": "tbC",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t3"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "spD",
+     "folder": "/Users/me",
+     "name": "",
+     "tabs": [
+      {
+       "id": "tbD",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t4"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "spE",
+     "folder": "/Users/me/alma",
+     "name": "alma",
+     "tabs": [
+      {
+       "id": "tbE1",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t5"
+        }
+       }
+      },
+      {
+       "id": "tbE2",
+       "name": null,
+       "root": {
+        "content": {
+         "terminal": "t6"
+        }
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "sessions": {},
+  "home": "/Users/me",
+  "seen": []
  }
 ]

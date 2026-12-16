@@ -77,3 +77,42 @@ func TestFoldSpacesKeepsMachines(t *testing.T) {
 		t.Errorf("title = %q", got)
 	}
 }
+
+// Two workspaces with the same label that live in different folders are
+// separate projects and must never fold together or mix sessions
+// (Discord: rocdeng).
+func TestFoldSpacesKeepsDistinctFolders(t *testing.T) {
+	snap := ParseSnapshot(map[string]any{
+		"workspaces": []any{
+			map[string]any{"workspace_id": "hc:a", "label": "api", "folder": "/Users/me/work/api", "tab_count": 2.0},
+			map[string]any{"workspace_id": "hc:b", "label": "api", "folder": "/Users/me/personal/api", "tab_count": 1.0},
+			map[string]any{"workspace_id": "hc:c", "label": "api", "folder": "/Users/me/work/api/", "tab_count": 3.0},
+			map[string]any{"workspace_id": "w-old", "label": "alma", "tab_count": 1.0},
+			map[string]any{"workspace_id": "hc:d", "label": "alma", "folder": "/Users/me/alma", "tab_count": 2.0},
+		},
+		"tabs": []any{
+			map[string]any{"tab_id": "hc:t1", "workspace_id": "hc:a"},
+			map[string]any{"tab_id": "hc:t2", "workspace_id": "hc:b"},
+			map[string]any{"tab_id": "hc:t3", "workspace_id": "hc:c"},
+		},
+		"panes": []any{
+			map[string]any{"pane_id": "hc:p1", "tab_id": "hc:t1", "workspace_id": "hc:a"},
+			map[string]any{"pane_id": "hc:p2", "tab_id": "hc:t2", "workspace_id": "hc:b"},
+			map[string]any{"pane_id": "hc:p3", "tab_id": "hc:t3", "workspace_id": "hc:c"},
+		},
+	})
+	want := []Workspace{
+		{ID: "hc:c", Label: "api", Folder: "/Users/me/work/api/", TabCount: 5, Also: []string{"hc:a"}},
+		{ID: "hc:b", Label: "api", Folder: "/Users/me/personal/api", TabCount: 1},
+		{ID: "hc:d", Label: "alma", Folder: "/Users/me/alma", TabCount: 3, Also: []string{"w-old"}},
+	}
+	if !reflect.DeepEqual(snap.Workspaces, want) {
+		t.Fatalf("workspaces = %+v, want %+v", snap.Workspaces, want)
+	}
+	if tabs := snap.SpaceTabs(snap.Workspaces[1]); len(tabs) != 1 || tabs[0].ID != "hc:t2" {
+		t.Fatalf("personal/api tabs = %+v, want only hc:t2", tabs)
+	}
+	if w := snap.FindWorkspace("hc:b"); w == nil || w.ID != "hc:b" {
+		t.Fatalf("hc:b mapped to %+v", w)
+	}
+}

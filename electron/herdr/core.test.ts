@@ -347,6 +347,91 @@ describe('coreSnapshot', () => {
         ]);
     });
 
+    it('follows live cwd when spaces created via + inherit the previous space folder and cd to another project (Discord: rocdeng)', () => {
+        const snap = coreSnapshot(
+            [
+                // Space A stays in AndPhone.
+                term('t1', {
+                    cwd: '/Users/me/AndPhone',
+                    foreground: { pid: 10, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/AndPhone' },
+                }),
+                // Space B was created via + from AndPhone (inheriting space.folder = AndPhone), then cd'd to ~/Downloads/zelda.
+                term('t2', {
+                    cwd: '/Users/me/AndPhone',
+                    foreground: { pid: 11, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/Downloads/zelda' },
+                }),
+                // Space C was created via + from zelda (inheriting space.folder = zelda), then cd'd to ~/Downloads/projC.
+                term('t3', {
+                    cwd: '/Users/me/Downloads/zelda',
+                    foreground: { pid: 12, name: 'claude', argv: ['claude'], cwd: '/Users/me/Downloads/projC' },
+                }),
+                // Space D was created at home ~ and cd'd into ~/Downloads/notes.
+                term('t4', {
+                    cwd: '/Users/me',
+                    foreground: { pid: 13, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/Downloads/notes' },
+                }),
+                // Space E had Tab 1 closed after opening Tab 2 in ~/Downloads/game while space.folder remained stale.
+                term('t5', {
+                    cwd: '/Users/me/AndPhone',
+                    foreground: { pid: 14, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/Downloads/game' },
+                }),
+                term('t6', {
+                    cwd: '/Users/me/Downloads/game',
+                    foreground: { pid: 15, name: 'zsh', argv: ['-zsh'], cwd: '/Users/me/Downloads/game' },
+                }),
+                // Named space F keeps its configured folder when another live tab stays in it even if tab 1 temporarily cd'd to /tmp.
+                term('t7', {
+                    cwd: '/Users/me/alma',
+                    foreground: { pid: 16, name: 'zsh', argv: ['-zsh'], cwd: '/tmp' },
+                }),
+                term('t8', {
+                    cwd: '/Users/me/alma',
+                    foreground: { pid: 17, name: 'claude', argv: ['claude'], cwd: '/Users/me/alma' },
+                }),
+                // Space G whose only pane is an Alma worktree keeps its configured root folder.
+                term('t9', {
+                    cwd: '/Users/me/alma/worktrees/alma/feat-x',
+                    foreground: { pid: 18, name: 'claude', argv: ['claude'], cwd: '/Users/me/alma/worktrees/alma/feat-x' },
+                }),
+            ],
+            {
+                spaces: [
+                    { id: 'spA', folder: '/Users/me/AndPhone', name: '', tabs: [{ id: 'tbA', name: '', root: { content: { terminal: 't1' } } }] },
+                    {
+                        id: 'spB',
+                        folder: '/Users/me/AndPhone',
+                        name: '',
+                        tabs: [{ id: 'tbB', name: 'TOTK 与 OOT 移植更新维护', root: { content: { terminal: 't2' } } }],
+                    },
+                    { id: 'spC', folder: '/Users/me/Downloads/zelda', name: '', tabs: [{ id: 'tbC', name: '', root: { content: { terminal: 't3' } } }] },
+                    { id: 'spD', folder: '/Users/me', name: '', tabs: [{ id: 'tbD', name: '', root: { content: { terminal: 't4' } } }] },
+                    { id: 'spE', folder: '/Users/me/AndPhone', name: '', tabs: [{ id: 'tbE', name: '', root: { content: { terminal: 't6' } } }] },
+                    {
+                        id: 'spF',
+                        folder: '/Users/me/alma',
+                        name: 'alma',
+                        tabs: [
+                            { id: 'tbF1', name: '', root: { content: { terminal: 't7' } } },
+                            { id: 'tbF2', name: '', root: { content: { terminal: 't8' } } },
+                        ],
+                    },
+                    { id: 'spG', folder: '/Users/me/alma', name: 'alma-wt', tabs: [{ id: 'tbG', name: '', root: { content: { terminal: 't9' } } }] },
+                ],
+            },
+            () => null,
+            '/Users/me'
+        );
+        expect(snap.workspaces).toEqual([
+            expect.objectContaining({ workspace_id: 'hc:spA', label: 'AndPhone', folder: '/Users/me/AndPhone' }),
+            expect.objectContaining({ workspace_id: 'hc:spB', label: 'zelda', folder: '/Users/me/Downloads/zelda' }),
+            expect.objectContaining({ workspace_id: 'hc:spC', label: 'projC', folder: '/Users/me/Downloads/projC' }),
+            expect.objectContaining({ workspace_id: 'hc:spD', label: 'notes', folder: '/Users/me/Downloads/notes' }),
+            expect.objectContaining({ workspace_id: 'hc:spE', label: 'game', folder: '/Users/me/Downloads/game' }),
+            expect.objectContaining({ workspace_id: 'hc:spF', label: 'alma', folder: '/Users/me/alma' }),
+            expect.objectContaining({ workspace_id: 'hc:spG', label: 'alma-wt', folder: '/Users/me/alma' }),
+        ]);
+    });
+
     it('puts the old herdr first and stands alone without it', () => {
         const core = { workspaces: [{ workspace_id: 'hc:sp1' }], tabs: [], panes: [], layouts: [] };
         expect(mergeSnapshots({ version: 1, workspaces: [{ workspace_id: 'w1' }] }, core).workspaces).toEqual([
