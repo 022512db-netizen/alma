@@ -47,7 +47,11 @@ func (keptLayer) area(e *node) Rect {
 	box := Rect{e.x, e.y, e.w, e.h}
 	grown := func(r Rect, m float32) Rect { return Rect{r.X - m, r.Y - m, r.W + 2*m, r.H + 2*m} }
 	// As setInk: the shadows' margin, and as much again as a focus ring.
-	area := grown(box, e.shadowMargin()+4)
+	em := e.shadowMargin() + 4
+	if e.kind == kindIcon && e.rotate != 0 {
+		em = max(em, 0.5*max(e.w, e.h)+2)
+	}
+	area := grown(box, em)
 	if e.flags&(flagClipX|flagClipY|flagScrollX|flagScrollY) != 0 {
 		return area // all inside within the box
 	}
@@ -63,7 +67,18 @@ func (keptLayer) area(e *node) Rect {
 			}
 			// In e's space: e's transform taken off theirs.
 			m := inv.Mul(ch.world)
-			r := transformRect(m, grown(Rect{ch.x, ch.y, ch.w, ch.h}, ch.shadowMargin()+4))
+			cm := ch.shadowMargin() + 4
+			if ch.blur > 0 {
+				cm += 3 * ch.blur
+			}
+			if ch.effect != nil {
+				fxm := ch.effect.EffectMargin()
+				cm += max(fxm.X, fxm.Y, 0)
+			}
+			if ch.kind == kindIcon && ch.rotate != 0 {
+				cm = max(cm, 0.5*max(ch.w, ch.h)+2)
+			}
+			r := transformRect(m, grown(Rect{ch.x, ch.y, ch.w, ch.h}, cm))
 			if clipped {
 				r = intersect(r, clip)
 			}

@@ -105,6 +105,11 @@ func (p *Painter) paintEffect(e *node) bool {
 	if box.W <= 0 || box.H <= 0 || !p.visible(from, 4) {
 		return true
 	}
+	if e.world.Set {
+		if _, ok := e.world.Inverse(); !ok {
+			return true
+		}
+	}
 	s := p.scale
 	// The content's pixels, from the box grown by the margin (or the
 	// area a kept layer takes), on the pixel grid.
@@ -132,15 +137,13 @@ func (p *Painter) paintEffect(e *node) bool {
 		e.effecting = true
 		cp.snapY, cp.snapX = p.snapY-dy, p.snapX-dx // its text and boxes snap where they would in place
 		// The subtree in e's own space, moved to the bitmap's corner:
-		// positions shift, and the transforms of those transformed lose
-		// e's own, as a layer of e's content.
+		// positions shift, and every transform in the subtree is rebased
+		// into the layer's coordinates (even when e itself is untransformed).
 		shift(e, dx, dy)
-		if world.Set {
-			unworld(e, world, dx, dy)
-		}
+		mark, rebased := p.rt.rebaseWorlds(e, world, dx, dy)
 		cp.element(e)
-		if world.Set {
-			restoreVisual(e)
+		if rebased {
+			p.rt.restoreWorlds(e, mark)
 		}
 		shift(e, -dx, -dy)
 		e.effecting = false
@@ -175,18 +178,31 @@ func (p *Painter) paintEffect(e *node) bool {
 	return true
 }
 
-// unworld takes off the transform w of e's subtree, laid out as it moved
-// by (dx, dy): each one's maps its layout, moved, as w's inverse does
-// what it mapped before, so that e itself draws untransformed.
-func unworld(e *node, w scene.Affine, dx, dy float32) {
-	inv, ok := w.Inverse()
-	if !ok {
-		return
+// rebaseWorlds rebases e's subtree transforms for an offscreen layer whose
+// layout coordinates were shifted by (dx, dy) and whose compositing op applies
+// w: each node n gets T(dx, dy) * inv(w) * n.world * T(-dx, -dy).
+// Previous transforms are pushed onto rt.worldStack so restoreWorlds restores
+// the enclosing layer's space rather than window space when layers nest.
+func (rt *engine) rebaseWorlds(e *node, w scene.Affine, dx, dy float32) (mark int, changed bool) {
+	if !w.Set && dx == 0 && dy == 0 {
+		return len(rt.worldStack), false
 	}
+	var inv scene.Affine
+	if w.Set {
+		var ok bool
+		inv, ok = w.Inverse()
+		if !ok {
+			return len(rt.worldStack), false
+		}
+	} else if !hasVisualTransform(e) {
+		return len(rt.worldStack), false
+	}
+	mark = len(rt.worldStack)
 	pre, post := scene.Translation(dx, dy).Mul(inv), scene.Translation(-dx, -dy)
 	var walk func(n *node)
 	walk = func(n *node) {
-		if n.world.Set {
+		rt.worldStack = append(rt.worldStack, n.world)
+		if w.Set || n.world.Set {
 			m := pre.Mul(n.world).Mul(post)
 			if nearIdentity(m) {
 				m = scene.Affine{}
@@ -198,6 +214,22 @@ func unworld(e *node, w scene.Affine, dx, dy float32) {
 		}
 	}
 	walk(e)
+	return mark, true
+}
+
+// restoreWorlds pops transforms saved by rebaseWorlds back onto e's subtree.
+func (rt *engine) restoreWorlds(e *node, mark int) {
+	i := mark
+	var walk func(n *node)
+	walk = func(n *node) {
+		n.world = rt.worldStack[i]
+		i++
+		for ch := n.first; ch != nil; ch = ch.next {
+			walk(ch)
+		}
+	}
+	walk(e)
+	rt.worldStack = rt.worldStack[:mark]
 }
 
 // nearIdentity reports whether m is the identity within rounding, as

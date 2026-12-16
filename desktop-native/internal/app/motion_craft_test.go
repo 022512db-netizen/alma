@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -212,5 +213,214 @@ func TestMcProgressRingAnimatesAndSettles(t *testing.T) {
 	}
 	if tt.FramePending() {
 		t.Fatal("mcProgressRing still requests frames after settling")
+	}
+}
+
+// TestMcIconSwapInDisabledButtonStaysCenteredAndContinuous reproduces the
+// "Restart Now" -> "Restarting…" button transition: when an mgBtn becomes
+// Disabled (painting into an offscreen groupLayer) while mcIconSwap morphs the
+// icon with Scale+Blur into a spinning loader, the spinner must stay centered
+// in its slot on every frame (never vanishing or popping in from the
+// bottom-right) and keep its rotation phase across the morph settle boundary.
+func TestMcIconSwapInDisabledButtonStaysCenteredAndContinuous(t *testing.T) {
+	theme.RegisterFonts()
+	p := theme.Light()
+	const (
+		winW, winH = 440, 280
+		btnX, btnY = 250, 190
+		scale      = 2
+	)
+	restarting := false
+	var btnRect ui.Rect
+	view := func(c *ui.Context) {
+		ui.Box(c).Size(winW, winH).Background(p.Background).Children(func() {
+			ui.Row(c).Absolute().Left(btnX).Top(btnY).Children(func() {
+				icon, label := cvaiRotateCcw, "Restart Now"
+				if restarting {
+					icon, label = cvaiLoaderCircle, "Restarting…"
+				}
+				b := mgBtn(c.Key("restart"), p, btnOpt{
+					V:        btnPrimary,
+					Sm:       true,
+					Icon:     icon,
+					Spin:     restarting,
+					Label:    label,
+					Disabled: restarting,
+				})
+				btnRect = b.LayoutBounds()
+			})
+		})
+	}
+
+	tt := ui.NewTester(view, winW, winH)
+	tt.SetScale(scale)
+	tt.Frame()
+	if btnRect.W <= 0 {
+		tt.Frame()
+	}
+
+	// Trigger Restart Now -> Restarting…
+	restarting = true
+	tt.Frame()
+
+	// Measure icon pixel bounding-box center inside the left side of the button
+	// (the 13 DIP icon sits after ~10 DIP padding, well left of the label).
+	measureIcon := func() (cx, cy float64, count int) {
+		img := tt.Image()
+		// Button interior in device pixels; left 26 DIP covers the 13 DIP icon slot + padding.
+		x0 := int(math.Floor(float64((btnRect.X + 4) * scale)))
+		x1 := int(math.Ceil(float64((btnRect.X + 26) * scale)))
+		y0 := int(math.Floor(float64((btnRect.Y + 2) * scale)))
+		y1 := int(math.Ceil(float64((btnRect.Y + btnRect.H - 2) * scale)))
+		b := img.Bounds()
+		if x0 < b.Min.X {
+			x0 = b.Min.X
+		}
+		if y0 < b.Min.Y {
+			y0 = b.Min.Y
+		}
+		if x1 > b.Max.X {
+			x1 = b.Max.X
+		}
+		if y1 > b.Max.Y {
+			y1 = b.Max.Y
+		}
+		// Sample button background luminance just inside the top-left of the button.
+		bgc := img.RGBAAt(x0, y0)
+		bgLum := (float64(bgc.R) + float64(bgc.G) + float64(bgc.B)) / 3
+		minX, maxX := x1, x0-1
+		minY, maxY := y1, y0-1
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				c := img.RGBAAt(x, y)
+				lum := (float64(c.R) + float64(c.G) + float64(c.B)) / 3
+				if math.Abs(lum-bgLum) > 12 {
+					if x < minX {
+						minX = x
+					}
+					if x > maxX {
+						maxX = x
+					}
+					if y < minY {
+						minY = y
+					}
+					if y > maxY {
+						maxY = y
+					}
+					count++
+				}
+			}
+		}
+		if count > 0 {
+			cx = float64(minX+maxX) / 2
+			cy = float64(minY+maxY) / 2
+		}
+		return cx, cy, count
+	}
+
+	// Capture frame-by-frame centers across the full 500ms morph window plus settled baseline.
+	type sample struct {
+		ms     int
+		cx, cy float64
+		count  int
+	}
+	var samples []sample
+	for step := 1; step <= 40; step++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+		cx, cy, n := measureIcon()
+		samples = append(samples, sample{ms: step * 16, cx: cx, cy: cy, count: n})
+	}
+	// Settled reference is the last frame (640ms > mcIconMaxLife).
+	ref := samples[len(samples)-1]
+	if ref.count < 20 {
+		t.Fatalf("settled spinner icon not visible: count=%d btnRect=%+v", ref.count, btnRect)
+	}
+	for _, s := range samples {
+		if s.ms < 32 {
+			continue
+		}
+		if s.count < 10 {
+			t.Fatalf("t=%dms: spinner vanished from icon slot (count=%d, ref center=%.1f,%.1f)", s.ms, s.count, ref.cx, ref.cy)
+		}
+		// At 2x scale, 1.5 DIP = 3.0 px; LoaderCircle has a small gap so bbox center
+		// wobbles by <= 1.5px as it rotates, whereas the groupLayer bug shifted it 15-80px.
+		if math.Abs(s.cx-ref.cx) > 4.0 || math.Abs(s.cy-ref.cy) > 4.0 {
+			t.Fatalf("t=%dms: spinner drifted to (%.1f, %.1f), want near (%.1f, %.1f) (dx=%.1f dy=%.1f)",
+				s.ms, s.cx, s.cy, ref.cx, ref.cy, s.cx-ref.cx, s.cy-ref.cy)
+		}
+	}
+}
+
+// TestMcIconSwapSpinPhaseContinuousAcrossSettle verifies that a spinning icon
+// in mcIconSwap keeps turning smoothly in rendered pixels when the spring morph
+// settles instead of resetting its rotation angle back to 0° when the wrapper
+// unmounts.
+func TestMcIconSwapSpinPhaseContinuousAcrossSettle(t *testing.T) {
+	const scale = 2
+	spinning := false
+	view := func(c *ui.Context) {
+		ic := cvaiRotateCcw
+		var dur time.Duration
+		if spinning {
+			ic = cvaiLoaderCircle
+			dur = 900 * time.Millisecond
+		}
+		ui.Box(c).Size(80, 80).Background(ui.RGB(0, 0, 0)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			mcIconSwap(c, "spin-swap", ic, 24, ui.RGB(255, 255, 255), 0, 0, dur)
+		})
+	}
+	tt := ui.NewTester(view, 80, 80)
+	tt.SetScale(scale)
+	tt.Frame()
+
+	spinning = true
+	tt.Frame()
+
+	// Find the rendered direction of the open gap in cvaiLoaderCircle by summing
+	// bright ring pixels weighted by their unit vector from center; the opposite
+	// direction points directly at the open gap.
+	gapAngleDeg := func() float64 {
+		img := tt.Image()
+		cx, cy := float64(40*scale), float64(40*scale)
+		var sx, sy float64
+		for y := 20 * scale; y < 60*scale; y++ {
+			for x := 20 * scale; x < 60*scale; x++ {
+				w := float64(img.RGBAAt(x, y).R)
+				if w < 30 {
+					continue
+				}
+				dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
+				r := math.Hypot(dx, dy)
+				if r < 4 {
+					continue
+				}
+				sx += (dx / r) * w
+				sy += (dy / r) * w
+			}
+		}
+		deg := math.Atan2(-sy, -sx) * 180 / math.Pi
+		if deg < 0 {
+			deg += 360
+		}
+		return deg
+	}
+
+	// Advance past the initial fade-in (150ms) and step across the morph settle
+	// boundary (150ms..660ms). Every 30ms step of a 900ms turn must advance
+	// clockwise by ~12° with no backward reset when curBox unmounts.
+	tt.Advance(150 * time.Millisecond)
+	tt.Frame()
+	prev := gapAngleDeg()
+	for step := 1; step <= 18; step++ {
+		tt.Advance(30 * time.Millisecond)
+		tt.Frame()
+		cur := gapAngleDeg()
+		delta := math.Mod(cur-prev+540, 360) - 180 // signed shortest delta in [-180, 180)
+		if delta < 2 || delta > 25 {
+			t.Fatalf("t=%dms: rendered spinner gap jumped from %.1f° to %.1f° (delta=%+.1f°, want ~+12°)",
+				150+step*30, prev, cur, delta)
+		}
+		prev = cur
 	}
 }

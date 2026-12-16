@@ -191,6 +191,11 @@ func (p *Painter) paintGroup(e *node) bool {
 	if e.w <= 0 || e.h <= 0 || from.W <= 0 || from.H <= 0 || !p.visible(from, 4) {
 		return true
 	}
+	if e.world.Set {
+		if _, ok := e.world.Inverse(); !ok {
+			return true
+		}
+	}
 	s := p.scale
 	x0 := float32(math.Floor(float64(from.X * s)))
 	y0 := float32(math.Floor(float64(from.Y * s)))
@@ -223,12 +228,10 @@ func (p *Painter) paintGroup(e *node) bool {
 		e.grouping = true
 		cp.snapY, cp.snapX = p.snapY-dy, p.snapX-dx // its text and boxes snap where they would in place
 		shift(e, dx, dy)
-		if world.Set {
-			unworld(e, world, dx, dy)
-		}
+		mark, rebased := p.rt.rebaseWorlds(e, world, dx, dy)
 		cp.element(e)
-		if world.Set {
-			restoreVisual(e)
+		if rebased {
+			p.rt.restoreWorlds(e, mark)
 		}
 		shift(e, -dx, -dy)
 		e.grouping = false

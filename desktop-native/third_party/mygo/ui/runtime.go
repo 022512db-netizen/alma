@@ -467,6 +467,10 @@ type engine struct {
 		id, prev uint64
 		base     int
 	}
+	// worldStack saves nodes' world transforms while painting offscreen
+	// layers (paintEffect, paintGroup) so nested layers restore the outer
+	// layer's rebased transforms rather than window space.
+	worldStack []scene.Affine
 }
 
 // scrollDrag is the scroll bar thumb being dragged: where the pointer
