@@ -3959,6 +3959,107 @@
             "hashline": "编辑引用 LINE#HASH 标记而不是精确文本",
             "autoCompact": "上下文快满时总结较早的轮次",
             "keepRecent": "完整保留的最近轮次，2–20"
+        },
+        "bots": {
+            "title": "机器人与房间",
+            "defaultModel": "默认模型",
+            "proposals": "待审批的机器人提案",
+            "approve": "批准",
+            "dismiss": "忽略",
+            "heading": "个人机器人",
+            "intro": "每个机器人都有独立的 SOUL.md 人格、隔离的记忆和 1 对 1 私聊，也可以加入协作房间或群聊。",
+            "badgeDefault": "（默认）",
+            "badgeDisabled": "[已禁用]",
+            "spentBudget": "已花费 {{spent}} / {{budget}}",
+            "groupCount_one": "{{count}} 个群聊",
+            "groupCount_other": "{{count}} 个群聊",
+            "dm": "私聊",
+            "edit": "编辑",
+            "selected": "已选中",
+            "quickCreateTemplate": "从模板快速创建：",
+            "templates": {
+                "designer": "设计师",
+                "product-manager": "产品经理",
+                "developer": "开发者",
+                "researcher": "研究员",
+                "operator": "运维",
+                "planner": "规划师",
+                "evaluator": "评审员"
+            },
+            "createCustom": "创建自定义机器人",
+            "namePlaceholder": "机器人名称（如：设计师）",
+            "rolePlaceholder": "角色 / 专长",
+            "createBot": "创建机器人",
+            "editHeading": "编辑 {{bot}} (@{{slug}})",
+            "openDM": "打开私聊",
+            "deleteBot": "删除机器人",
+            "name": "名称",
+            "description": "描述",
+            "color": "颜色：",
+            "model": "模型：",
+            "dailyBudget": "每日预算 ($)：",
+            "noLimit": "不限",
+            "enabled": "启用",
+            "enabledHint": "禁用后，该机器人不会响应 @ 提及，也不会参与协作房间。",
+            "proactive": "主动模式",
+            "proactiveHint": "允许该机器人运行定时巡检和后台任务。",
+            "saveProfile": "保存配置",
+            "soulPlaceholder": "定义这个机器人的人格、角色、专长和边界…",
+            "saveSoul": "保存 SOUL.md",
+            "groupMode": {
+                "on_mention": "被 @ 时回复",
+                "active": "活跃（响应所有消息）",
+                "silent": "静默（仅旁听）"
+            },
+            "platform": {
+                "telegram": "Telegram",
+                "discord": "Discord",
+                "feishu": "飞书",
+                "lark": "Lark",
+                "weixin": "微信",
+                "team": "团队"
+            },
+            "groupChats": "群聊（团队频道与外部群组）",
+            "groupChatsHint": "让该机器人加入 Alma 团队频道，或 Telegram / Discord / 飞书 / Lark / 微信群聊。",
+            "leave": "退出",
+            "noGroups": "尚未加入任何群聊。",
+            "availableGroups": "可加入的频道与群组：",
+            "externalGroupIdPlaceholder": "外部群聊 ID",
+            "groupLabelPlaceholder": "备注名称（可选）",
+            "joinGroup": "加入群聊",
+            "roomMode": {
+                "lead": "主导模式",
+                "roundtable": "圆桌讨论",
+                "manual": "手动（仅 @ 触发）"
+            },
+            "roomModeShort": {
+                "lead": "主导",
+                "roundtable": "圆桌",
+                "manual": "手动"
+            },
+            "roomsHeading": "协作房间",
+            "roomsIntro": "供多个机器人共同规划目标、讨论方案并并行执行任务的协作房间。",
+            "paused": "已暂停",
+            "open": "打开",
+            "delete": "删除",
+            "noRooms": "暂无协作房间。",
+            "newRoom": "新建协作房间",
+            "roomTitlePlaceholder": "房间标题（如：发布小组）",
+            "maxTurns": "最大轮次：",
+            "budget": "预算 ($)：",
+            "none": "无",
+            "members": "成员：",
+            "createRoom": "创建房间",
+            "msgCreated": "已创建机器人 {{name}}",
+            "msgSavedProfile": "已保存机器人配置",
+            "msgSavedSoul": "已保存 SOUL.md",
+            "msgDeleted": "已删除机器人",
+            "msgProposalApproved": "已批准提案",
+            "msgProposalDismissed": "已忽略提案",
+            "msgJoinedGroup": "机器人已加入群聊",
+            "msgLeftGroup": "机器人已退出群聊",
+            "errPickMember": "请至少选择一个机器人成员",
+            "msgDeletedRoom": "已删除房间"
         }
     },
     "main": {
@@ -7791,5 +7892,53 @@
             "fog": "{{n}} 块未侦察"
         },
         "scoutOnly": "只派侦察"
+    },
+    "bots": {
+        "responding": "{{name}} 正在回复…",
+        "errOpenDM": "无法打开机器人私聊：{{error}}",
+        "sidebar": {
+            "title": "机器人与房间",
+            "titleWithNew": "机器人与房间（{{count}} 个新提案）",
+            "manage": "管理",
+            "main": "主"
+        },
+        "room": {
+            "roleLead": "主导",
+            "roleReviewer": "审核",
+            "addMember": "+ 成员",
+            "done": "完成",
+            "mode": "模式：{{mode}}",
+            "turns": "{{used}}/{{max}} 轮",
+            "resume": "继续",
+            "pause": "暂停",
+            "pausedByUser": "已被用户暂停",
+            "pausedReason": "已暂停：{{reason}}",
+            "hideGoal": "隐藏目标",
+            "showGoal": "显示目标",
+            "manageMembers": "管理成员："
+        },
+        "goal": {
+            "title": "目标：{{title}}",
+            "start": "启动目标",
+            "markDone": "标记完成",
+            "run": "运行详情",
+            "status": {
+                "planning": "规划中",
+                "awaiting_plan_ok": "待确认计划",
+                "executing": "执行中",
+                "review": "审核中",
+                "done": "已完成",
+                "cancelled": "已取消"
+            },
+            "taskStatus": {
+                "todo": "待办",
+                "running": "运行中",
+                "waiting_approval": "等待确认",
+                "review": "审核中",
+                "done": "已完成",
+                "failed": "失败",
+                "blocked": "已阻塞"
+            }
+        }
     }
 }

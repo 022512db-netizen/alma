@@ -3960,6 +3960,109 @@
             "hashline": "Правки ссылаются на метки LINE#HASH вместо точного текста",
             "autoCompact": "Сжимать старые реплики по мере заполнения контекстного окна",
             "keepRecent": "Сколько последних реплик хранить целиком, 2–20"
+        },
+        "bots": {
+            "title": "Боты и комнаты",
+            "defaultModel": "Модель по умолчанию",
+            "proposals": "Запросы на создание ботов",
+            "approve": "Одобрить",
+            "dismiss": "Отклонить",
+            "heading": "Личные боты",
+            "intro": "У каждого бота своя личность в SOUL.md, изолированная память и личный чат 1 на 1; боты также могут участвовать в совместных комнатах и групповых чатах.",
+            "badgeDefault": "(по умолчанию)",
+            "badgeDisabled": "[Отключён]",
+            "spentBudget": "Потрачено {{spent}} / {{budget}}",
+            "groupCount_one": "{{count}} группа",
+            "groupCount_few": "{{count}} группы",
+            "groupCount_many": "{{count}} групп",
+            "groupCount_other": "{{count}} групп",
+            "dm": "ЛС",
+            "edit": "Изменить",
+            "selected": "Выбран",
+            "quickCreateTemplate": "Быстро создать из шаблона:",
+            "templates": {
+                "designer": "Дизайнер",
+                "product-manager": "Продакт-менеджер",
+                "developer": "Разработчик",
+                "researcher": "Исследователь",
+                "operator": "Оператор",
+                "planner": "Планировщик",
+                "evaluator": "Проверяющий"
+            },
+            "createCustom": "Создать своего бота",
+            "namePlaceholder": "Имя бота (например, Дизайнер)",
+            "rolePlaceholder": "Роль / специализация",
+            "createBot": "Создать бота",
+            "editHeading": "Редактировать {{bot}} (@{{slug}})",
+            "openDM": "Открыть личный чат",
+            "deleteBot": "Удалить бота",
+            "name": "Имя",
+            "description": "Описание",
+            "color": "Цвет:",
+            "model": "Модель:",
+            "dailyBudget": "Дневной лимит ($):",
+            "noLimit": "Без лимита",
+            "enabled": "Включён",
+            "enabledHint": "Отключённые боты не отвечают на упоминания и не участвуют в комнатах.",
+            "proactive": "Проактивный режим",
+            "proactiveHint": "Разрешить этому боту запускать регулярные проверки и фоновые задачи.",
+            "saveProfile": "Сохранить профиль",
+            "soulPlaceholder": "Опишите характер, роль, сильные стороны и границы этого бота…",
+            "saveSoul": "Сохранить SOUL.md",
+            "groupMode": {
+                "on_mention": "По @упоминанию",
+                "active": "Активный (все сообщения)",
+                "silent": "Тихий (наблюдение)"
+            },
+            "platform": {
+                "telegram": "Telegram",
+                "discord": "Discord",
+                "feishu": "Feishu",
+                "lark": "Lark",
+                "weixin": "WeChat",
+                "team": "Команда"
+            },
+            "groupChats": "Групповые чаты (каналы команды и внешние группы)",
+            "groupChatsHint": "Разрешите боту присоединяться к каналам команды Alma или группам Telegram, Discord, Feishu, Lark и WeChat.",
+            "leave": "Выйти",
+            "noGroups": "Бот пока не состоит ни в одном групповом чате.",
+            "availableGroups": "Доступные каналы и группы:",
+            "externalGroupIdPlaceholder": "ID внешнего группового чата",
+            "groupLabelPlaceholder": "Название (необязательно)",
+            "joinGroup": "Присоединиться",
+            "roomMode": {
+                "lead": "С ведущим",
+                "roundtable": "Круглый стол",
+                "manual": "Вручную (только по @упоминанию)"
+            },
+            "roomModeShort": {
+                "lead": "Ведущий",
+                "roundtable": "Круглый стол",
+                "manual": "Вручную"
+            },
+            "roomsHeading": "Совместные комнаты ботов",
+            "roomsIntro": "Общие комнаты, где несколько ботов совместно планируют цели, обсуждают решения и параллельно выполняют задачи.",
+            "paused": "На паузе",
+            "open": "Открыть",
+            "delete": "Удалить",
+            "noRooms": "Комнат ботов пока нет.",
+            "newRoom": "Новая комната ботов",
+            "roomTitlePlaceholder": "Название комнаты (например, Запуск)",
+            "maxTurns": "Макс. ходов:",
+            "budget": "Бюджет ($):",
+            "none": "Нет",
+            "members": "Участники:",
+            "createRoom": "Создать комнату",
+            "msgCreated": "Бот {{name}} создан",
+            "msgSavedProfile": "Профиль бота сохранён",
+            "msgSavedSoul": "Файл SOUL.md сохранён",
+            "msgDeleted": "Бот удалён",
+            "msgProposalApproved": "Запрос одобрен",
+            "msgProposalDismissed": "Запрос отклонён",
+            "msgJoinedGroup": "Бот присоединился к групповому чату",
+            "msgLeftGroup": "Бот покинул групповой чат",
+            "errPickMember": "Выберите хотя бы одного бота",
+            "msgDeletedRoom": "Комната удалена"
         }
     },
     "main": {
@@ -7873,5 +7976,53 @@
             "fog": "не разведано: {{n}}"
         },
         "scoutOnly": "Отправить только разведку"
+    },
+    "bots": {
+        "responding": "{{name}} отвечает…",
+        "errOpenDM": "Не удалось открыть личный чат с ботом: {{error}}",
+        "sidebar": {
+            "title": "Боты и комнаты",
+            "titleWithNew": "Боты и комнаты (новых: {{count}})",
+            "manage": "Управление",
+            "main": "осн."
+        },
+        "room": {
+            "roleLead": "Ведущий",
+            "roleReviewer": "Ревью",
+            "addMember": "+ Участник",
+            "done": "Готово",
+            "mode": "Режим: {{mode}}",
+            "turns": "{{used}}/{{max}} ход.",
+            "resume": "Продолжить",
+            "pause": "Пауза",
+            "pausedByUser": "Приостановлено пользователем",
+            "pausedReason": "На паузе: {{reason}}",
+            "hideGoal": "Скрыть цель",
+            "showGoal": "Показать цель",
+            "manageMembers": "Управление участниками:"
+        },
+        "goal": {
+            "title": "Цель: {{title}}",
+            "start": "Запустить цель",
+            "markDone": "Отметить выполненной",
+            "run": "Запуск",
+            "status": {
+                "planning": "Планирование",
+                "awaiting_plan_ok": "Ждёт одобрения",
+                "executing": "Выполняется",
+                "review": "На проверке",
+                "done": "Готово",
+                "cancelled": "Отменено"
+            },
+            "taskStatus": {
+                "todo": "К выполнению",
+                "running": "Выполняется",
+                "waiting_approval": "Ждёт одобрения",
+                "review": "На проверке",
+                "done": "Готово",
+                "failed": "Ошибка",
+                "blocked": "Заблокировано"
+            }
+        }
     }
 }

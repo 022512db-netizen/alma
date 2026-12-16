@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // botsState holds the multi-bot roster, collaborative Bot Rooms, pending
@@ -147,7 +148,7 @@ func (a *App) openBotDM(botID string) {
 		tid, err := client.OpenBotDM(a.ctx, botID)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't open bot DM: " + err.Error())
+				a.showError(i18n.T("bots.errOpenDM", "Couldn't open bot DM: {{error}}", "error", err.Error()))
 				return
 			}
 			a.fetchThreads()

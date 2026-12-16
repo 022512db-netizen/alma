@@ -49,7 +49,7 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	ui.Row(c.Key("bot-typing-"+ts.id)).Margin(0, 0, 6.5, 0).Padding(4, 9.75).Gap(6.5).AlignItems(ui.Center).
 		Radius(radiusMd).Background(p.Muted.Alpha(.45)).Border(1, p.Border.Alpha(.5)).Children(func() {
 		ui.Box(c).Size(6.5, 6.5).Radius(999).Background(accent).Shrink(0)
-		ui.Text(c, fmt.Sprintf("%s is responding…", botLabel(ba.Name, ba.Avatar))).
+		ui.Text(c, i18n.T("bots.responding", "{{name}} is responding…", "name", botLabel(ba.Name, ba.Avatar))).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 	})
 }
@@ -95,9 +95,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						ui.Box(c).Size(6.5, 6.5).Radius(999).Background(col).Shrink(0)
 						label := botLabel(m.Name, m.Avatar)
 						if m.Role == "lead" {
-							label += " · Lead"
+							label += " · " + T("bots.room.roleLead", "Lead")
 						} else if m.Role == "reviewer" {
-							label += " · Rev"
+							label += " · " + T("bots.room.roleReviewer", "Rev")
 						}
 						if isSpeaking {
 							label += " ●"
@@ -106,9 +106,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 					})
 				}
 				// Add member toggle button
-				addLabel := "+ Member"
+				addLabel := T("bots.room.addMember", "+ Member")
 				if a.bots.roomMemberAddOpen == room.ThreadID {
-					addLabel = "Done"
+					addLabel = T("bots.room.done", "Done")
 				}
 				if d6SmButton(c.Key("rm-add-toggle"), p, btnOutline, addLabel, false).Clicked() {
 					if a.bots.roomMemberAddOpen == room.ThreadID {
@@ -121,7 +121,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 
 			// Mode / Turn Cap / Budget / Pause controls
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-				modeLabel := "Mode: " + room.Mode
+				modeLabel := T("bots.room.mode", "Mode: {{mode}}", "mode", botRoomModeShortLabel(room.Mode))
 				if d6SmButton(c.Key("rm-mode"), p, btnOutline, modeLabel, false).Clicked() {
 					next := botNextRoomMode(room.Mode)
 					tid := room.ThreadID
@@ -132,7 +132,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						}
 					}()
 				}
-				turnInfo := fmt.Sprintf("%d/%d turns", room.Runtime.ConsecutiveBotTurns, room.MaxConsecutiveTurns)
+				turnInfo := T("bots.room.turns", "{{used}}/{{max}} turns", "used", room.Runtime.ConsecutiveBotTurns, "max", room.MaxConsecutiveTurns)
 				if room.BudgetUsd != nil {
 					turnInfo += fmt.Sprintf(" · %s/%s", d6Money(room.SpentUsd), d6Money(*room.BudgetUsd))
 				}
@@ -161,9 +161,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 				}
 				if room.Goal != nil {
 					collapsed := a.bots.goalCollapsed[room.ThreadID]
-					gl := "Hide Goal"
+					gl := T("bots.room.hideGoal", "Hide Goal")
 					if collapsed {
-						gl = "Show Goal"
+						gl = T("bots.room.showGoal", "Show Goal")
 					}
 					if d6SmButton(c.Key("rm-goal-tog"), p, btnOutline, gl, false).Clicked() {
 						a.bots.goalCollapsed[room.ThreadID] = !collapsed
@@ -173,7 +173,11 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 		})
 
 		if room.Paused && room.PauseReason != nil && *room.PauseReason != "" {
-			ui.Text(c, "Paused: "+*room.PauseReason).FontSize(textXs).LineHeight(lhXs).TextColor(d6Amber(p))
+			reason := *room.PauseReason
+			if reason == "Paused by user" {
+				reason = T("bots.room.pausedByUser", "Paused by user")
+			}
+			ui.Text(c, T("bots.room.pausedReason", "Paused: {{reason}}", "reason", reason)).FontSize(textXs).LineHeight(lhXs).TextColor(d6Amber(p))
 		}
 
 		// Inline member add/remove bar when open
@@ -184,7 +188,7 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 			}
 			ui.Row(c.Key("rm-mem-edit")).Padding(6, 0, 2, 0).Gap(6).Wrap().AlignItems(ui.Center).
 				BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
-				ui.Text(c, "Manage members:").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				ui.Text(c, T("bots.room.manageMembers", "Manage members:")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				for _, b := range a.bots.bots {
 					if !b.Enabled {
 						continue
@@ -224,19 +228,20 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 }
 
 func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoom, g *api.BotGoal) {
+	T := i18n.T
 	ui.Column(c.Key("rm-goal-"+g.ID)).Padding(7.5, 0, 0, 0).Gap(5.5).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "Goal: "+g.Title).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, T("bots.goal.title", "Goal: {{title}}", "title", g.Title)).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 				ui.Box(c).Padding(1.5, 6.5).Radius(999).Background(p.Muted).Children(func() {
-					ui.Text(c, g.Status).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
+					ui.Text(c, botGoalStatusLabel(g.Status)).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
 				})
 			})
 			ui.Row(c).AlignItems(ui.Center).Gap(5.5).Shrink(0).Children(func() {
 				tid := room.ThreadID
 				if g.Status == "planning" || g.Status == "awaiting_plan_ok" {
-					if d6SmButton(c.Key("goal-start-"+g.ID), p, btnPrimary, "Start Goal", false).Clicked() {
+					if d6SmButton(c.Key("goal-start-"+g.ID), p, btnPrimary, T("bots.goal.start", "Start Goal"), false).Clicked() {
 						go func() {
 							if a.client != nil {
 								_ = a.client.StartRoomGoal(a.ctx, tid)
@@ -246,7 +251,7 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 					}
 				}
 				if g.Status == "executing" || g.Status == "review" {
-					if d6SmButton(c.Key("goal-done-"+g.ID), p, btnOutline, "Mark Done", false).Clicked() {
+					if d6SmButton(c.Key("goal-done-"+g.ID), p, btnOutline, T("bots.goal.markDone", "Mark Done"), false).Clicked() {
 						go func() {
 							if a.client != nil {
 								_ = a.client.SetRoomGoalStatus(a.ctx, tid, "done")
@@ -293,10 +298,10 @@ func (a *App) botRoomGoalBoard(c *ui.Context, p *theme.Palette, room *api.BotRoo
 							}
 						})
 						ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-							ui.Text(c, task.Status).FontSize(10).LineHeight(1.3).TextColor(col).Unselectable()
+							ui.Text(c, botTaskStatusLabel(task.Status)).FontSize(10).LineHeight(1.3).TextColor(col).Unselectable()
 							if task.RunThreadID != nil && *task.RunThreadID != "" {
 								runTID := *task.RunThreadID
-								if d6SmButton(c.Key("gt-open-"+task.ID), p, btnOutline, "Run", false).Clicked() {
+								if d6SmButton(c.Key("gt-open-"+task.ID), p, btnOutline, T("bots.goal.run", "Run"), false).Clicked() {
 									a.navigate(runTID)
 								}
 							}
@@ -317,10 +322,12 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 	if !a.bots.loaded && !a.bots.loading {
 		a.botsRefresh()
 	}
+	T := i18n.T
 	ui.Column(c.Key("sb-bots")).Shrink(0).Padding(0, 6.5, 4, 6.5).Gap(2).Children(func() {
 		// Section header
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Padding(3, 6).Children(func() {
-			hdr := ui.ButtonBase(c.Key("sb-bots-toggle")).AlignItems(ui.Center).Gap(4.5).Label("Bots & Rooms")
+			baseTitle := T("bots.sidebar.title", "Bots & Rooms")
+			hdr := ui.ButtonBase(c.Key("sb-bots-toggle")).AlignItems(ui.Center).Gap(4.5).Label(baseTitle)
 			if hdr.Clicked() {
 				a.bots.sidebarOpen = !a.bots.sidebarOpen
 				a.bots.sidebarTouched = true
@@ -331,14 +338,15 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 					arrow = "▾"
 				}
 				ui.Text(c, arrow).FontSize(10).TextColor(p.MutedForeground).Unselectable()
-				title := "Bots & Rooms"
+				title := baseTitle
 				if n := len(a.bots.proposals); n > 0 {
-					title = fmt.Sprintf("Bots & Rooms (%d new)", n)
+					title = T("bots.sidebar.titleWithNew", "Bots & Rooms ({{count}} new)", "count", n)
 				}
 				ui.Text(c, title).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			})
 
-			manage := ui.ButtonBase(c.Key("sb-bots-manage")).Padding(1.5, 5.5).Radius(radiusSm).Label("Manage")
+			manageLabel := T("bots.sidebar.manage", "Manage")
+			manage := ui.ButtonBase(c.Key("sb-bots-manage")).Padding(1.5, 5.5).Radius(radiusSm).Label(manageLabel)
 			if manage.Hovered() {
 				manage.Background(p.Accent)
 			}
@@ -346,7 +354,7 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 				a.showSettings("bots", "")
 			}
 			manage.Children(func() {
-				ui.Text(c, "Manage").FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
+				ui.Text(c, manageLabel).FontSize(10).LineHeight(1.3).TextColor(p.MutedForeground).Unselectable()
 			})
 		})
 
@@ -374,7 +382,7 @@ func (a *App) sbBotsSection(c *ui.Context, p *theme.Palette, collapsed bool) {
 				ui.Box(c).Size(7, 7).Radius(999).Background(botAccentColor(bot.Color, p.Primary)).Shrink(0)
 				ui.Text(c, botLabel(bot.Name, bot.Avatar)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 				if bot.IsDefault {
-					ui.Text(c, "main").FontSize(10).TextColor(p.MutedForeground).Shrink(0)
+					ui.Text(c, T("bots.sidebar.main", "main")).FontSize(10).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})
 		}

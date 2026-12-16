@@ -38,7 +38,7 @@ var settingsNavGroups = []settingsNavGroup{
 	{"", "", []string{"about"}, false},
 	{"settings.navGroups.ai", "AI", []string{"prompts", "memory", "plugins", "hooks", "cron", "imageGen", "websearch", "rtkSavings"}, true},
 	{"settings.navGroups.computer", "Computer", []string{"computer-use", "activity", "appshots", "chromeRelay"}, true},
-	{"settings.navGroups.connect", "Connect", []string{"people", "team", "personal"}, true},
+	{"settings.navGroups.connect", "Connect", []string{"people", "team", "personal", "bots"}, true},
 	{"settings.navGroups.system", "System", []string{"git", "network", "secrets", "permissions", "data", "usage"}, true},
 }
 
@@ -287,6 +287,8 @@ var settingsExtra = []struct {
 	{"whisper", "settings-whisper-language", "settings.whisper.language", "Recognition Language", "speech language whisper", ""},
 	{"whisper", "settings-tts-auto-read", "settings.readAloud.autoReadReplies", "Auto-read chat replies", "read aloud tts speak replies", ""},
 	{"whisper", "settings-tts-read-notifications", "settings.readAloud.readNotifications", "Read notifications aloud", "read aloud tts notifications", ""},
+	{"bots", "settings-bots-roster", "settings.bots.heading", "Personal Bots", "personal bots soul persona dm template 个人 机器人 人格 私聊 模板 ボット боты", ""},
+	{"bots", "settings-bots-rooms", "settings.bots.roomsHeading", "Collaborative Bot Rooms", "bot rooms collaborative group goal board 协作 房间 群聊 目标看板 ルーム комнаты", ""},
 }
 
 // settingsDeepAnchors moves the command palette's deep links (paletteDeep,

@@ -3960,6 +3960,107 @@
             "hashline": "Edits reference LINE#HASH tags instead of exact text",
             "autoCompact": "Summarize older turns as the context window fills",
             "keepRecent": "Recent turns kept in full, 2–20"
+        },
+        "bots": {
+            "title": "Bots & Rooms",
+            "defaultModel": "Default model",
+            "proposals": "Pending bot proposals",
+            "approve": "Approve",
+            "dismiss": "Dismiss",
+            "heading": "Personal Bots",
+            "intro": "Each bot has its own SOUL.md personality, isolated memory, 1:1 DM thread, and can join collaborative Rooms or group chats.",
+            "badgeDefault": "(Default)",
+            "badgeDisabled": "[Disabled]",
+            "spentBudget": "Spent {{spent}} / {{budget}}",
+            "groupCount_one": "{{count}} group",
+            "groupCount_other": "{{count}} groups",
+            "dm": "DM",
+            "edit": "Edit",
+            "selected": "Selected",
+            "quickCreateTemplate": "Quick create from template:",
+            "templates": {
+                "designer": "Designer",
+                "product-manager": "Product Manager",
+                "developer": "Developer",
+                "researcher": "Researcher",
+                "operator": "Operator",
+                "planner": "Planner",
+                "evaluator": "Evaluator"
+            },
+            "createCustom": "Create custom bot",
+            "namePlaceholder": "Bot name (e.g. Designer)",
+            "rolePlaceholder": "Role / specialty",
+            "createBot": "Create Bot",
+            "editHeading": "Edit {{bot}} (@{{slug}})",
+            "openDM": "Open 1:1 DM",
+            "deleteBot": "Delete Bot",
+            "name": "Name",
+            "description": "Description",
+            "color": "Color:",
+            "model": "Model:",
+            "dailyBudget": "Daily $:",
+            "noLimit": "No limit",
+            "enabled": "Enabled",
+            "enabledHint": "Disabled bots do not answer mentions or join rooms.",
+            "proactive": "Proactive",
+            "proactiveHint": "Allow this bot to run scheduled check-ins and background tasks.",
+            "saveProfile": "Save Profile",
+            "soulPlaceholder": "Define this bot's persona, role, strengths, and boundaries…",
+            "saveSoul": "Save SOUL.md",
+            "groupMode": {
+                "on_mention": "On @mention",
+                "active": "Active (all messages)",
+                "silent": "Silent (observe)"
+            },
+            "platform": {
+                "telegram": "Telegram",
+                "discord": "Discord",
+                "feishu": "Feishu",
+                "lark": "Lark",
+                "weixin": "WeChat",
+                "team": "Team"
+            },
+            "groupChats": "Group Chats (Team Channels & External Groups)",
+            "groupChatsHint": "Let this bot join Alma Team channels or Telegram/Discord/Feishu/Lark/WeChat groups.",
+            "leave": "Leave",
+            "noGroups": "Not joined to any group chats yet.",
+            "availableGroups": "Available channels & groups:",
+            "externalGroupIdPlaceholder": "External group chat ID",
+            "groupLabelPlaceholder": "Label (optional)",
+            "joinGroup": "Join Group",
+            "roomMode": {
+                "lead": "Lead-led",
+                "roundtable": "Roundtable",
+                "manual": "Manual (@mention only)"
+            },
+            "roomModeShort": {
+                "lead": "Lead",
+                "roundtable": "Roundtable",
+                "manual": "Manual"
+            },
+            "roomsHeading": "Collaborative Bot Rooms",
+            "roomsIntro": "Shared group rooms where multiple bots plan goals, debate, and execute tasks in parallel.",
+            "paused": "Paused",
+            "open": "Open",
+            "delete": "Delete",
+            "noRooms": "No Bot Rooms yet.",
+            "newRoom": "New Bot Room",
+            "roomTitlePlaceholder": "Room title (e.g. Launch Squad)",
+            "maxTurns": "Max turns:",
+            "budget": "Budget $:",
+            "none": "None",
+            "members": "Members:",
+            "createRoom": "Create Room",
+            "msgCreated": "Created bot {{name}}",
+            "msgSavedProfile": "Saved bot profile",
+            "msgSavedSoul": "Saved SOUL.md",
+            "msgDeleted": "Deleted bot",
+            "msgProposalApproved": "Proposal approved",
+            "msgProposalDismissed": "Proposal dismissed",
+            "msgJoinedGroup": "Bot joined group chat",
+            "msgLeftGroup": "Bot left group chat",
+            "errPickMember": "Pick at least one bot member",
+            "msgDeletedRoom": "Deleted room"
         }
     },
     "main": {
@@ -7814,5 +7915,53 @@
             "fog": "{{n}} not scouted"
         },
         "scoutOnly": "Send only the scout"
+    },
+    "bots": {
+        "responding": "{{name}} is responding…",
+        "errOpenDM": "Couldn't open bot DM: {{error}}",
+        "sidebar": {
+            "title": "Bots & Rooms",
+            "titleWithNew": "Bots & Rooms ({{count}} new)",
+            "manage": "Manage",
+            "main": "main"
+        },
+        "room": {
+            "roleLead": "Lead",
+            "roleReviewer": "Rev",
+            "addMember": "+ Member",
+            "done": "Done",
+            "mode": "Mode: {{mode}}",
+            "turns": "{{used}}/{{max}} turns",
+            "resume": "Resume",
+            "pause": "Pause",
+            "pausedByUser": "Paused by user",
+            "pausedReason": "Paused: {{reason}}",
+            "hideGoal": "Hide Goal",
+            "showGoal": "Show Goal",
+            "manageMembers": "Manage members:"
+        },
+        "goal": {
+            "title": "Goal: {{title}}",
+            "start": "Start Goal",
+            "markDone": "Mark Done",
+            "run": "Run",
+            "status": {
+                "planning": "Planning",
+                "awaiting_plan_ok": "Awaiting approval",
+                "executing": "Executing",
+                "review": "In review",
+                "done": "Done",
+                "cancelled": "Cancelled"
+            },
+            "taskStatus": {
+                "todo": "To do",
+                "running": "Running",
+                "waiting_approval": "Waiting approval",
+                "review": "In review",
+                "done": "Done",
+                "failed": "Failed",
+                "blocked": "Blocked"
+            }
+        }
     }
 }

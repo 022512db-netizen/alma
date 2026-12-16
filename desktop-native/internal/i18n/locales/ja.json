@@ -3917,6 +3917,107 @@
         "quickChat": {
             "hideOnBlur": "フォーカスが外れたらクイックチャットを隠す",
             "title": "クイックチャット"
+        },
+        "bots": {
+            "title": "ボット＆ルーム",
+            "defaultModel": "デフォルトモデル",
+            "proposals": "保留中のボット提案",
+            "approve": "承認",
+            "dismiss": "却下",
+            "heading": "パーソナルボット",
+            "intro": "各ボットには独自の SOUL.md の人格、独立したメモリ、1 対 1 の DM スレッドがあり、コラボルームやグループチャットに参加できます。",
+            "badgeDefault": "（デフォルト）",
+            "badgeDisabled": "[無効]",
+            "spentBudget": "使用額 {{spent}} / {{budget}}",
+            "groupCount_one": "{{count}} 件のグループ",
+            "groupCount_other": "{{count}} 件のグループ",
+            "dm": "DM",
+            "edit": "編集",
+            "selected": "選択中",
+            "quickCreateTemplate": "テンプレートから素早く作成：",
+            "templates": {
+                "designer": "デザイナー",
+                "product-manager": "プロダクトマネージャー",
+                "developer": "開発者",
+                "researcher": "リサーチャー",
+                "operator": "オペレーター",
+                "planner": "プランナー",
+                "evaluator": "評価者"
+            },
+            "createCustom": "カスタムボットを作成",
+            "namePlaceholder": "ボット名（例：デザイナー）",
+            "rolePlaceholder": "役割 / 専門分野",
+            "createBot": "ボットを作成",
+            "editHeading": "{{bot}} (@{{slug}}) を編集",
+            "openDM": "1:1 DM を開く",
+            "deleteBot": "ボットを削除",
+            "name": "名前",
+            "description": "説明",
+            "color": "カラー：",
+            "model": "モデル：",
+            "dailyBudget": "1日予算 ($)：",
+            "noLimit": "制限なし",
+            "enabled": "有効",
+            "enabledHint": "無効にしたボットはメンションに応答せず、ルームにも参加しません。",
+            "proactive": "プロアクティブ",
+            "proactiveHint": "定期チェックインやバックグラウンドタスクの実行を許可します。",
+            "saveProfile": "プロフィールを保存",
+            "soulPlaceholder": "このボットの人格、役割、得意分野、境界を定義…",
+            "saveSoul": "SOUL.md を保存",
+            "groupMode": {
+                "on_mention": "@メンション時",
+                "active": "アクティブ（すべてのメッセージ）",
+                "silent": "サイレント（観察のみ）"
+            },
+            "platform": {
+                "telegram": "Telegram",
+                "discord": "Discord",
+                "feishu": "Feishu",
+                "lark": "Lark",
+                "weixin": "WeChat",
+                "team": "チーム"
+            },
+            "groupChats": "グループチャット（チームチャンネル＆外部グループ）",
+            "groupChatsHint": "このボットを Alma チームチャンネルや Telegram / Discord / Feishu / Lark / WeChat グループに参加させます。",
+            "leave": "退出",
+            "noGroups": "まだグループチャットに参加していません。",
+            "availableGroups": "参加可能なチャンネル＆グループ：",
+            "externalGroupIdPlaceholder": "外部グループチャット ID",
+            "groupLabelPlaceholder": "ラベル（任意）",
+            "joinGroup": "グループに参加",
+            "roomMode": {
+                "lead": "リード主導",
+                "roundtable": "ラウンドテーブル",
+                "manual": "手動（@メンションのみ）"
+            },
+            "roomModeShort": {
+                "lead": "リード",
+                "roundtable": "ラウンドテーブル",
+                "manual": "手動"
+            },
+            "roomsHeading": "コラボボットルーム",
+            "roomsIntro": "複数のボットが目標を計画し、議論しながら並列でタスクを進める共有ルームです。",
+            "paused": "一時停止中",
+            "open": "開く",
+            "delete": "削除",
+            "noRooms": "ボットルームはまだありません。",
+            "newRoom": "新しいボットルーム",
+            "roomTitlePlaceholder": "ルーム名（例：ローンチチーム）",
+            "maxTurns": "最大ターン数：",
+            "budget": "予算 ($)：",
+            "none": "なし",
+            "members": "メンバー：",
+            "createRoom": "ルームを作成",
+            "msgCreated": "ボット「{{name}}」を作成しました",
+            "msgSavedProfile": "ボットのプロフィールを保存しました",
+            "msgSavedSoul": "SOUL.md を保存しました",
+            "msgDeleted": "ボットを削除しました",
+            "msgProposalApproved": "提案を承認しました",
+            "msgProposalDismissed": "提案を却下しました",
+            "msgJoinedGroup": "ボットがグループチャットに参加しました",
+            "msgLeftGroup": "ボットがグループチャットから退出しました",
+            "errPickMember": "ボットメンバーを 1 人以上選択してください",
+            "msgDeletedRoom": "ルームを削除しました"
         }
     },
     "main": {
@@ -7742,5 +7843,53 @@
             "fog": "未偵察 {{n}}"
         },
         "scoutOnly": "偵察だけ送る"
+    },
+    "bots": {
+        "responding": "{{name}} が応答中…",
+        "errOpenDM": "ボット DM を開けませんでした：{{error}}",
+        "sidebar": {
+            "title": "ボット＆ルーム",
+            "titleWithNew": "ボット＆ルーム（新着 {{count}}）",
+            "manage": "管理",
+            "main": "メイン"
+        },
+        "room": {
+            "roleLead": "リード",
+            "roleReviewer": "監査",
+            "addMember": "+ メンバー",
+            "done": "完了",
+            "mode": "モード：{{mode}}",
+            "turns": "{{used}}/{{max}} ターン",
+            "resume": "再開",
+            "pause": "一時停止",
+            "pausedByUser": "ユーザーにより一時停止",
+            "pausedReason": "一時停止：{{reason}}",
+            "hideGoal": "目標を隠す",
+            "showGoal": "目標を表示",
+            "manageMembers": "メンバー管理："
+        },
+        "goal": {
+            "title": "目標：{{title}}",
+            "start": "目標を開始",
+            "markDone": "完了にする",
+            "run": "実行",
+            "status": {
+                "planning": "計画中",
+                "awaiting_plan_ok": "承認待ち",
+                "executing": "実行中",
+                "review": "レビュー中",
+                "done": "完了",
+                "cancelled": "キャンセル"
+            },
+            "taskStatus": {
+                "todo": "未着手",
+                "running": "実行中",
+                "waiting_approval": "承認待ち",
+                "review": "レビュー中",
+                "done": "完了",
+                "failed": "失敗",
+                "blocked": "ブロック中"
+            }
+        }
     }
 }

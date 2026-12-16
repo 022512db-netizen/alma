@@ -23,7 +23,7 @@ var rcSettingsTabs = map[string]bool{
 	"git": true, "chat": true, "imageGen": true, "prompts": true,
 	"memory": true, "mcp": true, "skills": true, "plugins": true,
 	"hooks": true, "cron": true, "people": true, "websearch": true,
-	"secrets": true, "personal": true, "permissions": true, "usage": true,
+	"secrets": true, "personal": true, "bots": true, "permissions": true, "usage": true,
 }
 
 // swTabShown is settingsTabShown for a's Settings window: on a remote
