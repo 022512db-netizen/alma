@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -112,5 +116,113 @@ func TestHdsSnoozedSectionRendersCountdown(t *testing.T) {
 	joined := strings.Join(tt.Texts(), " | ")
 	if !strings.Contains(joined, "Snoozed") || !strings.Contains(joined, "Refactor billing") || !strings.Contains(joined, "2h 15m") {
 		t.Fatalf("snoozed section missing expected header/title/countdown: %s", joined)
+	}
+}
+
+func TestHdsSnoozedRowContextMenuHasHandoff(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"agents":[],"computers":[]}`))
+	}))
+	defer srv.Close()
+
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	sendAt := now.Add(2 * time.Hour).UnixMilli()
+
+	cases := []struct {
+		name    string
+		host    herdr.Host
+		pane    herdr.Pane
+		wantRef string
+	}{
+		{
+			name: "live agent pane",
+			host: herdr.Host{ID: "local"},
+			pane: herdr.Pane{
+				ID: "hc:p1", TabID: "t1", WorkspaceID: "w1",
+				Agent: "claude", AgentStatus: herdr.StatusBlocked, BlockedKind: "usage_limit",
+				ScheduledResume: &herdr.PaneScheduledResume{SendAt: sendAt, Text: "Continue", Auto: true, Reason: "usage_limit"},
+			},
+			wantRef: "herdr:hc:p1",
+		},
+		{
+			name: "session-only snoozed pane",
+			host: herdr.Host{ID: "local"},
+			pane: herdr.Pane{
+				ID: "hc:p2", TabID: "t1", WorkspaceID: "w1",
+				SessionAgent: "claude", SessionKind: "id", SessionID: "s-1",
+				AgentStatus: herdr.StatusBlocked, BlockedKind: "usage_limit",
+				ScheduledResume: &herdr.PaneScheduledResume{SendAt: sendAt, Text: "Continue", Auto: true, Reason: "usage_limit"},
+			},
+			wantRef: "herdr:hc:p2",
+		},
+		{
+			name: "remote snoozed pane",
+			host: herdr.Host{ID: "mac-studio", Remote: true},
+			pane: herdr.Pane{
+				ID: "hc:p3", TabID: "t1", WorkspaceID: "w1",
+				Agent: "codex", AgentStatus: herdr.StatusBlocked, BlockedKind: "usage_limit",
+				ScheduledResume: &herdr.PaneScheduledResume{SendAt: sendAt, Text: "Continue", Auto: true, Reason: "usage_limit"},
+			},
+			wantRef: "herdr:mac-studio/hc:p3",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			a := &App{ctx: ctx, client: api.NewClient(srv.URL)}
+			a.post = func(fn func()) {}
+			p := theme.Light()
+			snoozed := []herdr.Conversation{{
+				Tab:   herdr.Tab{ID: "t1", WorkspaceID: "w1", Label: "Magpie"},
+				Pane:  tc.pane,
+				Title: "Magpie",
+			}}
+			host := tc.host
+			sel := hdsSel{
+				Host:  &host,
+				Store: &herdr.Store{},
+				State: herdr.State{
+					Snapshot: herdr.Snapshot{
+						Workspaces: []herdr.Workspace{{ID: "w1", Label: "alma"}},
+						Tabs:       []herdr.Tab{snoozed[0].Tab},
+						Panes:      []herdr.Pane{tc.pane},
+					},
+				},
+			}
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Width(260).Children(func() {
+					a.hdsSnoozedSection(c, p, sel, snoozed, true, "", nowMs)
+				})
+				a.hdsCtxMenuView(c, p, sel)
+			}, 480, 420)
+			tt.Frame()
+
+			row, ok := tt.Find("Magpie")
+			if !ok {
+				t.Fatalf("snoozed row not found; texts=%v", tt.Texts())
+			}
+			tt.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+			tt.Frame()
+			tt.Frame()
+
+			if !tt.HasText("Hand off…") {
+				t.Fatalf("snoozed row context menu missing Hand off…; texts=%v", tt.Texts())
+			}
+			if !tt.HasText("Resume now") || !tt.HasText("Cancel snooze") {
+				t.Fatalf("snoozed row context menu missing snooze actions; texts=%v", tt.Texts())
+			}
+			if err := tt.Click("Hand off…"); err != nil {
+				t.Fatalf("clicking Hand off… failed: %v", err)
+			}
+			tt.Frame()
+			h := &a.leadHub().handoff
+			if !h.open || h.from != tc.wantRef {
+				t.Fatalf("handoff modal state = (open=%v, from=%q), want (true, %q)", h.open, h.from, tc.wantRef)
+			}
+		})
 	}
 }

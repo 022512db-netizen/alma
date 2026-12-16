@@ -2140,48 +2140,54 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if b.RightClicked() {
 		bb := b.Bounds()
 		x, y, _ := b.PointerPosition()
-		t := cv.Tab
-		m := &hdsCtxMenu{tab: &t, x: bb.X + x, y: bb.Y + y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
-		if fold != nil && fold.trailing {
-			m.parentFold = fold
-		}
-		if sel.Host != nil {
-			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
-			if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
-				m.pane, m.unread = cv.Pane.ID, cv.Unread
-			}
-			if pr, pane, ok := a.hdsPRFor(sel, t.ID); ok {
-				m.pr, m.prPane = &pr, &pane
-			}
-			if sel.State.CanArchive {
-				m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
-				if cv.Pane.ID != "" {
-					pn := cv.Pane
-					m.del = &pn
-				}
-			}
-			if anchor := a.hdcSplitAnchor(); anchor != "" && cv.Pane.ID != "" && anchor != hdcSplitID(sel.Host.ID, cv.Pane.ID) {
-				m.split = cv.Pane.ID
-			}
-			if cv.Pane.ID != "" && cv.Pane.Agent != "" && a.client != nil {
-				m.handoff, m.handoffHost, m.handoffRemote = cv.Pane.ID, sel.Host.ID, sel.Host.Remote
-			}
-			if cv.Pane.ID != "" && herdr.PaneCanSetPermission(cv.Pane) {
-				pn := cv.Pane
-				m.permPane = &pn
-			}
-			if cv.Pane.ID != "" {
-				if cv.Pane.IsSnoozed(now) {
-					pn := cv.Pane
-					m.snoozedPane = &pn
-				} else {
-					m.snoozePaneID = cv.Pane.ID
-				}
-			}
-		}
-		a.hdsOpenCtx(m)
+		a.hdsOpenCtx(a.hdsTabCtxMenu(sel, cv, fold, bb.X+x, bb.Y+y, now))
 	}
 	return b
+}
+
+// hdsTabCtxMenu builds the full row context menu for a Herdr conversation row
+// (shared by regular rows and Snoozed shelf rows so neither drifts).
+func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold, x, y float32, now int64) *hdsCtxMenu {
+	t := cv.Tab
+	m := &hdsCtxMenu{tab: &t, x: x, y: y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
+	if fold != nil && fold.trailing {
+		m.parentFold = fold
+	}
+	if sel.Host != nil {
+		m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
+		if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
+			m.pane, m.unread = cv.Pane.ID, cv.Unread
+		}
+		if pr, pane, ok := a.hdsPRFor(sel, t.ID); ok {
+			m.pr, m.prPane = &pr, &pane
+		}
+		if sel.State.CanArchive {
+			m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
+			if cv.Pane.ID != "" {
+				pn := cv.Pane
+				m.del = &pn
+			}
+		}
+		if anchor := a.hdcSplitAnchor(); anchor != "" && cv.Pane.ID != "" && anchor != hdcSplitID(sel.Host.ID, cv.Pane.ID) {
+			m.split = cv.Pane.ID
+		}
+		if cv.Pane.ID != "" && (cv.Pane.Agent != "" || cv.Pane.SessionAgent != "") && a.client != nil {
+			m.handoff, m.handoffHost, m.handoffRemote = cv.Pane.ID, sel.Host.ID, sel.Host.Remote
+		}
+		if cv.Pane.ID != "" && herdr.PaneCanSetPermission(cv.Pane) {
+			pn := cv.Pane
+			m.permPane = &pn
+		}
+		if cv.Pane.ID != "" {
+			if cv.Pane.IsSnoozed(now) {
+				pn := cv.Pane
+				m.snoozedPane = &pn
+			} else {
+				m.snoozePaneID = cv.Pane.ID
+			}
+		}
+	}
+	return m
 }
 
 type hdsShortTimeWKey struct {

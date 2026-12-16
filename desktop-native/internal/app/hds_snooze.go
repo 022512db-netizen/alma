@@ -328,25 +328,12 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 	if b.RightClicked() {
 		bb := b.Bounds()
 		x, y, _ := b.PointerPosition()
-		t := cv.Tab
+		m := a.hdsTabCtxMenu(sel, cv, nil, bb.X+x, bb.Y+y, nowMs)
 		pn := *targetPane
-		m := &hdsCtxMenu{
-			tab:         &t,
-			x:           bb.X + x,
-			y:           bb.Y + y,
-			muted:       sel.State.MutedTabs[t.ID],
-			canMu:       sel.State.MutedTabs != nil,
-			snoozedPane: &pn,
-		}
-		if sel.Host != nil {
-			m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
-			if sel.State.CanArchive {
-				m.archive = hdsArchivablePane(sel.State.Snapshot, t.ID)
-				if cv.Pane.ID != "" {
-					dp := cv.Pane
-					m.del = &dp
-				}
-			}
+		m.snoozedPane = &pn
+		m.snoozePaneID = ""
+		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
+			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
 		}
 		a.hdsOpenCtx(m)
 	}
